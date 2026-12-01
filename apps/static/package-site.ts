@@ -1,5 +1,4 @@
 import type { Config } from '@gridkit/ui/config';
-import headers from '@gridkit/ui/headers.json' with { type: 'json' };
 import { execFileSync } from 'node:child_process';
 import { access, writeFile } from 'node:fs/promises';
 
@@ -22,9 +21,3 @@ const config = {
   library: 'https://gridkit-library.lukel.workers.dev/',
 } satisfies Config;
 await writeFile(new URL('config.json', dist), JSON.stringify(config) + '\n');
-
-const immutable = '  Cache-Control: public, max-age=31536000, immutable';
-await writeFile(new URL('_headers', dist), [
-  '/*', ...Object.entries(headers).map(([name, value]) => `  ${name}: ${value}`),
-  '/assets/*', immutable, '/engines/*', immutable, '',
-].join('\n'));

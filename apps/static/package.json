@@ -4,11 +4,9 @@
   "type": "module",
   "scripts": {
     "check": "tsc --noEmit",
-    "build": "pnpm -F @gridkit/ui run build --outDir ../../apps/static/dist --emptyOutDir && node package-site.ts",
-    "preview": "pnpm run build && wrangler versions upload --preview-alias preview"
+    "build": "pnpm -F @gridkit/ui run build --outDir ../../apps/static/dist --emptyOutDir && node package-site.ts"
   },
   "devDependencies": {
-    "@gridkit/ui": "workspace:*",
-    "wrangler": "^4.151.3"
+    "@gridkit/ui": "workspace:*"
   }
 }

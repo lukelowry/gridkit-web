@@ -1,12 +1,3 @@
 {
-  "npm.packageManager": "pnpm",
-  "VsCodeTaskButtons.showCounter": false,
-  "VsCodeTaskButtons.tasks": [
-    {
-      "label": "$(preview) Preview",
-      "task": "Web: Preview",
-      "alignment": "left",
-      "tooltip": "Build and upload the Cloudflare development preview"
-    }
-  ]
+  "npm.packageManager": "pnpm"
 }

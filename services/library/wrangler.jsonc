@@ -6,7 +6,6 @@
   // The library on Cloudflare: worker.ts answering with the files in this bucket, which `wrangler r2 object put` changes.
   "main": "worker.ts",
   "r2_buckets": [{ "binding": "LIBRARY", "bucket_name": "gridkit-library" }],
-  // GitHub Pages and the development preview both read this public library.
   "workers_dev": true,
   "preview_urls": false
 }
