@@ -193,12 +193,14 @@ test('renderer selection and view switching', async ({ page }) => {
 test('exports a picture of the view as previewed, its choices kept for the next', async ({ page }) => {
   const failures: string[] = [];
   page.on('pageerror', error => failures.push(error.message));
+  await page.evaluate(() => { Object.defineProperty(navigator, 'clipboard', { value: undefined }); });
   await openCase(page);
   await navigate(page, 'Network');
   await expect(page.getByLabel('Network view')).toHaveAttribute('data-ready', 'true');
   await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Export', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Export', exact: true });
   await expect(dialog.getByRole('tab', { name: 'Image' })).toBeFocused();
+  await expect(dialog.getByRole('button', { name: 'Copy', exact: true })).toBeDisabled();
   // Without a run there is only a picture to make, and Video says why.
   await dialog.getByRole('tab', { name: 'Video' }).click();
   await expect(dialog.getByRole('region', { name: 'Notifications' })).toContainText('Run a simulation to export a video.');
@@ -225,6 +227,57 @@ test('exports a picture of the view as previewed, its choices kept for the next'
   await page.getByRole('menuitem', { name: 'Export…', exact: true }).click();
   await expect(dialog.getByLabel('Size', { exact: true })).toHaveValue('slide');
   expect(failures).toEqual([]);
+});
+
+test('Settings retries a failed panel download without closing the case', async ({ page }) => {
+  await openCase(page);
+  const chunk = /PreferencesDialog-.*\.js$/;
+  await page.route(chunk, route => route.fulfill({ status: 503, headers: { 'cache-control': 'no-store' } }));
+  const settings = page.getByRole('button', { name: 'Settings', exact: true });
+  await settings.focus();
+  await settings.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
+  await expect(dialog.getByRole('alert')).toHaveText('Settings could not be loaded.');
+  const details = dialog.locator('details');
+  await expect(details.locator('p')).toBeHidden();
+  await details.locator('summary').click();
+  await expect(details.locator('p')).toBeVisible();
+  const retry = dialog.getByRole('button', { name: 'Try again' });
+  const reload = dialog.getByRole('button', { name: 'Reload application' });
+  await retry.click();
+  await expect(reload).toBeVisible();
+  await expect(dialog.getByText('Reloading closes the current case.')).toBeVisible();
+  await page.unroute(chunk);
+  await retry.click();
+  await expect(dialog.getByRole('combobox', { name: 'Theme', exact: true })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Close settings', exact: true }).click();
+  await expect(settings).toBeFocused();
+});
+
+test('Settings opens once and commits the draft when storage is full', async ({ page }) => {
+  await openCase(page);
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await page.route(/PreferencesDialog-.*\.js$/, async route => {
+    await held;
+    await route.continue();
+  });
+  const settings = page.getByRole('button', { name: 'Settings', exact: true });
+  await settings.focus();
+  await settings.evaluate(button => { (button as HTMLButtonElement).click(); (button as HTMLButtonElement).click(); });
+  const modal = page.getByRole('dialog', { name: 'Settings', exact: true });
+  try {
+    await expect(modal.getByRole('status')).toHaveText('Loading…');
+    await expect(page.locator('dialog[open]')).toHaveCount(1);
+  } finally { release(); }
+
+  await modal.getByRole('combobox', { name: 'Theme', exact: true }).selectOption('dark');
+  await page.evaluate(() => { Storage.prototype.setItem = () => { throw new DOMException('Full', 'QuotaExceededError'); }; });
+  await modal.getByRole('button', { name: 'Apply', exact: true }).click();
+  await expect(modal).toHaveCount(0);
+  await expect(settings).toBeFocused();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await expect(page.getByRole('alert').filter({ hasText: 'could not be saved' })).toBeVisible();
 });
 
 test('preferences draft, apply, reset, and persist', async ({ page }) => {
@@ -369,6 +422,8 @@ test('context menus select what they open over and run its commands', async ({ p
   // The case opened on the network, which was left before it settled; shown at last, it frames its rows, so a point
   // along the branch, off its middle, is on it. The network edits nothing, so its menus offer no Delete.
   await page.emulateMedia({ colorScheme: 'light' });
+  const search = page.getByRole('searchbox', { name: 'Search elements' });
+  await search.fill('North');
   await navigate(page, 'Network');
   const network = page.getByLabel('Network view');
   await expect(network).toHaveAttribute('data-ready', 'true');
@@ -378,7 +433,11 @@ test('context menus select what they open over and run its commands', async ({ p
     await expect(menu).toHaveAccessibleName('Branch line-1', { timeout: 1000 });
   }).toPass({ timeout: 15000 });
   await expect(labels).toHaveText(['Properties', 'Simulate line opening', 'More…', 'Show in Table']);
-  await page.keyboard.press('Escape');
+  await menu.getByRole('menuitem', { name: 'Show in Table' }).click();
+  await expect(branchGrid).toBeFocused();
+  await expect(branchGrid.getByRole('row', { selected: true })).toContainText('line-1');
+  await expect(search).toHaveValue('');
+  await navigate(page, 'Network');
   // Empty space offers the view's own commands, kept on screen by a corner.
   await network.click({ button: 'right', position: { x: box.width - 4, y: box.height - 4 } });
   await expect(menu).toHaveAccessibleName('Network');

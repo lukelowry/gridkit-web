@@ -8,7 +8,7 @@
     label: string; closeLabel?: string; compact?: boolean;
     /** While busy, a press outside the dialog leaves it open; Esc and Close still ask `onclose`. */
     busy?: boolean;
-    onclose: () => void; children: Snippet; footer?: Snippet; leading?: Snippet;
+    onclose: () => void; children: Snippet; footer?: Snippet | undefined; leading?: Snippet;
     /** Tabs beside the title, choosing what the whole dialog shows. */
     tabs?: Snippet;
   } = $props();

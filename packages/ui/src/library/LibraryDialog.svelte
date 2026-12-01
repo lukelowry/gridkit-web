@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { onDestroy, tick } from 'svelte';
   import { watchNotice } from '../ui/toasts.svelte.js';
   import { errorMessage } from '../ui/errors.js';
   import { preload } from '../ui/latkit.js';
@@ -7,6 +7,7 @@
   import Dialog from '../ui/Dialog.svelte';
   import Icon from '../ui/Icon.svelte';
   import SearchField from '../ui/SearchField.svelte';
+  import { filterChoices } from '../ui/filter.js';
   import type { Library, LibraryEntry } from '@gridkit/library';
 
   let { library, onopen, onclose }: {
@@ -32,8 +33,27 @@
   watchNotice(() => library.status === 'unreachable' ? library.error : listError, () => ({ action: { label: 'Try again', run: () => { if (library.status === 'unreachable') void library.connect(); else if (!listPending) listAttempt++; } } }));
   const crumbs = $derived(folder.split('/').filter(Boolean));
   const favoritePaths = $derived(new Set(favorites));
-  const term = $derived(query.trim().toLocaleLowerCase());
-  const matches = $derived(listed?.filter(entry => entry.title.toLocaleLowerCase().includes(term)) ?? []);
+  const matches = $derived(filterChoices(listed ?? [], query, entry => entry.title));
+
+  const pageSize = 50;
+  let requestedPage = $state(0);
+  let list: HTMLDivElement;
+  const pageCount = $derived(Math.ceil(matches.length / pageSize));
+  const page = $derived(Math.min(requestedPage, Math.max(0, pageCount - 1)));
+  const pageEntries = $derived(matches.slice(page * pageSize, (page + 1) * pageSize));
+
+  function filter(next: string) {
+    query = next;
+    requestedPage = 0;
+    if (list) list.scrollTop = 0;
+  }
+
+  async function changePage(next: number) {
+    requestedPage = next;
+    await tick();
+    list.scrollTop = 0;
+    list.querySelector<HTMLButtonElement>('.library__entry')?.focus({ preventScroll: true });
+  }
 
   // Favorite markers load independently; metadata never holds up browsing.
   $effect(() => {
@@ -69,7 +89,7 @@
     return () => loading.abort();
   });
 
-  function show(next: string) { folder = next; listAttempt = 0; query = ''; failed = ''; search?.focus(); }
+  function show(next: string) { folder = next; listAttempt = 0; filter(''); failed = ''; search?.focus(); }
   async function choose(entry: Pick<LibraryEntry, 'path' | 'folder'>) {
     if (opening) return;
     if (entry.folder) { show(entry.path); return; }
@@ -87,11 +107,23 @@
   }
 </script>
 
-<Dialog label="Library" closeLabel="Close library" compact busy={!!opening} {onclose}>
+{#snippet pages()}
+  <nav class="library__pages" aria-label="Case pages">
+    <span role="status">Page {page + 1} of {pageCount}</span>
+    <div class="c-toolbar__group">
+      <button type="button" class="c-icon-btn" aria-label="Previous page" title="Previous page"
+        disabled={!!opening || page === 0} onclick={() => changePage(page - 1)}><Icon name="previous" /></button>
+      <button type="button" class="c-icon-btn" aria-label="Next page" title="Next page"
+        disabled={!!opening || page + 1 === pageCount} onclick={() => changePage(page + 1)}><Icon name="next" /></button>
+    </div>
+  </nav>
+{/snippet}
+
+<Dialog label="Library" closeLabel="Close library" compact busy={!!opening} footer={pageCount > 1 ? pages : undefined} {onclose}>
   <div class="library">
     <span id={favoriteDescription} hidden>Favorite</span>
-      <SearchField label="Find a case" bind:this={search} bind:value={query} disabled={!!opening}
-        onkeydown={event => { if (event.key === 'Enter' && matches[0]) { event.preventDefault(); void choose(matches[0]); } }} />
+      <SearchField label="Find a case" bind:this={search} bind:value={() => query, filter} disabled={!!opening}
+        onkeydown={event => { if (event.key === 'Enter' && pageEntries[0]) { event.preventDefault(); void choose(pageEntries[0]); } }} />
       {#if folder}
         <nav class="library__trail" aria-label="Folder">
           <button type="button" disabled={!!opening} onclick={() => show('')}>Library</button>
@@ -102,12 +134,12 @@
           {/each}
         </nav>
       {/if}
-      <div class="library__content c-scroll-region">
+      <div class="library__content c-scroll-region" bind:this={list}>
         {#if !listed}
           <p class="library__state" role="status">{listPending ? 'Loading…' : ''}</p>
         {:else}
           <ul aria-label="Cases">
-            {#each matches as entry (entry.path)}
+            {#each pageEntries as entry (entry.path)}
               {@const favorite = !entry.folder && favoritePaths.has(entry.path)}
               <li>
                 <button type="button" class={['c-action library__entry', { favorite }]} aria-describedby={favorite ? favoriteDescription : undefined}
@@ -129,8 +161,12 @@
 <style>
   .library { display: flex; flex-direction: column; block-size: 28rem; min-block-size: 0; gap: var(--spacing-sm); padding: var(--spacing-md); }
   .library__content { flex: 1; }
-  .library__trail { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; color: var(--color-text-3); font: var(--type-caption); }
-  .library__trail button { min-height: var(--control-height); padding: 0 6px; color: var(--color-text-2); font: inherit; }
+  .library__pages { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-sm); inline-size: 100%;
+    font: var(--type-caption); font-variant-numeric: tabular-nums; color: var(--color-text-2); }
+  .library__trail { display: flex; flex-wrap: wrap; align-items: center; gap: var(--spacing-2xs); min-inline-size: 0; max-block-size: min(25dvh, 8rem);
+    overflow-y: auto; color: var(--color-text-3); font: var(--type-caption); }
+  .library__trail button { min-inline-size: 0; max-inline-size: 100%; min-height: var(--control-height); padding: 0 6px;
+    white-space: normal; overflow-wrap: anywhere; text-align: start; color: var(--color-text-2); font: inherit; }
   .library__trail button[aria-current] { color: var(--color-text-1); }
   ul { margin: 0; padding: 0; list-style: none; }
   .library__entry { padding-inline: var(--spacing-sm); }

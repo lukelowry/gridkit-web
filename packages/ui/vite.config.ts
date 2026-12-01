@@ -14,8 +14,18 @@ export default defineConfig(({ mode }) => ({
   base: './',
   plugins: [svelte(), documentPolicyPlugin],
   define: { 'import.meta.env.BUILD_ID': JSON.stringify(buildId) },
-  // Keep small worker scripts as files: data URLs are blocked by the browser's connection policy.
-  build: { assetsInlineLimit: 0, target: ['chrome107', 'edge107', 'firefox104', 'safari16'] },
+  build: {
+    // Load workspace styles at startup so opening a panel needs no additional stylesheet.
+    cssCodeSplit: false,
+    // Keep small worker scripts as files: data URLs are blocked by the browser's connection policy.
+    assetsInlineLimit: 0,
+    target: ['chrome107', 'edge107', 'firefox104', 'safari16'],
+    modulePreload: {
+      // import() fetches its own entry. A second request via modulepreload makes WebKit reuse a failed load on retry.
+      resolveDependencies: (entry, dependencies, { hostType }) =>
+        hostType === 'js' ? dependencies.filter(dependency => dependency !== entry) : dependencies,
+    },
+  },
   // Latkit locates its WASM and worker beside its modules. Dependency prebundling moves those URLs in development.
   optimizeDeps: { exclude: ['latkit'] },
   // The solver in the page starts the engine's worker from its own, which imports GridKit's module at run time.

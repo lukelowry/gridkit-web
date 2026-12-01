@@ -33,7 +33,7 @@
   const invalid = $derived(mappingInvalid || Object.values(invalidFields).some(Boolean));
   let mappingScope = $state<'view' | 'browser'>(untrack(() => caseOpen ? 'view' : 'browser'));
   let error = $state('');
-  watchNotice(() => error || preferences.issue);
+  watchNotice(() => error);
   const mappingPages = [
     { id: 'network-mappings', label: 'Network', icon: 'network' },
   ] as const;
@@ -48,9 +48,8 @@
       }
       if (preferencesChanged) preferences.apply(draft.serialize());
       if (mappingsChanged) onmappings(viewMappings);
-      if (!preferencesChanged || !preferences.issue) {
-        onpending(false); onclose();
-      }
+      onpending(false);
+      onclose();
     } catch (cause) { error = errorMessage(cause, 'Could not apply changes.'); }
   }
   const id = $props.id();

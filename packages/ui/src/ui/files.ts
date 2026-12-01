@@ -37,11 +37,21 @@ export async function save(name: FileName, content: string | Make): Promise<bool
   return true;
 }
 
+export function canCopyPng(): boolean {
+  return typeof globalThis.navigator?.clipboard?.write === 'function' &&
+    typeof ClipboardItem === 'function' &&
+    (typeof ClipboardItem.supports !== 'function' || ClipboardItem.supports(types.png));
+}
+
 /** Copies the PNG `make` makes to the clipboard, which takes it while it is still being made. Call it from the click that asks. */
-export function copy(make: Make): Promise<void> {
+export async function copy(make: Make): Promise<void> {
+  if (!canCopyPng()) throw new Error('Clipboard unavailable. Save the image instead.');
   const { output, file } = held(types.png);
-  make(output).catch((cause: unknown) => output.abort(cause).catch(() => {}));
-  return navigator.clipboard.write([new ClipboardItem({ [types.png]: file })]);
+  // A denied write may never consume its promised image.
+  void file.catch(() => {});
+  const written = navigator.clipboard.write([new ClipboardItem({ [types.png]: file })]);
+  void Promise.resolve().then(() => make(output)).catch(cause => output.abort(cause).catch(() => {}));
+  return written;
 }
 
 /** Where a save writes: the file the user chooses, else a download once the file is whole; `null` once they cancel. */

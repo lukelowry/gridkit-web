@@ -33,7 +33,7 @@ function commandsOf(workspace: Workspace, ref: ElementRef, from: ElementViewName
   return [
     [{ label: 'Properties', icon: 'settings', keys: shortcutHint('open'), run: () => workspace.openElement(ref) }],
     faultable(row) ? simulationCommands(workspace, ref, 'fault_on') : switchable(row) ? simulationCommands(workspace, ref, 'out_of_service') : [],
-    elementViews.filter(other => other !== from && draws[other]).map(other => ({ label: `Show in ${viewLabels[other]}`, icon: other, run: () => { workspace.choose(ref); workspace.changeView(other); } })),
+    elementViews.filter(other => other !== from && draws[other]).map(other => ({ label: `Show in ${viewLabels[other]}`, icon: other, run: () => workspace.showInView(other, ref) })),
   ];
 }
 

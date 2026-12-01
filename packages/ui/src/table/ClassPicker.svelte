@@ -5,6 +5,7 @@
   import Popover from '../ui/Popover.svelte';
   import PickerPanel from '../ui/PickerPanel.svelte';
   import ChoiceRow from '../ui/ChoiceRow.svelte';
+  import { filterChoices } from '../ui/filter.js';
 
   let { entries, value = $bindable(''), label = 'Class', allLabel = 'Class' }: {
     entries: readonly Entry[]; value?: string; label?: string; allLabel?: string;
@@ -12,7 +13,7 @@
   let query = $state('');
   const choices = $derived(classesOf(entries));
   const selected = $derived(choices.find(choice => choice.key === value));
-  const shown = $derived(choices.filter(choice => choice.display.toLowerCase().includes(query.trim().toLowerCase())));
+  const shown = $derived(filterChoices(choices, query, choice => choice.display));
 </script>
 
 <Popover {label} onopen={() => { query = ''; }}>

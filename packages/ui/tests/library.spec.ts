@@ -9,6 +9,35 @@ test.beforeEach(async ({ page }) => {
   await page.route('**/api/library/library.json', route => route.fulfill({ status: 404 }));
 });
 
+test('long folders keep large lists bounded, searchable and keyboard-accessible', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  const folder = 'TransmissionStudy'.repeat(5);
+  const files = Array.from({ length: 2500 }, (_, i) => ({
+    name: `Case${String(i).padStart(4, '0')}.case.json`, size: 1, is_dir: false,
+  }));
+  await page.route('**/api/library/', r => r.fulfill({ json: [{ name: folder + '/', size: 0, is_dir: true }] }));
+  await page.route('**/api/library/' + folder + '/', r => r.fulfill({ json: files }));
+  await page.goto('/');
+  await page.getByRole('button', { name: /Open from library/ }).click();
+  const dialog = page.getByRole('dialog', { name: 'Library' });
+  await dialog.getByRole('button', { name: folder, exact: true }).click();
+  const rows = dialog.locator('.library__entry');
+  await expect(rows).toHaveCount(50);
+  expect(await dialog.locator('.dialog-body').evaluate(e => e.scrollWidth <= e.clientWidth)).toBe(true);
+  const pager = dialog.locator('footer').getByRole('navigation', { name: 'Case pages' });
+  const controls = await pager.getByRole('button').evaluateAll(buttons => buttons.map(button => button.getBoundingClientRect().top));
+  expect(controls).toHaveLength(2);
+  expect(controls[0]).toBe(controls[1]);
+  await pager.getByRole('button', { name: 'Next page' }).press('Enter');
+  await expect(rows.first()).toBeFocused();
+  await expect(rows.first()).toHaveText('Case0050');
+  const search = dialog.getByRole('searchbox');
+  await search.fill('Case2499');
+  await expect(rows).toHaveText(['Case2499']);
+  await search.fill('');
+  await expect(rows.first()).toHaveText('Case0000');
+});
+
 test('a folder listing retries in place while preserving its search and keyboard focus', async ({ page }) => {
   let attempts = 0;
   await page.route('**/api/library/', route => route.fulfill({ json: [{ name: 'Nested/', is_dir: true, size: 0 }] }));

@@ -2,6 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <meta name="color-scheme" content="light dark" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>GridKit</title>
     <link rel="icon" type="image/svg+xml" href="/src/assets/leaf.svg" />
@@ -9,7 +10,7 @@
   <body>
     <section id="startup" aria-labelledby="startup-title">
       <h1 id="startup-title">GridKit</h1>
-      <p>Opening the workspace…</p>
+      <p id="startup-status" role="status">Opening the workspace…</p>
       <details>
         <summary>Workspace hasn’t opened?</summary>
         <p>Check that JavaScript is enabled for this site. <a href="">Reload this page</a>.</p>
@@ -18,6 +19,6 @@
       </details>
     </section>
     <div id="app"></div>
-    <script type="module" src="/src/main.ts"></script>
+    <script type="module" src="/src/bootstrap.ts"></script>
   </body>
 </html>

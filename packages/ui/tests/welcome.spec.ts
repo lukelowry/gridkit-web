@@ -1,6 +1,30 @@
 import { test, expect } from '@playwright/test';
 import fixture from '../../library/test/small.case.json' with { type: 'json' };
 
+test('unsupported overlay controls leave an actionable startup status', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.addInitScript(() => Object.defineProperty(HTMLElement.prototype, 'hidePopover', { value: undefined }));
+  await page.goto('/');
+  await expect(page.locator('#startup-status')).toContainText('Update your browser');
+  await expect(page.getByRole('button', { name: 'Open file…' })).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test.describe('startup before JavaScript', () => {
+  test.use({ javaScriptEnabled: false, colorScheme: 'dark' });
+  test('uses the system canvas color', async ({ page }) => {
+    await page.goto('/');
+    const colors = await page.locator('#startup').evaluate(element => {
+      const probe = document.createElement('span');
+      probe.style.color = 'Canvas';
+      element.append(probe);
+      return [getComputedStyle(element).backgroundColor, getComputedStyle(probe).color];
+    });
+    expect(colors[0]).toBe(colors[1]);
+  });
+});
+
 test('Library is primary, Open file stays available, and returning home restores focus', async ({ page }) => {
   await page.route('**/api/library/', route => route.fulfill({ json: [{ name: 'example.case.json', size: 1426, is_dir: false }] }));
   await page.route('**/api/library/example.case.json', route => route.fulfill({ json: fixture }));
@@ -35,7 +59,7 @@ test('opens local files when storage and site settings are unavailable', async (
   await page.getByRole('button', { name: 'Close case information', exact: true }).click();
 });
 
-test('welcome defers graphics, results workers and optional panels until needed', async ({ page }) => {
+test('welcome loads shared styles and defers graphics, results workers and optional panels', async ({ page }) => {
   const requests: string[] = [];
   page.on('request', request => requests.push(new URL(request.url()).pathname));
   await page.route('**/config.json', route => route.fulfill({ json: {} }));
@@ -44,10 +68,14 @@ test('welcome defers graphics, results workers and optional panels until needed'
   await page.waitForFunction(() => performance.getEntriesByName('gridkit:services').length > 0);
   await expect(page.getByRole('region', { name: 'Welcome', exact: true })).toBeVisible();
   expect(requests.filter(path => /\.wasm$|\.bin$|results\.worker|PreferencesDialog-|ExportDialog-|SolverSettings-|ResultsDock-|NetworkView-/.test(path))).toEqual([]);
+  const stylesAtStartup = requests.filter(path => path.endsWith('.css'));
+  expect(stylesAtStartup).toHaveLength(1);
+  await page.route(url => url.pathname.endsWith('.css'), route => route.abort('failed'));
   await page.getByLabel('Open case file', { exact: true }).setInputFiles({ name: 'example.case.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(fixture)) });
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
   await expect(page.getByLabel('Duration', { exact: true })).toBeVisible();
-  expect(requests.some(path => /SolverSettings-/.test(path))).toBe(true);
+  expect(requests.filter(path => path.endsWith('.css'))).toEqual(stylesAtStartup);
+  expect(requests.some(path => /\/SolverSettings-[\w-]+\.js$/.test(path))).toBe(true);
 });
 
 test('a page whose files were replaced since it opened says so, and offers the page that has them', async ({ page }) => {

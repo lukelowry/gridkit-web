@@ -55,6 +55,11 @@ const searchable = (row: Entry) => {
   return text;
 };
 
+export function tableQuery(query: string) {
+  const words = query.trim().toLocaleLowerCase().split(/\s+/);
+  return (row: Entry) => words.every(word => searchable(row).includes(word));
+}
+
 /** The rows a table shows: searched, sorted, and located on demand, so a new version of the entries costs nothing until read. */
 export function tableSource(entries: readonly Entry[], shown: readonly TableColumn[] = columns): TableSource {
   const cell = (row: Entry, key: string): unknown => key === 'name' ? row.name : key === 'class' ? row.class : key === 'id' ? row.label : row.fields[key];
@@ -67,8 +72,7 @@ export function tableSource(entries: readonly Entry[], shown: readonly TableColu
     const normalized = query.trim().toLocaleLowerCase().replace(/\s+/g, ' ');
     const key = JSON.stringify([normalized, sort]);
     if (key !== previous) {
-      const words = normalized.split(' ');
-      rows = normalized ? entries.filter(row => words.every(word => searchable(row).includes(word))) : entries;
+      rows = normalized ? entries.filter(tableQuery(normalized)) : entries;
       if (sort) {
         const field = sort.column === null ? 'id' : shown[sort.column]?.key ?? 'id';
         rows = [...rows].sort((a, b) => {

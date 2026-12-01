@@ -14,7 +14,9 @@ export class Dialogs {
   /** Dialogs holding edits not yet applied. */
   readonly pending = new SvelteSet<Shown>();
   showing = (kind: Shown['kind']) => this.shown.some(dialog => dialog.kind === kind);
-  open(dialog: Shown) { this.shown = [...this.shown, dialog]; }
+  open(dialog: Shown) {
+    if (!this.showing(dialog.kind)) this.shown = [...this.shown, dialog];
+  }
   close = (...kinds: Shown['kind'][]) => {
     for (const dialog of this.shown) if (kinds.includes(dialog.kind)) this.pending.delete(dialog);
     this.shown = this.shown.filter(dialog => !kinds.includes(dialog.kind));

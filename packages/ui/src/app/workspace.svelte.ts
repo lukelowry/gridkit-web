@@ -1,6 +1,7 @@
 import { tick } from 'svelte';
 import { caseReadiness, serializeCase, targetOf, type ElementRecord, type ElementRef, type SavedViews } from '@gridkit/library';
-import { entriesOf, entryOf, sameReference } from '../domain/entries.js';
+import { tableQuery } from '../table/rows.js';
+import { entriesOf, entryOf, sameReference, type Entry } from '../domain/entries.js';
 import { representation } from '../domain/views.js';
 import { errorMessage } from '../ui/errors.js';
 import { fileName, save } from '../ui/files.js';
@@ -27,6 +28,7 @@ export interface WorkspaceOptions {
   defaultMappings(): SavedViews;
   /** Moves focus into the Table. */
   focusTable(): void;
+  revealTable(entry: Entry): void;
   /** Opens the Solver view at its form, without starting text entry. */
   focusSolver(): void;
   /** Moves focus to the page shown with no case open. */
@@ -107,6 +109,17 @@ export class Workspace {
   openElement = (ref: ElementRef) => {
     this.choose(ref);
     this.open({ kind: 'element', ref });
+  };
+  showInView = (next: ElementViewName, ref: ElementRef) => {
+    const entry = this.lookup(ref);
+    if (!entry) return;
+    if (next === 'table') {
+      if (this.query && !tableQuery(this.query)(entry)) this.query = '';
+      this.#options.revealTable(entry);
+    }
+    this.choose(ref);
+    this.changeView(next);
+    void this.focusView();
   };
   changeView = (next: ViewName) => {
     this.view = next;

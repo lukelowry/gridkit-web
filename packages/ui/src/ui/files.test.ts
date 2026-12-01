@@ -65,3 +65,16 @@ it('gives the clipboard a PNG while it is still being made, and its failure if m
   await copy(async () => { throw failure; });
   await expect(items[1]!['image/png']).rejects.toBe(failure);
 });
+
+it('rejects unsupported and throwing clipboard writes before drawing', async () => {
+  const make = vi.fn(async () => {});
+  vi.stubGlobal('navigator', {});
+  await expect(copy(make)).rejects.toThrow('Save the image');
+
+  vi.stubGlobal('ClipboardItem', class {});
+  vi.stubGlobal('navigator', { clipboard: {
+    write() { throw new DOMException('Denied', 'NotAllowedError'); },
+  } });
+  await expect(copy(make)).rejects.toThrow('Denied');
+  expect(make).not.toHaveBeenCalled();
+});

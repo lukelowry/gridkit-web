@@ -17,7 +17,7 @@
   import Menu from '../ui/Menu.svelte';
   import type { MenuItem } from '../ui/menu.js';
   import Toasts from '../ui/Toasts.svelte';
-  import { clearNotice, notify, toasts } from '../ui/toasts.svelte.js';
+  import { clearNotice, notify, toasts, watchNotice } from '../ui/toasts.svelte.js';
   import Welcome from './Welcome.svelte';
   import AppShell from '../ui/AppShell.svelte';
   import leaf from '../assets/leaf.svg';
@@ -50,7 +50,16 @@
   const resultsId = $props.id();
   let colorScale = $state.raw<ColorScale | null>(null);
   const preferences = createPreferences();
-  const workspace = new Workspace({ get simulation() { return simulation; }, defaultMappings: () => preferences.mappings, focusTable: () => table?.focus(), focusSolver: () => solver?.focus(), focusWelcome: () => welcome?.focus(), solverInvalid: () => solver?.controls().invalid ?? false });
+  watchNotice(() => preferences.issue);
+  const workspace = new Workspace({
+    get simulation() { return simulation; },
+    defaultMappings: () => preferences.mappings,
+    focusTable: () => table?.focus(),
+    revealTable: entry => table?.reveal(entry),
+    focusSolver: () => solver?.focus(),
+    focusWelcome: () => welcome?.focus(),
+    solverInvalid: () => solver?.controls().invalid ?? false,
+  });
   const { caseSession, dialogs: stack, open, openPreferences, openExport, lookup, runStudy, choose, chooseOnCanvas, openElement, changeView,
     closeCase, openFile, download, downloadCaseFile } = workspace;
   const { showing, close, pending } = stack;
@@ -229,7 +238,7 @@
 {#each dialogs as dialog (dialog)}
   {@const onpending = (value: boolean) => { if (value) pending.add(dialog); else pending.delete(dialog); }}
   {#if dialog.kind === 'preferences'}
-    <Lazy load={() => import('./PreferencesDialog.svelte')}>
+    <Lazy load={() => import('./PreferencesDialog.svelte')} dialog={{ label: 'Settings', onclose: () => close('preferences') }}>
       {#snippet children({ default: PreferencesDialog })}<PreferencesDialog {preferences} {caseOpen} document={current.document} {geographic}
       mappings={caseSession.mappings} onmappings={value => caseSession.updateMappings(value)}
       initialPage={dialog.page} simulation={!!run?.data} measure={run?.networkMeasure} band={run?.band}
@@ -240,7 +249,7 @@
   {:else if dialog.kind === 'element'}
     <ElementDialog document={current.document} ref={dialog.ref} onclose={() => close('element')} />
   {:else if dialog.kind === 'export'}
-    <Lazy load={() => import('../rendering/ExportDialog.svelte')}>
+    <Lazy load={() => import('../rendering/ExportDialog.svelte')} dialog={{ label: 'Export', onclose: () => close('export') }}>
       {#snippet children({ default: ExportDialog })}<ExportDialog request={dialog.request} name={dialog.name} {preferences} onclose={() => close('export')} />{/snippet}
     </Lazy>
   {:else if dialog.kind === 'library'}

@@ -36,6 +36,7 @@ export const glyphs = {
   folder: ['M2 3.5h4l1.5 2H14v7.5H2z'],
   chevron: ['m5 6.5 3 3 3-3'],
   up: ['m5 9.5 3-3 3 3'],
+  previous: ['m9.5 5-3 3 3 3'],
   next: ['m6.5 5 3 3-3 3'],
   sort: ['M4 2.5v11M1.5 11 4 13.5 6.5 11M9 4h5M9 8h3M9 12h1'],
   bus: ['M3 4h10v8H3z'],
