@@ -8,7 +8,8 @@ export type ResultsCommand =
   | { kind: 'follow'; feed: number; request: NetworkFeed }
   | { kind: 'next'; feed: number }
   | { kind: 'stop'; feed: number }
-  | { kind: 'tile'; set: TileSet; path: string };
+  | { kind: 'tile'; source: number; path: string; set?: TileSet }
+  | { kind: 'release'; source: number };
 /** Each command, and the last word: the worker lets the run's port go, and ends. */
 export type ResultsMessage = (ResultsCommand & { id: number }) | { kind: 'close' };
 export interface ResultsReply {
@@ -29,7 +30,9 @@ export class Feed {
 }
 
 /** A tile set as the plot reads it: its tiles, and how many rows the run had recorded when they last caught up with it. */
-interface TileState { readonly tiles: Tiles; rows: number }
+interface TileState { readonly id: number; readonly tiles: Tiles; rows: number }
+/** Keep the active plot and a few recent selections available for switching back. */
+const recentTileSets = 4;
 
 /** What a run says when its results cannot be read, as when the files this page was built with are gone since it opened. */
 const unreadable = "This run's results could not be read. Download the case, then reload the page.";
@@ -42,10 +45,11 @@ export class RunResults {
   #worker: Worker;
   #id = 0;
   #feeds = 0;
+  #nextSource = 0;
   #pending = new Map<number, { resolve(value: unknown): void; reject(error: Error): void }>();
   #closed: Error | undefined;
   #opened: Promise<unknown>;
-  /** Each tile set asked for, by its measure: shown again, it draws what it fetched. */
+  /** Tile sets in order of use, oldest first. */
   #tiles = new Map<string, TileState>();
   /** The set asked for last, which the plot draws. */
   #shown: TileState | undefined;
@@ -109,14 +113,28 @@ export class RunResults {
   tiles(set: TileSet): Tiles {
     const key = JSON.stringify(set);
     let state = this.#tiles.get(key);
-    if (!state) {
-      // Each file once the run's port is open; tiles not drawn yet read the run as it is when they are.
+    if (state) {
+      this.#tiles.delete(key);
+    } else {
+      if (this.#tiles.size === recentTileSets) {
+        const [oldest, expired] = this.#tiles.entries().next().value!;
+        this.#tiles.delete(oldest);
+        void this.#request({ kind: 'release', source: expired.id }).catch(() => {});
+      }
+      const id = this.#nextSource++;
+      let description: TileSet | undefined = set;
       const fetch = async (url: string) => {
         await this.#opened;
-        return this.#request<Uint8Array>({ kind: 'tile', set, path: url.slice(url.indexOf('/') + 1) });
+        if (this.#tiles.get(key)?.id !== id) throw new DOMException('Plot replaced.', 'AbortError');
+        // Messages arrive in order. Only the first file carries the column list.
+        const file = this.#request<Uint8Array>({ kind: 'tile', source: id, path: url.slice(url.indexOf('/') + 1),
+          ...description && { set: description } });
+        description = undefined;
+        return file;
       };
-      this.#tiles.set(key, state = { tiles: new Tiles(plotDataset, `plot:${this.#tiles.size}/frames.json`, { fetch }), rows: this.#rows });
+      state = { id, tiles: new Tiles(plotDataset, `plot:${id}/frames.json`, { fetch }), rows: this.#rows };
     }
+    this.#tiles.set(key, state);
     this.#shown = state;
     this.#catchUp();
     return state.tiles;

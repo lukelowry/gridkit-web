@@ -66,14 +66,13 @@
   const openMenu = (ref: Parameters<typeof menuAt>[1], at: { x: number; y: number }, from: ElementViewName, local?: MenuItem[]) => menuAt(workspace, ref, at, from, local);
   const run = $derived(simulation.run);
   $effect(() => { if (run) untrack(() => { resultsCollapsed = false; }); });
-  const current = $derived(workspace.current);
+  const current = $derived(caseSession.document);
   const dialogs = $derived(stack.shown);
   const menu = $derived(workspace.menu);
   const view = $derived(workspace.view);
   const selected = $derived(workspace.selected);
   const hovered = $derived(workspace.hovered);
   const notice = $derived(workspace.notice);
-  const session = $derived(workspace.session);
   const entries = $derived(workspace.entries);
   const issues = $derived(workspace.issues);
   const geographic = $derived(workspace.geographic);
@@ -156,7 +155,7 @@
       <div class="header-table">
         {#if table}<TableActions {table} />{/if}
         <div class="header-search">
-          {#key session}<Search bind:query={workspace.query} matchCount={tableMatches} onnavigate={() => table?.focus()} />{/key}
+          {#key current}<Search bind:query={workspace.query} matchCount={tableMatches} onnavigate={() => table?.focus()} />{/key}
         </div>
       </div>
     {:else if view === 'solver' && solver}
@@ -182,13 +181,13 @@
         <Welcome bind:this={welcome} {busy} library={library.status} onopen={() => picker.click()}
           onlibrary={() => open({ kind: 'library' })} />
       {:else}
-        {#key session}
+        {#key current}
           <div class="view-pane" hidden={view !== 'network'}>
             <!-- Rendering that fails stays in its views: the Table, dialogs, and files keep working. -->
             <svelte:boundary>
               <Lazy load={() => import('../rendering/NetworkView.svelte')}>
-                {#snippet children({ default: NetworkView })}<NetworkView bind:this={networkView} bind:exportable document={current.document} mappings={caseSession.mappings} {geographic} active={view === 'network'} {selected} {hovered} onhover={ref => workspace.hover('network', ref)} {preferences}
-                run={run?.caseVersion === current.caseVersion ? run : null} {dock} onscale={next => { colorScale = next; }}
+                {#snippet children({ default: NetworkView })}<NetworkView bind:this={networkView} bind:exportable document={current} mappings={caseSession.mappings} {geographic} active={view === 'network'} {selected} {hovered} onhover={ref => workspace.hover('network', ref)} {preferences}
+                run={run?.document === current ? run : null} {dock} onscale={next => { colorScale = next; }}
                 onselect={chooseOnCanvas} onopen={openElement} onmenu={(ref, at, local) => openMenu(ref, at, 'network', local)}
                 onexport={openExport} />{/snippet}
               </Lazy>
@@ -198,12 +197,12 @@
             </svelte:boundary>
           </div>
           <div class="view-pane content-pane" hidden={view !== 'table'}>
-            <TableView bind:this={table} {entries} active={view === 'table'} fields={target => current.document.fields(target)} selected={lookup(selected) ?? null} {preferences} query={workspace.query} onresults={total => { tableMatches = total; }} onselect={choose} onopen={openElement}
+            <TableView bind:this={table} {entries} active={view === 'table'} fields={target => current.fields(target)} selected={lookup(selected) ?? null} {preferences} query={workspace.query} onresults={total => { tableMatches = total; }} onselect={choose} onopen={openElement}
               onmenu={(entry, at) => openMenu(entry, at, 'table')} />
           </div>
           <div class="view-pane content-pane" hidden={view !== 'solver'}>
             {#if workspace.solverVisited}
-            <SolverView bind:this={solver} document={current.document} bind:study={() => caseSession.study, next => caseSession.updateStudy(next)}
+            <SolverView bind:this={solver} document={current} bind:study={() => caseSession.study, next => caseSession.updateStudy(next)}
               canRun={simulation.available && !simulation.busy} busy={simulation.busy}
               unavailableReason={simulation.solver.error || (simulation.solver.status === 'connecting' ? 'Connecting to solver…' : '')}
               connectionError={simulation.solver.error}
@@ -239,7 +238,7 @@
   {@const onpending = (value: boolean) => { if (value) pending.add(dialog); else pending.delete(dialog); }}
   {#if dialog.kind === 'preferences'}
     <Lazy load={() => import('./PreferencesDialog.svelte')} dialog={{ label: 'Settings', onclose: () => close('preferences') }}>
-      {#snippet children({ default: PreferencesDialog })}<PreferencesDialog {preferences} {caseOpen} document={current.document} {geographic}
+      {#snippet children({ default: PreferencesDialog })}<PreferencesDialog {preferences} {caseOpen} document={current} {geographic}
       mappings={caseSession.mappings} onmappings={value => caseSession.updateMappings(value)}
       initialPage={dialog.page} simulation={!!run?.data} measure={run?.networkMeasure} band={run?.band}
       engine={simulation.solver.value?.engine ?? {}} {onpending} onclose={() => close('preferences')} />{/snippet}
@@ -247,7 +246,7 @@
   {:else if dialog.kind === 'case' && caseOpen}
     <CaseDetails value={current.info} disabled={busy} onclose={() => close('case')} ondownload={download} />
   {:else if dialog.kind === 'element'}
-    <ElementDialog document={current.document} ref={dialog.ref} onclose={() => close('element')} />
+    <ElementDialog document={current} ref={dialog.ref} onclose={() => close('element')} />
   {:else if dialog.kind === 'export'}
     <Lazy load={() => import('../rendering/ExportDialog.svelte')} dialog={{ label: 'Export', onclose: () => close('export') }}>
       {#snippet children({ default: ExportDialog })}<ExportDialog request={dialog.request} name={dialog.name} {preferences} onclose={() => close('export')} />{/snippet}

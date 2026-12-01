@@ -89,11 +89,17 @@ it('follows feeds side by side: a late page of an aborted one is ignored, and st
   results.close();
 });
 
-it('keeps one Tiles per set, each at an address of its own', () => {
-  const { results } = facade(), shown = results.tiles(set);
-  expect(results.tiles(set)).toBe(shown);
+it('reuses recent plots and releases the least recently shown set without reusing its address', () => {
+  const { results, stub } = facade(), shown = results.tiles(set);
   expect(shown.name).toBe(plotDataset);
-  expect(results.tiles({ ...set, basis: 'change' }).url).not.toBe(shown.url);
+  const change: TileSet = { ...set, basis: 'change' };
+  const oldest = results.tiles(change);
+  expect(oldest.url).not.toBe(shown.url);
+  for (const reference of [1, 2]) results.tiles({ ...change, reference });
+  expect(results.tiles(set)).toBe(shown);
+  results.tiles({ ...change, reference: 3 });
+  expect(stub.messages).toContainEqual(expect.objectContaining({ kind: 'release', source: 1 }));
+  expect(results.tiles(change).url).not.toBe(oldest.url);
   results.close();
 });
 
@@ -218,15 +224,17 @@ async function hosting(reader: ResultReader, width = 2) {
   await host.handle({ kind: 'open', port: port1, width });
   return host;
 }
-const file = async (host: ResultHost, shown: TileSet, path: string) => await host.handle({ kind: 'tile', set: shown, path }) as Uint8Array;
+const file = async (host: ResultHost, path: string, set?: TileSet) =>
+  await host.handle({ kind: 'tile', source: 0, path, ...set && { set } }) as Uint8Array;
 /** The plot's dataset as latkit draws `shown` from `paths`, over its base. */
-async function drawn(host: ResultHost, shown: TileSet, paths: string[]) {
+async function drawn(host: ResultHost, shown: TileSet | undefined, paths: string[]) {
   const data = new Data(plotDataset);
-  for (const path of ['base.latk', ...paths]) data.apply(await file(host, shown, path));
+  data.apply(await file(host, 'base.latk', shown));
+  for (const path of paths) data.apply(await file(host, path));
   return data;
 }
 /** The least and greatest the plot draws of `shown`'s first coarse span. */
-async function extent(host: ResultHost, shown: TileSet) {
+async function extent(host: ResultHost, shown?: TileSet) {
   const data = await drawn(host, shown, ['1/0.latk']);
   try {
     const { least, greatest } = data.envelope({ table: 'Trace', field: 'value', range: [0, 7], spans: 1 });
@@ -238,7 +246,7 @@ it('describes a set\'s time tiles: each level the run holds a whole entry of, in
   const reader = readerOf({ rows: async query => ({ rows: 600, state: 'running', range: [0, 5.99], samples: samples(0, [0], [1], [...query.columns]) }) });
   const manifest = async (width: number) => {
     const host = await hosting(reader, width);
-    try { return JSON.parse(new TextDecoder().decode(await file(host, set, 'frames.json'))); } finally { host.close(); }
+    try { return JSON.parse(new TextDecoder().decode(await file(host, 'frames.json', set))); } finally { host.close(); }
   };
   expect(await manifest(1)).toEqual({ data: 'base.latk', chunk: 131072, url: '{level}/{index}.latk', frames: [{ table: 'Trace', field: 'value', levels: 3, frames: [0, 600] }] });
   // A plot of one series reads few rows of a wide run a span: the solver reads them whole.
@@ -280,14 +288,17 @@ it('measures a trace from its reference in full precision, reading the reference
   expect(await extent(host, set)).toEqual([Math.fround(pressure - 5), Math.fround(pressure + 0.25)]);
   const change: TileSet = { ...set, basis: 'change', reference: 1.5 };
   expect(await extent(host, change)).toEqual([-5, 0.25]);
-  expect(await extent(host, change)).toEqual([-5, 0.25]);
+  expect(await extent(host)).toEqual([-5, 0.25]);
   expect(references).toEqual([expect.objectContaining({ columns: ['v'], at: 1.5, count: 1 })]);
+  await host.handle({ kind: 'release', source: 0 });
+  await expect(file(host, 'base.latk')).rejects.toMatchObject({ name: 'AbortError' });
   host.close();
 });
 
-it('keeps a span\'s order in percent, from a negative reference too', async () => {
-  const host = await hosting(readerOf({ rows: async () => ({ ...revision, samples: samples(0, [0], [-2]) }),
-    entries: async () => ({ ...revision, block: envelope(['v'], [0], [7], [-3], [-1]) }) }));
-  expect(await extent(host, { ...set, basis: 'percent', reference: null })).toEqual([-50, 50]);
+it('applies each column\'s percent reference in order, including negative references', async () => {
+  const columns = ['v', 'w'];
+  const host = await hosting(readerOf({ rows: async () => ({ ...revision, samples: samples(0, [0], [-2, 100], columns) }),
+    entries: async () => ({ ...revision, block: envelope(columns, [0], [7], [-3, 95], [-1, 120]) }) }));
+  expect(await extent(host, { ...set, columns, basis: 'percent' })).toEqual([-50, -5, 50, 20]);
   host.close();
 });

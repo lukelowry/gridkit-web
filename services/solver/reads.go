@@ -82,14 +82,13 @@ func (s *Service) rows(w http.ResponseWriter, r *http.Request) error {
 	view := store.extent.Load()
 	header := PlanesHeader{Rows: view.rows, State: state, Range: view.timeRange(), First: query.From}
 	if query.At != nil {
-		if header.First, header.Count, err = store.around(view, view.rows, *query.At, capacity); err != nil {
+		if header.First, err = store.rowAt(view, *query.At); err != nil {
 			return err
 		}
-	} else if view.rows > query.From {
-		header.Count = min(capacity, (view.rows-query.From+query.Every-1)/query.Every)
 	}
 	var values []float64
-	if header.Count > 0 {
+	if header.First < view.rows {
+		header.Count = min(capacity, 1+(view.rows-1-header.First)/query.Every)
 		if values, err = store.sampled(view, header.First, header.Count, query.Every, columns); err != nil {
 			return err
 		}

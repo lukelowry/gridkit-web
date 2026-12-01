@@ -174,31 +174,15 @@ export class Store {
     return out;
   }
 
-  /** The first of `count` rows whose time passes the test, or `count`. */
-  #search(count: number, passes: (t: number) => boolean) {
+  /** Last row at or before the time, clamped to the start of this revision. */
+  rowAt(count: number, at: number) {
     let low = 0, high = count;
     while (low < high) {
-      const middle = (low + high) >>> 1;
+      const middle = Math.floor((low + high) / 2);
       this.#read(0, this.#time, middle * (this.#width + 1) * 8);
-      if (passes(this.#time[0]!)) high = middle; else low = middle + 1;
+      if (this.#time[0]! > at) high = middle; else low = middle + 1;
     }
-    return low;
-  }
-
-  /** The half-open rows around a time range, with one row beyond each end. */
-  interval(view: Extent, period: TimeRange | null): [number, number] {
-    if (!view.rows) return [0, 0];
-    if (!period) return [0, view.rows];
-    if (period[1] < view.start || period[0] > view.end) return [0, 0];
-    const left = this.#search(view.rows, t => t >= period[0]), right = this.#search(view.rows, t => t > period[1]);
-    return [Math.max(0, left - 1), Math.min(view.rows, right + 1)];
-  }
-
-  /** The last row at or before `at`, of `count`, and how many of up to `capacity` rows follow from it. */
-  around(count: number, at: number, capacity: number): [number, number] {
-    if (!count) return [0, 0];
-    const first = Math.max(0, Math.min(count - 1, this.#search(count, t => t > at) - 1));
-    return [first, Math.min(count, first + capacity) - first];
+    return Math.max(0, low - 1);
   }
 
   /** The recording as GridKit writes it, in chunks: it is kept once, as numbers. */

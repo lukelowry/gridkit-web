@@ -10,7 +10,7 @@ it('preserves native export formatting after a file opens', async () => {
   await session.open(new File([JSON.stringify({ ...fixture, devices: [
     { class: 'LoadZ', id: 'load', ports: { bus: 1 }, params: { R: 1, X: 0 } },
   ] })], 'example.case.json'));
-  expect(serializeCase(session.current.snapshot().value)).toContain('"R": 1.0');
+  expect(serializeCase(session.document.export())).toContain('"R": 1.0');
 });
 
 it('keeps the previous case and study when a replacement is invalid or cancellation fails', async () => {
@@ -18,12 +18,12 @@ it('keeps the previous case and study when a replacement is invalid or cancellat
   const session = new CaseSession({ stopRun, confirmReplace });
   await session.open(file());
   session.updateStudy({ ...session.study, tmax: 15 });
-  const current = session.current, study = session.study;
+  const current = session.document, study = session.study;
   await expect(session.open(new File(['{'], 'invalid.json'))).rejects.toThrow();
   expect(confirmReplace).toHaveBeenCalledTimes(1);
   stopRun.mockRejectedValueOnce(new Error('Cancellation failed'));
   await expect(session.open(file())).rejects.toThrow('Cancellation failed');
-  expect(session.current).toBe(current);
+  expect(session.document).toBe(current);
   expect(session.study).toBe(study);
   expect(session.busy).toBe(false);
 });
@@ -32,7 +32,7 @@ it('keeps current solver values separate from the opened case', async () => {
   const session = new CaseSession({ stopRun: async () => {}, confirmReplace: () => true });
   await session.open(file());
   session.updateStudy({ ...session.study, tmax: 15 });
-  expect(session.current.info.header.case_name).toBe(fixture.header.case_name);
+  expect(session.document.info.header.case_name).toBe(fixture.header.case_name);
   expect(session.study.tmax).toBe(15);
   session.updateStudy({ ...session.study, tmax: 20 });
 });
@@ -41,14 +41,14 @@ it('keeps the active case on declined replacement and clears all state on close'
   const confirmReplace = vi.fn(() => true), session = new CaseSession({ stopRun: async () => {}, confirmReplace });
   await session.open(file());
   session.updateStudy({ ...session.study, tmax: 15 });
-  const current = session.current;
+  const current = session.document;
   confirmReplace.mockReturnValueOnce(false);
   expect(await session.open(file())).toBe(false);
-  expect(session.current).toBe(current);
+  expect(session.document).toBe(current);
   expect(session.study.tmax).toBe(15);
   expect(await session.close()).toBe(true);
   expect(session.opened).toBe(false);
-  expect(session.current.document.size).toBe(0);
+  expect(session.document.size).toBe(0);
 });
 
 it('starts runs from a state file as it was given, named for this use of it, until the case is replaced or closed', async () => {
@@ -77,17 +77,19 @@ it('keeps view mappings separate from case data, downloads and run identity', as
   const original = { network: { marks: [{ id: 'buses', target: { collection: 'buses' }, kind: 'vertices', options: { radius: 4 } }] } };
   const session = new CaseSession({ stopRun: async () => {}, confirmReplace: () => true });
   await session.open(new File([JSON.stringify({ ...fixture, $ui: { views: original } })], 'mapped.case.json'));
-  const before = session.current.snapshot().value, version = session.current.caseVersion;
+  const before = session.document.export(), document = session.document;
   expect(session.mappings).toEqual(original);
   const changed = structuredClone(original);
   changed.network.marks[0]!.options.radius = 9;
   session.updateMappings(changed);
   changed.network.marks[0]!.options.radius = 20;
   expect(session.mappings).toMatchObject({ network: { marks: [{ options: { radius: 9 } }] } });
-  expect(session.current.document.views).toEqual(original);
-  expect(session.current.snapshot().value).toEqual(before);
-  expect(session.current.caseVersion).toBe(version);
+  expect(session.document.views).toEqual(original);
+  expect(session.document.export()).toEqual(before);
+  expect(session.document).toBe(document);
   await session.open(file());
+  expect(session.document).not.toBe(document);
+  expect(document.export()).toEqual(before);
   expect(session.mappings).toEqual({});
   session.updateMappings(original);
   await session.close();

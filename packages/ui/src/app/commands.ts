@@ -8,13 +8,13 @@ import { viewLabels, elementViews, type ElementViewName, type Workspace } from '
 
 /** Opens Solver with `type` at `ref` as the study's action, to set up more than its defaults. */
 function scheduleEvent(workspace: Workspace, ref: ElementRef, type: EventType) {
-  const row = workspace.current.document.get(ref);
+  const row = workspace.document.get(ref);
   if (!row) return;
   workspace.openSolver(workspace.actionStudy(type, row));
 }
 /** Runs `type` at `ref` alone, so Solver shows what ran. */
 function simulateNow(workspace: Workspace, ref: ElementRef, type: EventType) {
-  const row = workspace.current.document.get(ref), { simulation } = workspace;
+  const row = workspace.document.get(ref), { simulation } = workspace;
   if (!row || !simulation.available || simulation.busy) return;
   const study = workspace.actionStudy(type, row);
   if (workspace.runStudy(study)) { workspace.selected = null; workspace.notice = 'Simulation started.'; }
@@ -28,7 +28,7 @@ const simulationCommands = (workspace: Workspace, ref: ElementRef, type: 'fault_
 
 /** Element commands share the same property, navigation, and simulation actions as the dialogs. */
 function commandsOf(workspace: Workspace, ref: ElementRef, from: ElementViewName): MenuItem[][] {
-  const row = workspace.current.document.get(ref)!;
+  const row = workspace.document.get(ref)!;
   const draws = { network: representation(targetOf(row)), table: true };
   return [
     [{ label: 'Properties', icon: 'settings', keys: shortcutHint('open'), run: () => workspace.openElement(ref) }],

@@ -9,6 +9,7 @@
     "e2e": "pnpm -F @gridkit/ui e2e",
     "smoke": "pnpm -F @gridkit/solver smoke && pnpm -F @gridkit/ui smoke",
     "build:web": "pnpm -F @gridkit/static build",
+    "preview:pages": "pnpm build:web && pnpm -F @gridkit/static run serve --open",
     "deploy:library": "pnpm -F @gridkit/library-service deploy:library"
   },
   "devDependencies": {

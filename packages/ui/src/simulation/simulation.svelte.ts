@@ -20,11 +20,11 @@ export class Simulation {
    * Replaces the run on show with a new one of `study` from `state`, recording what the views read (`wanted`), unless one is
    * still going.
    */
-  start(document: CaseDocument, version: number, state: NamedFile | null, study: Study, wanted: readonly WantedOutput[]) {
+  start(document: CaseDocument, state: NamedFile | null, study: Study, wanted: readonly WantedOutput[]) {
     const client = this.solver.value;
     if (!client || this.busy) return;
     this.close();
-    this.run = new RunSession(client, document, version, state, study, wanted, this.#carried);
+    this.run = new RunSession(client, document, state, study, wanted, this.#carried);
   }
   /** Closes the results, discarding them and stopping the run if it is still going. */
   close() {

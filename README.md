@@ -25,6 +25,12 @@ docker compose up
 Then open [gridkit.localhost:8080](http://gridkit.localhost:8080). Its library is the `library/` folder: add `.case.json`
 files there.
 
+## Preview the Pages build
+
+With Docker running, install the workspace dependencies with `pnpm install --frozen-lockfile`. Click **Preview Pages**
+in the VS Code status bar (Task Buttons extension), or run `pnpm preview:pages`. Both build the static site with its
+browser solver and open [the local preview](http://127.0.0.1:4174/gridkit-web/). Stop it with Ctrl+C in the task terminal.
+
 ## Remote simulation
 
 To run studies on a solver elsewhere (this repo's `solver` service, given a token), set it in a `.env` beside

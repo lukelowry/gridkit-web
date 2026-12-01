@@ -32,8 +32,6 @@ export interface NetworkPage extends Revision {
   reset: boolean;
   complete: boolean;
 }
-/** The values each plotted column's measure is taken from, by column. */
-type References = ReadonlyMap<string, number>;
 /**
  * Converts once to the renderer's Float32. latkit envelopes hold all minima, then all maxima. Each plane holds its columns in
  * turn, and `shifts` holds one for each.
@@ -48,8 +46,7 @@ function valuesOf(planes: Float64Array[], shifts?: readonly Affine[]) {
   return values;
 }
 /** `block`, entries of `level` from `first`, as latkit's frames of the plot's traces. */
-function addTile(patch: Patch, level: number, first: number, block: Samples | Envelope, shift?: (column: string) => Affine) {
-  const shifts = shift && block.columns.map(shift);
+function addTile(patch: Patch, level: number, first: number, block: Samples | Envelope, shifts?: readonly Affine[]) {
   if (block.kind === 'samples') {
     patch.frames('Trace', 'value', { level, first, at: block.times, values: valuesOf([block.values], shifts) });
   } else {
@@ -66,10 +63,10 @@ function pause(signal: AbortSignal) {
     signal.addEventListener('abort', abort, { once: true });
   });
 }
-/** Each column's last value at or before `reference`, or its first without one. */
-async function referencesOf(reader: ResultReader, columns: readonly string[], reference: number | null): Promise<References> {
+/** Every tile reads these columns in the same order, with the same change of basis. */
+async function shiftsOf(reader: ResultReader, { columns, reference, basis }: TileSet) {
   const { samples } = await reader.rows({ columns, at: reference ?? -Number.MAX_VALUE, count: 1, maxBytes: 8 * (1 + columns.length) });
-  return new Map(samples.columns.map((column, index) => [column, samples.values[index] ?? NaN]));
+  return columns.map((_, index) => affine(basis, samples.values[index] ?? NaN));
 }
 
 /** A complete patch can exceed a packet when one field is wide; its byte fragments never do. */
@@ -142,27 +139,30 @@ export async function* networkPages(reader: ResultReader, { plan, every, maxByte
  */
 const chunkOf = (width: number) => Math.max(8, Math.floor((1 << 17) / width / 8) * 8);
 
-/**
- * File `path` of `set`'s time tiles, as latkit fetches it: the manifest, the base dataset, or a span of `chunk` entries of one
- * level. `shift` gives each column's measure, taken in Float64 before the values become Float32.
- */
-async function tileFile(reader: ResultReader, { columns, series }: TileSet, path: string, chunk: number,
-  shift: () => Promise<((column: string) => Affine) | undefined>): Promise<Uint8Array> {
-  if (path === 'frames.json') {
-    const { rows } = await reader.rows({ columns: columns.slice(0, 1), count: 1, maxBytes: 16 });
-    let levels = 0;
-    while (8 ** (levels + 1) <= rows) levels++;
-    return new TextEncoder().encode(JSON.stringify({ data: 'base.latk', chunk, url: '{level}/{index}.latk',
-      frames: [{ table: 'Trace', field: 'value', levels, frames: [0, rows] }] }));
-  }
-  if (path === 'base.latk')
-    return new Patch(plotDataset).axis('Time', 's').replace('Trace', columns, { series: Float32Array.from(series ?? columns.map((_, i) => i)) }).toBytes();
-  const [level, index] = path.slice(0, -'.latk'.length).split('/').map(Number) as [number, number];
-  const first = index * chunk, planes = level ? 2 : 1;
-  const { block } = await reader.entries({ columns, level, first, count: chunk, maxBytes: 8 * planes * chunk * (1 + columns.length) });
-  const patch = new Patch(plotDataset);
-  addTile(patch, level, first, block, await shift());
-  return patch.toBytes();
+/** Serves a plot's manifest, base dataset and sample spans until the page releases the set. */
+function tileSource(reader: ResultReader, set: TileSet, chunk: number) {
+  const { columns, series } = set;
+  let shifts: Promise<Affine[]> | undefined;
+  return async (path: string) => {
+    if (path === 'frames.json') {
+      const { rows } = await reader.rows({ columns: columns.slice(0, 1), count: 1, maxBytes: 16 });
+      let levels = 0;
+      while (8 ** (levels + 1) <= rows) levels++;
+      return new TextEncoder().encode(JSON.stringify({ data: 'base.latk', chunk, url: '{level}/{index}.latk',
+        frames: [{ table: 'Trace', field: 'value', levels, frames: [0, rows] }] }));
+    }
+    if (path === 'base.latk')
+      return new Patch(plotDataset).axis('Time', 's').replace('Trace', columns, { series: Float32Array.from(series ?? columns.map((_, i) => i)) }).toBytes();
+    const [level, index] = path.slice(0, -'.latk'.length).split('/').map(Number) as [number, number];
+    const first = index * chunk, planes = level ? 2 : 1;
+    const { block } = await reader.entries({ columns, level, first, count: chunk, maxBytes: 8 * planes * chunk * (1 + columns.length) });
+    if (set.basis !== 'value') {
+      shifts ??= shiftsOf(reader, set).catch(cause => { shifts = undefined; throw cause; });
+    }
+    const patch = new Patch(plotDataset);
+    addTile(patch, level, first, block, await shifts);
+    return patch.toBytes();
+  };
 }
 
 /**
@@ -174,8 +174,7 @@ export class ResultHost {
   /** Entries a span of the open run's time tiles holds, set as it opens. */
   #chunk = 0;
   #feeds = new Map<number, { pages: AsyncGenerator<NetworkPage>; abort: AbortController }>();
-  /** Each tile set's measure, read once. */
-  #shifts = new Map<string, Promise<((column: string) => Affine) | undefined>>();
+  #tiles = new Map<number, ReturnType<typeof tileSource>>();
   constructor(private open: (port: MessagePort) => ResultReader) {}
   async handle(command: ResultsCommand): Promise<NetworkPage | Uint8Array | null> {
     switch (command.kind) {
@@ -194,8 +193,14 @@ export class ResultHost {
       case 'tile': {
         const reader = this.#reader;
         if (!reader) throw new Error('No results to read.');
-        return tileFile(reader, command.set, command.path, this.#chunk, () => this.#shift(reader, command.set));
+        if (command.set) this.#tiles.set(command.source, tileSource(reader, command.set, this.#chunk));
+        const read = this.#tiles.get(command.source);
+        if (!read) throw new DOMException('Plot replaced.', 'AbortError');
+        return read(command.path);
       }
+      case 'release':
+        this.#tiles.delete(command.source);
+        return null;
       case 'next': {
         const feed = this.#feeds.get(command.feed);
         if (!feed) throw new Error('No result feed.');
@@ -214,22 +219,10 @@ export class ResultHost {
     feed.abort.abort();
     void feed.pages.return(undefined).catch(() => {});
   }
-  /** How `set` measures each column; one that could not be read is read again by the next span. */
-  #shift(reader: ResultReader, { columns, basis, reference }: TileSet) {
-    if (basis === 'value') return Promise.resolve(undefined);
-    const key = JSON.stringify([columns, basis, reference]);
-    let shift = this.#shifts.get(key);
-    if (!shift) {
-      shift = referencesOf(reader, columns, reference).then(references => (column: string) => affine(basis, references.get(column) ?? NaN));
-      shift.catch(() => this.#shifts.delete(key));
-      this.#shifts.set(key, shift);
-    }
-    return shift;
-  }
   /** Stops every feed, and lets the run's port go. */
   close() {
     for (const id of [...this.#feeds.keys()]) this.#stop(id);
-    this.#shifts.clear();
+    this.#tiles.clear();
     this.#reader?.close();
     this.#reader = undefined;
   }

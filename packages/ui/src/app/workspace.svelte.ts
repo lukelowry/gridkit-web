@@ -45,14 +45,12 @@ export class Workspace {
   hovered = $state.raw<ElementRef | null>(null);
   #hoverSource: 'network' | 'plot' | null = null;
   hover = (source: 'network' | 'plot', ref: ElementRef | null) => {
-    if (ref && this.current.document.get(ref)) { this.#hoverSource = source; if (!sameReference(this.hovered, ref)) this.hovered = ref; }
+    if (ref && this.document.get(ref)) { this.#hoverSource = source; if (!sameReference(this.hovered, ref)) this.hovered = ref; }
     else if (this.#hoverSource === source) { this.#hoverSource = null; this.hovered = null; }
   };
   query = $state('');
   notice = $state('');
   solverVisited = $state(false);
-  /** Counts cases opened, which rebuild what shows one. */
-  session = $state(0);
   menu = $state.raw<{ at: { x: number; y: number }; label: string; groups: MenuItem[][] } | null>(null);
   #options: WorkspaceOptions;
 
@@ -60,12 +58,12 @@ export class Workspace {
 
   get solverInvalid() { return this.#options.solverInvalid(); }
   get simulation() { return this.#options.simulation; }
-  get current() { return this.caseSession.current; }
+  get document() { return this.caseSession.document; }
   readonly changed = $derived(this.dialogs.pending.size > 0);
   readonly interactive = $derived(!this.caseSession.busy && !this.dialogs.shown.length);
-  readonly entries = $derived(entriesOf(this.current.document));
-  readonly issues = $derived(caseReadiness(this.current.document));
-  readonly geographic = $derived(isGeographic(this.current.document));
+  readonly entries = $derived(entriesOf(this.document));
+  readonly issues = $derived(caseReadiness(this.document));
+  readonly geographic = $derived(isGeographic(this.document));
 
   open = (dialog: Shown) => { this.menu = null; this.dialogs.open(dialog); };
   openPreferences = (page = 'appearance') => this.open({ kind: 'preferences', page });
@@ -75,9 +73,9 @@ export class Workspace {
   };
   /** Opens Export on what a view shows, `subject` naming it, saved under the case's name. */
   openExport = (request: ExportRequest, subject: string) =>
-    this.open({ kind: 'export', request, name: `${this.current.info.header.case_name || 'Untitled'} ${subject}` });
+    this.open({ kind: 'export', request, name: `${this.document.info.header.case_name || 'Untitled'} ${subject}` });
   /** One element's entry, read from the document: interaction lookups never build the whole table. */
-  lookup = (ref: ElementRef | null) => { const row = ref && this.current.document.get(ref); return row ? entryOf(this.current.document, row) : undefined; };
+  lookup = (ref: ElementRef | null) => { const row = ref && this.document.get(ref); return row ? entryOf(this.document, row) : undefined; };
   /**
    * The study for `type` at `row` alone: it keeps the study's timing and integration, and its events become this action (a fault
    * with its clearing), never adding to the events an earlier run used.
@@ -87,15 +85,15 @@ export class Workspace {
   runStudy = (next?: Study) => {
     if (!this.simulation.available || this.simulation.busy || this.solverInvalid) return false;
     if (next) this.caseSession.updateStudy(next);
-    const document = this.current.document;
-    this.simulation.start(document, this.current.caseVersion, this.caseSession.state, this.caseSession.study,
+    const document = this.document;
+    this.simulation.start(document, this.caseSession.state, this.caseSession.study,
       mappedOutputs(document, this.#options.defaultMappings(), this.caseSession.mappings));
     return true;
   };
 
   /** Selects an element, using Table when the network cannot draw it. */
   choose = (ref: ElementRef | null) => {
-    const row = ref && this.current.document.get(ref);
+    const row = ref && this.document.get(ref);
     this.selected = row ? row.ref : null;
     if (!row) return;
     if (this.view === 'network' && !representation(targetOf(row))) this.view = 'table';
@@ -141,7 +139,6 @@ export class Workspace {
     this.selected = null; this.hovered = null; this.#hoverSource = null;
     this.solverVisited = false;
     this.query = '';
-    this.session++;
     this.view = next;
     this.notice = '';
   }
@@ -157,7 +154,7 @@ export class Workspace {
     preload();
     try {
       if (!await this.caseSession.open(file)) return;
-      this.#reset(this.current.document.size ? 'network' : 'table');
+      this.#reset(this.document.size ? 'network' : 'table');
       this.notice = 'Case opened.';
     } catch (cause) { notify(errorMessage(cause, 'Could not open the case.')); }
   };
@@ -168,7 +165,7 @@ export class Workspace {
   /** Downloads the opened case without changing it. */
   downloadCaseFile = async () => {
     try {
-      const snapshot = this.current.snapshot(), value = snapshot.value;
+      const value = this.document.export();
       if (!await save(`${fileName(value.header.case_name)}.case.json`, serializeCase(value))) return;
       this.notice = 'Case downloaded.';
     } catch (cause) {

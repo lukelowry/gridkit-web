@@ -62,13 +62,13 @@ it('folds every level\'s whole entries from their rows, however the rows arrive;
 it('reads around a time, keeping equal times and gaps', async () => {
   const store = storeOf(['c']);
   await store.append(Float64Array.of(0, 1, 1, 2, 1, 3, 2, NaN));
-  const [first, rows] = store.around(4, 1, 2);
-  expect([first, rows]).toEqual([2, 2]);
-  expect([...store.planes(0, first, rows, [0])]).toEqual([1, 2, 3, NaN]);
+  const first = store.rowAt(4, 1);
+  expect(first).toBe(2);
+  expect([...store.planes(0, first, 2, [0])]).toEqual([1, 2, 3, NaN]);
   // A pinned revision stops where it was.
-  expect(store.around(2, 30, 8)).toEqual([1, 1]);
-  expect(store.around(0, 30, 8)).toEqual([0, 0]);
-  expect(store.around(4, -5, 1)[0]).toBe(0);
+  expect(store.rowAt(2, 30)).toBe(1);
+  expect(store.rowAt(0, 30)).toBe(0);
+  expect(store.rowAt(4, -5)).toBe(0);
 });
 
 it('refuses unordered or invalid times', async () => {

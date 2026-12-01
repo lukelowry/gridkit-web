@@ -24,8 +24,6 @@ export interface RunPreferences { readonly basis: Basis; readonly band: number |
  * the plot feed what the plot draws.
  */
 export class RunSession {
-  /** The case's content version it ran; its results stop applying once the case changes. */
-  readonly caseVersion: number;
   /** Submitted duration, independent of available results and editable settings. */
   readonly timeline: TimeRange;
   /** The submitted events, as the scrubber marks them. */
@@ -82,14 +80,13 @@ export class RunSession {
   #observer = new Feed();
 
   /** Runs `study` of `document` from `state`, or from what the case itself holds, recording what the views read of it (`wanted`). */
-  constructor(client: Solver, document: CaseDocument, version: number, state: NamedFile | null, study: Study, wanted: readonly WantedOutput[], carried: RunPreferences) {
+  constructor(client: Solver, readonly document: CaseDocument, state: NamedFile | null, study: Study, wanted: readonly WantedOutput[], carried: RunPreferences) {
     // The study as it is now: later settings never change what runs.
     study = $state.snapshot(study);
     // Compiled now, so a case GridKit cannot take fails the run, not the click that asked for it.
     const compiled = (async () => compile(document, wanted))();
     const { tmax, events = [], dt_monitor } = structuredClone(study);
     const branches = new Map(document.rows('devices').filter(switchable).map(row => [String(row.value.id), row.ref.id]));
-    this.caseVersion = version;
     this.timeline = [0, tmax];
     this.events = events;
     this.basis = carried.basis; this.band = carried.band;

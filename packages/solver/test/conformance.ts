@@ -45,6 +45,13 @@ export function conformance(name: string, subject: Subject, timeout = 120_000) {
         expect(samples.times.length).toBeGreaterThan(0);
         expect(samples.values).toHaveLength(samples.times.length * columns.length);
         for (let i = 1; i < samples.times.length; i++) expect(samples.times[i]).toBeGreaterThanOrEqual(samples.times[i - 1]!);
+        // Starting by time and by index must honor the same stride at the end of a recording.
+        const from = rows - 2;
+        const tail = { columns, every: 2, count: 2, maxBytes: 16 * (1 + columns.length) };
+        const indexed = await reader.rows({ ...tail, from }, signal());
+        const timed = await reader.rows({ ...tail, at: indexed.samples.times[0]! }, signal());
+        expect(indexed.samples.times).toHaveLength(1);
+        expect(timed.samples).toEqual(indexed.samples);
         // A coarse level holds the run's whole buckets: the rows past them are read from level 0.
         const buckets = Math.floor(rows / 8), { block } = await reader.entries({ columns, level: 1, first: 0, count: buckets, maxBytes: 8 << 20 }, signal());
         expect(block.kind === 'envelope' && [block.starts.length, block.starts[0], block.ends.at(-1)]).toEqual([buckets, samples.times[0], samples.times[8 * buckets - 1]]);

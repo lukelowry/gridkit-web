@@ -1,7 +1,6 @@
-import { parseCase, readSavedViews, type SavedViews } from '@gridkit/library';
+import { CaseDocument, createCase, parseCase, readSavedViews, type SavedViews } from '@gridkit/library';
 import { defaultStudy, type Study } from '@gridkit/library/gridkit';
 import type { NamedFile } from '@gridkit/solver';
-import { openCase } from './open-case.svelte.js';
 import { json } from '../domain/views.js';
 
 interface SessionOptions {
@@ -11,7 +10,7 @@ interface SessionOptions {
 
 /** Owns the open case, the state its runs start from, and its study, in memory; files are saved only by explicit export. */
 export class CaseSession {
-  #current = $state.raw(openCase());
+  #document = $state.raw(new CaseDocument(createCase()));
   #state = $state.raw<NamedFile | null>(null);
   #study = $state<Study>(defaultStudy());
   #mappings = $state.raw<SavedViews>({});
@@ -19,7 +18,7 @@ export class CaseSession {
   busy = $state(false);
 
   constructor(private options: SessionOptions) {}
-  get current() { return this.#current; }
+  get document() { return this.#document; }
   /** The state file runs of the open case start from; null starts them from what the case itself holds. */
   get state() { return this.#state; }
   get study() { return this.#study; }
@@ -34,32 +33,21 @@ export class CaseSession {
    */
   useState(file: Blob | null) { this.#state = file && { name: `${crypto.randomUUID()}.state.json`, open: () => file }; }
 
-  async open(file: File) {
-    if (this.busy) return false;
-    this.busy = true;
-    try {
-      const opened = openCase(parseCase(await file.text()));
-      if (!this.options.confirmReplace()) return false;
-      await this.options.stopRun();
-      this.#current = opened;
-      this.#state = null;
-      this.#mappings = opened.document.views;
-      this.#study = defaultStudy();
-      this.opened = true;
-      return true;
-    } finally { this.busy = false; }
-  }
+  open(file: File) { return this.#replace(file); }
+  close() { return this.#replace(); }
 
-  async close() {
+  async #replace(file?: File) {
     if (this.busy) return false;
     this.busy = true;
     try {
+      const document = new CaseDocument(file ? parseCase(await file.text()) : createCase());
+      if (file && !this.options.confirmReplace()) return false;
       await this.options.stopRun();
-      this.#current = openCase();
+      this.#document = document;
       this.#state = null;
-      this.#mappings = {};
+      this.#mappings = document.views;
       this.#study = defaultStudy();
-      this.opened = false;
+      this.opened = !!file;
       return true;
     } finally { this.busy = false; }
   }
