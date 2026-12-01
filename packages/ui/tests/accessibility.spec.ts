@@ -34,7 +34,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await page.getByRole('gridcell', { name: 'North', exact: true }).dblclick();
     await accessible(page, 'Element properties');
     await page.getByRole('button', { name: 'Close element', exact: true }).click();
-    await page.getByRole('button', { name: 'GridKit menu', exact: true }).click();
+    await page.getByRole('button', { name: /^Case menu, / }).click();
     await accessible(page, 'GridKit commands');
     await page.getByRole('menuitem', { name: 'Case information', exact: true }).click();
     await accessible(page, 'Case properties');

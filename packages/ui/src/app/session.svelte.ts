@@ -1,10 +1,11 @@
-import { CaseDocument, createCase, parseCase, readSavedViews, type SavedViews } from '@gridkit/library';
+import { CaseDocument, createCase, equal, parseCase, readSavedViews, type SavedViews } from '@gridkit/library';
 import { defaultStudy, type Study } from '@gridkit/library/gridkit';
 import type { NamedFile } from '@gridkit/solver';
 import { json } from '../domain/views.js';
+import { hasSolverChanges } from '../simulation/solver-fields.js';
 
 interface SessionOptions {
-  confirmReplace(): boolean;
+  confirmReplace(next?: CaseDocument): boolean;
   stopRun(): Promise<void>;
 }
 
@@ -23,6 +24,9 @@ export class CaseSession {
   get state() { return this.#state; }
   get study() { return this.#study; }
   get mappings() { return this.#mappings; }
+  get settingsChanged() {
+    return this.#state !== null || hasSolverChanges(this.#study) || !equal(this.#mappings, this.#document.views);
+  }
   /** Visual choices belong to this open view; the source case and its exports stay unchanged. */
   updateMappings(value: SavedViews) { this.#mappings = readSavedViews(json(value)); }
 
@@ -41,8 +45,10 @@ export class CaseSession {
     this.busy = true;
     try {
       const document = new CaseDocument(file ? parseCase(await file.text()) : createCase());
-      if (file && !this.options.confirmReplace()) return false;
-      await this.options.stopRun();
+      if (this.opened) {
+        if (!this.options.confirmReplace(file ? document : undefined)) return false;
+        await this.options.stopRun();
+      }
       this.#document = document;
       this.#state = null;
       this.#mappings = document.views;

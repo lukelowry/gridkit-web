@@ -76,9 +76,18 @@
   const entries = $derived(workspace.entries);
   const issues = $derived(workspace.issues);
   const geographic = $derived(workspace.geographic);
-  const changed = $derived(workspace.changed);
   const caseOpen = $derived(caseSession.opened);
   const busy = $derived(caseSession.busy);
+  const openActions = $derived.by(() => {
+    const actions: MenuItem[] = [];
+    if (library.status !== 'absent') {
+      const connecting = library.status === 'connecting';
+      actions.push({ label: 'Open from library…', icon: 'library', popup: 'dialog', busy: connecting,
+        disabled: busy || connecting, run: () => open({ kind: 'library' }) });
+    }
+    actions.push({ label: 'Open file…', icon: 'open', disabled: busy, run: () => picker.click() });
+    return actions;
+  });
   // The results dock where they were put, at the side only while a view keeps room beside them.
   const side = $derived(preferences.value.resultsDock === 'right' && areaWidth >= sideDockMin ? 'right' : 'bottom');
   const maxDockWidth = $derived(Math.max(320, areaWidth - 240));
@@ -119,7 +128,7 @@
     });
   });
   function beforeUnload(event: BeforeUnloadEvent) {
-    if (!changed && !simulation.busy) return;
+    if (!workspace.closeWarnings.length) return;
     event.preventDefault();
     event.returnValue = '';
   }
@@ -136,14 +145,14 @@
 
 {#snippet appHeader()}
     <div class="identity">
-      <Menu label="GridKit menu" groups={[[
-        { label: 'Case information', icon: 'info', run: () => open({ kind: 'case' }) },
+      <Menu label="Case menu" groups={[openActions, [
+        { label: 'Case information', icon: 'info', popup: 'dialog', run: () => open({ kind: 'case' }) },
         { label: 'Download case', icon: 'download', run: download },
-        { label: 'Return home', icon: 'open', run: closeCase },
-      ]]}>
+      ], [{ label: 'Close case', icon: 'close', run: closeCase }]]}>
         {#snippet trigger(popup, expanded)}
-          <button type="button" class="home-button" aria-label="GridKit menu" title="GridKit menu" aria-haspopup="menu" aria-expanded={expanded} popovertarget={popup} disabled={busy}>
-            <img src={leaf} alt="" width="20" height="20" />GridKit
+          <button type="button" class="case-button" aria-label={`Case menu, ${workspace.caseName}`} title={workspace.caseName}
+            aria-haspopup="menu" aria-expanded={expanded} popovertarget={popup} disabled={busy}>
+            <img src={leaf} alt="" width="20" height="20" /><span>{workspace.caseName}</span><Icon name="chevron" />
           </button>
         {/snippet}
       </Menu>
@@ -178,8 +187,7 @@
 <AppShell header={caseOpen ? appHeader : undefined} navigation={caseOpen ? appNavigation : undefined} {busy}>
     <div class="view-area" bind:clientWidth={areaWidth} bind:clientHeight={areaHeight} style:--dock-height="{dock.bottom}px" style:--dock-width="{dock.right}px">
       {#if !caseOpen}
-        <Welcome bind:this={welcome} {busy} library={library.status} onopen={() => picker.click()}
-          onlibrary={() => open({ kind: 'library' })} />
+        <Welcome bind:this={welcome} actions={openActions} />
       {:else}
         {#key current}
           <div class="view-pane" hidden={view !== 'network'}>
@@ -203,7 +211,7 @@
           <div class="view-pane content-pane" hidden={view !== 'solver'}>
             {#if workspace.solverVisited}
             <SolverView bind:this={solver} document={current} bind:study={() => caseSession.study, next => caseSession.updateStudy(next)}
-              canRun={simulation.available && !simulation.busy} busy={simulation.busy}
+              canRun={workspace.canRun} busy={simulation.busy}
               unavailableReason={simulation.solver.error || (simulation.solver.status === 'connecting' ? 'Connecting to solver…' : '')}
               connectionError={simulation.solver.error}
               onretry={simulation.solver.status === 'unreachable' && !simulation.solver.pending ? () => { void simulation.solver.connect(); } : undefined}
@@ -252,7 +260,7 @@
       {#snippet children({ default: ExportDialog })}<ExportDialog request={dialog.request} name={dialog.name} {preferences} onclose={() => close('export')} />{/snippet}
     </Lazy>
   {:else if dialog.kind === 'library'}
-    <LibraryDialog {library} onopen={file => { void openFile(file); }} onclose={() => close('library')} />
+    <LibraryDialog {library} onopen={openFile} onclose={() => { if (!busy) close('library'); }} />
   {:else if dialog.kind === 'issues'}
     <CaseIssues {issues} {lookup} onclose={() => close('issues')}
       onopen={ref => { close('issues'); if (ref) openElement(ref); else open({ kind: 'case' }); }} ondownload={() => { close('issues'); void downloadCaseFile(); }} />

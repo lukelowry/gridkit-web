@@ -119,7 +119,7 @@ test('one list marks favorites without delaying browsing or changing its order a
   await expect(rows).toHaveText(['example']);
   await search.press('Enter');
   await expect(library).not.toBeVisible();
-  await page.getByRole('button', { name: 'GridKit menu', exact: true }).click();
+  await page.getByRole('button', { name: /^Case menu, / }).click();
   await page.getByRole('menuitem', { name: 'Case information', exact: true }).click();
   await expect(page.getByLabel('Name', { exact: true })).toHaveValue(fixture.header.case_name);
   await page.getByRole('button', { name: 'Close case information', exact: true }).click();
@@ -168,7 +168,7 @@ test('finds a case in a folder of the library and opens it as any file opens', a
   await library.getByRole('searchbox', { name: 'Find a case' }).fill('small');
   await library.getByRole('searchbox', { name: 'Find a case' }).press('Enter');
   await expect(library).not.toBeVisible();
-  await page.getByRole('button', { name: 'GridKit menu', exact: true }).click();
+  await page.getByRole('button', { name: /^Case menu, / }).click();
   await page.getByRole('menuitem', { name: 'Case information', exact: true }).click();
   await expect(page.getByLabel('Name', { exact: true })).toHaveValue(fixture.header.case_name);
   await page.getByRole('button', { name: 'Close case information', exact: true }).click();
@@ -206,5 +206,5 @@ test('closing the library while a case downloads opens nothing later', async ({ 
   await library.getByRole('button', { name: 'Close library' }).click();
   release();
   await expect(page.getByRole('region', { name: 'Welcome', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'GridKit menu', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Case menu, / })).toHaveCount(0);
 });

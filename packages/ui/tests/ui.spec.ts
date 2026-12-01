@@ -15,7 +15,7 @@ function nativeCase(value: typeof fixture) {
 }
 
 async function openCase(page: Page, value: { readonly header: { readonly case_name: string }; readonly [key: string]: unknown } = fixture) {
-  await page.locator('input[type=file]').setInputFiles({
+  await page.getByLabel('Open case file', { exact: true }).setInputFiles({
     name: 'example.case.json', mimeType: 'application/json',
     buffer: Buffer.from(JSON.stringify(value)),
   });
@@ -27,7 +27,7 @@ async function openCase(page: Page, value: { readonly header: { readonly case_na
 
 async function showCaseInfo(page: Page) {
   if (!await page.getByRole('dialog', { name: 'Case information', exact: true }).isVisible()) {
-    await page.getByRole('button', { name: 'GridKit menu', exact: true }).click();
+    await page.getByRole('button', { name: /^Case menu, / }).click();
     await page.getByRole('menuitem', { name: 'Case information', exact: true }).click();
   }
 }
@@ -71,12 +71,6 @@ async function fileAction(page: Page, name: string) {
 }
 
 async function openEmptyCase(page: Page) {
-  if (await page.getByRole('button', { name: 'GridKit menu', exact: true }).isVisible()) {
-    const close = page.getByRole('button', { name: 'Close case information', exact: true });
-    if (await close.isVisible()) await close.click();
-    await page.getByRole('button', { name: 'GridKit menu', exact: true }).click();
-    await page.getByRole('menuitem', { name: 'Return home', exact: true }).click();
-  }
   await openCase(page, emptyFixture);
   await showCaseInfo(page);
 }
@@ -369,10 +363,12 @@ test('a stalled graphics download reports a failure and can be retried', async (
 test('a phone-width layout keeps every control in view without sideways scrolling', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.getByRole('region', { name: 'Welcome' })).toBeVisible();
-  await openCase(page);
-  await expect(page.locator('.app-header')).not.toContainText(fixture.header.case_name);
+  const caseName = 'Regional transmission planning case '.repeat(6).trim();
+  await openCase(page, { ...fixture, header: { ...fixture.header, case_name: caseName } });
+  const caseMenu = page.getByRole('button', { name: `Case menu, ${caseName}`, exact: true });
+  await expect(caseMenu).toBeInViewport();
+  expect(await caseMenu.locator('span').evaluate(label => label.clientWidth > 0 && label.scrollWidth > label.clientWidth)).toBe(true);
   await expect(page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Export', exact: true })).toBeInViewport();
-  await expect(page.getByRole('button', { name: 'GridKit menu', exact: true })).toBeInViewport();
   await expect(page.locator('.app-header').getByRole('button', { name: 'Download case', exact: true })).toHaveCount(0);
   expect(await page.locator('.app-header').evaluate(header => header.lastElementChild?.classList.contains('header-table'))).toBe(true);
   await showCaseInfo(page);
@@ -451,18 +447,27 @@ test('context menus select what they open over and run its commands', async ({ p
   expect(failures).toEqual([]);
 });
 
-test('returning home clears the session immediately without a confirmation', async ({ page }) => {
+test('closing protects changed solver settings and stops prompting when the original value is restored', async ({ page }) => {
   const prompts: string[] = [];
+  page.removeAllListeners('dialog');
   page.on('dialog', async dialog => { prompts.push(dialog.message()); await dialog.dismiss(); });
   await openCase(page);
   await navigate(page, 'Solver');
   await page.getByLabel('Duration', { exact: true }).fill('3');
-  await page.getByRole('button', { name: 'GridKit menu', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Return home', exact: true }).click();
+  await page.getByRole('button', { name: /^Case menu, / }).click();
+  await page.getByRole('menuitem', { name: 'Close case', exact: true }).click();
+  await expect(page.getByLabel('Duration', { exact: true })).toHaveValue('3');
+  expect(prompts).toEqual([`Close “${fixture.header.case_name}”?\nChanges to settings will be discarded.`]);
+  await page.getByLabel('Duration', { exact: true }).fill('10');
+  const initialization = page.getByLabel('Initialization', { exact: true });
+  await initialization.selectOption('y');
+  await initialization.selectOption('ya_ydp');
+  await page.getByRole('button', { name: /^Case menu, / }).click();
+  await page.getByRole('menuitem', { name: 'Close case', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Welcome' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Open file…' })).toBeFocused();
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  expect(prompts).toEqual([]);
+  expect(prompts).toHaveLength(1);
   expect(await page.evaluate(() => {
     const event = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(event); return event.defaultPrevented;
   })).toBe(false);

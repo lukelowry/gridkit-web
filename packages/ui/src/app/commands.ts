@@ -14,15 +14,15 @@ function scheduleEvent(workspace: Workspace, ref: ElementRef, type: EventType) {
 }
 /** Runs `type` at `ref` alone, so Solver shows what ran. */
 function simulateNow(workspace: Workspace, ref: ElementRef, type: EventType) {
-  const row = workspace.document.get(ref), { simulation } = workspace;
-  if (!row || !simulation.available || simulation.busy) return;
+  const row = workspace.document.get(ref);
+  if (!row) return;
   const study = workspace.actionStudy(type, row);
   if (workspace.runStudy(study)) { workspace.selected = null; workspace.notice = 'Simulation started.'; }
 }
 /** An element's simulation commands: its action at once, with Solver's defaults, or seeded in Solver for more. */
 const simulationCommands = (workspace: Workspace, ref: ElementRef, type: 'fault_on' | 'out_of_service'): MenuItem[] => [
   { label: type === 'fault_on' ? 'Simulate fault' : 'Simulate line opening', icon: eventActions[type].icon,
-    disabled: !workspace.simulation.available || workspace.simulation.busy || workspace.solverInvalid, run: () => simulateNow(workspace, ref, type) },
+    disabled: !workspace.canRun || workspace.solverInvalid, run: () => simulateNow(workspace, ref, type) },
   { label: 'More…', icon: 'solver', run: () => scheduleEvent(workspace, ref, type) },
 ];
 

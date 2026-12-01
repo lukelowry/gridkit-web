@@ -2,7 +2,7 @@ import { test, expect, type Page, type Locator } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import fixture from '../../../library/IEEE39.case.json' with { type: 'json' };
 import small from '../../library/test/small.case.json' with { type: 'json' };
-import { completedRun } from './fixtures/completed-run.js';
+import { completedRun, runningRun } from './fixtures/completed-run.js';
 
 async function openCase(page: Page, value: unknown = fixture) {
   await page.goto('/');
@@ -89,13 +89,59 @@ test('context simulations use current settings without confirmations, preserve t
   expect(prompts).toEqual([]);
 });
 
+test('browsing and declining a case switch preserves the library folder and the live simulation', async ({ page }) => {
+  const { submitted, finish, cancellations } = await runningRun(page);
+  await page.route('**/api/library/', route => route.fulfill({ json: [{ name: 'Examples/', is_dir: true, size: 0 }] }));
+  await page.route('**/api/library/Examples/', route => route.fulfill({ json: [{ name: 'Next.case.json', is_dir: false, size: 1426 }] }));
+  await page.route('**/api/library/Examples/Next.case.json', route => route.fulfill({ json: {
+    ...small, header: { ...small.header, case_name: 'Next' },
+  } }));
+  try {
+    await openCase(page, small);
+    await page.getByRole('button', { name: 'Solver', exact: true }).click();
+    await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
+    await expect.poll(submitted).toBe(1);
+    const trigger = page.getByRole('button', { name: `Case menu, ${small.header.case_name}`, exact: true });
+    await trigger.click();
+    await page.getByRole('menuitem', { name: 'Open from library…' }).click();
+    const library = page.getByRole('dialog', { name: 'Library', exact: true });
+    await library.getByRole('button', { name: 'Examples', exact: true }).click();
+    const next = library.getByRole('button', { name: 'Next', exact: true });
+    const confirmation = page.waitForEvent('dialog').then(async dialog => {
+      const message = dialog.message();
+      await dialog.dismiss();
+      return message;
+    });
+    await next.press('Enter');
+    expect(await confirmation).toContain('The running simulation will stop.');
+    await expect(next).toBeFocused();
+    await expect(library.getByRole('navigation', { name: 'Folder' })).toContainText('Examples');
+    await library.press('Escape');
+    await expect(trigger).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Stop simulation' })).toBeEnabled();
+    finish('completed');
+    await expect(page.getByLabel('Current simulation time')).toContainText(/Time\s*1(?:\.0+)?\s*\//);
+    expect(submitted()).toBe(1);
+    expect(cancellations()).toBe(0);
+
+    await trigger.click();
+    await page.getByRole('menuitem', { name: 'Open from library…' }).click();
+    await library.getByRole('button', { name: 'Examples', exact: true }).click();
+    const accepted = page.waitForEvent('dialog').then(async dialog => {
+      const message = dialog.message();
+      await dialog.accept();
+      return message;
+    });
+    await next.click();
+    expect(await accepted).toContain('Simulation results will be cleared.');
+    await expect(library).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Case menu, Next', exact: true })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Simulation', exact: true })).toHaveCount(0);
+  } finally { finish('completed'); }
+});
+
 test('Run becomes Stop at a fixed width and cancels the run', async ({ page }) => {
-  const { submitted } = await completedRun(page);
-  let cancelled = false;
-  await page.route(url => url.pathname === '/api/solver/runs/harden-test' || url.pathname === '/api/solver/runs/harden-test/cancel', route => {
-    if (route.request().url().endsWith('/cancel')) { cancelled = true; return route.fulfill({ status: 204 }); }
-    return route.fulfill({ json: { sequence: cancelled ? 2 : 1, state: cancelled ? 'cancelled' : 'running', rows: 0, range: null } });
-  });
+  const { submitted, cancellations, finish } = await runningRun(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   await openCase(page, small);
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
@@ -111,9 +157,25 @@ test('Run becomes Stop at a fixed width and cancels the run', async ({ page }) =
   await expect(page.getByRole('region', { name: 'Simulation', exact: true }).getByRole('button', { name: 'Stop simulation', exact: true })).toHaveCount(0);
   await expect.poll(submitted).toBe(1);
   await stop.click();
-  await expect.poll(() => cancelled).toBe(true);
+  await expect.poll(cancellations).toBe(1);
+  finish('cancelled');
   await expect(run).toBeEnabled();
   expect(await Promise.all([run, duration, more].map(control => control.boundingBox()))).toEqual(baseline);
+});
+
+test('closing a running case requests cancellation once even before terminal status arrives', async ({ page }) => {
+  const { submitted, cancellations, finish } = await runningRun(page);
+  try {
+    await openCase(page, small);
+    await page.getByRole('button', { name: 'Solver', exact: true }).click();
+    await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
+    await expect.poll(submitted).toBe(1);
+    await page.getByRole('button', { name: /^Case menu, / }).click();
+    page.once('dialog', dialog => dialog.accept());
+    await page.getByRole('menuitem', { name: 'Close case', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'Welcome' })).toBeVisible();
+    expect(cancellations()).toBe(1);
+  } finally { finish('cancelled'); }
 });
 
 test('solver connection recovery uses shared notifications and keeps menu items fixed', async ({ page }) => {

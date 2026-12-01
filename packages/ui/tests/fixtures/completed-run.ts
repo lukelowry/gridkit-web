@@ -39,3 +39,22 @@ export async function completedRun(page: Page) {
   });
   return { taken, submitted: () => taken.length, sent: () => sent };
 }
+
+/** Holds terminal status independently of the cancellation acknowledgement. */
+export async function runningRun(page: Page) {
+  const run = await completedRun(page);
+  let cancellations = 0;
+  let finish!: (state: 'completed' | 'cancelled') => void;
+  const terminal = new Promise<'completed' | 'cancelled'>(resolve => { finish = resolve; });
+  await page.route('**/api/solver/runs/harden-test/cancel', route => {
+    cancellations++;
+    return route.fulfill({ status: 204 });
+  });
+  await page.route('**/api/solver/runs/harden-test?*', async route => {
+    const first = new URL(route.request().url()).searchParams.get('after') === '-1';
+    const state = first ? 'running' : await terminal;
+    await route.fulfill({ json: { sequence: first ? 1 : 2, state,
+      rows: state === 'completed' ? 2 : 0, range: state === 'completed' ? [0, 1] : null } });
+  });
+  return { ...run, finish, cancellations: () => cancellations };
+}

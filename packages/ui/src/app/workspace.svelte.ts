@@ -1,5 +1,5 @@
 import { tick } from 'svelte';
-import { caseReadiness, serializeCase, targetOf, type ElementRecord, type ElementRef, type SavedViews } from '@gridkit/library';
+import { caseReadiness, serializeCase, targetOf, type CaseDocument, type ElementRecord, type ElementRef, type SavedViews } from '@gridkit/library';
 import { tableQuery } from '../table/rows.js';
 import { entriesOf, entryOf, sameReference, type Entry } from '../domain/entries.js';
 import { representation } from '../domain/views.js';
@@ -21,6 +21,7 @@ export type ElementViewName = (typeof elementViews)[number];
 export const views = [...elementViews, 'solver'] as const;
 export type ViewName = (typeof views)[number];
 export const viewLabels: Record<ViewName, string> = { network: 'Network', table: 'Table', solver: 'Solver' };
+const nameOf = (document: CaseDocument) => document.info.header.case_name.trim() || 'Untitled';
 
 export interface WorkspaceOptions {
   readonly simulation: Simulation;
@@ -38,7 +39,7 @@ export interface WorkspaceOptions {
 
 /** The open workspace: its case, the view on it, what is selected there, and what acts on them. */
 export class Workspace {
-  readonly caseSession = new CaseSession({ confirmReplace: () => this.mayReplace(), stopRun: () => this.simulation.stop() });
+  readonly caseSession = new CaseSession({ confirmReplace: next => this.mayReplace(next), stopRun: () => this.simulation.stop() });
   readonly dialogs = new Dialogs();
   view = $state<ViewName>('table');
   selected = $state<ElementRef | null>(null);
@@ -58,8 +59,9 @@ export class Workspace {
 
   get solverInvalid() { return this.#options.solverInvalid(); }
   get simulation() { return this.#options.simulation; }
+  get canRun() { return !this.caseSession.busy && this.simulation.available && !this.simulation.busy; }
   get document() { return this.caseSession.document; }
-  readonly changed = $derived(this.dialogs.pending.size > 0);
+  get caseName() { return nameOf(this.document); }
   readonly interactive = $derived(!this.caseSession.busy && !this.dialogs.shown.length);
   readonly entries = $derived(entriesOf(this.document));
   readonly issues = $derived(caseReadiness(this.document));
@@ -73,7 +75,7 @@ export class Workspace {
   };
   /** Opens Export on what a view shows, `subject` naming it, saved under the case's name. */
   openExport = (request: ExportRequest, subject: string) =>
-    this.open({ kind: 'export', request, name: `${this.document.info.header.case_name || 'Untitled'} ${subject}` });
+    this.open({ kind: 'export', request, name: `${this.caseName} ${subject}` });
   /** One element's entry, read from the document: interaction lookups never build the whole table. */
   lookup = (ref: ElementRef | null) => { const row = ref && this.document.get(ref); return row ? entryOf(this.document, row) : undefined; };
   /**
@@ -83,7 +85,7 @@ export class Workspace {
   actionStudy(type: EventType, row: ElementRecord) { return withEvent({ ...$state.snapshot(this.caseSession.study), events: [] }, type, row); }
   /** Runs the study as Solver holds it, from the session's state, recording what the network's mappings read. */
   runStudy = (next?: Study) => {
-    if (!this.simulation.available || this.simulation.busy || this.solverInvalid) return false;
+    if (!this.canRun || this.solverInvalid) return false;
     if (next) this.caseSession.updateStudy(next);
     const document = this.document;
     this.simulation.start(document, this.caseSession.state, this.caseSession.study,
@@ -130,9 +132,20 @@ export class Workspace {
     else document.querySelector<HTMLCanvasElement>('canvas:not([hidden])')?.focus({ preventScroll: true });
   };
 
-  mayReplace(): boolean {
-    if (this.simulation.busy && !window.confirm('Close the running study? This requests cancellation and removes its results from this session.')) return false;
-    return !this.changed || window.confirm('Discard settings changes?');
+  /** Evaluated on exit so edits and simulation progress never scan the case or its results. */
+  get closeWarnings(): string[] {
+    const warnings: string[] = [];
+    const run = this.simulation.run;
+    if (run?.busy) warnings.push('The running simulation will stop.');
+    if (run && (run.recorded || run.artifacts.length)) warnings.push('Simulation results will be cleared.');
+    if (this.dialogs.pending.size || this.solverInvalid || this.caseSession.settingsChanged) warnings.push('Changes to settings will be discarded.');
+    return warnings;
+  }
+  private mayReplace(next?: CaseDocument): boolean {
+    const warnings = this.closeWarnings;
+    if (!warnings.length) return true;
+    const question = next ? `Open “${nameOf(next)}” in place of “${this.caseName}”?` : `Close “${this.caseName}”?`;
+    return window.confirm([question, ...warnings].join('\n'));
   }
   #reset(next: ViewName) {
     this.dialogs.clear();

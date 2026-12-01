@@ -25,7 +25,7 @@ test.describe('startup before JavaScript', () => {
   });
 });
 
-test('Library is primary, Open file stays available, and returning home restores focus', async ({ page }) => {
+test('Library is primary, Open file stays available, and closing the case restores focus', async ({ page }) => {
   await page.route('**/api/library/', route => route.fulfill({ json: [{ name: 'example.case.json', size: 1426, is_dir: false }] }));
   await page.route('**/api/library/example.case.json', route => route.fulfill({ json: fixture }));
   await page.goto('/');
@@ -38,25 +38,29 @@ test('Library is primary, Open file stays available, and returning home restores
   await expect(page.getByRole('button', { name: 'New case', exact: true })).toHaveCount(0);
   await library.press('Enter');
   await page.getByRole('dialog', { name: 'Library', exact: true }).getByRole('button', { name: /^example/ }).click();
-  await page.getByRole('button', { name: 'GridKit menu', exact: true }).click();
+  await page.getByRole('button', { name: /^Case menu, / }).click();
   await page.getByRole('menuitem', { name: 'Case information', exact: true }).click();
   await expect(page.getByLabel('Name', { exact: true })).toHaveValue(fixture.header.case_name);
   await page.getByRole('button', { name: 'Close case information', exact: true }).click();
-  await page.getByRole('button', { name: 'GridKit menu', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Return home', exact: true }).click();
+  await page.getByRole('button', { name: /^Case menu, / }).click();
+  await page.getByRole('menuitem', { name: 'Close case', exact: true }).click();
   await expect(library).toBeFocused();
 });
 
-test('opens local files when storage and site settings are unavailable', async ({ page }) => {
+test('file commands work without storage or site settings and an invalid file preserves the case', async ({ page }) => {
   await page.route('**/config.json', route => route.fulfill({ status: 503 }));
   await page.addInitScript(() => Object.defineProperty(window, 'indexedDB', { get() { throw new Error('Storage unavailable'); } }));
   await page.goto('/');
-  await expect(page.getByRole('button', { name: 'Open file…', exact: true })).toBeEnabled();
-  await page.locator('input[type=file]').setInputFiles({ name: 'example.case.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(fixture)) });
-  await page.getByRole('button', { name: 'GridKit menu', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Case information', exact: true }).click();
-  await expect(page.getByLabel('Name', { exact: true })).toHaveValue(fixture.header.case_name);
-  await page.getByRole('button', { name: 'Close case information', exact: true }).click();
+  const first = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Open file…', exact: true }).click();
+  await (await first).setFiles({ name: 'example.case.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(fixture)) });
+  const current = page.getByRole('button', { name: `Case menu, ${fixture.header.case_name}`, exact: true });
+  await current.click();
+  const second = page.waitForEvent('filechooser');
+  await page.getByRole('menuitem', { name: 'Open file…', exact: true }).click();
+  await (await second).setFiles({ name: 'invalid.case.json', mimeType: 'application/json', buffer: Buffer.from('{') });
+  await expect(page.getByRole('alert').filter({ hasText: 'The file does not contain valid JSON.' })).toBeVisible();
+  await expect(current).toBeEnabled();
 });
 
 test('welcome loads shared styles and defers graphics, results workers and optional panels', async ({ page }) => {

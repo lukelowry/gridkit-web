@@ -77,6 +77,7 @@
     <div class="c-options" role="group">
       {#each group as item (item.label)}
         <button class="c-action" type="button" role="menuitem" tabindex="-1" aria-disabled={item.disabled || undefined} aria-keyshortcuts={item.keys?.aria}
+          aria-haspopup={item.popup} aria-busy={item.busy || undefined}
           onclick={() => { if (!item.disabled) { close(true); item.run(); } }}>
           {#if item.icon}<Icon name={item.icon} />{/if}<span>{item.label}</span>{#if item.keys}<small aria-hidden="true">{item.keys.shown}</small>{/if}
         </button>

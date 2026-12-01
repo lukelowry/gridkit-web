@@ -74,6 +74,7 @@ export class RunSession {
   /** Where the plot opens when it is drawn again: where gestures last left its camera. */
   get plotOpening(): PlotViewport { return this.#plotFeed?.opening ?? { x: this.timeline, y: null }; }
   #execution: Run | undefined;
+  #cancellation: Promise<void> | undefined;
   #results: RunResults | undefined;
   #branches: BranchState | undefined;
   #switching: Data | undefined;
@@ -126,7 +127,7 @@ export class RunSession {
     }, cause => {
       this.error = errorMessage(cause); this.failed = true; this.busy = false; this.playhead.pause();
       // Stop a run this page lost, so it does not hold the solver.
-      void this.#execution?.cancel().catch(() => {});
+      void this.#cancelExecution().catch(() => {});
     });
   }
 
@@ -225,17 +226,24 @@ export class RunSession {
     this.playhead.play();
   }
 
+  /** An acknowledgement can arrive before terminal status. Stop and disposal share that request. */
+  #cancelExecution(): Promise<void> {
+    if (!this.#execution) return Promise.resolve();
+    return this.#cancellation ??= this.#execution.cancel().catch(cause => {
+      this.#cancellation = undefined;
+      throw cause;
+    });
+  }
+
   async cancel() {
-    if (!this.busy) return;
-    if (!this.#execution) { this.#observer.stop(); this.busy = false; return; }
-    try { await this.#execution.cancel(); } catch (cause) { this.error = errorMessage(cause); }
+    try { await this.stop(); } catch (cause) { this.error = errorMessage(cause); }
   }
 
   /** Stops everything the session runs and releases what it holds, cancelling a run still going. */
   close() {
     this.#observer.stop();
     this.playhead.pause();
-    if (this.busy) void this.#execution?.cancel().catch(() => {});
+    if (this.busy) void this.#cancelExecution().catch(() => {});
     this.busy = false;
     this.#recording?.close();
     this.#switching?.destroy();
@@ -243,5 +251,9 @@ export class RunSession {
   }
 
   /** Asks the solver to stop, and waits for its answer. */
-  async stop() { if (this.busy) await this.#execution?.cancel(); }
+  async stop() {
+    if (!this.busy) return;
+    if (!this.#execution) { this.#observer.stop(); this.busy = false; return; }
+    await this.#cancelExecution();
+  }
 }

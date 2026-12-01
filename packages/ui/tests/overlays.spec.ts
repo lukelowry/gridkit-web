@@ -10,20 +10,20 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('header command menus share arrow navigation, typeahead, disabled actions and focus return', async ({ page }) => {
-  const brand = page.getByRole('button', { name: 'GridKit menu', exact: true });
-  const menu = page.getByRole('menu', { name: 'GridKit menu', exact: true });
+  const brand = page.getByRole('button', { name: /^Case menu, / });
+  const menu = page.getByRole('menu', { name: 'Case menu', exact: true });
   await brand.focus();
   await brand.press('ArrowUp');
-  await expect(menu.getByRole('menuitem', { name: 'Return home', exact: true })).toBeFocused();
+  await expect(menu.getByRole('menuitem', { name: 'Close case', exact: true })).toBeFocused();
   await page.keyboard.press('Home');
-  await expect(menu.getByRole('menuitem', { name: 'Case information', exact: true })).toBeFocused();
+  await expect(menu.getByRole('menuitem').first()).toBeFocused();
   await page.keyboard.press('d');
   await expect(menu.getByRole('menuitem', { name: 'Download case', exact: true })).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(brand).toBeFocused();
   await expect(brand).toHaveAttribute('aria-expanded', 'false');
   await brand.click();
-  await expect(menu.getByRole('menuitem', { name: 'Case information', exact: true })).toBeFocused();
+  await expect(menu.getByRole('menuitem').first()).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(menu).not.toBeVisible();
   await expect(brand).not.toBeFocused();

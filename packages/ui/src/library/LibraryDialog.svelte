@@ -12,8 +12,8 @@
 
   let { library, onopen, onclose }: {
     library: Connection<Library>;
-    /** Opens a case as the UI opens any file; the dialog closes first. */
-    onopen: (file: File) => void;
+    /** The workspace dismisses the library after a successful switch. */
+    onopen: (file: File) => Promise<void>;
     onclose: () => void;
   } = $props();
   const favoriteDescription = $props.id();
@@ -93,17 +93,24 @@
   async function choose(entry: Pick<LibraryEntry, 'path' | 'folder'>) {
     if (opening) return;
     if (entry.folder) { show(entry.path); return; }
+    const trigger = document.activeElement;
     opening = entry.path; failed = '';
     // The network shows next: its GPU loads while the case downloads.
     preload();
     try {
       const file = await library.value!.open(entry, request.signal);
       if (request.signal.aborted) return;
-      onclose();
-      onopen(file);
+      await onopen(file);
     } catch (cause) {
       if (!request.signal.aborted) failed = errorMessage(cause, 'Could not open the case.');
-    } finally { opening = ''; }
+    } finally {
+      opening = '';
+      await tick();
+      if (trigger instanceof HTMLElement && trigger.isConnected &&
+        (document.activeElement === document.body || document.activeElement instanceof HTMLDialogElement)) {
+        trigger.focus({ preventScroll: true });
+      }
+    }
   }
 </script>
 

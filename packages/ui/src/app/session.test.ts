@@ -20,7 +20,8 @@ it('keeps the previous case and study when a replacement is invalid or cancellat
   session.updateStudy({ ...session.study, tmax: 15 });
   const current = session.document, study = session.study;
   await expect(session.open(new File(['{'], 'invalid.json'))).rejects.toThrow();
-  expect(confirmReplace).toHaveBeenCalledTimes(1);
+  expect(confirmReplace).not.toHaveBeenCalled();
+  expect(stopRun).not.toHaveBeenCalled();
   stopRun.mockRejectedValueOnce(new Error('Cancellation failed'));
   await expect(session.open(file())).rejects.toThrow('Cancellation failed');
   expect(session.document).toBe(current);
@@ -31,10 +32,13 @@ it('keeps the previous case and study when a replacement is invalid or cancellat
 it('keeps current solver values separate from the opened case', async () => {
   const session = new CaseSession({ stopRun: async () => {}, confirmReplace: () => true });
   await session.open(file());
+  expect(session.settingsChanged).toBe(false);
   session.updateStudy({ ...session.study, tmax: 15 });
+  expect(session.settingsChanged).toBe(true);
   expect(session.document.info.header.case_name).toBe(fixture.header.case_name);
   expect(session.study.tmax).toBe(15);
-  session.updateStudy({ ...session.study, tmax: 20 });
+  session.study.tmax = 10;
+  expect(session.settingsChanged).toBe(false);
 });
 
 it('keeps the active case on declined replacement and clears all state on close', async () => {
@@ -57,6 +61,7 @@ it('starts runs from a state file as it was given, named for this use of it, unt
   expect(session.state).toBeNull();
   const given = new Blob(['{"buses":{},"devices":{}}']);
   session.useState(given);
+  expect(session.settingsChanged).toBe(true);
   const first = session.state!;
   expect(first.name).toMatch(/^[0-9a-f-]{36}\.state\.json$/);
   expect(first.open()).toBe(given);
@@ -65,6 +70,7 @@ it('starts runs from a state file as it was given, named for this use of it, unt
   expect(session.state!.name).not.toBe(first.name);
   session.useState(null);
   expect(session.state).toBeNull();
+  expect(session.settingsChanged).toBe(false);
   session.useState(given);
   await session.open(file());
   expect(session.state).toBeNull();
@@ -87,6 +93,9 @@ it('keeps view mappings separate from case data, downloads and run identity', as
   expect(session.document.views).toEqual(original);
   expect(session.document.export()).toEqual(before);
   expect(session.document).toBe(document);
+  expect(session.settingsChanged).toBe(true);
+  session.updateMappings(original);
+  expect(session.settingsChanged).toBe(false);
   await session.open(file());
   expect(session.document).not.toBe(document);
   expect(document.export()).toEqual(before);
@@ -96,14 +105,17 @@ it('keeps view mappings separate from case data, downloads and run identity', as
   expect(session.mappings).toEqual({});
 });
 
-it('returning home stops the run and clears settings without a replacement prompt', async () => {
+it('declining close preserves the case and run, accepting stops it once', async () => {
   const confirmReplace = vi.fn(() => true), stopRun = vi.fn(async () => {});
   const session = new CaseSession({ confirmReplace, stopRun });
   await session.open(file());
-  confirmReplace.mockClear(); stopRun.mockClear();
   session.study.tmax = 20;
+  confirmReplace.mockReturnValueOnce(false);
+  expect(await session.close()).toBe(false);
+  expect(stopRun).not.toHaveBeenCalled();
+  expect(session.study.tmax).toBe(20);
   expect(await session.close()).toBe(true);
-  expect(confirmReplace).not.toHaveBeenCalled();
+  expect(confirmReplace).toHaveBeenLastCalledWith(undefined);
   expect(stopRun).toHaveBeenCalledOnce();
   expect(session.opened).toBe(false);
   expect(session.study.tmax).toBe(10);

@@ -193,8 +193,8 @@
       <h3>Integration</h3>
       {#each integrationFields as field (field.key)}{@render numberField(field)}{/each}
       <div class="property-row initialization"><label for={controlId(initialization.key)}>{initialization.label}</label><div class="property-control property-field">
-        <select id={controlId(initialization.key)} bind:value={() => value.consistent_ic_type ?? 'ya_ydp', next => { value.consistent_ic_type = next; }}>
-          <option value="ya_ydp">ya_ydp</option><option value="y">y</option>
+        <select id={controlId(initialization.key)} bind:value={() => value.consistent_ic_type ?? initialization.default, next => { value.consistent_ic_type = next; }}>
+          <option value={initialization.default}>{initialization.default}</option><option value="y">y</option>
         </select>
       </div></div>
     </section>
