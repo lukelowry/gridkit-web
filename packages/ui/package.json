@@ -24,8 +24,8 @@
   "devDependencies": {
     "@axe-core/playwright": "^4.14.0",
     "@playwright/test": "^1.58.2",
-    "@sveltejs/vite-plugin-svelte": "^6.2.4",
+    "@sveltejs/vite-plugin-svelte": "^7.3.2",
     "svelte-check": "^4.3.6",
-    "vite": "^7.3.1"
+    "vite": "^8.4.0"
   }
 }
