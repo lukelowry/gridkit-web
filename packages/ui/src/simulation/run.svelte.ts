@@ -1,4 +1,4 @@
-import { isTerminal, type Artifact, type Run, type Solver, type TimeRange } from '@gridkit/solver';
+import { isTerminal, type Artifact, type NamedFile, type Run, type Solver, type TimeRange } from '@gridkit/solver';
 import type { CaseDocument, ElementRef } from '@gridkit/library';
 import { Data, type LatkitError, type Source } from 'latkit';
 import { percentable, type Basis, type Measure } from '../domain/measure.js';
@@ -7,7 +7,7 @@ import { latkit } from '../ui/latkit.js';
 import { channelsOf, pinnedSeriesLimit, quantitiesOf, type Quantity } from './channels.js';
 import { sameReference } from '../domain/entries.js';
 import { BranchState, branchStateDataset } from './branches.js';
-import { compile, switchable, type Channel, type SimulationEvent, type Study, type WantedOutput } from '@gridkit/library/gridkit';
+import { compile, solverFile, switchable, type Channel, type SimulationEvent, type Study, type WantedOutput } from '@gridkit/library/gridkit';
 import type { SampledField } from './sampled.js';
 import { PlotFeed } from './plot-feed.svelte.js';
 import type { PlotViewport } from './plot.js';
@@ -81,11 +81,12 @@ export class RunSession {
   #switching: Data | undefined;
   #observer = new Feed();
 
-  /** Runs `study` of `document`, recording what the views read of it (`wanted`). */
-  constructor(client: Solver, document: CaseDocument, version: number, study: Study, wanted: readonly WantedOutput[], carried: RunPreferences) {
+  /** Runs `study` of `document` from `state`, or from what the case itself holds, recording what the views read of it (`wanted`). */
+  constructor(client: Solver, document: CaseDocument, version: number, state: NamedFile | null, study: Study, wanted: readonly WantedOutput[], carried: RunPreferences) {
+    // The study as it is now: later settings never change what runs.
     study = $state.snapshot(study);
-    // Compiled now, so later settings never change what runs; a case GridKit cannot take fails the run, not the click that asked for it.
-    const compiled = (async () => compile(document, study, wanted))();
+    // Compiled now, so a case GridKit cannot take fails the run, not the click that asked for it.
+    const compiled = (async () => compile(document, wanted))();
     const { tmax, events = [], dt_monitor } = structuredClone(study);
     const branches = new Map(document.rows('devices').filter(switchable).map(row => [String(row.value.id), row.ref.id]));
     this.caseVersion = version;
@@ -96,10 +97,12 @@ export class RunSession {
     this.playhead.speed = carried.speed;
     this.#observer.start(async signal => {
       // Compile and set up the GPU together. Without WebGL2 the study still runs; only its views fail.
-      const [{ channels, ...request }] = await Promise.all([compiled,
+      const [{ channels, file }] = await Promise.all([compiled,
         latkit().catch((cause: LatkitError) => { if (cause?.code !== 'unsupported') throw cause; })]);
       signal.throwIfAborted();
-      const run = this.#execution = client.start(request), results = this.#results = new RunResults(run.results(), channels.length);
+      // The run is its solver file, which names its case and state. The solver asks for either only where it does not hold it.
+      const run = this.#execution = client.start(solverFile(study, { case: file.name, state: state?.name }), state ? [file, state] : [file]);
+      const results = this.#results = new RunResults(run.results(), channels.length);
       const parts = { results, extend: (range: TimeRange) => this.#extend(range), failed: (cause: unknown) => { this.error = errorMessage(cause); } };
       const recording = this.#recording = new Recording({ ...parts, rows: Math.ceil(tmax / dt_monitor) + 1 + 2 * events.length });
       this.#plotFeed = new PlotFeed({ results, timeline: this.timeline });

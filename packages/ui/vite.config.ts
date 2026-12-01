@@ -18,7 +18,7 @@ export default defineConfig(({ mode }) => ({
   build: { assetsInlineLimit: 0, target: ['chrome107', 'edge107', 'firefox104', 'safari16'] },
   // Latkit locates its WASM and worker beside its modules. Dependency prebundling moves those URLs in development.
   optimizeDeps: { exclude: ['latkit'] },
-  // The solver in the page starts GridKit's worker from its own, which imports the module at run time.
+  // The solver in the page starts the engine's worker from its own, which imports GridKit's module at run time.
   worker: { format: 'es' as const },
   // `pnpm smoke` drives the running containers; everything else runs without them.
   test: { include: mode === 'smoke' ? ['tests/*.smoke.ts'] : ['src/**/*.test.ts'], environment: 'node' },

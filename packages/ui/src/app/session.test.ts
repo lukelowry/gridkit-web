@@ -51,6 +51,28 @@ it('keeps the active case on declined replacement and clears all state on close'
   expect(session.current.document.size).toBe(0);
 });
 
+it('starts runs from a state file as it was given, named for this use of it, until the case is replaced or closed', async () => {
+  const session = new CaseSession({ stopRun: async () => {}, confirmReplace: () => true });
+  await session.open(file());
+  expect(session.state).toBeNull();
+  const given = new Blob(['{"buses":{},"devices":{}}']);
+  session.useState(given);
+  const first = session.state!;
+  expect(first.name).toMatch(/^[0-9a-f-]{36}\.state\.json$/);
+  expect(first.open()).toBe(given);
+  // Chosen again, it is named again: a solver is never told two contents are one file.
+  session.useState(given);
+  expect(session.state!.name).not.toBe(first.name);
+  session.useState(null);
+  expect(session.state).toBeNull();
+  session.useState(given);
+  await session.open(file());
+  expect(session.state).toBeNull();
+  session.useState(given);
+  await session.close();
+  expect(session.state).toBeNull();
+});
+
 it('keeps view mappings separate from case data, downloads and run identity', async () => {
   const original = { network: { marks: [{ id: 'buses', target: { collection: 'buses' }, kind: 'vertices', options: { radius: 4 } }] } };
   const session = new CaseSession({ stopRun: async () => {}, confirmReplace: () => true });

@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { openReader, type ResultReader, type RunRequest, type RunUpdate, type Solver } from '../src/index.js';
+import { openReader, type NamedFile, type ResultReader, type RunUpdate, type Solver, type SolverFile } from '../src/index.js';
 
-/** A study for the solver under test, and some columns it records. */
-export interface Study { readonly request: RunRequest; readonly columns: readonly string[] }
-/** What a solver is held to the contract with. */
+/** A study for the solver under test: its solver file, the files it names, and some columns it records. */
+export interface Study { readonly solver: SolverFile; readonly files: readonly NamedFile[]; readonly columns: readonly string[] }
+/** What a solver is held to the contract with. Each study asked for names files no solver has been given yet. */
 export interface Subject {
   connect(): Promise<Solver>;
   /** A study that records some rows, then completes. */
@@ -21,7 +21,7 @@ async function reading<T>(reader: ResultReader, read: (reader: ResultReader) => 
   try { return await read(reader); } finally { reader.close(); }
 }
 
-/** Holds a solver to what the UI relies on, whatever runs GridKit and wherever its results are kept. */
+/** Holds a solver to what the UI relies on, wherever GridKit runs and wherever its results are kept. */
 export function conformance(name: string, subject: Subject, timeout = 120_000) {
   describe(`${name} meets the solver contract`, { timeout }, () => {
     let solver: Solver;
@@ -30,7 +30,7 @@ export function conformance(name: string, subject: Subject, timeout = 120_000) {
     afterAll(() => solver?.close());
 
     it('runs a study to completion, says how far it got as it goes, and reads it back whole', async () => {
-      const { request, columns } = await subject.quick(), run = solver.start(request), states: string[] = [];
+      const study = await subject.quick(), { columns } = study, run = solver.start(study.solver, study.files), states: string[] = [];
       let rows = 0;
       for await (const update of run.updates()) {
         states.push(update.state);
@@ -53,10 +53,26 @@ export function conformance(name: string, subject: Subject, timeout = 120_000) {
       expect((await run.artifacts).map(artifact => artifact.name).sort()).toEqual(['log', 'results', 'solver']);
     });
 
+    it('asks for a file only where it does not hold it: another run of the same files sends its solver file alone', async () => {
+      const study = await subject.quick();
+      let opened = 0;
+      const files = study.files.map(({ name, open }) => ({ name, open: () => { opened++; return open(); } }));
+      expect((await last(solver.start(study.solver, files).updates())).state).toBe('completed');
+      expect(opened).toBe(files.length);
+      expect((await last(solver.start(study.solver, files).updates())).state).toBe('completed');
+      expect(opened).toBe(files.length);
+    });
+
+    it('refuses a run that names a file it was not given, and one that names a path', async () => {
+      const study = await subject.quick();
+      await expect(last(solver.start({ ...study.solver, state_file: 'absent.state.json' }, study.files).updates())).rejects.toMatchObject({ code: 'missing' });
+      await expect(last(solver.start({ ...study.solver, state_file: '../absent.state.json' }, study.files).updates())).rejects.toMatchObject({ code: 'invalid' });
+    });
+
     it('refuses a second study while one runs, and cancels one with what it recorded still readable', async () => {
-      const long = await subject.long(), run = solver.start(long.request);
+      const long = await subject.long(), run = solver.start(long.solver, long.files);
       for await (const update of run.updates()) if ((update.progress?.rows ?? 0) > 0) break;
-      await expect(last(solver.start(long.request).updates())).rejects.toMatchObject({ code: 'busy' });
+      await expect(last(solver.start(long.solver, long.files).updates())).rejects.toMatchObject({ code: 'busy' });
       await run.cancel();
       const final = await last(run.updates());
       expect(final.state).toBe('cancelled');
@@ -67,10 +83,10 @@ export function conformance(name: string, subject: Subject, timeout = 120_000) {
     });
 
     it('retires a run once the next starts', async () => {
-      const { request, columns } = await subject.quick(), first = solver.start(request);
+      const study = await subject.quick(), { columns } = study, first = solver.start(study.solver, study.files);
       await last(first.updates());
       await reading(openReader(await first.results()), async reader => {
-        expect((await last(solver.start(request).updates())).state).toBe('completed');
+        expect((await last(solver.start(study.solver, study.files).updates())).state).toBe('completed');
         await expect(reader.rows({ columns, from: 0, maxBytes: 8 << 20 }, signal())).rejects.toMatchObject({ code: 'expired' });
       });
     });

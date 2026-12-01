@@ -1,9 +1,10 @@
+import { namedFiles } from '../files.js';
 import { SolverError, type ArtifactName, type Engine, type RunId } from '../index.js';
 import type { Backend, Report } from '../serve.js';
-import { settingsOf } from './gridkit.js';
+import { settingsOf } from './engine.js';
 import { Host, type HostDeps } from './host.js';
 
-/** What the in-page solver runs on: run files, GridKit, and its versions. */
+/** What the in-page solver runs on: somewhere to keep each recording, GridKit, and its versions. */
 export type Side = Omit<HostDeps, 'status'> & { readonly engine: Engine };
 
 /**
@@ -13,6 +14,8 @@ export type Side = Omit<HostDeps, 'status'> & { readonly engine: Engine };
 export function wasmBackend({ engine, ...side }: Side, report: Report): Backend {
   /** What each run held offers besides its recording, and the links made of it, released with the run. */
   const held = new Map<RunId, { settings: string; log?: string; links: string[] }>();
+  /** The files solver files name, by name, kept while the last run names them: a file is asked for only where it is not held. */
+  const named = new Map<string, Blob>();
   const host = new Host({ ...side, status(run, status, log) {
     const kept = held.get(run);
     if (kept && log !== undefined) kept.log = log;
@@ -31,13 +34,17 @@ export function wasmBackend({ engine, ...side }: Side, report: Report): Backend 
   };
   return {
     engine,
-    async start(run, { study, model }) {
-      const settings = settingsOf(study, 'model.json', '/run/rows');
+    async start(run, solver, file, signal) {
+      const names = new Set(namedFiles(solver).values());
+      for (const name of names) if (!named.has(name)) named.set(name, await file(name));
+      signal.throwIfAborted();
+      const settings = settingsOf(solver);
       held.set(run, { settings: JSON.stringify(settings, null, 2), links: [] });
-      try { await host.start(run, { settings, model }); }
+      try { await host.start(run, { solver: settings, files: Object.fromEntries([...names].map(name => [name, named.get(name)!])) }); }
       catch (cause) { release(run); throw cause; }
-      // Starting a run retired the one before it.
+      // Starting a run retired the one before it, and the files only that one named.
       for (const other of [...held.keys()]) if (other !== run) release(other);
+      for (const name of [...named.keys()]) if (!names.has(name)) named.delete(name);
     },
     cancel: run => host.cancel(run),
     rows: (run, query) => host.rows(run, query),
@@ -45,6 +52,9 @@ export function wasmBackend({ engine, ...side }: Side, report: Report): Backend 
     async artifact(run, name) {
       return name === 'results' ? { header: {}, parts: host.csv(run) } : { header: { href: link(run, name) }, parts: [] };
     },
-    close() { for (const run of [...held.keys()]) release(run); },
+    close() {
+      for (const run of [...held.keys()]) release(run);
+      named.clear();
+    },
   };
 }

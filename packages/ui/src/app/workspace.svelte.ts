@@ -81,12 +81,12 @@ export class Workspace {
    * with its clearing), never adding to the events an earlier run used.
    */
   actionStudy(type: EventType, row: ElementRecord) { return withEvent({ ...$state.snapshot(this.caseSession.study), events: [] }, type, row); }
-  /** Runs the study as Solver holds it, recording what the network's mappings read. */
+  /** Runs the study as Solver holds it, from the session's state, recording what the network's mappings read. */
   runStudy = (next?: Study) => {
     if (!this.simulation.available || this.simulation.busy || this.solverInvalid) return false;
     if (next) this.caseSession.updateStudy(next);
     const document = this.current.document;
-    this.simulation.start(document, this.current.caseVersion, this.caseSession.study,
+    this.simulation.start(document, this.current.caseVersion, this.caseSession.state, this.caseSession.study,
       mappedOutputs(document, this.#options.defaultMappings(), this.caseSession.mappings));
     return true;
   };

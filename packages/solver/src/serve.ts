@@ -1,12 +1,16 @@
-import { SolverError, type ArtifactName, type Engine, type EntriesQuery, type RowsQuery, type RunId, type RunRequest } from './index.js';
+import { SolverError, type ArtifactName, type Engine, type EntriesQuery, type RowsQuery, type RunId, type SolverFile } from './index.js';
 import type { ArtifactHeader, Command, Event, PlanesHeader, Reply, RunStatus } from './protocol.js';
 import { answer } from './reply.js';
 
 /** What an implementation does in its worker. serve() does the rest: the page, each reader, aborts, and moving every part. */
 export interface Backend {
   readonly engine: Engine;
-  /** Resolves once `run` is accepted, or rejects it (busy, invalid); its statuses follow through the report. */
-  start(run: RunId, request: RunRequest): Promise<void>;
+  /**
+   * Resolves once `run` is accepted, or rejects it (busy, invalid, missing); its statuses follow through the report. `file` asks
+   * the page for a file `solver` names: a backend asks only for what it does not hold. `signal` aborts where the page abandons
+   * the run before it is accepted.
+   */
+  start(run: RunId, solver: SolverFile, file: (name: string) => Promise<Blob>, signal: AbortSignal): Promise<void>;
   cancel(run: RunId): Promise<void>;
   rows(run: RunId, query: RowsQuery, signal: AbortSignal): Promise<Reply<PlanesHeader>>;
   entries(run: RunId, query: EntriesQuery, signal: AbortSignal): Promise<Reply<PlanesHeader>>;
@@ -34,6 +38,19 @@ export function serve<Options>(open: Open<Options>, scope = self as unknown as E
     status: (run, status) => send({ kind: 'status', run, status }),
     lost: (run, cause) => send({ kind: 'lost', run, error: SolverError.of(cause) }),
   };
+  /** Each run still starting: aborted where its page abandons it before its backend takes it. */
+  const starting = new Map<RunId, AbortController>();
+  /** Each file a starting run waits for its page to give, by run and name. */
+  const awaited = new Map<string, { resolve(file: Blob): void; reject(cause: unknown): void }>();
+  /** Asks the page for a file `run` names; abandoning the run stops the wait. */
+  const need = (run: RunId, name: string, signal: AbortSignal) => new Promise<Blob>((resolve, reject) => {
+    if (signal.aborted) { reject(signal.reason); return; }
+    const key = `${run}/${name}`, abandon = () => { awaited.delete(key); reject(signal.reason); };
+    const settled = () => { awaited.delete(key); signal.removeEventListener('abort', abandon); };
+    awaited.set(key, { resolve: file => { settled(); resolve(file); }, reject: cause => { settled(); reject(cause); } });
+    signal.addEventListener('abort', abandon, { once: true });
+    send({ kind: 'need', run, name });
+  });
   let backend: Backend | null = null;
   scope.onmessage = async ({ data }: MessageEvent<Command>) => {
     try {
@@ -46,8 +63,30 @@ export function serve<Options>(open: Open<Options>, scope = self as unknown as E
       const opened = backend;
       if (!opened) throw new SolverError('unavailable', 'The solver is not open.');
       switch (data.op) {
-        case 'start': await opened.start(data.run, { study: data.study, model: data.model }); break;
-        case 'cancel': await opened.cancel(data.run); break;
+        case 'start': {
+          const { run } = data, abandoned = new AbortController();
+          starting.set(run, abandoned);
+          try {
+            await opened.start(run, data.solver, name => need(run, name, abandoned.signal), abandoned.signal);
+            // Abandoned as its backend took it: stopped there instead.
+            if (abandoned.signal.aborted) await opened.cancel(run);
+          } catch (cause) {
+            if (!abandoned.signal.aborted) throw cause;
+            // Abandoned before its backend took it: nothing is left to stop.
+            report.status(run, { sequence: 0, state: 'cancelled', rows: 0, range: null });
+          } finally { starting.delete(run); }
+          break;
+        }
+        case 'give': {
+          const waiting = awaited.get(`${data.run}/${data.name}`);
+          if ('file' in data) waiting?.resolve(data.file); else waiting?.reject(new SolverError(data.error.code, data.error.message));
+          break;
+        }
+        case 'cancel': {
+          const abandoned = starting.get(data.run);
+          if (abandoned) abandoned.abort(); else await opened.cancel(data.run);
+          break;
+        }
         case 'results': answer(data.port, (question, signal) => question.op === 'rows' ? opened.rows(data.run, question.query, signal)
           : question.op === 'entries' ? opened.entries(data.run, question.query, signal) : opened.artifact(data.run, question.name, signal)); break;
       }

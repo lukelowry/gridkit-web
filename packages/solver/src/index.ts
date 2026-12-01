@@ -1,5 +1,7 @@
 /**
- * @gridkit/solver: what a solver offers, wherever GridKit runs. A solver starts studies, and each run says how it goes, stops when
+ * @gridkit/solver: runs GridKit's solver files, wherever GridKit runs. A run is a solver file: it names the files it runs, its case
+ * and the state it starts from, rather than holding them. A solver keeps the files its last run named and asks for a file only
+ * where it does not hold it, so another study of the same case sends its solver file alone. Each run says how it goes, stops when
  * asked, offers its files, and is read through a port of its own. Each implementation is a folder beside this file, and
  * test/conformance.ts holds each to this contract:
  *   ./http  a solver service, followed and read in a worker of its own
@@ -11,16 +13,28 @@ export type TimeRange = readonly [number, number];
 /** A run's name, which the page gives it. */
 export type RunId = string;
 
-/** A study for GridKit: its settings and its native model, compiled by whoever asks. The solver chooses where its files go. */
-export interface RunRequest { readonly study: object; readonly model: Blob }
+/**
+ * A solver file, as GridKit reads one: a study's settings, and the files it runs, each by name under a key ending in `_file`
+ * (`system_model_file`, `state_file`). `output_file` is the solver's own: a solver chooses where every file goes.
+ */
+export type SolverFile = Readonly<Record<string, unknown>>;
+
+/** A file a solver file names. Its name is unique to its content; its bytes are made only when a solver asks for them. */
+export interface NamedFile {
+  readonly name: string;
+  open(): Blob | Promise<Blob>;
+}
 
 /** Versions of the solver's GridKit build, by component; empty if unknown. */
 export type Engine = Readonly<Record<string, string>>;
 
 export interface Solver {
   readonly engine: Engine;
-  /** Starts a study and answers at once; the upload, or the start, happens behind it. */
-  start(request: RunRequest): Run;
+  /**
+   * Runs a solver file and answers at once; what the solver lacks is sent, and the run started, behind it. `files` are the files
+   * the solver file names: each is opened only if the solver asks for it.
+   */
+  start(solver: SolverFile, files: readonly NamedFile[]): Run;
   /** Stops the solver, ending every run it follows and what it holds. */
   close(): void;
 }
@@ -31,7 +45,7 @@ export interface Run {
    * Ending the loop stops only watching.
    */
   updates(signal?: AbortSignal): AsyncIterable<RunUpdate>;
-  /** Resolves once the solver confirms the run stopped, or the upload is abandoned. */
+  /** Resolves once the solver confirms the run stopped, or a run it had not yet taken is abandoned. */
   cancel(): Promise<void>;
   /** A port of its own to the run's results, for a reader in any thread (see openReader). */
   results(): Promise<MessagePort>;
@@ -47,8 +61,8 @@ export const isTerminal = (state: string) => state === 'completed' || state === 
 /** What went wrong, as a solver says it: a code to act on, and a message to show. */
 export interface Failure { readonly code: string; readonly message: string }
 /**
- * A solver's failure, wherever it runs. Its codes: invalid, busy, expired, unavailable, simulation, output, protocol, and internal;
- * a service may say others.
+ * A solver's failure, wherever it runs. Its codes: invalid, busy, missing (a file a run names that it was not given), expired,
+ * unavailable, simulation, output, protocol, and internal; a service may say others.
  */
 export class SolverError extends Error {
   constructor(readonly code: string, message: string) { super(message); this.name = 'SolverError'; }

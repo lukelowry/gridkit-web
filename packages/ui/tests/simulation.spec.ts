@@ -64,15 +64,9 @@ test('solver fields and JSON take effect immediately, persist across navigation 
   expect(errors).toEqual([]);
 });
 
-test('context simulations use current settings without confirmations and preserve the running snapshot', async ({ page, browserName }) => {
-  test.skip(browserName === 'webkit', "Playwright's WebKit reports a form's Blob parts empty, so the study sent cannot be read.");
-  const submitted = await completedRun(page), studies: { tmax: number }[] = [], prompts: string[] = [];
+test('context simulations use current settings without confirmations, preserve the running snapshot, and send the case once', async ({ page }) => {
+  const { taken: studies, submitted, sent } = await completedRun(page), prompts: string[] = [];
   page.on('dialog', async dialog => { prompts.push(dialog.message()); await dialog.dismiss(); });
-  page.on('request', request => {
-    if (request.method() !== 'POST' || !request.url().endsWith('/runs')) return;
-    const json = request.postData()?.match(/name="solver"[^]*?\r\n\r\n([^]*?)\r\n--/)?.[1];
-    if (json) studies.push(JSON.parse(json));
-  });
   await openCase(page, small);
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
   await page.getByLabel('Duration', { exact: true }).fill('4');
@@ -89,11 +83,14 @@ test('context simulations use current settings without confirmations and preserv
   await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
   await expect.poll(submitted).toBe(2);
   expect(studies[1]).toMatchObject({ tmax: 5 });
+  // Both runs name the one case file, which went up for the first alone: the second sent its solver file and nothing else.
+  expect(studies[1]!.system_model_file).toBe(studies[0]!.system_model_file);
+  expect(sent()).toBe(1);
   expect(prompts).toEqual([]);
 });
 
 test('Run becomes Stop at a fixed width and cancels the run', async ({ page }) => {
-  const submitted = await completedRun(page);
+  const { submitted } = await completedRun(page);
   let cancelled = false;
   await page.route(url => url.pathname === '/api/solver/runs/harden-test' || url.pathname === '/api/solver/runs/harden-test/cancel', route => {
     if (route.request().url().endsWith('/cancel')) { cancelled = true; return route.fulfill({ status: 204 }); }

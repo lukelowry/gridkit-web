@@ -1,13 +1,13 @@
 import { readFile } from 'node:fs/promises';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { CaseDocument, createCase, models, parseCase } from '@gridkit/library';
-import { compile, type Study } from '@gridkit/library/gridkit';
+import { compile, solverFile, type Study } from '@gridkit/library/gridkit';
 import { openReader, type RunUpdate, type Solver } from '@gridkit/solver';
 import { connect } from '@gridkit/solver/http';
 
 /**
  * Real cases, compiled by the UI, run on the running stack's solver beside its UI: `pnpm smoke`. Each run replaces its
- * retained run. The solver package holds the service to the solver contract; these hold the UI's compile to GridKit.
+ * retained run. The solver package holds the service to the solver contract; these hold the UI's case and solver files to GridKit.
  */
 const base = 'http://127.0.0.1:8080/api/solver/';
 const open = async (name: string) => new CaseDocument(parseCase(await readFile(new URL(`../../../library/${name}.case.json`, import.meta.url), 'utf8')));
@@ -27,7 +27,8 @@ describe('studies GridKit runs', { timeout: 300_000 }, () => {
     const study: Study = { tmax: duration, dt_monitor: 0.002, events: [
       { type: 'fault_on', time: 0.5, bus: faulted, R: 0.001, X: 0.02 }, { type: 'fault_off', time: 0.65, bus: faulted }] };
     // The branches' real power, as a flow mapped to it asks every run to record.
-    const { channels, ...request } = compile(document, study, [{ collection: 'devices', class: 'Branch', output: 'p1' }]), run = solver.start(request);
+    const { channels, file } = compile(document, [{ collection: 'devices', class: 'Branch', output: 'p1' }]);
+    const run = solver.start(solverFile(study, { case: file.name }), [file]);
     const voltages = channels.filter(channel => channel.output === 'Vm'), ids = voltages.map(channel => channel.column);
     for await (const update of run.updates()) if (update.progress) break;
     // Rows wait for what is still to come, and end with the run.
@@ -95,8 +96,24 @@ describe('studies GridKit runs', { timeout: 300_000 }, () => {
         { signal_id: 2, name: 'Current real' }, { signal_id: 3, name: 'Current imaginary' },
       ],
     })));
-    const { study, model } = compile(document, { tmax: 0.1, dt_monitor: 0.01 }, []);
-    const final = await finish(solver.start({ study, model }).updates());
+    const { file } = compile(document, []);
+    const final = await finish(solver.start(solverFile({ tmax: 0.1, dt_monitor: 0.01 }, { case: file.name }), [file]).updates());
     expect(final.state, final.state === 'failed' ? final.error.message : '').toBe('completed');
+  });
+
+  it('IEEE39: runs from the state file its solver file names, sent as it was given, and sends neither file again', async () => {
+    const document = await open('IEEE39'), { file } = compile(document, []);
+    const bytes = await readFile(new URL('../../../library/IEEE39.state.json', import.meta.url));
+    let sent = 0;
+    const state = { name: `${crypto.randomUUID()}.state.json`, open: () => { sent++; return new Blob([bytes], { type: 'application/json' }); } };
+    for (const tmax of [0.1, 0.2]) {
+      const run = solver.start(solverFile({ tmax, dt_monitor: 0.01 }, { case: file.name, state: state.name }), [file, state]);
+      const final = await finish(run.updates());
+      expect(final.state, final.state === 'failed' ? final.error.message : '').toBe('completed');
+      // What ran names the state where the service keeps it.
+      const settings = (await run.artifacts).find(artifact => artifact.name === 'solver')!;
+      expect((await (await fetch('href' in settings ? settings.href : '')).json()).state_file).toContain(state.name);
+    }
+    expect(sent).toBe(1);
   });
 });

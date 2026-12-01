@@ -1,15 +1,30 @@
 import type { Page } from '@playwright/test';
 
-/** A completed run with real binary rows; no runtime service required. */
+/**
+ * A completed run with real binary rows; no runtime service required. As the service does, it holds no file until it is sent one,
+ * and says which files a solver file names that it lacks. Answers the solver files it took, and how many files it was sent.
+ */
 export async function completedRun(page: Page) {
-  let submitted = 0;
+  const taken: Record<string, unknown>[] = [], held = new Set<string>();
+  let sent = 0;
   await page.route('**/api/solver/**', route => {
-    const path = new URL(route.request().url()).pathname;
-    if (path.endsWith('/runs')) { submitted++; return route.fulfill({ json: { id: 'harden-test' } }); }
+    const request = route.request(), path = new URL(request.url()).pathname;
+    if (path.includes('/files/')) {
+      sent++;
+      held.add(decodeURIComponent(path.slice(path.lastIndexOf('/') + 1)));
+      return route.fulfill({ status: 204 });
+    }
+    if (path.endsWith('/runs')) {
+      const solver = request.postDataJSON() as Record<string, unknown>;
+      const missing = Object.entries(solver).filter(([key, name]) => key.endsWith('_file') && !held.has(String(name))).map(([, name]) => name);
+      if (missing.length) return route.fulfill({ status: 409, json: { code: 'missing', message: 'The solver does not hold a file this run names.', files: missing } });
+      taken.push(solver);
+      return route.fulfill({ json: { id: 'harden-test' } });
+    }
     if (path.endsWith('/runs/harden-test')) return route.fulfill({ json: { sequence: 1, state: 'completed', rows: 2, range: [0, 1] } });
     // Rows, or entries of level 0: two rows hold no coarser level.
     if (path.endsWith('/rows') || path.endsWith('/entries')) {
-      const query = route.request().postDataJSON(), count = Math.min(query.count || 2, 2);
+      const query = request.postDataJSON(), count = Math.min(query.count || 2, 2);
       const header = Buffer.from(JSON.stringify({ rows: 2, state: 'completed', range: [0, 1], first: 0, count }));
       const size = Buffer.alloc(4); size.writeUInt32LE(header.length);
       const data = Buffer.alloc(8 * count * (1 + query.columns.length));
@@ -22,5 +37,5 @@ export async function completedRun(page: Page) {
     }
     return route.fulfill({ json: {} });
   });
-  return () => submitted;
+  return { taken, submitted: () => taken.length, sent: () => sent };
 }

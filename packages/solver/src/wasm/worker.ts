@@ -1,8 +1,8 @@
 import { SolverError, type Engine } from '../index.js';
 import { serve } from '../serve.js';
 import { wasmBackend } from './backend.js';
-import { gridkit } from './gridkit.js';
-import type { RunFiles } from './host.js';
+import { launcher } from './engine.js';
+import type { RecordingFiles } from './host.js';
 import type { Options } from './index.js';
 
 // OPFS's synchronous access, which the DOM library leaves to workers.
@@ -21,8 +21,8 @@ const unsupported = () => new SolverError('unsupported', 'This browser cannot ke
 /** The Web Lock a tab holds while it owns a run's files. */
 const lock = (run: string) => `gridkit-run:${run}`;
 
-/** A run's files in OPFS, gridkit-runs/<run>/, locked until removed so other tabs' cleanup skips it. */
-async function files(parent: FileSystemDirectoryHandle, run: string): Promise<RunFiles> {
+/** A run's recording in OPFS, gridkit-runs/<run>/, locked until removed so other tabs' cleanup skips it. */
+async function recording(parent: FileSystemDirectoryHandle, run: string): Promise<RecordingFiles> {
   let release!: () => void;
   await new Promise<void>(held => void navigator.locks.request(lock(run), () => { held(); return new Promise<void>(done => { release = done; }); }));
   const directory = await parent.getDirectoryHandle(run, { create: true }).catch((cause: unknown) => { release(); throw cause; });
@@ -46,7 +46,7 @@ serve<Options>(async ({ module }, report) => {
     held => held ? parent.removeEntry(name, { recursive: true }).catch(() => {}) : undefined);
   // GridKit's versions.json; {} if unavailable (display only).
   const engine: Engine = await fetch(new URL('versions.json', module)).then(said => said.ok ? said.json() : {}).catch(() => ({}));
-  const studies = gridkit(module, () => new Worker(new URL('./gridkit.worker.ts', import.meta.url), { type: 'module' }),
+  const launch = launcher(module, () => new Worker(new URL('./engine.worker.ts', import.meta.url), { type: 'module' }),
     () => WebAssembly.compileStreaming(fetch(module.replace(/\.mjs$/, '.wasm'))));
-  return wasmBackend({ files: run => files(parent, run), gridkit: studies, engine }, report);
+  return wasmBackend({ recording: run => recording(parent, run), launch, engine }, report);
 });

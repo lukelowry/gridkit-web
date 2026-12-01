@@ -3,7 +3,7 @@
  * as an immutable document of elements; a library lists folders of cases and opens one as a file. Each folder beside this file adds a way:
  *   ./http     a library service: the library image's Caddy over a folder, or the R2 Worker over a bucket
  *   ./file     a folder of files, as a directory handle gives them: one the user picks, or the browser's own
- *   ./gridkit  a case as GridKit's DynamicSimulation runs it: its study, its native model, and what it records
+ *   ./gridkit  a case as GridKit's DynamicSimulation runs it: its study, its case and solver files, and what it records
  */
 
 // The case: GridKit's format, read and written exactly, its values deeply frozen.

@@ -1,4 +1,4 @@
-import { artifactFiles, isTerminal, SolverError, type Artifact, type ArtifactName, type Run, type RunId, type RunRequest, type Solver } from './index.js';
+import { artifactFiles, isTerminal, SolverError, type Artifact, type ArtifactName, type NamedFile, type Run, type RunId, type Solver, type SolverFile } from './index.js';
 import type { ArtifactHeader, Command, Event } from './protocol.js';
 import { Asker } from './reply.js';
 import { RunUpdates, updateOf } from './updates.js';
@@ -13,7 +13,7 @@ export async function client<Options>(worker: Worker | MessagePort, options: Opt
     signal?.throwIfAborted();
     const { engine } = await link.command({ op: 'open', options }, [], signal);
     if (!engine) { link.close(); return null; }
-    return { engine, start: request => link.start(request), close: () => link.close() };
+    return { engine, start: (solver, files) => link.start(solver, files), close: () => link.close() };
   } catch (cause) { link.close(); throw cause; }
 }
 
@@ -22,6 +22,8 @@ class Link {
   #answers = new Map<number, { resolve(answer: Answered): void; reject(error: unknown): void }>();
   /** Each run still going, by the name this page gave it. */
   #runs = new Map<RunId, RunUpdates>();
+  /** The files each run still starting names, for its solver to ask for. */
+  #files = new Map<RunId, readonly NamedFile[]>();
   #closed: Error | undefined;
 
   constructor(private worker: Worker | MessagePort) {
@@ -32,6 +34,8 @@ class Link {
       } else if (data.kind === 'lost') {
         this.#runs.get(data.run)?.finish(new SolverError(data.error.code, data.error.message));
         this.#runs.delete(data.run);
+      } else if (data.kind === 'need') {
+        void this.#give(data.run, data.name);
       } else {
         const answer = this.#answers.get(data.id);
         this.#answers.delete(data.id);
@@ -55,10 +59,27 @@ class Link {
     });
   }
 
-  start({ study, model }: RunRequest): Run {
+  /** Gives the solver a file `run` names, opened now that it asks, or says why it cannot. */
+  async #give(run: RunId, name: string) {
+    let file: Blob;
+    try {
+      const named = this.#files.get(run)?.find(file => file.name === name);
+      if (!named) throw new SolverError('missing', `The run names a file it was not given: ${name}.`);
+      file = await named.open();
+    } catch (cause) {
+      this.command({ op: 'give', run, name, error: SolverError.of(cause) }).catch(() => {});
+      return;
+    }
+    this.command({ op: 'give', run, name, file }).catch(() => {});
+  }
+
+  start(solver: SolverFile, files: readonly NamedFile[]): Run {
     const run = crypto.randomUUID(), updates = new RunUpdates();
     this.#runs.set(run, updates);
-    this.command({ op: 'start', run, study, model }).catch(cause => { this.#runs.delete(run); updates.finish(cause); });
+    this.#files.set(run, files);
+    this.command({ op: 'start', run, solver })
+      .catch(cause => { this.#runs.delete(run); updates.finish(cause); })
+      .finally(() => this.#files.delete(run));
     const results = async () => {
       const { port1, port2 } = new MessageChannel();
       await this.command({ op: 'results', run, port: port1 }, [port1]);
@@ -80,6 +101,7 @@ class Link {
     this.#closed = error;
     for (const updates of this.#runs.values()) updates.finish(error);
     this.#runs.clear();
+    this.#files.clear();
     if ('terminate' in this.worker) this.worker.terminate(); else this.worker.close();
     for (const answer of this.#answers.values()) answer.reject(error);
     this.#answers.clear();

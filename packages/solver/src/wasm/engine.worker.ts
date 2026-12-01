@@ -1,6 +1,7 @@
-import type { GridKitCommand, GridKitEvent } from './gridkit.js';
+import type { EngineCommand, EngineEvent } from './engine.js';
+import { paths } from './paths.js';
 
-/** The parts of GridKit's Emscripten module a study uses. */
+/** The parts of GridKit's Emscripten module a run uses. */
 interface GridKit {
   FS: {
     mkdir(path: string): void;
@@ -20,7 +21,7 @@ type CreateGridKit = (options: {
 
 /** How often rows go to the solver while GridKit records them. */
 const batchMs = 50;
-const post = (event: GridKitEvent, transfer: Transferable[] = []) => self.postMessage(event, { transfer });
+const post = (event: EngineEvent, transfer: Transferable[] = []) => self.postMessage(event, { transfer });
 
 /**
  * GridKit's binary output, however it is written: its header line of columns, then whole rows of doubles, t first. The rows are
@@ -68,7 +69,7 @@ class Output {
   }
 }
 
-/** GridKit, instantiated from the module the solver compiled, ahead of its study. */
+/** GridKit, instantiated from the module the solver compiled, ahead of its run. */
 async function prepare(module: string, wasm: WebAssembly.Module) {
   const { default: create } = await import(/* @vite-ignore */ module) as { default: CreateGridKit };
   const report = (text: string) => post({ kind: 'log', text });
@@ -82,28 +83,29 @@ async function prepare(module: string, wasm: WebAssembly.Module) {
 }
 let ready: Promise<GridKit> | undefined;
 
-// One study. GridKit's main holds this worker until it returns, so the solver stops a run by ending the worker.
-self.onmessage = async ({ data }: MessageEvent<GridKitCommand>) => {
+// One run. GridKit's main holds this worker until it returns, so the solver stops a run by ending the worker.
+self.onmessage = async ({ data }: MessageEvent<EngineCommand>) => {
   if (data.kind === 'prepare') {
     ready = prepare(data.module, data.wasm);
-    // The solver hears this worker can take a study, or why it cannot.
+    // The solver hears this worker can take a run, or why it cannot.
     ready.then(() => post({ kind: 'ready' }), (cause: unknown) => post({ kind: 'error', message: cause instanceof Error ? cause.message : String(cause) }));
     return;
   }
   try {
-    if (!ready) throw new Error('GridKit was given a study before its module.');
-    const gridkit = await ready, { settings, model } = data;
+    if (!ready) throw new Error('GridKit was given a run before its module.');
+    const gridkit = await ready, { solver, files } = data;
     const { FS } = gridkit, output = new Output(), device = FS.makedev(64, 0);
     FS.mkdir('/run');
-    // The file system keeps the model's bytes as read, rather than a copy of them.
-    FS.writeFile('/run/model.json', new Uint8Array(await model.arrayBuffer()), { canOwn: true });
-    FS.writeFile('/run/study.json', JSON.stringify(settings));
+    FS.mkdir(paths.files);
+    // The file system keeps each file's bytes as read, rather than a copy of them.
+    for (const [name, file] of Object.entries(files)) FS.writeFile(`${paths.files}/${name}`, new Uint8Array(await file.arrayBuffer()), { canOwn: true });
+    FS.writeFile(paths.solver, JSON.stringify(solver));
     FS.registerDevice(device, { write: (_stream, bytes, offset, length) => {
       output.write(new Uint8Array(bytes.buffer, bytes.byteOffset + offset, length));
       return length;
     } });
-    FS.mkdev('/run/rows', device);
-    const status = gridkit.callMain(['/run/study.json']);
+    FS.mkdev(paths.output, device);
+    const status = gridkit.callMain([paths.solver]);
     output.flush();
     post({ kind: 'exit', status });
   } catch (cause) {
