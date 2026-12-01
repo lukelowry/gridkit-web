@@ -6,13 +6,7 @@
       "label": "$(preview) Preview",
       "task": "Web: Preview",
       "alignment": "left",
-      "tooltip": "Web preview: build and deploy the workers.dev preview"
-    },
-    {
-      "label": "$(cloud-upload) Publish",
-      "task": "Web: Publish",
-      "alignment": "left",
-      "tooltip": "Web production: build and publish to the domain in wrangler.jsonc"
+      "tooltip": "Build and upload the Cloudflare development preview"
     }
   ]
 }

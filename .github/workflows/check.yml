@@ -22,6 +22,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
       - run: pnpm test
+      - run: pnpm build:web
+      - run: WASM_MODULE="$(realpath apps/static/dist/engines/gridkit/*/DynamicSimulation.mjs)" pnpm -F @gridkit/solver exec vitest run --mode wasm
       - run: go -C services/solver vet ./... && go -C services/solver test -race ./...
       - run: docker compose up --build -d --wait
       - run: pnpm smoke

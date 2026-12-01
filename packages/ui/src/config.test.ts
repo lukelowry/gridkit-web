@@ -1,0 +1,38 @@
+import { expect, it, vi } from 'vitest';
+import { siteSettings } from './config.js';
+
+const url = new URL('https://example.test/config.json');
+const defaults = { solver: { kind: 'service', base: 'api/solver/' }, library: 'api/library/' };
+
+it('shares one request and caches its successful result', async () => {
+  const fetch = vi.fn().mockResolvedValue(Response.json({ library: 'cases/' }));
+  const settings = siteSettings(url, fetch);
+  const first = settings();
+  expect(settings()).toBe(first);
+  await expect(first).resolves.toEqual({ ...defaults, library: 'cases/' });
+  expect(settings()).toBe(first);
+  expect(fetch).toHaveBeenCalledOnce();
+});
+
+it.each([
+  ['HTTP 503', new Response(null, { status: 503 }), '503'],
+  ['non-JSON content', new Response('<html>'), 'invalid format'],
+  ['unknown solver kind', Response.json({ solver: { kind: 'unknown' } }), 'invalid format'],
+] as const)('retries after %s', async (_reason, response, error) => {
+  const settings = siteSettings(url, vi.fn().mockResolvedValueOnce(response).mockResolvedValueOnce(Response.json({})));
+  await expect(settings()).rejects.toThrow(error);
+  await expect(settings()).resolves.toEqual(defaults);
+});
+
+it('aborts a stalled request at the deadline', async () => {
+  vi.useFakeTimers();
+  try {
+    const settings = siteSettings(url, (_url, options) => new Promise((_resolve, reject) =>
+      options?.signal?.addEventListener('abort', reject)), 50);
+    const failed = expect(settings()).rejects.toThrow('timed out');
+    await vi.advanceTimersByTimeAsync(50);
+    await failed;
+  } finally {
+    vi.useRealTimers();
+  }
+});

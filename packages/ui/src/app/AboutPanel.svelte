@@ -1,12 +1,12 @@
 <script lang="ts">
   import type { Engine } from '@gridkit/solver';
   import { version as svelte } from 'svelte/package.json';
-  import { dependencies, version } from '../../package.json';
+  import { dependencies } from '../../package.json';
 
   /** The connected solver's versions; empty without one. */
   let { engine }: { engine: Engine } = $props();
   const sections = $derived([
-    { label: 'Application', versions: { 'GridKit Web': version, Latkit: dependencies.latkit, Svelte: svelte } },
+    { label: 'Application', versions: { 'GridKit Web': import.meta.env.BUILD_ID, Latkit: dependencies.latkit, Svelte: svelte } },
     { label: 'Simulation engine', versions: engine },
   ]);
 </script>

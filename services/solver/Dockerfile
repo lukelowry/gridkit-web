@@ -3,8 +3,8 @@ WORKDIR /solver
 COPY . .
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /usr/local/bin/solver .
 
-# GridKit develop-perf: the solver reads its binary output.
-FROM ghcr.io/birchfieldresearchgroup/gridkit:develop-perf
+# GridKit develop @ 1e754cd. Bump with apps/static/package-site.ts.
+FROM ghcr.io/birchfieldresearchgroup/gridkit:develop-perf@sha256:6712152488e9ad573fce255630d553f6b7282227456bc152d1ecd369863a9c7a
 COPY --from=build /usr/local/bin/solver /usr/local/bin/solver
 RUN useradd --uid 10001 --create-home --user-group app && install -d -o app -g app /data
 USER 10001:10001

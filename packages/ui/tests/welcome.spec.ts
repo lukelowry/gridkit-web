@@ -23,7 +23,8 @@ test('Library is primary, Open file stays available, and returning home restores
   await expect(library).toBeFocused();
 });
 
-test('opening files does not require browser storage', async ({ page }) => {
+test('opens local files when storage and site settings are unavailable', async ({ page }) => {
+  await page.route('**/config.json', route => route.fulfill({ status: 503 }));
   await page.addInitScript(() => Object.defineProperty(window, 'indexedDB', { get() { throw new Error('Storage unavailable'); } }));
   await page.goto('/');
   await expect(page.getByRole('button', { name: 'Open file…', exact: true })).toBeEnabled();

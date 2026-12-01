@@ -8,8 +8,8 @@
     "test": "vitest run",
     "e2e": "pnpm -F @gridkit/ui e2e",
     "smoke": "pnpm -F @gridkit/solver smoke && pnpm -F @gridkit/ui smoke",
-    "deploy:web": "pnpm -F @gridkit/static deploy:web",
-    "preview:web": "pnpm -F @gridkit/static preview:web",
+    "build:web": "pnpm -F @gridkit/static build",
+    "preview:web": "pnpm -F @gridkit/static preview",
     "deploy:library": "pnpm -F @gridkit/library-service deploy:library"
   },
   "devDependencies": {

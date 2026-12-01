@@ -1,12 +1,18 @@
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
+import { version } from './package.json';
+import { documentPolicyPlugin } from './src/document-policy.ts';
+
+const revision = process.env.BUILD_REVISION ?? '';
+const buildId = /^[a-f0-9]{7,40}$/i.test(revision) ? `${version}+${revision.slice(0, 12)}` : version;
 
 export default defineConfig(({ mode }) => ({
   root: fileURLToPath(new URL('.', import.meta.url)),
   // Relative, so one build serves from any path; the UI finds config.json, and its services, beside it.
   base: './',
-  plugins: [svelte()],
+  plugins: [svelte(), documentPolicyPlugin],
+  define: { 'import.meta.env.BUILD_ID': JSON.stringify(buildId) },
   // Keep small worker scripts as files: data URLs are blocked by the browser's connection policy.
   build: { assetsInlineLimit: 0 },
   // Latkit locates its WASM and worker beside its modules. Dependency prebundling moves those URLs in development.
