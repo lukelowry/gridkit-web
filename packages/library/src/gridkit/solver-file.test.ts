@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { LibraryError, type Item, type Library } from '../library.js';
-import { defaultStudy, openSolverFile, parseSolverFile, solverFile } from './index.js';
+import { defaultStudy, openSolverFile, parseSolverFile, solverFile, stateFile, studyDownload } from './index.js';
 
 describe('parseSolverFile', () => {
   it('takes the study a solver file holds, and the files it names, by key; output is the solver\'s own', () => {
     const study = { ...defaultStudy(), rel_tol: 1e-7, abs_tol: 1e-9, dt_fixed: 0, max_steps: 0, max_order: 5, consistent_ic_type: 'ya_ydp' as const };
     const parsed = parseSolverFile(JSON.stringify({ system_model_file: 'IEEE39.case.json', state_file: 'IEEE39.state.json',
-      partition_file: 'IEEE39.partition.json', output_file: 'result.csv', ...study }));
+      partition_file: 'IEEE39.partition.json', output_file: 'result.csv', output_format: 'binary', ...study }));
     expect(parsed.study).toEqual(study);
     expect(parsed.files).toEqual({ system_model_file: 'IEEE39.case.json', state_file: 'IEEE39.state.json', partition_file: 'IEEE39.partition.json' });
     expect(parseSolverFile(JSON.stringify(defaultStudy())).study).not.toHaveProperty('rel_tol');
@@ -74,6 +74,20 @@ describe('openSolverFile', () => {
     const file = (stem: string) => ({ path: `IEEE/${stem}.solver.json`, stem, size: 1, modified: null });
     expect((await openSolverFile(source, file('a'))).state?.path).toBe('states/IEEE39.summer.state.json');
     expect((await openSolverFile(source, file('b'))).state).toBeNull();
+  });
+  it('reopens exported settings beside the case, with a relative state reference or a flat start', async () => {
+    const folders = { 'IEEE/': ['model.case.json', 'model.solver.json'], 'shared/': ['peak.state.json'] };
+    const source = library(folders, {}), entry = { path: 'shared/peak.state.json', stem: 'peak', size: 2, modified: null };
+    const state = stateFile(source, entry, 'IEEE/model.case.json');
+    for (const reference of [state.reference, undefined]) {
+      const download = studyDownload(study, { case: 'model.case.json', state: reference });
+      const path = 'IEEE/' + download.file;
+      const reopened = await openSolverFile(library(folders, { [path]: JSON.parse(download.text) }),
+        { path, stem: 'model', size: download.text.length, modified: null });
+      expect(reopened.case.path).toBe('IEEE/model.case.json');
+      expect(reopened.state?.path).toBe(reference ? entry.path : undefined);
+      expect(reopened.study).toEqual(study);
+    }
   });
   it('says what a solver file names that is not there, and refuses files the UI does not run', async () => {
     const source = library({ '': ['IEEE39.case.json', 'IEEE39.state.json'] }, {

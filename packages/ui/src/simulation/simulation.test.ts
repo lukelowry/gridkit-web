@@ -46,7 +46,7 @@ afterEach(async () => { await cleanup?.(); cleanup = undefined; vi.restoreAllMoc
 it('reports compilation failures before starting the solver or renderer', async () => {
   vi.spyOn(gridkit, 'compile').mockImplementationOnce(() => { throw new Error('Case cannot be compiled'); });
   const start = vi.fn(() => { throw new Error('Unexpected solver start'); });
-  const run = new RunSession({ engine: {}, start, close() {} }, new CaseDocument(parseCase(JSON.stringify(ieee39))),
+  const run = new RunSession({ engine: {}, start, close() {} }, new CaseDocument(parseCase(JSON.stringify(ieee39))), 'IEEE39.case.json',
     null, defaultStudy(), [], { basis: 'value', band: null, speed: 1 });
   try {
     await vi.waitFor(() => expect(run.error).toBe('Case cannot be compiled'));
@@ -58,7 +58,7 @@ it('reports compilation failures before starting the solver or renderer', async 
 
 it('skips solver submission when the run closes during compilation', async () => {
   const start = vi.fn(() => { throw new Error('Unexpected solver start'); });
-  const run = new RunSession({ engine: {}, start, close() {} }, new CaseDocument(parseCase(JSON.stringify(ieee39))),
+  const run = new RunSession({ engine: {}, start, close() {} }, new CaseDocument(parseCase(JSON.stringify(ieee39))), 'IEEE39.case.json',
     null, defaultStudy(), [], { basis: 'value', band: null, speed: 1 });
   run.close();
   await new Promise(resolve => setTimeout(resolve, 0));
@@ -72,7 +72,7 @@ it('asks a run it can no longer hear to stop, so it does not hold the solver', a
   const cancel = vi.fn(async () => {});
   const client: Solver = { engine: {}, close() {}, start: () => ({ cancel, results: async () => new MessageChannel().port1, artifacts: Promise.resolve([]),
     async *updates() { yield { state: 'running', progress: null }; throw new Error('Failed to fetch'); } }) };
-  const run = new RunSession(client, new CaseDocument(parseCase(JSON.stringify(ieee39))), null, defaultStudy(), [], { basis: 'value', band: null, speed: 1 });
+  const run = new RunSession(client, new CaseDocument(parseCase(JSON.stringify(ieee39))), 'IEEE39.case.json', null, defaultStudy(), [], { basis: 'value', band: null, speed: 1 });
   try {
     await vi.waitFor(() => expect(run.failed).toBe(true));
     expect(run.error).toBe('Failed to fetch');
@@ -84,14 +84,15 @@ it('asks a run it can no longer hear to stop, so it does not hold the solver', a
 it('runs a solver file that names its case and the state it starts from, and offers its solver both', async () => {
   const state = stateFile(picked([new File(['{"header":{}}'], 'a.state.json')]), { path: 'a.state.json', stem: 'a', size: 13, modified: null });
   const start = vi.fn<Solver['start']>(() => { throw new Error('Nothing runs here.'); });
-  const run = new RunSession({ engine: {}, start, close() {} }, new CaseDocument(parseCase(JSON.stringify(ieee39))),
+  const run = new RunSession({ engine: {}, start, close() {} }, new CaseDocument(parseCase(JSON.stringify(ieee39))), 'IEEE39.case.json',
     state, { ...defaultStudy(), tmax: 3 }, [], { basis: 'value', band: null, speed: 1 });
   try {
     await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
-    const [solver, files] = start.mock.calls[0]!;
-    expect(files.map(file => file.name)).toEqual([expect.stringMatching(/\.case\.json$/), state.name]);
-    expect(state.name).toMatch(/^a\.[0-9a-z]+\.state\.json$/);
-    expect(solver).toMatchObject({ tmax: 3, system_model_file: files[0]!.name, state_file: state.name });
+    const [solver, files] = start.mock.calls[0]!, name = await state.name();
+    expect(files.map(file => file.name)).toEqual([expect.stringMatching(/\.case\.json$/), name]);
+    expect(name).toMatch(/^a\.[0-9a-f]{16}\.state\.json$/);
+    expect(await (await files[1]!.open()).text()).toBe('{"header":{}}');
+    expect(solver).toMatchObject({ tmax: 3, system_model_file: files[0]!.name, state_file: name });
   } finally { run.close(); }
 });
 
@@ -159,7 +160,7 @@ async function setup(fixture: unknown, events: SimulationEvent[] = []) {
   await solver.connect();
   const simulation = new Simulation(solver);
   const study = { ...defaultStudy(), tmax: 20, events };
-  const runs = [simulation.start(document, null, study, [])];
+  const runs = [simulation.start(document, 'IEEE39.case.json', null, study, [])];
   cleanup = async () => { simulation.close(); await Promise.all(runs); };
   await vi.waitFor(() => expect(simulation.run!.plot).toBeDefined());
   return {
@@ -171,7 +172,7 @@ async function setup(fixture: unknown, events: SimulationEvent[] = []) {
       watch.send(nextState === 'failed' ? { state: nextState, progress, error: { code: 'test', message: 'Stopped' } } : { state: nextState, progress } as RunUpdate);
       for (const wake of [...waiting]) wake();
     },
-    restart() { simulation.close(); study.tmax = 5; runs.push(simulation.start(document, null, study, [])); },
+    restart() { simulation.close(); study.tmax = 5; runs.push(simulation.start(document, 'IEEE39.case.json', null, study, [])); },
   };
 }
 
@@ -313,7 +314,7 @@ it('keeps solver progress and terminal status when the renderer cannot initializ
   const artifacts = [{ name: 'log', file: 'run.log', href: '/runs/test/run.log' }] as const;
   const client: Solver = { engine: {}, close() {}, start: () => ({ results, cancel, artifacts: Promise.resolve(artifacts),
     async *updates() { yield { state: 'completed', progress: { rows: 2, range: [0, 1] } }; } }) };
-  const run = new RunSession(client, new CaseDocument(parseCase(JSON.stringify(ieee39))), null, defaultStudy(), [], { basis: 'value', band: null, speed: 1 });
+  const run = new RunSession(client, new CaseDocument(parseCase(JSON.stringify(ieee39))), 'IEEE39.case.json', null, defaultStudy(), [], { basis: 'value', band: null, speed: 1 });
   try {
     await vi.waitFor(() => expect(run.error).toBe('Renderer unavailable'));
     expect(run.range).toEqual([0, 1]);

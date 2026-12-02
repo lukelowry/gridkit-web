@@ -3,6 +3,7 @@ import { CaseDocument, parseCase } from '@gridkit/library';
 import { entriesOf } from '../domain/entries.js';
 import { classesOf, classKey, columnsOf, tableSource } from '../table/rows.js';
 import { tables } from '../rendering/data.js';
+import { resolveMappings } from '../mappings/resolve.js';
 import { createPreferences } from './state.svelte.js';
 import { gpuPolicy, monitorIssue, monitorOptions, rendererSchema } from './renderer.js';
 import { defaults, geographyOf } from './definitions.js';
@@ -16,15 +17,15 @@ it('keeps preference drafts local until Apply and persists mappings once', () =>
     const preferences = createPreferences();
     const draft = createPreferences(preferences.serialize());
     draft.set('theme', 'dark');
-    draft.editMappings(tx => tx.map({ mark: 'buses' }, 'radius', 8));
+    draft.setMappings({ network: { ease: 2 } });
     expect(save).not.toHaveBeenCalled();
     expect(preferences.value.theme).toBe('system');
-    expect(preferences.mappings).toEqual({});
+    expect(preferences.ownMappings).toEqual({});
     preferences.apply(draft.serialize());
     expect(save).toHaveBeenCalledTimes(2);
     const restored = createPreferences();
     expect(restored.value.theme).toBe('dark');
-    expect(restored.mappings).toEqual(draft.mappings);
+    expect(restored.ownMappings).toEqual(draft.ownMappings);
   } finally { vi.unstubAllGlobals(); }
 });
 
@@ -43,14 +44,17 @@ it('keeps valid preferences and drops the rest', () => {
   expect(() => restored.set('pickRadius', -1)).toThrow();
 });
 
-it('fills a map\'s land over the ocean at the scale of its coasts, unless the ocean is turned off or no map is drawn', () => {
+it('fills a map\'s land and lakes over the ocean at the scale of its coasts, unless the ocean is turned off or no map is drawn', () => {
   const layers = (stored: object) => geographyOf({ ...defaults, ...stored });
-  expect(layers({})).toEqual([{ url: expect.stringMatching(/ne_110m_land\.geojson$/), fill: true },
-    { url: expect.stringMatching(/ne_110m_admin_0_countries\.geojson$/), fill: false }]);
-  expect(layers({ geography: 'states' })[0]).toEqual({ url: expect.stringMatching(/ne_50m_land\.geojson$/), fill: true });
-  expect(layers({ networkOcean: false }).every(layer => !layer.fill)).toBe(true);
+  // States and provinces at 1:50m by default: grids are regional, and their own lines are what a map is read against.
+  expect(layers({}).map(layer => [layer.kind, layer.url.slice(layer.url.lastIndexOf('/') + 1)])).toEqual([
+    ['land', 'ne_50m_land.geojson'], ['water', 'ne_50m_lakes.geojson'], ['lines', 'ne_50m_coastline.geojson'],
+    ['lines', 'ne_50m_admin_0_boundary_lines_land.geojson'], ['lines', 'ne_50m_admin_1_states_provinces_lines.geojson']]);
+  expect(layers({ geography: 'countries' }).slice(0, 2)).toEqual([{ url: expect.stringMatching(/ne_110m_land\.geojson$/), kind: 'land' },
+    { url: expect.stringMatching(/ne_110m_lakes\.geojson$/), kind: 'water' }]);
+  expect(layers({ networkOcean: false }).every(layer => layer.kind === 'lines')).toBe(true);
   expect(layers({ geography: 'none' })).toEqual([]);
-  expect(layers({ geography: 'custom', geographyUrl: 'https://example.test/lines.geojson' }).map(layer => layer.fill)).toEqual([true, false]);
+  expect(layers({ geography: 'custom', geographyUrl: 'https://example.test/lines.geojson' }).map(layer => layer.kind)).toEqual(['land', 'water', 'lines']);
 });
 
 it('draws every bus class in one table and leaves device references native', () => {
@@ -86,7 +90,7 @@ it('restores deployment defaults on reset and merges only matching native struct
   expect(browser.value.packetBytes).toBe(64);
   browser.setMappings({ network: { space: { earth: { grid: 'dots' } }, camera: { zoom: 2 },
     controls: { gestures: { slide: 'tilt' } } }, plot: { x: { label: 'Seconds' } } });
-  expect(browser.mappings.network).toMatchObject({ camera: { pitch: 20, zoom: 2 }, space: { earth: { daylight: 100, grid: 'dots' } },
+  expect(resolveMappings([], browser.networkLayers, () => [])).toMatchObject({ camera: { pitch: 20, zoom: 2 }, space: { earth: { daylight: 100, grid: 'dots' } },
     controls: { gestures: { wheel: 'pan', slide: 'tilt' } } });
   const effective = monitorOptions(site.plot, browser.ownMappings.plot, { valueRange: null, width: 4 });
   expect(effective).toMatchObject({ follow: 'trail', x: { precision: 3, label: 'Seconds' }, valueRange: null, width: 4 });

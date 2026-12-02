@@ -59,6 +59,18 @@ it('folds every level\'s whole entries from their rows, however the rows arrive;
   }
 });
 
+it('opens every level with its first rows, so rows reaching a new level are kept at once', async () => {
+  let opened = 0;
+  const store = new Store(['a'], async () => { opened++; return memory(); });
+  expect(store.levels).toBe(0);
+  await store.append(rowsOf(0, 1, 1, 1, i => i));
+  const all = opened;
+  expect([all, store.levels]).toEqual([12, 1]);
+  // Past 8^5 rows, with nothing to wait on: the rows are committed before append returns.
+  void store.append(rowsOf(1, 40_000, 1, 1, i => i));
+  expect([store.extent.rows, store.levels, opened]).toEqual([40_000, 6, all]);
+});
+
 it('reads around a time, keeping equal times and gaps', async () => {
   const store = storeOf(['c']);
   await store.append(Float64Array.of(0, 1, 1, 2, 1, 3, 2, NaN));
@@ -155,7 +167,7 @@ function host() {
       : question.op === 'entries' ? local.entries(run, question.query) : { header: {}, parts: local.csv(run) });
     return openReader(port2);
   };
-  const start: EngineRun = { solver: {}, files: {} };
+  const start = async (): Promise<EngineRun> => ({ solver: {}, files: {} });
   return { local, statuses, removed, start, reader, emit: (event: EngineEvent) => report(event), stopped: () => stopped };
 }
 const last = (statuses: { status: RunStatus }[]) => statuses.at(-1)!.status;
@@ -163,7 +175,7 @@ const settle = () => new Promise(resolve => setTimeout(resolve, 0));
 
 it('runs a study and reads it back through the page\'s reader as the solver service would answer', async () => {
   const { local, statuses, start, reader, emit } = host(), signal = new AbortController().signal;
-  await local.start('a', start);
+  await local.start('a', new AbortController().signal, start);
   // Until GridKit records, the run is preparing: nothing is said of it.
   expect(statuses).toEqual([]);
   emit({ kind: 'columns', columns: ['v'] });
@@ -195,7 +207,7 @@ it('fails a run that exits badly or records nothing, as the solver service says 
     [[{ kind: 'error', message: 'Aborted(OOM)' }], { code: 'simulation', message: 'Aborted(OOM)' }],
   ] as [EngineEvent[], object][]) {
     const { local, statuses, start, emit } = host();
-    await local.start('a', start);
+    await local.start('a', new AbortController().signal, start);
     for (const event of events) emit(event);
     await settle();
     expect(last(statuses)).toMatchObject({ state: 'failed', error });
@@ -204,18 +216,58 @@ it('fails a run that exits badly or records nothing, as the solver service says 
 
 it('cancels at once, refuses a second study while one runs, and retires the last for the next', async () => {
   const { local, statuses, removed, start, reader, emit, stopped } = host(), signal = new AbortController().signal;
-  await local.start('a', start);
+  await local.start('a', new AbortController().signal, start);
   emit({ kind: 'columns', columns: ['v'] });
   emit({ kind: 'rows', rows: Float64Array.of(0, 1) });
-  await expect(local.start('b', start)).rejects.toMatchObject({ code: 'busy' });
+  await expect(local.start('b', new AbortController().signal, start)).rejects.toMatchObject({ code: 'busy' });
   await local.cancel('a');
   expect(stopped()).toBe(1);
   expect(last(statuses)).toMatchObject({ state: 'cancelled', rows: 1 });
   const results = reader('a');
-  await local.start('b', start);
+  await local.start('b', new AbortController().signal, start);
   expect(removed).toEqual(['a']);
   await expect(results.rows({ columns: ['v'], maxBytes: 4096 }, signal)).rejects.toMatchObject({ code: 'expired' });
   await expect(reader('b').rows({ columns: ['v'], maxBytes: 4096 }, signal)).rejects.toMatchObject({ code: 'unavailable' });
+});
+
+it('rejects a second start before requesting files and retries a failed preparation', async () => {
+  const { local, start } = host(), signal = new AbortController().signal;
+  let reject!: (error: Error) => void;
+  const first = local.start('first', signal, () => new Promise((_resolve, fail) => { reject = fail; }));
+  const read = vi.fn(start);
+  await expect(local.start('second', signal, read)).rejects.toMatchObject({ code: 'busy' });
+  expect(read).not.toHaveBeenCalled();
+  reject(new Error('File unavailable'));
+  await expect(first).rejects.toThrow('File unavailable');
+  await local.start('retry', signal, read);
+  expect(read).toHaveBeenCalledOnce();
+});
+
+it('preserves the previous recording on abort during allocation and on launch failure', async () => {
+  const signal = new AbortController().signal, cancelled = new AbortController(), removed: string[] = [];
+  const local = new Host({
+    recording: async run => {
+      if (run === 'aborted') cancelled.abort();
+      return { open: async () => memory(), remove: async () => { removed.push(run); } };
+    },
+    launch: (input, emit) => {
+      if ('fail' in input.solver) throw new Error('Engine unavailable');
+      emit({ kind: 'columns', columns: ['v'] });
+      emit({ kind: 'rows', rows: Float64Array.of(0, 1) });
+      emit({ kind: 'exit', status: 0 });
+      return { stop() {} };
+    },
+    status() {},
+  });
+  const input = async () => ({ solver: {}, files: {} });
+  await local.start('original', signal, input);
+  await settle();
+  await expect(local.start('aborted', cancelled.signal, input)).rejects.toMatchObject({ name: 'AbortError' });
+  await expect(local.start('failed', signal, async () => ({ solver: { fail: true }, files: {} }))).rejects.toThrow('Engine unavailable');
+  expect(removed).toEqual(['aborted', 'failed']);
+  expect((await local.rows('original', { columns: ['v'], maxBytes: 4096 })).header.rows).toBe(1);
+  await local.start('retry', signal, input);
+  expect(removed).toContain('original');
 });
 
 // The engine's workers: each run is given one that GridKit is ready in, readied ahead of it.

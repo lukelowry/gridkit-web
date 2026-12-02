@@ -106,12 +106,6 @@ export function mergeTheme(base: Exclude<Theme, string>, override: Exclude<Theme
   return merge(base, override) as Exclude<Theme, string>;
 }
 
-/** The ordered marks available for the first edit in a narrower scope. */
-export function inheritedMarks(views: SavedViews, defaults: () => readonly MarkDefinition[]) {
-  const marks = record(views.network)?.marks;
-  return Array.isArray(marks) ? marks.map(readMark).filter(mark => !!mark) : defaults();
-}
-
 /** Copies mark identities on first edit so every other property continues to inherit. */
 export function mappingDraft(saved: SavedViews, defaults: () => readonly MarkDefinition[]) {
   let value = readSavedViews(saved);

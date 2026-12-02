@@ -1,7 +1,7 @@
 import { z } from 'zod';
-import { record, type SavedViews } from '@gridkit/library';
+import { record } from '@gridkit/library';
 import type { Budget } from 'latkit';
-import { mergeControls, mergeSpace, mergeTheme, readMark, sameMark } from '../domain/views.js';
+import { mergeControls, mergeTheme } from '../domain/views.js';
 import { defaultMonitorOptions, type MonitorOptions } from '../simulation/plot.js';
 import type { ResultPolicy } from '../simulation/result-policy.js';
 import { preferenceFields, type Preferences } from './definitions.js';
@@ -41,25 +41,6 @@ export function resultPolicy(v: Preferences): ResultPolicy {
   return { retentionBytes, packetBytes, targetTileBytes, recentTileSets };
 }
 
-/** Merge structural groups; expressions, ordered arrays and alternate variants are whole values. */
-export function networkLayer(base: unknown, own: unknown): unknown {
-  const before = record(base), after = record(own);
-  if (!before || !after) return own ?? base;
-  const merged = { ...before, ...after };
-  if (record(after.theme)) merged.theme = mergeTheme(record(before.theme) ?? {}, record(after.theme)!);
-  if (after.controls !== undefined) merged.controls = mergeControls(before.controls, after.controls);
-  if (record(after.camera)) merged.camera = { ...record(before.camera), ...record(after.camera) };
-  if (after.space !== undefined) merged.space = mergeSpace(before.space, after.space);
-  if (Array.isArray(before.marks) && Array.isArray(after.marks)) {
-    const options = new Map(before.marks.map(readMark).filter(mark => !!mark).map(mark => [mark.id, mark]));
-    merged.marks = after.marks.map(value => {
-      const mark = readMark(value), parent = mark && options.get(mark.id);
-      return parent && mark && sameMark(parent, mark) ? { ...mark, options: { ...parent.options, ...mark.options } } : value;
-    });
-  }
-  return merged;
-}
-
 export function monitorIssue(layer: unknown): string {
   if (layer === undefined) return '';
   const result = monitorSchema.safeParse(layer);
@@ -81,9 +62,4 @@ export function monitorOptions(...layers: unknown[]): MonitorOptions {
     };
   }
   return options;
-}
-
-export function scopedViews(site: RendererSettings, browser: SavedViews): SavedViews {
-  const network = networkLayer(site.network, browser.network);
-  return { ...browser, ...(network !== undefined && { network }) };
 }

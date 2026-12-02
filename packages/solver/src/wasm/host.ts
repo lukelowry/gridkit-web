@@ -151,19 +151,38 @@ class HostRun {
   }
 }
 
+function reportCleanupFailure(cause: unknown) {
+  console.error('Could not remove a solver recording.', cause);
+}
+
 /** The solver service in this page: one run at a time, its rows read back as the service reads them. */
 export class Host {
   #current: HostRun | undefined;
+  #starting = false;
 
   constructor(private deps: HostDeps) {}
 
   /** Starts a run; only a good request retires the run before it. */
-  async start(address: string, given: EngineRun) {
-    if (this.#current && !this.#current.ended) throw new SolverError('busy', 'A simulation is already active.');
-    const run = new HostRun(address, await this.deps.recording(address), this.deps), previous = this.#current;
-    this.#current = run;
-    await previous?.retire();
-    run.start(given);
+  async start(address: string, signal: AbortSignal, prepare: () => Promise<EngineRun>) {
+    const previous = this.#current;
+    if (this.#starting || (previous && !previous.ended)) throw new SolverError('busy', 'A simulation is already active.');
+    this.#starting = true;
+    let next: HostRun | undefined;
+    try {
+      signal.throwIfAborted();
+      const input = await prepare();
+      signal.throwIfAborted();
+      next = new HostRun(address, await this.deps.recording(address), this.deps);
+      signal.throwIfAborted();
+      next.start(input);
+      this.#current = next;
+    } catch (cause) {
+      if (next) await next.retire().catch(reportCleanupFailure);
+      throw cause;
+    } finally {
+      this.#starting = false;
+    }
+    if (previous) void previous.retire().catch(reportCleanupFailure);
   }
 
   async cancel(address: string) { await this.#run(address).cancel(); }

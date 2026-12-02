@@ -79,7 +79,7 @@ test('lists every case of the library by folder, finds one by what it starts fro
   await expect(page.getByLabel('Duration', { exact: true })).toHaveValue('4');
   await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
   await expect.poll(run.submitted).toBe(1);
-  expect(run.taken[0]).toMatchObject({ tmax: 4, state_file: expect.stringMatching(/^IEEE39\.peak\.[0-9a-z]+\.state\.json$/) });
+  expect(run.taken[0]).toMatchObject({ tmax: 4, state_file: expect.stringMatching(/^IEEE39\.peak\.[0-9a-f]{16}\.state\.json$/) });
   expect(run.sent()).toBe(2);
   expect(reads).toContain('IEEE/IEEE39/IEEE39.peak.state.json');
   expect(reads).not.toContain('IEEE/IEEE39/IEEE39.state.json');

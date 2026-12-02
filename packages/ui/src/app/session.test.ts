@@ -63,6 +63,23 @@ async function opening(...states: File[]) {
 const own = () => new File(['{"header":{},"buses":{"1":{"Vr":1.02,"Vi":-0.1}}}'], 'example.state.json');
 const peak = () => new File(['{"header":{},"buses":{"1":{"Vr":0.98,"Vi":-0.2}}}'], 'example.peak.state.json');
 
+it('replaces a state with matching metadata and gives the solver the bytes the view reads', async () => {
+  const session = new CaseSession({ stopRun: async () => {}, confirmClose: () => true });
+  const opened = (voltage: string) => opening(new File([
+    `{"header":{},"buses":{"1":{"Vr":${voltage},"Vi":0}}}`,
+  ], 'example.state.json', { lastModified: 1000 }));
+  const first = await opened('1.00'), second = await opened('0.95');
+  await session.open(first.file, { states: first.states });
+  for (const [state, voltage] of [[first.states[0]!, 1], [second.states[0]!, 0.95]] as const) {
+    session.offerStates([state]);
+    expect(session.states).toEqual([state]);
+    await vi.waitFor(() => expect(session.values?.buses['1']?.Vr).toBe(voltage));
+    const given = await session.state!.open();
+    expect(JSON.parse(await given.text()).buses['1'].Vr).toBe(voltage);
+  }
+  expect(await first.states[0]!.name()).not.toBe(await second.states[0]!.name());
+});
+
 it('starts runs from the state it opens with, its own by default, reading its values behind it', async () => {
   const session = new CaseSession({ stopRun: async () => {}, confirmClose: () => true });
   const { file: opened, states } = await opening(peak(), own());

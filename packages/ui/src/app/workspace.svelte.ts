@@ -2,7 +2,6 @@ import { tick } from 'svelte';
 import {
   caseReadiness, fileOf, folderOf, serializeCase, stateFields, targetOf,
   type ElementRecord, type ElementRef, type ElementTarget, type Library, type LibraryCase, type LibraryFile, type Reading,
-  type SavedViews,
 } from '@gridkit/library';
 import { picked } from '@gridkit/library/file';
 import { tableQuery } from '../table/rows.js';
@@ -14,6 +13,7 @@ import { preload } from '../ui/latkit.js';
 import { isGeographic } from '../rendering/data.js';
 import type { ExportRequest } from '../rendering/export.js';
 import type { Simulation } from '../simulation/simulation.svelte.js';
+import type { NetworkLayers } from '../mappings/resolve.js';
 import { mappedOutputs } from '../simulation/sampled.js';
 import { openSolverFile, parseSolverFile, stateFile, withEvent, type EventType, type Study } from '@gridkit/library/gridkit';
 import type { MenuItem } from '../ui/menu.js';
@@ -32,7 +32,7 @@ interface Opening { readonly entry: LibraryCase; readonly state: LibraryFile | n
 export interface WorkspaceOptions {
   readonly simulation: Simulation;
   /** The mappings every view of this browser starts from, under each case's own. */
-  defaultMappings(): SavedViews;
+  networkLayers(): NetworkLayers;
   /** Moves focus into the Table. */
   focusTable(): void;
   revealTable(entry: Entry): void;
@@ -102,8 +102,8 @@ export class Workspace {
     if (!this.canRun || this.solverInvalid) return false;
     if (next) this.caseSession.updateStudy(next);
     const document = this.document;
-    this.simulation.start(document, this.caseSession.state, this.caseSession.study,
-      mappedOutputs(document, this.#options.defaultMappings(), this.caseSession.mappings));
+    this.simulation.start(document, this.caseSession.file, this.caseSession.state, this.caseSession.study,
+      mappedOutputs(document, { ...this.#options.networkLayers(), case: this.caseSession.mappings.network }));
     return true;
   };
 
@@ -229,9 +229,9 @@ export class Workspace {
       const { entry, state, study } = await choose();
       const file = await library.read(entry.path, { signal, progress });
       signal?.throwIfAborted();
-      const states = entry.states.map(item => stateFile(library, item));
+      const states = entry.states.map(item => stateFile(library, item, entry.path));
       // A solver file may start its case from a state kept elsewhere.
-      const start = state && (states.find(item => item.path === state.path) ?? stateFile(library, state));
+      const start = state && (states.find(item => item.path === state.path) ?? stateFile(library, state, entry.path));
       if (!await this.caseSession.open(file, { states: start && !states.includes(start) ? [...states, start] : states, state: start, study })) return false;
       this.#reset(this.document.size ? 'network' : 'table');
       this.notice = 'Case opened.';

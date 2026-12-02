@@ -6,7 +6,7 @@
   import type { CaseDocument, ElementRef, SavedViews } from '@gridkit/library';
   import { geographyOf, type GeographyLayer } from '../preferences/definitions.js';
   import type { PreferencesState } from '../preferences/state.svelte.js';
-  import { earthSpace, networkSpace, paletteTokens } from '../mappings/defaults.js';
+  import { earthSpace, paletteTokens } from '../mappings/defaults.js';
   import { categoryNames, type ColorScale } from '../ui/ramps.js';
   import { sampledFields, simulationFields } from '../simulation/sampled.js';
   import type { RunSession } from '../simulation/run.svelte.js';
@@ -48,14 +48,11 @@
   const tilt = 45;
   let canvas = $state<HTMLCanvasElement>();
   let projectionOverride = $state<boolean>();
-  const configuredSpace = $derived(networkSpace(geographic, preferences.mappings, mappings));
-  const configuredProjection = $derived(typeof configuredSpace === 'object' && 'earth' in configuredSpace ? configuredSpace.earth.projection : undefined);
-  const globe = $derived(projectionOverride ?? ((configuredProjection ?? preferences.value.defaultProjection) === 'globe'));
   let pitch = $state(0);
-  // The geography under a map, a dataset for each of its files, and their tables, which the network fills, as its ocean, or draws as
-  // lines.
-  let geography = $state.raw<readonly { readonly data: Data; readonly fill: boolean }[]>([]);
-  const geographyTables = $derived(geography.flatMap(({ data, fill }) => data.describe().tables.map(table => ({ table: [data.name, table.name] as const, fill }))));
+  // The geography under a map, a dataset for each of its files, and their tables, which the network fills, as its land and water
+  // over its ocean, or draws as lines.
+  let geography = $state.raw<readonly { readonly data: Data; readonly kind: GeographyLayer['kind'] }[]>([]);
+  const geographyTables = $derived(geography.flatMap(({ data, kind }) => data.describe().tables.map(table => ({ table: [data.name, table.name] as const, kind }))));
   // Its files, which change only when the choice of them does.
   const geographyFiles = $derived(JSON.stringify(geographyOf(preferences.value)));
   let geographyNotice = $state('');
@@ -66,7 +63,7 @@
   const palette = $derived.by(() => { void preferences.theme; void preferences.contrast; return themeColors(paletteTokens); });
   const simulationActive = $derived(!!run?.data && run.channels.length > 0);
   const scene = $derived.by(() => {
-    return networkScene({ document, preferences, palette, mappings, geographic, globe, simulation: simulationActive, sampled: run?.sampledFields ?? [], measure: run?.networkMeasure, band: run?.band,
+    return networkScene({ document, preferences, palette, mappings, geographic, globe: projectionOverride, simulation: simulationActive, sampled: run?.sampledFields ?? [], measure: run?.networkMeasure, band: run?.band,
       geography: geographyTables });
   });
   // The buses' mark, whose colors tell the results.
@@ -83,7 +80,9 @@
       fit: { grounds: [ground?.background].filter(color => typeof color === 'string'), floor: ground?.contrast ?? 4.5 } };
   });
   $effect(() => { const shown = scale; untrack(() => onscale?.(shown)); });
-  const earth = $derived(earthSpace(configuredSpace));
+  const space = $derived(scene.scene.space);
+  const earth = $derived(earthSpace(space));
+  const globe = $derived(typeof space === 'object' && 'earth' in space && space.earth.projection === 'globe');
   const empty = $derived(document.size === 0);
   const inspectionId = $props.id();
   const inspection = $derived.by(() => [[selected, 'Selected'], [hovered, 'Hovered']].flatMap(([ref, verb]) => {
@@ -225,12 +224,12 @@
     const signal = renderSignal(abort.signal);
     void (async () => {
       try {
-        const read = await Promise.all(files.map(async ({ url, fill }, index) => {
+        const read = await Promise.all(files.map(async ({ url, kind }, index) => {
           const data = await Data.read(url, { name: `geography-${index}`, signal });
           // A file read after the choice changed is freed at once.
           if (abort.signal.aborted) { data.destroy(); throw abort.signal.reason; }
           loaded.push(data);
-          return { data, fill };
+          return { data, kind };
         }));
         // The network view takes them, then the scene drawing them, once shown.
         geography = read;

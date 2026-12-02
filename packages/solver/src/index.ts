@@ -81,7 +81,7 @@ export type RunUpdate =
   | { readonly state: 'failed'; readonly progress: Progress | null; readonly error: Failure };
 
 /** What every run offers to download, and the file each is. */
-export const artifactFiles = { results: 'results.csv', log: 'run.log', solver: 'solver.json' } as const;
+export const artifactFiles = { results: 'results.csv', log: 'run.log' } as const;
 export type ArtifactName = keyof typeof artifactFiles;
 /** A file a run offers: a link the browser downloads itself, or one made as it is written into `output`, which it closes. */
 export type Artifact = { readonly name: ArtifactName; readonly file: typeof artifactFiles[ArtifactName] }

@@ -1,6 +1,6 @@
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { readFile } from 'node:fs/promises';
-import { Data, load } from 'latkit';
+import { Data, load, Tiles } from 'latkit';
 import type { EntriesQuery, Envelope, ResultReader, RowsQuery, RunState, Samples } from '@gridkit/solver';
 import { plotDataset } from './plot.js';
 import { RunResults, type ResultsMessage, type ResultsReply } from './results.js';
@@ -49,6 +49,30 @@ it("reports a failed result-worker load and lets another run use a fresh worker"
   unloaded(second.stub);
   await expect(second.results.follow(feed, new AbortController().signal, () => {})).rejects.toThrow("This run's results could not be read.");
   first.port.close(); second.port.close();
+});
+
+it('catches the plot up with a recording run once a turn, with its last rows however they come, and not once closed', () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+  try {
+    const refresh = vi.spyOn(Tiles.prototype, 'refresh'), { results } = facade();
+    results.tiles({ columns: ['v'], basis: 'value', reference: null });
+    for (const rows of [1, 2, 3]) results.recorded(rows);
+    expect(refresh).toHaveBeenCalledOnce();
+    vi.advanceTimersByTime(249);
+    expect(refresh).toHaveBeenCalledOnce();
+    vi.advanceTimersByTime(1);
+    expect(refresh).toHaveBeenCalledTimes(2);
+    // Nothing recorded since: nothing to ask.
+    vi.advanceTimersByTime(1000);
+    results.recorded(3);
+    expect(refresh).toHaveBeenCalledTimes(2);
+    results.recorded(4);
+    expect(refresh).toHaveBeenCalledTimes(3);
+    results.recorded(5);
+    results.close();
+    vi.advanceTimersByTime(1000);
+    expect(refresh).toHaveBeenCalledTimes(3);
+  } finally { vi.useRealTimers(); vi.restoreAllMocks(); }
 });
 
 it('opens the run\'s port once, pulls a page only once the last is applied, and stops each feed with its reader', async () => {

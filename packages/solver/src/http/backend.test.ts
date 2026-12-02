@@ -91,7 +91,7 @@ it('delivers terminal state to a slow observer, and offers its files where the s
   expect((await observer.next()).value).toEqual({ state: 'completed', progress: { rows: 10, range: [0, 1] } });
   expect((await observer.next()).done).toBe(true);
   expect((await run.artifacts).map(artifact => 'href' in artifact && artifact.href))
-    .toEqual(['/api/solver/runs/run/results', '/api/solver/runs/run/log', '/api/solver/runs/run/solver']);
+    .toEqual(['/api/solver/runs/run/results', '/api/solver/runs/run/log']);
 });
 
 it('shows no progress until a row is recorded', async () => {

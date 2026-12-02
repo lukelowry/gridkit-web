@@ -57,7 +57,7 @@
   watchNotice(() => preferences.issue);
   const workspace = new Workspace({
     get simulation() { return simulation; },
-    defaultMappings: () => preferences.mappings,
+    networkLayers: () => preferences.networkLayers,
     focusTable: () => table?.focus(),
     revealTable: entry => table?.reveal(entry),
     focusSolver: () => solver?.focus(),

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { favoritesOf, folderOf, isFor, LibraryError, named, resolve, walk, type Item, type Library } from './library.js';
+import { favoritesOf, folderOf, LibraryError, named, relative, resolve, walk, type Item, type Library } from './library.js';
 
 const file = (name: string, size = 1): Item => ({ name, folder: false, size, modified: null });
 const folder = (name: string): Item => ({ name, folder: true, size: 0, modified: null });
@@ -13,11 +13,6 @@ describe('named', () => {
   });
   it.each(['IEEE39.json', 'TenGen.partition.json', 'library.json', '.hidden.case.json', '.case.json', 'a/b.case.json', 'a\\b.state.json',
     'IEEE39.case.json.bak', 'README.md'])('is no GridKit file: %s', name => expect(named(name)).toBeNull());
-  it('tells a qualified stem from another case with the same start', () => {
-    expect(isFor('IEEE39.peak', 'IEEE39')).toBe(true);
-    expect(isFor('IEEE39', 'IEEE39')).toBe(true);
-    expect(isFor('TwoBusGensal', 'TwoBus')).toBe(false);
-  });
 });
 
 describe('folderOf', () => {
@@ -104,6 +99,23 @@ describe('resolve', () => {
     expect(resolve('x.solver.json', '../../../etc/a.case.json')).toBe('etc/a.case.json');
     expect(resolve('IEEE/x.solver.json', '/Toy/a.case.json')).toBe('Toy/a.case.json');
     expect(resolve('IEEE/x.solver.json', '50% load.case.json')).toBe('IEEE/50% load.case.json');
+  });
+});
+
+describe('relative', () => {
+  it('names a file as the file beside it, or up and over, so resolve reads it back', () => {
+    for (const [at, path, expected] of [
+      ['IEEE/IEEE39/IEEE39.case.json', 'IEEE/IEEE39/IEEE39.peak.state.json', 'IEEE39.peak.state.json'],
+      ['IEEE/cases/model.case.json', 'IEEE/IEEE39/IEEE39.peak.state.json', '../IEEE39/IEEE39.peak.state.json'],
+      ['model.case.json', 'shared/peak.state.json', 'shared/peak.state.json'],
+      ['IEEE/model.case.json', 'peak.state.json', '../peak.state.json'],
+      // A file is never a folder the two share, even where it is named like one.
+      ['a/b.case.json', 'a', '../a'],
+      ['', 'picked.state.json', 'picked.state.json'],
+    ] as const) {
+      expect(relative(at, path)).toBe(expected);
+      expect(resolve(at, relative(at, path))).toBe(path);
+    }
   });
 });
 

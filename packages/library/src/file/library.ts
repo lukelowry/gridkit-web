@@ -49,7 +49,7 @@ export function picked(files: readonly File[]): Library {
   return {
     list: async folder => {
       if (folder) throw new LibraryError('missing', 'The library has no such folder.');
-      return files.map(file => ({ name: file.name, folder: false, size: file.size, modified: new Date(file.lastModified) }));
+      return [...byName.values()].map(file => ({ name: file.name, folder: false, size: file.size, modified: new Date(file.lastModified) }));
     },
     read: async path => {
       const file = byName.get(path);

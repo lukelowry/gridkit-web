@@ -2,6 +2,7 @@ import { CaseDocument, createCase, equal, parseCase, readSavedViews, type SavedV
 import { defaultStudy, type StateFile, type Study } from '@gridkit/library/gridkit';
 import { json } from '../domain/views.js';
 import { hasSolverChanges } from '../simulation/solver-fields.js';
+import { fileName } from '../ui/files.js';
 import { errorMessage } from '../ui/errors.js';
 
 interface SessionOptions {
@@ -60,9 +61,12 @@ export class CaseSession {
   }
   /** Offers `states` beside those already offered, and starts from the first. */
   offerStates(states: readonly StateFile[]) {
-    if (!states.length) return;
-    this.#states = [...this.#states.filter(state => !states.some(next => next.name === state.name)), ...states];
-    this.useState(states[0]!);
+    const first = states[0];
+    if (!first) return;
+    const choices = new Map(this.#states.map(state => [state.reference, state]));
+    for (const state of states) choices.set(state.reference, state);
+    this.#states = [...choices.values()];
+    this.useState(choices.get(first.reference)!);
   }
 
   open(file: File, opening: Opening = {}) { return this.#replace(file, opening); }
@@ -78,7 +82,7 @@ export class CaseSession {
         await this.options.stopRun();
       }
       this.#document = document;
-      this.#file = file?.name ?? '';
+      this.#file = file ? file.name || `${fileName(document.info.header.case_name)}.case.json` : '';
       this.#states = states;
       this.useState(state);
       this.#mappings = document.views;

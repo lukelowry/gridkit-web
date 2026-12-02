@@ -38,9 +38,6 @@ export function named(name: string): Named | null {
   return match ? { stem: match[1]!, kind: match[2] as Kind } : null;
 }
 
-/** Whether a file with `stem` is written for the case `of`: its own (`IEEE39`), or one qualified from it (`IEEE39.peak`). */
-export const isFor = (stem: string, of: string) => stem === of || stem.startsWith(`${of}.`);
-
 /** The folder holding `path`: '' at the root, else ending in a slash. */
 export const parentOf = (path: string) => path.slice(0, path.lastIndexOf('/') + 1);
 
@@ -82,11 +79,23 @@ export function folderOf(path: string, items: Iterable<Item>): Folder {
     if (file) files.push(file);
   }
   const plain = ({ path, stem, size, modified }: LibraryFile): LibraryFile => ({ path, stem, size, modified });
-  // Longest first: WECC240.SimpleDynamics.state.json goes to WECC240.SimpleDynamics.case.json before WECC240.case.json.
-  const cases = files.filter(file => file.kind === 'case').sort((a, b) => b.stem.length - a.stem.length)
+  const cases = files.filter(file => file.kind === 'case')
     .map(file => ({ ...plain(file), folder: shownIn(path, file.stem), states: [] as LibraryFile[], solvers: [] as LibraryFile[] }));
-  for (const file of files) if (file.kind !== 'case')
-    cases.find(entry => isFor(file.stem, entry.stem))?.[file.kind === 'state' ? 'states' : 'solvers'].push(plain(file));
+  const byStem = new Map(cases.map(entry => [entry.stem, entry]));
+  for (const file of files) {
+    if (file.kind === 'case') continue;
+    let stem = file.stem;
+    while (stem) {
+      const owner = byStem.get(stem);
+      if (owner) {
+        (file.kind === 'state' ? owner.states : owner.solvers).push(plain(file));
+        break;
+      }
+      const dot = stem.lastIndexOf('.');
+      if (dot < 0) break;
+      stem = stem.slice(0, dot);
+    }
+  }
   for (const entry of cases) for (const list of [entry.states, entry.solvers])
     list.sort((a, b) => Number(b.stem === entry.stem) - Number(a.stem === entry.stem) || order.compare(a.stem, b.stem));
   return { path, folders: folders.sort(order.compare), cases: cases.sort((a, b) => order.compare(a.stem, b.stem)) };
@@ -121,6 +130,14 @@ export function resolve(at: string, name: string): string {
     else if (part && part !== '.') parts.push(part);
   }
   return parts.join('/');
+}
+
+/** How the file at `at` names the file at `path`, both beneath the root: what `resolve` reads back as `path`. */
+export function relative(at: string, path: string): string {
+  const from = parentOf(at).split('/').filter(Boolean), to = path.split('/');
+  let common = 0;
+  while (common < from.length && common < to.length - 1 && from[common] === to[common]) common++;
+  return [...from.slice(common).map(() => '..'), ...to.slice(common)].join('/');
 }
 
 // Favorites name cases and solver files by their paths beneath the root, as folders list them.

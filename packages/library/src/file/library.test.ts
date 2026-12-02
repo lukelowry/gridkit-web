@@ -69,7 +69,7 @@ it('asks to read a folder the page may not read yet, and is no library where tha
 });
 
 it('takes files picked together as a library of one folder', async () => {
-  const library = picked([ieee39, state, notes]);
+  const library = picked([ieee39, text(state.name, 'earlier copy'), state, notes]);
   const read = folderOf('', await library.list(''));
   expect(read.cases.map(entry => [entry.path, entry.states.map(item => item.path)])).toEqual([['IEEE39.case.json', ['IEEE39.state.json']]]);
   expect(await library.read('IEEE39.state.json')).toBe(state);

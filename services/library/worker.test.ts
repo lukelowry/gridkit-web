@@ -18,7 +18,7 @@ function bucket(files: Record<string, string>, size = 2): Bucket {
     },
     async get(key, { onlyIf }) {
       if (!(key in files)) return null;
-      const file = { httpEtag: etag(key), size: files[key]!.length };
+      const file = { httpEtag: etag(key), uploaded, size: files[key]!.length };
       return onlyIf.get('if-none-match') === file.httpEtag ? file : { ...file, body: new Response(files[key]).body! };
     },
   };
@@ -51,6 +51,39 @@ it('serves a file with its validator, and not again while it is unchanged', asyn
   const missing = await ask('/IEEE39/missing.case.json');
   expect(missing.status).toBe(404);
   expect(await missing.json()).toEqual({ code: 'missing', message: 'The library has no such file.' });
+});
+
+it('distinguishes a failed precondition from a cache hit for the same R2 object', async () => {
+  const metadata = { httpEtag: '"v,1"', uploaded: new Date('2026-11-01T00:00:00.800Z'), size: 17 };
+  const last = metadata.uploaded.toUTCString(), past = new Date(0).toUTCString();
+  const cases: [Record<string, string>, number][] = [
+    [{ 'If-Unmodified-Since': last }, 200],
+    [{ 'If-Modified-Since': last }, 304],
+    [{ 'If-Modified-Since': past }, 200],
+    [{ 'If-Modified-Since': 'bad date' }, 200],
+    [{ 'If-Match': '"older"' }, 412],
+    [{ 'If-Match': 'W/"v,1"' }, 412],
+    [{ 'If-None-Match': '*' }, 304],
+    [{ 'If-None-Match': 'W/"v,1"' }, 304],
+    [{ 'If-Match': '"older"', 'If-None-Match': '*' }, 412],
+    [{ 'If-Match': '"older", "v,1"', 'If-None-Match': '*' }, 304],
+    [{ 'If-Match': '*', 'If-Unmodified-Since': past, 'If-None-Match': '*' }, 304],
+    [{ 'If-Unmodified-Since': past, 'If-Modified-Since': last }, 412],
+    [{ 'If-Unmodified-Since': last, 'If-None-Match': '*', 'If-Modified-Since': past }, 304],
+  ];
+  for (const method of ['GET', 'HEAD']) for (const [headers, expected] of cases) {
+    const answer = await ask('/case.json', { method, headers }, { LIBRARY: {
+      ...library.LIBRARY,
+      async get(_key, { onlyIf }) {
+        expect(onlyIf.has('If-Unmodified-Since')).toBe(false);
+        expect(onlyIf.has('If-Modified-Since')).toBe(false);
+        return onlyIf.has('If-Match') || onlyIf.has('If-None-Match') ? metadata : { ...metadata, body: new Response('file').body! };
+      },
+    } });
+    expect(answer.status, JSON.stringify(headers)).toBe(expected);
+    expect(answer.headers.get('Last-Modified')).toBe(last);
+    if (expected !== 200 || method === 'HEAD') expect(answer.body).toBeNull();
+  }
 });
 
 it('serves shared favorites through the same conditional file route', async () => {

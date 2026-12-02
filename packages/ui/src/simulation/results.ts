@@ -36,6 +36,9 @@ interface TileState { readonly id: number; readonly tiles: Tiles; rows: number }
 /** What a run says when its results cannot be read, as when the files this page was built with are gone since it opened. */
 const unreadable = "This run's results could not be read. Download the case, then reload the page.";
 
+/** How often the plot catches up with a run still recording: each time, latkit reads again the newest span of every level. */
+const catchUpMs = 250;
+
 /**
  * A run's results, read off the main thread in one worker however many views follow them: small commands in, rendering buffers
  * moved out. Each feed pulls a page only once the last is applied, so a hidden or slow view queues nothing.
@@ -54,6 +57,9 @@ export class RunResults {
   #shown: TileState | undefined;
   /** How many rows the run has recorded, as it last said. */
   #rows = 0;
+  /** When the tiles shown last caught up, and the catch-up waiting for its turn. */
+  #caught = -Infinity;
+  #waiting: ReturnType<typeof setTimeout> | undefined;
 
   /** Reads the run whose port `port` gives, once it does: `width` columns, a channel each. */
   constructor(port: Promise<MessagePort>, width: number, private policy: ResultPolicy = defaultResultPolicy) {
@@ -149,12 +155,18 @@ export class RunResults {
     this.#catchUp();
   }
   /**
-   * Refreshes the tiles shown when the run has recorded rows since they last caught up. latkit lands a file being fetched first,
-   * then fetches it once more however often they were refreshed meanwhile, so each new row asks for no more than that.
+   * Refreshes the tiles shown when the run has recorded rows since they last caught up, once a turn: rows recorded meanwhile wait
+   * for the next, and the last rows always land.
    */
   #catchUp() {
     const shown = this.#shown;
-    if (!shown || shown.rows >= this.#rows) return;
+    if (!shown || shown.rows >= this.#rows || this.#waiting !== undefined) return;
+    const wait = this.#caught + catchUpMs - performance.now();
+    if (wait > 0) {
+      this.#waiting = setTimeout(() => { this.#waiting = undefined; this.#catchUp(); }, wait);
+      return;
+    }
+    this.#caught = performance.now();
     shown.rows = this.#rows;
     shown.tiles.refresh();
   }
@@ -162,6 +174,7 @@ export class RunResults {
   close(error: Error = new DOMException('The result worker closed.', 'AbortError')) {
     if (this.#closed) return;
     this.#closed = error;
+    clearTimeout(this.#waiting);
     this.#worker.postMessage({ kind: 'close' } satisfies ResultsMessage);
     for (const pending of this.#pending.values()) pending.reject(error);
     this.#pending.clear();

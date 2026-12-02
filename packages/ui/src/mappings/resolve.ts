@@ -6,20 +6,23 @@ import { optionReads } from '../domain/expressions.js';
 import { numericConstraint, numericIssue } from './numeric.js';
 import { measureOf } from '../domain/measure.js';
 
+export interface NetworkLayers { readonly site?: unknown; readonly browser?: unknown; readonly case?: unknown }
+
 export interface ResolvedMappings extends Pick<ViewConfig, 'layout' | 'ease' | 'title' | 'controls' | 'camera'> { space?: Scene['space']; theme: Exclude<Theme, string>; marks: readonly MarkDefinition[]; diagnostics: readonly Diagnostic[] }
 
 /**
  * Merge options atomically; expressions, arrays and compound options are never deep-merged. A mapping of what a run records waits
  * for `simulation`, drawing what it inherits until one has results.
  */
-export function resolveMappings(defaults: readonly MarkDefinition[], user: unknown, saved: unknown,
+export function resolveMappings(defaults: readonly MarkDefinition[], layers: NetworkLayers,
   fields: (target: ElementTarget) => readonly FieldInfo[], simulation = false): ResolvedMappings {
   const diagnostics: Diagnostic[] = [];
   let marks = defaults.map(mark => ({ ...mark, options: { ...mark.options } } as MarkDefinition));
   const appearance: Pick<Scene, 'layout' | 'controls' | 'ease' | 'title'> & { camera?: NonNullable<ViewConfig['camera']> } = {};
   let space: Scene['space'] | undefined;
   let theme: Exclude<Theme, string> = {};
-  for (const [layer, input] of [['defaults', user], ['case', saved]] as const) {
+  for (const layer of ['site', 'browser', 'case'] as const) {
+    const input = layers[layer];
     if (input === undefined) continue;
     const path = `${layer}.network`, data = record(input);
     const report = (at: string, message: string, code: Diagnostic['code'] = 'invalid') => diagnostics.push({ path: at, message, code });

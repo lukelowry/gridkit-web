@@ -7,7 +7,7 @@ import { renderSignal } from '../ui/latkit.js';
 import { channelsOf, pinnedSeriesLimit, quantitiesOf, type Quantity } from './channels.js';
 import { sameReference } from '../domain/entries.js';
 import { BranchState, branchStateDataset } from './branches.js';
-import { compile, solverFile, switchable, type Channel, type SimulationEvent, type StateFile, type Study, type WantedOutput } from '@gridkit/library/gridkit';
+import { compile, solverFile, studyDownload, switchable, type Channel, type SimulationEvent, type StateFile, type Study, type WantedOutput } from '@gridkit/library/gridkit';
 import type { SampledField } from './sampled.js';
 import { PlotFeed } from './plot-feed.svelte.js';
 import { defaultMonitorOptions, type MonitorOptions, type PlotGroup, type PlotViewport } from './plot.js';
@@ -27,6 +27,7 @@ export interface RunPreferences { readonly basis: Basis; readonly band: number |
 export class RunSession {
   /** Submitted duration, independent of available results and editable settings. */
   readonly timeline: TimeRange;
+  readonly settingsDownload: ReturnType<typeof studyDownload>;
   /** The submitted events, as the scrubber marks them. */
   readonly events: readonly SimulationEvent[];
   readonly playhead: Playhead;
@@ -88,9 +89,10 @@ export class RunSession {
   #groups = new WeakMap<Quantity, Map<MonitorOptions['groupBy'], PlotGroup[]>>();
 
   /** Runs `study` of `document` from `state`, or from what the case itself holds, recording what the views read of it (`wanted`). */
-  constructor(client: Solver, readonly document: CaseDocument, state: StateFile | null, study: Study, wanted: readonly WantedOutput[], carried: RunPreferences, policy?: ResultPolicy) {
+  constructor(client: Solver, readonly document: CaseDocument, caseFile: string, state: StateFile | null, study: Study, wanted: readonly WantedOutput[], carried: RunPreferences, policy?: ResultPolicy) {
     // The study as it is now: later settings never change what runs.
     study = $state.snapshot(study);
+    this.settingsDownload = studyDownload(study, { case: caseFile, state: state?.reference });
     // Compiled now, so a case GridKit cannot take fails the run, not the click that asked for it.
     const compiled = (async () => compile(document, wanted))();
     const { tmax, events = [], dt_monitor } = structuredClone(study);
@@ -101,9 +103,10 @@ export class RunSession {
     this.playhead = new Playhead(time => this.#branches?.seek(time));
     this.playhead.speed = carried.speed;
     this.#observer.start(async signal => {
-      const [{ channels, file }, values] = await Promise.all([compiled, state?.values() ?? null]);
+      const [{ channels, file }, values, named] = await Promise.all([compiled, state?.values() ?? null,
+        state && state.name().then(name => ({ name, open: state.open }))]);
       signal.throwIfAborted();
-      const run = this.#execution = client.start(solverFile(study, { case: file.name, state: state?.name }), state ? [file, state] : [file]);
+      const run = this.#execution = client.start(solverFile(study, { case: file.name, state: named?.name }), named ? [file, named] : [file]);
       void run.artifacts.then(artifacts => { if (!signal.aborted) this.artifacts = artifacts; }, () => {});
       let rows = 0;
       const report = (cause: unknown) => { this.#viewerError = errorMessage(cause); };

@@ -37,5 +37,5 @@ export { parseState, stateFields, stateIssues, stateOf } from './state.js';
 export type { State, StateIssue } from './state.js';
 
 // Where cases are kept: a library's folders, and each case with its states and solver files.
-export { favoritesOf, fileOf, folderOf, isFor, LibraryError, named, parentOf, resolve, walk } from './library.js';
+export { favoritesOf, fileOf, folderOf, LibraryError, named, parentOf, resolve, walk } from './library.js';
 export type { Folder, Item, Kind, Library, LibraryCase, LibraryFile, Named, Reading } from './library.js';

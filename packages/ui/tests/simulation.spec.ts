@@ -66,6 +66,7 @@ test('solver fields and JSON take effect immediately, persist across navigation 
 
 test('context simulations use current settings without confirmations, preserve the running snapshot, and send the case once', async ({ page }) => {
   const { taken: studies, submitted, sent } = await completedRun(page), prompts: string[] = [];
+  await page.addInitScript(() => Object.defineProperty(window, 'showSaveFilePicker', { value: undefined }));
   page.on('dialog', async dialog => { prompts.push(dialog.message()); await dialog.dismiss(); });
   await openCase(page, small);
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
@@ -79,6 +80,23 @@ test('context simulations use current settings without confirmations, preserve t
   await expect(page.getByLabel('Duration', { exact: true })).toHaveValue('4');
   await page.getByLabel('Duration', { exact: true }).fill('5');
   expect(studies[0]).toMatchObject({ tmax: 4 });
+  const results = page.getByRole('region', { name: 'Simulation', exact: true });
+  await results.getByRole('button', { name: 'Plot options', exact: true }).click();
+  const submittedFile = page.waitForEvent('download');
+  await results.getByRole('button', { name: "Download run's solver settings", exact: true }).click();
+  const saved = await submittedFile;
+  expect(saved.suggestedFilename()).toBe('example.solver.json');
+  const original = await readFile((await saved.path())!);
+  expect(JSON.parse(original.toString())).toMatchObject({ tmax: 4, system_model_file: 'example.case.json' });
+  const editorFile = page.waitForEvent('download');
+  await options(page, 'Download solver settings');
+  const edited = await readFile((await (await editorFile).path())!);
+  expect(JSON.parse(edited.toString())).toMatchObject({ tmax: 5, system_model_file: 'example.case.json' });
+  const importer = page.getByLabel('Import solver file');
+  await importer.setInputFiles({ name: saved.suggestedFilename(), mimeType: 'application/json', buffer: original });
+  await expect(page.getByLabel('Duration', { exact: true })).toHaveValue('4');
+  await importer.setInputFiles({ name: saved.suggestedFilename(), mimeType: 'application/json', buffer: edited });
+  await expect(page.getByLabel('Duration', { exact: true })).toHaveValue('5');
   await expect(page.getByRole('button', { name: 'Run simulation', exact: true })).toBeEnabled();
   await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
   await expect.poll(submitted).toBe(2);
@@ -208,4 +226,28 @@ test('a new run clears the previous run failure even when started from the heade
   await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
   await expect(page.getByRole('alert')).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Simulation', exact: true })).toBeVisible();
+});
+
+test('replacing a state with matching metadata sends its new bytes once', async ({ page }) => {
+  const runs = await completedRun(page);
+  await openCase(page, small);
+  await page.getByRole('button', { name: 'Solver', exact: true }).click();
+  const picker = page.getByLabel('Choose state files', { exact: true });
+  const start = page.getByRole('button', { name: 'Run simulation', exact: true });
+  for (const [index, voltage] of ['1.00', '0.95', null].entries()) {
+    if (voltage !== null) {
+      await picker.evaluate((input: HTMLInputElement, vr) => {
+        const items = new DataTransfer();
+        items.items.add(new File([`{"header":{},"buses":{"1":{"Vr":${vr},"Vi":0}}}`], 'example.state.json', { lastModified: 1000 }));
+        input.files = items.files;
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+      }, voltage);
+    }
+    await expect(page.getByLabel('Starts from', { exact: true }).locator('option')).toHaveText(['example', 'No state']);
+    await start.click();
+    await expect.poll(runs.submitted).toBe(index + 1);
+  }
+  expect(runs.sent()).toBe(3); // One case and both versions of its state.
+  expect(runs.taken[1]!.state_file).not.toBe(runs.taken[0]!.state_file);
+  expect(runs.taken[2]!.state_file).toBe(runs.taken[1]!.state_file);
 });

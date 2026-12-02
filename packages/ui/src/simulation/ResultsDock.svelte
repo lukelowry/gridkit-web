@@ -34,7 +34,7 @@
     onclose: () => void;
     onsettings?: () => void;
   } = $props();
-  const labels: Record<ArtifactName, string> = { results: 'results', log: 'log', solver: 'solver settings' };
+  const labels: Record<ArtifactName, string> = { results: 'results', log: 'log' };
   /** Where the dock button moves the results from each side, drawn as the layout it makes. */
   const docks = {
     bottom: { to: 'right', label: 'Dock results on the right', icon: 'dock-right' },
@@ -169,6 +169,8 @@
                 <button class="c-action" type="button" onclick={() => { close(); save(artifact.file, artifact.write).catch(cause => notify(errorMessage(cause))); }}><Icon name="download" />Download {labels[artifact.name]}</button>
               {/if}
             {/each}
+            <!-- What this run was given, which the solver settings may since have left: a solver file to keep beside its case. -->
+            <button class="c-action" type="button" onclick={() => { close(); save(run.settingsDownload.file, run.settingsDownload.text).catch(cause => notify(errorMessage(cause))); }}><Icon name="download" />Download run's solver settings</button>
           </div>
           {#if side === 'bottom'}
             <div class="c-options">

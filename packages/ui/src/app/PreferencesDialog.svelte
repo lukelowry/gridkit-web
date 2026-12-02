@@ -11,7 +11,6 @@
   import PreferenceControl from '../preferences/PreferenceControl.svelte';
   import Icon from '../ui/Icon.svelte';
   import type { Measure } from '../domain/measure.js';
-  import { defaultMarks, inheritedMarks, mappingDraft } from '../domain/views.js';
   import ViewOptions from '../preferences/ViewOptions.svelte';
   import { monitorOptions } from '../preferences/renderer.js';
   import { currentBudget } from '../ui/latkit.js';
@@ -153,15 +152,7 @@
         <fieldset aria-label="Mapping properties">
           {#if namespace === 'network'}
           <MappingSettings {document} preferences={draft} {geographic} {simulation} {measure} {band} scope={mappingScope}
-            value={mappingScope === 'view' ? viewMappings : draft.ownMappings}
-            onchange={operation => {
-              if (mappingScope === 'browser') draft.editMappings(operation);
-              else {
-                const next = mappingDraft(viewMappings, () => inheritedMarks(draft.mappings, () => defaultMarks(document.targets)));
-                operation(next);
-                viewMappings = next.value;
-              }
-            }}
+            value={ownViews} onchange={next => replaceNamespace(next.network)}
             oninvalid={value => { mappingInvalid = value; }} />
           {/if}
           {#key namespace + mappingScope}

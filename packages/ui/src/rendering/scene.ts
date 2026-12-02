@@ -1,8 +1,9 @@
-import { field, when, type Camera, type Expr, type ExprInput, type LatkitError, type Mark, type Scene } from 'latkit';
+import { field, when, type Camera, type Expr, type ExprInput, type LatkitError, type Mark, type Reach, type Scene } from 'latkit';
 import { record, type CaseDocument, type SavedViews } from '@gridkit/library';
-import { drawingOf, networkSpace, earthSpace, fittedSizes, resolveNetwork, networkTheme, oceanOf, type Palette } from '../mappings/defaults.js';
+import { earthSpace, fittedSizes, resolveNetwork, networkTheme, oceanOf, type Palette } from '../mappings/defaults.js';
 import { representation, type Diagnostic, type MarkDefinition } from '../domain/views.js';
 import type { PreferencesState } from '../preferences/state.svelte.js';
+import type { GeographyLayer } from '../preferences/definitions.js';
 import { legible, rgbOf } from '../ui/color.js';
 import { controlsOf, resolveControls } from '../ui/latkit.js';
 import { dataset, tableOf } from './data.js';
@@ -29,22 +30,24 @@ export interface NetworkScene {
 const markOf = (kind: 'vertices' | 'edges', table: string, options: Record<string, unknown>): Mark => kind === 'vertices'
   ? { vertices: [dataset, table], ...options } : { edges: [dataset, table], ...options };
 
+const noOutputs: ReadonlySet<string> = new Set();
+
 /** The network scene: mappings over catalog structure, with geography, simulation and accessible contrast. */
 export function networkScene({ document, preferences, palette, mappings, geographic, globe, simulation = false, sampled = [], measure, band, geography = [] }: {
   document: CaseDocument; preferences: PreferencesState; palette?: Palette; mappings: SavedViews; geographic: boolean;
   globe?: boolean | undefined; simulation?: boolean; sampled?: readonly SampledField[]; measure?: Measure | undefined; band?: number | null | undefined;
-  /** The geography's tables, `[data, table]`, which draw under the case: filled as its land over the ocean, or as lines. */
-  geography?: readonly { readonly table: readonly [data: string, table: string]; readonly fill: boolean }[];
+  /** The geography's tables, `[data, table]`, which draw under the case: its land and water filled over the ocean, or lines. */
+  geography?: readonly { readonly table: readonly [data: string, table: string]; readonly kind: GeographyLayer['kind'] }[];
 }): NetworkScene {
   const v = preferences.value, high = preferences.contrast === 'high';
   const theme = networkTheme(v, palette, preferences.theme);
   if (high) { theme.vertex = { ...theme.vertex, radius: 7 }; theme.edge = { ...theme.edge, width: 2.5 }; }
-  const drawing = drawingOf(document, earthSpace(networkSpace(geographic, preferences.mappings, mappings)) ? 'geographic' : 'network');
-  const resolved = resolveNetwork({ source: { targets: document.targets, geographic, drawing, simulation, measure, band, fields: simulationFields(document) },
-    preferences: v, theme, userDefaults: preferences.mappings, caseOverrides: mappings });
+  const resolved = resolveNetwork({ source: { document, geographic, simulation, measure, band, fields: simulationFields(document) },
+    preferences: v, theme, layers: { ...preferences.networkLayers, case: mappings.network } });
+  const { drawing } = resolved;
   // Where a map fills its land, the earth's ground is the ocean, and the land takes the ground's color. Everything the case draws
   // reads on each, and on the view's background.
-  const land = resolved.theme.earth?.ground, ocean = geography.some(layer => layer.fill) ? oceanOf(v, palette) : undefined;
+  const land = resolved.theme.earth?.ground, ocean = geography.some(layer => layer.kind !== 'lines') ? oceanOf(v, palette) : undefined;
   const grounds = [resolved.theme.background, land, ocean].filter(color => typeof color === 'string');
   const floor = Math.max(high ? 7 : 4.5, resolved.theme.contrast ?? 0);
   const present = new Set(['Bus', 'Signal', ...document.targets.map(tableOf)]);
@@ -53,9 +56,10 @@ export function networkScene({ document, preferences, palette, mappings, geograp
   // its order, which by default has buses over the branches that meet them. Where depth varies, the nearest opaque row shows
   // whatever the order, so only translucent rows, such as those a selection dims, go by it, as they do seen flat.
   const marks: Mark[] = [], entries: (SceneMark | null)[] = [];
-  // A map's land comes first, so it fills under the map's lines, in the theme's area color.
-  for (const { table: [data, table], fill } of geography) {
-    marks.push(fill ? { areas: [data, table], pick: false } : { lines: [data, table], width: 1, pick: false });
+  // A map's land comes first, in the theme's area color, then its lakes in the ocean's, so both fill under the map's lines.
+  for (const { table: [data, table], kind } of geography) {
+    marks.push(kind === 'lines' ? { lines: [data, table], width: 1, pick: false }
+      : { areas: [data, table], pick: false, ...kind === 'water' && ocean && { color: ocean } });
     entries.push(null);
   }
   if (v.networkPoles) {
@@ -69,8 +73,8 @@ export function networkScene({ document, preferences, palette, mappings, geograp
     if (!present.has(table)) continue; // A declared class may have no rows yet.
     const fallback: Record<string, ExprInput> = { elevation: 0, color: resolved.theme.missing ?? '#808080',
       radius: resolved.theme.vertex?.radius ?? 4, width: 1, visible: false, label: '' };
-    const available = simulation && new Set(sampled.filter(field => field.collection === mark.target.collection &&
-      (!mark.target.class || field.class === mark.target.class)).map(field => field.field));
+    const available = simulation ? new Set(sampled.filter(field => field.collection === mark.target.collection &&
+      (!mark.target.class || field.class === mark.target.class)).map(field => field.field)) : noOutputs;
     const options: Record<string, unknown> = Object.fromEntries(Object.entries(mark.options).map(([property, value]) =>
       [property, simulationOption(value, available, mark.target, fallback[property] ?? 0, property)]));
     const only = (rows: Expr) => (options.visible === undefined ? rows : rows.and(options.visible as ExprInput)).toJSON();
@@ -92,6 +96,9 @@ export function networkScene({ document, preferences, palette, mappings, geograp
   }
   const missing = legible([String(resolved.theme.missing)], grounds, floor)[0]!;
   const controls = controlsOf(v, preferences.motion), custom = resolved.controls;
+  // A map goes as far as the earth does: out to the whole world, and anywhere on it. A drawing has no edge, so it keeps a wide
+  // margin about the case, where it cannot be lost. A view's own reach replaces either.
+  const reach: Reach = earthSpace(resolved.space) ? 'space' : { zoomOut: 4, pan: 4 };
   const earth = typeof resolved.space === 'object' && 'earth' in resolved.space ? resolved.space.earth : {};
   const scene: Scene = {
     space: earthSpace(resolved.space) ? { earth: { grid: v.networkGrid ? 'lines' : 'off', atmosphere: v.networkAtmosphere, ...earth, projection: globe === undefined ? earth.projection ?? (v.defaultProjection === 'globe' ? 'globe' : 'mercator') : globe ? 'globe' : 'mercator' } }
@@ -101,7 +108,7 @@ export function networkScene({ document, preferences, palette, mappings, geograp
     // A network lays out only the buses its case does not place.
     layout: resolved.layout ?? (drawing.placed ? 'none' : 'stress'),
     ...resolved.title !== undefined && { title: resolved.title },
-    controls: resolveControls(controls, custom, preferences.motion === 'reduce'),
+    controls: resolveControls({ ...controls, reach }, custom, preferences.motion === 'reduce'),
     ease: simulation || preferences.motion === 'reduce' ? 0 : resolved.ease ?? v.animationMs / 1000,
   };
   return { scene, entries, diagnostics, ...resolved.camera && { camera: resolved.camera } };

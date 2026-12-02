@@ -109,15 +109,12 @@ describe('studies GridKit runs', { timeout: 300_000 }, () => {
     expect(final.state, final.state === 'failed' ? final.error.message : '').toBe('completed');
   });
 
-  it('IEEE39: runs from the state file its solver file names, sent as it was given, and sends neither file again', async () => {
+  it('IEEE39: runs from the state file its solver file names, and sends neither file again', async () => {
     const document = await open('IEEE39'), { file } = compile(document, []), state = await stateOf('IEEE39');
     for (const tmax of [0.1, 0.2]) {
       const run = solver.start(solverFile({ tmax, dt_monitor: 0.01 }, { case: file.name, state: state.name }), [file, state]);
       const final = await finish(run.updates());
       expect(final.state, final.state === 'failed' ? final.error.message : '').toBe('completed');
-      // What ran names the state where the service keeps it.
-      const settings = (await run.artifacts).find(artifact => artifact.name === 'solver')!;
-      expect((await (await fetch('href' in settings ? settings.href : '')).json()).state_file).toContain(state.name);
     }
     expect(state.sent).toBe(1);
   });

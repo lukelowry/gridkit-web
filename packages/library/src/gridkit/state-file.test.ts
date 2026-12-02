@@ -10,15 +10,18 @@ const holding = (text: string) => {
 };
 const plain = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
-it('names a state readably for a solver, anew whenever its place, size or time changes', () => {
-  const { library } = holding('{}'), named = stateFile(library, file('IEEE/IEEE39/IEEE39.peak.state.json')).name;
-  expect(named).toMatch(/^IEEE39\.peak\.[0-9a-z]+\.state\.json$/);
-  expect(named).toMatch(plain);
-  expect(stateFile(library, file('IEEE/IEEE39/IEEE39.peak.state.json')).name).toBe(named);
-  for (const changed of [file('IEEE39/IEEE39.peak.state.json'), file('IEEE/IEEE39/IEEE39.peak.state.json', 11),
-    file('IEEE/IEEE39/IEEE39.peak.state.json', 10, new Date(0)), file('IEEE/IEEE39/IEEE39.peak.state.json', 10, null)])
-    expect(stateFile(library, changed).name).not.toBe(named);
-  expect(stateFile(library, file('My cases/IEEE 39 (summer).state.json')).name).toMatch(plain);
+it('names a state readably for a solver by its bytes, and as its case names it', async () => {
+  const { library, read } = holding('{}'), entry = file('IEEE/IEEE39/IEEE39.peak.state.json');
+  const state = stateFile(library, entry, 'IEEE/cases/model.case.json');
+  expect(state.reference).toBe('../IEEE39/IEEE39.peak.state.json');
+  expect(read).not.toHaveBeenCalled();
+  const name = await state.name();
+  expect(name).toMatch(/^IEEE39\.peak\.[0-9a-f]{16}\.state\.json$/);
+  expect(read).toHaveBeenCalledOnce();
+  // The same bytes keep their name wherever they are kept; other bytes take another, whatever their place, size or time.
+  expect(await stateFile(holding('{}').library, file('elsewhere/IEEE39.peak.state.json', 99, null)).name()).toBe(name);
+  expect(await stateFile(holding('{ }').library, entry).name()).not.toBe(name);
+  expect(await stateFile(holding('{}').library, file('My cases/IEEE 39 (summer).state.json')).name()).toMatch(plain);
 });
 
 it('reads its file once, only when asked, and its values from that read', async () => {

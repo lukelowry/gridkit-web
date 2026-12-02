@@ -1,9 +1,9 @@
 import { untrack } from 'svelte';
 import { field, type Expr, type ExprInput } from 'latkit';
-import { record, targetKey, type CaseDocument, type ElementTarget, type FieldInfo, type SavedViews } from '@gridkit/library';
+import { record, targetKey, type CaseDocument, type ElementTarget, type FieldInfo } from '@gridkit/library';
 import { defaultMarks, type MarkDefinition } from '../domain/views.js';
 import { mapFieldReads, mapOptionExpressions, optionReads } from '../domain/expressions.js';
-import { resolveMappings } from '../mappings/resolve.js';
+import { resolveMappings, type NetworkLayers } from '../mappings/resolve.js';
 import { outputLabel } from './channels.js';
 import { recordableOutputs, type Channel, type WantedOutput } from '@gridkit/library/gridkit';
 import { defaultBand, measureOf, referenceField } from '../domain/measure.js';
@@ -74,8 +74,8 @@ export function sampledFields(mark: MarkDefinition): SampledField[] {
  * The outputs the network's mappings read, of the elements each reads them of: a run records them beside what it always does, so
  * a mapping of any output its elements' models have draws once a run has it.
  */
-export function mappedOutputs(document: CaseDocument, userDefaults: SavedViews, caseOverrides: SavedViews): WantedOutput[] {
-  const { marks } = resolveMappings(defaultMarks(document.targets), userDefaults.network, caseOverrides.network, simulationFields(document), true);
+export function mappedOutputs(document: CaseDocument, layers: NetworkLayers): WantedOutput[] {
+  const { marks } = resolveMappings(defaultMarks(document.targets), layers, simulationFields(document), true);
   const wanted = new Map<string, WantedOutput>();
   for (const mark of marks) for (const { field, ...target } of sampledFields(mark)) {
     const want: WantedOutput = { ...target, output: measureOf(field).output };
@@ -101,14 +101,14 @@ export function sampledExpression(name: string, target: ElementTarget): Expr {
  * hides a good color or elevation. A sampled scale or colormap without a domain holds still as time moves: a deviation across its
  * symmetric band, so no change stays the middle of the map, anything else over every recorded value.
  */
-export function simulationOption(value: unknown, available: boolean | ReadonlySet<string>, target: ElementTarget, fallback: ExprInput, property?: string): unknown {
+export function simulationOption(value: unknown, available: ReadonlySet<string>, target: ElementTarget, fallback: ExprInput, property?: string): unknown {
   return mapOptionExpressions(value, property ?? '', (expr, slot, nested) => {
     let first: string | undefined, missing = false;
     let mapped = mapFieldReads(expr, (id, original) => {
       const name = sampledName(id);
       if (!name || record(original)?.of != null) return original;
       first ??= name;
-      if (!available || available !== true && !available.has(measureOf(name).output)) missing = true;
+      if (!available.has(measureOf(name).output)) missing = true;
       if (missing) return original;
       const read = sampledExpression(name, target);
       return (record(original)?.step === true ? read.step() : read).toJSON();

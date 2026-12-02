@@ -1,11 +1,10 @@
-import type { ColormapNode, CustomColormap, ScaleNode, Size, Theme, Scene } from 'latkit';
-import { elementCatalog, portsOf, record, type CaseDocument, type ElementTarget, type FieldInfo, type Position, type SavedViews, type Space } from '@gridkit/library';
+import type { ColormapNode, CustomColormap, ScaleNode, Size, Theme } from 'latkit';
+import { elementCatalog, portsOf, record, type CaseDocument, type ElementTarget, type FieldInfo, type Position, type Space } from '@gridkit/library';
 import type { Preferences } from '../preferences/definitions.js';
 import { isDark, rgbOf } from '../ui/color.js';
 import { focusOf } from '../ui/latkit.js';
-import { networkSchema } from '../domain/view-schemas.js';
-import { defaultMarks, mergeSpace, mergeTheme, recognize, type MarkDefinition } from '../domain/views.js';
-import { resolveMappings } from './resolve.js';
+import { defaultMarks, mergeTheme, recognize, type MarkDefinition } from '../domain/views.js';
+import { resolveMappings, type NetworkLayers } from './resolve.js';
 import { untrack } from 'svelte';
 import { defaultBand, fieldOf, readings, type Measure } from '../domain/measure.js';
 
@@ -162,38 +161,29 @@ export function placementOf(position: unknown): Space | null {
 
 export interface MappingSource {
   readonly simulation?: boolean;
-  readonly targets: readonly ElementTarget[];
+  readonly document: CaseDocument;
   readonly geographic: boolean;
-  /** The network drawing, which sizes markers, strokes, and heights. */
-  readonly drawing?: Drawing | undefined;
   /** What buses show while results play, and how far a deviation's colors reach. */
   readonly measure?: Measure | undefined;
   readonly band?: number | null | undefined;
   fields(target: ElementTarget): readonly FieldInfo[];
 }
 
-/** The coordinate space after browser and case inheritance, shared by scene sizing and the mapping settings. */
-export function networkSpace(geographic: boolean, userDefaults: SavedViews = {}, caseOverrides: SavedViews = {}): NonNullable<Scene['space']> {
-  const space = (views: SavedViews) => networkSchema.shape.space.safeParse(record(views.network)?.space).data;
-  return (mergeSpace(space(userDefaults), space(caseOverrides))
-    ?? (geographic ? 'earth' : 'plane')) as NonNullable<Scene['space']>;
-}
-
-export function resolveNetwork({ source, preferences: v, theme = networkTheme(v), userDefaults = {}, caseOverrides = {} }: {
-  source: MappingSource; preferences: Preferences; theme?: SceneTheme;
-  userDefaults?: SavedViews; caseOverrides?: SavedViews;
+export function resolveNetwork({ source, preferences: v, theme = networkTheme(v), layers }: {
+  source: MappingSource; preferences: Preferences; theme?: SceneTheme; layers: NetworkLayers;
 }) {
-  const space = networkSpace(source.geographic, userDefaults, caseOverrides);
-  const catalog = defaultMarks(source.targets);
-  const resolved = resolveMappings(catalog, userDefaults.network, caseOverrides.network, target => source.fields(target), !!source.simulation);
+  const catalog = defaultMarks(source.document.targets);
+  const resolved = resolveMappings(catalog, layers, source.fields, !!source.simulation);
+  const space = resolved.space ?? (source.geographic ? 'earth' : 'plane');
+  const drawing = drawingOf(source.document, earthSpace(space) ? 'geographic' : 'network');
   const measure = source.measure ?? { output: 'Vm', basis: 'value' as const };
   theme = mergeTheme(theme, resolved.theme);
   // Comets keep the ground a view's own theme sets, unless a comet color is chosen.
   if (!v.flowColor && record(resolved.theme.flow)?.color === undefined && theme.background !== undefined)
     theme = { ...theme, flow: { ...theme.flow, color: theme.background } };
   const position = positionOf(earthSpace(space) ? 'geographic' : 'network');
-  const { radius, width } = fittedSizes(source.drawing, theme, v.networkMinRadius);
-  const height = source.drawing?.height ?? 0;
+  const { radius, width } = fittedSizes(drawing, theme, v.networkMinRadius);
+  const height = drawing.height;
   const background = String(theme.background), dark = rgbOf(background) ? isDark(background) : theme.base === 'dark';
   const level: ColormapNode = { colormap: voltagePalette(dark), value: '$params.kv', domain: [...voltageDomain] };
   const byId = new Map(catalog.map(mark => [mark.id, mark]));
@@ -216,7 +206,7 @@ export function resolveNetwork({ source, preferences: v, theme = networkTheme(v)
       label: null, ...mark.options,
     } } : { ...mark, options: { label: null, dash: false, ...width ? { width } : {}, ...mark.options } };
   });
-  return { ...resolved, marks, space, theme };
+  return { ...resolved, marks, space, theme, drawing };
 }
 
 /** What a mark draws with before its own mappings: a `null` edge color blends its ends' colors. */

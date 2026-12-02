@@ -3,11 +3,11 @@
   import { stateIssues, type CaseDocument, type State } from '@gridkit/library';
   import { errorMessage } from '../ui/errors.js';
   import { notify, watchNotice } from '../ui/toasts.svelte.js';
-  import { fileName, save } from '../ui/files.js';
+  import { save } from '../ui/files.js';
   import { entryOf } from '../domain/entries.js';
   import { entryChoices } from '../table/rows.js';
   import {
-    actionTime, defaultStudy, eventFor, parseSolverFile, studyIssues, studyTargets, withEvent, type EventType, type StateFile, type Study,
+    actionTime, defaultStudy, eventFor, parseSolverFile, studyDownload, studyIssues, studyTargets, withEvent, type EventType, type StateFile, type Study,
   } from '@gridkit/library/gridkit';
   import { eventActions, integrationDefaults, initialization, issueLabel, solverFields } from './solver-fields.js';
   import Icon from '../ui/Icon.svelte';
@@ -86,10 +86,8 @@
   /** Downloads the study as a solver file naming the case and state files by their own names, to keep beside them. */
   export async function download() {
     if (issues.length || jsonError) return;
-    const stem = caseFile.replace(/\.case\.json$/, '') || fileName(model.info.header.case_name), study = $state.snapshot(value);
-    const text = JSON.stringify({ system_model_file: caseFile || `${stem}.case.json`,
-      ...from && { state_file: from.path.slice(from.path.lastIndexOf('/') + 1) }, output_file: `${stem}.results.csv`, ...study }, null, 2);
-    try { await save(`${stem}.solver.json`, text); }
+    const { file, text } = studyDownload($state.snapshot(value), { case: caseFile, state: from?.reference });
+    try { await save(file, text); }
     catch (cause) { notify(errorMessage(cause, 'Could not download the solver settings.'), { key: 'solver-settings' }); }
   }
   export function importSettings() { picker.click(); }
@@ -148,7 +146,7 @@
         <div class="state-choice">
           <select id={controlId('state')} aria-describedby={controlId('state-start')} value={from ? states.indexOf(from) : -1}
             onchange={event => { const index = Number(event.currentTarget.value); onstate(index < 0 ? null : states[index] ?? null); }}>
-            {#each states as item, index (item.name)}<option value={index}>{item.stem}</option>{/each}
+            {#each states as item, index (item.reference)}<option value={index}>{item.stem}</option>{/each}
             <option value={-1}>No state</option>
           </select>
           <button type="button" class="c-icon-btn" aria-label="Open state files…" title="Open state files…" onclick={() => statePicker.click()}><Icon name="open" /></button>

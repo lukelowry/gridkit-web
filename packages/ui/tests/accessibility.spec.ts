@@ -21,7 +21,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await accessible(page, 'Welcome');
     await page.getByRole('button', { name: /Open from library/ }).click();
     await page.getByRole('button', { name: /^Example/ }).click();
-    await expect(page.getByRole('group', { name: 'Starts from', exact: true })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Open with state', exact: true })).toBeVisible();
     await accessible(page, 'Library');
     await page.getByRole('button', { name: 'Close library', exact: true }).click();
     await page.getByLabel('Open case files', { exact: true }).setInputFiles({ name: 'example.case.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(fixture)) });

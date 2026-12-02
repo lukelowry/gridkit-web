@@ -1,12 +1,12 @@
 <script lang="ts">
-  import { readMark, type MappingOptions, type MarkDefinition } from '../domain/views.js';
+  import { mappingDraft, readMark, type MappingOptions, type MarkDefinition } from '../domain/views.js';
   import type { MappingTransaction } from '../domain/views.js';
-  import { elementCatalog, record, type CaseDocument, type ElementTarget, type SavedViews } from '@gridkit/library';
+  import { elementCatalog, record, type CaseDocument, type SavedViews } from '@gridkit/library';
   import { categoryExamples, fieldMinimum, numericConstraint, numericIssue } from './numeric.js';
   import { watchNotice } from '../ui/toasts.svelte.js';
   import { errorMessage } from '../ui/errors.js';
   import type { PreferencesState } from '../preferences/state.svelte.js';
-  import { resolveNetwork, networkTheme, paletteTokens, placementOf, effectiveOptions, drawingOf, positionOf, networkSpace, earthSpace } from './defaults.js';
+  import { resolveNetwork, networkTheme, paletteTokens, placementOf, effectiveOptions, positionOf, earthSpace } from './defaults.js';
   import type { OptionControl } from './encoding.js';
   import type { ColorFit } from '../ui/ramps.js';
   import MarkDetails from './MarkDetails.svelte';
@@ -20,7 +20,7 @@
   let { document, preferences, value, geographic = false, simulation = false, measure, band, scope = 'view', onchange, oninvalid = () => {} }: {
     document: CaseDocument; preferences: PreferencesState; value: SavedViews;
     geographic?: boolean; simulation?: boolean; measure?: Measure | undefined; band?: number | null | undefined; scope?: 'view' | 'browser';
-    onchange: (operation: (tx: MappingTransaction) => void) => void; oninvalid?: (invalid: boolean) => void;
+    onchange: (views: SavedViews) => void; oninvalid?: (invalid: boolean) => void;
   } = $props();
   let drafts = $state<Record<string, MappingDraft>>({});
   let error = $state('');
@@ -28,13 +28,18 @@
   // Sections stay as the user left them while their mappings change; Buses opens first.
   let opened = $state<Record<string, boolean>>({ buses: true });
   const sampled = $derived(simulationFields(document));
-  const parent = $derived(scope === 'view' ? preferences.mappings : preferences.site);
-  const source = $derived({ targets: document.targets, geographic, simulation, measure, band, fields: (target: ElementTarget) => sampled(target),
-    drawing: drawingOf(document, earthSpace(networkSpace(geographic, parent, value)) ? 'geographic' : 'network') });
+  const parent = $derived(scope === 'view' ? preferences.networkLayers : { site: preferences.site.network });
+  const layers = $derived({ ...parent, [scope === 'view' ? 'case' : 'browser']: value.network });
+  const source = $derived({ document, geographic, simulation, measure, band, fields: sampled });
   const settings = $derived(preferences.value);
   const theme = $derived(networkTheme(settings, undefined, preferences.theme));
-  const inherited = $derived(resolveNetwork({ source, theme, preferences: settings, userDefaults: parent }));
-  const resolved = $derived(resolveNetwork({ source, theme, preferences: settings, userDefaults: parent, caseOverrides: value }));
+  const inherited = $derived(resolveNetwork({ source, theme, preferences: settings, layers: parent }));
+  const resolved = $derived(resolveNetwork({ source, theme, preferences: settings, layers }));
+  function change(operation: (tx: MappingTransaction) => void) {
+    const draft = mappingDraft(value, () => inherited.marks);
+    operation(draft);
+    onchange(draft.value);
+  }
   const savedMarks = $derived(Array.isArray(record(value.network)?.marks) ? (record(value.network)!.marks as unknown[]).map(readMark).filter(mark => mark !== null) : []);
   const marks = $derived([...resolved.marks].sort((a, b) => Number(b.id === 'buses') - Number(a.id === 'buses')));
   const ownOptions = (mark: MarkDefinition) => savedMarks.find(item => item.id === mark.id)?.options as Record<string, unknown> | undefined ?? {};
@@ -49,7 +54,7 @@
   /** An option's row; `unset` names what its default is when the mark sets nothing, latkit's own. */
   type Row = { id: string; label: string; option: keyof MappingOptions; control: OptionControl; range?: readonly [number, number]; unset?: string };
   // Elevation uses plane units or degrees of arc, up to the drawing's height.
-  const height = $derived(source.drawing?.height ?? 0);
+  const height = $derived(resolved.drawing.height);
   const rows = (mark: MarkDefinition): Row[] => [
     { id: 'color', label: 'Color', option: 'color', control: 'color' },
     ...(mark.kind === 'vertices' ? [
@@ -73,7 +78,7 @@
   }
   function setOption<P extends keyof MappingOptions>(mark: MarkDefinition, key: P, value: Required<MappingOptions>[P] | undefined) {
     const target = { mark: mark.id };
-    onchange(tx => value === undefined ? tx.reset(target, key) : tx.map(target, key, value));
+    change(tx => value === undefined ? tx.reset(target, key) : tx.map(target, key, value));
   }
   function edit(mark: MarkDefinition) {
     const set = <P extends keyof MappingOptions>(key: P, next: Required<MappingOptions>[P] | undefined) => setOption(mark, key, next);
@@ -104,7 +109,7 @@
   function choose(mark: MarkDefinition, row: Choice, next: string | boolean) {
     const target = { mark: mark.id };
     try {
-      onchange(tx => {
+      change(tx => {
         if (row.option === 'position') {
           tx.map(target, 'position', positionOf(next === 'geographic' ? 'geographic' : 'network'));
           tx.view({ space: next === 'geographic' ? { earth: { projection: 'mercator' } } : 'plane' });
@@ -117,7 +122,7 @@
   function resetMark(mark: MarkDefinition, keys: readonly string[]) {
     const target = { mark: mark.id };
     for (const row of rows(mark)) setDraft(draftKey(mark, row.id), {});
-    onchange(tx => {
+    change(tx => {
       for (const key of keys) tx.reset(target, key as keyof MappingOptions);
       if (keys.includes('position')) tx.resetSpace();
     });
@@ -127,7 +132,7 @@
 {#if !earthSpace(resolved.space)}
   <label class="property-row">Drawing Y axis
     <select value={typeof resolved.space === 'object' && 'plane' in resolved.space ? resolved.space.plane.y ?? 'up' : 'up'}
-      onchange={({ currentTarget }) => onchange(tx => tx.view({ space: { plane: {
+      onchange={({ currentTarget }) => change(tx => tx.view({ space: { plane: {
         ...typeof resolved.space === 'object' && 'plane' in resolved.space && resolved.space.plane, y: currentTarget.value === 'down' ? 'down' : 'up',
       } } }))}>
       <option value="up">Up</option><option value="down">Down</option>
@@ -136,7 +141,7 @@
 {/if}
 {#if !marks.length}
   <p class="property-empty">No mappings in this view.</p>
-  {#if value.network !== undefined}<button type="button" onclick={() => { if (window.confirm('Reset all mappings in this view?')) { onchange(tx => tx.resetView()); } }}>Reset view mappings</button>{/if}
+  {#if value.network !== undefined}<button type="button" onclick={() => { if (window.confirm('Reset all mappings in this view?')) { change(tx => tx.resetView()); } }}>Reset view mappings</button>{/if}
 {/if}
 {#each marks as mark (mark.id)}
   {@const own = ownOptions(mark)}

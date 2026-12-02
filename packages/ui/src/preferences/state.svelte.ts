@@ -4,10 +4,9 @@ import {
   preferenceFields, preferenceKeys, defaults, tableSchema,
   type Preferences, type PreferenceKey, type TablePreferences,
 } from './definitions.js';
-import { defaultMarks, inheritedMarks, mappingDraft, type MappingTransaction } from '../domain/views.js';
 import { readSavedViews, record, type SavedViews } from '@gridkit/library';
 
-import { scopedViews, sitePreferences, type RendererSettings } from './renderer.js';
+import { sitePreferences, type RendererSettings } from './renderer.js';
 
 const uiKey = 'gridkit.preferences', rendererKey = 'gridkit.renderer';
 const rendererField = (key: string) => key === 'mappings' || key === 'frameRate' ||
@@ -50,7 +49,7 @@ export function createPreferences(snapshot?: string, deployment: RendererSetting
   const dark = new MediaQuery('(prefers-color-scheme: dark)');
   const reduce = new MediaQuery('(prefers-reduced-motion: reduce)');
   const contrast = new MediaQuery('(prefers-contrast: more)'), forced = new MediaQuery('(forced-colors: active)');
-  const effectiveMappings = $derived(scopedViews(site, mappings));
+  const networkLayers = $derived({ site: site.network, browser: mappings.network });
   const serialize = () => JSON.stringify({ ...overrides, mappings, tables });
   const partition = () => {
     const values = Object.entries(overrides);
@@ -98,15 +97,9 @@ export function createPreferences(snapshot?: string, deployment: RendererSetting
       overrides = next;
       save();
     },
-    get mappings() { return effectiveMappings; },
+    get networkLayers() { return networkLayers; },
     get ownMappings() { return mappings; },
     setMappings(next: SavedViews) { mappings = readSavedViews(next); save(); },
-    editMappings(build: (tx: MappingTransaction) => void) {
-      const draft = mappingDraft(mappings, () => inheritedMarks(site, defaultMarks));
-      build(draft);
-      mappings = draft.value;
-      save();
-    },
     table(key: string): TablePreferences { return tables[key] ?? { columns: [], sort: null }; },
     setTable(key: string, next: Partial<TablePreferences>) {
       tables = { ...tables, [key]: tableSchema.parse({ ...tables[key], ...next }) };

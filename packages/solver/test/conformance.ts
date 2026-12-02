@@ -57,7 +57,7 @@ export function conformance(name: string, subject: Subject, timeout = 120_000) {
         expect(block.kind === 'envelope' && [block.starts.length, block.starts[0], block.ends.at(-1)]).toEqual([buckets, samples.times[0], samples.times[8 * buckets - 1]]);
         await expect(reader.rows({ columns: ['no such column'], maxBytes: 4096 }, signal())).rejects.toMatchObject({ code: 'invalid' });
       });
-      expect((await run.artifacts).map(artifact => artifact.name).sort()).toEqual(['log', 'results', 'solver']);
+      expect((await run.artifacts).map(artifact => artifact.name).sort()).toEqual(['log', 'results']);
     });
 
     it('asks for a file only where it does not hold it: another run of the same files sends its solver file alone', async () => {

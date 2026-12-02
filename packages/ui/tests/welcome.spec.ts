@@ -1,15 +1,19 @@
 import { test, expect } from '@playwright/test';
 import fixture from '../../library/test/small.case.json' with { type: 'json' };
 
-test('unsupported overlay controls leave an actionable startup status', async ({ page }) => {
-  const errors: string[] = [];
-  page.on('pageerror', error => errors.push(error.message));
-  await page.addInitScript(() => Object.defineProperty(HTMLElement.prototype, 'hidePopover', { value: undefined }));
-  await page.goto('/');
-  await expect(page.locator('#startup-status')).toContainText('Update your browser');
-  await expect(page.getByRole('button', { name: 'Open files…' })).toHaveCount(0);
-  expect(errors).toEqual([]);
-});
+for (const capability of ['hidePopover', 'any'] as const) {
+  test(`startup explains missing ${capability} support`, async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.addInitScript(name => {
+      Object.defineProperty(name === 'any' ? AbortSignal : HTMLElement.prototype, name, { value: undefined });
+    }, capability);
+    await page.goto('/');
+    await expect(page.locator('#startup-status')).toContainText('Update your browser');
+    await expect(page.getByRole('button', { name: 'Open files…' })).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+}
 
 test.describe('startup before JavaScript', () => {
   test.use({ javaScriptEnabled: false, colorScheme: 'dark' });

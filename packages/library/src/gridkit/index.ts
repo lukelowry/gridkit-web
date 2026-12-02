@@ -14,7 +14,7 @@ export { recordableOutputs } from './recording.js';
 export type { Channel, WantedOutput } from './recording.js';
 
 // What GridKit reads: the solver file, which names the case file, written only when a solver asks for it, and the state file.
-export { openSolverFile, parseSolverFile, solverFile } from './solver-file.js';
+export { openSolverFile, parseSolverFile, solverFile, studyDownload } from './solver-file.js';
 export { compile } from './compile.js';
 export type { CaseFile, Compiled } from './compile.js';
 export { stateFile } from './state-file.js';
