@@ -3,7 +3,7 @@ import { connect } from '../src/http/index.js';
 import { conformance } from './conformance.js';
 
 // The running local stack's solver service, held to the contract through the UI container that mounts it: `pnpm smoke`.
-const base = 'http://127.0.0.1:8080/api/solver/';
+const base = new URL('/api/solver/', process.env.GRIDKIT_SMOKE_ORIGIN ?? 'http://127.0.0.1:8080').href;
 
 /** IEEE39 as GridKit reads it, recording every output; the UI's compile wrote it. */
 const model = await readFile(new URL('./ieee39.model.json', import.meta.url));

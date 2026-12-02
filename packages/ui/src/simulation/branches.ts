@@ -30,6 +30,7 @@ export class BranchState {
 
   /** Only crossed events are visited; only changed rows are uploaded, even on a long seek. */
   seek(time: number) {
+    if ((this.#events[this.#cursor - 1]?.time ?? -Infinity) <= time && (this.#events[this.#cursor]?.time ?? Infinity) > time) return;
     const changes = new Map<string, number>();
     while (this.#cursor < this.#events.length && this.#events[this.#cursor]!.time <= time) {
       const event = this.#events[this.#cursor++]!;

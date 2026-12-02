@@ -1,10 +1,10 @@
-import { field, when, type Expr, type ExprInput, type LatkitError, type Mark, type Scene } from 'latkit';
+import { field, when, type Camera, type Expr, type ExprInput, type LatkitError, type Mark, type Scene } from 'latkit';
 import { record, type CaseDocument, type SavedViews } from '@gridkit/library';
 import { drawingOf, networkSpace, earthSpace, fittedSizes, resolveNetwork, networkTheme, oceanOf, type Palette } from '../mappings/defaults.js';
 import { representation, type Diagnostic, type MarkDefinition } from '../domain/views.js';
 import type { PreferencesState } from '../preferences/state.svelte.js';
 import { legible, rgbOf } from '../ui/color.js';
-import { controlsOf } from '../ui/latkit.js';
+import { controlsOf, resolveControls } from '../ui/latkit.js';
 import { dataset, tableOf } from './data.js';
 import { branchStateDataset, branchStateTable } from '../simulation/branches.js';
 import { simulationFields, simulationOption, type SampledField } from '../simulation/sampled.js';
@@ -19,6 +19,7 @@ export const themeOf = (scene: Scene) => typeof scene.theme === 'object' ? scene
 export interface SceneMark { readonly mark: MarkDefinition; readonly path: string }
 export interface NetworkScene {
   readonly scene: Scene;
+  readonly camera?: Partial<Camera>;
   /** One per scene mark, in order. */
   readonly entries: readonly (SceneMark | null)[];
   readonly diagnostics: readonly Diagnostic[];
@@ -29,9 +30,9 @@ const markOf = (kind: 'vertices' | 'edges', table: string, options: Record<strin
   ? { vertices: [dataset, table], ...options } : { edges: [dataset, table], ...options };
 
 /** The network scene: mappings over catalog structure, with geography, simulation and accessible contrast. */
-export function networkScene({ document, preferences, palette, mappings, geographic, globe = false, simulation = false, sampled = [], measure, band, geography = [] }: {
+export function networkScene({ document, preferences, palette, mappings, geographic, globe, simulation = false, sampled = [], measure, band, geography = [] }: {
   document: CaseDocument; preferences: PreferencesState; palette?: Palette; mappings: SavedViews; geographic: boolean;
-  globe?: boolean; simulation?: boolean; sampled?: readonly SampledField[]; measure?: Measure | undefined; band?: number | null | undefined;
+  globe?: boolean | undefined; simulation?: boolean; sampled?: readonly SampledField[]; measure?: Measure | undefined; band?: number | null | undefined;
   /** The geography's tables, `[data, table]`, which draw under the case: filled as its land over the ocean, or as lines. */
   geography?: readonly { readonly table: readonly [data: string, table: string]; readonly fill: boolean }[];
 }): NetworkScene {
@@ -45,7 +46,7 @@ export function networkScene({ document, preferences, palette, mappings, geograp
   // reads on each, and on the view's background.
   const land = resolved.theme.earth?.ground, ocean = geography.some(layer => layer.fill) ? oceanOf(v, palette) : undefined;
   const grounds = [resolved.theme.background, land, ocean].filter(color => typeof color === 'string');
-  const floor = high ? 7 : 4.5;
+  const floor = Math.max(high ? 7 : 4.5, resolved.theme.contrast ?? 0);
   const present = new Set(['Bus', 'Signal', ...document.targets.map(tableOf)]);
   const diagnostics: Diagnostic[] = [...resolved.diagnostics];
   // Marks draw in one order however the network is seen: from the ground up, its geography and poles, then each mapping in
@@ -90,17 +91,20 @@ export function networkScene({ document, preferences, palette, mappings, geograp
     entries.push({ mark, path });
   }
   const missing = legible([String(resolved.theme.missing)], grounds, floor)[0]!;
+  const controls = controlsOf(v, preferences.motion), custom = resolved.controls;
+  const earth = typeof resolved.space === 'object' && 'earth' in resolved.space ? resolved.space.earth : {};
   const scene: Scene = {
-    space: earthSpace(resolved.space) ? { earth: { projection: globe ? 'globe' : 'mercator', grid: v.networkGrid ? 'lines' : 'off', atmosphere: v.networkAtmosphere } }
-      : { plane: { ...typeof resolved.space === 'object' && 'plane' in resolved.space && resolved.space.plane, grid: v.networkGrid ? { lines: { step: 10 } } : 'off' } },
+    space: earthSpace(resolved.space) ? { earth: { grid: v.networkGrid ? 'lines' : 'off', atmosphere: v.networkAtmosphere, ...earth, projection: globe === undefined ? earth.projection ?? (v.defaultProjection === 'globe' ? 'globe' : 'mercator') : globe ? 'globe' : 'mercator' } }
+      : { plane: { grid: v.networkGrid ? { lines: { step: 10 } } : 'off', ...typeof resolved.space === 'object' && 'plane' in resolved.space && resolved.space.plane } },
     marks, theme: { ...resolved.theme, ...ocean && { earth: { ...resolved.theme.earth, ground: ocean }, area: { ...resolved.theme.area, ...land && { color: land } } },
       missing, contrast: floor },
     // A network lays out only the buses its case does not place.
-    layout: drawing.placed ? 'none' : 'stress',
-    controls: controlsOf(v, preferences.motion),
-    ease: simulation || preferences.motion === 'reduce' ? 0 : v.animationMs / 1000,
+    layout: resolved.layout ?? (drawing.placed ? 'none' : 'stress'),
+    ...resolved.title !== undefined && { title: resolved.title },
+    controls: resolveControls(controls, custom, preferences.motion === 'reduce'),
+    ease: simulation || preferences.motion === 'reduce' ? 0 : resolved.ease ?? v.animationMs / 1000,
   };
-  return { scene, entries, diagnostics };
+  return { scene, entries, diagnostics, ...resolved.camera && { camera: resolved.camera } };
 }
 
 const drawn = new WeakMap<NetworkScene, ReadonlySet<string>>();
@@ -116,27 +120,15 @@ export function tablesOf(input: NetworkScene): ReadonlySet<string> {
   return tables;
 }
 
-/** The mark a latkit path names, such as `marks[2].color` or `marks[2].label.text`, and its option; none for the whole mark. */
-function pathOf(path: string | undefined): { index: number; option: string | undefined } | null {
-  const match = /^(?:scene\.)?marks\[(\d+)\](?:\.(\w+))?/.exec(path ?? '');
-  return match ? { index: Number(match[1]), option: match[2] } : null;
-}
-
-/** The mapping a latkit path names, and the mark it belongs to. */
-function mapped(input: NetworkScene, path: string | undefined) {
-  const at = pathOf(path), entry = at?.option === undefined ? null : input.entries[at.index];
-  return entry && Object.hasOwn(entry.mark.options, at!.option!) ? { index: at!.index, option: at!.option!, entry } : null;
-}
-
-const reason = (message: string) => message.replace(/^[\w.[\]]+: /, '');
-
-/**
- * Why latkit draws mappings of `input` as if unset: options it cannot read or use, and data they do not fit, such as a missing
- * field or one of another kind, named by the mapping where one is behind it. latkit draws them again once it can.
- */
+/** Keep native steps intact, including names that contain a dot or look like an index. */
 export function failuresOf(input: NetworkScene, failures: readonly LatkitError[]): Diagnostic[] {
-  return failures.map(failure => {
-    const at = mapped(input, failure.path);
-    return { path: at ? `${at.entry.path}.options.${at.option}` : failure.path ?? 'network', code: 'invalid', message: reason(failure.message) };
+  return failures.map(({ steps, path, code, reason }) => {
+    const [root, index, option, ...children] = steps ?? [];
+    const entry = root === 'marks' && typeof index === 'number' && input.entries[index];
+    if (entry && typeof option === 'string' && Object.hasOwn(entry.mark.options, option)) {
+      const suffix = children.map(step => typeof step === 'number' ? '[' + step + ']' : '[' + JSON.stringify(step) + ']').join('');
+      path = entry.path + '.options.' + option + suffix;
+    }
+    return { path: path ?? 'network', code, message: reason, ...steps && { steps } };
   });
 }

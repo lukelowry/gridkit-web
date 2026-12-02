@@ -7,6 +7,7 @@ import { RunResults, type ResultsMessage, type ResultsReply } from './results.js
 import { networkPages, ResultHost, type NetworkFeed, type TileSet } from './results.worker.js';
 import { networkPlan } from './recording-plan.js';
 import { RecordingBuffer } from './recording-buffer.js';
+import { defaultResultPolicy, type ResultPolicy } from './result-policy.js';
 
 beforeAll(async () => { await load({ wasm: await WebAssembly.compile(new Uint8Array(await readFile(new URL(import.meta.resolve('latkit/wasm'))))) }); });
 afterEach(() => vi.unstubAllGlobals());
@@ -219,9 +220,9 @@ const set: TileSet = { columns: ['v'], basis: 'value', reference: null };
 const envelope = (columns: string[], starts: number[], ends: number[], minimum: number[], maximum: number[]): Envelope => ({ kind: 'envelope', columns,
   starts: Float64Array.from(starts), ends: Float64Array.from(ends), minimum: Float64Array.from(minimum), maximum: Float64Array.from(maximum) });
 /** A results worker's host of `reader`, its run's port open: a run of `width` columns. */
-async function hosting(reader: ResultReader, width = 2) {
+async function hosting(reader: ResultReader, width = 2, policy: ResultPolicy = defaultResultPolicy) {
   const host = new ResultHost(() => reader), { port1 } = new MessageChannel();
-  await host.handle({ kind: 'open', port: port1, width });
+  await host.handle({ kind: 'open', port: port1, width, policy });
   return host;
 }
 const file = async (host: ResultHost, path: string, set?: TileSet) =>
@@ -265,8 +266,8 @@ it.each([1, 2])('writes spans latkit draws as the solver keeps level %i: extrema
     expect([...read.least]).toEqual([1, NaN, 5, 10, NaN, 50]);
     expect([...read.greatest]).toEqual([2, NaN, 6, 20, NaN, 60]);
   } finally { data.destroy(); host.close(); }
-  // A span of two series is 65,536 entries, its least and greatest of each.
-  expect(queries).toEqual([{ columns: ['a', 'b'], level, first: 0, count: 65536, maxBytes: 16 * 65536 * 3 }]);
+  const count = Math.floor(defaultResultPolicy.packetBytes / (16 * 3));
+  expect(queries).toEqual([{ columns: ['a', 'b'], level, first: 0, count, maxBytes: 16 * count * 3 }]);
 });
 
 it('colors each series as its set says, or by its place', async () => {
@@ -301,4 +302,69 @@ it('applies each column\'s percent reference in order, including negative refere
     entries: async () => ({ ...revision, block: envelope(columns, [0], [7], [-3, 95], [-1, 120]) }) }));
   expect(await extent(host, { ...set, columns, basis: 'percent' })).toEqual([-50, -5, 50, 20]);
   host.close();
+});
+
+it.each([1, 1 << 20])('writes exact group samples and their independent temporal LODs with a %i-byte cache', async retentionBytes => {
+  const columns = ['a', 'b', 'c', 'd'], baseline = 98_000_000;
+  const selected: TileSet = { columns, basis: 'change', reference: 0, groups: [
+    { id: 'west', label: 'West', columns: ['d', 'a'] }, { id: 'east', label: 'East', columns: ['b', 'c'] },
+  ] };
+  let rows = 8;
+  const queries: EntriesQuery[] = [];
+  const host = await hosting(readerOf({
+    rows: async query => ({ ...revision, rows, samples: samples(0, [0], query.columns.map(() => baseline), [...query.columns]) }),
+    entries: async query => {
+      queries.push(query);
+      const times = Array.from({ length: Math.min(query.count, rows - query.first) }, (_, i) => i + query.first);
+      const values = times.flatMap(i => query.columns.map(column => {
+        const v = { a: i % 2 ? 0.25 : 0.75, d: i % 2 ? 0.75 : 0.25, b: i === 2 ? NaN : -1, c: NaN }[column];
+        return baseline + v!;
+      }));
+      return { ...revision, rows, block: samples(query.first, times, values, [...query.columns]) };
+    },
+  }), columns.length, { ...defaultResultPolicy, packetBytes: 32, retentionBytes, recentTileSets: 1, targetTileBytes: 64 });
+  const decode = (bytes: Uint8Array) => JSON.parse(new TextDecoder().decode(bytes)) as {
+    chunk: number; url: string; frames: { table: string; field: string; levels: number; frames: [number, number] }[];
+  };
+  try {
+    const manifest = decode(await file(host, 'frames.json', selected));
+    expect(manifest).toMatchObject({ chunk: 8, url: '{field}/{level}/{index}.latk' });
+    expect(manifest.frames.map(f => f.field).sort()).toEqual(['greatest', 'least', 'mean']);
+    expect(manifest.frames.every(f => f.table === 'Group' && f.levels === 1 && f.frames[1] === 8)).toBe(true);
+    const values = new Data(plotDataset).apply(await file(host, 'base.latk'));
+    const buckets = new Data(plotDataset).apply(await file(host, 'base.latk'));
+    try {
+      for (const [index, { field }] of manifest.frames.entries()) {
+        const raw = await file(host, `${index}/0/0.latk`);
+        values.apply(structuredClone(raw, { transfer: [raw.buffer as ArrayBuffer] }));
+        buckets.apply(await file(host, `${index}/1/0.latk`));
+        expect(values.get('Group', 'west', field, { at: 2 })).toBe(({ least: 0.25, greatest: 0.75, mean: 0.5 } as Record<string, number>)[field]);
+      }
+      expect(values.get('Group', 'east', 'mean', { at: 2 })).toBeNull();
+      const band = buckets.envelope({ table: 'Group', field: 'mean', range: [0, 7], spans: 1 });
+      expect([band.least[0], band.greatest[0]]).toEqual([0.5, 0.5]);
+      rows = 10;
+      queries.length = 0;
+      const latest = decode(await file(host, 'frames.json'));
+      expect(latest.frames.every(f => f.frames[1] === rows)).toBe(true);
+      expect(queries.length).toBeGreaterThan(0);
+      expect(queries.every(q => q.first >= 8 && q.maxBytes <= 32 && q.level === 0)).toBe(true);
+    } finally { values.destroy(); buckets.destroy(); }
+  } finally { host.close(); }
+});
+
+it('cancels active tile reads when a selection is evicted', async () => {
+  let begin!: (signal: AbortSignal) => void;
+  const started = new Promise<AbortSignal>(resolve => { begin = resolve; });
+  const host = await hosting(readerOf({ entries: async (_query, signal) => {
+    begin(signal!);
+    return new Promise((_, reject) => signal!.addEventListener('abort', () => reject(signal!.reason)));
+  } }));
+  try {
+    const pending = expect(file(host, '0/0.latk', set)).rejects.toMatchObject({ name: 'AbortError' });
+    const signal = await started;
+    await host.handle({ kind: 'release', source: 0 });
+    expect(signal.aborted).toBe(true);
+    await pending;
+  } finally { host.close(); }
 });

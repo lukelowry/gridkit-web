@@ -1,18 +1,24 @@
 import type { ElementRef } from '@gridkit/library';
 import type { Channel } from '@gridkit/library/gridkit';
 import type { Row, Rows } from 'latkit';
+import type { PlotGroup } from './plot.js';
 
 const key = (ref: ElementRef) => JSON.stringify([ref.collection, ref.id]);
 /** Plot rows are recording columns; interactions elsewhere name case elements. */
 export class PlotElements {
   #columns = new Map<string, Channel>();
   #elements = new Map<string, Channel[]>();
-  constructor(private data: string, channels: readonly Channel[]) {
+  #groups: ReadonlyMap<string, PlotGroup>;
+  constructor(private data: string, channels: readonly Channel[], groups: readonly PlotGroup[] = []) {
+    this.#groups = new Map(groups.map(group => [group.id, group]));
     for (const channel of channels) {
       this.#columns.set(String(channel.column), channel);
       const id = key(channel.element), group = this.#elements.get(id) ?? [];
       group.push(channel); this.#elements.set(id, group);
     }
+  }
+  group(row: Row | null) {
+    return row?.data === this.data && row.table === 'Group' ? this.#groups.get(String(row.id)) : undefined;
   }
   channel(row: Row | null) {
     return row?.data === this.data && row.table === 'Trace' ? this.#columns.get(String(row.id)) : undefined;

@@ -2,9 +2,13 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import fixture from '../../library/test/small.case.json' with { type: 'json' };
 import { completedRun } from './fixtures/completed-run.js';
 import { outputLabel } from '../src/simulation/channels.js';
+import type { MonitorOptions } from '../src/simulation/plot.js';
 
-async function openResults(page: Page, edge = false) {
-  await page.addInitScript(() => localStorage.setItem('gridkit.preferences', JSON.stringify({ theme: 'light', geography: 'none', resultsDock: 'right' })));
+async function openResults(page: Page, edge = false, plot: Partial<MonitorOptions> = {}) {
+  await page.addInitScript(plot => {
+    localStorage.setItem('gridkit.preferences', JSON.stringify({ theme: 'light', resultsDock: 'right' }));
+    localStorage.setItem('gridkit.renderer', JSON.stringify({ geography: 'none', mappings: { plot } }));
+  }, plot);
   await completedRun(page);
   await page.goto('/');
   const value = structuredClone(fixture);
@@ -31,7 +35,8 @@ async function drawnPoint(canvas: Locator, kind: 'blue' | 'red' | 'south' | 'edg
     const colored: [number, number][] = [];
     for (let y = 16; y < height - 30; y++) for (let x = 0; x < width; x++) {
       const i = (y * width + x) * 4, r = data[i]!, g = data[i + 1]!, b = data[i + 2]!;
-      const matches = kind === 'blue' ? b > r + 40 && g > r + 20 : r > g + 35 && r > b + 20;
+      const matches = kind === 'edge' ? data[i + 3]! > 127 && Math.max(r, g, b) < 165
+        : kind === 'blue' ? b > r + 40 && g > r + 20 : r > g + 35 && r > b + 20;
       if (!matches || x < 10 || x > right - 20) continue;
       if (kind === 'south' || kind === 'edge') { colored.push([x, y]); continue; }
       if (x < 35 || y < 30) continue;
@@ -40,8 +45,9 @@ async function drawnPoint(canvas: Locator, kind: 'blue' | 'red' | 'south' | 'edg
     }
     if (kind === 'south' || kind === 'edge') {
       // Two vertices joined by one straight branch; the southern vertex is Bus 2.
-      const bottom = Math.max(...colored.map(p => p[1]));
-      const points = colored.filter(p => kind === 'edge' || p[1] > bottom - 8);
+      const bottom = colored.at(-1)?.[1] ?? 0;
+      const middle = Math.round(((colored[0]?.[1] ?? 0) + bottom) / 2);
+      const points = colored.filter(p => kind === 'edge' ? Math.abs(p[1] - middle) < 2 : p[1] > bottom - 8);
       if (points.length) point = [points.reduce((sum, p) => sum + p[0], 0) / points.length, points.reduce((sum, p) => sum + p[1], 0) / points.length];
     }
     return { point, width, height };
@@ -92,6 +98,22 @@ test('the plot draws the run from its time tiles, and playback speed opens once 
   await expect(speed).toBeEnabled();
   await speed.selectOption({ label: '2×' });
   await expect(speed).toHaveValue('2');
+});
+
+test('a grouped monitor follows the native clock and reports the drawn time window to its scrubber', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const panel = await openResults(page, false, { fill: 'band', groupBy: 'class', follow: 'trail', windowSeconds: 1, ahead: false });
+  await expect(panel.getByText('2 series in 1 band · minimum, mean and maximum', { exact: true })).toBeVisible();
+  const scrubber = panel.getByRole('slider', { name: 'Simulation time' });
+  await expect(scrubber).toHaveAttribute('aria-valuetext', '1.00 seconds');
+  await expect.poll(() => scrubber.evaluate((el: HTMLInputElement) => Number(el.max))).toBeCloseTo(1, 3);
+  await scrubber.evaluate((el: HTMLInputElement) => {
+    el.valueAsNumber = 0.5;
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await expect(scrubber).toHaveAttribute('aria-valuetext', '0.50 seconds');
+  await expect.poll(() => scrubber.evaluate((el: HTMLInputElement) => Number(el.max))).toBeCloseTo(0.5, 3);
+  await expect.poll(() => scrubber.evaluate((el: HTMLInputElement) => Number(el.min))).toBeCloseTo(-0.5, 3);
 });
 
 test('selected and pinned traces compare elements without restricting network playback', async ({ page }) => {

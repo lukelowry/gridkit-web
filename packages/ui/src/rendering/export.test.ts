@@ -1,4 +1,4 @@
-import type { Scene, View } from 'latkit';
+import type { Scene, Source, View } from 'latkit';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { Playhead } from '../simulation/playhead.svelte.js';
 import { composition, heightFor, picture, video, videoSize, pixelsOf, type Drawing, type ExportRequest } from './export.js';
@@ -8,7 +8,8 @@ const mocks = vi.hoisted(() => ({
   shots: [] as { pixels: readonly number[]; scale: number; views: { view: View; region: readonly number[] }[]; scenes: Scene[]; cameras: unknown[] }[],
   encode: vi.fn(async () => Uint8Array.of(137, 80)),
 }));
-vi.mock('latkit', () => ({
+vi.mock('latkit', async importOriginal => ({
+  ...await importOriginal<typeof import('latkit')>(),
   View: { create: async (_canvas: null, scene: Scene, options: { sources: unknown; camera: unknown }) => {
     const view = { scene, ...options, at: 0, orbit: 0, fit: vi.fn(async () => null), destroy: vi.fn() } as unknown as View;
     mocks.made.push(view);
@@ -37,13 +38,13 @@ const plot: Scene = { space: { plot: { x: { label: null }, y: { label: null } } 
   marks: [{ lines: ['simulation-plot', 'Trace'], trace: 'value' }] };
 const shownAs = (layout: readonly [number, number], ratio = 1, text = 1): Drawing => ({ size: { layout, ratio }, framing: 'shown', text });
 function running(time: number, following = false) {
-  const playhead = new Playhead({ moved: vi.fn(), end: () => 10, running: () => false });
-  const shown = { network: live(network, { center: [0, 0], zoom: 2, pitch: 0, bearing: 0 }), plot: live(plot, { x: [0, 10], y: [0, 2] }) };
+  const playhead = new Playhead(vi.fn());
+  playhead.extent([0, 10], false, false);
+  const shown = { network: live(network, { center: [0, 0], zoom: 2, pitch: 0, bearing: 0 }, time), plot: live(plot, { x: [0, 10], y: [0, 2] }, time) };
   playhead.attach(shown.network); playhead.attach(shown.plot); playhead.show(time);
-  const run = { playhead, range: [0, 10] as const, live: following,
-    seek: vi.fn((at: number) => { run.live = false; playhead.pause(); playhead.show(at); }),
-    follow: vi.fn(() => { run.live = true; playhead.show(10); }) };
-  return { run, playhead, shown };
+  const capture = { sources: (sources: readonly Source[]) => [...sources], seek: vi.fn<(at: number) => void>(), close: vi.fn() };
+  const run = { playhead, range: [0, 10] as const, live: following, capture: () => capture };
+  return { run, playhead, shown, capture };
 }
 it('captures the actual layout and camera, preserves colors, then restores the borrowed view before writing', async () => {
   const view = live(network, { center: [1, 2], zoom: 3, bearing: 4, pitch: 30 }, 4), before = { ...view };
@@ -99,11 +100,11 @@ it('previews and records the same plot bounds, colors and arrangement, restoring
   expect(shown.network.camera).toMatchObject({ bearing: 0 });
   for (const view of mocks.made) expect(view.destroy).toHaveBeenCalledOnce();
 });
-it('restores a following run after recording', async () => {
-  const { run, playhead, shown } = running(10, true);
+it('advances snapshot data without seeking or pausing the following run', async () => {
+  const { run, playhead, shown, capture } = running(10, true);
   await video({ view: shown.network, canvas: [800, 600], run }, new WritableStream(), { ...shownAs([800, 600]), fps: 2, from: 0, to: 1, speed: 1 });
-  expect(run.seek.mock.calls.map(([time]) => time)).toEqual([0, 0, .5, 1]);
-  expect(run.follow).toHaveBeenCalledOnce();
+  expect(capture.seek.mock.calls.map(([time]) => time)).toEqual([0, 0, .5, 1]);
+  expect(capture.close).toHaveBeenCalledOnce();
   expect([run.live, playhead.time]).toEqual([true, 10]);
 });
 it('serializes overlapping previews and restores the view after a failed capture', async () => {

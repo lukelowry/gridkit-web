@@ -25,7 +25,7 @@ export type {
 export { portsOf } from './connections.js';
 
 // Each element's fields, by path, and what kinds of values they hold across the case.
-export { busName, elementFields, equal, fieldGroup, record, targetKey, targetOf } from './fields.js';
+export { busDisplayLabel, busName, elementFields, equal, fieldGroup, record, targetKey, targetOf } from './fields.js';
 export type { ElementTarget, FieldInfo, FieldKind } from './fields.js';
 
 // What GridKit needs of a case before it can run it.

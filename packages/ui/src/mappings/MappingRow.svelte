@@ -271,7 +271,7 @@
   .summary { display: flex; align-items: center; gap: var(--spacing-sm); min-width: 0; }
   .summary > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .summary > .c-ramp { flex: none; width: 24px; }
-  [data-inherited] .summary > span { color: var(--color-text-3); }
+  [data-inherited] .summary > span { color: var(--color-text-2); }
   .details { display: grid; gap: var(--spacing-sm); padding: var(--spacing-sm); border-top: 1px solid var(--color-border); }
   .line { display: grid; grid-template-columns: 4rem minmax(0, 1fr); gap: var(--spacing-sm); align-items: center; min-height: var(--control-height); }
   .line > :global(.c-toolbar__group), .line > input[type="color"] { justify-self: end; }

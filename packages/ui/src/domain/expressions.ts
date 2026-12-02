@@ -39,6 +39,7 @@ export function mapFieldReads(value: unknown, visit: ReadField): unknown {
 
 // A compound option contains independent expressions. Each keeps its own missing-value fallback.
 const children: Readonly<Record<string, readonly string[]>> = {
+  glow: ['opacity'],
   label: ['text', 'place', 'offset', 'color'],
   strokeMarker: ['marker', 'at', 'offset', 'size', 'color', 'visible'],
   marker: ['symbol', 'icon', 'gauge', 'pie', 'wgsl'],

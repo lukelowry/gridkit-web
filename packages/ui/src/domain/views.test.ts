@@ -62,5 +62,6 @@ it('collects only expression operands in match, palettes, symbols and WGSL', () 
   expect(fieldsIn({ colormap: { kind: 'categorical', values: ['$ignored'] }, value: '$kv' }, 'color')).toEqual(['kv']);
   expect(fieldsIn({ wgsl: { source: '$ignored', inputs: ['$power'] } }, 'marker')).toEqual(['power']);
   expect(fieldsIn({ source: '$literal', inputs: ['$power'] }, 'shade')).toEqual(['power']);
+  expect(fieldsIn({ opacity: '$simulation.Vm', color: '$literal', radius: 4 }, 'glow')).toEqual(['simulation.Vm']);
   expect(fieldsIn({ text: '$name', unit: '$USD', offset: [0, '$dx'] }, 'label')).toEqual(['name', 'dx']);
 });

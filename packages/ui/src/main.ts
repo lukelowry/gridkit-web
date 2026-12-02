@@ -10,6 +10,11 @@ const config = siteSettings(new URL('config.json', base));
 void config().catch(() => {}); // Start both services' shared request before mounting.
 
 mountUi(document.getElementById('app')!, {
+  renderer: async () => {
+    const site = await config();
+    if (site.rendererIssue) throw new Error(site.rendererIssue);
+    return site.renderer ?? {};
+  },
   solver: async signal => solver((await config()).solver, base, signal),
   library: async signal => library({ base: new URL((await config()).library, base).href }, signal),
 });

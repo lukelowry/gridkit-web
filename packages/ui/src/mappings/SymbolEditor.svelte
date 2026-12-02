@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { View, symbol, type Marker, type Scene } from 'latkit';
-  import { latkit } from '../ui/latkit.js';
+  import { latkit, renderSignal } from '../ui/latkit.js';
   import LengthInput from '../ui/LengthInput.svelte';
 
   import ExpressionInput from './ExpressionInput.svelte';
@@ -26,9 +26,10 @@
     let opened: View | undefined;
     void (async () => {
       try {
-        const gpu = await latkit();
+        const signal = renderSignal(abort.signal);
+        const gpu = await latkit(signal);
         abort.signal.throwIfAborted();
-        opened = await View.create(canvas, preview, { gpu, signal: abort.signal });
+        opened = await View.create(canvas, preview, { gpu, signal });
         if (abort.signal.aborted) { opened.destroy(); return; }
         view = opened;
         const report = () => { fault = opened!.failures.map(entry => entry.message).join('. '); };

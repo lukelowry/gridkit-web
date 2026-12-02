@@ -142,8 +142,9 @@ it('hands latkit mappings it cannot read, names each by its mapping where latkit
   const document = new CaseDocument({ ...fixture(), $ui: { author: 'kept', views } });
   const network = scene(document), index = network.entries.findIndex(entry => entry?.mark.id === 'buses');
   expect(mark(network, 'buses')).toMatchObject({ radius: { newFunction: '$params.kv' }, futureChannel: [1, 2] });
-  expect(failuresOf(network, [Object.assign(new Error(`marks[${index}].radius: no field \`newFunction\``), { code: 'invalid' as const, path: `marks[${index}].radius` })]))
-    .toEqual([{ path: 'network.marks.buses.options.radius', code: 'invalid', message: 'no field `newFunction`' }]);
+  const steps = ['marks', index, 'radius', 'a.b', 0] as const;
+  const failure = Object.assign(new Error('The drawing failed.'), { code: 'invalid' as const, steps, reason: 'Invalid field.' });
+  expect(failuresOf(network, [failure])).toEqual([{ path: 'network.marks.buses.options.radius["a.b"][0]', code: 'invalid', steps, message: 'Invalid field.' }]);
   expect(document.export().$ui).toMatchObject({ author: 'kept', views: { network: views.network } });
 });
 
@@ -302,4 +303,17 @@ it('frames only external case tables when a scene also has local symbols or geog
     marks: [{ vertices: 'Bus' }, { lines: ['map', 'Land'] }, { edges: ['case', 'Branch'] }],
   } };
   expect([...tablesOf(input)]).toEqual(['Branch']);
+});
+
+it('inherits native earth grid, camera and gesture fields across all settings layers', () => {
+  const site = { network: { space: { earth: { projection: 'globe' as const, daylight: 120 } }, camera: { zoom: 5 } } };
+  const browser = createPreferences(JSON.stringify({ mappings: { network: { controls: { gestures: { primary: 'pan' } } } } }), site);
+  const result = scene(documentWith({ space: { earth: { grid: { dots: { step: 3 } } } }, camera: { bearing: 10 },
+    controls: { gestures: { wheel: 'zoom' } }, layout: { stress: { gap: 3 } }, title: 'Study', theme: { contrast: 8 } }), browser);
+  expect(result.scene).toMatchObject({ space: { earth: { projection: 'globe', grid: { dots: { step: 3 } }, daylight: 120 } },
+    controls: { gestures: { primary: 'pan', wheel: 'zoom' } }, title: 'Study', layout: { stress: { gap: 3 } }, theme: { contrast: 8 } });
+  expect(result.camera).toEqual({ zoom: 5, bearing: 10 });
+  const invalid = scene(documentWith({ space: { earth: null }, camera: { zoom: 'invalid' } }), browser);
+  expect(invalid.scene.space).toHaveProperty('earth.projection', 'globe');
+  expect(invalid.diagnostics.map(issue => issue.path)).toEqual(expect.arrayContaining(['case.network.space', 'case.network.camera']));
 });

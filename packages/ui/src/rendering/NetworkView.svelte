@@ -14,7 +14,8 @@
   import { colorScaleOf } from '../mappings/encoding.js';
   import { sameReference, entryOf } from '../domain/entries.js';
   import { themeColors } from '../ui/color.js';
-  import { reload } from '../ui/errors.js';
+  import { renderSignal } from '../ui/latkit.js';
+  import { errorMessage, reload } from '../ui/errors.js';
   import type { MenuItem } from '../ui/menu.js';
   import { dataset, refOf, rowsOf, tables } from './data.js';
   import { networkScene, spaceOf, tablesOf, themeOf } from './scene.js';
@@ -46,7 +47,10 @@
   watchNotice(() => active && issues.length ? issues.map(issue => issue.path + ': ' + issue.message).join('\n') : '');
   const tilt = 45;
   let canvas = $state<HTMLCanvasElement>();
-  let globe = $state(untrack(() => preferences.value.defaultProjection === 'globe'));
+  let projectionOverride = $state<boolean>();
+  const configuredSpace = $derived(networkSpace(geographic, preferences.mappings, mappings));
+  const configuredProjection = $derived(typeof configuredSpace === 'object' && 'earth' in configuredSpace ? configuredSpace.earth.projection : undefined);
+  const globe = $derived(projectionOverride ?? ((configuredProjection ?? preferences.value.defaultProjection) === 'globe'));
   let pitch = $state(0);
   // The geography under a map, a dataset for each of its files, and their tables, which the network fills, as its ocean, or draws as
   // lines.
@@ -79,7 +83,7 @@
       fit: { grounds: [ground?.background].filter(color => typeof color === 'string'), floor: ground?.contrast ?? 4.5 } };
   });
   $effect(() => { const shown = scale; untrack(() => onscale?.(shown)); });
-  const earth = $derived(earthSpace(networkSpace(geographic, preferences.mappings, mappings)));
+  const earth = $derived(earthSpace(configuredSpace));
   const empty = $derived(document.size === 0);
   const inspectionId = $props.id();
   const inspection = $derived.by(() => [[selected, 'Selected'], [hovered, 'Hovered']].flatMap(([ref, verb]) => {
@@ -153,7 +157,7 @@
     if (!host.ready || (next === 'globe' && !earth)) return;
     const current = globe ? 'globe' : pitch >= 1 ? 'tilt' : 'flat';
     if (next === current) { fit(); return; }
-    globe = next === 'globe';
+    projectionOverride = next === 'globe';
     host.opened?.view.fly({ pitch: next === 'tilt' ? tilt : 0 });
   }
   $effect(() => {
@@ -200,18 +204,18 @@
         void opened.view.fit({ reveal: { data: dataset, table: row.table, id: row.ids[0]! } }).catch(() => {});
     });
   });
+  const geographyRequested = $derived(active || !!host.opened);
   $effect(() => {
     const files = JSON.parse(geographyFiles) as GeographyLayer[];
     geographyNotice = ''; geographyPending = false;
-    if (!host.opened || host.stopped || !earth || !files.length) return;
+    if (!geographyRequested || host.stopped || !earth || !files.length) return;
     const abort = new AbortController(), loaded: Data[] = [];
     geographyPending = true;
+    const signal = renderSignal(abort.signal);
     void (async () => {
       try {
         const read = await Promise.all(files.map(async ({ url, fill }, index) => {
-          const response = await fetch(url, { signal: abort.signal });
-          if (!response.ok) throw new Error(response.statusText);
-          const data = await Data.read(response, { name: `geography-${index}`, signal: abort.signal });
+          const data = await Data.read(url, { name: `geography-${index}`, signal });
           // A file read after the choice changed is freed at once.
           if (abort.signal.aborted) { data.destroy(); throw abort.signal.reason; }
           loaded.push(data);
@@ -220,8 +224,12 @@
         // The network view takes them, then the scene drawing them, once shown.
         geography = read;
         geographyNotice = '';
-      } catch {
-        if (!abort.signal.aborted) geographyNotice = 'Geography unavailable. Check its source in Settings.';
+      } catch (error) {
+        if (!abort.signal.aborted) {
+          geographyNotice = 'Geography unavailable. ' + errorMessage(error);
+          geographyPending = false; abort.abort();
+          for (const data of loaded.splice(0)) data.destroy();
+        }
       } finally { if (!abort.signal.aborted) geographyPending = false; }
     })();
     return () => {

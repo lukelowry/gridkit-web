@@ -9,7 +9,7 @@ import { connect } from '@gridkit/solver/http';
  * Real cases, compiled by the UI, run on the running stack's solver beside its UI: `pnpm smoke`. Each run replaces its
  * retained run. The solver package holds the service to the solver contract; these hold the UI's case and solver files to GridKit.
  */
-const base = 'http://127.0.0.1:8080/api/solver/';
+const base = new URL('/api/solver/', process.env.GRIDKIT_SMOKE_ORIGIN ?? 'http://127.0.0.1:8080').href;
 const at = (name: string, kind: 'case' | 'state') => new URL(`../../../library/${name}/${name}.${kind}.json`, import.meta.url);
 const open = async (name: string) => new CaseDocument(parseCase(await readFile(at(name, 'case'), 'utf8')));
 /** A case's own state as a solver is given it, sent as it is kept, counting each time it is sent. */

@@ -4,12 +4,12 @@ import { portCollection } from './catalog.js';
 import { portsOf, readPorts, writePorts } from './connections.js';
 import { FieldIndex, record, type ElementTarget } from './fields.js';
 
-/** The case's saved views, as the UI wrote them: its network view's mappings, which only the UI reads. */
-export interface SavedViews { readonly network?: unknown }
+/** The case's saved views, as the UI wrote them: its network mappings and monitor settings. */
+export interface SavedViews { readonly network?: unknown; readonly plot?: unknown }
 /** Keeps the supported view namespace without discarding opaque options inside it. */
 export function readSavedViews(input: unknown): SavedViews {
   const saved = record(input);
-  return saved && Object.hasOwn(saved, 'network') ? { network: saved.network } : {};
+  return saved ? Object.fromEntries(['network', 'plot'].filter(key => Object.hasOwn(saved, key)).map(key => [key, saved[key]])) : {};
 }
 
 export type Connection = ElementRef | number;
@@ -159,7 +159,8 @@ export class CaseDocument {
     if (typeof value !== 'number') throw new Error('Connections must target a bus or signal.');
     return value;
   }
-  export(): Case {
+  export(overrides?: SavedViews): Case {
+    const views = overrides === undefined ? this.#views : structuredClone(readSavedViews(overrides));
     const rows = <C extends Collection>(collection: C) => this.rows(collection).map(row => {
       const ports = portsOf(row);
       const references = Object.fromEntries(Object.entries(ports).filter(([, value]) => typeof value !== 'number'));
@@ -182,8 +183,8 @@ export class CaseDocument {
       return value;
     });
     const value: CaseValue = { ...this.#extra, ...this.#info, buses: rows('buses'), devices: rows('devices'),
-      ...(Object.keys(this.#views).length || record(record(this.#extra.$ui)?.views)
-        ? { $ui: { ...record(this.#extra.$ui), views: this.#views } } : {}),
+      ...(Object.keys(views).length || record(record(this.#extra.$ui)?.views)
+        ? { $ui: { ...record(this.#extra.$ui), views } } : {}),
       ...(this.#hasSignals || this.rows('signals').length ? { signals: rows('signals') } : {}),
     };
     // Rows and metadata were validated on import; exporting only restores their native representation.

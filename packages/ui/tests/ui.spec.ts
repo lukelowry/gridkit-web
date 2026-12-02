@@ -655,7 +655,7 @@ test('applies native category colors, branch symbols and drawing coordinates', a
   await expect(apply).toBeEnabled();
   await page.getByLabel('Marker 1 Position').press('Tab');
   await page.getByRole('button', { name: 'Apply', exact: true }).click();
-  const mappings = await page.evaluate(() => JSON.parse(localStorage.getItem('gridkit.preferences')!).mappings.network);
+  const mappings = await page.evaluate(() => JSON.parse(localStorage.getItem('gridkit.renderer')!).mappings.network);
   expect(mappings.space.plane.y).toBe('down');
   expect(mappings.marks).toEqual(expect.arrayContaining([
     expect.objectContaining({ id: 'branches', options: expect.objectContaining({ meet: 'nearest', blend: [0.3, 1], markers: [{ marker: 'rectangle', at: 0.4, size: { units: 1 } }] }) }),
@@ -669,7 +669,7 @@ test('applies native category colors, branch symbols and drawing coordinates', a
 });
 
 test('edits an ordinal palette by color index and preserves its implicit values', async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem('gridkit.preferences', JSON.stringify({ mappings: { network: { marks: [
+  await page.addInitScript(() => localStorage.setItem('gridkit.renderer', JSON.stringify({ mappings: { network: { marks: [
     { id: 'buses', target: { collection: 'buses' }, kind: 'vertices', options: { color: { value: '$params.kv',
       colormap: { kind: 'categorical', colors: ['#ff0000', '#0000ff'] } } } },
   ] } } })));
@@ -687,6 +687,41 @@ test('edits an ordinal palette by color index and preserves its implicit values'
   await page.getByRole('button', { name: 'Remove category 1' }).click();
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Apply', exact: true }).click();
-  const palette = await page.evaluate(() => JSON.parse(localStorage.getItem('gridkit.preferences')!).mappings.network.marks[0].options.color.colormap);
+  const palette = await page.evaluate(() => JSON.parse(localStorage.getItem('gridkit.renderer')!).mappings.network.marks[0].options.color.colormap);
   expect(palette).toEqual({ kind: 'categorical', colors: ['#0000ff', '#0072b2'], categories: ['1', 'Spare'] });
+});
+
+test('saves only case view overrides and keeps a deployment default after a browser reset', async ({ page }) => {
+  await page.route('**/config.json', route => route.fulfill({ json: { renderer: {
+    results: { packetBytes: 4096 }, plot: { follow: 'trail', windowSeconds: 12 },
+  } } }));
+  await page.reload();
+  await openCase(page);
+  const settings = page.getByRole('dialog', { name: 'Settings' });
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await preferenceSection(page, 'Performance');
+  const packet = settings.getByRole('spinbutton', { name: 'Performance Results Transfer packet' });
+  await expect(packet).toHaveValue('4096');
+  await packet.fill('8192');
+  await packet.press('Tab');
+  await settings.getByRole('button', { name: 'Reset Performance Results Transfer packet' }).click();
+  await expect(packet).toHaveValue('4096');
+  await preferenceSection(page, 'Monitor mappings');
+  await expect(settings.getByLabel('Camera follow')).toHaveValue('inherit');
+  await expect(settings.getByLabel('Follow window (s)')).toHaveAttribute('placeholder', '12');
+  await settings.getByLabel('Camera follow').selectOption('page');
+  await settings.getByText('Advanced monitor settings', { exact: true }).click();
+  const json = settings.getByRole('textbox', { name: 'plot settings JSON' });
+  await json.fill('{"follow":"invalid"}');
+  await expect(settings.getByRole('button', { name: 'Apply', exact: true })).toBeDisabled();
+  await json.fill('{"follow":"page","x":{"unit":" s"}}');
+  await settings.getByRole('button', { name: 'Apply', exact: true }).click();
+  await page.getByRole('button', { name: /^Case menu, / }).click();
+  const download = page.waitForEvent('download');
+  await page.getByRole('menuitem', { name: 'Save case with view settings' }).click();
+  const saved = JSON.parse(await readFile((await (await download).path())!, 'utf8'));
+  expect(saved.$ui.views).toEqual({ plot: { follow: 'page', x: { unit: ' s' } } });
+  const original = page.waitForEvent('download');
+  await fileAction(page, 'Download case');
+  expect(JSON.parse(await readFile((await (await original).path())!, 'utf8')).$ui?.views).toBeUndefined();
 });

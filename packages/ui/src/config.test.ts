@@ -36,3 +36,8 @@ it('aborts a stalled request at the deadline', async () => {
     vi.useRealTimers();
   }
 });
+
+it('keeps the solver and library available when deployment renderer settings are invalid', async () => {
+  const load = siteSettings(url, vi.fn().mockResolvedValue(Response.json({ renderer: { plot: { follow: 'unknown' } } })));
+  expect(await load()).toEqual({ ...defaults, rendererIssue: expect.stringContaining('renderer.plot.follow') });
+});

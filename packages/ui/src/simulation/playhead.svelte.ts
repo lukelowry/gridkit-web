@@ -1,66 +1,123 @@
-import type { View } from 'latkit';
+import { Playhead as NativePlayhead, type View } from 'latkit';
+import type { TimeRange } from '@gridkit/solver';
 
-/** The longest step a frame advances: a tab coming back continues, it does not jump. */
-const longestStep = 0.1;
-/** The speeds time plays at, in playback and in videos. */
 export const speeds = [0.25, 0.5, 1, 2, 4] as const;
 
-export interface PlayheadOptions {
-  /** Told of every time shown, in the frame it shows in. */
-  moved(time: number): void;
-  /** The last time there is to show. */
-  end(): number;
-  /** Whether more is still to come, which playback waits at the end for. */
-  running(): boolean;
-}
-
-/**
- * The one time every view shows. Playing runs on the GPU's frame listener, before the views draw, so a time shows in the frame
- * it was set for: setting it anywhere later draws it a frame late, and draws only every other frame.
- */
+/** The run owns one clock. LatKit drives all attached views in the same frame. */
 export class Playhead {
   time = $state(0);
   playing = $state(false);
-  speed = $state(1);
+  #speed = $state(1);
+  #native: NativePlayhead | undefined;
+  #off: (() => void) | undefined;
   #views = new Set<View>();
-  #stop: (() => void) | undefined;
-  #gpu: View['gpu'] | undefined;
-  #last: number | undefined;
+  #span: TimeRange = [0, 0];
+  #live = false;
+  #running = true;
+  #hidden = false;
+  #closed = false;
 
-  constructor(private options: PlayheadOptions) {}
+  constructor(private moved: (time: number) => void) {}
 
-  /** The views kept at this time. */
-  get views(): ReadonlySet<View> { return this.#views; }
-  /** Keeps `view` at this time until the function returned is called. */
-  attach(view: View) {
-    view.at = this.time;
-    this.#views.add(view);
-    this.#run();
-    return () => { this.#views.delete(view); this.#run(); };
+  /** Called after the renderer's WASM has loaded. Solver control works before then. */
+  initialize() {
+    if (this.#native || this.#closed) return;
+    const clock = this.#native = new NativePlayhead({ at: this.time, span: this.#span });
+    this.#off = clock.on('at', time => {
+      this.#show(time);
+      if (!this.#running && !clock.playing) this.playing = false;
+    });
+    for (const view of this.#views) view.playhead = clock;
+    if (this.#live) clock.live = true;
+    else if (this.playing) clock.play(this.speed);
   }
-  show(time: number) {
+
+  get views(): ReadonlySet<View> { return this.#views; }
+  get speed() { return this.#speed; }
+  set speed(value: number) {
+    if (!Number.isFinite(value) || value <= 0 || value === this.#speed) return;
+    this.#speed = value;
+    if (this.playing && !this.#live) this.#native?.play(value);
+  }
+
+  attach(view: View) {
+    this.#views.add(view);
+    if (this.#native) view.playhead = this.#native;
+    return () => {
+      if (this.#views.delete(view)) this.#unbind(view);
+    };
+  }
+
+  #unbind(view: View) {
+    if (!this.#native || view.playhead !== this.#native) return;
+    try { view.playhead = null; }
+    catch (error) {
+      // A view and its run can be disposed by independent component lifecycles.
+      if (!(error instanceof Error && 'code' in error && (error.code === 'destroyed' || error.code === 'stopped'))) throw error;
+    }
+  }
+
+  visible(visible: boolean, following: boolean) {
+    this.#hidden = !visible;
+    if (!visible) this.pause();
+    else if (following) this.follow();
+  }
+
+  /** Extending a live span lets LatKit interpolate arrivals. At completion show the last committed row. */
+  extent(span: TimeRange, running: boolean, following: boolean) {
+    this.#running = running;
+    const clock = this.#native;
+    if (this.#span[0] !== span[0] || this.#span[1] !== span[1]) {
+      this.#span = span;
+      if (clock) clock.span = span;
+    }
+    if (following) {
+      if (running) {
+        if (!this.#hidden && (!this.#live || !clock)) this.follow();
+      } else {
+        this.pause();
+        this.show(span[1]);
+      }
+    } else if (this.playing && clock && !clock.playing) {
+      if (this.time < span[1]) clock.play(this.speed);
+      else if (!running) this.pause();
+    }
+  }
+
+  #show(time: number) {
     if (time === this.time) return;
     this.time = time;
-    this.options.moved(time);
-    for (const view of this.#views) view.at = time;
+    this.moved(time);
   }
-  play() { this.playing = true; this.#run(); }
-  pause() {
+  show(time: number) {
+    this.#live = false;
+    const at = Math.max(this.#span[0], Math.min(this.#span[1], time));
+    if (this.#native) this.#native.at = at;
+    this.#show(at);
+  }
+  follow() {
     this.playing = false;
-    this.#run();
+    this.#live = true;
+    if (this.#native) this.#native.live = true;
+    else this.#show(this.#span[1]);
   }
-  #run() {
-    const [view] = this.#views;
-    const gpu = this.playing ? view?.gpu : undefined;
-    if (gpu === this.#gpu) return;
-    this.#stop?.(); this.#stop = undefined;
-    this.#gpu = gpu; this.#last = undefined;
-    if (gpu) this.#stop = gpu.on('frame', now => this.#frame(now));
+  play() {
+    this.#live = false;
+    this.playing = true;
+    this.#native?.play(this.speed);
   }
-  #frame(now: number) {
-    const step = this.#last === undefined ? 0 : Math.min(longestStep, (now - this.#last) / 1000), end = this.options.end();
-    this.#last = now;
-    this.show(Math.min(end, this.time + step * this.speed));
-    if (this.time >= end && !this.options.running()) this.pause();
+  pause() {
+    this.#live = false;
+    this.playing = false;
+    this.#native?.pause();
+  }
+  close() {
+    this.#closed = true;
+    this.pause();
+    this.#off?.();
+    for (const view of this.#views) this.#unbind(view);
+    this.#views.clear();
+    this.#native?.destroy();
+    this.#native = undefined;
   }
 }

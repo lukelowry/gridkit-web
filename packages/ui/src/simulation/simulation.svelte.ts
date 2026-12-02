@@ -1,6 +1,7 @@
 import type { CaseDocument } from '@gridkit/library';
 import type { Connection } from '../services/connection.svelte.js';
 import type { Solver } from '@gridkit/solver';
+import type { ResultPolicy } from './result-policy.js';
 import { RunSession, type RunPreferences } from './run.svelte.js';
 import type { StateFile, Study, WantedOutput } from '@gridkit/library/gridkit';
 
@@ -11,7 +12,7 @@ export class Simulation {
   run = $state.raw<RunSession | null>(null);
   #carried: RunPreferences = { basis: 'value', band: null, speed: 1 };
 
-  constructor(solver: Connection<Solver>) { this.solver = solver; }
+  constructor(solver: Connection<Solver>, private resultPolicy?: () => ResultPolicy) { this.solver = solver; }
 
   get available() { return this.solver.value !== null; }
   get busy() { return this.run?.busy ?? false; }
@@ -24,7 +25,7 @@ export class Simulation {
     const client = this.solver.value;
     if (!client || this.busy) return;
     this.close();
-    this.run = new RunSession(client, document, state, study, wanted, this.#carried);
+    this.run = new RunSession(client, document, state, study, wanted, this.#carried, this.resultPolicy?.());
   }
   /** Closes the results, discarding them and stopping the run if it is still going. */
   close() {

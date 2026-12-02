@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { symbol, type ExprInput, type Label, type Marker, type Place, type StrokeMarker } from 'latkit';
+  import { symbol, type Glow, type ExprInput, type Label, type Marker, type Place, type StrokeMarker } from 'latkit';
   import type { FieldInfo } from '@gridkit/library';
   import type { MappingOptions, Properties } from '../domain/views.js';
   import ExpressionInput from './ExpressionInput.svelte';
@@ -8,14 +8,13 @@
   import SymbolEditor from './SymbolEditor.svelte';
   import LengthInput from '../ui/LengthInput.svelte';
 
-  type DetailOptions = { vertices: 'marker'; edges: 'markers' | 'blend' | 'meet' };
-  type Editor = { [K in keyof DetailOptions]: {
-    kind: K; options: Properties<K>;
-    set: <P extends DetailOptions[K]>(key: P, value: Required<MappingOptions>[P] | undefined) => void;
-  } }[keyof DetailOptions];
+  type Editor = { [K in 'vertices' | 'edges']: { kind: K; options: Properties<K> } }['vertices' | 'edges'] & {
+    set: <P extends keyof MappingOptions>(key: P, value: Required<MappingOptions>[P] | undefined) => void;
+  };
   let { editor, fields, labelSize, onissue, onlabel }: { editor: Editor; fields: readonly FieldInfo[]; labelSize: number; onissue: InputIssue; onlabel: (label: Label) => void } = $props();
   let open = $state(false);
   type MarkerEntry = Exclude<StrokeMarker, string>;
+  function setGlow(value: Glow | null) { editor.set('glow', value); }
   const markerOptions = (entry: StrokeMarker): MarkerEntry => typeof entry === 'string' ? { marker: entry } : entry;
   const shapes = ['ellipse', 'rectangle', 'rounded', 'diamond'] as const;
   const places: Place[] = ['left', 'right', 'top', 'bottom', 'top-left', 'top-right', 'bottom-left', 'bottom-right'];
@@ -68,6 +67,17 @@
   <summary>{editor.kind === 'vertices' ? 'Symbol and label' : 'Branch symbols and labels'}</summary>
   {#if open}
     {@const current = editor}
+    <label>Mark glow <input type="checkbox" checked={!!current.options.glow}
+      onchange={event => { onissue('Glow radius'); onissue('Glow tint'); onissue('Glow opacity'); setGlow(event.currentTarget.checked ? { radius: 8 } : null); }} /></label>
+    {#if current.options.glow}
+      {@const glow = current.options.glow}
+      <label>Glow radius (px) <input type="number" min="0" max="64" step="any" value={glow.radius}
+        onchange={({ currentTarget }) => { const valid = currentTarget.validity.valid && Number.isFinite(currentTarget.valueAsNumber); onissue('Glow radius', valid ? undefined : 'Use a radius from 0 to 64 pixels.'); if (valid) setGlow({ ...glow, radius: currentTarget.valueAsNumber }); }} /></label>
+      <div class="row"><span>Glow opacity</span><ExpressionInput {onissue} label="Glow opacity" kind="fraction" placeholder="0.25" value={glow.opacity}
+        onchange={opacity => { const { opacity: _, ...rest } = glow; setGlow(opacity === undefined ? rest : { ...rest, opacity }); }} /></div>
+      <label>Glow tint <input placeholder="Row color" value={glow.color ?? ''}
+        onchange={({ currentTarget }) => { const color = currentTarget.value.trim(); if (!color || CSS.supports('color', color)) { onissue('Glow tint'); setGlow({ ...glow, color: color || null }); } else onissue('Glow tint', 'Enter a CSS color.'); }} /></label>
+    {/if}
     {#if current.kind === 'vertices'}
       <label>Bus display
         <select value={vertexSymbol ? 'symbol' : current.options.marker === 'none' ? 'none' : 'shape'}

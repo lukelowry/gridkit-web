@@ -35,24 +35,12 @@
   let previewExpanded = $state(false);
   let preview = $state(''), previewError = $state(''), drawing = $state(false);
   let working = $state<AbortController>();
-  let previewWork = Promise.resolve();
   let previewUrl: string | undefined, copiedTimer: ReturnType<typeof setTimeout> | undefined;
 
-  // Hold the same frame while choosing output. Returning to the workspace resumes its prior playback mode.
-  onMount(() => {
-    const run = request.run, following = run?.live, playing = run?.playhead.playing;
-    run?.seek(shownTime);
-    return () => {
-      working?.abort();
-      if (previewUrl) URL.revokeObjectURL(previewUrl);
-      clearTimeout(copiedTimer);
-      void previewWork.finally(() => {
-        if (run) {
-          if (following) run.follow();
-          else { run.seek(shownTime); if (playing) run.playhead.play(); }
-        }
-      });
-    };
+  onMount(() => () => {
+    working?.abort();
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    clearTimeout(copiedTimer);
   });
   $effect(() => { lastKind = kind; });
   const settings = $derived(preferences.value);
@@ -61,7 +49,7 @@
   const locked = $derived(busy || (kind === 'video' && !!noVideo));
   const preset = $derived(settings.exportSize === 'view' || settings.exportSize === 'custom' ? null : pictureSizes[settings.exportSize]);
   const paper = $derived(preset && 'width' in preset ? preset : null);
-  const shown = $derived<ExportRequest>({ ...request, plot: settings.exportPlot ? request.plot : undefined });
+  const shown = $derived<ExportRequest>({ ...request, at: shownTime, plot: settings.exportPlot ? request.plot : undefined });
   const requestedSize = $derived.by<PictureSize>(() => {
     const scale = Number(settings.exportScale);
     if (settings.exportSize === 'view') return { layout: request.canvas, ratio: scale };
@@ -92,7 +80,7 @@
     const small: PictureSize = { layout, ratio: Math.min(size.ratio, bounds[0]! * scale / layout[0], bounds[1]! * scale / layout[1]) };
     const abort = new AbortController();
     drawing = true;
-    const timer = setTimeout(() => { previewWork = draw(making, { ...options, size: small }, clear, at, abort.signal); }, 150);
+    const timer = setTimeout(() => { void draw(making, { ...options, size: small }, clear, at, abort.signal); }, 150);
     return () => { clearTimeout(timer); abort.abort(); };
   });
   async function draw(making: ExportRequest, options: Drawing, clear: boolean, at: ExportFrame | undefined, signal: AbortSignal) {

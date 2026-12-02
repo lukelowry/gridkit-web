@@ -20,13 +20,16 @@ export class RecordingBuffer {
       this.#open = true;
     }
     if (!this.#open || page.offset !== this.#offset) throw new Error('Unexpected network fragment.');
-    if (!this.#bytes) this.#bytes = new Uint8Array(page.length);
-    if (page.length !== this.#bytes.length) throw new Error('Network fragment length changed.');
-    this.#bytes.set(page.bytes, this.#offset);
-    this.#offset += page.bytes.length;
-    if (this.#offset === this.#bytes.length) {
-      this.#building.apply(this.#bytes);
-      this.#bytes = undefined; this.#offset = 0;
+    if (!this.#bytes && page.length === page.bytes.length) this.#building.apply(page.bytes);
+    else {
+      this.#bytes ??= new Uint8Array(page.length);
+      if (page.length !== this.#bytes.length) throw new Error('Network fragment length changed.');
+      this.#bytes.set(page.bytes, this.#offset);
+      this.#offset += page.bytes.length;
+      if (this.#offset === this.#bytes.length) {
+        this.#building.apply(this.#bytes);
+        this.#bytes = undefined; this.#offset = 0;
+      }
     }
     if (page.complete) {
       if (this.#bytes) throw new Error('Incomplete network patch.');

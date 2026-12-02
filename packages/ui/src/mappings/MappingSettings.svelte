@@ -28,12 +28,13 @@
   // Sections stay as the user left them while their mappings change; Buses opens first.
   let opened = $state<Record<string, boolean>>({ buses: true });
   const sampled = $derived(simulationFields(document));
+  const parent = $derived(scope === 'view' ? preferences.mappings : preferences.site);
   const source = $derived({ targets: document.targets, geographic, simulation, measure, band, fields: (target: ElementTarget) => sampled(target),
-    drawing: drawingOf(document, earthSpace(networkSpace(geographic, scope === 'view' ? preferences.mappings : {}, value)) ? 'geographic' : 'network') });
+    drawing: drawingOf(document, earthSpace(networkSpace(geographic, parent, value)) ? 'geographic' : 'network') });
   const settings = $derived(preferences.value);
   const theme = $derived(networkTheme(settings, undefined, preferences.theme));
-  const inherited = $derived(resolveNetwork({ source, theme, preferences: settings, userDefaults: scope === 'view' ? preferences.mappings : {} }));
-  const resolved = $derived(resolveNetwork({ source, theme, preferences: settings, userDefaults: scope === 'view' ? preferences.mappings : {}, caseOverrides: value }));
+  const inherited = $derived(resolveNetwork({ source, theme, preferences: settings, userDefaults: parent }));
+  const resolved = $derived(resolveNetwork({ source, theme, preferences: settings, userDefaults: parent, caseOverrides: value }));
   const savedMarks = $derived(Array.isArray(record(value.network)?.marks) ? (record(value.network)!.marks as unknown[]).map(readMark).filter(mark => mark !== null) : []);
   const marks = $derived([...resolved.marks].sort((a, b) => Number(b.id === 'buses') - Number(a.id === 'buses')));
   const ownOptions = (mark: MarkDefinition) => savedMarks.find(item => item.id === mark.id)?.options as Record<string, unknown> | undefined ?? {};
@@ -118,7 +119,7 @@
     for (const row of rows(mark)) setDraft(draftKey(mark, row.id), {});
     onchange(tx => {
       for (const key of keys) tx.reset(target, key as keyof MappingOptions);
-      if (keys.includes('position')) tx.view({ space: inherited.space });
+      if (keys.includes('position')) tx.resetSpace();
     });
   }
 </script>
@@ -143,7 +144,7 @@
   {@const fields = document.fields(mark.target)}
   {@const controls = rows(mark)}
   {@const options = choices(mark)}
-  {@const detailKeys = ['meet', 'markers', 'blend']}
+  {@const detailKeys = ['meet', 'markers', 'blend', 'glow']}
   {@const other = Object.keys(own).filter(key => !detailKeys.includes(key) && !controls.some(row => row.option === key) && !options.some(row => row.option === key))}
   {@const resettable = Object.keys(own).filter(key => detailKeys.includes(key) || controls.some(row => row.option === key) || options.some(row => row.option === key))}
   <details class="mapping-section c-details" aria-label={markLabel(mark)} bind:open={() => opened[mark.id] ?? false, open => { opened[mark.id] = open; }}>

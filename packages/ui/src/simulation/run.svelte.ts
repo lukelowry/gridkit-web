@@ -1,16 +1,17 @@
 import { isTerminal, type Artifact, type Run, type Solver, type TimeRange } from '@gridkit/solver';
-import type { CaseDocument, ElementRef } from '@gridkit/library';
-import { Data, type LatkitError, type Source } from 'latkit';
+import { record, type CaseDocument, type ElementRef } from '@gridkit/library';
+import { Data, load, type Source } from 'latkit';
 import { percentable, type Basis, type Measure } from '../domain/measure.js';
 import { errorMessage } from '../ui/errors.js';
-import { latkit } from '../ui/latkit.js';
+import { renderSignal } from '../ui/latkit.js';
 import { channelsOf, pinnedSeriesLimit, quantitiesOf, type Quantity } from './channels.js';
 import { sameReference } from '../domain/entries.js';
 import { BranchState, branchStateDataset } from './branches.js';
 import { compile, solverFile, switchable, type Channel, type SimulationEvent, type StateFile, type Study, type WantedOutput } from '@gridkit/library/gridkit';
 import type { SampledField } from './sampled.js';
 import { PlotFeed } from './plot-feed.svelte.js';
-import type { PlotViewport } from './plot.js';
+import { defaultMonitorOptions, type MonitorOptions, type PlotGroup, type PlotViewport } from './plot.js';
+import type { ResultPolicy } from './result-policy.js';
 import { Playhead } from './playhead.svelte.js';
 import { Recording } from './recording.svelte.js';
 import { Feed, RunResults } from './results.js';
@@ -31,7 +32,9 @@ export class RunSession {
   readonly playhead: Playhead;
   /** A failed run offers retry; result-reading errors preserve the completed run. */
   failed = $state(false);
-  error = $state('');
+  #solverError = $state('');
+  #viewerError = $state('');
+  get error() { return this.#solverError || this.#viewerError; }
   busy = $state(true);
   quantities = $state.raw<Quantity[]>([]);
   channels = $state.raw<readonly Channel[]>([]);
@@ -77,11 +80,15 @@ export class RunSession {
   #cancellation: Promise<void> | undefined;
   #results: RunResults | undefined;
   #branches: BranchState | undefined;
+  #makeBranches: ((data: Data) => BranchState) | undefined;
   #switching: Data | undefined;
   #observer = new Feed();
+  #viewer = new Feed();
+  #monitor = defaultMonitorOptions;
+  #groups = new WeakMap<Quantity, Map<MonitorOptions['groupBy'], PlotGroup[]>>();
 
   /** Runs `study` of `document` from `state`, or from what the case itself holds, recording what the views read of it (`wanted`). */
-  constructor(client: Solver, readonly document: CaseDocument, state: StateFile | null, study: Study, wanted: readonly WantedOutput[], carried: RunPreferences) {
+  constructor(client: Solver, readonly document: CaseDocument, state: StateFile | null, study: Study, wanted: readonly WantedOutput[], carried: RunPreferences, policy?: ResultPolicy) {
     // The study as it is now: later settings never change what runs.
     study = $state.snapshot(study);
     // Compiled now, so a case GridKit cannot take fails the run, not the click that asked for it.
@@ -91,43 +98,55 @@ export class RunSession {
     this.timeline = [0, tmax];
     this.events = events;
     this.basis = carried.basis; this.band = carried.band;
-    this.playhead = new Playhead({ moved: time => this.#branches?.seek(time), end: () => this.range[1], running: () => this.busy });
+    this.playhead = new Playhead(time => this.#branches?.seek(time));
     this.playhead.speed = carried.speed;
     this.#observer.start(async signal => {
-      // Compile, read the state, and set up the GPU together. Without WebGL2 the study still runs; only its views fail.
-      const [{ channels, file }, values] = await Promise.all([compiled, state?.values() ?? null,
-        latkit().catch((cause: LatkitError) => { if (cause?.code !== 'unsupported') throw cause; })]);
+      const [{ channels, file }, values] = await Promise.all([compiled, state?.values() ?? null]);
       signal.throwIfAborted();
-      // The run is its solver file, which names its case and state. The solver asks for either only where it does not hold it.
       const run = this.#execution = client.start(solverFile(study, { case: file.name, state: state?.name }), state ? [file, state] : [file]);
-      const results = this.#results = new RunResults(run.results(), channels.length);
-      const parts = { results, extend: (range: TimeRange) => this.#extend(range), failed: (cause: unknown) => { this.error = errorMessage(cause); } };
-      const recording = this.#recording = new Recording({ ...parts, rows: Math.ceil(tmax / dt_monitor) + 1 + 2 * events.length });
-      this.#plotFeed = new PlotFeed({ results, timeline: this.timeline });
-      this.#switching = new Data(branchStateDataset);
-      // A branch its state takes out of service starts out of service.
-      const out = new Set([...branches].filter(([id]) => values?.devices[id]?.in_service === false).map(([, ref]) => ref));
-      this.#branches = new BranchState(this.#switching, branches, events, out);
-      void run.artifacts.then(artifacts => { this.artifacts = artifacts; }, () => {});
+      void run.artifacts.then(artifacts => { if (!signal.aborted) this.artifacts = artifacts; }, () => {});
+      let rows = 0;
+      const report = (cause: unknown) => { this.#viewerError = errorMessage(cause); };
+      this.#viewer.start(async life => {
+        await load({ signal: renderSignal(life) });
+        life.throwIfAborted();
+        this.playhead.initialize();
+        const results = this.#results = new RunResults(run.results(), channels.length, policy);
+        results.recorded(rows);
+        this.#recording = new Recording({ results, rows: Math.ceil(tmax / dt_monitor) + 1 + 2 * events.length,
+          extend: range => this.#extend(range), failed: report, ...policy && { policy } });
+        this.#plotFeed = new PlotFeed({ results, timeline: this.timeline, time: () => this.playhead.time });
+        this.#plotFeed.configure(this.#monitor);
+        this.#switching = new Data(branchStateDataset);
+        const out = new Set([...branches].filter(([id]) => values?.devices[id]?.in_service === false).map(([, ref]) => ref));
+        this.#makeBranches = data => new BranchState(data, branches, events, out);
+        this.#branches = this.#makeBranches(this.#switching);
+        this.#branches.seek(this.playhead.time);
+        if (this.channels.length) {
+          this.#recording.start(this.channels, this.reference);
+          this.#showPlot();
+        }
+      }, report);
       for await (const update of run.updates(signal)) {
         signal.throwIfAborted();
         this.failed = update.state === 'failed';
         this.busy = !isTerminal(update.state);
-        if (update.state === 'failed') this.error = update.error.message;
+        if (update.state === 'failed') this.#solverError = update.error.message;
+        this.#extend(update.progress?.range ?? this.range);
         if (!update.progress) continue;
-        results.recorded(update.progress.rows);
-        this.#extend(update.progress.range);
+        rows = update.progress.rows;
+        this.#results?.recorded(rows);
         if (this.channels.length) continue;
         this.channels = channels;
         this.quantities = quantitiesOf(this.channels);
         const voltage = this.quantities.find(quantity => quantity.output === 'Vm' && quantity.channels[0]?.element.collection === 'buses');
         this.quantity = voltage ?? this.quantities[0];
         this.#busQuantity = voltage;
-        recording.start(this.channels, this.reference);
+        this.#recording?.start(this.channels, this.reference);
         this.#showPlot();
       }
     }, cause => {
-      this.error = errorMessage(cause); this.failed = true; this.busy = false; this.playhead.pause();
+      this.#solverError = errorMessage(cause); this.failed = true; this.busy = false; this.playhead.pause();
       // Stop a run this page lost, so it does not hold the solver.
       void this.#cancelExecution().catch(() => {});
     });
@@ -135,9 +154,23 @@ export class RunSession {
 
   #extend(range: TimeRange) {
     const end = Math.max(this.range[1], range[1]);
-    if (range[0] === this.range[0] && end === this.range[1]) return;
-    this.range = [range[0], end];
-    if (this.live) this.playhead.show(end);
+    if (range[0] !== this.range[0] || end !== this.range[1]) this.range = [range[0], end];
+    this.playhead.extent(this.range, this.busy, this.live);
+  }
+
+  /** A version of the recording and switching data that an export can seek without moving the live run. */
+  capture() {
+    const live = this.#recording?.data, version = live?.snapshot();
+    const original = this.#switching;
+    const data = this.#makeBranches && this.events.some(event => 'device' in event) ? new Data(branchStateDataset) : undefined;
+    let branches: BranchState | undefined;
+    try { if (data) branches = this.#makeBranches!(data); }
+    catch (cause) { version?.destroy(); data?.destroy(); throw cause; }
+    return {
+      sources: (sources: readonly Source[]) => sources.map(source => source === live && version ? version : source === original && data ? data : source),
+      seek: (at: number) => branches?.seek(at),
+      close: () => { version?.destroy(); data?.destroy(); },
+    };
   }
 
   /** Installs the sampled fields the network's scene reads. */
@@ -169,10 +202,44 @@ export class RunSession {
     while (taken.has(slot)) slot++;
     return slot;
   }
+  configureMonitor(monitor: MonitorOptions) {
+    const previous = this.#monitor;
+    this.#monitor = monitor;
+    this.#plotFeed?.configure(monitor);
+    if ((previous.fill === 'band') !== (monitor.fill === 'band') || previous.groupBy !== monitor.groupBy) this.#showPlot();
+  }
+
+  #grouped(quantity: Quantity): PlotGroup[] {
+    const by = this.#monitor.groupBy;
+    let cached = this.#groups.get(quantity);
+    if (!cached) this.#groups.set(quantity, cached = new Map());
+    const kept = cached.get(by);
+    if (kept) return kept;
+    const groups = new Map<string, { id: string; label: string; columns: string[] }>();
+    for (const channel of quantity.channels) {
+      let label = quantity.scope;
+      if (by === 'class') label = channel.class ?? (channel.element.collection === 'buses' ? 'Bus' : 'Unassigned');
+      else if (by === 'area') {
+        const value = this.document.get(channel.element)?.value;
+        const area = record(value?.extension)?.area ?? record(value?.params)?.area ?? value?.area;
+        label = typeof area === 'string' || typeof area === 'number' ? `Area ${area}` : 'Unassigned';
+      }
+      let group = groups.get(label);
+      if (!group) groups.set(label, group = { id: JSON.stringify([by, label]), label, columns: [] });
+      group.columns.push(channel.column);
+    }
+    const result = [...groups.values()];
+    cached.set(by, result);
+    return result;
+  }
+
   #showPlot() {
     const quantity = this.quantity;
     if (!quantity) return;
-    if (this.plotMode === 'all') { this.#plotFeed?.show(quantity, this.basis, this.reference); return; }
+    if (this.plotMode === 'all') {
+      this.#plotFeed?.show(quantity, this.basis, this.reference, undefined, this.#monitor.fill === 'band' ? this.#grouped(quantity) : undefined);
+      return;
+    }
     const channels = channelsOf(quantity, [...this.pinned, ...this.#selected ? [this.#selected] : []]);
     if (!channels.length) { this.#plotFeed?.clear(); return; }
     // A pinned element keeps its color while pinned, whatever is pinned or unpinned around it; the selection takes the first free.
@@ -210,8 +277,8 @@ export class RunSession {
   /** Follows the run as it records. */
   follow() {
     this.live = true;
-    this.playhead.pause();
-    this.playhead.show(this.range[1]);
+    if (this.busy) this.playhead.follow();
+    else this.playhead.extent(this.range, false, true);
   }
 
   seek(time: number) {
@@ -238,13 +305,14 @@ export class RunSession {
   }
 
   async cancel() {
-    try { await this.stop(); } catch (cause) { this.error = errorMessage(cause); }
+    try { await this.stop(); } catch (cause) { this.#solverError = errorMessage(cause); }
   }
 
   /** Stops everything the session runs and releases what it holds, cancelling a run still going. */
   close() {
     this.#observer.stop();
-    this.playhead.pause();
+    this.#viewer.stop();
+    this.playhead.close();
     if (this.busy) void this.#cancelExecution().catch(() => {});
     this.busy = false;
     this.#recording?.close();

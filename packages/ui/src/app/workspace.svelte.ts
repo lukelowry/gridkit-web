@@ -237,9 +237,9 @@ export class Workspace {
     else void this.downloadCaseFile();
   };
   /** Downloads the opened case without changing it. */
-  downloadCaseFile = async () => {
+  downloadCaseFile = async (withViews = false) => {
     try {
-      const value = this.document.export();
+      const value = this.document.export(withViews ? this.caseSession.mappings : undefined);
       if (!await save(`${fileName(value.header.case_name)}.case.json`, serializeCase(value))) return;
       this.notice = 'Case downloaded.';
     } catch (cause) {

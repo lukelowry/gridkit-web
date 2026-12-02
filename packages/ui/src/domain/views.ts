@@ -1,4 +1,4 @@
-import type { Edges, Vertices, Scene, Theme } from 'latkit';
+import type { Edges, Vertices, Scene, Theme, LatkitError, Camera } from 'latkit';
 import {
   elementCatalog, readSavedViews, record,
   type ElementTarget, type SavedViews,
@@ -14,14 +14,15 @@ export type Properties<K extends MarkKind> = Partial<Omit<MarkOptions[K], typeof
 export type MarkDefinition = { [K in MarkKind]: {
   readonly id: string; readonly target: ElementTarget; readonly kind: K; readonly options: Properties<K>;
 } }[MarkKind];
-export interface ViewConfig {
+export interface ViewConfig extends Pick<Scene, 'controls' | 'layout' | 'ease' | 'title'> {
+  readonly camera?: Partial<Camera>;
   readonly space?: Scene['space'];
   readonly theme?: Exclude<Theme, string>;
   readonly marks?: readonly MarkDefinition[];
 }
 export interface MarkRef { readonly mark: string }
 export type MappingOptions = Properties<'vertices'> & Properties<'edges'>;
-export interface Diagnostic { readonly path: string; readonly message: string; readonly code: 'invalid' | 'unsupported' | 'missing-field' }
+export interface Diagnostic { readonly path: string; readonly message: string; readonly code: LatkitError['code'] | 'missing-field'; readonly steps?: readonly (string | number)[] }
 
 /** The catalog owns each mark's table, ends, and ports; latkit validates everything else when a view shows it. */
 export function optionIssue(option: string): string | null {
@@ -70,6 +71,29 @@ export function readMark(value: unknown): MarkDefinition | null {
   return mark as unknown as MarkDefinition;
 }
 
+/** A catalog or deployment mark may apply to every class in its collection. */
+export function sameMark(base: MarkDefinition, mark: MarkDefinition) {
+  return base.id === mark.id && base.kind === mark.kind && base.target.collection === mark.target.collection &&
+    (base.target.class === undefined || base.target.class === mark.target.class);
+}
+
+/** A coordinate system inherits attributes only from the same coordinate system. */
+export function mergeSpace(base: unknown, own: unknown): unknown {
+  if (own === undefined) return base;
+  for (const kind of ['earth', 'plane']) {
+    const before = record(record(base)?.[kind]), after = record(record(own)?.[kind]);
+    if (before && after) return { [kind]: { ...before, ...after } };
+  }
+  return own;
+}
+
+export function mergeControls(base: unknown, own: unknown): unknown {
+  const before = record(base), after = record(own);
+  if (!before || !after) return own ?? base;
+  return { ...before, ...after, ...(before.gestures || after.gestures
+    ? { gestures: { ...record(before.gestures), ...record(after.gestures) } } : {}) };
+}
+
 /** Theme groups inherit independently, just as options inherit within each group in latkit. */
 export function mergeTheme(base: Exclude<Theme, string>, override: Exclude<Theme, string> | Record<string, unknown>): Exclude<Theme, string> {
   function merge(before: unknown, after: unknown): unknown {
@@ -82,7 +106,13 @@ export function mergeTheme(base: Exclude<Theme, string>, override: Exclude<Theme
   return merge(base, override) as Exclude<Theme, string>;
 }
 
-/** Edits to `saved` views, each validated as it is made; the views keep the catalog's marks until one is edited. */
+/** The ordered marks available for the first edit in a narrower scope. */
+export function inheritedMarks(views: SavedViews, defaults: () => readonly MarkDefinition[]) {
+  const marks = record(views.network)?.marks;
+  return Array.isArray(marks) ? marks.map(readMark).filter(mark => !!mark) : defaults();
+}
+
+/** Copies mark identities on first edit so every other property continues to inherit. */
 export function mappingDraft(saved: SavedViews, defaults: () => readonly MarkDefinition[]) {
   let value = readSavedViews(saved);
   function viewData() {
@@ -104,7 +134,7 @@ export function mappingDraft(saved: SavedViews, defaults: () => readonly MarkDef
     if (reset) delete options[option];
     else options[option] = optionValue(option, next);
     list[index] = { ...mark, options };
-    value = { network: { ...viewData(), marks: list } };
+    value = { ...value, network: { ...viewData(), marks: list } };
   }
   return {
     get value(): SavedViews { return value; },
@@ -113,9 +143,10 @@ export function mappingDraft(saved: SavedViews, defaults: () => readonly MarkDef
     view(patch: Omit<ViewConfig, 'marks'>) {
       const data = json(patch);
       if (data.theme !== undefined && !record(data.theme)) throw new Error('Invalid theme.');
-      value = { network: { ...viewData(), ...data } };
+      value = { ...value, network: { ...viewData(), ...data } };
     },
-    resetView() { value = {}; },
+    resetSpace() { const { space: _, ...network } = viewData(); value = { ...value, network }; },
+    resetView() { const { network: _, ...rest } = value; value = rest; },
   };
 }
 export type MappingTransaction = Omit<ReturnType<typeof mappingDraft>, 'value'>;

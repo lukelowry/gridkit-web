@@ -1,32 +1,43 @@
 import { beforeEach, expect, test, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ create: vi.fn() }));
-vi.mock('latkit', () => ({ Gpu: { create: mocks.create } }));
+const shared = vi.hoisted(() => vi.fn());
+vi.mock('latkit', () => ({ Gpu: { shared } }));
+beforeEach(() => { vi.resetModules(); shared.mockReset(); });
 
-beforeEach(() => {
-  vi.resetModules();
-  mocks.create.mockReset();
-});
-
-test('concurrent views share one device, and a failed request can be retried', async () => {
-  const gpu = {};
-  mocks.create.mockRejectedValueOnce(new Error('unavailable')).mockResolvedValueOnce(gpu);
+test('device acquisition can retry and uses each consumer’s signal', async () => {
+  const gpu = { budget: { bytes: 128, uploadPerFrame: 16 }, lost: false };
+  shared.mockRejectedValueOnce(new Error('unavailable')).mockResolvedValue(gpu);
   const { latkit } = await import('./latkit.js');
   await expect(latkit()).rejects.toThrow('unavailable');
-  const [first, second] = await Promise.all([latkit(), latkit()]);
-  expect(first).toBe(gpu);
-  expect(second).toBe(gpu);
-  expect(mocks.create).toHaveBeenCalledTimes(2);
+  const life = new AbortController();
+  expect(await latkit(life.signal)).toBe(gpu);
+  life.abort();
+  expect(shared.mock.lastCall?.[0].signal.aborted).toBe(true);
+  expect(await latkit()).toBe(gpu);
 });
 
-test('a preload starts the load views share, and a failed one leaves the next view to try again', async () => {
-  const gpu = {};
-  mocks.create.mockRejectedValueOnce(new Error('unavailable')).mockResolvedValueOnce(gpu);
-  const { latkit, preload } = await import('./latkit.js');
-  preload();
-  await vi.waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(1));
-  await expect(latkit()).resolves.toBe(gpu);
-  preload();
-  await expect(latkit()).resolves.toBe(gpu);
-  expect(mocks.create).toHaveBeenCalledTimes(2);
+test('applies settings before the first view and respects a device-lowered ceiling across other changes', async () => {
+  const gpu = { budget: { bytes: 1024, tiles: 256, uploadPerFrame: 32, drawPerFrame: 100 }, lost: false };
+  shared.mockResolvedValue(gpu);
+  const { configureRenderer, rendererStartup, latkit } = await import('./latkit.js');
+  let finish!: () => void;
+  rendererStartup(new Promise<void>(resolve => { finish = resolve; }));
+  const pending = latkit();
+  configureRenderer({ bytes: 800, tiles: 150 }, 1000);
+  finish();
+  await pending;
+  expect(gpu.budget).toMatchObject({ bytes: 800, tiles: 150 });
+  gpu.budget.bytes = 400;
+  configureRenderer({ bytes: 800, tiles: 200 }, 1000);
+  configureRenderer({}, 1000);
+  expect(gpu.budget).toMatchObject({ bytes: 400, tiles: 256 });
+});
+
+test('a disposed view leaves a pending deployment-settings wait promptly', async () => {
+  const { rendererStartup, latkit } = await import('./latkit.js');
+  rendererStartup(new Promise<void>(() => {}));
+  const life = new AbortController();
+  const result = latkit(life.signal);
+  life.abort(new Error('view closed'));
+  await expect(result).rejects.toThrow('view closed');
 });

@@ -21,7 +21,9 @@
   import Welcome from './Welcome.svelte';
   import AppShell from '../ui/AppShell.svelte';
   import leaf from '../assets/leaf.svg';
-  import { createPreferences } from '../preferences/state.svelte.js';
+  import { gpuPolicy, monitorIssue, monitorOptions } from '../preferences/renderer.js';
+  import { configureRenderer } from '../ui/latkit.js';
+  import type { PreferencesState } from '../preferences/state.svelte.js';
   import type { Simulation } from '../simulation/simulation.svelte.js';
   import SolverActions from '../simulation/SolverActions.svelte';
   import SolverView from '../simulation/SolverView.svelte';
@@ -34,7 +36,7 @@
   import { connect as folderLibrary } from '@gridkit/library/file';
   import { Connection } from '../services/connection.svelte.js';
 
-  let { simulation, library }: { simulation: Simulation; library: Connection<Library> } = $props();
+  let { simulation, library, preferences }: { preferences: PreferencesState; simulation: Simulation; library: Connection<Library> } = $props();
   /** The narrowest workspace with room for the results at its side: their least width, and a view's beside them. */
   const sideDockMin = 720;
   let picker: HTMLInputElement;
@@ -50,7 +52,7 @@
   let resultsCollapsed = $state(false);
   const resultsId = $props.id();
   let colorScale = $state.raw<ColorScale | null>(null);
-  const preferences = createPreferences();
+  $effect(() => configureRenderer(gpuPolicy(preferences.value), preferences.value.deadlineMs));
   watchNotice(() => preferences.issue);
   const workspace = new Workspace({
     get simulation() { return simulation; },
@@ -77,6 +79,8 @@
   const entries = $derived(workspace.entries);
   const issues = $derived(workspace.issues);
   const geographic = $derived(workspace.geographic);
+  watchNotice(() => monitorIssue(caseSession.mappings.plot) || monitorIssue(preferences.ownMappings.plot));
+  const monitor = $derived(monitorOptions(preferences.site.plot, preferences.ownMappings.plot, caseSession.mappings.plot));
   const caseOpen = $derived(caseSession.opened);
   const busy = $derived(caseSession.busy);
   const openActions = $derived.by(() => {
@@ -170,6 +174,7 @@
       <Menu label="Case menu" groups={[openActions, [
         { label: 'Case information', icon: 'info', popup: 'dialog', run: () => open({ kind: 'case' }) },
         { label: 'Download case', icon: 'download', run: download },
+        { label: 'Save case with view settings', icon: 'download', run: () => void workspace.downloadCaseFile(true) },
       ], [{ label: 'Close case', icon: 'close', run: closeCase }]]}>
         {#snippet trigger(popup, expanded)}
           <button type="button" class="case-button" aria-label={`Case menu, ${workspace.caseName}`} title={workspace.caseName}
@@ -257,7 +262,7 @@
               onreset={() => { if (side === 'right') resultsWidth = null; else resultsHeight = null; }} />
           {/if}
           <Lazy load={() => import('../simulation/ResultsDock.svelte')}>
-            {#snippet children({ default: ResultsDock })}<ResultsDock {run} {preferences} {side} {selected} {hovered} onselect={chooseOnCanvas} onhover={ref => workspace.hover('plot', ref)} bind:collapsed={resultsCollapsed} scale={colorScale}
+            {#snippet children({ default: ResultsDock })}<ResultsDock onsettings={() => openPreferences('monitor')} {run} {preferences} {monitor} {side} {selected} {hovered} onselect={chooseOnCanvas} onhover={ref => workspace.hover('plot', ref)} bind:collapsed={resultsCollapsed} scale={colorScale}
             onclose={() => { simulation.close(); void workspace.focusView(); }}
             ondock={areaWidth >= sideDockMin ? next => preferences.set('resultsDock', next) : undefined} />{/snippet}
           </Lazy>

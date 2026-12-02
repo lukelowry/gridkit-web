@@ -1,13 +1,12 @@
 import type { Scene, Theme } from 'latkit';
 import { record, type ElementTarget, type FieldInfo } from '@gridkit/library';
-import { optionIssue, mergeTheme, readMark, type MarkDefinition, type Diagnostic } from '../domain/views.js';
+import { optionIssue, mergeControls, mergeSpace, mergeTheme, readMark, sameMark, type MarkDefinition, type Diagnostic, type ViewConfig } from '../domain/views.js';
+import { networkSchema } from '../domain/view-schemas.js';
 import { optionReads } from '../domain/expressions.js';
 import { numericConstraint, numericIssue } from './numeric.js';
 import { measureOf } from '../domain/measure.js';
 
-const sameMark = (a: MarkDefinition, b: MarkDefinition) => a.id === b.id && a.kind === b.kind && a.target.collection === b.target.collection
-  && (a.target.class === undefined || a.target.class === b.target.class);
-export interface ResolvedMappings { space?: Scene['space']; theme: Exclude<Theme, string>; marks: readonly MarkDefinition[]; diagnostics: readonly Diagnostic[] }
+export interface ResolvedMappings extends Pick<ViewConfig, 'layout' | 'ease' | 'title' | 'controls' | 'camera'> { space?: Scene['space']; theme: Exclude<Theme, string>; marks: readonly MarkDefinition[]; diagnostics: readonly Diagnostic[] }
 
 /**
  * Merge options atomically; expressions, arrays and compound options are never deep-merged. A mapping of what a run records waits
@@ -17,6 +16,7 @@ export function resolveMappings(defaults: readonly MarkDefinition[], user: unkno
   fields: (target: ElementTarget) => readonly FieldInfo[], simulation = false): ResolvedMappings {
   const diagnostics: Diagnostic[] = [];
   let marks = defaults.map(mark => ({ ...mark, options: { ...mark.options } } as MarkDefinition));
+  const appearance: Pick<Scene, 'layout' | 'controls' | 'ease' | 'title'> & { camera?: NonNullable<ViewConfig['camera']> } = {};
   let space: Scene['space'] | undefined;
   let theme: Exclude<Theme, string> = {};
   for (const [layer, input] of [['defaults', user], ['case', saved]] as const) {
@@ -24,8 +24,21 @@ export function resolveMappings(defaults: readonly MarkDefinition[], user: unkno
     const path = `${layer}.network`, data = record(input);
     const report = (at: string, message: string, code: Diagnostic['code'] = 'invalid') => diagnostics.push({ path: at, message, code });
     if (!data) { report(path, 'Expected view mappings.'); continue; }
-    for (const key of Object.keys(data)) if (!['space', 'theme', 'marks'].includes(key)) report(`${path}.${key}`, 'Unrecognized view option.', 'unsupported');
-    if (data.space !== undefined) space = data.space as Scene['space'];
+    for (const key of Object.keys(data)) if (!['space', 'theme', 'marks', 'layout', 'controls', 'ease', 'title', 'camera'].includes(key)) report(`${path}.${key}`, 'Unrecognized view option.', 'unsupported');
+    for (const key of ['layout', 'controls', 'ease', 'title', 'camera'] as const) {
+      if (!Object.hasOwn(data, key)) continue;
+      const parsed = networkSchema.shape[key].safeParse(data[key]);
+      if (!parsed.success) { report(path + '.' + key, parsed.error.issues[0]!.message); continue; }
+      const prev = record(appearance[key]), next = record(data[key]);
+      const merged = key === 'controls' ? mergeControls(appearance.controls, data.controls)
+        : key === 'camera' && prev && next ? { ...prev, ...next } : data[key];
+      Object.assign(appearance, { [key]: merged });
+    }
+    if (data.space !== undefined) {
+      const parsed = networkSchema.shape.space.safeParse(data.space);
+      if (parsed.success) space = mergeSpace(space, parsed.data) as Scene['space'];
+      else report(path + '.space', 'Invalid coordinate system or grid.');
+    }
     if (data.theme !== undefined) {
       if (record(data.theme)) theme = mergeTheme(theme, record(data.theme)!);
       else report(`${path}.theme`, 'Invalid theme; using the inherited theme.');
@@ -56,5 +69,5 @@ export function resolveMappings(defaults: readonly MarkDefinition[], user: unkno
     });
     marks = next;
   }
-  return { ...(space === undefined ? {} : { space }), theme, marks, diagnostics };
+  return { ...appearance, ...(space === undefined ? {} : { space }), theme, marks, diagnostics };
 }

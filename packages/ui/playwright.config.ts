@@ -15,7 +15,7 @@ export default defineConfig({
   ],
   // The built UI, served as a static site serves it: nothing beside it.
   webServer: {
-    command: 'pnpm exec vite preview --host 127.0.0.1 --port 4173 --strictPort',
+    command: 'pnpm exec vite preview --host 127.0.0.1 --port 4173 --strictPort --bypass-lock',
     url: 'http://127.0.0.1:4173/',
     reuseExistingServer: false,
   },

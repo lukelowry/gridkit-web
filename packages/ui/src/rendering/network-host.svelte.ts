@@ -2,7 +2,7 @@ import type { LatkitError, Source } from 'latkit';
 import type { CaseDocument, ElementRecord } from '@gridkit/library';
 import type { Diagnostic } from '../domain/views.js';
 import { errorMessage } from '../ui/errors.js';
-import { latkit } from '../ui/latkit.js';
+import { latkit, renderSignal } from '../ui/latkit.js';
 import { dataset } from './data.js';
 import { spaceOf, tablesOf, type NetworkScene } from './scene.js';
 import { CaseView } from './view.js';
@@ -79,7 +79,8 @@ export class NetworkHost {
     opened.draw(this.source.extra());
     try {
       opened.show(input);
-      if (before && spaceOf(before.scene) !== spaceOf(input.scene)) this.fit();
+      if (input.camera && JSON.stringify(before?.camera) !== JSON.stringify(input.camera)) opened.view.camera = input.camera;
+      else if (before && spaceOf(before.scene) !== spaceOf(input.scene)) this.fit();
       this.fault = '';
     } catch (error) { this.fault = errorMessage(error, 'Rendering is unavailable.'); }
   }
@@ -121,37 +122,39 @@ export class NetworkHost {
     const current = () => !this.#disposed && !this.stopped && generation === this.#generation;
     let opened: CaseView | undefined;
     try {
-      await latkit().catch((error: LatkitError) => {
+      const signal = renderSignal(abort.signal);
+      const gpu = await latkit(signal).catch((error: LatkitError) => {
         throw error?.code === 'unsupported'
           ? new Error('This browser has no WebGL2. Turn on hardware acceleration in its settings, or use Table.') : error;
       });
       if (!current()) return;
       opened = new CaseView(this.source.document());
       const pitch = this.source.pitch();
-      await opened.open(canvas, this.source.scene(), { ...pitch ? { camera: { pitch } } : {}, extra: this.source.extra(), signal: abort.signal });
+      const input = this.source.scene();
+      const camera = { ...pitch ? { pitch } : {}, ...input.camera };
+      await opened.open(canvas, input, { gpu, camera, extra: this.source.extra(), signal });
       if (!current()) { opened.destroy(); return; }
       this.#listen(opened);
       this.source.listen(opened);
       opened.view.insets = this.#insets();
       this.opened = opened;
-      this.fit();
+      if (!input.camera || !('zoom' in input.camera || 'center' in input.camera)) this.fit();
       this.fault = '';
       this.#report();
-      this.#settle();
+      this.#settle(signal);
     } catch (error) {
       opened?.destroy();
       if (current()) this.#fail(error);
     } finally {
-      if (this.#opening === abort) this.#opening = undefined;
       if (generation === this.#generation) this.#starting = false;
     }
   }
-  #settle() {
+  #settle(signal = renderSignal(this.#opening?.signal)) {
     const opened = this.opened;
     if (!opened || this.#disposed || this.stopped || this.#failed || this.ready || this.#settling) return;
     this.#settling = opened;
     const current = () => !this.#disposed && this.opened === opened && this.#settling === opened;
-    opened.view.done().then(() => {
+    opened.view.done({ signal }).then(() => {
       if (!current()) return;
       this.#settling = undefined;
       if (!this.fault) this.ready = true;

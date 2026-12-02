@@ -1,10 +1,11 @@
 import { Tiles } from 'latkit';
 import type { NetworkFeed, NetworkPage, TileSet } from './results.worker.js';
 import { plotDataset } from './plot.js';
+import { defaultResultPolicy, validateResultPolicy, type ResultPolicy } from './result-policy.js';
 
 /** What the page asks of a run's results worker, each answered once by its id: its run's port, each feed of it by number, and tiles. */
 export type ResultsCommand =
-  | { kind: 'open'; port: MessagePort; width: number }
+  | { kind: 'open'; port: MessagePort; width: number; policy?: ResultPolicy }
   | { kind: 'follow'; feed: number; request: NetworkFeed }
   | { kind: 'next'; feed: number }
   | { kind: 'stop'; feed: number }
@@ -15,7 +16,7 @@ export type ResultsMessage = (ResultsCommand & { id: number }) | { kind: 'close'
 export interface ResultsReply {
   id: number;
   value?: unknown;
-  error?: { name: string; message: string; code?: string };
+  error?: { name: string; message: string; code?: string; reason?: string; path?: string; steps?: readonly (number | string)[] };
 }
 
 /** One live task: starting another stops it, and a stopped task never reports. */
@@ -31,8 +32,6 @@ export class Feed {
 
 /** A tile set as the plot reads it: its tiles, and how many rows the run had recorded when they last caught up with it. */
 interface TileState { readonly id: number; readonly tiles: Tiles; rows: number }
-/** Keep the active plot and a few recent selections available for switching back. */
-const recentTileSets = 4;
 
 /** What a run says when its results cannot be read, as when the files this page was built with are gone since it opened. */
 const unreadable = "This run's results could not be read. Download the case, then reload the page.";
@@ -57,7 +56,8 @@ export class RunResults {
   #rows = 0;
 
   /** Reads the run whose port `port` gives, once it does: `width` columns, a channel each. */
-  constructor(port: Promise<MessagePort>, width: number) {
+  constructor(port: Promise<MessagePort>, width: number, private policy: ResultPolicy = defaultResultPolicy) {
+    validateResultPolicy(policy);
     this.#worker = new Worker(new URL('./results.worker.ts', import.meta.url), { type: 'module' });
     this.#worker.onmessage = ({ data }: MessageEvent<ResultsReply>) => {
       const pending = this.#pending.get(data.id);
@@ -70,7 +70,7 @@ export class RunResults {
     this.#worker.onmessageerror = () => fault(new Error('Cannot decode the result worker\'s reply.'));
     this.#opened = port.then(opened => {
       if (this.#closed) { opened.close(); throw this.#closed; }
-      return this.#request({ kind: 'open', port: opened, width }, undefined, [opened]);
+      return this.#request({ kind: 'open', port: opened, width, policy }, undefined, [opened]);
     });
     // A feed hears why it could not open.
     this.#opened.catch(() => {});
@@ -116,7 +116,7 @@ export class RunResults {
     if (state) {
       this.#tiles.delete(key);
     } else {
-      if (this.#tiles.size === recentTileSets) {
+      if (this.#tiles.size >= this.policy.recentTileSets) {
         const [oldest, expired] = this.#tiles.entries().next().value!;
         this.#tiles.delete(oldest);
         void this.#request({ kind: 'release', source: expired.id }).catch(() => {});
@@ -125,12 +125,16 @@ export class RunResults {
       let description: TileSet | undefined = set;
       const fetch = async (url: string) => {
         await this.#opened;
-        if (this.#tiles.get(key)?.id !== id) throw new DOMException('Plot replaced.', 'AbortError');
+        const current = () => {
+          if (this.#tiles.get(key)?.id !== id) throw new DOMException('Plot replaced.', 'AbortError');
+        };
+        current();
         // Messages arrive in order. Only the first file carries the column list.
         const file = this.#request<Uint8Array>({ kind: 'tile', source: id, path: url.slice(url.indexOf('/') + 1),
           ...description && { set: description } });
         description = undefined;
-        return file;
+        try { return await file; }
+        finally { current(); }
       };
       state = { id, tiles: new Tiles(plotDataset, `plot:${id}/frames.json`, { fetch }), rows: this.#rows };
     }

@@ -1,8 +1,10 @@
+import { defaultResultPolicy } from '../simulation/result-policy.js';
 import * as z from 'zod';
 
 export const categories = [
   { id: 'appearance', label: 'Appearance', icon: 'theme' },
   { id: 'network', label: 'Network', icon: 'network' },
+  { id: 'performance', label: 'Performance', icon: 'info' },
   { id: 'interaction', label: 'Interaction', icon: 'info' },
   { id: 'table', label: 'Table', icon: 'table' },
   { id: 'export', label: 'Export', icon: 'export' },
@@ -61,6 +63,15 @@ export const pictureSizes = {
 const sized = Object.keys(pictureSizes) as (keyof typeof pictureSizes)[];
 
 export const preferenceFields = {
+  gpuBytes: num('performance', 'GPU', 'Data memory (0 = automatic)', 0, 0, Number.MAX_SAFE_INTEGER, 1, 'B'),
+  uploadPerFrame: num('performance', 'GPU', 'Upload per frame (0 = automatic)', 0, 0, Number.MAX_SAFE_INTEGER, 1, 'B'),
+  tileBytes: num('performance', 'GPU', 'Tile cache (0 = automatic)', 0, 0, Number.MAX_SAFE_INTEGER, 1, 'B'),
+  drawPerFrame: num('performance', 'GPU', 'Trace segments per frame (0 = automatic)', 0, 0, Number.MAX_SAFE_INTEGER),
+  deadlineMs: num('performance', 'Runtime', 'Initialization deadline', 30000, 1, 2147483647, 1, 'ms'),
+  retentionBytes: num('performance', 'Results', 'Recording retention', defaultResultPolicy.retentionBytes, 1, Number.MAX_SAFE_INTEGER, 1, 'B'),
+  packetBytes: num('performance', 'Results', 'Transfer packet', defaultResultPolicy.packetBytes, 32, 8 << 20, 1, 'B'),
+  targetTileBytes: num('performance', 'Results', 'Target tile size', defaultResultPolicy.targetTileBytes, 16, 16 << 20, 1, 'B'),
+  recentTileSets: num('performance', 'Results', 'Cached selections', defaultResultPolicy.recentTileSets, 1, 1024),
   theme: choice('appearance', '', 'Theme', ['system', 'light', 'dark'], 'system'),
   contrast: choice('appearance', '', 'Contrast', ['system', 'high'], 'system'),
   motion: choice('appearance', '', 'Motion', ['system', 'reduce'], 'system'),

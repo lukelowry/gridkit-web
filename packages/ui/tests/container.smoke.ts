@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import headers from '../headers.json' with { type: 'json' };
 
 /** The running stack's UI container, as its Caddyfile serves the UI and mounts each service beside it: `pnpm smoke`. */
-const page = 'http://127.0.0.1:8080/';
+const page = new URL('/', process.env.GRIDKIT_SMOKE_ORIGIN ?? 'http://127.0.0.1:8080').href;
 const mounted = (name: string) => new URL(`api/${name}/`, page).href;
 
 describe('the UI container', () => {

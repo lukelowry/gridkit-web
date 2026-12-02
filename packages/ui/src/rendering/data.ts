@@ -1,5 +1,5 @@
 import { reference, type Fields, type Patch, type Row, type Rows } from 'latkit';
-import { collections, elementCatalog, elementFields, portsOf, targetOf, type CaseDocument, type Connection, type ElementRecord, type ElementRef, type ElementTarget, type PortDefinition } from '@gridkit/library';
+import { busDisplayLabel, collections, elementCatalog, portsOf, record, targetOf, type CaseDocument, type Connection, type ElementRecord, type ElementRef, type ElementTarget, type PortDefinition } from '@gridkit/library';
 
 /** The dataset each view draws, a dataset of its own. Row ids are element identities, so a hit names its element directly. */
 export const dataset = 'case';
@@ -52,16 +52,32 @@ export function tables(document: CaseDocument): ReadonlyMap<string, readonly Ele
 const id = (connection: Connection | undefined) => connection !== undefined && typeof connection !== 'number' ? connection.id : null;
 
 /** A field's name and its values for rows given with their elements' fields. */
-export type Column = readonly [name: string, values: (rows: readonly ElementRecord[], fields: readonly Record<string, unknown>[]) => Fields[string]];
+export type Column = readonly [name: string, values: (rows: readonly ElementRecord[]) => Fields[string]];
+
+/** Compile the field lookup once, including parameter names that themselves contain dots. */
+function reader(name: string): (row: ElementRecord) => unknown {
+  if (name === 'displayLabel') return busDisplayLabel;
+  if (name.startsWith('params.')) {
+    const key = name.slice('params.'.length);
+    return row => record(row.value.params)?.[key];
+  }
+  if (name.startsWith('placement.')) {
+    const [, space, axis] = name.split('.');
+    const index = axis === 'x' || axis === 'longitude' ? 0 : 1;
+    return row => row.placement[space as keyof ElementRecord['placement']]?.[index];
+  }
+  return row => row.value[name];
+}
 
 /** Columns preserve scalar field kinds and connections by element identity. */
 export function tableColumns(document: CaseDocument, table: string): Column[] {
   const columns: Column[] = [];
   for (const { id: name, kind } of document.fields(targetOfTable(table))) {
     if (name === 'uuid' || name.startsWith('ports.')) continue;
-    if (kind === 'number') columns.push([name, (_, values) => Float64Array.from(values, row => typeof row[name] === 'number' ? row[name] : NaN)]);
-    else if (kind === 'text') columns.push([name, (_, values) => values.map(row => typeof row[name] === 'string' ? row[name] : null)]);
-    else if (kind === 'bool') columns.push([name, (_, values) => values.map(row => typeof row[name] === 'boolean' ? row[name] : null)]);
+    const read = reader(name);
+    if (kind === 'number') columns.push([name, rows => Float64Array.from(rows, row => { const value = read(row); return typeof value === 'number' ? value : NaN; })]);
+    else if (kind === 'text') columns.push([name, rows => rows.map(row => { const value = read(row); return typeof value === 'string' ? value : null; })]);
+    else if (kind === 'bool') columns.push([name, rows => rows.map(row => { const value = read(row); return typeof value === 'boolean' ? value : null; })]);
   }
   const port = (name: string, { target }: PortDefinition): Column =>
     [`ports.${name}`, rows => reference(target === 'buses' ? 'Bus' : 'Signal', rows.map(row => id(portsOf(row)[name])))];
@@ -70,8 +86,7 @@ export function tableColumns(document: CaseDocument, table: string): Column[] {
 }
 
 function fieldsOf(columns: readonly Column[], rows: readonly ElementRecord[]): Record<string, Fields[string]> {
-  const values = rows.map(elementFields);
-  return Object.fromEntries(columns.map(([name, write]) => [name, write(rows, values)]));
+  return Object.fromEntries(columns.map(([name, write]) => [name, write(rows)]));
 }
 /** Writes one immutable case table. */
 export function writeRows(patch: Patch, table: string, columns: readonly Column[], rows: readonly ElementRecord[], mode: 'replace' | 'set' = 'replace') {

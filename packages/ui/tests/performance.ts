@@ -1,6 +1,7 @@
 import { Data, Gpu, View, field, reference, type Scene } from 'latkit';
 import { defaults } from '../src/preferences/definitions.js';
 import { controlsOf } from '../src/ui/latkit.js';
+import type { Lines } from 'latkit';
 
 const pause = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 const percentile = (values: number[], fraction: number) => [...values].sort((a, b) => a - b)[Math.floor((values.length - 1) * fraction)] ?? 0;
@@ -83,6 +84,7 @@ export async function measureNetwork(size: number, budgetMiB: number, detail: 'p
     catch (error) { throw new Error('Initial draw failed (' + (error instanceof Error ? error.message : String(error)) + '): ' + JSON.stringify({ waiting: view.waiting, resident: gpu.resident,
       frames: view.stats.frames, failures: view.failures.map(f => f.message) }), { cause: error }); }
     const openMs = performance.now() - started, before = gpu.work, camera = view.camera;
+    if (view.failures.length || !view.stats.instances) throw new Error('Network failed to draw its initial contents.');
     if (stage !== 'playback') return { size, budgetMiB, detail, stage, openMs, resident: gpu.resident, frames: view.stats.frames, instances: view.stats.instances };
     const play = (frame: number) => { view!.at = (frame % 60) / 20; };
     // The camera and the time shown move every frame, so every mark draws, each frame.
@@ -129,4 +131,115 @@ export async function measureNetwork(size: number, budgetMiB: number, detail: 'p
       evaluated: work.evaluated - before.evaluated, late: work.late - before.late,
       recoveryMs: performance.now() - recovery, idle: true };
   } finally { view?.destroy(); samples.destroy(); data.destroy(); gpu.destroy(); canvas.remove(); }
+}
+
+/** Identical seeded signals, camera intervals, dimensions and frame times for two package versions. */
+export async function measureMonitor(version: '0.13' | '0.14', tight: boolean, signals = 256, samples = 512) {
+  const gpu = await Gpu.create(), data = new Data('monitor').axis('Time', 's');
+  const canvas = document.createElement('canvas');
+  canvas.style.cssText = 'position:fixed;inset:0;width:640px;height:320px;background:white';
+  document.body.append(canvas);
+  let view: View | undefined, clock = performance.now();
+  const wait = () => ({ signal: AbortSignal.timeout(30_000) });
+  const groups = Math.min(8, signals), times = Array.from({ length: samples }, (_, i) => i / 60);
+  const xWidth = (samples / 2 - 1) / 60, start = times[Math.floor(samples / 2)]!;
+  const ys: [number, number] = [-1.5, 1.5];
+  const series = Float32Array.from({ length: signals }, (_, i) => i % groups);
+  const trace: Lines = { lines: ['monitor', 'Trace'], trace: 'value', width: 1, color: field('series').colormap('viridis').domain(0, groups - 1) };
+  const scene = (marks: Lines[]): Scene => ({ ease: 0, controls: { motion: 'full', fps: 60 }, theme: 'light', space: { plot: {} }, marks });
+  try {
+    if (tight) gpu.budget = { ...gpu.budget, bytes: 32 << 20, uploadPerFrame: 2 << 20, ...(version === '0.14' && { drawPerFrame: 4000 }) };
+    const individual = new Float32Array(signals * samples);
+    const low = new Float32Array(groups * samples).fill(Infinity), high = new Float32Array(groups * samples).fill(-Infinity);
+    const means = new Float64Array(groups * samples), members = new Uint32Array(groups);
+    for (let j = 0; j < signals; j++) members[j % groups] = members[j % groups]! + 1;
+    for (let i = 0; i < samples; i++) for (let j = 0; j < signals; j++) {
+      const v = Math.sin(i * .012 + j * .047) + .12 * Math.cos((i + 1) * (j % 19 + 1) * .013);
+      individual[i * signals + j] = v;
+      const cell = i * groups + j % groups;
+      low[cell] = Math.min(low[cell]!, v); high[cell] = Math.max(high[cell]!, v); means[cell] = means[cell]! + v;
+    }
+    data.replace('Trace', { count: signals }, { series }).append('Trace', times, { value: individual });
+    if (version === '0.14') data.replace('Group', { count: groups }, {}).append('Group', times,
+      { least: low, greatest: high, mean: Float32Array.from(means, (sum, i) => sum / members[i % groups]!) });
+    view = await View.create(canvas, scene([trace]), { gpu, sources: [data], camera: { x: [start - xWidth, start], y: ys } });
+    view.at = start;
+    const v = view, step = () => gpu.step(clock += 1000 / 60, wait());
+    const settle = async () => {
+      for (let i = 0; i < 180; i++) {
+        if (v.failures.length) throw new Error(v.failures.map(e => e.message).join('. '));
+        if (v.wantsFrame) {
+          await step();
+          if (v.waiting.includes('compiling')) await gpu.done(wait());
+          if (!v.complete) await pause(4);
+        }
+        else if (v.complete) return;
+        else await gpu.landed(wait());
+      }
+      throw new Error('Monitor failed to settle: ' + v.waiting.join(', '));
+    };
+    await step(); await settle();
+    const phases: Record<string, number | string | null>[] = [];
+    async function samplePhase(name: string, prepare: () => void, action: (i: number) => void) {
+      prepare(); await step(); await settle();
+      const before = gpu.work, instances: number[] = [], cpu: number[] = [], gpuTime: number[] = [], walls: number[] = [], draws: number[] = [];
+      const first = v.stats.frames;
+      for (let i = 0; i < 20; i++) {
+        const last = v.stats.frames, begun = performance.now();
+        action(i); await step();
+        const stats = v.stats;
+        if (i < 4 || stats.frames === last) continue;
+        walls.push(performance.now() - begun); instances.push(stats.instances); cpu.push(stats.cpuMs); draws.push(stats.draws);
+        if (stats.gpuMs > 0) gpuTime.push(stats.gpuMs);
+      }
+      const frames = v.stats.frames - first;
+      await settle(); await gpu.done(wait());
+      if (!instances.some(count => count > 0)) throw new Error(`No content drawn for ${name}.`);
+      const after = gpu.work;
+      phases.push({ name, frames, measured: instances.length, instancesP50: percentile(instances, .5), drawsP50: percentile(draws, .5),
+        cpuP50: percentile(cpu, .5), cpuP95: percentile(cpu, .95), gpuP50: gpuTime.length ? percentile(gpuTime, .5) : null,
+        wallP50: percentile(walls, .5), wallP95: percentile(walls, .95), uploaded: after.uploaded - before.uploaded,
+        late: after.late - before.late, resident: gpu.resident });
+    }
+    const coordinate = (i: number) => start + (i + 1) / 60;
+    const current = () => { v.scene = scene([trace]); v.at = start; v.camera = { x: [start - xWidth, start], y: ys, ...(version === '0.14' && { follow: null }) }; };
+    await samplePhase('fixed', current, i => { v.at = coordinate(i); });
+    await samplePhase('js-trail', current, i => { const at = coordinate(i); v.at = at; v.camera = { x: [at - xWidth, at], y: ys }; });
+    if (version === '0.14') {
+      await samplePhase('native-trail', () => { current(); v.camera = { follow: 'trail' }; }, i => { v.at = coordinate(i); });
+      const camera = v.camera;
+      if (!('x' in camera) || Math.abs(camera.x[1] - coordinate(19)) > 1e-5) throw new Error('Trailing camera missed the playhead.');
+    }
+    await samplePhase('sampled-color', () => {
+      current(); v.scene = scene([{ ...trace, color: field('value').colormap('viridis').domain(...ys) }]);
+    }, i => { v.at = coordinate(i); });
+    if (version === '0.14') await samplePhase('sampled-color-glow', () => {
+      current(); v.scene = scene([{ ...trace, color: field('value').colormap('viridis').domain(...ys), glow: { radius: 3 } }]);
+    }, i => { v.at = coordinate(i); });
+    if (version === '0.14') await samplePhase('grouped-band', () => {
+      current(); v.scene = scene([{ lines: ['monitor', 'Group'], trace: 'greatest', fill: 'least' }, { lines: ['monitor', 'Group'], trace: 'mean' }]);
+      v.camera = { follow: 'trail' };
+    }, i => { v.at = coordinate(i); });
+    const end = times.at(-1)!;
+    await samplePhase('live-append', () => {
+      current(); v.at = end;
+      v.camera = { x: [end - xWidth, end], y: ys, ...(version === '0.14' && { follow: 'trail' }) };
+    }, i => {
+      const at = end + (i + 1) / 60;
+      data.append('Trace', at, { value: Float32Array.from(series, (_, j) => Math.sin((samples + i) * .012 + j * .047)) });
+      v.at = at;
+      if (version === '0.13') v.camera = { x: [at - xWidth, at], y: ys };
+    });
+    current(); await step(); await settle();
+    const begun = performance.now(), beforeResize = v.stats.frames;
+    canvas.style.width = '704px';
+    await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    await step(); await settle();
+    const resize = { ms: performance.now() - begun, frames: v.stats.frames - beforeResize, complete: v.complete };
+    const beforeIdle = v.stats.frames;
+    for (let i = 0; i < 8; i++) await step();
+    const idleFrames = v.stats.frames - beforeIdle;
+    if (idleFrames || !resize.complete || v.failures.length) throw new Error('Monitor did not refine and sleep.');
+    return { version, tight, signals, samples, groups, budget: gpu.budget, phases, resize, idleFrames };
+  } finally { view?.destroy(); data.destroy(); gpu.destroy(); canvas.remove(); }
 }

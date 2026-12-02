@@ -43,15 +43,17 @@ export function busName(row: ElementRecord): string {
   return name && name !== String(row.value.number) ? `${name} (${row.value.number})` : `Bus ${row.value.number}`;
 }
 
+export function busDisplayLabel(row: ElementRecord): string {
+  const model = elementCatalog.get(String(row.value.class))?.label;
+  return `${busName(row)}${model && row.value.class !== 'Bus' ? `\n${model}` : ''}`;
+}
+
 /** Canonical field paths. Reading values is separate from discovering metadata. */
 export function elementFields(row: ElementRecord): Record<string, unknown> {
   const result: Record<string, unknown> = { uuid: row.ref.id, ...Object.fromEntries(
     ['number', 'id', 'signal_id', 'class', 'name'].filter(key => row.value[key] !== undefined).map(key => [key, row.value[key]])),
   };
-  if (row.ref.collection === 'buses') {
-    const model = elementCatalog.get(String(row.value.class))?.label;
-    result.displayLabel = `${busName(row)}${model && row.value.class !== 'Bus' ? `\n${model}` : ''}`;
-  }
+  if (row.ref.collection === 'buses') result.displayLabel = busDisplayLabel(row);
   for (const group of ['ports', 'params']) {
     for (const [key, value] of Object.entries(record(row.value[group]) ?? {})) result[`${group}.${key}`] = value;
   }

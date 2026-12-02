@@ -48,7 +48,7 @@ export class CaseSession {
   get settingsChanged() {
     return this.#state !== this.#opened.state || hasSolverChanges(this.#study, this.#opened.study) || !equal(this.#mappings, this.#document.views);
   }
-  /** Visual choices belong to this open view; the source case and its exports stay unchanged. */
+  /** Visual choices belong to the open case and can be exported explicitly. */
   updateMappings(value: SavedViews) { this.#mappings = readSavedViews(json(value)); }
 
   updateStudy(study: Study) { this.#study = study; }

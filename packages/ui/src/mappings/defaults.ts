@@ -3,7 +3,8 @@ import { elementCatalog, portsOf, record, type CaseDocument, type ElementTarget,
 import type { Preferences } from '../preferences/definitions.js';
 import { isDark, rgbOf } from '../ui/color.js';
 import { focusOf } from '../ui/latkit.js';
-import { defaultMarks, mergeTheme, recognize, type MarkDefinition } from '../domain/views.js';
+import { networkSchema } from '../domain/view-schemas.js';
+import { defaultMarks, mergeSpace, mergeTheme, recognize, type MarkDefinition } from '../domain/views.js';
 import { resolveMappings } from './resolve.js';
 import { untrack } from 'svelte';
 import { defaultBand, fieldOf, readings, type Measure } from '../domain/measure.js';
@@ -173,8 +174,9 @@ export interface MappingSource {
 
 /** The coordinate space after browser and case inheritance, shared by scene sizing and the mapping settings. */
 export function networkSpace(geographic: boolean, userDefaults: SavedViews = {}, caseOverrides: SavedViews = {}): NonNullable<Scene['space']> {
-  return (record(caseOverrides.network)?.space ?? record(userDefaults.network)?.space
-    ?? (geographic ? { earth: { projection: 'mercator' } } : 'plane')) as Scene['space'];
+  const space = (views: SavedViews) => networkSchema.shape.space.safeParse(record(views.network)?.space).data;
+  return (mergeSpace(space(userDefaults), space(caseOverrides))
+    ?? (geographic ? 'earth' : 'plane')) as NonNullable<Scene['space']>;
 }
 
 export function resolveNetwork({ source, preferences: v, theme = networkTheme(v), userDefaults = {}, caseOverrides = {} }: {

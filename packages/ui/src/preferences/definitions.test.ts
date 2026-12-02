@@ -4,13 +4,14 @@ import { entriesOf } from '../domain/entries.js';
 import { classesOf, classKey, columnsOf, tableSource } from '../table/rows.js';
 import { tables } from '../rendering/data.js';
 import { createPreferences } from './state.svelte.js';
+import { gpuPolicy, monitorIssue, monitorOptions, rendererSchema } from './renderer.js';
 import { defaults, geographyOf } from './definitions.js';
 import fixture from '../../../library/test/small.case.json';
 
 it('keeps preference drafts local until Apply and persists mappings once', () => {
-  let stored = '{}';
-  const save = vi.fn((_key: string, value: string) => { stored = value; });
-  vi.stubGlobal('localStorage', { getItem: () => stored, setItem: save });
+  const stored = new Map<string, string>();
+  const save = vi.fn((key: string, value: string) => stored.set(key, value));
+  vi.stubGlobal('localStorage', { getItem: (key: string) => stored.get(key) ?? null, setItem: save });
   try {
     const preferences = createPreferences();
     const draft = createPreferences(preferences.serialize());
@@ -20,7 +21,7 @@ it('keeps preference drafts local until Apply and persists mappings once', () =>
     expect(preferences.value.theme).toBe('system');
     expect(preferences.mappings).toEqual({});
     preferences.apply(draft.serialize());
-    expect(save).toHaveBeenCalledTimes(1);
+    expect(save).toHaveBeenCalledTimes(2);
     const restored = createPreferences();
     expect(restored.value.theme).toBe('dark');
     expect(restored.mappings).toEqual(draft.mappings);
@@ -71,4 +72,36 @@ it('filters classes without collisions and sorts native parameter columns numeri
   const source = tableSource(rows.filter(row => row.class === 'Branch'), [{ key: 'params.R', label: 'R', width: 120 }]);
   expect(source.window('', { column: 0, dir: 'asc' }, 0, 10)).toMatchObject({ rows: [{ label: 'line-1', cells: ['0.01'] }] });
   expect(classesOf([...rows, { ...rows[0]!, collection: 'devices' }]).filter(item => item.label === 'Bus')).toHaveLength(2);
+});
+
+it('restores deployment defaults on reset and merges only matching native structures across scopes', () => {
+  const site = rendererSchema.parse({ budget: { bytes: 123456 }, results: { packetBytes: 64 },
+    network: { space: { earth: { daylight: 100, grid: 'lines' } }, camera: { pitch: 20 }, controls: { gestures: { wheel: 'pan' } } },
+    plot: { follow: 'trail', x: { precision: 3, label: 'Time' }, valueRange: [0, 10] } });
+  const browser = createPreferences('{}', site);
+  browser.set('gpuBytes', 90000);
+  expect(gpuPolicy(browser.value)).toEqual({ bytes: 90000 });
+  browser.reset('gpuBytes');
+  expect(gpuPolicy(browser.value)).toEqual({ bytes: 123456 });
+  expect(browser.value.packetBytes).toBe(64);
+  browser.setMappings({ network: { space: { earth: { grid: 'dots' } }, camera: { zoom: 2 },
+    controls: { gestures: { slide: 'tilt' } } }, plot: { x: { label: 'Seconds' } } });
+  expect(browser.mappings.network).toMatchObject({ camera: { pitch: 20, zoom: 2 }, space: { earth: { daylight: 100, grid: 'dots' } },
+    controls: { gestures: { wheel: 'pan', slide: 'tilt' } } });
+  const effective = monitorOptions(site.plot, browser.ownMappings.plot, { valueRange: null, width: 4 });
+  expect(effective).toMatchObject({ follow: 'trail', x: { precision: 3, label: 'Seconds' }, valueRange: null, width: 4 });
+  const invalid = { follow: 'orbit', width: 3 };
+  expect(monitorOptions(site.plot, invalid)).toMatchObject({ follow: 'trail', width: 3 });
+  expect(monitorIssue(invalid)).toContain('plot.follow');
+  expect(rendererSchema.safeParse({ results: { packetBytes: 16 } }).success).toBe(false);
+});
+
+it('exports current case overrides independently of browser and site defaults', () => {
+  const original = { network: { theme: { background: '#123456' } }, plot: { follow: 'center' } };
+  const doc = new CaseDocument(parseCase(JSON.stringify({ ...fixture, $ui: { author: 'kept', views: original } })));
+  const edited = { ...original, plot: { follow: 'page', width: 2 } };
+  expect(doc.export(edited).$ui).toEqual({ author: 'kept', views: edited });
+  expect(Object.isFrozen(edited.plot)).toBe(false);
+  expect(doc.export().$ui).toEqual({ author: 'kept', views: original });
+  expect(new CaseDocument(parseCase(JSON.stringify(doc.export(edited)))).views).toEqual(edited);
 });
