@@ -1,7 +1,7 @@
 import { tick } from 'svelte';
 import {
   caseReadiness, fileOf, folderOf, serializeCase, stateFields, targetOf,
-  type CaseDocument, type ElementRecord, type ElementRef, type ElementTarget, type Library, type LibraryCase, type LibraryFile, type Reading,
+  type ElementRecord, type ElementRef, type ElementTarget, type Library, type LibraryCase, type LibraryFile, type Reading,
   type SavedViews,
 } from '@gridkit/library';
 import { picked } from '@gridkit/library/file';
@@ -26,7 +26,6 @@ export type ElementViewName = (typeof elementViews)[number];
 export const views = [...elementViews, 'solver'] as const;
 export type ViewName = (typeof views)[number];
 export const viewLabels: Record<ViewName, string> = { network: 'Network', table: 'Table', solver: 'Solver' };
-const nameOf = (document: CaseDocument) => document.info.header.case_name.trim() || 'Untitled';
 /** What to open of a library: a case, the state it starts from, and its study. */
 interface Opening { readonly entry: LibraryCase; readonly state: LibraryFile | null; readonly study?: Study | undefined }
 
@@ -46,7 +45,7 @@ export interface WorkspaceOptions {
 
 /** The open workspace: its case, the view on it, what is selected there, and what acts on them. */
 export class Workspace {
-  readonly caseSession = new CaseSession({ confirmReplace: next => this.mayReplace(next), stopRun: () => this.simulation.stop() });
+  readonly caseSession = new CaseSession({ confirmClose: () => this.confirmClose(), stopRun: () => this.simulation.stop() });
   readonly dialogs = new Dialogs();
   view = $state<ViewName>('table');
   selected = $state<ElementRef | null>(null);
@@ -70,7 +69,7 @@ export class Workspace {
   get busy() { return this.#reading || this.caseSession.busy; }
   get canRun() { return !this.busy && this.simulation.available && !this.simulation.busy; }
   get document() { return this.caseSession.document; }
-  get caseName() { return nameOf(this.document); }
+  get caseName() { return this.document.info.header.case_name.trim() || 'Untitled'; }
   readonly interactive = $derived(!this.busy && !this.dialogs.shown.length);
   /** Each element as the views find it, with what the state runs start from gives it once that is read. */
   readonly entries = $derived(entriesOf(this.document, this.caseSession.values));
@@ -156,13 +155,12 @@ export class Workspace {
     if (this.dialogs.pending.size || this.solverInvalid || this.caseSession.settingsChanged) warnings.push('Changes to settings will be discarded.');
     return warnings;
   }
-  private mayReplace(next?: CaseDocument): boolean | Promise<boolean> {
+  private confirmClose(): boolean | Promise<boolean> {
     const warnings = this.closeWarnings;
     if (!warnings.length) return true;
     return new Promise(resolve => {
       this.open({
-        kind: 'leaveCase', title: next ? `Switch to “${nameOf(next)}”?` : `Close “${this.caseName}”?`,
-        action: next ? 'Switch case' : 'Close case', warnings,
+        kind: 'leaveCase', warnings,
         answer: leave => { this.dialogs.close('leaveCase'); resolve(leave); },
       });
     });

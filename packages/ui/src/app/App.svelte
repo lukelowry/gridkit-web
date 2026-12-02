@@ -283,13 +283,13 @@
     <LibraryDialog library={dialog.library} label={dialog.label} onclose={() => { if (!caseSession.busy) close('library'); }}
       oncase={(source, entry, choice) => openCase(source, entry, choice)} onsolver={openSolverFile} />
   {:else if dialog.kind === 'leaveCase'}
-    <Dialog label={dialog.title} compact onclose={() => dialog.answer(false)}>
+    <Dialog label={`Close “${workspace.caseName}”?`} compact onclose={() => dialog.answer(false)}>
       <div class="case-warnings">
         {#each dialog.warnings as warning (warning)}<p>{warning}</p>{/each}
       </div>
       {#snippet footer()}
         <button type="button" onclick={() => dialog.answer(false)}>Keep case open</button>
-        <button type="button" class="primary" onclick={() => dialog.answer(true)}>{dialog.action}</button>
+        <button type="button" class="primary" onclick={() => dialog.answer(true)}>Close case</button>
       {/snippet}
     </Dialog>
   {:else if dialog.kind === 'issues'}

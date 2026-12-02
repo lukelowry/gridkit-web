@@ -212,9 +212,6 @@ test('files picked together open as a library opens them, and states picked late
   // A solver file opens what it names among the files picked with it, in place of the case whose state was changed.
   await page.getByLabel('Open case files', { exact: true }).setInputFiles([json('IEEE39.fault.solver.json', { ...fault, state_file: 'IEEE39.peak.state.json' }),
     json('IEEE39.case.json', ieee39), json('IEEE39.peak.state.json', state(0.97))]);
-  const replacement = page.getByRole('dialog', { name: 'Switch to “IEEE39”?' });
-  await expect(replacement).toContainText('Changes to settings will be discarded.');
-  await replacement.getByRole('button', { name: 'Switch case' }).click();
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
   await expect(page.getByLabel('Duration', { exact: true })).toHaveValue('4');
   await expect(starts.locator('option:checked')).toHaveText('IEEE39.peak');

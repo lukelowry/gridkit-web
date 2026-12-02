@@ -8,7 +8,7 @@ import fixture from '../../../library/test/small.case.json';
 const file = () => new File([JSON.stringify(fixture)], 'example.case.json');
 
 it('preserves native export formatting after a file opens', async () => {
-  const session = new CaseSession({ stopRun: async () => {}, confirmReplace: () => true });
+  const session = new CaseSession({ stopRun: async () => {}, confirmClose: () => true });
   await session.open(new File([JSON.stringify({ ...fixture, devices: [
     { class: 'LoadZ', id: 'load', ports: { bus: 1 }, params: { R: 1, X: 0 } },
   ] })], 'example.case.json'));
@@ -16,13 +16,12 @@ it('preserves native export formatting after a file opens', async () => {
 });
 
 it('keeps the previous case and study when a replacement is invalid or cancellation fails', async () => {
-  const stopRun = vi.fn(async () => {}), confirmReplace = vi.fn(() => true);
-  const session = new CaseSession({ stopRun, confirmReplace });
+  const stopRun = vi.fn(async () => {});
+  const session = new CaseSession({ stopRun, confirmClose: () => true });
   await session.open(file());
   session.updateStudy({ ...session.study, tmax: 15 });
   const current = session.document, study = session.study;
   await expect(session.open(new File(['{'], 'invalid.json'))).rejects.toThrow();
-  expect(confirmReplace).not.toHaveBeenCalled();
   expect(stopRun).not.toHaveBeenCalled();
   stopRun.mockRejectedValueOnce(new Error('Cancellation failed'));
   await expect(session.open(file())).rejects.toThrow('Cancellation failed');
@@ -32,7 +31,7 @@ it('keeps the previous case and study when a replacement is invalid or cancellat
 });
 
 it('keeps current solver values separate from the opened case', async () => {
-  const session = new CaseSession({ stopRun: async () => {}, confirmReplace: () => true });
+  const session = new CaseSession({ stopRun: async () => {}, confirmClose: () => true });
   await session.open(file());
   expect(session.settingsChanged).toBe(false);
   session.updateStudy({ ...session.study, tmax: 15 });
@@ -43,18 +42,17 @@ it('keeps current solver values separate from the opened case', async () => {
   expect(session.settingsChanged).toBe(false);
 });
 
-it('keeps the active case on declined replacement and clears all state on close', async () => {
-  const confirmReplace = vi.fn(() => true), session = new CaseSession({ stopRun: async () => {}, confirmReplace });
+it('opens the next case directly even when the current study has changed', async () => {
+  const confirmClose = vi.fn(() => false), stopRun = vi.fn(async () => {});
+  const session = new CaseSession({ stopRun, confirmClose });
   await session.open(file());
   session.updateStudy({ ...session.study, tmax: 15 });
   const current = session.document;
-  confirmReplace.mockReturnValueOnce(false);
-  expect(await session.open(file())).toBe(false);
-  expect(session.document).toBe(current);
-  expect(session.study.tmax).toBe(15);
-  expect(await session.close()).toBe(true);
-  expect(session.opened).toBe(false);
-  expect(session.document.size).toBe(0);
+  expect(await session.open(file())).toBe(true);
+  expect(session.document).not.toBe(current);
+  expect(session.settingsChanged).toBe(false);
+  expect(stopRun).toHaveBeenCalledOnce();
+  expect(confirmClose).not.toHaveBeenCalled();
 });
 
 /** A case opened with the states beside it, as files picked together give them. */
@@ -66,7 +64,7 @@ const own = () => new File(['{"header":{},"buses":{"1":{"Vr":1.02,"Vi":-0.1}}}']
 const peak = () => new File(['{"header":{},"buses":{"1":{"Vr":0.98,"Vi":-0.2}}}'], 'example.peak.state.json');
 
 it('starts runs from the state it opens with, its own by default, reading its values behind it', async () => {
-  const session = new CaseSession({ stopRun: async () => {}, confirmReplace: () => true });
+  const session = new CaseSession({ stopRun: async () => {}, confirmClose: () => true });
   const { file: opened, states } = await opening(peak(), own());
   await session.open(opened, { states });
   expect(session.file).toBe('example.case.json');
@@ -93,7 +91,7 @@ it('starts runs from the state it opens with, its own by default, reading its va
 });
 
 it('says why a state cannot be read, and offers states given since, starting from the first', async () => {
-  const session = new CaseSession({ stopRun: async () => {}, confirmReplace: () => true });
+  const session = new CaseSession({ stopRun: async () => {}, confirmClose: () => true });
   const broken = await opening(new File(['[]'], 'example.state.json'));
   await session.open(broken.file, { states: broken.states });
   await vi.waitFor(() => expect(session.stateError).toBe('state: Expected an object.'));
@@ -108,7 +106,7 @@ it('says why a state cannot be read, and offers states given since, starting fro
 });
 
 it('opens with the study a solver file holds, and counts only changes from it', async () => {
-  const session = new CaseSession({ stopRun: async () => {}, confirmReplace: () => true });
+  const session = new CaseSession({ stopRun: async () => {}, confirmClose: () => true });
   const study = { ...defaultStudy(), tmax: 3, events: [{ type: 'fault_on' as const, time: 1, bus: 1, R: 0, X: 0.01 }] };
   await session.open(file(), { study });
   expect(session.study).toEqual(study);
@@ -120,7 +118,7 @@ it('opens with the study a solver file holds, and counts only changes from it', 
 
 it('keeps view mappings separate from case data, downloads and run identity', async () => {
   const original = { network: { marks: [{ id: 'buses', target: { collection: 'buses' }, kind: 'vertices', options: { radius: 4 } }] } };
-  const session = new CaseSession({ stopRun: async () => {}, confirmReplace: () => true });
+  const session = new CaseSession({ stopRun: async () => {}, confirmClose: () => true });
   await session.open(new File([JSON.stringify({ ...fixture, $ui: { views: original } })], 'mapped.case.json'));
   const before = session.document.export(), document = session.document;
   expect(session.mappings).toEqual(original);
@@ -145,17 +143,18 @@ it('keeps view mappings separate from case data, downloads and run identity', as
 });
 
 it('declining close preserves the case and run, accepting stops it once', async () => {
-  const confirmReplace = vi.fn(() => true), stopRun = vi.fn(async () => {});
-  const session = new CaseSession({ confirmReplace, stopRun });
+  const confirmClose = vi.fn(() => true), stopRun = vi.fn(async () => {});
+  const session = new CaseSession({ confirmClose, stopRun });
   await session.open(file());
   session.study.tmax = 20;
-  confirmReplace.mockReturnValueOnce(false);
+  confirmClose.mockReturnValueOnce(false);
   expect(await session.close()).toBe(false);
   expect(stopRun).not.toHaveBeenCalled();
   expect(session.study.tmax).toBe(20);
   expect(await session.close()).toBe(true);
-  expect(confirmReplace).toHaveBeenLastCalledWith(undefined);
+  expect(confirmClose).toHaveBeenCalledTimes(2);
   expect(stopRun).toHaveBeenCalledOnce();
   expect(session.opened).toBe(false);
+  expect(session.document.size).toBe(0);
   expect(session.study.tmax).toBe(10);
 });

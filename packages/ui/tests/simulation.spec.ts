@@ -89,7 +89,7 @@ test('context simulations use current settings without confirmations, preserve t
   expect(prompts).toEqual([]);
 });
 
-test('browsing and declining a case switch preserves the library folder and the live simulation', async ({ page }) => {
+test('browsing keeps the simulation running and opening another case stops it directly', async ({ page }) => {
   const { submitted, finish, cancellations } = await runningRun(page);
   await page.route('**/api/library/library.json', route => route.fulfill({ status: 404 }));
   await page.route('**/api/library/', route => route.fulfill({ json: [{ name: 'Examples/', is_dir: true, size: 0 }] }));
@@ -107,29 +107,21 @@ test('browsing and declining a case switch preserves the library folder and the 
     await page.getByRole('menuitem', { name: 'Open from library…' }).click();
     const library = page.getByRole('dialog', { name: 'Library', exact: true });
     const next = library.getByRole('button', { name: 'Next', exact: true });
-    const confirmation = page.getByRole('dialog', { name: 'Switch to “Next”?' });
-    await next.press('Enter');
-    await expect(confirmation).toContainText('The running simulation will stop.');
-    await confirmation.press('Escape');
-    await expect(next).toBeFocused();
-    await expect(library.getByRole('heading', { name: 'Examples', exact: true })).toBeVisible();
+    await expect(next).toBeVisible();
     await library.press('Escape');
     await expect(trigger).toBeFocused();
     await expect(page.getByRole('button', { name: 'Stop simulation' })).toBeEnabled();
-    finish('completed');
-    await expect(page.getByLabel('Current simulation time')).toContainText(/Time\s*1(?:\.0+)?\s*\//);
     expect(submitted()).toBe(1);
     expect(cancellations()).toBe(0);
 
     await trigger.click();
     await page.getByRole('menuitem', { name: 'Open from library…' }).click();
-    await next.click();
-    await expect(confirmation).toContainText('Simulation results will be cleared.');
-    await confirmation.getByRole('button', { name: 'Switch case' }).click();
+    await next.press('Enter');
     await expect(library).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Case menu, Next', exact: true })).toBeVisible();
     await expect(page.getByRole('region', { name: 'Simulation', exact: true })).toHaveCount(0);
-  } finally { finish('completed'); }
+    expect(cancellations()).toBe(1);
+  } finally { finish('cancelled'); }
 });
 
 test('Run becomes Stop at a fixed width and cancels the run', async ({ page }) => {
