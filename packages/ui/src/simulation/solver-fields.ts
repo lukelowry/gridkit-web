@@ -12,7 +12,7 @@ export const solverFields = [
   { key: 'rel_tol', label: 'Relative tolerance', unit: '', group: 'Integration', min: 0, step: 'any' },
   { key: 'abs_tol', label: 'Absolute tolerance', unit: '', group: 'Integration', min: 0, step: 'any' },
   { key: 'dt_fixed', label: 'Integration step', unit: 's', group: 'Integration', min: 0, step: 'any' },
-  { key: 'max_steps', label: 'Maximum steps', unit: '', group: 'Integration', min: 0, step: '1' },
+  { key: 'max_steps', label: 'Maximum steps', unit: '', group: 'Integration', min: -1, step: '1' },
   { key: 'max_order', label: 'Maximum order', unit: '', group: 'Integration', min: 1, step: '1' },
 ] as const satisfies readonly { key: keyof Study; label: string; unit: string; group: string; min: number; step: string }[];
 export const initialization = { key: 'consistent_ic_type', label: 'Initialization', group: 'Integration', default: 'ya_ydp' } as const;

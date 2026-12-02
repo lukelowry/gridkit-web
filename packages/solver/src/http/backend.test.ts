@@ -127,8 +127,8 @@ it('tells what the service itself answers at once, and never sends a solver file
 });
 
 it('says what engine the service runs', async () => {
-  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ GridKit: 'develop @ 1e754cd' })));
-  expect((await connected())!.engine).toEqual({ GridKit: 'develop @ 1e754cd' });
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ GridKit: 'develop @ 9ca89d8' })));
+  expect((await connected())!.engine).toEqual({ GridKit: 'develop @ 9ca89d8' });
 });
 
 it('abandons a run the service has not taken, leaving nothing to stop: its solver file, or a file still going up', async () => {

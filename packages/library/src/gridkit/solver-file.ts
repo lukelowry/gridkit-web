@@ -6,7 +6,7 @@ import { runDefaults, studyIssues, studySchema, type Study } from './study.js';
  * own defaults stand where the study leaves them blank.
  */
 export function solverFile(study: Study, files: { readonly case: string; readonly state?: string | undefined }) {
-  // GridKit hands max_steps to IDA, whose 0 means its own 500 steps between outputs: unless the study limits it, IDA takes what it needs.
+  // IDA's own limit is 500 steps between outputs; unless the study sets one, it takes what it needs.
   return { events: [], ...structuredClone(study),
     rel_tol: study.rel_tol ?? runDefaults.rel_tol, abs_tol: study.abs_tol ?? runDefaults.abs_tol, max_steps: study.max_steps ?? runDefaults.max_steps,
     system_model_file: files.case, ...files.state !== undefined && { state_file: files.state } };

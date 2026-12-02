@@ -10,6 +10,8 @@ describe('parseSolverFile', () => {
     expect(parsed.study).toEqual(study);
     expect(parsed.files).toEqual({ system_model_file: 'IEEE39.case.json', state_file: 'IEEE39.state.json', partition_file: 'IEEE39.partition.json' });
     expect(parseSolverFile(JSON.stringify(defaultStudy())).study).not.toHaveProperty('rel_tol');
+    // GridKit's own word for no step limit.
+    expect(parseSolverFile(JSON.stringify({ ...defaultStudy(), max_steps: -1 })).study.max_steps).toBe(-1);
   });
   it('refuses a setting the study does not hold, and what is no solver file', () => {
     expect(() => parseSolverFile(JSON.stringify({ ...defaultStudy(), error_tolerance: 1e-4 }))).toThrow('error_tolerance');
@@ -29,10 +31,10 @@ describe('solverFile', () => {
   });
   it('lets IDA take as many steps as it needs unless the study sets a limit', () => {
     const files = { case: 'a.case.json' };
-    expect(solverFile(defaultStudy(), files)).toMatchObject({ max_steps: Number.MAX_SAFE_INTEGER, rel_tol: 1e-5, abs_tol: 1e-5 });
+    expect(solverFile(defaultStudy(), files)).toMatchObject({ max_steps: -1, rel_tol: 1e-5, abs_tol: 1e-5 });
     expect(solverFile({ ...defaultStudy(), max_steps: 5, rel_tol: 1e-3 }, files)).toMatchObject({ max_steps: 5, rel_tol: 1e-3 });
     expect(solverFile({ ...defaultStudy(), rel_tol: undefined, abs_tol: undefined, max_steps: undefined }, files))
-      .toMatchObject({ max_steps: Number.MAX_SAFE_INTEGER, rel_tol: 1e-5, abs_tol: 1e-5 });
+      .toMatchObject({ max_steps: -1, rel_tol: 1e-5, abs_tol: 1e-5 });
     expect(solverFile({ ...defaultStudy(), max_steps: 0 }, files).max_steps).toBe(0);
   });
 });

@@ -59,7 +59,7 @@ corresponding view. Ordered mark lists define draw order. Each mark inherits mat
 Monitor bands show the least, greatest and mean of the transformed signals in each group at each sample time.
 General preferences supply the starting style. Explicit view settings then apply in site, browser and case order.
 Clearing an override restores the inherited value.
-Browser renderer settings use `gridkit.renderer`. This release starts that store with fresh defaults.
+Browser renderer settings use `gridkit.renderer`.
 
 Use **Case menu → Save case with view settings** to write the case overrides to `$ui.views.network` and
 `$ui.views.plot`. **Download case** uses the settings in the opened file.

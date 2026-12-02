@@ -15,7 +15,7 @@ export interface MonitorOptions {
   fill: 'none' | 'baseline' | 'band';
   baseline: number;
   fillOpacity: number;
-  groupBy: 'all' | 'class' | 'area';
+  groupBy: 'all' | 'class';
   colorBy: 'series' | 'value';
   palette?: Colormap;
   x?: Axis;

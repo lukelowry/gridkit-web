@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "check": "tsc --noEmit",
-    "deploy:library": "wrangler deploy"
+    "deploy:library": "wrangler deploy && node sync.ts"
   },
   "devDependencies": {
     "@gridkit/library": "workspace:*",

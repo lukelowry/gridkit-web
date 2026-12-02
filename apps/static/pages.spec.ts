@@ -19,3 +19,15 @@ test('the packaged Pages site runs IEEE39 and plays back its voltage plot', asyn
     return time > 0 && time < 10;
   }, { message: 'Playback advances inside the recorded interval' }).toBe(true);
 });
+
+// The release names the library it opens with; a case there without the state it starts from is one GridKit no longer runs.
+test('the library the site names keeps every case with the state it starts from', async ({ page }) => {
+  await page.goto('./');
+  await page.getByRole('button', { name: 'Open from library…', exact: true }).click();
+  const library = page.getByRole('dialog', { name: 'Library', exact: true });
+  // Read whole: the count no longer says it is reading.
+  await expect(library.locator('.library__count')).toHaveText(/^\d+ cases?$/, { timeout: 30_000 });
+  const cases = await library.locator('.library__entry[aria-expanded] .library__meta').allTextContents();
+  expect(cases.length).toBeGreaterThan(0);
+  expect(cases.filter(meta => !/\d+ states?/.test(meta))).toEqual([]);
+});

@@ -18,7 +18,7 @@
     { key: 'follow', label: 'Camera follow', values: ['', 'trail', 'grow', 'page', 'center'] },
     { key: 'interpolation', label: 'Interpolation', values: ['linear', 'stepBefore', 'stepAfter'] },
     { key: 'fill', label: 'Trace fill', values: ['none', 'baseline', 'band'] },
-    { key: 'groupBy', label: 'Band grouping', values: ['all', 'class', 'area'] },
+    { key: 'groupBy', label: 'Band grouping', values: ['all', 'class'] },
     { key: 'colorBy', label: 'Trace color', values: ['series', 'value'] },
   ] as const;
   const numeric = [
@@ -90,5 +90,5 @@
 
 <style>
   .advanced { margin-block: var(--spacing-md); }
-  textarea { display: block; width: 100%; font-family: monospace; }
+  textarea { display: block; width: 100%; font-family: var(--font-mono); }
 </style>

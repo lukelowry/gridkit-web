@@ -3,7 +3,7 @@ import { isTerminal, openReader, type ResultReader, type Revision } from '@gridk
 import type { Affine, Basis } from '../domain/measure.js';
 import type { ResultsCommand, ResultsMessage, ResultsReply } from './results.js';
 import type { NetworkPlan } from './recording-plan.js';
-import { plotDataset } from './plot.js';
+import { plotDataset, type PlotGroup } from './plot.js';
 import { defaultResultPolicy, validateResultPolicy, type ResultPolicy } from './result-policy.js';
 import { planesOf, readEntries, readShifts } from './result-tiles.js';
 import { bandTiles } from './band-tiles.js';
@@ -23,7 +23,8 @@ export interface TileSet {
   readonly columns: readonly string[];
   /** Each column's color, by index in the plot's palette; by its place without one. */
   readonly series?: readonly number[];
-  readonly groups?: readonly { id: string; label: string; columns: readonly string[] }[];
+  /** Bands to draw in place of the columns: each group's least, mean and greatest at each sample. */
+  readonly groups?: readonly PlotGroup[];
   readonly basis: Basis;
   readonly reference: number | null;
 }

@@ -1,5 +1,5 @@
 import { isTerminal, type Artifact, type Run, type Solver, type TimeRange } from '@gridkit/solver';
-import { record, type CaseDocument, type ElementRef } from '@gridkit/library';
+import type { CaseDocument, ElementRef } from '@gridkit/library';
 import { Data, load, type Source } from 'latkit';
 import { percentable, type Basis, type Measure } from '../domain/measure.js';
 import { errorMessage } from '../ui/errors.js';
@@ -217,13 +217,7 @@ export class RunSession {
     if (kept) return kept;
     const groups = new Map<string, { id: string; label: string; columns: string[] }>();
     for (const channel of quantity.channels) {
-      let label = quantity.scope;
-      if (by === 'class') label = channel.class ?? (channel.element.collection === 'buses' ? 'Bus' : 'Unassigned');
-      else if (by === 'area') {
-        const value = this.document.get(channel.element)?.value;
-        const area = record(value?.extension)?.area ?? record(value?.params)?.area ?? value?.area;
-        label = typeof area === 'string' || typeof area === 'number' ? `Area ${area}` : 'Unassigned';
-      }
+      const label = by === 'class' && channel.class ? channel.class : quantity.scope;
       let group = groups.get(label);
       if (!group) groups.set(label, group = { id: JSON.stringify([by, label]), label, columns: [] });
       group.columns.push(channel.column);

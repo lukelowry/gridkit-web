@@ -52,6 +52,7 @@
   let resultsCollapsed = $state(false);
   const resultsId = $props.id();
   let colorScale = $state.raw<ColorScale | null>(null);
+  // The GPU's limits, as the deployment and this browser set them: applied here alone, whenever either changes.
   $effect(() => configureRenderer(gpuPolicy(preferences.value), preferences.value.deadlineMs));
   watchNotice(() => preferences.issue);
   const workspace = new Workspace({

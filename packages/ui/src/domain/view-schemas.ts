@@ -36,7 +36,7 @@ export const monitorSchema = z.strictObject({
   windowSeconds: z.number().positive(), ahead: z.boolean(),
   width: z.number().nonnegative().max(64), interpolation: z.enum(['linear', 'stepBefore', 'stepAfter']),
   fill: z.enum(['none', 'baseline', 'band']), baseline: z.number(), fillOpacity: z.number().min(0).max(1),
-  groupBy: z.enum(['all', 'class', 'area']), colorBy: z.enum(['series', 'value']),
+  groupBy: z.enum(['all', 'class']), colorBy: z.enum(['series', 'value']),
   palette, x: axis, y: axis, valueRange: range.nullable(), timeRange: range.nullable(), title,
   controls, theme: object, glow: z.strictObject({ radius: z.number().min(0).max(64),
     opacity: z.json().optional(), color: z.string().nullable().optional() }).nullable(),

@@ -23,36 +23,38 @@ function bucket(files: Record<string, string>, size = 2): Bucket {
     },
   };
 }
-const library = { LIBRARY: bucket({ 'IEEE39.case.json': '{"a":1}', 'WECC240.case.json': '{}', 'IEEE/IEEE14.case.json': '{}', '.hidden': 'x' }) };
+const library = { LIBRARY: bucket({ 'IEEE39/IEEE39.case.json': '{"a":1}', 'IEEE39/IEEE39.state.json': '{}', 'WECC240/WECC240.case.json': '{}', '.hidden': 'x' }) };
 const ask = (path: string, init?: RequestInit, env: Parameters<typeof worker.fetch>[1] = library) =>
   worker.fetch(new Request(`https://library.test${path}`, init), env);
 
 it("lists each folder as the library image's file server lists one, across pages", async () => {
   expect(await (await ask('/')).json()).toEqual([
-    { name: 'IEEE/', size: 0, is_dir: true },
-    { name: 'IEEE39.case.json', size: 7, mod_time: uploaded.toISOString(), is_dir: false },
-    { name: 'WECC240.case.json', size: 2, mod_time: uploaded.toISOString(), is_dir: false },
+    { name: 'IEEE39/', size: 0, is_dir: true },
+    { name: 'WECC240/', size: 0, is_dir: true },
   ]);
-  expect(await (await ask('/IEEE/')).json()).toEqual([{ name: 'IEEE14.case.json', size: 2, mod_time: uploaded.toISOString(), is_dir: false }]);
+  expect(await (await ask('/IEEE39/')).json()).toEqual([
+    { name: 'IEEE39.case.json', size: 7, mod_time: uploaded.toISOString(), is_dir: false },
+    { name: 'IEEE39.state.json', size: 2, mod_time: uploaded.toISOString(), is_dir: false },
+  ]);
   expect((await ask('/missing/')).status).toBe(404);
 });
 
 it('serves a file with its validator, and not again while it is unchanged', async () => {
-  const file = await ask('/IEEE39.case.json');
+  const file = await ask('/IEEE39/IEEE39.case.json');
   expect(file.headers.get('content-type')).toBe('application/json');
   expect(file.headers.get('cache-control')).toBe('no-cache');
   expect(await file.text()).toBe('{"a":1}');
-  const unchanged = await ask('/IEEE39.case.json', { headers: { 'If-None-Match': file.headers.get('etag')! } });
+  const unchanged = await ask('/IEEE39/IEEE39.case.json', { headers: { 'If-None-Match': file.headers.get('etag')! } });
   expect(unchanged.status).toBe(304);
   expect(unchanged.body).toBeNull();
-  expect((await ask('/IEEE39.case.json', { method: 'HEAD' })).body).toBeNull();
-  const missing = await ask('/missing.case.json');
+  expect((await ask('/IEEE39/IEEE39.case.json', { method: 'HEAD' })).body).toBeNull();
+  const missing = await ask('/IEEE39/missing.case.json');
   expect(missing.status).toBe(404);
   expect(await missing.json()).toEqual({ code: 'missing', message: 'The library has no such file.' });
 });
 
 it('serves shared favorites through the same conditional file route', async () => {
-  const info = { favorites: ['IEEE39.case.json', 'IEEE/IEEE14.case.json'] };
+  const info = { favorites: ['IEEE39/IEEE39.case.json', 'WECC240/WECC240.case.json'] };
   const env = { LIBRARY: bucket({ 'library.json': JSON.stringify(info) }) };
   const response = await ask('/library.json', {}, env);
   expect(response.status).toBe(200);
@@ -63,10 +65,10 @@ it('serves shared favorites through the same conditional file route', async () =
 });
 
 it('is read-only, and readable from any page', async () => {
-  const write = await ask('/IEEE39.case.json', { method: 'PUT', body: '{}' });
+  const write = await ask('/IEEE39/IEEE39.case.json', { method: 'PUT', body: '{}' });
   expect(write.status).toBe(405);
   expect(write.headers.get('allow')).toBe('GET, HEAD');
-  for (const answer of [write, await ask('/'), await ask('/IEEE39.case.json'), await ask('/missing.case.json')]) {
+  for (const answer of [write, await ask('/'), await ask('/IEEE39/IEEE39.case.json'), await ask('/IEEE39/missing.case.json')]) {
     expect(answer.headers.get('access-control-allow-origin')).toBe('*');
   }
 });
