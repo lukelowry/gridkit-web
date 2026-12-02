@@ -86,11 +86,11 @@ func TestReadsAroundATimeKeepEqualTimesAndGaps(t *testing.T) {
 		t.Fatal(err)
 	}
 	view := store.extent.Load()
-	first, rows, err := store.around(view, 4, 1, 2)
-	if err != nil || first != 2 || rows != 2 {
-		t.Fatalf("%d %d %v", first, rows, err)
+	first, err := store.rowAt(view, 1)
+	if err != nil || first != 2 {
+		t.Fatalf("%d %v", first, err)
 	}
-	values, err := store.planes(view, 0, first, rows, []int{0})
+	values, err := store.planes(view, 0, first, 2, []int{0})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,14 +98,12 @@ func TestReadsAroundATimeKeepEqualTimesAndGaps(t *testing.T) {
 		t.Errorf("%v", values)
 	}
 	// A pinned revision stops where it was.
-	if first, rows, _ := store.around(view, 2, 30, 8); first != 1 || rows != 1 {
-		t.Errorf("%d %d", first, rows)
-	}
-	if first, rows, _ := store.around(view, 0, 30, 8); first != 0 || rows != 0 {
-		t.Errorf("%d %d", first, rows)
-	}
-	if first, _, _ := store.around(view, 4, -5, 1); first != 0 {
-		t.Errorf("%d", first)
+	for _, tc := range []struct{ rows, at, want int }{{2, 30, 1}, {0, 30, 0}, {4, -5, 0}} {
+		pinned := *view
+		pinned.rows = tc.rows
+		if got, err := store.rowAt(&pinned, float64(tc.at)); err != nil || got != tc.want {
+			t.Errorf("rowAt(%d rows, %d) = %d, %v; want %d", tc.rows, tc.at, got, err, tc.want)
+		}
 	}
 }
 

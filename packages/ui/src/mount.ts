@@ -1,3 +1,6 @@
+import { createPreferences } from './preferences/state.svelte.js';
+import { rendererStartup } from './ui/latkit.js';
+import { resultPolicy, type RendererSettings } from './preferences/renderer.js';
 import { mount, unmount } from 'svelte';
 import type { Library } from '@gridkit/library';
 import type { Solver } from '@gridkit/solver';
@@ -12,16 +15,27 @@ export type Connect<T> = (signal: AbortSignal) => Promise<T | null>;
 export interface UiOptions {
   /** What runs studies: GridKit in the page, or a service beside it. */
   readonly solver: Connect<Solver>;
+  /** The deployment's renderer settings, under each browser's own. */
+  readonly renderer?: () => Promise<RendererSettings>;
   /** Cases to open. */
   readonly library: Connect<Library>;
 }
 
 /** The UI, in `target`, whatever runs its studies and wherever it runs. Returns what removes it. */
-export function mountUi(target: Element, { solver, library }: UiOptions): () => void {
-  let disposed = false;
+export function mountUi(target: Element, { solver, library, renderer }: UiOptions): () => void {
+  let disposed = false, configured = false;
+  // The App applies the GPU policy these preferences make, as they change.
+  const preferences = createPreferences();
+  // The deployment's settings never change while the page is open: they are taken once, and asked again only until they answer.
+  const configure = () => configured || !renderer ? undefined : renderer().then(site => {
+    if (disposed) return;
+    configured = true;
+    preferences.configure(site);
+  }).catch(cause => { if (!disposed) preferences.reportSiteIssue(cause instanceof Error ? cause.message : String(cause)); });
+  rendererStartup(configure());
   const connections = { solver: new Connection(solver, value => value.close()), library: new Connection(library) };
-  const app = mount(App, { target, props: { simulation: new Simulation(connections.solver), library: connections.library } });
-  // Each service's first verdict is marked, for what waits on the UI to settle: its browser tests and probes. The results worker starts on the first run.
+  const app = mount(App, { target, props: { preferences, simulation: new Simulation(connections.solver, () => resultPolicy(preferences.value)), library: connections.library } });
+  // Each service's first verdict is marked, for what waits on the UI to settle: its browser tests. The results worker starts on the first run.
   void Promise.all(Object.values(connections).map(service => service.connect())).then(() => {
     if (disposed) return;
     performance.mark('gridkit:services', {
@@ -30,7 +44,7 @@ export function mountUi(target: Element, { solver, library }: UiOptions): () => 
   });
   // Failed connections retry on their own; coming back to the UI, or online, asks again whatever is not answering.
   const listening = new AbortController(), { signal } = listening;
-  const recover = () => { for (const service of Object.values(connections)) service.recover(); };
+  const recover = () => { void configure(); for (const service of Object.values(connections)) service.recover(); };
   for (const event of ['online', 'focus']) window.addEventListener(event, recover, { signal });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') recover(); }, { signal });
   return () => {

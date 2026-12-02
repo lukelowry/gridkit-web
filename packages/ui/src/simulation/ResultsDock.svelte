@@ -3,7 +3,7 @@
   import type { ElementRef } from '@gridkit/library';
   import type { Preferences } from '../preferences/definitions.js';
   import type { PreferencesState } from '../preferences/state.svelte.js';
-  import type { PlotAxis, PlotData } from './plot.js';
+  import type { MonitorOptions, PlotAxis, PlotData } from './plot.js';
   import type { ArtifactName, TimeRange } from '@gridkit/solver';
   import type { RunSession } from './run.svelte.js';
   import { save } from '../ui/files.js';
@@ -20,10 +20,10 @@
   import Popover from '../ui/Popover.svelte';
 
   type Side = Preferences['resultsDock'];
-  let { run, preferences, side, scale = null, collapsed = $bindable(false), ondock, onclose, selected, hovered, onselect, onhover }: {
+  let { run, preferences, monitor, side, scale = null, collapsed = $bindable(false), ondock, onclose, onsettings, selected, hovered, onselect, onhover }: {
     selected: ElementRef | null; hovered: ElementRef | null;
     onselect: (ref: ElementRef | null) => void; onhover: (ref: ElementRef | null) => void;
-    run: RunSession; preferences: PreferencesState; collapsed?: boolean;
+    run: RunSession; preferences: PreferencesState; monitor: MonitorOptions; collapsed?: boolean;
     /** Where in the workspace the results lie. */
     side: Side;
     /** What the network's colors mean, for what it reads. */
@@ -32,8 +32,9 @@
     ondock?: ((side: Side) => void) | undefined;
     /** Closes the results, discarding them. */
     onclose: () => void;
+    onsettings?: () => void;
   } = $props();
-  const labels: Record<ArtifactName, string> = { results: 'results', log: 'log', solver: 'solver settings' };
+  const labels: Record<ArtifactName, string> = { results: 'results', log: 'log' };
   /** Where the dock button moves the results from each side, drawn as the layout it makes. */
   const docks = {
     bottom: { to: 'right', label: 'Dock results on the right', icon: 'dock-right' },
@@ -46,6 +47,10 @@
   // the new run's results take over the same view as latkit can draw them, rather than starting the plot over.
   const plot = $derived(run.plot ?? (run.busy && !run.channels.length ? drawn : undefined));
   const time = $derived(run.playhead.time);
+  $effect(() => {
+    const session = run, settings = monitor;
+    untrack(() => session.configureMonitor(settings));
+  });
   let detail = $state<{ label: string; value: string; at: string } | null>(null);
   let measured = $state.raw<PlotAxis | null>(null);
   // The scrubber spans the plot's time axis and the times it shows, so each moment sits under the same moment on the plot. Where the
@@ -85,7 +90,7 @@
 </script>
 
 <!-- A hidden tab stops playing back; a run still recording is followed again once the tab shows. -->
-<svelte:document onvisibilitychange={() => { if (document.hidden) run.playhead.pause(); }} />
+<svelte:document onvisibilitychange={() => run.playhead.visible(!document.hidden, run.following)} />
 <section class={['results-dock', side]} aria-label="Simulation">
   <div class="results-toolbar">
     <div class="results-measure">
@@ -132,7 +137,7 @@
           </fieldset>
           {#if deviating}
             <div class="c-options" role="group" aria-label="Reference">
-              <span class="c-options__label">Reference · {seconds(measuredFrom)} s</span>
+              <span class="c-options__label">Reference at {seconds(measuredFrom)} s</span>
               <button class="c-action" type="button" disabled={run.reference === null} onclick={() => { close(); run.measure(run.basis, null); }}><Icon name="reference" />From start</button>
               <button class="c-action" type="button" disabled={!run.recorded} onclick={() => { close(); run.measure(run.basis, run.playhead.time); }}><Icon name="reference" />From current time</button>
             </div>
@@ -140,6 +145,7 @@
           <div class="c-options">
             <button class="c-action" type="button" disabled={!run.busy || run.live} onclick={() => { close(); run.follow(); }}><Icon name="play" />Follow live</button>
             <button class="c-action" type="button" disabled={!plot} onclick={() => { close(); run.fit(); }}><Icon name="fit" />Fit plot</button>
+            {#if onsettings}<button class="c-action" type="button" onclick={() => { close(); onsettings?.(); }}>Monitor settings…</button>{/if}
           </div>
           {#if scale}
             <div class="color-scale">
@@ -163,6 +169,8 @@
                 <button class="c-action" type="button" onclick={() => { close(); save(artifact.file, artifact.write).catch(cause => notify(errorMessage(cause))); }}><Icon name="download" />Download {labels[artifact.name]}</button>
               {/if}
             {/each}
+            <!-- What this run was given, which the solver settings may since have left: a solver file to keep beside its case. -->
+            <button class="c-action" type="button" onclick={() => { close(); save(run.settingsDownload.file, run.settingsDownload.text).catch(cause => notify(errorMessage(cause))); }}><Icon name="download" />Download run's solver settings</button>
           </div>
           {#if side === 'bottom'}
             <div class="c-options">
@@ -182,14 +190,16 @@
   <div id={contentId} class="results-content" hidden={collapsed && side === 'bottom'}>
     <!-- Controls stay visible while the plot uses the remaining height. -->
     <div class="results-body">
-      {#if run.plotMode === 'focused' && run.quantity}
-        <p class="series-count" role="status">{plot?.quantity.channels.length ?? 0} of {run.quantity.channels.length} series · selected and pinned</p>
+      {#if plot?.groups}
+        <p class="series-count" role="status">{plot.quantity.channels.length} series in {plot.groups.length} {plot.groups.length === 1 ? 'band' : 'bands'} (minimum, mean and maximum)</p>
+      {:else if run.plotMode === 'focused' && run.quantity}
+        <p class="series-count" role="status">Showing {plot?.quantity.channels.length ?? 0} of {run.quantity.channels.length} series (selected and pinned)</p>
       {/if}
       {#if plot}
         <!-- One view for the run: a new quantity, measure, or set of series changes what it draws, never the canvas. -->
         {#key plotAttempt}
           <ResultsPlot bind:this={plotView} {selected} {hovered} {onselect} {onhover} ondetail={next => { detail = next; }} {plot} opening={run.plotOpening}
-            playhead={run.playhead} {preferences} onretry={retryPlot} onseek={at => run.seek(at)} onviewport={viewport => run.viewport(viewport)} onaxis={next => { measured = next; }} />
+            playhead={run.playhead} {preferences} {monitor} onretry={retryPlot} onseek={at => run.seek(at)} onviewport={viewport => run.viewport(viewport)} onaxis={next => { measured = next; }} />
         {/key}
       {:else}
         <p class="results-empty" role="status">{run.plotMode === 'focused' && run.quantity

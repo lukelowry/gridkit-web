@@ -7,13 +7,12 @@ import { Pace } from '../ui/pace.js';
 import { Feed, type RunResults } from './results.js';
 import { networkPlan, recordingStride, recordingTable } from './recording-plan.js';
 import { RecordingBuffer } from './recording-buffer.js';
+import { defaultResultPolicy, type ResultPolicy } from './result-policy.js';
 
-const packetBytes = 2 * 1024 * 1024;
-/** What the network holds of a run, in values drawn; a run past this keeps every Nth row. */
-const heldBytes = 256 * 1024 * 1024;
 const fieldKey = ({ collection, class: type, field }: SampledField) => JSON.stringify([collection, type ?? null, field]);
 
 export interface RecordingOptions {
+  policy?: ResultPolicy;
   /** The run's results, which its session owns. */
   results: RunResults;
   /** About how many rows the run will record. */
@@ -94,7 +93,8 @@ export class Recording {
     const { results, extend, failed } = this.options, pace = new Pace();
     const plan = networkPlan(channels);
     this.#feed.start(async signal => {
-      const every = recordingStride(plan, this.options.rows, heldBytes), buffer = new RecordingBuffer(this.data);
+      const { packetBytes, retentionBytes } = this.options.policy ?? defaultResultPolicy;
+      const every = recordingStride(plan, this.options.rows, retentionBytes), buffer = new RecordingBuffer(this.data);
       let referenceVersion = this.#referenceVersion;
       try {
         await results.follow({ plan, every, maxBytes: packetBytes }, signal, async page => {

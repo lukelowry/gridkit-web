@@ -1,8 +1,10 @@
+import { defaultResultPolicy } from '../simulation/result-policy.js';
 import * as z from 'zod';
 
 export const categories = [
   { id: 'appearance', label: 'Appearance', icon: 'theme' },
   { id: 'network', label: 'Network', icon: 'network' },
+  { id: 'performance', label: 'Performance', icon: 'info' },
   { id: 'interaction', label: 'Interaction', icon: 'info' },
   { id: 'table', label: 'Table', icon: 'table' },
   { id: 'export', label: 'Export', icon: 'export' },
@@ -13,6 +15,9 @@ const bool = (category: Category, group: string, label: string, value: boolean) 
 const num = (category: Category, group: string, label: string, value: number, min: number, max: number, step = 1, unit = '') =>
   ({ category, group, label, kind: 'number' as const, min, max, step, unit,
     schema: (step === 1 ? z.number().int() : z.number()).min(min).max(max).default(value) });
+const length = (group: string, label: string, value: number, min: number, max: number) =>
+  ({ category: 'network' as const, group, label, kind: 'length' as const, min, max,
+    schema: z.union([z.number().min(min).max(max), z.object({ units: min > 0 ? z.number().positive() : z.number().nonnegative() })]).default(value) });
 /** A choice among `options`, each shown by its label in `labels`, else by its own name, and under its heading in `groups`. */
 const choice = <const T extends readonly [string, ...string[]]>(category: Category, group: string, label: string, options: T, value: T[number],
   labels: Partial<Record<T[number], string>> = {}, groups: Partial<Record<T[number], string>> = {}) =>
@@ -27,19 +32,20 @@ const url = (category: Category, group: string, label: string) =>
 const only = <F extends object>(field: F, key: string, values: readonly string[]) => ({ ...field, when: { key, values } });
 /** Natural Earth's GeoJSON, at the release this pins. */
 const naturalEarth = (name: string) => `https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geojson/ne_${name}.geojson`;
-/** The land at 1:50m, over the ocean under a detailed map's coasts or the user's own GeoJSON. */
-const detailedLand = naturalEarth('50m_land');
+/** The land and its lakes at 1:50m, over the ocean under a detailed map's coasts or the user's own GeoJSON. */
+const detailed = { land: naturalEarth('50m_land'), lakes: naturalEarth('50m_lakes') };
 /**
- * The geography a map draws under its network, each choice its land, which fills over the ocean at the scale of its coasts, and
- * the GeoJSON files that draw it as lines: countries at 1:110m, and the rest at 1:50m, its land borders and coasts drawn once each.
+ * The geography a map draws under its network, each choice its land and lakes, which fill over the ocean at the scale of its
+ * coasts, and the GeoJSON files that draw it as lines: countries at 1:110m, and the rest at 1:50m, its land borders and coasts
+ * drawn once each.
  */
 export const geographies = {
-  countries: { land: naturalEarth('110m_land'), lines: [naturalEarth('110m_admin_0_countries')] },
-  detailed: { land: detailedLand, lines: [naturalEarth('50m_coastline'), naturalEarth('50m_admin_0_boundary_lines_land')] },
-  states: { land: detailedLand,
+  countries: { land: naturalEarth('110m_land'), lakes: naturalEarth('110m_lakes'), lines: [naturalEarth('110m_admin_0_countries')] },
+  detailed: { ...detailed, lines: [naturalEarth('50m_coastline'), naturalEarth('50m_admin_0_boundary_lines_land')] },
+  states: { ...detailed,
     lines: [naturalEarth('50m_coastline'), naturalEarth('50m_admin_0_boundary_lines_land'), naturalEarth('50m_admin_1_states_provinces_lines')] },
-  coastlines: { land: detailedLand, lines: [naturalEarth('50m_coastline')] },
-  water: { land: detailedLand, lines: [naturalEarth('50m_coastline'), naturalEarth('50m_rivers_lake_centerlines'), naturalEarth('50m_lakes')] },
+  coastlines: { ...detailed, lines: [naturalEarth('50m_coastline')] },
+  water: { ...detailed, lines: [naturalEarth('50m_coastline'), naturalEarth('50m_rivers_lake_centerlines'), naturalEarth('50m_lakes')] },
 } as const;
 const mapped = Object.keys(geographies) as (keyof typeof geographies)[];
 /**
@@ -58,6 +64,15 @@ export const pictureSizes = {
 const sized = Object.keys(pictureSizes) as (keyof typeof pictureSizes)[];
 
 export const preferenceFields = {
+  gpuBytes: num('performance', 'GPU', 'Data memory (0 = automatic)', 0, 0, Number.MAX_SAFE_INTEGER, 1, 'B'),
+  uploadPerFrame: num('performance', 'GPU', 'Upload per frame (0 = automatic)', 0, 0, Number.MAX_SAFE_INTEGER, 1, 'B'),
+  tileBytes: num('performance', 'GPU', 'Tile cache (0 = automatic)', 0, 0, Number.MAX_SAFE_INTEGER, 1, 'B'),
+  drawPerFrame: num('performance', 'GPU', 'Trace segments per frame (0 = automatic)', 0, 0, Number.MAX_SAFE_INTEGER),
+  deadlineMs: num('performance', 'Runtime', 'Initialization deadline', 30000, 1, 2147483647, 1, 'ms'),
+  retentionBytes: num('performance', 'Results', 'Recording retention', defaultResultPolicy.retentionBytes, 1, Number.MAX_SAFE_INTEGER, 1, 'B'),
+  packetBytes: num('performance', 'Results', 'Transfer packet', defaultResultPolicy.packetBytes, 32, 8 << 20, 1, 'B'),
+  targetTileBytes: num('performance', 'Results', 'Target tile size', defaultResultPolicy.targetTileBytes, 16, 16 << 20, 1, 'B'),
+  recentTileSets: num('performance', 'Results', 'Cached selections', defaultResultPolicy.recentTileSets, 1, 1024),
   theme: choice('appearance', '', 'Theme', ['system', 'light', 'dark'], 'system'),
   contrast: choice('appearance', '', 'Contrast', ['system', 'high'], 'system'),
   motion: choice('appearance', '', 'Motion', ['system', 'reduce'], 'system'),
@@ -69,27 +84,30 @@ export const preferenceFields = {
   networkGridSpacing: num('network', 'Layers', 'Minimum grid spacing', 24, 4, 200, 1, 'px'),
   networkPoles: bool('network', 'Layers', 'Height poles', false),
   networkAtmosphere: bool('network', 'Layers', 'Atmosphere', false),
-  geography: choice('network', 'Layers', 'Geography', ['none', ...mapped, 'custom'], 'countries', {
+  geography: choice('network', 'Layers', 'Geography', ['none', ...mapped, 'custom'], 'states', {
     countries: 'Countries', detailed: 'Detailed countries', states: 'States and provinces', coastlines: 'Coastlines', water: 'Rivers and lakes',
     custom: 'Custom GeoJSON',
   }),
   geographyUrl: only(url('network', 'Layers', 'GeoJSON URL'), 'geography', ['custom']),
   networkOcean: only(bool('network', 'Layers', 'Ocean', true), 'geography', [...mapped, 'custom']),
   networkMinRadius: num('network', 'Geometry', 'Minimum bus radius', 1, 0, 10, .5, 'px'),
-  dashPeriod: num('network', 'Geometry', 'Dash length', 12, 1, 64, 1, 'px'),
+  edgeHalo: length('Geometry', 'Branch crossing halo', 0, 0, 32),
+  lineHalo: length('Geometry', 'Line crossing halo', 0, 0, 32),
+  blockCorner: length('Geometry', 'Block corner radius', 6, 0, 32),
+  dashPeriod: length('Geometry', 'Dash length', 12, 1, 64),
   // Circuits between the same two buses run side by side and come together at each bus as chosen. A gap a little wider than the
   // widest stroke keeps each circuit its own line, and nine of them within 30 px.
   parallelBranches: choice('network', 'Geometry', 'Parallel branches', ['fan', 'squeeze', 'straight', 'overlap'], 'fan', {
     fan: 'Fan in', squeeze: 'Squeeze', straight: 'Straight', overlap: 'Overlapped',
   }),
-  parallelGap: only(num('network', 'Geometry', 'Parallel branch gap', 2, 0, 12, .5, 'px'), 'parallelBranches', ['fan', 'squeeze', 'straight']),
+  parallelGap: only(length('Geometry', 'Parallel branch gap', 2, 0, 12), 'parallelBranches', ['fan', 'squeeze', 'straight']),
   // Comets along the edges a flow is mapped for, each a head and a fading tail.
-  flowSpacing: num('network', 'Flow', 'Comet spacing', 64, 8, 400, 1, 'px'),
-  flowLength: num('network', 'Flow', 'Comet length', 24, 2, 200, 1, 'px'),
-  flowWidth: num('network', 'Flow', 'Comet width', 4, 1, 16, .5, 'px'),
+  flowSpacing: length('Flow', 'Comet spacing', 64, 8, 400),
+  flowLength: length('Flow', 'Comet length', 24, 2, 200),
+  flowWidth: length('Flow', 'Comet width', 4, 1, 16),
   networkFont: font('network'),
   networkFontSize: num('network', 'Labels', 'Text size', 12, 6, 32, 1, 'px'),
-  networkLabelHalo: num('network', 'Labels', 'Label halo', 2, 0, 8, .5, 'px'),
+  networkLabelHalo: length('Labels', 'Label halo', 2, 0, 8),
   networkBackground: color('network', 'Colors', 'Background'),
   networkTextColor: color('network', 'Colors', 'Labels'),
   networkGridColor: color('network', 'Colors', 'Grid'),
@@ -106,7 +124,8 @@ export const preferenceFields = {
   hoverColor: color('interaction', 'Highlight', 'Hover color'),
   selectionColor: color('interaction', 'Highlight', 'Selection color'),
   hoverWidth: num('interaction', 'Highlight', 'Glow width', 3, 0, 16, .5, 'px'),
-  unselectedAlpha: num('interaction', 'Highlight', 'Other elements opacity', .5, 0, 1, .05),
+  // A selection glows; what is not selected keeps its opacity unless this asks for less.
+  unselectedAlpha: num('interaction', 'Highlight', 'Other elements opacity', 1, 0, 1, .05),
   tableDensity: choice('table', '', 'Row density', ['compact', 'comfortable'], 'compact'),
   exportFormat: choice('export', 'Image', 'Format', ['png', 'jpeg', 'webp'], 'png', { png: 'PNG', jpeg: 'JPEG', webp: 'WebP' }),
   exportQuality: only(num('export', 'Image', 'JPEG quality', 90, 1, 100), 'exportFormat', ['jpeg']),
@@ -145,16 +164,20 @@ export function applies(key: PreferenceKey, v: Preferences): boolean {
   const field: PreferenceField = preferenceFields[key];
   return !('when' in field) || field.when.values.includes(String(v[field.when.key as PreferenceKey]));
 }
-/** A GeoJSON file of the geography under a map, which it fills as the land over its ocean, or draws as lines. */
-export interface GeographyLayer { readonly url: string; readonly fill: boolean }
 /**
- * The geography a map draws under its network as `v` chooses, a geography's or the user's own, with its land filled over the ocean
- * where shown, or none.
+ * A GeoJSON file of the geography under a map: the land it fills over its ocean, the water it fills in the ocean's color over that
+ * land, or lines it draws.
+ */
+export interface GeographyLayer { readonly url: string; readonly kind: 'land' | 'water' | 'lines' }
+/**
+ * The geography a map draws under its network as `v` chooses, a geography's or the user's own, with its land and lakes filled over
+ * the ocean where shown, or none. Natural Earth's land holds its lakes, so they fill again over it.
  */
 export function geographyOf(v: Preferences): readonly GeographyLayer[] {
   if (v.geography === 'none') return [];
-  const { land, lines } = v.geography === 'custom' ? { land: detailedLand, lines: v.geographyUrl ? [v.geographyUrl] : [] } : geographies[v.geography];
-  return [...v.networkOcean ? [{ url: land, fill: true }] : [], ...lines.map(url => ({ url, fill: false }))];
+  const { land, lakes, lines } = v.geography === 'custom' ? { ...detailed, lines: v.geographyUrl ? [v.geographyUrl] : [] } : geographies[v.geography];
+  return [...v.networkOcean ? [{ url: land, kind: 'land' as const }, { url: lakes, kind: 'water' as const }] : [],
+    ...lines.map(url => ({ url, kind: 'lines' as const }))];
 }
 
 export const tableSchema = z.object({

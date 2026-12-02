@@ -5,7 +5,7 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import { errorMessage } from '../ui/errors.js';
-  import { copy, fileName, held, save, type FileName } from '../ui/files.js';
+  import { canCopyPng, copy, fileName, held, save, type FileName } from '../ui/files.js';
   import { applies, pictureSizes, preferenceFields, type PreferenceKey, type Preferences } from '../preferences/definitions.js';
   import PreferenceControl from '../preferences/PreferenceControl.svelte';
   import type { PreferencesState } from '../preferences/state.svelte.js';
@@ -22,6 +22,7 @@
   const id = $props.id();
   const kinds = [{ id: 'image', label: 'Image' }, { id: 'video', label: 'Video' }] as const;
   const bits = { standard: 0.15, high: 0.3, best: 0.6 } as const satisfies Record<Preferences['exportVideoQuality'], number>;
+  const copyAvailable = canCopyPng();
   const picks = typeof window.showSaveFilePicker === 'function';
   let kind = $state<'image' | 'video'>(lastKind);
   const range = untrack(() => request.run?.range ?? [0, 0]);
@@ -34,24 +35,12 @@
   let previewExpanded = $state(false);
   let preview = $state(''), previewError = $state(''), drawing = $state(false);
   let working = $state<AbortController>();
-  let previewWork = Promise.resolve();
   let previewUrl: string | undefined, copiedTimer: ReturnType<typeof setTimeout> | undefined;
 
-  // Hold the same frame while choosing output. Returning to the workspace resumes its prior playback mode.
-  onMount(() => {
-    const run = request.run, following = run?.live, playing = run?.playhead.playing;
-    run?.seek(shownTime);
-    return () => {
-      working?.abort();
-      if (previewUrl) URL.revokeObjectURL(previewUrl);
-      clearTimeout(copiedTimer);
-      void previewWork.finally(() => {
-        if (run) {
-          if (following) run.follow();
-          else { run.seek(shownTime); if (playing) run.playhead.play(); }
-        }
-      });
-    };
+  onMount(() => () => {
+    working?.abort();
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    clearTimeout(copiedTimer);
   });
   $effect(() => { lastKind = kind; });
   const settings = $derived(preferences.value);
@@ -60,7 +49,7 @@
   const locked = $derived(busy || (kind === 'video' && !!noVideo));
   const preset = $derived(settings.exportSize === 'view' || settings.exportSize === 'custom' ? null : pictureSizes[settings.exportSize]);
   const paper = $derived(preset && 'width' in preset ? preset : null);
-  const shown = $derived<ExportRequest>({ ...request, plot: settings.exportPlot ? request.plot : undefined });
+  const shown = $derived<ExportRequest>({ ...request, at: shownTime, plot: settings.exportPlot ? request.plot : undefined });
   const requestedSize = $derived.by<PictureSize>(() => {
     const scale = Number(settings.exportScale);
     if (settings.exportSize === 'view') return { layout: request.canvas, ratio: scale };
@@ -91,7 +80,7 @@
     const small: PictureSize = { layout, ratio: Math.min(size.ratio, bounds[0]! * scale / layout[0], bounds[1]! * scale / layout[1]) };
     const abort = new AbortController();
     drawing = true;
-    const timer = setTimeout(() => { previewWork = draw(making, { ...options, size: small }, clear, at, abort.signal); }, 150);
+    const timer = setTimeout(() => { void draw(making, { ...options, size: small }, clear, at, abort.signal); }, 150);
     return () => { clearTimeout(timer); abort.abort(); };
   });
   async function draw(making: ExportRequest, options: Drawing, clear: boolean, at: ExportFrame | undefined, signal: AbortSignal) {
@@ -124,7 +113,7 @@
       .finally(() => { if (working === abort) { working = undefined; progress = null; } });
   }
   function copyPicture() {
-    if (busy || !recordable) return;
+    if (busy || !recordable || !copyAvailable) return;
     const abort = working = new AbortController(), { signal } = abort;
     const making = shown, options = { ...look, format: 'png' as const, transparent, signal };
     error = '';
@@ -133,7 +122,12 @@
       copied = true;
       clearTimeout(copiedTimer);
       copiedTimer = setTimeout(() => { copied = false; }, 1600);
-    }, (cause: unknown) => { if (!signal.aborted) error = errorMessage(cause, 'Could not copy the picture.'); })
+    }, (cause: unknown) => {
+      if (!signal.aborted) {
+        error = errorMessage(cause, 'Could not copy the picture.');
+        abort.abort();
+      }
+    })
       .finally(() => { if (working === abort) working = undefined; });
   }
   function close() { if (busy) working?.abort(); else onclose(); }
@@ -223,7 +217,8 @@
   {#snippet footer()}
     {#if progress !== null}<progress class="export-progress" max="1" value={progress} aria-label={kind === 'video' ? 'Recording' : 'Saving'}></progress>{/if}
     <button type="button" class="export-action" class:inactive={kind !== 'image'} aria-hidden={kind !== 'image'} tabindex={kind === 'image' ? 0 : -1}
-      title="Copy as PNG" disabled={busy || !recordable} onclick={copyPicture}><span class:inactive={copied}>Copy</span><span class:inactive={!copied}>Copied</span></button>
+      title={copyAvailable ? 'Copy as PNG' : 'Clipboard unavailable. Save the image instead.'}
+      disabled={busy || !recordable || !copyAvailable} onclick={copyPicture}><span class:inactive={copied}>Copy</span><span class:inactive={!copied}>Copied</span></button>
     <button type="button" class="primary export-action" disabled={!busy && !recordable} onclick={() => { if (busy) working?.abort(); else saveFile(); }}>
       <span class:inactive={busy}>{picks ? 'Save' : 'Download'}</span><span class:inactive={!busy}>Stop</span>
     </button>

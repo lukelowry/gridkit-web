@@ -8,18 +8,22 @@ import (
 	"fmt"
 	"io"
 	"math"
-	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 )
 
-const aModel = `{"buses":[]}`
+// A case, and a solver file that names it.
+const (
+	aModel  = `{"buses":[]}`
+	aSolver = `{"tmax":1,"system_model_file":"a.case.json"}`
+)
 
 func testService(t *testing.T) *httptest.Server { return tokenService(t, "") }
 
@@ -60,19 +64,11 @@ func printed(recording []byte) string {
 	return "printf '" + text.String() + "' >&3"
 }
 
-func begin(t *testing.T, server *httptest.Server, solver, model string) *http.Response {
+// put gives the service `text` as the file `name`.
+func put(t *testing.T, server *httptest.Server, name, text string) *http.Response {
 	t.Helper()
-	var body bytes.Buffer
-	form := multipart.NewWriter(&body)
-	for name, text := range map[string]string{"solver": solver, "model": model} {
-		part, err := form.CreateFormFile(name, name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		io.WriteString(part, text)
-	}
-	form.Close()
-	response, err := http.Post(server.URL+"/runs", form.FormDataContentType(), &body)
+	request, _ := http.NewRequest(http.MethodPut, server.URL+"/files/"+name, strings.NewReader(text))
+	response, err := http.DefaultClient.Do(request)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,9 +76,38 @@ func begin(t *testing.T, server *httptest.Server, solver, model string) *http.Re
 	return response
 }
 
+// begin asks the service to run a solver file.
+func begin(t *testing.T, server *httptest.Server, solver string) *http.Response {
+	t.Helper()
+	response, err := http.Post(server.URL+"/runs", "application/json", strings.NewReader(solver))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { response.Body.Close() })
+	return response
+}
+
+// missing is the files the service says a solver file names that it does not hold, in order.
+func missing(t *testing.T, response *http.Response) []string {
+	t.Helper()
+	var failure Failure
+	if err := json.NewDecoder(response.Body).Decode(&failure); err != nil {
+		t.Fatal(err)
+	}
+	if response.StatusCode != http.StatusConflict || failure.Code != "missing" {
+		t.Fatalf("%d %+v", response.StatusCode, failure)
+	}
+	slices.Sort(failure.Files)
+	return failure.Files
+}
+
+// started gives the service a case and runs a solver file that names it.
 func started(t *testing.T, server *httptest.Server) string {
 	t.Helper()
-	response := begin(t, server, `{"tmax":1}`, aModel)
+	if response := put(t, server, "a.case.json", aModel); response.StatusCode != http.StatusNoContent {
+		t.Fatalf("%d", response.StatusCode)
+	}
+	response := begin(t, server, aSolver)
 	if response.StatusCode != http.StatusCreated {
 		text, _ := io.ReadAll(response.Body)
 		t.Fatalf("%d %s", response.StatusCode, text)
@@ -190,6 +215,8 @@ func TestRoutesOwnTheirMethodsAndNothingElse(t *testing.T) {
 		"/missing":           http.StatusNotFound,
 		"/api/runs":          http.StatusNotFound,
 		"/runs":              http.StatusMethodNotAllowed,
+		"/files/a.case.json": http.StatusMethodNotAllowed,
+		"/files":             http.StatusNotFound,
 		"/runs/none/cancel":  http.StatusMethodNotAllowed,
 		"/runs/none/missing": http.StatusNotFound,
 		"/runs/none":         http.StatusGone,
@@ -284,8 +311,8 @@ func TestARunRecordsAndServesWhatGridKitWrites(t *testing.T) {
 	if csv := download("results"); !strings.HasPrefix(csv, "t,Bus_1_Vm,Bus_1_Va\n0.0000000000000000e+00,1.0000000000000000e+00") {
 		t.Errorf("%s", csv)
 	}
-	// The script writes the settings it was given to its log.
-	if log := download("log"); !strings.Contains(log, recordingPath) || !strings.Contains(log, "model.json") {
+	// The script writes the settings it was given to its log: the case it names, where the service keeps it.
+	if log := download("log"); !strings.Contains(log, recordingPath) || !strings.Contains(log, `files/a.case.json"`) {
 		t.Errorf("%s", log)
 	}
 	if solver := download("solver"); !strings.Contains(solver, `"tmax":1`) || !strings.Contains(solver, `"output_format":"binary"`) {
@@ -328,7 +355,7 @@ func TestOneRunAtATimeAndABadRequestKeepsTheLast(t *testing.T) {
 	fakeSolver(t, printed(recordingOf("t,a", 0, 1))+`; while [ ! -e "$PWD/done" ]; do sleep 0.01; done`)
 	server := testService(t)
 	address := started(t, server)
-	if response := begin(t, server, `{}`, aModel); response.StatusCode != http.StatusConflict || codeOf(t, response) != "busy" {
+	if response := begin(t, server, aSolver); response.StatusCode != http.StatusConflict || codeOf(t, response) != "busy" {
 		t.Errorf("%d", response.StatusCode)
 	}
 	if response := postJSON(t, address+"/cancel", nil); response.StatusCode != http.StatusNoContent {
@@ -337,29 +364,63 @@ func TestOneRunAtATimeAndABadRequestKeepsTheLast(t *testing.T) {
 	if status := finished(t, address); status.State != "cancelled" {
 		t.Errorf("%+v", status)
 	}
-	for _, request := range [][2]string{
-		{`{}`, `{"monitors":[{"format":"CSV","file_name":"/x"}]}`},
-		{`{}`, `not json`},
-		{`not json`, aModel},
-		{`[]`, aModel},
-	} {
-		if response := begin(t, server, request[0], request[1]); response.StatusCode != http.StatusBadRequest || codeOf(t, response) != "invalid" {
-			t.Errorf("%v: %d", request, response.StatusCode)
+	for _, solver := range []string{`not json`, `[]`, `null`, `{"system_model_file":"../a.case.json"}`, `{"system_model_file":7}`} {
+		if response := begin(t, server, solver); response.StatusCode != http.StatusBadRequest || codeOf(t, response) != "invalid" {
+			t.Errorf("%s: %d", solver, response.StatusCode)
 		}
+	}
+	if files := missing(t, begin(t, server, `{"system_model_file":"b.case.json"}`)); !slices.Equal(files, []string{"b.case.json"}) {
+		t.Errorf("%v", files)
 	}
 	if status := statusOf(t, address); status.State != "cancelled" {
 		t.Errorf("%+v", status)
 	}
 }
 
-func TestAnAbandonedUploadStartsNothingAndHoldsNothing(t *testing.T) {
-	fakeSolver(t, printed(recordingOf("t,a", 0, 1)))
+func TestARunIsToldWhichFilesItNamesAreNotHeld(t *testing.T) {
+	server := testService(t)
+	solver := `{"tmax":1,"system_model_file":"a.case.json","state_file":"a.state.json","output_file":"anywhere"}`
+	if files := missing(t, begin(t, server, solver)); !slices.Equal(files, []string{"a.case.json", "a.state.json"}) {
+		t.Errorf("%v", files)
+	}
+	if response := put(t, server, "a.case.json", aModel); response.StatusCode != http.StatusNoContent {
+		t.Fatalf("%d", response.StatusCode)
+	}
+	if files := missing(t, begin(t, server, solver)); !slices.Equal(files, []string{"a.state.json"}) {
+		t.Errorf("%v", files)
+	}
+}
+
+func TestAFileIsKeptWholeUnderAPlainNameOrNotAtAll(t *testing.T) {
+	server := testService(t)
+	for name, text := range map[string]string{
+		"a.case.json":  `{"monitors":[{"format":"CSV","file_name":"/x"}]}`,
+		"b.case.json":  `not json`,
+		"c.case.json":  `{"buses":[`,
+		".hidden":      aModel,
+		"a%2Fb.json":   aModel,
+		"..%2Fb.json":  aModel,
+		"a%20b.json":   aModel,
+		"%2E%2E":       aModel,
+		"d.state.json": `[]`,
+	} {
+		if response := put(t, server, name, text); response.StatusCode != http.StatusBadRequest || codeOf(t, response) != "invalid" {
+			t.Errorf("%s: %d", name, response.StatusCode)
+		}
+	}
+	// None of them is held, by any name a solver file could give.
+	for _, name := range []string{"a.case.json", "b.case.json", "c.case.json", "d.state.json", "b.json"} {
+		if files := missing(t, begin(t, server, `{"system_model_file":"`+name+`"}`)); !slices.Equal(files, []string{name}) {
+			t.Errorf("%s: %v", name, files)
+		}
+	}
+}
+
+func TestAnAbandonedFileIsNotHeld(t *testing.T) {
 	server := testService(t)
 	body, writer := io.Pipe()
-	form := multipart.NewWriter(writer)
 	ctx, abandon := context.WithCancel(context.Background())
-	request, _ := http.NewRequestWithContext(ctx, http.MethodPost, server.URL+"/runs", body)
-	request.Header.Set("Content-Type", form.FormDataContentType())
+	request, _ := http.NewRequestWithContext(ctx, http.MethodPut, server.URL+"/files/a.case.json", body)
 	answered := make(chan struct{})
 	go func() {
 		defer close(answered)
@@ -367,31 +428,59 @@ func TestAnAbandonedUploadStartsNothingAndHoldsNothing(t *testing.T) {
 			response.Body.Close()
 		}
 	}()
-	go func() {
-		solver, _ := form.CreateFormFile("solver", "solver")
-		io.WriteString(solver, `{"tmax":1}`)
-		model, _ := form.CreateFormFile("model", "model")
-		io.WriteString(model, `{"buses":[`)
-	}()
-	// The upload is under way when a second is refused.
-	deadline := time.Now().Add(5 * time.Second)
-	for begin(t, server, `{}`, aModel).StatusCode != http.StatusConflict {
-		if time.Now().After(deadline) {
-			t.Fatal("the upload never began")
-		}
-	}
+	io.WriteString(writer, `{"buses":[`)
 	abandon()
 	writer.CloseWithError(io.ErrUnexpectedEOF)
 	<-answered
-	for {
-		response := begin(t, server, `{"tmax":1}`, aModel)
-		if response.StatusCode == http.StatusCreated {
-			return
+	if files := missing(t, begin(t, server, aSolver)); !slices.Equal(files, []string{"a.case.json"}) {
+		t.Errorf("%v", files)
+	}
+}
+
+func TestTheServiceKeepsTheFilesItsLastRunNamesAndForgetsTheRest(t *testing.T) {
+	fakeSolver(t, `cat "$1" >&2`+"\n"+printed(recordingOf("t,a", 0, 1)))
+	server := testService(t)
+	for _, name := range []string{"a.case.json", "a.state.json", "b.case.json"} {
+		if response := put(t, server, name, aModel); response.StatusCode != http.StatusNoContent {
+			t.Fatalf("%s: %d", name, response.StatusCode)
 		}
-		if time.Now().After(deadline) {
-			t.Fatalf("still refused: %d", response.StatusCode)
+	}
+	run := func(solver string) string {
+		t.Helper()
+		response := begin(t, server, solver)
+		if response.StatusCode != http.StatusCreated {
+			text, _ := io.ReadAll(response.Body)
+			t.Fatalf("%d %s", response.StatusCode, text)
 		}
-		time.Sleep(10 * time.Millisecond)
+		var created struct {
+			ID string `json:"id"`
+		}
+		json.NewDecoder(response.Body).Decode(&created)
+		address := server.URL + "/runs/" + created.ID
+		finished(t, address)
+		return address
+	}
+	// A run names its case and the state it starts from; GridKit is pointed at where the service keeps each.
+	first := run(`{"tmax":1,"system_model_file":"a.case.json","state_file":"a.state.json"}`)
+	response, err := http.Get(first + "/solver")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	var settings map[string]string
+	json.NewDecoder(response.Body).Decode(&settings)
+	for key, name := range map[string]string{"system_model_file": "a.case.json", "state_file": "a.state.json"} {
+		if filepath.Base(settings[key]) != name || !filepath.IsAbs(settings[key]) {
+			t.Errorf("%s: %q", key, settings[key])
+		}
+	}
+	// Another study of the same case sends nothing but its solver file: the service holds what the last run named.
+	run(`{"tmax":2,"system_model_file":"a.case.json"}`)
+	// What neither run named is forgotten, and so is the state the last run did not name.
+	for _, name := range []string{"b.case.json", "a.state.json"} {
+		if files := missing(t, begin(t, server, `{"system_model_file":"`+name+`"}`)); !slices.Equal(files, []string{name}) {
+			t.Errorf("%s: %v", name, files)
+		}
 	}
 }
 
@@ -414,7 +503,7 @@ func TestARunNobodyFollowsGivesWayToTheNext(t *testing.T) {
 	first := started(t, server)
 	// A polled run refuses another.
 	statusOf(t, first)
-	if response := begin(t, server, `{}`, aModel); response.StatusCode != http.StatusConflict || codeOf(t, response) != "busy" {
+	if response := begin(t, server, aSolver); response.StatusCode != http.StatusConflict || codeOf(t, response) != "busy" {
 		t.Errorf("%d", response.StatusCode)
 	}
 	// Unpolled past unwatched, it is stopped and replaced.

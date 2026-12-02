@@ -1,0 +1,105 @@
+import { test, expect } from '@playwright/test';
+import fixture from '../../library/test/small.case.json' with { type: 'json' };
+
+for (const capability of ['hidePopover', 'any'] as const) {
+  test(`startup explains missing ${capability} support`, async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.addInitScript(name => {
+      Object.defineProperty(name === 'any' ? AbortSignal : HTMLElement.prototype, name, { value: undefined });
+    }, capability);
+    await page.goto('/');
+    await expect(page.locator('#startup-status')).toContainText('Update your browser');
+    await expect(page.getByRole('button', { name: 'Open files…' })).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+}
+
+test.describe('startup before JavaScript', () => {
+  test.use({ javaScriptEnabled: false, colorScheme: 'dark' });
+  test('uses the system canvas color', async ({ page }) => {
+    await page.goto('/');
+    const colors = await page.locator('#startup').evaluate(element => {
+      const probe = document.createElement('span');
+      probe.style.color = 'Canvas';
+      element.append(probe);
+      return [getComputedStyle(element).backgroundColor, getComputedStyle(probe).color];
+    });
+    expect(colors[0]).toBe(colors[1]);
+  });
+});
+
+test('Library is primary, files are available, and closing the case restores focus', async ({ page }) => {
+  await page.route('**/api/library/library.json', route => route.fulfill({ status: 404 }));
+  await page.route('**/api/library/', route => route.fulfill({ json: [{ name: 'example.case.json', size: 1426, is_dir: false }] }));
+  await page.route('**/api/library/example.case.json', route => route.fulfill({ json: fixture }));
+  await page.goto('/');
+  const actions = page.getByRole('group', { name: 'Get started' });
+  const library = actions.getByRole('button', { name: 'Open from library…', exact: true });
+  await expect(library).toBeEnabled();
+  await expect(actions.getByRole('button')).toHaveText(['Open from library…', 'Open files…']);
+  await expect(library).toHaveClass(/primary/);
+  await expect(actions.getByRole('button', { name: 'Open files…', exact: true })).not.toHaveClass(/primary/);
+  await expect(page.getByRole('button', { name: 'New case', exact: true })).toHaveCount(0);
+  await library.press('Enter');
+  await page.getByRole('dialog', { name: 'Library', exact: true }).getByRole('button', { name: /^example/ }).click();
+  await page.getByRole('button', { name: /^Case menu, / }).click();
+  await page.getByRole('menuitem', { name: 'Case information', exact: true }).click();
+  await expect(page.getByLabel('Name', { exact: true })).toHaveValue(fixture.header.case_name);
+  await page.getByRole('button', { name: 'Close case information', exact: true }).click();
+  await page.getByRole('button', { name: /^Case menu, / }).click();
+  await page.getByRole('menuitem', { name: 'Close case', exact: true }).click();
+  await expect(library).toBeFocused();
+});
+
+test('file commands work without storage or site settings and an invalid file preserves the case', async ({ page }) => {
+  await page.route('**/config.json', route => route.fulfill({ status: 503 }));
+  await page.addInitScript(() => Object.defineProperty(window, 'indexedDB', { get() { throw new Error('Storage unavailable'); } }));
+  await page.goto('/');
+  const first = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Open files…', exact: true }).click();
+  await (await first).setFiles({ name: 'example.case.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(fixture)) });
+  const current = page.getByRole('button', { name: `Case menu, ${fixture.header.case_name}`, exact: true });
+  await current.click();
+  const second = page.waitForEvent('filechooser');
+  await page.getByRole('menuitem', { name: 'Open files…', exact: true }).click();
+  await (await second).setFiles({ name: 'invalid.case.json', mimeType: 'application/json', buffer: Buffer.from('{') });
+  await expect(page.getByRole('alert').filter({ hasText: 'The file does not contain valid JSON.' })).toBeVisible();
+  await expect(current).toBeEnabled();
+});
+
+test('welcome loads shared styles and defers graphics, results workers and optional panels', async ({ page }) => {
+  const requests: string[] = [];
+  page.on('request', request => requests.push(new URL(request.url()).pathname));
+  await page.route('**/config.json', route => route.fulfill({ json: {} }));
+  await page.route('**/api/**', route => route.fulfill({ status: 404 }));
+  await page.goto('/');
+  await page.waitForFunction(() => performance.getEntriesByName('gridkit:services').length > 0);
+  await expect(page.getByRole('region', { name: 'Welcome', exact: true })).toBeVisible();
+  expect(requests.filter(path => /\.wasm$|\.bin$|results\.worker|PreferencesDialog-|ExportDialog-|SolverSettings-|ResultsDock-|NetworkView-/.test(path))).toEqual([]);
+  const stylesAtStartup = requests.filter(path => path.endsWith('.css'));
+  expect(stylesAtStartup).toHaveLength(1);
+  await page.route(url => url.pathname.endsWith('.css'), route => route.abort('failed'));
+  await page.getByLabel('Open case files', { exact: true }).setInputFiles({ name: 'example.case.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(fixture)) });
+  await page.getByRole('button', { name: 'Solver', exact: true }).click();
+  await expect(page.getByLabel('Duration', { exact: true })).toBeVisible();
+  expect(requests.filter(path => path.endsWith('.css'))).toEqual(stylesAtStartup);
+  expect(requests.some(path => /\/SolverSettings-[\w-]+\.js$/.test(path))).toBe(true);
+});
+
+test('a page whose files were replaced since it opened says so, and offers the page that has them', async ({ page }) => {
+  await page.route('**/config.json', route => route.fulfill({ json: {} }));
+  await page.route('**/api/**', route => route.fulfill({ status: 404 }));
+  await page.goto('/');
+  await page.getByLabel('Open case files', { exact: true }).setInputFiles({ name: 'example.case.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(fixture)) });
+  // Redeploy: the index names a new entry script and old chunks 404.
+  await page.route(url => url.pathname === '/', route => route.request().isNavigationRequest() ? route.continue()
+    : route.fulfill({ contentType: 'text/html', body: '<!doctype html><script type="module" src="./assets/index-next.js"></script>' }));
+  await page.route('**/assets/SolverSettings-*', route => route.fulfill({ status: 404 }));
+  await page.getByRole('button', { name: 'Solver', exact: true }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'GridKit Web was updated since this page opened.' })).toHaveCount(1);
+  const reloaded = page.waitForRequest(request => request.isNavigationRequest());
+  await page.getByRole('button', { name: 'Reload application', exact: true }).click();
+  await reloaded;
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});

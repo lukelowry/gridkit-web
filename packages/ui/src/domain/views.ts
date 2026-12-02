@@ -1,4 +1,4 @@
-import type { Edges, Vertices, Scene, Theme } from 'latkit';
+import type { Edges, Vertices, Scene, Theme, LatkitError, Camera } from 'latkit';
 import {
   elementCatalog, readSavedViews, record,
   type ElementTarget, type SavedViews,
@@ -14,14 +14,15 @@ export type Properties<K extends MarkKind> = Partial<Omit<MarkOptions[K], typeof
 export type MarkDefinition = { [K in MarkKind]: {
   readonly id: string; readonly target: ElementTarget; readonly kind: K; readonly options: Properties<K>;
 } }[MarkKind];
-export interface ViewConfig {
+export interface ViewConfig extends Pick<Scene, 'controls' | 'layout' | 'ease' | 'title'> {
+  readonly camera?: Partial<Camera>;
   readonly space?: Scene['space'];
   readonly theme?: Exclude<Theme, string>;
   readonly marks?: readonly MarkDefinition[];
 }
 export interface MarkRef { readonly mark: string }
 export type MappingOptions = Properties<'vertices'> & Properties<'edges'>;
-export interface Diagnostic { readonly path: string; readonly message: string; readonly code: 'invalid' | 'unsupported' | 'missing-field' }
+export interface Diagnostic { readonly path: string; readonly message: string; readonly code: LatkitError['code'] | 'missing-field'; readonly steps?: readonly (string | number)[] }
 
 /** The catalog owns each mark's table, ends, and ports; latkit validates everything else when a view shows it. */
 export function optionIssue(option: string): string | null {
@@ -43,39 +44,6 @@ export function json<T>(value: T): T {
   });
   if (encoded === undefined) throw new Error('Mappings must be JSON.');
   return JSON.parse(encoded) as T;
-}
-/** Fields read locally by native expressions; joins and literal text arguments are not local fields. */
-export function fieldsIn(value: unknown): readonly string[] {
-  const fields = new Set<string>();
-  function visit(node: unknown) {
-    if (typeof node === 'string' && node.startsWith('$')) fields.add(node.slice(1));
-    else if (Array.isArray(node)) node.forEach(visit);
-    else if (record(node)) {
-      const expression = record(node)!;
-      if (typeof expression.field === 'string') {
-        if (typeof expression.of === 'string') fields.add(expression.of);
-        else if (expression.from == null) fields.add(expression.field);
-        return;
-      }
-      for (const [key, child] of Object.entries(expression)) {
-        if ((key === 'is' || key === 'contains') && Array.isArray(child)) visit(child[0]);
-        else if (!['colormap', 'font', 'from'].includes(key)) visit(child);
-      }
-    }
-  }
-  visit(value);
-  return [...fields];
-}
-/** Latkit reads through a reference or joins another dataset; those two forms cannot be combined. */
-export function expressionIssue(value: unknown): string | null {
-  const node = record(value);
-  if (node && typeof node.field === 'string' && node.field.startsWith('simulation.') && node.of != null)
-    return 'Map simulation fields on their own elements; simulation joins cannot also read through a reference.';
-  for (const child of Array.isArray(value) ? value : node ? Object.values(node) : []) {
-    const issue = expressionIssue(child);
-    if (issue) return issue;
-  }
-  return null;
 }
 function localField(value: unknown): string | null {
   if (typeof value === 'string' && value.startsWith('$')) return value.slice(1);
@@ -103,37 +71,27 @@ export function readMark(value: unknown): MarkDefinition | null {
   return mark as unknown as MarkDefinition;
 }
 
-/** Read older grid options without changing the saved mappings or their exported case. */
-export function normalizeSpace(value: unknown): Scene['space'] {
-  const space = record(value);
-  if (!space) return value as Scene['space'];
-  const next = { ...space };
-  for (const kind of ['earth', 'plane']) {
-    const options = record(space[kind]);
-    if (!options) continue;
-    const { graticule, ...current } = options;
-    let grid = current.grid ?? (graticule === undefined ? undefined : graticule ? 'lines' : 'off');
-    const pattern = record(grid);
-    if (pattern) {
-      grid = { ...pattern };
-      for (const style of ['lines', 'dots']) {
-        const settings = record(pattern[style]);
-        if (!settings || !Object.hasOwn(settings, 'pitch')) continue;
-        const { pitch, ...rest } = settings;
-        (grid as Record<string, unknown>)[style] = { ...rest, step: rest.step ?? pitch };
-      }
-    }
-    next[kind] = { ...current, ...grid === undefined ? {} : { grid } };
-  }
-  return next as Scene['space'];
+/** A catalog or deployment mark may apply to every class in its collection. */
+export function sameMark(base: MarkDefinition, mark: MarkDefinition) {
+  return base.id === mark.id && base.kind === mark.kind && base.target.collection === mark.target.collection &&
+    (base.target.class === undefined || base.target.class === mark.target.class);
 }
 
-function normalizeTheme(input: Exclude<Theme, string> | Record<string, unknown>): Exclude<Theme, string> {
-  const { gridSpacing, ...theme } = input as Record<string, unknown>;
-  const grid = typeof theme.grid === 'string' ? { color: theme.grid } : record(theme.grid);
-  if (grid || gridSpacing !== undefined) theme.grid = { ...grid,
-    ...grid?.spacing === undefined && gridSpacing !== undefined ? { spacing: gridSpacing } : {} };
-  return theme as Exclude<Theme, string>;
+/** A coordinate system inherits attributes only from the same coordinate system. */
+export function mergeSpace(base: unknown, own: unknown): unknown {
+  if (own === undefined) return base;
+  for (const kind of ['earth', 'plane']) {
+    const before = record(record(base)?.[kind]), after = record(record(own)?.[kind]);
+    if (before && after) return { [kind]: { ...before, ...after } };
+  }
+  return own;
+}
+
+export function mergeControls(base: unknown, own: unknown): unknown {
+  const before = record(base), after = record(own);
+  if (!before || !after) return own ?? base;
+  return { ...before, ...after, ...(before.gestures || after.gestures
+    ? { gestures: { ...record(before.gestures), ...record(after.gestures) } } : {}) };
 }
 
 /** Theme groups inherit independently, just as options inherit within each group in latkit. */
@@ -145,10 +103,10 @@ export function mergeTheme(base: Exclude<Theme, string>, override: Exclude<Theme
     for (const [key, value] of Object.entries(group)) result[key] = merge(result[key], value);
     return result;
   }
-  return merge(normalizeTheme(base), normalizeTheme(override)) as Exclude<Theme, string>;
+  return merge(base, override) as Exclude<Theme, string>;
 }
 
-/** Edits to `saved` views, each validated as it is made; the views keep the catalog's marks until one is edited. */
+/** Copies mark identities on first edit so every other property continues to inherit. */
 export function mappingDraft(saved: SavedViews, defaults: () => readonly MarkDefinition[]) {
   let value = readSavedViews(saved);
   function viewData() {
@@ -170,18 +128,19 @@ export function mappingDraft(saved: SavedViews, defaults: () => readonly MarkDef
     if (reset) delete options[option];
     else options[option] = optionValue(option, next);
     list[index] = { ...mark, options };
-    value = { network: { ...viewData(), marks: list } };
+    value = { ...value, network: { ...viewData(), marks: list } };
   }
   return {
     get value(): SavedViews { return value; },
-    map<K extends keyof MappingOptions>(target: MarkRef, option: K, next: Exclude<MappingOptions[K], undefined>) { update(target, option, next, false); },
+    map<K extends keyof MappingOptions>(target: MarkRef, option: K, next: Required<MappingOptions>[K]) { update(target, option, next, false); },
     reset(target: MarkRef, option: keyof MappingOptions) { update(target, option, undefined, true); },
     view(patch: Omit<ViewConfig, 'marks'>) {
       const data = json(patch);
       if (data.theme !== undefined && !record(data.theme)) throw new Error('Invalid theme.');
-      value = { network: { ...viewData(), ...data } };
+      value = { ...value, network: { ...viewData(), ...data } };
     },
-    resetView() { value = {}; },
+    resetSpace() { const { space: _, ...network } = viewData(); value = { ...value, network }; },
+    resetView() { const { network: _, ...rest } = value; value = rest; },
   };
 }
 export type MappingTransaction = Omit<ReturnType<typeof mappingDraft>, 'value'>;

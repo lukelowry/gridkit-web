@@ -14,7 +14,6 @@
       "class": "Bus",
       "name": "North",
       "params": { "kv": 230 },
-      "init": { "Vr": 1, "Vi": 0 },
       "mon": ["Vm", "Va"],
       "extension": { "longitude": -90.1, "latitude": 35.1 }
     },
@@ -23,7 +22,6 @@
       "class": "Bus",
       "name": "South",
       "params": { "kv": 230 },
-      "init": { "Vr": 1, "Vi": 0 },
       "extension": { "longitude": -90.2, "latitude": 35.0 }
     }
   ],
@@ -32,7 +30,7 @@
       "class": "Branch",
       "id": "line-1",
       "ports": { "bus1": 1, "bus2": 2 },
-      "params": { "R": 0.01, "X": 0.1, "tap": 1, "phase": 0 },
+      "params": { "R": 0.01, "X": 0.1 },
       "extension": { "polyline": [[-90.15, 35.05]] }
     },
     {

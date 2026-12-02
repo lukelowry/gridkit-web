@@ -41,10 +41,11 @@
   // Reveal selections made in another view without changing the filter on ordinary row clicks.
   $effect(() => {
     const entry = selected;
-    untrack(() => {
-      if (entry && selectedClass && classKey(entry) !== selectedClass) selectedClass = classKey(entry);
-    });
+    if (entry) untrack(() => reveal(entry));
   });
+  export function reveal(entry: Entry) {
+    if (selectedClass) selectedClass = classKey(entry);
+  }
   export function controls() { return { entries: shown, selectedClass, columns: ordered,
     select: (key: string) => { selectedClass = key; }, update, move,
     reset: () => preferences.setTable(selectedClass, { columns: [] }) }; }

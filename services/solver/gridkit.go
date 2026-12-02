@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
+	"slices"
 	"strings"
 )
 
-// All this service knows of GridKit: the command, the settings naming files, and the recording it writes.
-// A new model, output, event or solver setting passes through without touching this file.
+// All this service knows of GridKit: the command, how a solver file names files, and the recording it writes.
+// A new model, input file, output, event or solver setting passes through without touching this file.
 const (
 	solverCommand = "DynamicSimulation"
 	// The recording's write end is the first extra file a child inherits.
@@ -19,14 +21,36 @@ const (
 )
 
 // solverSettings fixes which files a run reads and writes, and that GridKit records numbers, not text; everything else is
-// GridKit's to judge.
-func solverSettings(settings map[string]any, model string) ([]byte, error) {
-	delete(settings, "reference_file")
-	settings["system_model_file"], settings["output_file"], settings["output_format"] = model, recordingPath, "binary"
-	return json.Marshal(settings)
+// GridKit's to judge. A solver file names each file it reads under a key ending in _file: each becomes where `held` says the
+// service keeps it, and output_file is the service's own recording, whatever a page says of it. It answers the files the
+// solver file names, and which of them the service lacks: lacking any, there are no settings.
+func solverSettings(settings map[string]any, held func(name string) (path string, ok bool)) (text []byte, named, missing []string, err error) {
+	delete(settings, "output_file")
+	for _, key := range slices.Sorted(maps.Keys(settings)) {
+		if !strings.HasSuffix(key, "_file") {
+			continue
+		}
+		name, _ := settings[key].(string)
+		if !fileName.MatchString(name) {
+			return nil, nil, nil, invalid("The solver file names no plain file as its " + key + ".")
+		}
+		named = append(named, name)
+		if path, ok := held(name); ok {
+			settings[key] = path
+		} else {
+			missing = append(missing, name)
+		}
+	}
+	if missing != nil {
+		return nil, named, missing, nil
+	}
+	settings["output_file"], settings["output_format"] = recordingPath, "binary"
+	text, err = json.Marshal(settings)
+	return text, named, nil, err
 }
 
-// checkModel reads a model through once: well-formed, and naming no output files of its own.
+// checkModel reads a file through once, as the model GridKit may read it as: well-formed, and naming no output files of its
+// own.
 func checkModel(source io.Reader) error {
 	decoder := json.NewDecoder(source)
 	if open, err := decoder.Token(); err != nil || open != json.Delim('{') {

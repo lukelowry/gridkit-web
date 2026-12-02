@@ -6,16 +6,16 @@
   import type { CaseDocument, ElementRef, SavedViews } from '@gridkit/library';
   import { geographyOf, type GeographyLayer } from '../preferences/definitions.js';
   import type { PreferencesState } from '../preferences/state.svelte.js';
-  import { earthSpace, networkSpace, paletteTokens } from '../mappings/defaults.js';
-  import { fieldsIn } from '../domain/views.js';
-  import { sampledName, simulationFields } from '../simulation/sampled.js';
+  import { earthSpace, paletteTokens } from '../mappings/defaults.js';
+  import { categoryNames, type ColorScale } from '../ui/ramps.js';
+  import { sampledFields, simulationFields } from '../simulation/sampled.js';
   import type { RunSession } from '../simulation/run.svelte.js';
   import { measureOf } from '../domain/measure.js';
   import { colorScaleOf } from '../mappings/encoding.js';
-  import type { ColorScale } from '../ui/ramps.js';
   import { sameReference, entryOf } from '../domain/entries.js';
   import { themeColors } from '../ui/color.js';
-  import { reload } from '../ui/errors.js';
+  import { renderSignal } from '../ui/latkit.js';
+  import { errorMessage, reload } from '../ui/errors.js';
   import type { MenuItem } from '../ui/menu.js';
   import { dataset, refOf, rowsOf, tables } from './data.js';
   import { networkScene, spaceOf, tablesOf, themeOf } from './scene.js';
@@ -47,12 +47,12 @@
   watchNotice(() => active && issues.length ? issues.map(issue => issue.path + ': ' + issue.message).join('\n') : '');
   const tilt = 45;
   let canvas = $state<HTMLCanvasElement>();
-  let globe = $state(untrack(() => preferences.value.defaultProjection === 'globe'));
+  let projectionOverride = $state<boolean>();
   let pitch = $state(0);
-  // The geography under a map, a dataset for each of its files, and their tables, which the network fills, as its ocean, or draws as
-  // lines.
-  let geography = $state.raw<readonly { readonly data: Data; readonly fill: boolean }[]>([]);
-  const geographyTables = $derived(geography.flatMap(({ data, fill }) => data.describe().tables.map(table => ({ table: [data.name, table.name] as const, fill }))));
+  // The geography under a map, a dataset for each of its files, and their tables, which the network fills, as its land and water
+  // over its ocean, or draws as lines.
+  let geography = $state.raw<readonly { readonly data: Data; readonly kind: GeographyLayer['kind'] }[]>([]);
+  const geographyTables = $derived(geography.flatMap(({ data, kind }) => data.describe().tables.map(table => ({ table: [data.name, table.name] as const, kind }))));
   // Its files, which change only when the choice of them does.
   const geographyFiles = $derived(JSON.stringify(geographyOf(preferences.value)));
   let geographyNotice = $state('');
@@ -63,7 +63,7 @@
   const palette = $derived.by(() => { void preferences.theme; void preferences.contrast; return themeColors(paletteTokens); });
   const simulationActive = $derived(!!run?.data && run.channels.length > 0);
   const scene = $derived.by(() => {
-    return networkScene({ document, preferences, palette, mappings, geographic, globe, simulation: simulationActive, sampled: run?.sampledFields ?? [], measure: run?.networkMeasure, band: run?.band,
+    return networkScene({ document, preferences, palette, mappings, geographic, globe: projectionOverride, simulation: simulationActive, sampled: run?.sampledFields ?? [], measure: run?.networkMeasure, band: run?.band,
       geography: geographyTables });
   });
   // The buses' mark, whose colors tell the results.
@@ -80,7 +80,9 @@
       fit: { grounds: [ground?.background].filter(color => typeof color === 'string'), floor: ground?.contrast ?? 4.5 } };
   });
   $effect(() => { const shown = scale; untrack(() => onscale?.(shown)); });
-  const earth = $derived(earthSpace(networkSpace(geographic, preferences.mappings, mappings)));
+  const space = $derived(scene.scene.space);
+  const earth = $derived(earthSpace(space));
+  const globe = $derived(typeof space === 'object' && 'earth' in space && space.earth.projection === 'globe');
   const empty = $derived(document.size === 0);
   const inspectionId = $props.id();
   const inspection = $derived.by(() => [[selected, 'Selected'], [hovered, 'Hovered']].flatMap(([ref, verb]) => {
@@ -88,6 +90,12 @@
     if (!row) return [];
     const entry = entryOf(document, row);
     return [verb + ': ' + entry.class + ' ' + entry.label + (entry.name ? ' (' + entry.name + ')' : '')];
+  }).join('. '));
+  const categoryLabels = $derived(scene.entries.flatMap(entry => {
+    const mark = entry?.mark, color = mark?.options.color;
+    const map = color && typeof color === 'object' && 'colormap' in color ? color.colormap : null;
+    if (!mark || mark.options.legend === null || !map || typeof map !== 'object' || map.kind !== 'categorical' || !Array.isArray(map.colors)) return [];
+    return [mark.id + ': ' + categoryNames(map).join(', ')];
   }).join('. '));
   const rows = $derived(tables(document));
   const extra = (): Source[] => [...geography.map(layer => layer.data), ...run?.sources ?? []];
@@ -148,7 +156,7 @@
     if (!host.ready || (next === 'globe' && !earth)) return;
     const current = globe ? 'globe' : pitch >= 1 ? 'tilt' : 'flat';
     if (next === current) { fit(); return; }
-    globe = next === 'globe';
+    projectionOverride = next === 'globe';
     host.opened?.view.fly({ pitch: next === 'tilt' ? tilt : 0 });
   }
   $effect(() => {
@@ -156,9 +164,7 @@
     if (opened && simulationActive) return run!.playhead.attach(opened.view);
   });
   $effect(() => {
-    const fields = scene.entries.flatMap(entry => entry ? fieldsIn(entry.mark.options)
-      .flatMap(name => sampledName(name) ?? [])
-      .map(field => ({ ...entry.mark.target, field })) : []);
+    const fields = scene.entries.flatMap(entry => entry ? sampledFields(entry.mark) : []);
     if (run?.channels.length) untrack(() => run.sample(fields));
   });
 
@@ -197,28 +203,43 @@
         void opened.view.fit({ reveal: { data: dataset, table: row.table, id: row.ids[0]! } }).catch(() => {});
     });
   });
+  // The canvas fades in once its case is framed, with the geography it draws over, so land never appears under a drawn
+  // network; a geography still arriving is waited for a moment only.
+  let revealed = $state(false);
+  $effect(() => {
+    if (!host.presented) { revealed = false; return; }
+    if (!geographyPending) { revealed = true; return; }
+    const late = setTimeout(() => { revealed = true; }, 800);
+    return () => clearTimeout(late);
+  });
+  /** Drawn complete and shown: what anything waiting on the network waits for. */
+  const drawn = $derived(host.ready && revealed);
+  const geographyRequested = $derived(active || !!host.opened);
   $effect(() => {
     const files = JSON.parse(geographyFiles) as GeographyLayer[];
     geographyNotice = ''; geographyPending = false;
-    if (!host.opened || host.stopped || !earth || !files.length) return;
+    if (!geographyRequested || host.stopped || !earth || !files.length) return;
     const abort = new AbortController(), loaded: Data[] = [];
     geographyPending = true;
+    const signal = renderSignal(abort.signal);
     void (async () => {
       try {
-        const read = await Promise.all(files.map(async ({ url, fill }, index) => {
-          const response = await fetch(url, { signal: abort.signal });
-          if (!response.ok) throw new Error(response.statusText);
-          const data = await Data.read(response, { name: `geography-${index}`, signal: abort.signal });
+        const read = await Promise.all(files.map(async ({ url, kind }, index) => {
+          const data = await Data.read(url, { name: `geography-${index}`, signal });
           // A file read after the choice changed is freed at once.
           if (abort.signal.aborted) { data.destroy(); throw abort.signal.reason; }
           loaded.push(data);
-          return { data, fill };
+          return { data, kind };
         }));
         // The network view takes them, then the scene drawing them, once shown.
         geography = read;
         geographyNotice = '';
-      } catch {
-        if (!abort.signal.aborted) geographyNotice = 'Geography unavailable. Check its source in Settings.';
+      } catch (error) {
+        if (!abort.signal.aborted) {
+          geographyNotice = 'Geography unavailable. ' + errorMessage(error);
+          geographyPending = false; abort.abort();
+          for (const data of loaded.splice(0)) data.destroy();
+        }
       } finally { if (!abort.signal.aborted) geographyPending = false; }
     })();
     return () => {
@@ -236,9 +257,9 @@
 </script>
 
 <div class="network-view">
-  <span class="sr-only" id={inspectionId}>{inspection}</span>
-  <canvas bind:this={canvas} hidden={!active} aria-busy={active && !fault && (!host.ready || geographyPending)} aria-label="Network view" aria-describedby={inspectionId} data-ready={host.ready} tabindex="0"></canvas>
-  <LoadingBar busy={active && !fault && !empty && (!host.ready || geographyPending)} label="Loading network" />
+  <span class="sr-only" id={inspectionId}>{inspection} {categoryLabels}</span>
+  <canvas bind:this={canvas} hidden={!active} class:revealed aria-busy={active && !fault && (!drawn || geographyPending)} aria-label="Network view" aria-describedby={inspectionId} data-ready={drawn} tabindex="0"></canvas>
+  <LoadingBar busy={active && !fault && !empty && (!drawn || geographyPending)} label="Loading network" />
   {#if active && empty}
     <div class="view-message empty-message">
       <p>This case contains no network elements.</p>
@@ -250,7 +271,9 @@
 <style>
   .network-view, canvas { width: 100%; height: 100%; }
   .network-view { position: relative; container: canvas-view / inline-size; overflow: hidden; background: var(--color-bg); }
-  canvas { display: block; }
+  canvas { display: block; opacity: 0; transition: opacity 240ms ease-out; }
+  canvas.revealed { opacity: 1; }
+  :global(:root[data-motion="reduce"]) canvas { transition: none; }
   canvas:focus-visible { outline-offset: calc(-1 * var(--focus-width)); }
   .empty-message { pointer-events: none; }
   .empty-message span { font: var(--type-compact); }

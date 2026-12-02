@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
-import ieee39 from '../../../../library/IEEE39.case.json';
-import wecc240 from '../../../../library/WECC240.case.json';
+import ieee39 from '../../../../library/IEEE39/IEEE39.case.json';
+import wecc240 from '../../../../library/WECC240/WECC240.case.json';
 import { CaseDocument, elementCatalog, parseCase } from '@gridkit/library';
 import { channelsOf, quantitiesOf } from './channels.js';
 import type { Channel } from '@gridkit/library/gridkit';

@@ -1,143 +1,205 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { onDestroy, tick, untrack } from 'svelte';
+  import type { Library, LibraryCase, LibraryFile, Reading } from '@gridkit/library';
   import { watchNotice } from '../ui/toasts.svelte.js';
-  import { errorMessage } from '../ui/errors.js';
-  import { preload } from '../ui/latkit.js';
   import type { Connection } from '../services/connection.svelte.js';
   import Dialog from '../ui/Dialog.svelte';
   import Icon from '../ui/Icon.svelte';
   import SearchField from '../ui/SearchField.svelte';
-  import type { Library, LibraryEntry } from '@gridkit/library';
+  import { casesOf } from './cases.svelte.js';
+  import { favoritesIn, grouped, matches, preferred, sizeOf, wordsOf } from './choices.js';
 
-  let { library, onopen, onclose }: {
+  interface Choice { readonly state: LibraryFile | null; readonly solver: LibraryFile | null }
+  type Selection = { state: LibraryFile | null | 'study'; solver: LibraryFile | null };
+  let { library, label, oncase, onsolver, onclose }: {
     library: Connection<Library>;
-    /** Opens a case as the UI opens any file; the dialog closes first. */
-    onopen: (file: File) => void;
+    /** What the library is called: the service's, or a folder's name. */
+    label: string;
+    /**
+     * Opens `entry` from `choice.state` under the study `choice.solver` holds, read as `choice` says; answers whether it opened,
+     * which closes the library.
+     */
+    oncase: (library: Library, entry: LibraryCase, choice: Choice & Reading) => Promise<boolean>;
+    /** Opens what the solver file `solver` names. */
+    onsolver: (library: Library, solver: LibraryFile, reading: Reading) => Promise<boolean>;
     onclose: () => void;
   } = $props();
-  const favoriteDescription = $props.id();
+  const id = $props.id();
+  // Closed while a case downloads, the library opens nothing later.
   const request = new AbortController();
   onDestroy(() => request.abort());
-  let folder = $state('');
+  const cases = $derived(library.value && casesOf(library.value));
   let query = $state('');
-  let favorites = $state.raw<readonly string[]>([]);
-  let favoritesError = $state('');
-  let search = $state<SearchField>();
-  let listed = $state.raw<readonly LibraryEntry[] | null>(null);
-  let listError = $state('');
-  let listAttempt = $state(0), listPending = $state(false);
-  let opening = $state('');
-  let failed = $state('');
-  watchNotice(() => failed || favoritesError);
-  watchNotice(() => library.status === 'unreachable' ? library.error : listError, () => ({ action: { label: 'Try again', run: () => { if (library.status === 'unreachable') void library.connect(); else if (!listPending) listAttempt++; } } }));
-  const crumbs = $derived(folder.split('/').filter(Boolean));
-  const favoritePaths = $derived(new Set(favorites));
-  const term = $derived(query.trim().toLocaleLowerCase());
-  const matches = $derived(listed?.filter(entry => entry.title.toLocaleLowerCase().includes(term)) ?? []);
+  const words = $derived(wordsOf(query));
+  const shown = $derived(cases ? cases.cases.filter(entry => matches(entry, words)) : []);
+  const favorites = $derived(cases && !words.length ? favoritesIn(cases.cases, cases.favorites) : []);
+  const pinned = $derived(new Map(favorites.map(item => [item.entry.path, item.solver])));
+  const groups = $derived(grouped(shown.filter(entry => !pinned.has(entry.path))));
+  let entry = $state.raw<LibraryCase | null>(null);
+  let study = $state.raw<LibraryFile | null>(null);
+  let detail = $state(false);
+  let search: SearchField;
+  let optionsPage: HTMLDivElement;
+  /** The row opening, and how much of its case has arrived. */
+  let opening = $state(''), received = $state(0), total = $state(0);
 
-  // Favorite markers load independently; metadata never holds up browsing.
+  watchNotice(() => library.status === 'unreachable' ? library.error : cases?.error ?? '', () => ({ action: { label: 'Try again', run: retry } }));
+  watchNotice(() => cases?.favoritesError ?? '');
+  // Read again each time it is shown; what was read before shows meanwhile. Only the library showing reads it again.
   $effect(() => {
-    const current = library.value;
-    favorites = []; favoritesError = '';
+    const current = cases;
     if (!current) return;
-    const loading = new AbortController();
-    current.favorites(loading.signal).then(paths => {
-      if (loading.signal.aborted) return;
-      favorites = paths;
-    }, cause => {
-      if (loading.signal.aborted) return;
-      favoritesError = errorMessage(cause, 'Favorites could not be loaded.');
-    });
-    return () => loading.abort();
+    untrack(() => current.refresh());
+    return () => current.stop();
   });
+  function retry() { if (library.status === 'unreachable') void library.connect(); else cases?.refresh(); }
 
-  // Each folder is listed afresh as it is shown; one unchanged since is answered from the browser's cache.
-  $effect(() => {
-    const current = library.value, at = folder, attempt = listAttempt;
-    if (!current) return;
-    const loading = new AbortController();
-    if (!attempt) { listed = null; listError = ''; }
-    listPending = true;
-    current.list(at, loading.signal).then(entries => {
-      if (loading.signal.aborted) return;
-      listed = entries; listError = ''; listPending = false;
-      if (attempt) search?.focus();
-    }, cause => {
-      if (loading.signal.aborted) return;
-      listPending = false; listError = errorMessage(cause, 'Could not list the library.');
-    });
-    return () => loading.abort();
-  });
+  const rowId = (path: string) => `${id}-${encodeURIComponent(path)}`;
+  const qualifier = (file: LibraryFile, entry: LibraryCase, fallback: string) => file.stem === entry.stem ? fallback : file.stem.slice(entry.stem.length + 1);
 
-  function show(next: string) { folder = next; listAttempt = 0; query = ''; failed = ''; search?.focus(); }
-  async function choose(entry: Pick<LibraryEntry, 'path' | 'folder'>) {
-    if (opening) return;
-    if (entry.folder) { show(entry.path); return; }
-    opening = entry.path; failed = '';
-    // The network shows next: its GPU loads while the case downloads.
-    preload();
-    try {
-      const file = await library.value!.open(entry, request.signal);
-      if (request.signal.aborted) return;
-      onclose();
-      onopen(file);
-    } catch (cause) {
-      if (!request.signal.aborted) failed = errorMessage(cause, 'Could not open the case.');
-    } finally { opening = ''; }
+  function initial(entry: LibraryCase): Selection {
+    const solver = pinned.get(entry.path);
+    return solver ? { state: 'study', solver } : preferred(entry, words);
+  }
+  function browseCase(next: LibraryCase) {
+    if (!next.states.length && !next.solvers.length) { void openEntry(next); return; }
+    entry = next;
+    study = initial(next).solver;
+    optionsPage.scrollTop = 0;
+    detail = true;
+  }
+  async function back() {
+    detail = false;
+    await tick();
+    const row = entry && document.getElementById(rowId(entry.path));
+    if (row) row.focus({ preventScroll: true });
+    else search.focus();
+  }
+  /** Opens through `open`, showing how much of a case of `size` bytes has arrived, and returns focus where it was if it fails. */
+  async function opened(key: string, size: number, open: (library: Library, reading: Reading) => Promise<boolean>) {
+    if (opening || !library.value) return;
+    const trigger = document.activeElement;
+    opening = key; received = 0; total = size;
+    try { await open(library.value, { signal: request.signal, progress: bytes => { received = bytes; } }); }
+    finally {
+      opening = '';
+      await tick();
+      if (trigger instanceof HTMLElement && trigger.isConnected &&
+        (document.activeElement === document.body || document.activeElement instanceof HTMLDialogElement)) trigger.focus({ preventScroll: true });
+    }
+  }
+  function openEntry(entry: LibraryCase, { state, solver } = initial(entry)) {
+    return opened(entry.path, entry.size, (source, reading) =>
+      state === 'study' && solver ? onsolver(source, solver, reading)
+        : oncase(source, entry, { state: state === 'study' ? null : state, solver, ...reading }));
   }
 </script>
 
-<Dialog label="Library" closeLabel="Close library" compact busy={!!opening} {onclose}>
+{#snippet caseRow(item: LibraryCase)}
+  <li>
+    <button type="button" class="c-action library__entry" id={rowId(item.path)} title={item.path}
+      aria-busy={opening === item.path} disabled={!!opening} onclick={() => browseCase(item)}>
+      <Icon name="network" /><span class="library__title">{item.stem}</span>
+      {#if item.states.length || item.solvers.length}<span class="library__next"><Icon name="next" /></span>{/if}
+    </button>
+    {#if opening === item.path && !detail}{@render progress()}{/if}
+  </li>
+{/snippet}
+
+{#snippet progress()}
+  <span class="library__progress" role="status">Opening… {sizeOf(received)} of {sizeOf(total)}</span>
+{/snippet}
+
+{#snippet stateRow(item: LibraryCase, state: Selection['state'], name: string)}
+  <button type="button" class="c-action library__entry" disabled={!!opening}
+    onclick={() => void openEntry(item, { state, solver: study })}>
+    <Icon name="reference" /><span>{name}</span>
+  </button>
+{/snippet}
+
+<Dialog label={detail && entry ? entry.stem : label} closeLabel="Close library" compact busy={!!opening}
+  back={detail ? { label: 'Back to library', run: back } : undefined} {onclose}>
   <div class="library">
-    <span id={favoriteDescription} hidden>Favorite</span>
-      <SearchField label="Find a case" bind:this={search} bind:value={query} disabled={!!opening}
-        onkeydown={event => { if (event.key === 'Enter' && matches[0]) { event.preventDefault(); void choose(matches[0]); } }} />
-      {#if folder}
-        <nav class="library__trail" aria-label="Folder">
-          <button type="button" disabled={!!opening} onclick={() => show('')}>Library</button>
-          {#each crumbs as crumb, index (index)}
-            <span aria-hidden="true">/</span>
-            <button type="button" disabled={!!opening} aria-current={index === crumbs.length - 1 ? 'location' : undefined}
-              onclick={() => show(`${crumbs.slice(0, index + 1).join('/')}/`)}>{crumb}</button>
-          {/each}
-        </nav>
-      {/if}
-      <div class="library__content c-scroll-region">
-        {#if !listed}
-          <p class="library__state" role="status">{listPending ? 'Loading…' : ''}</p>
-        {:else}
-          <ul aria-label="Cases">
-            {#each matches as entry (entry.path)}
-              {@const favorite = !entry.folder && favoritePaths.has(entry.path)}
-              <li>
-                <button type="button" class={['c-action library__entry', { favorite }]} aria-describedby={favorite ? favoriteDescription : undefined}
-                  aria-busy={opening === entry.path} disabled={!!opening} title={entry.path} onclick={() => void choose(entry)}>
-                  <Icon name={entry.folder ? 'folder' : favorite ? 'star' : 'file'} />
-                  <span class="library__title">{entry.title}</span>
-                  <span class="library__opening" class:idle={opening !== entry.path} role="status">{opening === entry.path ? 'Opening…' : ''}</span>
-                </button>
-              </li>
-            {:else}
-              <li class="library__state">{query.trim() ? 'No matching cases.' : 'No cases here.'}</li>
-            {/each}
-          </ul>
-        {/if}
+    <div class="library__pages" class:detail>
+      <div class="library__page" inert={detail} aria-hidden={detail}>
+        <SearchField bind:this={search} label="Find a case, state or study" placeholder="Find cases" bind:value={query} disabled={!!opening}
+          onkeydown={event => {
+            const first = favorites[0]?.entry ?? shown[0];
+            if (event.key === 'Enter' && first) { event.preventDefault(); void openEntry(first); }
+          }} />
+        <span class="sr-only" role="status">{#if cases && !cases.reading}{shown.length} {shown.length === 1 ? 'case' : 'cases'}{/if}</span>
+        <div class="library__content c-scroll-region">
+          {#if !cases || !cases.cases.length && cases.reading}
+            <p class="library__state" role="status">{library.status === 'unreachable' ? '' : 'Loading…'}</p>
+          {:else if !shown.length}
+            <p class="library__state">{words.length ? 'No matching cases.' : 'No cases here.'}</p>
+          {:else}
+            <ul class="library__groups" aria-label="Cases">
+              {#if favorites.length}
+                <li class="library__group">
+                  <h3 class="library__folder">Favorites</h3>
+                  <ul aria-label="Favorites">
+                    {#each favorites as favorite (favorite.entry.path)}{@render caseRow(favorite.entry)}{/each}
+                  </ul>
+                </li>
+              {/if}
+              {#each groups as group (group.folder)}
+                {@const folder = group.folder.replace(/\/$/, '') || (favorites.length ? 'Other cases' : label)}
+                <li class="library__group">
+                  {#if group.folder || favorites.length}<h3 class="library__folder">{folder}</h3>{/if}
+                  <ul aria-label={folder}>
+                    {#each group.cases as entry (entry.path)}{@render caseRow(entry)}{/each}
+                  </ul>
+                </li>
+              {/each}
+            </ul>
+          {/if}
+        </div>
       </div>
+      <div class="library__page" inert={!detail} aria-hidden={!detail}>
+        <div class="library__content c-scroll-region" bind:this={optionsPage}>
+          {#if entry}
+            {#if entry.solvers.length}
+              <fieldset class="c-options" disabled={!!opening}>
+                <legend>Study</legend>
+                <label class="c-action"><input type="radio" name={id + '-study'} checked={!study} onchange={() => { study = null; }} />Default</label>
+                {#each entry.solvers as file (file.path)}
+                  <label class="c-action"><input type="radio" name={id + '-study'} checked={study?.path === file.path}
+                    onchange={() => { study = file; }} /><span>{qualifier(file, entry, 'Saved study')}</span></label>
+                {/each}
+              </fieldset>
+            {/if}
+            <section aria-labelledby={id + '-states'} class:c-choice-group={entry.solvers.length > 0}>
+              <h3 class="c-choice-label" id={id + '-states'}>Open with state</h3>
+              {#if study}{@render stateRow(entry, 'study', 'From study')}{/if}
+              {#each entry.states as file (file.path)}{@render stateRow(entry, file, qualifier(file, entry, 'Saved state'))}{/each}
+              {@render stateRow(entry, null, 'Flat start')}
+            </section>
+            {#if opening}{@render progress()}{/if}
+          {/if}
+        </div>
+      </div>
+    </div>
   </div>
 </Dialog>
 
 <style>
-  .library { display: flex; flex-direction: column; block-size: 28rem; min-block-size: 0; gap: var(--spacing-sm); padding: var(--spacing-md); }
-  .library__content { flex: 1; }
-  .library__trail { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; color: var(--color-text-3); font: var(--type-caption); }
-  .library__trail button { min-height: var(--control-height); padding: 0 6px; color: var(--color-text-2); font: inherit; }
-  .library__trail button[aria-current] { color: var(--color-text-1); }
+  .library { block-size: 32rem; min-block-size: 0; overflow: clip; }
+  .library__pages { display: flex; block-size: 100%; transition: transform 180ms cubic-bezier(.2,.7,.2,1); }
+  .library__pages.detail { transform: translateX(-100%); }
+  .library__page { flex: 0 0 100%; min-width: 0; box-sizing: border-box; display: flex; flex-direction: column; gap: var(--spacing-sm); padding: var(--spacing-md); }
+  .library__content { flex: 1; min-block-size: 0; }
   ul { margin: 0; padding: 0; list-style: none; }
-  .library__entry { padding-inline: var(--spacing-sm); }
+  .library__group + .library__group { margin-block-start: var(--spacing-sm); }
+  .library__folder { margin: 0; padding: var(--spacing-xs) var(--spacing-sm); color: var(--color-text-3); font: var(--type-caption); overflow-wrap: anywhere; }
+  .library__entry { flex: 1; min-block-size: var(--control-height); padding-inline: var(--spacing-sm); }
   .library__entry :global(svg) { color: var(--color-text-3); }
-  .library__entry.favorite :global(svg) { color: var(--color-text-1); fill: currentColor; }
   .library__title { min-width: 0; overflow: hidden; color: var(--color-text-1); text-overflow: ellipsis; white-space: nowrap; }
-  .library__opening { flex: none; inline-size: 8ch; white-space: nowrap; margin-left: auto; color: var(--color-text-3); font: var(--type-caption); }
+  .library__next { display: flex; margin-inline-start: auto; }
+  .library__page fieldset { padding-inline: 0; }
+  .library__page .c-action { overflow-wrap: anywhere; }
+  .library__progress { margin-inline-start: var(--spacing-lg); color: var(--color-text-3); font: var(--type-caption); font-variant-numeric: tabular-nums; }
   .library__state { margin: var(--spacing-sm); color: var(--color-text-2); font: var(--type-compact); overflow-wrap: anywhere; }
-  .library__opening.idle { visibility: hidden; }
+  :global(:root[data-motion="reduce"]) .library__pages { transition: none; }
+  @media (prefers-reduced-motion: reduce) { .library__pages { transition: none; } }
 </style>

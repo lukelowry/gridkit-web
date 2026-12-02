@@ -1,10 +1,11 @@
-import { field, when, type Expr, type ExprInput, type LatkitError, type Mark, type Scene } from 'latkit';
+import { field, when, type Camera, type Expr, type ExprInput, type LatkitError, type Mark, type Reach, type Scene } from 'latkit';
 import { record, type CaseDocument, type SavedViews } from '@gridkit/library';
-import { drawingOf, networkSpace, earthSpace, fittedSizes, resolveNetwork, networkTheme, oceanOf, type Palette } from '../mappings/defaults.js';
+import { earthSpace, fittedSizes, resolveNetwork, networkTheme, oceanOf, type Palette } from '../mappings/defaults.js';
 import { representation, type Diagnostic, type MarkDefinition } from '../domain/views.js';
 import type { PreferencesState } from '../preferences/state.svelte.js';
+import type { GeographyLayer } from '../preferences/definitions.js';
 import { legible, rgbOf } from '../ui/color.js';
-import { controlsOf } from '../ui/latkit.js';
+import { controlsOf, resolveControls } from '../ui/latkit.js';
 import { dataset, tableOf } from './data.js';
 import { branchStateDataset, branchStateTable } from '../simulation/branches.js';
 import { simulationFields, simulationOption, type SampledField } from '../simulation/sampled.js';
@@ -19,6 +20,7 @@ export const themeOf = (scene: Scene) => typeof scene.theme === 'object' ? scene
 export interface SceneMark { readonly mark: MarkDefinition; readonly path: string }
 export interface NetworkScene {
   readonly scene: Scene;
+  readonly camera?: Partial<Camera>;
   /** One per scene mark, in order. */
   readonly entries: readonly (SceneMark | null)[];
   readonly diagnostics: readonly Diagnostic[];
@@ -28,33 +30,36 @@ export interface NetworkScene {
 const markOf = (kind: 'vertices' | 'edges', table: string, options: Record<string, unknown>): Mark => kind === 'vertices'
   ? { vertices: [dataset, table], ...options } : { edges: [dataset, table], ...options };
 
+const noOutputs: ReadonlySet<string> = new Set();
+
 /** The network scene: mappings over catalog structure, with geography, simulation and accessible contrast. */
-export function networkScene({ document, preferences, palette, mappings, geographic, globe = false, simulation = false, sampled = [], measure, band, geography = [] }: {
+export function networkScene({ document, preferences, palette, mappings, geographic, globe, simulation = false, sampled = [], measure, band, geography = [] }: {
   document: CaseDocument; preferences: PreferencesState; palette?: Palette; mappings: SavedViews; geographic: boolean;
-  globe?: boolean; simulation?: boolean; sampled?: readonly SampledField[]; measure?: Measure | undefined; band?: number | null | undefined;
-  /** The geography's tables, `[data, table]`, which draw under the case: filled as its land over the ocean, or as lines. */
-  geography?: readonly { readonly table: readonly [data: string, table: string]; readonly fill: boolean }[];
+  globe?: boolean | undefined; simulation?: boolean; sampled?: readonly SampledField[]; measure?: Measure | undefined; band?: number | null | undefined;
+  /** The geography's tables, `[data, table]`, which draw under the case: its land and water filled over the ocean, or lines. */
+  geography?: readonly { readonly table: readonly [data: string, table: string]; readonly kind: GeographyLayer['kind'] }[];
 }): NetworkScene {
   const v = preferences.value, high = preferences.contrast === 'high';
   const theme = networkTheme(v, palette, preferences.theme);
   if (high) { theme.vertex = { ...theme.vertex, radius: 7 }; theme.edge = { ...theme.edge, width: 2.5 }; }
-  const drawing = drawingOf(document, earthSpace(networkSpace(geographic, preferences.mappings, mappings)) ? 'geographic' : 'network');
-  const resolved = resolveNetwork({ source: { targets: document.targets, geographic, drawing, simulation, measure, band, fields: simulationFields(document) },
-    preferences: v, theme, userDefaults: preferences.mappings, caseOverrides: mappings });
+  const resolved = resolveNetwork({ source: { document, geographic, simulation, measure, band, fields: simulationFields(document) },
+    preferences: v, theme, layers: { ...preferences.networkLayers, case: mappings.network } });
+  const { drawing } = resolved;
   // Where a map fills its land, the earth's ground is the ocean, and the land takes the ground's color. Everything the case draws
   // reads on each, and on the view's background.
-  const land = resolved.theme.earth?.ground, ocean = geography.some(layer => layer.fill) ? oceanOf(v, palette) : undefined;
+  const land = resolved.theme.earth?.ground, ocean = geography.some(layer => layer.kind !== 'lines') ? oceanOf(v, palette) : undefined;
   const grounds = [resolved.theme.background, land, ocean].filter(color => typeof color === 'string');
-  const floor = high ? 7 : 4.5;
+  const floor = Math.max(high ? 7 : 4.5, resolved.theme.contrast ?? 0);
   const present = new Set(['Bus', 'Signal', ...document.targets.map(tableOf)]);
   const diagnostics: Diagnostic[] = [...resolved.diagnostics];
   // Marks draw in one order however the network is seen: from the ground up, its geography and poles, then each mapping in
   // its order, which by default has buses over the branches that meet them. Where depth varies, the nearest opaque row shows
   // whatever the order, so only translucent rows, such as those a selection dims, go by it, as they do seen flat.
   const marks: Mark[] = [], entries: (SceneMark | null)[] = [];
-  // A map's land comes first, so it fills under the map's lines, in the theme's area color.
-  for (const { table: [data, table], fill } of geography) {
-    marks.push(fill ? { areas: [data, table], pick: false } : { lines: [data, table], width: 1, pick: false });
+  // A map's land comes first, in the theme's area color, then its lakes in the ocean's, so both fill under the map's lines.
+  for (const { table: [data, table], kind } of geography) {
+    marks.push(kind === 'lines' ? { lines: [data, table], width: 1, pick: false }
+      : { areas: [data, table], pick: false, ...kind === 'water' && ocean && { color: ocean } });
     entries.push(null);
   }
   if (v.networkPoles) {
@@ -68,14 +73,16 @@ export function networkScene({ document, preferences, palette, mappings, geograp
     if (!present.has(table)) continue; // A declared class may have no rows yet.
     const fallback: Record<string, ExprInput> = { elevation: 0, color: resolved.theme.missing ?? '#808080',
       radius: resolved.theme.vertex?.radius ?? 4, width: 1, visible: false, label: '' };
-    const available = simulation && new Set(sampled.filter(field => field.collection === mark.target.collection &&
-      (!mark.target.class || field.class === mark.target.class)).map(field => field.field));
+    const available = simulation ? new Set(sampled.filter(field => field.collection === mark.target.collection &&
+      (!mark.target.class || field.class === mark.target.class)).map(field => field.field)) : noOutputs;
     const options: Record<string, unknown> = Object.fromEntries(Object.entries(mark.options).map(([property, value]) =>
-      [property, simulationOption(value, available, mark.target, fallback[property] ?? 0)]));
+      [property, simulationOption(value, available, mark.target, fallback[property] ?? 0, property)]));
     const only = (rows: Expr) => (options.visible === undefined ? rows : rows.and(options.visible as ExprInput)).toJSON();
     // Bus classes share one table; a class's mark shows only its rows.
     if (table === 'Bus' && mark.target.class) options.visible = only(field('class').is(mark.target.class));
-    const base = { name: mark.id, ...options, ...structure, pick: true, select: true };
+    const palette = record(record(mark.options.color)?.colormap);
+    const categoryLegend = palette?.kind === 'categorical' && options.legend === undefined ? { legend: { title: mark.target.class ?? mark.target.collection } } : {};
+    const base = { name: mark.id, ...categoryLegend, ...options, ...structure, pick: true, select: true };
     // While results play, a branch out of service draws dashed and muted in the same mark, so its hover and selection stay.
     // In service it keeps no color of its own, so it blends its ends' colors as it does without results.
     if (simulation && table === 'Branch' && mark.kind === 'edges') {
@@ -88,17 +95,23 @@ export function networkScene({ document, preferences, palette, mappings, geograp
     entries.push({ mark, path });
   }
   const missing = legible([String(resolved.theme.missing)], grounds, floor)[0]!;
+  const controls = controlsOf(v, preferences.motion), custom = resolved.controls;
+  // A map goes as far as the earth does: out to the whole world, and anywhere on it. A drawing has no edge, so it keeps a wide
+  // margin about the case, where it cannot be lost. A view's own reach replaces either.
+  const reach: Reach = earthSpace(resolved.space) ? 'space' : { zoomOut: 4, pan: 4 };
+  const earth = typeof resolved.space === 'object' && 'earth' in resolved.space ? resolved.space.earth : {};
   const scene: Scene = {
-    space: earthSpace(resolved.space) ? { earth: { projection: globe ? 'globe' : 'mercator', grid: v.networkGrid ? 'lines' : 'off', atmosphere: v.networkAtmosphere } }
-      : { plane: { grid: v.networkGrid ? { lines: { step: 10 } } : 'off' } },
+    space: earthSpace(resolved.space) ? { earth: { grid: v.networkGrid ? 'lines' : 'off', atmosphere: v.networkAtmosphere, ...earth, projection: globe === undefined ? earth.projection ?? (v.defaultProjection === 'globe' ? 'globe' : 'mercator') : globe ? 'globe' : 'mercator' } }
+      : { plane: { grid: v.networkGrid ? { lines: { step: 10 } } : 'off', ...typeof resolved.space === 'object' && 'plane' in resolved.space && resolved.space.plane } },
     marks, theme: { ...resolved.theme, ...ocean && { earth: { ...resolved.theme.earth, ground: ocean }, area: { ...resolved.theme.area, ...land && { color: land } } },
       missing, contrast: floor },
     // A network lays out only the buses its case does not place.
-    layout: drawing.placed ? 'none' : 'stress',
-    controls: controlsOf(v, preferences.motion),
-    ease: simulation || preferences.motion === 'reduce' ? 0 : v.animationMs / 1000,
+    layout: resolved.layout ?? (drawing.placed ? 'none' : 'stress'),
+    ...resolved.title !== undefined && { title: resolved.title },
+    controls: resolveControls({ ...controls, reach }, custom, preferences.motion === 'reduce'),
+    ease: simulation || preferences.motion === 'reduce' ? 0 : resolved.ease ?? v.animationMs / 1000,
   };
-  return { scene, entries, diagnostics };
+  return { scene, entries, diagnostics, ...resolved.camera && { camera: resolved.camera } };
 }
 
 const drawn = new WeakMap<NetworkScene, ReadonlySet<string>>();
@@ -106,33 +119,23 @@ const drawn = new WeakMap<NetworkScene, ReadonlySet<string>>();
 export function tablesOf(input: NetworkScene): ReadonlySet<string> {
   let tables = drawn.get(input);
   if (!tables) drawn.set(input, tables = new Set(input.scene.marks?.flatMap(mark => {
-    const [data, table] = ('vertices' in mark ? mark.vertices : 'edges' in mark ? mark.edges : 'lines' in mark ? mark.lines : mark.areas) as [string, string];
+    const input = 'vertices' in mark ? mark.vertices : 'edges' in mark ? mark.edges : 'lines' in mark ? mark.lines : mark.areas;
+    if (typeof input === 'string') return [];
+    const [data, table] = 'toJSON' in input ? input.toJSON() : input;
     return data === dataset ? [table] : [];
   })));
   return tables;
 }
 
-/** The mark a latkit path names, such as `marks[2].color` or `marks[2].label.text`, and its option; none for the whole mark. */
-function pathOf(path: string | undefined): { index: number; option: string | undefined } | null {
-  const match = /^(?:scene\.)?marks\[(\d+)\](?:\.(\w+))?/.exec(path ?? '');
-  return match ? { index: Number(match[1]), option: match[2] } : null;
-}
-
-/** The mapping a latkit path names, and the mark it belongs to. */
-function mapped(input: NetworkScene, path: string | undefined) {
-  const at = pathOf(path), entry = at?.option === undefined ? null : input.entries[at.index];
-  return entry && Object.hasOwn(entry.mark.options, at!.option!) ? { index: at!.index, option: at!.option!, entry } : null;
-}
-
-const reason = (message: string) => message.replace(/^[\w.[\]]+: /, '');
-
-/**
- * Why latkit draws mappings of `input` as if unset: options it cannot read or use, and data they do not fit, such as a missing
- * field or one of another kind, named by the mapping where one is behind it. latkit draws them again once it can.
- */
+/** Keep native steps intact, including names that contain a dot or look like an index. */
 export function failuresOf(input: NetworkScene, failures: readonly LatkitError[]): Diagnostic[] {
-  return failures.map(failure => {
-    const at = mapped(input, failure.path);
-    return { path: at ? `${at.entry.path}.options.${at.option}` : failure.path ?? 'network', code: 'invalid', message: reason(failure.message) };
+  return failures.map(({ steps, path, code, reason }) => {
+    const [root, index, option, ...children] = steps ?? [];
+    const entry = root === 'marks' && typeof index === 'number' && input.entries[index];
+    if (entry && typeof option === 'string' && Object.hasOwn(entry.mark.options, option)) {
+      const suffix = children.map(step => typeof step === 'number' ? '[' + step + ']' : '[' + JSON.stringify(step) + ']').join('');
+      path = entry.path + '.options.' + option + suffix;
+    }
+    return { path: path ?? 'network', code, message: reason, ...steps && { steps } };
   });
 }

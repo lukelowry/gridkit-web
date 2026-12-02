@@ -5,6 +5,14 @@
  */
 import type { ListingEntry } from '@gridkit/library/http';
 
+interface LibraryObject {
+  readonly httpEtag: string;
+  readonly uploaded: Date;
+  readonly size: number;
+  readonly httpMetadata?: { readonly contentType?: string };
+  readonly body?: ReadableStream;
+}
+
 /** What this Worker uses of its R2 binding. */
 export interface Bucket {
   list(options: { prefix: string; delimiter: string; cursor?: string }): Promise<{
@@ -14,12 +22,7 @@ export interface Bucket {
     readonly cursor?: string;
   }>;
   /** A file, without its body where `onlyIf`'s preconditions fail; null where there is none. */
-  get(key: string, options: { onlyIf: Headers }): Promise<{
-    readonly httpEtag: string;
-    readonly size: number;
-    readonly httpMetadata?: { readonly contentType?: string };
-    readonly body?: ReadableStream;
-  } | null>;
+  get(key: string, options: { onlyIf: Headers }): Promise<LibraryObject | null>;
 }
 export interface Env { readonly LIBRARY: Bucket }
 
@@ -38,14 +41,39 @@ export default {
       const entries = await listing(env.LIBRARY, key);
       return key && !entries.length ? failure('missing', 'The library has no such folder.', 404) : Response.json(entries, { headers });
     }
-    const file = await env.LIBRARY.get(key, { onlyIf: request.headers });
+    // R2 skips the transfer where an entity tag fails. The dates are compared below, in the whole seconds an HTTP date holds,
+    // which R2 would compare against its millisecond upload times.
+    const onlyIf = new Headers();
+    for (const header of ['If-Match', 'If-None-Match']) {
+      const value = request.headers.get(header);
+      if (value !== null) onlyIf.set(header, value);
+    }
+    const file = await env.LIBRARY.get(key, { onlyIf });
     if (!file) return failure('missing', 'The library has no such file.', 404);
-    const answer = { ...headers, ETag: file.httpEtag,
+    const answer = { ...headers, ETag: file.httpEtag, 'Last-Modified': file.uploaded.toUTCString(),
       'Content-Type': file.httpMetadata?.contentType ?? (key.endsWith('.json') ? 'application/json' : 'application/octet-stream') };
-    if (!file.body) return new Response(null, { status: 304, headers: answer });
+    const status = readStatus(request.headers, file);
+    if (status !== 200 || request.method === 'HEAD') await file.body?.cancel();
+    if (status !== 200) return new Response(null, { status, headers: answer });
     return new Response(request.method === 'HEAD' ? null : file.body, { headers: { ...answer, 'Content-Length': String(file.size) } });
   },
 };
+
+/** R2 omitted the body if an ETag failed. Evaluate all applicable preconditions in HTTP order. */
+function readStatus(headers: Headers, file: LibraryObject): 200 | 304 | 412 {
+  const match = headers.get('If-Match'), modified = Math.floor(file.uploaded.getTime() / 1000);
+  if (match !== null) {
+    if (!file.body && match.trim() !== '*') {
+      // Strong comparison; a quoted tag can itself contain a comma.
+      const tags = match.match(/(?:W\/)?"[^"]*"/g);
+      if (!tags?.includes(file.httpEtag)) return 412;
+    }
+  } else if (modified > Date.parse(headers.get('If-Unmodified-Since') ?? '') / 1000) return 412;
+
+  if (!file.body) return 304;
+  if (!headers.has('If-None-Match') && modified <= Date.parse(headers.get('If-Modified-Since') ?? '') / 1000) return 304;
+  return 200;
+}
 
 /** A folder's files and folders, as Caddy's file_server lists one: folders end in a slash, and hidden names are left out. */
 async function listing(bucket: Bucket, prefix: string) {

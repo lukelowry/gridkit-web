@@ -1,0 +1,137 @@
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import fixture from '../../library/test/small.case.json' with { type: 'json' };
+import { completedRun } from './fixtures/completed-run.js';
+import { outputLabel } from '../src/simulation/channels.js';
+import type { MonitorOptions } from '../src/simulation/plot.js';
+
+async function openResults(page: Page, edge = false, plot: Partial<MonitorOptions> = {}) {
+  await page.addInitScript(plot => {
+    localStorage.setItem('gridkit.preferences', JSON.stringify({ theme: 'light', resultsDock: 'right' }));
+    localStorage.setItem('gridkit.renderer', JSON.stringify({ geography: 'none', mappings: { plot } }));
+  }, plot);
+  await completedRun(page);
+  await page.goto('/');
+  const value = structuredClone(fixture);
+  if (edge) Object.assign(value.devices[0]!, { mon: ['p1'] });
+  await page.getByLabel('Open case files', { exact: true }).setInputFiles({ name: 'monitor.case.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(value)) });
+  await page.getByRole('button', { name: 'Solver', exact: true }).click();
+  await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
+  const panel = page.getByRole('region', { name: 'Simulation', exact: true });
+  await expect(panel.locator('canvas')).toHaveAttribute('aria-busy', 'false');
+  if (edge) await panel.getByRole('combobox', { name: 'Plot quantity' }).selectOption({ label: outputLabel('p1') });
+  await page.getByRole('button', { name: 'Network', exact: true }).click();
+  await expect(page.getByLabel('Network view', { exact: true })).toHaveAttribute('data-ready', 'true');
+  return panel;
+}
+
+// Inspect the drawn pixels in the browser, returning one point instead of transferring them all. latkit copies each frame
+// into the canvas's 2D context.
+async function drawnPoint(canvas: Locator, kind: 'blue' | 'red' | 'south' | 'edge', limit?: number) {
+  const bounds = (await canvas.boundingBox())!;
+  const result = await canvas.evaluate((canvas: HTMLCanvasElement, { kind, limit }) => {
+    const { width, height } = canvas, data = canvas.getContext('2d')!.getImageData(0, 0, width, height).data;
+    const right = limit === undefined ? width : limit * width / canvas.clientWidth;
+    let point: [number, number] | null = null, score = Infinity;
+    const colored: [number, number][] = [];
+    for (let y = 16; y < height - 30; y++) for (let x = 0; x < width; x++) {
+      const i = (y * width + x) * 4, r = data[i]!, g = data[i + 1]!, b = data[i + 2]!;
+      const matches = kind === 'edge' ? data[i + 3]! > 127 && Math.max(r, g, b) < 165
+        : kind === 'blue' ? b > r + 40 && g > r + 20 : r > g + 35 && r > b + 20;
+      if (!matches || x < 10 || x > right - 20) continue;
+      if (kind === 'south' || kind === 'edge') { colored.push([x, y]); continue; }
+      if (x < 35 || y < 30) continue;
+      const next = Math.abs(y - height * .4) + Math.abs(x - width * .3);
+      if (next < score) { point = [x, y]; score = next; }
+    }
+    if (kind === 'south' || kind === 'edge') {
+      // Two vertices joined by one straight branch; the southern vertex is Bus 2.
+      const bottom = colored.at(-1)?.[1] ?? 0;
+      const middle = Math.round(((colored[0]?.[1] ?? 0) + bottom) / 2);
+      const points = colored.filter(p => kind === 'edge' ? Math.abs(p[1] - middle) < 2 : p[1] > bottom - 8);
+      if (points.length) point = [points.reduce((sum, p) => sum + p[0], 0) / points.length, points.reduce((sum, p) => sum + p[1], 0) / points.length];
+    }
+    return { point, width, height };
+  }, { kind, limit: limit === undefined ? undefined : limit - bounds.x });
+  expect(result.point, 'the renderer draws the requested trace or element').not.toBeNull();
+  return [bounds.x + result.point![0] * bounds.width / result.width, bounds.y + result.point![1] * bounds.height / result.height] as const;
+}
+
+for (const edge of [false, true]) test('monitor and network mirror hover and clicks for ' + (edge ? 'edges' : 'vertices'), async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const panel = await openResults(page, edge), plot = panel.locator('canvas'), network = page.getByLabel('Network view', { exact: true });
+  const readout = panel.getByLabel('Hovered series', { exact: true });
+  const controls = [panel.getByLabel('Current simulation time'), panel.getByRole('button', { name: 'Play', exact: true }), panel.getByRole('combobox', { name: 'Playback speed' })];
+  const before = await Promise.all(controls.map(control => control.boundingBox()));
+  const point = await drawnPoint(plot, edge ? 'red' : 'blue'), identity = edge ? 'Branch line-1' : 'Bus 2';
+  await page.mouse.move(...point);
+  await expect(readout).toContainText(identity);
+  await expect(network).toHaveAccessibleDescription(new RegExp('Hovered: ' + identity));
+  expect(await Promise.all(controls.map(control => control.boundingBox()))).toEqual(before);
+  await page.mouse.click(...point);
+  await expect(network).toHaveAccessibleDescription(new RegExp('Selected: ' + identity));
+  await expect(plot).toHaveAccessibleDescription(new RegExp('Selected: ' + identity));
+  const location = await drawnPoint(network, edge ? 'edge' : 'south', (await panel.boundingBox())!.x);
+  await page.mouse.move(10, 10);
+  await expect(readout).toHaveText('');
+  await page.mouse.move(...location);
+  await expect(readout).toContainText(identity);
+  await expect(plot).toHaveAccessibleDescription(new RegExp('Hovered: ' + identity));
+  const rect = (await plot.boundingBox())!;
+  await page.mouse.click(rect.x + rect.width * .85, rect.y + rect.height * .3);
+  await expect(plot).not.toHaveAccessibleDescription(/Selected:/);
+  await page.mouse.click(...location);
+  await expect(plot).toHaveAccessibleDescription(new RegExp('Selected: ' + identity));
+  await page.mouse.move(10, 10);
+  await expect(readout).toHaveText('');
+  await panel.getByRole('button', { name: 'Close results' }).click();
+  await expect(network).not.toHaveAccessibleDescription(/Hovered:/);
+});
+
+test('the plot draws the run from its time tiles, and playback speed opens once the run has ended', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const spans: unknown[] = [];
+  page.on('request', request => { if (request.url().endsWith('/entries')) spans.push(request.postDataJSON()); });
+  const panel = await openResults(page);
+  // The run's two rows are the first span of its finest level.
+  expect(spans).toContainEqual(expect.objectContaining({ level: 0, first: 0 }));
+  const speed = panel.getByRole('combobox', { name: 'Playback speed' });
+  await expect(speed).toBeEnabled();
+  await speed.selectOption({ label: '2×' });
+  await expect(speed).toHaveValue('2');
+});
+
+test('a grouped monitor follows the native clock and reports the drawn time window to its scrubber', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const panel = await openResults(page, false, { fill: 'band', groupBy: 'class', follow: 'trail', windowSeconds: 1, ahead: false });
+  await expect(panel.getByText('2 series in 1 band (minimum, mean and maximum)', { exact: true })).toBeVisible();
+  const scrubber = panel.getByRole('slider', { name: 'Simulation time' });
+  await expect(scrubber).toHaveAttribute('aria-valuetext', '1.00 seconds');
+  await expect.poll(() => scrubber.evaluate((el: HTMLInputElement) => Number(el.max))).toBeCloseTo(1, 3);
+  await scrubber.evaluate((el: HTMLInputElement) => {
+    el.valueAsNumber = 0.5;
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await expect(scrubber).toHaveAttribute('aria-valuetext', '0.50 seconds');
+  await expect.poll(() => scrubber.evaluate((el: HTMLInputElement) => Number(el.max))).toBeCloseTo(0.5, 3);
+  await expect.poll(() => scrubber.evaluate((el: HTMLInputElement) => Number(el.min))).toBeCloseTo(-0.5, 3);
+});
+
+test('selected and pinned traces compare elements without restricting network playback', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const panel = await openResults(page);
+  await page.getByRole('button', { name: 'Table', exact: true }).click();
+  await page.getByRole('gridcell', { name: 'North', exact: true }).click();
+  await panel.getByRole('button', { name: 'Plot options', exact: true }).click();
+  await panel.getByRole('radio', { name: 'Selected and pinned', exact: true }).check();
+  await panel.getByRole('button', { name: 'Pin selected element', exact: true }).click();
+  await expect(panel.getByRole('button', { name: 'Unpin Bus 1', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(panel.getByText('Showing 1 of 2 series (selected and pinned)', { exact: true })).toBeVisible();
+  await page.getByRole('gridcell', { name: 'South', exact: true }).click();
+  await expect(panel.getByText('Showing 2 of 2 series (selected and pinned)', { exact: true })).toBeVisible();
+  await panel.getByRole('button', { name: 'Plot options', exact: true }).click();
+  await panel.getByRole('button', { name: 'Unpin Bus 1', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await expect(panel.getByText('Showing 1 of 2 series (selected and pinned)', { exact: true })).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Play', exact: true })).toBeEnabled();
+});

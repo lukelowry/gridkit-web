@@ -17,11 +17,13 @@
   import Menu from '../ui/Menu.svelte';
   import type { MenuItem } from '../ui/menu.js';
   import Toasts from '../ui/Toasts.svelte';
-  import { clearNotice, notify, toasts } from '../ui/toasts.svelte.js';
+  import { clearNotice, notify, toasts, watchNotice } from '../ui/toasts.svelte.js';
   import Welcome from './Welcome.svelte';
   import AppShell from '../ui/AppShell.svelte';
   import leaf from '../assets/leaf.svg';
-  import { createPreferences } from '../preferences/state.svelte.js';
+  import { gpuPolicy, monitorIssue, monitorOptions } from '../preferences/renderer.js';
+  import { configureRenderer } from '../ui/latkit.js';
+  import type { PreferencesState } from '../preferences/state.svelte.js';
   import type { Simulation } from '../simulation/simulation.svelte.js';
   import SolverActions from '../simulation/SolverActions.svelte';
   import SolverView from '../simulation/SolverView.svelte';
@@ -30,10 +32,11 @@
   import type { ColorScale } from '../ui/ramps.js';
   import { undocked, type Dock } from '../rendering/network-host.svelte.js';
   import LibraryDialog from '../library/LibraryDialog.svelte';
+  import Dialog from '../ui/Dialog.svelte';
   import type { Library } from '@gridkit/library';
   import type { Connection } from '../services/connection.svelte.js';
 
-  let { simulation, library }: { simulation: Simulation; library: Connection<Library> } = $props();
+  let { simulation, library, preferences }: { preferences: PreferencesState; simulation: Simulation; library: Connection<Library> } = $props();
   /** The narrowest workspace with room for the results at its side: their least width, and a view's beside them. */
   const sideDockMin = 720;
   let picker: HTMLInputElement;
@@ -49,28 +52,55 @@
   let resultsCollapsed = $state(false);
   const resultsId = $props.id();
   let colorScale = $state.raw<ColorScale | null>(null);
-  const preferences = createPreferences();
-  const workspace = new Workspace({ get simulation() { return simulation; }, defaultMappings: () => preferences.mappings, focusTable: () => table?.focus(), focusSolver: () => solver?.focus(), focusWelcome: () => welcome?.focus(), solverInvalid: () => solver?.controls().invalid ?? false });
+  // The GPU's limits, as the deployment and this browser set them: applied here alone, whenever either changes.
+  $effect(() => configureRenderer(gpuPolicy(preferences.value), preferences.value.deadlineMs));
+  watchNotice(() => preferences.issue);
+  const workspace = new Workspace({
+    get simulation() { return simulation; },
+    networkLayers: () => preferences.networkLayers,
+    focusTable: () => table?.focus(),
+    revealTable: entry => table?.reveal(entry),
+    focusSolver: () => solver?.focus(),
+    focusWelcome: () => welcome?.focus(),
+    solverInvalid: () => solver?.controls().invalid ?? false,
+  });
   const { caseSession, dialogs: stack, open, openPreferences, openExport, lookup, runStudy, choose, chooseOnCanvas, openElement, changeView,
-    closeCase, openFile, download, downloadCaseFile } = workspace;
+    closeCase, openFiles, openCase, openSolverFile, offerStates, download, downloadCaseFile } = workspace;
   const { showing, close, pending } = stack;
   const openMenu = (ref: Parameters<typeof menuAt>[1], at: { x: number; y: number }, from: ElementViewName, local?: MenuItem[]) => menuAt(workspace, ref, at, from, local);
   const run = $derived(simulation.run);
   $effect(() => { if (run) untrack(() => { resultsCollapsed = false; }); });
-  const current = $derived(workspace.current);
+  const current = $derived(caseSession.document);
   const dialogs = $derived(stack.shown);
   const menu = $derived(workspace.menu);
   const view = $derived(workspace.view);
   const selected = $derived(workspace.selected);
   const hovered = $derived(workspace.hovered);
   const notice = $derived(workspace.notice);
-  const session = $derived(workspace.session);
   const entries = $derived(workspace.entries);
   const issues = $derived(workspace.issues);
   const geographic = $derived(workspace.geographic);
-  const changed = $derived(workspace.changed);
+  watchNotice(() => monitorIssue(caseSession.mappings.plot) || monitorIssue(preferences.ownMappings.plot));
+  const monitor = $derived(monitorOptions(preferences.site.plot, preferences.ownMappings.plot, caseSession.mappings.plot));
   const caseOpen = $derived(caseSession.opened);
-  const busy = $derived(caseSession.busy);
+  const busy = $derived(workspace.busy);
+  const openActions = $derived.by(() => {
+    const actions: MenuItem[] = [];
+    if (library.status !== 'absent') {
+      const connecting = library.status === 'connecting';
+      actions.push({ label: 'Open from library…', icon: 'library', popup: 'dialog', busy: connecting,
+        disabled: busy || connecting, run: () => open({ kind: 'library', library, label: 'Library' }) });
+    }
+    actions.push({ label: 'Open files…', icon: 'open', disabled: busy, run: () => picker.click() });
+    return actions;
+  });
+  /** Files dropped on the page open as files picked together do. */
+  function dropped(event: DragEvent) {
+    const files = [...event.dataTransfer?.files ?? []];
+    if (!files.length) return;
+    event.preventDefault();
+    if (!busy) void openFiles(files);
+  }
   // The results dock where they were put, at the side only while a view keeps room beside them.
   const side = $derived(preferences.value.resultsDock === 'right' && areaWidth >= sideDockMin ? 'right' : 'bottom');
   const maxDockWidth = $derived(Math.max(320, areaWidth - 240));
@@ -82,22 +112,28 @@
     ? Math.min(maxDockWidth, Math.max(320, resultsWidth ?? Math.min(560, areaWidth * .32)))
     : Math.min(maxDockHeight, Math.max(minDockHeight, resultsHeight ?? 400))));
   const dock = $derived<Dock>(!caseOpen || !run ? undocked : side === 'right' ? { right: dockWidth, bottom: 0 } : { right: 0, bottom: dockHeight });
-  onDestroy(() => simulation.close());
+  onDestroy(() => {
+    stack.shown.find(dialog => dialog.kind === 'leaveCase')?.answer(false);
+    simulation.close();
+  });
   // Publish theme tokens before canvas effects read their computed palette.
   $effect.pre(() => {
     document.documentElement.dataset.theme = preferences.theme;
     document.documentElement.dataset.motion = preferences.motion;
     document.documentElement.dataset.contrast = preferences.contrast;
   });
-  // A failed run offers its log and another try. A run that recorded nothing leaves nothing to show, so its results close.
+  // A failed run offers its log and another try. Its log comes after its failure, so the notice takes the link when it does. A run
+  // that recorded nothing leaves nothing to show, so its results close then, its log still offered here.
   $effect(() => {
     const current = run, message = current?.error;
     if (current && !message) { untrack(() => clearNotice('simulation')); return; }
-    if (current && message) untrack(() => {
-      const log = current.artifacts.find(artifact => artifact.name === 'log'), failed = current.failed;
+    if (!current || !message) return;
+    const log = current.artifacts.find(artifact => artifact.name === 'log');
+    untrack(() => {
+      const failed = current.failed;
       notify(message, { key: 'simulation', ...log && 'href' in log && { link: { label: 'Download log', href: log.href, file: log.file } },
         ...failed && { action: { label: 'Run again', run: runStudy } } });
-      if (failed && !current.recorded) simulation.close();
+      if (failed && !current.recorded && log) simulation.close();
     });
   });
   // After any error, say once if the site was redeployed since this page loaded.
@@ -111,31 +147,33 @@
     });
   });
   function beforeUnload(event: BeforeUnloadEvent) {
-    if (!changed && !simulation.busy) return;
+    if (!workspace.closeWarnings.length) return;
     event.preventDefault();
     event.returnValue = '';
   }
 </script>
 
 <svelte:head><title>GridKit</title></svelte:head>
-<svelte:window onbeforeunload={beforeUnload} onkeydowncapture={event => shortcutKey(workspace, event)} />
-<input hidden type="file" accept=".json,.case.json" aria-label="Open case file" bind:this={picker}
+<svelte:window onbeforeunload={beforeUnload} onkeydowncapture={event => shortcutKey(workspace, event)}
+  ondragover={event => { if (event.dataTransfer?.types.includes('Files')) event.preventDefault(); }} ondrop={dropped} />
+<input hidden type="file" multiple accept=".json" aria-label="Open case files" bind:this={picker}
   onchange={event => {
-    const file = event.currentTarget.files?.[0];
+    const files = [...event.currentTarget.files ?? []];
     event.currentTarget.value = '';
-    if (file) void openFile(file);
+    if (files.length) void openFiles(files);
   }} />
 
 {#snippet appHeader()}
     <div class="identity">
-      <Menu label="GridKit menu" groups={[[
-        { label: 'Case information', icon: 'info', run: () => open({ kind: 'case' }) },
+      <Menu label="Case menu" groups={[openActions, [
+        { label: 'Case information', icon: 'info', popup: 'dialog', run: () => open({ kind: 'case' }) },
         { label: 'Download case', icon: 'download', run: download },
-        { label: 'Return home', icon: 'open', run: closeCase },
-      ]]}>
+        { label: 'Save case with view settings', icon: 'download', run: () => void workspace.downloadCaseFile(true) },
+      ], [{ label: 'Close case', icon: 'close', run: closeCase }]]}>
         {#snippet trigger(popup, expanded)}
-          <button type="button" class="home-button" aria-label="GridKit menu" title="GridKit menu" aria-haspopup="menu" aria-expanded={expanded} popovertarget={popup} disabled={busy}>
-            <img src={leaf} alt="" width="20" height="20" />GridKit
+          <button type="button" class="case-button" aria-label={`Case menu, ${workspace.caseName}`} title={workspace.caseName}
+            aria-haspopup="menu" aria-expanded={expanded} popovertarget={popup} disabled={busy}>
+            <img src={leaf} alt="" width="20" height="20" /><span>{workspace.caseName}</span><Icon name="chevron" />
           </button>
         {/snippet}
       </Menu>
@@ -147,7 +185,7 @@
       <div class="header-table">
         {#if table}<TableActions {table} />{/if}
         <div class="header-search">
-          {#key session}<Search bind:query={workspace.query} matchCount={tableMatches} onnavigate={() => table?.focus()} />{/key}
+          {#key current}<Search bind:query={workspace.query} matchCount={tableMatches} onnavigate={() => table?.focus()} />{/key}
         </div>
       </div>
     {:else if view === 'solver' && solver}
@@ -170,16 +208,15 @@
 <AppShell header={caseOpen ? appHeader : undefined} navigation={caseOpen ? appNavigation : undefined} {busy}>
     <div class="view-area" bind:clientWidth={areaWidth} bind:clientHeight={areaHeight} style:--dock-height="{dock.bottom}px" style:--dock-width="{dock.right}px">
       {#if !caseOpen}
-        <Welcome bind:this={welcome} {busy} library={library.status} onopen={() => picker.click()}
-          onlibrary={() => open({ kind: 'library' })} />
+        <Welcome bind:this={welcome} actions={openActions} />
       {:else}
-        {#key session}
+        {#key current}
           <div class="view-pane" hidden={view !== 'network'}>
             <!-- Rendering that fails stays in its views: the Table, dialogs, and files keep working. -->
             <svelte:boundary>
               <Lazy load={() => import('../rendering/NetworkView.svelte')}>
-                {#snippet children({ default: NetworkView })}<NetworkView bind:this={networkView} bind:exportable document={current.document} mappings={caseSession.mappings} {geographic} active={view === 'network'} {selected} {hovered} onhover={ref => workspace.hover('network', ref)} {preferences}
-                run={run?.caseVersion === current.caseVersion ? run : null} {dock} onscale={next => { colorScale = next; }}
+                {#snippet children({ default: NetworkView })}<NetworkView bind:this={networkView} bind:exportable document={current} mappings={caseSession.mappings} {geographic} active={view === 'network'} {selected} {hovered} onhover={ref => workspace.hover('network', ref)} {preferences}
+                run={run?.document === current ? run : null} {dock} onscale={next => { colorScale = next; }}
                 onselect={chooseOnCanvas} onopen={openElement} onmenu={(ref, at, local) => openMenu(ref, at, 'network', local)}
                 onexport={openExport} />{/snippet}
               </Lazy>
@@ -189,13 +226,15 @@
             </svelte:boundary>
           </div>
           <div class="view-pane content-pane" hidden={view !== 'table'}>
-            <TableView bind:this={table} {entries} active={view === 'table'} fields={target => current.document.fields(target)} selected={lookup(selected) ?? null} {preferences} query={workspace.query} onresults={total => { tableMatches = total; }} onselect={choose} onopen={openElement}
+            <TableView bind:this={table} {entries} active={view === 'table'} fields={workspace.fields} selected={lookup(selected) ?? null} {preferences} query={workspace.query} onresults={total => { tableMatches = total; }} onselect={choose} onopen={openElement}
               onmenu={(entry, at) => openMenu(entry, at, 'table')} />
           </div>
           <div class="view-pane content-pane" hidden={view !== 'solver'}>
             {#if workspace.solverVisited}
-            <SolverView bind:this={solver} document={current.document} bind:study={() => caseSession.study, next => caseSession.updateStudy(next)}
-              canRun={simulation.available && !simulation.busy} busy={simulation.busy}
+            <SolverView bind:this={solver} document={current} bind:study={() => caseSession.study, next => caseSession.updateStudy(next)}
+              caseFile={caseSession.file} states={caseSession.states} from={caseSession.state} values={caseSession.values} stateError={caseSession.stateError}
+              onstate={next => caseSession.useState(next)} onstatefiles={files => { void offerStates(files); }}
+              canRun={workspace.canRun} busy={simulation.busy}
               unavailableReason={simulation.solver.error || (simulation.solver.status === 'connecting' ? 'Connecting to solver…' : '')}
               connectionError={simulation.solver.error}
               onretry={simulation.solver.status === 'unreachable' && !simulation.solver.pending ? () => { void simulation.solver.connect(); } : undefined}
@@ -217,7 +256,7 @@
               onreset={() => { if (side === 'right') resultsWidth = null; else resultsHeight = null; }} />
           {/if}
           <Lazy load={() => import('../simulation/ResultsDock.svelte')}>
-            {#snippet children({ default: ResultsDock })}<ResultsDock {run} {preferences} {side} {selected} {hovered} onselect={chooseOnCanvas} onhover={ref => workspace.hover('plot', ref)} bind:collapsed={resultsCollapsed} scale={colorScale}
+            {#snippet children({ default: ResultsDock })}<ResultsDock onsettings={() => openPreferences('monitor')} {run} {preferences} {monitor} {side} {selected} {hovered} onselect={chooseOnCanvas} onhover={ref => workspace.hover('plot', ref)} bind:collapsed={resultsCollapsed} scale={colorScale}
             onclose={() => { simulation.close(); void workspace.focusView(); }}
             ondock={areaWidth >= sideDockMin ? next => preferences.set('resultsDock', next) : undefined} />{/snippet}
           </Lazy>
@@ -229,8 +268,8 @@
 {#each dialogs as dialog (dialog)}
   {@const onpending = (value: boolean) => { if (value) pending.add(dialog); else pending.delete(dialog); }}
   {#if dialog.kind === 'preferences'}
-    <Lazy load={() => import('./PreferencesDialog.svelte')}>
-      {#snippet children({ default: PreferencesDialog })}<PreferencesDialog {preferences} {caseOpen} document={current.document} {geographic}
+    <Lazy load={() => import('./PreferencesDialog.svelte')} dialog={{ label: 'Settings', onclose: () => close('preferences') }}>
+      {#snippet children({ default: PreferencesDialog })}<PreferencesDialog {preferences} {caseOpen} document={current} {geographic}
       mappings={caseSession.mappings} onmappings={value => caseSession.updateMappings(value)}
       initialPage={dialog.page} simulation={!!run?.data} measure={run?.networkMeasure} band={run?.band}
       engine={simulation.solver.value?.engine ?? {}} {onpending} onclose={() => close('preferences')} />{/snippet}
@@ -238,13 +277,24 @@
   {:else if dialog.kind === 'case' && caseOpen}
     <CaseDetails value={current.info} disabled={busy} onclose={() => close('case')} ondownload={download} />
   {:else if dialog.kind === 'element'}
-    <ElementDialog document={current.document} ref={dialog.ref} onclose={() => close('element')} />
+    <ElementDialog document={current} ref={dialog.ref} state={caseSession.values} onclose={() => close('element')} />
   {:else if dialog.kind === 'export'}
-    <Lazy load={() => import('../rendering/ExportDialog.svelte')}>
+    <Lazy load={() => import('../rendering/ExportDialog.svelte')} dialog={{ label: 'Export', onclose: () => close('export') }}>
       {#snippet children({ default: ExportDialog })}<ExportDialog request={dialog.request} name={dialog.name} {preferences} onclose={() => close('export')} />{/snippet}
     </Lazy>
   {:else if dialog.kind === 'library'}
-    <LibraryDialog {library} onopen={file => { void openFile(file); }} onclose={() => close('library')} />
+    <LibraryDialog library={dialog.library} label={dialog.label} onclose={() => { if (!caseSession.busy) close('library'); }}
+      oncase={(source, entry, choice) => openCase(source, entry, choice)} onsolver={openSolverFile} />
+  {:else if dialog.kind === 'leaveCase'}
+    <Dialog label={`Close “${workspace.caseName}”?`} compact onclose={() => dialog.answer(false)}>
+      <div class="case-warnings">
+        {#each dialog.warnings as warning (warning)}<p>{warning}</p>{/each}
+      </div>
+      {#snippet footer()}
+        <button type="button" onclick={() => dialog.answer(false)}>Keep case open</button>
+        <button type="button" class="primary" onclick={() => dialog.answer(true)}>Close case</button>
+      {/snippet}
+    </Dialog>
   {:else if dialog.kind === 'issues'}
     <CaseIssues {issues} {lookup} onclose={() => close('issues')}
       onopen={ref => { close('issues'); if (ref) openElement(ref); else open({ kind: 'case' }); }} ondownload={() => { close('issues'); void downloadCaseFile(); }} />
@@ -257,6 +307,8 @@
 {/if}
 
 <style>
+  .case-warnings { display: grid; gap: var(--spacing-xs); padding: var(--spacing-md); }
+  .case-warnings p { margin: 0; }
   .view-area { container: workspace / size; }
   .results-layer { position: absolute; inset-inline: 0; bottom: 0; z-index: 2; }
   .results-layer.right { top: 0; left: auto; }

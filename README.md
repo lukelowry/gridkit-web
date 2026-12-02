@@ -22,8 +22,8 @@ playback.
 docker compose up
 ```
 
-Then open [gridkit.localhost:8080](http://gridkit.localhost:8080). Its library is the `library/` folder: add `.case.json`
-files there.
+Then open [gridkit.localhost:8080](http://gridkit.localhost:8080). Its library is the `library/` folder: add a folder per
+case, with its `.case.json` and the `.state.json` it starts from.
 
 ## Remote simulation
 

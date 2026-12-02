@@ -1,5 +1,6 @@
-import { Shot, View, type Camera, type ImageFormat, type Placed, type Rect, type Scene, type TableInput } from 'latkit';
+import { Shot, View, type Camera, type ImageFormat, type Rect, type Scene, type TableInput } from 'latkit';
 import { write } from '../ui/files.js';
+import { renderSignal } from '../ui/latkit.js';
 import type { RunSession } from '../simulation/run.svelte.js';
 import { themeOf } from './scene.js';
 import type { Dock } from './network-host.svelte.js';
@@ -9,7 +10,8 @@ export interface ExportRequest {
   readonly view: View;
   readonly canvas: readonly [width: number, height: number];
   readonly tables?: readonly TableInput[] | undefined;
-  readonly run?: Pick<RunSession, 'playhead' | 'range' | 'live' | 'seek' | 'follow'> | undefined;
+  readonly at?: number;
+  readonly run?: Pick<RunSession, 'playhead' | 'range' | 'capture'> | undefined;
   readonly plot?: { readonly view: View; readonly dock: Dock } | undefined;
 }
 export interface PictureSize { readonly layout: readonly [width: number, height: number]; readonly ratio: number }
@@ -61,50 +63,73 @@ function queued<T>(view: View, signal: AbortSignal | undefined, work: () => Prom
 }
 function pictureScene(scene: Scene, text: number): Scene {
   const theme = themeOf(scene), size = theme?.text?.size;
-  return { ...scene, ease: 0, controls: { hover: false, motion: 'full' },
+  const marks = scene.marks?.map(mark => {
+    const label = mark.label;
+    if (text === 1 || !label || typeof label !== 'object' || !('text' in label) || label.size == null) return mark;
+    const size = typeof label.size === 'number' ? label.size * text : { units: label.size.units * text };
+    return { ...mark, label: { ...label, size } };
+  });
+  return { ...scene, ...marks && { marks }, ease: 0, controls: { hover: false, motion: 'full' },
     ...theme && { theme: { ...theme, ...size !== undefined && { text: { ...theme.text, size: size * text } } } } };
 }
 
 /** Borrow the drawn network for As shown: this retains its actual layout, camera, insets, and selection.
  * Fit all owns a separate view. A plot has no graph layout and is cloned. */
 async function pictureViews(request: ExportRequest, drawing: Drawing, frame: ExportFrame | undefined, signal?: AbortSignal) {
+  const opening = renderSignal(signal);
   const live = request.view, owned: View[] = [];
-  const original = { scene: live.scene, camera: live.camera, insets: live.insets, orbit: live.orbit, at: live.at };
-  const run = request.run, following = run?.live, time = run?.playhead.time, playing = run?.playhead.playing;
+  const original = { scene: live.scene, camera: live.camera, insets: live.insets, orbit: live.orbit, at: live.at, sources: live.sources, playhead: live.playhead };
+  const capture = request.run?.capture();
+  const at = frame?.at ?? request.at ?? original.at;
   const layout = composition(request, drawing);
   let borrowed = false;
   const close = () => {
-    for (const view of owned) view.destroy();
-    if (borrowed) { live.scene = original.scene; live.camera = original.camera; live.insets = original.insets; live.orbit = original.orbit; live.at = original.at; }
-    if (run && time !== undefined) { if (following) run.follow(); else { run.seek(time); if (playing) run.playhead.play(); } }
+    try {
+      for (const view of owned) view.destroy();
+      if (borrowed) {
+        if (capture) live.sources = original.sources;
+        live.scene = original.scene; live.camera = original.camera; live.insets = original.insets; live.orbit = original.orbit;
+        if (original.playhead) live.playhead = original.playhead;
+        else live.at = original.at;
+      }
+    } finally { capture?.close(); }
   };
   try {
-    if (run) run.seek(frame?.at ?? time!);
+    capture?.seek(at);
     const scene = pictureScene(original.scene, drawing.text), fit = drawing.framing === 'fit' && !!request.tables?.length;
     let main: View;
     if (fit) {
       const camera = original.camera;
-      main = await View.create(null, scene, { sources: live.sources,
-        ...'zoom' in camera && { camera: { pitch: camera.pitch, bearing: camera.bearing } }, ...signal && { signal } });
+      opening.throwIfAborted();
+      main = await View.create(null, scene, { gpu: live.gpu, sources: capture?.sources(live.sources) ?? live.sources,
+        ...'zoom' in camera && { camera: { pitch: camera.pitch, bearing: camera.bearing } }, signal: opening });
       owned.push(main);
+      opening.throwIfAborted();
       main.selection = live.selection;
       void main.fit({ tables: [...request.tables!] });
     } else {
       main = live; borrowed = true;
+      if (original.playhead) main.playhead = null;
+      if (capture) main.sources = capture.sources(original.sources);
       main.scene = scene; main.orbit = 0;
     }
-    main.at = frame?.at ?? original.at;
+    main.at = at;
     const camera = main.camera;
     if (frame?.turn && 'bearing' in camera) main.camera = { bearing: camera.bearing + frame.turn };
-    const placed: Placed[] = [{ view: main, region: layout.main }];
+    const placed: { view: View; region: Rect }[] = [{ view: main, region: layout.main }];
     if (request.plot && layout.plot) {
       const source = request.plot.view;
       const camera: Camera = drawing.framing === 'fit' && frame ? { x: [...frame.span], y: null } : source.camera;
-      const traces = await View.create(null, pictureScene(source.scene, drawing.text), { sources: source.sources, camera, ...signal && { signal } });
-      owned.push(traces); traces.at = main.at; traces.selection = source.selection;
+      opening.throwIfAborted();
+      const traces = await View.create(null, pictureScene(source.scene, drawing.text), { gpu: source.gpu, sources: source.sources, camera, signal: opening });
+      owned.push(traces); opening.throwIfAborted();
+      traces.at = main.at; traces.selection = source.selection;
       placed.push({ view: traces, region: layout.plot });
     }
-    return { main, views: [main, ...owned.filter(view => view !== main)], placed, scale: layout.scale, close };
+    return { main, placed, scale: layout.scale, close, seek(time: number) {
+      capture?.seek(time);
+      for (const { view } of placed) view.at = time;
+    } };
   } catch (cause) { close(); throw cause; }
 }
 
@@ -131,17 +156,16 @@ export function video(request: ExportRequest & { readonly run: NonNullable<Expor
     if (!(to > from) || !(speed > 0)) throw new RangeError('End must be after start and speed must be above zero.');
     const options = { ...drawing, size: videoSize(drawing.size) };
     const made = await pictureViews(request, options, { at: from, turn: 0, span: [from, to] }, signal);
-    const detach = made.views.filter(view => !request.run.playhead.views.has(view)).map(view => request.run.playhead.attach(view));
     const camera = made.main.camera, length = (to - from) / speed;
     try {
       const recording = new Shot(pixelsOf(options.size), { scale: made.scale, views: made.placed })
         .video({ fps, output, ...bitrate === undefined ? {} : { bitrate }, ...signal && { signal } });
       await recording.record(time => {
         if (time > length) return false;
-        request.run.seek(Math.min(to, from + time * speed));
+        made.seek(Math.min(to, from + time * speed));
         if (orbit && 'bearing' in camera) made.main.camera = { bearing: camera.bearing + orbit * time };
         return true;
       }, progress && (({ time }) => progress(Math.min(1, time / length))));
-    } finally { for (const off of detach) off(); made.close(); }
+    } finally { made.close(); }
   });
 }

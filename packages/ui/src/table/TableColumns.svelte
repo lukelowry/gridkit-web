@@ -3,6 +3,7 @@
   import Icon from '../ui/Icon.svelte';
   import PickerPanel from '../ui/PickerPanel.svelte';
   import Popover from '../ui/Popover.svelte';
+  import { filterChoices } from '../ui/filter.js';
 
   let { columns, onupdate, onmove, onreset }: {
     columns: readonly (TableColumn & { visible: boolean })[];
@@ -11,7 +12,7 @@
     onreset: () => void;
   } = $props();
   let query = $state('');
-  const shown = $derived(columns.filter(column => `${column.label} ${column.group ?? ''}`.toLowerCase().includes(query.trim().toLowerCase())));
+  const shown = $derived(filterChoices(columns, query, column => `${column.label} ${column.group ?? ''}`));
 </script>
 
 <Popover label="Columns" width={400} align="end" onopen={() => { query = ''; }}>

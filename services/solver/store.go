@@ -252,51 +252,22 @@ func (s *Store) sampled(view *Extent, first, count, every int, columns []int) ([
 	return out, nil
 }
 
-// search is the first of `count` rows whose time passes the test.
-func (s *Store) search(view *Extent, count int, passes func(t float64) bool) (int, error) {
+// rowAt returns the last row at or before the time, clamped to the start of this revision.
+func (s *Store) rowAt(view *Extent, at float64) (int, error) {
 	s.open.RLock()
 	defer s.open.RUnlock()
 	if s.shut {
 		return 0, errExpired
 	}
 	var failed error
-	row := sort.Search(count, func(row int) bool {
+	after := sort.Search(view.rows, func(row int) bool {
 		var t [1]float64
 		if _, err := view.files[0].ReadAt(raw(t[:]), int64(row)*int64(s.width+1)*8); err != nil {
 			failed = err
 		}
-		return passes(t[0])
+		return t[0] > at
 	})
-	return row, failed
-}
-
-// interval is the half-open rows around a time range, with one row beyond each end.
-func (s *Store) interval(view *Extent, period *[2]float64) (int, int, error) {
-	if view.rows == 0 {
-		return 0, 0, nil
-	}
-	if period == nil {
-		return 0, view.rows, nil
-	}
-	if period[1] < view.start || period[0] > view.end {
-		return 0, 0, nil
-	}
-	left, err := s.search(view, view.rows, func(t float64) bool { return t >= period[0] })
-	if err != nil {
-		return 0, 0, err
-	}
-	right, err := s.search(view, view.rows, func(t float64) bool { return t > period[1] })
-	return max(0, left-1), min(view.rows, right+1), err
-}
-
-// around is the last row at or before `at`, of `count`, and how many of up to `capacity` rows follow from it.
-func (s *Store) around(view *Extent, count int, at float64, capacity int) (int, int, error) {
-	if count == 0 {
-		return 0, 0, nil
-	}
-	after, err := s.search(view, count, func(t float64) bool { return t > at })
-	first := max(0, min(count-1, after-1))
-	return first, min(count, first+capacity) - first, err
+	return max(0, after-1), failed
 }
 
 // writeCSV writes the recording as GridKit wrote it: it is kept once, as numbers.

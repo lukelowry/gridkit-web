@@ -17,9 +17,8 @@ export function checkRows(store: Store, query: RowsQuery) {
 
 /** Exact rows of some columns: from a row, or the last at or before a time. */
 export function readRows(store: Store, view: Extent, { columns, from, every, capacity, at }: ReturnType<typeof checkRows>) {
-  let first = from, count = 0;
-  if (at !== undefined) [first, count] = store.around(view.rows, at, capacity);
-  else if (view.rows > from) count = Math.min(capacity, Math.ceil((view.rows - from) / every));
+  const first = at === undefined ? from : store.rowAt(view.rows, at);
+  const count = Math.min(capacity, Math.ceil(Math.max(0, view.rows - first) / every));
   return { first, count, values: count ? store.sampled(first, count, every, columns) : new Float64Array() };
 }
 

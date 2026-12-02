@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { CaseDocument } from '../document.js';
 import { parseCase } from '../case.js';
-import ieee39 from '../../../../library/IEEE39.case.json';
-import wecc240 from '../../../../library/WECC240.case.json';
-import { actionTime, defaultStudy, faultable, importStudy, studyIssues, studyTargets, switchable, withEvent } from './index.js';
+import ieee39 from '../../../../library/IEEE39/IEEE39.case.json';
+import wecc240 from '../../../../library/WECC240/WECC240.case.json';
+import { actionTime, defaultStudy, faultable, studyIssues, studyTargets, switchable, withEvent } from './index.js';
 
 it('schedules an action at 1 s, or two steps in where steps are longer, never past half the run', () => {
   expect(actionTime(defaultStudy())).toBe(1);
@@ -40,11 +40,9 @@ describe.each([ieee39, wecc240])('$header.case_name study settings', fixture => 
   });
 });
 
-it('round-trips explicit solver overrides, preserves omitted defaults, and rejects unknown settings', () => {
-  const value = {...defaultStudy(),rel_tol:1e-7,abs_tol:1e-9,dt_fixed:0,max_steps:0,max_order:5,consistent_ic_type:'ya_ydp'};
-  expect(importStudy(JSON.stringify({system_model_file:'IEEE39.case.json',output_file:'result.csv',...value}))).toEqual(value);
-  expect(importStudy(JSON.stringify(defaultStudy()))).not.toHaveProperty('rel_tol');
-  expect(() => importStudy(JSON.stringify({...value,reference_file:'missing.csv'}))).toThrow('reference_file');
+it('takes settings in range, and fixed stepping only at the orders it supports', () => {
+  const value = {...defaultStudy(),rel_tol:1e-7,abs_tol:1e-9,dt_fixed:0,max_steps:0,max_order:5,consistent_ic_type:'ya_ydp' as const};
+  expect(studyIssues(value)).toEqual([]);
   expect(studyIssues({...value,rel_tol:0})).not.toEqual([]);
   expect(studyIssues({...value,dt_fixed:0.001})).toContainEqual({ path: ['max_order'], message: 'Fixed stepping supports a maximum order of 2. Clear the order to use the solver default.' });
 });

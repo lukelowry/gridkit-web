@@ -2,6 +2,10 @@ packages:
   - apps/*
   - packages/*
   - services/library
-onlyBuiltDependencies:
-  - esbuild
-  - workerd
+# CI and Corepack select pnpm. Keep the lockfile readable by GitHub's dependency graph.
+pmOnFail: ignore
+allowBuilds:
+  esbuild: true
+  workerd: true
+minimumReleaseAgeExclude:
+  - latkit@0.14.0

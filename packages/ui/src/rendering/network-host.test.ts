@@ -6,7 +6,7 @@ import { undocked, NetworkHost } from './network-host.svelte.js';
 const mocks = vi.hoisted(() => ({
   load: vi.fn(), done: vi.fn(), fit: vi.fn(), open: vi.fn(), destroy: vi.fn(), created: vi.fn(),
 }));
-vi.mock('../ui/latkit.js', () => ({ latkit: mocks.load }));
+vi.mock('../ui/latkit.js', () => ({ latkit: mocks.load, renderSignal: (signal: AbortSignal) => signal }));
 vi.mock('./data.js', () => ({ dataset: 'case' }));
 vi.mock('./scene.js', () => ({ spaceOf: () => 'plane', tablesOf: () => new Set(['Bus']) }));
 vi.mock('./view.js', () => ({ CaseView: class {
@@ -22,8 +22,8 @@ vi.mock('./view.js', () => ({ CaseView: class {
 
 const canvas = {} as HTMLCanvasElement;
 const timeout = Object.assign(new Error('drawing timed out'), { code: 'timeout' });
-const makeHost = () => new NetworkHost({
-  document: () => ({} as CaseDocument), scene: () => ({} as NetworkScene),
+const makeHost = (scene = {} as NetworkScene) => new NetworkHost({
+  document: () => ({} as CaseDocument), scene: () => scene,
   rows: () => new Map(), extra: () => [], dock: () => undocked,
   pitch: () => 0, listen: () => {},
 });
@@ -50,6 +50,35 @@ it('reports a first-frame timeout instead of retrying indefinitely; retry rebuil
   expect(mocks.created).toHaveBeenCalledTimes(2);
   expect(mocks.destroy).toHaveBeenCalledTimes(1);
   expect(host.fault).toBe('');
+  host.destroy();
+});
+
+it('shows a view only once its first fit applies, never the camera it opened with', async () => {
+  let fitted!: (camera: unknown) => void;
+  mocks.fit.mockReturnValueOnce(new Promise(resolve => { fitted = resolve; }));
+  const host = makeHost();
+  vi.spyOn(host, 'framed').mockReturnValue([['case', 'Bus']]);
+  host.activate(true);
+  await host.show(canvas);
+  // Given no camera, latkit draws only the background until the fit applies.
+  expect(mocks.open.mock.calls[0]![2]).not.toHaveProperty('camera');
+  expect(host.presented).toBe(false);
+  fitted({});
+  await vi.waitFor(() => expect(host.presented).toBe(true));
+  host.retry(canvas);
+  expect(host.presented).toBe(false);
+  host.destroy();
+});
+
+it('shows at once a view whose settings place its camera', async () => {
+  const camera = { center: [-120, 40], zoom: 5 };
+  const host = makeHost({ camera } as unknown as NetworkScene);
+  vi.spyOn(host, 'framed').mockReturnValue([['case', 'Bus']]);
+  host.activate(true);
+  await host.show(canvas);
+  expect(mocks.open.mock.calls[0]![2]).toMatchObject({ camera });
+  expect(mocks.fit).not.toHaveBeenCalled();
+  expect(host.presented).toBe(true);
   host.destroy();
 });
 

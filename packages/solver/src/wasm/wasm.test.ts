@@ -7,8 +7,8 @@ import type { RunStatus } from '../protocol.js';
 import { answer } from '../reply.js';
 import { serve } from '../serve.js';
 import { wasmBackend } from './backend.js';
-import { gridkit, type GridKitCommand, type GridKitEvent, type GridKitStudy, type GridKitWorker } from './gridkit.js';
-import { Host, type RunFiles } from './host.js';
+import { launcher, settingsOf, type EngineCommand, type EngineEvent, type EngineRun, type EngineWorker } from './engine.js';
+import { Host, type RecordingFiles } from './host.js';
 import { checkEntries, checkRows, readEntries, readRows } from './reads.js';
 import { Store, type Blocks } from './store.js';
 
@@ -59,16 +59,28 @@ it('folds every level\'s whole entries from their rows, however the rows arrive;
   }
 });
 
+it('opens every level with its first rows, so rows reaching a new level are kept at once', async () => {
+  let opened = 0;
+  const store = new Store(['a'], async () => { opened++; return memory(); });
+  expect(store.levels).toBe(0);
+  await store.append(rowsOf(0, 1, 1, 1, i => i));
+  const all = opened;
+  expect([all, store.levels]).toEqual([12, 1]);
+  // Past 8^5 rows, with nothing to wait on: the rows are committed before append returns.
+  void store.append(rowsOf(1, 40_000, 1, 1, i => i));
+  expect([store.extent.rows, store.levels, opened]).toEqual([40_000, 6, all]);
+});
+
 it('reads around a time, keeping equal times and gaps', async () => {
   const store = storeOf(['c']);
   await store.append(Float64Array.of(0, 1, 1, 2, 1, 3, 2, NaN));
-  const [first, rows] = store.around(4, 1, 2);
-  expect([first, rows]).toEqual([2, 2]);
-  expect([...store.planes(0, first, rows, [0])]).toEqual([1, 2, 3, NaN]);
+  const first = store.rowAt(4, 1);
+  expect(first).toBe(2);
+  expect([...store.planes(0, first, 2, [0])]).toEqual([1, 2, 3, NaN]);
   // A pinned revision stops where it was.
-  expect(store.around(2, 30, 8)).toEqual([1, 1]);
-  expect(store.around(0, 30, 8)).toEqual([0, 0]);
-  expect(store.around(4, -5, 1)[0]).toBe(0);
+  expect(store.rowAt(2, 30)).toBe(1);
+  expect(store.rowAt(0, 30)).toBe(0);
+  expect(store.rowAt(4, -5)).toBe(0);
 });
 
 it('refuses unordered or invalid times', async () => {
@@ -142,10 +154,10 @@ it('reads every Nth row as it says', async () => {
 
 function host() {
   const statuses: { run: string; status: RunStatus; log?: string | undefined }[] = [], removed: string[] = [];
-  let report: (event: GridKitEvent) => void = () => {}, stopped = 0;
+  let report: (event: EngineEvent) => void = () => {}, stopped = 0;
   const local = new Host({
-    files: async run => ({ open: async () => memory(), remove: async () => { removed.push(run); } }) satisfies RunFiles,
-    gridkit: (_study: GridKitStudy, events) => { report = events; return { stop: () => { stopped++; } }; },
+    recording: async run => ({ open: async () => memory(), remove: async () => { removed.push(run); } }) satisfies RecordingFiles,
+    launch: (_run, events) => { report = events; return { stop: () => { stopped++; } }; },
     status: (run, status, log) => statuses.push({ run, status, log }),
   });
   /** A reader of `run`, answered by the host as a solver's worker answers one. */
@@ -155,15 +167,15 @@ function host() {
       : question.op === 'entries' ? local.entries(run, question.query) : { header: {}, parts: local.csv(run) });
     return openReader(port2);
   };
-  const start: GridKitStudy = { settings: {}, model: new Blob() };
-  return { local, statuses, removed, start, reader, emit: (event: GridKitEvent) => report(event), stopped: () => stopped };
+  const start = async (): Promise<EngineRun> => ({ solver: {}, files: {} });
+  return { local, statuses, removed, start, reader, emit: (event: EngineEvent) => report(event), stopped: () => stopped };
 }
 const last = (statuses: { status: RunStatus }[]) => statuses.at(-1)!.status;
 const settle = () => new Promise(resolve => setTimeout(resolve, 0));
 
 it('runs a study and reads it back through the page\'s reader as the solver service would answer', async () => {
   const { local, statuses, start, reader, emit } = host(), signal = new AbortController().signal;
-  await local.start('a', start);
+  await local.start('a', new AbortController().signal, start);
   // Until GridKit records, the run is preparing: nothing is said of it.
   expect(statuses).toEqual([]);
   emit({ kind: 'columns', columns: ['v'] });
@@ -193,9 +205,9 @@ it('fails a run that exits badly or records nothing, as the solver service says 
     [[{ kind: 'columns', columns: ['v'] }, { kind: 'exit', status: 0 }], { code: 'output', message: 'DynamicSimulation recorded no samples.' }],
     [[{ kind: 'columns', columns: ['v'] }, { kind: 'rows', rows: Float64Array.of(1, 0, 0, 0) }], { code: 'output', message: 'The recording\'s times are not ordered.' }],
     [[{ kind: 'error', message: 'Aborted(OOM)' }], { code: 'simulation', message: 'Aborted(OOM)' }],
-  ] as [GridKitEvent[], object][]) {
+  ] as [EngineEvent[], object][]) {
     const { local, statuses, start, emit } = host();
-    await local.start('a', start);
+    await local.start('a', new AbortController().signal, start);
     for (const event of events) emit(event);
     await settle();
     expect(last(statuses)).toMatchObject({ state: 'failed', error });
@@ -204,77 +216,124 @@ it('fails a run that exits badly or records nothing, as the solver service says 
 
 it('cancels at once, refuses a second study while one runs, and retires the last for the next', async () => {
   const { local, statuses, removed, start, reader, emit, stopped } = host(), signal = new AbortController().signal;
-  await local.start('a', start);
+  await local.start('a', new AbortController().signal, start);
   emit({ kind: 'columns', columns: ['v'] });
   emit({ kind: 'rows', rows: Float64Array.of(0, 1) });
-  await expect(local.start('b', start)).rejects.toMatchObject({ code: 'busy' });
+  await expect(local.start('b', new AbortController().signal, start)).rejects.toMatchObject({ code: 'busy' });
   await local.cancel('a');
   expect(stopped()).toBe(1);
   expect(last(statuses)).toMatchObject({ state: 'cancelled', rows: 1 });
   const results = reader('a');
-  await local.start('b', start);
+  await local.start('b', new AbortController().signal, start);
   expect(removed).toEqual(['a']);
   await expect(results.rows({ columns: ['v'], maxBytes: 4096 }, signal)).rejects.toMatchObject({ code: 'expired' });
   await expect(reader('b').rows({ columns: ['v'], maxBytes: 4096 }, signal)).rejects.toMatchObject({ code: 'unavailable' });
 });
 
-// GridKit's workers: each study is given one that GridKit is ready in, readied ahead of it.
+it('rejects a second start before requesting files and retries a failed preparation', async () => {
+  const { local, start } = host(), signal = new AbortController().signal;
+  let reject!: (error: Error) => void;
+  const first = local.start('first', signal, () => new Promise((_resolve, fail) => { reject = fail; }));
+  const read = vi.fn(start);
+  await expect(local.start('second', signal, read)).rejects.toMatchObject({ code: 'busy' });
+  expect(read).not.toHaveBeenCalled();
+  reject(new Error('File unavailable'));
+  await expect(first).rejects.toThrow('File unavailable');
+  await local.start('retry', signal, read);
+  expect(read).toHaveBeenCalledOnce();
+});
 
-/** A GridKit worker as the solver sees one: its script loads or does not, then GridKit is readied in it or is not. */
+it('preserves the previous recording on abort during allocation and on launch failure', async () => {
+  const signal = new AbortController().signal, cancelled = new AbortController(), removed: string[] = [];
+  const local = new Host({
+    recording: async run => {
+      if (run === 'aborted') cancelled.abort();
+      return { open: async () => memory(), remove: async () => { removed.push(run); } };
+    },
+    launch: (input, emit) => {
+      if ('fail' in input.solver) throw new Error('Engine unavailable');
+      emit({ kind: 'columns', columns: ['v'] });
+      emit({ kind: 'rows', rows: Float64Array.of(0, 1) });
+      emit({ kind: 'exit', status: 0 });
+      return { stop() {} };
+    },
+    status() {},
+  });
+  const input = async () => ({ solver: {}, files: {} });
+  await local.start('original', signal, input);
+  await settle();
+  await expect(local.start('aborted', cancelled.signal, input)).rejects.toMatchObject({ name: 'AbortError' });
+  await expect(local.start('failed', signal, async () => ({ solver: { fail: true }, files: {} }))).rejects.toThrow('Engine unavailable');
+  expect(removed).toEqual(['aborted', 'failed']);
+  expect((await local.rows('original', { columns: ['v'], maxBytes: 4096 })).header.rows).toBe(1);
+  await local.start('retry', signal, input);
+  expect(removed).toContain('original');
+});
+
+// The engine's workers: each run is given one that GridKit is ready in, readied ahead of it.
+
+it('points a solver file at where the engine keeps its files and its recording, and refuses a name that is a path', () => {
+  expect(settingsOf({ tmax: 1, system_model_file: 'a.case.json', state_file: 'b.state.json', output_file: 'anywhere' }))
+    .toEqual({ tmax: 1, system_model_file: '/files/a.case.json', state_file: '/files/b.state.json', output_file: '/run/rows', output_format: 'binary' });
+  for (const name of ['../a.case.json', '/etc/passwd', 'a/b.json', '.hidden', '', 7])
+    expect(() => settingsOf({ system_model_file: name }), String(name)).toThrow('names no plain file');
+});
+
+/** An engine worker as the solver sees one: its script loads or does not, then GridKit is readied in it or is not. */
 class Worked {
   onmessage: Worker['onmessage'] = null;
   onerror: Worker['onerror'] = null;
-  given: GridKitCommand['kind'][] = [];
+  given: EngineCommand['kind'][] = [];
   terminated = false;
   constructor(readonly behaviour: 'ready' | 'unloadable' | 'unpreparable') {
     // A script that cannot load fails before anything is said to it, with no message.
     if (behaviour === 'unloadable') queueMicrotask(() => this.onerror?.call(this as never, { message: '', preventDefault() {} } as ErrorEvent));
   }
-  postMessage(command: GridKitCommand) {
+  postMessage(command: EngineCommand) {
     this.given.push(command.kind);
-    const say = (data: GridKitEvent) => queueMicrotask(() => this.onmessage?.call(this as never, { data } as MessageEvent));
-    if (command.kind === 'study') { say({ kind: 'columns', columns: ['v'] }); say({ kind: 'exit', status: 0 }); }
+    const say = (data: EngineEvent) => queueMicrotask(() => this.onmessage?.call(this as never, { data } as MessageEvent));
+    if (command.kind === 'run') { say({ kind: 'columns', columns: ['v'] }); say({ kind: 'exit', status: 0 }); }
     else say(this.behaviour === 'ready' ? { kind: 'ready' } : { kind: 'error', message: 'GridKit could not be instantiated.' });
   }
   terminate() { this.terminated = true; }
 }
-/** GridKit for studies, its workers made as `behaviours` says in turn, and what each study reports. */
-function studies(behaviours: Worked['behaviour'][], compile = async () => ({}) as WebAssembly.Module) {
+/** GridKit for runs, its workers made as `behaviours` says in turn, and what each run reports. */
+function runs(behaviours: Worked['behaviour'][], compile = async () => ({}) as WebAssembly.Module) {
   const spawned: Worked[] = [];
-  const start = gridkit('DynamicSimulation.mjs', () => {
+  const launch = launcher('DynamicSimulation.mjs', () => {
     const worker = new Worked(behaviours[spawned.length] ?? 'ready');
     spawned.push(worker);
-    return worker as unknown as GridKitWorker;
+    return worker as unknown as EngineWorker;
   }, compile);
   const run = () => {
-    const events: GridKitEvent[] = [];
-    return { events, ...start({ settings: {}, model: new Blob() }, event => events.push(event)) };
+    const events: EngineEvent[] = [];
+    return { events, ...launch({ solver: {}, files: {} }, event => events.push(event)) };
   };
   return { spawned, run };
 }
-const kinds = (events: readonly GridKitEvent[]) => events.map(event => event.kind);
+const kinds = (events: readonly EngineEvent[]) => events.map(event => event.kind);
 
-it("readies the next study's GridKit ahead of it, and ends each study's worker with it", async () => {
-  const { spawned, run } = studies([]);
+it("readies the next run's GridKit ahead of it, and ends each run's worker with it", async () => {
+  const { spawned, run } = runs([]);
   expect(spawned).toHaveLength(1);
   const { events } = run();
   await vi.waitFor(() => expect(kinds(events)).toEqual(['columns', 'exit']));
-  expect(spawned.map(worker => worker.given)).toEqual([['prepare', 'study'], ['prepare']]);
+  expect(spawned.map(worker => worker.given)).toEqual([['prepare', 'run'], ['prepare']]);
   expect(spawned.map(worker => worker.terminated)).toEqual([true, false]);
 });
 
-it('replaces a GridKit that could not load, and fails the study with why only when its replacement cannot either', async () => {
-  const replaced = studies(['unloadable', 'ready', 'ready']), { events } = replaced.run();
+it('replaces a GridKit that could not load, and fails the run with why only when its replacement cannot either', async () => {
+  const replaced = runs(['unloadable', 'ready', 'ready']), { events } = replaced.run();
   await vi.waitFor(() => expect(kinds(events)).toEqual(['columns', 'exit']));
-  expect(replaced.spawned.map(worker => [worker.given.includes('study'), worker.terminated])).toEqual([[false, true], [false, false], [true, true]]);
-  const failed = studies(['unpreparable', 'ready', 'unpreparable']), run = failed.run();
+  expect(replaced.spawned.map(worker => [worker.given.includes('run'), worker.terminated])).toEqual([[false, true], [false, false], [true, true]]);
+  const failed = runs(['unpreparable', 'ready', 'unpreparable']), run = failed.run();
   await vi.waitFor(() => expect(run.events).toEqual([{ kind: 'error', message: 'GridKit could not start: GridKit could not be instantiated.' }]));
-  expect(failed.spawned.map(worker => worker.given.includes('study'))).toEqual([false, false, false]);
+  expect(failed.spawned.map(worker => worker.given.includes('run'))).toEqual([false, false, false]);
 });
 
-it('downloads GridKit again after a download fails, and starts no study that was stopped while it waited', async () => {
+it('downloads GridKit again after a download fails, and starts no run that was stopped while it waited', async () => {
   let downloads = 0;
-  const { spawned, run } = studies([], async () => { if (!downloads++) throw new TypeError('Failed to fetch'); return {} as WebAssembly.Module; });
+  const { spawned, run } = runs([], async () => { if (!downloads++) throw new TypeError('Failed to fetch'); return {} as WebAssembly.Module; });
   const { events } = run();
   await vi.waitFor(() => expect(kinds(events)).toEqual(['columns', 'exit']));
   expect(downloads).toBe(2);
@@ -282,15 +341,15 @@ it('downloads GridKit again after a download fails, and starts no study that was
   stopped.stop();
   await new Promise(resolve => setTimeout(resolve, 0));
   expect(stopped.events).toEqual([]);
-  expect(spawned.some(worker => worker.given.filter(kind => kind === 'study').length > 1)).toBe(false);
-  expect(spawned.filter(worker => worker.given.includes('study')).every(worker => worker.terminated)).toBe(true);
+  expect(spawned.some(worker => worker.given.filter(kind => kind === 'run').length > 1)).toBe(false);
+  expect(spawned.filter(worker => worker.given.includes('run')).every(worker => worker.terminated)).toBe(true);
 });
 
 // The solver in the page, held to the contract every solver meets: its host in this thread, GridKit a stand-in writing rows.
 
 /** GridKit as the host drives it: columns, then ten rows every few milliseconds, until `tmax` or until it is stopped. */
-function standIn(study: GridKitStudy, report: (event: GridKitEvent) => void) {
-  const { tmax } = study.settings as { tmax: number };
+function standIn(run: EngineRun, report: (event: EngineEvent) => void) {
+  const { tmax } = run.solver as { tmax: number };
   let next = 0;
   const timer = setInterval(() => {
     if (!next) report({ kind: 'columns', columns: ['a', 'b'] });
@@ -301,11 +360,15 @@ function standIn(study: GridKitStudy, report: (event: GridKitEvent) => void) {
   }, 2);
   return { stop: () => clearInterval(timer) };
 }
-const study = (tmax: number) => async () => ({ request: { study: { tmax }, model: new Blob(['{}']) }, columns: ['a', 'b'] });
+/** A study of a case no solver has been given: its solver file names it, and it is opened only when asked for. */
+const study = (tmax: number) => async () => {
+  const name = `${crypto.randomUUID()}.case.json`;
+  return { solver: { tmax, system_model_file: name }, files: [{ name, open: () => new Blob(['{}']) }], columns: ['a', 'b'] };
+};
 conformance('GridKit in the page', {
   async connect() {
     const { port1, port2 } = new MessageChannel();
-    serve(async (_options, report) => wasmBackend({ files: async () => ({ open: async () => memory(), remove: async () => {} }), gridkit: standIn, engine: {} }, report), port2);
+    serve(async (_options, report) => wasmBackend({ recording: async () => ({ open: async () => memory(), remove: async () => {} }), launch: standIn, engine: {} }, report), port2);
     return (await client(port1, {}))!;
   },
   quick: study(1),

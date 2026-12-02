@@ -165,11 +165,8 @@ function realLiterals(rows: Iterable<Bus | Device>) {
   const fields = new WeakMap<object, ReadonlySet<string>>();
   for (const row of rows) {
     const model = elementCatalog.get(row.class)?.model;
-    for (const group of ['params', 'init'] as const) {
-      const values = row[group];
-      if (model && values && typeof values === 'object')
-        fields.set(values, new Set(model[group].filter(field => field.type === 'real').map(field => field.id)));
-    }
+    if (model && row.params && typeof row.params === 'object')
+      fields.set(row.params, new Set(model.params.filter(field => field.type === 'real').map(field => field.id)));
   }
   return function (this: object, key: string, value: unknown) {
     // GridKit's native parameter variants distinguish 1.0 from 1.

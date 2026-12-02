@@ -4,10 +4,17 @@ import type { Backend, Report } from '../serve.js';
 import { planesReply } from './frames.js';
 import type { Options } from './index.js';
 
+const text = (value: unknown) => typeof value === 'string';
+/** The service's answer that it does not hold files a solver file names. */
+class Missing extends SolverError {
+  constructor(message: string, readonly files: readonly string[]) { super('missing', message); }
+}
 /** The failure a service answered with, as `{ code, message }`, else one naming its status. */
 async function failureOf(response: Response) {
-  const { code, message } = await response.json().catch(() => ({})) as { code?: unknown; message?: unknown };
-  return new SolverError(typeof code === 'string' ? code : 'unavailable', typeof message === 'string' ? message : `The solver answered ${response.status}.`);
+  const { code, message, files } = await response.json().catch(() => ({})) as { code?: unknown; message?: unknown; files?: unknown };
+  const said = typeof message === 'string' ? message : `The solver answered ${response.status}.`;
+  return code === 'missing' && Array.isArray(files) && files.length && files.every(text) ? new Missing(said, files as string[])
+    : new SolverError(typeof code === 'string' ? code : 'unavailable', said);
 }
 /** Retry window and backoff for requests safe to repeat. */
 const patience = 30_000, waits = [250, 500, 1_000, 2_000];
@@ -35,7 +42,6 @@ const post = (body: unknown, signal: AbortSignal): RequestInit =>
 
 const count = (value: unknown): value is number => Number.isInteger(value) && (value as number) >= 0;
 const range = (value: unknown) => Array.isArray(value) && value.length === 2 && value.every(Number.isFinite) && value[0] <= value[1];
-const text = (value: unknown) => typeof value === 'string';
 /** A run's status as the service says it, refused where it does not hold together. */
 function statusOf(value: unknown): RunStatus {
   const { sequence, state, rows, range: covered, error } = (value ?? {}) as Record<string, unknown>;
@@ -55,7 +61,8 @@ async function accepted(response: Response) {
 
 /**
  * The solver service at `base`, or null where nothing answers there: a host without one answers 404, or its own page. The service
- * keeps one run, its rows read back beneath its address, and offers its files there for the browser to download.
+ * keeps one run, its rows read back beneath its address, and offers its files there for the browser to download. It keeps the
+ * files that run names too, so a solver file goes up alone unless the service says which of its files it lacks.
  */
 export async function open({ base }: Options, report: Report): Promise<Backend | null> {
   base = base.replace(/\/*$/, '/');
@@ -65,13 +72,13 @@ export async function open({ base }: Options, report: Report): Promise<Backend |
   const engine = await root.json() as Engine;
 
   const life = new AbortController();
-  /** Each run this page started that the service may hold: its upload, then its address once the service accepts it. */
-  const runs = new Map<RunId, { uploading: AbortController; address?: string }>();
+  /** Each run this page started that the service may hold: its address, once the service accepts it. */
+  const runs = new Map<RunId, string | null>();
   const address = (run: RunId) => {
     const held = runs.get(run);
-    if (!held) throw new SolverError('expired', 'This simulation has expired.');
-    if (!held.address) throw new SolverError('unavailable', 'Nothing is recorded yet.');
-    return held.address;
+    if (held === undefined) throw new SolverError('expired', 'This simulation has expired.');
+    if (held === null) throw new SolverError('unavailable', 'Nothing is recorded yet.');
+    return held;
   };
   /** Each change of the run's status, from the service's long-poll, until it ends. */
   const follow = async (run: RunId, at: string) => {
@@ -86,31 +93,32 @@ export async function open({ base }: Options, report: Report): Promise<Backend |
   };
   return {
     engine,
-    async start(run, { study, model }) {
-      const held: { uploading: AbortController; address?: string } = { uploading: new AbortController() };
-      runs.set(run, held);
-      // The study and its model go up in one body, the model streamed from its blob.
-      const form = new FormData();
-      form.set('solver', new Blob([JSON.stringify(study)], { type: 'application/json' }));
-      form.set('model', model);
-      let id: string;
-      try { id = await accepted(await call(`${base}runs`, { method: 'POST', body: form, signal: AbortSignal.any([held.uploading.signal, life.signal]) })); }
-      catch (cause) {
-        // Abandoned before the service took it: nothing is left to stop.
-        if (held.uploading.signal.aborted) { report.status(run, { sequence: 0, state: 'cancelled', rows: 0, range: null }); return; }
+    async start(run, solver, file, signal) {
+      // Held from here, so its reader hears that nothing is recorded yet, not that it expired.
+      runs.set(run, null);
+      const starting = AbortSignal.any([signal, life.signal]);
+      // The solver file goes up alone. It is never sent again over a dropped connection: the service may have taken it.
+      const begin = () => call(`${base}runs`, post(solver, starting));
+      try {
+        const response = await begin().catch(async (cause: unknown) => {
+          if (!(cause instanceof Missing)) throw cause;
+          // Only what the service lacks is sent, read from the page as it goes up; a file is safe to send again.
+          for (const name of cause.files) await call(`${base}files/${encodeURIComponent(name)}`, { method: 'PUT', body: await file(name), signal: starting }, true);
+          return begin();
+        });
+        const at = `${base}runs/${await accepted(response)}`;
+        runs.set(run, at);
+        // Accepting a run retires the one before it.
+        for (const other of runs.keys()) if (other !== run) runs.delete(other);
+        void follow(run, at);
+      } catch (cause) {
         runs.delete(run);
         throw cause;
       }
-      held.address = `${base}runs/${id}`;
-      // Accepting a run retires the one before it.
-      for (const other of runs.keys()) if (other !== run) runs.delete(other);
-      void follow(run, held.address);
     },
     async cancel(run) {
-      const held = runs.get(run);
-      if (!held) return;
-      if (!held.address) { held.uploading.abort(); return; }
-      await call(`${held.address}/cancel`, { method: 'POST', signal: life.signal }, true);
+      const at = runs.get(run);
+      if (at) await call(`${at}/cancel`, { method: 'POST', signal: life.signal }, true);
     },
     rows: async (run, query, signal) => planesReply(await call(`${address(run)}/rows`, post(query, signal), true), query),
     entries: async (run, query, signal) => planesReply(await call(`${address(run)}/entries`, post(query, signal), true), query),

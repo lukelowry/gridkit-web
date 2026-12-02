@@ -1,20 +1,13 @@
 <script lang="ts">
   import Icon from '../ui/Icon.svelte';
   import leaf from '../assets/leaf.svg';
-  import type { ConnectionStatus } from '../services/connection.svelte.js';
+  import type { MenuItem } from '../ui/menu.js';
 
-  let { busy, library, onopen, onlibrary }: {
-    busy: boolean;
-    library: ConnectionStatus;
-    onopen: () => void;
-    onlibrary: () => void;
-  } = $props();
-  let libraryButton = $state<HTMLButtonElement>();
-  let openButton = $state<HTMLButtonElement>();
-  const hasLibrary = $derived(library !== 'absent');
+  let { actions }: { actions: readonly MenuItem[] } = $props();
+  let commands: HTMLDivElement;
 
   export function focus() {
-    (libraryButton && !libraryButton.disabled ? libraryButton : openButton)?.focus();
+    commands.querySelector<HTMLButtonElement>('button:enabled')?.focus();
   }
 </script>
 
@@ -24,14 +17,13 @@
       <img class="welcome__leaf" src={leaf} alt="" width="40" height="40" />
       <h1>GridKit</h1>
     </div>
-    <div class="welcome__commands" role="group" aria-label="Get started">
-      {#if hasLibrary}
-        <button class="c-action welcome__command primary" bind:this={libraryButton} disabled={busy || library === 'connecting'}
-          aria-busy={library === 'connecting'} aria-haspopup="dialog" onclick={onlibrary}><Icon name="library" /><span>Open from library…</span></button>
-      {/if}
-      <button class={['c-action', 'welcome__command', { primary: !hasLibrary }]} bind:this={openButton} disabled={busy} onclick={onopen}>
-        <Icon name="open" /><span>Open file…</span>
-      </button>
+    <div class="welcome__commands" role="group" aria-label="Get started" bind:this={commands}>
+      {#each actions as action, index (action.label)}
+        <button class={['c-action welcome__command', { primary: index === 0 }]} disabled={action.disabled}
+          aria-busy={action.busy || undefined} aria-haspopup={action.popup} onclick={action.run}>
+          {#if action.icon}<Icon name={action.icon} />{/if}<span>{action.label}</span>
+        </button>
+      {/each}
     </div>
   </div>
 </section>

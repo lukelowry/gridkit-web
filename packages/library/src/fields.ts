@@ -33,7 +33,6 @@ export const equal = (a: unknown, b: unknown) => a === b || JSON.stringify(a) ==
 export function fieldGroup(id: string) {
   if (id.startsWith('simulation.')) return 'Simulation';
   if (id.startsWith('params.')) return 'Parameters';
-  if (id.startsWith('init.')) return 'Initial values';
   if (id.startsWith('placement.') || id.startsWith('ports.') || id === 'uuid') return null;
   return 'Identity';
 }
@@ -44,16 +43,18 @@ export function busName(row: ElementRecord): string {
   return name && name !== String(row.value.number) ? `${name} (${row.value.number})` : `Bus ${row.value.number}`;
 }
 
+export function busDisplayLabel(row: ElementRecord): string {
+  const model = elementCatalog.get(String(row.value.class))?.label;
+  return `${busName(row)}${model && row.value.class !== 'Bus' ? `\n${model}` : ''}`;
+}
+
 /** Canonical field paths. Reading values is separate from discovering metadata. */
 export function elementFields(row: ElementRecord): Record<string, unknown> {
   const result: Record<string, unknown> = { uuid: row.ref.id, ...Object.fromEntries(
     ['number', 'id', 'signal_id', 'class', 'name'].filter(key => row.value[key] !== undefined).map(key => [key, row.value[key]])),
   };
-  if (row.ref.collection === 'buses') {
-    const model = elementCatalog.get(String(row.value.class))?.label;
-    result.displayLabel = `${busName(row)}${model && row.value.class !== 'Bus' ? `\n${model}` : ''}`;
-  }
-  for (const group of ['ports', 'params', 'init']) {
+  if (row.ref.collection === 'buses') result.displayLabel = busDisplayLabel(row);
+  for (const group of ['ports', 'params']) {
     for (const [key, value] of Object.entries(record(row.value[group]) ?? {})) result[`${group}.${key}`] = value;
   }
   for (const [space, point] of Object.entries(row.placement)) if (point) {
@@ -83,15 +84,13 @@ function declared(target: ElementTarget): Metadata[] {
   }
   if (definition?.collection === target.collection) {
     for (const [key, port] of Object.entries(definition.ports)) result.push({ id: `ports.${key}`, label: port.label, kind: 'reference' });
-    for (const group of ['params', 'init'] as const) {
-      for (const [key, field] of Object.entries(definition[group]?.shape ?? {}) as [string, z.ZodType][]) {
-        const meta = field.meta();
-        const schema = z.toJSONSchema(field, { unrepresentable: 'any' });
-        result.push({ id: `${group}.${key}`, label: meta?.title ?? key,
-          kind: schema.type === 'number' || schema.type === 'integer' ? 'number' : schema.type === 'string' ? 'text' : schema.type === 'boolean' ? 'bool' : null,
-          ...(typeof meta?.unit === 'string' ? { unit: meta.unit } : {}),
-          ...(Array.isArray(meta?.choices) ? { choices: meta.choices as string[] } : {}) });
-      }
+    for (const [key, field] of Object.entries(definition.params.shape) as [string, z.ZodType][]) {
+      const meta = field.meta();
+      const schema = z.toJSONSchema(field, { unrepresentable: 'any' });
+      result.push({ id: `params.${key}`, label: meta?.title ?? key,
+        kind: schema.type === 'number' || schema.type === 'integer' ? 'number' : schema.type === 'string' ? 'text' : schema.type === 'boolean' ? 'bool' : null,
+        ...(typeof meta?.unit === 'string' ? { unit: meta.unit } : {}),
+        ...(Array.isArray(meta?.choices) ? { choices: meta.choices as string[] } : {}) });
     }
   }
   return result;

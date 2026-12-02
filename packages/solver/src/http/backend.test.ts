@@ -2,7 +2,10 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { openReader, type Solver } from '../index.js';
 import { connect } from './index.js';
 
-const request = { study: { tmax: 1, dt_monitor: .1 }, model: new Blob(['{"buses":[]}']) };
+/** A study of one case: its solver file names it, and its bytes are made only if the service asks for them. */
+const study = { tmax: 1, dt_monitor: .1, system_model_file: 'a.case.json' };
+const files = () => [{ name: 'a.case.json', open: vi.fn(() => new Blob(['{"buses":[]}'])) }];
+const missing = () => Response.json({ code: 'missing', message: 'The solver does not hold a file this run names.', files: ['a.case.json'] }, { status: 409 });
 const completed = { sequence: 2, state: 'completed', rows: 10, range: [0, 1] };
 /** A service's reply: its length-prefixed header, then its planes. */
 function frame(header: unknown, values = new Float64Array()) {
@@ -54,35 +57,48 @@ it('finds a solver by its answer at its root', async () => {
 it('rejects malformed state and reports a solver that cannot confirm cancellation', async () => {
   solver(path => path === '/api/solver/runs' ? { id: 'run' } : path.endsWith('/cancel') ? Response.json({ code: 'unavailable', message: 'Still going.' }, { status: 503 })
     : { sequence: 1, state: 'completed', rows: 0, range: null });
-  const run = (await connected())!.start(request);
+  const run = (await connected())!.start(study, files());
   const observe = async () => { for await (const _update of run.updates()) { /* Drain metadata. */ } };
   await expect(observe()).rejects.toMatchObject({ code: 'protocol' });
   await expect(run.cancel()).rejects.toThrow('Still going.');
 });
 
-it('uploads a request in one body, delivers terminal state to a slow observer, and offers its files where the service keeps them', async () => {
-  let form: FormData | undefined;
-  solver((path, init) => {
+it('sends a solver file alone, and a file it names only where the service says it lacks it', async () => {
+  const posted: unknown[] = [], put: string[] = [];
+  solver(async (path, init) => {
+    if (path === '/api/solver/files/a.case.json') { put.push(`${init!.method} ${await (init!.body as Blob).text()}`); return new Response(null, { status: 204 }); }
     if (path !== '/api/solver/runs') return completed;
-    form = init!.body as FormData;
-    return { id: 'run' };
+    posted.push(JSON.parse(init!.body as string));
+    return put.length ? { id: 'run' } : missing();
   });
-  const run = (await connected())!.start(request), observer = run.updates()[Symbol.asyncIterator]();
+  const service = (await connected())!, given = files(), run = service.start(study, given);
+  for await (const _update of run.updates()) { /* Until it completes. */ }
+  expect(posted).toEqual([study, study]);
+  expect(put).toEqual(['PUT {"buses":[]}']);
+  // The service holds the case now: another study of it goes up as its solver file alone.
+  const next = { ...study, tmax: 2 };
+  for await (const _update of service.start(next, given).updates()) { /* Until it completes. */ }
+  expect(posted.at(-1)).toEqual(next);
+  expect(put).toHaveLength(1);
+  expect(given[0]!.open).toHaveBeenCalledOnce();
+});
+
+it('delivers terminal state to a slow observer, and offers its files where the service keeps them', async () => {
+  solver(path => path === '/api/solver/runs' ? { id: 'run' } : completed);
+  const run = (await connected())!.start(study, files()), observer = run.updates()[Symbol.asyncIterator]();
   expect((await observer.next()).value.state).toBe('preparing');
   for await (const update of run.updates()) if (update.state === 'completed') break;
-  expect(JSON.parse(await (form!.get('solver') as File).text())).toEqual(request.study);
-  expect(await (form!.get('model') as File).text()).toBe('{"buses":[]}');
   expect((await observer.next()).value).toEqual({ state: 'completed', progress: { rows: 10, range: [0, 1] } });
   expect((await observer.next()).done).toBe(true);
   expect((await run.artifacts).map(artifact => 'href' in artifact && artifact.href))
-    .toEqual(['/api/solver/runs/run/results', '/api/solver/runs/run/log', '/api/solver/runs/run/solver']);
+    .toEqual(['/api/solver/runs/run/results', '/api/solver/runs/run/log']);
 });
 
 it('shows no progress until a row is recorded', async () => {
   const statuses = [{ sequence: 1, state: 'running', rows: 0, range: null }, { sequence: 2, state: 'running', rows: 3, range: [0, .2] }, completed];
   const fetch = solver(path => path === '/api/solver/runs' ? { id: 'run' } : statuses.shift());
   const updates = [];
-  for await (const update of (await connected())!.start(request).updates()) updates.push(update.progress);
+  for await (const update of (await connected())!.start(study, files()).updates()) updates.push(update.progress);
   expect(updates.at(-3)).toBeNull();
   expect(updates.slice(-2)).toEqual([{ rows: 3, range: [0, .2] }, { rows: 10, range: [0, 1] }]);
   // Each wait resumes after the last state it heard.
@@ -94,39 +110,44 @@ it('asks again what a dropped connection or a gateway left unanswered, and follo
     () => ({ sequence: 1, state: 'running', rows: 3, range: [0, .2] }), () => new Response(null, { status: 504 }), () => completed];
   const fetch = solver(path => path === '/api/solver/runs' ? { id: 'run' } : statuses.shift()!());
   const states = [];
-  for await (const update of (await connected())!.start(request).updates()) states.push(update.state);
+  for await (const update of (await connected())!.start(study, files()).updates()) states.push(update.state);
   expect(states.slice(-2)).toEqual(['running', 'completed']);
   // A lost poll is retried from the last sequence it saw.
   expect(fetch.mock.calls.map(([url]) => url).filter(url => url.includes('?')))
     .toEqual(['/api/solver/runs/run?after=-1', '/api/solver/runs/run?after=-1', '/api/solver/runs/run?after=-1', '/api/solver/runs/run?after=1', '/api/solver/runs/run?after=1']);
 });
 
-it('tells what the service itself answers at once, and never sends a study twice', async () => {
+it('tells what the service itself answers at once, and never sends a solver file twice for one answer', async () => {
   const fetch = solver(path => path === '/api/solver/runs' ? Response.json({ code: 'busy', message: 'A simulation is already active.' }, { status: 409 })
     : Response.json({ code: 'expired', message: 'This simulation has expired.' }, { status: 410 }));
-  const run = (await connected())!.start(request);
+  const run = (await connected())!.start(study, files());
   const observe = async () => { for await (const _update of run.updates()) { /* Until it fails. */ } };
   await expect(observe()).rejects.toMatchObject({ code: 'busy' });
   expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/api/solver/', '/api/solver/runs']);
 });
 
 it('says what engine the service runs', async () => {
-  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ GridKit: 'develop @ 1e754cd' })));
-  expect((await connected())!.engine).toEqual({ GridKit: 'develop @ 1e754cd' });
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ GridKit: 'develop @ 9ca89d8' })));
+  expect((await connected())!.engine).toEqual({ GridKit: 'develop @ 9ca89d8' });
 });
 
-it('abandons an upload still going, leaving nothing to stop', async () => {
-  const fetch = vi.fn(async (url: string, init?: RequestInit) => {
-    if (url === '/api/solver/') return Response.json({});
-    return new Promise<Response>((_, reject) => init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason)));
-  });
-  vi.stubGlobal('fetch', fetch);
-  const run = (await connected())!.start(request);
-  await run.cancel();
-  const states = [];
-  for await (const update of run.updates()) states.push(update.state);
-  expect(states.at(-1)).toBe('cancelled');
-  expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/api/solver/', '/api/solver/runs']);
+it('abandons a run the service has not taken, leaving nothing to stop: its solver file, or a file still going up', async () => {
+  for (const [lacking, asked] of [[false, ['/api/solver/', '/api/solver/runs']], [true, ['/api/solver/', '/api/solver/runs', '/api/solver/files/a.case.json']]] as const) {
+    const fetch = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === '/api/solver/') return Response.json({});
+      if (lacking && url === '/api/solver/runs') return missing();
+      return new Promise<Response>((_, reject) => init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason)));
+    });
+    vi.stubGlobal('fetch', fetch);
+    const run = (await connected())!.start(study, files());
+    await vi.waitFor(() => expect(fetch.mock.calls.map(([url]) => url)).toEqual(asked));
+    await run.cancel();
+    const states = [];
+    for await (const update of run.updates()) states.push(update.state);
+    expect(states.at(-1)).toBe('cancelled');
+    // Nothing more is sent of it: the service is never asked to start what its page abandoned.
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual(asked);
+  }
 });
 
 it('stops a run through its address once it is accepted', async () => {
@@ -138,7 +159,7 @@ it('stops a run through its address once it is accepted', async () => {
     // A long-poll answers when something changes, never at once with what was already heard.
     return new Promise<Response>(resolve => setTimeout(() => resolve(Response.json({ sequence: 1, state: 'running', rows: 4, range: [0, 1] })), 5));
   });
-  const run = (await connected())!.start(request);
+  const run = (await connected())!.start(study, files());
   for await (const update of run.updates()) if (update.state === 'running') break;
   await run.cancel();
   expect(fetch.mock.calls.map(([url]) => url)).toContain('/api/solver/runs/run/cancel');
@@ -158,7 +179,7 @@ it('reads beneath the run\'s address what it was asked, and says what the servic
     if (path === '/api/solver/runs/run/entries') return Response.json({ code: 'expired', message: 'This simulation has expired.' }, { status: 410 });
     return completed;
   });
-  const run = (await connected())!.start(request);
+  const run = (await connected())!.start(study, files());
   for await (const _update of run.updates()) { /* Until it completes. */ }
   const reader = openReader(await run.results());
   const { samples } = await reader.rows({ columns: ['v'], from: 5, every: 2, wait: true, maxBytes: 64 });

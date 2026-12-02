@@ -2,7 +2,7 @@ import type { LatkitError, Source } from 'latkit';
 import type { CaseDocument, ElementRecord } from '@gridkit/library';
 import type { Diagnostic } from '../domain/views.js';
 import { errorMessage } from '../ui/errors.js';
-import { latkit } from '../ui/latkit.js';
+import { latkit, renderSignal } from '../ui/latkit.js';
 import { dataset } from './data.js';
 import { spaceOf, tablesOf, type NetworkScene } from './scene.js';
 import { CaseView } from './view.js';
@@ -27,6 +27,11 @@ export interface NetworkSource {
 /** One lazily opened network view. Hidden canvases retain their camera and draw no frames. */
 export class NetworkHost {
   opened = $state.raw<CaseView>();
+  /**
+   * Whether the view shows its case framed: false from opening until its first fit applies, so the camera it opened with, and
+   * the move from it to the fit, are never seen.
+   */
+  presented = $state(false);
   ready = $state(false);
   fault = $state('');
   diagnostics = $state.raw<readonly Diagnostic[]>([]);
@@ -55,17 +60,17 @@ export class NetworkHost {
     const drawn = tablesOf(this.source.scene());
     return [...this.source.rows()].flatMap(([table, rows]) => drawn.has(table) && rows.length ? [[dataset, table] as const] : []);
   }
-  fit(): boolean {
+  /** Frames the case marks; settles once the fit applies, is replaced, or fails. Null where there is nothing to frame. */
+  fit(): Promise<void> | null {
     const opened = this.opened, tables = this.framed(), dock = this.source.dock();
-    if (!opened || this.stopped || !tables.length) return false;
+    if (!opened || this.stopped || !tables.length) return null;
     if (this.#fittedDock.right !== dock.right || this.#fittedDock.bottom !== dock.bottom) {
       this.#fittedDock = dock;
       opened.view.insets = this.#insets();
     }
-    void opened.view.fit({ tables }).catch(error => {
+    return opened.view.fit({ tables }).then(() => {}, error => {
       if (!this.#disposed && this.opened === opened && this.#active) this.#fail(error);
     });
-    return true;
   }
   #report() {
     const next = this.opened?.issues ?? [];
@@ -79,7 +84,8 @@ export class NetworkHost {
     opened.draw(this.source.extra());
     try {
       opened.show(input);
-      if (before && spaceOf(before.scene) !== spaceOf(input.scene)) this.fit();
+      if (input.camera && JSON.stringify(before?.camera) !== JSON.stringify(input.camera)) opened.view.camera = input.camera;
+      else if (before && spaceOf(before.scene) !== spaceOf(input.scene)) this.fit();
       this.fault = '';
     } catch (error) { this.fault = errorMessage(error, 'Rendering is unavailable.'); }
   }
@@ -106,6 +112,7 @@ export class NetworkHost {
     this.#settling = undefined;
     this.opened?.destroy();
     this.opened = undefined;
+    this.presented = false;
     this.ready = false;
     this.fault = '';
     this.#failed = false;
@@ -121,37 +128,44 @@ export class NetworkHost {
     const current = () => !this.#disposed && !this.stopped && generation === this.#generation;
     let opened: CaseView | undefined;
     try {
-      await latkit().catch((error: LatkitError) => {
+      const signal = renderSignal(abort.signal);
+      const gpu = await latkit(signal).catch((error: LatkitError) => {
         throw error?.code === 'unsupported'
           ? new Error('This browser has no WebGL2. Turn on hardware acceleration in its settings, or use Table.') : error;
       });
       if (!current()) return;
       opened = new CaseView(this.source.document());
       const pitch = this.source.pitch();
-      await opened.open(canvas, this.source.scene(), { ...pitch ? { camera: { pitch } } : {}, extra: this.source.extra(), signal: abort.signal });
+      const input = this.source.scene();
+      // Given no camera, latkit draws only the background until the first fit applies; an empty one would draw its default.
+      const camera = pitch || input.camera ? { ...pitch ? { pitch } : {}, ...input.camera } : undefined;
+      await opened.open(canvas, input, { gpu, ...camera && { camera }, extra: this.source.extra(), signal });
       if (!current()) { opened.destroy(); return; }
       this.#listen(opened);
       this.source.listen(opened);
       opened.view.insets = this.#insets();
       this.opened = opened;
-      this.fit();
+      // A camera the view's settings place is already where it should be; otherwise it shows once its case is framed.
+      const placed = !!input.camera && ('zoom' in input.camera || 'center' in input.camera);
+      const framing = placed ? null : this.fit();
+      if (framing) void framing.then(() => { if (this.opened === opened) this.presented = true; });
+      else this.presented = true;
       this.fault = '';
       this.#report();
-      this.#settle();
+      this.#settle(signal);
     } catch (error) {
       opened?.destroy();
       if (current()) this.#fail(error);
     } finally {
-      if (this.#opening === abort) this.#opening = undefined;
       if (generation === this.#generation) this.#starting = false;
     }
   }
-  #settle() {
+  #settle(signal = renderSignal(this.#opening?.signal)) {
     const opened = this.opened;
     if (!opened || this.#disposed || this.stopped || this.#failed || this.ready || this.#settling) return;
     this.#settling = opened;
     const current = () => !this.#disposed && this.opened === opened && this.#settling === opened;
-    opened.view.done().then(() => {
+    opened.view.done({ signal }).then(() => {
       if (!current()) return;
       this.#settling = undefined;
       if (!this.fault) this.ready = true;

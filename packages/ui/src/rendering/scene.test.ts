@@ -6,11 +6,10 @@ import { drawingOf, positionOf, resolveNetwork, voltagePalette } from '../mappin
 import { createPreferences, type PreferencesState } from '../preferences/state.svelte.js';
 import { contrast, rgbOf } from '../ui/color.js';
 import { isGeographic } from './data.js';
-import { failuresOf, networkScene, type NetworkScene } from './scene.js';
+import { failuresOf, networkScene, tablesOf, type NetworkScene } from './scene.js';
 import { defaultMarks } from '../domain/views.js';
 
 const fixture = () => parseCase(JSON.stringify(input));
-const bus = { mark: 'buses' } as const;
 const target = { collection: 'buses', class: 'Bus' } as const;
 const documentWith = (network: unknown) => new CaseDocument(parseCase(JSON.stringify({ ...input, $ui: { views: { network } } })));
 const busMark = (options: unknown) => ({ id: 'buses', target, kind: 'vertices', options });
@@ -48,13 +47,20 @@ it('draws mappings over the catalog structure, with preferences as theme, contro
   expect(mark(network, 'branches')).toMatchObject({ edges: ['case', 'Branch'], ends: ['ports.bus1', 'ports.bus2'] });
   expect(network.scene.theme).toMatchObject({ edge: { color: null } });
   expect(network.scene.theme).toHaveProperty('grid.spacing', 24);
-  expect(network.scene.controls).toEqual({ gestures: { twist: 'turn', slide: 'tilt' }, keyboard: true, hover: true, pickRadius: 6, cycle: false, motion: 'full', fps: 30 });
+  expect(network.scene.controls).toEqual({ gestures: { twist: 'turn', slide: 'tilt' }, keyboard: true, hover: true, pickRadius: 6, cycle: false, motion: 'full', fps: 30,
+    reach: 'space' });
   // With zoom on Ctrl or Cmd, the wheel scrolls the view, as a trackpad does.
   const modifier = scene(document, createPreferences(JSON.stringify({ wheel: 'modifier' })));
   expect(modifier.scene.controls).toMatchObject({ gestures: { wheel: 'pan', 'control+wheel': 'zoom', 'meta+wheel': 'zoom' } });
   // Playback and comets draw a view at the frame rate chosen.
   expect(scene(document, createPreferences(JSON.stringify({ frameRate: '60' }))).scene.controls).toMatchObject({ fps: 60 });
+});
 
+it('lets a map camera go anywhere on the earth, and a drawing\'s a wide way about its case, unless a view says otherwise', () => {
+  const document = new CaseDocument(fixture()), preferences = createPreferences('{}');
+  expect(networkScene({ document, preferences, mappings: {}, geographic: true }).scene.controls).toMatchObject({ reach: 'space' });
+  expect(networkScene({ document, preferences, mappings: {}, geographic: false }).scene.controls).toMatchObject({ reach: { zoomOut: 4, pan: 4 } });
+  expect(scene(documentWith({ controls: { reach: 'fit' } })).scene.controls).toMatchObject({ reach: 'fit' });
 });
 
 it('runs parallel circuits side by side and draws comets as the preferences set them, in high contrast too', () => {
@@ -107,14 +113,11 @@ it('reports unsupported Network mark targets without losing supported marks', ()
 
 it('applies browser mappings and interaction preferences to the Network', () => {
   const document = new CaseDocument(fixture()), preferences = createPreferences('{}');
-  preferences.editMappings(tx => {
-    tx.map(bus, 'marker', 'diamond');
-    tx.map(bus, 'radius', field('init.Vr').scale(3, 10));
-  });
+  preferences.setMappings({ network: { marks: [busMark({ marker: 'diamond', radius: field('params.kv').scale(3, 10).toJSON() })] } });
   preferences.set('pickRadius', 15);
   preferences.set('networkGridSpacing', 64);
   const network = scene(document, preferences);
-  expect(mark(network, 'buses')).toMatchObject({ marker: 'diamond', radius: { scale: [3, 10], value: '$init.Vr' }, label: null });
+  expect(mark(network, 'buses')).toMatchObject({ marker: 'diamond', radius: { scale: [3, 10], value: '$params.kv' }, label: null });
   expect(network.scene.controls).toMatchObject({ pickRadius: 15 });
   expect(network.scene.theme).toHaveProperty('grid.spacing', 64);
 });
@@ -142,8 +145,9 @@ it('hands latkit mappings it cannot read, names each by its mapping where latkit
   const document = new CaseDocument({ ...fixture(), $ui: { author: 'kept', views } });
   const network = scene(document), index = network.entries.findIndex(entry => entry?.mark.id === 'buses');
   expect(mark(network, 'buses')).toMatchObject({ radius: { newFunction: '$params.kv' }, futureChannel: [1, 2] });
-  expect(failuresOf(network, [Object.assign(new Error(`marks[${index}].radius: no field \`newFunction\``), { code: 'invalid' as const, path: `marks[${index}].radius` })]))
-    .toEqual([{ path: 'network.marks.buses.options.radius', code: 'invalid', message: 'no field `newFunction`' }]);
+  const steps = ['marks', index, 'radius', 'a.b', 0] as const;
+  const failure = Object.assign(new Error('The drawing failed.'), { code: 'invalid' as const, steps, reason: 'Invalid field.' });
+  expect(failuresOf(network, [failure])).toEqual([{ path: 'network.marks.buses.options.radius["a.b"][0]', code: 'invalid', steps, message: 'Invalid field.' }]);
   expect(document.export().$ui).toMatchObject({ author: 'kept', views: { network: views.network } });
 });
 
@@ -168,7 +172,7 @@ it('inherits voltage color and height while preserving case overrides over brows
   expect(network()).toMatchObject({ color: level, elevation: { scale: [0, expect.any(Number)], value: '$params.kv' } });
   expect(scene(document, preferences).diagnostics).toEqual([]);
   expect(document.views).toEqual({});
-  preferences.editMappings(tx => tx.map(bus, 'elevation', 0.5));
+  preferences.setMappings({ network: { marks: [busMark({ elevation: 0.5 })] } });
   const overridden = documentWith({ marks: [busMark({ color: '#123456', elevation: 0.25 })] });
   expect(mark(scene(overridden, preferences), 'buses')).toMatchObject({ color: '#123456', elevation: 0.25 });
   expect(network()).toMatchObject({ color: level, elevation: 0.5 });
@@ -176,21 +180,26 @@ it('inherits voltage color and height while preserving case overrides over brows
 
 it('draws geography under the case and applies the globe, grid, and pole choices', () => {
   const document = new CaseDocument(fixture()), preferences = createPreferences(JSON.stringify({ networkGrid: false, networkPoles: true }));
-  const geography = [{ table: ['geography-0', 'land'], fill: true }, { table: ['geography-1', 'lines'], fill: false }] as const;
+  const geography = [{ table: ['geography-0', 'land'], kind: 'land' }, { table: ['geography-1', 'lakes'], kind: 'water' },
+    { table: ['geography-2', 'lines'], kind: 'lines' }] as const;
   const network = networkScene({ document, preferences, mappings: {}, geographic: true, globe: true, geography });
   expect(network.scene.space).toEqual({ earth: { projection: 'globe', grid: 'off', atmosphere: false } });
-  // The land fills under the map's lines, in the ground's color, over the ocean the earth's ground becomes.
-  expect(network.scene.marks!.slice(0, 2)).toEqual([{ areas: ['geography-0', 'land'], pick: false }, { lines: ['geography-1', 'lines'], width: 1, pick: false }]);
+  // The land fills under the map's lines, in the ground's color, over the ocean the earth's ground becomes; its lakes fill over the
+  // land in the ocean's color.
+  expect(network.scene.marks!.slice(0, 3)).toEqual([{ areas: ['geography-0', 'land'], pick: false },
+    { areas: ['geography-1', 'lakes'], pick: false, color: 'var(--color-graph-water)' }, { lines: ['geography-2', 'lines'], width: 1, pick: false }]);
   expect(network.scene.theme).toMatchObject({ line: { color: 'var(--color-graph-line)' },
     earth: { ground: 'var(--color-graph-water)' }, area: { color: 'var(--color-surface-2)' } });
+  // A selection glows, and leaves everything else, its land and lakes too, as opaque as it was.
+  expect(network.scene.theme).toMatchObject({ focus: { dim: 1 } });
   const chosen = createPreferences(JSON.stringify({ networkOceanColor: '#103050' }));
   expect(networkScene({ document, preferences: chosen, mappings: {}, geographic: true, geography }).scene.theme).toMatchObject({ earth: { ground: '#103050' } });
   // Without its land, a map keeps the land's ground.
-  expect(networkScene({ document, preferences, mappings: {}, geographic: true, geography: [geography[1]] }).scene.theme)
+  expect(networkScene({ document, preferences, mappings: {}, geographic: true, geography: [geography[2]] }).scene.theme)
     .toMatchObject({ earth: { ground: 'var(--color-surface-2)' } });
   // Poles rise from the ground under the case's marks.
-  expect(network.entries.slice(0, 3)).toEqual([null, null, null]);
-  expect(network.scene.marks![2]).toMatchObject({ edges: ['case', 'Bus'], poles: true, pick: false });
+  expect(network.entries.slice(0, 4)).toEqual([null, null, null, null]);
+  expect(network.scene.marks![3]).toMatchObject({ edges: ['case', 'Bus'], poles: true, pick: false });
   // Poles draw however the network is seen; looking straight down, latkit shrinks each to a point under its bus.
   const flat = networkScene({ document, preferences, mappings: {}, geographic: false });
   expect(flat.scene.space).toEqual({ plane: { grid: 'off' } });
@@ -242,7 +251,7 @@ it('keeps the color of a missing value at the floor every colormap keeps', () =>
     const preferences = createPreferences(JSON.stringify({ theme, contrast: floor === 7 ? 'high' : 'system' }));
     // A map's ocean, under its land, is a ground too.
     const network = networkScene({ document: new CaseDocument(fixture()), preferences, palette, mappings: {}, geographic: true,
-      geography: [{ table: ['geography-0', 'land'], fill: true }] });
+      geography: [{ table: ['geography-0', 'land'], kind: 'land' }] });
     const missing = rgbOf(String(network.scene.theme && typeof network.scene.theme === 'object' ? network.scene.theme.missing : ''))!;
     for (const ground of [palette.background, palette.surface, palette.water]) expect(contrast(missing, rgbOf(ground)!)).toBeGreaterThanOrEqual(floor);
   }
@@ -271,8 +280,8 @@ it('shares resolved native sizes, elevation, and palette between defaults, marks
   const document = documentWith({ theme: { background: '#060404', vertex: { radius: 9 }, edge: { width: 3 } } });
   const preferences = createPreferences(JSON.stringify({ networkPoles: true }));
   const drawing = drawingOf(document, 'geographic');
-  const resolved = resolveNetwork({ source: { geographic: true, drawing, targets: document.targets, fields: target => document.fields(target) },
-    preferences: preferences.value, caseOverrides: document.views });
+  const resolved = resolveNetwork({ source: { geographic: true, document, fields: target => document.fields(target) },
+    preferences: preferences.value, layers: { case: document.views.network } });
   const busMark = resolved.marks.find(mark => mark.id === 'buses')!;
   if (busMark.kind !== 'vertices') throw new Error('Buses must be vertices.');
   const direct = busMark.options;
@@ -290,8 +299,29 @@ it('keeps additional native marks independent of catalog defaults and preserves 
   const document = documentWith({ marks: [busMark({ radius: { units: 0.02, atLeast: 2 } }),
     { id: 'additional', target, kind: 'vertices', options: { visible: true } }] });
   const preferences = createPreferences('{}');
-  const resolved = resolveNetwork({ source: { geographic: true, drawing: drawingOf(document, 'geographic'), targets: document.targets,
-    fields: target => document.fields(target) }, preferences: preferences.value, caseOverrides: document.views });
+  const resolved = resolveNetwork({ source: { geographic: true, document,
+    fields: target => document.fields(target) }, preferences: preferences.value, layers: { case: document.views.network } });
   expect(resolved.marks.find(mark => mark.id === 'additional')!.options).toEqual({ visible: true });
   expect(mark(scene(document), 'buses')!.radius).toEqual({ units: 0.02, atLeast: 2 });
+});
+
+it('frames only external case tables when a scene also has local symbols or geography', () => {
+  const input: NetworkScene = { entries: [], diagnostics: [], scene: {
+    space: { plane: { y: 'down' } }, tables: { Bus: { fields: { x: [1] } } },
+    marks: [{ vertices: 'Bus' }, { lines: ['map', 'Land'] }, { edges: ['case', 'Branch'] }],
+  } };
+  expect([...tablesOf(input)]).toEqual(['Branch']);
+});
+
+it('inherits native earth grid, camera and gesture fields across all settings layers', () => {
+  const site = { network: { space: { earth: { projection: 'globe' as const, daylight: 120 } }, camera: { zoom: 5 } } };
+  const browser = createPreferences(JSON.stringify({ mappings: { network: { controls: { gestures: { primary: 'pan' } } } } }), site);
+  const result = scene(documentWith({ space: { earth: { grid: { dots: { step: 3 } } } }, camera: { bearing: 10 },
+    controls: { gestures: { wheel: 'zoom' } }, layout: { stress: { gap: 3 } }, title: 'Study', theme: { contrast: 8 } }), browser);
+  expect(result.scene).toMatchObject({ space: { earth: { projection: 'globe', grid: { dots: { step: 3 } }, daylight: 120 } },
+    controls: { gestures: { primary: 'pan', wheel: 'zoom' } }, title: 'Study', layout: { stress: { gap: 3 } }, theme: { contrast: 8 } });
+  expect(result.camera).toEqual({ zoom: 5, bearing: 10 });
+  const invalid = scene(documentWith({ space: { earth: null }, camera: { zoom: 'invalid' } }), browser);
+  expect(invalid.scene.space).toHaveProperty('earth.projection', 'globe');
+  expect(invalid.diagnostics.map(issue => issue.path)).toEqual(expect.arrayContaining(['case.network.space', 'case.network.camera']));
 });

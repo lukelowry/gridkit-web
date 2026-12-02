@@ -1,8 +1,8 @@
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { readFile } from 'node:fs/promises';
-import { load } from 'latkit';
-import ieee39 from '../../../../library/IEEE39.case.json';
-import wecc240 from '../../../../library/WECC240.case.json';
+import { Data, load, Snapshot } from 'latkit';
+import ieee39 from '../../../../library/IEEE39/IEEE39.case.json';
+import wecc240 from '../../../../library/WECC240/WECC240.case.json';
 import { CaseDocument, parseCase } from '@gridkit/library';
 import { referenceField } from '../domain/measure.js';
 import type { Progress, ResultReader, RowsQuery, RunState, RunUpdate, Solver } from '@gridkit/solver';
@@ -10,13 +10,17 @@ import { Connection } from '../services/connection.svelte.js';
 import { RunResults, type ResultsMessage, type ResultsReply } from './results.js';
 import { ResultHost, transferOf } from './results.worker.js';
 import { Simulation } from './simulation.svelte.js';
-import { defaultStudy } from '@gridkit/library/gridkit';
+import { defaultStudy, stateFile, switchable, type SimulationEvent } from '@gridkit/library/gridkit';
+import { picked } from '@gridkit/library/file';
 import * as gridkit from '@gridkit/library/gridkit';
-import { latkit } from '../ui/latkit.js';
+import { defaultMonitorOptions } from './plot.js';
 import { RunSession } from './run.svelte.js';
 
 const workers: { reader?: ResultReader } = {};
-vi.mock('../ui/latkit.js', () => ({ latkit: vi.fn(async () => ({})) }));
+vi.mock('latkit', async importOriginal => {
+  const actual = await importOriginal<typeof import('latkit')>();
+  return { ...actual, load: vi.fn(actual.load) };
+});
 // Exercise the real facade and host together, including transferable detachment.
 class WorkerStub {
   onmessage?: (event: { data: ResultsReply }) => void;
@@ -39,12 +43,11 @@ beforeAll(async () => { await load({ wasm: await WebAssembly.compile(new Uint8Ar
 let cleanup: (() => Promise<void>) | undefined;
 afterEach(async () => { await cleanup?.(); cleanup = undefined; vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
-it('reports compilation failure while GPU initialization is still pending', async () => {
-  vi.mocked(latkit).mockImplementationOnce(() => new Promise(() => {}));
+it('reports compilation failures before starting the solver or renderer', async () => {
   vi.spyOn(gridkit, 'compile').mockImplementationOnce(() => { throw new Error('Case cannot be compiled'); });
   const start = vi.fn(() => { throw new Error('Unexpected solver start'); });
-  const run = new RunSession({ engine: {}, start, close() {} }, new CaseDocument(parseCase(JSON.stringify(ieee39))),
-    0, defaultStudy(), [], { basis: 'value', band: null, speed: 1 });
+  const run = new RunSession({ engine: {}, start, close() {} }, new CaseDocument(parseCase(JSON.stringify(ieee39))), 'IEEE39.case.json',
+    null, defaultStudy(), [], { basis: 'value', band: null, speed: 1 });
   try {
     await vi.waitFor(() => expect(run.error).toBe('Case cannot be compiled'));
     expect(run.failed).toBe(true);
@@ -53,14 +56,11 @@ it('reports compilation failure while GPU initialization is still pending', asyn
   } finally { run.close(); }
 });
 
-it('ignores a late GPU initialization failure after the run is closed', async () => {
-  let reject!: (error: Error) => void;
-  vi.mocked(latkit).mockImplementationOnce(() => new Promise((_, fail) => { reject = fail; }));
+it('skips solver submission when the run closes during compilation', async () => {
   const start = vi.fn(() => { throw new Error('Unexpected solver start'); });
-  const run = new RunSession({ engine: {}, start, close() {} }, new CaseDocument(parseCase(JSON.stringify(ieee39))),
-    0, defaultStudy(), [], { basis: 'value', band: null, speed: 1 });
+  const run = new RunSession({ engine: {}, start, close() {} }, new CaseDocument(parseCase(JSON.stringify(ieee39))), 'IEEE39.case.json',
+    null, defaultStudy(), [], { basis: 'value', band: null, speed: 1 });
   run.close();
-  reject(new Error('GPU initialization failed'));
   await new Promise(resolve => setTimeout(resolve, 0));
   expect(run.error).toBe('');
   expect(run.busy).toBe(false);
@@ -72,12 +72,27 @@ it('asks a run it can no longer hear to stop, so it does not hold the solver', a
   const cancel = vi.fn(async () => {});
   const client: Solver = { engine: {}, close() {}, start: () => ({ cancel, results: async () => new MessageChannel().port1, artifacts: Promise.resolve([]),
     async *updates() { yield { state: 'running', progress: null }; throw new Error('Failed to fetch'); } }) };
-  const run = new RunSession(client, new CaseDocument(parseCase(JSON.stringify(ieee39))), 0, defaultStudy(), [], { basis: 'value', band: null, speed: 1 });
+  const run = new RunSession(client, new CaseDocument(parseCase(JSON.stringify(ieee39))), 'IEEE39.case.json', null, defaultStudy(), [], { basis: 'value', band: null, speed: 1 });
   try {
     await vi.waitFor(() => expect(run.failed).toBe(true));
     expect(run.error).toBe('Failed to fetch');
     expect(run.busy).toBe(false);
     expect(cancel).toHaveBeenCalledOnce();
+  } finally { run.close(); }
+});
+
+it('runs a solver file that names its case and the state it starts from, and offers its solver both', async () => {
+  const state = stateFile(picked([new File(['{"header":{}}'], 'a.state.json')]), { path: 'a.state.json', stem: 'a', size: 13, modified: null });
+  const start = vi.fn<Solver['start']>(() => { throw new Error('Nothing runs here.'); });
+  const run = new RunSession({ engine: {}, start, close() {} }, new CaseDocument(parseCase(JSON.stringify(ieee39))), 'IEEE39.case.json',
+    state, { ...defaultStudy(), tmax: 3 }, [], { basis: 'value', band: null, speed: 1 });
+  try {
+    await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
+    const [solver, files] = start.mock.calls[0]!, name = await state.name();
+    expect(files.map(file => file.name)).toEqual([expect.stringMatching(/\.case\.json$/), name]);
+    expect(name).toMatch(/^a\.[0-9a-f]{16}\.state\.json$/);
+    expect(await (await files[1]!.open()).text()).toBe('{"header":{}}');
+    expect(solver).toMatchObject({ tmax: 3, system_model_file: files[0]!.name, state_file: name });
   } finally { run.close(); }
 });
 
@@ -104,7 +119,7 @@ function inbox<T>(signal: AbortSignal) {
   };
 }
 
-async function setup(fixture: unknown) {
+async function setup(fixture: unknown, events: SimulationEvent[] = []) {
   vi.stubGlobal('Worker', WorkerStub);
   vi.stubGlobal('requestAnimationFrame', () => 1); vi.stubGlobal('cancelAnimationFrame', () => {});
   let now = 0, value = 1, state: RunState = 'running';
@@ -144,8 +159,8 @@ async function setup(fixture: unknown) {
   const solver = new Connection(async () => client);
   await solver.connect();
   const simulation = new Simulation(solver);
-  const study = { ...defaultStudy(), tmax: 20 };
-  const runs = [simulation.start(document, 0, study, [])];
+  const study = { ...defaultStudy(), tmax: 20, events };
+  const runs = [simulation.start(document, 'IEEE39.case.json', null, study, [])];
   cleanup = async () => { simulation.close(); await Promise.all(runs); };
   await vi.waitFor(() => expect(simulation.run!.plot).toBeDefined());
   return {
@@ -157,7 +172,7 @@ async function setup(fixture: unknown) {
       watch.send(nextState === 'failed' ? { state: nextState, progress, error: { code: 'test', message: 'Stopped' } } : { state: nextState, progress } as RunUpdate);
       for (const wake of [...waiting]) wake();
     },
-    restart() { simulation.close(); study.tmax = 5; runs.push(simulation.start(document, 1, study, [])); },
+    restart() { simulation.close(); study.tmax = 5; runs.push(simulation.start(document, 'IEEE39.case.json', null, study, [])); },
   };
 }
 
@@ -286,12 +301,72 @@ for (const fixture of [ieee39, wecc240]) {
   });
 }
 
-it('runs a study where the browser has no device to draw with: its data loads before a device is asked for', async () => {
-  vi.mocked(latkit).mockImplementationOnce(async () => { throw Object.assign(new Error('This browser has no WebGL2.'), { code: 'unsupported' }); });
+it('loads recorded samples in an environment without a GPU', async () => {
   const { simulation } = await setup(ieee39), run = simulation.run!;
   expect(run.error).toBe('');
   expect(run.failed).toBe(false);
   await vi.waitFor(() => expect(run.data!.get('Bus', simulationRow(run), 'Vm', { at: 1 })).toBe(1));
+});
+
+it('keeps solver progress and terminal status when the renderer cannot initialize', async () => {
+  vi.mocked(load).mockRejectedValueOnce(new Error('Renderer unavailable'));
+  const cancel = vi.fn(async () => {}), results = vi.fn(async () => new MessageChannel().port1);
+  const artifacts = [{ name: 'log', file: 'run.log', href: '/runs/test/run.log' }] as const;
+  const client: Solver = { engine: {}, close() {}, start: () => ({ results, cancel, artifacts: Promise.resolve(artifacts),
+    async *updates() { yield { state: 'completed', progress: { rows: 2, range: [0, 1] } }; } }) };
+  const run = new RunSession(client, new CaseDocument(parseCase(JSON.stringify(ieee39))), 'IEEE39.case.json', null, defaultStudy(), [], { basis: 'value', band: null, speed: 1 });
+  try {
+    await vi.waitFor(() => expect(run.error).toBe('Renderer unavailable'));
+    expect(run.range).toEqual([0, 1]);
+    expect(run.busy).toBe(false);
+    expect(run.failed).toBe(false);
+    expect(run.artifacts).toEqual(artifacts);
+    expect(results).not.toHaveBeenCalled();
+    expect(cancel).not.toHaveBeenCalled();
+  } finally { run.close(); }
+});
+
+it('freezes the network recording and seeks an export-specific branch state while a live run continues', async () => {
+  const branch = new CaseDocument(parseCase(JSON.stringify(ieee39))).rows('devices').find(switchable)!;
+  const { simulation, advance } = await setup(ieee39, [{ type: 'out_of_service', time: 0.75, device: String(branch.value.id) }]);
+  const run = simulation.run!;
+  const id = run.document.rows('devices').find(row => row.value.id === branch.value.id && switchable(row))!.ref.id;
+  await vi.waitFor(() => expect(run.data!.describe().span?.[1]).toBe(1));
+  run.seek(0.25);
+  const snapshot = run.capture();
+  try {
+    const [frozen, switching] = snapshot.sources(run.sources);
+    expect(frozen).toBeInstanceOf(Snapshot);
+    expect(switching).toBeInstanceOf(Data);
+    snapshot.seek(1);
+    expect((switching as Data).get('BranchState', id, 'inService')).toBe(0);
+    expect((run.sources[1] as Data).get('BranchState', id, 'inService')).toBe(1);
+    advance(100, 2, 3);
+    await vi.waitFor(() => expect(run.data!.describe().span?.[1]).toBe(2));
+    expect((frozen as Snapshot).describe().span?.[1]).toBe(1);
+    expect(run.playhead.time).toBe(.25);
+  } finally { snapshot.close(); }
+});
+
+it('shares a grouped overview, keeps pinned channels individual and applies native follow only on a camera change', async () => {
+  const { simulation } = await setup(ieee39), run = simulation.run!, first = run.quantity!.channels[0]!;
+  run.configureMonitor({ ...defaultMonitorOptions, fill: 'band', groupBy: 'class', follow: 'trail', windowSeconds: 5, valueRange: [0, 2] });
+  const overview = run.plot!;
+  expect(overview.groups).toEqual([{ id: JSON.stringify(['class', 'Bus']), label: 'Bus', columns: run.quantity!.channels.map(c => c.column) }]);
+  expect(overview.camera).toMatchObject({ follow: 'trail', y: [0, 2] });
+  expect(overview.camera.x[1] - overview.camera.x[0]).toBe(5);
+  run.configureMonitor({ ...defaultMonitorOptions, fill: 'band', groupBy: 'class', follow: 'trail', windowSeconds: 5, valueRange: [0, 2], width: 4 });
+  expect(run.plot).toBe(overview);
+  run.pinPlot(first.element);
+  expect(run.plot!.groups).toBeUndefined();
+  expect(run.plot!.quantity.channels).toEqual([first]);
+  run.setPlotMode('all');
+  expect(run.plot!.source).toBe(overview.source);
+  run.configureMonitor({ ...defaultMonitorOptions, timeRange: [1, 4] });
+  run.viewport({ x: [2, 3], y: null });
+  expect(run.plotOpening.x).toEqual([2, 3]);
+  run.fit();
+  expect(run.plot!.camera.x).toEqual([1, 4]);
 });
 
 it('plots every series of a large quantity, narrows to selected and pinned elements when asked, and keeps network playback independent', async () => {

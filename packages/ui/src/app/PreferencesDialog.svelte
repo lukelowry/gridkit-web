@@ -11,7 +11,9 @@
   import PreferenceControl from '../preferences/PreferenceControl.svelte';
   import Icon from '../ui/Icon.svelte';
   import type { Measure } from '../domain/measure.js';
-  import { defaultMarks, mappingDraft } from '../domain/views.js';
+  import ViewOptions from '../preferences/ViewOptions.svelte';
+  import { monitorOptions } from '../preferences/renderer.js';
+  import { currentBudget } from '../ui/latkit.js';
   import MappingSettings from '../mappings/MappingSettings.svelte';
   import AboutPanel from './AboutPanel.svelte';
 
@@ -22,19 +24,21 @@
     onpending: (pending: boolean) => void; onclose: () => void;
   } = $props();
   const baseline = untrack(() => preferences.serialize());
-  const draft = untrack(() => createPreferences(baseline));
+  const draft = untrack(() => createPreferences(baseline, preferences.site));
   const preferencesChanged = $derived(draft.serialize() !== baseline);
   const initialMappings = untrack(() => mappings);
   let viewMappings = $state.raw(initialMappings);
   const mappingsChanged = $derived(!equal(viewMappings, initialMappings));
   const dirty = $derived(preferencesChanged || mappingsChanged);
+  let advancedInvalid = $state(false);
   let mappingInvalid = $state(false), invalidFields = $state<Record<string, boolean>>({});
   let controlRevision = $state<Record<string, number>>({});
-  const invalid = $derived(mappingInvalid || Object.values(invalidFields).some(Boolean));
+  const invalid = $derived(advancedInvalid || mappingInvalid || Object.values(invalidFields).some(Boolean));
   let mappingScope = $state<'view' | 'browser'>(untrack(() => caseOpen ? 'view' : 'browser'));
   let error = $state('');
-  watchNotice(() => error || preferences.issue);
+  watchNotice(() => error);
   const mappingPages = [
+    { id: 'monitor', label: 'Monitor', icon: 'info' },
     { id: 'network-mappings', label: 'Network', icon: 'network' },
   ] as const;
   $effect(() => onpending(dirty || invalid));
@@ -48,9 +52,8 @@
       }
       if (preferencesChanged) preferences.apply(draft.serialize());
       if (mappingsChanged) onmappings(viewMappings);
-      if (!preferencesChanged || !preferences.issue) {
-        onpending(false); onclose();
-      }
+      onpending(false);
+      onclose();
     } catch (cause) { error = errorMessage(cause, 'Could not apply changes.'); }
   }
   const id = $props.id();
@@ -60,6 +63,17 @@
   let notice = $state('');
   const words = $derived(query.trim().toLowerCase().split(/\s+/).filter(Boolean));
   const showingMappings = $derived(mappingPages.some(page => page.id === active) && !words.length);
+  const namespace = $derived(active === 'monitor' ? 'plot' : 'network');
+  const ownViews = $derived(mappingScope === 'view' ? viewMappings : draft.ownMappings);
+  const inheritedMonitor = $derived(monitorOptions(draft.site.plot, mappingScope === 'view' ? draft.ownMappings.plot : undefined));
+  const monitor = $derived(monitorOptions(draft.site.plot, draft.ownMappings.plot, mappingScope === 'view' ? viewMappings.plot : undefined));
+  function replaceNamespace(value: unknown) {
+    const next = { ...ownViews };
+    if (value === undefined) delete next[namespace];
+    else next[namespace] = value;
+    if (mappingScope === 'browser') draft.setMappings(next);
+    else viewMappings = next;
+  }
   const showingAbout = $derived(active === 'about' && !words.length);
   const matchingAbout = $derived(words.length > 0 && words.every(word =>
     'about software specifications version versions build gridkit web latkit svelte simulation engine sundials suitesparse'.includes(word)));
@@ -125,9 +139,9 @@
       <div class="property-list c-scroll-region" role="region" aria-label="Software specifications" tabindex="0"><AboutPanel {engine} /></div>
     {/if}
     <div class="property-list c-scroll-region" hidden={!showingMappings}>
-      <section aria-label="Network mappings">
+      <section aria-label={namespace === 'plot' ? 'Monitor settings' : 'Network mappings'}>
         <div class="property-heading mapping-heading">
-          <h3>Network mappings</h3>
+          <h3>{namespace === 'plot' ? 'Monitor settings' : 'Network mappings'}</h3>
           {#if caseOpen}
             <fieldset class="mapping-scope" aria-label="Mapping scope">
               <label><input type="radio" bind:group={mappingScope} value="view" />This view</label>
@@ -136,17 +150,14 @@
           {/if}
         </div>
         <fieldset aria-label="Mapping properties">
+          {#if namespace === 'network'}
           <MappingSettings {document} preferences={draft} {geographic} {simulation} {measure} {band} scope={mappingScope}
-            value={mappingScope === 'view' ? viewMappings : draft.mappings}
-            onchange={operation => {
-              if (mappingScope === 'browser') draft.editMappings(operation);
-              else {
-                const next = mappingDraft(viewMappings, () => defaultMarks(document.targets));
-                operation(next);
-                viewMappings = next.value;
-              }
-            }}
+            value={ownViews} onchange={next => replaceNamespace(next.network)}
             oninvalid={value => { mappingInvalid = value; }} />
+          {/if}
+          {#key namespace + mappingScope}
+            <ViewOptions kind={namespace} own={ownViews[namespace]} {monitor} inherited={inheritedMonitor} onchange={replaceNamespace} oninvalid={next => { advancedInvalid = next; }} />
+          {/key}
         </fieldset>
       </section>
     </div>
@@ -167,6 +178,13 @@
                     event.currentTarget.parentElement!.querySelector('h3')!)}>Reset section</button>
               </div>
 
+              {#if category.id === 'performance'}
+                {@const device = currentBudget()}
+                <!-- A device may leave the tile cache and trace segments unbounded: only what it sets is said. -->
+                {#if device}<p>Active GPU budget: {[`${device.bytes.toLocaleString()} bytes of data`, `${device.uploadPerFrame.toLocaleString()} upload bytes per frame`,
+                  ...device.tiles === undefined ? [] : [`${device.tiles.toLocaleString()} tile bytes`],
+                  ...device.drawPerFrame === undefined ? [] : [`${device.drawPerFrame.toLocaleString()} trace segments per frame`]].join(', ')}.</p>{/if}
+              {/if}
               {#each category.keys as key, index (key)}
                 {@const preference = preferenceFields[key]}
                 {@const value = draft.get(key)}

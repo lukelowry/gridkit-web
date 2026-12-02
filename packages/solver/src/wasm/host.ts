@@ -1,19 +1,18 @@
 import { isTerminal, SolverError, type EntriesQuery, type Failure, type RowsQuery, type RunState } from '../index.js';
 import type { PlanesHeader, Reply, RunStatus } from '../protocol.js';
-import type { GridKitEvent, GridKitStudy } from './gridkit.js';
+import type { EngineEvent, EngineRun, Launch } from './engine.js';
 import { checkEntries, checkRows, readEntries, readRows } from './reads.js';
 import { expired, Store, timeRange, type Blocks } from './store.js';
 
-/** A run's files: one per level of its store, kept until the run is retired. */
-export interface RunFiles {
+/** Where a run's recording is kept: a file per level of its store, until the run is retired. */
+export interface RecordingFiles {
   open(level: number): Promise<Blocks>;
   remove(): Promise<void>;
 }
-/** What the solver needs of where it runs: files for each run, GridKit for each study, and the page to tell. */
+/** What the solver needs of where it runs: somewhere to keep each run's recording, GridKit for each run, and the page to tell. */
 export interface HostDeps {
-  files(run: string): Promise<RunFiles>;
-  /** Starts GridKit on a study, reporting each event; stopping it ends it at once. */
-  gridkit(study: GridKitStudy, report: (event: GridKitEvent) => void): { stop(): void };
+  recording(run: string): Promise<RecordingFiles>;
+  launch: Launch;
   /** Each new status of a run; the last carries its log. */
   status(run: string, status: RunStatus, log?: string): void;
 }
@@ -23,7 +22,7 @@ const holdMs = 20_000;
 /** How often row commits are announced, as the solver service announces them. */
 const announceMs = 50;
 
-/** One simulation: GridKit's study, what it has recorded, and who is waiting to hear. */
+/** One simulation: GridKit running it, what it has recorded, and who is waiting to hear. */
 class HostRun {
   state: RunState = 'running';
   sequence = 1;
@@ -34,18 +33,18 @@ class HostRun {
   #waiting = new Set<() => void>();
   #committed: Promise<void> = Promise.resolve();
   #announced = 0;
-  #gridkit: { stop(): void } | undefined;
+  #launched: { stop(): void } | undefined;
 
-  constructor(readonly address: string, private files: RunFiles, private deps: HostDeps) {}
+  constructor(readonly address: string, private files: RecordingFiles, private deps: HostDeps) {}
 
   get ended() { return isTerminal(this.state); }
 
   /** The page first hears of the run with its columns, or why it failed: until GridKit records, the run is preparing. */
-  start(study: GridKitStudy) {
-    this.#gridkit = this.deps.gridkit(study, event => this.#handle(event));
+  start(run: EngineRun) {
+    this.#launched = this.deps.launch(run, event => this.#handle(event));
   }
 
-  #handle(event: GridKitEvent) {
+  #handle(event: EngineEvent) {
     if (this.ended || this.retired) return;
     switch (event.kind) {
       case 'columns':
@@ -81,7 +80,7 @@ class HostRun {
   }
   #fail(cause: unknown) {
     if (this.ended) return;
-    this.#gridkit?.stop();
+    this.#launched?.stop();
     const { message } = cause as { message?: string };
     this.#end({ code: 'output', message: message ?? String(cause) });
   }
@@ -94,7 +93,7 @@ class HostRun {
   /** Stops GridKit and confirms it, once what it recorded is committed. */
   async cancel() {
     if (this.ended) return;
-    this.#gridkit?.stop();
+    this.#launched?.stop();
     await this.#committed;
     this.#end(undefined, 'cancelled');
   }
@@ -144,7 +143,7 @@ class HostRun {
   /** Stops the run and removes what it recorded. */
   async retire() {
     this.retired = true;
-    this.#gridkit?.stop();
+    this.#launched?.stop();
     for (const wake of [...this.#waiting]) wake();
     await this.#committed;
     this.store?.retire();
@@ -152,19 +151,38 @@ class HostRun {
   }
 }
 
+function reportCleanupFailure(cause: unknown) {
+  console.error('Could not remove a solver recording.', cause);
+}
+
 /** The solver service in this page: one run at a time, its rows read back as the service reads them. */
 export class Host {
   #current: HostRun | undefined;
+  #starting = false;
 
   constructor(private deps: HostDeps) {}
 
-  /** Starts a study; only a good request retires the run before it. */
-  async start(address: string, study: GridKitStudy) {
-    if (this.#current && !this.#current.ended) throw new SolverError('busy', 'A simulation is already active.');
-    const run = new HostRun(address, await this.deps.files(address), this.deps), previous = this.#current;
-    this.#current = run;
-    await previous?.retire();
-    run.start(study);
+  /** Starts a run; only a good request retires the run before it. */
+  async start(address: string, signal: AbortSignal, prepare: () => Promise<EngineRun>) {
+    const previous = this.#current;
+    if (this.#starting || (previous && !previous.ended)) throw new SolverError('busy', 'A simulation is already active.');
+    this.#starting = true;
+    let next: HostRun | undefined;
+    try {
+      signal.throwIfAborted();
+      const input = await prepare();
+      signal.throwIfAborted();
+      next = new HostRun(address, await this.deps.recording(address), this.deps);
+      signal.throwIfAborted();
+      next.start(input);
+      this.#current = next;
+    } catch (cause) {
+      if (next) await next.retire().catch(reportCleanupFailure);
+      throw cause;
+    } finally {
+      this.#starting = false;
+    }
+    if (previous) void previous.retire().catch(reportCleanupFailure);
   }
 
   async cancel(address: string) { await this.#run(address).cancel(); }

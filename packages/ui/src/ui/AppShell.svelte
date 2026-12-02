@@ -44,10 +44,11 @@
     background: var(--color-surface-1); z-index: 3;
   }
   .app-header :global(.identity) { display: flex; align-items: center; min-inline-size: 0; }
-  .app-header :global(.home-button) { display: inline-flex; flex: none; align-items: center; gap: var(--spacing-xs); min-block-size: var(--spacing-touch-h); padding: 0; font-size: 1rem; font-weight: 600; white-space: nowrap; }
-  .app-header :global(.home-button img) { flex: none; }
-  :global(:root[data-theme="dark"]) .app-header :global(.home-button img) { filter: brightness(0) invert(0.92); }
-  .app-header:has(:global(.header-table)) { grid-template-columns: auto minmax(0, 1fr); }
+  .app-header :global(.case-button) { display: inline-flex; min-inline-size: 0; align-items: center; gap: var(--spacing-xs); min-block-size: var(--spacing-touch-h); padding: 0; font-size: 1rem; font-weight: 600; }
+  .app-header :global(.case-button span) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .app-header :global(.case-button img), .app-header :global(.case-button svg) { flex: none; }
+  :global(:root[data-theme="dark"]) .app-header :global(.case-button img) { filter: brightness(0) invert(0.92); }
+  .app-header:has(:global(.header-table)) { grid-template-columns: fit-content(35%) minmax(0, 1fr); }
   .app-header :global(.header-table) { display: flex; align-items: center; justify-content: flex-end; gap: 12px; min-width: 0; }
   .app-header :global(.header-search) { min-inline-size: 0; width: min(24rem, 45vw); }
   .app-header :global(.header-projection) { display: flex; align-items: center; }
@@ -83,7 +84,7 @@
     .app-header { grid-template-columns: minmax(0, 1fr) auto;
       padding: calc(var(--spacing-xs) + var(--safe-top)) calc(var(--spacing-sm) + var(--safe-right))
         var(--spacing-xs) calc(var(--spacing-sm) + var(--safe-left)); gap: var(--spacing-xs); }
-    .app-header :global(.home-button) { font-size: 0.875rem; }
+    .app-header :global(.case-button) { font-size: 0.875rem; }
     .app-header :global(.header-search) { grid-column: 2; width: 44px; flex: none; }
     .app-header :global(.header-table) { gap: 4px; }
     .rail :global(.mobile-action-label) { display: block; }

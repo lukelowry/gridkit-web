@@ -217,7 +217,7 @@ func (r *Run) stop() error {
 	case <-r.done:
 		return nil
 	case <-time.After(10 * time.Second):
-		return &Failure{"unavailable", "Could not confirm the simulation stopped.", 503}
+		return failure("unavailable", "Could not confirm the simulation stopped.", 503)
 	}
 }
 

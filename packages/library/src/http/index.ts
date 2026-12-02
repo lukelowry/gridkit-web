@@ -1,4 +1,4 @@
-import type { Library } from '../index.js';
+import type { Library } from '../library.js';
 import { library } from './library.js';
 
 /** GET <base><folder>/ lists a folder; GET <base><path> reads a file, including optional library.json. Failures are `{ code, message }`. */

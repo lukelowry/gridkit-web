@@ -1,0 +1,60 @@
+import type { Page } from '@playwright/test';
+
+/**
+ * A completed run with real binary rows; no runtime service required. As the service does, it holds no file until it is sent one,
+ * and says which files a solver file names that it lacks. Answers the solver files it took, and how many files it was sent.
+ */
+export async function completedRun(page: Page) {
+  const taken: Record<string, unknown>[] = [], held = new Set<string>();
+  let sent = 0;
+  await page.route('**/api/solver/**', route => {
+    const request = route.request(), path = new URL(request.url()).pathname;
+    if (path.includes('/files/')) {
+      sent++;
+      held.add(decodeURIComponent(path.slice(path.lastIndexOf('/') + 1)));
+      return route.fulfill({ status: 204 });
+    }
+    if (path.endsWith('/runs')) {
+      const solver = request.postDataJSON() as Record<string, unknown>;
+      const missing = Object.entries(solver).filter(([key, name]) => key.endsWith('_file') && !held.has(String(name))).map(([, name]) => name);
+      if (missing.length) return route.fulfill({ status: 409, json: { code: 'missing', message: 'The solver does not hold a file this run names.', files: missing } });
+      taken.push(solver);
+      return route.fulfill({ json: { id: 'harden-test' } });
+    }
+    if (path.endsWith('/runs/harden-test')) return route.fulfill({ json: { sequence: 1, state: 'completed', rows: 2, range: [0, 1] } });
+    // Rows, or entries of level 0: two rows hold no coarser level.
+    if (path.endsWith('/rows') || path.endsWith('/entries')) {
+      const query = request.postDataJSON(), count = Math.min(query.count || 2, 2);
+      const header = Buffer.from(JSON.stringify({ rows: 2, state: 'completed', range: [0, 1], first: 0, count }));
+      const size = Buffer.alloc(4); size.writeUInt32LE(header.length);
+      const data = Buffer.alloc(8 * count * (1 + query.columns.length));
+      for (let row = 0; row < count; row++) {
+        data.writeDoubleLE(row, row * 8);
+        for (let column = 0; column < query.columns.length; column++)
+          data.writeDoubleLE(1 + column * 0.1 - row * 0.3, (count + row * query.columns.length + column) * 8);
+      }
+      return route.fulfill({ contentType: 'application/octet-stream', body: Buffer.concat([size, header, data]) });
+    }
+    return route.fulfill({ json: {} });
+  });
+  return { taken, submitted: () => taken.length, sent: () => sent };
+}
+
+/** Holds terminal status independently of the cancellation acknowledgement. */
+export async function runningRun(page: Page) {
+  const run = await completedRun(page);
+  let cancellations = 0;
+  let finish!: (state: 'completed' | 'cancelled') => void;
+  const terminal = new Promise<'completed' | 'cancelled'>(resolve => { finish = resolve; });
+  await page.route('**/api/solver/runs/harden-test/cancel', route => {
+    cancellations++;
+    return route.fulfill({ status: 204 });
+  });
+  await page.route('**/api/solver/runs/harden-test?*', async route => {
+    const first = new URL(route.request().url()).searchParams.get('after') === '-1';
+    const state = first ? 'running' : await terminal;
+    await route.fulfill({ json: { sequence: first ? 1 : 2, state,
+      rows: state === 'completed' ? 2 : 0, range: state === 'completed' ? [0, 1] : null } });
+  });
+  return { ...run, finish, cancellations: () => cancellations };
+}

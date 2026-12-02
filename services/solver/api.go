@@ -7,7 +7,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"io"
 	"log"
 	"net/http"
 	"net/url"
@@ -25,18 +24,23 @@ const (
 	maxQueryBytes  = 16 << 20
 )
 
-// Failure is what a client is told: a code to act on and a message to show.
+// Failure is what a client is told: a code to act on and a message to show. One whose code is missing lists the files a
+// solver file names that the service does not hold.
 type Failure struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
+	Code    string   `json:"code"`
+	Message string   `json:"message"`
+	Files   []string `json:"files,omitempty"`
 	status  int
 }
 
 func (f *Failure) Error() string { return f.Message }
 
-func invalid(message string) *Failure { return &Failure{"invalid", message, http.StatusBadRequest} }
+func failure(code, message string, status int) *Failure {
+	return &Failure{Code: code, Message: message, status: status}
+}
+func invalid(message string) *Failure { return failure("invalid", message, http.StatusBadRequest) }
 func internal(err error) *Failure {
-	return &Failure{"simulation", err.Error(), http.StatusInternalServerError}
+	return failure("simulation", err.Error(), http.StatusInternalServerError)
 }
 
 func reply(w http.ResponseWriter, status int, value any) {
@@ -59,15 +63,17 @@ func fail(w http.ResponseWriter, err error) {
 	}
 }
 
-// Service owns the one run it retains. It reads neither models nor settings: GridKit judges those.
+// Service owns the one run it retains, and the files that run names. It reads neither models nor settings: GridKit judges
+// those.
 type Service struct {
 	data, token string
 	// GridKit's versions.json, or {} outside its image.
 	engine json.RawMessage
+	files  *Files
 
-	mu        sync.Mutex
-	current   *Run
-	uploading bool
+	mu       sync.Mutex
+	current  *Run
+	starting bool
 }
 
 // newService requires `token` of every API request when it is set.
@@ -85,11 +91,15 @@ func newService(data, token string) (*Service, error) {
 			os.RemoveAll(filepath.Join(data, entry.Name()))
 		}
 	}
+	files, err := newFiles(filepath.Join(data, "files"))
+	if err != nil {
+		return nil, err
+	}
 	engine, err := os.ReadFile(enginePath)
 	if err != nil || !json.Valid(engine) {
 		engine = []byte("{}")
 	}
-	return &Service{data: data, token: token, engine: engine}, nil
+	return &Service{data: data, token: token, engine: engine, files: files}, nil
 }
 
 // stop ends a run still going, as the service shuts down.
@@ -114,6 +124,7 @@ func (s *Service) routes() http.Handler {
 	}
 	// The root answers GridKit's versions; a UI host finds its solver here.
 	api.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) { reply(w, http.StatusOK, s.engine) })
+	route("PUT /files/{name}", s.put)
 	route("POST /runs", s.begin)
 	route("GET /runs/{id}", s.status)
 	route("POST /runs/{id}/rows", s.rows)
@@ -133,12 +144,12 @@ func (s *Service) gate(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if s.token != "" && subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+s.token)) != 1 {
 			w.Header().Set("WWW-Authenticate", "Bearer")
-			fail(w, &Failure{"authentication", "Solver authentication required.", http.StatusUnauthorized})
+			fail(w, failure("authentication", "Solver authentication required.", http.StatusUnauthorized))
 			return
 		}
 		if origin := r.Header.Get("Origin"); origin != "" {
 			if parsed, err := url.Parse(origin); err != nil || parsed.Host != r.Host {
-				fail(w, &Failure{"origin", "Use the UI's origin for simulation requests.", http.StatusForbidden})
+				fail(w, failure("origin", "Use the UI's origin for simulation requests.", http.StatusForbidden))
 				return
 			}
 		}
@@ -165,27 +176,54 @@ func (s *Service) recording(r *http.Request) (*Run, *Store, error) {
 	run.mu.Lock()
 	defer run.mu.Unlock()
 	if run.store == nil {
-		return nil, nil, &Failure{"unavailable", "Nothing is recorded yet.", http.StatusConflict}
+		return nil, nil, failure("unavailable", "Nothing is recorded yet.", http.StatusConflict)
 	}
 	return run, run.store, nil
 }
 
-// begin takes a whole request in one body, multipart `solver` and `model`, streamed to disk as it arrives. An unfinished run
-// refuses it only while its page still polls.
+// put keeps a file under the name solver files call it by.
+func (s *Service) put(w http.ResponseWriter, r *http.Request) error {
+	name := r.PathValue("name")
+	if !fileName.MatchString(name) {
+		return invalid("Invalid file name.")
+	}
+	if err := s.files.put(name, http.MaxBytesReader(w, r.Body, maxFileBytes)); err != nil {
+		return err
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+// begin takes a solver file. It starts it only where the service holds every file it names: where it does not, it answers
+// which, and starts nothing. An unfinished run refuses a solver file only while its page still polls.
 func (s *Service) begin(w http.ResponseWriter, r *http.Request) error {
 	s.mu.Lock()
 	previous := s.current
-	if s.uploading || (previous != nil && !previous.ended() && previous.watched()) {
+	if s.starting || (previous != nil && !previous.ended() && previous.watched()) {
 		s.mu.Unlock()
-		return &Failure{"busy", "A simulation is already active.", http.StatusConflict}
+		return failure("busy", "A simulation is already active.", http.StatusConflict)
 	}
-	s.uploading = true
+	s.starting = true
 	s.mu.Unlock()
 	defer func() {
 		s.mu.Lock()
-		s.uploading = false
+		s.starting = false
 		s.mu.Unlock()
 	}()
+
+	var settings map[string]any
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxSolverBytes))
+	decoder.UseNumber() // Settings reach GridKit as written.
+	if err := decoder.Decode(&settings); err != nil || settings == nil {
+		return invalid("Expected a solver file.")
+	}
+	text, named, missing, err := solverSettings(settings, s.files.path)
+	if err != nil {
+		return err
+	}
+	if len(missing) > 0 {
+		return &Failure{Code: "missing", Message: "The solver does not hold a file this run names.", Files: missing, status: http.StatusConflict}
+	}
 
 	name := make([]byte, 16)
 	rand.Read(name)
@@ -193,8 +231,9 @@ func (s *Service) begin(w http.ResponseWriter, r *http.Request) error {
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		return err
 	}
-	solver, err := s.receive(r, dir)
-	// A UI that left during its upload has nothing to follow this run with.
+	solver := filepath.Join(dir, "solver.json")
+	err = os.WriteFile(solver, text, 0o600)
+	// A UI that left while it asked has nothing to follow this run with.
 	if err == nil {
 		err = r.Context().Err()
 	}
@@ -216,59 +255,11 @@ func (s *Service) begin(w http.ResponseWriter, r *http.Request) error {
 	if previous != nil {
 		previous.retire()
 	}
+	// The files this run names are kept for the next; the rest are forgotten with the run that named them.
+	s.files.keep(named)
 	run.start(solver)
 	reply(w, http.StatusCreated, map[string]string{"id": run.id})
 	return nil
-}
-
-func (s *Service) receive(r *http.Request, dir string) (string, error) {
-	parts, err := r.MultipartReader()
-	if err != nil {
-		return "", invalid("Expected solver settings and a model.")
-	}
-	var settings map[string]any
-	model, received := filepath.Join(dir, "model.json"), false
-	for {
-		part, err := parts.NextPart()
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			return "", invalid(err.Error())
-		}
-		switch part.FormName() {
-		case "solver":
-			decoder := json.NewDecoder(io.LimitReader(part, maxSolverBytes))
-			decoder.UseNumber() // Settings reach GridKit as written.
-			if err := decoder.Decode(&settings); err != nil {
-				return "", invalid("Expected a solver settings object.")
-			}
-		case "model":
-			file, err := os.Create(model)
-			if err != nil {
-				return "", err
-			}
-			through := io.TeeReader(part, file)
-			err = checkModel(through)
-			if err == nil {
-				_, err = io.Copy(io.Discard, through)
-			}
-			file.Close()
-			if err != nil {
-				return "", invalid("Invalid model: " + err.Error() + ".")
-			}
-			received = true
-		}
-	}
-	if settings == nil || !received {
-		return "", invalid("Expected solver settings and a model.")
-	}
-	text, err := solverSettings(settings, model)
-	if err != nil {
-		return "", err
-	}
-	solver := filepath.Join(dir, "solver.json")
-	return solver, os.WriteFile(solver, text, 0o600)
 }
 
 // status holds until the run moves past `after`, for at most a hold.
@@ -339,7 +330,7 @@ func (s *Service) file(name, kind string) func(http.ResponseWriter, *http.Reques
 		}
 		file, err := os.Open(filepath.Join(run.dir, name))
 		if err != nil {
-			return &Failure{"unavailable", "This download is not available.", http.StatusNotFound}
+			return failure("unavailable", "This download is not available.", http.StatusNotFound)
 		}
 		defer file.Close()
 		attach(w, name, kind)

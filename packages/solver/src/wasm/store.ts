@@ -13,6 +13,8 @@ export interface Extent { readonly rows: number; readonly start: number; readonl
 export const timeRange = ({ rows, start, end }: Extent): TimeRange | null => rows ? [start, end] : null;
 
 export const expired = () => new SolverError('expired', 'This simulation has expired.');
+/** The levels a recording keeps: its coarsest folds 8^11 rows into an entry, more rows than a browser could keep. */
+const levelCount = 12;
 const invalid = (message: string) => new SolverError('invalid', message);
 const bytes = (values: Float64Array) => new Uint8Array(values.buffer, values.byteOffset, values.byteLength);
 
@@ -63,9 +65,10 @@ export class Store {
       step = Math.max(step, t - end); end = t;
     }
     const total = previous.rows + rows.length / stride;
-    // Level n holds entries once 8^n rows are recorded. Opening a file waits; writing one does not, so every level these rows
-    // reach is open before any is written.
-    while (!this.#files.length || 8 ** this.#files.length <= total) {
+    if (8 ** levelCount <= total) throw new SolverError('output', 'The recording is longer than this solver keeps.');
+    // Opening a file waits, and Chrome has left one opened deep into a run, as it is read, waiting for good: every level is opened
+    // with the first rows, before anything reads them, so no later rows wait on one.
+    while (this.#files.length < levelCount) {
       const file = await this.#open(this.#files.length);
       if (this.#shut) { file.close(); throw expired(); }
       this.#files.push(file); this.#sizes.push(0);
@@ -132,8 +135,12 @@ export class Store {
     });
   }
 
-  /** How many levels hold a whole entry: an entries read asks for one of them. */
-  get levels() { return this.#files.length; }
+  /** How many levels hold a whole entry, level n once 8^n rows are recorded: an entries read asks for one of them. */
+  get levels() {
+    let levels = 0;
+    while (levels < this.#files.length && 8 ** levels <= this.extent.rows) levels++;
+    return levels;
+  }
 
   /** `rows` entries of one level from `first`: times then values at level 0, starts, ends, minima and maxima above it. */
   planes(level: number, first: number, rows: number, columns: readonly number[]): Float64Array<ArrayBuffer> {
@@ -174,31 +181,15 @@ export class Store {
     return out;
   }
 
-  /** The first of `count` rows whose time passes the test, or `count`. */
-  #search(count: number, passes: (t: number) => boolean) {
+  /** Last row at or before the time, clamped to the start of this revision. */
+  rowAt(count: number, at: number) {
     let low = 0, high = count;
     while (low < high) {
-      const middle = (low + high) >>> 1;
+      const middle = Math.floor((low + high) / 2);
       this.#read(0, this.#time, middle * (this.#width + 1) * 8);
-      if (passes(this.#time[0]!)) high = middle; else low = middle + 1;
+      if (this.#time[0]! > at) high = middle; else low = middle + 1;
     }
-    return low;
-  }
-
-  /** The half-open rows around a time range, with one row beyond each end. */
-  interval(view: Extent, period: TimeRange | null): [number, number] {
-    if (!view.rows) return [0, 0];
-    if (!period) return [0, view.rows];
-    if (period[1] < view.start || period[0] > view.end) return [0, 0];
-    const left = this.#search(view.rows, t => t >= period[0]), right = this.#search(view.rows, t => t > period[1]);
-    return [Math.max(0, left - 1), Math.min(view.rows, right + 1)];
-  }
-
-  /** The last row at or before `at`, of `count`, and how many of up to `capacity` rows follow from it. */
-  around(count: number, at: number, capacity: number): [number, number] {
-    if (!count) return [0, 0];
-    const first = Math.max(0, Math.min(count - 1, this.#search(count, t => t > at) - 1));
-    return [first, Math.min(count, first + capacity) - first];
+    return Math.max(0, low - 1);
   }
 
   /** The recording as GridKit writes it, in chunks: it is kept once, as numbers. */

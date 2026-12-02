@@ -1,13 +1,18 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { elementCatalog, elementIssues, portsOf, type CaseDocument, type ElementRef } from '@gridkit/library';
+  import { elementCatalog, elementIssues, portsOf, stateFields, stateOf, type CaseDocument, type ElementRef, type State } from '@gridkit/library';
   import { fieldsOf } from './fields.js';
   import Dialog from '../ui/Dialog.svelte';
   import FieldValues from './FieldValues.svelte';
   import PropertySections from '../ui/PropertySections.svelte';
   import type { IconName } from '../ui/icons.js';
 
-  let { document, ref, onclose }: { document: CaseDocument; ref: ElementRef; onclose: () => void } = $props();
+  let { document, ref, state = null, onclose }: {
+    document: CaseDocument; ref: ElementRef;
+    /** What the state runs start from gives this element, once read. */
+    state?: State | null;
+    onclose: () => void;
+  } = $props();
   const row = untrack(() => document.get(ref)!);
   const { collection } = row.ref, value = row.value;
   const kind = collection === 'signals' ? 'Signal' : String(value.class);
@@ -16,7 +21,8 @@
   const identifier = String(collection === 'buses' ? value.number : collection === 'signals' ? value.signal_id : value.id);
   const name = collection !== 'devices' || typeof value.name === 'string' ? String(value.name ?? '') : undefined;
   const params = collection !== 'signals' ? fieldsOf(value.params, metadata, 'params.') : undefined;
-  const init = definition?.init || value.init && typeof value.init === 'object' ? fieldsOf(value.init, metadata, 'init.') : undefined;
+  const start = $derived(state && collection !== 'signals'
+    ? fieldsOf(stateOf(state, row), stateFields(document, state, { collection, class: kind }), 'state.') : []);
   const connections = portsOf(row);
   const ports = [...new Set([...Object.keys(definition?.ports ?? {}), ...Object.keys(connections)])].map(key => {
     const connection = connections[key];
@@ -24,12 +30,12 @@
       text: connection == null ? 'Not connected' : typeof connection === 'number' ? String(connection) : connection.id };
   });
   const completion = untrack(() => elementIssues(document, row));
-  const sections: readonly { id: string; label: string; icon: IconName }[] = [
+  const sections: readonly { id: string; label: string; icon: IconName }[] = $derived([
     { id: 'details', label: 'Details', icon: 'info' },
     ...(ports.length ? [{ id: 'connections', label: 'Connections', icon: 'network' as const }] : []),
     ...(params ? [{ id: 'parameters', label: 'Parameters', icon: 'settings' as const }] : []),
-    ...(init ? [{ id: 'initial', label: 'Initial values', icon: 'table' as const }] : []),
-  ];
+    ...(start.length ? [{ id: 'state', label: 'State', icon: 'table' as const }] : []),
+  ]);
   const id = $props.id();
 </script>
 
@@ -53,7 +59,7 @@
         </section>
       {/if}
       {#if params}<section data-section="parameters" aria-label="Parameters"><h3>Parameters</h3><FieldValues fields={params} label="Parameters" /></section>{/if}
-      {#if init}<section data-section="initial" aria-label="Initial values"><h3>Initial values</h3><FieldValues fields={init} label="Initial values" /></section>{/if}
+      {#if start.length}<section data-section="state" aria-label="State"><h3>State</h3><FieldValues fields={start} label="State" /></section>{/if}
     </PropertySections>
   </div>
   {#snippet footer()}<button type="button" onclick={onclose}>Close</button>{/snippet}

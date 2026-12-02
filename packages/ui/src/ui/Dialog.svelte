@@ -4,11 +4,12 @@
   import Icon from './Icon.svelte';
   import { observeViewport, viewportBounds } from './viewport.js';
 
-  let { label, closeLabel = 'Close', compact = false, busy = false, onclose, children, footer, leading, tabs }: {
+  let { label, closeLabel = 'Close', compact = false, busy = false, back, onclose, children, footer, leading, tabs }: {
     label: string; closeLabel?: string; compact?: boolean;
     /** While busy, a press outside the dialog leaves it open; Esc and Close still ask `onclose`. */
     busy?: boolean;
-    onclose: () => void; children: Snippet; footer?: Snippet; leading?: Snippet;
+    back?: { label: string; run(): void } | undefined;
+    onclose: () => void; children: Snippet; footer?: Snippet | undefined; leading?: Snippet;
     /** Tabs beside the title, choosing what the whole dialog shows. */
     tabs?: Snippet;
   } = $props();
@@ -34,7 +35,7 @@
     let removed = false;
     modal.addEventListener('close', async () => {
       if (removed) return;
-      onclose();
+      dismiss();
       await tick();
       if (!removed) modal.showModal();
     });
@@ -51,6 +52,11 @@
     };
   }
 
+  function dismiss() {
+    if (back && !busy) back.run();
+    else onclose();
+  }
+
   function outside(event: MouseEvent | PointerEvent) {
     if (event.target !== event.currentTarget) return false;
     const bounds = (event.currentTarget as HTMLDialogElement).getBoundingClientRect();
@@ -60,7 +66,7 @@
 </script>
 
 <dialog aria-labelledby={heading} class={{ compact }} {@attach mount}
-  oncancel={event => { if (event.cancelable) { event.preventDefault(); onclose(); } }}
+  oncancel={event => { if (event.cancelable) { event.preventDefault(); dismiss(); } }}
   onpointerdown={event => { backdropPress = outside(event); }}
   onpointercancel={() => { backdropPress = false; }}
   onclick={event => {
@@ -68,6 +74,10 @@
     backdropPress = false;
   }}>
   <header>
+    {#if back}
+      <button type="button" class="c-icon-btn dialog-back" aria-label={back.label} title={back.label}
+        disabled={busy} onclick={back.run} {@attach node => { node.focus({ preventScroll: true }); }}><Icon name="previous" /></button>
+    {/if}
     <h2 id={heading} class:fill={!tabs}>{label}</h2>
     {#if tabs}<div class="tabs">{@render tabs()}</div>{/if}
     <button type="button" class="c-icon-btn" aria-label={closeLabel} title={closeLabel} onclick={onclose}><Icon name="close" /></button>
@@ -99,6 +109,7 @@
   header { display: flex; flex-wrap: wrap; align-items: center; flex-shrink: 0; min-height: var(--control-height); padding-inline-start: 12px; border-bottom: 1px solid var(--color-border); }
   h2 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .fill { flex: 1; }
+  header > .dialog-back { margin-inline: -8px var(--spacing-xs); }
   .tabs { display: flex; flex: 1; align-items: center; min-width: 0; margin-left: var(--spacing-md); }
   footer { position: relative; display: flex; flex-wrap: wrap; flex-shrink: 0; align-items: center; justify-content: flex-end; gap: 6px; padding: 8px 12px; border-top: 1px solid var(--color-border); background: var(--color-surface-2); }
   footer :global(button) { min-height: var(--control-height); padding: 3px 12px; }

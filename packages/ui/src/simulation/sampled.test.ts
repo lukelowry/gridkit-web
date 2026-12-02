@@ -2,10 +2,10 @@ import type { Channel } from '@gridkit/library/gridkit';
 import { beforeAll, expect, it } from 'vitest';
 import { readFile } from 'node:fs/promises';
 import { Data, load } from 'latkit';
-import fixture from '../../../../library/IEEE39.case.json';
+import fixture from '../../../../library/IEEE39/IEEE39.case.json';
 import { CaseDocument, parseCase } from '@gridkit/library';
 import { affine, fieldOf, referenceField } from '../domain/measure.js';
-import { mappedOutputs, matchesField, sampledExpression, sampledName, simulationDataset, simulationExpression, simulationFields, simulationOption } from './sampled.js';
+import { mappedOutputs, matchesField, sampledExpression, sampledName, simulationDataset, simulationFields, simulationOption } from './sampled.js';
 
 beforeAll(async () => { await load({ wasm: await WebAssembly.compile(new Uint8Array(await readFile(new URL(import.meta.resolve('latkit/wasm'))))) }); });
 
@@ -25,9 +25,9 @@ it('offers every output a run can record before any run, and a safe fallback wit
   // Every view shares the immutable document's one lookup and its answers.
   expect(simulationFields(document)).toBe(fields);
   expect(fields({ collection: 'buses' })).toBe(fields({ collection: 'buses' }));
-  expect(simulationExpression('$simulation.Vm', false)).toBeNull();
+  expect(simulationOption('$simulation.Vm', new Set(), { collection: 'buses' }, null)).toBeNull();
   const mapping = {scale:[0,10], domain:[0.9,1.1], value:'$simulation.Vm'};
-  const rendered = JSON.stringify(simulationExpression(mapping, true));
+  const rendered = JSON.stringify(simulationOption(mapping, new Set(['Vm']), { collection: 'buses' }, null));
   expect(rendered).toContain('simulation');
   expect(rendered).toContain('Bus');
   expect(rendered).not.toContain('step');
@@ -42,10 +42,10 @@ it('asks a run to record each output the mappings read, once, of the elements th
   const flow = { scale: [-60, 60], value: '$simulation.p1', domain: [-2, 2] };
   const branches = { id: 'branches', target: { collection: 'devices', class: 'Branch' }, kind: 'edges', options: { flow, width: { scale: [1, 4], value: '$simulation.p1~change' } } };
   const buses = { id: 'buses', target: { collection: 'buses' }, kind: 'vertices', options: { color: { colormap: 'rdbu', value: '$simulation.Vr' }, radius: '$params.kv' } };
-  expect(mappedOutputs(document, { network: { marks: [buses] } }, { network: { marks: [branches, buses] } })).toEqual([
+  expect(mappedOutputs(document, { browser: { marks: [buses] }, case: { marks: [branches, buses] } })).toEqual([
     { collection: 'devices', class: 'Branch', output: 'p1' }, { collection: 'buses', output: 'Vr' }]);
   // Without mappings of what a run records, a run records only what it always does.
-  expect(mappedOutputs(document, {}, {})).toEqual([]);
+  expect(mappedOutputs(document, {})).toEqual([]);
 });
 
 it('matches a channel to every measure of its output, and names a sampled field by its own name', () => {
@@ -56,10 +56,10 @@ it('matches a channel to every measure of its output, and names a sampled field 
   expect(sampledName('simulation.Vm~change')).toBe('Vm~change');
   expect(sampledName('params.kv')).toBeNull();
   // A deviation reads the output and the reference the recording keeps beside it, never a field of its own.
-  const change = JSON.stringify(simulationExpression('$simulation.Vm~change', true));
+  const change = JSON.stringify(simulationOption('$simulation.Vm~change', new Set(['Vm']), { collection: 'buses' }, 0));
   expect(change).toContain(`"${referenceField('Vm')}"`);
   expect(change).not.toContain('"Vm~change"');
-  expect(JSON.stringify(simulationExpression({ field: 'simulation.Vm~change', step: true }, true))).toContain('step');
+  expect(JSON.stringify(simulationOption({ field: 'simulation.Vm~change', step: true }, new Set(['Vm']), { collection: 'buses' }, 0))).toContain('step');
 });
 
 it('reads every measure of an output as the plot reads it, from what the recording holds', () => {
@@ -78,12 +78,12 @@ it('reads every measure of an output as the plot reads it, from what the recordi
 
 it('binds every property independently and keeps device identity separate', () => {
   for (const property of ['color', 'radius', 'elevation', 'visible']) {
-    const option = simulationOption({ scale: [0, 10], value: '$simulation.omega', domain: [0.9, 1.1] }, true, { collection: 'devices', class: 'Genrou' }, 0);
+    const option = simulationOption({ scale: [0, 10], value: '$simulation.omega', domain: [0.9, 1.1] }, new Set(['omega']), { collection: 'devices', class: 'Genrou' }, 0);
     const text = JSON.stringify({ [property]: option });
     expect(text).toContain('Genrou'); expect(text).toContain('omega');
     expect(text).not.toContain('Vm'); expect(text).not.toContain('$simulation.');
   }
-  expect(simulationOption('#ffffff', true, { collection: 'buses' }, '#888888')).toBe('#ffffff');
+  expect(simulationOption('#ffffff', new Set(['Vm']), { collection: 'buses' }, '#888888')).toBe('#ffffff');
 });
 
 it('activates each property only after its selected field is committed', () => {
@@ -108,4 +108,19 @@ it('centers a deviation on no change, whatever the run recorded', () => {
     .toMatchObject({ fallback: [{ domain: [-2, 2] }, '#888888'] });
   // A deviation waits for its output's samples, and needs nothing else installed.
   expect(simulationOption({ colormap: 'rdbu', value: '$simulation.Vm~change' }, new Set(['Va']), target, '#888888')).toBe('#888888');
+});
+
+it('binds compound marker and label leaves while preserving literal match keys and category names', () => {
+  const target = { collection: 'buses' } as const;
+  const style = [{ at: 0.5, marker: 'rectangle', size: { units: '$simulation.Vm' },
+    visible: { match: '$class', cases: [['$simulation.Va', true]], otherwise: false } }];
+  const cold = simulationOption(style, new Set(), target, 0, 'markers');
+  expect(cold).toEqual([{ ...style[0], size: { units: 0 } }]);
+  const hot = simulationOption(style, new Set(['Vm']), target, 0, 'markers');
+  expect(hot).toMatchObject([{ at: 0.5, size: { units: { fallback: [{ field: 'Vm', from: ['simulation', 'Bus'] }, 0] } } }]);
+  expect(simulationOption({ text: '$name', offset: [2, '$simulation.Vm'] }, new Set(), target, '', 'label'))
+    .toEqual({ text: '$name', offset: [2, 0] });
+  const map = { kind: 'categorical', colors: ['#ff0000'], values: ['$simulation.Va'] };
+  const colored = simulationOption({ colormap: map, value: '$simulation.Vm' }, new Set(['Vm']), target, null);
+  expect(colored).toMatchObject({ fallback: [{ colormap: map, value: { from: ['simulation', 'Bus'] } }, null] });
 });

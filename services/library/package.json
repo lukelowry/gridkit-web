@@ -4,10 +4,10 @@
   "type": "module",
   "scripts": {
     "check": "tsc --noEmit",
-    "deploy:library": "wrangler deploy"
+    "deploy:library": "vitest run && wrangler deploy && node sync.ts"
   },
   "devDependencies": {
     "@gridkit/library": "workspace:*",
-    "wrangler": "^4.151.3"
+    "wrangler": "^4.169.1"
   }
 }
