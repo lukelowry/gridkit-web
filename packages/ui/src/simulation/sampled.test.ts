@@ -2,7 +2,7 @@ import type { Channel } from '@gridkit/library/gridkit';
 import { beforeAll, expect, it } from 'vitest';
 import { readFile } from 'node:fs/promises';
 import { Data, load } from 'latkit';
-import fixture from '../../../../library/IEEE39.case.json';
+import fixture from '../../../../library/IEEE39/IEEE39.case.json';
 import { CaseDocument, parseCase } from '@gridkit/library';
 import { affine, fieldOf, referenceField } from '../domain/measure.js';
 import { mappedOutputs, matchesField, sampledExpression, sampledName, simulationDataset, simulationFields, simulationOption } from './sampled.js';

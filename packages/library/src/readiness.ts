@@ -18,13 +18,11 @@ export function elementIssues(document: CaseDocument, row: ElementRecord): Readi
   if (!definition) return [{ field: 'class', message: `Unknown model: ${kind}.` }];
   const model = definition.model;
   const issues: ReadinessIssue[] = [];
-  for (const group of ['params', 'init'] as const) {
-    const values = (record(row.value[group]) ?? {}) as JsonObject;
-    for (const field of model[group]) if (required(field.required, row.value.params as JsonObject, model) && values[field.id] === undefined)
-      issues.push({ field: `${group}.${field.id}`, message: `Set ${field.label ?? field.id}.` });
-    for (const issue of parameterIssues(definition[group], values))
-      issues.push({ field: `${group}.${String(issue.path[0])}`, message: issue.message });
-  }
+  const params = (record(row.value.params) ?? {}) as JsonObject;
+  for (const field of model.params) if (required(field.required, params, model) && params[field.id] === undefined)
+    issues.push({ field: `params.${field.id}`, message: `Set ${field.label ?? field.id}.` });
+  for (const issue of parameterIssues(definition.params, params))
+    issues.push({ field: `params.${String(issue.path[0])}`, message: issue.message });
   const ports = portsOf(row);
   for (const [name, port] of Object.entries(definition.ports)) {
     const connection = ports[name];

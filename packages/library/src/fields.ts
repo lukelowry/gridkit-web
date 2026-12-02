@@ -33,7 +33,6 @@ export const equal = (a: unknown, b: unknown) => a === b || JSON.stringify(a) ==
 export function fieldGroup(id: string) {
   if (id.startsWith('simulation.')) return 'Simulation';
   if (id.startsWith('params.')) return 'Parameters';
-  if (id.startsWith('init.')) return 'Initial values';
   if (id.startsWith('placement.') || id.startsWith('ports.') || id === 'uuid') return null;
   return 'Identity';
 }
@@ -53,7 +52,7 @@ export function elementFields(row: ElementRecord): Record<string, unknown> {
     const model = elementCatalog.get(String(row.value.class))?.label;
     result.displayLabel = `${busName(row)}${model && row.value.class !== 'Bus' ? `\n${model}` : ''}`;
   }
-  for (const group of ['ports', 'params', 'init']) {
+  for (const group of ['ports', 'params']) {
     for (const [key, value] of Object.entries(record(row.value[group]) ?? {})) result[`${group}.${key}`] = value;
   }
   for (const [space, point] of Object.entries(row.placement)) if (point) {
@@ -83,15 +82,13 @@ function declared(target: ElementTarget): Metadata[] {
   }
   if (definition?.collection === target.collection) {
     for (const [key, port] of Object.entries(definition.ports)) result.push({ id: `ports.${key}`, label: port.label, kind: 'reference' });
-    for (const group of ['params', 'init'] as const) {
-      for (const [key, field] of Object.entries(definition[group]?.shape ?? {}) as [string, z.ZodType][]) {
-        const meta = field.meta();
-        const schema = z.toJSONSchema(field, { unrepresentable: 'any' });
-        result.push({ id: `${group}.${key}`, label: meta?.title ?? key,
-          kind: schema.type === 'number' || schema.type === 'integer' ? 'number' : schema.type === 'string' ? 'text' : schema.type === 'boolean' ? 'bool' : null,
-          ...(typeof meta?.unit === 'string' ? { unit: meta.unit } : {}),
-          ...(Array.isArray(meta?.choices) ? { choices: meta.choices as string[] } : {}) });
-      }
+    for (const [key, field] of Object.entries(definition.params.shape) as [string, z.ZodType][]) {
+      const meta = field.meta();
+      const schema = z.toJSONSchema(field, { unrepresentable: 'any' });
+      result.push({ id: `params.${key}`, label: meta?.title ?? key,
+        kind: schema.type === 'number' || schema.type === 'integer' ? 'number' : schema.type === 'string' ? 'text' : schema.type === 'boolean' ? 'bool' : null,
+        ...(typeof meta?.unit === 'string' ? { unit: meta.unit } : {}),
+        ...(Array.isArray(meta?.choices) ? { choices: meta.choices as string[] } : {}) });
     }
   }
   return result;

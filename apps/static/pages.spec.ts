@@ -2,9 +2,9 @@ import { expect, test } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
 
 test('the packaged Pages site runs IEEE39 and plays back its voltage plot', async ({ page }) => {
-  const file = fileURLToPath(new URL('../../library/IEEE39.case.json', import.meta.url));
+  const files = ['case', 'state'].map(kind => fileURLToPath(new URL(`../../library/IEEE39/IEEE39.${kind}.json`, import.meta.url)));
   await page.goto('./');
-  await page.getByLabel('Open case file', { exact: true }).setInputFiles(file);
+  await page.getByLabel('Open case files', { exact: true }).setInputFiles(files);
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
   await page.getByRole('button', { name: 'Run simulation' }).click();
 

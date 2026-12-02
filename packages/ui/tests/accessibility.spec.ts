@@ -14,14 +14,17 @@ for (const colorScheme of ['light', 'dark'] as const) {
     page.on('dialog', dialog => dialog.accept());
     await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
     await page.setViewportSize({ width: colorScheme === 'light' ? 1440 : 390, height: 900 });
-    await page.route('**/api/library/**', route => route.fulfill({ json: [{ name: 'Example.case.json', is_dir: false, size: 1024 }] }));
+    await page.route('**/api/library/**', route => route.fulfill({ json: [{ name: 'Example.case.json', is_dir: false, size: 1024 },
+      { name: 'Example.state.json', is_dir: false, size: 512 }, { name: 'Example.fault.solver.json', is_dir: false, size: 256 }] }));
+    await page.route('**/api/library/library.json', route => route.fulfill({ status: 404 }));
     await page.goto('/');
     await accessible(page, 'Welcome');
     await page.getByRole('button', { name: /Open from library/ }).click();
-    await expect(page.getByRole('button', { name: 'Example', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: /^Example/ }).click();
+    await expect(page.getByRole('group', { name: 'Starts from', exact: true })).toBeVisible();
     await accessible(page, 'Library');
     await page.getByRole('button', { name: 'Close library', exact: true }).click();
-    await page.getByLabel('Open case file', { exact: true }).setInputFiles({ name: 'example.case.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(fixture)) });
+    await page.getByLabel('Open case files', { exact: true }).setInputFiles({ name: 'example.case.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(fixture)) });
     await accessible(page, 'Network');
     await page.getByRole('button', { name: 'Table', exact: true }).click();
     await accessible(page, 'Table');
@@ -72,7 +75,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
     await page.setViewportSize({ width: colorScheme === 'light' ? 1440 : 390, height: 900 });
     await page.goto('/');
-    await page.getByLabel('Open case file', { exact: true }).setInputFiles({ name: 'example.case.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(fixture)) });
+    await page.getByLabel('Open case files', { exact: true }).setInputFiles({ name: 'example.case.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(fixture)) });
     await page.getByRole('button', { name: 'Solver', exact: true }).click();
     await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Run simulation', exact: true })).toBeEnabled();

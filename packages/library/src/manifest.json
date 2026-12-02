@@ -14,20 +14,20 @@
           "required": false
         }
       ],
-      "init": [
+      "state": [
         {
           "id": "Vr",
           "type": "real",
-          "label": "Voltage, real",
           "unit": "p.u.",
+          "label": "Voltage, real",
           "default": 1,
           "required": false
         },
         {
           "id": "Vi",
           "type": "real",
-          "label": "Voltage, imaginary",
           "unit": "p.u.",
+          "label": "Voltage, imaginary",
           "default": 0,
           "required": false
         }
@@ -50,12 +50,7 @@
           "id": "Va",
           "unit": "rad"
         }
-      ],
-      "preset": {
-        "params": {
-          "kv": 230
-        }
-      }
+      ]
     },
     {
       "id": "BusInfinite",
@@ -71,20 +66,20 @@
           "required": false
         }
       ],
-      "init": [
+      "state": [
         {
           "id": "Vr",
           "type": "real",
-          "label": "Voltage, real",
           "unit": "p.u.",
+          "label": "Voltage, real",
           "default": 1,
           "required": false
         },
         {
           "id": "Vi",
           "type": "real",
-          "label": "Voltage, imaginary",
           "unit": "p.u.",
+          "label": "Voltage, imaginary",
           "default": 0,
           "required": false
         }
@@ -107,12 +102,7 @@
           "id": "Va",
           "unit": "rad"
         }
-      ],
-      "preset": {
-        "params": {
-          "kv": 230
-        }
-      }
+      ]
     },
     {
       "id": "SignalVoltageIn",
@@ -128,7 +118,24 @@
           "required": false
         }
       ],
-      "init": [],
+      "state": [
+        {
+          "id": "Vr",
+          "type": "real",
+          "unit": "p.u.",
+          "label": "Voltage, real",
+          "default": 1,
+          "required": false
+        },
+        {
+          "id": "Vi",
+          "type": "real",
+          "unit": "p.u.",
+          "label": "Voltage, imaginary",
+          "default": 0,
+          "required": false
+        }
+      ],
       "ports": [
         {
           "name": "vr",
@@ -188,12 +195,7 @@
           "id": "Va",
           "unit": "rad"
         }
-      ],
-      "preset": {
-        "params": {
-          "kv": 230
-        }
-      }
+      ]
     },
     {
       "id": "SignalVoltageOut",
@@ -209,20 +211,20 @@
           "required": false
         }
       ],
-      "init": [
+      "state": [
         {
           "id": "Vr",
           "type": "real",
-          "label": "Voltage, real",
           "unit": "p.u.",
+          "label": "Voltage, real",
           "default": 1,
           "required": false
         },
         {
           "id": "Vi",
           "type": "real",
-          "label": "Voltage, imaginary",
           "unit": "p.u.",
+          "label": "Voltage, imaginary",
           "default": 0,
           "required": false
         }
@@ -286,18 +288,17 @@
           "id": "Va",
           "unit": "rad"
         }
-      ],
-      "preset": {
-        "params": {
-          "kv": 230
-        }
-      }
+      ]
     },
     {
       "id": "Branch",
       "collection": "devices",
       "label": "Branch",
       "family": "Branch",
+      "ends": [
+        "bus1",
+        "bus2"
+      ],
       "params": [
         {
           "id": "R",
@@ -346,25 +347,65 @@
           "default": 0,
           "label": "Magnetizing susceptance",
           "required": false
+        }
+      ],
+      "state": [
+        {
+          "id": "ir1",
+          "type": "real",
+          "unit": "p.u.",
+          "label": "Current into bus 1, real",
+          "default": 0,
+          "required": false
+        },
+        {
+          "id": "ii1",
+          "type": "real",
+          "unit": "p.u.",
+          "label": "Current into bus 1, imaginary",
+          "default": 0,
+          "required": false
+        },
+        {
+          "id": "ir2",
+          "type": "real",
+          "unit": "p.u.",
+          "label": "Current into bus 2, real",
+          "default": 0,
+          "required": false
+        },
+        {
+          "id": "ii2",
+          "type": "real",
+          "unit": "p.u.",
+          "label": "Current into bus 2, imaginary",
+          "default": 0,
+          "required": false
+        },
+        {
+          "id": "in_service",
+          "type": "flag",
+          "label": "In service",
+          "default": true,
+          "required": false
         },
         {
           "id": "tap",
           "type": "real",
           "unit": "p.u.",
-          "default": 1,
           "label": "Tap ratio",
+          "default": 1,
           "required": false
         },
         {
           "id": "phase",
           "type": "real",
           "unit": "rad",
-          "default": 0,
           "label": "Phase shift",
+          "default": 0,
           "required": false
         }
       ],
-      "init": [],
       "ports": [
         {
           "name": "bus1",
@@ -412,17 +453,7 @@
         {
           "id": "q2"
         }
-      ],
-      "ends": [
-        "bus1",
-        "bus2"
-      ],
-      "preset": {
-        "params": {
-          "R": 0,
-          "X": 0.01
-        }
-      }
+      ]
     },
     {
       "id": "ConstantSignalSource",
@@ -443,7 +474,7 @@
           "required": false
         }
       ],
-      "init": [],
+      "state": [],
       "ports": [
         {
           "name": "sr",
@@ -590,7 +621,7 @@
           "required": false
         }
       ],
-      "init": [],
+      "state": [],
       "ports": [
         {
           "name": "bus",
@@ -729,7 +760,7 @@
           "required": true
         }
       ],
-      "init": [],
+      "state": [],
       "ports": [
         {
           "name": "speed",
@@ -813,7 +844,31 @@
           "required": false
         }
       ],
-      "init": [],
+      "state": [
+        {
+          "id": "ir",
+          "type": "real",
+          "unit": "p.u.",
+          "label": "Current, real",
+          "default": 0,
+          "required": false
+        },
+        {
+          "id": "ii",
+          "type": "real",
+          "unit": "p.u.",
+          "label": "Current, imaginary",
+          "default": 0,
+          "required": false
+        },
+        {
+          "id": "in_service",
+          "type": "flag",
+          "label": "In service",
+          "default": true,
+          "required": false
+        }
+      ],
       "ports": [
         {
           "name": "bus",
@@ -870,20 +925,6 @@
       "label": "GENROU",
       "family": "Machine",
       "params": [
-        {
-          "id": "p0",
-          "type": "real",
-          "unit": "p.u.",
-          "default": 1,
-          "required": false
-        },
-        {
-          "id": "q0",
-          "type": "real",
-          "unit": "p.u.",
-          "default": 0,
-          "required": false
-        },
         {
           "id": "H",
           "type": "real",
@@ -1004,7 +1045,31 @@
           "required": false
         }
       ],
-      "init": [],
+      "state": [
+        {
+          "id": "ir",
+          "type": "real",
+          "unit": "p.u.",
+          "label": "Current, real",
+          "default": 0,
+          "required": false
+        },
+        {
+          "id": "ii",
+          "type": "real",
+          "unit": "p.u.",
+          "label": "Current, imaginary",
+          "default": 0,
+          "required": false
+        },
+        {
+          "id": "in_service",
+          "type": "flag",
+          "label": "In service",
+          "default": true,
+          "required": false
+        }
+      ],
       "ports": [
         {
           "name": "bus",
@@ -1061,20 +1126,6 @@
       "label": "GENSAL",
       "family": "Machine",
       "params": [
-        {
-          "id": "p0",
-          "type": "real",
-          "unit": "p.u.",
-          "default": 1,
-          "required": false
-        },
-        {
-          "id": "q0",
-          "type": "real",
-          "unit": "p.u.",
-          "default": 0,
-          "required": false
-        },
         {
           "id": "H",
           "type": "real",
@@ -1174,7 +1225,31 @@
           "required": false
         }
       ],
-      "init": [],
+      "state": [
+        {
+          "id": "ir",
+          "type": "real",
+          "unit": "p.u.",
+          "label": "Current, real",
+          "default": 0,
+          "required": false
+        },
+        {
+          "id": "ii",
+          "type": "real",
+          "unit": "p.u.",
+          "label": "Current, imaginary",
+          "default": 0,
+          "required": false
+        },
+        {
+          "id": "in_service",
+          "type": "flag",
+          "label": "In service",
+          "default": true,
+          "required": false
+        }
+      ],
       "ports": [
         {
           "name": "bus",
@@ -1445,7 +1520,7 @@
           "required": true
         }
       ],
-      "init": [],
+      "state": [],
       "ports": [
         {
           "name": "speed",
@@ -1620,7 +1695,7 @@
           "required": true
         }
       ],
-      "init": [],
+      "state": [],
       "ports": [
         {
           "name": "input",
@@ -1745,7 +1820,7 @@
           "required": false
         }
       ],
-      "init": [],
+      "state": [],
       "ports": [
         {
           "name": "bus",
@@ -1818,7 +1893,31 @@
           "required": true
         }
       ],
-      "init": [],
+      "state": [
+        {
+          "id": "ir",
+          "type": "real",
+          "unit": "p.u.",
+          "label": "Current, real",
+          "default": 0,
+          "required": false
+        },
+        {
+          "id": "ii",
+          "type": "real",
+          "unit": "p.u.",
+          "label": "Current, imaginary",
+          "default": 0,
+          "required": false
+        },
+        {
+          "id": "in_service",
+          "type": "flag",
+          "label": "In service",
+          "default": true,
+          "required": false
+        }
+      ],
       "ports": [
         {
           "name": "bus",
@@ -1843,20 +1942,6 @@
       "family": "Load",
       "params": [
         {
-          "id": "Pnom",
-          "type": "real",
-          "unit": "p.u.",
-          "default": 0,
-          "required": false
-        },
-        {
-          "id": "Qnom",
-          "type": "real",
-          "unit": "p.u.",
-          "default": 0,
-          "required": false
-        },
-        {
           "id": "alphaI",
           "type": "real",
           "default": 0,
@@ -1869,7 +1954,31 @@
           "required": false
         }
       ],
-      "init": [],
+      "state": [
+        {
+          "id": "ir",
+          "type": "real",
+          "unit": "p.u.",
+          "label": "Current, real",
+          "default": 0,
+          "required": false
+        },
+        {
+          "id": "ii",
+          "type": "real",
+          "unit": "p.u.",
+          "label": "Current, imaginary",
+          "default": 0,
+          "required": false
+        },
+        {
+          "id": "in_service",
+          "type": "flag",
+          "label": "In service",
+          "default": true,
+          "required": false
+        }
+      ],
       "ports": [
         {
           "name": "bus",
@@ -2107,7 +2216,7 @@
           "required": false
         }
       ],
-      "init": [],
+      "state": [],
       "ports": [
         {
           "name": "bus",
@@ -2179,20 +2288,6 @@
       "label": "REGCA",
       "family": "Converter",
       "params": [
-        {
-          "id": "p0",
-          "type": "real",
-          "unit": "p.u.",
-          "default": 1,
-          "required": false
-        },
-        {
-          "id": "q0",
-          "type": "real",
-          "unit": "p.u.",
-          "default": 0,
-          "required": false
-        },
         {
           "id": "mva",
           "type": "real",
@@ -2303,7 +2398,31 @@
           "required": true
         }
       ],
-      "init": [],
+      "state": [
+        {
+          "id": "ir",
+          "type": "real",
+          "unit": "p.u.",
+          "label": "Current, real",
+          "default": 0,
+          "required": false
+        },
+        {
+          "id": "ii",
+          "type": "real",
+          "unit": "p.u.",
+          "label": "Current, imaginary",
+          "default": 0,
+          "required": false
+        },
+        {
+          "id": "in_service",
+          "type": "flag",
+          "label": "In service",
+          "default": true,
+          "required": false
+        }
+      ],
       "ports": [
         {
           "name": "bus",
@@ -2584,7 +2703,7 @@
           "required": false
         }
       ],
-      "init": [],
+      "state": [],
       "ports": [
         {
           "name": "bus",
@@ -2720,7 +2839,7 @@
           "required": true
         }
       ],
-      "init": [],
+      "state": [],
       "ports": [
         {
           "name": "bus",
@@ -2828,7 +2947,7 @@
           "required": false
         }
       ],
-      "init": [],
+      "state": [],
       "ports": [
         {
           "name": "speed",
@@ -2878,7 +2997,7 @@
           "required": false
         }
       ],
-      "init": [],
+      "state": [],
       "ports": [
         {
           "name": "sr",

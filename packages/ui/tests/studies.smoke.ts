@@ -10,7 +10,15 @@ import { connect } from '@gridkit/solver/http';
  * retained run. The solver package holds the service to the solver contract; these hold the UI's case and solver files to GridKit.
  */
 const base = 'http://127.0.0.1:8080/api/solver/';
-const open = async (name: string) => new CaseDocument(parseCase(await readFile(new URL(`../../../library/${name}.case.json`, import.meta.url), 'utf8')));
+const at = (name: string, kind: 'case' | 'state') => new URL(`../../../library/${name}/${name}.${kind}.json`, import.meta.url);
+const open = async (name: string) => new CaseDocument(parseCase(await readFile(at(name, 'case'), 'utf8')));
+/** A case's own state as a solver is given it, sent as it is kept, counting each time it is sent. */
+async function stateOf(name: string) {
+  const bytes = await readFile(at(name, 'state'));
+  const state = { sent: 0, name: `${name}.${crypto.randomUUID()}.state.json`,
+    open: () => { state.sent++; return new Blob([bytes], { type: 'application/json' }); } };
+  return state;
+}
 async function finish(updates: AsyncIterable<RunUpdate>, each: (update: RunUpdate) => void = () => {}) {
   let last: RunUpdate | undefined;
   for await (const update of updates) { last = update; each(update); }
@@ -23,12 +31,12 @@ describe('studies GridKit runs', { timeout: 300_000 }, () => {
   afterAll(() => solver?.close());
 
   for (const [name, faulted] of [['IEEE39', 16], ['WECC240', 4005]] as const) it(`${name}: a fault runs, streams, and reads back exactly`, async () => {
-    const document = await open(name), duration = 2;
+    const document = await open(name), state = await stateOf(name), duration = 2;
     const study: Study = { tmax: duration, dt_monitor: 0.002, events: [
       { type: 'fault_on', time: 0.5, bus: faulted, R: 0.001, X: 0.02 }, { type: 'fault_off', time: 0.65, bus: faulted }] };
     // The branches' real power, as a flow mapped to it asks every run to record.
     const { channels, file } = compile(document, [{ collection: 'devices', class: 'Branch', output: 'p1' }]);
-    const run = solver.start(solverFile(study, { case: file.name }), [file]);
+    const run = solver.start(solverFile(study, { case: file.name, state: state.name }), [file, state]);
     const voltages = channels.filter(channel => channel.output === 'Vm'), ids = voltages.map(channel => channel.column);
     for await (const update of run.updates()) if (update.progress) break;
     // Rows wait for what is still to come, and end with the run.
@@ -81,9 +89,9 @@ describe('studies GridKit runs', { timeout: 300_000 }, () => {
   it.runIf(models.some(model => model.id === 'FunctionSignalSource'))('simulates exported function sources and signal buses', async () => {
     const document = new CaseDocument(parseCase(JSON.stringify({ ...createCase(),
       buses: [
-        { number: 1, class: 'BusInfinite', name: 'Infinite', params: { kv: 230 }, init: { Vr: 1, Vi: 0 } },
+        { number: 1, class: 'BusInfinite', name: 'Infinite', params: { kv: 230 } },
         { number: 2, class: 'SignalVoltageIn', name: 'Input', params: { kv: 230 }, ports_in: { vr: 0, vi: 1 }, ports_out: { ir: 2, ii: 3 } },
-        { number: 3, class: 'SignalVoltageOut', name: 'Output', params: { kv: 230 }, init: { Vr: 1, Vi: 0 }, ports_in: { ir: 2, ii: 3 } },
+        { number: 3, class: 'SignalVoltageOut', name: 'Output', params: { kv: 230 }, ports_in: { ir: 2, ii: 3 } },
       ],
       devices: [
         { class: 'FunctionSignalSource', id: 'source', ports: { sr: 0, si: 1 }, params: { Fr: 'sin', Fi: 'cos' } },
@@ -102,10 +110,7 @@ describe('studies GridKit runs', { timeout: 300_000 }, () => {
   });
 
   it('IEEE39: runs from the state file its solver file names, sent as it was given, and sends neither file again', async () => {
-    const document = await open('IEEE39'), { file } = compile(document, []);
-    const bytes = await readFile(new URL('../../../library/IEEE39.state.json', import.meta.url));
-    let sent = 0;
-    const state = { name: `${crypto.randomUUID()}.state.json`, open: () => { sent++; return new Blob([bytes], { type: 'application/json' }); } };
+    const document = await open('IEEE39'), { file } = compile(document, []), state = await stateOf('IEEE39');
     for (const tmax of [0.1, 0.2]) {
       const run = solver.start(solverFile({ tmax, dt_monitor: 0.01 }, { case: file.name, state: state.name }), [file, state]);
       const final = await finish(run.updates());
@@ -114,6 +119,6 @@ describe('studies GridKit runs', { timeout: 300_000 }, () => {
       const settings = (await run.artifacts).find(artifact => artifact.name === 'solver')!;
       expect((await (await fetch('href' in settings ? settings.href : '')).json()).state_file).toContain(state.name);
     }
-    expect(sent).toBe(1);
+    expect(state.sent).toBe(1);
   });
 });

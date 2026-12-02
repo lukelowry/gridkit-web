@@ -1,9 +1,9 @@
 import { expect, it } from 'vitest';
-import ieee39 from '../../../../library/IEEE39.case.json';
-import wecc240 from '../../../../library/WECC240.case.json';
+import ieee39 from '../../../../library/IEEE39/IEEE39.case.json';
+import wecc240 from '../../../../library/WECC240/WECC240.case.json';
 import { createCase, parseCase } from '../case.js';
 import { CaseDocument } from '../document.js';
-import { compile, defaultStudy, solverFile } from './index.js';
+import { compile } from './index.js';
 
 for (const fixture of [ieee39, wecc240]) it(`${fixture.header.case_name}: a compiled case keeps its native connections and values`, async () => {
   const document = new CaseDocument(parseCase(JSON.stringify(fixture)));
@@ -63,21 +63,4 @@ it('refuses identifiers a recording cannot hold', () => {
   const document = new CaseDocument({ ...value, devices: value.devices.map(row =>
     row.class === 'Genrou' ? { ...row, id: 'a,b' } : row) });
   expect(() => compile(document, [])).toThrow('a,b');
-});
-
-it('makes a study the solver file of a run: its files by name, fixed as it is asked for', () => {
-  const study = defaultStudy(), solver = solverFile(study, { case: 'a.case.json' });
-  study.tmax = 99;
-  expect(solver).toMatchObject({ tmax: 10, events: [], system_model_file: 'a.case.json' });
-  expect(solver).not.toHaveProperty('state_file');
-  expect(solverFile(study, { case: 'a.case.json', state: 'a.state.json' })).toMatchObject({ system_model_file: 'a.case.json', state_file: 'a.state.json' });
-});
-
-it('lets IDA take as many steps as it needs unless the study sets a limit', () => {
-  const files = { case: 'a.case.json' };
-  expect(solverFile(defaultStudy(), files)).toMatchObject({ max_steps: Number.MAX_SAFE_INTEGER, rel_tol: 1e-5, abs_tol: 1e-5 });
-  expect(solverFile({ ...defaultStudy(), max_steps: 5, rel_tol: 1e-3 }, files)).toMatchObject({ max_steps: 5, rel_tol: 1e-3 });
-  expect(solverFile({ ...defaultStudy(), rel_tol: undefined, abs_tol: undefined, max_steps: undefined }, files))
-    .toMatchObject({ max_steps: Number.MAX_SAFE_INTEGER, rel_tol: 1e-5, abs_tol: 1e-5 });
-  expect(solverFile({ ...defaultStudy(), max_steps: 0 }, files).max_steps).toBe(0);
 });

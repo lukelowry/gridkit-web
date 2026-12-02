@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { LibraryError } from '../index.js';
+import { favoritesOf, folderOf, LibraryError } from '../index.js';
 import { connect } from './index.js';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -30,21 +30,24 @@ it('says why a library it was pointed at does not answer, in its own words', asy
   await expect(connect({ base: '/api/library/' })).rejects.toEqual(new LibraryError('unavailable', 'The library answered 500.'));
 });
 
-it('lists folders, then cases, in natural order, leaving out what the UI cannot open or what would leave the folder', async () => {
-  service(() => [
-    { name: 'IEEE118.case.json', size: 3, mod_time: '2026-11-01T00:00:00Z', is_dir: false },
-    { name: 'IEEE14.case.json', size: 1, mod_time: '2026-11-01T00:00:00Z', is_dir: false },
+it('lists a folder as its items, folders only where listed as folders, revalidated each time', async () => {
+  const fetch = service(() => [
+    { name: 'IEEE39.case.json', size: 3, mod_time: '2026-11-01T00:00:00Z', is_dir: false },
+    { name: 'IEEE39.state.json', size: 1, is_dir: false },
     { name: 'WECC/', size: 0, is_dir: true },
-    { name: 'notes.txt', size: 2, is_dir: false },
-    { name: '../', size: 0, is_dir: true },
-    { name: 'IEEE/../x.case.json', size: 0, is_dir: false },
     // A folder must be listed as one.
     { name: 'Odd/', size: 0, is_dir: false },
   ]);
-  const entries = await (await connect({ base: '/api/library' }))!.list('');
-  expect(entries.map(entry => [entry.path, entry.title, entry.folder])).toEqual([
-    ['WECC/', 'WECC', true], ['IEEE14.case.json', 'IEEE14', false], ['IEEE118.case.json', 'IEEE118', false]]);
-  expect(entries[1]!.modified).toEqual(new Date('2026-11-01T00:00:00Z'));
+  const library = (await connect({ base: '/api/library' }))!;
+  const items = await library.list('IEEE/IEEE 39/');
+  expect(items).toEqual([
+    { name: 'IEEE39.case.json', folder: false, size: 3, modified: new Date('2026-11-01T00:00:00Z') },
+    { name: 'IEEE39.state.json', folder: false, size: 1, modified: null },
+    { name: 'WECC', folder: true, size: 0, modified: null },
+  ]);
+  expect(fetch.mock.calls.at(-1)![0]).toBe('/api/library/IEEE/IEEE%2039/');
+  expect(fetch.mock.calls.at(-1)![1]).toMatchObject({ cache: 'no-cache' });
+  expect(folderOf('IEEE/IEEE 39/', items).cases[0]!.states.map(state => state.path)).toEqual(['IEEE/IEEE 39/IEEE39.state.json']);
 });
 
 it('refuses a listing it cannot read', async () => {
@@ -52,36 +55,26 @@ it('refuses a listing it cannot read', async () => {
   await expect((await connect({ base: '/api/library/' }))!.list('IEEE/')).rejects.toMatchObject({ code: 'protocol' });
 });
 
-it('opens a case beneath a folder as a file, and reports what the library says when it cannot', async () => {
+it('reads a file beneath a folder, counting its bytes as they arrive, and says what the library says when it cannot', async () => {
   const fetch = service(path => path === '/api/library/' ? [] : path.endsWith('missing.case.json')
     ? Response.json({ code: 'missing', message: 'The library has no such file.' }, { status: 404 }) : { header: {} });
-  const library = (await connect({ base: '/api/library/' }))!;
-  const file = await library.open({ path: 'IEEE/IEEE 14.case.json' });
+  const library = (await connect({ base: '/api/library/' }))!, counted: number[] = [];
+  const file = await library.read('IEEE/IEEE 14.case.json', { progress: received => counted.push(received) });
   expect(file.name).toBe('IEEE 14.case.json');
   expect(await file.text()).toBe('{"header":{}}');
+  expect(counted.at(-1)).toBe(13);
   expect(fetch.mock.calls.at(-1)![0]).toBe('/api/library/IEEE/IEEE%2014.case.json');
-  expect(fetch.mock.calls.at(-1)![1]).toMatchObject({ cache: 'no-cache' });
-  await expect(library.open({ path: 'missing.case.json' }))
-    .rejects.toEqual(new LibraryError('missing', 'The library has no such file.'));
+  await expect(library.read('missing.case.json')).rejects.toEqual(new LibraryError('missing', 'The library has no such file.'));
 });
 
-it('reads shared favorites without listing their folders or downloading cases, using HTTP revalidation', async () => {
-  const fetch = service(path => path === '/api/library/' ? [] : { favorites: ['IEEE/IEEE 39.case.json', 'TwoArea.case.json'] });
+it('reads favorites from library.json alone, and none where the service has no such file', async () => {
+  let info: Response = Response.json({ favorites: ['IEEE/IEEE39/IEEE39.case.json'] });
+  const fetch = service(path => path === '/api/library/library.json' ? info : []);
   const library = (await connect({ base: '/api/library/' }))!;
-  const signal = new AbortController().signal;
-  expect(await library.favorites(signal)).toEqual(['IEEE/IEEE 39.case.json', 'TwoArea.case.json']);
+  expect(await favoritesOf(library)).toEqual(['IEEE/IEEE39/IEEE39.case.json']);
   expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/api/library/', '/api/library/library.json']);
-  expect(fetch.mock.calls.at(-1)![1]).toMatchObject({ cache: 'no-cache', signal });
-});
-
-it('treats only a missing favorites file as empty and leaves folder browsing available after invalid metadata', async () => {
-  let metadata: Response = new Response(null, { status: 404 });
-  service(path => path === '/api/library/library.json' ? metadata : []);
-  const library = (await connect({ base: '/api/library/' }))!;
-  expect(await library.favorites()).toEqual([]);
-  metadata = Response.json({ favorites: ['../escape.case.json'] });
-  await expect(library.favorites()).rejects.toMatchObject({ code: 'protocol' });
-  expect(await library.list('')).toEqual([]);
-  metadata = Response.json({ code: 'authentication', message: 'Library authentication required.' }, { status: 401 });
-  await expect(library.favorites()).rejects.toMatchObject({ code: 'authentication' });
+  info = new Response(null, { status: 404 });
+  expect(await favoritesOf(library)).toEqual([]);
+  info = Response.json({ code: 'authentication', message: 'Library authentication required.' }, { status: 401 });
+  await expect(favoritesOf(library)).rejects.toMatchObject({ code: 'authentication' });
 });

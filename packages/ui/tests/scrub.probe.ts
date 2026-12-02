@@ -12,7 +12,8 @@ const page = await browser.newPage({ viewport: { width: 1600, height: 950 } });
 const failures: string[] = [];
 page.on('pageerror', error => failures.push(error.message));
 await page.goto(address);
-await page.locator('input[type=file]').first().setInputFiles(fileURLToPath(new URL('../../../library/WECC240.case.json', import.meta.url)));
+await page.getByLabel('Open case files', { exact: true }).setInputFiles(['case', 'state']
+  .map(kind => fileURLToPath(new URL(`../../../library/WECC240/WECC240.${kind}.json`, import.meta.url))));
 await page.getByRole('button', { name: 'Solver', exact: true }).click();
 await page.getByLabel('Import solver file', { exact: true }).setInputFiles({ name: 'dense.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(
   { tmax: 10, dt_monitor: interval, events: [{ type: 'fault_on', time: 1, bus: 4005, R: 0.001, X: 0.02 }, { type: 'fault_off', time: 1.15, bus: 4005 }] })) });

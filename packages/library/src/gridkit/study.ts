@@ -70,12 +70,3 @@ export function withEvent(study: Study, type: EventType, row: ElementRecord): St
   return next;
 }
 
-export function importStudy(text: string): Study {
-  const value: unknown = JSON.parse(text);
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Expected a solver settings object.');
-  const { system_model_file: _model, output_file: _output, ...settings } = value as Record<string, unknown>;
-  const issues = studyIssues(settings);
-  if (issues.length) throw new Error(issues.map(issue => `${issue.path.join('.')}: ${issue.message}`).join('\n'));
-  return studySchema.parse(settings);
-}
-

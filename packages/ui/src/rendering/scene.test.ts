@@ -109,12 +109,12 @@ it('applies browser mappings and interaction preferences to the Network', () => 
   const document = new CaseDocument(fixture()), preferences = createPreferences('{}');
   preferences.editMappings(tx => {
     tx.map(bus, 'marker', 'diamond');
-    tx.map(bus, 'radius', field('init.Vr').scale(3, 10));
+    tx.map(bus, 'radius', field('params.kv').scale(3, 10));
   });
   preferences.set('pickRadius', 15);
   preferences.set('networkGridSpacing', 64);
   const network = scene(document, preferences);
-  expect(mark(network, 'buses')).toMatchObject({ marker: 'diamond', radius: { scale: [3, 10], value: '$init.Vr' }, label: null });
+  expect(mark(network, 'buses')).toMatchObject({ marker: 'diamond', radius: { scale: [3, 10], value: '$params.kv' }, label: null });
   expect(network.scene.controls).toMatchObject({ pickRadius: 15 });
   expect(network.scene.theme).toHaveProperty('grid.spacing', 64);
 });

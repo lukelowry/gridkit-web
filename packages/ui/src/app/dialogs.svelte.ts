@@ -1,9 +1,12 @@
 import { SvelteSet } from 'svelte/reactivity';
-import type { ElementRef } from '@gridkit/library';
+import type { ElementRef, Library } from '@gridkit/library';
 import type { ExportRequest } from '../rendering/export.js';
+import type { Connection } from '../services/connection.svelte.js';
 
 /** What a dialog over the workspace shows. */
-export type Shown = { kind: 'preferences'; page: string } | { kind: 'case' } | { kind: 'issues' } | { kind: 'library' }
+export type Shown = { kind: 'preferences'; page: string } | { kind: 'case' } | { kind: 'issues' }
+  /** A library to open a case from, and what it is called: the service, or a folder on this computer. */
+  | { kind: 'library'; library: Connection<Library>; label: string }
   | { kind: 'element'; ref: ElementRef }
   /** An export of what a view shows, saved as `name` and its format's extension. */
   | { kind: 'export'; request: ExportRequest; name: string };

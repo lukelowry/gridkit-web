@@ -9,7 +9,7 @@ async function openResults(page: Page, edge = false) {
   await page.goto('/');
   const value = structuredClone(fixture);
   if (edge) Object.assign(value.devices[0]!, { mon: ['p1'] });
-  await page.getByLabel('Open case file', { exact: true }).setInputFiles({ name: 'monitor.case.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(value)) });
+  await page.getByLabel('Open case files', { exact: true }).setInputFiles({ name: 'monitor.case.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(value)) });
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
   await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
   const panel = page.getByRole('region', { name: 'Simulation', exact: true });

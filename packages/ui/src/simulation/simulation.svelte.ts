@@ -1,8 +1,8 @@
 import type { CaseDocument } from '@gridkit/library';
 import type { Connection } from '../services/connection.svelte.js';
-import type { NamedFile, Solver } from '@gridkit/solver';
+import type { Solver } from '@gridkit/solver';
 import { RunSession, type RunPreferences } from './run.svelte.js';
-import type { Study, WantedOutput } from '@gridkit/library/gridkit';
+import type { StateFile, Study, WantedOutput } from '@gridkit/library/gridkit';
 
 /** The solver the UI runs studies on, and the one run on show. */
 export class Simulation {
@@ -20,7 +20,7 @@ export class Simulation {
    * Replaces the run on show with a new one of `study` from `state`, recording what the views read (`wanted`), unless one is
    * still going.
    */
-  start(document: CaseDocument, state: NamedFile | null, study: Study, wanted: readonly WantedOutput[]) {
+  start(document: CaseDocument, state: StateFile | null, study: Study, wanted: readonly WantedOutput[]) {
     const client = this.solver.value;
     if (!client || this.busy) return;
     this.close();

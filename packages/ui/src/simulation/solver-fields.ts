@@ -1,3 +1,4 @@
+import { equal } from '@gridkit/library';
 import { defaultStudy, runDefaults } from '@gridkit/library/gridkit';
 import type { EventType, Study, StudyIssue } from '@gridkit/library/gridkit';
 import type { IconName } from '../ui/icons.js';
@@ -15,10 +16,11 @@ export const solverFields = [
   { key: 'max_order', label: 'Maximum order', unit: '', group: 'Integration', min: 1, step: '1' },
 ] as const satisfies readonly { key: keyof Study; label: string; unit: string; group: string; min: number; step: string }[];
 export const initialization = { key: 'consistent_ic_type', label: 'Initialization', group: 'Integration', default: 'ya_ydp' } as const;
-const initialStudy = defaultStudy();
-export function hasSolverChanges(study: Study): boolean {
-  return !!study.events?.length || (study.consistent_ic_type ?? initialization.default) !== initialization.default
-    || solverFields.some(({ key }) => study[key] !== initialStudy[key]);
+/** Whether `study` differs from `from`, the study its case opened with, in anything Solver shows. */
+export function hasSolverChanges(study: Study, from: Study = defaultStudy()): boolean {
+  return !equal(study.events ?? [], from.events ?? [])
+    || (study.consistent_ic_type ?? initialization.default) !== (from.consistent_ic_type ?? initialization.default)
+    || solverFields.some(({ key }) => study[key] !== from[key]);
 }
 export const eventActions = {
   fault_on: { label: 'Fault bus', icon: 'fault' },

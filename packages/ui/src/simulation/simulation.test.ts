@@ -1,8 +1,8 @@
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { readFile } from 'node:fs/promises';
 import { load } from 'latkit';
-import ieee39 from '../../../../library/IEEE39.case.json';
-import wecc240 from '../../../../library/WECC240.case.json';
+import ieee39 from '../../../../library/IEEE39/IEEE39.case.json';
+import wecc240 from '../../../../library/WECC240/WECC240.case.json';
 import { CaseDocument, parseCase } from '@gridkit/library';
 import { referenceField } from '../domain/measure.js';
 import type { Progress, ResultReader, RowsQuery, RunState, RunUpdate, Solver } from '@gridkit/solver';
@@ -10,7 +10,8 @@ import { Connection } from '../services/connection.svelte.js';
 import { RunResults, type ResultsMessage, type ResultsReply } from './results.js';
 import { ResultHost, transferOf } from './results.worker.js';
 import { Simulation } from './simulation.svelte.js';
-import { defaultStudy } from '@gridkit/library/gridkit';
+import { defaultStudy, stateFile } from '@gridkit/library/gridkit';
+import { picked } from '@gridkit/library/file';
 import * as gridkit from '@gridkit/library/gridkit';
 import { latkit } from '../ui/latkit.js';
 import { RunSession } from './run.svelte.js';
@@ -82,15 +83,16 @@ it('asks a run it can no longer hear to stop, so it does not hold the solver', a
 });
 
 it('runs a solver file that names its case and the state it starts from, and offers its solver both', async () => {
-  const state = { name: 'a.state.json', open: () => new Blob(['{}']) };
+  const state = stateFile(picked([new File(['{"header":{}}'], 'a.state.json')]), { path: 'a.state.json', stem: 'a', size: 13, modified: null });
   const start = vi.fn<Solver['start']>(() => { throw new Error('Nothing runs here.'); });
   const run = new RunSession({ engine: {}, start, close() {} }, new CaseDocument(parseCase(JSON.stringify(ieee39))),
     state, { ...defaultStudy(), tmax: 3 }, [], { basis: 'value', band: null, speed: 1 });
   try {
     await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
     const [solver, files] = start.mock.calls[0]!;
-    expect(files.map(file => file.name)).toEqual([expect.stringMatching(/\.case\.json$/), 'a.state.json']);
-    expect(solver).toMatchObject({ tmax: 3, system_model_file: files[0]!.name, state_file: 'a.state.json' });
+    expect(files.map(file => file.name)).toEqual([expect.stringMatching(/\.case\.json$/), state.name]);
+    expect(state.name).toMatch(/^a\.[0-9a-z]+\.state\.json$/);
+    expect(solver).toMatchObject({ tmax: 3, system_model_file: files[0]!.name, state_file: state.name });
   } finally { run.close(); }
 });
 

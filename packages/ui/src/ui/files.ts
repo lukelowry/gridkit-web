@@ -2,6 +2,8 @@ declare global {
   interface Window {
     /** Chromium's save picker, through which a page writes the file the user chooses. */
     showSaveFilePicker?(options: { suggestedName: string; types: { accept: Record<string, string[]> }[] }): Promise<FileSystemFileHandle>;
+    /** Chromium's folder picker, through which a page reads the folder the user chooses. */
+    showDirectoryPicker?(options: { id?: string; mode?: 'read' | 'readwrite' }): Promise<FileSystemDirectoryHandle>;
   }
 }
 

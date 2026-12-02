@@ -1,19 +1,29 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
-  import type { CaseDocument } from '@gridkit/library';
+  import { stateIssues, type CaseDocument, type State } from '@gridkit/library';
   import { errorMessage } from '../ui/errors.js';
   import { notify, watchNotice } from '../ui/toasts.svelte.js';
   import { fileName, save } from '../ui/files.js';
   import { entryOf } from '../domain/entries.js';
   import { entryChoices } from '../table/rows.js';
-  import { actionTime, defaultStudy, eventFor, importStudy, studyIssues, studyTargets, withEvent, type EventType, type Study } from '@gridkit/library/gridkit';
+  import {
+    actionTime, defaultStudy, eventFor, parseSolverFile, studyIssues, studyTargets, withEvent, type EventType, type StateFile, type Study,
+  } from '@gridkit/library/gridkit';
   import { eventActions, integrationDefaults, initialization, issueLabel, solverFields } from './solver-fields.js';
   import Icon from '../ui/Icon.svelte';
   import EntryPicker from '../table/EntryPicker.svelte';
-  let { document: model, value = $bindable(), disabled = false, oninvalid }: {
-    document: CaseDocument; value: Study; disabled?: boolean; oninvalid: (invalid: boolean) => void;
+  let { document: model, value = $bindable(), caseFile, states, from, values, stateError, onstate, onstatefiles, disabled = false, oninvalid }: {
+    document: CaseDocument; value: Study;
+    /** The open case's file name, and the states its runs may start from: the one they do, and what it holds once read. */
+    caseFile: string; states: readonly StateFile[]; from: StateFile | null; values: State | null; stateError: string;
+    onstate: (state: StateFile | null) => void; onstatefiles: (files: readonly File[]) => void;
+    disabled?: boolean; oninvalid: (invalid: boolean) => void;
   } = $props();
   const id = $props.id();
+  /** What the state says of where this case starts, once read: nothing where it fits. */
+  const start = $derived(stateError ? [stateError] : !from ? ['Every bus starts at 1.0∠0.'] : !values ? ['Reading the state…']
+    : stateIssues(model, values).map(issue => issue.message));
+  let statePicker: HTMLInputElement;
   const defaults = $derived(integrationDefaults(value));
   const targets = $derived(studyTargets(model));
   const busChoices = $derived(entryChoices([...targets.buses.values()].map(row => entryOf(model, row))));
@@ -61,8 +71,9 @@
       : ('device' in previous ? targets.branches.get(previous.device) : undefined) ?? targets.branches.values().next().value;
     value.events![index] = eventFor(type, previous.time, row);
   }
+  /** Takes the study a solver file holds; the case and state it names stay as they are. */
   function replace(text: string) {
-    const next = importStudy(text), problems = studyIssues(next, targets);
+    const next = parseSolverFile(text).study, problems = studyIssues(next, targets);
     if (problems.length) throw new Error(problems.map(issueLabel).join('\n'));
     value = next; jsonText = null; jsonError = ''; jsonValue = JSON.stringify(next);
   }
@@ -72,11 +83,13 @@
       replace(await file.text()); notify('Solver settings imported.', { key: 'solver-settings', tone: 'info' });
     } catch (cause) { notify(errorMessage(cause), { key: 'solver-settings' }); }
   }
+  /** Downloads the study as a solver file naming the case and state files by their own names, to keep beside them. */
   export async function download() {
     if (issues.length || jsonError) return;
-    const name = fileName(model.info.header.case_name), study = $state.snapshot(value);
-    const text = JSON.stringify({system_model_file:`${name}.case.json`, output_file:`${name}.results.csv`, ...study}, null, 2);
-    try { await save(`${name}.solver.json`, text); }
+    const stem = caseFile.replace(/\.case\.json$/, '') || fileName(model.info.header.case_name), study = $state.snapshot(value);
+    const text = JSON.stringify({ system_model_file: caseFile || `${stem}.case.json`,
+      ...from && { state_file: from.path.slice(from.path.lastIndexOf('/') + 1) }, output_file: `${stem}.results.csv`, ...study }, null, 2);
+    try { await save(`${stem}.solver.json`, text); }
     catch (cause) { notify(errorMessage(cause, 'Could not download the solver settings.'), { key: 'solver-settings' }); }
   }
   export function importSettings() { picker.click(); }
@@ -96,7 +109,7 @@
   }
   function readJson(text: string) {
     jsonText = text;
-    try { const next = importStudy(text); value = next; jsonValue = JSON.stringify(next); jsonError = ''; }
+    try { const next = parseSolverFile(text).study; value = next; jsonValue = JSON.stringify(next); jsonError = ''; }
     catch (cause) { jsonError = cause instanceof SyntaxError ? 'Enter valid JSON. Check quotes, commas, and braces.' : errorMessage(cause); }
   }
 </script>
@@ -121,12 +134,28 @@
 {/snippet}
 
 <section class="solver-settings" aria-label="Solver settings">
-  <input type="file" hidden accept=".json,.solver.json" aria-label="Import solver file" bind:this={picker}
+  <input type="file" hidden accept=".json" aria-label="Import solver file" bind:this={picker}
     onchange={event => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; if (file) void importFile(file); }} />
+  <input type="file" hidden multiple accept=".json" aria-label="Choose state files" bind:this={statePicker}
+    onchange={event => { const files = [...event.currentTarget.files ?? []]; event.currentTarget.value = ''; if (files.length) onstatefiles(files); }} />
   <fieldset class="solver-columns" {disabled}>
     <legend class="sr-only">Simulation settings</legend>
     <div class="solver-fields">
     <h3>Simulation</h3>
+    <div class="property-row">
+      <label for={controlId('state')}>Starts from</label>
+      <div class="property-control property-field">
+        <div class="state-choice">
+          <select id={controlId('state')} aria-describedby={controlId('state-start')} value={from ? states.indexOf(from) : -1}
+            onchange={event => { const index = Number(event.currentTarget.value); onstate(index < 0 ? null : states[index] ?? null); }}>
+            {#each states as item, index (item.name)}<option value={index}>{item.stem}</option>{/each}
+            <option value={-1}>No state</option>
+          </select>
+          <button type="button" class="c-icon-btn" aria-label="Open state files…" title="Open state files…" onclick={() => statePicker.click()}><Icon name="open" /></button>
+        </div>
+        <p class="state-start" id={controlId('state-start')} role="status">{start.join(' ')}</p>
+      </div>
+    </div>
     {#each basicFields as field (field.key)}{@render numberField(field)}{/each}
 
     <div class="events-heading"><h3>Events</h3><div class="actions">
@@ -258,6 +287,10 @@
     .impedance { grid-template-columns: repeat(2, minmax(0, 6rem)); }
   }
   .property-empty { margin: 4px 0; }
+  .state-choice { display: flex; align-items: center; gap: var(--spacing-xs); min-width: 0; }
+  .state-choice select { flex: 1; min-width: 0; }
+  .state-start { margin: var(--spacing-2xs) 0 0; color: var(--color-text-3); font: var(--type-caption); overflow-wrap: anywhere; }
+  .state-start:empty { display: none; }
   .solver-section { margin-top: 12px; }
   .solver-json { width: 100%; font-family: var(--font-mono); margin-top: 8px; min-height: 18rem; }
   .initialization select { text-overflow: ellipsis; }

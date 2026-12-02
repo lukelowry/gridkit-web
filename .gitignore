@@ -4,4 +4,6 @@ test-results/
 output/
 .wrangler/
 .env
-library/*.case.json
+library/*/
+!library/IEEE39/
+!library/WECC240/

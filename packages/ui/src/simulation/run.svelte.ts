@@ -1,4 +1,4 @@
-import { isTerminal, type Artifact, type NamedFile, type Run, type Solver, type TimeRange } from '@gridkit/solver';
+import { isTerminal, type Artifact, type Run, type Solver, type TimeRange } from '@gridkit/solver';
 import type { CaseDocument, ElementRef } from '@gridkit/library';
 import { Data, type LatkitError, type Source } from 'latkit';
 import { percentable, type Basis, type Measure } from '../domain/measure.js';
@@ -7,7 +7,7 @@ import { latkit } from '../ui/latkit.js';
 import { channelsOf, pinnedSeriesLimit, quantitiesOf, type Quantity } from './channels.js';
 import { sameReference } from '../domain/entries.js';
 import { BranchState, branchStateDataset } from './branches.js';
-import { compile, solverFile, switchable, type Channel, type SimulationEvent, type Study, type WantedOutput } from '@gridkit/library/gridkit';
+import { compile, solverFile, switchable, type Channel, type SimulationEvent, type StateFile, type Study, type WantedOutput } from '@gridkit/library/gridkit';
 import type { SampledField } from './sampled.js';
 import { PlotFeed } from './plot-feed.svelte.js';
 import type { PlotViewport } from './plot.js';
@@ -81,7 +81,7 @@ export class RunSession {
   #observer = new Feed();
 
   /** Runs `study` of `document` from `state`, or from what the case itself holds, recording what the views read of it (`wanted`). */
-  constructor(client: Solver, readonly document: CaseDocument, state: NamedFile | null, study: Study, wanted: readonly WantedOutput[], carried: RunPreferences) {
+  constructor(client: Solver, readonly document: CaseDocument, state: StateFile | null, study: Study, wanted: readonly WantedOutput[], carried: RunPreferences) {
     // The study as it is now: later settings never change what runs.
     study = $state.snapshot(study);
     // Compiled now, so a case GridKit cannot take fails the run, not the click that asked for it.
@@ -94,8 +94,8 @@ export class RunSession {
     this.playhead = new Playhead({ moved: time => this.#branches?.seek(time), end: () => this.range[1], running: () => this.busy });
     this.playhead.speed = carried.speed;
     this.#observer.start(async signal => {
-      // Compile and set up the GPU together. Without WebGL2 the study still runs; only its views fail.
-      const [{ channels, file }] = await Promise.all([compiled,
+      // Compile, read the state, and set up the GPU together. Without WebGL2 the study still runs; only its views fail.
+      const [{ channels, file }, values] = await Promise.all([compiled, state?.values() ?? null,
         latkit().catch((cause: LatkitError) => { if (cause?.code !== 'unsupported') throw cause; })]);
       signal.throwIfAborted();
       // The run is its solver file, which names its case and state. The solver asks for either only where it does not hold it.
@@ -105,7 +105,9 @@ export class RunSession {
       const recording = this.#recording = new Recording({ ...parts, rows: Math.ceil(tmax / dt_monitor) + 1 + 2 * events.length });
       this.#plotFeed = new PlotFeed({ results, timeline: this.timeline });
       this.#switching = new Data(branchStateDataset);
-      this.#branches = new BranchState(this.#switching, branches, events);
+      // A branch its state takes out of service starts out of service.
+      const out = new Set([...branches].filter(([id]) => values?.devices[id]?.in_service === false).map(([, ref]) => ref));
+      this.#branches = new BranchState(this.#switching, branches, events, out);
       void run.artifacts.then(artifacts => { this.artifacts = artifacts; }, () => {});
       for await (const update of run.updates(signal)) {
         signal.throwIfAborted();

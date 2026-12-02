@@ -31,7 +31,8 @@
   import { undocked, type Dock } from '../rendering/network-host.svelte.js';
   import LibraryDialog from '../library/LibraryDialog.svelte';
   import type { Library } from '@gridkit/library';
-  import type { Connection } from '../services/connection.svelte.js';
+  import { connect as folderLibrary } from '@gridkit/library/file';
+  import { Connection } from '../services/connection.svelte.js';
 
   let { simulation, library }: { simulation: Simulation; library: Connection<Library> } = $props();
   /** The narrowest workspace with room for the results at its side: their least width, and a view's beside them. */
@@ -61,7 +62,7 @@
     solverInvalid: () => solver?.controls().invalid ?? false,
   });
   const { caseSession, dialogs: stack, open, openPreferences, openExport, lookup, runStudy, choose, chooseOnCanvas, openElement, changeView,
-    closeCase, openFile, download, downloadCaseFile } = workspace;
+    closeCase, openFiles, openCase, openSolverFile, offerStates, download, downloadCaseFile } = workspace;
   const { showing, close, pending } = stack;
   const openMenu = (ref: Parameters<typeof menuAt>[1], at: { x: number; y: number }, from: ElementViewName, local?: MenuItem[]) => menuAt(workspace, ref, at, from, local);
   const run = $derived(simulation.run);
@@ -83,11 +84,31 @@
     if (library.status !== 'absent') {
       const connecting = library.status === 'connecting';
       actions.push({ label: 'Open from library…', icon: 'library', popup: 'dialog', busy: connecting,
-        disabled: busy || connecting, run: () => open({ kind: 'library' }) });
+        disabled: busy || connecting, run: () => open({ kind: 'library', library, label: 'Library' }) });
     }
-    actions.push({ label: 'Open file…', icon: 'open', disabled: busy, run: () => picker.click() });
+    actions.push({ label: 'Open files…', icon: 'open', disabled: busy, run: () => picker.click() });
+    if (window.showDirectoryPicker) actions.push({ label: 'Open folder…', icon: 'folder', popup: 'dialog', disabled: busy, run: () => void openFolder() });
     return actions;
   });
+  /** Opens a folder on this computer as a library, as GridKit keeps its cases. */
+  async function openFolder() {
+    let directory: FileSystemDirectoryHandle;
+    try { directory = await window.showDirectoryPicker!({ id: 'gridkit-cases', mode: 'read' }); }
+    catch (cause) {
+      if (!(cause instanceof DOMException && cause.name === 'AbortError')) notify(errorMessage(cause, 'Could not open the folder.'));
+      return;
+    }
+    const folder = new Connection<Library>(signal => folderLibrary({ directory }, signal));
+    void folder.connect();
+    open({ kind: 'library', library: folder, label: directory.name });
+  }
+  /** Files dropped on the page open as files picked together do. */
+  function dropped(event: DragEvent) {
+    const files = [...event.dataTransfer?.files ?? []];
+    if (!files.length) return;
+    event.preventDefault();
+    if (!busy) void openFiles(files);
+  }
   // The results dock where they were put, at the side only while a view keeps room beside them.
   const side = $derived(preferences.value.resultsDock === 'right' && areaWidth >= sideDockMin ? 'right' : 'bottom');
   const maxDockWidth = $derived(Math.max(320, areaWidth - 240));
@@ -135,12 +156,13 @@
 </script>
 
 <svelte:head><title>GridKit</title></svelte:head>
-<svelte:window onbeforeunload={beforeUnload} onkeydowncapture={event => shortcutKey(workspace, event)} />
-<input hidden type="file" accept=".json,.case.json" aria-label="Open case file" bind:this={picker}
+<svelte:window onbeforeunload={beforeUnload} onkeydowncapture={event => shortcutKey(workspace, event)}
+  ondragover={event => { if (event.dataTransfer?.types.includes('Files')) event.preventDefault(); }} ondrop={dropped} />
+<input hidden type="file" multiple accept=".json" aria-label="Open case files" bind:this={picker}
   onchange={event => {
-    const file = event.currentTarget.files?.[0];
+    const files = [...event.currentTarget.files ?? []];
     event.currentTarget.value = '';
-    if (file) void openFile(file);
+    if (files.length) void openFiles(files);
   }} />
 
 {#snippet appHeader()}
@@ -205,12 +227,14 @@
             </svelte:boundary>
           </div>
           <div class="view-pane content-pane" hidden={view !== 'table'}>
-            <TableView bind:this={table} {entries} active={view === 'table'} fields={target => current.fields(target)} selected={lookup(selected) ?? null} {preferences} query={workspace.query} onresults={total => { tableMatches = total; }} onselect={choose} onopen={openElement}
+            <TableView bind:this={table} {entries} active={view === 'table'} fields={workspace.fields} selected={lookup(selected) ?? null} {preferences} query={workspace.query} onresults={total => { tableMatches = total; }} onselect={choose} onopen={openElement}
               onmenu={(entry, at) => openMenu(entry, at, 'table')} />
           </div>
           <div class="view-pane content-pane" hidden={view !== 'solver'}>
             {#if workspace.solverVisited}
             <SolverView bind:this={solver} document={current} bind:study={() => caseSession.study, next => caseSession.updateStudy(next)}
+              caseFile={caseSession.file} states={caseSession.states} from={caseSession.state} values={caseSession.values} stateError={caseSession.stateError}
+              onstate={next => caseSession.useState(next)} onstatefiles={files => { void offerStates(files); }}
               canRun={workspace.canRun} busy={simulation.busy}
               unavailableReason={simulation.solver.error || (simulation.solver.status === 'connecting' ? 'Connecting to solver…' : '')}
               connectionError={simulation.solver.error}
@@ -254,13 +278,14 @@
   {:else if dialog.kind === 'case' && caseOpen}
     <CaseDetails value={current.info} disabled={busy} onclose={() => close('case')} ondownload={download} />
   {:else if dialog.kind === 'element'}
-    <ElementDialog document={current} ref={dialog.ref} onclose={() => close('element')} />
+    <ElementDialog document={current} ref={dialog.ref} state={caseSession.values} onclose={() => close('element')} />
   {:else if dialog.kind === 'export'}
     <Lazy load={() => import('../rendering/ExportDialog.svelte')} dialog={{ label: 'Export', onclose: () => close('export') }}>
       {#snippet children({ default: ExportDialog })}<ExportDialog request={dialog.request} name={dialog.name} {preferences} onclose={() => close('export')} />{/snippet}
     </Lazy>
   {:else if dialog.kind === 'library'}
-    <LibraryDialog {library} onopen={openFile} onclose={() => { if (!busy) close('library'); }} />
+    <LibraryDialog library={dialog.library} label={dialog.label} onclose={() => { if (!busy) close('library'); }}
+      oncase={(source, entry, choice) => openCase(source, entry, choice)} onsolver={openSolverFile} />
   {:else if dialog.kind === 'issues'}
     <CaseIssues {issues} {lookup} onclose={() => close('issues')}
       onopen={ref => { close('issues'); if (ref) openElement(ref); else open({ kind: 'case' }); }} ondownload={() => { close('issues'); void downloadCaseFile(); }} />

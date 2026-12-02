@@ -1,4 +1,4 @@
-import { parseCase } from '@gridkit/library';
+import { parseCase, walk } from '@gridkit/library';
 import { connect } from '@gridkit/library/http';
 import { describe, expect, it } from 'vitest';
 import headers from '../headers.json' with { type: 'json' };
@@ -24,12 +24,14 @@ describe('the UI container', () => {
   it('mounts its library, read-only, whose cases open as any case file does', async () => {
     const library = (await connect({ base: mounted('library') }))!;
     expect(library).not.toBeNull();
-    const cases = (await library.list('')).filter(entry => !entry.folder);
+    const cases = [];
+    for await (const folder of walk(library)) cases.push(...folder.cases);
     expect(cases.length, 'The library holds a case to open.').toBeGreaterThan(0);
     // The smallest, so the check stays quick whatever the library holds.
     const smallest = cases.reduce((least, entry) => entry.size < least.size ? entry : least);
-    expect(parseCase(await (await library.open(smallest)).text()).header).toBeDefined();
-    const url = mounted('library') + encodeURIComponent(smallest.path);
+    expect(parseCase(await (await library.read(smallest.path)).text()).header).toBeDefined();
+    expect(smallest.states.length, 'Each case keeps the state it starts from beside it.').toBeGreaterThan(0);
+    const url = mounted('library') + smallest.path.split('/').map(encodeURIComponent).join('/');
     const file = await fetch(url);
     expect(file.headers.get('cache-control')).toBe('no-cache');
     expect((await fetch(url, { headers: { 'If-None-Match': file.headers.get('etag')! } })).status).toBe(304);

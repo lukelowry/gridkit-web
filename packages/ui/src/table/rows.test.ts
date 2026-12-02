@@ -4,15 +4,15 @@ import { displayCell } from '../ui/table.js';
 import { classesOf, columnsOf, tableSource } from './rows.js';
 
 const entry: Entry = { collection: 'devices', id: 'stable-1', label: 'line-1', name: '', class: 'Branch',
-  fields: { 'params.R': 0.01, 'init.R': 1, 'ports.bus1': 10001, 'params.custom.label': 'kept' } };
+  fields: { 'params.R': 0.01, 'state.R': 1, 'ports.bus1': 10001, 'params.custom.label': 'kept' } };
 
 it('keeps field identity and group context separate from readable table labels', () => {
   const metadata = Object.entries(entry.fields).map(([id, value]) => ({ id, label: id.slice(id.indexOf('.') + 1),
     kind: typeof value === 'number' ? 'number' as const : 'text' as const, presence: { present: 1, total: 1 } }));
   const columns = columnsOf([entry], '["devices","Branch"]', metadata);
-  expect(columns.map(column => column.key)).toEqual(['ports.bus1', 'params.R', 'params.custom.label', 'init.R']);
+  expect(columns.map(column => column.key)).toEqual(['ports.bus1', 'params.R', 'params.custom.label', 'state.R']);
   expect(columns.find(column => column.key === 'params.R')).toMatchObject({ label: 'R', group: 'Parameters', numeric: true });
-  expect(columns.find(column => column.key === 'init.R')).toMatchObject({ label: 'R', group: 'Initial values' });
+  expect(columns.find(column => column.key === 'state.R')).toMatchObject({ label: 'R', group: 'State' });
   expect(columns.find(column => column.key === 'params.custom.label')).toMatchObject({ label: 'custom.label', numeric: false });
   expect(tableSource([entry], columns).window('', null, 0, 10)).toMatchObject({ total: 1,
     rows: [{ cells: ['10001', '0.01', 'kept', '1'] }],

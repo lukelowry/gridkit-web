@@ -15,7 +15,7 @@ function nativeCase(value: typeof fixture) {
 }
 
 async function openCase(page: Page, value: { readonly header: { readonly case_name: string }; readonly [key: string]: unknown } = fixture) {
-  await page.getByLabel('Open case file', { exact: true }).setInputFiles({
+  await page.getByLabel('Open case files', { exact: true }).setInputFiles({
     name: 'example.case.json', mimeType: 'application/json',
     buffer: Buffer.from(JSON.stringify(value)),
   });
@@ -465,7 +465,7 @@ test('closing protects changed solver settings and stops prompting when the orig
   await page.getByRole('button', { name: /^Case menu, / }).click();
   await page.getByRole('menuitem', { name: 'Close case', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Welcome' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Open file…' })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Open files…' })).toBeFocused();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   expect(prompts).toHaveLength(1);
   expect(await page.evaluate(() => {
@@ -485,7 +485,7 @@ test('Network mappings and interaction preferences apply and reset', async ({ pa
   await page.getByRole('radio', { name: 'Browser defaults', exact: true }).check();
   await page.getByRole('group', { name: 'Shape', exact: true }).getByRole('button', { name: 'Diamond', exact: true }).click();
   await mapField(page, 'Color');
-  await mapField(page, 'Radius', 'Voltage, real');
+  await mapField(page, 'Radius', 'Bus number');
   await page.getByRole('button', { name: 'Radius mapping', exact: true }).click();
   await page.getByLabel('Radius minimum', { exact: true }).fill('');
   await expect(page.getByRole('button', { name: 'Apply', exact: true })).toBeDisabled();
@@ -594,7 +594,7 @@ test('view mappings apply, cancel and reset without changing the case', async ({
   await expect(settings).not.toContainText('read-only');
   await expect(settings.getByRole('button', { name: 'Color mapping', exact: true })).toBeEnabled();
   await shape.getByRole('button', { name: 'Diamond', exact: true }).click();
-  await mapField(page, 'Radius', 'Voltage, real');
+  await mapField(page, 'Radius', 'Bus number');
   await settings.getByRole('button', { name: 'Apply', exact: true }).click();
   await openMappings(page);
   await expect(shape.getByRole('button', { name: 'Diamond', exact: true })).toHaveAttribute('aria-pressed', 'true');

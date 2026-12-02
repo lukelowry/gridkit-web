@@ -42,7 +42,7 @@ it('keeps null, absent overrides, compound values and ordered duplicate represen
   const user = mappingDraft({}, defaultMarks);
   user.map(bus, 'radius', field('params.kv').scale(2, 9).domain(0, 500));
   user.map(bus, 'label', { text: field('number') });
-  const ring = { id: 'voltage-ring', target, kind: 'vertices', options: { ring: { colormap: 'viridis', value: '$init.Vr' } } };
+  const ring = { id: 'voltage-ring', target, kind: 'vertices', options: { ring: { colormap: 'viridis', value: '$params.kv' } } };
   for (const [options, expected] of [
     [{ radius: 7, label: null }, { radius: 7, label: null }],
     [{ label: { text: '$name' } }, { radius: { scale: [2, 9], value: '$params.kv' }, label: { text: '$name' } }],

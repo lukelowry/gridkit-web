@@ -13,7 +13,8 @@ export interface PortDefinition {
 export interface ElementDefinition {
   readonly collection: 'buses' | 'devices'; readonly label: string; readonly family: string; readonly model: Model;
   readonly ports: Readonly<Record<string, PortDefinition>>;
-  readonly params: z.ZodObject; readonly init?: z.ZodObject;
+  /** What its parameters take, and what its state takes, where it has one (a state file's entry for it). */
+  readonly params: z.ZodObject; readonly state?: z.ZodObject;
 }
 
 function defaultsOf(fields: Model['params']): JsonObject {
@@ -43,7 +44,7 @@ export const elementCatalog: ReadonlyMap<string, ElementDefinition> = new Map(mo
   }]));
   const definition: ElementDefinition = {
     collection: model.collection, label: model.label, family: model.family, model, ports,
-    params: parameters(model.params, model.id), ...(model.init.length ? { init: parameters(model.init, model.id) } : {}),
+    params: parameters(model.params, model.id), ...(model.state.length ? { state: parameters(model.state, model.id) } : {}),
   };
   return [model.id, definition] as const;
 }));

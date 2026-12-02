@@ -46,7 +46,7 @@
   const basisMark = { value: '', change: ' Δ', percent: ' %' } as const;
   function fieldName(id: string) {
     const { output, basis } = measureOf(id), field = fields.find(field => field.id === output);
-    return `${field ? `${output.startsWith('init.') ? 'Initial ' : ''}${field.label}` : output}${basisMark[basis]}`;
+    return `${field?.label ?? output}${basisMark[basis]}`;
   }
   const summary = (encoding: Encoding) => encodingSummary(encoding, control, fieldName, unset);
   const reach = $derived.by(() => {

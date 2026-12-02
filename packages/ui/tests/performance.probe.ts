@@ -15,7 +15,7 @@ await page.addInitScript(() => localStorage.setItem('gridkit.preferences', JSON.
 try {
   await page.goto(address);
   const started = Date.now();
-  await page.getByLabel('Open case file', { exact: true }).setInputFiles(fileURLToPath(new URL('../../../library/ACTIVSg10k.case.json', import.meta.url)));
+  await page.getByLabel('Open case files', { exact: true }).setInputFiles(fileURLToPath(new URL('../../../library/ACTIVSg10k/ACTIVSg10k.case.json', import.meta.url)));
   await expect(page.getByLabel('Network view', { exact: true })).toHaveAttribute('data-ready', 'true', { timeout: 60_000 });
   const realCaseOpenMs = Date.now() - started;
   console.log(`ACTIVSg10k open: ${realCaseOpenMs} ms`);

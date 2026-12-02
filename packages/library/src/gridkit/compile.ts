@@ -2,7 +2,6 @@ import { serializeCaseRow, type Bus, type Device } from '../case.js';
 import { writePorts } from '../connections.js';
 import type { CaseDocument } from '../document.js';
 import { recordingOf, type Channel, type Recording, type WantedOutput } from './recording.js';
-import { runDefaults, type Study } from './study.js';
 
 /** The case file of a run: named for one case and one recording of it, and written only when a solver asks for it. */
 export interface CaseFile { readonly name: string; open(): Blob }
@@ -51,15 +50,4 @@ export function compile(document: CaseDocument, wanted: readonly WantedOutput[])
   const compiled: Compiled = { channels: recorded.channels, file: { name: `${crypto.randomUUID()}.case.json`, open: () => caseFile(document, recorded) } };
   kept.set(document, { recording, compiled });
   return compiled;
-}
-
-/**
- * `study` as the solver file of a run of `files`, each by name: its case, and the state it starts from where it has one. GridKit's
- * own defaults stand where the study leaves them blank.
- */
-export function solverFile(study: Study, files: { readonly case: string; readonly state?: string | undefined }) {
-  // GridKit hands max_steps to IDA, whose 0 means its own 500 steps between outputs: unless the study limits it, IDA takes what it needs.
-  return { events: [], ...structuredClone(study),
-    rel_tol: study.rel_tol ?? runDefaults.rel_tol, abs_tol: study.abs_tol ?? runDefaults.abs_tol, max_steps: study.max_steps ?? runDefaults.max_steps,
-    system_model_file: files.case, ...files.state !== undefined && { state_file: files.state } };
 }

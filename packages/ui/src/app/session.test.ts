@@ -1,6 +1,8 @@
 import { expect, it, vi } from 'vitest';
 import { CaseSession } from './session.svelte.js';
-import { serializeCase } from '@gridkit/library';
+import { folderOf, serializeCase } from '@gridkit/library';
+import { picked } from '@gridkit/library/file';
+import { defaultStudy, stateFile } from '@gridkit/library/gridkit';
 import fixture from '../../../library/test/small.case.json';
 
 const file = () => new File([JSON.stringify(fixture)], 'example.case.json');
@@ -55,28 +57,65 @@ it('keeps the active case on declined replacement and clears all state on close'
   expect(session.document.size).toBe(0);
 });
 
-it('starts runs from a state file as it was given, named for this use of it, until the case is replaced or closed', async () => {
+/** A case opened with the states beside it, as files picked together give them. */
+async function opening(...states: File[]) {
+  const library = picked([file(), ...states]), { cases: [entry] } = folderOf('', await library.list(''));
+  return { file: await library.read(entry!.path), states: entry!.states.map(item => stateFile(library, item)) };
+}
+const own = () => new File(['{"header":{},"buses":{"1":{"Vr":1.02,"Vi":-0.1}}}'], 'example.state.json');
+const peak = () => new File(['{"header":{},"buses":{"1":{"Vr":0.98,"Vi":-0.2}}}'], 'example.peak.state.json');
+
+it('starts runs from the state it opens with, its own by default, reading its values behind it', async () => {
   const session = new CaseSession({ stopRun: async () => {}, confirmReplace: () => true });
-  await session.open(file());
-  expect(session.state).toBeNull();
-  const given = new Blob(['{"buses":{},"devices":{}}']);
-  session.useState(given);
+  const { file: opened, states } = await opening(peak(), own());
+  await session.open(opened, { states });
+  expect(session.file).toBe('example.case.json');
+  expect(session.states.map(state => state.stem)).toEqual(['example', 'example.peak']);
+  expect(session.state).toBe(states[0]);
+  expect(session.settingsChanged).toBe(false);
+  await vi.waitFor(() => expect(session.values?.buses['1']).toEqual({ Vr: 1.02, Vi: -0.1 }));
+  session.useState(states[1]!);
+  expect(session.values).toBeNull();
   expect(session.settingsChanged).toBe(true);
-  const first = session.state!;
-  expect(first.name).toMatch(/^[0-9a-f-]{36}\.state\.json$/);
-  expect(first.open()).toBe(given);
-  // Chosen again, it is named again: a solver is never told two contents are one file.
-  session.useState(given);
-  expect(session.state!.name).not.toBe(first.name);
+  await vi.waitFor(() => expect(session.values?.buses['1']).toEqual({ Vr: 0.98, Vi: -0.2 }));
   session.useState(null);
   expect(session.state).toBeNull();
+  expect(session.settingsChanged).toBe(true);
+  session.useState(states[0]!);
   expect(session.settingsChanged).toBe(false);
-  session.useState(given);
-  await session.open(file());
+  // Opened from no state, it starts flat until one is chosen.
+  await session.open(opened, { states, state: null });
   expect(session.state).toBeNull();
-  session.useState(given);
+  expect(session.settingsChanged).toBe(false);
   await session.close();
+  expect(session.states).toEqual([]);
   expect(session.state).toBeNull();
+});
+
+it('says why a state cannot be read, and offers states given since, starting from the first', async () => {
+  const session = new CaseSession({ stopRun: async () => {}, confirmReplace: () => true });
+  const broken = await opening(new File(['[]'], 'example.state.json'));
+  await session.open(broken.file, { states: broken.states });
+  await vi.waitFor(() => expect(session.stateError).toBe('state: Expected an object.'));
+  const given = (await opening(peak())).states;
+  session.offerStates(given);
+  expect(session.states.map(state => state.stem)).toEqual(['example', 'example.peak']);
+  expect(session.state).toBe(given[0]);
+  expect(session.stateError).toBe('');
+  // The same file given again is offered once.
+  session.offerStates(given);
+  expect(session.states).toHaveLength(2);
+});
+
+it('opens with the study a solver file holds, and counts only changes from it', async () => {
+  const session = new CaseSession({ stopRun: async () => {}, confirmReplace: () => true });
+  const study = { ...defaultStudy(), tmax: 3, events: [{ type: 'fault_on' as const, time: 1, bus: 1, R: 0, X: 0.01 }] };
+  await session.open(file(), { study });
+  expect(session.study).toEqual(study);
+  expect(session.settingsChanged).toBe(false);
+  session.study.events![0]!.time = 2;
+  expect(session.settingsChanged).toBe(true);
+  expect(study.events[0]!.time).toBe(1);
 });
 
 it('keeps view mappings separate from case data, downloads and run identity', async () => {

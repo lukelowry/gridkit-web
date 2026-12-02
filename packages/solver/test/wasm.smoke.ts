@@ -7,7 +7,7 @@ import { paths } from '../src/wasm/paths.js';
 
 // The packaged engine, run as its worker runs it. WASM_MODULE points to DynamicSimulation.mjs: vitest --mode wasm.
 const model = await readFile(new URL('./ieee39.model.json', import.meta.url));
-const state = JSON.parse(await readFile(new URL('../../../library/IEEE39.state.json', import.meta.url), 'utf8')) as { buses: Record<string, { Vr: number; Vi: number }> };
+const state = JSON.parse(await readFile(new URL('../../../library/IEEE39/IEEE39.state.json', import.meta.url), 'utf8')) as { buses: Record<string, { Vr: number; Vi: number }> };
 
 /** IEEE39 for a tenth of a second, from `from` where it is given one: the columns recorded, and the first and last rows. */
 async function run(from?: unknown) {

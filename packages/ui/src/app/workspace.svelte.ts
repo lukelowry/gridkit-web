@@ -1,5 +1,10 @@
 import { tick } from 'svelte';
-import { caseReadiness, serializeCase, targetOf, type CaseDocument, type ElementRecord, type ElementRef, type SavedViews } from '@gridkit/library';
+import {
+  caseReadiness, fileOf, folderOf, serializeCase, stateFields, targetOf,
+  type CaseDocument, type ElementRecord, type ElementRef, type ElementTarget, type Library, type LibraryCase, type LibraryFile, type Reading,
+  type SavedViews,
+} from '@gridkit/library';
+import { picked } from '@gridkit/library/file';
 import { tableQuery } from '../table/rows.js';
 import { entriesOf, entryOf, sameReference, type Entry } from '../domain/entries.js';
 import { representation } from '../domain/views.js';
@@ -10,7 +15,7 @@ import { isGeographic } from '../rendering/data.js';
 import type { ExportRequest } from '../rendering/export.js';
 import type { Simulation } from '../simulation/simulation.svelte.js';
 import { mappedOutputs } from '../simulation/sampled.js';
-import { withEvent, type EventType, type Study } from '@gridkit/library/gridkit';
+import { openSolverFile, parseSolverFile, stateFile, withEvent, type EventType, type Study } from '@gridkit/library/gridkit';
 import type { MenuItem } from '../ui/menu.js';
 import { notify } from '../ui/toasts.svelte.js';
 import { Dialogs, type Shown } from './dialogs.svelte.js';
@@ -22,6 +27,8 @@ export const views = [...elementViews, 'solver'] as const;
 export type ViewName = (typeof views)[number];
 export const viewLabels: Record<ViewName, string> = { network: 'Network', table: 'Table', solver: 'Solver' };
 const nameOf = (document: CaseDocument) => document.info.header.case_name.trim() || 'Untitled';
+/** What to open of a library: a case, the state it starts from, and its study. */
+interface Opening { readonly entry: LibraryCase; readonly state: LibraryFile | null; readonly study?: Study | undefined }
 
 export interface WorkspaceOptions {
   readonly simulation: Simulation;
@@ -63,7 +70,13 @@ export class Workspace {
   get document() { return this.caseSession.document; }
   get caseName() { return nameOf(this.document); }
   readonly interactive = $derived(!this.caseSession.busy && !this.dialogs.shown.length);
-  readonly entries = $derived(entriesOf(this.document));
+  /** Each element as the views find it, with what the state runs start from gives it once that is read. */
+  readonly entries = $derived(entriesOf(this.document, this.caseSession.values));
+  /** An element class's fields: the case's own, then its state's once read. */
+  fields = (target: ElementTarget) => {
+    const own = this.document.fields(target), values = this.caseSession.values;
+    return values ? [...own, ...stateFields(this.document, values, target)] : own;
+  };
   readonly issues = $derived(caseReadiness(this.document));
   readonly geographic = $derived(isGeographic(this.document));
 
@@ -77,7 +90,7 @@ export class Workspace {
   openExport = (request: ExportRequest, subject: string) =>
     this.open({ kind: 'export', request, name: `${this.caseName} ${subject}` });
   /** One element's entry, read from the document: interaction lookups never build the whole table. */
-  lookup = (ref: ElementRef | null) => { const row = ref && this.document.get(ref); return row ? entryOf(this.document, row) : undefined; };
+  lookup = (ref: ElementRef | null) => { const row = ref && this.document.get(ref); return row ? entryOf(this.document, row, this.caseSession.values) : undefined; };
   /**
    * The study for `type` at `row` alone: it keeps the study's timing and integration, and its events become this action (a fault
    * with its clearing), never adding to the events an earlier run used.
@@ -162,15 +175,63 @@ export class Workspace {
       await tick(); this.#options.focusWelcome();
     } catch (cause) { notify(errorMessage(cause)); }
   };
-  openFile = async (file: File) => {
+  /**
+   * Opens `entry` from `library`: its case, offering the states beside it and starting from `state` (its first unless chosen),
+   * under the study `solver` holds. Answers whether it opened, which closes the library; given up with `reading.signal`.
+   */
+  openCase = (library: Library, entry: LibraryCase, { state, solver, ...reading }: Reading & {
+    readonly state?: LibraryFile | null | undefined; readonly solver?: LibraryFile | null | undefined;
+  } = {}) => this.#open(library, async () => ({ entry, state: state === undefined ? entry.states[0] ?? null : state,
+    study: solver ? parseSolverFile(await (await library.read(solver.path, { signal: reading.signal })).text()).study : undefined }), reading);
+  /** Opens what the solver file `file` in `library` names: its case, from its state, under its study. */
+  openSolverFile = (library: Library, file: LibraryFile, reading: Reading = {}) =>
+    this.#open(library, async () => {
+      const opened = await openSolverFile(library, file, reading.signal);
+      return { entry: opened.case, state: opened.state, study: opened.study };
+    }, reading);
+  /**
+   * Opens files picked or dropped together, as a library of them: a solver file opens what it names among them, else a case
+   * opens with the states beside it; states alone are offered to the open case.
+   */
+  openFiles = async (files: readonly File[]) => {
+    const library = picked(files), items = await library.list(''), { cases } = folderOf('', items);
+    const named = items.flatMap(item => fileOf('', item) ?? []), solvers = named.filter(file => file.kind === 'solver');
+    if (solvers.length === 1) return this.openSolverFile(library, solvers[0]!);
+    if (cases.length === 1) return this.openCase(library, cases[0]!);
+    if (!cases.length && !solvers.length && named.length && this.caseSession.opened) return this.offerStates(files);
+    notify('Open one case at a time: a .case.json file, with its .state.json and .solver.json files if it has them.');
+    return false;
+  };
+  /** Offers the state files among `files` to the open case, and starts its runs from the first. */
+  offerStates = async (files: readonly File[]) => {
+    const library = picked(files), states = (await library.list('')).flatMap(item => {
+      const file = fileOf('', item);
+      return file?.kind === 'state' ? [stateFile(library, file)] : [];
+    });
+    if (!states.length) { notify('Choose a state file: its name ends in .state.json.'); return false; }
+    this.caseSession.offerStates(states);
+    this.notice = `Runs start from ${states[0]!.stem}.`;
+    return true;
+  };
+  async #open(library: Library, choose: () => Promise<Opening>, { signal, progress }: Reading) {
     // The network shows next: its GPU loads while the case is read.
     preload();
     try {
-      if (!await this.caseSession.open(file)) return;
+      const { entry, state, study } = await choose();
+      const file = await library.read(entry.path, { signal, progress });
+      signal?.throwIfAborted();
+      const states = entry.states.map(item => stateFile(library, item));
+      // A solver file may start its case from a state kept elsewhere.
+      const start = state && (states.find(item => item.path === state.path) ?? stateFile(library, state));
+      if (!await this.caseSession.open(file, { states: start && !states.includes(start) ? [...states, start] : states, state: start, study })) return false;
       this.#reset(this.document.size ? 'network' : 'table');
       this.notice = 'Case opened.';
-    } catch (cause) { notify(errorMessage(cause, 'Could not open the case.')); }
-  };
+      return true;
+    } catch (cause) {
+      if (!signal?.aborted) notify(errorMessage(cause, 'Could not open the case.'));
+      return false;
+    }
+  }
   download = () => {
     if (this.issues.length) { this.dialogs.close('case'); this.open({ kind: 'issues' }); }
     else void this.downloadCaseFile();

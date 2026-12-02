@@ -10,9 +10,10 @@ export class BranchState {
   #values: Map<string, number>;
   #cursor = 0;
 
-  constructor(private readonly data: Data, branches: ReadonlyMap<string, string>, events: readonly SimulationEvent[] = []) {
-    const ids = [...branches.values()];
-    this.#values = new Map(ids.map(id => [id, 1]));
+  /** `branches` by native id, each an element ID; `out`, the element IDs of those the run's state starts out of service. */
+  constructor(private readonly data: Data, branches: ReadonlyMap<string, string>, events: readonly SimulationEvent[] = [], out: ReadonlySet<string> = new Set()) {
+    const ids = [...branches.values()], start = (id: string) => out.has(id) ? 0 : 1;
+    this.#values = new Map(ids.map(id => [id, start(id)]));
     const values = new Map(this.#values);
     // Stable ordering also preserves the submitted order of simultaneous events.
     for (const event of [...events].sort((a, b) => a.time - b.time)) {
@@ -23,7 +24,7 @@ export class BranchState {
       this.#events.push({ time: event.time, id, before, after });
       values.set(id, after);
     }
-    data.replace(branchStateTable, ids, { inService: ids.map(() => 1) });
+    data.replace(branchStateTable, ids, { inService: ids.map(start) });
     this.seek(0);
   }
 

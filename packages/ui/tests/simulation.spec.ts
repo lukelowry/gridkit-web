@@ -1,12 +1,12 @@
 import { test, expect, type Page, type Locator } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import fixture from '../../../library/IEEE39.case.json' with { type: 'json' };
+import fixture from '../../../library/IEEE39/IEEE39.case.json' with { type: 'json' };
 import small from '../../library/test/small.case.json' with { type: 'json' };
 import { completedRun, runningRun } from './fixtures/completed-run.js';
 
 async function openCase(page: Page, value: unknown = fixture) {
   await page.goto('/');
-  await page.getByLabel('Open case file', { exact: true }).setInputFiles({
+  await page.getByLabel('Open case files', { exact: true }).setInputFiles({
     name: 'example.case.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(value)),
   });
   await page.getByRole('button', { name: 'Table', exact: true }).click();
@@ -91,6 +91,7 @@ test('context simulations use current settings without confirmations, preserve t
 
 test('browsing and declining a case switch preserves the library folder and the live simulation', async ({ page }) => {
   const { submitted, finish, cancellations } = await runningRun(page);
+  await page.route('**/api/library/library.json', route => route.fulfill({ status: 404 }));
   await page.route('**/api/library/', route => route.fulfill({ json: [{ name: 'Examples/', is_dir: true, size: 0 }] }));
   await page.route('**/api/library/Examples/', route => route.fulfill({ json: [{ name: 'Next.case.json', is_dir: false, size: 1426 }] }));
   await page.route('**/api/library/Examples/Next.case.json', route => route.fulfill({ json: {
@@ -105,8 +106,8 @@ test('browsing and declining a case switch preserves the library folder and the 
     await trigger.click();
     await page.getByRole('menuitem', { name: 'Open from library…' }).click();
     const library = page.getByRole('dialog', { name: 'Library', exact: true });
-    await library.getByRole('button', { name: 'Examples', exact: true }).click();
-    const next = library.getByRole('button', { name: 'Next', exact: true });
+    await library.getByRole('button', { name: /^Next/ }).click();
+    const next = library.getByRole('button', { name: 'Open', exact: true });
     const confirmation = page.waitForEvent('dialog').then(async dialog => {
       const message = dialog.message();
       await dialog.dismiss();
@@ -115,7 +116,7 @@ test('browsing and declining a case switch preserves the library folder and the 
     await next.press('Enter');
     expect(await confirmation).toContain('The running simulation will stop.');
     await expect(next).toBeFocused();
-    await expect(library.getByRole('navigation', { name: 'Folder' })).toContainText('Examples');
+    await expect(library.getByRole('heading', { name: 'Examples', exact: true })).toBeVisible();
     await library.press('Escape');
     await expect(trigger).toBeFocused();
     await expect(page.getByRole('button', { name: 'Stop simulation' })).toBeEnabled();
@@ -126,7 +127,7 @@ test('browsing and declining a case switch preserves the library folder and the 
 
     await trigger.click();
     await page.getByRole('menuitem', { name: 'Open from library…' }).click();
-    await library.getByRole('button', { name: 'Examples', exact: true }).click();
+    await library.getByRole('button', { name: /^Next/ }).click();
     const accepted = page.waitForEvent('dialog').then(async dialog => {
       const message = dialog.message();
       await dialog.accept();

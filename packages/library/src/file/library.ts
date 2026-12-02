@@ -1,6 +1,4 @@
-import { LibraryError, type Library } from '../index.js';
-import { entries, shown, type Item } from '../listing.js';
-import { readFavorites } from '../library-info.js';
+import { LibraryError, named, type Item, type Library } from '../library.js';
 import type { Options } from './index.js';
 
 /** Chromium's permission methods, which lib.dom does not declare; a folder without them (the browser's own) is always readable. */
@@ -23,37 +21,41 @@ export async function library({ directory }: Options, signal?: AbortSignal): Pro
     return folder;
   };
   return {
-    favorites: (signal) => reading('file', async () => {
-      signal?.throwIfAborted();
-      let handle: FileSystemFileHandle;
-      try { handle = await directory.getFileHandle('library.json'); }
-      catch (cause) {
-        signal?.throwIfAborted();
-        if (cause instanceof DOMException && cause.name === 'NotFoundError') return [];
-        throw cause;
-      }
-      const text = await (await handle.getFile()).text();
-      signal?.throwIfAborted();
-      return readFavorites(text);
-    }),
     list: (folder, signal) => reading('folder', async () => {
       const items: Item[] = [];
       for await (const handle of (await within(folder)).values()) {
         signal?.throwIfAborted();
-        if (!shown(handle.name, handle.kind === 'directory')) continue;
         if (handle.kind === 'directory') { items.push({ name: handle.name, folder: true, size: 0, modified: null }); continue; }
+        // A file the library does not show is never read.
+        if (!named(handle.name)) continue;
         const file = await (handle as FileSystemFileHandle).getFile();
         items.push({ name: handle.name, folder: false, size: file.size, modified: new Date(file.lastModified) });
       }
-      return entries(folder, items);
+      return items;
     }),
-    open: (entry, signal) => reading('file', async () => {
-      const at = entry.path.lastIndexOf('/');
-      const handle = await (await within(entry.path.slice(0, at + 1))).getFileHandle(entry.path.slice(at + 1));
+    read: (path, { signal } = {}) => reading('file', async () => {
+      const at = path.lastIndexOf('/');
+      const handle = await (await within(path.slice(0, at + 1))).getFileHandle(path.slice(at + 1));
       signal?.throwIfAborted();
       // The file itself, read only as the UI reads it: nothing is copied.
       return handle.getFile();
     }),
+  };
+}
+
+/** Files picked or dropped together, as a library of one folder: grouped, resolved and named as any library's files are. */
+export function picked(files: readonly File[]): Library {
+  const byName = new Map(files.map(file => [file.name, file]));
+  return {
+    list: async folder => {
+      if (folder) throw new LibraryError('missing', 'The library has no such folder.');
+      return files.map(file => ({ name: file.name, folder: false, size: file.size, modified: new Date(file.lastModified) }));
+    },
+    read: async path => {
+      const file = byName.get(path);
+      if (!file) throw new LibraryError('missing', `${path} was not opened with these files.`);
+      return file;
+    },
   };
 }
 

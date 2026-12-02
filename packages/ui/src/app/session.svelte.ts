@@ -1,46 +1,74 @@
-import { CaseDocument, createCase, equal, parseCase, readSavedViews, type SavedViews } from '@gridkit/library';
-import { defaultStudy, type Study } from '@gridkit/library/gridkit';
-import type { NamedFile } from '@gridkit/solver';
+import { CaseDocument, createCase, equal, parseCase, readSavedViews, type SavedViews, type State } from '@gridkit/library';
+import { defaultStudy, type StateFile, type Study } from '@gridkit/library/gridkit';
 import { json } from '../domain/views.js';
 import { hasSolverChanges } from '../simulation/solver-fields.js';
+import { errorMessage } from '../ui/errors.js';
 
 interface SessionOptions {
   confirmReplace(next?: CaseDocument): boolean;
   stopRun(): Promise<void>;
 }
 
-/** Owns the open case, the state its runs start from, and its study, in memory; files are saved only by explicit export. */
+/** What a case opens with: the states its runs may start from, the one they start from (the first by default), and its study. */
+export interface Opening {
+  readonly states?: readonly StateFile[];
+  readonly state?: StateFile | null;
+  readonly study?: Study | undefined;
+}
+
+/** Owns the open case, the states its runs may start from, and its study, in memory; files are saved only by explicit export. */
 export class CaseSession {
   #document = $state.raw(new CaseDocument(createCase()));
-  #state = $state.raw<NamedFile | null>(null);
+  #file = $state('');
+  #states = $state.raw<readonly StateFile[]>([]);
+  #state = $state.raw<StateFile | null>(null);
+  #values = $state.raw<State | null>(null);
+  #stateError = $state('');
   #study = $state<Study>(defaultStudy());
   #mappings = $state.raw<SavedViews>({});
+  /** What the case opened with, which Solver's changes are measured from. */
+  #opened: { readonly state: StateFile | null; readonly study: Study } = { state: null, study: defaultStudy() };
   opened = $state(false);
   busy = $state(false);
 
   constructor(private options: SessionOptions) {}
   get document() { return this.#document; }
-  /** The state file runs of the open case start from; null starts them from what the case itself holds. */
+  /** The open case's file name, as a solver file beside it names it. */
+  get file() { return this.#file; }
+  /** The states its runs may start from: those kept beside it, and any given since. */
+  get states() { return this.#states; }
+  /** The state its runs start from; null starts them flat. */
   get state() { return this.#state; }
+  /** What that state holds, once read; null without one, and until it is read. */
+  get values() { return this.#values; }
+  /** Why that state could not be read. */
+  get stateError() { return this.#stateError; }
   get study() { return this.#study; }
   get mappings() { return this.#mappings; }
   get settingsChanged() {
-    return this.#state !== null || hasSolverChanges(this.#study) || !equal(this.#mappings, this.#document.views);
+    return this.#state !== this.#opened.state || hasSolverChanges(this.#study, this.#opened.study) || !equal(this.#mappings, this.#document.views);
   }
   /** Visual choices belong to this open view; the source case and its exports stay unchanged. */
   updateMappings(value: SavedViews) { this.#mappings = readSavedViews(json(value)); }
 
   updateStudy(study: Study) { this.#study = study; }
-  /**
-   * Starts the open case's runs from `file`, a state file, or from the case itself without one. The file is named for this use
-   * of it and goes to the solver as it was given: it is neither read nor written here.
-   */
-  useState(file: Blob | null) { this.#state = file && { name: `${crypto.randomUUID()}.state.json`, open: () => file }; }
+  /** Starts the open case's runs from `state`, or flat without one. Its values are read behind it, for the views. */
+  useState(state: StateFile | null) {
+    this.#state = state; this.#values = null; this.#stateError = '';
+    state?.values().then(values => { if (this.#state === state) this.#values = values; },
+      (cause: unknown) => { if (this.#state === state) this.#stateError = errorMessage(cause, 'The state could not be read.'); });
+  }
+  /** Offers `states` beside those already offered, and starts from the first. */
+  offerStates(states: readonly StateFile[]) {
+    if (!states.length) return;
+    this.#states = [...this.#states.filter(state => !states.some(next => next.name === state.name)), ...states];
+    this.useState(states[0]!);
+  }
 
-  open(file: File) { return this.#replace(file); }
+  open(file: File, opening: Opening = {}) { return this.#replace(file, opening); }
   close() { return this.#replace(); }
 
-  async #replace(file?: File) {
+  async #replace(file?: File, { states = [], state = states[0] ?? null, study = defaultStudy() }: Opening = {}) {
     if (this.busy) return false;
     this.busy = true;
     try {
@@ -50,9 +78,12 @@ export class CaseSession {
         await this.options.stopRun();
       }
       this.#document = document;
-      this.#state = null;
+      this.#file = file?.name ?? '';
+      this.#states = states;
+      this.useState(state);
       this.#mappings = document.views;
-      this.#study = defaultStudy();
+      this.#study = structuredClone(study);
+      this.#opened = { state, study: structuredClone(study) };
       this.opened = !!file;
       return true;
     } finally { this.busy = false; }

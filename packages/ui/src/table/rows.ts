@@ -15,7 +15,7 @@ export interface EntryChoices<T extends Entry = Entry> {
 export function entryChoices<T extends Entry>(entries: readonly T[]): EntryChoices<T> {
   return { byId: new Map(entries.map(entry => [entry.id, entry])), source: tableSource(entries, entryColumns) };
 }
-const fieldGroups = { ports: 'Connections', params: 'Parameters', init: 'Initial values' } as const;
+const fieldGroups = { ports: 'Connections', params: 'Parameters', state: 'State' } as const;
 
 export const classKey = targetKey;
 export function classesOf(entries: readonly Entry[]) {

@@ -22,8 +22,9 @@ playback.
 docker compose up
 ```
 
-Then open [gridkit.localhost:8080](http://gridkit.localhost:8080). Its library is the `library/` folder: add `.case.json`
-files there.
+Then open [gridkit.localhost:8080](http://gridkit.localhost:8080). Its library is the `library/` folder, kept as GridKit
+keeps `cases/`: a folder for each case, holding `Name.case.json`, the `Name[.qualifier].state.json` it starts from, and any
+`Name[.qualifier].solver.json` studies of it.
 
 ## Preview the Pages build
 

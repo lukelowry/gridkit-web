@@ -12,7 +12,7 @@
   let query = $state('');
   const compatible = $derived(fields.filter(field => fieldCompatible(field, control)));
   const shown = $derived(filterChoices(compatible, query, field => `${field.id} ${field.label} ${field.unit ?? ''}`));
-  const groups = $derived(['Simulation', 'Parameters', 'Initial values', 'Identity'].map(label => ({ label, fields: shown.filter(field => fieldGroup(field.id) === label) })).filter(group => group.fields.length));
+  const groups = $derived(['Simulation', 'Parameters', 'Identity'].map(label => ({ label, fields: shown.filter(field => fieldGroup(field.id) === label) })).filter(group => group.fields.length));
 </script>
 
 <PickerPanel label={`Find ${label.toLowerCase()} fields`} bind:query maxHeight={240} empty={!groups.length && !!query.trim()} emptyText="No matching source data.">
