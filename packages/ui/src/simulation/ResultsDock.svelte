@@ -137,7 +137,7 @@
           </fieldset>
           {#if deviating}
             <div class="c-options" role="group" aria-label="Reference">
-              <span class="c-options__label">Reference · {seconds(measuredFrom)} s</span>
+              <span class="c-options__label">Reference at {seconds(measuredFrom)} s</span>
               <button class="c-action" type="button" disabled={run.reference === null} onclick={() => { close(); run.measure(run.basis, null); }}><Icon name="reference" />From start</button>
               <button class="c-action" type="button" disabled={!run.recorded} onclick={() => { close(); run.measure(run.basis, run.playhead.time); }}><Icon name="reference" />From current time</button>
             </div>
@@ -189,9 +189,9 @@
     <!-- Controls stay visible while the plot uses the remaining height. -->
     <div class="results-body">
       {#if plot?.groups}
-        <p class="series-count" role="status">{plot.quantity.channels.length} series in {plot.groups.length} {plot.groups.length === 1 ? 'band' : 'bands'} · minimum, mean and maximum</p>
+        <p class="series-count" role="status">{plot.quantity.channels.length} series in {plot.groups.length} {plot.groups.length === 1 ? 'band' : 'bands'} (minimum, mean and maximum)</p>
       {:else if run.plotMode === 'focused' && run.quantity}
-        <p class="series-count" role="status">{plot?.quantity.channels.length ?? 0} of {run.quantity.channels.length} series · selected and pinned</p>
+        <p class="series-count" role="status">Showing {plot?.quantity.channels.length ?? 0} of {run.quantity.channels.length} series (selected and pinned)</p>
       {/if}
       {#if plot}
         <!-- One view for the run: a new quantity, measure, or set of series changes what it draws, never the canvas. -->

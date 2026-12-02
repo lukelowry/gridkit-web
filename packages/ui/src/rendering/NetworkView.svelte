@@ -204,6 +204,17 @@
         void opened.view.fit({ reveal: { data: dataset, table: row.table, id: row.ids[0]! } }).catch(() => {});
     });
   });
+  // The canvas fades in once its case is framed, with the geography it draws over, so land never appears under a drawn
+  // network; a geography still arriving is waited for a moment only.
+  let revealed = $state(false);
+  $effect(() => {
+    if (!host.presented) { revealed = false; return; }
+    if (!geographyPending) { revealed = true; return; }
+    const late = setTimeout(() => { revealed = true; }, 800);
+    return () => clearTimeout(late);
+  });
+  /** Drawn complete and shown: what anything waiting on the network waits for. */
+  const drawn = $derived(host.ready && revealed);
   const geographyRequested = $derived(active || !!host.opened);
   $effect(() => {
     const files = JSON.parse(geographyFiles) as GeographyLayer[];
@@ -248,8 +259,8 @@
 
 <div class="network-view">
   <span class="sr-only" id={inspectionId}>{inspection} {categoryLabels}</span>
-  <canvas bind:this={canvas} hidden={!active} aria-busy={active && !fault && (!host.ready || geographyPending)} aria-label="Network view" aria-describedby={inspectionId} data-ready={host.ready} tabindex="0"></canvas>
-  <LoadingBar busy={active && !fault && !empty && (!host.ready || geographyPending)} label="Loading network" />
+  <canvas bind:this={canvas} hidden={!active} class:revealed aria-busy={active && !fault && (!drawn || geographyPending)} aria-label="Network view" aria-describedby={inspectionId} data-ready={drawn} tabindex="0"></canvas>
+  <LoadingBar busy={active && !fault && !empty && (!drawn || geographyPending)} label="Loading network" />
   {#if active && empty}
     <div class="view-message empty-message">
       <p>This case contains no network elements.</p>
@@ -261,7 +272,9 @@
 <style>
   .network-view, canvas { width: 100%; height: 100%; }
   .network-view { position: relative; container: canvas-view / inline-size; overflow: hidden; background: var(--color-bg); }
-  canvas { display: block; }
+  canvas { display: block; opacity: 0; transition: opacity 240ms ease-out; }
+  canvas.revealed { opacity: 1; }
+  :global(:root[data-motion="reduce"]) canvas { transition: none; }
   canvas:focus-visible { outline-offset: calc(-1 * var(--focus-width)); }
   .empty-message { pointer-events: none; }
   .empty-message span { font: var(--type-compact); }

@@ -5,7 +5,7 @@ import { hasSolverChanges } from '../simulation/solver-fields.js';
 import { errorMessage } from '../ui/errors.js';
 
 interface SessionOptions {
-  confirmReplace(next?: CaseDocument): boolean;
+  confirmReplace(next?: CaseDocument): boolean | Promise<boolean>;
   stopRun(): Promise<void>;
 }
 
@@ -74,7 +74,7 @@ export class CaseSession {
     try {
       const document = new CaseDocument(file ? parseCase(await file.text()) : createCase());
       if (this.opened) {
-        if (!this.options.confirmReplace(file ? document : undefined)) return false;
+        if (!await this.options.confirmReplace(file ? document : undefined)) return false;
         await this.options.stopRun();
       }
       this.#document = document;

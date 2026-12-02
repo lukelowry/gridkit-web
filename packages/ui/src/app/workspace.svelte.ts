@@ -66,10 +66,12 @@ export class Workspace {
 
   get solverInvalid() { return this.#options.solverInvalid(); }
   get simulation() { return this.#options.simulation; }
-  get canRun() { return !this.caseSession.busy && this.simulation.available && !this.simulation.busy; }
+  #reading = $state(false);
+  get busy() { return this.#reading || this.caseSession.busy; }
+  get canRun() { return !this.busy && this.simulation.available && !this.simulation.busy; }
   get document() { return this.caseSession.document; }
   get caseName() { return nameOf(this.document); }
-  readonly interactive = $derived(!this.caseSession.busy && !this.dialogs.shown.length);
+  readonly interactive = $derived(!this.busy && !this.dialogs.shown.length);
   /** Each element as the views find it, with what the state runs start from gives it once that is read. */
   readonly entries = $derived(entriesOf(this.document, this.caseSession.values));
   /** An element class's fields: the case's own, then its state's once read. */
@@ -154,11 +156,16 @@ export class Workspace {
     if (this.dialogs.pending.size || this.solverInvalid || this.caseSession.settingsChanged) warnings.push('Changes to settings will be discarded.');
     return warnings;
   }
-  private mayReplace(next?: CaseDocument): boolean {
+  private mayReplace(next?: CaseDocument): boolean | Promise<boolean> {
     const warnings = this.closeWarnings;
     if (!warnings.length) return true;
-    const question = next ? `Open “${nameOf(next)}” in place of “${this.caseName}”?` : `Close “${this.caseName}”?`;
-    return window.confirm([question, ...warnings].join('\n'));
+    return new Promise(resolve => {
+      this.open({
+        kind: 'leaveCase', title: next ? `Switch to “${nameOf(next)}”?` : `Close “${this.caseName}”?`,
+        action: next ? 'Switch case' : 'Close case', warnings,
+        answer: leave => { this.dialogs.close('leaveCase'); resolve(leave); },
+      });
+    });
   }
   #reset(next: ViewName) {
     this.dialogs.clear();
@@ -169,6 +176,7 @@ export class Workspace {
     this.notice = '';
   }
   closeCase = async () => {
+    if (this.busy) return;
     try {
       if (!await this.caseSession.close()) return;
       this.#reset('table'); this.notice = 'Case closed.';
@@ -194,6 +202,7 @@ export class Workspace {
    * opens with the states beside it; states alone are offered to the open case.
    */
   openFiles = async (files: readonly File[]) => {
+    if (this.busy) return false;
     const library = picked(files), items = await library.list(''), { cases } = folderOf('', items);
     const named = items.flatMap(item => fileOf('', item) ?? []), solvers = named.filter(file => file.kind === 'solver');
     if (solvers.length === 1) return this.openSolverFile(library, solvers[0]!);
@@ -214,9 +223,11 @@ export class Workspace {
     return true;
   };
   async #open(library: Library, choose: () => Promise<Opening>, { signal, progress }: Reading) {
+    if (this.busy) return false;
+    this.#reading = true;
     // The network shows next: its GPU loads while the case is read.
-    preload();
     try {
+      preload();
       const { entry, state, study } = await choose();
       const file = await library.read(entry.path, { signal, progress });
       signal?.throwIfAborted();
@@ -230,7 +241,7 @@ export class Workspace {
     } catch (cause) {
       if (!signal?.aborted) notify(errorMessage(cause, 'Could not open the case.'));
       return false;
-    }
+    } finally { this.#reading = false; }
   }
   download = () => {
     if (this.issues.length) { this.dialogs.close('case'); this.open({ kind: 'issues' }); }

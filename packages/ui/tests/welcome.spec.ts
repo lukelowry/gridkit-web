@@ -25,7 +25,7 @@ test.describe('startup before JavaScript', () => {
   });
 });
 
-test('Library is primary, files and folders stay available, and closing the case restores focus', async ({ page, browserName }) => {
+test('Library is primary, files are available, and closing the case restores focus', async ({ page }) => {
   await page.route('**/api/library/library.json', route => route.fulfill({ status: 404 }));
   await page.route('**/api/library/', route => route.fulfill({ json: [{ name: 'example.case.json', size: 1426, is_dir: false }] }));
   await page.route('**/api/library/example.case.json', route => route.fulfill({ json: fixture }));
@@ -33,13 +33,12 @@ test('Library is primary, files and folders stay available, and closing the case
   const actions = page.getByRole('group', { name: 'Get started' });
   const library = actions.getByRole('button', { name: 'Open from library…', exact: true });
   await expect(library).toBeEnabled();
-  // Only a browser that lets a page read a folder offers one.
-  await expect(actions.getByRole('button')).toHaveText(['Open from library…', 'Open files…', ...browserName === 'chromium' ? ['Open folder…'] : []]);
+  await expect(actions.getByRole('button')).toHaveText(['Open from library…', 'Open files…']);
   await expect(library).toHaveClass(/primary/);
   await expect(actions.getByRole('button', { name: 'Open files…', exact: true })).not.toHaveClass(/primary/);
   await expect(page.getByRole('button', { name: 'New case', exact: true })).toHaveCount(0);
   await library.press('Enter');
-  await page.getByRole('dialog', { name: 'Library', exact: true }).getByRole('button', { name: /^example/ }).dblclick();
+  await page.getByRole('dialog', { name: 'Library', exact: true }).getByRole('button', { name: /^example/ }).click();
   await page.getByRole('button', { name: /^Case menu, / }).click();
   await page.getByRole('menuitem', { name: 'Case information', exact: true }).click();
   await expect(page.getByLabel('Name', { exact: true })).toHaveValue(fixture.header.case_name);

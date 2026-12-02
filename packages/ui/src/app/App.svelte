@@ -32,9 +32,9 @@
   import type { ColorScale } from '../ui/ramps.js';
   import { undocked, type Dock } from '../rendering/network-host.svelte.js';
   import LibraryDialog from '../library/LibraryDialog.svelte';
+  import Dialog from '../ui/Dialog.svelte';
   import type { Library } from '@gridkit/library';
-  import { connect as folderLibrary } from '@gridkit/library/file';
-  import { Connection } from '../services/connection.svelte.js';
+  import type { Connection } from '../services/connection.svelte.js';
 
   let { simulation, library, preferences }: { preferences: PreferencesState; simulation: Simulation; library: Connection<Library> } = $props();
   /** The narrowest workspace with room for the results at its side: their least width, and a view's beside them. */
@@ -83,7 +83,7 @@
   watchNotice(() => monitorIssue(caseSession.mappings.plot) || monitorIssue(preferences.ownMappings.plot));
   const monitor = $derived(monitorOptions(preferences.site.plot, preferences.ownMappings.plot, caseSession.mappings.plot));
   const caseOpen = $derived(caseSession.opened);
-  const busy = $derived(caseSession.busy);
+  const busy = $derived(workspace.busy);
   const openActions = $derived.by(() => {
     const actions: MenuItem[] = [];
     if (library.status !== 'absent') {
@@ -92,21 +92,8 @@
         disabled: busy || connecting, run: () => open({ kind: 'library', library, label: 'Library' }) });
     }
     actions.push({ label: 'Open files…', icon: 'open', disabled: busy, run: () => picker.click() });
-    if (window.showDirectoryPicker) actions.push({ label: 'Open folder…', icon: 'folder', popup: 'dialog', disabled: busy, run: () => void openFolder() });
     return actions;
   });
-  /** Opens a folder on this computer as a library, as GridKit keeps its cases. */
-  async function openFolder() {
-    let directory: FileSystemDirectoryHandle;
-    try { directory = await window.showDirectoryPicker!({ id: 'gridkit-cases', mode: 'read' }); }
-    catch (cause) {
-      if (!(cause instanceof DOMException && cause.name === 'AbortError')) notify(errorMessage(cause, 'Could not open the folder.'));
-      return;
-    }
-    const folder = new Connection<Library>(signal => folderLibrary({ directory }, signal));
-    void folder.connect();
-    open({ kind: 'library', library: folder, label: directory.name });
-  }
   /** Files dropped on the page open as files picked together do. */
   function dropped(event: DragEvent) {
     const files = [...event.dataTransfer?.files ?? []];
@@ -125,7 +112,10 @@
     ? Math.min(maxDockWidth, Math.max(320, resultsWidth ?? Math.min(560, areaWidth * .32)))
     : Math.min(maxDockHeight, Math.max(minDockHeight, resultsHeight ?? 400))));
   const dock = $derived<Dock>(!caseOpen || !run ? undocked : side === 'right' ? { right: dockWidth, bottom: 0 } : { right: 0, bottom: dockHeight });
-  onDestroy(() => simulation.close());
+  onDestroy(() => {
+    stack.shown.find(dialog => dialog.kind === 'leaveCase')?.answer(false);
+    simulation.close();
+  });
   // Publish theme tokens before canvas effects read their computed palette.
   $effect.pre(() => {
     document.documentElement.dataset.theme = preferences.theme;
@@ -290,8 +280,18 @@
       {#snippet children({ default: ExportDialog })}<ExportDialog request={dialog.request} name={dialog.name} {preferences} onclose={() => close('export')} />{/snippet}
     </Lazy>
   {:else if dialog.kind === 'library'}
-    <LibraryDialog library={dialog.library} label={dialog.label} onclose={() => { if (!busy) close('library'); }}
+    <LibraryDialog library={dialog.library} label={dialog.label} onclose={() => { if (!caseSession.busy) close('library'); }}
       oncase={(source, entry, choice) => openCase(source, entry, choice)} onsolver={openSolverFile} />
+  {:else if dialog.kind === 'leaveCase'}
+    <Dialog label={dialog.title} compact onclose={() => dialog.answer(false)}>
+      <div class="case-warnings">
+        {#each dialog.warnings as warning (warning)}<p>{warning}</p>{/each}
+      </div>
+      {#snippet footer()}
+        <button type="button" onclick={() => dialog.answer(false)}>Keep case open</button>
+        <button type="button" class="primary" onclick={() => dialog.answer(true)}>{dialog.action}</button>
+      {/snippet}
+    </Dialog>
   {:else if dialog.kind === 'issues'}
     <CaseIssues {issues} {lookup} onclose={() => close('issues')}
       onopen={ref => { close('issues'); if (ref) openElement(ref); else open({ kind: 'case' }); }} ondownload={() => { close('issues'); void downloadCaseFile(); }} />
@@ -304,6 +304,8 @@
 {/if}
 
 <style>
+  .case-warnings { display: grid; gap: var(--spacing-xs); padding: var(--spacing-md); }
+  .case-warnings p { margin: 0; }
   .view-area { container: workspace / size; }
   .results-layer { position: absolute; inset-inline: 0; bottom: 0; z-index: 2; }
   .results-layer.right { top: 0; left: auto; }

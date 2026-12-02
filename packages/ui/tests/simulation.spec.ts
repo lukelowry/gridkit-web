@@ -106,15 +106,11 @@ test('browsing and declining a case switch preserves the library folder and the 
     await trigger.click();
     await page.getByRole('menuitem', { name: 'Open from library…' }).click();
     const library = page.getByRole('dialog', { name: 'Library', exact: true });
-    await library.getByRole('button', { name: /^Next/ }).click();
-    const next = library.getByRole('button', { name: 'Open', exact: true });
-    const confirmation = page.waitForEvent('dialog').then(async dialog => {
-      const message = dialog.message();
-      await dialog.dismiss();
-      return message;
-    });
+    const next = library.getByRole('button', { name: 'Next', exact: true });
+    const confirmation = page.getByRole('dialog', { name: 'Switch to “Next”?' });
     await next.press('Enter');
-    expect(await confirmation).toContain('The running simulation will stop.');
+    await expect(confirmation).toContainText('The running simulation will stop.');
+    await confirmation.press('Escape');
     await expect(next).toBeFocused();
     await expect(library.getByRole('heading', { name: 'Examples', exact: true })).toBeVisible();
     await library.press('Escape');
@@ -127,14 +123,9 @@ test('browsing and declining a case switch preserves the library folder and the 
 
     await trigger.click();
     await page.getByRole('menuitem', { name: 'Open from library…' }).click();
-    await library.getByRole('button', { name: /^Next/ }).click();
-    const accepted = page.waitForEvent('dialog').then(async dialog => {
-      const message = dialog.message();
-      await dialog.accept();
-      return message;
-    });
     await next.click();
-    expect(await accepted).toContain('Simulation results will be cleared.');
+    await expect(confirmation).toContainText('Simulation results will be cleared.');
+    await confirmation.getByRole('button', { name: 'Switch case' }).click();
     await expect(library).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Case menu, Next', exact: true })).toBeVisible();
     await expect(page.getByRole('region', { name: 'Simulation', exact: true })).toHaveCount(0);
@@ -172,8 +163,8 @@ test('closing a running case requests cancellation once even before terminal sta
     await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
     await expect.poll(submitted).toBe(1);
     await page.getByRole('button', { name: /^Case menu, / }).click();
-    page.once('dialog', dialog => dialog.accept());
     await page.getByRole('menuitem', { name: 'Close case', exact: true }).click();
+    await page.getByRole('dialog', { name: /^Close “/ }).getByRole('button', { name: 'Close case', exact: true }).click();
     await expect(page.getByRole('region', { name: 'Welcome' })).toBeVisible();
     expect(cancellations()).toBe(1);
   } finally { finish('cancelled'); }

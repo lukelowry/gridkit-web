@@ -26,14 +26,19 @@ export function preferred(entry: LibraryCase, words: readonly string[]): { state
 
 /** A favorite: a case, or one of its solver files, which opens what it names. */
 export interface Favorite { readonly entry: LibraryCase; readonly solver: LibraryFile | null }
-/** The favorites `paths` name among `cases`, in their order; a path naming nothing the library holds is left out. */
+/** Each favorite case once, in manifest order. Its first favorite sets the initial study. */
 export function favoritesIn(cases: readonly LibraryCase[], paths: readonly string[]): Favorite[] {
   const byPath = new Map<string, Favorite>();
   for (const entry of cases) {
     byPath.set(entry.path, { entry, solver: null });
     for (const solver of entry.solvers) byPath.set(solver.path, { entry, solver });
   }
-  return paths.flatMap(path => byPath.get(path) ?? []);
+  const favorites = new Map<string, Favorite>();
+  for (const path of paths) {
+    const item = byPath.get(path);
+    if (item && !favorites.has(item.entry.path)) favorites.set(item.entry.path, item);
+  }
+  return [...favorites.values()];
 }
 
 /** The cases of each folder, in the order given. */

@@ -456,8 +456,10 @@ test('closing protects changed solver settings and stops prompting when the orig
   await page.getByLabel('Duration', { exact: true }).fill('3');
   await page.getByRole('button', { name: /^Case menu, / }).click();
   await page.getByRole('menuitem', { name: 'Close case', exact: true }).click();
+  const confirmation = page.getByRole('dialog', { name: `Close “${fixture.header.case_name}”?` });
+  await expect(confirmation).toContainText('Changes to settings will be discarded.');
+  await confirmation.getByRole('button', { name: 'Keep case open' }).click();
   await expect(page.getByLabel('Duration', { exact: true })).toHaveValue('3');
-  expect(prompts).toEqual([`Close “${fixture.header.case_name}”?\nChanges to settings will be discarded.`]);
   await page.getByLabel('Duration', { exact: true }).fill('10');
   const initialization = page.getByLabel('Initialization', { exact: true });
   await initialization.selectOption('y');
@@ -467,7 +469,7 @@ test('closing protects changed solver settings and stops prompting when the orig
   await expect(page.getByRole('region', { name: 'Welcome' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Open files…' })).toBeFocused();
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  expect(prompts).toHaveLength(1);
+  expect(prompts).toEqual([]);
   expect(await page.evaluate(() => {
     const event = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(event); return event.defaultPrevented;
   })).toBe(false);
