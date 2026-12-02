@@ -1,7 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 
 export default defineConfig({
-  testDir: './tests',
+  testDir: './test',
   testMatch: '**/*.spec.ts',
   // One browser at a time.
   workers: 1,

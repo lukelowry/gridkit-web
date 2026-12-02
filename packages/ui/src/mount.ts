@@ -35,7 +35,7 @@ export function mountUi(target: Element, { solver, library, renderer }: UiOption
   rendererStartup(configure());
   const connections = { solver: new Connection(solver, value => value.close()), library: new Connection(library) };
   const app = mount(App, { target, props: { preferences, simulation: new Simulation(connections.solver, () => resultPolicy(preferences.value)), library: connections.library } });
-  // Each service's first verdict is marked, for what waits on the UI to settle: its browser tests and probes. The results worker starts on the first run.
+  // Each service's first verdict is marked, for what waits on the UI to settle: its browser tests. The results worker starts on the first run.
   void Promise.all(Object.values(connections).map(service => service.connect())).then(() => {
     if (disposed) return;
     performance.mark('gridkit:services', {

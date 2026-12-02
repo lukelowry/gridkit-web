@@ -197,17 +197,22 @@ test('solver connection recovery uses shared notifications and keeps menu items 
   const retry = menu.getByRole('menuitem', { name: 'Retry connection', exact: true });
   await expect(retry).toBeEnabled();
   const labels = await menu.getByRole('menuitem').allTextContents();
-  const reset = await menu.getByRole('menuitem', { name: 'Reset solver settings', exact: true }).boundingBox();
+  // Where an item stands from the one that changes, however the menu is placed or scrolled as it opens.
+  const within = async () => {
+    const [item, changed] = await Promise.all([menu.getByRole('menuitem', { name: 'Reset solver settings', exact: true }).boundingBox(), retry.boundingBox()]);
+    return [item!.x - changed!.x, item!.y - changed!.y, item!.height, changed!.height];
+  };
+  const reset = await within();
   await page.keyboard.press('Escape');
   offline = false;
   await notice.getByRole('button', { name: 'Retry connection', exact: true }).click();
   await expect(run).toBeEnabled();
-  expect(await run.boundingBox()).toEqual(bounds);
+  await expect.poll(() => run.boundingBox()).toEqual(bounds);
   await expect(notice).toHaveCount(0);
   await page.getByRole('button', { name: 'Solver options', exact: true }).click();
   await expect(retry).toBeDisabled();
   expect(await menu.getByRole('menuitem').allTextContents()).toEqual(labels);
-  expect(await menu.getByRole('menuitem', { name: 'Reset solver settings', exact: true }).boundingBox()).toEqual(reset);
+  expect(await within()).toEqual(reset);
 });
 
 test('a failed run offers its log, and a new run clears the failure even when started from the header', async ({ page }) => {

@@ -31,5 +31,5 @@ export default defineConfig(({ mode }) => ({
   // The solver in the page starts the engine's worker from its own, which imports GridKit's module at run time.
   worker: { format: 'es' as const },
   // `pnpm smoke` drives the running containers; everything else runs without them.
-  test: { include: mode === 'smoke' ? ['tests/*.smoke.ts'] : ['src/**/*.test.ts'], environment: 'node' },
+  test: { include: mode === 'smoke' ? ['test/*.smoke.ts'] : ['src/**/*.test.ts'], environment: 'node' },
 }));

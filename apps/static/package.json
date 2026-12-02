@@ -5,11 +5,9 @@
   "scripts": {
     "check": "tsc --noEmit",
     "build": "pnpm -F @gridkit/ui run build --outDir ../../apps/static/dist --emptyOutDir && node package-site.ts",
-    "serve": "pnpm -F @gridkit/ui exec vite preview ../../apps/static --base /gridkit-web/ --host 127.0.0.1 --port 4174 --strictPort",
-    "smoke": "playwright test"
+    "serve": "pnpm -F @gridkit/ui exec vite preview ../../apps/static --base /gridkit-web/ --host 127.0.0.1 --port 4174 --strictPort"
   },
   "devDependencies": {
-    "@gridkit/ui": "workspace:*",
-    "@playwright/test": "^1.58.2"
+    "@gridkit/ui": "workspace:*"
   }
 }
