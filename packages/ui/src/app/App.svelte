@@ -122,15 +122,18 @@
     document.documentElement.dataset.motion = preferences.motion;
     document.documentElement.dataset.contrast = preferences.contrast;
   });
-  // A failed run offers its log and another try. A run that recorded nothing leaves nothing to show, so its results close.
+  // A failed run offers its log and another try. Its log comes after its failure, so the notice takes the link when it does. A run
+  // that recorded nothing leaves nothing to show, so its results close then, its log still offered here.
   $effect(() => {
     const current = run, message = current?.error;
     if (current && !message) { untrack(() => clearNotice('simulation')); return; }
-    if (current && message) untrack(() => {
-      const log = current.artifacts.find(artifact => artifact.name === 'log'), failed = current.failed;
+    if (!current || !message) return;
+    const log = current.artifacts.find(artifact => artifact.name === 'log');
+    untrack(() => {
+      const failed = current.failed;
       notify(message, { key: 'simulation', ...log && 'href' in log && { link: { label: 'Download log', href: log.href, file: log.file } },
         ...failed && { action: { label: 'Run again', run: runStudy } } });
-      if (failed && !current.recorded) simulation.close();
+      if (failed && !current.recorded && log) simulation.close();
     });
   });
   // After any error, say once if the site was redeployed since this page loaded.

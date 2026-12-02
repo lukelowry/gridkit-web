@@ -210,7 +210,7 @@ test('solver connection recovery uses shared notifications and keeps menu items 
   expect(await menu.getByRole('menuitem', { name: 'Reset solver settings', exact: true }).boundingBox()).toEqual(reset);
 });
 
-test('a new run clears the previous run failure even when started from the header', async ({ page }) => {
+test('a failed run offers its log, and a new run clears the failure even when started from the header', async ({ page }) => {
   await completedRun(page);
   let failed = false;
   await page.route('**/api/solver/runs/harden-test?*', route => {
@@ -222,6 +222,8 @@ test('a new run clears the previous run failure even when started from the heade
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
   await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('Test run failed.');
+  // The log comes after the failure; a run that recorded nothing closes once it has been offered.
+  await expect(page.getByRole('alert').getByRole('link', { name: 'Download log', exact: true })).toHaveAttribute('href', /\/runs\/harden-test\/log$/);
   await expect(page.getByRole('region', { name: 'Simulation', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
   await expect(page.getByRole('alert')).toHaveCount(0);
