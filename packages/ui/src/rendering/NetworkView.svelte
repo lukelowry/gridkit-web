@@ -3,7 +3,7 @@
   import { watchNotice } from '../ui/toasts.svelte.js';
   import { onDestroy, untrack } from 'svelte';
   import { Data, type Source } from 'latkit';
-  import type { CaseDocument, ElementRef, SavedViews } from '@gridkit/library';
+  import type { CaseDocument, ElementRef } from '@gridkit/library';
   import { geographyOf, type GeographyLayer } from '../preferences/definitions.js';
   import type { PreferencesState } from '../preferences/state.svelte.js';
   import { earthSpace, paletteTokens } from '../mappings/defaults.js';
@@ -23,9 +23,8 @@
   import type { CaseView } from './view.js';
   import { undocked, NetworkHost, type Dock } from './network-host.svelte.js';
 
-  let { document, mappings, geographic, active, selected, hovered, onhover, preferences, run, submitted, onscale, dock = undocked, onselect, onopen, onmenu, onexport, exportable = $bindable(false) }: {
+  let { document, geographic, active, selected, hovered, onhover, preferences, run, submitted, onscale, dock = undocked, onselect, onopen, onmenu, onexport, exportable = $bindable(false) }: {
     document: CaseDocument;
-    mappings: SavedViews;
     geographic: boolean;
     active: boolean;
     selected: ElementRef | null; hovered: ElementRef | null; onhover: (ref: ElementRef | null) => void;
@@ -62,7 +61,7 @@
   // Normalize CSS colors for the UI's contrast calculations; the theme attribute is set before effects read this.
   const palette = $derived.by(() => { void preferences.theme; void preferences.contrast; return themeColors(paletteTokens); });
   const simulationActive = $derived(!!run);
-  const optionsFor = (session: RunSession | null) => ({ document, preferences, palette, mappings, geographic,
+  const optionsFor = (session: RunSession | null) => ({ document, preferences, palette, geographic,
     simulation: !!session, measure: session?.networkMeasure, band: session?.band });
   const base = $derived(networkPlan(optionsFor(null)));
   const requested = $derived(submitted ? networkPlan(optionsFor(submitted)) : null);

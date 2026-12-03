@@ -4,7 +4,8 @@ import {
   preferenceFields, preferenceKeys, defaults, defaultTable, tableNames, tableSchema,
   type Preferences, type PreferenceKey, type TableName, type TablePreferences,
 } from './definitions.js';
-import { readSavedViews, record, type SavedViews } from '@gridkit/library';
+import { record } from '@gridkit/library';
+import { readSavedViews, type SavedViews } from '../domain/views.js';
 
 import { sitePreferences, type RendererSettings } from './renderer.js';
 
@@ -13,7 +14,7 @@ type Tables = Readonly<Record<TableName, Readonly<Record<string, TablePreference
 const tableChanges = tableSchema.partial();
 const uiKey = 'gridkit.preferences', rendererKey = 'gridkit.renderer';
 const rendererField = (key: string) => key === 'mappings' || key === 'frameRate' ||
-  ['network', 'interaction', 'performance'].includes(preferenceFields[key as PreferenceKey]?.category);
+  ['network', 'interaction'].includes(preferenceFields[key as PreferenceKey]?.category);
 function stored(key: string) {
   try { return record(JSON.parse(localStorage.getItem(key) ?? '{}')) ?? {}; } catch { return {}; }
 }

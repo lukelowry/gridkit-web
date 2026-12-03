@@ -277,9 +277,12 @@ test('renderer selection and view switching', async ({ page }) => {
   })) });
   await navigate(page, 'Network');
   await expect(page.getByLabel('Network view')).toHaveAttribute('data-ready', 'true');
-  await page.getByRole('button', { name: 'Globe', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: 'Globe unavailable' })).toContainText('geographic bus coordinates');
-  await page.keyboard.press('Escape');
+  const globe = page.getByRole('button', { name: 'Globe', exact: true });
+  await expect(globe).toHaveAttribute('aria-disabled', 'true');
+  await expect(globe).toHaveAttribute('title', 'Globe needs geographic bus coordinates');
+  // Playwright treats an aria-disabled button as disabled; a person can still press it, and nothing happens.
+  await globe.click({ force: true });
+  await expect(globe).toHaveAttribute('aria-pressed', 'false');
   expect(failures).toEqual([]);
 });
 
@@ -382,7 +385,6 @@ test('preferences draft, apply, reset, and persist', async ({ page }) => {
   await open.click();
   await page.getByRole('combobox', { name: 'Theme', exact: true }).selectOption('dark');
   await preferenceSection(page, 'Network mappings');
-  await page.getByRole('radio', { name: 'Browser defaults', exact: true }).check();
   await mapField(page, 'Color');
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
@@ -390,7 +392,6 @@ test('preferences draft, apply, reset, and persist', async ({ page }) => {
   await expect(page.getByRole('combobox', { name: 'Theme', exact: true })).toHaveValue('system');
   await page.getByRole('combobox', { name: 'Theme', exact: true }).selectOption('dark');
   await preferenceSection(page, 'Network mappings');
-  await page.getByRole('radio', { name: 'Browser defaults', exact: true }).check();
   await expect(page.getByRole('button', { name: 'Color mapping', exact: true })).toContainText('Default');
   await mapField(page, 'Color');
   await mapField(page, 'Label', '^Name');
@@ -399,7 +400,6 @@ test('preferences draft, apply, reset, and persist', async ({ page }) => {
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await open.click();
   await preferenceSection(page, 'Network mappings');
-  await page.getByRole('radio', { name: 'Browser defaults', exact: true }).check();
   await expect(page.getByRole('button', { name: 'Label mapping', exact: true })).toContainText('Name');
   await expect(page.getByRole('spinbutton', { name: 'Label limit', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
@@ -583,7 +583,6 @@ test('Network mappings and interaction preferences apply and reset', async ({ pa
   const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
   const category = (name: string) => dialog.getByRole('navigation').getByRole('button', { name, exact: true });
   await category('Network mappings').click();
-  await page.getByRole('radio', { name: 'Browser defaults', exact: true }).check();
   await page.getByRole('group', { name: 'Shape', exact: true }).getByRole('button', { name: 'Diamond', exact: true }).click();
   await mapField(page, 'Color');
   await mapField(page, 'Radius', 'Bus number');
@@ -592,7 +591,6 @@ test('Network mappings and interaction preferences apply and reset', async ({ pa
   await expect(page.getByRole('button', { name: 'Apply', exact: true })).toBeDisabled();
   await category('Appearance').click();
   await category('Network mappings').click();
-  await page.getByRole('radio', { name: 'Browser defaults', exact: true }).check();
   await page.getByRole('button', { name: 'Radius mapping', exact: true }).click();
   await expect(page.getByLabel('Radius minimum', { exact: true })).toHaveValue('');
   await page.getByLabel('Radius minimum', { exact: true }).fill('3');
@@ -606,10 +604,10 @@ test('Network mappings and interaction preferences apply and reset', async ({ pa
   await page.getByRole('spinbutton', { name: 'Interaction Navigation Picking tolerance' }).press('Tab');
   await page.getByRole('button', { name: 'Apply', exact: true }).click();
   await openMappings(page);
-  await expect(page.getByRole('button', { name: 'Radius mapping', exact: true })).toContainText('Default');
+  await expect(page.getByRole('button', { name: 'Radius mapping', exact: true })).toContainText('Bus number');
   const shape = page.getByRole('region', { name: 'Network mappings', exact: true }).getByRole('group', { name: 'Shape', exact: true });
   await expect(shape.getByRole('button', { name: 'Diamond', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByRole('button', { name: 'Reset Buses mappings', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Reset Buses mappings', exact: true })).toBeEnabled();
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   await page.reload();
   await openCase(page);
@@ -677,7 +675,7 @@ test('a case opened while latkit still loads draws once it has', async ({ page }
 });
 
 
-test('view mappings apply, cancel and reset without changing the case', async ({ page }) => {
+test('view mappings apply, cancel and reset to defaults without changing the case', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await openCase(page);
   async function downloadedCase() {
@@ -688,47 +686,46 @@ test('view mappings apply, cancel and reset without changing the case', async ({
   const before = await downloadedCase();
   await openMappings(page);
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
-  const view = settings.getByRole('radio', { name: 'This view', exact: true });
-  const browser = settings.getByRole('radio', { name: 'Browser defaults', exact: true });
   const shape = settings.getByRole('group', { name: 'Shape', exact: true });
-  await expect(view).toBeChecked();
-  await expect(settings).not.toContainText('read-only');
+  const radius = settings.getByRole('button', { name: 'Radius mapping', exact: true });
+  const reset = settings.getByRole('button', { name: 'Reset to defaults', exact: true });
+  const apply = settings.getByRole('button', { name: 'Apply', exact: true });
+  await expect(reset).toBeDisabled();
   await expect(settings.getByRole('button', { name: 'Color mapping', exact: true })).toBeEnabled();
   await shape.getByRole('button', { name: 'Diamond', exact: true }).click();
   await mapField(page, 'Radius', 'Bus number');
-  await settings.getByRole('button', { name: 'Apply', exact: true }).click();
+  await apply.click();
   await openMappings(page);
   await expect(shape.getByRole('button', { name: 'Diamond', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await expect(settings.getByRole('button', { name: 'Radius mapping', exact: true })).not.toContainText('Default');
+  await expect(radius).not.toContainText('Default');
   await shape.getByRole('button', { name: 'Rectangle', exact: true }).click();
   await settings.getByRole('button', { name: 'Cancel', exact: true }).click();
   await openMappings(page);
-  await expect(shape.getByRole('button', { name: 'Diamond', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await browser.check();
-  await shape.getByRole('button', { name: 'Rectangle', exact: true }).click();
-  await settings.getByRole('button', { name: 'Apply', exact: true }).click();
-  await openMappings(page);
-  await expect(view).toBeChecked();
   await expect(shape.getByRole('button', { name: 'Diamond', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await settings.getByRole('button', { name: 'Cancel', exact: true }).click();
   expect(await downloadedCase()).toEqual(before);
-  await openMappings(page);
-  await settings.getByRole('button', { name: 'Reset Buses mappings', exact: true }).click();
-  await expect(shape.getByRole('button', { name: 'Rectangle', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await settings.getByRole('button', { name: 'Apply', exact: true }).click();
-  await openMappings(page);
-  await expect(settings.getByRole('button', { name: 'Reset Buses mappings', exact: true })).toBeDisabled();
-  await shape.getByRole('button', { name: 'Diamond', exact: true }).click();
-  await settings.getByRole('button', { name: 'Apply', exact: true }).click();
+  // Mappings are this browser's, whichever case is open.
   await openCase(page);
   await openMappings(page);
-  await expect(shape.getByRole('button', { name: 'Rectangle', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(shape.getByRole('button', { name: 'Diamond', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  // Reset takes an unfinished entry with the mappings it edited.
+  await settings.getByText('Advanced network settings', { exact: true }).click();
+  await settings.getByRole('textbox', { name: 'network settings JSON' }).fill('{"ease":-1}');
+  await expect(apply).toBeDisabled();
+  await reset.click();
+  await expect(settings.getByRole('alert')).toHaveCount(0);
+  await expect(shape.getByRole('button', { name: 'Diamond', exact: true })).toHaveAttribute('aria-pressed', 'false');
+  await expect(radius).toContainText('Default');
+  await expect(reset).toBeDisabled();
+  await apply.click();
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('gridkit.renderer')!).mappings)).toEqual({});
+  await openMappings(page);
+  await expect(reset).toBeDisabled();
 });
 
 test('applies native category colors, branch symbols and drawing coordinates', async ({ page }) => {
   await openCase(page);
   await openMappings(page);
-  await page.getByRole('radio', { name: 'Browser defaults', exact: true }).check();
   await page.getByRole('button', { name: 'Network layout', exact: true }).click();
   await page.getByLabel('Drawing Y axis').selectOption('down');
   await page.getByText('Symbol and label', { exact: true }).click();
@@ -777,7 +774,6 @@ test('edits an ordinal palette by color index and preserves its implicit values'
   await page.reload();
   await openCase(page);
   await openMappings(page);
-  await page.getByRole('radio', { name: 'Browser defaults', exact: true }).check();
   await page.getByRole('button', { name: 'Color mapping', exact: true }).click();
   await expect(page.getByLabel('Category 2 value')).toHaveValue('1');
   await expect(page.getByLabel('Category 2 value')).not.toBeEditable();
@@ -792,37 +788,35 @@ test('edits an ordinal palette by color index and preserves its implicit values'
   expect(palette).toEqual({ kind: 'categorical', colors: ['#0000ff', '#0072b2'], categories: ['1', 'Spare'] });
 });
 
-test('saves only case view overrides and keeps a deployment default after a browser reset', async ({ page }) => {
-  await page.route('**/config.json', route => route.fulfill({ json: { renderer: {
-    results: { packetBytes: 4096 }, plot: { follow: 'trail', windowSeconds: 12 },
-  } } }));
+test('monitor settings show the deployment defaults and reset to them', async ({ page }) => {
+  await page.route('**/config.json', route => route.fulfill({ json: { renderer: { plot: { follow: 'trail', windowSeconds: 12 } } } }));
   await page.reload();
   await openCase(page);
   const settings = page.getByRole('dialog', { name: 'Settings' });
+  const follow = settings.getByLabel('Camera follow'), span = settings.getByLabel('Follow window (s)');
+  const reset = settings.getByRole('button', { name: 'Reset to defaults', exact: true });
+  const apply = settings.getByRole('button', { name: 'Apply', exact: true });
+  const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('gridkit.renderer') ?? '{}').mappings);
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  await preferenceSection(page, 'Performance');
-  const packet = settings.getByRole('spinbutton', { name: 'Performance Results Transfer packet' });
-  await expect(packet).toHaveValue('4096');
-  await packet.fill('8192');
-  await packet.press('Tab');
-  await settings.getByRole('button', { name: 'Reset Performance Results Transfer packet' }).click();
-  await expect(packet).toHaveValue('4096');
   await preferenceSection(page, 'Monitor mappings');
-  await expect(settings.getByLabel('Camera follow')).toHaveValue('inherit');
-  await expect(settings.getByLabel('Follow window (s)')).toHaveAttribute('placeholder', '12');
-  await settings.getByLabel('Camera follow').selectOption('page');
+  await expect(follow).toHaveValue('trail');
+  await expect(span).toHaveValue('12');
+  await expect(reset).toBeDisabled();
+  await follow.selectOption('page');
   await settings.getByText('Advanced monitor settings', { exact: true }).click();
   const json = settings.getByRole('textbox', { name: 'plot settings JSON' });
+  await expect(json).toHaveValue('{\n  "follow": "page"\n}');
   await json.fill('{"follow":"invalid"}');
-  await expect(settings.getByRole('button', { name: 'Apply', exact: true })).toBeDisabled();
+  await expect(apply).toBeDisabled();
   await json.fill('{"follow":"page","x":{"unit":" s"}}');
-  await settings.getByRole('button', { name: 'Apply', exact: true }).click();
-  await page.getByRole('button', { name: /^Case menu, / }).click();
-  const download = page.waitForEvent('download');
-  await page.getByRole('menuitem', { name: 'Save case with view settings' }).click();
-  const saved = JSON.parse(await readFile((await (await download).path())!, 'utf8'));
-  expect(saved.$ui.views).toEqual({ plot: { follow: 'page', x: { unit: ' s' } } });
-  const original = page.waitForEvent('download');
-  await fileAction(page, 'Download case');
-  expect(JSON.parse(await readFile((await (await original).path())!, 'utf8')).$ui?.views).toBeUndefined();
+  await apply.click();
+  expect(await saved()).toEqual({ plot: { follow: 'page', x: { unit: ' s' } } });
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await preferenceSection(page, 'Monitor mappings');
+  await expect(follow).toHaveValue('page');
+  await reset.click();
+  await expect(follow).toHaveValue('trail');
+  await expect(reset).toBeDisabled();
+  await apply.click();
+  expect(await saved()).toEqual({});
 });

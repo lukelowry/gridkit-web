@@ -1,8 +1,4 @@
 import type { Channel } from '@gridkit/library/gridkit';
-import type { ElementRef } from '@gridkit/library';
-
-/** How many elements a plot keeps pinned for comparison. */
-export const pinnedSeriesLimit = 64;
 
 /** What a plot shows: the channels of one output of one scope, in one unit. */
 export interface Quantity {
@@ -13,27 +9,6 @@ export interface Quantity {
   readonly output: string;
   readonly unit: string;
   readonly channels: readonly Channel[];
-}
-
-const indexed = new WeakMap<Quantity, ReadonlyMap<string, readonly Channel[]>>();
-/** Selection changes look up their channels without scanning a large quantity again. */
-export function channelsOf(quantity: Quantity, elements: readonly ElementRef[]): readonly Channel[] {
-  let index = indexed.get(quantity);
-  if (!index) {
-    const built = new Map<string, Channel[]>();
-    for (const channel of quantity.channels) {
-      let group = built.get(channel.element.id);
-      if (!group) built.set(channel.element.id, group = []);
-      group.push(channel);
-    }
-    indexed.set(quantity, index = built);
-  }
-  const ids = new Set<string>();
-  return elements.flatMap(element => {
-    if (ids.has(element.id)) return [];
-    ids.add(element.id);
-    return (index.get(element.id) ?? []).filter(channel => channel.element.collection === element.collection);
-  });
 }
 
 /**

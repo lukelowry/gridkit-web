@@ -1,11 +1,16 @@
 import type { Edges, Vertices, Scene, Theme, LatkitError, Camera } from 'latkit';
-import {
-  elementCatalog, readSavedViews, record,
-  type ElementTarget, type SavedViews,
-} from '@gridkit/library';
+import { elementCatalog, record, type ElementTarget } from '@gridkit/library';
+
+/** This browser's view settings, over the deployment's: the network's mappings and the monitor's settings. */
+export interface SavedViews { readonly network?: unknown; readonly plot?: unknown }
+/** Keeps the supported view namespace without discarding opaque options inside it. */
+export function readSavedViews(input: unknown): SavedViews {
+  const saved = record(input);
+  return saved ? Object.fromEntries(['network', 'plot'].filter(key => Object.hasOwn(saved, key)).map(key => [key, saved[key]])) : {};
+}
 
 /**
- * How a case draws its network. Mark options remain opaque until resolved, so later options survive export.
+ * How the network draws. Mark options remain opaque until resolved, so options latkit adds are kept.
  */
 export interface MarkOptions { vertices: Vertices; edges: Edges }
 export type MarkKind = keyof MarkOptions;
@@ -111,7 +116,7 @@ export function mappingDraft(saved: SavedViews, defaults: () => readonly MarkDef
   let value = readSavedViews(saved);
   function viewData() {
     const data = value.network;
-    if (data !== undefined && !record(data)) throw new Error('This view has unreadable mappings. Reset the view before editing it.');
+    if (data !== undefined && !record(data)) throw new Error('These mappings are unreadable. Reset to defaults before editing them.');
     return record(data) ?? {};
   }
   function marks(): unknown[] {
@@ -140,7 +145,6 @@ export function mappingDraft(saved: SavedViews, defaults: () => readonly MarkDef
       value = { ...value, network: { ...viewData(), ...data } };
     },
     resetSpace() { const { space: _, ...network } = viewData(); value = { ...value, network }; },
-    resetView() { const { network: _, ...rest } = value; value = rest; },
   };
 }
 export type MappingTransaction = Omit<ReturnType<typeof mappingDraft>, 'value'>;

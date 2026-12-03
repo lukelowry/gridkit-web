@@ -24,7 +24,7 @@
   import AppShell from '../ui/AppShell.svelte';
   import HeaderSelect from '../ui/HeaderSelect.svelte';
   import leaf from '../assets/leaf.svg';
-  import { gpuPolicy, monitorIssue, monitorOptions } from '../preferences/renderer.js';
+  import { monitorIssue, monitorOptions } from '../preferences/renderer.js';
   import { configureRenderer } from '../ui/latkit.js';
   import type { PreferencesState } from '../preferences/state.svelte.js';
   import type { Simulation } from '../simulation/simulation.svelte.js';
@@ -56,8 +56,8 @@
   let resultsCollapsed = $state(false);
   const resultsId = $props.id();
   let colorScale = $state.raw<ColorScale | null>(null);
-  // The GPU's limits, as the deployment and this browser set them: applied here alone, whenever either changes.
-  $effect(() => configureRenderer(gpuPolicy(preferences.value), preferences.value.deadlineMs));
+  // The GPU's limits, as the deployment sets them: applied here alone, whenever they change.
+  $effect(() => configureRenderer(preferences.site.budget ?? {}, preferences.site.deadlineMs));
   watchNotice(() => preferences.issue);
   const workspace = new Workspace({
     get simulation() { return simulation; },
@@ -90,9 +90,9 @@
   const entries = $derived(workspace.entries);
   const issues = $derived(workspace.issues);
   const geographic = $derived(workspace.geographic);
-  watchNotice(() => monitorIssue(caseSession.mappings.plot) || monitorIssue(preferences.ownMappings.plot));
+  watchNotice(() => monitorIssue(preferences.ownMappings.plot));
   watchNotice(() => caseSession.stateError);
-  const monitor = $derived(monitorOptions(preferences.site.plot, preferences.ownMappings.plot, caseSession.mappings.plot));
+  const monitor = $derived(monitorOptions(preferences.site.plot, preferences.ownMappings.plot));
   const caseOpen = $derived(caseSession.opened);
   const busy = $derived(workspace.busy);
   const openActions = $derived.by(() => {
@@ -119,8 +119,8 @@
     untrack(() => session?.draw(network, plot));
   });
   $effect(() => {
-    const session = run, settings = monitor, ref = selected;
-    untrack(() => { session?.configureMonitor(settings); session?.focusPlot(ref); });
+    const session = run, settings = monitor;
+    untrack(() => session?.configureMonitor(settings));
   });
   const maxDockWidth = $derived(Math.max(320, areaWidth - 240));
   // Forms and tables keep at least half the phone workspace while results are open.
@@ -141,18 +141,16 @@
     document.documentElement.dataset.motion = preferences.motion;
     document.documentElement.dataset.contrast = preferences.contrast;
   });
-  // A failed run offers its log and another try. Its log comes after its failure, so the notice takes the link when it does. A run
-  // that recorded nothing leaves nothing to show, so its results close then, its log still offered here.
+  // A failed run offers its log. Its log comes after its failure, so the notice takes the link when it does. A run that recorded
+  // nothing leaves nothing to show, so its results close then, its log still offered here.
   $effect(() => {
     const current = run, message = current?.error;
     if (current && !message) { untrack(() => clearNotice('simulation')); return; }
     if (!current || !message) return;
     const log = current.artifacts.find(artifact => artifact.name === 'log');
     untrack(() => {
-      const failed = current.failed;
-      notify(message, { key: 'simulation', ...log && 'href' in log && { link: { label: 'Download log', href: log.href, file: log.file } },
-        ...!current.busy && (failed || (shown && shown !== current)) && { action: { label: 'Run again', run: runStudy } } });
-      if (failed && !current.recorded && log && !simulation.shown && simulation.run === current) simulation.close();
+      notify(message, { key: 'simulation', ...log && 'href' in log && { link: { label: 'Download log', href: log.href, file: log.file } } });
+      if (current.failed && !current.recorded && log && !simulation.shown && simulation.run === current) simulation.close();
     });
   });
   // After any error, say once if the site was redeployed since this page loaded.
@@ -187,7 +185,6 @@
       <Menu label="Case menu" groups={[openActions, [
         { label: 'Case information', icon: 'info', popup: 'dialog', run: () => open({ kind: 'case' }) },
         { label: 'Download case', icon: 'download', run: download },
-        { label: 'Save case with view settings', icon: 'download', run: () => void workspace.downloadCaseFile(true) },
       ], [{ label: 'Close case', icon: 'close', run: closeCase }]]}>
         {#snippet trigger(popup, expanded)}
           <HeaderSelect text={workspace.caseName} class="case-button" aria-label={`Case menu, ${workspace.caseName}`} title={workspace.caseName}
@@ -242,7 +239,7 @@
           onreset={() => { if (side === 'right') resultsWidth = null; else resultsHeight = null; }} />
       {/if}
       <Lazy load={() => import('../simulation/ResultsDock.svelte')}>
-        {#snippet children({ default: ResultsDock })}<ResultsDock onsettings={() => openPreferences('monitor')} {shown} job={run} {preferences} {monitor} {side} {selected} {hovered} onselect={chooseOnCanvas} onhover={ref => workspace.hover('plot', ref)} bind:collapsed={resultsCollapsed} scale={colorScale}
+        {#snippet children({ default: ResultsDock })}<ResultsDock {shown} job={run} {preferences} {monitor} {side} {selected} {hovered} onselect={chooseOnCanvas} onhover={ref => workspace.hover('plot', ref)} bind:collapsed={resultsCollapsed} scale={colorScale}
         onclose={() => { simulation.close(); void workspace.focusView(); }}
         ondock={areaWidth >= sideDockMin ? next => preferences.set('resultsDock', next) : undefined} />{/snippet}
       </Lazy>
@@ -261,7 +258,7 @@
             <!-- Rendering that fails stays in its views: the tables, dialogs, and files keep working. -->
             <svelte:boundary>
               <Lazy load={() => import('../rendering/NetworkView.svelte')}>
-                {#snippet children({ default: NetworkView })}<NetworkView bind:this={networkView} bind:exportable document={current} mappings={caseSession.mappings} {geographic} active={view === 'network'} {selected} {hovered} onhover={ref => workspace.hover('network', ref)} {preferences}
+                {#snippet children({ default: NetworkView })}<NetworkView bind:this={networkView} bind:exportable document={current} {geographic} active={view === 'network'} {selected} {hovered} onhover={ref => workspace.hover('network', ref)} {preferences}
                 run={shown?.document === current ? shown : null} submitted={run?.document === current ? run : null} {dock} onscale={next => { colorScale = next; }}
                 onselect={chooseOnCanvas} onopen={openElement} onmenu={(ref, at, local) => openMenu(ref, at, 'network', local)}
                 onexport={openExport} />{/snippet}
@@ -297,9 +294,7 @@
   {@const onpending = (value: boolean) => { if (value) pending.add(dialog); else pending.delete(dialog); }}
   {#if dialog.kind === 'preferences'}
     <Lazy load={() => import('./PreferencesDialog.svelte')} dialog={{ label: 'Settings', onclose: () => close('preferences') }}>
-      {#snippet children({ default: PreferencesDialog })}<PreferencesDialog {preferences} {caseOpen} document={current} {geographic}
-      mappings={caseSession.mappings} onmappings={value => caseSession.updateMappings(value)}
-      initialPage={dialog.page} simulation={!!shown} measure={shown?.networkMeasure} band={shown?.band}
+      {#snippet children({ default: PreferencesDialog })}<PreferencesDialog {preferences} document={current} {geographic} simulation={!!shown} measure={shown?.networkMeasure} band={shown?.band}
       engine={simulation.solver.value?.engine ?? {}} {onpending} onclose={() => close('preferences')} />{/snippet}
     </Lazy>
   {:else if dialog.kind === 'case' && caseOpen}

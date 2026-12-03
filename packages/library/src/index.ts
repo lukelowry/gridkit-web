@@ -17,10 +17,10 @@ export type { ElementDefinition, Model, PortDefinition } from './catalog.js';
 export { required } from './manifest.js';
 export type { Requirement } from './manifest.js';
 
-// The immutable case document: indexed elements, stable identities, native connections and saved views.
-export { CaseDocument, readSavedViews } from './document.js';
+// The immutable case document: indexed elements, stable identities and native connections.
+export { CaseDocument } from './document.js';
 export type {
-  ConnectedDevice, Connection, ElementRecord, Position, SavedViews, Space,
+  ConnectedDevice, Connection, ElementRecord, Position, Space,
 } from './document.js';
 export { portsOf } from './connections.js';
 

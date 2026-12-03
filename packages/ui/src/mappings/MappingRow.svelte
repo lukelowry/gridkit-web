@@ -19,12 +19,12 @@
 
   /** Text typed that is not yet a mapping, kept across pages until it is; Apply waits while it has an error. */
   export interface MappingDraft { readonly texts?: Readonly<Record<string, string>>; readonly error?: string }
-  let { label, control, value, inherited, unset = 'None', fields, draft, ondraft, onchange, samples, range = [3, 12], constraint, allowMissing = false, fit }: {
+  let { label, control, value, inherited, unset = 'None', fields, draft, ondraft, onchange, samples, range = [3, 12], constraint, fit }: {
     label: string; control: OptionControl; value: unknown; inherited: unknown; unset?: string | undefined; fields: readonly FieldInfo[];
     samples: (name: string) => (string | number)[];
     draft?: MappingDraft | undefined; ondraft: (draft: MappingDraft) => void;
     onchange: (value: unknown) => void; range?: readonly [number, number] | undefined;
-    constraint?: NumericConstraint | undefined; allowMissing?: boolean; fit: ColormapCssOptions;
+    constraint?: NumericConstraint | undefined; fit: ColormapCssOptions;
   } = $props();
   const id = $props.id();
   watchNotice(() => draft?.error ? `${label}: ${draft.error}` : '');
@@ -160,7 +160,7 @@
       {/snippet}
       {#snippet children()}
         {#if open}
-          <FieldPicker {fields} {choices} {allowMissing} {control} {label} value={selected} onchange={choose} />
+          <FieldPicker {fields} {choices} {control} {label} value={selected} onchange={choose} />
           {#if selected !== 'default' && selected !== 'off'}
             <div class="details">
               {#if selected === 'fixed'}

@@ -143,7 +143,6 @@ test('the plot records the run from its first row, and playback speed opens once
 test('a grouped monitor follows the native clock and reports the drawn time window to its scrubber', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const panel = await openResults(page, false, { fill: 'band', groupBy: 'class', follow: 'trail', windowSeconds: 1, ahead: false });
-  await expect(panel.getByText('2 series in 1 band (minimum, mean and maximum)', { exact: true })).toBeVisible();
   const scrubber = panel.getByRole('slider', { name: 'Simulation time' });
   await expect(scrubber).toHaveAttribute('aria-valuetext', '1.00 seconds');
   await expect.poll(() => scrubber.evaluate((el: HTMLInputElement) => Number(el.max))).toBeCloseTo(1, 3);
@@ -154,24 +153,4 @@ test('a grouped monitor follows the native clock and reports the drawn time wind
   await expect(scrubber).toHaveAttribute('aria-valuetext', '0.50 seconds');
   await expect.poll(() => scrubber.evaluate((el: HTMLInputElement) => Number(el.max))).toBeCloseTo(0.5, 3);
   await expect.poll(() => scrubber.evaluate((el: HTMLInputElement) => Number(el.min))).toBeCloseTo(-0.5, 3);
-});
-
-test('selected and pinned traces compare elements without restricting network playback', async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  const panel = await openResults(page);
-  await page.getByRole('button', { name: 'Model', exact: true }).click();
-  await page.getByRole('gridcell', { name: 'North', exact: true }).click();
-  await panel.getByRole('button', { name: 'Plot options', exact: true }).click();
-  await panel.getByRole('radio', { name: 'Selected and pinned', exact: true }).check();
-  await panel.getByRole('button', { name: 'Pin selected element', exact: true }).click();
-  await expect(panel.getByRole('button', { name: 'Unpin Bus 1', exact: true })).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(panel.getByText('Showing 1 of 2 series (selected and pinned)', { exact: true })).toBeVisible();
-  await page.getByRole('gridcell', { name: 'South', exact: true }).click();
-  await expect(panel.getByText('Showing 2 of 2 series (selected and pinned)', { exact: true })).toBeVisible();
-  await panel.getByRole('button', { name: 'Plot options', exact: true }).click();
-  await panel.getByRole('button', { name: 'Unpin Bus 1', exact: true }).click();
-  await page.keyboard.press('Escape');
-  await expect(panel.getByText('Showing 1 of 2 series (selected and pinned)', { exact: true })).toBeVisible();
-  await expect(panel.getByRole('button', { name: 'Play', exact: true })).toBeEnabled();
 });

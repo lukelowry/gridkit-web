@@ -2,7 +2,7 @@
   import { onDestroy, tick, untrack } from 'svelte';
   import { applies, categories, preferenceFields, preferenceKeys } from '../preferences/definitions.js';
   import { createPreferences, type PreferencesState } from '../preferences/state.svelte.js';
-  import { equal, type CaseDocument, type SavedViews } from '@gridkit/library';
+  import type { CaseDocument } from '@gridkit/library';
   import type { Engine } from '@gridkit/solver';
   import { watchNotice } from '../ui/toasts.svelte.js';
   import { errorMessage } from '../ui/errors.js';
@@ -13,28 +13,21 @@
   import type { Measure } from '../domain/measure.js';
   import ViewOptions from '../preferences/ViewOptions.svelte';
   import { monitorOptions } from '../preferences/renderer.js';
-  import { currentBudget } from '../ui/latkit.js';
   import MappingSettings from '../mappings/MappingSettings.svelte';
   import AboutPanel from './AboutPanel.svelte';
 
-  let { preferences, document, mappings, onmappings, geographic, caseOpen, simulation = false, measure, band, engine, initialPage = 'appearance', onpending, onclose }: {
-    preferences: PreferencesState; document: CaseDocument; mappings: SavedViews; onmappings: (value: SavedViews) => void; geographic: boolean; caseOpen: boolean; simulation?: boolean; measure?: Measure | undefined; band?: number | null | undefined;
+  let { preferences, document, geographic, simulation = false, measure, band, engine, onpending, onclose }: {
+    preferences: PreferencesState; document: CaseDocument; geographic: boolean; simulation?: boolean; measure?: Measure | undefined; band?: number | null | undefined;
     engine: Engine;
-    initialPage?: string;
     onpending: (pending: boolean) => void; onclose: () => void;
   } = $props();
   const baseline = untrack(() => preferences.serialize());
   const draft = untrack(() => createPreferences(baseline, preferences.site));
-  const preferencesChanged = $derived(draft.serialize() !== baseline);
-  const initialMappings = untrack(() => mappings);
-  let viewMappings = $state.raw(initialMappings);
-  const mappingsChanged = $derived(!equal(viewMappings, initialMappings));
-  const dirty = $derived(preferencesChanged || mappingsChanged);
+  const dirty = $derived(draft.serialize() !== baseline);
   let advancedInvalid = $state(false);
   let mappingInvalid = $state(false), invalidFields = $state<Record<string, boolean>>({});
   let controlRevision = $state<Record<string, number>>({});
   const invalid = $derived(advancedInvalid || mappingInvalid || Object.values(invalidFields).some(Boolean));
-  let mappingScope = $state<'view' | 'browser'>(untrack(() => caseOpen ? 'view' : 'browser'));
   let error = $state('');
   watchNotice(() => error);
   const mappingPages = [
@@ -50,30 +43,30 @@
       if (invalid) {
         error = 'Resolve the settings errors before continuing.'; return;
       }
-      if (preferencesChanged) preferences.apply(draft.serialize());
-      if (mappingsChanged) onmappings(viewMappings);
+      if (dirty) preferences.apply(draft.serialize());
       onpending(false);
       onclose();
     } catch (cause) { error = errorMessage(cause, 'Could not apply changes.'); }
   }
   const id = $props.id();
   let query = $state('');
-  let active = $state(untrack(() => initialPage));
+  let active = $state('appearance');
   let search = $state<SearchField>();
   let notice = $state('');
   const words = $derived(query.trim().toLowerCase().split(/\s+/).filter(Boolean));
   const showingMappings = $derived(mappingPages.some(page => page.id === active) && !words.length);
   const namespace = $derived(active === 'monitor' ? 'plot' : 'network');
-  const ownViews = $derived(mappingScope === 'view' ? viewMappings : draft.ownMappings);
-  const inheritedMonitor = $derived(monitorOptions(draft.site.plot, mappingScope === 'view' ? draft.ownMappings.plot : undefined));
-  const monitor = $derived(monitorOptions(draft.site.plot, draft.ownMappings.plot, mappingScope === 'view' ? viewMappings.plot : undefined));
+  const monitor = $derived(monitorOptions(draft.site.plot, draft.ownMappings.plot));
   function replaceNamespace(value: unknown) {
-    const next = { ...ownViews };
+    const next = { ...draft.ownMappings };
     if (value === undefined) delete next[namespace];
     else next[namespace] = value;
-    if (mappingScope === 'browser') draft.setMappings(next);
-    else viewMappings = next;
+    draft.setMappings(next);
   }
+  // Resetting remounts the page's editors, so an entry left unfinished goes with the settings it edited.
+  let resets = $state(0);
+  const resettable = $derived(draft.ownMappings[namespace] !== undefined || advancedInvalid || mappingInvalid);
+  function resetMappings() { replaceNamespace(undefined); advancedInvalid = mappingInvalid = false; resets += 1; }
   const showingAbout = $derived(active === 'about' && !words.length);
   const matchingAbout = $derived(words.length > 0 && words.every(word =>
     'about software specifications version versions build gridkit web latkit svelte simulation engine sundials suitesparse'.includes(word)));
@@ -140,23 +133,18 @@
     {/if}
     <div class="property-list c-scroll-region" hidden={!showingMappings}>
       <section aria-label={namespace === 'plot' ? 'Monitor settings' : 'Network mappings'}>
-        <div class="property-heading mapping-heading">
+        <div class="property-heading">
           <h3>{namespace === 'plot' ? 'Monitor settings' : 'Network mappings'}</h3>
-          {#if caseOpen}
-            <fieldset class="mapping-scope" aria-label="Mapping scope">
-              <label><input type="radio" bind:group={mappingScope} value="view" />This view</label>
-              <label><input type="radio" bind:group={mappingScope} value="browser" />Browser defaults</label>
-            </fieldset>
-          {/if}
+          <button disabled={!resettable} onclick={resetMappings}>Reset to defaults</button>
         </div>
         <fieldset aria-label="Mapping properties">
-          {#if namespace === 'network'}
-          <MappingSettings {document} preferences={draft} {geographic} {simulation} {measure} {band} scope={mappingScope}
-            value={ownViews} onchange={next => replaceNamespace(next.network)}
-            oninvalid={value => { mappingInvalid = value; }} />
-          {/if}
-          {#key namespace + mappingScope}
-            <ViewOptions kind={namespace} own={ownViews[namespace]} {monitor} inherited={inheritedMonitor} onchange={replaceNamespace} oninvalid={next => { advancedInvalid = next; }} />
+          {#key `${namespace}:${resets}`}
+            {#if namespace === 'network'}
+              <MappingSettings {document} preferences={draft} {geographic} {simulation} {measure} {band}
+                value={draft.ownMappings} onchange={next => replaceNamespace(next.network)}
+                oninvalid={value => { mappingInvalid = value; }} />
+            {/if}
+            <ViewOptions kind={namespace} own={draft.ownMappings[namespace]} {monitor} onchange={replaceNamespace} oninvalid={next => { advancedInvalid = next; }} />
           {/key}
         </fieldset>
       </section>
@@ -177,12 +165,6 @@
                   onclick={event => reset(preferenceKeys.filter(key => preferenceFields[key].category === category.id), category.label,
                     event.currentTarget.parentElement!.querySelector('h3')!)}>Reset section</button>
               </div>
-
-              {#if category.id === 'performance'}
-                {@const device = currentBudget()}
-                {#if device}<p>Active GPU budget: {device.bytes.toLocaleString()} bytes of data, {device.uploadPerFrame.toLocaleString()} upload bytes per frame,
-                  {device.tiles.toLocaleString()} tile bytes, {device.drawPerFrame.toLocaleString()} trace segments per frame.</p>{/if}
-              {/if}
               {#each category.keys as key, index (key)}
                 {@const preference = preferenceFields[key]}
                 {@const value = draft.get(key)}
@@ -228,11 +210,7 @@
   .preferences-empty { color: var(--color-text-2); padding-block: 16px; }
   .mapping-links, .about-link { margin-top: var(--spacing-md); padding-top: var(--spacing-sm); border-top: 1px solid var(--color-border); }
   .group-label { display: block; padding: 0 8px 4px; color: var(--color-text-3); font: var(--type-caption); }
-  .mapping-heading { flex-wrap: wrap; }
-  .mapping-scope { display: flex; flex-wrap: wrap; gap: var(--spacing-md); font: var(--type-compact); }
-  .mapping-scope label, .mapping-result { display: flex; align-items: center; gap: var(--spacing-sm); }
-  .mapping-scope label { min-height: var(--control-height); font: inherit; white-space: nowrap; }
-  .mapping-result { width: 100%; text-align: left; }
+  .mapping-result { display: flex; align-items: center; gap: var(--spacing-sm); width: 100%; text-align: left; }
   .section-picker { display: none; }
   @media (max-width: 767px) {
     .property-nav { display: none; }

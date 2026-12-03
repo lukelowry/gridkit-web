@@ -1,7 +1,8 @@
 import { Gpu, type Budget, type Controls, type FocusTheme, type Gestures } from 'latkit';
 import type { Preferences } from '../preferences/definitions.js';
 
-let deadlineMs = 30_000;
+const defaultDeadlineMs = 30_000;
+let deadlineMs = defaultDeadlineMs;
 let budget: Budget = {};
 let active: Gpu | undefined;
 let startup: Promise<void> | undefined;
@@ -15,13 +16,11 @@ export function renderSignal(life?: AbortSignal): AbortSignal {
 }
 
 /** Sets what the GPU's views may use, each option left out at latkit's default, and how long the renderer may take to start. */
-export function configureRenderer(next: Budget, deadline: number) {
+export function configureRenderer(next: Budget, deadline = defaultDeadlineMs) {
   deadlineMs = deadline;
   budget = next;
   if (active && !active.lost) active.budget = budget;
 }
-
-export function currentBudget() { return active && !active.lost ? active.budget : undefined; }
 
 async function waitForSettings(signal: AbortSignal) {
   if (!startup) return;
@@ -73,7 +72,10 @@ export function resolveControls(base: Exclude<Controls, string>, custom: Control
   return { ...base, ...custom, gestures: { ...base.gestures, ...custom?.gestures }, ...(reduce && { motion: 'reduced' }) };
 }
 
-/** How every view shows what is hovered and selected, as Highlight's settings choose, in `palette` where they name no color. */
+/**
+ * How every view shows what is hovered and selected, as Highlight's settings choose, in `palette` where they name no color. A
+ * selection only glows: nothing else fades.
+ */
 export const focusOf = (v: Preferences, palette: { readonly hover: string; readonly selected: string }): FocusTheme => ({
-  hover: v.hoverColor || palette.hover, selected: v.selectionColor || palette.selected, glow: v.hoverWidth, dim: v.unselectedAlpha, grow: v.hoverScale,
+  hover: v.hoverColor || palette.hover, selected: v.selectionColor || palette.selected, glow: v.hoverWidth, dim: 1, grow: v.hoverScale,
 });

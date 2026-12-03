@@ -99,7 +99,7 @@ export class Workspace {
   readonly geographic = $derived(isGeographic(this.document));
 
   open = (dialog: Shown) => { this.menu = null; this.dialogs.open(dialog); };
-  openPreferences = (page = 'appearance') => this.open({ kind: 'preferences', page });
+  openPreferences = () => this.open({ kind: 'preferences' });
   openSolver = (seed?: Study) => {
     if (seed) this.caseSession.updateStudy(seed);
     this.menu = null; this.changeView('solver');
@@ -120,7 +120,7 @@ export class Workspace {
     if (next) this.caseSession.updateStudy(next);
     const document = this.document;
     this.simulation.start(document, this.caseSession.file, this.caseSession.state, this.caseSession.study,
-      mappedOutputs(document, { ...this.#options.networkLayers(), case: this.caseSession.mappings.network }));
+      mappedOutputs(document, this.#options.networkLayers()));
     return true;
   };
 
@@ -265,9 +265,9 @@ export class Workspace {
     else void this.downloadCaseFile();
   };
   /** Downloads the opened case without changing it. */
-  downloadCaseFile = async (withViews = false) => {
+  downloadCaseFile = async () => {
     try {
-      const value = this.document.export(withViews ? this.caseSession.mappings : undefined);
+      const value = this.document.export();
       if (!await save(`${fileName(value.header.case_name)}.case.json`, serializeCase(value))) return;
       this.notice = 'Case downloaded.';
     } catch (cause) {

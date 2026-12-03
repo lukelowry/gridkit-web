@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { mappingDraft, readMark, type MappingOptions, type MarkDefinition } from '../domain/views.js';
+  import { mappingDraft, readMark, type MappingOptions, type MarkDefinition, type SavedViews } from '../domain/views.js';
   import type { MappingTransaction } from '../domain/views.js';
-  import { elementCatalog, record, type CaseDocument, type SavedViews } from '@gridkit/library';
+  import { elementCatalog, record, type CaseDocument } from '@gridkit/library';
   import { categoryExamples, fieldMinimum, numericConstraint, numericIssue } from './numeric.js';
   import { watchNotice } from '../ui/toasts.svelte.js';
   import { errorMessage } from '../ui/errors.js';
@@ -17,9 +17,9 @@
   import { themeColors } from '../ui/color.js';
   import { simulationFields } from '../simulation/sampled.js';
   import type { Measure } from '../domain/measure.js';
-  let { document, preferences, value, geographic = false, simulation = false, measure, band, scope = 'view', onchange, oninvalid = () => {} }: {
+  let { document, preferences, value, geographic = false, simulation = false, measure, band, onchange, oninvalid = () => {} }: {
     document: CaseDocument; preferences: PreferencesState; value: SavedViews;
-    geographic?: boolean; simulation?: boolean; measure?: Measure | undefined; band?: number | null | undefined; scope?: 'view' | 'browser';
+    geographic?: boolean; simulation?: boolean; measure?: Measure | undefined; band?: number | null | undefined;
     onchange: (views: SavedViews) => void; oninvalid?: (invalid: boolean) => void;
   } = $props();
   let drafts = $state<Record<string, MappingDraft>>({});
@@ -28,8 +28,8 @@
   // Sections stay as the user left them while their mappings change; Buses opens first.
   let opened = $state<Record<string, boolean>>({ buses: true });
   const sampled = $derived(simulationFields(document));
-  const parent = $derived(scope === 'view' ? preferences.networkLayers : { site: preferences.site.network });
-  const layers = $derived({ ...parent, [scope === 'view' ? 'case' : 'browser']: value.network });
+  const parent = $derived({ site: preferences.site.network });
+  const layers = $derived({ ...parent, browser: value.network });
   const source = $derived({ document, geographic, simulation, measure, band, fields: sampled });
   const settings = $derived(preferences.value);
   const theme = $derived(networkTheme(settings, undefined, preferences.theme));
@@ -70,7 +70,7 @@
     { id: 'label', label: 'Label', option: 'label', control: 'label' },
   ];
   const rowValue = (options: Record<string, unknown>, row: Row) => options[row.option];
-  const draftKey = (mark: MarkDefinition, id: string) => JSON.stringify([scope, mark.id, id]);
+  const draftKey = (mark: MarkDefinition, id: string) => JSON.stringify([mark.id, id]);
   function setDraft(key: string, draft: MappingDraft) {
     if (draft.error || draft.texts) drafts[key] = draft;
     else delete drafts[key];
@@ -139,10 +139,7 @@
     </select>
   </label>
 {/if}
-{#if !marks.length}
-  <p class="property-empty">No mappings in this view.</p>
-  {#if value.network !== undefined}<button type="button" onclick={() => { if (window.confirm('Reset all mappings in this view?')) { change(tx => tx.resetView()); } }}>Reset view mappings</button>{/if}
-{/if}
+{#if !marks.length}<p class="property-empty">No mappings.</p>{/if}
 {#each marks as mark (mark.id)}
   {@const own = ownOptions(mark)}
   {@const base = baseOptions(mark)}
@@ -158,7 +155,7 @@
     {#each controls as row (row.id)}
       {@const key = draftKey(mark, row.id)}
       {#key key}
-        <MappingRow label={row.label} control={row.control} value={rowValue(own, row)} inherited={rowValue(base, row)} unset={row.unset} fields={sampled(mark.target)} range={row.range} constraint={numericConstraint(row.option)} allowMissing={scope === 'browser'}
+        <MappingRow label={row.label} control={row.control} value={rowValue(own, row)} inherited={rowValue(base, row)} unset={row.unset} fields={sampled(mark.target)} range={row.range} constraint={numericConstraint(row.option)}
           {fit} samples={name => categoryExamples(document, mark.target, name)} draft={drafts[key]} ondraft={draft => setDraft(key, draft)} onchange={next => map(mark, row, next)} />
       {/key}
     {/each}
@@ -168,8 +165,7 @@
         <span class="property-label">{row.label}</span>
         <div class="property-control">
           {#if row.icons}
-            <IconToggles label={row.label} value={choiceValue(row, current)} onchange={value => choose(mark, row, value)}
-              options={row.icons.map(icon => ({ ...icon, disabled: row.option === 'position' && icon.value === 'geographic' && scope === 'view' && !geographic }))} />
+            <IconToggles label={row.label} value={choiceValue(row, current)} onchange={value => choose(mark, row, value)} options={row.icons} />
           {:else}
             <input type="checkbox" aria-label={row.label} checked={current === true} onchange={event => choose(mark, row, event.currentTarget.checked)} />
           {/if}

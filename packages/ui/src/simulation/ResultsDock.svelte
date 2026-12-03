@@ -9,8 +9,6 @@
   import { save } from '../ui/files.js';
   import { eventActions } from './solver-fields.js';
   import { speeds } from './playhead.svelte.js';
-  import { channelsOf, pinnedSeriesLimit } from './channels.js';
-  import { sameReference } from '../domain/entries.js';
   import { defaultBand, measureUnit, percentable } from '../domain/measure.js';
   import { colormapCss } from 'latkit';
   import { scaleTicks, type ColorScale } from '../ui/ramps.js';
@@ -21,7 +19,7 @@
   import Popover from '../ui/Popover.svelte';
 
   type Side = Preferences['resultsDock'];
-  let { shown, job, preferences, monitor, side, scale = null, collapsed = $bindable(false), ondock, onclose, onsettings, selected, hovered, onselect, onhover }: {
+  let { shown, job, preferences, monitor, side, scale = null, collapsed = $bindable(false), ondock, onclose, selected, hovered, onselect, onhover }: {
     selected: ElementRef | null; hovered: ElementRef | null;
     onselect: (ref: ElementRef | null) => void; onhover: (ref: ElementRef | null) => void;
     shown: RunSession | null; job: RunSession; preferences: PreferencesState; monitor: MonitorOptions; collapsed?: boolean;
@@ -33,7 +31,6 @@
     ondock?: ((side: Side) => void) | undefined;
     /** Closes the results, discarding them. */
     onclose: () => void;
-    onsettings?: () => void;
   } = $props();
   const labels: Record<ArtifactName, string> = { results: 'results', log: 'log' };
   /** Where the dock button moves the results from each side, drawn as the layout it makes. */
@@ -60,8 +57,6 @@
   const measuredFrom = $derived(run.reference ?? run.range[0]);
   const unit = $derived((plot?.quantity ?? run.quantity)?.unit);
   const displayUnit = $derived(run.quantity ? measureUnit(unit, run.basis) : '');
-  const selectedChannel = $derived(run.quantity && selected ? channelsOf(run.quantity, [selected])[0] : undefined);
-  const canPin = $derived(!!selectedChannel && run.pinned.length < pinnedSeriesLimit && !run.pinned.some(ref => sameReference(ref, selected)));
   const scopes = $derived([...new Set(run.quantities.map(quantity => quantity.scope))]);
   const contentId = $props.id();
   let plotAttempt = $state(0);
@@ -117,18 +112,6 @@
               </label>
             {/each}
           </fieldset>
-          <fieldset class="c-options" disabled={previous || !run.quantity}>
-            <legend>Series</legend>
-            <label class="c-action"><input type="radio" name={`${contentId}-series`} checked={run.plotMode === 'all'}
-              onchange={() => run.setPlotMode('all')} />All series ({(run.quantity?.channels.length ?? 0).toLocaleString()})</label>
-            <label class="c-action"><input type="radio" name={`${contentId}-series`} checked={run.plotMode === 'focused'}
-              onchange={() => run.setPlotMode('focused')} />Selected and pinned</label>
-            <button class="c-action" type="button" disabled={!canPin} title={`Pin up to ${pinnedSeriesLimit} elements to compare their traces.`}
-              onclick={() => { if (selected) run.pinPlot(selected); }}>Pin selected element</button>
-            {#each run.pinned as ref (ref.id)}
-              <button class="c-action" type="button" aria-label={`Unpin ${ref.label}`} onclick={() => run.unpinPlot(ref)}><Icon name="close" />{ref.label}</button>
-            {/each}
-          </fieldset>
           {#if deviating}
             <div class="c-options" role="group" aria-label="Reference">
               <span class="c-options__label">Reference at {seconds(measuredFrom)} s</span>
@@ -139,7 +122,6 @@
           <div class="c-options">
             <button class="c-action" type="button" disabled={!run.busy || run.live} onclick={() => { close(); run.follow(); }}><Icon name="play" />Follow live</button>
             <button class="c-action" type="button" disabled={!plot} onclick={() => { close(); run.fit(); }}><Icon name="fit" />Fit plot</button>
-            {#if onsettings}<button class="c-action" type="button" onclick={() => { close(); onsettings?.(); }}>Monitor settings…</button>{/if}
           </div>
           {#if scale}
             <div class="color-scale">
@@ -184,11 +166,6 @@
   <div id={contentId} class="results-content" hidden={collapsed && side === 'bottom'}>
     <!-- Controls stay visible while the plot uses the remaining height. -->
     <div class="results-body">
-      {#if plot?.groups}
-        <p class="series-count" role="status">{plot.quantity.channels.length} series in {plot.groups.length} {plot.groups.length === 1 ? 'band' : 'bands'} (minimum, mean and maximum)</p>
-      {:else if run.plotMode === 'focused' && run.quantity}
-        <p class="series-count" role="status">Showing {plot?.quantity.channels.length ?? 0} of {run.quantity.channels.length} series (selected and pinned)</p>
-      {/if}
       {#if plot}
         <!-- One view for the run: a new quantity, measure, or set of series changes what it draws, never the canvas. -->
         {#key plotAttempt}
@@ -196,9 +173,7 @@
             playhead={run.playhead} {preferences} {monitor} onretry={retryPlot} onseek={at => run.seek(at)} onviewport={viewport => run.viewport(viewport)} onaxis={next => { measured = next; }} />
         {/key}
       {:else}
-        <p class="results-empty" role="status">{run.plotMode === 'focused' && run.quantity
-          ? 'Select an element in Network or Table to plot it. Pin selections in Plot options to compare.'
-          : preparing ? 'Preparing results…' : 'No simulation results.'}</p>
+        <p class="results-empty" role="status">{preparing ? 'Preparing results…' : 'No simulation results.'}</p>
       {/if}
     </div>
     <!-- The measured plot axis owns the rail; controls never shorten or offset its domain. -->
@@ -253,7 +228,6 @@
   .results-measure > .field-unit { flex: none; margin: 0; white-space: nowrap; }
   .results-content { display: flex; flex: 1; flex-direction: column; min-height: 0; overflow: hidden; border-top: 1px solid var(--color-divider); }
   .results-body { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; }
-  .series-count { flex: none; margin: 0; padding: var(--spacing-2xs) var(--spacing-sm); color: var(--color-text-2); font: var(--type-caption); }
   .results-body :global(.plot-canvas) { flex: 1; }
   select { width: auto; min-height: var(--control-height); border-color: transparent; background-color: transparent; padding-block: var(--spacing-2xs); }
   /* What the network's colors mean, in the options, opening them above the commands. */

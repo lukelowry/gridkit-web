@@ -6,7 +6,8 @@ import { optionReads } from '../domain/expressions.js';
 import { numericConstraint, numericIssue } from './numeric.js';
 import { measureOf } from '../domain/measure.js';
 
-export interface NetworkLayers { readonly site?: unknown; readonly browser?: unknown; readonly case?: unknown }
+/** The network's mappings: the deployment's, then this browser's over them. */
+export interface NetworkLayers { readonly site?: unknown; readonly browser?: unknown }
 
 export interface ResolvedMappings extends Pick<ViewConfig, 'layout' | 'ease' | 'title' | 'controls' | 'camera'> { space?: Scene['space']; theme: Exclude<Theme, string>; marks: readonly MarkDefinition[]; diagnostics: readonly Diagnostic[] }
 
@@ -21,7 +22,7 @@ export function resolveMappings(defaults: readonly MarkDefinition[], layers: Net
   const appearance: Pick<Scene, 'layout' | 'controls' | 'ease' | 'title'> & { camera?: NonNullable<ViewConfig['camera']> } = {};
   let space: Scene['space'] | undefined;
   let theme: Exclude<Theme, string> = {};
-  for (const layer of ['site', 'browser', 'case'] as const) {
+  for (const layer of ['site', 'browser'] as const) {
     const input = layers[layer];
     if (input === undefined) continue;
     const path = `${layer}.network`, data = record(input);

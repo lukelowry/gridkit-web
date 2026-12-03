@@ -70,10 +70,10 @@
     min-width: 0; max-width: 100%; font: var(--type-compact); }
   .toast.error { --toast-color: var(--color-error); --toast-surface: var(--color-error-surface); }
   .toast__mark { display: flex; padding-block: 7px; }
-  .toast__body { flex: 1; min-width: 0; }
+  /* Actions sit beside a message they fit beside, and end its line; under a longer one, they end the line below. */
+  .toast__body { display: flex; flex: 1; flex-wrap: wrap; align-items: center; column-gap: 8px; min-width: 0; }
   .toast p { margin: 0; padding-block: 6px; overflow-wrap: anywhere; white-space: pre-wrap; }
-  /* Actions follow the message, their labels lined up with its first letter. */
-  .toast__actions { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 2px -8px; }
+  .toast__actions { display: flex; flex-wrap: wrap; gap: 4px; margin-inline-start: auto; }
   .toast__action { display: inline-flex; align-items: center; min-height: var(--control-height); padding: 4px 8px; border: 0;
     border-radius: var(--radius-md); background: transparent; color: inherit; font: var(--type-label); text-decoration: none;
     white-space: normal; overflow-wrap: anywhere; }

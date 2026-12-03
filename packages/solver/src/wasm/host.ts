@@ -59,10 +59,10 @@ class HostRun {
         break;
       case 'exit':
         this.#end(event.status === 0 ? this.#recorded()
-          : { code: 'simulation', message: `DynamicSimulation exited with code ${event.status}. Download the log for details.` });
+          : { code: 'simulation', message: `DynamicSimulation exited with code ${event.status}.` });
         break;
       case 'error':
-        this.#end({ code: event.code, message: event.message || 'DynamicSimulation stopped. Download the log for details.' });
+        this.#end({ code: event.code, message: event.message || 'DynamicSimulation stopped.' });
         break;
     }
   }

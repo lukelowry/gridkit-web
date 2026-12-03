@@ -6,7 +6,8 @@ import { modelColumns } from '../table/columns.js';
 import { tables } from '../rendering/data.js';
 import { resolveMappings } from '../mappings/resolve.js';
 import { createPreferences } from './state.svelte.js';
-import { gpuPolicy, monitorIssue, monitorOptions, rendererSchema } from './renderer.js';
+import { monitorIssue, monitorOptions, rendererSchema, resultPolicy } from './renderer.js';
+import { defaultResultPolicy } from '../simulation/result-policy.js';
 import { defaults, geographyOf } from './definitions.js';
 import fixture from '../../../library/test/small.case.json';
 
@@ -95,33 +96,23 @@ it('keeps each table\'s columns by its name, then class', () => {
 });
 
 it('restores deployment defaults on reset and merges only matching native structures across scopes', () => {
-  const site = rendererSchema.parse({ budget: { bytes: 123456 }, results: { packetBytes: 64 },
+  const site = rendererSchema.parse({ budget: { bytes: 123456 }, results: { packetBytes: 64 }, preferences: { pickRadius: 9 },
     network: { space: { earth: { daylight: 100, grid: 'lines' } }, camera: { pitch: 20 }, controls: { gestures: { wheel: 'pan' } } },
     plot: { follow: 'trail', x: { precision: 3, label: 'Time' }, valueRange: [0, 10] } });
   const browser = createPreferences('{}', site);
-  browser.set('gpuBytes', 90000);
-  expect(gpuPolicy(browser.value)).toEqual({ bytes: 90000 });
-  browser.reset('gpuBytes');
-  expect(gpuPolicy(browser.value)).toEqual({ bytes: 123456 });
-  expect(browser.value.packetBytes).toBe(64);
+  browser.set('pickRadius', 12);
+  expect(browser.value.pickRadius).toBe(12);
+  browser.reset('pickRadius');
+  expect(browser.value.pickRadius).toBe(9);
+  expect(resultPolicy(site)).toEqual({ ...defaultResultPolicy, packetBytes: 64 });
   browser.setMappings({ network: { space: { earth: { grid: 'dots' } }, camera: { zoom: 2 },
-    controls: { gestures: { slide: 'tilt' } } }, plot: { x: { label: 'Seconds' } } });
+    controls: { gestures: { slide: 'tilt' } } }, plot: { x: { label: 'Seconds' }, valueRange: null, width: 4 } });
   expect(resolveMappings([], browser.networkLayers, () => [])).toMatchObject({ camera: { pitch: 20, zoom: 2 }, space: { earth: { daylight: 100, grid: 'dots' } },
     controls: { gestures: { wheel: 'pan', slide: 'tilt' } } });
-  const effective = monitorOptions(site.plot, browser.ownMappings.plot, { valueRange: null, width: 4 });
+  const effective = monitorOptions(site.plot, browser.ownMappings.plot);
   expect(effective).toMatchObject({ follow: 'trail', x: { precision: 3, label: 'Seconds' }, valueRange: null, width: 4 });
   const invalid = { follow: 'orbit', width: 3 };
   expect(monitorOptions(site.plot, invalid)).toMatchObject({ follow: 'trail', width: 3 });
   expect(monitorIssue(invalid)).toContain('plot.follow');
   expect(rendererSchema.safeParse({ results: { packetBytes: 16 } }).success).toBe(false);
-});
-
-it('exports current case overrides independently of browser and site defaults', () => {
-  const original = { network: { theme: { background: '#123456' } }, plot: { follow: 'center' } };
-  const doc = new CaseDocument(parseCase(JSON.stringify({ ...fixture, $ui: { author: 'kept', views: original } })));
-  const edited = { ...original, plot: { follow: 'page', width: 2 } };
-  expect(doc.export(edited).$ui).toEqual({ author: 'kept', views: edited });
-  expect(Object.isFrozen(edited.plot)).toBe(false);
-  expect(doc.export().$ui).toEqual({ author: 'kept', views: original });
-  expect(new CaseDocument(parseCase(JSON.stringify(doc.export(edited)))).views).toEqual(edited);
 });

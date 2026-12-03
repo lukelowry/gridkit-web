@@ -194,7 +194,7 @@ func (r *Run) simulate(ctx context.Context, solver string) *Failure {
 	case recording != nil && !(short && exit != nil):
 		return &Failure{Code: "output", Message: recording.Error()}
 	case exit != nil:
-		return &Failure{Code: "simulation", Message: fmt.Sprintf("%s exited with code %d. Download the log for details.", solverCommand, process.ProcessState.ExitCode())}
+		return &Failure{Code: "simulation", Message: fmt.Sprintf("%s exited with code %d.", solverCommand, process.ProcessState.ExitCode())}
 	case store == nil || store.extent.Load().rows == 0:
 		return &Failure{Code: "output", Message: solverCommand + " recorded no samples."}
 	}

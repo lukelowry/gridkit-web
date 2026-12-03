@@ -15,7 +15,7 @@
   watchNotice(() => connectionError, () => ({ action: { label: 'Retry connection', run: () => onretry?.() } }));
   export function focus() { region?.focus({ preventScroll: true }); }
   export function controls() {
-    return { invalid, canRun: canRun && !!form, busy, onretry,
+    return { invalid, canRun: canRun && !!form, busy,
       availability: !canRun && !busy ? unavailableReason || 'Simulation unavailable.' : '',
       review: () => form?.focusIssue(), run: onrun, stop: onstop,
       importSettings: () => form?.importSettings(), download: () => form?.download(),

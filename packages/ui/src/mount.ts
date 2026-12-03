@@ -24,7 +24,7 @@ export interface UiOptions {
 /** The UI, in `target`, whatever runs its studies and wherever it runs. Returns what removes it. */
 export function mountUi(target: Element, { solver, library, renderer }: UiOptions): () => void {
   let disposed = false, configured = false;
-  // The App applies the GPU policy these preferences make, as they change.
+  // The App applies the deployment's GPU policy, once it is read.
   const preferences = createPreferences();
   // The deployment's settings never change while the page is open: they are taken once, and asked again only until they answer.
   const configure = () => configured || !renderer ? undefined : renderer().then(site => {
@@ -34,7 +34,7 @@ export function mountUi(target: Element, { solver, library, renderer }: UiOption
   }).catch(cause => { if (!disposed) preferences.reportSiteIssue(cause instanceof Error ? cause.message : String(cause)); });
   rendererStartup(configure());
   const connections = { solver: new Connection(solver, value => value.close()), library: new Connection(library) };
-  const app = mount(App, { target, props: { preferences, simulation: new Simulation(connections.solver, () => resultPolicy(preferences.value)), library: connections.library } });
+  const app = mount(App, { target, props: { preferences, simulation: new Simulation(connections.solver, () => resultPolicy(preferences.site)), library: connections.library } });
   // Each service's first verdict is marked, for what waits on the UI to settle: its browser tests. The results worker starts on the first run.
   void Promise.all(Object.values(connections).map(service => service.connect())).then(() => {
     if (disposed) return;

@@ -1,41 +1,26 @@
 import { z } from 'zod';
 import { record } from '@gridkit/library';
-import type { Budget } from 'latkit';
 import { mergeControls, mergeTheme } from '../domain/views.js';
 import { defaultMonitorOptions, type MonitorOptions } from '../simulation/plot.js';
-import type { ResultPolicy } from '../simulation/result-policy.js';
+import { defaultResultPolicy, type ResultPolicy } from '../simulation/result-policy.js';
 import { preferenceFields, type Preferences } from './definitions.js';
 
 import { networkSchema, monitorSchema } from '../domain/view-schemas.js';
 export { networkSchema, monitorSchema } from '../domain/view-schemas.js';
 
+/** What the deployment sets: the GPU's limits, how long the renderer may take to start, how results move, and defaults under the browser's. */
 export const rendererSchema = z.strictObject({
-  budget: z.strictObject({ bytes: z.int().positive(), uploadPerFrame: z.int().positive(), tiles: z.int().positive(), drawPerFrame: z.int().positive() }).partial(),
-  deadlineMs: preferenceFields.deadlineMs.schema.unwrap(),
-  results: z.strictObject({
-    packetBytes: preferenceFields.packetBytes.schema.unwrap(), pendingBytes: preferenceFields.pendingBytes.schema.unwrap(),
-  }).partial(),
+  budget: z.strictObject({ bytes: z.int().positive().exactOptional(), uploadPerFrame: z.int().positive().exactOptional(),
+    tiles: z.int().positive().exactOptional(), drawPerFrame: z.int().positive().exactOptional() }),
+  deadlineMs: z.int().min(1).max(2147483647),
+  results: z.strictObject({ packetBytes: z.int().min(32).max(8 << 20).exactOptional(), pendingBytes: z.int().min(1).exactOptional() }),
   preferences: z.strictObject(Object.fromEntries(Object.entries(preferenceFields).map(([key, field]) => [key, field.schema.unwrap()]))).partial(),
   network: networkSchema, plot: monitorSchema,
 }).partial();
 export type RendererSettings = z.infer<typeof rendererSchema>;
 
-export function sitePreferences(site: RendererSettings): Partial<Preferences> {
-  const budget = site.budget ?? {};
-  return { ...site.preferences, ...site.results,
-    ...(site.deadlineMs !== undefined && { deadlineMs: site.deadlineMs }),
-    ...(budget.bytes !== undefined && { gpuBytes: budget.bytes }),
-    ...(budget.tiles !== undefined && { tileBytes: budget.tiles }),
-    ...(budget.uploadPerFrame !== undefined && { uploadPerFrame: budget.uploadPerFrame }),
-    ...(budget.drawPerFrame !== undefined && { drawPerFrame: budget.drawPerFrame }),
-  } as Partial<Preferences>;
-}
-
-export function gpuPolicy(v: Preferences): Budget {
-  return { ...v.gpuBytes && { bytes: v.gpuBytes }, ...v.tileBytes && { tiles: v.tileBytes },
-    ...v.uploadPerFrame && { uploadPerFrame: v.uploadPerFrame }, ...v.drawPerFrame && { drawPerFrame: v.drawPerFrame } };
-}
-export function resultPolicy({ packetBytes, pendingBytes }: Preferences): ResultPolicy { return { packetBytes, pendingBytes }; }
+export const sitePreferences = (site: RendererSettings) => (site.preferences ?? {}) as Partial<Preferences>;
+export function resultPolicy(site: RendererSettings): ResultPolicy { return { ...defaultResultPolicy, ...site.results }; }
 
 export function monitorIssue(layer: unknown): string {
   if (layer === undefined) return '';

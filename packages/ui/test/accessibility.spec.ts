@@ -49,9 +49,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
     if (await settings.getByRole('combobox', { name: 'Settings section', exact: true }).isVisible()) await settings.getByRole('combobox', { name: 'Settings section', exact: true }).selectOption({ label: 'Network mappings' });
     else await settings.getByRole('button', { name: 'Network mappings', exact: true }).click();
-    await accessible(page, 'View mappings');
-    await settings.getByRole('radio', { name: 'Browser defaults', exact: true }).check();
-    await accessible(page, 'Browser mappings');
+    await accessible(page, 'Network mappings');
     await settings.getByRole('button', { name: 'Color mapping', exact: true }).click();
     const mapping = page.getByRole('dialog', { name: 'Color mapping', exact: true });
     await mapping.getByRole('button', { name: /^Nominal voltage/ }).click();

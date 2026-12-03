@@ -181,7 +181,7 @@ it('stops holding a read for more rows as soon as its reader leaves', async () =
 
 it('fails a run that exits badly, records nothing or what cannot be trusted, as the solver service says it', async () => {
   for (const [events, error] of [
-    [[{ kind: 'columns', columns: ['v'] }, { kind: 'exit', status: 1 }], { code: 'simulation', message: 'DynamicSimulation exited with code 1. Download the log for details.' }],
+    [[{ kind: 'columns', columns: ['v'] }, { kind: 'exit', status: 1 }], { code: 'simulation', message: 'DynamicSimulation exited with code 1.' }],
     [[{ kind: 'columns', columns: ['v'] }, { kind: 'exit', status: 0 }], { code: 'output', message: 'DynamicSimulation recorded no samples.' }],
     [[{ kind: 'columns', columns: ['v'] }, { kind: 'rows', rows: Float64Array.of(1, 0, 0, 0) }], { code: 'output', message: 'The recording\'s times are not ordered.' }],
     [[{ kind: 'error', code: 'output', message: 'The recording has no time column.' }], { code: 'output', message: 'The recording has no time column.' }],

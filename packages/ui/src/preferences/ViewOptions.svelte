@@ -5,8 +5,9 @@
   import { monitorSchema, networkSchema } from './renderer.js';
   import type { MonitorOptions } from '../simulation/plot.js';
 
-  let { kind, own, monitor, inherited, onchange, oninvalid }: {
-    kind: 'network' | 'plot'; own: unknown; monitor: MonitorOptions; inherited: MonitorOptions;
+  /** `own` is what this browser sets over the site's defaults; `monitor`, the options the monitor draws with. */
+  let { kind, own, monitor, onchange, oninvalid }: {
+    kind: 'network' | 'plot'; own: unknown; monitor: MonitorOptions;
     onchange: (value: unknown) => void; oninvalid: (invalid: boolean) => void;
   } = $props();
   let invalid = $state('');
@@ -30,10 +31,12 @@
   function update(value: unknown, editingJson = false) {
     const parsed = (kind === 'plot' ? monitorSchema : networkSchema).safeParse(value);
     invalid = parsed.success ? '' : parsed.error.issues.map(i => i.path.join('.') + ' ' + i.message).join('. ');
-    if (parsed.success) { if (!editingJson) draft = undefined; onchange(parsed.data); }
+    if (!parsed.success) return;
+    if (!editingJson) draft = undefined;
+    onchange(Object.keys(parsed.data).length ? parsed.data : undefined);
   }
   function edit(key: string, value: unknown) { update({ ...configuration, [key]: value }); }
-  function inherit(key: string) {
+  function clear(key: string) {
     const next = { ...configuration }; delete next[key]; update(next);
   }
   $effect(() => { const blocked = !!invalid; untrack(() => oninvalid(blocked)); });
@@ -42,9 +45,7 @@
 {#if kind === 'plot'}
   {#each choices as choice (choice.key)}
     <label class="property-row">{choice.label}
-      <select aria-label={choice.label} value={Object.hasOwn(configuration, choice.key) ? monitor[choice.key] ?? '' : 'inherit'}
-        onchange={({ currentTarget }) => currentTarget.value === 'inherit' ? inherit(choice.key) : edit(choice.key, currentTarget.value || null)}>
-        <option value="inherit">Inherit ({inherited[choice.key] ?? 'fixed'})</option>
+      <select aria-label={choice.label} value={monitor[choice.key] ?? ''} onchange={({ currentTarget }) => edit(choice.key, currentTarget.value || null)}>
         {#each choice.values as name (name)}<option value={name}>{name || 'fixed'}</option>{/each}
       </select>
     </label>
@@ -52,22 +53,21 @@
   {#each numeric as entry (entry.key)}
     <label class="property-row">{entry.label}
       <input type="number" aria-label={entry.label} step="any" min={'min' in entry ? entry.min : undefined} max={'max' in entry ? entry.max : undefined}
-        placeholder={String(inherited[entry.key])} value={Object.hasOwn(configuration, entry.key) ? monitor[entry.key] : ''}
-        onchange={({ currentTarget }) => currentTarget.value === '' ? inherit(entry.key) : edit(entry.key, currentTarget.valueAsNumber)} />
+        placeholder={String(monitor[entry.key])} value={monitor[entry.key]}
+        onchange={({ currentTarget }) => currentTarget.value === '' ? clear(entry.key) : edit(entry.key, currentTarget.valueAsNumber)} />
     </label>
   {/each}
   <label class="property-row">Trace palette
-    <select aria-label="Trace palette" value={!Object.hasOwn(configuration, 'palette') ? 'inherit' : typeof monitor.palette === 'string' ? monitor.palette : 'custom'}
-      onchange={({ currentTarget }) => currentTarget.value === 'inherit' ? inherit('palette') : edit('palette', currentTarget.value)}>
-      <option value="inherit">Inherit</option>
+    <select aria-label="Trace palette" value={typeof monitor.palette === 'object' ? 'custom' : monitor.palette ?? ''}
+      onchange={({ currentTarget }) => currentTarget.value ? edit('palette', currentTarget.value) : clear('palette')}>
+      <option value="">Default</option>
       {#if typeof monitor.palette === 'object'}<option value="custom" disabled>Custom palette</option>{/if}
       {#each palettes as p (p.name)}<option value={p.name}>{p.label}</option>{/each}
     </select>
   </label>
   <label class="property-row">Draw ahead of playhead
-    <select value={configuration.ahead === undefined ? 'inherit' : String(monitor.ahead)}
-      onchange={({ currentTarget }) => currentTarget.value === 'inherit' ? inherit('ahead') : edit('ahead', currentTarget.value === 'true')}>
-      <option value="inherit">Inherit</option><option value="true">On</option><option value="false">Off</option>
+    <select value={String(monitor.ahead)} onchange={({ currentTarget }) => edit('ahead', currentTarget.value === 'true')}>
+      <option value="true">On</option><option value="false">Off</option>
     </select>
   </label>
 {/if}
@@ -84,9 +84,6 @@
   </label>
 </details>
 {#if invalid}<p role="alert">{invalid}</p>{/if}
-<button type="button" disabled={!Object.keys(configuration).length && !invalid} onclick={() => { draft = undefined; invalid = ''; onchange(undefined); }}>
-  Reset {kind === 'plot' ? 'monitor' : 'network'} overrides
-</button>
 
 <style>
   .advanced { margin-block: var(--spacing-md); }

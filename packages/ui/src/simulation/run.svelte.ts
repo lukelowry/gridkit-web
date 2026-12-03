@@ -1,11 +1,10 @@
 import { isTerminal, type Artifact, type Run, type Solver, type TimeRange } from '@gridkit/solver';
-import type { CaseDocument, ElementRef, ElementTarget } from '@gridkit/library';
+import type { CaseDocument, ElementTarget } from '@gridkit/library';
 import { Data, load, type Source } from 'latkit';
 import { percentable, type Basis, type Measure } from '../domain/measure.js';
 import { errorMessage } from '../ui/errors.js';
 import { renderSignal } from '../ui/latkit.js';
-import { channelsOf, pinnedSeriesLimit, quantitiesOf, type Quantity } from './channels.js';
-import { sameReference } from '../domain/entries.js';
+import { quantitiesOf, type Quantity } from './channels.js';
 import { BranchState, branchStateDataset } from './branches.js';
 import { compile, solverFile, studyDownload, switchable, type Channel, type SimulationEvent, type StateFile, type Study, type WantedOutput } from '@gridkit/library/gridkit';
 import type { RecordedOutput, SampledField } from './sampled.js';
@@ -20,7 +19,7 @@ import { ValuesAt, type RunValues } from './values.svelte.js';
 
 /** What one run's viewer carries into the next, so runs compare as they replace each other. */
 export interface RunPreferences { readonly basis: Basis; readonly band: number | null; readonly speed: number }
-interface PlotSelection { readonly quantity?: string | undefined; readonly bus?: string | undefined; readonly mode: 'all' | 'focused'; readonly pinned: RunSession['pinned'] }
+interface PlotSelection { readonly quantity?: string | undefined; readonly bus?: string | undefined }
 
 /**
  * One submitted run and everything shown of it: created as it starts and thrown away whole, so a late callback can only reach
@@ -51,11 +50,6 @@ export class RunSession {
   live = $state(true);
   /** The quantity the plot shows; a bus quantity is the one the network reads too. */
   quantity = $state.raw<Quantity>();
-  /** Whether the plot draws every series of its quantity, or only the selected and pinned elements'. */
-  plotMode = $state<'all' | 'focused'>('all');
-  /** Elements kept in the focused plot, each with the color it keeps while pinned. */
-  pinned = $state.raw<readonly (ElementRef & { readonly label: string; readonly slot: number })[]>([]);
-  #selected: ElementRef | null = null;
   /** What the plot and the network show of it. */
   basis = $state<Basis>('value');
   /** The time deviations are measured from, or the first sample without one. */
@@ -82,7 +76,7 @@ export class RunSession {
   #frozen = false;
 
   get selection(): PlotSelection {
-    return { quantity: this.quantity?.key, bus: this.#busQuantity?.key, mode: this.plotMode, pinned: this.pinned };
+    return { quantity: this.quantity?.key, bus: this.#busQuantity?.key };
   }
   /** Whether the time shown is moving with a run still recording. */
   get following() { return this.live && this.busy; }
@@ -124,7 +118,6 @@ export class RunSession {
     this.basis = carried.basis; this.band = carried.band;
     this.playhead = new Playhead(time => { this.#branches?.seek(time); this.#values?.moved(); });
     this.playhead.speed = carried.speed;
-    if (selection) { this.plotMode = selection.mode; this.pinned = selection.pinned; }
     this.#observer.start(async signal => {
       const [{ channels, file }, values, named] = await Promise.all([compiled, state?.values() ?? null,
         state && state.name().then(name => ({ name, open: state.open }))]);
@@ -257,32 +250,6 @@ export class RunSession {
     this.#advance();
   }
 
-  focusPlot(selected: ElementRef | null) {
-    if (sameReference(selected, this.#selected)) return;
-    this.#selected = selected;
-    if (this.plotMode === 'focused') this.#showPlot();
-  }
-  setPlotMode(mode: 'all' | 'focused') {
-    if (mode === this.plotMode) return;
-    this.plotMode = mode; this.#showPlot();
-  }
-  pinPlot(selected: ElementRef) {
-    const channel = this.quantity && channelsOf(this.quantity, [selected])[0];
-    if (!channel || this.pinned.length >= pinnedSeriesLimit || this.pinned.some(ref => sameReference(ref, selected))) return;
-    this.pinned = [...this.pinned, { ...selected, label: `${channel.class ?? 'Bus'} ${channel.label}`, slot: this.#freeSlot() }];
-    this.plotMode = 'focused'; this.#showPlot();
-  }
-  unpinPlot(selected: ElementRef) {
-    this.pinned = this.pinned.filter(ref => !sameReference(ref, selected));
-    if (this.plotMode === 'focused') this.#showPlot();
-  }
-  /** The first color no pinned element holds. */
-  #freeSlot() {
-    const taken = new Set(this.pinned.map(pin => pin.slot));
-    let slot = 0;
-    while (taken.has(slot)) slot++;
-    return slot;
-  }
   configureMonitor(monitor: MonitorOptions) {
     const previous = this.#monitor;
     this.#monitor = monitor;
@@ -311,15 +278,7 @@ export class RunSession {
   #showPlot() {
     const quantity = this.quantity;
     if (!quantity) return;
-    if (this.plotMode === 'all') {
-      this.#plotFeed?.show(quantity, this.basis, this.reference, undefined, this.#monitor.fill === 'band' ? this.#grouped(quantity) : undefined);
-      return;
-    }
-    const channels = channelsOf(quantity, [...this.pinned, ...this.#selected ? [this.#selected] : []]);
-    if (!channels.length) { this.#plotFeed?.clear(); return; }
-    // A pinned element keeps its color while pinned, whatever is pinned or unpinned around it; the selection takes the first free.
-    const free = this.#freeSlot(), series = channels.map(channel => this.pinned.find(pin => sameReference(pin, channel.element))?.slot ?? free);
-    this.#plotFeed?.show({ ...quantity, channels }, this.basis, this.reference, series);
+    this.#plotFeed?.show(quantity, this.basis, this.reference, this.#monitor.fill === 'band' ? this.#grouped(quantity) : undefined);
   }
 
   /** Plots `key`'s quantity; a bus quantity also becomes what the network shows. */

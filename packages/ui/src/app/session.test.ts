@@ -133,32 +133,6 @@ it('opens with the study a solver file holds, and counts only changes from it', 
   expect(study.events[0]!.time).toBe(1);
 });
 
-it('keeps view mappings separate from case data, downloads and run identity', async () => {
-  const original = { network: { marks: [{ id: 'buses', target: { collection: 'buses' }, kind: 'vertices', options: { radius: 4 } }] } };
-  const session = new CaseSession({ stopRun: async () => {}, confirmClose: () => true });
-  await session.open(new File([JSON.stringify({ ...fixture, $ui: { views: original } })], 'mapped.case.json'));
-  const before = session.document.export(), document = session.document;
-  expect(session.mappings).toEqual(original);
-  const changed = structuredClone(original);
-  changed.network.marks[0]!.options.radius = 9;
-  session.updateMappings(changed);
-  changed.network.marks[0]!.options.radius = 20;
-  expect(session.mappings).toMatchObject({ network: { marks: [{ options: { radius: 9 } }] } });
-  expect(session.document.views).toEqual(original);
-  expect(session.document.export()).toEqual(before);
-  expect(session.document).toBe(document);
-  expect(session.settingsChanged).toBe(true);
-  session.updateMappings(original);
-  expect(session.settingsChanged).toBe(false);
-  await session.open(file());
-  expect(session.document).not.toBe(document);
-  expect(document.export()).toEqual(before);
-  expect(session.mappings).toEqual({});
-  session.updateMappings(original);
-  await session.close();
-  expect(session.mappings).toEqual({});
-});
-
 it('declining close preserves the case and run, accepting stops it once', async () => {
   const confirmClose = vi.fn(() => true), stopRun = vi.fn(async () => {});
   const session = new CaseSession({ confirmClose, stopRun });

@@ -14,8 +14,7 @@
   </button>
   <span class="sr-only" id={description} role="status">{state.invalid ? 'Check settings in Solver options.' : state.availability}</span>
   <Menu label="Solver options" align="end" groups={[
-    [{ label: 'Check settings', icon: 'warning', disabled: !state.invalid, run: state.review },
-      { label: 'Retry connection', icon: 'undo', disabled: !state.onretry, run: () => state.onretry?.() }],
+    [{ label: 'Check settings', icon: 'warning', disabled: !state.invalid, run: state.review }],
     [{ label: 'Import solver settings', icon: 'open', run: state.importSettings },
       { label: 'Download solver settings', icon: 'download', disabled: state.invalid, run: state.download }],
     [{ label: 'Reset solver settings', icon: 'undo', run: state.reset }],

@@ -1,5 +1,5 @@
 import { field, when, type Camera, type Expr, type ExprInput, type LatkitError, type Mark, type Reach, type Scene } from 'latkit';
-import { record, type CaseDocument, type SavedViews } from '@gridkit/library';
+import { record, type CaseDocument } from '@gridkit/library';
 import { earthSpace, fittedSizes, resolveNetwork, networkTheme, oceanOf, type Palette } from '../mappings/defaults.js';
 import { representation, type Diagnostic, type MarkDefinition } from '../domain/views.js';
 import type { PreferencesState } from '../preferences/state.svelte.js';
@@ -31,7 +31,7 @@ const markOf = (kind: 'vertices' | 'edges', table: string, options: Record<strin
   ? { vertices: [dataset, table], ...options } : { edges: [dataset, table], ...options };
 
 interface NetworkOptions {
-  document: CaseDocument; preferences: PreferencesState; palette?: Palette; mappings: SavedViews; geographic: boolean;
+  document: CaseDocument; preferences: PreferencesState; palette?: Palette; geographic: boolean;
   globe?: boolean | undefined; simulation?: boolean; measure?: Measure | undefined; band?: number | null | undefined;
   /** The outputs a run has installed, which marks read of their tables. */
   recorded?: readonly RecordedOutput[];
@@ -40,12 +40,12 @@ interface NetworkOptions {
 }
 
 /** Resolve the marks independently of which recordings are ready to draw them. */
-export function networkPlan({ document, preferences, palette, mappings, geographic, simulation = false, measure, band }: NetworkOptions) {
+export function networkPlan({ document, preferences, palette, geographic, simulation = false, measure, band }: NetworkOptions) {
   const v = preferences.value, high = preferences.contrast === 'high';
   const theme = networkTheme(v, palette, preferences.theme);
   if (high) { theme.vertex = { ...theme.vertex, radius: 7 }; theme.edge = { ...theme.edge, width: 2.5 }; }
   return resolveNetwork({ source: { document, geographic, simulation, measure, band, fields: simulationFields(document) },
-    preferences: v, theme, layers: { ...preferences.networkLayers, case: mappings.network } });
+    preferences: v, theme, layers: preferences.networkLayers });
 }
 
 export function networkScene(options: NetworkOptions, resolved = networkPlan(options)): NetworkScene {

@@ -1,11 +1,9 @@
-import { defaultResultPolicy } from '../simulation/result-policy.js';
 import { columnWidth } from '../ui/table.js';
 import * as z from 'zod';
 
 export const categories = [
   { id: 'appearance', label: 'Appearance', icon: 'theme' },
   { id: 'network', label: 'Network', icon: 'network' },
-  { id: 'performance', label: 'Performance', icon: 'info' },
   { id: 'interaction', label: 'Interaction', icon: 'info' },
   { id: 'table', label: 'Tables', icon: 'columns' },
   { id: 'export', label: 'Export', icon: 'export' },
@@ -65,14 +63,6 @@ export const pictureSizes = {
 const sized = Object.keys(pictureSizes) as (keyof typeof pictureSizes)[];
 
 export const preferenceFields = {
-  gpuBytes: num('performance', 'GPU', 'Data memory (0 = automatic)', 0, 0, Number.MAX_SAFE_INTEGER, 1, 'B'),
-  uploadPerFrame: num('performance', 'GPU', 'Upload per frame (0 = automatic)', 0, 0, Number.MAX_SAFE_INTEGER, 1, 'B'),
-  tileBytes: num('performance', 'GPU', 'Tile cache (0 = automatic)', 0, 0, Number.MAX_SAFE_INTEGER, 1, 'B'),
-  drawPerFrame: num('performance', 'GPU', 'Trace segments per frame (0 = automatic)', 0, 0, Number.MAX_SAFE_INTEGER),
-  deadlineMs: num('performance', 'Runtime', 'Initialization deadline', 30000, 1, 2147483647, 1, 'ms'),
-  packetBytes: num('performance', 'Results', 'Transfer packet', defaultResultPolicy.packetBytes, 32, 8 << 20, 1, 'B'),
-  // Each recording, the network's of each output and the plot's, keeps this much of what it has not yet written to disk.
-  pendingBytes: num('performance', 'Results', 'Unwritten frames per recording', defaultResultPolicy.pendingBytes, 1, Number.MAX_SAFE_INTEGER, 1, 'B'),
   theme: choice('appearance', '', 'Theme', ['system', 'light', 'dark'], 'system'),
   contrast: choice('appearance', '', 'Contrast', ['system', 'high'], 'system'),
   motion: choice('appearance', '', 'Motion', ['system', 'reduce'], 'system'),
@@ -124,8 +114,6 @@ export const preferenceFields = {
   hoverColor: color('interaction', 'Highlight', 'Hover color'),
   selectionColor: color('interaction', 'Highlight', 'Selection color'),
   hoverWidth: num('interaction', 'Highlight', 'Glow width', 3, 0, 16, .5, 'px'),
-  // A selection glows; what is not selected keeps its opacity unless this asks for less.
-  unselectedAlpha: num('interaction', 'Highlight', 'Other elements opacity', 1, 0, 1, .05),
   tableDensity: choice('table', '', 'Row density', ['compact', 'comfortable'], 'compact'),
   exportFormat: choice('export', 'Image', 'Format', ['png', 'jpeg', 'webp'], 'png', { png: 'PNG', jpeg: 'JPEG', webp: 'WebP' }),
   exportQuality: only(num('export', 'Image', 'JPEG quality', 90, 1, 100), 'exportFormat', ['jpeg']),

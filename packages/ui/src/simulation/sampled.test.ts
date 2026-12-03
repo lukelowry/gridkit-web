@@ -41,7 +41,7 @@ it('asks a run to record each output the mappings read, once, of the elements th
   const flow = { scale: [-60, 60], value: '$simulation.p1', domain: [-2, 2] };
   const branches = { id: 'branches', target: { collection: 'devices', class: 'Branch' }, kind: 'edges', options: { flow, width: { scale: [1, 4], value: '$simulation.p1~change' } } };
   const buses = { id: 'buses', target: { collection: 'buses' }, kind: 'vertices', options: { color: { colormap: 'rdbu', value: '$simulation.Vr' }, radius: '$params.kv' } };
-  expect(mappedOutputs(document, { browser: { marks: [buses] }, case: { marks: [branches, buses] } })).toEqual([
+  expect(mappedOutputs(document, { site: { marks: [buses] }, browser: { marks: [branches, buses] } })).toEqual([
     { collection: 'devices', class: 'Branch', output: 'p1' }, { collection: 'buses', output: 'Vr' }]);
   // Without mappings of what a run records, a run records only what it always does.
   expect(mappedOutputs(document, {})).toEqual([]);

@@ -57,7 +57,6 @@ afterEach(async () => {
 const carried = { basis: 'value', band: null, speed: 1 } as const;
 const referenceOf = (run: { sources: readonly Source[] }) => run.sources.find(source => source.name === referenceDataset) as Data;
 /** The series colors of the plot recorded last. */
-const colors = () => [...vi.mocked(record).mock.calls.filter(([name]) => name === plotDataset).at(-1)![3].series as Float32Array];
 
 it('reports compilation failures before starting the solver or renderer', async () => {
   vi.spyOn(gridkit, 'compile').mockImplementationOnce(() => { throw new Error('Case cannot be compiled'); });
@@ -504,8 +503,8 @@ it('draws the recordings as written, freezes the reference and seeks an export-s
   } finally { capture.close(); }
 });
 
-it('shares a grouped overview, keeps pinned channels individual and applies native follow only on a camera change', async () => {
-  const { simulation } = await setup(ieee39), run = simulation.run!, first = run.quantity!.channels[0]!;
+it('shares a grouped overview and applies native follow only on a camera change', async () => {
+  const { simulation } = await setup(ieee39), run = simulation.run!;
   run.configureMonitor({ ...defaultMonitorOptions, fill: 'band', groupBy: 'class', follow: 'trail', windowSeconds: 5, valueRange: [0, 2] });
   await vi.waitFor(() => expect(run.plot!.groups).toEqual([{ id: JSON.stringify(['class', 'Bus']), label: 'Bus', columns: run.quantity!.channels.map(c => c.column) }]));
   const overview = run.plot!;
@@ -513,13 +512,9 @@ it('shares a grouped overview, keeps pinned channels individual and applies nati
   expect(overview.camera.x[1] - overview.camera.x[0]).toBe(5);
   run.configureMonitor({ ...defaultMonitorOptions, fill: 'band', groupBy: 'class', follow: 'trail', windowSeconds: 5, valueRange: [0, 2], width: 4 });
   expect(run.plot).toBe(overview);
-  run.pinPlot(first.element);
-  await vi.waitFor(() => expect(run.plot!.quantity.channels).toEqual([first]));
-  expect(run.plot!.groups).toBeUndefined();
-  run.setPlotMode('all');
-  await vi.waitFor(() => expect(run.plot!.groups).toEqual(overview.groups));
-  expect(run.plot!.source).not.toBe(overview.source);
   run.configureMonitor({ ...defaultMonitorOptions, timeRange: [1, 4] });
+  await vi.waitFor(() => expect(run.plot!.groups).toBeUndefined());
+  expect(run.plot!.source).not.toBe(overview.source);
   run.viewport({ x: [2, 3], y: null });
   expect(run.plotOpening.x).toEqual([2, 3]);
   run.fit();
@@ -527,42 +522,25 @@ it('shares a grouped overview, keeps pinned channels individual and applies nati
 });
 
 it('records the series shown anew when asked for again after their recording failed', async () => {
-  const { simulation } = await setup(ieee39), run = simulation.run!, first = run.quantity!.channels[0]!;
+  const { simulation } = await setup(ieee39), run = simulation.run!;
   await vi.waitFor(() => expect(run.outputs).toEqual([{ table: 'Bus', output: 'Vm' }]));
   vi.mocked(record).mockImplementationOnce(() => ({ ready: Promise.reject(new Error('Disk full.')), through: null, close() {} }));
-  run.pinPlot(first.element);
+  run.measure('change');
   await vi.waitFor(() => expect(run.error).toBe('Disk full.'));
-  expect(run.plot!.quantity.channels).toHaveLength(run.quantity!.channels.length);
-  // Selecting the pinned element asks for the same series.
-  run.focusPlot(first.element);
-  await vi.waitFor(() => expect(run.plot!.quantity.channels).toEqual([first]));
+  expect(run.plot!.basis).toBe('value');
+  // A new grouping shows the same ungrouped series again.
+  run.configureMonitor({ ...defaultMonitorOptions, groupBy: 'class' });
+  await vi.waitFor(() => expect(run.plot!.basis).toBe('change'));
 });
 
-it('plots every series of a large quantity, narrows to selected and pinned elements when asked, and keeps network playback independent', async () => {
+it('plots every series of a large quantity and keeps network playback independent', async () => {
   const value = { ...ieee39, buses: [...ieee39.buses, ...Array.from({ length: 513 - ieee39.buses.length }, (_, i) => ({ ...ieee39.buses[0]!, number: 10_000 + i }))] };
   const { simulation } = await setup(value), run = simulation.run!;
-  const [first, second] = run.quantity!.channels;
-  expect(run.plotMode).toBe('all');
+  const first = run.quantity!.channels[0]!;
   expect(run.plot!.quantity.channels).toHaveLength(513);
-  run.setPlotMode('focused');
-  expect(run.plot).toBeUndefined();
-  run.focusPlot(first!.element);
-  await vi.waitFor(() => expect(run.plot?.quantity.channels).toEqual([first]));
-  run.pinPlot(first!.element);
-  run.focusPlot(second!.element);
-  await vi.waitFor(() => expect(run.plot?.quantity.channels).toEqual([first, second]));
-  expect(colors()).toEqual([0, 1]);
-  // A pinned element keeps its color as others are unpinned.
-  run.pinPlot(second!.element);
-  run.unpinPlot(first!.element);
-  await vi.waitFor(() => expect(run.plot?.quantity.channels).toEqual([second]));
-  expect(colors()).toEqual([1]);
-  run.unpinPlot(second!.element);
-  run.focusPlot(null);
-  expect(run.plot).toBeUndefined();
-  run.setPlotMode('all');
-  await vi.waitFor(() => expect(run.plot?.quantity.channels).toHaveLength(513));
-  await vi.waitFor(() => expect(referenceOf(run).get('Bus', first!.element.id, referenceField('Vm'))).toBe(1));
+  expect([...vi.mocked(record).mock.calls.filter(([name]) => name === plotDataset).at(-1)![3].series as Float32Array])
+    .toEqual(Array.from({ length: 513 }, (_, index) => index));
+  await vi.waitFor(() => expect(referenceOf(run).get('Bus', first.element.id, referenceField('Vm'))).toBe(1));
   run.seek(0.5);
   expect(run.playhead.time).toBe(0.5);
 });

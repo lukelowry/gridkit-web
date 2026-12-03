@@ -14,7 +14,6 @@ export interface PlotFeedOptions extends RecordingOptions {
 /** What the plot was last asked to show. */
 interface Shown {
   readonly columns: readonly string[];
-  readonly series: readonly number[] | undefined;
   readonly groups: readonly PlotGroup[] | undefined;
   readonly basis: Basis;
   readonly reference: number | null;
@@ -63,22 +62,20 @@ export class PlotFeed {
   }
 
   /**
-   * Plots `quantity` as `basis` from `reference`, each series in the color `series` gives it, or by its place; or each of
-   * `groups` as the least, mean and greatest of its series. Its values fit anew, and the times shown stay.
+   * Plots `quantity` as `basis` from `reference`, each series in the color of its place; or each of `groups` as the least, mean
+   * and greatest of its series. Its values fit anew, and the times shown stay.
    */
-  show(quantity: Quantity, basis: Basis, selectedReference: number | null, series?: readonly number[], groups?: readonly PlotGroup[]) {
+  show(quantity: Quantity, basis: Basis, selectedReference: number | null, groups?: readonly PlotGroup[]) {
     const reference = basis === 'value' ? null : selectedReference;
     const columns = quantity.channels.map(channel => channel.column), shown = this.#shown;
-    if (shown && shown.basis === basis && shown.reference === reference && shown.groups === groups && same(shown.series, series) && same(shown.columns, columns)) return;
-    this.#shown = { columns, series, groups, basis, reference };
+    if (shown && shown.basis === basis && shown.reference === reference && shown.groups === groups && same(shown.columns, columns)) return;
+    this.#shown = { columns, groups, basis, reference };
     this.ready = false;
     this.#opening?.close();
-    const [plan, ids, order]: [Plan, RowIds, readonly number[]] = groups
-      ? [{ kind: 'band', table: 'Group', groups: groups.map(group => group.columns), basis, reference },
-        groups.map(group => group.id), groups.map((_, index) => index)]
-      : [{ kind: 'value', table: 'Trace', field: 'value', columns, basis, reference },
-        columns, series ?? columns.map((_, index) => index)];
-    const recording = this.#opening = record(plotDataset, plan, ids, { series: Float32Array.from(order) }, this.options);
+    const [plan, ids]: [Plan, RowIds] = groups
+      ? [{ kind: 'band', table: 'Group', groups: groups.map(group => group.columns), basis, reference }, groups.map(group => group.id)]
+      : [{ kind: 'value', table: 'Trace', field: 'value', columns, basis, reference }, columns];
+    const recording = this.#opening = record(plotDataset, plan, ids, { series: Float32Array.from(ids, (_, index) => index) }, this.options);
     void recording.ready.then(source => {
       if (recording !== this.#opening) return;
       this.#opening = undefined;

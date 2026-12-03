@@ -4,14 +4,6 @@ import { portCollection } from './catalog.js';
 import { portsOf, readPorts, writePorts } from './connections.js';
 import { FieldIndex, record, type ElementTarget } from './fields.js';
 
-/** The case's saved views, as the UI wrote them: its network mappings and monitor settings. */
-export interface SavedViews { readonly network?: unknown; readonly plot?: unknown }
-/** Keeps the supported view namespace without discarding opaque options inside it. */
-export function readSavedViews(input: unknown): SavedViews {
-  const saved = record(input);
-  return saved ? Object.fromEntries(['network', 'plot'].filter(key => Object.hasOwn(saved, key)).map(key => [key, saved[key]])) : {};
-}
-
 export type Connection = ElementRef | number;
 export interface ConnectedDevice {
   readonly class: string;
@@ -57,14 +49,12 @@ export class CaseDocument {
   readonly #extra: Readonly<Record<string, unknown>>;
   readonly #hasSignals: boolean;
   readonly #fields: FieldIndex;
-  readonly #views: SavedViews;
 
   constructor(input: Case) {
     // A Case comes from parseCase/createCase or an immutable export. Share its validated data without exposing mutation operations.
     const source = freezeJson(input);
     const { header, params, buses, devices, signals, ...extra } = source;
     this.#extra = extra;
-    this.#views = freeze(readSavedViews(record(extra.$ui)?.views));
     this.#hasSignals = signals !== undefined;
     this.#info = freeze({ header: source.header, params: source.params });
     const savedPorts = new Map<string, Readonly<Record<string, ElementRef>>>();
@@ -116,7 +106,6 @@ export class CaseDocument {
     this.#fields = new FieldIndex(this.#elements.values());
   }
 
-  get views(): SavedViews { return this.#views; }
   get targets(): readonly ElementTarget[] { return this.#fields.targets(); }
   fields(target: ElementTarget) { return this.#fields.fields(target); }
   get info(): CaseInfo { return this.#info; }
@@ -159,8 +148,7 @@ export class CaseDocument {
     if (typeof value !== 'number') throw new Error('Connections must target a bus or signal.');
     return value;
   }
-  export(overrides?: SavedViews): Case {
-    const views = overrides === undefined ? this.#views : structuredClone(readSavedViews(overrides));
+  export(): Case {
     const rows = <C extends Collection>(collection: C) => this.rows(collection).map(row => {
       const ports = portsOf(row);
       const references = Object.fromEntries(Object.entries(ports).filter(([, value]) => typeof value !== 'number'));
@@ -183,8 +171,6 @@ export class CaseDocument {
       return value;
     });
     const value: CaseValue = { ...this.#extra, ...this.#info, buses: rows('buses'), devices: rows('devices'),
-      ...(Object.keys(views).length || record(record(this.#extra.$ui)?.views)
-        ? { $ui: { ...record(this.#extra.$ui), views } } : {}),
       ...(this.#hasSignals || this.rows('signals').length ? { signals: rows('signals') } : {}),
     };
     // Rows and metadata were validated on import; exporting only restores their native representation.

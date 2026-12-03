@@ -1,6 +1,5 @@
-import { CaseDocument, createCase, equal, parseCase, readSavedViews, type SavedViews, type State } from '@gridkit/library';
+import { CaseDocument, createCase, parseCase, type State } from '@gridkit/library';
 import { defaultStudy, type StateFile, type Study } from '@gridkit/library/gridkit';
-import { json } from '../domain/views.js';
 import { hasSolverChanges } from '../simulation/solver-fields.js';
 import { fileName } from '../ui/files.js';
 import { errorMessage } from '../ui/errors.js';
@@ -26,7 +25,6 @@ export class CaseSession {
   #values = $state.raw<State | null>(null);
   #stateError = $state('');
   #study = $state<Study>(defaultStudy());
-  #mappings = $state.raw<SavedViews>({});
   /** What the case opened with, which Solver's changes are measured from. */
   #opened: { readonly state: StateFile | null; readonly study: Study } = { state: null, study: defaultStudy() };
   opened = $state(false);
@@ -45,12 +43,9 @@ export class CaseSession {
   /** Why that state could not be read. */
   get stateError() { return this.#stateError; }
   get study() { return this.#study; }
-  get mappings() { return this.#mappings; }
   get settingsChanged() {
-    return this.#state !== this.#opened.state || hasSolverChanges(this.#study, this.#opened.study) || !equal(this.#mappings, this.#document.views);
+    return this.#state !== this.#opened.state || hasSolverChanges(this.#study, this.#opened.study);
   }
-  /** Visual choices belong to the open case and can be exported explicitly. */
-  updateMappings(value: SavedViews) { this.#mappings = readSavedViews(json(value)); }
 
   updateStudy(study: Study) { this.#study = study; }
   /** Starts the open case's runs from `state`, or flat without one. Its values are read behind it, for the views. */
@@ -85,7 +80,6 @@ export class CaseSession {
       this.#file = file ? file.name || `${fileName(document.info.header.case_name)}.case.json` : '';
       this.#states = states;
       this.useState(state);
-      this.#mappings = document.views;
       this.#study = structuredClone(study);
       this.#opened = { state, study: structuredClone(study) };
       this.opened = !!file;
