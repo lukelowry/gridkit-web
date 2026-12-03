@@ -90,7 +90,7 @@ export class NetworkFeed {
       const [recordings, references] = await Promise.all([Promise.all(wanted.map(output => this.#recordingOf(output))),
         Promise.all([...grouped].map(([table, outputs]) => {
           const recorded = this.#tables.get(table)!;
-          return this.options.results.reference(outputs.flatMap(({ output }) => recorded.outputs.get(output)!), at, signal);
+          return this.options.results.valuesAt(outputs.flatMap(({ output }) => recorded.outputs.get(output)!), at, signal);
         }))]);
       signal.throwIfAborted();
       const read = new Map([...grouped.keys()].map((table, index) => [table, references[index]!]));

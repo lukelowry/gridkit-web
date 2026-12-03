@@ -6,7 +6,7 @@ export const categories = [
   { id: 'network', label: 'Network', icon: 'network' },
   { id: 'performance', label: 'Performance', icon: 'info' },
   { id: 'interaction', label: 'Interaction', icon: 'info' },
-  { id: 'table', label: 'Table', icon: 'table' },
+  { id: 'table', label: 'Tables', icon: 'columns' },
   { id: 'export', label: 'Export', icon: 'export' },
 ] as const;
 type Category = (typeof categories)[number]['id'];
@@ -179,6 +179,9 @@ export function geographyOf(v: Preferences): readonly GeographyLayer[] {
     ...lines.map(url => ({ url, kind: 'lines' as const }))];
 }
 
+/** The tables of the case's elements, each the view of a file: Parameters, the case's; State, the state's and a run's. */
+export const tableNames = ['parameters', 'state'] as const;
+export type TableName = (typeof tableNames)[number];
 export const tableSchema = z.object({
   columns: z.array(z.object({ key: z.string(), width: z.number().min(60).max(600), visible: z.boolean() })).default([]),
   sort: z.object({ key: z.string(), dir: z.enum(['asc', 'desc']) }).nullable().default(null),

@@ -35,18 +35,17 @@ const appended = (table: string, times: Float64Array, fields: Readonly<Record<st
   new Patch().append(table, Array.from(times), fields).toBytes();
 
 /**
- * Each column's value at `reference`, or at the first row without one, read as one row: NaN for `null`, and for a run that
- * recorded none.
+ * Each column's value at `at`, or at the first row without one, read as one row: NaN for `null`, and where the run recorded none.
  */
-export async function referenceOf(reader: ResultReader, columns: readonly (string | null)[], reference: number | null, maxBytes: number,
+export async function valuesAt(reader: ResultReader, columns: readonly (string | null)[], at: number | null, maxBytes: number,
   signal: AbortSignal): Promise<Float64Array> {
   const values = new Float64Array(columns.length).fill(NaN);
   const read = columns.flatMap((column, index) => column === null ? [] : [index]);
   for (const shard of shardsOf(read, widthOf(maxBytes))) {
     const query: RowsQuery = { columns: shard.map(index => columns[index]!), count: 1, maxBytes: 8 * (1 + shard.length),
-      ...reference === null ? { from: 0, wait: true } : { at: reference } };
+      ...at === null ? { from: 0, wait: true } : { at } };
     let { samples, state } = await reader.rows(query, signal);
-    while (reference === null && !samples.times.length && !isTerminal(state)) ({ samples, state } = await reader.rows(query, signal));
+    while (at === null && !samples.times.length && !isTerminal(state)) ({ samples, state } = await reader.rows(query, signal));
     if (samples.times.length) for (let i = 0; i < shard.length; i++) values[shard[i]!] = samples.values[i]!;
   }
   return values;
@@ -83,7 +82,7 @@ export async function* batches(reader: ResultReader, plan: Plan, maxBytes: numbe
   const width = widthOf(maxBytes), size = plan.kind === 'value' ? plan.columns.length : plan.groups.length;
   const shards = shardsOf(columns, width).map((names, index): Shard =>
     ({ names, first: index * width, across: names.length, target: Int32Array.from(targets.slice(index * width, index * width + names.length)) }));
-  const references = plan.basis === 'value' ? new Float64Array(columns.length) : await referenceOf(reader, columns, plan.reference, maxBytes, signal);
+  const references = plan.basis === 'value' ? new Float64Array(columns.length) : await valuesAt(reader, columns, plan.reference, maxBytes, signal);
   const measures: Measures = { offset: new Float64Array(columns.length), scale: new Float64Array(columns.length) };
   for (let column = 0; column < columns.length; column++)
     ({ offset: measures.offset[column], scale: measures.scale[column] } = affine(plan.basis, references[column]!));
@@ -118,7 +117,7 @@ export async function* batches(reader: ResultReader, plan: Plan, maxBytes: numbe
   }
 }
 
-/** What a run's results worker serves: one reader of the run, each recording's batches as each is asked, and its references. */
+/** What a run's results worker serves: one reader of the run, each recording's batches as each is asked, and values at a time. */
 export class ResultHost {
   #reader: ResultReader | undefined;
   #maxBytes = 0;
@@ -152,8 +151,8 @@ export class ResultHost {
       case 'stop':
         this.#stop(command.feed);
         return null;
-      case 'reference':
-        return referenceOf(this.#read(), command.columns, command.at, this.#maxBytes, this.#life.signal);
+      case 'values':
+        return valuesAt(this.#read(), command.columns, command.at, this.#maxBytes, this.#life.signal);
     }
   }
   #stop(id: number) {

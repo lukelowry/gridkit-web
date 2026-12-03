@@ -1,11 +1,11 @@
 import { tick } from 'svelte';
 import {
-  caseReadiness, fileOf, folderOf, serializeCase, stateFields, targetOf,
-  type ElementRecord, type ElementRef, type ElementTarget, type Library, type LibraryCase, type LibraryFile, type Reading,
+  caseReadiness, fileOf, folderOf, serializeCase, targetKey, targetOf,
+  type ElementRecord, type ElementRef, type Library, type LibraryCase, type LibraryFile, type Reading,
 } from '@gridkit/library';
 import { picked } from '@gridkit/library/file';
 import { tableQuery } from '../table/rows.js';
-import { entriesOf, entryOf, sameReference, type Entry } from '../domain/entries.js';
+import { entriesOf, entryOf, sameReference } from '../domain/entries.js';
 import { representation } from '../domain/views.js';
 import { errorMessage } from '../ui/errors.js';
 import { fileName, save } from '../ui/files.js';
@@ -18,14 +18,21 @@ import { mappedOutputs } from '../simulation/sampled.js';
 import { openSolverFile, parseSolverFile, stateFile, withEvent, type EventType, type Study } from '@gridkit/library/gridkit';
 import type { MenuItem } from '../ui/menu.js';
 import { notify } from '../ui/toasts.svelte.js';
+import { tableNames, type TableName } from '../preferences/definitions.js';
+import { parameterColumns, simulationColumns, stateColumns } from '../table/columns.js';
+import type { Columns } from '../table/rows.js';
 import { Dialogs, type Shown } from './dialogs.svelte.js';
 import { CaseSession } from './session.svelte.js';
 
-export const elementViews = ['network', 'table'] as const;
+export const elementViews = ['network', ...tableNames] as const;
 export type ElementViewName = (typeof elementViews)[number];
 export const views = [...elementViews, 'solver'] as const;
 export type ViewName = (typeof views)[number];
-export const viewLabels: Record<ViewName, string> = { network: 'Network', table: 'Table', solver: 'Solver' };
+export const viewLabels: Record<ViewName, string> = { network: 'Network', parameters: 'Parameters', state: 'State', solver: 'Solver' };
+/** Whether `view` is a table of the case's elements. */
+export const isTable = (view: ViewName): view is TableName => (tableNames as readonly ViewName[]).includes(view);
+/** The class the tables show as a case opens, where it has plain buses. */
+const buses = targetKey({ collection: 'buses', class: 'Bus' });
 /** What to open of a library: a case, the state it starts from, and its study. */
 interface Opening { readonly entry: LibraryCase; readonly state: LibraryFile | null; readonly study?: Study | undefined }
 
@@ -33,9 +40,8 @@ export interface WorkspaceOptions {
   readonly simulation: Simulation;
   /** The mappings every view of this browser starts from, under each case's own. */
   networkLayers(): NetworkLayers;
-  /** Moves focus into the Table. */
+  /** Moves focus into the table shown. */
   focusTable(): void;
-  revealTable(entry: Entry): void;
   /** Opens the Solver view at its form, without starting text entry. */
   focusSolver(): void;
   /** Moves focus to the page shown with no case open. */
@@ -47,8 +53,10 @@ export interface WorkspaceOptions {
 export class Workspace {
   readonly caseSession = new CaseSession({ confirmClose: () => this.confirmClose(), stopRun: () => this.simulation.stop() });
   readonly dialogs = new Dialogs();
-  view = $state<ViewName>('table');
+  view = $state<ViewName>('parameters');
   selected = $state<ElementRef | null>(null);
+  /** The class both tables show, by its key; '' shows every class. Selecting an element of another class turns them to its. */
+  tableClass = $state('');
   hovered = $state.raw<ElementRef | null>(null);
   #hoverSource: 'network' | 'plot' | null = null;
   hover = (source: 'network' | 'plot', ref: ElementRef | null) => {
@@ -71,13 +79,22 @@ export class Workspace {
   get document() { return this.caseSession.document; }
   get caseName() { return this.document.info.header.case_name.trim() || 'Untitled'; }
   readonly interactive = $derived(!this.busy && !this.dialogs.shown.length);
-  /** Each element as the views find it, with what the state runs start from gives it once that is read. */
-  readonly entries = $derived(entriesOf(this.document, this.caseSession.values));
-  /** An element class's fields: the case's own, then its state's once read. */
-  fields = (target: ElementTarget) => {
-    const own = this.document.fields(target), values = this.caseSession.values;
-    return values ? [...own, ...stateFields(this.document, values, target)] : own;
-  };
+  /** Each element as the views find it. */
+  readonly entries = $derived(entriesOf(this.document));
+  /** The class both tables show, or null for every class. */
+  readonly tableTarget = $derived(this.document.targets.find(target => targetKey(target) === this.tableClass) ?? null);
+  /** The run of the open case, while its results are shown. */
+  get run() { const run = this.simulation.run; return run?.document === this.document ? run : null; }
+  readonly #parameters = $derived(parameterColumns(this.document));
+  readonly #state = $derived(stateColumns(this.document, this.caseSession.values));
+  /**
+   * What each table shows of a class: Parameters, what the case gives it; State, what its state gives it, then what the run shown
+   * records of it at the time shown.
+   */
+  readonly columns: Readonly<Record<TableName, Columns>> = $derived.by(() => {
+    const state = this.#state, values = this.run?.values ?? null;
+    return { parameters: this.#parameters, state: target => [...state(target), ...simulationColumns(values, target)] };
+  });
   readonly issues = $derived(caseReadiness(this.document));
   readonly geographic = $derived(isGeographic(this.document));
 
@@ -91,7 +108,7 @@ export class Workspace {
   openExport = (request: ExportRequest, subject: string) =>
     this.open({ kind: 'export', request, name: `${this.caseName} ${subject}` });
   /** One element's entry, read from the document: interaction lookups never build the whole table. */
-  lookup = (ref: ElementRef | null) => { const row = ref && this.document.get(ref); return row ? entryOf(this.document, row, this.caseSession.values) : undefined; };
+  lookup = (ref: ElementRef | null) => { const row = ref && this.document.get(ref); return row ? entryOf(this.document, row) : undefined; };
   /**
    * The study for `type` at `row` alone: it keeps the study's timing and integration, and its events become this action (a fault
    * with its clearing), never adding to the events an earlier run used.
@@ -107,17 +124,21 @@ export class Workspace {
     return true;
   };
 
-  /** Selects an element, using Table when the network cannot draw it. */
+  /** Selects `row`, or nothing; a table showing one class turns to the selected element's. */
+  #select(row: ElementRecord | null | undefined) {
+    this.selected = row ? row.ref : null;
+    if (row && this.tableClass) this.tableClass = targetKey(targetOf(row));
+  }
+  /** Selects an element, using Parameters when the network cannot draw it. */
   choose = (ref: ElementRef | null) => {
     const row = ref && this.document.get(ref);
-    this.selected = row ? row.ref : null;
-    if (!row) return;
-    if (this.view === 'network' && !representation(targetOf(row))) this.view = 'table';
+    this.#select(row);
+    if (row && this.view === 'network' && !representation(targetOf(row))) this.view = 'parameters';
   };
   /** The canvas shows its selection visually; the status announces it. */
   chooseOnCanvas = (ref: ElementRef | null) => {
-    const entry = this.lookup(ref);
-    this.selected = entry ? ref : null;
+    const row = ref && this.document.get(ref), entry = row && entryOf(this.document, row);
+    this.#select(row);
     this.notice = entry ? `${entry.class} ${entry.label} selected.` : '';
   };
   openElement = (ref: ElementRef) => {
@@ -127,10 +148,7 @@ export class Workspace {
   showInView = (next: ElementViewName, ref: ElementRef) => {
     const entry = this.lookup(ref);
     if (!entry) return;
-    if (next === 'table') {
-      if (this.query && !tableQuery(this.query)(entry)) this.query = '';
-      this.#options.revealTable(entry);
-    }
+    if (isTable(next) && this.query && !tableQuery(this.query)(entry)) this.query = '';
     this.choose(ref);
     this.changeView(next);
     void this.focusView();
@@ -141,7 +159,7 @@ export class Workspace {
   };
   focusView = async () => {
     await tick();
-    if (this.view === 'table') this.#options.focusTable();
+    if (isTable(this.view)) this.#options.focusTable();
     else if (this.view === 'solver') this.#options.focusSolver();
     else document.querySelector<HTMLCanvasElement>('canvas:not([hidden])')?.focus({ preventScroll: true });
   };
@@ -168,6 +186,7 @@ export class Workspace {
   #reset(next: ViewName) {
     this.dialogs.clear();
     this.selected = null; this.hovered = null; this.#hoverSource = null;
+    this.tableClass = this.document.rows('buses').some(row => row.value.class === 'Bus') ? buses : '';
     this.solverVisited = false;
     this.query = '';
     this.view = next;
@@ -177,7 +196,7 @@ export class Workspace {
     if (this.busy) return;
     try {
       if (!await this.caseSession.close()) return;
-      this.#reset('table'); this.notice = 'Case closed.';
+      this.#reset('parameters'); this.notice = 'Case closed.';
       await tick(); this.#options.focusWelcome();
     } catch (cause) { notify(errorMessage(cause)); }
   };
@@ -233,7 +252,7 @@ export class Workspace {
       // A solver file may start its case from a state kept elsewhere.
       const start = state && (states.find(item => item.path === state.path) ?? stateFile(library, state, entry.path));
       if (!await this.caseSession.open(file, { states: start && !states.includes(start) ? [...states, start] : states, state: start, study })) return false;
-      this.#reset(this.document.size ? 'network' : 'table');
+      this.#reset(this.document.size ? 'network' : 'parameters');
       this.notice = 'Case opened.';
       return true;
     } catch (cause) {

@@ -131,7 +131,7 @@ it('folds each group\'s series into its least, greatest and mean, frame by frame
   } finally { data.destroy(); }
 });
 
-it('serves a run\'s feeds side by side, stops each alone, reads references, and lets the run\'s port go', async () => {
+it('serves a run\'s feeds side by side, stops each alone, reads values at a time, and lets the run\'s port go', async () => {
   const signals: AbortSignal[] = [], close = vi.fn(), held = run([0, 1], (row, column) => row + Number(column));
   const reader: ResultReader = { close, rows: async (query, signal) => {
     if (!query.wait) return held.reader.rows(query);
@@ -149,7 +149,7 @@ it('serves a run\'s feeds side by side, stops each alone, reads references, and 
   await rejected;
   expect(signals.map(signal => signal.aborted)).toEqual([true, false]);
   await expect(host.handle({ kind: 'next', feed: 0 })).rejects.toThrow('No result feed');
-  expect([...await host.handle({ kind: 'reference', columns: ['2', null], at: 1 }) as Float64Array]).toEqual([3, NaN]);
+  expect([...await host.handle({ kind: 'values', columns: ['2', null], at: 1 }) as Float64Array]).toEqual([3, NaN]);
   host.close();
   expect(signals[1]!.aborted).toBe(true);
   expect(close).toHaveBeenCalledOnce();
@@ -190,7 +190,7 @@ it('reports a failed result-worker load and lets another run use a fresh worker'
   const second = facade();
   expect(second.stub).not.toBe(first.stub);
   unloaded(second.stub);
-  await expect(second.results.reference(['v'], null, signal())).rejects.toThrow("This run's results could not be read.");
+  await expect(second.results.valuesAt(['v'], null, signal())).rejects.toThrow("This run's results could not be read.");
   first.port.close(); second.port.close();
 });
 
@@ -213,11 +213,11 @@ it('opens the run\'s port once, asks for a batch only once the last is applied, 
   stub.reply('next', null);
   await following;
   expect(stub.messages.at(-1)).toMatchObject({ kind: 'stop', feed: 0 });
-  const reference = results.reference(['v', null], 2, signal());
+  const values = results.valuesAt(['v', null], 2, signal());
   await flush();
-  expect(stub.messages.at(-1)).toMatchObject({ kind: 'reference', columns: ['v', null], at: 2 });
-  stub.reply('reference', Float64Array.of(1, NaN));
-  expect([...await reference]).toEqual([1, NaN]);
+  expect(stub.messages.at(-1)).toMatchObject({ kind: 'values', columns: ['v', null], at: 2 });
+  stub.reply('values', Float64Array.of(1, NaN));
+  expect([...await values]).toEqual([1, NaN]);
   results.close();
   expect(stub.messages.at(-1)).toEqual({ kind: 'close' });
 });

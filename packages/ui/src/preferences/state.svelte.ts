@@ -1,13 +1,15 @@
 import * as z from 'zod';
 import { MediaQuery } from 'svelte/reactivity';
 import {
-  preferenceFields, preferenceKeys, defaults, tableSchema,
-  type Preferences, type PreferenceKey, type TablePreferences,
+  preferenceFields, preferenceKeys, defaults, tableNames, tableSchema,
+  type Preferences, type PreferenceKey, type TableName, type TablePreferences,
 } from './definitions.js';
 import { readSavedViews, record, type SavedViews } from '@gridkit/library';
 
 import { sitePreferences, type RendererSettings } from './renderer.js';
 
+/** Each table's column choices, by class. */
+type Tables = Readonly<Record<TableName, Readonly<Record<string, TablePreferences>>>>;
 const uiKey = 'gridkit.preferences', rendererKey = 'gridkit.renderer';
 const rendererField = (key: string) => key === 'mappings' || key === 'frameRate' ||
   ['network', 'interaction', 'performance'].includes(preferenceFields[key as PreferenceKey]?.category);
@@ -30,7 +32,7 @@ function parse(text: string) {
     }));
   }
   const mappings = readSavedViews(stored.mappings);
-  const tables = records(tableSchema, stored.tables);
+  const tables = Object.fromEntries(tableNames.map(name => [name, records(tableSchema, record(stored.tables)?.[name])])) as Tables;
   return { value, mappings, tables };
 }
 
@@ -100,9 +102,9 @@ export function createPreferences(snapshot?: string, deployment: RendererSetting
     get networkLayers() { return networkLayers; },
     get ownMappings() { return mappings; },
     setMappings(next: SavedViews) { mappings = readSavedViews(next); save(); },
-    table(key: string): TablePreferences { return tables[key] ?? { columns: [], sort: null }; },
-    setTable(key: string, next: Partial<TablePreferences>) {
-      tables = { ...tables, [key]: tableSchema.parse({ ...tables[key], ...next }) };
+    table(name: TableName, key: string): TablePreferences { return tables[name][key] ?? { columns: [], sort: null }; },
+    setTable(name: TableName, key: string, next: Partial<TablePreferences>) {
+      tables = { ...tables, [name]: { ...tables[name], [key]: tableSchema.parse({ ...tables[name][key], ...next }) } };
       save();
     },
   };

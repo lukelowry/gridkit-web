@@ -108,7 +108,7 @@
   <p class="sr-only" role="status">{notice}</p>
   <div class="property-layout">
     <div class="section-picker">
-      <Icon name={categories.find(category => category.id === active)?.icon ?? (active === 'about' ? 'info' : 'mappings')} />
+      <Icon name={[...categories, ...mappingPages].find(page => page.id === active)?.icon ?? 'info'} />
       <select aria-label="Settings section" value={active} onchange={event => showPage(event.currentTarget.value)}>
         <optgroup label="Settings">{#each categories as category (category.id)}<option value={category.id}>{category.label}</option>{/each}</optgroup>
         <optgroup label="Mappings">{#each mappingPages as page (page.id)}<option value={page.id}>{page.label} mappings</option>{/each}</optgroup>

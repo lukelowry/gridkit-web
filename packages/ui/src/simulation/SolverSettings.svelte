@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
-  import { stateIssues, type CaseDocument, type State } from '@gridkit/library';
+  import type { CaseDocument } from '@gridkit/library';
   import { errorMessage } from '../ui/errors.js';
   import { notify, watchNotice } from '../ui/toasts.svelte.js';
   import { save } from '../ui/files.js';
@@ -12,18 +12,13 @@
   import { eventActions, integrationDefaults, initialization, issueLabel, solverFields } from './solver-fields.js';
   import Icon from '../ui/Icon.svelte';
   import EntryPicker from '../table/EntryPicker.svelte';
-  let { document: model, value = $bindable(), caseFile, states, from, values, stateError, onstate, onstatefiles, disabled = false, oninvalid }: {
+  let { document: model, value = $bindable(), caseFile, from, onshowstate, disabled = false, oninvalid }: {
     document: CaseDocument; value: Study;
-    /** The open case's file name, and the states its runs may start from: the one they do, and what it holds once read. */
-    caseFile: string; states: readonly StateFile[]; from: StateFile | null; values: State | null; stateError: string;
-    onstate: (state: StateFile | null) => void; onstatefiles: (files: readonly File[]) => void;
+    /** The open case's file name, and the state its runs start from, which the solver file names and State chooses. */
+    caseFile: string; from: StateFile | null; onshowstate: () => void;
     disabled?: boolean; oninvalid: (invalid: boolean) => void;
   } = $props();
   const id = $props.id();
-  /** What the state says of where this case starts, once read: nothing where it fits. */
-  const start = $derived(stateError ? [stateError] : !from ? ['Every bus starts at 1.0∠0.'] : !values ? ['Reading the state…']
-    : stateIssues(model, values).map(issue => issue.message));
-  let statePicker: HTMLInputElement;
   const defaults = $derived(integrationDefaults(value));
   const targets = $derived(studyTargets(model));
   const busChoices = $derived(entryChoices([...targets.buses.values()].map(row => entryOf(model, row))));
@@ -134,26 +129,12 @@
 <section class="solver-settings" aria-label="Solver settings">
   <input type="file" hidden accept=".json" aria-label="Import solver file" bind:this={picker}
     onchange={event => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; if (file) void importFile(file); }} />
-  <input type="file" hidden multiple accept=".json" aria-label="Choose state files" bind:this={statePicker}
-    onchange={event => { const files = [...event.currentTarget.files ?? []]; event.currentTarget.value = ''; if (files.length) onstatefiles(files); }} />
   <fieldset class="solver-columns" {disabled}>
     <legend class="sr-only">Simulation settings</legend>
     <div class="solver-fields">
     <h3>Simulation</h3>
-    <div class="property-row">
-      <label for={controlId('state')}>Starts from</label>
-      <div class="property-control property-field">
-        <div class="state-choice">
-          <select id={controlId('state')} aria-describedby={controlId('state-start')} value={from ? states.indexOf(from) : -1}
-            onchange={event => { const index = Number(event.currentTarget.value); onstate(index < 0 ? null : states[index] ?? null); }}>
-            {#each states as item, index (item.reference)}<option value={index}>{item.stem}</option>{/each}
-            <option value={-1}>No state</option>
-          </select>
-          <button type="button" class="c-icon-btn" aria-label="Open state files…" title="Open state files…" onclick={() => statePicker.click()}><Icon name="open" /></button>
-        </div>
-        <p class="state-start" id={controlId('state-start')} role="status">{start.join(' ')}</p>
-      </div>
-    </div>
+    <p class="state-start">{from ? `Runs start from ${from.stem}.` : 'Every bus starts at 1.0∠0.'}
+      <button type="button" onclick={onshowstate}>Change in State</button></p>
     {#each basicFields as field (field.key)}{@render numberField(field)}{/each}
 
     <div class="events-heading"><h3>Events</h3><div class="actions">
@@ -285,10 +266,8 @@
     .impedance { grid-template-columns: repeat(2, minmax(0, 6rem)); }
   }
   .property-empty { margin: 4px 0; }
-  .state-choice { display: flex; align-items: center; gap: var(--spacing-xs); min-width: 0; }
-  .state-choice select { flex: 1; min-width: 0; }
-  .state-start { margin: var(--spacing-2xs) 0 0; color: var(--color-text-3); font: var(--type-caption); overflow-wrap: anywhere; }
-  .state-start:empty { display: none; }
+  .state-start { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--spacing-xs); margin: 0 0 var(--spacing-sm);
+    color: var(--color-text-3); font: var(--type-caption); overflow-wrap: anywhere; }
   .solver-section { margin-top: 12px; }
   .solver-json { width: 100%; font-family: var(--font-mono); margin-top: 8px; min-height: 18rem; }
   .initialization select { text-overflow: ellipsis; }

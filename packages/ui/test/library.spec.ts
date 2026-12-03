@@ -74,8 +74,9 @@ test('lists every case of the library by folder, finds one by what it starts fro
   await states.getByRole('button', { name: 'peak' }).click();
   await expect(detail).not.toBeVisible();
 
-  await page.getByRole('button', { name: 'Solver', exact: true }).click();
+  await page.getByRole('button', { name: 'State', exact: true }).click();
   await expect(page.getByLabel('Starts from', { exact: true }).locator('option:checked')).toHaveText('IEEE39.peak');
+  await page.getByRole('button', { name: 'Solver', exact: true }).click();
   await expect(page.getByLabel('Duration', { exact: true })).toHaveValue('4');
   await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
   await expect.poll(run.submitted).toBe(1);
@@ -96,9 +97,10 @@ test('favorites name cases and studies; a favorite study opens the case and stat
   await expect(detail.getByRole('radio', { name: 'fault', exact: true })).toBeChecked();
   await detail.getByRole('button', { name: 'From study' }).click();
   await expect(detail).not.toBeVisible();
-  await page.getByRole('button', { name: 'Solver', exact: true }).click();
+  await page.getByRole('button', { name: 'State', exact: true }).click();
   await expect(page.getByLabel('Starts from', { exact: true })).toHaveValue('0');
   await expect(page.getByLabel('Starts from', { exact: true }).locator('option')).toHaveText(['IEEE39', 'IEEE39.peak', 'No state']);
+  await page.getByRole('button', { name: 'Solver', exact: true }).click();
   await expect(page.getByLabel('Duration', { exact: true })).toHaveValue('4');
 });
 
@@ -199,7 +201,7 @@ test('files picked together open as a library opens them, and states picked late
   await page.getByLabel('Open case files', { exact: true }).setInputFiles([json('IEEE39.peak.state.json', state(0.97)),
     json('IEEE39.case.json', ieee39), json('IEEE39.state.json', state(1.02))]);
   await expect(page.getByRole('button', { name: 'Case menu, IEEE39', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Solver', exact: true }).click();
+  await page.getByRole('button', { name: 'State', exact: true }).click();
   const starts = page.getByLabel('Starts from', { exact: true });
   await expect(starts.locator('option')).toHaveText(['IEEE39', 'IEEE39.peak', 'No state']);
   await expect(starts).toHaveValue('0');
@@ -214,5 +216,6 @@ test('files picked together open as a library opens them, and states picked late
     json('IEEE39.case.json', ieee39), json('IEEE39.peak.state.json', state(0.97))]);
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
   await expect(page.getByLabel('Duration', { exact: true })).toHaveValue('4');
+  await page.getByRole('button', { name: 'State', exact: true }).click();
   await expect(starts.locator('option:checked')).toHaveText('IEEE39.peak');
 });

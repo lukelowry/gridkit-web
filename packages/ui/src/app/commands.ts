@@ -4,7 +4,7 @@ import { eventActions } from '../simulation/solver-fields.js';
 import { faultable, switchable, type EventType } from '@gridkit/library/gridkit';
 import type { MenuItem } from '../ui/menu.js';
 import { matchesShortcut, shortcutHint } from './shortcuts.js';
-import { viewLabels, elementViews, type ElementViewName, type Workspace } from './workspace.svelte.js';
+import { isTable, viewLabels, elementViews, type ElementViewName, type Workspace } from './workspace.svelte.js';
 
 /** Opens Solver with `type` at `ref` as the study's action, to set up more than its defaults. */
 function scheduleEvent(workspace: Workspace, ref: ElementRef, type: EventType) {
@@ -29,7 +29,7 @@ const simulationCommands = (workspace: Workspace, ref: ElementRef, type: 'fault_
 /** Element commands share the same property, navigation, and simulation actions as the dialogs. */
 function commandsOf(workspace: Workspace, ref: ElementRef, from: ElementViewName): MenuItem[][] {
   const row = workspace.document.get(ref)!;
-  const draws = { network: representation(targetOf(row)), table: true };
+  const draws: Record<ElementViewName, unknown> = { network: representation(targetOf(row)), parameters: true, state: row.ref.collection !== 'signals' };
   return [
     [{ label: 'Properties', icon: 'settings', keys: shortcutHint('open'), run: () => workspace.openElement(ref) }],
     faultable(row) ? simulationCommands(workspace, ref, 'fault_on') : switchable(row) ? simulationCommands(workspace, ref, 'out_of_service') : [],
@@ -40,7 +40,7 @@ function commandsOf(workspace: Workspace, ref: ElementRef, from: ElementViewName
 /** Selects what a menu is about, as a click would, and offers its commands; a menu about nothing offers the view's own. */
 export function openMenu(workspace: Workspace, ref: ElementRef | null, at: { x: number; y: number }, from: ElementViewName, local: MenuItem[] = []) {
   if (!workspace.interactive) return;
-  if (from === 'table') workspace.choose(ref);
+  if (isTable(from)) workspace.choose(ref);
   else workspace.chooseOnCanvas(ref);
   const entry = workspace.lookup(workspace.selected), groups = entry ? commandsOf(workspace, entry, from) : [local];
   if (groups.some(group => group.length)) workspace.menu = { at, label: entry ? `${entry.class} ${entry.label}` : viewLabels[from], groups };

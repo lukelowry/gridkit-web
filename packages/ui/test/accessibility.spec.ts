@@ -26,8 +26,10 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await page.getByRole('button', { name: 'Close library', exact: true }).click();
     await page.getByLabel('Open case files', { exact: true }).setInputFiles({ name: 'example.case.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(fixture)) });
     await accessible(page, 'Network');
-    await page.getByRole('button', { name: 'Table', exact: true }).click();
-    await accessible(page, 'Table');
+    await page.getByRole('button', { name: 'State', exact: true }).click();
+    await accessible(page, 'State');
+    await page.getByRole('button', { name: 'Parameters', exact: true }).click();
+    await accessible(page, 'Parameters');
     await page.getByRole('button', { name: 'Table class', exact: true }).click();
     await accessible(page, 'Class picker');
     await page.keyboard.press('Escape');
@@ -85,6 +87,9 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await results.getByRole('button', { name: 'Plot options', exact: true }).click();
     await accessible(page, 'Plot options');
     await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'State', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'State', exact: true }).getByRole('columnheader', { name: 'Simulation Vm', exact: true })).toBeVisible();
+    await accessible(page, 'State with results');
     await page.getByRole('button', { name: 'Network', exact: true }).click();
     await page.getByRole('button', { name: 'Export', exact: true }).click();
     await accessible(page, 'Image export');

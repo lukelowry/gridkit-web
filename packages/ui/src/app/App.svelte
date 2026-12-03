@@ -1,12 +1,14 @@
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte';
   import { openMenu as menuAt, shortcutKey } from './commands.js';
-  import { views, viewLabels as labels, Workspace, type ElementViewName } from './workspace.svelte.js';
+  import { isTable, views, viewLabels as labels, Workspace, type ElementViewName } from './workspace.svelte.js';
+  import type { TableName } from '../preferences/definitions.js';
   import Lazy from '../ui/Lazy.svelte';
   import CaseIssues from './CaseIssues.svelte';
   import CaseDetails from './CaseDetails.svelte';
   import TableActions from '../table/TableActions.svelte';
-  import TableView from '../table/TableView.svelte';
+  import ElementTable from '../table/ElementTable.svelte';
+  import StartsFrom from '../table/StartsFrom.svelte';
   import Search from './Search.svelte';
   import ElementDialog from '../elements/ElementDialog.svelte';
   import Notice from '../ui/Notice.svelte';
@@ -41,7 +43,7 @@
   const sideDockMin = 720;
   let picker: HTMLInputElement;
   let welcome = $state<Welcome>();
-  let table = $state<TableView>();
+  let table = $state<ElementTable>();
   let solver = $state<SolverView>();
   let tableMatches = $state(0);
   let networkView = $state<NetworkView>();
@@ -59,7 +61,6 @@
     get simulation() { return simulation; },
     networkLayers: () => preferences.networkLayers,
     focusTable: () => table?.focus(),
-    revealTable: entry => table?.reveal(entry),
     focusSolver: () => solver?.focus(),
     focusWelcome: () => welcome?.focus(),
     solverInvalid: () => solver?.controls().invalid ?? false,
@@ -74,6 +75,13 @@
   const dialogs = $derived(stack.shown);
   const menu = $derived(workspace.menu);
   const view = $derived(workspace.view);
+  /** The table the pane shows: State's, or Parameters' while any other view is shown. */
+  const tableName = $derived<TableName>(view === 'state' ? 'state' : 'parameters');
+  // The State table reads what the run records of the class it shows, at the time shown, only while it is shown.
+  $effect(() => {
+    const shown = workspace.run, target = view === 'state' ? workspace.tableTarget : null;
+    untrack(() => shown?.showValues(target));
+  });
   const selected = $derived(workspace.selected);
   const hovered = $derived(workspace.hovered);
   const notice = $derived(workspace.notice);
@@ -181,9 +189,9 @@
     <div class="header-projection" role="group" aria-label="Network controls" hidden={view !== 'network'}>
       {#if networkView}<ProjectionControls {...networkView.controls()} onproject={networkView.project} />{/if}
     </div>
-    {#if view === 'table'}
+    {#if isTable(view)}
       <div class="header-table">
-        {#if table}<TableActions {table} />{/if}
+        {#if table}<TableActions {table} {entries} bind:selectedClass={workspace.tableClass} />{/if}
         <div class="header-search">
           {#key current}<Search bind:query={workspace.query} matchCount={tableMatches} onnavigate={() => table?.focus()} />{/key}
         </div>
@@ -212,7 +220,7 @@
       {:else}
         {#key current}
           <div class="view-pane" hidden={view !== 'network'}>
-            <!-- Rendering that fails stays in its views: the Table, dialogs, and files keep working. -->
+            <!-- Rendering that fails stays in its views: the tables, dialogs, and files keep working. -->
             <svelte:boundary>
               <Lazy load={() => import('../rendering/NetworkView.svelte')}>
                 {#snippet children({ default: NetworkView })}<NetworkView bind:this={networkView} bind:exportable document={current} mappings={caseSession.mappings} {geographic} active={view === 'network'} {selected} {hovered} onhover={ref => workspace.hover('network', ref)} {preferences}
@@ -225,15 +233,20 @@
               {/snippet}
             </svelte:boundary>
           </div>
-          <div class="view-pane content-pane" hidden={view !== 'table'}>
-            <TableView bind:this={table} {entries} active={view === 'table'} fields={workspace.fields} selected={lookup(selected) ?? null} {preferences} query={workspace.query} onresults={total => { tableMatches = total; }} onselect={choose} onopen={openElement}
-              onmenu={(entry, at) => openMenu(entry, at, 'table')} />
+          <div class="view-pane content-pane table-pane" hidden={!isTable(view)}>
+            {#if view === 'state'}
+              <StartsFrom document={current} states={caseSession.states} from={caseSession.state} values={caseSession.values}
+                error={caseSession.stateError} onstate={next => caseSession.useState(next)} onstatefiles={files => { void offerStates(files); }} />
+            {/if}
+            <ElementTable bind:this={table} name={tableName} label={labels[tableName]} {entries} target={workspace.tableTarget}
+              columns={workspace.columns[tableName]} active={isTable(view)} selected={lookup(selected) ?? null} {preferences}
+              query={workspace.query} onresults={total => { tableMatches = total; }} onselect={choose} onopen={openElement}
+              onmenu={(entry, at) => openMenu(entry, at, tableName)} />
           </div>
           <div class="view-pane content-pane" hidden={view !== 'solver'}>
             {#if workspace.solverVisited}
             <SolverView bind:this={solver} document={current} bind:study={() => caseSession.study, next => caseSession.updateStudy(next)}
-              caseFile={caseSession.file} states={caseSession.states} from={caseSession.state} values={caseSession.values} stateError={caseSession.stateError}
-              onstate={next => caseSession.useState(next)} onstatefiles={files => { void offerStates(files); }}
+              caseFile={caseSession.file} from={caseSession.state} onshowstate={() => { changeView('state'); void workspace.focusView(); }}
               canRun={workspace.canRun} busy={simulation.busy}
               unavailableReason={simulation.solver.error || (simulation.solver.status === 'connecting' ? 'Connecting to solver…' : '')}
               connectionError={simulation.solver.error}
@@ -313,4 +326,5 @@
   .results-layer { position: absolute; inset-inline: 0; bottom: 0; z-index: 2; }
   .results-layer.right { top: 0; left: auto; }
   .content-pane { width: calc(100% - var(--dock-width, 0px)); height: calc(100% - var(--dock-height, 0px)); }
+  .table-pane { display: flex; flex-direction: column; }
 </style>

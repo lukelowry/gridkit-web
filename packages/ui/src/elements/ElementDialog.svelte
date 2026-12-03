@@ -33,8 +33,8 @@
   const sections: readonly { id: string; label: string; icon: IconName }[] = $derived([
     { id: 'details', label: 'Details', icon: 'info' },
     ...(ports.length ? [{ id: 'connections', label: 'Connections', icon: 'network' as const }] : []),
-    ...(params ? [{ id: 'parameters', label: 'Parameters', icon: 'settings' as const }] : []),
-    ...(start.length ? [{ id: 'state', label: 'State', icon: 'table' as const }] : []),
+    ...(params ? [{ id: 'parameters', label: 'Parameters', icon: 'parameters' as const }] : []),
+    ...(start.length ? [{ id: 'state', label: 'State', icon: 'state' as const }] : []),
   ]);
   const id = $props.id();
 </script>

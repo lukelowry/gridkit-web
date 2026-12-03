@@ -1,12 +1,12 @@
 import type { Plan } from './results.worker.js';
 
-/** What the page asks of a run's results worker, each answered once by its id: its run's port, each feed of it by number, and references. */
+/** What the page asks of a run's results worker, each answered once by its id: its run's port, each feed of it by number, and values at a time. */
 export type ResultsCommand =
   | { kind: 'open'; port: MessagePort; packetBytes: number }
   | { kind: 'follow'; feed: number; plan: Plan }
   | { kind: 'next'; feed: number }
   | { kind: 'stop'; feed: number }
-  | { kind: 'reference'; columns: readonly (string | null)[]; at: number | null };
+  | { kind: 'values'; columns: readonly (string | null)[]; at: number | null };
 /** Each command, and the last word: the worker lets the run's port go, and ends. */
 export type ResultsMessage = (ResultsCommand & { id: number }) | { kind: 'close' };
 export interface ResultsReply {
@@ -96,9 +96,9 @@ export class RunResults {
     } finally { void this.#request({ kind: 'stop', feed }).catch(() => {}); }
   }
   /** Each column's value at `at`, or at the run's first row without one, once it has one: NaN for `null`, and where none is. */
-  async reference(columns: readonly (string | null)[], at: number | null, signal: AbortSignal): Promise<Float64Array> {
+  async valuesAt(columns: readonly (string | null)[], at: number | null, signal: AbortSignal): Promise<Float64Array> {
     await this.#opened;
-    return this.#request({ kind: 'reference', columns, at }, signal);
+    return this.#request({ kind: 'values', columns, at }, signal);
   }
   /** Ends every feed; the worker lets the run's port go, then ends itself. */
   close(error: Error = new DOMException('The result worker closed.', 'AbortError')) {

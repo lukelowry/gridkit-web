@@ -9,7 +9,7 @@ async function openCase(page: Page, value: unknown = fixture) {
   await page.getByLabel('Open case files', { exact: true }).setInputFiles({
     name: 'example.case.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(value)),
   });
-  await page.getByRole('button', { name: 'Table', exact: true }).click();
+  await page.getByRole('button', { name: 'Parameters', exact: true }).click();
 }
 async function options(page: Page, name: string) {
   await page.getByRole('button', { name: 'Solver options', exact: true }).click();
@@ -36,7 +36,7 @@ test('solver fields and JSON take effect immediately, persist across navigation 
   await page.getByLabel('Event 1 time (s)', { exact: true }).fill('3');
   await page.getByLabel('Event 2 time (s)', { exact: true }).fill('4');
   await expect(page.locator('.app-header').getByRole('button', { name: 'Apply', exact: true })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Table', exact: true }).click();
+  await page.getByRole('button', { name: 'Parameters', exact: true }).click();
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
   await expect(page.getByLabel('Duration', { exact: true })).toHaveValue('12');
   const json = page.getByLabel('Solver JSON', { exact: true });
@@ -71,7 +71,7 @@ test('context simulations use current settings without confirmations, preserve t
   await openCase(page, small);
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
   await page.getByLabel('Duration', { exact: true }).fill('4');
-  await page.getByRole('button', { name: 'Table', exact: true }).click();
+  await page.getByRole('button', { name: 'Parameters', exact: true }).click();
   await contextMenu(page.getByRole('gridcell', { name: 'North', exact: true }));
   await page.getByRole('menuitem', { name: 'Simulate fault', exact: true }).click();
   await expect.poll(submitted).toBe(1);
@@ -238,10 +238,10 @@ test('a failed run offers its log, and a new run clears the failure even when st
 test('replacing a state with matching metadata sends its new bytes once', async ({ page }) => {
   const runs = await completedRun(page);
   await openCase(page, small);
-  await page.getByRole('button', { name: 'Solver', exact: true }).click();
   const picker = page.getByLabel('Choose state files', { exact: true });
   const start = page.getByRole('button', { name: 'Run simulation', exact: true });
   for (const [index, voltage] of ['1.00', '0.95', null].entries()) {
+    await page.getByRole('button', { name: 'State', exact: true }).click();
     if (voltage !== null) {
       await picker.evaluate((input: HTMLInputElement, vr) => {
         const items = new DataTransfer();
@@ -251,10 +251,31 @@ test('replacing a state with matching metadata sends its new bytes once', async 
       }, voltage);
     }
     await expect(page.getByLabel('Starts from', { exact: true }).locator('option')).toHaveText(['example', 'No state']);
+    await page.getByRole('button', { name: 'Solver', exact: true }).click();
     await start.click();
     await expect.poll(runs.submitted).toBe(index + 1);
   }
   expect(runs.sent()).toBe(3); // One case and both versions of its state.
   expect(runs.taken[1]!.state_file).not.toBe(runs.taken[0]!.state_file);
   expect(runs.taken[2]!.state_file).toBe(runs.taken[1]!.state_file);
+});
+
+test('State shows what the run recorded of the class shown at the time shown, in the order asked', async ({ page }) => {
+  await completedRun(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openCase(page, small);
+  await page.getByRole('button', { name: 'Solver', exact: true }).click();
+  await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Simulation', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'State', exact: true }).click();
+  const grid = page.getByRole('region', { name: 'State', exact: true }).getByRole('grid', { name: 'Bus', exact: true });
+  const row = (name: string) => grid.getByRole('row').filter({ has: page.getByRole('gridcell', { name, exact: true }) });
+  await expect(grid.getByRole('columnheader')).toHaveText(['ID', 'Name', 'Va', 'Vm']);
+  // The run ends at 1 s, where the fixture records 1 + 0.1 × a column's place among those read − 0.3: each bus's Va, then its Vm.
+  await expect(row('North').getByRole('gridcell')).toHaveText(['1', 'North', '0.7', '0.8']);
+  await expect(row('South').getByRole('gridcell')).toHaveText(['2', 'South', '0.9', '1']);
+  const sort = grid.getByRole('button', { name: 'Sort by Simulation Vm', exact: true });
+  await sort.click();
+  await sort.click();
+  await expect(grid.getByRole('row').nth(1)).toContainText('South');
 });

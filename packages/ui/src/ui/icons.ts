@@ -23,9 +23,11 @@ export const glyphs = {
   stop: ['M4 4h8v8H4z'],
   info: [[8, 8, 5.5], 'M8 7.5v3.5M8 5v.01'],
   network: ['M4.6 9.8 7 5.7M9.4 5.6l2 3.2', [3.5, 11.5, 2], [8, 4, 2], [12.5, 10.5, 2]],
-  table: ['M2.5 2.5h11v11h-11zM2.5 6h11M6.5 6v7.5M2.5 9.75h11'],
   columns: ['M2.5 2.5h11v11h-11zM6.25 2.5v11M10 2.5v11'],
-  mappings: ['M2 4h3M9 4h5M2 12h7M13 12h1', [7, 4, 2], [11, 12, 2]],
+  // Sliders: what the case sets of each element.
+  parameters: ['M2 4h3M9 4h5M2 12h7M13 12h1', [7, 4, 2], [11, 12, 2]],
+  // A gauge: what each element holds at a time, as its state gives it or a run records it.
+  state: ['M4.1 12.4A5.5 5.5 0 1 1 11.9 12.4', 'M8 8.5l2.5-2.5', [8, 8.5, 0.75]],
   warning: ['M8 2 14 13H2zM8 6v3M8 11v.01'],
   search: [[6.75, 6.75, 4.25], 'M9.9 9.9 13.5 13.5'],
   close: ['m4 4 8 8M12 4l-8 8'],

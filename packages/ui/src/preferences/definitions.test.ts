@@ -1,7 +1,8 @@
 import { expect, it, vi } from 'vitest';
 import { CaseDocument, parseCase } from '@gridkit/library';
 import { entriesOf } from '../domain/entries.js';
-import { classesOf, classKey, columnsOf, tableSource } from '../table/rows.js';
+import { classesOf, tableSource } from '../table/rows.js';
+import { parameterColumns } from '../table/columns.js';
 import { tables } from '../rendering/data.js';
 import { resolveMappings } from '../mappings/resolve.js';
 import { createPreferences } from './state.svelte.js';
@@ -69,13 +70,21 @@ it('draws every bus class in one table and leaves device references native', () 
 
 it('filters classes without collisions and sorts native parameter columns numerically', () => {
   const document = new CaseDocument(parseCase(JSON.stringify(fixture)));
-  const rows = entriesOf(document);
-  const buses = rows.filter(row => row.collection === 'buses');
-  const columns = columnsOf(buses, classKey(buses[0]!), document.fields(buses[0]!));
-  expect(columns.some(column => column.key === 'params.kv')).toBe(true);
-  const source = tableSource(rows.filter(row => row.class === 'Branch'), [{ key: 'params.R', label: 'R', width: 120 }]);
+  const rows = entriesOf(document), of = parameterColumns(document);
+  expect(of({ collection: 'buses', class: 'Bus' }).some(column => column.key === 'params.kv')).toBe(true);
+  const R = of({ collection: 'devices', class: 'Branch' }).find(column => column.key === 'params.R')!;
+  const source = tableSource(rows.filter(row => row.class === 'Branch'), [R]);
   expect(source.window('', { column: 0, dir: 'asc' }, 0, 10)).toMatchObject({ rows: [{ label: 'line-1', cells: ['0.01'] }] });
   expect(classesOf([...rows, { ...rows[0]!, collection: 'devices' }]).filter(item => item.label === 'Bus')).toHaveLength(2);
+});
+
+it('keeps each table\'s columns by its name, then class', () => {
+  const preferences = createPreferences(JSON.stringify({ tables: { '["buses","Bus"]': { columns: [], sort: { key: 'id', dir: 'desc' } } } }));
+  expect(preferences.table('parameters', '["buses","Bus"]').sort).toBeNull();
+  preferences.setTable('state', '["buses","Bus"]', { sort: { key: 'simulation.Vm', dir: 'asc' } });
+  expect(preferences.table('state', '["buses","Bus"]').sort).toEqual({ key: 'simulation.Vm', dir: 'asc' });
+  expect(JSON.parse(preferences.serialize()).tables).toEqual({ parameters: {},
+    state: { '["buses","Bus"]': { columns: [], sort: { key: 'simulation.Vm', dir: 'asc' } } } });
 });
 
 it('restores deployment defaults on reset and merges only matching native structures across scopes', () => {

@@ -1,5 +1,5 @@
 import { isTerminal, type Artifact, type Run, type Solver, type TimeRange } from '@gridkit/solver';
-import type { CaseDocument, ElementRef } from '@gridkit/library';
+import type { CaseDocument, ElementRef, ElementTarget } from '@gridkit/library';
 import { Data, load, type Source } from 'latkit';
 import { percentable, type Basis, type Measure } from '../domain/measure.js';
 import { errorMessage } from '../ui/errors.js';
@@ -16,6 +16,7 @@ import { Playhead } from './playhead.svelte.js';
 import { NetworkFeed } from './network-feed.svelte.js';
 import { openRecordingFolder, type RecordingFolder } from './recording.js';
 import { Feed, RunResults } from './results.js';
+import { ValuesAt, type RunValues } from './values.svelte.js';
 
 /** What one run's viewer carries into the next, so runs compare as they replace each other. */
 export interface RunPreferences { readonly basis: Basis; readonly band: number | null; readonly speed: number }
@@ -23,7 +24,8 @@ export interface RunPreferences { readonly basis: Basis; readonly band: number |
 /**
  * One submitted run and everything shown of it: created as it starts and thrown away whole, so a late callback can only reach
  * an object nothing shows any more. It wires what owns each part: the `playhead` the time, the network feed what the network
- * draws, the plot feed what the plot draws, each a recording of the run in the session's folder.
+ * draws, the plot feed what the plot draws, each a recording of the run in the session's folder, and its values what the State
+ * table shows.
  */
 export class RunSession {
   /** Submitted duration, independent of available results and editable settings. */
@@ -60,6 +62,9 @@ export class RunSession {
   band = $state<number | null>(null);
   #network = $state.raw<NetworkFeed>();
   #plotFeed = $state.raw<PlotFeed>();
+  #values = $state.raw<ValuesAt>();
+  /** The class the State table shows, whose values the run reads. */
+  #valuesOf: ElementTarget | null = null;
   #busQuantity = $state.raw<Quantity>();
   /** What the network shows by default: the last bus quantity plotted. An angle has no percent. */
   readonly networkMeasure = $derived.by<Measure>(() => {
@@ -77,6 +82,8 @@ export class RunSession {
   get sources(): Source[] { return [...this.#network?.sources ?? [], ...this.#switching ? [this.#switching] : []]; }
   /** The outputs the network has installed, which its scene reads. */
   get outputs(): readonly RecordedOutput[] { return this.#network?.outputs ?? []; }
+  /** What the State table shows of the run: what it records of the class shown, at the time shown, once read. */
+  get values(): RunValues | null { return this.#values?.current ?? null; }
   get plot() { return this.#plotFeed?.plot; }
   /** Where the plot opens when it is drawn again: where gestures last left its camera. */
   get plotOpening(): PlotViewport { return this.#plotFeed?.opening ?? { x: this.timeline, y: null }; }
@@ -104,7 +111,7 @@ export class RunSession {
     this.timeline = [0, tmax];
     this.events = events;
     this.basis = carried.basis; this.band = carried.band;
-    this.playhead = new Playhead(time => this.#branches?.seek(time));
+    this.playhead = new Playhead(time => { this.#branches?.seek(time); this.#values?.moved(); });
     this.playhead.speed = carried.speed;
     this.#observer.start(async signal => {
       const [{ channels, file }, values, named] = await Promise.all([compiled, state?.values() ?? null,
@@ -113,13 +120,15 @@ export class RunSession {
       const run = this.#execution = client.start(solverFile(study, { case: file.name, state: named?.name }), named ? [file, named] : [file]);
       void run.artifacts.then(artifacts => { if (!signal.aborted) this.artifacts = artifacts; }, () => {});
       const report = (cause: unknown) => { this.#viewerError = errorMessage(cause); };
+      // One worker reads the run's results for everything shown of it; the State table reads them without the views.
+      const results = this.#results = new RunResults(run.results(), policy.packetBytes);
+      this.#values = new ValuesAt(results, () => this.playhead.time, report);
       this.#viewer.start(async life => {
         await load({ signal: renderSignal(life) });
         const folder = await openRecordingFolder();
         if (life.aborted) { void folder.close(); life.throwIfAborted(); }
         this.#folder = folder;
         this.playhead.initialize();
-        const results = this.#results = new RunResults(run.results(), policy.packetBytes);
         const recording = { results, folder, pendingBytes: policy.pendingBytes, failed: report };
         this.#network = new NetworkFeed(document, recording);
         this.#plotFeed = new PlotFeed({ ...recording, timeline: this.timeline, time: () => this.playhead.time });
@@ -147,6 +156,7 @@ export class RunSession {
         this.quantity = voltage ?? this.quantities[0];
         this.#busQuantity = voltage;
         this.#network?.start(this.channels, this.reference);
+        this.#values?.show(this.#valuesOf, channels);
         this.#showPlot();
       }
     }, cause => {
@@ -182,6 +192,11 @@ export class RunSession {
 
   /** Installs the sampled fields the network's scene reads. */
   sample(fields: readonly SampledField[]) { this.#network?.want(fields); }
+  /** Reads what the run records of `target` at the time shown, for the State table; null reads nothing. */
+  showValues(target: ElementTarget | null) {
+    this.#valuesOf = target;
+    this.#values?.show(target, this.channels);
+  }
 
   focusPlot(selected: ElementRef | null) {
     if (sameReference(selected, this.#selected)) return;
@@ -320,6 +335,7 @@ export class RunSession {
     this.#network?.close();
     this.#plotFeed?.clear();
     this.#switching?.destroy();
+    this.#values?.close();
     this.#results?.close();
     void this.#folder?.close();
   }

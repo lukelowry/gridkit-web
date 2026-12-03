@@ -42,10 +42,10 @@ const children: Readonly<Record<string, readonly string[]>> = {
   glow: ['opacity'],
   label: ['text', 'place', 'offset', 'color'],
   strokeMarker: ['marker', 'at', 'offset', 'size', 'color', 'visible'],
-  marker: ['symbol', 'icon', 'gauge', 'pie', 'wgsl'],
-  symbol: ['index'], icon: ['index'], gauge: ['fill'], pie: ['slices'], wgsl: ['inputs'], shade: ['inputs'],
+  marker: ['symbol', 'icon', 'gauge', 'pie'],
+  symbol: ['index'], icon: ['index'], gauge: ['fill'], pie: ['slices'],
 };
-const sequences = new Set(['markers', 'offset', 'position', 'size', 'blend', 'slices', 'inputs']);
+const sequences = new Set(['markers', 'offset', 'position', 'size', 'blend', 'slices']);
 const literalOptions = new Set(['legend', 'route', 'meet', 'geometry', 'bends', 'poles']);
 export function mapOptionExpressions(value: unknown, property: string, visit: (expr: unknown, slot: string, nested: boolean) => unknown): unknown {
   function walk(node: unknown, key: string, nested: boolean): unknown {

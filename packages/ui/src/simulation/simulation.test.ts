@@ -364,7 +364,29 @@ it('records a run in an environment without a GPU', async () => {
   expect(run.failed).toBe(false);
 });
 
-it('keeps solver progress and terminal status when the renderer cannot initialize', async () => {
+it('reads what the State table shows at the time shown, in full precision, only while it shows a class', async () => {
+  const { simulation, advance, rows } = await setup(ieee39);
+  const run = simulation.run!, bus = run.document.rows('buses')[0]!;
+  const reads = () => rows.mock.calls.filter(([query]) => query.at !== undefined).length;
+  advance(100, 2, 0.987654321, 'completed');
+  await vi.waitFor(() => expect(run.range[1]).toBe(2));
+  run.showValues({ collection: 'buses', class: String(bus.value.class) });
+  await vi.waitFor(() => expect(run.values?.at).toBe(2));
+  const vm = run.values!.outputs.indexOf('Vm');
+  expect(run.values!.value(bus.ref.id, vm)).toBe(0.987654321);
+  run.seek(0);
+  await vi.waitFor(() => expect(run.values?.at).toBe(0));
+  expect(run.values!.value(bus.ref.id, vm)).toBe(1);
+  run.showValues(null);
+  expect(run.values).toBeNull();
+  const asked = reads();
+  run.seek(1);
+  await new Promise(resolve => setTimeout(resolve, 300));
+  expect(reads()).toBe(asked);
+});
+
+it('keeps solver progress, terminal status and its results when the renderer cannot initialize', async () => {
+  vi.stubGlobal('Worker', WorkerStub);
   vi.mocked(load).mockRejectedValueOnce(new Error('Renderer unavailable'));
   const cancel = vi.fn(async () => {}), results = vi.fn(async () => new MessageChannel().port1);
   const artifacts = [{ name: 'log', file: 'run.log', href: '/runs/test/run.log' }] as const;
@@ -377,7 +399,8 @@ it('keeps solver progress and terminal status when the renderer cannot initializ
     expect(run.busy).toBe(false);
     expect(run.failed).toBe(false);
     expect(run.artifacts).toEqual(artifacts);
-    expect(results).not.toHaveBeenCalled();
+    // The State table reads a run's results without the views.
+    expect(results).toHaveBeenCalledOnce();
     expect(cancel).not.toHaveBeenCalled();
   } finally { run.close(); }
 });

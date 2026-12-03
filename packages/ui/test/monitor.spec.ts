@@ -118,7 +118,7 @@ test('a grouped monitor follows the native clock and reports the drawn time wind
 test('selected and pinned traces compare elements without restricting network playback', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const panel = await openResults(page);
-  await page.getByRole('button', { name: 'Table', exact: true }).click();
+  await page.getByRole('button', { name: 'Parameters', exact: true }).click();
   await page.getByRole('gridcell', { name: 'North', exact: true }).click();
   await panel.getByRole('button', { name: 'Plot options', exact: true }).click();
   await panel.getByRole('radio', { name: 'Selected and pinned', exact: true }).check();

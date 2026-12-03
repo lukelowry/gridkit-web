@@ -1,15 +1,14 @@
 <script lang="ts">
-  import type { CaseDocument, State } from '@gridkit/library';
+  import type { CaseDocument } from '@gridkit/library';
   import type { StateFile, Study } from '@gridkit/library/gridkit';
   import Lazy from '../ui/Lazy.svelte';
   import { watchNotice } from '../ui/toasts.svelte.js';
   import type SolverSettings from './SolverSettings.svelte';
-  let { document, study = $bindable(), caseFile, states, from, values, stateError, onstate, onstatefiles,
+  let { document, study = $bindable(), caseFile, from, onshowstate,
     canRun, busy, unavailableReason, connectionError, onretry, onrun, onstop }: {
     document: CaseDocument; study: Study;
-    /** The open case's file name, and the states its runs may start from: the one they do, and what it holds once read. */
-    caseFile: string; states: readonly StateFile[]; from: StateFile | null; values: State | null; stateError: string;
-    onstate: (state: StateFile | null) => void; onstatefiles: (files: readonly File[]) => void;
+    /** The open case's file name, and the state its runs start from, which the solver file names and State chooses. */
+    caseFile: string; from: StateFile | null; onshowstate: () => void;
     canRun: boolean; busy: boolean; unavailableReason: string; connectionError: string;
     onretry?: (() => void) | undefined; onrun: () => void; onstop: () => void;
   } = $props();
@@ -28,7 +27,7 @@
   <div class="solver-body property-list c-scroll-region"><div class="solver-form">
     <Lazy load={() => import('./SolverSettings.svelte')}>
       {#snippet children({ default: SolverSettings })}<SolverSettings bind:this={form} {document} bind:value={study}
-        {caseFile} {states} {from} {values} {stateError} {onstate} {onstatefiles} oninvalid={next => { invalid = next; }} />{/snippet}
+        {caseFile} {from} {onshowstate} oninvalid={next => { invalid = next; }} />{/snippet}
     </Lazy>
   </div></div>
 </section>
