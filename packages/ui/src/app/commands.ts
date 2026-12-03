@@ -17,7 +17,7 @@ function simulateNow(workspace: Workspace, ref: ElementRef, type: EventType) {
   const row = workspace.document.get(ref);
   if (!row) return;
   const study = workspace.actionStudy(type, row);
-  if (workspace.runStudy(study)) { workspace.selected = null; workspace.notice = 'Simulation started.'; }
+  if (workspace.runStudy(study)) workspace.notice = 'Simulation started.';
 }
 /** An element's simulation commands: its action at once, with Solver's defaults, or seeded in Solver for more. */
 const simulationCommands = (workspace: Workspace, ref: ElementRef, type: 'fault_on' | 'out_of_service'): MenuItem[] => [

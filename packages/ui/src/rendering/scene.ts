@@ -30,20 +30,27 @@ export interface NetworkScene {
 const markOf = (kind: 'vertices' | 'edges', table: string, options: Record<string, unknown>): Mark => kind === 'vertices'
   ? { vertices: [dataset, table], ...options } : { edges: [dataset, table], ...options };
 
-/** The network scene: mappings over catalog structure, with geography, simulation and accessible contrast. */
-export function networkScene({ document, preferences, palette, mappings, geographic, globe, simulation = false, recorded = [], measure, band, geography = [] }: {
+interface NetworkOptions {
   document: CaseDocument; preferences: PreferencesState; palette?: Palette; mappings: SavedViews; geographic: boolean;
   globe?: boolean | undefined; simulation?: boolean; measure?: Measure | undefined; band?: number | null | undefined;
   /** The outputs a run has installed, which marks read of their tables. */
   recorded?: readonly RecordedOutput[];
   /** The geography's tables, `[data, table]`, which draw under the case: its land and water filled over the ocean, or lines. */
   geography?: readonly { readonly table: readonly [data: string, table: string]; readonly kind: GeographyLayer['kind'] }[];
-}): NetworkScene {
+}
+
+/** Resolve the marks independently of which recordings are ready to draw them. */
+export function networkPlan({ document, preferences, palette, mappings, geographic, simulation = false, measure, band }: NetworkOptions) {
   const v = preferences.value, high = preferences.contrast === 'high';
   const theme = networkTheme(v, palette, preferences.theme);
   if (high) { theme.vertex = { ...theme.vertex, radius: 7 }; theme.edge = { ...theme.edge, width: 2.5 }; }
-  const resolved = resolveNetwork({ source: { document, geographic, simulation, measure, band, fields: simulationFields(document) },
+  return resolveNetwork({ source: { document, geographic, simulation, measure, band, fields: simulationFields(document) },
     preferences: v, theme, layers: { ...preferences.networkLayers, case: mappings.network } });
+}
+
+export function networkScene(options: NetworkOptions, resolved = networkPlan(options)): NetworkScene {
+  const { document, preferences, palette, globe, simulation = false, recorded = [], geography = [] } = options;
+  const v = preferences.value, high = preferences.contrast === 'high';
   const { drawing } = resolved;
   // Where a map fills its land, the earth's ground is the ocean, and the land takes the ground's color. Everything the case draws
   // reads on each, and on the view's background.

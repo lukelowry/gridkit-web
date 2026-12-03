@@ -142,7 +142,7 @@ async function setup(fixture: unknown, events: SimulationEvent[] = []) {
   vi.spyOn(performance, 'now').mockImplementation(() => now);
   const document = new CaseDocument(parseCase(JSON.stringify(fixture)));
   // What the run has recorded: a row per time, each column's value there, and those waiting for more.
-  const times = [0, 1], values = [value, value], waiting = new Set<() => void>();
+  const times: number[] = [], values: number[] = [], waiting = new Set<() => void>();
   const grown = (signal: AbortSignal, done: () => boolean) => new Promise<void>((resolve, reject) => {
     if (done()) { resolve(); return; }
     const wake = () => { if (done()) { waiting.delete(wake); resolve(); } };
@@ -159,13 +159,13 @@ async function setup(fixture: unknown, events: SimulationEvent[] = []) {
       values: Float64Array.from({ length: count * width }, (_, index) => values[from + Math.floor(index / width)]!) } };
   });
   workers.reader = { rows, close() {} };
-  let progress: Progress = { rows: times.length, range: [0, 1] };
+  let progress: Progress;
   let watch: ReturnType<typeof inbox<RunUpdate>>;
   const client: Solver = {
     engine: {},
     start: () => ({ cancel: async () => {},
       results: async () => new MessageChannel().port1, artifacts: Promise.resolve([]),
-      async *updates(signal) { watch = inbox(signal!); yield { state: 'running', progress }; yield* watch; },
+      async *updates(signal) { watch = inbox(signal!); yield { state: state === 'completed' ? 'completed' : 'running', progress }; yield* watch; },
     }),
     close() {},
   };
@@ -173,15 +173,22 @@ async function setup(fixture: unknown, events: SimulationEvent[] = []) {
   await solver.connect();
   const simulation = new Simulation(solver, () => defaultResultPolicy);
   const study = { ...defaultStudy(), tmax: 20, events };
-  const start = () => simulation.start(document, 'IEEE39.case.json', null, study, []);
+  const start = (samples = [0, 1], initial: 'running' | 'completed' = 'running', level = 1) => {
+    state = initial; value = level;
+    times.splice(0, times.length, ...samples);
+    values.splice(0, values.length, ...samples.map(() => level));
+    progress = { rows: times.length, range: [times[0]!, times.at(-1)!] };
+    simulation.start(document, 'IEEE39.case.json', null, study, []);
+  };
   start();
   cleanup = async () => { simulation.close(); };
   await vi.waitFor(() => expect(simulation.run!.plot).toBeDefined());
   // The network records nothing until its scene says what it reads, once the views draw the run, as the network view does.
   expect(vi.mocked(record).mock.calls.some(([name]) => name === outputDataset({ table: 'Bus', output: 'Vm' }))).toBe(false);
-  simulation.run!.sample([{ collection: 'buses', field: 'Vm' }]);
+  simulation.run!.sample([{ collection: 'buses', field: 'Vm~change' }]);
+  simulation.run!.draw(true, true);
   return {
-    simulation, study, rows, rowsCalls: () => rows.mock.calls.length,
+    simulation, study, start, rows, rowsCalls: () => rows.mock.calls.length,
     advance(time: number, next: number, nextValue = value, nextState: RunUpdate['state'] & RunState = 'running') {
       now = time; value = nextValue; state = nextState;
       times.push(next); values.push(nextValue);
@@ -189,9 +196,90 @@ async function setup(fixture: unknown, events: SimulationEvent[] = []) {
       watch.send(nextState === 'failed' ? { state: nextState, progress, error: { code: 'test', message: 'Stopped' } } : { state: nextState, progress } as RunUpdate);
       for (const wake of [...waiting]) wake();
     },
-    restart() { simulation.close(); study.tmax = 5; start(); },
+    restart() { study.tmax = 5; start(); },
   };
 }
+
+it('keeps the displayed run until the replacement plot and network can both draw a sample at zero', async () => {
+  const { simulation, advance, start, rows } = await setup(ieee39);
+  const previous = simulation.run!;
+  advance(200, 2, 1, 'completed');
+  await vi.waitFor(() => expect(previous.playhead.time).toBe(2));
+  expect(simulation.shown).toBe(previous);
+
+  let release!: () => void;
+  const blocked = new Promise<void>(resolve => { release = resolve; });
+  const read = rows.getMockImplementation()!;
+  let reads = 0;
+  const firstRead = rows.mock.calls.length;
+  rows.mockImplementation(async (query, signal) => {
+    if (++reads === 2) await blocked;
+    return read(query, signal);
+  });
+
+  start([0], 'completed', 0);
+  const next = simulation.run!;
+  next.draw(true, true);
+  next.sample([{ collection: 'buses', field: 'Vm' }]);
+  await vi.waitFor(() => expect(!!next.plot || next.outputs.length > 0).toBe(true));
+  expect(next.recorded).toBe(true);
+  expect(next.busy).toBe(false);
+  expect(simulation.shown).toBe(previous);
+  expect(previous.playhead.time).toBe(2);
+  release();
+  await vi.waitFor(() => expect(simulation.shown).toBe(next));
+  expect(next.range).toEqual([0, 0]);
+  expect(next.outputs).toEqual([{ table: 'Bus', output: 'Vm' }]);
+  expect(next.sources.some(source => source.name === referenceDataset)).toBe(false);
+  expect(rows.mock.calls.slice(firstRead).some(([query]) => query.count === 1)).toBe(false);
+  expect(next.plot).toBeDefined();
+});
+
+it('keeps displayed State values while the replacement reads the visible class', async () => {
+  const { simulation, advance, start, rows } = await setup(ieee39);
+  const previous = simulation.run!, target = { collection: 'buses', class: 'Bus' } as const;
+  previous.showValues(target);
+  advance(200, 2, 1, 'completed');
+  await vi.waitFor(() => expect(previous.values?.at).toBe(2));
+  const before = previous.values;
+  let release!: () => void;
+  const blocked = new Promise<void>(resolve => { release = resolve; });
+  const read = rows.getMockImplementation()!;
+  rows.mockImplementation(async (query, signal) => { if (query.at !== undefined) await blocked; return read(query, signal); });
+  start([0], 'completed', 0);
+  const next = simulation.run!;
+  next.showValues(target);
+  next.draw(false, false);
+  await vi.waitFor(() => expect(next.recorded).toBe(true));
+  expect(simulation.shown?.values).toBe(before);
+  release();
+  await vi.waitFor(() => expect(simulation.shown).toBe(next));
+  expect(next.values?.value(simulationRow(next), 0)).toBe(0);
+});
+
+it('keeps the previous recordings after a replacement fails, and releases them after a successful retry', async () => {
+  const { simulation, advance, start, rows } = await setup(ieee39);
+  const previous = simulation.run!;
+  const angle = previous.quantities.find(quantity => quantity.output === 'Va')!;
+  previous.select(angle.key);
+  await vi.waitFor(() => expect(previous.plot?.quantity).toBe(angle));
+  advance(200, 2, 1, 'completed');
+  await vi.waitFor(() => expect(previous.playhead.time).toBe(2));
+  const retained = await memory.named(plotDataset);
+
+  rows.mockRejectedValueOnce(new Error('Unable to read the replacement.'));
+  start([0], 'completed');
+  const broken = simulation.run!;
+  await vi.waitFor(() => expect(broken.error).toContain('Unable to read the replacement.'));
+  expect(simulation.shown).toBe(previous);
+  expect(retained.removals).toBe(0);
+
+  start([0], 'completed');
+  const retry = simulation.run!;
+  await vi.waitFor(() => expect(simulation.shown).toBe(retry));
+  expect(retry.plot?.quantity.key).toBe(angle.key);
+  await vi.waitFor(() => expect(retained.removals).toBe(1));
+});
 
 for (const fixture of [ieee39, wecc240]) {
   for (const terminal of ['completed', 'cancelled', 'failed'] as const) it(`${fixture.header.case_name}: fixes the submitted timeline through ${terminal} and the next run`, async () => {
@@ -441,7 +529,7 @@ it('shares a grouped overview, keeps pinned channels individual and applies nati
 it('records the series shown anew when asked for again after their recording failed', async () => {
   const { simulation } = await setup(ieee39), run = simulation.run!, first = run.quantity!.channels[0]!;
   await vi.waitFor(() => expect(run.outputs).toEqual([{ table: 'Bus', output: 'Vm' }]));
-  vi.mocked(record).mockImplementationOnce(() => ({ source: Promise.reject(new Error('Disk full.')), close() {} }));
+  vi.mocked(record).mockImplementationOnce(() => ({ ready: Promise.reject(new Error('Disk full.')), through: null, close() {} }));
   run.pinPlot(first.element);
   await vi.waitFor(() => expect(run.error).toBe('Disk full.'));
   expect(run.plot!.quantity.channels).toHaveLength(run.quantity!.channels.length);

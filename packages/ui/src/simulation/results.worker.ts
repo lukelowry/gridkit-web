@@ -30,9 +30,12 @@ const widthOf = (maxBytes: number) => Math.floor(maxBytes / 8) - 1;
 const shardsOf = <T>(items: readonly T[], width: number) =>
   Array.from({ length: Math.ceil(items.length / width) }, (_, index) => items.slice(index * width, (index + 1) * width));
 
+/** A nonempty patch and the last solver time it contains. Every recording starts at the first row. */
+export interface ResultBatch { readonly bytes: Uint8Array; readonly through: number }
+
 /** A batch as latkit appends it to every row of `table`: the one place the solver's times become latkit's coordinates. */
 const appended = (table: string, times: Float64Array, fields: Readonly<Record<string, Float32Array>>) =>
-  new Patch().append(table, times, fields).toBytes();
+  ({ bytes: new Patch().append(table, times, fields).toBytes(), through: times[times.length - 1]! });
 
 /**
  * Each column's value at `at`, or at the first row without one, read as one row: NaN for `null`, and where the run recorded none.
@@ -74,7 +77,7 @@ function fold({ least, greatest, sum, seen }: Band, raw: Float64Array, count: nu
  * `plan`'s rows of the run as latkit appends them, a batch per read from the run's first row: once caught up, each read holds
  * for more, until the run has ended and every row is in.
  */
-export async function* batches(reader: ResultReader, plan: Plan, maxBytes: number, signal: AbortSignal): AsyncGenerator<Uint8Array> {
+export async function* batches(reader: ResultReader, plan: Plan, maxBytes: number, signal: AbortSignal): AsyncGenerator<ResultBatch> {
   const columns: string[] = [], targets: number[] = [];
   if (plan.kind === 'value') plan.columns.forEach((column, row) => { if (column !== null) { columns.push(column); targets.push(row); } });
   else plan.groups.forEach((group, index) => { for (const column of group) { columns.push(column); targets.push(index); } });
@@ -126,13 +129,13 @@ export class ResultHost {
   #reader: ResultReader | undefined;
   #maxBytes = 0;
   #life = new AbortController();
-  #feeds = new Map<number, { batches: AsyncGenerator<Uint8Array>; abort: AbortController }>();
+  #feeds = new Map<number, { batches: AsyncGenerator<ResultBatch>; abort: AbortController }>();
   constructor(private open: (port: MessagePort) => ResultReader) {}
   #read() {
     if (!this.#reader) throw new Error('No results to read.');
     return this.#reader;
   }
-  async handle(command: ResultsCommand): Promise<Uint8Array | Float64Array | null> {
+  async handle(command: ResultsCommand): Promise<ResultBatch | Float64Array | null> {
     switch (command.kind) {
       case 'open':
         this.close();
@@ -175,8 +178,8 @@ export class ResultHost {
   }
 }
 /** The buffer a reply gives up, moved to the main thread rather than copied. */
-export const transferOf = (value: Uint8Array | Float64Array | null) =>
-  (value ? [value.buffer] : []).filter((buffer): buffer is ArrayBuffer => buffer instanceof ArrayBuffer);
+export const transferOf = (value: ResultBatch | Float64Array | null) =>
+  (value ? [('bytes' in value ? value.bytes : value).buffer] : []).filter((buffer): buffer is ArrayBuffer => buffer instanceof ArrayBuffer);
 
 // Inside the worker: commands in order, each answered once; closing lets the run's port go before the worker ends.
 if ('WorkerGlobalScope' in globalThis) {

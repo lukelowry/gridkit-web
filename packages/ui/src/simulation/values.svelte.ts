@@ -53,7 +53,9 @@ export class ValuesAt {
   #reading = false;
   #life = new AbortController();
 
-  constructor(private results: RunResults, private time: () => number, private failed: (cause: unknown) => void) {}
+  get ready() { return !this.#layout || this.current?.target === this.#layout.target; }
+
+  constructor(private results: RunResults, private time: () => number, private updated: () => void, private failed: (cause: unknown) => void) {}
 
   /** Reads what `channels` record of `target` from now on; null reads nothing. */
   show(target: ElementTarget | null, channels: readonly Channel[]) {
@@ -74,7 +76,10 @@ export class ValuesAt {
         this.#asked = false;
         const layout = this.#layout, at = this.time(), started = performance.now();
         const values = await this.results.valuesAt(layout.columns, at, this.#life.signal);
-        if (layout === this.#layout) this.current = valuesOf(layout, at, values);
+        if (layout === this.#layout) {
+          this.current = valuesOf(layout, at, values);
+          this.updated();
+        }
         await after(started + interval - performance.now());
       }
     } catch (cause) {

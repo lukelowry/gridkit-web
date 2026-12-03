@@ -18,19 +18,19 @@
   import { errorMessage, reload } from '../ui/errors.js';
   import type { MenuItem } from '../ui/menu.js';
   import { dataset, refOf, rowsOf, tables } from './data.js';
-  import { networkScene, spaceOf, tablesOf, themeOf } from './scene.js';
+  import { networkPlan, networkScene, spaceOf, tablesOf, themeOf } from './scene.js';
   import type { ExportRequest } from './export.js';
   import type { CaseView } from './view.js';
   import { undocked, NetworkHost, type Dock } from './network-host.svelte.js';
 
-  let { document, mappings, geographic, active, selected, hovered, onhover, preferences, run = null, onscale, dock = undocked, onselect, onopen, onmenu, onexport, exportable = $bindable(false) }: {
+  let { document, mappings, geographic, active, selected, hovered, onhover, preferences, run, submitted, onscale, dock = undocked, onselect, onopen, onmenu, onexport, exportable = $bindable(false) }: {
     document: CaseDocument;
     mappings: SavedViews;
     geographic: boolean;
     active: boolean;
     selected: ElementRef | null; hovered: ElementRef | null; onhover: (ref: ElementRef | null) => void;
     preferences: PreferencesState;
-    run?: RunSession | null;
+    run: RunSession | null; submitted: RunSession | null;
     onscale?: (scale: ColorScale | null) => void;
     dock?: Dock;
     onselect: (ref: ElementRef | null) => void;
@@ -61,11 +61,22 @@
 
   // Normalize CSS colors for the UI's contrast calculations; the theme attribute is set before effects read this.
   const palette = $derived.by(() => { void preferences.theme; void preferences.contrast; return themeColors(paletteTokens); });
-  const simulationActive = $derived(!!run?.viewing && run.channels.length > 0);
-  const scene = $derived.by(() => {
-    return networkScene({ document, preferences, palette, mappings, geographic, globe: projectionOverride, simulation: simulationActive, recorded: run?.outputs ?? [], measure: run?.networkMeasure, band: run?.band,
-      geography: geographyTables });
+  const simulationActive = $derived(!!run);
+  const optionsFor = (session: RunSession | null) => ({ document, preferences, palette, mappings, geographic,
+    simulation: !!session, measure: session?.networkMeasure, band: session?.band });
+  const base = $derived(networkPlan(optionsFor(null)));
+  const requested = $derived(submitted ? networkPlan(optionsFor(submitted)) : null);
+  // Publish the marks with their recordings. Changing quantity or basis can open new sources within the same run.
+  let installed = $state.raw<{ session: RunSession; plan: typeof base }>();
+  $effect.pre(() => {
+    const session = submitted;
+    if (!session || !requested) { installed = undefined; return; }
+    const fields = requested.marks.flatMap(sampledFields);
+    untrack(() => session.sample(fields));
+    if (session === run && session.networkReady) installed = { session, plan: requested };
   });
+  const plan = $derived(run && installed?.session === run ? installed.plan : base);
+  const scene = $derived(networkScene({ ...optionsFor(run), globe: projectionOverride, recorded: run?.outputs ?? [], geography: geographyTables }, plan));
   // The buses' mark, whose colors tell the results.
   const colored = $derived(scene.entries.find(entry => entry?.mark.target.collection === 'buses')?.mark);
   // What the buses' colors mean while results play; latkit fits a colormap to the view's background.
@@ -161,11 +172,7 @@
   }
   $effect(() => {
     const opened = host.opened;
-    if (opened && simulationActive) return run!.playhead.attach(opened.view);
-  });
-  $effect(() => {
-    const fields = scene.entries.flatMap(entry => entry ? sampledFields(entry.mark) : []);
-    if (run) untrack(() => run.sample(fields));
+    if (opened && active && run) return run.playhead.attach(opened.view);
   });
 
   $effect(() => {

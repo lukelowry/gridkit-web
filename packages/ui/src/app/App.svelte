@@ -72,7 +72,7 @@
   const { showing, close, pending } = stack;
   const openMenu = (ref: Parameters<typeof menuAt>[1], at: { x: number; y: number }, from: ElementViewName, local?: MenuItem[]) => menuAt(workspace, ref, at, from, local);
   const run = $derived(simulation.run);
-  $effect(() => { if (run) untrack(() => { resultsCollapsed = false; }); });
+  const shown = $derived(simulation.shown);
   const current = $derived(caseSession.document);
   const dialogs = $derived(stack.shown);
   const menu = $derived(workspace.menu);
@@ -81,8 +81,8 @@
   const tableName = $derived<TableName>(view === 'state' ? 'state' : 'model');
   // The State table reads what the run records of the class it shows, at the time shown, only while it is shown.
   $effect(() => {
-    const shown = workspace.run, target = view === 'state' ? workspace.tableTarget : null;
-    untrack(() => shown?.showValues(target));
+    const session = run, target = view === 'state' ? workspace.tableTarget : null;
+    untrack(() => session?.showValues(target));
   });
   const selected = $derived(workspace.selected);
   const hovered = $derived(workspace.hovered);
@@ -114,6 +114,14 @@
   }
   // The results dock where they were put, at the side only while a view keeps room beside them.
   const side = $derived(preferences.value.resultsDock === 'right' && areaWidth >= sideDockMin ? 'right' : 'bottom');
+  $effect(() => {
+    const session = run, network = view === 'network', plot = side === 'right' || !resultsCollapsed;
+    untrack(() => session?.draw(network, plot));
+  });
+  $effect(() => {
+    const session = run, settings = monitor, ref = selected;
+    untrack(() => { session?.configureMonitor(settings); session?.focusPlot(ref); });
+  });
   const maxDockWidth = $derived(Math.max(320, areaWidth - 240));
   // Forms and tables keep at least half the phone workspace while results are open.
   const maxDockHeight = $derived(Math.max(0, areaWidth < sideDockMin && view !== 'network'
@@ -143,8 +151,8 @@
     untrack(() => {
       const failed = current.failed;
       notify(message, { key: 'simulation', ...log && 'href' in log && { link: { label: 'Download log', href: log.href, file: log.file } },
-        ...failed && { action: { label: 'Run again', run: runStudy } } });
-      if (failed && !current.recorded && log) simulation.close();
+        ...!current.busy && (failed || (shown && shown !== current)) && { action: { label: 'Run again', run: runStudy } } });
+      if (failed && !current.recorded && log && !simulation.shown && simulation.run === current) simulation.close();
     });
   });
   // After any error, say once if the site was redeployed since this page loaded.
@@ -234,7 +242,7 @@
           onreset={() => { if (side === 'right') resultsWidth = null; else resultsHeight = null; }} />
       {/if}
       <Lazy load={() => import('../simulation/ResultsDock.svelte')}>
-        {#snippet children({ default: ResultsDock })}<ResultsDock onsettings={() => openPreferences('monitor')} {run} {preferences} {monitor} {side} {selected} {hovered} onselect={chooseOnCanvas} onhover={ref => workspace.hover('plot', ref)} bind:collapsed={resultsCollapsed} scale={colorScale}
+        {#snippet children({ default: ResultsDock })}<ResultsDock onsettings={() => openPreferences('monitor')} {shown} job={run} {preferences} {monitor} {side} {selected} {hovered} onselect={chooseOnCanvas} onhover={ref => workspace.hover('plot', ref)} bind:collapsed={resultsCollapsed} scale={colorScale}
         onclose={() => { simulation.close(); void workspace.focusView(); }}
         ondock={areaWidth >= sideDockMin ? next => preferences.set('resultsDock', next) : undefined} />{/snippet}
       </Lazy>
@@ -254,7 +262,7 @@
             <svelte:boundary>
               <Lazy load={() => import('../rendering/NetworkView.svelte')}>
                 {#snippet children({ default: NetworkView })}<NetworkView bind:this={networkView} bind:exportable document={current} mappings={caseSession.mappings} {geographic} active={view === 'network'} {selected} {hovered} onhover={ref => workspace.hover('network', ref)} {preferences}
-                run={run?.document === current ? run : null} {dock} onscale={next => { colorScale = next; }}
+                run={shown?.document === current ? shown : null} submitted={run?.document === current ? run : null} {dock} onscale={next => { colorScale = next; }}
                 onselect={chooseOnCanvas} onopen={openElement} onmenu={(ref, at, local) => openMenu(ref, at, 'network', local)}
                 onexport={openExport} />{/snippet}
               </Lazy>
@@ -291,7 +299,7 @@
     <Lazy load={() => import('./PreferencesDialog.svelte')} dialog={{ label: 'Settings', onclose: () => close('preferences') }}>
       {#snippet children({ default: PreferencesDialog })}<PreferencesDialog {preferences} {caseOpen} document={current} {geographic}
       mappings={caseSession.mappings} onmappings={value => caseSession.updateMappings(value)}
-      initialPage={dialog.page} simulation={!!run?.viewing} measure={run?.networkMeasure} band={run?.band}
+      initialPage={dialog.page} simulation={!!shown} measure={shown?.networkMeasure} band={shown?.band}
       engine={simulation.solver.value?.engine ?? {}} {onpending} onclose={() => close('preferences')} />{/snippet}
     </Lazy>
   {:else if dialog.kind === 'case' && caseOpen}

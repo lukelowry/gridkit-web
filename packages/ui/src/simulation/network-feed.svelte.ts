@@ -7,6 +7,7 @@ import { Feed } from './results.js';
 import { record, type Recording, type RecordingOptions } from './recording.js';
 import { outputDataset, referenceDataset, type RecordedOutput, type SampledField } from './sampled.js';
 
+type Wanted = RecordedOutput & { readonly reference: boolean };
 /** A case table as the network records it: its rows, and each output's column for each row, or `null` where it records none. */
 interface Recorded { readonly ids: readonly string[]; readonly outputs: Map<string, (string | null)[]> }
 
@@ -21,9 +22,12 @@ export class NetworkFeed {
   /** The outputs installed, each once its recording and its reference are: the scene reads only these. */
   outputs = $state.raw<readonly RecordedOutput[]>([]);
   /** What the network draws: each installed output's recording, and the reference. */
-  sources = $state.raw<readonly Source[]>([this.reference]);
+  sources = $state.raw<readonly Source[]>([]);
   /** The outputs the scene reads, by dataset name. */
-  #wanted = new Map<string, RecordedOutput>();
+  #wanted = new Map<string, Wanted>();
+  #installed: Recording[] = [];
+  ready = $state(false);
+  get through() { return this.#installed.reduce((end, entry) => Math.min(end, entry.through!), Infinity); }
   #tables = new Map<string, Recorded>();
   #at: number | null = null;
   #recordings = new Map<string, Recording>();
@@ -51,19 +55,21 @@ export class NetworkFeed {
   }
   /** Installs the outputs the network's scene reads; each of their measures shares the one recording. */
   want(fields: readonly SampledField[]) {
-    const wanted = new Map<string, RecordedOutput>();
+    const wanted = new Map<string, Wanted>();
     for (const { field, ...target } of fields) {
-      const table = tableOf(target), output = table && { table, output: measureOf(field).output };
-      if (output) wanted.set(outputDataset(output), output);
+      const table = tableOf(target);
+      if (!table) continue;
+      const { output, basis } = measureOf(field), name = outputDataset({ table, output });
+      wanted.set(name, { table, output, reference: basis !== 'value' || wanted.get(name)?.reference === true });
     }
-    if (wanted.size === this.#wanted.size && [...wanted.keys()].every(name => this.#wanted.has(name))) return;
+    if (wanted.size === this.#wanted.size && [...wanted].every(([name, output]) => this.#wanted.get(name)?.reference === output.reference)) return;
     this.#wanted = wanted;
     if (this.#tables.size) this.#bind();
   }
   /** Measures deviations from `reference`, or the first row without one: the recordings stay, and only the reference is read. */
   measureFrom(reference: number | null) {
     this.#at = reference;
-    if (this.#tables.size) this.#bind();
+    if ([...this.#wanted.values()].some(output => output.reference) && this.#tables.size) this.#bind();
   }
   #recordingOf({ table, output }: RecordedOutput): Recording {
     const name = outputDataset({ table, output });
@@ -73,7 +79,7 @@ export class NetworkFeed {
     const recording = record(name, { kind: 'value', table, field: output, columns: outputs.get(output)!, basis: 'value', reference: null },
       ids, {}, this.options);
     this.#recordings.set(name, recording);
-    recording.source.catch(() => { if (this.#recordings.get(name) === recording) this.#recordings.delete(name); });
+    recording.ready.catch(() => { if (this.#recordings.get(name) === recording) this.#recordings.delete(name); });
     return recording;
   }
   /**
@@ -84,9 +90,14 @@ export class NetworkFeed {
   #bind() {
     const wanted = [...this.#wanted.values()].filter(({ table, output }) => this.#tables.get(table)?.outputs.has(output)), at = this.#at;
     const grouped = new Map<string, RecordedOutput[]>();
-    for (const output of wanted) grouped.set(output.table, [...grouped.get(output.table) ?? [], output]);
+    for (const output of wanted) if (output.reference) {
+      const group = grouped.get(output.table);
+      if (group) group.push(output); else grouped.set(output.table, [output]);
+    }
+    this.ready = false;
     this.#feed.start(async signal => {
-      const [recordings, references] = await Promise.all([Promise.all(wanted.map(output => this.#recordingOf(output).source)),
+      const recordings = wanted.map(output => this.#recordingOf(output));
+      const [tiles, references] = await Promise.all([Promise.all(recordings.map(recording => recording.ready)),
         Promise.all([...grouped].map(([table, outputs]) => {
           const recorded = this.#tables.get(table)!;
           return this.options.results.valuesAt(outputs.flatMap(({ output }) => recorded.outputs.get(output)!), at, signal);
@@ -98,10 +109,15 @@ export class NetworkFeed {
         grouped.get(table)?.forEach(({ output }, index) => { fields[referenceField(output)] = values!.subarray(index * ids.length, (index + 1) * ids.length); });
         this.reference.replace(table, ids, fields);
       }
-      if (this.sources.length !== recordings.length + 1 || recordings.some((source, i) => source !== this.sources[i])) {
-        this.outputs = wanted;
-        this.sources = [...recordings, this.reference];
+      const sources: Source[] = tiles.filter(source => source !== null);
+      if (grouped.size) sources.push(this.reference);
+      if (this.sources.length !== sources.length || sources.some((source, i) => source !== this.sources[i])) {
+        this.outputs = wanted.flatMap(({ table, output }, i) => tiles[i] ? [{ table, output }] : []);
+        this.sources = sources;
       }
+      this.#installed = recordings.filter((_, i) => tiles[i]);
+      this.ready = true;
+      this.options.updated();
       const kept = new Set(wanted.map(outputDataset));
       for (const [name, recording] of this.#recordings) if (!kept.has(name)) {
         this.#recordings.delete(name);

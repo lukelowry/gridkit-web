@@ -84,7 +84,7 @@ export class Workspace {
   /** The class both tables show, or null for every class. */
   readonly tableTarget = $derived(this.document.targets.find(target => targetKey(target) === this.tableClass) ?? null);
   /** The run of the open case, while its results are shown. */
-  get run() { const run = this.simulation.run; return run?.document === this.document ? run : null; }
+  get run() { const run = this.simulation.shown ?? this.simulation.run; return run?.document === this.document ? run : null; }
   readonly #model = $derived(modelColumns(this.document));
   readonly #state = $derived(stateColumns(this.document, this.caseSession.values));
   /**
@@ -169,7 +169,7 @@ export class Workspace {
     const warnings: string[] = [];
     const run = this.simulation.run;
     if (run?.busy) warnings.push('The running simulation will stop.');
-    if (run && (run.recorded || run.artifacts.length)) warnings.push('Simulation results will be cleared.');
+    if (this.simulation.shown || run?.recorded || run?.artifacts.length) warnings.push('Simulation results will be cleared.');
     if (this.dialogs.pending.size || this.solverInvalid || this.caseSession.settingsChanged) warnings.push('Changes to settings will be discarded.');
     return warnings;
   }

@@ -1,4 +1,4 @@
-import type { Plan } from './results.worker.js';
+import type { Plan, ResultBatch } from './results.worker.js';
 
 /** What the page asks of a run's results worker, each answered once by its id: its run's port, each feed of it by number, and values at a time. */
 export type ResultsCommand =
@@ -81,14 +81,14 @@ export class RunResults {
    * Reads `plan` beside any other feed, and applies each batch before asking for the next, until the run has ended and every row
    * is in, or `signal` aborts.
    */
-  async follow(plan: Plan, signal: AbortSignal, apply: (batch: Uint8Array) => Promise<unknown>) {
+  async follow(plan: Plan, signal: AbortSignal, apply: (batch: ResultBatch) => Promise<unknown>) {
     await this.#opened;
     signal.throwIfAborted();
     const feed = this.#feeds++;
     try {
       await this.#request({ kind: 'follow', feed, plan }, signal);
       while (true) {
-        const batch = await this.#request<Uint8Array | null>({ kind: 'next', feed }, signal);
+        const batch = await this.#request<ResultBatch | null>({ kind: 'next', feed }, signal);
         if (!batch) return;
         await apply(batch);
         signal.throwIfAborted();

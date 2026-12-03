@@ -9,7 +9,6 @@ import type { Plan } from './results.worker.js';
 export interface PlotFeedOptions extends RecordingOptions {
   /** The submitted duration, which the plot shows until zoomed. */
   timeline: TimeRange;
-  time(): number;
 }
 
 /** What the plot was last asked to show. */
@@ -38,6 +37,9 @@ export class PlotFeed {
   #settings = defaultMonitorOptions;
 
   constructor(private options: PlotFeedOptions) {}
+
+  ready = true;
+  get through() { return this.#recording?.through ?? Infinity; }
 
   /** Where a plot drawn again opens: where gestures last left its camera, else where it was last told to be. */
   get opening(): PlotViewport { return this.#viewport ?? this.plot?.camera ?? this.#camera(); }
@@ -69,6 +71,7 @@ export class PlotFeed {
     const columns = quantity.channels.map(channel => channel.column), shown = this.#shown;
     if (shown && shown.basis === basis && shown.reference === reference && shown.groups === groups && same(shown.series, series) && same(shown.columns, columns)) return;
     this.#shown = { columns, series, groups, basis, reference };
+    this.ready = false;
     this.#opening?.close();
     const [plan, ids, order]: [Plan, RowIds, readonly number[]] = groups
       ? [{ kind: 'band', table: 'Group', groups: groups.map(group => group.columns), basis, reference },
@@ -76,13 +79,16 @@ export class PlotFeed {
       : [{ kind: 'value', table: 'Trace', field: 'value', columns, basis, reference },
         columns, series ?? columns.map((_, index) => index)];
     const recording = this.#opening = record(plotDataset, plan, ids, { series: Float32Array.from(order) }, this.options);
-    void recording.source.then(source => {
+    void recording.ready.then(source => {
       if (recording !== this.#opening) return;
       this.#opening = undefined;
+      if (!source) { recording.close(); this.clear(); return; }
       this.#recording?.close();
+      this.ready = true;
       this.#recording = recording;
       if (this.#viewport) this.#viewport = { ...this.#viewport, y: this.#settings.valueRange ?? null };
       this.plot = { source, quantity, basis, reference, camera: this.#viewport ?? this.#camera(), ...groups && { groups } };
+      this.options.updated();
     }, cause => {
       if (recording !== this.#opening) return;
       this.#opening = undefined;
@@ -93,12 +99,14 @@ export class PlotFeed {
   }
   /** Shows nothing, and stops recording what it showed. */
   clear() {
+    this.ready = true;
     this.#opening?.close();
     this.#opening = undefined;
     this.#shown = undefined;
     this.plot = undefined;
     this.#recording?.close();
     this.#recording = undefined;
+    this.options.updated();
   }
   /** Remembers where a gesture left the camera: it commands nothing, and what is shown is fetched without asking. */
   viewport(viewport: PlotViewport) { this.#viewport = { ...viewport, x: [...viewport.x], y: viewport.y ? [...viewport.y] : null }; }

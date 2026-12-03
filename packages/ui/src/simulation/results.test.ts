@@ -3,7 +3,7 @@ import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { Data } from 'latkit';
 import { isTerminal, type ResultReader, type RowsQuery, type RunState } from '@gridkit/solver';
 import { RunResults, type ResultsMessage, type ResultsReply } from './results.js';
-import { batches, ResultHost, type Plan } from './results.worker.js';
+import { batches, ResultHost, type Plan, type ResultBatch } from './results.worker.js';
 
 beforeAll(loadTestLatkit);
 afterEach(() => vi.unstubAllGlobals());
@@ -32,11 +32,11 @@ function run(times: readonly number[], value: (row: number, column: string) => n
   };
   return { reader, queries, record(next: number, now: RunState = state) { rows = next; state = now; waiting.splice(0).forEach(resume => resume()); } };
 }
-async function drain(read: AsyncGenerator<Uint8Array>) { const out: Uint8Array[] = []; for await (const batch of read) out.push(batch); return out; }
+async function drain(read: AsyncGenerator<ResultBatch>) { const out: ResultBatch[] = []; for await (const batch of read) out.push(batch); return out; }
 /** A table of `ids` as latkit draws it once it has applied `batches`. */
-function drawn(table: string, ids: readonly string[], applied: readonly Uint8Array[]) {
+function drawn(table: string, ids: readonly string[], applied: readonly ResultBatch[]) {
   const data = new Data('recording').axis('Time', 's').replace(table, ids, {});
-  for (const batch of applied) data.apply(batch);
+  for (const batch of applied) data.apply(batch.bytes);
   return data;
 }
 const signal = () => new AbortController().signal;
@@ -45,7 +45,7 @@ const trace = (columns: readonly (string | null)[], measure: Pick<Plan, 'basis' 
 
 it('records a run from its first row to its last: once caught up, each read holds for more until the run has ended', async () => {
   const live = run([0, 1, 2], (row, column) => row * 10 + Number(column), 2, 'running');
-  const read = batches(live.reader, trace(['0', '1']), 4096, signal()), applied: Uint8Array[] = [];
+  const read = batches(live.reader, trace(['0', '1']), 4096, signal()), applied: ResultBatch[] = [];
   applied.push((await read.next()).value!);
   const next = read.next();
   await flush();
@@ -53,6 +53,7 @@ it('records a run from its first row to its last: once caught up, each read hold
   live.record(3, 'completed');
   applied.push((await next).value!);
   expect((await read.next()).done).toBe(true);
+  expect(applied.map(batch => batch.through)).toEqual([1, 2]);
   const data = drawn('Trace', ['0', '1'], applied);
   try {
     expect(data.describe().span).toEqual([0, 2]);
@@ -204,7 +205,7 @@ it('opens the run\'s port once, asks for a batch only once the last is applied, 
   stub.reply('open'); await flush();
   expect(stub.messages[1]).toMatchObject({ kind: 'follow', feed: 0, plan });
   stub.reply('follow'); await flush();
-  const batch = new Uint8Array(1);
+  const batch: ResultBatch = { bytes: new Uint8Array(1), through: 0 };
   stub.reply('next', batch); await flush();
   expect(apply).toHaveBeenCalledExactlyOnceWith(batch);
   expect(kinds(stub)).toEqual(['open', 'follow', 'next']);
@@ -231,9 +232,9 @@ it('follows feeds side by side: a late batch of an aborted one is ignored, and s
   await flush(); stub.reply('follow', null, 1); await flush();
   abort.abort(); await rejected; await flush();
   expect(stub.messages.filter(message => message.kind === 'stop')).toEqual([expect.objectContaining({ feed: 0 })]);
-  stub.reply('next', new Uint8Array(), 0); await flush();
+  stub.reply('next', { bytes: new Uint8Array(1), through: 0 }, 0); await flush();
   expect(apply).not.toHaveBeenCalled();
-  stub.reply('next', new Uint8Array(), 1); await flush();
+  stub.reply('next', { bytes: new Uint8Array(1), through: 0 }, 1); await flush();
   expect(other).toHaveBeenCalledOnce();
   void second.catch(() => {});
   results.close();

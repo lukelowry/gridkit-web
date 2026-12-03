@@ -19,7 +19,7 @@ function reader() {
 it('reads the class shown by element and output, one read at a time, at the newest time', async () => {
   const { asked, results } = reader();
   let time = 1;
-  const values = new ValuesAt(results, () => time, () => {});
+  const values = new ValuesAt(results, () => time, () => {}, () => {});
   values.show(bus, channels);
   expect(asked.map(read => [read.columns, read.at])).toEqual([[['Bus_1_Vm', 'Bus_1_Va', 'Bus_2_Vm', null], 1]]);
   time = 2; values.moved(); time = 3; values.moved();
@@ -34,12 +34,12 @@ it('reads the class shown by element and output, one read at a time, at the newe
 
 it('reads nothing of a class the run does not record, and stops once a read fails', async () => {
   const { asked, results } = reader(), failed = vi.fn();
-  const values = new ValuesAt(results, () => 0, failed);
+  const values = new ValuesAt(results, () => 0, () => {}, failed);
   values.show({ collection: 'devices', class: 'Branch' }, channels);
   expect(asked).toHaveLength(0);
   expect(values.current).toBeNull();
   const broken = { valuesAt: () => Promise.reject(new Error('gone')) } as unknown as RunResults;
-  const failing = new ValuesAt(broken, () => 0, failed);
+  const failing = new ValuesAt(broken, () => 0, () => {}, failed);
   failing.show(bus, channels);
   await vi.waitFor(() => expect(failed).toHaveBeenCalledOnce());
   failing.moved();

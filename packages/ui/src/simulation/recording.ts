@@ -98,51 +98,61 @@ export interface RecordingOptions {
   readonly folder: RecordingFolder;
   /** The most bytes of frames each recording keeps in memory before they are on disk. */
   readonly pendingBytes: number;
+  time(): number;
+  updated(): void;
   failed(cause: unknown): void;
 }
 /** One recording of a run: the tiles views draw, written as the run records, until it has ended or is closed. */
 export interface Recording {
-  readonly source: Promise<Tiles>;
-  /** Stops recording and removes its files; views drawing it keep what they hold. */
+  /** The source after it can draw the requested time (or its last row), or null if the feed ended empty. */
+  readonly ready: Promise<Tiles | null>;
+  readonly through: number | null;
   close(): void;
 }
 
-/**
- * Records `plan` of the run as dataset `name`: its table's rows (`ids`) and the `fields` they keep, written once, then each batch
- * as it arrives, and the whole once the run has ended. The fields it records are declared from the start, so a view draws them
- * before any frame.
- */
-export function record(name: string, plan: Plan, ids: RowIds, fields: Fields, { results, folder, pendingBytes, failed }: RecordingOptions): Recording {
+/** Streams one recording under the writer's backpressure. Its files live until its owner releases it. */
+export function record(name: string, plan: Plan, ids: RowIds, fields: Fields, { results, folder, pendingBytes, time, updated, failed }: RecordingOptions): Recording {
   const life = new AbortController();
-  let directory: RecordingDirectory | undefined;
+  const directory = folder.directory();
   let writer: TileWriter | undefined;
+  let through: number | null = null;
+  const at = time();
+  let published = false;
   function close() {
     if (life.signal.aborted) return;
     life.abort();
     writer?.destroy();
-    void directory?.remove();
+    void directory.remove();
   }
-  async function open(): Promise<Tiles> {
+  async function write(publish: (source: Tiles | null) => void) {
     const recorded = plan.kind === 'value' ? [plan.field] : bandFields;
     const base = new Patch(name).axis('Time', 's').replace(plan.table, ids, fields)
       .append(plan.table, [], Object.fromEntries(recorded.map(field => [field, new Float32Array(0)]))).toBytes();
-    directory = folder.directory();
     const active = await TileWriter.create(base, {
-      fields: recorded.map(field => [plan.table, field] as const),
-      store: directory.store,
-      maxPendingBytes: pendingBytes,
+      fields: recorded.map(field => [plan.table, field] as const), store: directory.store, maxPendingBytes: pendingBytes,
     });
-    if (life.signal.aborted) {
-      active.destroy();
-      throw life.signal.reason;
-    }
+    if (life.signal.aborted) { active.destroy(); life.signal.throwIfAborted(); }
     writer = active;
     const source = await active.source();
     life.signal.throwIfAborted();
-    void results.follow(plan, life.signal, batch => active.append(batch))
-      .then(() => { if (!life.signal.aborted) return active.finish(); })
-      .catch(cause => { if (!life.signal.aborted) failed(cause); });
-    return source;
+    await results.follow(plan, life.signal, async batch => {
+      await active.append(batch.bytes);
+      life.signal.throwIfAborted();
+      through = batch.through;
+      if (!published && through >= at) { published = true; publish(source); }
+      updated();
+    });
+    life.signal.throwIfAborted();
+    await active.finish();
+    if (!published) publish(through === null ? null : source);
   }
-  return { source: open().catch(cause => { close(); throw cause; }), close };
+  const ready = new Promise<Tiles | null>((resolve, reject) => {
+    life.signal.addEventListener('abort', () => reject(life.signal.reason), { once: true });
+    void write(resolve).catch(cause => {
+      if (life.signal.aborted) return;
+      if (!published) { reject(cause); close(); }
+      else failed(cause);
+    });
+  });
+  return { ready, get through() { return through; }, close };
 }

@@ -87,6 +87,37 @@ for (const edge of [false, true]) test('monitor and network mirror hover and cli
   await expect(network).not.toHaveAccessibleDescription(/Hovered:/);
 });
 
+test('a Network rerun keeps the mapped values, clock and plot canvas until its rows arrive', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'The desktop Network menu opens with a right-click.');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const dock = await openResults(page), network = page.getByLabel('Network view', { exact: true });
+  const plot = await dock.locator('canvas').elementHandle();
+  const clock = dock.getByLabel('Current simulation time');
+  await expect(clock).toContainText('1.00');
+  const before = await clock.textContent();
+  const right = (await dock.boundingBox())!.x;
+  const point = await drawnPoint(network, 'south', right);
+  await page.mouse.click(...point, { button: 'right' });
+
+  let release!: () => void;
+  const waiting = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/api/solver/runs/*/rows', async route => { await waiting; await route.fallback(); });
+  try {
+    const firstRead = page.waitForRequest('**/api/solver/runs/*/rows');
+    await page.getByRole('menuitem', { name: 'Simulate fault', exact: true }).click();
+    await firstRead;
+    await expect(dock.getByText('Preparing results. Showing previous run.')).toBeVisible();
+    expect(await plot!.evaluate(canvas => canvas.isConnected)).toBe(true);
+    expect(await clock.textContent()).toBe(before);
+    await drawnPoint(network, 'south', right);
+  } finally { release(); }
+  await expect(dock.getByText('Preparing results. Showing previous run.')).toHaveCount(0);
+  await expect(dock.getByRole('combobox', { name: 'Plot quantity' })).toBeEnabled();
+  expect(await plot!.evaluate(canvas => canvas.isConnected)).toBe(true);
+  await drawnPoint(network, 'south', right);
+  await plot!.dispose();
+});
+
 test('results docked at the side reach the top, the header ending beside them over the view running on beneath', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const panel = await openResults(page);

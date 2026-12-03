@@ -103,19 +103,24 @@ it('keeps a session\'s recordings in a folder of its own, under a lock, and clea
   await expect(other.store.read('live.json')).rejects.toMatchObject({ name: 'AbortError' });
 });
 
+const batch = (bytes: Uint8Array, through: number) => ({ bytes, through });
 const plan: Plan = { kind: 'value', table: 'Bus', field: 'Vm', columns: ['a', 'b'], basis: 'value', reference: null };
 it('declares what it records from the start, writes each batch in turn, and finishes once the run has', async () => {
   const folder = new MemoryRecordings(), failed = vi.fn();
   let deliver!: () => void;
   const arrived = new Promise<void>(resolve => { deliver = resolve; });
-  const follow = vi.fn(async (_plan: Plan, _signal: AbortSignal, apply: (batch: Uint8Array) => Promise<unknown>) => {
+  const follow = vi.fn(async (_plan: Plan, _signal: AbortSignal, apply: (value: ReturnType<typeof batch>) => Promise<unknown>) => {
     await arrived;
-    await apply(new Patch().append('Bus', [0, 1], { Vm: Float32Array.of(1, 2, 3, NaN) }).toBytes());
-    await apply(new Patch().append('Bus', [1, 2], { Vm: Float32Array.of(5, 6, 7, 8) }).toBytes());
+    await apply(batch(new Patch().append('Bus', [0, 1], { Vm: Float32Array.of(1, 2, 3, NaN) }).toBytes(), 1));
+    await apply(batch(new Patch().append('Bus', [1, 2], { Vm: Float32Array.of(5, 6, 7, 8) }).toBytes(), 2));
   });
   const results = { follow } as unknown as RunResults;
-  const recording = record('simulation:Bus:Vm', plan, ['a', 'b'], { label: ['A', 'B'] }, { results, folder, pendingBytes: 1 << 20, failed });
-  expect((await recording.source).name).toBe('simulation:Bus:Vm');
+  const recording = record('simulation:Bus:Vm', plan, ['a', 'b'], { label: ['A', 'B'] }, { results, folder, pendingBytes: 1 << 20, time: () => 0, updated() {}, failed });
+  let published = false;
+  void recording.ready.then(() => { published = true; });
+  await vi.waitFor(() => expect(follow).toHaveBeenCalledOnce());
+  expect(published).toBe(false);
+  expect(recording.through).toBeNull();
   expect(follow).toHaveBeenCalledExactlyOnceWith(plan, expect.any(AbortSignal), expect.any(Function));
   // latkit takes a base that declares the field it records, still empty, so views know it before any frame.
   const directory = folder.directories[0]!;
@@ -125,6 +130,7 @@ it('declares what it records from the start, writes each batch in turn, and fini
       fields: expect.arrayContaining([{ name: 'Vm', kind: 'sampled' }]) })]);
   } finally { declared.destroy(); }
   deliver();
+  expect((await recording.ready)?.name).toBe('simulation:Bus:Vm');
   await vi.waitFor(() => expect(directory.files.has('frames.json')).toBe(true));
   const data = await directory.archived();
   try {
@@ -137,36 +143,53 @@ it('declares what it records from the start, writes each batch in turn, and fini
   expect(failed).not.toHaveBeenCalled();
 });
 
-it('declares a band\'s least, greatest and mean, says why a recording failed, and nothing once it is closed', async () => {
+it('settles empty, failed, and cancelled feeds before their first drawable batch', async () => {
   const folder = new MemoryRecordings(), failed = vi.fn();
-  let fail!: (cause: Error) => void;
-  const results = { follow: () => new Promise((_, reject) => { fail = reject; }) } as unknown as RunResults;
+  const options = { folder, pendingBytes: 1 << 20, time: () => 0, updated() {}, failed };
   const band: Plan = { kind: 'band', table: 'Group', groups: [['a', 'b']], basis: 'value', reference: null };
-  const first = record('simulation:plot', band, ['all'], {}, { results, folder, pendingBytes: 1 << 20, failed });
-  await first.source;
-  const base = await folder.directories[0]!.base();
-  try {
-    expect(base.describe().tables[0]!.fields.map(field => field.name).sort()).toEqual(['greatest', 'least', 'mean']);
-  } finally { base.destroy(); }
-  fail(new Error('Unreadable.'));
-  await vi.waitFor(() => expect(failed).toHaveBeenCalledExactlyOnceWith(new Error('Unreadable.')));
-  first.close();
-  const second = record('simulation:plot', band, ['all'], {}, { results, folder, pendingBytes: 1 << 20, failed });
-  await second.source;
-  second.close();
-  fail(new Error('Closed.'));
-  await Promise.resolve();
-  expect(failed).toHaveBeenCalledOnce();
+  const open = (follow: RunResults['follow']) => record('simulation:plot', band, ['all'], {}, { ...options, results: { follow } as RunResults });
+  const empty = open(async () => {});
+  expect(await empty.ready).toBeNull();
+  expect(empty.through).toBeNull();
+  empty.close();
+  const error = new Error('Unreadable.');
+  const broken = open(async () => { throw error; });
+  await expect(broken.ready).rejects.toBe(error);
+  const pending = open(async () => new Promise(() => {}));
+  const rejected = expect(pending.ready).rejects.toMatchObject({ name: 'AbortError' });
+  pending.close();
+  await rejected;
+  expect(failed).not.toHaveBeenCalled();
+});
+
+it('reports a later write failure while keeping the accepted samples drawable', async () => {
+  const folder = new MemoryRecordings(), failed = vi.fn();
+  let rejectWrite!: (error: Error) => void;
+  const pending = new Promise<void>((_, reject) => { rejectWrite = reject; });
+  const follow: RunResults['follow'] = async (_plan, _signal, apply) => {
+    await apply(batch(new Patch().append('Bus', [0], { Vm: Float32Array.of(0) }).toBytes(), 0));
+    await pending;
+  };
+  const recording = record('simulation:Bus:Vm', plan, ['a'], {}, {
+    results: { follow } as RunResults, folder, pendingBytes: 1 << 20, time: () => 0, updated() {}, failed,
+  });
+  expect(await recording.ready).toBeTruthy();
+  const error = new Error('Disk full.');
+  rejectWrite(error);
+  await vi.waitFor(() => expect(failed).toHaveBeenCalledExactlyOnceWith(error));
+  expect(recording.through).toBe(0);
+  expect(folder.directories[0]!.removals).toBe(0);
+  recording.close();
 });
 
 it('closes an opening recording once and never starts its feed', async () => {
   const folder = new MemoryRecordings(), follow = vi.fn(), failed = vi.fn();
   const recording = record('simulation:Bus:Vm', plan, ['a', 'b'], {}, {
-    results: { follow } as unknown as RunResults, folder, pendingBytes: 1 << 20, failed,
+    results: { follow } as unknown as RunResults, folder, pendingBytes: 1 << 20, time: () => 0, updated() {}, failed,
   });
   recording.close();
   recording.close();
-  await expect(recording.source).rejects.toMatchObject({ name: 'AbortError' });
+  await expect(recording.ready).rejects.toMatchObject({ name: 'AbortError' });
   expect(follow).not.toHaveBeenCalled();
   expect(failed).not.toHaveBeenCalled();
   expect(folder.directories[0]!.removals).toBe(1);
@@ -178,9 +201,9 @@ it('releases the writer and directory when its source fails to open', async () =
   vi.spyOn(TileWriter.prototype, 'source').mockRejectedValueOnce(failure);
   const destroy = vi.spyOn(TileWriter.prototype, 'destroy');
   const recording = record('simulation:Bus:Vm', plan, ['a', 'b'], {}, {
-    results: { follow } as unknown as RunResults, folder, pendingBytes: 1 << 20, failed: vi.fn(),
+    results: { follow } as unknown as RunResults, folder, pendingBytes: 1 << 20, time: () => 0, updated() {}, failed: vi.fn(),
   });
-  await expect(recording.source).rejects.toBe(failure);
+  await expect(recording.ready).rejects.toBe(failure);
   recording.close();
   expect(destroy).toHaveBeenCalledOnce();
   expect(folder.directories[0]!.removals).toBe(1);

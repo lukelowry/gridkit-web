@@ -3,7 +3,7 @@
   import type { ElementRef } from '@gridkit/library';
   import type { Preferences } from '../preferences/definitions.js';
   import type { PreferencesState } from '../preferences/state.svelte.js';
-  import type { MonitorOptions, PlotAxis, PlotData } from './plot.js';
+  import type { MonitorOptions, PlotAxis } from './plot.js';
   import type { ArtifactName, TimeRange } from '@gridkit/solver';
   import type { RunSession } from './run.svelte.js';
   import { save } from '../ui/files.js';
@@ -21,10 +21,10 @@
   import Popover from '../ui/Popover.svelte';
 
   type Side = Preferences['resultsDock'];
-  let { run, preferences, monitor, side, scale = null, collapsed = $bindable(false), ondock, onclose, onsettings, selected, hovered, onselect, onhover }: {
+  let { shown, job, preferences, monitor, side, scale = null, collapsed = $bindable(false), ondock, onclose, onsettings, selected, hovered, onselect, onhover }: {
     selected: ElementRef | null; hovered: ElementRef | null;
     onselect: (ref: ElementRef | null) => void; onhover: (ref: ElementRef | null) => void;
-    run: RunSession; preferences: PreferencesState; monitor: MonitorOptions; collapsed?: boolean;
+    shown: RunSession | null; job: RunSession; preferences: PreferencesState; monitor: MonitorOptions; collapsed?: boolean;
     /** Where in the workspace the results lie. */
     side: Side;
     /** What the network's colors mean, for what it reads. */
@@ -41,17 +41,11 @@
     bottom: { to: 'right', label: 'Dock results on the right', icon: 'dock-right' },
     right: { to: 'bottom', label: 'Dock results at the bottom', icon: 'dock-bottom' },
   } as const;
-  /** The plot last drawn here, whichever run it was of. */
-  let drawn = $state.raw<PlotData>();
-  $effect.pre(() => { if (run.plot) drawn = run.plot; });
-  // One plot for the dock, never one per run: while a new run prepares, the plot goes on drawing what the run before it drew, and
-  // the new run's results take over the same view as latkit can draw them, rather than starting the plot over.
-  const plot = $derived(run.plot ?? (run.busy && !run.channels.length ? drawn : undefined));
+  const run = $derived(shown ?? job);
+  const preparing = $derived(shown !== job && !job.error && !job.cancelled && (job.busy || job.recorded));
+  const plot = $derived(run.plot);
   const time = $derived(run.playhead.time);
-  $effect(() => {
-    const session = run, settings = monitor;
-    untrack(() => session.configureMonitor(settings));
-  });
+  const previous = $derived(run !== job);
   let detail = $state<{ label: string; value: string; at: string } | null>(null);
   let measured = $state.raw<PlotAxis | null>(null);
   // The scrubber spans the plot's time axis and the times it shows, so each moment sits under the same moment on the plot. Where the
@@ -64,11 +58,10 @@
   const seconds = (at: number) => at.toFixed(2);
   const deviating = $derived(run.basis !== 'value');
   const measuredFrom = $derived(run.reference ?? run.range[0]);
-  const unit = $derived(run.quantity?.unit);
+  const unit = $derived((plot?.quantity ?? run.quantity)?.unit);
   const displayUnit = $derived(run.quantity ? measureUnit(unit, run.basis) : '');
   const selectedChannel = $derived(run.quantity && selected ? channelsOf(run.quantity, [selected])[0] : undefined);
   const canPin = $derived(!!selectedChannel && run.pinned.length < pinnedSeriesLimit && !run.pinned.some(ref => sameReference(ref, selected)));
-  $effect(() => { const session = run, ref = selected; untrack(() => session.focusPlot(ref)); });
   const scopes = $derived([...new Set(run.quantities.map(quantity => quantity.scope))]);
   const contentId = $props.id();
   let plotAttempt = $state(0);
@@ -96,10 +89,10 @@
   <div class="results-toolbar">
     <div class="results-measure">
       <select class="results-quantity" aria-label="Plot quantity" title={run.quantity?.label}
-        disabled={!run.quantities.length} value={run.quantity?.key ?? ''}
+        disabled={previous || !run.quantities.length} value={run.quantity?.key ?? ''}
         onchange={event => run.select(event.currentTarget.value)}>
         <button type="button"><selectedcontent></selectedcontent></button>
-        {#if !run.quantities.length}<option value="">{run.busy ? 'Preparing results…' : 'No quantities'}</option>{/if}
+        {#if !run.quantities.length}<option value="">{preparing ? 'Preparing results…' : 'No quantities'}</option>{/if}
         {#each scopes as scope (scope)}
           <optgroup label={scope}>
             {#each run.quantities.filter(quantity => quantity.scope === scope) as quantity (quantity.key)}<option value={quantity.key}>{quantity.label}</option>{/each}
@@ -114,7 +107,7 @@
       <Popover label="Plot options" width={256} align="end">
         {#snippet trigger(popup)}<button class="c-icon-btn" aria-label="Plot options" title="Plot options" aria-haspopup="dialog" popovertarget={popup}><Icon name="more" /></button>{/snippet}
         {#snippet children(close)}
-          <fieldset class="c-options" disabled={!run.quantity}>
+          <fieldset class="c-options" disabled={previous || !run.quantity}>
             <legend>Display</legend>
             {#each [{ value: 'value', label: 'Value' }, { value: 'change', label: 'Change' }, { value: 'percent', label: 'Percent change' }] as choice (choice.value)}
               <label class="c-action" title={choice.value === 'percent' && !percentable(unit) ? 'Percent change is unavailable for angles.' : undefined}>
@@ -124,7 +117,7 @@
               </label>
             {/each}
           </fieldset>
-          <fieldset class="c-options" disabled={!run.quantity}>
+          <fieldset class="c-options" disabled={previous || !run.quantity}>
             <legend>Series</legend>
             <label class="c-action"><input type="radio" name={`${contentId}-series`} checked={run.plotMode === 'all'}
               onchange={() => run.setPlotMode('all')} />All series ({(run.quantity?.channels.length ?? 0).toLocaleString()})</label>
@@ -139,8 +132,8 @@
           {#if deviating}
             <div class="c-options" role="group" aria-label="Reference">
               <span class="c-options__label">Reference at {seconds(measuredFrom)} s</span>
-              <button class="c-action" type="button" disabled={run.reference === null} onclick={() => { close(); run.measure(run.basis, null); }}><Icon name="reference" />From start</button>
-              <button class="c-action" type="button" disabled={!run.recorded} onclick={() => { close(); run.measure(run.basis, run.playhead.time); }}><Icon name="reference" />From current time</button>
+              <button class="c-action" type="button" disabled={previous || run.reference === null} onclick={() => { close(); run.measure(run.basis, null); }}><Icon name="reference" />From start</button>
+              <button class="c-action" type="button" disabled={previous || !run.recorded} onclick={() => { close(); run.measure(run.basis, run.playhead.time); }}><Icon name="reference" />From current time</button>
             </div>
           {/if}
           <div class="c-options">
@@ -155,14 +148,14 @@
               <div class="ticks">{#each scaleTicks(scale.map, scale.domain, scale.signed) as tick (tick.at)}<span style:--at={tick.at}>{tick.text}</span>{/each}</div>
               {#if deviating}
                 <span class="c-field"><span class="c-field__suffix">±</span>
-                  <input aria-label="Network color band" type="number" min="0" step="any" placeholder={String(defaultBand(run.networkMeasure))} value={run.band ?? ''}
+                  <input disabled={previous} aria-label="Network color band" type="number" min="0" step="any" placeholder={String(defaultBand(run.networkMeasure))} value={run.band ?? ''}
                     oninput={event => { const value = event.currentTarget.valueAsNumber; run.band = value > 0 ? value : null; }} />
                 </span>
               {/if}
             </div>
           {/if}
           <div class="c-options">
-            {#each run.artifacts as artifact (artifact.name)}
+            {#each job.artifacts as artifact (artifact.name)}
               {#if 'href' in artifact}
                 <a class="c-action" href={artifact.href} download={artifact.file} onclick={close}><Icon name="download" />Download {labels[artifact.name]}</a>
               {:else}
@@ -171,7 +164,7 @@
               {/if}
             {/each}
             <!-- What this run was given, which the solver settings may since have left: a solver file to keep beside its case. -->
-            <button class="c-action" type="button" onclick={() => { close(); save(run.settingsDownload.file, run.settingsDownload.text).catch(cause => notify(errorMessage(cause))); }}><Icon name="download" />Download run's solver settings</button>
+            <button class="c-action" type="button" onclick={() => { close(); save(job.settingsDownload.file, job.settingsDownload.text).catch(cause => notify(errorMessage(cause))); }}><Icon name="download" />Download run's solver settings</button>
           </div>
           {#if side === 'bottom'}
             <div class="c-options">
@@ -205,7 +198,7 @@
       {:else}
         <p class="results-empty" role="status">{run.plotMode === 'focused' && run.quantity
           ? 'Select an element in Network or Table to plot it. Pin selections in Plot options to compare.'
-          : run.busy ? 'Preparing results…' : 'No simulation results.'}</p>
+          : preparing ? 'Preparing results…' : 'No simulation results.'}</p>
       {/if}
     </div>
     <!-- The measured plot axis owns the rail; controls never shorten or offset its domain. -->
@@ -219,7 +212,7 @@
         <div class="scrubber__marks" aria-hidden="true">
           {#each marks as event, index (index)}<span style:left={percent(event.time)} title={`${eventActions[event.type].label} at ${event.time} s`}></span>{/each}
         </div>
-        <input bind:this={scrubber} aria-label="Simulation time" aria-valuetext={`${seconds(time)} seconds`} type="range" step="any" disabled={!run.recorded} oninput={event => {
+        <input bind:this={scrubber} aria-label="Simulation time" aria-valuetext={`${seconds(time)} seconds`} type="range" step="any" disabled={previous || !run.recorded} oninput={event => {
           const input = event.currentTarget;
           const at = Math.max(run.range[0], Math.min(run.range[1], input.valueAsNumber));
           input.valueAsNumber = at;
@@ -229,11 +222,15 @@
     </div>
     <div class="playback">
       <button class="c-icon-btn" aria-label={run.playing ? 'Pause' : 'Play'} title={run.playing ? 'Pause' : 'Play'}
-        disabled={!run.recorded} onclick={() => run.play(!run.playing)}><Icon name={run.playing ? 'pause' : 'play'} /></button>
+        disabled={previous || !run.recorded} onclick={() => run.play(!run.playing)}><Icon name={run.playing ? 'pause' : 'play'} /></button>
       <div class="playback-meta">
         <output class="time" aria-label="Current simulation time" aria-live="off"><span class="time-label">Time</span> {seconds(time)} <span class="time-duration">/ {seconds(run.timeline[1])}</span> <span>s</span></output>
-        <output class="trace-detail" aria-label="Hovered series" aria-live="off" title={detail ? [detail.label, detail.value, detail.at].filter(Boolean).join(' / ') : undefined}><bdi>{detail?.label ?? ''}</bdi> <span>{detail?.value ?? ''}</span> <span>{detail?.at ?? ''}</span></output>
-        <select class="speed" aria-label="Playback speed" bind:value={run.playhead.speed} disabled={!run.recorded || run.following}>
+        {#if previous}
+          <span class="trace-detail" role="status">{preparing ? 'Preparing results. Showing previous run.' : 'Showing previous run.'}</span>
+        {:else}
+          <output class="trace-detail" aria-label="Hovered series" aria-live="off" title={detail ? [detail.label, detail.value, detail.at].filter(Boolean).join(' / ') : undefined}><bdi>{detail?.label ?? ''}</bdi> <span>{detail?.value ?? ''}</span> <span>{detail?.at ?? ''}</span></output>
+        {/if}
+        <select class="speed" aria-label="Playback speed" bind:value={run.playhead.speed} disabled={previous || !run.recorded || run.following}>
           <button type="button"><selectedcontent></selectedcontent></button>
           {#each speeds as speed (speed)}<option value={speed}>{speed}×</option>{/each}
         </select>
