@@ -191,12 +191,8 @@
   ul { margin: 0; padding: 0; list-style: none; }
   .library__group + .library__group { margin-block-start: var(--spacing-sm); }
   .library__folder { margin: 0; padding: var(--spacing-xs) var(--spacing-sm); color: var(--color-text-3); font: var(--type-caption); overflow-wrap: anywhere; }
-  .library__entry { flex: 1; min-block-size: var(--control-height); padding-inline: var(--spacing-sm); }
-  .library__entry :global(svg) { color: var(--color-text-3); }
   .library__title { min-width: 0; overflow: hidden; color: var(--color-text-1); text-overflow: ellipsis; white-space: nowrap; }
   .library__next { display: flex; margin-inline-start: auto; }
-  .library__page fieldset { padding-inline: 0; }
-  .library__page .c-action { overflow-wrap: anywhere; }
   .library__progress { margin-inline-start: var(--spacing-lg); color: var(--color-text-3); font: var(--type-caption); font-variant-numeric: tabular-nums; }
   .library__state { margin: var(--spacing-sm); color: var(--color-text-2); font: var(--type-compact); overflow-wrap: anywhere; }
   :global(:root[data-motion="reduce"]) .library__pages { transition: none; }

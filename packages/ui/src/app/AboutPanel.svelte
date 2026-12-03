@@ -33,10 +33,10 @@
   .description { margin: 4px 0 16px; color: var(--color-text-2); }
   table { width: 100%; table-layout: fixed; border-collapse: collapse; }
   table + table { margin-top: 20px; }
-  caption { padding-bottom: 8px; text-align: left; font: var(--type-title); }
-  th, td { padding: 8px 0; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
-  thead th { padding-block: 6px; border-bottom: 1px solid var(--color-border); color: var(--color-text-3); font: var(--type-caption); }
-  th:first-child { width: 55%; padding-right: 16px; }
+  caption { padding-bottom: var(--spacing-sm); text-align: left; font: var(--type-title); }
+  th, td { padding: var(--spacing-sm) 0; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+  thead th { padding-block: var(--spacing-compact); border-bottom: 1px solid var(--color-border); color: var(--color-text-3); font: var(--type-caption); }
+  th:first-child { width: 55%; padding-right: var(--spacing-lg); }
   tbody th { font-weight: 400; }
   tbody tr + tr { border-top: 1px solid var(--color-divider); }
   td:not(.untracked), thead th:last-child { text-align: right; font-variant-numeric: tabular-nums; }

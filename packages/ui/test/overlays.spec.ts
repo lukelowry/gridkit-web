@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Locator } from '@playwright/test';
 import fixture from '../../library/test/small.case.json' with { type: 'json' };
 
 test.beforeEach(async ({ page }) => {
@@ -7,6 +7,30 @@ test.beforeEach(async ({ page }) => {
     name: 'example.case.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(fixture)),
   });
   await page.getByRole('button', { name: 'Model', exact: true }).click();
+});
+
+test('case commands and state choices follow the same row styles', async ({ page }) => {
+  const measure = (row: Locator) => row.evaluate(button => {
+    const style = getComputedStyle(button), bounds = button.getBoundingClientRect();
+    const popup = button.closest('[popover]')!.getBoundingClientRect();
+    return { font: style.font, padding: style.padding, gap: style.gap, radius: style.borderRadius,
+      height: bounds.height, width: bounds.width, inset: bounds.left - popup.left, popupWidth: popup.width,
+      iconWidth: button.querySelector('svg')!.getBoundingClientRect().width };
+  });
+  const caseMenu = page.getByRole('menu', { name: 'Case menu' });
+  const statePicker = page.getByRole('dialog', { name: 'Starts from' });
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.getByRole('button', { name: /^Case menu,/ }).click();
+    await expect(caseMenu).toHaveAttribute('data-positioned', '');
+    const command = await measure(caseMenu.getByRole('menuitem', { name: 'Open files…', exact: true }));
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: /^Starts from,/ }).click();
+    await expect(statePicker).toHaveAttribute('data-positioned', '');
+    expect(await measure(statePicker.getByRole('button', { pressed: true }))).toEqual(command);
+    expect(await measure(statePicker.getByRole('button', { name: 'Open state files…' }))).toEqual(command);
+    await page.keyboard.press('Escape');
+  }
 });
 
 test('header command menus share arrow navigation, typeahead, disabled actions and focus return', async ({ page }) => {

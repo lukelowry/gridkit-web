@@ -200,21 +200,21 @@
 </Dialog>
 
 <style>
-  .preferences-bar { padding: 8px 12px; border-bottom: 1px solid var(--color-border); }
+  .preferences-bar { padding: var(--spacing-sm) var(--spacing-md); border-bottom: 1px solid var(--color-border); }
   .found { color: var(--color-text-2); font: var(--type-caption); white-space: nowrap; }
   .preference[data-modified]::before { content: ''; position: absolute; inset-block: 4px; left: 0; width: 1px; background: var(--color-primary-text); }
-  .preference-name { display: flex; align-items: center; gap: 2px; min-width: 0; }
-  .preference-url { grid-template-columns: minmax(0, 1fr); gap: 8px; padding-block: 12px; }
+  .preference-name { display: flex; align-items: center; gap: var(--spacing-2xs); min-width: 0; }
+  .preference-url { grid-template-columns: minmax(0, 1fr); gap: var(--spacing-sm); padding-block: var(--spacing-md); }
   .reset { width: var(--control-height); height: var(--control-height); min-height: var(--control-height); flex-shrink: 0; }
   .reset :global(svg) { width: 12px; height: 12px; }
-  .preferences-empty { color: var(--color-text-2); padding-block: 16px; }
+  .preferences-empty { color: var(--color-text-2); padding-block: var(--spacing-lg); }
   .mapping-links, .about-link { margin-top: var(--spacing-md); padding-top: var(--spacing-sm); border-top: 1px solid var(--color-border); }
-  .group-label { display: block; padding: 0 8px 4px; color: var(--color-text-3); font: var(--type-caption); }
+  .group-label { display: block; padding: 0 var(--spacing-sm) var(--spacing-xs); color: var(--color-text-3); font: var(--type-caption); }
   .mapping-result { display: flex; align-items: center; gap: var(--spacing-sm); width: 100%; text-align: left; }
   .section-picker { display: none; }
   @media (max-width: 767px) {
     .property-nav { display: none; }
-    .section-picker { display: flex; flex: none; align-items: center; gap: 8px; padding: 4px 12px; border-bottom: 1px solid var(--color-border); background: var(--color-surface-2); }
+    .section-picker { display: flex; flex: none; align-items: center; gap: var(--spacing-sm); padding: var(--spacing-xs) var(--spacing-md); border-bottom: 1px solid var(--color-border); background: var(--color-surface-2); }
     .section-picker select { flex: 1; min-width: 0; }
     .section-picker :global(svg) { width: 14px; height: 14px; flex: none; }
   }

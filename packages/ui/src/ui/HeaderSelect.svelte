@@ -15,7 +15,7 @@
   span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   button :global(svg), button :global(img) { flex: none; }
   @media (max-width: 767px) {
-    button { gap: 2px; padding-inline: 2px; font: var(--type-compact); }
+    button { gap: var(--spacing-2xs); padding-inline: var(--spacing-2xs); font: var(--type-compact); }
     button > :global(svg:last-child) { width: 12px; }
   }
 </style>

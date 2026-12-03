@@ -239,12 +239,12 @@
   .time span { color: var(--color-text-3); }
   .time-label { font: var(--type-caption); margin-right: var(--spacing-xs); }
   .speed { flex: none; text-align-last: right; }
-  .results-empty { margin: 0; height: 100%; display: grid; place-items: center; padding: 16px 12px; color: var(--color-text-2); }
+  .results-empty { margin: 0; height: 100%; display: grid; place-items: center; padding: var(--spacing-lg) var(--spacing-md); color: var(--color-text-2); }
   .timeline { position: relative; flex: none; height: 24px; }
-  .playback { display: flex; align-items: center; flex: none; gap: 4px; padding: 0 4px; border-top: 1px solid var(--color-divider); }
-  .playback-meta { display: flex; flex: 1; min-width: 0; align-items: center; gap: 8px; }
+  .playback { display: flex; align-items: center; flex: none; gap: var(--spacing-xs); padding: 0 var(--spacing-xs); border-top: 1px solid var(--color-divider); }
+  .playback-meta { display: flex; flex: 1; min-width: 0; align-items: center; gap: var(--spacing-sm); }
   .time, .speed { flex: none; }
-  .trace-detail { display: flex; align-items: baseline; gap: 6px; flex: 1; min-width: 0; overflow: hidden;
+  .trace-detail { display: flex; align-items: baseline; gap: var(--spacing-compact); flex: 1; min-width: 0; overflow: hidden;
     font: var(--type-caption); font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--color-text-2); }
   .trace-detail bdi { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--color-text-1); }
   .trace-detail span { flex: none; }

@@ -17,7 +17,7 @@
   const shown = $derived(filterChoices(choices, query, choice => choice.display));
 </script>
 
-<Popover label="Filter by class" align="end" onopen={() => { query = ''; }}>
+<Popover label="Filter by class" width={280} align="end" onopen={() => { query = ''; }}>
   {#snippet trigger(id)}
     <button type="button" class="c-icon-btn" class:filtered={!!selected} aria-label="Filter by class" aria-describedby={id + '-selection'}
       aria-haspopup="dialog" title={`Filter by class: ${selected?.display ?? 'All classes'}`} popovertarget={id}>

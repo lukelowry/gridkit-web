@@ -23,11 +23,11 @@
   </Menu>
 </div>
 <style>
-  .solver-actions, .run { display: flex; align-items: center; gap: 4px; }
+  .solver-actions, .run { display: flex; align-items: center; gap: var(--spacing-xs); }
   .solver-actions { justify-content: flex-end; flex-wrap: nowrap; }
   .run-label { display: grid; }
   .run-label > span { grid-area: 1 / 1; }
   .inactive { visibility: hidden; }
   .running { background: var(--color-error-surface); border-color: var(--color-error); color: var(--color-error); }
-  @media (max-width: 767px) { .run { padding-inline: 8px; } }
+  @media (max-width: 767px) { .run { padding-inline: var(--spacing-sm); } }
 </style>

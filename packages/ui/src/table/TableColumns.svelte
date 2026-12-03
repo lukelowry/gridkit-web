@@ -37,7 +37,7 @@
   }
 </script>
 
-<Popover label="Columns" align="end" onopen={() => { query = ''; selected = ''; open = true; }} onclose={() => { open = false; }}>
+<Popover label="Columns" width={280} align="end" onopen={() => { query = ''; selected = ''; open = true; }} onclose={() => { open = false; }}>
   {#snippet trigger(id)}
     <button type="button" class="c-icon-btn" aria-label="Columns" title="Columns" aria-haspopup="dialog" popovertarget={id}><Icon name="columns" /></button>
   {/snippet}
@@ -55,16 +55,16 @@
         {/snippet}
         <ol aria-label="Column order" bind:this={list} {@attach node => reorder(node, place)}>
           {#each shown as column (column.key)}
-            <li data-key={column.key} class:selected={current?.key === column.key}>
+            <li class="c-action" data-key={column.key} data-current={current?.key === column.key ? '' : undefined}>
               <button type="button" class="c-icon-btn visibility" aria-label={`Show ${name(column)}`} aria-pressed={column.visible}
                 title={`${column.visible ? 'Hide' : 'Show'} ${name(column)}`} onclick={() => { selected = column.key; onshow(column.key, !column.visible); }}>
                 <Icon name={column.visible ? 'visible' : 'hidden'} />
               </button>
-              <button type="button" class="c-action order" aria-label={`Reorder ${name(column)}`} aria-pressed={current?.key === column.key}
+              <button type="button" class="order" aria-label={`Reorder ${name(column)}`} aria-pressed={current?.key === column.key}
                 title={`Reorder ${name(column)}. Drag the grip or use Up and Down.`} aria-keyshortcuts="ArrowUp ArrowDown"
                 onfocus={() => { selected = column.key; }} onclick={() => { selected = column.key; }} onkeydown={keydown}>
                 <span class="column-name">{column.label}</span>
-                {#if column.group}<small>{column.group}</small>{/if}
+                {#if column.group}<small class="c-action__detail">{column.group}</small>{/if}
                 <span class="grip" data-grip><Icon name="grip" /></span>
               </button>
             </li>
@@ -77,20 +77,17 @@
 
 <style>
   ol { list-style: none; margin: 0; padding: 0; }
-  li { position: relative; display: flex; align-items: center; border-radius: var(--radius-sm); }
-  li:hover { background: var(--color-row-hover); }
-  li.selected { background: var(--color-selected); color: var(--color-primary-text); }
-  .order { flex: 1; padding: 0 0 0 var(--spacing-xs); gap: var(--spacing-xs); }
+  li { position: relative; padding-block: 0; }
+  .order { display: flex; align-items: center; gap: inherit; flex: 1; min-width: 0; padding: 0; font: inherit; text-align: left; }
   .order, .visibility { background: transparent; border-color: transparent; }
   .visibility[aria-pressed] { background: transparent; border-color: transparent; color: inherit; }
-  .visibility[aria-pressed="false"], small, .grip { color: var(--color-text-3); }
-  .column-name, small { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-  small { margin-inline-start: auto; font: var(--type-caption); }
+  .visibility[aria-pressed="false"], .grip { color: var(--color-text-3); }
+  .column-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .grip { display: grid; place-items: center; flex: none; margin-inline-start: auto; width: var(--control-height); height: var(--control-height); cursor: grab; touch-action: none; user-select: none; }
   small + .grip { margin-inline-start: 0; }
   li:global([data-dragging]) .grip { cursor: grabbing; }
   li:global([data-drop])::after { content: ''; position: absolute; inset-inline: var(--spacing-xs); height: 2px; background: var(--color-primary-text); pointer-events: none; }
   li:global([data-drop="before"])::after { top: 0; }
   li:global([data-drop="after"])::after { bottom: 0; }
-  @media (forced-colors: active) { li.selected { outline: 1px solid Highlight; outline-offset: -1px; } li:global([data-drop])::after { background: Highlight; forced-color-adjust: none; } }
+  @media (forced-colors: active) { li:global([data-drop])::after { background: Highlight; forced-color-adjust: none; } }
 </style>

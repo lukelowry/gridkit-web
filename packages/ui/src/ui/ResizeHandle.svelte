@@ -104,7 +104,7 @@
   .inline::before { inset: 22% var(--resize-overhang, 6px) 22% auto; background: var(--color-divider); }
   .inline:focus-visible::before { outline: var(--focus-ring); outline-offset: -1px; }
   .inline.dragging::before { inset-block: 0 auto; height: var(--vt-guide-height); pointer-events: none; }
-  .resize-input { position: absolute; z-index: 5; inset-inline: 3px; top: 50%; transform: translateY(-50%); width: calc(100% - 6px); min-width: 0; max-width: 9ch; padding-inline: 4px; font-variant-numeric: tabular-nums; }
+  .resize-input { position: absolute; z-index: 5; inset-inline: 3px; top: 50%; transform: translateY(-50%); width: calc(100% - 6px); min-width: 0; max-width: 9ch; padding-inline: var(--spacing-xs); font-variant-numeric: tabular-nums; }
   @media (any-pointer: coarse) { .inline { width: 24px; } }
   .resize-handle span { position: absolute; display: grid; place-items: center; width: 44px; height: 44px; }
   .horizontal span { left: calc(50% - 22px); top: -16px; }

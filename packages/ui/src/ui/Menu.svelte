@@ -3,10 +3,10 @@
   import type { MenuItem } from './menu.js';
   import { trackFloating } from './floating.js';
   import Icon from './Icon.svelte';
-  let { label, at, groups, onclose, trigger, width = 240, align = 'start' }: {
+  let { label, at, groups, onclose, trigger, align = 'start' }: {
     label: string; at?: { readonly x: number; readonly y: number };
     groups: readonly (readonly MenuItem[])[]; onclose?: () => void;
-    trigger?: Snippet<[string, boolean]>; width?: number; align?: 'start' | 'end';
+    trigger?: Snippet<[string, boolean]>; align?: 'start' | 'end';
   } = $props();
   const id = $props.id();
   const shown = $derived(groups.filter(group => group.length));
@@ -16,7 +16,7 @@
   let expanded = $state(false), opener: Element | null = null, closed = false;
   let initial: 'first' | 'last' = 'first', typed = '', typedAt = 0;
   function mount(menu: HTMLDivElement) {
-    const cleanup = trackFloating(menu, () => at ?? anchor!, { width, align });
+    const cleanup = trackFloating(menu, () => at ?? anchor!, align);
     if (at) menu.showPopover();
     return cleanup;
   }
@@ -56,7 +56,7 @@
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="popover-anchor" bind:this={anchor} onkeydown={openFromKey}>{@render trigger(id, expanded)}</div>
 {/if}
-<div {id} class="menu c-popover" popover="auto" role="menu" tabindex="-1" aria-label={label}
+<div {id} class="c-popover" popover="auto" role="menu" tabindex="-1" aria-label={label}
   bind:this={popup} {@attach mount} onkeydown={keydown}
   oncontextmenu={event => event.preventDefault()}
   onpointermove={event => { if ((event.movementX || event.movementY) && event.target instanceof Element) event.target.closest<HTMLElement>('[role="menuitem"]')?.focus({ preventScroll: true }); }}
@@ -79,18 +79,9 @@
         <button class="c-action" type="button" role="menuitem" tabindex="-1" aria-disabled={item.disabled || undefined} aria-keyshortcuts={item.keys?.aria}
           aria-haspopup={item.popup} aria-busy={item.busy || undefined}
           onclick={() => { if (!item.disabled) { close(true); item.run(); } }}>
-          {#if item.icon}<Icon name={item.icon} />{/if}<span>{item.label}</span>{#if item.keys}<small aria-hidden="true">{item.keys.shown}</small>{/if}
+          {#if item.icon}<Icon name={item.icon} />{/if}<span class="c-action__label">{item.label}</span>{#if item.keys}<small class="c-action__detail" aria-hidden="true">{item.keys.shown}</small>{/if}
         </button>
       {/each}
     </div>
   {/each}
 </div>
-
-<style>
-  .popover-anchor { display: flex; min-width: 0; }
-  .menu { position: fixed; inset: auto; margin: 0; overflow: auto; overscroll-behavior: contain; }
-  button:focus { background: var(--color-row-hover); }
-  span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-  small { flex: none; color: var(--color-text-3); font: var(--type-caption); }
-  @media (forced-colors: active) { button:focus { outline: var(--focus-width) solid Highlight; outline-offset: calc(-1 * var(--focus-width)); } }
-</style>

@@ -224,7 +224,7 @@
   .actions, .events-heading { display: flex; align-items: center; gap: var(--spacing-xs); }
   .events-heading { justify-content: space-between; flex-wrap: wrap; margin-top: 8px; }
   .events-heading h3 { margin: 0; white-space: nowrap; }
-  .event { padding: 8px 0 12px; border-bottom: 1px solid var(--color-divider); container: event / inline-size; }
+  .event { padding: var(--spacing-sm) 0 var(--spacing-md); border-bottom: 1px solid var(--color-divider); container: event / inline-size; }
   .event-row {
     display: grid;
     grid-template-columns: 6rem 9rem minmax(0, 14rem) var(--control-height);
@@ -249,7 +249,7 @@
   .event-row > .event-field > select,
   .event-row > .event-field > :global(.popover-anchor) { grid-row: 2; }
   .event-remove { grid-column: 4; grid-row: 2; align-self: start; margin: 0; }
-  .impedance { display: grid; grid-template-columns: repeat(2, 6rem); gap: 8px; margin-top: 8px; }
+  .impedance { display: grid; grid-template-columns: repeat(2, 6rem); gap: var(--spacing-sm); margin-top: 8px; }
   @container event (max-width: 520px) {
     .event-row { grid-template-columns: 6rem minmax(0, 1fr) var(--control-height); }
     .event-row > .event-target { grid-column: 1 / 3; grid-row: 3 / span 2; }
@@ -274,10 +274,10 @@
   .json-title { display: none; }
   .json-content { display: none; }
   .json-content.open { display: block; }
-  .json-toggle { display: flex; align-items: center; gap: 8px; padding-inline: 0; }
+  .json-toggle { display: flex; align-items: center; gap: var(--spacing-sm); padding-inline: 0; }
   .solver-json-panel { margin-top: 12px; min-width: 0; }
   @container property-sheet (min-width: 832px) {
-    .solver-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: stretch; }
+    .solver-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--spacing-xl); align-items: stretch; }
     .solver-json-panel { display: flex; flex-direction: column; margin-top: 0; }
     .json-title { display: block; }
     .json-toggle { display: none; }

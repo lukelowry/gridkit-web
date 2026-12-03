@@ -3,10 +3,10 @@ import { observeViewport, viewportBounds } from './viewport.js';
 export type FloatingOrigin = HTMLElement | { readonly x: number; readonly y: number };
 
 /** Tracks only an open overlay; resize, content and scroll changes share one scheduled layout pass. */
-export function trackFloating(popup: HTMLElement, origin: () => FloatingOrigin, options: { width: number; align?: 'start' | 'end' }) {
+export function trackFloating(popup: HTMLElement, origin: () => FloatingOrigin, align: 'start' | 'end') {
   let frame = 0, stop: (() => void) | undefined;
   let lastWidth = 0, lastHeight = 0;
-  const set = (key: 'width' | 'maxHeight' | 'left' | 'top', value: number) => {
+  const set = (key: 'maxWidth' | 'maxHeight' | 'left' | 'top', value: number) => {
     const next = Math.max(0, value) + 'px';
     if (popup.style[key] !== next) popup.style[key] = next;
   };
@@ -16,11 +16,10 @@ export function trackFloating(popup: HTMLElement, origin: () => FloatingOrigin, 
     const viewport = viewportBounds(), margin = 8, gap = 6;
     const leftEdge = viewport.left + margin, topEdge = viewport.top + margin;
     const rightEdge = viewport.right - margin, bottomEdge = viewport.bottom - margin;
-    const width = Math.max(0, Math.min(options.width, viewport.width - margin * 2));
-    set('width', width);
+    set('maxWidth', viewport.width - margin * 2);
     // Measure unconstrained content once, then fit it to the available side.
     popup.style.maxHeight = 'none';
-    const desired = popup.getBoundingClientRect().height;
+    const { width, height: desired } = popup.getBoundingClientRect();
     const anchor = origin();
     let left: number, top: number, room = Math.max(0, viewport.height - margin * 2);
     if (anchor instanceof HTMLElement) {
@@ -29,7 +28,7 @@ export function trackFloating(popup: HTMLElement, origin: () => FloatingOrigin, 
       const above = Math.max(0, bounds.top - gap - topEdge);
       const down = below >= desired || below >= above;
       room = Math.min(room, down ? below : above);
-      left = options.align === 'end' ? bounds.right - width : bounds.left;
+      left = align === 'end' ? bounds.right - width : bounds.left;
       top = down ? bounds.bottom + gap : bounds.top - gap - Math.min(desired, room);
     } else {
       left = anchor.x + width > rightEdge ? anchor.x - width : anchor.x;
@@ -47,7 +46,7 @@ export function trackFloating(popup: HTMLElement, origin: () => FloatingOrigin, 
   function start() {
     if (stop) return;
     // WebKit caches intrinsic row heights when opening an unconstrained popover.
-    set('width', Math.min(options.width, viewportBounds().width - 16));
+    set('maxWidth', viewportBounds().width - 16);
     const unobserve = observeViewport(schedule);
     const resize = new ResizeObserver(() => {
       const bounds = popup.getBoundingClientRect();

@@ -356,13 +356,13 @@
   .vt-shell { position: relative; display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; height: 100%; container-type: inline-size; --vt-head-h: 36px; }
   .vt { --vt-row-h: var(--table-row-height, 32px); position: relative; flex: 1; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; background: var(--color-surface-1); color: var(--color-text-1); font: var(--type-compact); }
   .vt__measure { position: absolute; height: var(--vt-row-h); visibility: hidden; pointer-events: none; }
-  .vt__empty { position: sticky; left: 0; width: 100%; margin: 0; padding: 32px 16px; color: var(--color-text-3); text-align: center; }
+  .vt__empty { position: sticky; left: 0; width: 100%; margin: 0; padding: calc(2 * var(--spacing-lg)) var(--spacing-lg); color: var(--color-text-3); text-align: center; }
   .vt__surface { position: relative; min-width: 100%; }
   .vt__header { position: sticky; top: 0; z-index: 1; display: grid; grid-template-columns: var(--vt-cols); height: var(--vt-head-h); border-bottom: 1px solid var(--color-border); background: var(--color-surface-2); }
-  .vt__head { position: relative; display: flex; flex-direction: column; justify-content: center; min-width: 0; padding: 4px 12px; }
+  .vt__head { position: relative; display: flex; flex-direction: column; justify-content: center; min-width: 0; padding: var(--spacing-xs) var(--spacing-md); }
   .vt__head:has(:global(.resize-input)) .vt__sort { visibility: hidden; }
   .vt__head:last-child { --resize-overhang: 0px; }
-  .vt__sort { display: flex; align-items: center; gap: 4px; min-width: 0; min-height: 28px; padding: 0; border: 0; border-radius: var(--radius-sm); color: var(--color-text-2); text-align: left; }
+  .vt__sort { display: flex; align-items: center; gap: var(--spacing-xs); min-width: 0; min-height: 28px; padding: 0; border: 0; border-radius: var(--radius-sm); color: var(--color-text-2); text-align: left; }
   .vt__sort :global(svg) { flex: none; width: 12px; height: 12px; color: var(--color-primary-text); }
   .vt__head-label, .vt__cell > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .vt__body { position: absolute; inset: var(--vt-head-h) 0 0; }
@@ -370,7 +370,7 @@
   .vt__row:hover { background: var(--color-row-hover); }
   .vt__row--selected { background: var(--color-selected); }
   .vt:focus-visible .vt__row--active { outline: var(--focus-ring); outline-offset: calc(-1 * var(--focus-width)); }
-  .vt__cell { display: flex; align-items: center; min-width: 0; padding-inline: 12px; overflow: hidden; font-variant-numeric: tabular-nums; }
+  .vt__cell { display: flex; align-items: center; min-width: 0; padding-inline: var(--spacing-md); overflow: hidden; font-variant-numeric: tabular-nums; }
   .vt__numeric { text-align: right; }
   .vt__numeric.vt__cell, .vt__numeric .vt__sort { justify-content: flex-end; }
   /* Row identity remains visible when inspecting fields beyond the viewport. */
@@ -381,7 +381,7 @@
     .vt-shell { --vt-head-h: 52px; }
     .vt { --vt-row-h: var(--spacing-touch-h); }
     .vt__sort { min-height: 44px; }
-    .vt__head { padding-inline: 4px 24px; }
+    .vt__head { padding-inline: var(--spacing-xs) var(--spacing-xl); }
   }
   @media (forced-colors: active) { .vt__row--selected { outline: 1px solid Highlight; background: Highlight; color: HighlightText; } .vt__row--selected .vt__identity { color: HighlightText; } }
 </style>

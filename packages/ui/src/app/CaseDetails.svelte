@@ -64,5 +64,5 @@
 
 <style>
   fieldset { gap: 0; }
-  .text-row { grid-template-columns: minmax(0, 1fr); gap: 8px; padding-block: 12px; }
+  .text-row { grid-template-columns: minmax(0, 1fr); gap: var(--spacing-sm); padding-block: var(--spacing-md); }
 </style>

@@ -32,6 +32,6 @@
 </section>
 <style>
   .solver-view { display: flex; flex-direction: column; height: 100%; min-width: 0; min-height: 0; }
-  .solver-body { display: flex; flex-direction: column; flex: 1; padding-top: 8px; }
+  .solver-body { display: flex; flex-direction: column; flex: 1; padding-top: var(--spacing-sm); }
   .solver-form { display: flex; flex-direction: column; flex: 1; }
 </style>

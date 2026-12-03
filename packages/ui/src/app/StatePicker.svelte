@@ -38,7 +38,9 @@
         <ChoiceRow label={name(state)} title={state.stem} selected={state === from} onselect={() => { onstate(state); close(); }} />
       {/each}
       {#if !query.trim()}<ChoiceRow label={name(null)} selected={!from} onselect={() => { onstate(null); close(); }} />{/if}
-      {#snippet footer()}<button type="button" onclick={() => { close(); picker.click(); }}>Open state files…</button>{/snippet}
+      {#snippet footer()}
+        <button type="button" class="c-action" onclick={() => { close(); picker.click(); }}><Icon name="folder" />Open state files…</button>
+      {/snippet}
     </PickerPanel>
   {/snippet}
 </Popover>

@@ -62,19 +62,19 @@
 <style>
   .toasts { position: fixed; inset: auto; margin: 0; padding: 0; border: 0; background: transparent; color: inherit;
     width: max-content; overflow: auto; overscroll-behavior: contain; }
-  .toasts:popover-open { display: grid; justify-items: end; gap: 8px; }
+  .toasts:popover-open { display: grid; justify-items: end; gap: var(--spacing-sm); }
   .toast { --toast-color: var(--color-info); --toast-surface: var(--color-info-surface);
-    display: flex; align-items: flex-start; gap: 8px; padding: 6px 4px 6px 12px;
+    display: flex; align-items: flex-start; gap: var(--spacing-sm); padding: var(--spacing-compact) var(--spacing-xs) var(--spacing-compact) var(--spacing-md);
     border: 1px solid color-mix(in oklch, var(--toast-color) 40%, var(--toast-surface));
     border-radius: var(--radius-lg); background: var(--toast-surface); color: var(--toast-color); box-shadow: var(--shadow-overlay);
     min-width: 0; max-width: 100%; font: var(--type-compact); }
   .toast.error { --toast-color: var(--color-error); --toast-surface: var(--color-error-surface); }
-  .toast__mark { display: flex; padding-block: 7px; }
+  .toast__mark { display: flex; padding-block: var(--spacing-sm); }
   /* Actions sit beside a message they fit beside, and end its line; under a longer one, they end the line below. */
-  .toast__body { display: flex; flex: 1; flex-wrap: wrap; align-items: center; column-gap: 8px; min-width: 0; }
-  .toast p { margin: 0; padding-block: 6px; overflow-wrap: anywhere; white-space: pre-wrap; }
-  .toast__actions { display: flex; flex-wrap: wrap; gap: 4px; margin-inline-start: auto; }
-  .toast__action { display: inline-flex; align-items: center; min-height: var(--control-height); padding: 4px 8px; border: 0;
+  .toast__body { display: flex; flex: 1; flex-wrap: wrap; align-items: center; column-gap: var(--spacing-sm); min-width: 0; }
+  .toast p { margin: 0; padding-block: var(--spacing-compact); overflow-wrap: anywhere; white-space: pre-wrap; }
+  .toast__actions { display: flex; flex-wrap: wrap; gap: var(--spacing-xs); margin-inline-start: auto; }
+  .toast__action { display: inline-flex; align-items: center; min-height: var(--control-height); padding: var(--spacing-xs) var(--spacing-sm); border: 0;
     border-radius: var(--radius-md); background: transparent; color: inherit; font: var(--type-label); text-decoration: none;
     white-space: normal; overflow-wrap: anywhere; }
   .toast__action:hover { background: color-mix(in oklch, var(--toast-color) 10%, transparent); }

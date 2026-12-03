@@ -26,7 +26,7 @@
   {#snippet children(close)}
     {#if open}
       <PickerPanel label={`Find ${collectionLabel.toLowerCase()}`} bind:query height={280} virtual onfocusresults={() => table?.focus()}>
-        {#snippet leading()}{#if clearLabel}<button type="button" class="clear-choice" onclick={() => { value = ''; onchange?.(); close(); }}>{clearLabel}</button>{/if}{/snippet}
+        {#snippet leading()}{#if clearLabel}<div class="c-options"><button type="button" class="c-action" onclick={() => { value = ''; onchange?.(); close(); }}>{clearLabel}</button></div>{/if}{/snippet}
         <VirtualTable bind:this={table} source={choices.source} columns={entryColumns} {query} label={collectionLabel} identity={{ label: 'ID', width: 96 }}
           bind:selected={() => selected?.id ?? null, key => {
             if (key !== null && choices.byId.has(key)) { value = key; onchange?.(); close(); }
@@ -35,7 +35,3 @@
     {/if}
   {/snippet}
 </Popover>
-
-<style>
-  .clear-choice { flex: none; margin: var(--spacing-xs); text-align: left; }
-</style>

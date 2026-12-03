@@ -9,7 +9,7 @@
   <i class="c-ramp" style:background></i><Icon name="check" />
 </label>
 <style>
-  .swatch { position: relative; display: grid; align-items: center; min-inline-size: var(--spacing-touch-h); min-block-size: var(--spacing-touch-h); padding: 4px; border: 2px solid transparent; border-radius: var(--radius-md); cursor: pointer; }
+  .swatch { position: relative; display: grid; align-items: center; min-inline-size: var(--spacing-touch-h); min-block-size: var(--spacing-touch-h); padding: var(--spacing-xs); border: 2px solid transparent; border-radius: var(--radius-md); cursor: pointer; }
   input { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; margin: 0; opacity: 0; cursor: pointer; }
   .c-ramp { width: 100%; pointer-events: none; }
   .swatch > :global(svg) { visibility: hidden; position: absolute; right: 1px; bottom: 1px; width: 12px; height: 12px; padding: 1px; background: var(--color-surface-1); color: var(--color-primary-text); pointer-events: none; }

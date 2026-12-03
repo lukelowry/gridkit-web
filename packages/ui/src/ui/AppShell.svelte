@@ -56,9 +56,9 @@
   }
   .app-header :global(.identity) { display: flex; align-items: center; gap: var(--spacing-xs); min-inline-size: 0; }
   .app-header :global(.identity > .popover-anchor:first-child) { max-inline-size: 55%; flex: none; }
-  .app-header :global(.case-button) { font-weight: 600; }
+  .app-header :global(.case-button) { font-weight: var(--weight-emphasis); }
   :global(:root[data-theme="dark"]) .app-header :global(.case-button img) { filter: brightness(0) invert(0.92); }
-  .app-header :global(.header-table) { display: flex; align-items: center; justify-content: flex-end; gap: 12px; min-width: 0; }
+  .app-header :global(.header-table) { display: flex; align-items: center; justify-content: flex-end; gap: var(--spacing-md); min-width: 0; }
   .app-header :global(.header-search) { min-inline-size: 0; width: min(24rem, 45vw); }
   .app-header :global(.header-projection) { display: flex; justify-content: flex-end; align-items: center; }
   .rail :global(.mobile-action-label) { display: none; }
@@ -73,7 +73,7 @@
     border: 1px solid transparent; color: var(--color-text-2);
   }
   .rail :global(svg) { inline-size: 20px; block-size: 20px; }
-  .rail :global(span) { max-inline-size: 100%; overflow-wrap: anywhere; font: var(--type-caption); font-weight: 500; }
+  .rail :global(span) { max-inline-size: 100%; overflow-wrap: anywhere; font: var(--type-caption); }
   .rail :global(.export-trigger) { margin-block-start: auto; }
   .rail :global(.export-trigger), .rail :global(.preferences-trigger) { min-block-size: var(--spacing-touch-h); }
   .rail :global([aria-current="page"]) {
@@ -95,9 +95,9 @@
       padding: calc(var(--spacing-xs) + var(--safe-top)) calc(var(--spacing-sm) + var(--safe-right))
         var(--spacing-xs) calc(var(--spacing-sm) + var(--safe-left)); gap: var(--spacing-xs); }
     .app-header :global(.header-search) { grid-column: 2; width: 44px; flex: none; }
-    .app-header :global(.header-table) { gap: 4px; }
+    .app-header :global(.header-table) { gap: var(--spacing-xs); }
     .rail :global(.mobile-action-label) { display: block; }
-    .rail :global(span) { font-size: 0.75rem; line-height: 1.4; white-space: nowrap; }
+    .rail :global(span) { white-space: nowrap; }
     .rail {
       grid-row: 3; flex-direction: row; border-inline-end: 0; border-top: 1px solid var(--color-border);
       padding: var(--spacing-2xs) calc(var(--spacing-xs) + var(--safe-right))
@@ -114,7 +114,6 @@
   @media (min-width: 768px) and (max-height: 480px) {
     .rail :global(button) { min-block-size: var(--spacing-touch-h); padding-block: var(--spacing-2xs); }
     .rail :global(svg) { inline-size: 16px; block-size: 16px; }
-    .rail :global(span) { font-size: 0.75rem; }
   }
   @media (forced-colors: active) {
     .rail :global([aria-current="page"]) { border-color: Highlight; }
