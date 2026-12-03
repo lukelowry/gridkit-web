@@ -22,10 +22,10 @@ function byClass(columns: Columns): Columns {
 
 const caseGroups = [['ports.', 'Connections'], ['params.', 'Parameters']] as const;
 /**
- * The Parameters table: what the case gives each element of a class, its connections by number, then its parameters, in its
- * model's order.
+ * The Model table: what the case gives each element of a class, its connections by number, then its parameters, in its model's
+ * order.
  */
-export const parameterColumns = (document: CaseDocument): Columns => byClass(target => caseGroups.flatMap(([prefix, group]) =>
+export const modelColumns = (document: CaseDocument): Columns => byClass(target => caseGroups.flatMap(([prefix, group]) =>
   document.fields(target).filter(field => field.id.startsWith(prefix)).map(field => fieldColumn(field, group, entry => entry.fields[field.id]))));
 
 /** The State table's own columns: what `state` gives each element of a class, as its model lists it; none without a state. */

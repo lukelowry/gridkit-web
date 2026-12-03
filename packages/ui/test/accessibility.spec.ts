@@ -28,8 +28,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await accessible(page, 'Network');
     await page.getByRole('button', { name: 'State', exact: true }).click();
     await accessible(page, 'State');
-    await page.getByRole('button', { name: 'Parameters', exact: true }).click();
-    await accessible(page, 'Parameters');
+    await page.getByRole('button', { name: 'Model', exact: true }).click();
+    await accessible(page, 'Model');
     await page.getByRole('button', { name: 'Table class', exact: true }).click();
     await accessible(page, 'Class picker');
     await page.keyboard.press('Escape');

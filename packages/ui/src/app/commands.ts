@@ -29,7 +29,7 @@ const simulationCommands = (workspace: Workspace, ref: ElementRef, type: 'fault_
 /** Element commands share the same property, navigation, and simulation actions as the dialogs. */
 function commandsOf(workspace: Workspace, ref: ElementRef, from: ElementViewName): MenuItem[][] {
   const row = workspace.document.get(ref)!;
-  const draws: Record<ElementViewName, unknown> = { network: representation(targetOf(row)), parameters: true, state: row.ref.collection !== 'signals' };
+  const draws: Record<ElementViewName, unknown> = { network: representation(targetOf(row)), model: true, state: row.ref.collection !== 'signals' };
   return [
     [{ label: 'Properties', icon: 'settings', keys: shortcutHint('open'), run: () => workspace.openElement(ref) }],
     faultable(row) ? simulationCommands(workspace, ref, 'fault_on') : switchable(row) ? simulationCommands(workspace, ref, 'out_of_service') : [],

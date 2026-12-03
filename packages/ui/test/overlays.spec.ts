@@ -6,7 +6,7 @@ test.beforeEach(async ({ page }) => {
   await page.getByLabel('Open case files', { exact: true }).setInputFiles({
     name: 'example.case.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(fixture)),
   });
-  await page.getByRole('button', { name: 'Parameters', exact: true }).click();
+  await page.getByRole('button', { name: 'Model', exact: true }).click();
 });
 
 test('header command menus share arrow navigation, typeahead, disabled actions and focus return', async ({ page }) => {
@@ -40,7 +40,7 @@ test('header command menus share arrow navigation, typeahead, disabled actions a
   await page.keyboard.press('Escape');
   await expect(options).toBeFocused();
   await options.click();
-  await page.getByRole('button', { name: 'Parameters', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Parameters', exact: true })).toHaveAttribute('aria-current', 'page');
+  await page.getByRole('button', { name: 'Model', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Model', exact: true })).toHaveAttribute('aria-current', 'page');
   await expect(page.getByRole('menu')).toHaveCount(0);
 });

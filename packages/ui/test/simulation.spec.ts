@@ -9,7 +9,7 @@ async function openCase(page: Page, value: unknown = fixture) {
   await page.getByLabel('Open case files', { exact: true }).setInputFiles({
     name: 'example.case.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(value)),
   });
-  await page.getByRole('button', { name: 'Parameters', exact: true }).click();
+  await page.getByRole('button', { name: 'Model', exact: true }).click();
 }
 async function options(page: Page, name: string) {
   await page.getByRole('button', { name: 'Solver options', exact: true }).click();
@@ -36,7 +36,7 @@ test('solver fields and JSON take effect immediately, persist across navigation 
   await page.getByLabel('Event 1 time (s)', { exact: true }).fill('3');
   await page.getByLabel('Event 2 time (s)', { exact: true }).fill('4');
   await expect(page.locator('.app-header').getByRole('button', { name: 'Apply', exact: true })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Parameters', exact: true }).click();
+  await page.getByRole('button', { name: 'Model', exact: true }).click();
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
   await expect(page.getByLabel('Duration', { exact: true })).toHaveValue('12');
   const json = page.getByLabel('Solver JSON', { exact: true });
@@ -71,7 +71,7 @@ test('context simulations use current settings without confirmations, preserve t
   await openCase(page, small);
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
   await page.getByLabel('Duration', { exact: true }).fill('4');
-  await page.getByRole('button', { name: 'Parameters', exact: true }).click();
+  await page.getByRole('button', { name: 'Model', exact: true }).click();
   await contextMenu(page.getByRole('gridcell', { name: 'North', exact: true }));
   await page.getByRole('menuitem', { name: 'Simulate fault', exact: true }).click();
   await expect.poll(submitted).toBe(1);

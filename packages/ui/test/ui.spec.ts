@@ -22,7 +22,7 @@ async function openCase(page: Page, value: { readonly header: { readonly case_na
   await expect(page.locator('main')).toHaveAttribute('aria-busy', 'false');
   await showCaseInfo(page);
   await expect(page.getByLabel('Name', { exact: true })).toHaveValue(value.header.case_name);
-  await navigate(page, 'Parameters');
+  await navigate(page, 'Model');
 }
 
 async function showCaseInfo(page: Page) {
@@ -51,7 +51,7 @@ async function navigate(page: Page, section: string) {
   const close = page.getByRole('button', { name: 'Close case information', exact: true });
   if (await close.isVisible()) await close.click();
   if (['Buses', 'Devices', 'Signals'].includes(section)) {
-    await page.getByRole('button', { name: 'Parameters', exact: true }).click();
+    await page.getByRole('button', { name: 'Model', exact: true }).click();
     const key = section === 'Buses' ? JSON.stringify(['buses', 'Bus']) : section === 'Signals' ? JSON.stringify(['signals', 'Signal']) : '';
     await selectClass(page, key);
   } else {
@@ -86,7 +86,7 @@ test.beforeEach(async ({ page }) => {
 
 test('empty cases can be inspected without authoring controls', async ({ page }) => {
   await openCase(page, emptyFixture);
-  await expect(page.getByRole('button', { name: 'Parameters', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('button', { name: 'Model', exact: true })).toHaveAttribute('aria-current', 'page');
   await expect(page.getByRole('button', { name: 'Add model', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Delete selected element', exact: true })).toHaveCount(0);
   await expect(page.getByRole('grid', { name: 'All classes', exact: true })).toBeVisible();
@@ -116,7 +116,7 @@ test('table defaults to Bus with header controls and read-only element propertie
   const header = page.locator('.app-header');
   await expect(header.getByRole('button', { name: 'Table class', exact: true })).toContainText('Bus');
   await expect(header.getByRole('button', { name: 'Columns', exact: true })).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Parameters', exact: true }).getByRole('button', { name: 'Columns', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Model', exact: true }).getByRole('button', { name: 'Columns', exact: true })).toHaveCount(0);
   const search = page.getByRole('searchbox', { name: 'Search elements' });
   await search.fill('North');
   await search.press('ArrowDown');
@@ -163,13 +163,13 @@ test('renderer selection and view switching', async ({ page }) => {
   await page.getByRole('button', { name: 'Globe', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Globe', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('button', { name: 'Flat', exact: true }).click();
-  await navigate(page, 'Parameters');
+  await navigate(page, 'Model');
   await page.getByRole('searchbox', { name: 'Search elements' }).fill('North');
   await page.getByRole('gridcell', { name: 'North', exact: true }).dblclick();
   await expect(page.getByLabel('Element name')).toHaveValue('North');
   await page.getByRole('button', { name: 'Close element' }).click();
-  await expect(page.getByRole('button', { name: 'Parameters', exact: true })).toHaveAttribute('aria-current', 'page');
-  await navigate(page, 'Parameters');
+  await expect(page.getByRole('button', { name: 'Model', exact: true })).toHaveAttribute('aria-current', 'page');
+  await navigate(page, 'Model');
   await expect(page.getByRole('row', { selected: true })).toContainText('North');
   await navigate(page, 'Network');
   await page.getByRole('button', { name: 'Flat', exact: true }).click();
@@ -328,7 +328,7 @@ test('rendering failure leaves table and files usable', async ({ page }) => {
   await openCase(page);
   await navigate(page, 'Network');
   await expect(page.getByRole('alert')).toContainText('Rendering is unavailable. This browser has no WebGL2.');
-  await navigate(page, 'Parameters');
+  await navigate(page, 'Model');
   await expect(page.getByRole('grid', { name: 'Bus' })).toBeVisible();
   const downloading = page.waitForEvent('download');
   await fileAction(page, 'Download case');
@@ -349,13 +349,13 @@ test('a stalled graphics download reports a failure and can be retried', async (
     await page.locator('input[type=file]').setInputFiles({ name: 'example.case.json', mimeType: 'application/json',
       buffer: Buffer.from(JSON.stringify(fixture)) });
     await expect(page.getByRole('progressbar', { name: 'Loading network' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Open Parameters', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Open Model', exact: true })).toHaveCount(0);
     const header = page.getByRole('banner'), bounds = await header.boundingBox();
     await expect(page.getByRole('alert')).toContainText('Rendering is unavailable.');
     expect(await header.boundingBox()).toEqual(bounds);
     await page.getByRole('button', { name: 'Try rendering again', exact: true }).click();
     await expect(page.getByRole('progressbar', { name: 'Loading network' })).toBeVisible();
-    await navigate(page, 'Parameters');
+    await navigate(page, 'Model');
     await expect(page.getByRole('grid', { name: 'Bus', exact: true })).toBeVisible();
   } finally { release(); }
 });
@@ -428,8 +428,8 @@ test('context menus select what they open over and run its commands', async ({ p
     await network.click({ button: 'right', position: { x: box.width / 2 + 63, y: box.height / 2 - 77 } });
     await expect(menu).toHaveAccessibleName('Branch line-1', { timeout: 1000 });
   }).toPass({ timeout: 15000 });
-  await expect(labels).toHaveText(['Properties', 'Simulate line opening', 'More…', 'Show in Parameters', 'Show in State']);
-  await menu.getByRole('menuitem', { name: 'Show in Parameters' }).click();
+  await expect(labels).toHaveText(['Properties', 'Simulate line opening', 'More…', 'Show in Model', 'Show in State']);
+  await menu.getByRole('menuitem', { name: 'Show in Model' }).click();
   await expect(branchGrid).toBeFocused();
   await expect(branchGrid.getByRole('row', { selected: true })).toContainText('line-1');
   await expect(search).toHaveValue('');

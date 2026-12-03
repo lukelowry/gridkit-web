@@ -179,8 +179,8 @@ export function geographyOf(v: Preferences): readonly GeographyLayer[] {
     ...lines.map(url => ({ url, kind: 'lines' as const }))];
 }
 
-/** The tables of the case's elements, each the view of a file: Parameters, the case's; State, the state's and a run's. */
-export const tableNames = ['parameters', 'state'] as const;
+/** The tables of the case's elements, each the view of a file: Model, the case's; State, the state's and a run's. */
+export const tableNames = ['model', 'state'] as const;
 export type TableName = (typeof tableNames)[number];
 export const tableSchema = z.object({
   columns: z.array(z.object({ key: z.string(), width: z.number().min(60).max(600), visible: z.boolean() })).default([]),

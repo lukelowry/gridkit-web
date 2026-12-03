@@ -75,8 +75,8 @@
   const dialogs = $derived(stack.shown);
   const menu = $derived(workspace.menu);
   const view = $derived(workspace.view);
-  /** The table the pane shows: State's, or Parameters' while any other view is shown. */
-  const tableName = $derived<TableName>(view === 'state' ? 'state' : 'parameters');
+  /** The table the pane shows: State's, or Model's while any other view is shown. */
+  const tableName = $derived<TableName>(view === 'state' ? 'state' : 'model');
   // The State table reads what the run records of the class it shows, at the time shown, only while it is shown.
   $effect(() => {
     const shown = workspace.run, target = view === 'state' ? workspace.tableTarget : null;

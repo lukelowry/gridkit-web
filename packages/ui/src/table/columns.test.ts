@@ -3,14 +3,14 @@ import { CaseDocument, parseCase, parseState } from '@gridkit/library';
 import fixture from '../../../library/test/small.case.json';
 import { entriesOf } from '../domain/entries.js';
 import type { RunValues } from '../simulation/values.svelte.js';
-import { parameterColumns, simulationColumns, stateColumns } from './columns.js';
+import { modelColumns, simulationColumns, stateColumns } from './columns.js';
 
 const document = new CaseDocument(parseCase(JSON.stringify(fixture)));
 const entries = entriesOf(document), [north, south] = entries.filter(entry => entry.collection === 'buses');
 const line = entries.find(entry => entry.class === 'Branch')!, bus = { collection: 'buses', class: 'Bus' } as const;
 
 it('tables the case: connections by number, then parameters, in the model order, built once per class', () => {
-  const of = parameterColumns(document), columns = of(line);
+  const of = modelColumns(document), columns = of(line);
   expect(columns.slice(0, 4).map(column => [column.key, column.group])).toEqual([
     ['ports.bus1', 'Connections'], ['ports.bus2', 'Connections'], ['params.R', 'Parameters'], ['params.X', 'Parameters']]);
   expect(columns.slice(0, 3).map(column => column.read(line))).toEqual([1, 2, 0.01]);

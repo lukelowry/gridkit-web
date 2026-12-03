@@ -19,7 +19,7 @@ import { openSolverFile, parseSolverFile, stateFile, withEvent, type EventType, 
 import type { MenuItem } from '../ui/menu.js';
 import { notify } from '../ui/toasts.svelte.js';
 import { tableNames, type TableName } from '../preferences/definitions.js';
-import { parameterColumns, simulationColumns, stateColumns } from '../table/columns.js';
+import { modelColumns, simulationColumns, stateColumns } from '../table/columns.js';
 import type { Columns } from '../table/rows.js';
 import { Dialogs, type Shown } from './dialogs.svelte.js';
 import { CaseSession } from './session.svelte.js';
@@ -28,7 +28,7 @@ export const elementViews = ['network', ...tableNames] as const;
 export type ElementViewName = (typeof elementViews)[number];
 export const views = [...elementViews, 'solver'] as const;
 export type ViewName = (typeof views)[number];
-export const viewLabels: Record<ViewName, string> = { network: 'Network', parameters: 'Parameters', state: 'State', solver: 'Solver' };
+export const viewLabels: Record<ViewName, string> = { network: 'Network', model: 'Model', state: 'State', solver: 'Solver' };
 /** Whether `view` is a table of the case's elements. */
 export const isTable = (view: ViewName): view is TableName => (tableNames as readonly ViewName[]).includes(view);
 /** The class the tables show as a case opens, where it has plain buses. */
@@ -53,7 +53,7 @@ export interface WorkspaceOptions {
 export class Workspace {
   readonly caseSession = new CaseSession({ confirmClose: () => this.confirmClose(), stopRun: () => this.simulation.stop() });
   readonly dialogs = new Dialogs();
-  view = $state<ViewName>('parameters');
+  view = $state<ViewName>('model');
   selected = $state<ElementRef | null>(null);
   /** The class both tables show, by its key; '' shows every class. Selecting an element of another class turns them to its. */
   tableClass = $state('');
@@ -85,15 +85,15 @@ export class Workspace {
   readonly tableTarget = $derived(this.document.targets.find(target => targetKey(target) === this.tableClass) ?? null);
   /** The run of the open case, while its results are shown. */
   get run() { const run = this.simulation.run; return run?.document === this.document ? run : null; }
-  readonly #parameters = $derived(parameterColumns(this.document));
+  readonly #model = $derived(modelColumns(this.document));
   readonly #state = $derived(stateColumns(this.document, this.caseSession.values));
   /**
-   * What each table shows of a class: Parameters, what the case gives it; State, what its state gives it, then what the run shown
+   * What each table shows of a class: Model, what the case gives it; State, what its state gives it, then what the run shown
    * records of it at the time shown.
    */
   readonly columns: Readonly<Record<TableName, Columns>> = $derived.by(() => {
     const state = this.#state, values = this.run?.values ?? null;
-    return { parameters: this.#parameters, state: target => [...state(target), ...simulationColumns(values, target)] };
+    return { model: this.#model, state: target => [...state(target), ...simulationColumns(values, target)] };
   });
   readonly issues = $derived(caseReadiness(this.document));
   readonly geographic = $derived(isGeographic(this.document));
@@ -129,11 +129,11 @@ export class Workspace {
     this.selected = row ? row.ref : null;
     if (row && this.tableClass) this.tableClass = targetKey(targetOf(row));
   }
-  /** Selects an element, using Parameters when the network cannot draw it. */
+  /** Selects an element, using Model when the network cannot draw it. */
   choose = (ref: ElementRef | null) => {
     const row = ref && this.document.get(ref);
     this.#select(row);
-    if (row && this.view === 'network' && !representation(targetOf(row))) this.view = 'parameters';
+    if (row && this.view === 'network' && !representation(targetOf(row))) this.view = 'model';
   };
   /** The canvas shows its selection visually; the status announces it. */
   chooseOnCanvas = (ref: ElementRef | null) => {
@@ -196,7 +196,7 @@ export class Workspace {
     if (this.busy) return;
     try {
       if (!await this.caseSession.close()) return;
-      this.#reset('parameters'); this.notice = 'Case closed.';
+      this.#reset('model'); this.notice = 'Case closed.';
       await tick(); this.#options.focusWelcome();
     } catch (cause) { notify(errorMessage(cause)); }
   };
@@ -252,7 +252,7 @@ export class Workspace {
       // A solver file may start its case from a state kept elsewhere.
       const start = state && (states.find(item => item.path === state.path) ?? stateFile(library, state, entry.path));
       if (!await this.caseSession.open(file, { states: start && !states.includes(start) ? [...states, start] : states, state: start, study })) return false;
-      this.#reset(this.document.size ? 'network' : 'parameters');
+      this.#reset(this.document.size ? 'network' : 'model');
       this.notice = 'Case opened.';
       return true;
     } catch (cause) {
