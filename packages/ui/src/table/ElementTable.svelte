@@ -55,9 +55,12 @@
   function show(column: string, visible: boolean) {
     preferences.setTable(name, key, { columns: ordered.map(item => ({ key: item.key, visible: item.key === column ? visible : item.visible })) });
   }
-  function move(column: string, direction: number) {
-    const next = [...ordered], index = next.findIndex(item => item.key === column);
-    next.splice(index + direction, 0, next.splice(index, 1)[0]!);
+  function move(column: string, target: string, after: boolean) {
+    const item = ordered.find(item => item.key === column);
+    const next = ordered.filter(item => item.key !== column);
+    const at = next.findIndex(item => item.key === target);
+    if (!item || at < 0) return;
+    next.splice(at + Number(after), 0, item);
     preferences.setTable(name, key, { columns: next.map(({ key, visible }) => ({ key, visible })) });
   }
 </script>

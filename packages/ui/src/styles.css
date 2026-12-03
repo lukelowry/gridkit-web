@@ -211,6 +211,7 @@ select > button { display: none; }
 .c-details > summary svg { width: 14px; height: 14px; transform: rotate(-90deg); }
 .c-details[open] > summary svg { transform: none; }
 .c-popover { padding: 0; border: 1px solid var(--color-border); border-radius: var(--radius-lg); background: var(--color-surface-1); color: var(--color-text-1); box-shadow: var(--shadow-overlay); font: var(--type-compact); }
+.c-popover:popover-open:not([data-positioned]) { opacity: 0; pointer-events: none; }
 .c-field { display: flex; align-items: center; gap: 8px; padding: 0 8px; min-height: var(--control-height); min-width: 0; border: 1px solid var(--color-control-border); border-radius: var(--radius-md); background: var(--color-surface-1); color: var(--color-text-1); }
 .c-field:focus-within { outline: var(--focus-ring); outline-offset: calc(-1 * var(--focus-width)); }
 .c-field input { flex: 1; min-height: calc(var(--control-height) - 2px); margin: 0; border: 0; background: transparent; padding: 4px 0; outline: none; }

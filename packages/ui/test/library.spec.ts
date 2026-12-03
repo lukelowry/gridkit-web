@@ -78,12 +78,11 @@ test('lists every case of the library by folder, finds one by what it starts fro
   await expect(page.getByRole('button', { name: 'Starts from, peak', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
   await expect(page.getByLabel('Duration', { exact: true })).toHaveValue('4');
-  // The solver settings name the state too, and open State's choice of it.
+  // State selection stays in the workspace header on Solver.
   await page.getByRole('button', { name: 'Starts from, peak', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'State', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('button', { name: 'Solver', exact: true })).toHaveAttribute('aria-current', 'page');
   await expect(page.getByRole('dialog', { name: 'Starts from', exact: true }).getByRole('button', { pressed: true })).toHaveText('peak');
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'Solver', exact: true }).click();
   await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
   await expect.poll(run.submitted).toBe(1);
   expect(run.taken[0]).toMatchObject({ tmax: 4, state_file: expect.stringMatching(/^IEEE39\.peak\.[0-9a-f]{16}\.state\.json$/) });

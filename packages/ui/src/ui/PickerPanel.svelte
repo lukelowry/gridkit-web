@@ -40,6 +40,5 @@
   .picker-results.virtual { padding: 0; overflow: hidden; flex: 0 1 auto; }
   .picker-empty { margin: 0; padding: var(--spacing-sm); font: var(--type-compact); color: var(--color-text-2); }
   header, footer { display: flex; flex: none; align-items: center; justify-content: space-between; gap: var(--spacing-sm); padding: var(--spacing-xs) var(--spacing-sm); }
-  header { border-bottom: 1px solid var(--color-border); }
   footer { flex-wrap: wrap; border-top: 1px solid var(--color-border); background: var(--color-surface-2); font: var(--type-caption); color: var(--color-text-2); }
 </style>

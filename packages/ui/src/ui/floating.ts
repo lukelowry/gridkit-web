@@ -41,6 +41,7 @@ export function trackFloating(popup: HTMLElement, origin: () => FloatingOrigin, 
     set('top', Math.max(topEdge, Math.min(top, bottomEdge - height)));
     const bounds = popup.getBoundingClientRect();
     lastWidth = bounds.width; lastHeight = bounds.height;
+    popup.dataset['positioned'] = '';
   }
   function schedule() { if (!frame) frame = requestAnimationFrame(position); }
   function start() {
@@ -61,12 +62,17 @@ export function trackFloating(popup: HTMLElement, origin: () => FloatingOrigin, 
     }
     document.addEventListener('scroll', scroll, true);
     stop = () => {
+      delete popup.dataset['positioned'];
       unobserve(); resize.disconnect(); mutation.disconnect();
       document.removeEventListener('scroll', scroll, true);
       cancelAnimationFrame(frame); frame = 0; stop = undefined;
     };
     // beforetoggle runs before the top layer opens; size it in the same turn, before paint.
-    queueMicrotask(() => { if (stop) { cancelAnimationFrame(frame); position(); } });
+    queueMicrotask(() => {
+      if (!stop) return;
+      if (popup.matches(':popover-open')) { cancelAnimationFrame(frame); position(); }
+      else schedule();
+    });
   }
   function toggle(event: ToggleEvent) { if (event.newState === 'open') start(); else stop?.(); }
   popup.addEventListener('beforetoggle', toggle);

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, tick, untrack } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import { openMenu as menuAt, shortcutKey } from './commands.js';
   import { isTable, views, viewLabels as labels, Workspace, type ElementViewName } from './workspace.svelte.js';
   import type { TableName } from '../preferences/definitions.js';
@@ -8,7 +8,7 @@
   import CaseDetails from './CaseDetails.svelte';
   import TableActions from '../table/TableActions.svelte';
   import ElementTable from '../table/ElementTable.svelte';
-  import StatePicker from '../table/StatePicker.svelte';
+  import StatePicker from './StatePicker.svelte';
   import Search from './Search.svelte';
   import ElementDialog from '../elements/ElementDialog.svelte';
   import Notice from '../ui/Notice.svelte';
@@ -22,6 +22,7 @@
   import { clearNotice, notify, toasts, watchNotice } from '../ui/toasts.svelte.js';
   import Welcome from './Welcome.svelte';
   import AppShell from '../ui/AppShell.svelte';
+  import HeaderSelect from '../ui/HeaderSelect.svelte';
   import leaf from '../assets/leaf.svg';
   import { gpuPolicy, monitorIssue, monitorOptions } from '../preferences/renderer.js';
   import { configureRenderer } from '../ui/latkit.js';
@@ -45,7 +46,6 @@
   let welcome = $state<Welcome>();
   let table = $state<ElementTable>();
   let solver = $state<SolverView>();
-  let statePicker = $state<StatePicker>();
   let tableMatches = $state(0);
   let networkView = $state<NetworkView>();
   /** Whether the view shown has drawn something the rail's Export can export. */
@@ -182,23 +182,21 @@
         { label: 'Save case with view settings', icon: 'download', run: () => void workspace.downloadCaseFile(true) },
       ], [{ label: 'Close case', icon: 'close', run: closeCase }]]}>
         {#snippet trigger(popup, expanded)}
-          <button type="button" class="case-button" aria-label={`Case menu, ${workspace.caseName}`} title={workspace.caseName}
+          <HeaderSelect text={workspace.caseName} class="case-button" aria-label={`Case menu, ${workspace.caseName}`} title={workspace.caseName}
             aria-haspopup="menu" aria-expanded={expanded} popovertarget={popup} disabled={busy}>
-            <img src={leaf} alt="" width="20" height="20" /><span>{workspace.caseName}</span><Icon name="chevron" />
-          </button>
+            <img src={leaf} alt="" width="20" height="20" />
+          </HeaderSelect>
         {/snippet}
       </Menu>
+      <StatePicker document={current} caseFile={caseSession.file} states={caseSession.states} from={caseSession.state}
+        values={caseSession.values} error={caseSession.stateError} disabled={busy} onstate={next => caseSession.useState(next)}
+        onstatefiles={files => { void offerStates(files); }} />
     </div>
     <div class="header-projection" role="group" aria-label="Network controls" hidden={view !== 'network'}>
       {#if networkView}<ProjectionControls {...networkView.controls()} onproject={networkView.project} />{/if}
     </div>
     {#if isTable(view)}
       <div class="header-table">
-        {#if view === 'state'}
-          <StatePicker bind:this={statePicker} document={current} caseFile={caseSession.file} states={caseSession.states} from={caseSession.state}
-            values={caseSession.values} error={caseSession.stateError} onstate={next => caseSession.useState(next)}
-            onstatefiles={files => { void offerStates(files); }} />
-        {/if}
         {#if table}<TableActions {table} {entries} bind:selectedClass={workspace.tableClass} />{/if}
         <div class="header-search">
           {#key current}<Search bind:query={workspace.query} matchCount={tableMatches} onnavigate={() => table?.focus()} />{/key}
@@ -274,7 +272,7 @@
           <div class="view-pane content-pane" hidden={view !== 'solver'}>
             {#if workspace.solverVisited}
             <SolverView bind:this={solver} document={current} bind:study={() => caseSession.study, next => caseSession.updateStudy(next)}
-              caseFile={caseSession.file} from={caseSession.state} onshowstate={async () => { changeView('state'); await tick(); statePicker?.open(); }}
+              caseFile={caseSession.file} from={caseSession.state}
               canRun={workspace.canRun} busy={simulation.busy}
               unavailableReason={simulation.solver.error || (simulation.solver.status === 'connecting' ? 'Connecting to solver…' : '')}
               connectionError={simulation.solver.error}

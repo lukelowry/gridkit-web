@@ -32,10 +32,10 @@ async function showCaseInfo(page: Page) {
   }
 }
 
-async function selectClass(page: Page, key: string, label = 'Table class') {
-  await page.getByRole('button', { name: label, exact: true }).click();
+async function selectClass(page: Page, key: string) {
+  await page.getByRole('button', { name: 'Filter by class', exact: true }).click();
   const name = key ? JSON.parse(key)[1] as string : 'All classes';
-  await page.getByRole('dialog', { name: label, exact: true }).getByRole('button', { name, exact: true }).click();
+  await page.getByRole('dialog', { name: 'Filter by class', exact: true }).getByRole('button', { name, exact: true }).click();
 }
 
 async function preferenceSection(page: Page, label: string) {
@@ -114,7 +114,7 @@ test('case details and keyboard commands preserve the downloaded case', async ({
 test('table defaults to Bus with header controls and read-only element properties', async ({ page }) => {
   await openCase(page);
   const header = page.locator('.app-header');
-  await expect(header.getByRole('button', { name: 'Table class', exact: true })).toContainText('Bus');
+  await expect(header.getByRole('button', { name: 'Filter by class', exact: true })).toHaveAccessibleDescription('Bus');
   await expect(header.getByRole('button', { name: 'Columns', exact: true })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Model', exact: true }).getByRole('button', { name: 'Columns', exact: true })).toHaveCount(0);
   const search = page.getByRole('searchbox', { name: 'Search elements' });
@@ -139,6 +139,34 @@ test('table defaults to Bus with header controls and read-only element propertie
   await page.getByRole('gridcell', { name: 'future-1', exact: true }).dblclick();
   const unknown = page.getByRole('dialog', { name: 'FutureDevice future-1' });
   for (const input of await unknown.locator('input, textarea').all()) await expect(input).toHaveAttribute('readonly', '');
+});
+
+test('columns reorder by grip and keyboard and toggle visibility independently', async ({ page }) => {
+  await openCase(page);
+  const trigger = page.getByRole('button', { name: 'Columns', exact: true });
+  await trigger.click();
+  const panel = page.getByRole('dialog', { name: 'Columns' });
+  const order = panel.getByRole('button', { name: /^Reorder / });
+  const first = panel.getByRole('button', { name: 'Reorder Name', exact: true });
+  const grip = (await first.locator('[data-grip]').boundingBox())!;
+  const second = (await order.nth(1).boundingBox())!;
+  await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(second.x + second.width / 2, second.y + second.height - 3);
+  await page.mouse.up();
+  await expect(order.last()).toHaveAccessibleName('Reorder Name');
+  const heads = page.getByRole('grid').getByRole('columnheader');
+  await expect(heads.last()).toHaveAttribute('data-column', 'name');
+  await panel.getByRole('button', { name: 'Show Name', exact: true }).click();
+  await expect(heads).toHaveCount(2);
+  await first.press('ArrowUp');
+  await expect(order.first()).toHaveAccessibleName('Reorder Name');
+  await panel.getByRole('button', { name: 'Show Name', exact: true }).click();
+  await expect(heads.nth(1)).toHaveAttribute('data-column', 'name');
+  await panel.getByRole('button', { name: 'Move column down' }).click();
+  await expect(heads.last()).toHaveAttribute('data-column', 'name');
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
 });
 
 test('column widths preview, cancel and persist independently of sorting and selection', async ({ page }) => {
