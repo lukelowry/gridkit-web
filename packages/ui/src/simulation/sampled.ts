@@ -4,6 +4,7 @@ import { record, stateFields, targetKey, type State, type CaseDocument, type Ele
 import { defaultMarks, type MarkDefinition } from '../domain/views.js';
 import { mapFieldReads, mapOptionExpressions, optionReads } from '../domain/expressions.js';
 import { resolveMappings, type NetworkLayers } from '../mappings/resolve.js';
+import { angleOutput, frequencySignal, frequencySignals } from './frequency.js';
 import { outputLabel } from './channels.js';
 import { recordableOutputs, type WantedOutput } from '@gridkit/library/gridkit';
 import { defaultBand, measureOf, referenceField } from '../domain/measure.js';
@@ -56,6 +57,9 @@ export function simulationFields(document: CaseDocument): FieldLookup {
     const outputs = recorded.get(key) ?? new Map<string, { unit?: string | undefined; present: number }>();
     fields = [...own, ...[...outputs].map(([output, { unit, present }]) => ({ id: `simulation.${output}`, label: outputLabel(output), kind: 'number' as const,
       ...unit && { unit }, presence: { present, total } }))];
+    const angle = target.collection === 'buses' && outputs.get(angleOutput);
+    if (angle) fields = [...fields, ...frequencySignals.map(signal => ({ id: 'simulation.' + signal.output, label: signal.label,
+      kind: 'number' as const, unit: signal.unit, presence: { present: angle.present, total } }))];
     known.set(key, fields);
     return fields;
   };
@@ -86,7 +90,8 @@ export function mappedOutputs(document: CaseDocument, layers: NetworkLayers, sta
   const { marks } = resolveMappings(defaultMarks(document.targets), layers, networkFields(document, state), true);
   const wanted = new Map<string, WantedOutput>();
   for (const mark of marks) for (const { field, ...target } of sampledFields(mark)) {
-    const want: WantedOutput = { ...target, output: measureOf(field).output };
+    const output = measureOf(field).output;
+    const want: WantedOutput = { ...target, output: frequencySignal(output) ? angleOutput : output };
     wanted.set(JSON.stringify([want.collection, want.class ?? null, want.output]), want);
   }
   return [...wanted.values()];

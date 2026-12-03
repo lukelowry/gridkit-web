@@ -4,6 +4,7 @@ import { Data, load, type Source } from 'latkit';
 import { percentable, type Basis } from '../domain/measure.js';
 import { errorMessage } from '../ui/errors.js';
 import { renderSignal } from '../ui/latkit.js';
+import { frequencyChannels } from './frequency.js';
 import { quantitiesOf, type Quantity } from './channels.js';
 import { BranchState, branchStateDataset } from './branches.js';
 import { compile, solverFile, studyDownload, switchable, type Channel, type SimulationEvent, type StateFile, type Study, type WantedOutput } from '@gridkit/library/gridkit';
@@ -59,6 +60,7 @@ export class RunSession {
   #values = $state.raw<ValuesAt>();
   /** The class the State table shows, whose values the run reads. */
   #valuesOf: ElementTarget | null = null;
+  #derivedOutputs: readonly string[] = [];
   #progress: TimeRange | null = null;
   #clockBusy: boolean | undefined;
   recorded = $state(false);
@@ -122,7 +124,7 @@ export class RunSession {
         this.#advance();
       };
       // One worker reads the run's results for everything shown of it; the State table reads them without the views.
-      const results = this.#results = new RunResults(run.results(), policy.packetBytes);
+      const results = this.#results = new RunResults(run.results(), policy.packetBytes, { baseHz: document.info.params.freq_base, events: events.map(event => event.time) });
       const updated = () => this.#advance(), time = () => this.playhead.time;
       this.#values = new ValuesAt(results, time, updated, report);
       this.#viewer.start(async life => {
@@ -155,13 +157,13 @@ export class RunSession {
         if (update.progress) this.#progress = update.progress.range;
         if (this.recorded || !update.progress?.rows) { this.#advance(); continue; }
         this.recorded = true;
-        this.channels = channels;
+        this.channels = frequencyChannels(channels);
         this.quantities = quantitiesOf(this.channels);
         const voltage = this.quantities.find(quantity => quantity.output === 'Vm' && quantity.channels[0]?.element.collection === 'buses');
         this.quantity = this.quantities.find(quantity => quantity.key === selection?.quantity) ?? voltage ?? this.quantities[0];
         if (this.basis === 'percent' && !percentable(this.quantity?.unit)) this.basis = 'change';
         this.#network?.start(this.channels, this.reference);
-        this.#values?.show(this.#valuesOf, channels);
+        this.#values?.show(this.#valuesOf, this.channels, this.#derivedOutputs);
         this.#showPlot();
         this.#advance();
       }
@@ -234,10 +236,13 @@ export class RunSession {
     this.#advance();
   }
   /** Reads what the run records of `target` at the time shown, for the State table; null reads nothing. */
-  showValues(target: ElementTarget | null) {
+  showValues(target: ElementTarget | null, derivedOutputs: readonly string[] = []) {
     if (this.#frozen) return;
+    if (this.#valuesOf === target && this.#derivedOutputs.length === derivedOutputs.length &&
+        this.#derivedOutputs.every((output, i) => output === derivedOutputs[i])) return;
     this.#valuesOf = target;
-    this.#values?.show(target, this.channels);
+    this.#derivedOutputs = derivedOutputs;
+    this.#values?.show(target, this.channels, derivedOutputs);
     this.#advance();
   }
 
@@ -272,7 +277,7 @@ export class RunSession {
     this.#plotFeed?.show(quantity, this.basis, this.reference, this.#monitor.fill === 'band' ? this.#grouped(quantity) : undefined);
   }
 
-  /** Plots `key`'s quantity; a bus quantity also becomes what the network shows. */
+  /** Plots the selected quantity. */
   select(key: string) {
     const quantity = this.quantities.find(quantity => quantity.key === key);
     if (!quantity || quantity === this.quantity) return;

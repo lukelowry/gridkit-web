@@ -77,7 +77,7 @@ export function speedDomain(id: string): [number, number] {
   return [-reach, reach];
 }
 
-export function bindColumn(info: FieldInfo, destination: Destination, samples: () => (string | number)[]): unknown {
+export function mapColumn(info: FieldInfo, destination: Destination, samples: () => (string | number)[]): unknown {
   const id = info.id, { control, range } = destination;
   if (control === 'label' || control === 'direct') return field(id).toJSON();
   if (control === 'color') return nodeOf({ kind: 'colormap', field: id, colormap: info.kind === 'text' ? categoryMap(samples()) : 'viridis' });

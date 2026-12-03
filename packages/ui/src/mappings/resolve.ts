@@ -7,8 +7,8 @@ import { numericConstraint, numericIssue } from './numeric.js';
 import { measureOf } from '../domain/measure.js';
 
 /** The network's mappings: the deployment's, then this browser's over them. */
-export type MarkBindings = Readonly<Record<string, Readonly<Record<string, unknown>>>>;
-export interface NetworkLayers { readonly site?: unknown; readonly browser?: unknown; readonly styles?: MarkBindings; readonly bindings?: MarkBindings }
+export type MarkOptions = Readonly<Record<string, Readonly<Record<string, unknown>>>>;
+export interface NetworkLayers { readonly site?: unknown; readonly browser?: unknown; readonly styles?: MarkOptions; readonly mappings?: MarkOptions }
 
 /** Replace one expression atomically, retaining siblings in compound mark options. */
 export function withOption(options: Record<string, unknown>, path: string, value: unknown): Record<string, unknown> {
@@ -92,7 +92,7 @@ export function resolveMappings(defaults: readonly MarkDefinition[], layers: Net
     });
     marks = next;
   }
-  function applyOverrides(mark: MarkDefinition, overridesByMark: MarkBindings, layer: string): MarkDefinition {
+  function applyOverrides(mark: MarkDefinition, overridesByMark: MarkOptions, layer: string): MarkDefinition {
     const overrides = Object.entries(overridesByMark[mark.id] ?? {});
     if (!overrides.length) return mark;
     const available = new Set(fields(mark.target).filter(f => !f.id.startsWith('state.') || f.presence.present).map(f => f.id));
@@ -112,6 +112,6 @@ export function resolveMappings(defaults: readonly MarkDefinition[], layers: Net
     return { ...mark, options } as MarkDefinition;
   }
   if (layers.styles) marks = marks.map(mark => applyOverrides(mark, layers.styles!, 'styles'));
-  if (layers.bindings) marks = marks.map(mark => applyOverrides(mark, layers.bindings!, 'bindings'));
+  if (layers.mappings) marks = marks.map(mark => applyOverrides(mark, layers.mappings!, 'mappings'));
   return { ...appearance, ...(space === undefined ? {} : { space }), theme, marks, diagnostics };
 }

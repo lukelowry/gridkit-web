@@ -44,11 +44,11 @@ export class Playhead {
     this.#views.add(view);
     if (this.#native) view.playhead = this.#native;
     return () => {
-      if (this.#views.delete(view)) this.#unbind(view);
+      if (this.#views.delete(view)) this.#detach(view);
     };
   }
 
-  #unbind(view: View) {
+  #detach(view: View) {
     if (!this.#native || view.playhead !== this.#native) return;
     try { view.playhead = null; }
     catch (error) {
@@ -115,7 +115,7 @@ export class Playhead {
     this.#closed = true;
     this.pause();
     this.#off?.();
-    for (const view of this.#views) this.#unbind(view);
+    for (const view of this.#views) this.#detach(view);
     this.#views.clear();
     this.#native?.destroy();
     this.#native = undefined;

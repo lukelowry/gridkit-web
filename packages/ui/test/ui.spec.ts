@@ -606,7 +606,7 @@ async function columnOptions(page: Page, key: string) {
   const touch = header.getByRole('button', { name: /column options$/ });
   if (await touch.isVisible()) await touch.click();
   else await header.click({ button: 'right' });
-  await expect(page.getByRole('menuitem', { name: 'Bind to', exact: true })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Map to', exact: true })).toBeVisible();
 }
 
 test('case issues open read-only properties and preserve unfinished downloads', async ({ page }) => {
@@ -641,7 +641,7 @@ test('a case opened while latkit still loads draws once it has', async ({ page }
 });
 
 
-test('saved-state column bindings survive state changes and a flat start', async ({ page }) => {
+test('saved-state column mappings survive state changes and a flat start', async ({ page }) => {
   const file = (name: string, value: unknown) => ({ name, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(value)) });
   const snapshot = (Vr: number) => ({ header: {}, buses: { 1: { Vr, Vi: 0 }, 2: { Vr, Vi: 0 } } });
   await page.getByLabel('Open case files', { exact: true }).setInputFiles([
@@ -649,7 +649,7 @@ test('saved-state column bindings survive state changes and a flat start', async
   ]);
   await page.getByRole('button', { name: 'State', exact: true }).click();
   await columnOptions(page, 'state.Vr');
-  await page.getByRole('menuitem', { name: 'Bind to', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Map to', exact: true }).click();
   await page.getByRole('menuitem', { name: /^Bus color/ }).click();
   const starts = page.getByRole('button', { name: /^Starts from,/ });
   for (const choice of ['peak', 'Flat start', 'Saved state']) {
@@ -666,19 +666,19 @@ test('saved-state column bindings survive state changes and a flat start', async
   await expect(page.getByRole('menuitem', { name: 'Edit bus color…' })).toBeVisible();
 });
 
-test('column bindings apply, edit and restore from the same header', async ({ page, isMobile }) => {
+test('column mappings apply, edit and restore from the same header', async ({ page, isMobile }) => {
   await openCase(page);
   const sort = page.getByRole('button', { name: 'Sort by ID', exact: true });
   await sort.press('Shift+F10');
-  const bind = page.getByRole('menuitem', { name: 'Bind to', exact: true });
-  await bind.press('ArrowRight');
-  const flyout = page.getByRole('menu', { name: 'Bind to', exact: true });
+  const mapTo = page.getByRole('menuitem', { name: 'Map to', exact: true });
+  await mapTo.press('ArrowRight');
+  const flyout = page.getByRole('menu', { name: 'Map to', exact: true });
   await expect(flyout).toBeVisible();
   await page.keyboard.press('ArrowLeft');
-  await expect(bind).toBeFocused();
-  if (isMobile) await bind.click(); else await bind.hover();
+  await expect(mapTo).toBeFocused();
+  if (isMobile) await mapTo.click(); else await mapTo.hover();
   await flyout.getByRole('menuitem', { name: /^Bus radius/ }).click();
-  const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('gridkit.renderer')!).bindings);
+  const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('gridkit.renderer')!).mappings);
   expect(await saved()).toEqual({ buses: { radius: { scale: [3, 12], value: '$number' } } });
   await columnOptions(page, 'id');
   await page.getByRole('menuitem', { name: 'Edit bus radius…' }).click();
@@ -728,7 +728,7 @@ test('applies branch symbols and drawing coordinates', async ({ page }) => {
 });
 
 test('edits an ordinal palette by color index and preserves its implicit values', async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem('gridkit.renderer', JSON.stringify({ bindings: { buses: { color: {
+  await page.addInitScript(() => localStorage.setItem('gridkit.renderer', JSON.stringify({ mappings: { buses: { color: {
     value: '$params.kv', colormap: { kind: 'categorical', colors: ['#ff0000', '#0000ff'] },
   } } } })));
   await page.reload();
@@ -743,7 +743,7 @@ test('edits an ordinal palette by color index and preserves its implicit values'
   await page.getByLabel('Category 3 label').press('Tab');
   await page.getByRole('button', { name: 'Remove category 1' }).click();
   await page.getByRole('button', { name: 'Apply', exact: true }).click();
-  const palette = await page.evaluate(() => JSON.parse(localStorage.getItem('gridkit.renderer')!).bindings.buses.color.colormap);
+  const palette = await page.evaluate(() => JSON.parse(localStorage.getItem('gridkit.renderer')!).mappings.buses.color.colormap);
   expect(palette).toEqual({ kind: 'categorical', colors: ['#0000ff', '#0072b2'], categories: ['1', 'Spare'] });
 });
 

@@ -22,13 +22,13 @@ it('keeps preference drafts local until Apply and persists mappings once', () =>
     draft.setNetwork({ ease: 2 });
     expect(save).not.toHaveBeenCalled();
     expect(preferences.value.theme).toBe('system');
-    preferences.setBinding('buses', 'radius', 9);
+    preferences.setMapping('buses', 'radius', 9);
     preferences.apply(draft.serialize());
     expect(save).toHaveBeenCalledTimes(3);
     const restored = createPreferences();
     expect(restored.value.theme).toBe('dark');
     expect(restored.network).toEqual(draft.network);
-    expect(restored.networkLayers.bindings).toEqual({ buses: { radius: 9 } });
+    expect(restored.networkLayers.mappings).toEqual({ buses: { radius: 9 } });
   } finally { vi.unstubAllGlobals(); }
 });
 

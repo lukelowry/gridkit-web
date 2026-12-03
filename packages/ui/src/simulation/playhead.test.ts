@@ -7,7 +7,7 @@ beforeAll(loadTestLatkit);
 
 const view = () => ({ playhead: null }) as unknown as View;
 
-it('binds every view to the same native clock, including views attached before loading', () => {
+it('attaches every view to the same native clock, including views attached before loading', () => {
   const moved = vi.fn(), head = new Playhead(moved), network = view(), plot = view();
   const detach = head.attach(network);
   head.extent([0, 10], false, false);

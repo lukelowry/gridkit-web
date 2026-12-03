@@ -2,6 +2,7 @@ import { Patch } from 'latkit';
 import { isTerminal, openReader, type ResultReader, type RowsQuery } from '@gridkit/solver';
 import { affine, type Basis } from '../domain/measure.js';
 import type { ResultsCommand, ResultsMessage, ResultsReply } from './results.js';
+import { FrequencyReader } from './frequency-reader.js';
 import { bandFields } from './plot.js';
 
 /**
@@ -139,7 +140,7 @@ export class ResultHost {
     switch (command.kind) {
       case 'open':
         this.close();
-        this.#reader = this.open(command.port);
+        this.#reader = new FrequencyReader(this.open(command.port), command.frequency);
         this.#maxBytes = command.packetBytes;
         this.#life = new AbortController();
         return null;

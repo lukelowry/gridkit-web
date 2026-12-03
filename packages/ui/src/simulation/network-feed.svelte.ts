@@ -51,7 +51,7 @@ export class NetworkFeed {
       columns[index] = column;
     }
     this.#at = reference;
-    this.#bind();
+    this.#install();
   }
   /** Installs the outputs the network's scene reads; each of their measures shares the one recording. */
   want(fields: readonly SampledField[]) {
@@ -64,12 +64,12 @@ export class NetworkFeed {
     }
     if (wanted.size === this.#wanted.size && [...wanted].every(([name, output]) => this.#wanted.get(name)?.reference === output.reference)) return;
     this.#wanted = wanted;
-    if (this.#tables.size) this.#bind();
+    if (this.#tables.size) this.#install();
   }
   /** Measures deviations from `reference`, or the first row without one: the recordings stay, and only the reference is read. */
   measureFrom(reference: number | null) {
     this.#at = reference;
-    if ([...this.#wanted.values()].some(output => output.reference) && this.#tables.size) this.#bind();
+    if ([...this.#wanted.values()].some(output => output.reference) && this.#tables.size) this.#install();
   }
   #recordingOf({ table, output }: RecordedOutput): Recording {
     const name = outputDataset({ table, output });
@@ -87,7 +87,7 @@ export class NetworkFeed {
    * row, written together once all are ready. The reference then holds exactly the installed outputs, and recordings no longer
    * wanted go.
    */
-  #bind() {
+  #install() {
     const wanted = [...this.#wanted.values()].filter(({ table, output }) => this.#tables.get(table)?.outputs.has(output)), at = this.#at;
     const grouped = new Map<string, RecordedOutput[]>();
     for (const output of wanted) if (output.reference) {

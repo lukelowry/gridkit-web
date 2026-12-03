@@ -4,6 +4,7 @@ import { Data } from 'latkit';
 import { isTerminal, type ResultReader, type RowsQuery, type RunState } from '@gridkit/solver';
 import { RunResults, type ResultsMessage, type ResultsReply } from './results.js';
 import { batches, ResultHost, type Plan, type ResultBatch } from './results.worker.js';
+import { FrequencyReader } from './frequency-reader.js';
 
 beforeAll(loadTestLatkit);
 afterEach(() => vi.unstubAllGlobals());
@@ -40,8 +41,70 @@ function drawn(table: string, ids: readonly string[], applied: readonly ResultBa
   return data;
 }
 const signal = () => new AbortController().signal;
+const hz = '@busFrequency:Bus_1_Va', deviation = '@frequencyDeviation:Bus_1_Va';
+
+it.each([50, 60])('computes frequency on the %i Hz base across packets, gaps, wraps and event rows', async baseHz => {
+  const times = [0, 0.05, 0.15, 0.15, 0.2, 0.3, 0.4, 0.5, 0.6];
+  const angle = [179, -179, -178, 90, 89, 88, NaN, 80, 80].map(deg => deg * Math.PI / 180);
+  const { reader, queries } = run(times, (row, column) => column === 'Bus_1_Va' ? angle[row]! : 2);
+  const results = new FrequencyReader(reader, { baseHz, events: [0.28] });
+  const columns = ['Bus_1_Va', hz, deviation];
+  const expected = [NaN, 2 / (360 * 0.05), 1 / 36, NaN, -1 / 18, NaN, NaN, NaN, 0];
+  for (const from of [0, 3, 6]) {
+    const { samples } = await results.rows({ from, columns, count: 3, maxBytes: 96 }, signal());
+    expect(samples.columns).toEqual(columns);
+    for (let i = 0; i < samples.times.length; i++) {
+      const rate = expected[from + i]!;
+      expect(samples.values[3 * i]).toEqual(angle[from + i]);
+      if (Number.isNaN(rate)) expect([...samples.values.slice(3 * i + 1, 3 * i + 3)]).toEqual([NaN, NaN]);
+      else {
+        expect(samples.values[3 * i + 1]).toBeCloseTo(baseHz + rate, 11);
+        expect(samples.values[3 * i + 2]).toBeCloseTo(rate, 11);
+      }
+    }
+  }
+  expect(queries).toHaveLength(3);
+  expect(queries.every(q => q.columns.join() === 'Bus_1_Va')).toBe(true);
+  const seek = await results.rows({ at: 0.1, columns: [hz], count: 1, maxBytes: 16 }, signal());
+  expect(seek.samples.values[0]).toBeCloseTo(baseHz + expected[1]!, 11);
+  expect(queries.at(-1)).toMatchObject({ from: 0, count: 1, columns: ['Bus_1_Va'] });
+});
+
+it('shares a frequency packet across views and aggregates derived values after angle wrapping', async () => {
+  const { reader, queries } = run([0, 0.1], (row, name) => name === 'Bus_1_Va' ? 3.1 + (row ? -6.2 : 0) : row * -0.1);
+  const results = new FrequencyReader(reader, { baseHz: 60, events: [] });
+  const query = { from: 0, columns: [hz, '@busFrequency:Bus_2_Va'], wait: true, maxBytes: 4096 };
+  const [a, b] = await Promise.all([results.rows(query, signal()), results.rows({ ...query, columns: [...query.columns] }, signal())]);
+  expect(a).toBe(b);
+  expect(await results.rows(query, signal())).toBe(a);
+  expect(queries).toHaveLength(1);
+  const plan: Plan = { kind: 'band', groups: [query.columns], basis: 'value', reference: null, table: 'Group' };
+  const data = drawn('Group', ['buses'], await drain(batches(results, plan, 4096, signal())));
+  try {
+    expect(data.get('Group', 'buses', 'mean', { at: 0 })).toBeNull();
+    expect(data.get('Group', 'buses', 'mean', { at: 0.1 })).toBeCloseTo((a.samples.values[2]! + a.samples.values[3]!) / 2, 4);
+    expect(queries).toHaveLength(1);
+  } finally { data.destroy(); results.close(); }
+});
 const trace = (columns: readonly (string | null)[], measure: Pick<Plan, 'basis' | 'reference'> = { basis: 'value', reference: null }): Plan =>
   ({ kind: 'value', table: 'Trace', field: 'value', columns, ...measure });
+
+it('cancels one shared frequency request independently and never reuses a partial live packet as a complete one', async () => {
+  const live = run([0, 1], row => row * 0.05, 0, 'running');
+  const results = new FrequencyReader(live.reader, { baseHz: 60, events: [] });
+  const query = { columns: [hz], from: 0, count: 2, wait: true, maxBytes: 32 };
+  const abort = new AbortController(), first = results.rows(query, abort.signal);
+  const other = results.rows(query, signal());
+  abort.abort();
+  await expect(first).rejects.toMatchObject({ name: 'AbortError' });
+  live.record(1);
+  expect((await other).samples.times).toHaveLength(1);
+  expect(live.queries).toHaveLength(1);
+  live.record(2, 'completed');
+  expect((await results.rows(query, signal())).samples.times).toHaveLength(2);
+  expect(live.queries).toHaveLength(2);
+  results.close();
+});
 
 it('records a run from its first row to its last: once caught up, each read holds for more until the run has ended', async () => {
   const live = run([0, 1, 2], (row, column) => row * 10 + Number(column), 2, 'running');
@@ -140,7 +203,7 @@ it('serves a run\'s feeds side by side, stops each alone, reads values at a time
     return new Promise((_, reject) => signal!.addEventListener('abort', () => reject(signal!.reason)));
   } };
   const host = new ResultHost(() => reader), { port1 } = new MessageChannel();
-  await host.handle({ kind: 'open', port: port1, packetBytes: 4096 });
+  await host.handle({ kind: 'open', port: port1, packetBytes: 4096, frequency: { baseHz: 60, events: [] } });
   await host.handle({ kind: 'follow', feed: 0, plan: trace(['0']) });
   await host.handle({ kind: 'follow', feed: 1, plan: trace(['0']) });
   const first = host.handle({ kind: 'next', feed: 0 }), rejected = expect(first).rejects.toMatchObject({ name: 'AbortError' });
@@ -176,7 +239,7 @@ const plan = trace(['v']);
 function facade() {
   vi.stubGlobal('Worker', WorkerStub);
   const { port1 } = new MessageChannel();
-  return { results: new RunResults(Promise.resolve(port1), 4096), stub: WorkerStub.instance, port: port1 };
+  return { results: new RunResults(Promise.resolve(port1), 4096, { baseHz: 60, events: [] }), stub: WorkerStub.instance, port: port1 };
 }
 const kinds = (stub: WorkerStub) => stub.messages.map(message => message.kind);
 /** A worker script that could not load, as the browser reports one: an error with no message. */

@@ -1,5 +1,7 @@
 import type { Channel } from '@gridkit/library/gridkit';
 
+import { frequencySignal } from './frequency.js';
+
 /** What a plot shows: the channels of one output of one scope, in one unit. */
 export interface Quantity {
   readonly key: string;
@@ -23,7 +25,7 @@ const outputNames: Readonly<Record<string, string>> = {
   p2: 'Real power into to bus', q2: 'Reactive power into to bus', im2: 'Current magnitude at to bus',
   ir2: 'Real current into to bus', ii2: 'Imaginary current into to bus',
 };
-export const outputLabel = (output: string) => outputNames[output] ?? output;
+export const outputLabel = (output: string) => frequencySignal(output)?.label ?? outputNames[output] ?? output;
 
 /** A quantity never combines different units or bus/device scopes. */
 export function quantitiesOf(channels: readonly Channel[]): Quantity[] {

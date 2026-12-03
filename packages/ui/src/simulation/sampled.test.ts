@@ -14,7 +14,8 @@ it('offers every output a run can record before any run, and a safe fallback wit
   const document = new CaseDocument(parseCase(JSON.stringify(fixture))), fields = simulationFields(document);
   const sampled = (target: Parameters<typeof fields>[0]) => fields(target).filter(field => field.id.startsWith('simulation.'));
   expect(sampled({ collection: 'buses' }).map(field => [field.id, field.label, field.unit])).toEqual([
-    ['simulation.Vr', 'Real voltage', 'p.u.'], ['simulation.Vi', 'Imaginary voltage', 'p.u.'], ['simulation.Vm', 'Voltage magnitude', 'p.u.'], ['simulation.Va', 'Voltage angle', 'rad']]);
+    ['simulation.Vr', 'Real voltage', 'p.u.'], ['simulation.Vi', 'Imaginary voltage', 'p.u.'], ['simulation.Vm', 'Voltage magnitude', 'p.u.'], ['simulation.Va', 'Voltage angle', 'rad'],
+    ['simulation.busFrequency', 'Bus frequency', 'Hz'], ['simulation.frequencyDeviation', 'Frequency deviation', 'Hz']]);
   expect(sampled({ collection: 'buses' })[2]!.presence).toEqual({ present: fixture.buses.length, total: fixture.buses.length });
   // A branch's power, which no case monitors, is there to map: a run records what its mappings read.
   const branches = fixture.devices.filter(row => row.class === 'Branch').length;
@@ -41,10 +42,12 @@ it('asks a run to record each output the mappings read, once, of the elements th
   const flow = { scale: [-60, 60], value: '$simulation.p1', domain: [-2, 2] };
   const branches = { id: 'branches', target: { collection: 'devices', class: 'Branch' }, kind: 'edges', options: { flow, width: { scale: [1, 4], value: '$simulation.p1~change' } } };
   const buses = { id: 'buses', target: { collection: 'buses' }, kind: 'vertices', options: { color: { colormap: 'rdbu', value: '$simulation.Vr' }, radius: '$params.kv' } };
-  expect(mappedOutputs(document, { site: { marks: [branches, buses] }, bindings: { branches: branches.options } })).toEqual([
+  expect(mappedOutputs(document, { site: { marks: [branches, buses] }, mappings: { branches: branches.options } })).toEqual([
     { collection: 'devices', class: 'Branch', output: 'p1' }, { collection: 'buses', output: 'Vr' }]);
   // Without mappings of what a run records, a run records only what it always does.
   expect(mappedOutputs(document, {})).toEqual([]);
+  expect(mappedOutputs(document, { mappings: { buses: { radius: '$simulation.busFrequency', elevation: '$simulation.frequencyDeviation' } } }))
+    .toEqual([{ collection: 'buses', output: 'Va' }]);
 });
 
 it('names a sampled field by its own name, and reads a deviation from the reference beside its output', () => {
@@ -75,7 +78,7 @@ it('reads every measure of an output as the plot reads it, from its recording an
   } finally { data.destroy(); }
 });
 
-it('binds every property independently and keeps device identity separate', () => {
+it('maps every property independently and keeps device identity separate', () => {
   for (const property of ['color', 'radius', 'elevation', 'visible']) {
     const option = networkOption({ scale: [0, 10], value: '$simulation.omega', domain: [0.9, 1.1] }, new Set(['omega']), 'Genrou', 0);
     const text = JSON.stringify({ [property]: option });
@@ -109,7 +112,7 @@ it('centers a deviation on no change, whatever the run recorded', () => {
   expect(networkOption({ colormap: 'rdbu', value: '$simulation.Vm~change' }, new Set(['Va']), target, '#888888')).toBe('#888888');
 });
 
-it('binds compound marker and label leaves while preserving literal match keys and category names', () => {
+it('maps compound marker and label leaves while preserving literal match keys and category names', () => {
   const target = 'Bus';
   const style = [{ at: 0.5, marker: 'rectangle', size: { units: '$simulation.Vm' },
     visible: { match: '$class', cases: [['$simulation.Va', true]], otherwise: false } }];

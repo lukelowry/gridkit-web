@@ -39,7 +39,11 @@
   function finish() { if (onaction) onaction(); else close(true); }
   function mount(menu: HTMLDivElement) {
     const cleanup = trackFloating(menu, () => parent ?? at ?? anchor!, parent ? 'side' : align);
-    if (at || parent) menu.showPopover();
+    if (at || parent) {
+      menu.showPopover();
+      // A keyboard user can move back before the browser dispatches its queued toggle event.
+      if (focusOnOpen) menu.querySelector<HTMLButtonElement>(':scope > [role="group"] > button')?.focus({ preventScroll: true });
+    }
     return cleanup;
   }
   function focusItem(last = false) { const all = items(); (last ? all.at(-1) : all[0])?.focus({ preventScroll: true }); }
@@ -97,6 +101,8 @@
     else initial = 'first';
   }}
   ontoggle={event => {
+    // Closing a parent removes its children before their native toggle events are delivered.
+    if (event.currentTarget !== popup || !popup.isConnected) return;
     if (event.newState === 'closed') close(false);
     else {
       // Chromium can focus the popover itself; a menu opens on its first or last item.

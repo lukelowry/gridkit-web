@@ -1,4 +1,5 @@
 import { stateFields, stateOf, targetKey, type CaseDocument, type ElementTarget, type FieldInfo, type State } from '@gridkit/library';
+import { frequencySignal } from '../simulation/frequency.js';
 import { simulationFields } from '../simulation/sampled.js';
 import type { Entry } from '../domain/entries.js';
 import type { RunValues } from '../simulation/values.svelte.js';
@@ -45,7 +46,8 @@ export function simulationColumns(document: CaseDocument, values: RunValues | nu
   return [...outputs].flatMap((output, index) => {
     const field = byName.get(output);
     if (!field) return [];
-    const availableOnly = index >= (recorded?.outputs.length ?? 0);
-    return [{ ...fieldColumn(field, 'Simulation', entry => availableOnly ? undefined : recorded?.value(entry.id, index)), availableOnly }];
+    const derived = frequencySignal(output), recordedHere = index < (recorded?.outputs.length ?? 0);
+    const column = fieldColumn(field, derived ? 'Derived' : 'Simulation', entry => recordedHere ? recorded?.value(entry.id, index) : undefined);
+    return [{ ...column, ...derived && { label: derived.label }, availableOnly: !!derived || !recordedHere }];
   });
 }

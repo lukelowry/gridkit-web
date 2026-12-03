@@ -11,7 +11,7 @@
   import { sampledName } from '../simulation/sampled.js';
   import { encodingOf, nodeOf, type Domain, type Encoding } from './encoding.js';
   import { numericConstraint } from './numeric.js';
-  import { categoryMap as colorCategories, speedDomain as reachOf, type Destination } from './bindings.js';
+  import { categoryMap as colorCategories, speedDomain as reachOf, type Destination } from './mappings.js';
   import { diverges, paletteLabel, palettes } from '../ui/ramps.js';
   import { voltagePalette } from './defaults.js';
 

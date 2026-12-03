@@ -257,16 +257,16 @@ test('State shows what the run recorded of the class shown at the time shown, in
   const grid = page.getByRole('region', { name: 'State', exact: true }).getByRole('grid', { name: 'Bus', exact: true });
   const row = (name: string) => grid.getByRole('row').filter({ has: page.getByRole('gridcell', { name, exact: true }) });
   await expect(grid.getByRole('columnheader')).toHaveText(['ID', 'Name', 'Va', 'Vm']);
-  // The run ends at 1 s, where the fixture records 1 + 0.1 × a column's place among those read − 0.3: each bus's Va, then its Vm.
-  await expect(row('North').getByRole('gridcell')).toHaveText(['1', 'North', '0.7', '0.8']);
-  await expect(row('South').getByRole('gridcell')).toHaveText(['2', 'South', '0.9', '1']);
+  // The run ends at 1 s, where each bus's Va and Vm have fallen by 0.3.
+  await expect(row('North').getByRole('gridcell')).toHaveText(['1', 'North', '0.9', '0.7']);
+  await expect(row('South').getByRole('gridcell')).toHaveText(['2', 'South', '1', '0.8']);
   const sort = grid.getByRole('button', { name: 'Sort by Simulation Vm', exact: true });
   await sort.click();
   await sort.click();
   await expect(grid.getByRole('row').nth(1)).toContainText('South');
 });
 
-test('a State header binds a recordable output before running and the recording supplies its values', async ({ page }) => {
+test('a State header maps a recordable output before running and the recording supplies its values', async ({ page }) => {
   const run = await completedRun(page);
   await openCase(page, small);
   await page.getByRole('button', { name: 'State', exact: true }).click();
@@ -275,7 +275,7 @@ test('a State header binds a recordable output before running and the recording 
   await page.keyboard.press('Escape');
   const header = page.getByRole('button', { name: 'Sort by Simulation Vr', exact: true });
   await header.press('Shift+F10');
-  await page.getByRole('menuitem', { name: 'Bind to', exact: true }).press('ArrowRight');
+  await page.getByRole('menuitem', { name: 'Map to', exact: true }).press('ArrowRight');
   await page.getByRole('menuitem', { name: /^Bus color/ }).click();
   expect(run.submitted()).toBe(0);
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
@@ -291,4 +291,36 @@ test('a State header binds a recordable output before running and the recording 
   await page.getByRole('button', { name: 'Network', exact: true }).click();
   await expect(page.getByLabel('Network view', { exact: true })).toHaveAttribute('data-ready', 'true');
   await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+test('Bus frequency uses the case base in State, the plot and a pre-run network mapping', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await completedRun(page);
+  await openCase(page, { ...small, params: { ...small.params, freq_base: 50 } });
+  await page.getByRole('button', { name: 'State', exact: true }).click();
+  await page.getByRole('button', { name: 'Columns', exact: true }).click();
+  await page.getByRole('button', { name: 'Show Derived Bus frequency', exact: true }).click();
+  await page.keyboard.press('Escape');
+  const header = page.getByRole('button', { name: 'Sort by Derived Bus frequency', exact: true });
+  await header.press('Shift+F10');
+  await page.getByRole('menuitem', { name: 'Calculation details' }).click();
+  const details = page.getByRole('dialog', { name: 'Bus frequency' });
+  await expect(details).toContainText('50 Hz');
+  await details.getByRole('button', { name: 'Close', exact: true }).click();
+  await header.press('Shift+F10');
+  await page.getByRole('menuitem', { name: 'Map to', exact: true }).press('ArrowRight');
+  await page.getByRole('menuitem', { name: /^Bus color/ }).click();
+  await page.getByRole('button', { name: 'Solver', exact: true }).click();
+  await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Plot quantity' }).selectOption({ label: 'Bus frequency' });
+  const dock = page.getByRole('region', { name: 'Simulation', exact: true });
+  await expect(dock.locator('canvas')).toHaveAttribute('aria-busy', 'false');
+  await expect(dock.getByText('Hz', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'State', exact: true }).click();
+  await expect(page.getByRole('row').filter({ hasText: 'North' })).toContainText('49.9523');
+  await page.getByRole('button', { name: 'Network', exact: true }).click();
+  await expect(page.getByLabel('Network view', { exact: true })).toHaveAttribute('data-ready', 'true');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  expect(errors).toEqual([]);
 });

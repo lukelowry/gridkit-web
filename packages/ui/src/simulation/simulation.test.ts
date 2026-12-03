@@ -6,7 +6,7 @@ import ieee39 from '../../../../library/IEEE39/IEEE39.case.json';
 import wecc240 from '../../../../library/WECC240/WECC240.case.json';
 import { CaseDocument, parseCase } from '@gridkit/library';
 import { referenceField } from '../domain/measure.js';
-import type { Progress, ResultReader, RowsQuery, RunState, RunUpdate, Solver } from '@gridkit/solver';
+import { openReader, type Progress, type ResultReader, type RowsQuery, type RunState, type RunUpdate, type Solver } from '@gridkit/solver';
 import { Connection } from '../services/connection.svelte.js';
 import type { ResultsMessage, ResultsReply } from './results.js';
 import { ResultHost, transferOf } from './results.worker.js';
@@ -33,7 +33,7 @@ vi.mock('./recording.js', async importOriginal => {
 // Exercise the real facade and host together, including transferable detachment.
 class WorkerStub {
   onmessage?: (event: { data: ResultsReply }) => void;
-  host = new ResultHost(() => workers.reader!);
+  host = new ResultHost(port => workers.reader ?? openReader(port));
   closed = false;
   async postMessage(message: ResultsMessage) {
     if (message.kind === 'close') { this.terminate(); return; }
@@ -541,6 +541,30 @@ it('plots every series of a large quantity and keeps network playback independen
   await vi.waitFor(() => expect(referenceOf(run).get('Bus', first.element.id, referenceField('Vm'))).toBe(1));
   run.seek(0.5);
   expect(run.playhead.time).toBe(0.5);
+});
+
+it('records the same bus frequency for the network and traces and reads it at the State playhead', async () => {
+  const { simulation, advance, rows } = await setup(ieee39), run = simulation.run!;
+  const frequency = run.quantities.find(quantity => quantity.output === 'busFrequency')!;
+  const first = frequency.channels[0]!, target = { collection: 'buses', class: first.class! } as const;
+  run.sample([{ collection: 'buses', field: frequency.output }]);
+  run.select(frequency.key);
+  run.showValues(target, [frequency.output]);
+  advance(50, 2, 1.2, 'completed');
+  const at = 2, expected = ieee39.params.freq_base + 0.2 / (2 * Math.PI);
+  await vi.waitFor(() => expect(run.values?.at).toBe(at));
+  expect(run.values!.value(first.element.id, run.values!.outputs.indexOf(frequency.output))).toBeCloseTo(expected, 10);
+  const network = await vi.waitFor(async () => (await memory.named(outputDataset({ table: 'Bus', output: frequency.output }))).archived());
+  const plot = await vi.waitFor(async () => {
+    expect(run.plot!.quantity.output).toBe(frequency.output);
+    return (await memory.named(plotDataset)).archived();
+  });
+  try {
+    expect(network.get('Bus', first.element.id, frequency.output, { at })).toBeCloseTo(expected, 4);
+    expect(plot.get('Trace', first.column, 'value', { at })).toBeCloseTo(expected, 4);
+    expect(network.get('Bus', first.element.id, frequency.output, { at: 0 })).toBeNull();
+    expect(rows.mock.calls.every(([query]) => query.columns.every(name => !name.startsWith('@')))).toBe(true);
+  } finally { network.destroy(); plot.destroy(); }
 });
 
 function simulationRow(run: { channels: readonly { output: string; element: { id: string } }[] }) {

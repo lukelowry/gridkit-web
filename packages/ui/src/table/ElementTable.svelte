@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { CaseDocument, State } from '@gridkit/library';
   import Lazy from '../ui/Lazy.svelte';
-  import type { ColumnSource } from '../mappings/bindings.js';
+  import type { ColumnSource } from '../mappings/mappings.js';
   import { targetKey, type ElementTarget } from '@gridkit/library';
   import type { Entry } from '../domain/entries.js';
   import type { TableName } from '../preferences/definitions.js';

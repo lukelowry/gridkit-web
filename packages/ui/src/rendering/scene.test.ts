@@ -127,7 +127,7 @@ it('reports unsupported Network mark targets without losing supported marks', ()
 it('applies browser mappings and interaction preferences to the Network', () => {
   const document = new CaseDocument(fixture()), preferences = createPreferences('{}');
   preferences.setStyle('buses', 'marker', 'diamond');
-  preferences.setBinding('buses', 'radius', field('params.kv').scale(3, 10).toJSON());
+  preferences.setMapping('buses', 'radius', field('params.kv').scale(3, 10).toJSON());
   preferences.set('pickRadius', 15);
   preferences.set('networkGridSpacing', 64);
   const network = scene(document, preferences);
@@ -182,11 +182,11 @@ it('inherits voltage color and height while preserving browser overrides over th
   const network = () => mark(scene(document, preferences), 'buses');
   expect(network()).toMatchObject({ color: level, elevation: { scale: [0, expect.any(Number)], value: '$params.kv' } });
   expect(scene(document, preferences).diagnostics).toEqual([]);
-  preferences.setBinding('buses', 'elevation', 0.5);
+  preferences.setMapping('buses', 'elevation', 0.5);
   expect(network()).toMatchObject({ color: level, elevation: 0.5 });
   const site = { network: { marks: [busMark({ color: '#123456', elevation: 0.25 })] } } as RendererSettings;
   const customized = createPreferences('{}', site);
-  customized.setBinding('buses', 'elevation', 0.5);
+  customized.setMapping('buses', 'elevation', 0.5);
   expect(mark(scene(document, customized), 'buses')).toMatchObject({ color: '#123456', elevation: 0.5 });
 });
 
@@ -342,7 +342,7 @@ it('inherits native earth grid, camera and gesture fields across the site\'s set
 it('uses saved state for a color and inherits the site color when a state or a row is missing', () => {
   const document = new CaseDocument(fixture());
   const preferences = mapped({ marks: [busMark({ color: '#112233' })] });
-  preferences.setBinding('buses', 'color', { colormap: 'viridis', value: '$state.Vr' });
+  preferences.setMapping('buses', 'color', { colormap: 'viridis', value: '$state.Vr' });
   const state = parseState(JSON.stringify({ header: {}, buses: { 1: { Vr: 0.95 } } }));
   const options = { document, preferences, geographic: false };
   expect(mark(networkScene({ ...options, state }), 'buses')?.color).toEqual({

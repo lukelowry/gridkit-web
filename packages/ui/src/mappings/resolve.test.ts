@@ -12,9 +12,9 @@ const input = () => parseCase(JSON.stringify(fixture));
 it('overrides one property without capturing the marks of the first case', () => {
   const inputs = defaultMarks();
   const extra = { ...inputs[0]!, id: 'other-edge' };
-  const bindings = { buses: { radius: 9, 'label.text': '$name' } };
+  const mappings = { buses: { radius: 9, 'label.text': '$name' } };
   const document = new CaseDocument(input());
-  const resolved = resolveMappings([...inputs, extra], { bindings }, target => document.fields(target));
+  const resolved = resolveMappings([...inputs, extra], { mappings }, target => document.fields(target));
   expect(resolved.marks.map(mark => mark.id)).toEqual(['branches', 'buses', 'other-edge']);
   expect(resolved.marks[1]?.options).toMatchObject({ radius: 9, label: { text: '$name' } });
 });
@@ -33,7 +33,7 @@ it('leaves a browser override dormant when its field is absent and keeps the inh
   const document = new CaseDocument(input());
   const user = { marks: [{ id: 'buses', target, kind: 'vertices', options: { radius: 9 } }] };
   const saved = { marks: [{ id: 'buses', target, kind: 'vertices', options: { radius: '$params.missing' } }] };
-  const resolved = resolveMappings(defaultMarks(), { site: user, bindings: { buses: saved.marks[0]!.options } }, target => document.fields(target));
+  const resolved = resolveMappings(defaultMarks(), { site: user, mappings: { buses: saved.marks[0]!.options } }, target => document.fields(target));
   expect(resolved.diagnostics).toEqual([]);
   expect(resolved.marks.find(mark => mark.id === 'buses')?.options).toMatchObject({ radius: 9 });
 });
@@ -75,8 +75,8 @@ it('resets label text independently of its inherited position and width', () => 
   const document = new CaseDocument(input()), site = { marks: [{ id: 'buses', target, kind: 'vertices', options: {
     label: { text: '$name', place: 'left', maxWidth: 100 },
   } }] };
-  const resolve = (bindings: Record<string, Record<string, unknown>>) =>
-    resolveMappings(defaultMarks(), { site, bindings }, target => document.fields(target)).marks[0]!.options.label;
+  const resolve = (mappings: Record<string, Record<string, unknown>>) =>
+    resolveMappings(defaultMarks(), { site, mappings }, target => document.fields(target)).marks[0]!.options.label;
   expect(resolve({ buses: { 'label.text': '$number' } })).toEqual({ text: '$number', place: 'left', maxWidth: 100 });
   expect(resolve({})).toEqual({ text: '$name', place: 'left', maxWidth: 100 });
 });

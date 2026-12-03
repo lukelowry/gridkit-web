@@ -49,12 +49,12 @@ for (const colorScheme of ['light', 'dark'] as const) {
     const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
     await settings.getByRole('button', { name: 'Close settings', exact: true }).click();
     await page.getByRole('button', { name: 'Sort by ID', exact: true }).press('Shift+F10');
-    await page.getByRole('menuitem', { name: 'Bind to', exact: true }).press('ArrowRight');
-    await accessible(page, 'Column binding submenu');
+    await page.getByRole('menuitem', { name: 'Map to', exact: true }).press('ArrowRight');
+    await accessible(page, 'Column mapping submenu');
     await page.getByRole('menuitem', { name: /^Bus radius/ }).click();
     await page.getByRole('button', { name: 'Sort by ID', exact: true }).press('Shift+F10');
     await page.getByRole('menuitem', { name: 'Edit bus radius…' }).click();
-    await accessible(page, 'Column binding range');
+    await accessible(page, 'Column mapping range');
     await page.getByRole('button', { name: 'Cancel', exact: true }).click();
     await page.getByRole('button', { name: 'Solver', exact: true }).click();
     await page.getByRole('button', { name: 'Solver options', exact: true }).click();
