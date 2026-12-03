@@ -1,4 +1,4 @@
-import { Data, TileWriter, type Fields, type RowIds, type TileStore, type Tiles } from 'latkit';
+import { Patch, TileWriter, type Fields, type RowIds, type TileStore, type Tiles } from 'latkit';
 import type { RunResults } from './results.js';
 import type { Plan } from './results.worker.js';
 import { bandFields } from './plot.js';
@@ -102,7 +102,7 @@ export interface RecordingOptions {
 }
 /** One recording of a run: the tiles views draw, written as the run records, until it has ended or is closed. */
 export interface Recording {
-  readonly source: Tiles;
+  readonly source: Promise<Tiles>;
   /** Stops recording and removes its files; views drawing it keep what they hold. */
   close(): void;
 }
@@ -112,26 +112,37 @@ export interface Recording {
  * as it arrives, and the whole once the run has ended. The fields it records are declared from the start, so a view draws them
  * before any frame.
  */
-export async function record(name: string, plan: Plan, ids: RowIds, fields: Fields, { results, folder, pendingBytes, failed }: RecordingOptions): Promise<Recording> {
-  const recorded = plan.kind === 'value' ? [plan.field] : bandFields, directory = folder.directory();
-  const base = new Data(name).axis('Time', 's').replace(plan.table, ids, fields)
-    .append(plan.table, [], Object.fromEntries(recorded.map(field => [field, new Float32Array(0)])));
-  let writer: TileWriter;
-  try {
-    writer = await TileWriter.create(base, { fields: recorded.map(field => [plan.table, field] as const), store: directory.store, maxPendingBytes: pendingBytes });
-  } catch (cause) {
-    void directory.remove();
-    throw cause;
-  } finally { base.destroy(); }
+export function record(name: string, plan: Plan, ids: RowIds, fields: Fields, { results, folder, pendingBytes, failed }: RecordingOptions): Recording {
   const life = new AbortController();
-  void results.follow(plan, life.signal, batch => writer.append(batch)).then(() => writer.finish())
-    .catch(cause => { if (!life.signal.aborted) failed(cause); });
-  return {
-    source: writer.source,
-    close() {
-      life.abort();
-      writer.destroy();
-      void directory.remove();
-    },
-  };
+  let directory: RecordingDirectory | undefined;
+  let writer: TileWriter | undefined;
+  function close() {
+    if (life.signal.aborted) return;
+    life.abort();
+    writer?.destroy();
+    void directory?.remove();
+  }
+  async function open(): Promise<Tiles> {
+    const recorded = plan.kind === 'value' ? [plan.field] : bandFields;
+    const base = new Patch(name).axis('Time', 's').replace(plan.table, ids, fields)
+      .append(plan.table, [], Object.fromEntries(recorded.map(field => [field, new Float32Array(0)]))).toBytes();
+    directory = folder.directory();
+    const active = await TileWriter.create(base, {
+      fields: recorded.map(field => [plan.table, field] as const),
+      store: directory.store,
+      maxPendingBytes: pendingBytes,
+    });
+    if (life.signal.aborted) {
+      active.destroy();
+      throw life.signal.reason;
+    }
+    writer = active;
+    const source = await active.source();
+    life.signal.throwIfAborted();
+    void results.follow(plan, life.signal, batch => active.append(batch))
+      .then(() => { if (!life.signal.aborted) return active.finish(); })
+      .catch(cause => { if (!life.signal.aborted) failed(cause); });
+    return source;
+  }
+  return { source: open().catch(cause => { close(); throw cause; }), close };
 }

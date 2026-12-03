@@ -33,7 +33,7 @@ export class PlotFeed {
   plot = $state.raw<PlotData>();
   #shown: Shown | undefined;
   #recording: Recording | undefined;
-  #request = 0;
+  #opening: Recording | undefined;
   #viewport: PlotViewport | null = null;
   #settings = defaultMonitorOptions;
 
@@ -64,24 +64,28 @@ export class PlotFeed {
    * Plots `quantity` as `basis` from `reference`, each series in the color `series` gives it, or by its place; or each of
    * `groups` as the least, mean and greatest of its series. Its values fit anew, and the times shown stay.
    */
-  show(quantity: Quantity, basis: Basis, reference: number | null, series?: readonly number[], groups?: readonly PlotGroup[]) {
+  show(quantity: Quantity, basis: Basis, selectedReference: number | null, series?: readonly number[], groups?: readonly PlotGroup[]) {
+    const reference = basis === 'value' ? null : selectedReference;
     const columns = quantity.channels.map(channel => channel.column), shown = this.#shown;
     if (shown && shown.basis === basis && shown.reference === reference && shown.groups === groups && same(shown.series, series) && same(shown.columns, columns)) return;
     this.#shown = { columns, series, groups, basis, reference };
-    const request = ++this.#request;
+    this.#opening?.close();
     const [plan, ids, order]: [Plan, RowIds, readonly number[]] = groups
       ? [{ kind: 'band', table: 'Group', groups: groups.map(group => group.columns), basis, reference },
         groups.map(group => group.id), groups.map((_, index) => index)]
       : [{ kind: 'value', table: 'Trace', field: 'value', columns, basis, reference },
         columns, series ?? columns.map((_, index) => index)];
-    void record(plotDataset, plan, ids, { series: Float32Array.from(order) }, this.options).then(recording => {
-      if (request !== this.#request) { recording.close(); return; }
+    const recording = this.#opening = record(plotDataset, plan, ids, { series: Float32Array.from(order) }, this.options);
+    void recording.source.then(source => {
+      if (recording !== this.#opening) return;
+      this.#opening = undefined;
       this.#recording?.close();
       this.#recording = recording;
       if (this.#viewport) this.#viewport = { ...this.#viewport, y: this.#settings.valueRange ?? null };
-      this.plot = { source: recording.source, quantity, basis, reference, camera: this.#viewport ?? this.#camera(), ...groups && { groups } };
+      this.plot = { source, quantity, basis, reference, camera: this.#viewport ?? this.#camera(), ...groups && { groups } };
     }, cause => {
-      if (request !== this.#request) return;
+      if (recording !== this.#opening) return;
+      this.#opening = undefined;
       // Asked again, the same choice records anew.
       this.#shown = undefined;
       this.options.failed(cause);
@@ -89,7 +93,8 @@ export class PlotFeed {
   }
   /** Shows nothing, and stops recording what it showed. */
   clear() {
-    this.#request++;
+    this.#opening?.close();
+    this.#opening = undefined;
     this.#shown = undefined;
     this.plot = undefined;
     this.#recording?.close();

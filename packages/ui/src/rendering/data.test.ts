@@ -1,7 +1,6 @@
-import { readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
-import { expect, it } from 'vitest';
-import { Data, field, load, Patch } from 'latkit';
+import { loadTestLatkit } from '../../test/latkit.js';
+import { beforeAll, expect, it } from 'vitest';
+import { Data, field } from 'latkit';
 import input from '../../../library/test/small.case.json';
 import { busName, CaseDocument, elementFields, parseCase } from '@gridkit/library';
 import { dataset, refOf, rowsOf, tableColumns, tables, writeRows } from './data.js';
@@ -9,11 +8,11 @@ import { entriesOf } from '../domain/entries.js';
 import { columns, tableSource } from '../table/rows.js';
 
 const fixture = parseCase(JSON.stringify(input));
-await load({ wasm: await WebAssembly.compile(readFileSync(createRequire(import.meta.url).resolve('latkit/wasm'))) });
+beforeAll(loadTestLatkit);
 function project(document: CaseDocument) {
-  const patch = new Patch();
-  for (const [table, rows] of tables(document)) writeRows(patch, table, tableColumns(document, table), rows);
-  return new Data(dataset).apply(patch);
+  const data = new Data(dataset);
+  for (const [table, rows] of tables(document)) writeRows(data, table, tableColumns(document, table), rows);
+  return data;
 }
 
 it('derives bus identity labels without changing imported case data', () => {

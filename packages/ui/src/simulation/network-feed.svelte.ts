@@ -26,7 +26,7 @@ export class NetworkFeed {
   #wanted = new Map<string, RecordedOutput>();
   #tables = new Map<string, Recorded>();
   #at: number | null = null;
-  #recordings = new Map<string, Promise<Recording>>();
+  #recordings = new Map<string, Recording>();
   #feed = new Feed();
 
   constructor(private document: CaseDocument, private options: RecordingOptions) {}
@@ -65,16 +65,15 @@ export class NetworkFeed {
     this.#at = reference;
     if (this.#tables.size) this.#bind();
   }
-  #recordingOf({ table, output }: RecordedOutput): Promise<Recording> {
+  #recordingOf({ table, output }: RecordedOutput): Recording {
     const name = outputDataset({ table, output });
-    let recording = this.#recordings.get(name);
-    if (!recording) {
-      const { ids, outputs } = this.#tables.get(table)!;
-      const made = recording = record(name, { kind: 'value', table, field: output, columns: outputs.get(output)!, basis: 'value', reference: null },
-        ids, {}, this.options);
-      this.#recordings.set(name, made);
-      made.catch(() => { if (this.#recordings.get(name) === made) this.#recordings.delete(name); });
-    }
+    const existing = this.#recordings.get(name);
+    if (existing) return existing;
+    const { ids, outputs } = this.#tables.get(table)!;
+    const recording = record(name, { kind: 'value', table, field: output, columns: outputs.get(output)!, basis: 'value', reference: null },
+      ids, {}, this.options);
+    this.#recordings.set(name, recording);
+    recording.source.catch(() => { if (this.#recordings.get(name) === recording) this.#recordings.delete(name); });
     return recording;
   }
   /**
@@ -87,7 +86,7 @@ export class NetworkFeed {
     const grouped = new Map<string, RecordedOutput[]>();
     for (const output of wanted) grouped.set(output.table, [...grouped.get(output.table) ?? [], output]);
     this.#feed.start(async signal => {
-      const [recordings, references] = await Promise.all([Promise.all(wanted.map(output => this.#recordingOf(output))),
+      const [recordings, references] = await Promise.all([Promise.all(wanted.map(output => this.#recordingOf(output).source)),
         Promise.all([...grouped].map(([table, outputs]) => {
           const recorded = this.#tables.get(table)!;
           return this.options.results.valuesAt(outputs.flatMap(({ output }) => recorded.outputs.get(output)!), at, signal);
@@ -99,18 +98,20 @@ export class NetworkFeed {
         grouped.get(table)?.forEach(({ output }, index) => { fields[referenceField(output)] = values!.subarray(index * ids.length, (index + 1) * ids.length); });
         this.reference.replace(table, ids, fields);
       }
-      this.outputs = wanted;
-      this.sources = [...recordings.map(recording => recording.source), this.reference];
+      if (this.sources.length !== recordings.length + 1 || recordings.some((source, i) => source !== this.sources[i])) {
+        this.outputs = wanted;
+        this.sources = [...recordings, this.reference];
+      }
       const kept = new Set(wanted.map(outputDataset));
       for (const [name, recording] of this.#recordings) if (!kept.has(name)) {
         this.#recordings.delete(name);
-        void recording.then(made => made.close(), () => {});
+        recording.close();
       }
     }, this.options.failed);
   }
   close() {
     this.#feed.stop();
-    for (const recording of this.#recordings.values()) void recording.then(made => made.close(), () => {});
+    for (const recording of this.#recordings.values()) recording.close();
     this.#recordings.clear();
     this.reference.destroy();
   }

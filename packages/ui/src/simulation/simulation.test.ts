@@ -1,5 +1,6 @@
+import { MemoryRecordings } from '../../test/recordings.js';
+import { loadTestLatkit } from '../../test/latkit.js';
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
-import { readFile } from 'node:fs/promises';
 import { Data, load, Snapshot, type Source } from 'latkit';
 import ieee39 from '../../../../library/IEEE39/IEEE39.case.json';
 import wecc240 from '../../../../library/WECC240/WECC240.case.json';
@@ -15,7 +16,7 @@ import { picked } from '@gridkit/library/file';
 import * as gridkit from '@gridkit/library/gridkit';
 import { defaultMonitorOptions, plotDataset } from './plot.js';
 import { defaultResultPolicy } from './result-policy.js';
-import { record, type RecordingFolder } from './recording.js';
+import { record } from './recording.js';
 import { outputDataset, referenceDataset } from './sampled.js';
 import { RunSession } from './run.svelte.js';
 
@@ -24,25 +25,10 @@ vi.mock('latkit', async importOriginal => {
   const actual = await importOriginal<typeof import('latkit')>();
   return { ...actual, load: vi.fn(actual.load) };
 });
-/** The session's folder, in memory: each recording's files by its directory, and the directories removed. */
-const memory = vi.hoisted(() => {
-  const files = new Map<string, Uint8Array>(), removed = new Set<string>();
-  let made = 0;
-  const folder = (): RecordingFolder => ({
-    directory() {
-      const name = String(made++), write = async (path: string, bytes: Uint8Array) => { files.set(`${name}/${path}`, bytes.slice()); };
-      return {
-        store: { read: async path => files.get(`${name}/${path}`) ?? Promise.reject(new DOMException('Missing.', 'NotFoundError')), put: write, publish: write },
-        remove: async () => { removed.add(name); },
-      };
-    },
-    close: async () => {},
-  });
-  return { files, removed, folder };
-});
+let memory = new MemoryRecordings();
 vi.mock('./recording.js', async importOriginal => {
   const actual = await importOriginal<typeof import('./recording.js')>();
-  return { ...actual, record: vi.fn(actual.record), openRecordingFolder: vi.fn(async () => memory.folder()) };
+  return { ...actual, record: vi.fn(actual.record), openRecordingFolder: vi.fn(async () => memory) };
 });
 // Exercise the real facade and host together, including transferable detachment.
 class WorkerStub {
@@ -62,29 +48,13 @@ class WorkerStub {
   terminate() { this.closed = true; this.host.close(); }
 }
 
-beforeAll(async () => { await load({ wasm: await WebAssembly.compile(new Uint8Array(await readFile(new URL(import.meta.resolve('latkit/wasm'))))) }); });
+beforeAll(loadTestLatkit);
 let cleanup: (() => Promise<void>) | undefined;
 afterEach(async () => {
   await cleanup?.(); cleanup = undefined; vi.restoreAllMocks(); vi.unstubAllGlobals();
-  vi.mocked(record).mockClear(); memory.files.clear(); memory.removed.clear();
+  vi.mocked(record).mockClear(); memory = new MemoryRecordings();
 });
 const carried = { basis: 'value', band: null, speed: 1 } as const;
-/** The directory of the recording named `name`, as its base names it. */
-async function directoryOf(name: string) {
-  for (const [path, bytes] of memory.files) {
-    if (!path.endsWith('/base.latk')) continue;
-    const base = await Data.read(bytes);
-    try { if (base.name === name) return path.slice(0, path.indexOf('/')); } finally { base.destroy(); }
-  }
-}
-/** What the recording named `name` holds once it has finished, as latkit reads its archive. */
-async function archived(name: string) {
-  const directory = await directoryOf(name), manifest = memory.files.get(`${directory}/frames.json`);
-  if (!manifest) throw new Error(`${name} has not finished.`);
-  const data = await Data.read(memory.files.get(`${directory}/${JSON.parse(new TextDecoder().decode(manifest)).data}`)!);
-  for (const [path, bytes] of memory.files) if (path.startsWith(`${directory}/`) && /\/0\/0\/\d+\.latk$/.test(path)) data.apply(bytes);
-  return data;
-}
 const referenceOf = (run: { sources: readonly Source[] }) => run.sources.find(source => source.name === referenceDataset) as Data;
 /** The series colors of the plot recorded last. */
 const colors = () => [...vi.mocked(record).mock.calls.filter(([name]) => name === plotDataset).at(-1)![3].series as Float32Array];
@@ -256,7 +226,7 @@ for (const fixture of [ieee39, wecc240]) {
     const run = simulation.run!;
     await vi.waitFor(() => expect(run.outputs).toEqual([{ table: 'Bus', output: 'Vm' }]));
     advance(100, 2); advance(200, 3, 1, 'completed');
-    const recorded = await vi.waitFor(() => archived(outputDataset({ table: 'Bus', output: 'Vm' })));
+    const recorded = await vi.waitFor(async () => (await memory.named(outputDataset({ table: 'Bus', output: 'Vm' }))).archived());
     expect(run.playhead.time).toBe(3);
     await new Promise(resolve => setTimeout(resolve, 60));
     const asked = rowsCalls();
@@ -282,8 +252,10 @@ for (const fixture of [ieee39, wecc240]) {
     await vi.waitFor(() => expect(referenceOf(run).get('Bus', id, from)).toBe(1));
     advance(100, 2, 3);
     await vi.waitFor(() => expect(run.range[1]).toBe(2));
+    const installed = run.outputs;
     run.measure('change', 2);
     await vi.waitFor(() => expect(referenceOf(run).get('Bus', id, from)).toBe(3));
+    expect(run.outputs).toBe(installed);
     expect(rows.mock.calls.map(([query]) => query)).toContainEqual(expect.objectContaining({ at: 2, count: 1 }));
     run.measure('change', null);
     await vi.waitFor(() => expect(referenceOf(run).get('Bus', id, from)).toBe(1));
@@ -339,12 +311,12 @@ for (const fixture of [ieee39, wecc240]) {
     await vi.waitFor(() => expect(run.plot).toMatchObject({ quantity: angle, basis: 'change' }));
     // What the network's scene reads installs each output it names, once it records it and has its reference; every measure of it
     // reads that, and an output no longer read goes, its reference with it.
-    const voltages = await directoryOf(outputDataset({ table: 'Bus', output: 'Vm' }));
+    const voltages = await memory.named(outputDataset({ table: 'Bus', output: 'Vm' }));
     run.sample([{ collection: 'buses', field: 'Va~change' }]);
     await vi.waitFor(() => expect(run.outputs).toEqual([{ table: 'Bus', output: 'Va' }]));
     expect(referenceOf(run).describe().tables[0]!.fields.map(field => field.name)).toEqual([referenceField('Va')]);
     expect(run.sources.map(source => source.name)).toEqual([outputDataset({ table: 'Bus', output: 'Va' }), referenceDataset, 'switching']);
-    expect(memory.removed.has(voltages!)).toBe(true);
+    expect(voltages.removals).toBe(1);
     // Nothing is kept of a measure no longer shown: shown again, it records anew.
     const changes = run.plot!.source;
     run.measure('value', null);
@@ -356,6 +328,20 @@ for (const fixture of [ieee39, wecc240]) {
     expect(run.timeline).toEqual([0, 20]);
   });
 }
+
+it('keeps the raw plot recording and camera when only the reference moves', async () => {
+  const { simulation } = await setup(ieee39);
+  const run = simulation.run!, plot = run.plot!;
+  const recordings = () => vi.mocked(record).mock.calls.filter(([name]) => name === plotDataset).length;
+  const before = recordings();
+  run.measure('value', 1);
+  expect(run.reference).toBe(1);
+  expect(recordings()).toBe(before);
+  expect(run.plot?.source).toBe(plot.source);
+  expect(run.plot?.camera).toBe(plot.camera);
+  run.measure('change', 1);
+  expect(recordings()).toBe(before + 1);
+});
 
 it('records a run in an environment without a GPU', async () => {
   const { simulation } = await setup(ieee39), run = simulation.run!;
@@ -455,7 +441,7 @@ it('shares a grouped overview, keeps pinned channels individual and applies nati
 it('records the series shown anew when asked for again after their recording failed', async () => {
   const { simulation } = await setup(ieee39), run = simulation.run!, first = run.quantity!.channels[0]!;
   await vi.waitFor(() => expect(run.outputs).toEqual([{ table: 'Bus', output: 'Vm' }]));
-  vi.mocked(record).mockRejectedValueOnce(new Error('Disk full.'));
+  vi.mocked(record).mockImplementationOnce(() => ({ source: Promise.reject(new Error('Disk full.')), close() {} }));
   run.pinPlot(first.element);
   await vi.waitFor(() => expect(run.error).toBe('Disk full.'));
   expect(run.plot!.quantity.channels).toHaveLength(run.quantity!.channels.length);

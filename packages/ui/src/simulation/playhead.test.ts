@@ -1,12 +1,9 @@
-import { readFile } from 'node:fs/promises';
-import { load, Playhead as NativePlayhead, type View } from 'latkit';
+import { loadTestLatkit } from '../../test/latkit.js';
+import { Playhead as NativePlayhead, type View } from 'latkit';
 import { beforeAll, expect, it, vi } from 'vitest';
 import { Playhead } from './playhead.svelte.js';
 
-beforeAll(async () => {
-  const wasm = await WebAssembly.compile(new Uint8Array(await readFile(new URL(import.meta.resolve('latkit/wasm')))));
-  await load({ wasm });
-});
+beforeAll(loadTestLatkit);
 
 const view = () => ({ playhead: null }) as unknown as View;
 

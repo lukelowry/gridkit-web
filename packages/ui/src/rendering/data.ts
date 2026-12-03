@@ -1,4 +1,4 @@
-import { reference, type Fields, type Patch, type Row, type Rows } from 'latkit';
+import { reference, type Data, type Fields, type Row, type Rows } from 'latkit';
 import { busDisplayLabel, collections, elementCatalog, portsOf, record, targetOf, type CaseDocument, type Connection, type ElementRecord, type ElementRef, type ElementTarget, type PortDefinition } from '@gridkit/library';
 
 /** The dataset each view draws, a dataset of its own. Row ids are element identities, so a hit names its element directly. */
@@ -89,6 +89,6 @@ function fieldsOf(columns: readonly Column[], rows: readonly ElementRecord[]): R
   return Object.fromEntries(columns.map(([name, write]) => [name, write(rows)]));
 }
 /** Writes one immutable case table. */
-export function writeRows(patch: Patch, table: string, columns: readonly Column[], rows: readonly ElementRecord[], mode: 'replace' | 'set' = 'replace') {
-  patch[mode](table, rows.map(row => row.ref.id), fieldsOf(columns, rows));
+export function writeRows(data: Data, table: string, columns: readonly Column[], rows: readonly ElementRecord[], mode: 'replace' | 'set' = 'replace') {
+  data[mode](table, rows.map(row => row.ref.id), fieldsOf(columns, rows));
 }

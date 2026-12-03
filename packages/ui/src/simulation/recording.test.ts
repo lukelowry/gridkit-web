@@ -1,12 +1,13 @@
+import { MemoryRecordings } from '../../test/recordings.js';
+import { loadTestLatkit } from '../../test/latkit.js';
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
-import { readFile } from 'node:fs/promises';
-import { Data, load, Patch, type TileStore } from 'latkit';
-import { openRecordingFolder, record, type RecordingFolder } from './recording.js';
+import { Patch, TileWriter, type TileStore } from 'latkit';
+import { openRecordingFolder, record } from './recording.js';
 import type { RunResults } from './results.js';
 import type { Plan } from './results.worker.js';
 
-beforeAll(async () => { await load({ wasm: await WebAssembly.compile(new Uint8Array(await readFile(new URL(import.meta.resolve('latkit/wasm'))))) }); });
-afterEach(() => vi.unstubAllGlobals());
+beforeAll(loadTestLatkit);
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 const missing = () => new DOMException('A requested file or directory could not be found.', 'NotFoundError');
 /** A file of the origin's private files: replaced whole as a writable on it closes. */
@@ -102,34 +103,9 @@ it('keeps a session\'s recordings in a folder of its own, under a lock, and clea
   await expect(other.store.read('live.json')).rejects.toMatchObject({ name: 'AbortError' });
 });
 
-/** A folder in memory, as latkit's own tests keep one: each recording's files, and those removed. */
-function memory() {
-  const files = new Map<string, Uint8Array>(), removed: number[] = [];
-  let made = 0;
-  const folder: RecordingFolder = {
-    directory() {
-      const name = made++, at = (path: string) => `${name}/${path}`;
-      const write = async (path: string, bytes: Uint8Array) => { files.set(at(path), bytes.slice()); };
-      return {
-        store: { read: async path => files.get(at(path)) ?? Promise.reject(missing()), put: write, publish: write },
-        remove: async () => { removed.push(name); },
-      };
-    },
-    close: async () => {},
-  };
-  return { folder, files, removed };
-}
 const plan: Plan = { kind: 'value', table: 'Bus', field: 'Vm', columns: ['a', 'b'], basis: 'value', reference: null };
-/** The dataset a finished recording's archive holds. */
-async function archived(files: ReadonlyMap<string, Uint8Array>, directory: number) {
-  const manifest = JSON.parse(new TextDecoder().decode(files.get(`${directory}/frames.json`))) as { data: string };
-  const data = await Data.read(files.get(`${directory}/${manifest.data}`)!);
-  for (const [path, bytes] of files) if (path.startsWith(`${directory}/`) && /\/0\/0\/\d+\.latk$/.test(path)) data.apply(bytes);
-  return data;
-}
-
 it('declares what it records from the start, writes each batch in turn, and finishes once the run has', async () => {
-  const { folder, files, removed } = memory(), failed = vi.fn();
+  const folder = new MemoryRecordings(), failed = vi.fn();
   let deliver!: () => void;
   const arrived = new Promise<void>(resolve => { deliver = resolve; });
   const follow = vi.fn(async (_plan: Plan, _signal: AbortSignal, apply: (batch: Uint8Array) => Promise<unknown>) => {
@@ -138,45 +114,75 @@ it('declares what it records from the start, writes each batch in turn, and fini
     await apply(new Patch().append('Bus', [1, 2], { Vm: Float32Array.of(5, 6, 7, 8) }).toBytes());
   });
   const results = { follow } as unknown as RunResults;
-  const recording = await record('simulation:Bus:Vm', plan, ['a', 'b'], { label: ['A', 'B'] }, { results, folder, pendingBytes: 1 << 20, failed });
-  expect(recording.source.name).toBe('simulation:Bus:Vm');
+  const recording = record('simulation:Bus:Vm', plan, ['a', 'b'], { label: ['A', 'B'] }, { results, folder, pendingBytes: 1 << 20, failed });
+  expect((await recording.source).name).toBe('simulation:Bus:Vm');
   expect(follow).toHaveBeenCalledExactlyOnceWith(plan, expect.any(AbortSignal), expect.any(Function));
   // latkit takes a base that declares the field it records, still empty, so views know it before any frame.
-  const [, base] = [...files].find(([path]) => path.endsWith('/base.latk'))!;
-  const declared = await Data.read(base, { name: 'base' });
+  const directory = folder.directories[0]!;
+  const declared = await directory.base();
   try {
     expect(declared.describe().tables).toEqual([expect.objectContaining({ name: 'Bus', rows: 2,
       fields: expect.arrayContaining([{ name: 'Vm', kind: 'sampled' }]) })]);
   } finally { declared.destroy(); }
   deliver();
-  await vi.waitFor(() => expect(files.has('0/frames.json')).toBe(true));
-  const data = await archived(files, 0);
+  await vi.waitFor(() => expect(directory.files.has('frames.json')).toBe(true));
+  const data = await directory.archived();
   try {
     expect(data.get('Bus', 'a', 'label')).toBe('A');
     expect([0, 1, 2].map(at => data.get('Bus', 'b', 'Vm', { at }))).toEqual([2, 6, 8]);
     expect(data.get('Bus', 'a', 'Vm', { at: 1 })).toBe(5);
   } finally { data.destroy(); }
   recording.close();
-  expect(removed).toEqual([0]);
+  expect(folder.directories[0]!.removals).toBe(1);
   expect(failed).not.toHaveBeenCalled();
 });
 
 it('declares a band\'s least, greatest and mean, says why a recording failed, and nothing once it is closed', async () => {
-  const { folder, files } = memory(), failed = vi.fn();
+  const folder = new MemoryRecordings(), failed = vi.fn();
   let fail!: (cause: Error) => void;
   const results = { follow: () => new Promise((_, reject) => { fail = reject; }) } as unknown as RunResults;
   const band: Plan = { kind: 'band', table: 'Group', groups: [['a', 'b']], basis: 'value', reference: null };
-  const first = await record('simulation:plot', band, ['all'], {}, { results, folder, pendingBytes: 1 << 20, failed });
-  const base = await Data.read([...files].find(([path]) => path.startsWith('0/') && path.endsWith('/base.latk'))![1], { name: 'base' });
+  const first = record('simulation:plot', band, ['all'], {}, { results, folder, pendingBytes: 1 << 20, failed });
+  await first.source;
+  const base = await folder.directories[0]!.base();
   try {
     expect(base.describe().tables[0]!.fields.map(field => field.name).sort()).toEqual(['greatest', 'least', 'mean']);
   } finally { base.destroy(); }
   fail(new Error('Unreadable.'));
   await vi.waitFor(() => expect(failed).toHaveBeenCalledExactlyOnceWith(new Error('Unreadable.')));
   first.close();
-  const second = await record('simulation:plot', band, ['all'], {}, { results, folder, pendingBytes: 1 << 20, failed });
+  const second = record('simulation:plot', band, ['all'], {}, { results, folder, pendingBytes: 1 << 20, failed });
+  await second.source;
   second.close();
   fail(new Error('Closed.'));
   await Promise.resolve();
   expect(failed).toHaveBeenCalledOnce();
+});
+
+it('closes an opening recording once and never starts its feed', async () => {
+  const folder = new MemoryRecordings(), follow = vi.fn(), failed = vi.fn();
+  const recording = record('simulation:Bus:Vm', plan, ['a', 'b'], {}, {
+    results: { follow } as unknown as RunResults, folder, pendingBytes: 1 << 20, failed,
+  });
+  recording.close();
+  recording.close();
+  await expect(recording.source).rejects.toMatchObject({ name: 'AbortError' });
+  expect(follow).not.toHaveBeenCalled();
+  expect(failed).not.toHaveBeenCalled();
+  expect(folder.directories[0]!.removals).toBe(1);
+});
+
+it('releases the writer and directory when its source fails to open', async () => {
+  const folder = new MemoryRecordings(), follow = vi.fn();
+  const failure = new Error('Cannot open recording source.');
+  vi.spyOn(TileWriter.prototype, 'source').mockRejectedValueOnce(failure);
+  const destroy = vi.spyOn(TileWriter.prototype, 'destroy');
+  const recording = record('simulation:Bus:Vm', plan, ['a', 'b'], {}, {
+    results: { follow } as unknown as RunResults, folder, pendingBytes: 1 << 20, failed: vi.fn(),
+  });
+  await expect(recording.source).rejects.toBe(failure);
+  recording.close();
+  expect(destroy).toHaveBeenCalledOnce();
+  expect(folder.directories[0]!.removals).toBe(1);
+  expect(follow).not.toHaveBeenCalled();
 });

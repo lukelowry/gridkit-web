@@ -1,14 +1,13 @@
-import { readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
-import { expect, it, vi } from 'vitest';
-import { Data, load } from 'latkit';
+import { loadTestLatkit } from '../../test/latkit.js';
+import { beforeAll, expect, it, vi } from 'vitest';
+import { Data } from 'latkit';
 import { CaseDocument, parseCase } from '@gridkit/library';
 import { BranchState, branchStateTable } from './branches.js';
 import { switchable, type SimulationEvent } from '@gridkit/library/gridkit';
 import ieee39 from '../../../../library/IEEE39/IEEE39.case.json';
 import wecc240 from '../../../../library/WECC240/WECC240.case.json';
 
-await load({ wasm: await WebAssembly.compile(readFileSync(createRequire(import.meta.url).resolve('latkit/wasm'))) });
+beforeAll(loadTestLatkit);
 
 for (const input of [ieee39, wecc240]) it(`${input.header.case_name}: switches by snapshot identity, reverses events, and survives result replacement`, () => {
   const document = new CaseDocument(parseCase(JSON.stringify(input)));

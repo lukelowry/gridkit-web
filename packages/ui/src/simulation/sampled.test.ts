@@ -1,12 +1,12 @@
+import { loadTestLatkit } from '../../test/latkit.js';
 import { beforeAll, expect, it } from 'vitest';
-import { readFile } from 'node:fs/promises';
-import { Data, load } from 'latkit';
+import { Data } from 'latkit';
 import fixture from '../../../../library/IEEE39/IEEE39.case.json';
 import { CaseDocument, parseCase } from '@gridkit/library';
 import { affine, fieldOf, referenceField } from '../domain/measure.js';
 import { mappedOutputs, outputDataset, referenceDataset, sampledExpression, sampledName, simulationFields, simulationOption } from './sampled.js';
 
-beforeAll(async () => { await load({ wasm: await WebAssembly.compile(new Uint8Array(await readFile(new URL(import.meta.resolve('latkit/wasm'))))) }); });
+beforeAll(loadTestLatkit);
 
 const voltages = outputDataset({ table: 'Bus', output: 'Vm' });
 

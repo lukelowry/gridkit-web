@@ -1,11 +1,11 @@
+import { loadTestLatkit } from '../../test/latkit.js';
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
-import { readFile } from 'node:fs/promises';
-import { Data, load } from 'latkit';
+import { Data } from 'latkit';
 import { isTerminal, type ResultReader, type RowsQuery, type RunState } from '@gridkit/solver';
 import { RunResults, type ResultsMessage, type ResultsReply } from './results.js';
 import { batches, ResultHost, type Plan } from './results.worker.js';
 
-beforeAll(async () => { await load({ wasm: await WebAssembly.compile(new Uint8Array(await readFile(new URL(import.meta.resolve('latkit/wasm'))))) }); });
+beforeAll(loadTestLatkit);
 afterEach(() => vi.unstubAllGlobals());
 
 const flush = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); };

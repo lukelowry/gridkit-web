@@ -32,7 +32,7 @@ const shardsOf = <T>(items: readonly T[], width: number) =>
 
 /** A batch as latkit appends it to every row of `table`: the one place the solver's times become latkit's coordinates. */
 const appended = (table: string, times: Float64Array, fields: Readonly<Record<string, Float32Array>>) =>
-  new Patch().append(table, Array.from(times), fields).toBytes();
+  new Patch().append(table, times, fields).toBytes();
 
 /**
  * Each column's value at `at`, or at the first row without one, read as one row: NaN for `null`, and where the run recorded none.
@@ -82,12 +82,16 @@ export async function* batches(reader: ResultReader, plan: Plan, maxBytes: numbe
   const width = widthOf(maxBytes), size = plan.kind === 'value' ? plan.columns.length : plan.groups.length;
   const shards = shardsOf(columns, width).map((names, index): Shard =>
     ({ names, first: index * width, across: names.length, target: Int32Array.from(targets.slice(index * width, index * width + names.length)) }));
-  const references = plan.basis === 'value' ? new Float64Array(columns.length) : await valuesAt(reader, columns, plan.reference, maxBytes, signal);
-  const measures: Measures = { offset: new Float64Array(columns.length), scale: new Float64Array(columns.length) };
-  for (let column = 0; column < columns.length; column++)
-    ({ offset: measures.offset[column], scale: measures.scale[column] } = affine(plan.basis, references[column]!));
-  // Every row reads its own column, in order, as recorded: the read is the batch.
+  // Every row reads its own column in storage order, already measured as a raw value.
   const dense = plan.kind === 'value' && plan.basis === 'value' && columns.length === size && shards.length === 1;
+  const measures = dense ? undefined : {
+    offset: new Float64Array(columns.length), scale: new Float64Array(columns.length).fill(1),
+  };
+  if (measures && plan.basis !== 'value') {
+    const references = await valuesAt(reader, columns, plan.reference, maxBytes, signal);
+    for (let column = 0; column < columns.length; column++)
+      ({ offset: measures.offset[column], scale: measures.scale[column] } = affine(plan.basis, references[column]!));
+  }
   for (let from = 0; ;) {
     const { rows, state, samples } = await reader.rows({ columns: shards[0]!.names, from, wait: true, maxBytes }, signal);
     const count = samples.times.length, cells = count * size;
@@ -99,8 +103,8 @@ export async function* batches(reader: ResultReader, plan: Plan, maxBytes: numbe
       for (const [index, shard] of shards.entries()) {
         const raw = index ? (await reader.rows({ columns: shard.names, from, count, maxBytes }, signal)).samples.values : samples.values;
         if (dense) values!.set(raw);
-        else if (values) scatter(values, raw, count, size, shard, measures);
-        else fold(band!, raw, count, size, shard, measures);
+        else if (values) scatter(values, raw, count, size, shard, measures!);
+        else fold(band!, raw, count, size, shard, measures!);
       }
       if (plan.kind === 'value') yield appended(plan.table, samples.times, { [plan.field]: values! });
       else {
