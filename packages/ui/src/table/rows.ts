@@ -1,9 +1,11 @@
-import { targetKey, type ElementTarget } from '@gridkit/library';
+import { targetKey, type FieldInfo, type ElementTarget } from '@gridkit/library';
 import { collectionLabel, type Entry } from '../domain/entries.js';
 import type { TableColumn, TableSort, TableSource } from '../ui/table.js';
 
 /** A column of an element table: how it shows, and what it reads of each element. */
 export interface ElementColumn extends TableColumn {
+  readonly field?: FieldInfo;
+  readonly availableOnly?: boolean;
   read(entry: Entry): unknown;
 }
 /** What a table shows of one class's elements. */

@@ -1,14 +1,6 @@
 import type { Edges, Vertices, Scene, Theme, LatkitError, Camera } from 'latkit';
 import { elementCatalog, record, type ElementTarget } from '@gridkit/library';
 
-/** This browser's view settings, over the deployment's: the network's mappings and the monitor's settings. */
-export interface SavedViews { readonly network?: unknown; readonly plot?: unknown }
-/** Keeps the supported view namespace without discarding opaque options inside it. */
-export function readSavedViews(input: unknown): SavedViews {
-  const saved = record(input);
-  return saved ? Object.fromEntries(['network', 'plot'].filter(key => Object.hasOwn(saved, key)).map(key => [key, saved[key]])) : {};
-}
-
 /**
  * How the network draws. Mark options remain opaque until resolved, so options latkit adds are kept.
  */
@@ -25,7 +17,6 @@ export interface ViewConfig extends Pick<Scene, 'controls' | 'layout' | 'ease' |
   readonly theme?: Exclude<Theme, string>;
   readonly marks?: readonly MarkDefinition[];
 }
-export interface MarkRef { readonly mark: string }
 export type MappingOptions = Properties<'vertices'> & Properties<'edges'>;
 export interface Diagnostic { readonly path: string; readonly message: string; readonly code: LatkitError['code'] | 'missing-field'; readonly steps?: readonly (string | number)[] }
 
@@ -110,44 +101,6 @@ export function mergeTheme(base: Exclude<Theme, string>, override: Exclude<Theme
   }
   return merge(base, override) as Exclude<Theme, string>;
 }
-
-/** Copies mark identities on first edit so every other property continues to inherit. */
-export function mappingDraft(saved: SavedViews, defaults: () => readonly MarkDefinition[]) {
-  let value = readSavedViews(saved);
-  function viewData() {
-    const data = value.network;
-    if (data !== undefined && !record(data)) throw new Error('These mappings are unreadable. Reset to defaults before editing them.');
-    return record(data) ?? {};
-  }
-  function marks(): unknown[] {
-    const list = viewData().marks;
-    if (list !== undefined && !Array.isArray(list)) throw new Error('This view has an unreadable mark list.');
-    return list ? [...list as unknown[]] : defaults().map(mark => ({ ...mark, options: {} }));
-  }
-  function update(target: MarkRef, option: string, next: unknown, reset: boolean) {
-    const list = marks(), index = list.findIndex(mark => readMark(mark)?.id === target.mark);
-    const mark = readMark(list[index]);
-    if (!mark) throw new Error(`Unknown mark: ${target.mark}.`);
-    const options = { ...mark.options } as Record<string, unknown>;
-    if (reset && !Object.hasOwn(options, option)) return;
-    if (reset) delete options[option];
-    else options[option] = optionValue(option, next);
-    list[index] = { ...mark, options };
-    value = { ...value, network: { ...viewData(), marks: list } };
-  }
-  return {
-    get value(): SavedViews { return value; },
-    map<K extends keyof MappingOptions>(target: MarkRef, option: K, next: Required<MappingOptions>[K]) { update(target, option, next, false); },
-    reset(target: MarkRef, option: keyof MappingOptions) { update(target, option, undefined, true); },
-    view(patch: Omit<ViewConfig, 'marks'>) {
-      const data = json(patch);
-      if (data.theme !== undefined && !record(data.theme)) throw new Error('Invalid theme.');
-      value = { ...value, network: { ...viewData(), ...data } };
-    },
-    resetSpace() { const { space: _, ...network } = viewData(); value = { ...value, network }; },
-  };
-}
-export type MappingTransaction = Omit<ReturnType<typeof mappingDraft>, 'value'>;
 
 /** How the network draws an element: a bus as a marker, a model with two bus ends as an edge between them. */
 export interface Representation {

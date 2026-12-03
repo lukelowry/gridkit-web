@@ -28,9 +28,9 @@ it('tables the state by element, and nothing without one', () => {
 
 it('tables what a run recorded of the class shown, and nothing of another', () => {
   const values: RunValues = { target: bus, at: 1, outputs: ['Vm', 'Va'], value: (id, output) => id === north!.id ? [0.98, -4][output] : undefined };
-  const columns = simulationColumns(values, bus);
+  const columns = simulationColumns(document, values, bus).filter(column => !column.availableOnly);
   expect(columns.map(column => [column.key, column.group])).toEqual([['simulation.Vm', 'Simulation'], ['simulation.Va', 'Simulation']]);
   expect(columns.map(column => column.read(north!))).toEqual([0.98, -4]);
-  expect(simulationColumns(values, { collection: 'devices', class: 'Branch' })).toEqual([]);
-  expect(simulationColumns(null, bus)).toEqual([]);
+  expect(simulationColumns(document, values, line).every(column => column.availableOnly)).toBe(true);
+  expect(simulationColumns(document, null, bus)).toContainEqual(expect.objectContaining({ key: 'simulation.Vm', availableOnly: true }));
 });

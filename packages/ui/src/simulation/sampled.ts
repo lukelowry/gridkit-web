@@ -1,6 +1,6 @@
 import { untrack } from 'svelte';
 import { field, type Expr, type ExprInput } from 'latkit';
-import { record, targetKey, type CaseDocument, type ElementTarget, type FieldInfo } from '@gridkit/library';
+import { record, stateFields, targetKey, type State, type CaseDocument, type ElementTarget, type FieldInfo } from '@gridkit/library';
 import { defaultMarks, type MarkDefinition } from '../domain/views.js';
 import { mapFieldReads, mapOptionExpressions, optionReads } from '../domain/expressions.js';
 import { resolveMappings, type NetworkLayers } from '../mappings/resolve.js';
@@ -63,6 +63,12 @@ export function simulationFields(document: CaseDocument): FieldLookup {
   return lookup;
 }
 
+/** Fields a mark can read from the case, selected state and a recording. */
+export function networkFields(document: CaseDocument, state: State | null): FieldLookup {
+  const fields = simulationFields(document);
+  return state ? target => [...fields(target), ...stateFields(document, state, target)] : fields;
+}
+
 export function sampledFields(mark: MarkDefinition): SampledField[] {
   const names = new Set<string>();
   for (const [key, value] of Object.entries(mark.options)) for (const id of optionReads(key, value).fields) {
@@ -76,8 +82,8 @@ export function sampledFields(mark: MarkDefinition): SampledField[] {
  * The outputs the network's mappings read, of the elements each reads them of: a run records them beside what it always does, so
  * a mapping of any output its elements' models have draws once a run has it.
  */
-export function mappedOutputs(document: CaseDocument, layers: NetworkLayers): WantedOutput[] {
-  const { marks } = resolveMappings(defaultMarks(document.targets), layers, simulationFields(document), true);
+export function mappedOutputs(document: CaseDocument, layers: NetworkLayers, state: State | null = null): WantedOutput[] {
+  const { marks } = resolveMappings(defaultMarks(document.targets), layers, networkFields(document, state), true);
   const wanted = new Map<string, WantedOutput>();
   for (const mark of marks) for (const { field, ...target } of sampledFields(mark)) {
     const want: WantedOutput = { ...target, output: measureOf(field).output };
@@ -104,10 +110,14 @@ export function sampledExpression(name: string, table: string): Expr {
  * as time moves: a deviation across its symmetric band, so no change stays the middle of the map, anything else over every
  * recorded value.
  */
-export function simulationOption(value: unknown, available: ReadonlySet<string>, table: string, fallback: ExprInput, property?: string): unknown {
-  return mapOptionExpressions(value, property ?? '', (expr, slot, nested) => {
-    let first: string | undefined, missing = false;
+export function networkOption(value: unknown, available: ReadonlySet<string>, table: string, fallback: ExprInput, property?: string, inherited?: unknown): unknown {
+  return mapOptionExpressions(value, property ?? '', (expr, slot, nested, baseSlot) => {
+    let first: string | undefined, missing = false, readsState = false;
     let mapped = mapFieldReads(expr, (id, original) => {
+      if (id.startsWith('state.') && record(original)?.of == null) {
+        readsState = true;
+        return field(id).from(['state', table]).toJSON();
+      }
       const name = sampledName(id);
       if (!name || record(original)?.of != null) return original;
       first ??= name;
@@ -116,14 +126,17 @@ export function simulationOption(value: unknown, available: ReadonlySet<string>,
       const read = sampledExpression(name, table);
       return (record(original)?.step === true ? read.step() : read).toJSON();
     });
-    if (!first) return expr;
-    const base = !nested ? fallback : slot === 'visible' ? false : slot === 'text' ? '' : slot === 'color' ? null : 0;
+    if (!first && !readsState) return expr;
+    // An inherited length in drawing units is bounded in pixels. Expressions here return pixel sizes.
+    const length = record(baseSlot);
+    const inheritedValue = length && 'units' in length ? length.atMost : baseSlot;
+    const base = readsState && inheritedValue !== undefined ? inheritedValue : !nested ? fallback : slot === 'visible' ? false : slot === 'text' ? '' : slot === 'color' ? null : 0;
     if (missing) return base;
     const node = record(mapped);
-    if (node && ('scale' in node || 'colormap' in node) && record(node.colormap)?.kind !== 'categorical' && node.domain === undefined) {
+    if (first && node && ('scale' in node || 'colormap' in node) && record(node.colormap)?.kind !== 'categorical' && node.domain === undefined) {
       const measure = measureOf(first), band = measure.basis === 'value' ? null : defaultBand(measure);
       mapped = { ...node, domain: band ? [-band, band] : 'all' };
     }
     return { fallback: [mapped, base] };
-  });
+  }, inherited);
 }

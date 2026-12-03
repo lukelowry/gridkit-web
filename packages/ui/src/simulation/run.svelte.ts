@@ -1,7 +1,7 @@
 import { isTerminal, type Artifact, type Run, type Solver, type TimeRange } from '@gridkit/solver';
 import type { CaseDocument, ElementTarget } from '@gridkit/library';
 import { Data, load, type Source } from 'latkit';
-import { percentable, type Basis, type Measure } from '../domain/measure.js';
+import { percentable, type Basis } from '../domain/measure.js';
 import { errorMessage } from '../ui/errors.js';
 import { renderSignal } from '../ui/latkit.js';
 import { quantitiesOf, type Quantity } from './channels.js';
@@ -18,8 +18,8 @@ import { Feed, RunResults } from './results.js';
 import { ValuesAt, type RunValues } from './values.svelte.js';
 
 /** What one run's viewer carries into the next, so runs compare as they replace each other. */
-export interface RunPreferences { readonly basis: Basis; readonly band: number | null; readonly speed: number }
-interface PlotSelection { readonly quantity?: string | undefined; readonly bus?: string | undefined }
+export interface RunPreferences { readonly basis: Basis; readonly speed: number }
+interface PlotSelection { readonly quantity?: string | undefined; }
 
 /**
  * One submitted run and everything shown of it: created as it starts and thrown away whole, so a late callback can only reach
@@ -48,25 +48,17 @@ export class RunSession {
   range = $state.raw<TimeRange>([0, 0]);
   /** Whether the time shown follows the run as it records. */
   live = $state(true);
-  /** The quantity the plot shows; a bus quantity is the one the network reads too. */
+  /** The quantity the plot shows. */
   quantity = $state.raw<Quantity>();
-  /** What the plot and the network show of it. */
+  /** How the plot measures its quantity. */
   basis = $state<Basis>('value');
   /** The time deviations are measured from, or the first sample without one. */
   reference = $state<number | null>(null);
-  /** How far from no change a deviation's colors reach, or the output's own band without one. */
-  band = $state<number | null>(null);
   #network = $state.raw<NetworkFeed>();
   #plotFeed = $state.raw<PlotFeed>();
   #values = $state.raw<ValuesAt>();
   /** The class the State table shows, whose values the run reads. */
   #valuesOf: ElementTarget | null = null;
-  #busQuantity = $state.raw<Quantity>();
-  /** What the network shows by default: the last bus quantity plotted. An angle has no percent. */
-  readonly networkMeasure = $derived.by<Measure>(() => {
-    const quantity = this.#busQuantity;
-    return { output: quantity?.output ?? 'Vm', basis: this.basis === 'percent' && !percentable(quantity?.unit) ? 'change' : this.basis };
-  });
   #progress: TimeRange | null = null;
   #clockBusy: boolean | undefined;
   recorded = $state(false);
@@ -76,7 +68,7 @@ export class RunSession {
   #frozen = false;
 
   get selection(): PlotSelection {
-    return { quantity: this.quantity?.key, bus: this.#busQuantity?.key };
+    return { quantity: this.quantity?.key };
   }
   /** Whether the time shown is moving with a run still recording. */
   get following() { return this.live && this.busy; }
@@ -115,7 +107,7 @@ export class RunSession {
     const branches = new Map(document.rows('devices').filter(switchable).map(row => [String(row.value.id), row.ref.id]));
     this.timeline = [0, tmax];
     this.events = events;
-    this.basis = carried.basis; this.band = carried.band;
+    this.basis = carried.basis;
     this.playhead = new Playhead(time => { this.#branches?.seek(time); this.#values?.moved(); });
     this.playhead.speed = carried.speed;
     this.#observer.start(async signal => {
@@ -167,7 +159,6 @@ export class RunSession {
         this.quantities = quantitiesOf(this.channels);
         const voltage = this.quantities.find(quantity => quantity.output === 'Vm' && quantity.channels[0]?.element.collection === 'buses');
         this.quantity = this.quantities.find(quantity => quantity.key === selection?.quantity) ?? voltage ?? this.quantities[0];
-        this.#busQuantity = this.quantities.find(quantity => quantity.key === selection?.bus) ?? voltage;
         if (this.basis === 'percent' && !percentable(this.quantity?.unit)) this.basis = 'change';
         this.#network?.start(this.channels, this.reference);
         this.#values?.show(this.#valuesOf, channels);
@@ -286,9 +277,7 @@ export class RunSession {
     const quantity = this.quantities.find(quantity => quantity.key === key);
     if (!quantity || quantity === this.quantity) return;
     this.quantity = quantity;
-    if (quantity.channels[0]?.element.collection === 'buses') this.#busQuantity = quantity;
     if (this.basis === 'percent' && !percentable(quantity.unit)) this.basis = 'change';
-    this.band = null;
     this.#showPlot();
   }
 
@@ -300,7 +289,6 @@ export class RunSession {
   measure(basis = this.basis, reference = this.reference) {
     const moved = reference !== this.reference;
     if (basis === this.basis && !moved) return;
-    if (basis !== this.basis) this.band = null;
     this.basis = basis; this.reference = reference;
     if (moved) this.#network?.measureFrom(reference);
     this.#showPlot();

@@ -1,11 +1,12 @@
 import { stateFields, stateOf, targetKey, type CaseDocument, type ElementTarget, type FieldInfo, type State } from '@gridkit/library';
+import { simulationFields } from '../simulation/sampled.js';
 import type { Entry } from '../domain/entries.js';
 import type { RunValues } from '../simulation/values.svelte.js';
 import type { Columns, ElementColumn } from './rows.js';
 
 /** A field's column, headed by its own name: numbers at six significant digits, connections by number. */
 const fieldColumn = (field: FieldInfo, group: string, read: (entry: Entry) => unknown): ElementColumn => ({
-  key: field.id, label: field.id.slice(field.id.indexOf('.') + 1), group, width: 136, read,
+  field, key: field.id, label: field.id.slice(field.id.indexOf('.') + 1), group, width: 136, read,
   numeric: field.kind === 'number' || field.kind === 'reference', ...field.kind === 'number' && { precision: 6 },
 });
 
@@ -35,9 +36,16 @@ export const stateColumns = (document: CaseDocument, state: State | null): Colum
     return fieldColumn(field, 'State', entry => { const row = document.get(entry); return row && stateOf(state, row)?.[key]; });
   }));
 
-/** What a run recorded of a class at the time shown, in the State table: each output it records, in full precision. */
-export function simulationColumns(values: RunValues | null, target: ElementTarget): readonly ElementColumn[] {
-  if (!values || targetKey(values.target) !== targetKey(target)) return [];
-  return values.outputs.map((output, index) => ({ key: `simulation.${output}`, label: output, group: 'Simulation', width: 136,
-    numeric: true, precision: 6, read: entry => values.value(entry.id, index) }));
+/** Recordable outputs are available in Columns before a run; recorded outputs appear by default. */
+export function simulationColumns(document: CaseDocument, values: RunValues | null, target: ElementTarget): readonly ElementColumn[] {
+  const recorded = values && targetKey(values.target) === targetKey(target) ? values : null;
+  const fields = simulationFields(document)(target).filter(field => field.id.startsWith('simulation.'));
+  const byName = new Map(fields.map(field => [field.id.slice('simulation.'.length), field]));
+  const outputs = new Set([...(recorded?.outputs ?? []), ...byName.keys()]);
+  return [...outputs].flatMap((output, index) => {
+    const field = byName.get(output);
+    if (!field) return [];
+    const availableOnly = index >= (recorded?.outputs.length ?? 0);
+    return [{ ...fieldColumn(field, 'Simulation', entry => availableOnly ? undefined : recorded?.value(entry.id, index)), availableOnly }];
+  });
 }

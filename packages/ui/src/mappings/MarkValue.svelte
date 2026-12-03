@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Size } from 'latkit';
-  import ExpressionInput from './ExpressionInput.svelte';
-  import type { InputIssue } from './expression-input.js';
+  import AppearanceValue from '../preferences/AppearanceValue.svelte';
+  import type { InputIssue } from '../preferences/appearance-value.js';
   type Props = { label: string; value: Size | undefined; kind: 'size' | 'offset';
     placeholder?: string; onissue: InputIssue; onchange: (value: Size | undefined) => void };
   let { label, value, kind, placeholder = '', onchange, onissue }: Props = $props();
@@ -10,7 +10,7 @@
 </script>
 
 <span class="value">
-  <ExpressionInput {label} {kind} {placeholder} {onissue} value={parts.amount}
+  <AppearanceValue {label} {kind} {placeholder} {onissue} value={parts.amount}
     onchange={next => onchange(parts.world && next !== undefined ? { ...parts.world, units: next } : next)} />
   <select aria-label={label + ' units'} value={parts.world ? 'units' : 'px'}
     onchange={({ currentTarget }) => onchange(currentTarget.value === 'units'

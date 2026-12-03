@@ -3,13 +3,14 @@
   import { watchNotice } from '../ui/toasts.svelte.js';
   import { onDestroy, untrack } from 'svelte';
   import { Data, type Source } from 'latkit';
-  import type { CaseDocument, ElementRef } from '@gridkit/library';
+  import type { CaseDocument, State, ElementRef } from '@gridkit/library';
   import { geographyOf, type GeographyLayer } from '../preferences/definitions.js';
   import type { PreferencesState } from '../preferences/state.svelte.js';
   import { earthSpace, paletteTokens } from '../mappings/defaults.js';
   import { categoryNames, type ColorScale } from '../ui/ramps.js';
-  import { sampledFields, simulationFields } from '../simulation/sampled.js';
+  import { sampledFields, networkFields } from '../simulation/sampled.js';
   import type { RunSession } from '../simulation/run.svelte.js';
+  import { optionReads } from '../domain/expressions.js';
   import { measureOf } from '../domain/measure.js';
   import { colorScaleOf } from '../mappings/encoding.js';
   import { sameReference, entryOf } from '../domain/entries.js';
@@ -17,14 +18,14 @@
   import { renderSignal } from '../ui/latkit.js';
   import { errorMessage, reload } from '../ui/errors.js';
   import type { MenuItem } from '../ui/menu.js';
-  import { dataset, refOf, rowsOf, tables } from './data.js';
+  import { dataset, refOf, rowsOf, stateData, tables } from './data.js';
   import { networkPlan, networkScene, spaceOf, tablesOf, themeOf } from './scene.js';
   import type { ExportRequest } from './export.js';
   import type { CaseView } from './view.js';
   import { undocked, NetworkHost, type Dock } from './network-host.svelte.js';
 
-  let { document, geographic, active, selected, hovered, onhover, preferences, run, submitted, onscale, dock = undocked, onselect, onopen, onmenu, onexport, exportable = $bindable(false) }: {
-    document: CaseDocument;
+  let { document, state: selectedState, geographic, active, selected, hovered, onhover, preferences, run, submitted, onscale, dock = undocked, onselect, onopen, onmenu, onexport, exportable = $bindable(false) }: {
+    document: CaseDocument; state: State | null;
     geographic: boolean;
     active: boolean;
     selected: ElementRef | null; hovered: ElementRef | null; onhover: (ref: ElementRef | null) => void;
@@ -61,8 +62,8 @@
   // Normalize CSS colors for the UI's contrast calculations; the theme attribute is set before effects read this.
   const palette = $derived.by(() => { void preferences.theme; void preferences.contrast; return themeColors(paletteTokens); });
   const simulationActive = $derived(!!run);
-  const optionsFor = (session: RunSession | null) => ({ document, preferences, palette, geographic,
-    simulation: !!session, measure: session?.networkMeasure, band: session?.band });
+  const optionsFor = (session: RunSession | null) => ({ document, state: selectedState, preferences, palette, geographic,
+    simulation: !!session });
   const base = $derived(networkPlan(optionsFor(null)));
   const requested = $derived(submitted ? networkPlan(optionsFor(submitted)) : null);
   // Publish the marks with their recordings. Changing quantity or basis can open new sources within the same run.
@@ -83,7 +84,7 @@
     if (!simulationActive) return null;
     const mark = colored, read = colorScaleOf(mark?.options.color);
     if (!mark || !read) return null;
-    const { output, basis } = measureOf(read.field), info = simulationFields(document)(mark.target).find(field => field.id === output);
+    const { output, basis } = measureOf(read.field), info = networkFields(document, selectedState)(mark.target).find(field => field.id === output);
     const unit = basis === 'percent' ? '%' : info?.unit;
     const ground = themeOf(scene.scene);
     return { name: `${info?.label ?? output}${unit ? ` (${unit})` : ''}`, map: read.map, domain: read.domain, signed: basis !== 'value',
@@ -108,7 +109,11 @@
     return [mark.id + ': ' + categoryNames(map).join(', ')];
   }).join('. '));
   const rows = $derived(tables(document));
-  const extra = (): Source[] => [...geography.map(layer => layer.data), ...run?.sources ?? []];
+  const usesState = $derived(plan.marks.some(mark => Object.entries(mark.options).some(([key, node]) =>
+    [...optionReads(key, node).fields].some(id => id.startsWith('state.')))));
+  const stateSource = $derived(selectedState && usesState ? stateData(document, selectedState) : null);
+  $effect(() => { const data = stateSource; return () => data?.destroy(); });
+  const extra = (): Source[] => [...stateSource ? [stateSource] : [], ...geography.map(layer => layer.data), ...run?.sources ?? []];
   const host = new NetworkHost({
     document: () => document, scene: () => scene, rows: () => rows, extra, dock: () => dock,
     pitch: () => preferences.value.defaultProjection === 'tilt' ? tilt : 0,

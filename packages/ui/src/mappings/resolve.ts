@@ -7,7 +7,25 @@ import { numericConstraint, numericIssue } from './numeric.js';
 import { measureOf } from '../domain/measure.js';
 
 /** The network's mappings: the deployment's, then this browser's over them. */
-export interface NetworkLayers { readonly site?: unknown; readonly browser?: unknown }
+export type MarkBindings = Readonly<Record<string, Readonly<Record<string, unknown>>>>;
+export interface NetworkLayers { readonly site?: unknown; readonly browser?: unknown; readonly styles?: MarkBindings; readonly bindings?: MarkBindings }
+
+/** Replace one expression atomically, retaining siblings in compound mark options. */
+export function withOption(options: Record<string, unknown>, path: string, value: unknown): Record<string, unknown> {
+  const [key, ...rest] = path.split('.') as [string, ...string[]];
+  if (!rest.length) return { ...options, [key]: value };
+  if (/^\d+$/.test(rest[0]!)) {
+    const list = Array.isArray(options[key]) ? [...options[key]] : [0, 0];
+    const index = Number(rest.shift());
+    const item = list[index];
+    if (key === 'markers' && item === undefined) return options;
+    const base = record(item) ?? (key === 'markers' ? { marker: item } : {});
+    list[index] = rest.length ? withOption(base, rest.join('.'), value) : value;
+    return { ...options, [key]: list };
+  }
+  const base = record(options[key]) ?? (key === 'label' ? { text: options[key] ?? null } : {});
+  return { ...options, [key]: withOption(base, rest.join('.'), value) };
+}
 
 export interface ResolvedMappings extends Pick<ViewConfig, 'layout' | 'ease' | 'title' | 'controls' | 'camera'> { space?: Scene['space']; theme: Exclude<Theme, string>; marks: readonly MarkDefinition[]; diagnostics: readonly Diagnostic[] }
 
@@ -47,7 +65,7 @@ export function resolveMappings(defaults: readonly MarkDefinition[], layers: Net
       if (record(data.theme)) theme = mergeTheme(theme, record(data.theme)!);
       else report(`${path}.theme`, 'Invalid theme; using the inherited theme.');
     }
-    if (data.marks === undefined) continue;
+    if (layer === 'browser' || data.marks === undefined) continue;
     if (!Array.isArray(data.marks)) { report(`${path}.marks`, 'Expected an ordered list of marks.'); continue; }
     const inherited = new Map(marks.map(mark => [mark.id, mark]));
     const next: MarkDefinition[] = [], ids = new Set<string>();
@@ -66,6 +84,7 @@ export function resolveMappings(defaults: readonly MarkDefinition[], layers: Net
         if (issue) { report(`${at}.options.${key}`, issue); continue; }
         if (!simulation && read.sampledRoot) continue;
         const missing = [...read.fields].filter(id => !available.has(measureOf(id).output));
+        if (missing.some(id => id.startsWith('state.'))) continue;
         if (missing.length) { report(`${at}.options.${key}`, `Unknown field: ${missing.join(', ')}.`, 'missing-field'); continue; }
         options[key] = value;
       }
@@ -73,5 +92,26 @@ export function resolveMappings(defaults: readonly MarkDefinition[], layers: Net
     });
     marks = next;
   }
+  function applyOverrides(mark: MarkDefinition, overridesByMark: MarkBindings, layer: string): MarkDefinition {
+    const overrides = Object.entries(overridesByMark[mark.id] ?? {});
+    if (!overrides.length) return mark;
+    const available = new Set(fields(mark.target).filter(f => !f.id.startsWith('state.') || f.presence.present).map(f => f.id));
+    let options: Record<string, unknown> = { ...mark.options };
+    // Apply compound options before individual slots, independently of the order the user set them.
+    for (const [path, node] of overrides.sort(([a], [b]) => a.split('.').length - b.split('.').length)) {
+      const property = path.split('.')[0]!;
+      if (path.startsWith('marker.symbol.') && !record(options.marker)?.symbol) continue;
+      if (path.startsWith('glow.') && !record(options.glow)) continue;
+      const own = optionReads(path === property ? property : '', node);
+      if ((!simulation && [...own.fields].some(id => id.startsWith('simulation.'))) ||
+        [...own.fields].some(id => !available.has(measureOf(id).output))) continue;
+      const issue = optionIssue(property) ?? own.issue ?? numericIssue(node, numericConstraint(property));
+      if (issue) diagnostics.push({ path: layer + '.' + mark.id + '.' + path, message: issue, code: 'invalid' });
+      else options = withOption(options, path, node);
+    }
+    return { ...mark, options } as MarkDefinition;
+  }
+  if (layers.styles) marks = marks.map(mark => applyOverrides(mark, layers.styles!, 'styles'));
+  if (layers.bindings) marks = marks.map(mark => applyOverrides(mark, layers.bindings!, 'bindings'));
   return { ...appearance, ...(space === undefined ? {} : { space }), theme, marks, diagnostics };
 }

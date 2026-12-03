@@ -1,20 +1,19 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
-  import type { ExprInput } from 'latkit';
-  import { parseInput, type InputIssue, type InputKind } from './expression-input.js';
+  import { parseAppearanceValue, type InputIssue, type InputKind } from './appearance-value.js';
   let { label, value, kind, placeholder, onissue, onchange }: {
     label: string; value: unknown; kind: InputKind; placeholder: string; onissue: InputIssue;
-    onchange: (value: ExprInput | undefined) => void;
+    onchange: (value: string | number | boolean | undefined) => void;
   } = $props();
   const key = $props.id();
   const text = $derived(value == null ? '' : typeof value === 'string' ? value : JSON.stringify(value));
   let error = $state('');
   function check(input: HTMLInputElement, apply: boolean) {
     try {
-      const next = parseInput(input.value, kind);
+      const next = parseAppearanceValue(input.value, kind);
       if (apply) onchange(next);
       error = '';
-    } catch (cause) { error = cause instanceof Error ? cause.message : 'Invalid expression.'; }
+    } catch (cause) { error = cause instanceof Error ? cause.message : 'Invalid value.'; }
     onissue(key, error);
     input.setCustomValidity(error);
   }

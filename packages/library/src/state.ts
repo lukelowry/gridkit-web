@@ -75,8 +75,8 @@ export function stateFields(document: CaseDocument, state: State, target: Elemen
   if (!byTarget) byState.set(state, byTarget = new Map());
   const key = targetKey(target), found = byTarget.get(key);
   if (found) return found;
-  const definition = elementCatalog.get(target.class ?? '');
-  const declared = definition?.collection === target.collection ? definition.model.state : [];
+  const models = target.class === undefined ? document.targets.filter(item => item.collection === target.collection) : [target];
+  const declared = models.flatMap(item => elementCatalog.get(item.class ?? '')?.model.state ?? []);
   const rows = document.rows(target.collection).filter(row => target.class === undefined || String(row.value.class) === target.class);
   const present = new Map<string, number>();
   for (const row of rows) for (const id of Object.keys(stateOf(state, row) ?? {})) present.set(id, (present.get(id) ?? 0) + 1);

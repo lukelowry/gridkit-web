@@ -1,15 +1,16 @@
 import { field, when, type Camera, type Expr, type ExprInput, type LatkitError, type Mark, type Reach, type Scene } from 'latkit';
-import { record, type CaseDocument } from '@gridkit/library';
+import { record, type CaseDocument, type State } from '@gridkit/library';
 import { earthSpace, fittedSizes, resolveNetwork, networkTheme, oceanOf, type Palette } from '../mappings/defaults.js';
+import { optionReads } from '../domain/expressions.js';
 import { representation, type Diagnostic, type MarkDefinition } from '../domain/views.js';
+import type { NetworkLayers } from '../mappings/resolve.js';
 import type { PreferencesState } from '../preferences/state.svelte.js';
 import type { GeographyLayer } from '../preferences/definitions.js';
 import { legible, rgbOf } from '../ui/color.js';
 import { controlsOf, resolveControls } from '../ui/latkit.js';
 import { dataset, tableOf } from './data.js';
 import { branchStateDataset, branchStateTable } from '../simulation/branches.js';
-import { simulationFields, simulationOption, type RecordedOutput } from '../simulation/sampled.js';
-import type { Measure } from '../domain/measure.js';
+import { networkFields, networkOption, type RecordedOutput } from '../simulation/sampled.js';
 
 /** The space a scene draws in, by name; the earth's by projection. */
 export const spaceOf = (scene: Scene) => { const space = record(scene.space); return String(record(space?.earth)?.projection ?? (typeof scene.space === 'string' ? scene.space : Object.keys(space ?? {})[0])); };
@@ -31,8 +32,8 @@ const markOf = (kind: 'vertices' | 'edges', table: string, options: Record<strin
   ? { vertices: [dataset, table], ...options } : { edges: [dataset, table], ...options };
 
 interface NetworkOptions {
-  document: CaseDocument; preferences: PreferencesState; palette?: Palette; geographic: boolean;
-  globe?: boolean | undefined; simulation?: boolean; measure?: Measure | undefined; band?: number | null | undefined;
+  document: CaseDocument; state?: State | null; preferences: PreferencesState; palette?: Palette; geographic: boolean;
+  globe?: boolean | undefined; simulation?: boolean;
   /** The outputs a run has installed, which marks read of their tables. */
   recorded?: readonly RecordedOutput[];
   /** The geography's tables, `[data, table]`, which draw under the case: its land and water filled over the ocean, or lines. */
@@ -40,12 +41,12 @@ interface NetworkOptions {
 }
 
 /** Resolve the marks independently of which recordings are ready to draw them. */
-export function networkPlan({ document, preferences, palette, geographic, simulation = false, measure, band }: NetworkOptions) {
+export function networkPlan({ document, state = null, preferences, palette, geographic, simulation = false }: NetworkOptions, layers: NetworkLayers = preferences.networkLayers) {
   const v = preferences.value, high = preferences.contrast === 'high';
   const theme = networkTheme(v, palette, preferences.theme);
   if (high) { theme.vertex = { ...theme.vertex, radius: 7 }; theme.edge = { ...theme.edge, width: 2.5 }; }
-  return resolveNetwork({ source: { document, geographic, simulation, measure, band, fields: simulationFields(document) },
-    preferences: v, theme, layers: preferences.networkLayers });
+  return resolveNetwork({ source: { document, geographic, simulation, fields: networkFields(document, state) },
+    preferences: v, theme, layers });
 }
 
 export function networkScene(options: NetworkOptions, resolved = networkPlan(options)): NetworkScene {
@@ -76,6 +77,14 @@ export function networkScene(options: NetworkOptions, resolved = networkPlan(opt
     marks.push({ edges: [dataset, 'Bus'], poles: true, pick: false, ...width ? { width } : {} });
     entries.push(null);
   }
+  let withoutState: Map<string, MarkDefinition> | undefined;
+  function inheritedStateOption(mark: MarkDefinition, property: string, value: unknown) {
+    if (!options.state || ![...optionReads(property, value).fields].some(id => id.startsWith('state.'))) return undefined;
+    withoutState ??= new Map(networkPlan({ ...options, state: null }).marks.map(mark => [mark.id, mark]));
+    const base = record(withoutState.get(mark.id)?.options)?.[property];
+    return networkOption(base, new Set(recorded.filter(output => output.table === tableOf(mark.target)).map(output => output.output)),
+      tableOf(mark.target)!, 0, property);
+  }
   for (const mark of resolved.marks) {
     const path = `network.marks.${mark.id}`, table = tableOf(mark.target), structure = representation(mark.target)?.[mark.kind];
     if (!table || !structure) { diagnostics.push({ path, code: 'unsupported', message: 'This class has no representation in this view.' }); continue; }
@@ -84,7 +93,7 @@ export function networkScene(options: NetworkOptions, resolved = networkPlan(opt
       radius: resolved.theme.vertex?.radius ?? 4, width: 1, visible: false, label: '' };
     const available = new Set(recorded.flatMap(output => output.table === table ? [output.output] : []));
     const options: Record<string, unknown> = Object.fromEntries(Object.entries(mark.options).map(([property, value]) =>
-      [property, simulationOption(value, available, table, fallback[property] ?? 0, property)]));
+      [property, networkOption(value, available, table, fallback[property] ?? 0, property, inheritedStateOption(mark, property, value))]));
     const only = (rows: Expr) => (options.visible === undefined ? rows : rows.and(options.visible as ExprInput)).toJSON();
     // Bus classes share one table; a class's mark shows only its rows.
     if (table === 'Bus' && mark.target.class) options.visible = only(field('class').is(mark.target.class));

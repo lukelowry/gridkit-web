@@ -265,3 +265,30 @@ test('State shows what the run recorded of the class shown at the time shown, in
   await sort.click();
   await expect(grid.getByRole('row').nth(1)).toContainText('South');
 });
+
+test('a State header binds a recordable output before running and the recording supplies its values', async ({ page }) => {
+  const run = await completedRun(page);
+  await openCase(page, small);
+  await page.getByRole('button', { name: 'State', exact: true }).click();
+  await page.getByRole('button', { name: 'Columns', exact: true }).click();
+  await page.getByRole('button', { name: 'Show Simulation Vr', exact: true }).click();
+  await page.keyboard.press('Escape');
+  const header = page.getByRole('button', { name: 'Sort by Simulation Vr', exact: true });
+  await header.press('Shift+F10');
+  await page.getByRole('menuitem', { name: 'Bind to', exact: true }).press('ArrowRight');
+  await page.getByRole('menuitem', { name: /^Bus color/ }).click();
+  expect(run.submitted()).toBe(0);
+  await page.getByRole('button', { name: 'Solver', exact: true }).click();
+  await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Simulation', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'State', exact: true }).click();
+  const grid = page.getByRole('grid', { name: 'Bus', exact: true });
+  await expect.poll(async () => {
+    const heads = await grid.getByRole('columnheader').allTextContents();
+    const cells = await grid.getByRole('row').filter({ hasText: 'North' }).getByRole('gridcell').allTextContents();
+    return cells[heads.findIndex(head => head.trim() === 'Vr')];
+  }).toMatch(/^-?\d/);
+  await page.getByRole('button', { name: 'Network', exact: true }).click();
+  await expect(page.getByLabel('Network view', { exact: true })).toHaveAttribute('data-ready', 'true');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});

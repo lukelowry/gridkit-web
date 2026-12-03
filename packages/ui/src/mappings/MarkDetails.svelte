@@ -1,9 +1,8 @@
 <script lang="ts">
   import { symbol, type Glow, type ExprInput, type Label, type Marker, type Place, type StrokeMarker } from 'latkit';
-  import type { FieldInfo } from '@gridkit/library';
   import type { MappingOptions, Properties } from '../domain/views.js';
-  import ExpressionInput from './ExpressionInput.svelte';
-  import type { InputIssue } from './expression-input.js';
+  import AppearanceValue from '../preferences/AppearanceValue.svelte';
+  import type { InputIssue } from '../preferences/appearance-value.js';
   import MarkValue from './MarkValue.svelte';
   import SymbolEditor from './SymbolEditor.svelte';
   import LengthInput from '../ui/LengthInput.svelte';
@@ -11,7 +10,7 @@
   type Editor = { [K in 'vertices' | 'edges']: { kind: K; options: Properties<K> } }['vertices' | 'edges'] & {
     set: <P extends keyof MappingOptions>(key: P, value: Required<MappingOptions>[P] | undefined) => void;
   };
-  let { editor, fields, labelSize, onissue, onlabel }: { editor: Editor; fields: readonly FieldInfo[]; labelSize: number; onissue: InputIssue; onlabel: (label: Label) => void } = $props();
+  let { editor, labelSize, onissue, onlabel }: { editor: Editor; labelSize: number; onissue: InputIssue; onlabel: (label: Label) => void } = $props();
   let open = $state(false);
   type MarkerEntry = Exclude<StrokeMarker, string>;
   function setGlow(value: Glow | null) { editor.set('glow', value); }
@@ -73,7 +72,7 @@
       {@const glow = current.options.glow}
       <label>Glow radius (px) <input type="number" min="0" max="64" step="any" value={glow.radius}
         onchange={({ currentTarget }) => { const valid = currentTarget.validity.valid && Number.isFinite(currentTarget.valueAsNumber); onissue('Glow radius', valid ? undefined : 'Use a radius from 0 to 64 pixels.'); if (valid) setGlow({ ...glow, radius: currentTarget.valueAsNumber }); }} /></label>
-      <div class="row"><span>Glow opacity</span><ExpressionInput {onissue} label="Glow opacity" kind="fraction" placeholder="0.25" value={glow.opacity}
+      <div class="row"><span>Glow opacity</span><AppearanceValue {onissue} label="Glow opacity" kind="fraction" placeholder="0.25" value={glow.opacity}
         onchange={opacity => { const { opacity: _, ...rest } = glow; setGlow(opacity === undefined ? rest : { ...rest, opacity }); }} /></div>
       <label>Glow tint <input placeholder="Row color" value={glow.color ?? ''}
         onchange={({ currentTarget }) => { const color = currentTarget.value.trim(); if (!color || CSS.supports('color', color)) { onissue('Glow tint'); setGlow({ ...glow, color: color || null }); } else onissue('Glow tint', 'Enter a CSS color.'); }} /></label>
@@ -99,10 +98,10 @@
         </select>
       </label>
       {#if transition === 'sharp'}
-        <div class="row"><span>Change at</span><ExpressionInput {onissue} placeholder="0.5" label="Color change position" kind="fraction" value={blend} onchange={v => current.set('blend', v)} /></div>
+        <div class="row"><span>Change at</span><AppearanceValue {onissue} placeholder="0.5" label="Color change position" kind="fraction" value={blend} onchange={v => current.set('blend', v)} /></div>
       {:else if transition === 'gradual'}
         {#each ['Start', 'End'] as title, i (title)}
-          <div class="row"><span>{title}</span><ExpressionInput {onissue} placeholder={String(i)} label={'Blend ' + title} kind="fraction" value={stops[i]}
+          <div class="row"><span>{title}</span><AppearanceValue {onissue} placeholder={String(i)} label={'Blend ' + title} kind="fraction" value={stops[i]}
             onchange={v => current.set('blend', i === 0 ? [v ?? 0, stops[1]] : [stops[0], v ?? 1])} /></div>
         {/each}
       {/if}
@@ -123,7 +122,7 @@
               <MarkValue {onissue} label={'Marker ' + (i + 1) + ' ' + property.title} kind={property.key}
                 value={item[property.key]} placeholder={property.hint} onchange={v => editMarker(i, property.key, v)} />
             {:else}
-              <ExpressionInput {onissue} label={'Marker ' + (i + 1) + ' ' + property.title} kind={property.kind}
+              <AppearanceValue {onissue} label={'Marker ' + (i + 1) + ' ' + property.title} kind={property.kind}
                 value={item[property.key]} placeholder={property.hint} onchange={v => editMarker(i, property.key, v)} />
             {/if}</div>
           {/each}
@@ -133,10 +132,9 @@
       <button type="button" disabled={markers.length >= 4} onclick={() => current.set('markers', [...markers, { marker: 'rectangle', at: 0.5 }])}>Add branch marker</button>
     {/if}
     {#if label.text != null}
-      <label>Label position <select value={place} onchange={({ currentTarget }) => changeLabel('place', places.find(side => side === currentTarget.value) ?? fields.map(field => `$${field.id}` as const).find(id => id === currentTarget.value))}>
+      <label>Label position <select value={place} onchange={({ currentTarget }) => changeLabel('place', places.find(side => side === currentTarget.value))}>
         <option value="">Automatic</option>
         {#each places as side (side)}<option value={side}>{side}</option>{/each}
-        {#each fields.filter(field => field.kind === 'text') as field (field.id)}<option value={'$' + field.id}>{field.label} (field)</option>{/each}
       </select></label>
       <div class="row"><span>Label size</span><LengthInput label="Label size" min={Number.MIN_VALUE} value={label.size ?? labelSize} onchange={value => changeLabel('size', value)} /></div>
       {#each ['X', 'Y'] as axis, i (axis)}

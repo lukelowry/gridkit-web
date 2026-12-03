@@ -2,7 +2,6 @@
   import { onDestroy, tick, untrack } from 'svelte';
   import { applies, categories, preferenceFields, preferenceKeys } from '../preferences/definitions.js';
   import { createPreferences, type PreferencesState } from '../preferences/state.svelte.js';
-  import type { CaseDocument } from '@gridkit/library';
   import type { Engine } from '@gridkit/solver';
   import { watchNotice } from '../ui/toasts.svelte.js';
   import { errorMessage } from '../ui/errors.js';
@@ -10,14 +9,14 @@
   import SearchField from '../ui/SearchField.svelte';
   import PreferenceControl from '../preferences/PreferenceControl.svelte';
   import Icon from '../ui/Icon.svelte';
-  import type { Measure } from '../domain/measure.js';
-  import ViewOptions from '../preferences/ViewOptions.svelte';
+  import MonitorOptions from '../preferences/MonitorOptions.svelte';
   import { monitorOptions } from '../preferences/renderer.js';
-  import MappingSettings from '../mappings/MappingSettings.svelte';
+  import type { MarkDefinition } from '../domain/views.js';
+  import NetworkAppearance from '../preferences/NetworkAppearance.svelte';
   import AboutPanel from './AboutPanel.svelte';
 
-  let { preferences, document, geographic, simulation = false, measure, band, engine, onpending, onclose }: {
-    preferences: PreferencesState; document: CaseDocument; geographic: boolean; simulation?: boolean; measure?: Measure | undefined; band?: number | null | undefined;
+  let { preferences, marks, engine, onpending, onclose }: {
+    preferences: PreferencesState; marks: readonly MarkDefinition[];
     engine: Engine;
     onpending: (pending: boolean) => void; onclose: () => void;
   } = $props();
@@ -25,15 +24,11 @@
   const draft = untrack(() => createPreferences(baseline, preferences.site));
   const dirty = $derived(draft.serialize() !== baseline);
   let advancedInvalid = $state(false);
-  let mappingInvalid = $state(false), invalidFields = $state<Record<string, boolean>>({});
+  let invalidFields = $state<Record<string, boolean>>({});
   let controlRevision = $state<Record<string, number>>({});
-  const invalid = $derived(advancedInvalid || mappingInvalid || Object.values(invalidFields).some(Boolean));
+  const invalid = $derived(advancedInvalid ||  Object.values(invalidFields).some(Boolean));
   let error = $state('');
   watchNotice(() => error);
-  const mappingPages = [
-    { id: 'monitor', label: 'Monitor', icon: 'info' },
-    { id: 'network-mappings', label: 'Network', icon: 'network' },
-  ] as const;
   $effect(() => onpending(dirty || invalid));
   onDestroy(() => onpending(false));
   function close() { if ((!dirty && !invalid) || window.confirm('Discard settings changes?')) onclose(); }
@@ -54,19 +49,10 @@
   let search = $state<SearchField>();
   let notice = $state('');
   const words = $derived(query.trim().toLowerCase().split(/\s+/).filter(Boolean));
-  const showingMappings = $derived(mappingPages.some(page => page.id === active) && !words.length);
-  const namespace = $derived(active === 'monitor' ? 'plot' : 'network');
-  const monitor = $derived(monitorOptions(draft.site.plot, draft.ownMappings.plot));
-  function replaceNamespace(value: unknown) {
-    const next = { ...draft.ownMappings };
-    if (value === undefined) delete next[namespace];
-    else next[namespace] = value;
-    draft.setMappings(next);
-  }
-  // Resetting remounts the page's editors, so an entry left unfinished goes with the settings it edited.
+  const showingMonitor = $derived(active === 'monitor' && !words.length);
+  const monitor = $derived(monitorOptions(draft.site.plot, draft.plot));
   let resets = $state(0);
-  const resettable = $derived(draft.ownMappings[namespace] !== undefined || advancedInvalid || mappingInvalid);
-  function resetMappings() { replaceNamespace(undefined); advancedInvalid = mappingInvalid = false; resets += 1; }
+  function resetMonitor() { draft.setPlot(undefined); advancedInvalid = false; resets++; }
   const showingAbout = $derived(active === 'about' && !words.length);
   const matchingAbout = $derived(words.length > 0 && words.every(word =>
     'about software specifications version versions build gridkit web latkit svelte simulation engine sundials suitesparse'.includes(word)));
@@ -79,8 +65,8 @@
     }),
   })).filter(category => category.keys.length));
   const visible = $derived(words.length ? shown : shown.filter(category => category.id === active));
-  const matchingPages = $derived(words.length ? mappingPages.filter(page => words.every(word => `${page.label} mappings`.toLowerCase().includes(word))) : []);
-  const found = $derived(shown.reduce((count, category) => count + category.keys.length, 0) + matchingPages.length + Number(matchingAbout));
+  const matchingMonitor = $derived(words.length > 0 && words.every(word => 'monitor settings'.includes(word)));
+  const found = $derived(shown.reduce((count, category) => count + category.keys.length, 0) + Number(matchingMonitor) + Number(matchingAbout));
   function showPage(page: string) { active = page; query = ''; }
   async function reset(keys: Parameters<typeof draft.reset>[0], label: string, target: HTMLElement) {
     notice = '';
@@ -101,10 +87,10 @@
   <p class="sr-only" role="status">{notice}</p>
   <div class="property-layout">
     <div class="section-picker">
-      <Icon name={[...categories, ...mappingPages].find(page => page.id === active)?.icon ?? 'info'} />
+      <Icon name={categories.find(page => page.id === active)?.icon ?? 'info'} />
       <select aria-label="Settings section" value={active} onchange={event => showPage(event.currentTarget.value)}>
         <optgroup label="Settings">{#each categories as category (category.id)}<option value={category.id}>{category.label}</option>{/each}</optgroup>
-        <optgroup label="Mappings">{#each mappingPages as page (page.id)}<option value={page.id}>{page.label} mappings</option>{/each}</optgroup>
+        <option value="monitor">Monitor</option>
         <option value="about">About</option>
       </select>
     </div>
@@ -114,13 +100,7 @@
           <button class="category-link" aria-current={!words.length && active === category.id ? 'true' : undefined}
             onclick={() => showPage(category.id)}><Icon name={category.icon} /><span>{category.label}</span></button>
         {/each}
-      </div>
-      <div class="mapping-links" role="group" aria-label="Mappings">
-        <span class="group-label">Mappings</span>
-        {#each mappingPages as page (page.id)}
-          <button class="category-link" aria-label={`${page.label} mappings`} aria-current={showingMappings && active === page.id ? 'true' : undefined}
-            onclick={() => showPage(page.id)}><Icon name={page.icon} /><span>{page.label}</span></button>
-        {/each}
+        <button class="category-link" aria-current={showingMonitor ? 'true' : undefined} onclick={() => showPage('monitor')}><Icon name="info" />Monitor</button>
       </div>
       <div class="about-link">
         <button class="category-link" aria-current={showingAbout ? 'true' : undefined}
@@ -131,32 +111,18 @@
       <!-- svelte-ignore a11y_no_noninteractive_tabindex (This read-only region needs focus for keyboard scrolling.) -->
       <div class="property-list c-scroll-region" role="region" aria-label="Software specifications" tabindex="0"><AboutPanel {engine} /></div>
     {/if}
-    <div class="property-list c-scroll-region" hidden={!showingMappings}>
-      <section aria-label={namespace === 'plot' ? 'Monitor settings' : 'Network mappings'}>
-        <div class="property-heading">
-          <h3>{namespace === 'plot' ? 'Monitor settings' : 'Network mappings'}</h3>
-          <button disabled={!resettable} onclick={resetMappings}>Reset to defaults</button>
-        </div>
-        <fieldset aria-label="Mapping properties">
-          {#key `${namespace}:${resets}`}
-            {#if namespace === 'network'}
-              <MappingSettings {document} preferences={draft} {geographic} {simulation} {measure} {band}
-                value={draft.ownMappings} onchange={next => replaceNamespace(next.network)}
-                oninvalid={value => { mappingInvalid = value; }} />
-            {/if}
-            <ViewOptions kind={namespace} own={draft.ownMappings[namespace]} {monitor} onchange={replaceNamespace} oninvalid={next => { advancedInvalid = next; }} />
-          {/key}
-        </fieldset>
+    <div class="property-list c-scroll-region" hidden={!showingMonitor}>
+      <section aria-label="Monitor settings">
+        <div class="property-heading"><h3>Monitor</h3><button disabled={!draft.plot && !advancedInvalid} onclick={resetMonitor}>Reset to defaults</button></div>
+        {#key resets}<MonitorOptions own={draft.plot} {monitor} onchange={draft.setPlot} oninvalid={next => { advancedInvalid = next; }} />{/key}
       </section>
     </div>
     {#key `${active}:${words.length > 0}`}
-      <div class="property-list c-scroll-region" hidden={showingMappings || showingAbout}>
+      <div class="property-list c-scroll-region" hidden={showingMonitor || showingAbout}>
           {#if matchingAbout}
-            <button class="mapping-result" onclick={() => showPage('about')}><Icon name="info" />About</button>
+            <button class="settings-result" onclick={() => showPage('about')}><Icon name="info" />About</button>
           {/if}
-          {#each matchingPages as page (page.id)}
-            <button class="mapping-result" onclick={() => showPage(page.id)}><Icon name={page.icon} />{page.label} mappings</button>
-          {/each}
+          {#if matchingMonitor}<button class="settings-result" onclick={() => showPage('monitor')}><Icon name="info" />Monitor</button>{/if}
           {#each visible as category (category.id)}
             <section aria-labelledby={`${id}-${category.id}`}>
               <div class="property-heading"><h3 id={`${id}-${category.id}`} tabindex="-1">{category.label}</h3>
@@ -165,6 +131,9 @@
                   onclick={event => reset(preferenceKeys.filter(key => preferenceFields[key].category === category.id), category.label,
                     event.currentTarget.parentElement!.querySelector('h3')!)}>Reset section</button>
               </div>
+              {#if category.id === 'network' && !words.length}
+                <NetworkAppearance {marks} preferences={draft} onissue={(key, issue) => { invalidFields[key] = !!issue; }} />
+              {/if}
               {#each category.keys as key, index (key)}
                 {@const preference = preferenceFields[key]}
                 {@const value = draft.get(key)}
@@ -183,7 +152,7 @@
               {/each}
             </section>
           {/each}
-          {#if !visible.length && !matchingPages.length && !matchingAbout}
+          {#if !visible.length && !Number(matchingMonitor) && !matchingAbout}
             <div class="preferences-empty"><p>No settings found.</p><button onclick={() => { query = ''; search?.focus(); }}>Clear search</button></div>
           {/if}
       </div>
@@ -208,9 +177,8 @@
   .reset { width: var(--control-height); height: var(--control-height); min-height: var(--control-height); flex-shrink: 0; }
   .reset :global(svg) { width: 12px; height: 12px; }
   .preferences-empty { color: var(--color-text-2); padding-block: var(--spacing-lg); }
-  .mapping-links, .about-link { margin-top: var(--spacing-md); padding-top: var(--spacing-sm); border-top: 1px solid var(--color-border); }
-  .group-label { display: block; padding: 0 var(--spacing-sm) var(--spacing-xs); color: var(--color-text-3); font: var(--type-caption); }
-  .mapping-result { display: flex; align-items: center; gap: var(--spacing-sm); width: 100%; text-align: left; }
+  .about-link { margin-top: var(--spacing-md); padding-top: var(--spacing-sm); border-top: 1px solid var(--color-border); }
+  .settings-result { display: flex; align-items: center; gap: var(--spacing-sm); width: 100%; text-align: left; }
   .section-picker { display: none; }
   @media (max-width: 767px) {
     .property-nav { display: none; }

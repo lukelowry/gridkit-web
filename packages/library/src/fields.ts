@@ -30,13 +30,6 @@ export const record = (value: unknown): Record<string, unknown> | undefined =>
 /** Whether two JSON values are the same. */
 export const equal = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
 
-export function fieldGroup(id: string) {
-  if (id.startsWith('simulation.')) return 'Simulation';
-  if (id.startsWith('params.')) return 'Parameters';
-  if (id.startsWith('placement.') || id.startsWith('ports.') || id === 'uuid') return null;
-  return 'Identity';
-}
-
 /** A bus's name and number, as titles, tags, and announcements name it; a bus named only by its number reads as one. */
 export function busName(row: ElementRecord): string {
   const name = typeof row.value.name === 'string' ? row.value.name.trim() : '';

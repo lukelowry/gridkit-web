@@ -26,6 +26,7 @@
     retainSelection = true,
     onopen,
     onmenu,
+    oncolumnmenu,
     class: className,
     ...rest
   }: Omit<HTMLAttributes<HTMLDivElement>, 'children'> & {
@@ -43,10 +44,22 @@
     resetKey?: string;
     retainSelection?: boolean;
     onopen?: (key: string) => void;
+    oncolumnmenu?: (key: string, at: { x: number; y: number }) => void;
     /** Asks for row `key`'s menu at a viewport point; without it, rows keep the browser's menu. */
     onmenu?: (key: string, at: { readonly x: number; readonly y: number }) => void;
   } = $props();
 
+  function columnMenu(event: MouseEvent | KeyboardEvent, key: string) {
+    if (!oncolumnmenu) return;
+    const head = (event.currentTarget as HTMLElement).closest('[role="columnheader"]')!;
+    if (event instanceof KeyboardEvent && event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
+    event.preventDefault(); event.stopPropagation();
+    const opener = head.querySelector<HTMLButtonElement>('.vt__sort')!;
+    (event.currentTarget instanceof HTMLButtonElement && event.currentTarget.classList.contains('vt__menu') ? event.currentTarget : opener).focus({ preventScroll: true });
+    const box = opener.getBoundingClientRect();
+    oncolumnmenu(key, event.type === 'contextmenu' && event instanceof MouseEvent && event.button === 2
+      ? { x: event.clientX, y: event.clientY } : { x: box.left, y: box.bottom });
+  }
   const id = $props.id();
   let grid = $state<HTMLElement>();
   let probe = $state<HTMLElement>();
@@ -304,14 +317,18 @@
         {#each heads as head, index (resetKey + '/' + head.key)}
           {@const column = index === 0 ? null : index - 1}
           {@const name = head.group ? `${head.group} ${head.label}` : head.label}
-          <div class="vt__head" class:vt__numeric={head.numeric} role="columnheader" aria-sort={ariaSort(column)}
+          <div class="vt__head" class:vt__numeric={head.numeric} role="columnheader" tabindex="-1" oncontextmenu={event => columnMenu(event, head.key)} aria-sort={ariaSort(column)}
             aria-label={head.group ? `${head.group} ${head.label}` : undefined} title={head.group ? `${head.group}: ${head.label}` : undefined} data-column={head.key}>
-              <button type="button" class="vt__sort" aria-label={`Sort by ${name}`} onclick={() => sortBy(column)}>
+              <button type="button" class="vt__sort" onkeydown={event => columnMenu(event, head.key)} aria-label={`Sort by ${name}`} onclick={() => sortBy(column)}>
                 <span class="vt__head-label">{head.label}</span>
                 {#if sort !== null && sort.column === column}
                   <Icon name={sort.dir === 'asc' ? 'up' : 'chevron'} />
                 {/if}
               </button>
+              {#if oncolumnmenu}
+                <button type="button" class="vt__menu c-icon-btn" aria-label={name + ' column options'} aria-haspopup="menu"
+                  onclick={event => columnMenu(event, head.key)}><Icon name="more" /></button>
+              {/if}
               <ResizeHandle edge="right" inline value={sizes[index]!} min={columnWidth.min} max={index === 0 ? idMax : columnWidth.max}
                 controls={`${id}-surface`} label={`Resize ${name} column`}
                 onpreview={width => { preview = width === null ? null : { key: head.key, width }; }}
@@ -358,6 +375,11 @@
   .vt__measure { position: absolute; height: var(--vt-row-h); visibility: hidden; pointer-events: none; }
   .vt__empty { position: sticky; left: 0; width: 100%; margin: 0; padding: calc(2 * var(--spacing-lg)) var(--spacing-lg); color: var(--color-text-3); text-align: center; }
   .vt__surface { position: relative; min-width: 100%; }
+  .vt__menu { display: none; position: absolute; inset-inline-end: var(--spacing-xs); }
+  @media (pointer: coarse) {
+    .vt__menu { display: inline-flex; }
+    .vt__head:has(.vt__menu) .vt__sort { padding-inline-end: var(--control-height); }
+  }
   .vt__header { position: sticky; top: 0; z-index: 1; display: grid; grid-template-columns: var(--vt-cols); height: var(--vt-head-h); border-bottom: 1px solid var(--color-border); background: var(--color-surface-2); }
   .vt__head { position: relative; display: flex; flex-direction: column; justify-content: center; min-width: 0; padding: var(--spacing-xs) var(--spacing-md); }
   .vt__head:has(:global(.resize-input)) .vt__sort { visibility: hidden; }

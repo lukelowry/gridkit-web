@@ -2,8 +2,8 @@ import { loadTestLatkit } from '../../test/latkit.js';
 import { beforeAll, expect, it } from 'vitest';
 import { Data, field } from 'latkit';
 import input from '../../../library/test/small.case.json';
-import { busName, CaseDocument, elementFields, parseCase } from '@gridkit/library';
-import { dataset, refOf, rowsOf, tableColumns, tables, writeRows } from './data.js';
+import { busName, CaseDocument, elementFields, parseCase, parseState } from '@gridkit/library';
+import { dataset, refOf, rowsOf, stateData, tableColumns, tables, writeRows } from './data.js';
 import { entriesOf } from '../domain/entries.js';
 import { columns, tableSource } from '../table/rows.js';
 
@@ -94,4 +94,18 @@ it('keeps table identity through filtering and sorting while showing native bus 
   expect(source.locate!(rows[0]!.id, 'Bus', sort)).toBe(1);
   expect(rows[0]).toMatchObject({ label: '99' });
   expect(rows[2]!.fields['ports.bus1']).toBe(99);
+});
+
+it('joins the selected state by element identity and replaces missing values on a state change', () => {
+  const document = new CaseDocument(fixture);
+  const [north, south] = document.rows('buses');
+  for (const [number, value, present, absent] of [[1, 0.95, north!, south!], [2, 1.05, south!, north!]] as const) {
+    const state = parseState(JSON.stringify({ header: {}, buses: { [number]: { Vr: value } } }));
+    const data = stateData(document, state);
+    try {
+      expect(data.name).toBe('state');
+      expect(data.get('Bus', present.ref.id, 'state.Vr')).toBe(value);
+      expect(Number.isFinite(data.get('Bus', absent.ref.id, 'state.Vr'))).toBe(false);
+    } finally { data.destroy(); }
+  }
 });

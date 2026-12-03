@@ -5,7 +5,8 @@ import {
   type Preferences, type PreferenceKey, type TableName, type TablePreferences,
 } from './definitions.js';
 import { record } from '@gridkit/library';
-import { readSavedViews, type SavedViews } from '../domain/views.js';
+import { optionValue } from '../domain/views.js';
+import type { MarkBindings } from '../mappings/resolve.js';
 
 import { sitePreferences, type RendererSettings } from './renderer.js';
 
@@ -13,7 +14,7 @@ import { sitePreferences, type RendererSettings } from './renderer.js';
 type Tables = Readonly<Record<TableName, Readonly<Record<string, TablePreferences>>>>;
 const tableChanges = tableSchema.partial();
 const uiKey = 'gridkit.preferences', rendererKey = 'gridkit.renderer';
-const rendererField = (key: string) => key === 'mappings' || key === 'frameRate' ||
+const rendererField = (key: string) => ['bindings', 'styles', 'network', 'plot'].includes(key) || key === 'frameRate' ||
   ['network', 'interaction'].includes(preferenceFields[key as PreferenceKey]?.category);
 function stored(key: string) {
   try { return record(JSON.parse(localStorage.getItem(key) ?? '{}')) ?? {}; } catch { return {}; }
@@ -33,9 +34,21 @@ function parse(text: string) {
       return result.success ? [[key, result.data]] : [];
     }));
   }
-  const mappings = readSavedViews(stored.mappings);
+  const bindings = records(z.record(z.string(), z.json()), stored.bindings);
+  const styles = records(z.record(z.string(), z.json()), stored.styles);
+  const network = record(stored.network), plot = record(stored.plot);
   const tables = Object.fromEntries(tableNames.map(name => [name, records(tableSchema, record(stored.tables)?.[name])])) as Tables;
-  return { value, mappings, tables };
+  return { value, bindings, styles, network, plot, tables };
+}
+
+function changedOption(before: MarkBindings, mark: string, path: string, node: unknown): MarkBindings {
+  const options = { ...before[mark] };
+  if (node === undefined) delete options[path];
+  else options[path] = optionValue(path, node);
+  const next = { ...before };
+  if (Object.keys(options).length) next[mark] = options;
+  else delete next[mark];
+  return next;
 }
 
 export function createPreferences(snapshot?: string, deployment: RendererSettings = {}) {
@@ -47,19 +60,21 @@ export function createPreferences(snapshot?: string, deployment: RendererSetting
   const initial = parse(text);
   let overrides = $state.raw(initial.value);
   const value = $derived({ ...defaults, ...sitePreferences(site), ...overrides } as Preferences);
-  let mappings = $state.raw(initial.mappings);
+  let bindings = $state.raw<MarkBindings>(initial.bindings);
+  let styles = $state.raw<MarkBindings>(initial.styles);
+  let network = $state.raw(initial.network), plot = $state.raw(initial.plot);
   let tables = $state.raw(initial.tables);
   let issue = $state('');
   const dark = new MediaQuery('(prefers-color-scheme: dark)');
   const reduce = new MediaQuery('(prefers-reduced-motion: reduce)');
   const contrast = new MediaQuery('(prefers-contrast: more)'), forced = new MediaQuery('(forced-colors: active)');
-  const networkLayers = $derived({ site: site.network, browser: mappings.network });
-  const serialize = () => JSON.stringify({ ...overrides, mappings, tables });
+  const networkLayers = $derived({ site: site.network, browser: network, styles, bindings });
+  const serialize = () => JSON.stringify({ ...overrides, styles, network, plot });
   const partition = () => {
     const values = Object.entries(overrides);
     return {
       [uiKey]: JSON.stringify({ ...Object.fromEntries(values.filter(([key]) => !rendererField(key))), tables }),
-      [rendererKey]: JSON.stringify({ ...Object.fromEntries(values.filter(([key]) => rendererField(key))), mappings }),
+      [rendererKey]: JSON.stringify({ ...Object.fromEntries(values.filter(([key]) => rendererField(key))), styles, network, plot, bindings }),
     };
   };
   const saved: Record<string, string> = partition();
@@ -80,7 +95,7 @@ export function createPreferences(snapshot?: string, deployment: RendererSetting
     reportSiteIssue(text: string) { siteIssue = text; },
     apply(text: string) {
       const next = parse(text);
-      overrides = next.value; mappings = next.mappings; tables = next.tables;
+      overrides = next.value; styles = next.styles; network = next.network; plot = next.plot;
       save();
     },
     get value() { return value; },
@@ -102,8 +117,13 @@ export function createPreferences(snapshot?: string, deployment: RendererSetting
       save();
     },
     get networkLayers() { return networkLayers; },
-    get ownMappings() { return mappings; },
-    setMappings(next: SavedViews) { mappings = readSavedViews(next); save(); },
+    get styles() { return styles; },
+    setStyle(mark: string, path: string, node: unknown) { styles = changedOption(styles, mark, path, node); save(); },
+    get network() { return network; },
+    setNetwork(next: unknown) { network = record(next); save(); },
+    get plot() { return plot; },
+    setPlot(next: unknown) { plot = record(next); save(); },
+    setBinding(mark: string, path: string, node: unknown) { bindings = changedOption(bindings, mark, path, node); save(); },
     table(name: TableName, key: string): TablePreferences { return tables[name][key] ?? defaultTable; },
     setTable(name: TableName, key: string, next: Partial<TablePreferences>) {
       const updated = { ...(tables[name][key] ?? defaultTable), ...tableChanges.parse(next) };

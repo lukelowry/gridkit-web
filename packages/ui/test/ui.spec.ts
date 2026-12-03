@@ -384,23 +384,14 @@ test('preferences draft, apply, reset, and persist', async ({ page }) => {
   const open = page.getByRole('button', { name: 'Settings', exact: true });
   await open.click();
   await page.getByRole('combobox', { name: 'Theme', exact: true }).selectOption('dark');
-  await preferenceSection(page, 'Network mappings');
-  await mapField(page, 'Color');
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   await open.click();
   await expect(page.getByRole('combobox', { name: 'Theme', exact: true })).toHaveValue('system');
   await page.getByRole('combobox', { name: 'Theme', exact: true }).selectOption('dark');
-  await preferenceSection(page, 'Network mappings');
-  await expect(page.getByRole('button', { name: 'Color mapping', exact: true })).toContainText('Default');
-  await mapField(page, 'Color');
-  await mapField(page, 'Label', '^Name');
-  await expect(page.getByRole('button', { name: 'Label mapping', exact: true })).toContainText('Name');
   await page.getByRole('button', { name: 'Apply', exact: true }).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await open.click();
-  await preferenceSection(page, 'Network mappings');
-  await expect(page.getByRole('button', { name: 'Label mapping', exact: true })).toContainText('Name');
   await expect(page.getByRole('spinbutton', { name: 'Label limit', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   await page.reload();
@@ -574,7 +565,7 @@ test('closing protects changed solver settings and stops prompting when the orig
   })).toBe(false);
 });
 
-test('Network mappings and interaction preferences apply and reset', async ({ page }) => {
+test('interaction preferences apply and reset', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -582,33 +573,11 @@ test('Network mappings and interaction preferences apply and reset', async ({ pa
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
   const category = (name: string) => dialog.getByRole('navigation').getByRole('button', { name, exact: true });
-  await category('Network mappings').click();
-  await page.getByRole('group', { name: 'Shape', exact: true }).getByRole('button', { name: 'Diamond', exact: true }).click();
-  await mapField(page, 'Color');
-  await mapField(page, 'Radius', 'Bus number');
-  await page.getByRole('button', { name: 'Radius mapping', exact: true }).click();
-  await page.getByLabel('Radius minimum', { exact: true }).fill('');
-  await expect(page.getByRole('button', { name: 'Apply', exact: true })).toBeDisabled();
-  await category('Appearance').click();
-  await category('Network mappings').click();
-  await page.getByRole('button', { name: 'Radius mapping', exact: true }).click();
-  await expect(page.getByLabel('Radius minimum', { exact: true })).toHaveValue('');
-  await page.getByLabel('Radius minimum', { exact: true }).fill('3');
-  await page.keyboard.press('Escape');
-  await page.setViewportSize({ width: 390, height: 844 });
-  expect(await page.locator('.property-list:visible').evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
-  await page.setViewportSize({ width: 1280, height: 720 });
   await category('Interaction').click();
   await expect(page.getByLabel('Interaction scope')).toHaveCount(0);
   await page.getByRole('spinbutton', { name: 'Interaction Navigation Picking tolerance' }).fill('14');
   await page.getByRole('spinbutton', { name: 'Interaction Navigation Picking tolerance' }).press('Tab');
   await page.getByRole('button', { name: 'Apply', exact: true }).click();
-  await openMappings(page);
-  await expect(page.getByRole('button', { name: 'Radius mapping', exact: true })).toContainText('Bus number');
-  const shape = page.getByRole('region', { name: 'Network mappings', exact: true }).getByRole('group', { name: 'Shape', exact: true });
-  await expect(shape.getByRole('button', { name: 'Diamond', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByRole('button', { name: 'Reset Buses mappings', exact: true })).toBeEnabled();
-  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   await page.reload();
   await openCase(page);
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
@@ -632,15 +601,12 @@ test('10k bus tables keep DOM bounded and properties read-only', async ({ page }
   await expect(page.getByLabel('Element name')).toHaveAttribute('readonly', '');
 });
 
-async function openMappings(page: Page) {
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  await preferenceSection(page, 'Network mappings');
-}
-async function mapField(page: Page, label: string, name = 'Nominal voltage') {
-  await page.getByRole('button', { name: `${label} mapping`, exact: true }).click();
-  await page.getByRole('dialog', { name: `${label} mapping`, exact: true }).getByRole('button', { name: new RegExp(`^(?:${name})`) }).click();
-  // Choosing a field leaves the popover open on what shows of it.
-  await page.keyboard.press('Escape');
+async function columnOptions(page: Page, key: string) {
+  const header = page.locator('[role="columnheader"][data-column="' + key + '"]');
+  const touch = header.getByRole('button', { name: /column options$/ });
+  if (await touch.isVisible()) await touch.click();
+  else await header.click({ button: 'right' });
+  await expect(page.getByRole('menuitem', { name: 'Bind to', exact: true })).toBeVisible();
 }
 
 test('case issues open read-only properties and preserve unfinished downloads', async ({ page }) => {
@@ -675,70 +641,71 @@ test('a case opened while latkit still loads draws once it has', async ({ page }
 });
 
 
-test('view mappings apply, cancel and reset to defaults without changing the case', async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await openCase(page);
-  async function downloadedCase() {
-    const downloading = page.waitForEvent('download');
-    await fileAction(page, 'Download case');
-    return JSON.parse(await readFile((await (await downloading).path())!, 'utf8'));
+test('saved-state column bindings survive state changes and a flat start', async ({ page }) => {
+  const file = (name: string, value: unknown) => ({ name, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(value)) });
+  const snapshot = (Vr: number) => ({ header: {}, buses: { 1: { Vr, Vi: 0 }, 2: { Vr, Vi: 0 } } });
+  await page.getByLabel('Open case files', { exact: true }).setInputFiles([
+    file('example.case.json', fixture), file('example.state.json', snapshot(1.02)), file('example.peak.state.json', snapshot(0.94)),
+  ]);
+  await page.getByRole('button', { name: 'State', exact: true }).click();
+  await columnOptions(page, 'state.Vr');
+  await page.getByRole('menuitem', { name: 'Bind to', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Bus color/ }).click();
+  const starts = page.getByRole('button', { name: /^Starts from,/ });
+  for (const choice of ['peak', 'Flat start', 'Saved state']) {
+    await starts.click();
+    await page.getByRole('dialog', { name: 'Starts from' }).getByRole('button', { name: choice, exact: true }).click();
+    await page.getByRole('button', { name: 'Network', exact: true }).click();
+    await expect(page.getByLabel('Network view', { exact: true })).toHaveAttribute('data-ready', 'true');
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    await page.getByRole('button', { name: 'State', exact: true }).click();
+    const cells = page.getByRole('gridcell', { name: choice === 'peak' ? '0.94' : '1.02', exact: true });
+    await expect(cells).toHaveCount(choice === 'Flat start' ? 0 : 2);
   }
-  const before = await downloadedCase();
-  await openMappings(page);
-  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
-  const shape = settings.getByRole('group', { name: 'Shape', exact: true });
-  const radius = settings.getByRole('button', { name: 'Radius mapping', exact: true });
-  const reset = settings.getByRole('button', { name: 'Reset to defaults', exact: true });
-  const apply = settings.getByRole('button', { name: 'Apply', exact: true });
-  await expect(reset).toBeDisabled();
-  await expect(settings.getByRole('button', { name: 'Color mapping', exact: true })).toBeEnabled();
-  await shape.getByRole('button', { name: 'Diamond', exact: true }).click();
-  await mapField(page, 'Radius', 'Bus number');
-  await apply.click();
-  await openMappings(page);
-  await expect(shape.getByRole('button', { name: 'Diamond', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await expect(radius).not.toContainText('Default');
-  await shape.getByRole('button', { name: 'Rectangle', exact: true }).click();
-  await settings.getByRole('button', { name: 'Cancel', exact: true }).click();
-  await openMappings(page);
-  await expect(shape.getByRole('button', { name: 'Diamond', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await settings.getByRole('button', { name: 'Cancel', exact: true }).click();
-  expect(await downloadedCase()).toEqual(before);
-  // Mappings are this browser's, whichever case is open.
-  await openCase(page);
-  await openMappings(page);
-  await expect(shape.getByRole('button', { name: 'Diamond', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  // Reset takes an unfinished entry with the mappings it edited.
-  await settings.getByText('Advanced network settings', { exact: true }).click();
-  await settings.getByRole('textbox', { name: 'network settings JSON' }).fill('{"ease":-1}');
-  await expect(apply).toBeDisabled();
-  await reset.click();
-  await expect(settings.getByRole('alert')).toHaveCount(0);
-  await expect(shape.getByRole('button', { name: 'Diamond', exact: true })).toHaveAttribute('aria-pressed', 'false');
-  await expect(radius).toContainText('Default');
-  await expect(reset).toBeDisabled();
-  await apply.click();
-  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('gridkit.renderer')!).mappings)).toEqual({});
-  await openMappings(page);
-  await expect(reset).toBeDisabled();
+  await columnOptions(page, 'state.Vr');
+  await expect(page.getByRole('menuitem', { name: 'Edit bus color…' })).toBeVisible();
 });
 
-test('applies native category colors, branch symbols and drawing coordinates', async ({ page }) => {
+test('column bindings apply, edit and restore from the same header', async ({ page, isMobile }) => {
   await openCase(page);
-  await openMappings(page);
-  await page.getByRole('button', { name: 'Network layout', exact: true }).click();
+  const sort = page.getByRole('button', { name: 'Sort by ID', exact: true });
+  await sort.press('Shift+F10');
+  const bind = page.getByRole('menuitem', { name: 'Bind to', exact: true });
+  await bind.press('ArrowRight');
+  const flyout = page.getByRole('menu', { name: 'Bind to', exact: true });
+  await expect(flyout).toBeVisible();
+  await page.keyboard.press('ArrowLeft');
+  await expect(bind).toBeFocused();
+  if (isMobile) await bind.click(); else await bind.hover();
+  await flyout.getByRole('menuitem', { name: /^Bus radius/ }).click();
+  const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('gridkit.renderer')!).bindings);
+  expect(await saved()).toEqual({ buses: { radius: { scale: [3, 12], value: '$number' } } });
+  await columnOptions(page, 'id');
+  await page.getByRole('menuitem', { name: 'Edit bus radius…' }).click();
+  const editor = page.getByRole('dialog', { name: 'Edit bus radius' });
+  await editor.getByRole('spinbutton', { name: 'Bus radius maximum', exact: true }).fill('16');
+  await editor.getByRole('button', { name: 'Apply', exact: true }).click();
+  expect((await saved()).buses.radius.scale).toEqual([3, 16]);
+  await page.reload();
+  await openCase(page);
+  await columnOptions(page, 'id');
+  await page.getByRole('menuitem', { name: 'Restore default bus radius' }).click();
+  expect(await saved()).toEqual({});
+});
+
+test('applies branch symbols and drawing coordinates', async ({ page }) => {
+  await openCase(page);
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await preferenceSection(page, 'Network');
+  await page.getByLabel('Coordinates', { exact: true }).selectOption('plane');
+  await page.locator('details > summary').filter({ hasText: /^Buses$/ }).click();
   await page.getByLabel('Drawing Y axis').selectOption('down');
   await page.getByText('Symbol and label', { exact: true }).click();
   await page.getByLabel('Bus display').selectOption('symbol');
   await expect(page.getByLabel('Bus symbol preview')).toBeVisible();
   await page.getByLabel('Bus symbol outline').check();
   await page.getByLabel('Bus symbol stroke width units').selectOption('units');
-  await mapField(page, 'Color', 'Class');
-  await page.getByRole('button', { name: 'Color mapping', exact: true }).click();
-  await page.getByLabel('Category 1 label', { exact: true }).fill('Grid buses');
-  await page.getByLabel('Category 1 label', { exact: true }).press('Tab');
-  await page.keyboard.press('Escape');
-  await page.locator('details[aria-label="Branches"] > summary').click();
+  await page.locator('details > summary').filter({ hasText: /^Branches$/ }).click();
   await page.getByText('Branch symbols and labels', { exact: true }).first().click();
   await page.getByLabel('Edge attachment').selectOption('nearest');
   await page.getByLabel('Endpoint color transition').selectOption('gradual');
@@ -753,28 +720,21 @@ test('applies native category colors, branch symbols and drawing coordinates', a
   await expect(apply).toBeEnabled();
   await page.getByLabel('Marker 1 Position').press('Tab');
   await page.getByRole('button', { name: 'Apply', exact: true }).click();
-  const mappings = await page.evaluate(() => JSON.parse(localStorage.getItem('gridkit.renderer')!).mappings.network);
-  expect(mappings.space.plane.y).toBe('down');
-  expect(mappings.marks).toEqual(expect.arrayContaining([
-    expect.objectContaining({ id: 'branches', options: expect.objectContaining({ meet: 'nearest', blend: [0.3, 1], markers: [{ marker: 'rectangle', at: 0.4, size: { units: 1 } }] }) }),
-    expect.objectContaining({ id: 'buses', options: expect.objectContaining({ marker: { symbol: expect.objectContaining({ stroke: { units: 1 } }) }, color: expect.objectContaining({
-      colormap: expect.objectContaining({ kind: 'categorical', categories: ['Grid buses'] }),
-    }) }) }),
-  ]));
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('gridkit.renderer')!));
+  expect(saved.network.space.plane.y).toBe('down');
+  expect(saved.styles.branches).toMatchObject({ meet: 'nearest', blend: [0.3, 1], markers: [{ marker: 'rectangle', at: 0.4, size: { units: 1 } }] });
   await navigate(page, 'Network');
   await expect(page.getByLabel('Network view', { exact: true })).toHaveAttribute('data-ready', 'true');
-  await expect(page.getByLabel('Network view', { exact: true })).toHaveAccessibleDescription(/Grid buses/);
 });
 
 test('edits an ordinal palette by color index and preserves its implicit values', async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem('gridkit.renderer', JSON.stringify({ mappings: { network: { marks: [
-    { id: 'buses', target: { collection: 'buses' }, kind: 'vertices', options: { color: { value: '$params.kv',
-      colormap: { kind: 'categorical', colors: ['#ff0000', '#0000ff'] } } } },
-  ] } } })));
+  await page.addInitScript(() => localStorage.setItem('gridkit.renderer', JSON.stringify({ bindings: { buses: { color: {
+    value: '$params.kv', colormap: { kind: 'categorical', colors: ['#ff0000', '#0000ff'] },
+  } } } })));
   await page.reload();
   await openCase(page);
-  await openMappings(page);
-  await page.getByRole('button', { name: 'Color mapping', exact: true }).click();
+  await columnOptions(page, 'params.kv');
+  await page.getByRole('menuitem', { name: 'Edit bus color…' }).click();
   await expect(page.getByLabel('Category 2 value')).toHaveValue('1');
   await expect(page.getByLabel('Category 2 value')).not.toBeEditable();
   await page.getByRole('button', { name: 'Add category' }).click();
@@ -782,9 +742,8 @@ test('edits an ordinal palette by color index and preserves its implicit values'
   await page.getByLabel('Category 3 label').fill('Spare');
   await page.getByLabel('Category 3 label').press('Tab');
   await page.getByRole('button', { name: 'Remove category 1' }).click();
-  await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Apply', exact: true }).click();
-  const palette = await page.evaluate(() => JSON.parse(localStorage.getItem('gridkit.renderer')!).mappings.network.marks[0].options.color.colormap);
+  const palette = await page.evaluate(() => JSON.parse(localStorage.getItem('gridkit.renderer')!).bindings.buses.color.colormap);
   expect(palette).toEqual({ kind: 'categorical', colors: ['#0000ff', '#0072b2'], categories: ['1', 'Spare'] });
 });
 
@@ -796,27 +755,21 @@ test('monitor settings show the deployment defaults and reset to them', async ({
   const follow = settings.getByLabel('Camera follow'), span = settings.getByLabel('Follow window (s)');
   const reset = settings.getByRole('button', { name: 'Reset to defaults', exact: true });
   const apply = settings.getByRole('button', { name: 'Apply', exact: true });
-  const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('gridkit.renderer') ?? '{}').mappings);
+  const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('gridkit.renderer') ?? '{}').plot);
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  await preferenceSection(page, 'Monitor mappings');
+  await preferenceSection(page, 'Monitor');
   await expect(follow).toHaveValue('trail');
   await expect(span).toHaveValue('12');
   await expect(reset).toBeDisabled();
   await follow.selectOption('page');
-  await settings.getByText('Advanced monitor settings', { exact: true }).click();
-  const json = settings.getByRole('textbox', { name: 'plot settings JSON' });
-  await expect(json).toHaveValue('{\n  "follow": "page"\n}');
-  await json.fill('{"follow":"invalid"}');
-  await expect(apply).toBeDisabled();
-  await json.fill('{"follow":"page","x":{"unit":" s"}}');
   await apply.click();
-  expect(await saved()).toEqual({ plot: { follow: 'page', x: { unit: ' s' } } });
+  expect(await saved()).toEqual({ follow: 'page' });
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  await preferenceSection(page, 'Monitor mappings');
+  await preferenceSection(page, 'Monitor');
   await expect(follow).toHaveValue('page');
   await reset.click();
   await expect(follow).toHaveValue('trail');
   await expect(reset).toBeDisabled();
   await apply.click();
-  expect(await saved()).toEqual({});
+  expect(await saved()).toBeUndefined();
 });

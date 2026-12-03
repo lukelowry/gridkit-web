@@ -1,5 +1,5 @@
-import { reference, type Data, type Fields, type Row, type Rows } from 'latkit';
-import { busDisplayLabel, collections, elementCatalog, portsOf, record, targetOf, type CaseDocument, type Connection, type ElementRecord, type ElementRef, type ElementTarget, type PortDefinition } from '@gridkit/library';
+import { reference, Data, type Fields, type Row, type Rows } from 'latkit';
+import { busDisplayLabel, collections, elementCatalog, portsOf, record, stateFields, stateOf, type State, targetOf, type CaseDocument, type Connection, type ElementRecord, type ElementRef, type ElementTarget, type PortDefinition } from '@gridkit/library';
 
 /** The dataset each view draws, a dataset of its own. Row ids are element identities, so a hit names its element directly. */
 export const dataset = 'case';
@@ -91,4 +91,22 @@ function fieldsOf(columns: readonly Column[], rows: readonly ElementRecord[]): R
 /** Writes one immutable case table. */
 export function writeRows(data: Data, table: string, columns: readonly Column[], rows: readonly ElementRecord[], mode: 'replace' | 'set' = 'replace') {
   data[mode](table, rows.map(row => row.ref.id), fieldsOf(columns, rows));
+}
+
+/** State values join the immutable case by the same element identities as recordings. */
+export function stateData(document: CaseDocument, state: State): Data {
+  const data = new Data('state');
+  for (const [table, rows] of tables(document)) {
+    const fields: Record<string, Fields[string]> = {};
+    for (const field of stateFields(document, state, targetOfTable(table))) {
+      if (!field.presence.present) continue;
+      const key = field.id.slice('state.'.length);
+      const values = rows.map(row => stateOf(state, row)?.[key]);
+      if (values.some(value => typeof value === 'number')) fields[field.id] = Float64Array.from(values, v => typeof v === 'number' ? v : NaN);
+      else if (values.some(value => typeof value === 'string')) fields[field.id] = values.map(v => typeof v === 'string' ? v : null);
+      else if (values.some(value => typeof value === 'boolean')) fields[field.id] = values.map(v => typeof v === 'boolean' ? v : null);
+    }
+    if (Object.keys(fields).length) data.replace(table, rows.map(row => row.ref.id), fields);
+  }
+  return data;
 }

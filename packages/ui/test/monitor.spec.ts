@@ -7,7 +7,7 @@ import type { MonitorOptions } from '../src/simulation/plot.js';
 async function openResults(page: Page, edge = false, plot: Partial<MonitorOptions> = {}) {
   await page.addInitScript(plot => {
     localStorage.setItem('gridkit.preferences', JSON.stringify({ theme: 'light', resultsDock: 'right' }));
-    localStorage.setItem('gridkit.renderer', JSON.stringify({ geography: 'none', mappings: { plot } }));
+    localStorage.setItem('gridkit.renderer', JSON.stringify({ geography: 'none', plot }));
   }, plot);
   await completedRun(page);
   await page.goto('/');

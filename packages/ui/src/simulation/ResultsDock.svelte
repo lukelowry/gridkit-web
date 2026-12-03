@@ -9,7 +9,7 @@
   import { save } from '../ui/files.js';
   import { eventActions } from './solver-fields.js';
   import { speeds } from './playhead.svelte.js';
-  import { defaultBand, measureUnit, percentable } from '../domain/measure.js';
+  import { measureUnit, percentable } from '../domain/measure.js';
   import { colormapCss } from 'latkit';
   import { scaleTicks, type ColorScale } from '../ui/ramps.js';
   import { notify } from '../ui/toasts.svelte.js';
@@ -128,12 +128,6 @@
               <span class="property-label">{scale.name}</span>
               <i class="c-ramp" style:background={colormapCss(scale.map, scale.fit)}></i>
               <div class="ticks">{#each scaleTicks(scale.map, scale.domain, scale.signed) as tick (tick.at)}<span style:--at={tick.at}>{tick.text}</span>{/each}</div>
-              {#if deviating}
-                <span class="c-field"><span class="c-field__suffix">±</span>
-                  <input disabled={previous} aria-label="Network color band" type="number" min="0" step="any" placeholder={String(defaultBand(run.networkMeasure))} value={run.band ?? ''}
-                    oninput={event => { const value = event.currentTarget.valueAsNumber; run.band = value > 0 ? value : null; }} />
-                </span>
-              {/if}
             </div>
           {/if}
           <div class="c-options">

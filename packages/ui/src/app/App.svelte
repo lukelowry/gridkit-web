@@ -25,6 +25,8 @@
   import HeaderSelect from '../ui/HeaderSelect.svelte';
   import leaf from '../assets/leaf.svg';
   import { monitorIssue, monitorOptions } from '../preferences/renderer.js';
+  import { defaultMarks } from '../domain/views.js';
+  import { resolveMappings } from '../mappings/resolve.js';
   import { configureRenderer } from '../ui/latkit.js';
   import type { PreferencesState } from '../preferences/state.svelte.js';
   import type { Simulation } from '../simulation/simulation.svelte.js';
@@ -90,9 +92,9 @@
   const entries = $derived(workspace.entries);
   const issues = $derived(workspace.issues);
   const geographic = $derived(workspace.geographic);
-  watchNotice(() => monitorIssue(preferences.ownMappings.plot));
+  watchNotice(() => monitorIssue(preferences.plot));
   watchNotice(() => caseSession.stateError);
-  const monitor = $derived(monitorOptions(preferences.site.plot, preferences.ownMappings.plot));
+  const monitor = $derived(monitorOptions(preferences.site.plot, preferences.plot));
   const caseOpen = $derived(caseSession.opened);
   const busy = $derived(workspace.busy);
   const openActions = $derived.by(() => {
@@ -258,7 +260,7 @@
             <!-- Rendering that fails stays in its views: the tables, dialogs, and files keep working. -->
             <svelte:boundary>
               <Lazy load={() => import('../rendering/NetworkView.svelte')}>
-                {#snippet children({ default: NetworkView })}<NetworkView bind:this={networkView} bind:exportable document={current} {geographic} active={view === 'network'} {selected} {hovered} onhover={ref => workspace.hover('network', ref)} {preferences}
+                {#snippet children({ default: NetworkView })}<NetworkView bind:this={networkView} bind:exportable document={current} state={caseSession.values} {geographic} active={view === 'network'} {selected} {hovered} onhover={ref => workspace.hover('network', ref)} {preferences}
                 run={shown?.document === current ? shown : null} submitted={run?.document === current ? run : null} {dock} onscale={next => { colorScale = next; }}
                 onselect={chooseOnCanvas} onopen={openElement} onmenu={(ref, at, local) => openMenu(ref, at, 'network', local)}
                 onexport={openExport} />{/snippet}
@@ -269,7 +271,7 @@
             </svelte:boundary>
           </div>
           <div class="view-pane content-pane table-pane" hidden={!isTable(view)}>
-            <ElementTable bind:this={table} name={tableName} label={labels[tableName]} {entries} target={workspace.tableTarget}
+            <ElementTable document={current} state={caseSession.values} simulation={!!workspace.run} bind:this={table} name={tableName} label={labels[tableName]} {entries} target={workspace.tableTarget}
               columns={workspace.columns[tableName]} active={isTable(view)} selected={lookup(selected) ?? null} {preferences}
               query={workspace.query} onresults={total => { tableMatches = total; }} onselect={choose} onopen={openElement}
               onmenu={(entry, at) => openMenu(entry, at, tableName)} />
@@ -294,7 +296,7 @@
   {@const onpending = (value: boolean) => { if (value) pending.add(dialog); else pending.delete(dialog); }}
   {#if dialog.kind === 'preferences'}
     <Lazy load={() => import('./PreferencesDialog.svelte')} dialog={{ label: 'Settings', onclose: () => close('preferences') }}>
-      {#snippet children({ default: PreferencesDialog })}<PreferencesDialog {preferences} document={current} {geographic} simulation={!!shown} measure={shown?.networkMeasure} band={shown?.band}
+      {#snippet children({ default: PreferencesDialog })}<PreferencesDialog {preferences} marks={resolveMappings(defaultMarks(current.targets), { site: preferences.site.network }, target => current.fields(target)).marks}
       engine={simulation.solver.value?.engine ?? {}} {onpending} onclose={() => close('preferences')} />{/snippet}
     </Lazy>
   {:else if dialog.kind === 'case' && caseOpen}

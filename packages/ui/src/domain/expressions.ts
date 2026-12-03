@@ -47,11 +47,11 @@ const children: Readonly<Record<string, readonly string[]>> = {
 };
 const sequences = new Set(['markers', 'offset', 'position', 'size', 'blend', 'slices']);
 const literalOptions = new Set(['legend', 'route', 'meet', 'geometry', 'bends', 'poles']);
-export function mapOptionExpressions(value: unknown, property: string, visit: (expr: unknown, slot: string, nested: boolean) => unknown): unknown {
-  function walk(node: unknown, key: string, nested: boolean): unknown {
+export function mapOptionExpressions(value: unknown, property: string, visit: (expr: unknown, slot: string, nested: boolean, inherited: unknown) => unknown, inherited?: unknown): unknown {
+  function walk(node: unknown, key: string, nested: boolean, base: unknown): unknown {
     if (literalOptions.has(key)) return node;
     if (Array.isArray(node) && sequences.has(key))
-      return array(node, item => walk(item, key === 'markers' ? 'strokeMarker' : 'component', true));
+      return array(node, (item, i) => walk(item, key === 'markers' ? 'strokeMarker' : 'component', true, Array.isArray(base) ? base[i] : undefined));
     const object = record(node);
     if (object) {
       const keys = 'units' in object ? ['units'] : Object.hasOwn(children, key) && (key !== 'label' || 'text' in object) ? children[key] : undefined;
@@ -59,16 +59,16 @@ export function mapOptionExpressions(value: unknown, property: string, visit: (e
         let next: Record<string, unknown> | undefined;
         for (const child of keys) {
           if (!Object.hasOwn(object, child)) continue;
-          const result = walk(object[child], child, true);
+          const result = walk(object[child], child, true, record(base)?.[child]);
           if (result !== object[child]) (next ??= { ...object })[child] = result;
         }
         return next ?? node;
       }
     }
     if (key === 'marker' || key === 'strokeMarker') return node;
-    return visit(node, key, nested);
+    return visit(node, key, nested, base);
   }
-  return walk(value, property, false);
+  return walk(value, property, false, inherited);
 }
 
 export function optionReads(property: string, value: unknown) {

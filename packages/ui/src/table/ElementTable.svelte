@@ -1,4 +1,7 @@
 <script lang="ts">
+  import type { CaseDocument, State } from '@gridkit/library';
+  import Lazy from '../ui/Lazy.svelte';
+  import type { ColumnSource } from '../mappings/bindings.js';
   import { targetKey, type ElementTarget } from '@gridkit/library';
   import type { Entry } from '../domain/entries.js';
   import type { TableName } from '../preferences/definitions.js';
@@ -7,9 +10,9 @@
   import VirtualTable from '../ui/VirtualTable.svelte';
   import { classesOf, columnsOf, tableSource, type Columns } from './rows.js';
 
-  let { name, label, entries, target, columns: of, selected, preferences, active, query = '', onresults, onselect, onopen, onmenu }: {
+  let { document, state: selectedState, simulation, name, label, entries, target, columns: of, selected, preferences, active, query = '', onresults, onselect, onopen, onmenu }: {
     /** The table shown, whose column choices it keeps, and its name to assistive technology. */
-    name: TableName; label: string;
+    document: CaseDocument; state: State | null; simulation: boolean; name: TableName; label: string;
     entries: readonly Entry[];
     /** The class it shows, or null for every class. */
     target: ElementTarget | null;
@@ -41,7 +44,7 @@
         remaining.delete(key);
       }
     }
-    return [...ordered, ...Array.from(remaining.values(), column => ({ ...column, visible: true }))];
+    return [...ordered, ...Array.from(remaining.values(), column => ({ ...column, visible: !column.availableOnly }))];
   });
   const visible = $derived([...available.filter(column => column.key === 'class'), ...ordered.filter(column => column.visible)]);
   const source = $derived(tableSource(matching, visible));
@@ -50,6 +53,16 @@
   const sort = $derived<TableSort | null>(savedSort && (savedSort.key === 'id' || visible.some(column => column.key === savedSort.key))
     ? { column: savedSort.key === 'id' ? null : visible.findIndex(column => column.key === savedSort.key), dir: savedSort.dir } : null);
 
+  let menu = $state.raw<{ label: string; sources: ColumnSource[]; at: { x: number; y: number } } | null>(null);
+  function columnMenu(key: string, at: { x: number; y: number }) {
+    const column = visible.find(item => item.key === key);
+    const sources = (target ? [target] : document.targets).flatMap(target => {
+      const id = key === 'id' ? ({ buses: 'number', devices: 'id', signals: 'signal_id' } as const)[target.collection] : key;
+      const field = column?.field ?? document.fields(target).find(field => field.id === id);
+      return field ? [{ target, field }] : [];
+    });
+    menu = { at, sources, label: (column?.label ?? 'ID') + ' column options' };
+  }
   export function controls() { return { columns: ordered, show, move, reset: () => preferences.setTable(name, key, { columns: [], widths: {} }) }; }
   export function focus() { table?.focus(); }
   function show(column: string, visible: boolean) {
@@ -70,13 +83,19 @@
     resetKey={name + key} retainSelection={!active}
     bind:widths={() => saved.widths, widths => preferences.setTable(name, key, { widths })}
     emptyText={query.trim() ? 'No matching elements. Clear the search or choose another class.' : 'No elements in this class.'}
-    {onresults}
+    {onresults} oncolumnmenu={columnMenu}
     onopen={id => { const entry = byId.get(id); if (entry) onopen(entry); }}
     onmenu={(id, at) => { const entry = byId.get(id); if (entry) onmenu(entry, at); }}
     bind:sort={() => sort, next => preferences.setTable(name, key, {
       sort: next ? { key: next.column === null ? 'id' : visible[next.column]!.key, dir: next.dir } : null,
     })}
     bind:selected={() => selected?.id ?? null, id => onselect((id === null ? undefined : byId.get(id)) ?? null)} />
+  {#if menu && active}
+    {@const shown = menu}
+    {#key shown}<Lazy load={() => import('../mappings/ColumnMenu.svelte')}>
+      {#snippet children({ default: ColumnMenu })}<ColumnMenu {document} state={selectedState} {simulation} {preferences} {...shown} onclose={() => { if (menu === shown) menu = null; }} />{/snippet}
+    </Lazy>{/key}
+  {/if}
 </section>
 
 <style>

@@ -19,26 +19,27 @@ it('keeps preference drafts local until Apply and persists mappings once', () =>
     const preferences = createPreferences();
     const draft = createPreferences(preferences.serialize());
     draft.set('theme', 'dark');
-    draft.setMappings({ network: { ease: 2 } });
+    draft.setNetwork({ ease: 2 });
     expect(save).not.toHaveBeenCalled();
     expect(preferences.value.theme).toBe('system');
-    expect(preferences.ownMappings).toEqual({});
+    preferences.setBinding('buses', 'radius', 9);
     preferences.apply(draft.serialize());
-    expect(save).toHaveBeenCalledTimes(2);
+    expect(save).toHaveBeenCalledTimes(3);
     const restored = createPreferences();
     expect(restored.value.theme).toBe('dark');
-    expect(restored.ownMappings).toEqual(draft.ownMappings);
+    expect(restored.network).toEqual(draft.network);
+    expect(restored.networkLayers.bindings).toEqual({ buses: { radius: 9 } });
   } finally { vi.unstubAllGlobals(); }
 });
 
 it('keeps valid preferences and drops the rest', () => {
   const stored = { theme: 'dark', networkGrid: false, pickRadius: 12, wheel: 'invalid', unknown: true,
-    mappings: { network: { theme: { vertex: { radius: 8 } } } } };
+    network: { theme: { vertex: { radius: 8 } } } };
   const preferences = createPreferences(JSON.stringify(stored));
   expect(preferences.value).toMatchObject({ theme: 'dark', networkGrid: false, pickRadius: 12, wheel: 'wheel' });
   const saved = JSON.parse(preferences.serialize());
   expect(saved).not.toHaveProperty('unknown');
-  expect(saved.mappings).toEqual(stored.mappings);
+  expect(saved.network).toEqual(stored.network);
   const restored = createPreferences(preferences.serialize());
   expect(restored.value.pickRadius).toBe(12);
   restored.reset('pickRadius');
@@ -91,8 +92,7 @@ it('keeps each table\'s columns by its name, then class', () => {
   const resized = preferences.table('state', '["buses","Bus"]');
   expect(resized.columns).toBe(before.columns);
   expect(resized.sort).toBe(before.sort);
-  expect(JSON.parse(preferences.serialize()).tables).toEqual({ model: {},
-    state: { '["buses","Bus"]': { columns: [], widths: { id: 130 }, sort: { key: 'simulation.Vm', dir: 'asc' } } } });
+  expect(JSON.parse(preferences.serialize())).not.toHaveProperty('tables');
 });
 
 it('restores deployment defaults on reset and merges only matching native structures across scopes', () => {
@@ -105,11 +105,12 @@ it('restores deployment defaults on reset and merges only matching native struct
   browser.reset('pickRadius');
   expect(browser.value.pickRadius).toBe(9);
   expect(resultPolicy(site)).toEqual({ ...defaultResultPolicy, packetBytes: 64 });
-  browser.setMappings({ network: { space: { earth: { grid: 'dots' } }, camera: { zoom: 2 },
-    controls: { gestures: { slide: 'tilt' } } }, plot: { x: { label: 'Seconds' }, valueRange: null, width: 4 } });
+  browser.setNetwork({ space: { earth: { grid: 'dots' } }, camera: { zoom: 2 },
+    controls: { gestures: { slide: 'tilt' } } });
+  browser.setPlot({ x: { label: 'Seconds' }, valueRange: null, width: 4 });
   expect(resolveMappings([], browser.networkLayers, () => [])).toMatchObject({ camera: { pitch: 20, zoom: 2 }, space: { earth: { daylight: 100, grid: 'dots' } },
     controls: { gestures: { wheel: 'pan', slide: 'tilt' } } });
-  const effective = monitorOptions(site.plot, browser.ownMappings.plot);
+  const effective = monitorOptions(site.plot, browser.plot);
   expect(effective).toMatchObject({ follow: 'trail', x: { precision: 3, label: 'Seconds' }, valueRange: null, width: 4 });
   const invalid = { follow: 'orbit', width: 3 };
   expect(monitorOptions(site.plot, invalid)).toMatchObject({ follow: 'trail', width: 3 });

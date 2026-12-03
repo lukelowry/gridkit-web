@@ -11,7 +11,7 @@ export class Simulation {
   run = $state.raw<RunSession | null>(null);
   shown = $state.raw<RunSession | null>(null);
   #releasePrevious: (() => void) | undefined;
-  #carried: RunPreferences = { basis: 'value', band: null, speed: 1 };
+  #carried: RunPreferences = { basis: 'value', speed: 1 };
 
   constructor(readonly solver: Connection<Solver>, private resultPolicy: () => ResultPolicy) {}
 
@@ -50,7 +50,7 @@ export class Simulation {
       .map(view => view.done({ signal: life.signal })))).then(() => { if (!life.signal.aborted) release(); });
   }
 
-  #remember(run: RunSession) { this.#carried = { basis: run.basis, band: run.band, speed: run.playhead.speed }; }
+  #remember(run: RunSession) { this.#carried = { basis: run.basis, speed: run.playhead.speed }; }
 
   close() {
     this.#releasePrevious?.();

@@ -93,7 +93,7 @@ export class Workspace {
    */
   readonly columns: Readonly<Record<TableName, Columns>> = $derived.by(() => {
     const state = this.#state, values = this.run?.values ?? null;
-    return { model: this.#model, state: target => [...state(target), ...simulationColumns(values, target)] };
+    return { model: this.#model, state: target => [...state(target), ...simulationColumns(this.document, values, target)] };
   });
   readonly issues = $derived(caseReadiness(this.document));
   readonly geographic = $derived(isGeographic(this.document));
@@ -120,7 +120,7 @@ export class Workspace {
     if (next) this.caseSession.updateStudy(next);
     const document = this.document;
     this.simulation.start(document, this.caseSession.file, this.caseSession.state, this.caseSession.study,
-      mappedOutputs(document, this.#options.networkLayers()));
+      mappedOutputs(document, this.#options.networkLayers(), this.caseSession.values));
     return true;
   };
 

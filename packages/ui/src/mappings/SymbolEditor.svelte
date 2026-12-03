@@ -4,8 +4,8 @@
   import { latkit, renderSignal } from '../ui/latkit.js';
   import LengthInput from '../ui/LengthInput.svelte';
 
-  import ExpressionInput from './ExpressionInput.svelte';
-  import type { InputIssue } from './expression-input.js';
+  import AppearanceValue from '../preferences/AppearanceValue.svelte';
+  import type { InputIssue } from '../preferences/appearance-value.js';
 
   type SymbolOptions = Extract<Marker, { symbol: unknown }>['symbol'];
   let { spec, name, onchange, onissue }: { spec: SymbolOptions; name: string; onissue: InputIssue; onchange: (spec: SymbolOptions) => void } = $props();
@@ -53,7 +53,7 @@
     const paths = currentTarget.value.split('\n').map(path => path.trim()).filter(Boolean);
     if (paths.length) onchange({ ...spec, paths }); else currentTarget.value = spec.paths.join('\n');
   }}></textarea></label>
-<label>Path index <ExpressionInput label={name + ' path index'} value={spec.index} kind="index" placeholder="0 or field" {onissue}
+<label>Path index <AppearanceValue label={name + ' path index'} value={spec.index} kind="index" placeholder="0" {onissue}
   onchange={index => { const { index: _, ...base } = spec; onchange(index === undefined ? base : { ...base, index }); }} /></label>
 <label>Outline <input aria-label={name + ' outline'} type="checkbox" checked={spec.stroke != null}
   onchange={({ currentTarget }) => onchange({ ...spec, stroke: currentTarget.checked ? 1 : null })} /></label>

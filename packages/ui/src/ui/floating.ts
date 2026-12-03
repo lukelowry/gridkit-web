@@ -3,7 +3,7 @@ import { observeViewport, viewportBounds } from './viewport.js';
 export type FloatingOrigin = HTMLElement | { readonly x: number; readonly y: number };
 
 /** Tracks only an open overlay; resize, content and scroll changes share one scheduled layout pass. */
-export function trackFloating(popup: HTMLElement, origin: () => FloatingOrigin, align: 'start' | 'end') {
+export function trackFloating(popup: HTMLElement, origin: () => FloatingOrigin, align: 'start' | 'end' | 'side') {
   let frame = 0, stop: (() => void) | undefined;
   let lastWidth = 0, lastHeight = 0;
   const set = (key: 'maxWidth' | 'maxHeight' | 'left' | 'top', value: number) => {
@@ -22,7 +22,21 @@ export function trackFloating(popup: HTMLElement, origin: () => FloatingOrigin, 
     const { width, height: desired } = popup.getBoundingClientRect();
     const anchor = origin();
     let left: number, top: number, room = Math.max(0, viewport.height - margin * 2);
-    if (anchor instanceof HTMLElement) {
+    if (align === 'side' && anchor instanceof HTMLElement) {
+      const bounds = anchor.getBoundingClientRect(), panel = anchor.closest('[role="menu"]')!.getBoundingClientRect();
+      const right = rightEdge - panel.right, leftRoom = panel.left - leftEdge;
+      const below = bottomEdge - panel.bottom, above = panel.top - topEdge;
+      if (Math.max(right, leftRoom) < width && matchMedia('(pointer: coarse)').matches && Math.max(below, above) >= bounds.height) {
+        // A phone has room for two full-width panels vertically. Keep the parent's commands readable.
+        const down = below >= desired || below >= above;
+        room = down ? below : above;
+        left = panel.left;
+        top = down ? panel.bottom : panel.top - Math.min(room, desired);
+      } else {
+        left = right >= width || right >= leftRoom ? panel.right : panel.left - width;
+        top = bounds.top;
+      }
+    } else if (anchor instanceof HTMLElement) {
       const bounds = anchor.getBoundingClientRect();
       const below = Math.max(0, bottomEdge - bounds.bottom - gap);
       const above = Math.max(0, bounds.top - gap - topEdge);

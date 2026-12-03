@@ -2,18 +2,16 @@
   import { untrack } from 'svelte';
   import { colormaps } from 'latkit';
   import { record } from '@gridkit/library';
-  import { monitorSchema, networkSchema } from './renderer.js';
+  import { monitorSchema } from './renderer.js';
   import type { MonitorOptions } from '../simulation/plot.js';
 
   /** `own` is what this browser sets over the site's defaults; `monitor`, the options the monitor draws with. */
-  let { kind, own, monitor, onchange, oninvalid }: {
-    kind: 'network' | 'plot'; own: unknown; monitor: MonitorOptions;
+  let { own, monitor, onchange, oninvalid }: {
+    own: unknown; monitor: MonitorOptions;
     onchange: (value: unknown) => void; oninvalid: (invalid: boolean) => void;
   } = $props();
   let invalid = $state('');
-  let draft = $state<string>();
   const configuration = $derived(record(own) ?? {});
-  const json = $derived(JSON.stringify(configuration, null, 2));
   const palettes = colormaps();
   const choices = [
     { key: 'follow', label: 'Camera follow', values: ['', 'trail', 'grow', 'page', 'center'] },
@@ -28,11 +26,10 @@
     { key: 'baseline', label: 'Fill baseline' },
     { key: 'fillOpacity', label: 'Fill opacity', min: 0, max: 1 },
   ] as const;
-  function update(value: unknown, editingJson = false) {
-    const parsed = (kind === 'plot' ? monitorSchema : networkSchema).safeParse(value);
+  function update(value: unknown) {
+    const parsed = monitorSchema.safeParse(value);
     invalid = parsed.success ? '' : parsed.error.issues.map(i => i.path.join('.') + ' ' + i.message).join('. ');
     if (!parsed.success) return;
-    if (!editingJson) draft = undefined;
     onchange(Object.keys(parsed.data).length ? parsed.data : undefined);
   }
   function edit(key: string, value: unknown) { update({ ...configuration, [key]: value }); }
@@ -42,7 +39,6 @@
   $effect(() => { const blocked = !!invalid; untrack(() => oninvalid(blocked)); });
 </script>
 
-{#if kind === 'plot'}
   {#each choices as choice (choice.key)}
     <label class="property-row">{choice.label}
       <select aria-label={choice.label} value={monitor[choice.key] ?? ''} onchange={({ currentTarget }) => edit(choice.key, currentTarget.value || null)}>
@@ -70,22 +66,5 @@
       <option value="true">On</option><option value="false">Off</option>
     </select>
   </label>
-{/if}
-<details class="advanced">
-  <summary>Advanced {kind === 'plot' ? 'monitor' : 'network'} settings</summary>
-  <label>View settings JSON
-    <textarea aria-label={kind + ' settings JSON'} rows="10" spellcheck="false" value={draft ?? json}
-      onblur={() => { if (!invalid) draft = undefined; }}
-      oninput={({ currentTarget }) => {
-        draft = currentTarget.value;
-        try { const next: unknown = JSON.parse(draft || '{}'); update(next, true); }
-        catch { invalid = 'Enter a JSON object.'; }
-      }}></textarea>
-  </label>
-</details>
-{#if invalid}<p role="alert">{invalid}</p>{/if}
 
-<style>
-  .advanced { margin-block: var(--spacing-md); }
-  textarea { display: block; width: 100%; font-family: var(--font-mono); }
-</style>
+{#if invalid}<p role="alert">{invalid}</p>{/if}

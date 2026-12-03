@@ -3,7 +3,7 @@ import { elementCatalog, portsOf, record, type CaseDocument, type ElementTarget,
 import type { Preferences } from '../preferences/definitions.js';
 import { isDark, rgbOf } from '../ui/color.js';
 import { focusOf } from '../ui/latkit.js';
-import { defaultMarks, mergeTheme, recognize, type MarkDefinition } from '../domain/views.js';
+import { defaultMarks, mergeTheme, type MarkDefinition } from '../domain/views.js';
 import { resolveMappings, type NetworkLayers } from './resolve.js';
 import { untrack } from 'svelte';
 import { defaultBand, fieldOf, readings, type Measure } from '../domain/measure.js';
@@ -147,25 +147,10 @@ export const earthSpace = (space: unknown) => space === 'earth' || record(space)
 /** The native position fields for a coordinate space. */
 export const positionOf = (space: Space): [string, string] => space === 'geographic'
   ? ['$placement.geographic.longitude', '$placement.geographic.latitude'] : ['$placement.network.x', '$placement.network.y'];
-/** The placement a network position reads, or `null` for any other mapping. */
-export function placementOf(position: unknown): Space | null {
-  if (!Array.isArray(position) || position.length !== 2) return null;
-  const pair = position.map(value => recognize(value));
-  if (pair.some(value => value.kind !== 'field')) return null;
-  for (const space of ['network', 'geographic'] as const) {
-    const axes = space === 'geographic' ? ['longitude', 'latitude'] : ['x', 'y'];
-    if (pair.every((value, index) => value.kind === 'field' && value.field === `placement.${space}.${axes[index]}`)) return space;
-  }
-  return null;
-}
-
 export interface MappingSource {
   readonly simulation?: boolean;
   readonly document: CaseDocument;
   readonly geographic: boolean;
-  /** What buses show while results play, and how far a deviation's colors reach. */
-  readonly measure?: Measure | undefined;
-  readonly band?: number | null | undefined;
   fields(target: ElementTarget): readonly FieldInfo[];
 }
 
@@ -176,7 +161,7 @@ export function resolveNetwork({ source, preferences: v, theme = networkTheme(v)
   const resolved = resolveMappings(catalog, layers, source.fields, !!source.simulation);
   const space = resolved.space ?? (source.geographic ? 'earth' : 'plane');
   const drawing = drawingOf(source.document, earthSpace(space) ? 'geographic' : 'network');
-  const measure = source.measure ?? { output: 'Vm', basis: 'value' as const };
+  const measure = { output: 'Vm', basis: 'value' as const };
   theme = mergeTheme(theme, resolved.theme);
   // Comets keep the ground a view's own theme sets, unless a comet color is chosen.
   if (!v.flowColor && record(resolved.theme.flow)?.color === undefined && theme.background !== undefined)
@@ -197,24 +182,14 @@ export function resolveNetwork({ source, preferences: v, theme = networkTheme(v)
       position,
       marker: 'ellipse', ...radius ? { radius } : {},
       ...kv ? { color: level, priority: '$params.kv', ...height ? { elevation: { scale: [0, height], value: '$params.kv' } } : {} } : {},
-      // While results play, a bus shows the plot's measure in the flat view too: voltage sags red below 1 p.u. and rises blue
+      // While results play, a bus shows voltage magnitude in the flat view too: voltage sags red below 1 p.u. and rises blue
       // above, and a deviation does either way from no change.
       ...(source.simulation && mark.target.collection === 'buses' && source.fields(mark.target).some(field => field.id === `simulation.${measure.output}`) ? {
-        color: measureColor(measure, source.band),
-        elevation: measureHeight(measure, height || (earthSpace(space) ? 0.01 : 20), source.band),
+        color: measureColor(measure),
+        elevation: measureHeight(measure, height || (earthSpace(space) ? 0.01 : 20)),
       } : {}),
       label: null, ...mark.options,
     } } : { ...mark, options: { label: null, dash: false, ...width ? { width } : {}, ...mark.options } };
   });
   return { ...resolved, marks, space, theme, drawing };
-}
-
-/** What a mark draws with before its own mappings: a `null` edge color blends its ends' colors. */
-export function effectiveOptions(mark: MarkDefinition | undefined, theme: SceneTheme): Record<string, unknown> {
-  if (!mark) return {};
-  return {
-    color: mark.kind === 'vertices' ? theme.vertex?.color : theme.edge?.color,
-    ...(mark.kind === 'vertices' ? { radius: theme.vertex?.radius, elevation: 0 } : { width: theme.edge?.width }),
-    visible: true, ...mark.options,
-  };
 }

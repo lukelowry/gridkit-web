@@ -391,10 +391,8 @@ for (const fixture of [ieee39, wecc240]) {
     expect(run.plot!.camera).toMatchObject({ x: [0, 20], y: null });
     run.select(run.quantities.find(quantity => quantity.output === 'Vm')!.key);
     expect(run.basis).toBe('percent');
-    expect(run.networkMeasure).toEqual({ output: 'Vm', basis: 'percent' });
     run.select(angle.key);
     expect(run.basis).toBe('change');
-    expect(run.networkMeasure).toEqual({ output: 'Va', basis: 'change' });
     await vi.waitFor(() => expect(run.plot).toMatchObject({ quantity: angle, basis: 'change' }));
     // What the network's scene reads installs each output it names, once it records it and has its reference; every measure of it
     // reads that, and an output no longer read goes, its reference with it.

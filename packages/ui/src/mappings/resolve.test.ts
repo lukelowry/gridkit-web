@@ -2,46 +2,21 @@ import { expect, it } from 'vitest';
 import { field } from 'latkit';
 import fixture from '../../../library/test/small.case.json';
 import { CaseDocument, parseCase } from '@gridkit/library';
-import { defaultMarks, mappingDraft, recognize } from '../domain/views.js';
+import { defaultMarks } from '../domain/views.js';
 import { resolveMappings } from './resolve.js';
 import { simulationFields } from '../simulation/sampled.js';
 
-const bus = { mark: 'buses' } as const;
 const target = { collection: 'buses', class: 'Bus' } as const;
 const input = () => parseCase(JSON.stringify(fixture));
 
-it('resolves the final visual draft without changing the opened case', () => {
-  const document = new CaseDocument(input()), before = document.export();
-  const draft = mappingDraft({}, defaultMarks);
-  draft.map(bus, 'radius', 6); draft.map(bus, 'radius', 9);
-  expect(resolveMappings(defaultMarks(), { browser: draft.value.network }, target => document.fields(target)).marks.find(mark => mark.id === 'buses')?.options).toMatchObject({ radius: 9 });
-  expect(document.export()).toEqual(before);
-});
-
-it('keeps absent resets as no-ops and equal explicit values as overrides', () => {
-  const draft = mappingDraft({}, defaultMarks);
-  draft.reset(bus, 'radius');
-  expect(draft.value).toEqual({});
-  draft.map(bus, 'radius', 5);
-  const resolved = resolveMappings(defaultMarks(), { browser: draft.value.network }, () => []);
-  expect(resolved.marks.find(mark => mark.id === 'buses')?.options).toMatchObject({ radius: 5 });
-});
-
-it('keeps null, absent overrides, compound values and ordered duplicate representations distinct', () => {
-  const user = mappingDraft({}, defaultMarks);
-  user.map(bus, 'radius', field('params.kv').scale(2, 9).domain(0, 500));
-  user.map(bus, 'label', { text: field('number') });
-  const ring = { id: 'voltage-ring', target, kind: 'vertices', options: { ring: { colormap: 'viridis', value: '$params.kv' } } };
+it('overrides one property without capturing the marks of the first case', () => {
+  const inputs = defaultMarks();
+  const extra = { ...inputs[0]!, id: 'other-edge' };
+  const bindings = { buses: { radius: 9, 'label.text': '$name' } };
   const document = new CaseDocument(input());
-  for (const [options, expected] of [
-    [{ radius: 7, label: null }, { radius: 7, label: null }],
-    [{ label: { text: '$name' } }, { radius: { scale: [2, 9], value: '$params.kv' }, label: { text: '$name' } }],
-  ] as const) {
-    const browser = { marks: [...defaultMarks().map(mark => mark.id === 'buses' ? { ...mark, options } : mark), ring] };
-    const resolved = resolveMappings(defaultMarks(), { site: user.value.network, browser }, target => document.fields(target));
-    expect(resolved.marks.map(mark => mark.id)).toEqual(['branches', 'buses', 'voltage-ring']);
-    expect(resolved.marks[1]?.options).toMatchObject(expected);
-  }
+  const resolved = resolveMappings([...inputs, extra], { bindings }, target => document.fields(target));
+  expect(resolved.marks.map(mark => mark.id)).toEqual(['branches', 'buses', 'other-edge']);
+  expect(resolved.marks[1]?.options).toMatchObject({ radius: 9, label: { text: '$name' } });
 });
 
 it('reads field presence and mixed kinds without losing absent schema fields', () => {
@@ -54,12 +29,12 @@ it('reads field presence and mixed kinds without losing absent schema fields', (
   expect(mixed.fields(target).find(field => field.id === 'params.kv')?.kind).toBeNull();
 });
 
-it('reports unknown fields and keeps the inherited value', () => {
+it('leaves a browser override dormant when its field is absent and keeps the inherited value', () => {
   const document = new CaseDocument(input());
   const user = { marks: [{ id: 'buses', target, kind: 'vertices', options: { radius: 9 } }] };
   const saved = { marks: [{ id: 'buses', target, kind: 'vertices', options: { radius: '$params.missing' } }] };
-  const resolved = resolveMappings(defaultMarks(), { site: user, browser: saved }, target => document.fields(target));
-  expect(resolved.diagnostics).toEqual([{ path: 'browser.network.marks[0].options.radius', message: 'Unknown field: params.missing.', code: 'missing-field' }]);
+  const resolved = resolveMappings(defaultMarks(), { site: user, bindings: { buses: saved.marks[0]!.options } }, target => document.fields(target));
+  expect(resolved.diagnostics).toEqual([]);
   expect(resolved.marks.find(mark => mark.id === 'buses')?.options).toMatchObject({ radius: 9 });
 });
 
@@ -67,11 +42,11 @@ it('allows native referenced fields and diagnoses cross-dataset simulation refer
   const document = new CaseDocument(input());
   const mark = { id: 'branches', target: { collection: 'devices', class: 'Branch' }, kind: 'edges',
     options: { width: field('params.kv').of('ports.bus1').scale(1, 3).toJSON() } };
-  const resolved = resolveMappings(defaultMarks(), { browser: { marks: [mark] } }, target => document.fields(target));
+  const resolved = resolveMappings(defaultMarks(), { site: { marks: [mark] } }, target => document.fields(target));
   expect(resolved.diagnostics).toEqual([]);
   expect(resolved.marks[0]!.options).toMatchObject({ width: mark.options.width });
   const invalid = { ...mark, options: { width: { field: 'simulation.Vm', of: 'ports.bus1' } } };
-  expect(resolveMappings(defaultMarks(), { browser: { marks: [invalid] } }, target => document.fields(target), true).diagnostics[0]?.message)
+  expect(resolveMappings(defaultMarks(), { site: { marks: [invalid] } }, target => document.fields(target), true).diagnostics[0]?.message)
     .toContain('simulation joins');
 });
 
@@ -80,30 +55,28 @@ it('keeps a mapping of what a run records waiting until one has results, and tak
   const fields = (target: Parameters<ReturnType<typeof simulationFields>>[0]) => simulationFields(document)(target);
   const color = { colormap: 'rdbu', value: '$simulation.Vm~change', domain: [-0.1, 0.1] };
   const saved = { marks: [{ id: 'buses', target, kind: 'vertices', options: { color } }] };
-  const waiting = resolveMappings(defaultMarks(), { browser: saved }, fields);
+  const waiting = resolveMappings(defaultMarks(), { site: saved }, fields);
   expect(waiting.diagnostics).toEqual([]);
   expect(waiting.marks.find(mark => mark.id === 'buses')?.options).not.toHaveProperty('color');
-  const playing = resolveMappings(defaultMarks(), { browser: saved }, fields, true);
+  const playing = resolveMappings(defaultMarks(), { site: saved }, fields, true);
   expect(playing.diagnostics).toEqual([]);
   expect(playing.marks.find(mark => mark.id === 'buses')?.options).toMatchObject({ color });
   const unknown = { marks: [{ id: 'buses', target, kind: 'vertices', options: { radius: '$simulation.nope~change' } }] };
-  expect(resolveMappings(defaultMarks(), { browser: unknown }, fields, true).diagnostics[0]).toMatchObject({ code: 'missing-field' });
-});
-
-it('rejects structural overrides and incomplete position pairs in visual drafts', () => {
-  expect(recognize(field('params.kv').add(3).toJSON()).kind).toBe('expression');
-  const draft = mappingDraft({}, defaultMarks);
-  draft.map(bus, 'radius', 7);
-  const before = structuredClone(draft.value);
-  // @ts-expect-error An incomplete pair must fail at runtime too.
-  expect(() => draft.map(bus, 'position', [field('number')])).toThrow('pair');
-  // @ts-expect-error Structure is catalog-owned.
-  expect(() => draft.map(bus, 'vertices', ['other', 'table'])).toThrow('structural');
-  expect(draft.value).toEqual(before);
+  expect(resolveMappings(defaultMarks(), { site: unknown }, fields, true).diagnostics[0]).toMatchObject({ code: 'missing-field' });
 });
 
 it('keeps the last valid setting and identifies the layer with the invalid override', () => {
   const resolved = resolveMappings([], { site: { ease: 4 }, browser: { ease: -1 } }, () => []);
   expect(resolved.ease).toBe(4);
   expect(resolved.diagnostics).toMatchObject([{ path: 'browser.network.ease' }]);
+});
+
+it('resets label text independently of its inherited position and width', () => {
+  const document = new CaseDocument(input()), site = { marks: [{ id: 'buses', target, kind: 'vertices', options: {
+    label: { text: '$name', place: 'left', maxWidth: 100 },
+  } }] };
+  const resolve = (bindings: Record<string, Record<string, unknown>>) =>
+    resolveMappings(defaultMarks(), { site, bindings }, target => document.fields(target)).marks[0]!.options.label;
+  expect(resolve({ buses: { 'label.text': '$number' } })).toEqual({ text: '$number', place: 'left', maxWidth: 100 });
+  expect(resolve({})).toEqual({ text: '$name', place: 'left', maxWidth: 100 });
 });

@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { field, when } from 'latkit';
 import input from '../../../library/test/small.case.json';
-import { CaseDocument, parseCase } from '@gridkit/library';
+import { CaseDocument, parseCase, parseState } from '@gridkit/library';
 import { drawingOf, positionOf, resolveNetwork, voltagePalette } from '../mappings/defaults.js';
 import { createPreferences, type PreferencesState } from '../preferences/state.svelte.js';
 import type { RendererSettings } from '../preferences/renderer.js';
@@ -14,7 +14,8 @@ import { outputDataset, type RecordedOutput } from '../simulation/sampled.js';
 const fixture = () => parseCase(JSON.stringify(input));
 const target = { collection: 'buses', class: 'Bus' } as const;
 /** This browser's settings, mapping the network as `network` does, over the site's. */
-const mapped = (network: unknown, stored: object = {}, site?: RendererSettings) => createPreferences(JSON.stringify({ ...stored, mappings: { network } }), site);
+const mapped = (network: unknown, stored: object = {}, site?: RendererSettings) => site ? createPreferences(JSON.stringify({ ...stored, network }), site)
+  : createPreferences(JSON.stringify(stored), { network: JSON.parse(JSON.stringify(network)) });
 const busMark = (options: unknown) => ({ id: 'buses', target, kind: 'vertices', options });
 const scene = (document: CaseDocument, preferences: PreferencesState = createPreferences('{}')) =>
   networkScene({ document, preferences, geographic: isGeographic(document) });
@@ -125,7 +126,8 @@ it('reports unsupported Network mark targets without losing supported marks', ()
 
 it('applies browser mappings and interaction preferences to the Network', () => {
   const document = new CaseDocument(fixture()), preferences = createPreferences('{}');
-  preferences.setMappings({ network: { marks: [busMark({ marker: 'diamond', radius: field('params.kv').scale(3, 10).toJSON() })] } });
+  preferences.setStyle('buses', 'marker', 'diamond');
+  preferences.setBinding('buses', 'radius', field('params.kv').scale(3, 10).toJSON());
   preferences.set('pickRadius', 15);
   preferences.set('networkGridSpacing', 64);
   const network = scene(document, preferences);
@@ -158,13 +160,13 @@ it('hands latkit mappings it cannot read, names each by its mapping where latkit
   const steps = ['marks', index, 'radius', 'a.b', 0] as const;
   const failure = Object.assign(new Error('The drawing failed.'), { code: 'invalid' as const, steps, reason: 'Invalid field.' });
   expect(failuresOf(network, [failure])).toEqual([{ path: 'network.marks.buses.options.radius["a.b"][0]', code: 'invalid', steps, message: 'Invalid field.' }]);
-  expect(preferences.ownMappings).toEqual({ network: own });
+  expect(preferences.site.network).toEqual(own);
 });
 
 it('rejects unsafe radii in favor of inherited values and accepts a valid scale', () => {
   const document = new CaseDocument(fixture());
   expect(scene(document, mapped({ marks: [busMark({ radius: -1 })] })).diagnostics)
-    .toEqual([expect.objectContaining({ path: 'browser.network.marks[0].options.radius' })]);
+    .toEqual([expect.objectContaining({ path: 'site.network.marks[0].options.radius' })]);
   const scaled = scene(document, mapped({ marks: [busMark({ radius: { scale: [3, 10], value: '$params.kv' } })] }));
   expect(scaled.diagnostics).toEqual([]);
   expect(mark(scaled, 'buses')?.radius).toEqual({ scale: [3, 10], value: '$params.kv' });
@@ -180,10 +182,12 @@ it('inherits voltage color and height while preserving browser overrides over th
   const network = () => mark(scene(document, preferences), 'buses');
   expect(network()).toMatchObject({ color: level, elevation: { scale: [0, expect.any(Number)], value: '$params.kv' } });
   expect(scene(document, preferences).diagnostics).toEqual([]);
-  preferences.setMappings({ network: { marks: [busMark({ elevation: 0.5 })] } });
+  preferences.setBinding('buses', 'elevation', 0.5);
   expect(network()).toMatchObject({ color: level, elevation: 0.5 });
   const site = { network: { marks: [busMark({ color: '#123456', elevation: 0.25 })] } } as RendererSettings;
-  expect(mark(scene(document, mapped({ marks: [busMark({ elevation: 0.5 })] }, {}, site)), 'buses')).toMatchObject({ color: '#123456', elevation: 0.5 });
+  const customized = createPreferences('{}', site);
+  customized.setBinding('buses', 'elevation', 0.5);
+  expect(mark(scene(document, customized), 'buses')).toMatchObject({ color: '#123456', elevation: 0.5 });
 });
 
 it('draws geography under the case and applies the globe, grid, and pole choices', () => {
@@ -333,4 +337,16 @@ it('inherits native earth grid, camera and gesture fields across the site\'s set
   const invalid = scene(document, mapped({ space: { earth: null }, camera: { zoom: 'invalid' } }, {}, site));
   expect(invalid.scene.space).toHaveProperty('earth.projection', 'globe');
   expect(invalid.diagnostics.map(issue => issue.path)).toEqual(expect.arrayContaining(['browser.network.space', 'browser.network.camera']));
+});
+
+it('uses saved state for a color and inherits the site color when a state or a row is missing', () => {
+  const document = new CaseDocument(fixture());
+  const preferences = mapped({ marks: [busMark({ color: '#112233' })] });
+  preferences.setBinding('buses', 'color', { colormap: 'viridis', value: '$state.Vr' });
+  const state = parseState(JSON.stringify({ header: {}, buses: { 1: { Vr: 0.95 } } }));
+  const options = { document, preferences, geographic: false };
+  expect(mark(networkScene({ ...options, state }), 'buses')?.color).toEqual({
+    fallback: [{ colormap: 'viridis', value: { field: 'state.Vr', from: ['state', 'Bus'] } }, '#112233'],
+  });
+  expect(mark(networkScene({ ...options, state: null }), 'buses')?.color).toBe('#112233');
 });
