@@ -43,7 +43,7 @@ it('draws branches out of service dashed and muted in their own mark, under a ma
 
 it('reads an output of a mark\'s table only once the run has installed it, and its fallback until then', () => {
   const document = new CaseDocument(fixture());
-  const preferences = mapped({ marks: [busMark({ color: { colormap: 'rdbu', value: '$simulation.Vm', domain: [0.9, 1.1] } })] });
+  const preferences = mapped({ marks: [busMark({ color: { colormap: 'rdbu', value: '$sim.Vm', domain: [0.9, 1.1] } })] });
   const color = (recorded: readonly RecordedOutput[]) => JSON.stringify(mark(networkScene({ document, preferences,
     geographic: true, simulation: true, recorded }), 'buses')!.color);
   const read = JSON.stringify([outputDataset({ table: 'Bus', output: 'Vm' }), 'Bus']);

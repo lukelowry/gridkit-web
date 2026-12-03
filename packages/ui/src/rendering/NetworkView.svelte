@@ -165,12 +165,12 @@
     });
     view.on('camera', camera => { if ('pitch' in camera) pitch = camera.pitch; });
   }
-  export function controls() { return { globe, pitch, earth, ready: host.ready }; }
-  function fit() { if (fittable) host.fit(); }
+  const projection = $derived<'flat' | 'tilt' | 'globe'>(globe ? 'globe' : pitch >= 1 ? 'tilt' : 'flat');
+  // The marks drawn, as their mappings resolve: what the header lists as mapped.
+  const marks = $derived(scene.entries.flatMap(entry => entry ? [entry.mark] : []));
+  export function controls() { return { projection, earth, ready: host.ready, marks }; }
   export function project(next: 'flat' | 'tilt' | 'globe') {
-    if (!host.ready || (next === 'globe' && !earth)) return;
-    const current = globe ? 'globe' : pitch >= 1 ? 'tilt' : 'flat';
-    if (next === current) { fit(); return; }
+    if (!host.ready || (next === 'globe' && !earth) || next === projection) return;
     projectionOverride = next === 'globe';
     host.opened?.view.fly({ pitch: next === 'tilt' ? tilt : 0 });
   }

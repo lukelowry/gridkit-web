@@ -7,8 +7,8 @@ describe('encodings preserve latkit values', () => {
   it('round-trips scalar, compound and field values, with every domain latkit takes', () => {
     const cases = [
       ['color', 'color', { colormap: 'viridis', value: '$params.kv', domain: [69, 765] }],
-      ['color', 'color', { colormap: 'rdbu', value: '$simulation.Vm', domain: 'all' }],
-      ['color', 'color', { colormap: 'rdbu', value: '$simulation.Vm~change', domain: [-0.1, 0.1] }],
+      ['color', 'color', { colormap: 'rdbu', value: '$sim.Vm', domain: 'all' }],
+      ['color', 'color', { colormap: 'rdbu', value: '$sim.Vm~change', domain: [-0.1, 0.1] }],
       ['color', 'color', { colormap: { kind: 'sequential', colors: [[0, '#185e9c'], [1, '#860f27']] }, value: '$params.kv', domain: [60, 800] }],
       ['color', 'color', '#123456'],
       ['radius', 'number', { scale: [3, 12], value: '$params.kv' }],
@@ -30,7 +30,7 @@ describe('encodings preserve latkit values', () => {
       [{ field: 'params.kv', from: ['other', 'Bus'] }, 'number'],
       [{ scale: [3, 12], value: '$params.kv', clamp: false }, 'number'],
       [{ text: '$name', font: 'Custom Font' }, 'label'],
-      [{ colormap: 'rdbu', value: { abs: { sub: ['$simulation.Vm', 1] } } }, 'color'],
+      [{ colormap: 'rdbu', value: { abs: { sub: ['$sim.Vm', 1] } } }, 'color'],
       [{ fallback: ['$params.kv', 0] }, 'number'],
       ['$params.kv', 'color'],
       ['#123456', 'number'],
@@ -42,10 +42,10 @@ describe('encodings preserve latkit values', () => {
     }
   });
   it('reads a speed either way: a field reaching ±its range moves at ±its speed, and anything one-sided is a formula', () => {
-    const flow = { scale: [-60, 60], value: '$simulation.p1', domain: [-2, 2] };
-    expect(encodingOf(flow, 'speed')).toEqual({ kind: 'scale', field: 'simulation.p1', scale: [-60, 60], domain: [-2, 2] });
+    const flow = { scale: [-60, 60], value: '$sim.p1', domain: [-2, 2] };
+    expect(encodingOf(flow, 'speed')).toEqual({ kind: 'scale', field: 'sim.p1', scale: [-60, 60], domain: [-2, 2] });
     expect(optionValue('flow', nodeOf(encodingOf(flow, 'speed')))).toEqual(flow);
-    for (const value of [12, -12, '$simulation.p1']) expect(optionValue('flow', nodeOf(encodingOf(value, 'speed')))).toEqual(value);
+    for (const value of [12, -12, '$sim.p1']) expect(optionValue('flow', nodeOf(encodingOf(value, 'speed')))).toEqual(value);
     // A domain fitted to what is shown, or a range that does not pass through 0, would move comets where nothing flows.
     for (const value of [{ ...flow, domain: undefined }, { ...flow, domain: 'all' }, { ...flow, domain: [0, 2] }, { ...flow, scale: [0, 60] }])
       expect(encodingOf(value, 'speed').kind).toBe('formula');

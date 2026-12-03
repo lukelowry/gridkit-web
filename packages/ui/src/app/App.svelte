@@ -16,7 +16,8 @@
   import Notice from '../ui/Notice.svelte';
   import { errorMessage, reload, replaced } from '../ui/errors.js';
   import type NetworkView from '../rendering/NetworkView.svelte';
-  import ProjectionControls from '../rendering/ProjectionControls.svelte';
+  import ProjectionPicker from '../rendering/ProjectionPicker.svelte';
+  import MappingList from '../mappings/MappingList.svelte';
   import Icon from '../ui/Icon.svelte';
   import Menu from '../ui/Menu.svelte';
   import type { MenuItem } from '../ui/menu.js';
@@ -205,8 +206,14 @@
         values={caseSession.values} error={caseSession.stateError} disabled={busy} onstate={next => caseSession.useState(next)}
         onstatefiles={files => { void offerStates(files); }} />
     </div>
-    <div class="header-projection" role="group" aria-label="Network controls" hidden={view !== 'network'}>
-      {#if networkView}<ProjectionControls {...networkView.controls()} onproject={networkView.project} />{/if}
+    <div class="header-network" hidden={view !== 'network'}>
+      {#if networkView}
+        {@const network = networkView.controls()}
+        <div class="c-toolbar__group" role="group" aria-label="Network controls">
+          <MappingList marks={network.marks} />
+          <ProjectionPicker projection={network.projection} earth={network.earth} ready={network.ready} onproject={networkView.project} />
+        </div>
+      {/if}
     </div>
     {#if isTable(view)}
       <div class="header-table">

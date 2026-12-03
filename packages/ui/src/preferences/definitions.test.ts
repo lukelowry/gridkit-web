@@ -85,8 +85,8 @@ it('keeps each table\'s columns by its name, then class', () => {
     columns: [{ key: 'name', width: 320, visible: true }], sort: { key: 'id', dir: 'desc' },
   } } } }));
   expect(preferences.table('model', '["buses","Bus"]').sort).toBeNull();
-  preferences.setTable('state', '["buses","Bus"]', { sort: { key: 'simulation.Vm', dir: 'asc' } });
-  expect(preferences.table('state', '["buses","Bus"]').sort).toEqual({ key: 'simulation.Vm', dir: 'asc' });
+  preferences.setTable('state', '["buses","Bus"]', { sort: { key: 'sim.Vm', dir: 'asc' } });
+  expect(preferences.table('state', '["buses","Bus"]').sort).toEqual({ key: 'sim.Vm', dir: 'asc' });
   const before = preferences.table('state', '["buses","Bus"]');
   preferences.setTable('state', '["buses","Bus"]', { widths: { id: 130 } });
   const resized = preferences.table('state', '["buses","Bus"]');

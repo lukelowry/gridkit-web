@@ -28,6 +28,6 @@ it('collects only expression operands in match, palettes, symbols and color expr
   expect(fieldsIn({ symbol: { paths: ['$literal'], index: { match: '$class', cases: [['$literal', '$index']], otherwise: 0 } } }, 'marker')).toEqual(['class', 'index']);
   expect(fieldsIn({ colormap: { kind: 'categorical', values: ['$ignored'] }, value: '$kv' }, 'color')).toEqual(['kv']);
   expect(fieldsIn({ brightness: [{ colormap: 'viridis', value: '$power' }, '$gain'] }, 'color')).toEqual(['power', 'gain']);
-  expect(fieldsIn({ opacity: '$simulation.Vm', color: '$literal', radius: 4 }, 'glow')).toEqual(['simulation.Vm']);
+  expect(fieldsIn({ opacity: '$sim.Vm', color: '$literal', radius: 4 }, 'glow')).toEqual(['sim.Vm']);
   expect(fieldsIn({ text: '$name', unit: '$USD', offset: [0, '$dx'] }, 'label')).toEqual(['name', 'dx']);
 });

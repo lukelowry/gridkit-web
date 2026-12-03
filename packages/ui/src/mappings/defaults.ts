@@ -35,11 +35,11 @@ function measureDomain(measure: Measure, band?: number | null, recorded = readin
 /** A bus's color for `measure`: a deviation always on a diverging map, no change at its middle. */
 export function measureColor(measure: Measure, band?: number | null): ColormapNode {
   return { colormap: measure.basis === 'value' ? readings[measure.output]?.map ?? 'viridis' : 'rdbu',
-    value: `$simulation.${fieldOf(measure)}`, domain: measureDomain(measure, band) };
+    value: `$sim.${fieldOf(measure)}`, domain: measureDomain(measure, band) };
 }
 /** How high a bus stands for `measure`, up to `height`. */
 export function measureHeight(measure: Measure, height: number, band?: number | null): ScaleNode {
-  return { scale: [0, height], value: `$simulation.${fieldOf(measure)}`, domain: measureDomain(measure, band, readings[measure.output]?.height) };
+  return { scale: [0, height], value: `$sim.${fieldOf(measure)}`, domain: measureDomain(measure, band, readings[measure.output]?.height) };
 }
 
 /**
@@ -184,7 +184,7 @@ export function resolveNetwork({ source, preferences: v, theme = networkTheme(v)
       ...kv ? { color: level, priority: '$params.kv', ...height ? { elevation: { scale: [0, height], value: '$params.kv' } } : {} } : {},
       // While results play, a bus shows voltage magnitude in the flat view too: voltage sags red below 1 p.u. and rises blue
       // above, and a deviation does either way from no change.
-      ...(source.simulation && mark.target.collection === 'buses' && source.fields(mark.target).some(field => field.id === `simulation.${measure.output}`) ? {
+      ...(source.simulation && mark.target.collection === 'buses' && source.fields(mark.target).some(field => field.id === `sim.${measure.output}`) ? {
         color: measureColor(measure),
         elevation: measureHeight(measure, height || (earthSpace(space) ? 0.01 : 20)),
       } : {}),

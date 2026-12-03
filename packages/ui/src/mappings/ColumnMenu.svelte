@@ -8,9 +8,7 @@
   import type { PreferencesState } from '../preferences/state.svelte.js';
   import { networkPlan } from '../rendering/scene.js';
   import { encodingOf } from './encoding.js';
-  import { optionReads } from '../domain/expressions.js';
-  import { measureOf } from '../domain/measure.js';
-  import { mapColumn, destinationsFor, type ColumnSource, type Destination } from './mappings.js';
+  import { mapColumn, destinationsFor, optionAt, readsAt, type ColumnSource, type Destination } from './mappings.js';
   import { categoryExamples } from './numeric.js';
   import { isGeographic } from '../rendering/data.js';
   import { themeColors } from '../ui/color.js';
@@ -34,15 +32,15 @@
       const overrides = preferences.networkLayers.mappings[d.mark];
       const mark = plan.marks.find(mark => mark.id === d.mark)!;
       const own = overrides && Object.hasOwn(overrides, d.path);
-      const value = own ? overrides[d.path] : d.path.split('.').reduce<unknown>((v, k) => (Array.isArray(v) ? v[Number(k)] : record(v)?.[k]), mark.options);
-      const ids = [...optionReads(d.path.includes('.') ? '' : d.path, value).fields].map(id => measureOf(id).output);
+      const value = own ? overrides[d.path] : optionAt(mark, d.path);
+      const ids = readsAt(d.path, value).map(read => read.output);
       const current = ids.includes(source.field.id);
       const title = d.label.charAt(0).toLowerCase() + d.label.slice(1);
       (d.advanced ? advanced : common).push({ label: d.label, ...(ids.length > 0 && { detail: ids.join(', ') }), disabled: current && !!own,
         run: () => preferences.setMapping(d.mark, d.path, mapColumn(source.field, d, () => sample(source))) });
       const encoding = d.control === 'direct' ? null : encodingOf(value, d.control);
       const editable = encoding && (encoding.kind !== 'formula' || record(value)?.match === '$' + source.field.id);
-      if (current && editable && d.control !== 'direct' && (d.control !== 'label' || source.field.id.startsWith('simulation.'))) {
+      if (current && editable && d.control !== 'direct' && (d.control !== 'label' || source.field.id.startsWith('sim.'))) {
         edits.push({ label: 'Edit ' + title + '…', popup: 'dialog', run: () => { editing = { source, destination: d, value }; } });
       }
       if (own) resets.push({ label: 'Restore default ' + title, run: () => preferences.setMapping(d.mark, d.path, undefined) });

@@ -40,8 +40,8 @@ export const stateColumns = (document: CaseDocument, state: State | null): Colum
 /** Recordable outputs are available in Columns before a run; recorded outputs appear by default. */
 export function simulationColumns(document: CaseDocument, values: RunValues | null, target: ElementTarget): readonly ElementColumn[] {
   const recorded = values && targetKey(values.target) === targetKey(target) ? values : null;
-  const fields = simulationFields(document)(target).filter(field => field.id.startsWith('simulation.'));
-  const byName = new Map(fields.map(field => [field.id.slice('simulation.'.length), field]));
+  const fields = simulationFields(document)(target).filter(field => field.id.startsWith('sim.'));
+  const byName = new Map(fields.map(field => [field.id.slice('sim.'.length), field]));
   const outputs = new Set([...(recorded?.outputs ?? []), ...byName.keys()]);
   return [...outputs].flatMap((output, index) => {
     const field = byName.get(output);

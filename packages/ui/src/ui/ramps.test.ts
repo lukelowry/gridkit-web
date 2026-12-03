@@ -15,7 +15,7 @@ it('leads with diverging palettes for a deviation, and offers no categories', ()
 
 it('reads a mark\'s colormap as a scale, and names its values at their places', () => {
   const color = measureColor({ output: 'Vm', basis: 'change' });
-  expect(colorScaleOf(color)).toEqual({ field: 'simulation.Vm~change', map: 'rdbu', domain: [-0.1, 0.1] });
+  expect(colorScaleOf(color)).toEqual({ field: 'sim.Vm~change', map: 'rdbu', domain: [-0.1, 0.1] });
   expect(colorScaleOf({ colormap: 'viridis', value: '$params.kv', domain: 'all' })).toMatchObject({ domain: null });
   expect(colorScaleOf('#123456')).toBeNull();
   expect(scaleTicks('rdbu', [-0.1, 0.1], true).map(tick => tick.text)).toEqual(['-0.1', '0', '+0.1']);
@@ -25,14 +25,14 @@ it('reads a mark\'s colormap as a scale, and names its values at their places', 
 });
 
 it('colors and raises a bus by its measure: as recorded on its own map, a deviation around no change', () => {
-  expect(measureColor({ output: 'Vm', basis: 'value' })).toEqual({ colormap: 'rdbu', value: '$simulation.Vm', domain: [0.8, 1.2] });
-  expect(measureColor({ output: 'Va', basis: 'value' })).toEqual({ colormap: 'twilight', value: '$simulation.Va', domain: [-Math.PI, Math.PI] });
-  expect(measureColor({ output: 'Vm', basis: 'percent' })).toEqual({ colormap: 'rdbu', value: '$simulation.Vm~percent', domain: [-10, 10] });
+  expect(measureColor({ output: 'Vm', basis: 'value' })).toEqual({ colormap: 'rdbu', value: '$sim.Vm', domain: [0.8, 1.2] });
+  expect(measureColor({ output: 'Va', basis: 'value' })).toEqual({ colormap: 'twilight', value: '$sim.Va', domain: [-Math.PI, Math.PI] });
+  expect(measureColor({ output: 'Vm', basis: 'percent' })).toEqual({ colormap: 'rdbu', value: '$sim.Vm~percent', domain: [-10, 10] });
   // A band asked for reaches as far either way.
   expect(measureColor({ output: 'Vm', basis: 'change' }, 0.02).domain).toEqual([-0.02, 0.02]);
   expect(measureColor({ output: 'x', basis: 'value' }).domain).toBe('all');
-  expect(measureHeight({ output: 'Vm', basis: 'value' }, 20)).toEqual({ scale: [0, 20], value: '$simulation.Vm', domain: [0, 1.3] });
-  expect(measureHeight({ output: 'Vm', basis: 'change' }, 20, 0.02)).toEqual({ scale: [0, 20], value: '$simulation.Vm~change', domain: [-0.02, 0.02] });
+  expect(measureHeight({ output: 'Vm', basis: 'value' }, 20)).toEqual({ scale: [0, 20], value: '$sim.Vm', domain: [0, 1.3] });
+  expect(measureHeight({ output: 'Vm', basis: 'change' }, 20, 0.02)).toEqual({ scale: [0, 20], value: '$sim.Vm~change', domain: [-0.02, 0.02] });
 });
 
 

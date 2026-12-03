@@ -258,10 +258,25 @@ test('renderer selection and view switching', async ({ page }) => {
     return (last - first) / height;
   });
   expect(span).toBeGreaterThan(0.4);
-  await expect(page.getByRole('button', { name: 'Flat', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await page.getByRole('button', { name: 'Globe', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Globe', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await page.getByRole('button', { name: 'Flat', exact: true }).click();
+  const projection = page.getByRole('button', { name: 'Projection', exact: true });
+  const projections = page.getByRole('dialog', { name: 'Projection', exact: true });
+  await expect(projection).toHaveAccessibleDescription('Flat');
+  await projection.click();
+  await expect(projections.getByRole('button', { pressed: true })).toHaveText('Flat');
+  await expect(projections.getByRole('button', { pressed: true })).toBeFocused();
+  await projections.getByRole('button', { name: 'Globe', exact: true }).click();
+  await expect(projections).toBeHidden();
+  await expect(projection).toHaveAccessibleDescription('Globe');
+  await projection.click();
+  await projections.getByRole('button', { name: 'Flat', exact: true }).click();
+  await expect(projection).toHaveAccessibleDescription('Flat');
+  // Every property a column maps to on each mark drawn, what is mapped beside what it reads.
+  await page.getByRole('button', { name: 'Mappings', exact: true }).click();
+  const mappings = page.getByRole('dialog', { name: 'Mappings', exact: true });
+  await expect(mappings.getByRole('group', { name: 'Bus', exact: true }).getByRole('term')).toHaveText(['Color', 'Radius', 'Bearing', 'Elevation', 'Label', 'Visibility']);
+  await expect(mappings.getByRole('group', { name: 'Bus', exact: true }).getByRole('definition').first()).toHaveText('params.kv');
+  await page.keyboard.press('Escape');
+  await expect(mappings).toBeHidden();
   await navigate(page, 'Model');
   await page.getByRole('searchbox', { name: 'Search elements' }).fill('North');
   await page.getByRole('gridcell', { name: 'North', exact: true }).dblclick();
@@ -271,18 +286,19 @@ test('renderer selection and view switching', async ({ page }) => {
   await navigate(page, 'Model');
   await expect(page.getByRole('row', { selected: true })).toContainText('North');
   await navigate(page, 'Network');
-  await page.getByRole('button', { name: 'Flat', exact: true }).click();
   await openCase(page, { ...fixture, buses: fixture.buses.map(bus => ({
     ...bus, extension: { ...bus.extension, latitude: 200 },
   })) });
   await navigate(page, 'Network');
   await expect(page.getByLabel('Network view')).toHaveAttribute('data-ready', 'true');
-  const globe = page.getByRole('button', { name: 'Globe', exact: true });
+  await projection.click();
+  const globe = projections.getByRole('button', { name: 'Globe', exact: true });
   await expect(globe).toHaveAttribute('aria-disabled', 'true');
   await expect(globe).toHaveAttribute('title', 'Globe needs geographic bus coordinates');
   // Playwright treats an aria-disabled button as disabled; a person can still press it, and nothing happens.
   await globe.click({ force: true });
   await expect(globe).toHaveAttribute('aria-pressed', 'false');
+  await expect(projections).toBeVisible();
   expect(failures).toEqual([]);
 });
 

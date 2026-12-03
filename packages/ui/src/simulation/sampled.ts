@@ -17,8 +17,8 @@ export interface RecordedOutput { readonly table: string; readonly output: strin
 export const outputDataset = ({ table, output }: RecordedOutput) => `simulation:${table}:${output}`;
 /** The dataset that holds each recorded output's value at the reference, beside it by name (`Vm~from`), on its table's rows. */
 export const referenceDataset = 'simulation:reference';
-/** The sampled field `id` names, without its `simulation.`, or `null` for any other field. */
-export const sampledName = (id: string) => id.startsWith('simulation.') ? id.slice('simulation.'.length) : null;
+/** The sampled field `id` names, without its `sim.`, or `null` for any other field. */
+export const sampledName = (id: string) => id.startsWith('sim.') ? id.slice('sim.'.length) : null;
 
 type FieldLookup = (target: ElementTarget) => readonly FieldInfo[];
 const fieldLookups = new WeakMap<CaseDocument, FieldLookup>();
@@ -55,10 +55,10 @@ export function simulationFields(document: CaseDocument): FieldLookup {
       }
     });
     const outputs = recorded.get(key) ?? new Map<string, { unit?: string | undefined; present: number }>();
-    fields = [...own, ...[...outputs].map(([output, { unit, present }]) => ({ id: `simulation.${output}`, label: outputLabel(output), kind: 'number' as const,
+    fields = [...own, ...[...outputs].map(([output, { unit, present }]) => ({ id: `sim.${output}`, label: outputLabel(output), kind: 'number' as const,
       ...unit && { unit }, presence: { present, total } }))];
     const angle = target.collection === 'buses' && outputs.get(angleOutput);
-    if (angle) fields = [...fields, ...frequencySignals.map(signal => ({ id: 'simulation.' + signal.output, label: signal.label,
+    if (angle) fields = [...fields, ...frequencySignals.map(signal => ({ id: 'sim.' + signal.output, label: signal.label,
       kind: 'number' as const, unit: signal.unit, presence: { present: angle.present, total } }))];
     known.set(key, fields);
     return fields;

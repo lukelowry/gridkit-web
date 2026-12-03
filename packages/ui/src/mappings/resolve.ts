@@ -103,7 +103,7 @@ export function resolveMappings(defaults: readonly MarkDefinition[], layers: Net
       if (path.startsWith('marker.symbol.') && !record(options.marker)?.symbol) continue;
       if (path.startsWith('glow.') && !record(options.glow)) continue;
       const own = optionReads(path === property ? property : '', node);
-      if ((!simulation && [...own.fields].some(id => id.startsWith('simulation.'))) ||
+      if ((!simulation && [...own.fields].some(id => id.startsWith('sim.'))) ||
         [...own.fields].some(id => !available.has(measureOf(id).output))) continue;
       const issue = optionIssue(property) ?? own.issue ?? numericIssue(node, numericConstraint(property));
       if (issue) diagnostics.push({ path: layer + '.' + mark.id + '.' + path, message: issue, code: 'invalid' });

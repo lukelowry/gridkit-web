@@ -1,9 +1,14 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
-  let { label, detail, selected, disabled = false, title, ariaLabel, onselect }: {
-    label: string; detail?: string | undefined; selected: boolean; disabled?: boolean; title?: string; ariaLabel?: string; onselect: () => void;
+  import type { IconName } from './icons.js';
+  // A choice drawn by its own icon shows it always; any other shows a check once chosen. One that cannot be chosen stays
+  // focusable, so its title can say why.
+  let { label, detail, icon, selected, disabled = false, title, ariaLabel, onselect }: {
+    label: string; detail?: string | undefined; icon?: IconName; selected: boolean; disabled?: boolean; title?: string | undefined; ariaLabel?: string;
+    onselect: () => void;
   } = $props();
 </script>
-<button type="button" class="c-action" data-picker-choice aria-label={ariaLabel} aria-pressed={selected} {disabled} {title} onclick={onselect}>
-  <Icon name="check" /><span class="c-action__label">{label}</span>{#if detail}<small class="c-action__detail">{detail}</small>{/if}
+<button type="button" class="c-action" data-picker-choice data-icon={icon ? '' : undefined} aria-label={ariaLabel} aria-pressed={selected}
+  aria-disabled={disabled || undefined} {title} onclick={() => { if (!disabled) onselect(); }}>
+  <Icon name={icon ?? 'check'} /><span class="c-action__label">{label}</span>{#if detail}<small class="c-action__detail">{detail}</small>{/if}
 </button>

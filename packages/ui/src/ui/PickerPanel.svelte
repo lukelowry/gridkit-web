@@ -14,7 +14,7 @@
   }
   function navigate(event: KeyboardEvent) {
     if (!(event.target instanceof Element) || !event.target.closest('[data-picker-choice]')) return;
-    const choices = [...results.querySelectorAll<HTMLButtonElement>('[data-picker-choice]:not(:disabled)')].filter(node => node.checkVisibility());
+    const choices = [...results.querySelectorAll<HTMLButtonElement>('[data-picker-choice]')].filter(node => node.checkVisibility());
     const index = choices.indexOf(document.activeElement as HTMLButtonElement);
     const next = ({ ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: choices.length - 1 } as Record<string, number>)[event.key];
     if (next !== undefined && choices.length) { event.preventDefault(); choices[(next + choices.length) % choices.length]?.focus(); }

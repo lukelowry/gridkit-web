@@ -184,7 +184,9 @@ select > button { display: none; }
   background: transparent; color: inherit; text-align: left; text-decoration: none; white-space: normal; overflow-wrap: anywhere; font: var(--type-control);
 }
 .c-action > svg { flex: none; width: var(--option-icon-size); height: var(--option-icon-size); color: var(--color-text-2); }
-.c-action[data-picker-choice][aria-pressed="false"] > svg { visibility: hidden; }
+.c-action[data-picker-choice]:not([data-icon])[aria-pressed="false"] > svg { visibility: hidden; }
+/* A choice drawn by its own icon fills once chosen, as a pressed icon button does. */
+.c-action[data-picker-choice][data-icon][aria-pressed="true"] { background: var(--color-selected); border-color: var(--color-selection-border); }
 .c-action__label { flex: 1; min-width: 0; }
 .c-action__detail { min-width: 0; margin-inline-start: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-text-3); font: var(--type-caption); font-variant-numeric: tabular-nums; }
 .c-action:not(:disabled, [aria-disabled="true"], :has(input:disabled)):is(:hover, :focus-within),
@@ -202,7 +204,7 @@ label.c-action > input { margin: 0; }
 }
 @media (forced-colors: active) {
   .c-action:focus { outline: var(--focus-width) solid Highlight; outline-offset: calc(-1 * var(--focus-width)); }
-  .c-action[data-current] { border-color: Highlight; }
+  .c-action[data-current], .c-action[data-icon][aria-pressed="true"] { border-color: Highlight; }
 }
 .c-options, .c-choice-group { display: grid; align-content: start; gap: var(--spacing-2xs); min-width: 0; }
 .c-options { margin: 0; padding: var(--spacing-xs); }

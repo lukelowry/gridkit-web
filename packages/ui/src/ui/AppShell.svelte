@@ -60,7 +60,7 @@
   :global(:root[data-theme="dark"]) .app-header :global(.case-button img) { filter: brightness(0) invert(0.92); }
   .app-header :global(.header-table) { display: flex; align-items: center; justify-content: flex-end; gap: var(--spacing-md); min-width: 0; }
   .app-header :global(.header-search) { min-inline-size: 0; width: min(24rem, 45vw); }
-  .app-header :global(.header-projection) { display: flex; justify-content: flex-end; align-items: center; }
+  .app-header :global(.header-network) { display: flex; justify-content: flex-end; align-items: center; }
   .rail :global(.mobile-action-label) { display: none; }
   .rail {
     display: flex; flex-direction: column; gap: var(--spacing-xs); min-block-size: 0; overflow: auto;
