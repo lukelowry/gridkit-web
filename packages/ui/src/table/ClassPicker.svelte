@@ -41,6 +41,5 @@
 </Popover>
 
 <style>
-  /* In the header it reads as a select without a frame, as the results' quantity does. */
-  .class-trigger { max-width: 12rem; border-color: transparent; background-color: transparent; color: var(--color-text-2); font: var(--type-label); }
+  .class-trigger { max-width: 12rem; }
 </style>

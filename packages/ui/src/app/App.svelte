@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, untrack } from 'svelte';
+  import { onDestroy, tick, untrack } from 'svelte';
   import { openMenu as menuAt, shortcutKey } from './commands.js';
   import { isTable, views, viewLabels as labels, Workspace, type ElementViewName } from './workspace.svelte.js';
   import type { TableName } from '../preferences/definitions.js';
@@ -8,7 +8,7 @@
   import CaseDetails from './CaseDetails.svelte';
   import TableActions from '../table/TableActions.svelte';
   import ElementTable from '../table/ElementTable.svelte';
-  import StartsFrom from '../table/StartsFrom.svelte';
+  import StatePicker from '../table/StatePicker.svelte';
   import Search from './Search.svelte';
   import ElementDialog from '../elements/ElementDialog.svelte';
   import Notice from '../ui/Notice.svelte';
@@ -45,6 +45,7 @@
   let welcome = $state<Welcome>();
   let table = $state<ElementTable>();
   let solver = $state<SolverView>();
+  let statePicker = $state<StatePicker>();
   let tableMatches = $state(0);
   let networkView = $state<NetworkView>();
   /** Whether the view shown has drawn something the rail's Export can export. */
@@ -90,6 +91,7 @@
   const issues = $derived(workspace.issues);
   const geographic = $derived(workspace.geographic);
   watchNotice(() => monitorIssue(caseSession.mappings.plot) || monitorIssue(preferences.ownMappings.plot));
+  watchNotice(() => caseSession.stateError);
   const monitor = $derived(monitorOptions(preferences.site.plot, preferences.ownMappings.plot, caseSession.mappings.plot));
   const caseOpen = $derived(caseSession.opened);
   const busy = $derived(workspace.busy);
@@ -192,6 +194,11 @@
     </div>
     {#if isTable(view)}
       <div class="header-table">
+        {#if view === 'state'}
+          <StatePicker bind:this={statePicker} document={current} caseFile={caseSession.file} states={caseSession.states} from={caseSession.state}
+            values={caseSession.values} error={caseSession.stateError} onstate={next => caseSession.useState(next)}
+            onstatefiles={files => { void offerStates(files); }} />
+        {/if}
         {#if table}<TableActions {table} {entries} bind:selectedClass={workspace.tableClass} />{/if}
         <div class="header-search">
           {#key current}<Search bind:query={workspace.query} matchCount={tableMatches} onnavigate={() => table?.focus()} />{/key}
@@ -213,8 +220,32 @@
     <button class="preferences-trigger" aria-label="Settings" title="Settings" aria-haspopup="dialog"
       aria-expanded={showing('preferences')} onclick={() => openPreferences()}><Icon name="settings" /><span class="mobile-action-label">Settings</span></button>
 {/snippet}
+<!-- The results lie over the views' foot, or at their side from the top, beside the header: a canvas keeps its size and nothing on
+     it moves, and the table makes room. -->
+{#snippet appDock()}
+  {#if run}
+    <div id={resultsId} class={['app-dock', side]} bind:offsetWidth={dockWidth} bind:offsetHeight={dockHeight}
+      style:width={side === 'right' ? `${resultsSize}px` : undefined}
+      style:height={side === 'bottom' && !resultsCollapsed ? `${resultsSize}px` : undefined}>
+      {#if side === 'right' || !resultsCollapsed}
+        <ResizeHandle edge={side === 'right' ? 'left' : 'top'} value={resultsSize}
+          min={side === 'right' ? 320 : minDockHeight} max={side === 'right' ? maxDockWidth : maxDockHeight}
+          controls={resultsId} label={side === 'right' ? 'Resize results width' : 'Resize results height'}
+          onpreview={size => { dockPreview = size; }}
+          oncommit={size => { if (side === 'right') resultsWidth = size; else resultsHeight = size; }}
+          onreset={() => { if (side === 'right') resultsWidth = null; else resultsHeight = null; }} />
+      {/if}
+      <Lazy load={() => import('../simulation/ResultsDock.svelte')}>
+        {#snippet children({ default: ResultsDock })}<ResultsDock onsettings={() => openPreferences('monitor')} {run} {preferences} {monitor} {side} {selected} {hovered} onselect={chooseOnCanvas} onhover={ref => workspace.hover('plot', ref)} bind:collapsed={resultsCollapsed} scale={colorScale}
+        onclose={() => { simulation.close(); void workspace.focusView(); }}
+        ondock={areaWidth >= sideDockMin ? next => preferences.set('resultsDock', next) : undefined} />{/snippet}
+      </Lazy>
+    </div>
+  {/if}
+{/snippet}
 <p class="sr-only" role="status">{busy ? 'Opening case…' : notice}</p>
-<AppShell header={caseOpen ? appHeader : undefined} navigation={caseOpen ? appNavigation : undefined} {busy}>
+<AppShell header={caseOpen ? appHeader : undefined} navigation={caseOpen ? appNavigation : undefined}
+  dock={caseOpen && run ? appDock : undefined} {busy}>
     <div class="view-area" bind:clientWidth={areaWidth} bind:clientHeight={areaHeight} style:--dock-height="{dock.bottom}px" style:--dock-width="{dock.right}px">
       {#if !caseOpen}
         <Welcome bind:this={welcome} actions={openActions} />
@@ -235,10 +266,6 @@
             </svelte:boundary>
           </div>
           <div class="view-pane content-pane table-pane" hidden={!isTable(view)}>
-            {#if view === 'state'}
-              <StartsFrom document={current} states={caseSession.states} from={caseSession.state} values={caseSession.values}
-                error={caseSession.stateError} onstate={next => caseSession.useState(next)} onstatefiles={files => { void offerStates(files); }} />
-            {/if}
             <ElementTable bind:this={table} name={tableName} label={labels[tableName]} {entries} target={workspace.tableTarget}
               columns={workspace.columns[tableName]} active={isTable(view)} selected={lookup(selected) ?? null} {preferences}
               query={workspace.query} onresults={total => { tableMatches = total; }} onselect={choose} onopen={openElement}
@@ -247,7 +274,7 @@
           <div class="view-pane content-pane" hidden={view !== 'solver'}>
             {#if workspace.solverVisited}
             <SolverView bind:this={solver} document={current} bind:study={() => caseSession.study, next => caseSession.updateStudy(next)}
-              caseFile={caseSession.file} from={caseSession.state} onshowstate={() => { changeView('state'); void workspace.focusView(); }}
+              caseFile={caseSession.file} from={caseSession.state} onshowstate={async () => { changeView('state'); await tick(); statePicker?.open(); }}
               canRun={workspace.canRun} busy={simulation.busy}
               unavailableReason={simulation.solver.error || (simulation.solver.status === 'connecting' ? 'Connecting to solver…' : '')}
               connectionError={simulation.solver.error}
@@ -256,26 +283,6 @@
             {/if}
           </div>
         {/key}
-      {/if}
-      <!-- The results lie over the views' foot or side, so a canvas keeps its size and nothing on it moves; the table makes room. -->
-      {#if caseOpen && run}
-        <div id={resultsId} class={['results-layer', side]} bind:offsetWidth={dockWidth} bind:offsetHeight={dockHeight}
-          style:width={side === 'right' ? `${resultsSize}px` : undefined}
-          style:height={side === 'bottom' && !resultsCollapsed ? `${resultsSize}px` : undefined}>
-          {#if side === 'right' || !resultsCollapsed}
-            <ResizeHandle edge={side === 'right' ? 'left' : 'top'} value={resultsSize}
-              min={side === 'right' ? 320 : minDockHeight} max={side === 'right' ? maxDockWidth : maxDockHeight}
-              controls={resultsId} label={side === 'right' ? 'Resize results width' : 'Resize results height'}
-              onpreview={size => { dockPreview = size; }}
-              oncommit={size => { if (side === 'right') resultsWidth = size; else resultsHeight = size; }}
-              onreset={() => { if (side === 'right') resultsWidth = null; else resultsHeight = null; }} />
-          {/if}
-          <Lazy load={() => import('../simulation/ResultsDock.svelte')}>
-            {#snippet children({ default: ResultsDock })}<ResultsDock onsettings={() => openPreferences('monitor')} {run} {preferences} {monitor} {side} {selected} {hovered} onselect={chooseOnCanvas} onhover={ref => workspace.hover('plot', ref)} bind:collapsed={resultsCollapsed} scale={colorScale}
-            onclose={() => { simulation.close(); void workspace.focusView(); }}
-            ondock={areaWidth >= sideDockMin ? next => preferences.set('resultsDock', next) : undefined} />{/snippet}
-          </Lazy>
-        </div>
       {/if}
       <Toasts />
     </div>
@@ -325,8 +332,6 @@
   .case-warnings { display: grid; gap: var(--spacing-xs); padding: var(--spacing-md); }
   .case-warnings p { margin: 0; }
   .view-area { container: workspace / size; }
-  .results-layer { position: absolute; inset-inline: 0; bottom: 0; z-index: 2; }
-  .results-layer.right { top: 0; left: auto; }
   .content-pane { width: calc(100% - var(--dock-width, 0px)); height: calc(100% - var(--dock-height, 0px)); }
   .table-pane { display: flex; flex-direction: column; }
 </style>

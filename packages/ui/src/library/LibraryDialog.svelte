@@ -7,7 +7,7 @@
   import Icon from '../ui/Icon.svelte';
   import SearchField from '../ui/SearchField.svelte';
   import { casesOf } from './cases.svelte.js';
-  import { favoritesIn, grouped, matches, preferred, sizeOf, wordsOf } from './choices.js';
+  import { favoritesIn, grouped, matches, preferred, qualifier, sizeOf, wordsOf } from './choices.js';
 
   interface Choice { readonly state: LibraryFile | null; readonly solver: LibraryFile | null }
   type Selection = { state: LibraryFile | null | 'study'; solver: LibraryFile | null };
@@ -55,7 +55,6 @@
   function retry() { if (library.status === 'unreachable') void library.connect(); else cases?.refresh(); }
 
   const rowId = (path: string) => `${id}-${encodeURIComponent(path)}`;
-  const qualifier = (file: LibraryFile, entry: LibraryCase, fallback: string) => file.stem === entry.stem ? fallback : file.stem.slice(entry.stem.length + 1);
 
   function initial(entry: LibraryCase): Selection {
     const solver = pinned.get(entry.path);
@@ -165,14 +164,14 @@
                 <label class="c-action"><input type="radio" name={id + '-study'} checked={!study} onchange={() => { study = null; }} />Default</label>
                 {#each entry.solvers as file (file.path)}
                   <label class="c-action"><input type="radio" name={id + '-study'} checked={study?.path === file.path}
-                    onchange={() => { study = file; }} /><span>{qualifier(file, entry, 'Saved study')}</span></label>
+                    onchange={() => { study = file; }} /><span>{qualifier(file.stem, entry.stem, 'Saved study')}</span></label>
                 {/each}
               </fieldset>
             {/if}
             <section aria-labelledby={id + '-states'} class:c-choice-group={entry.solvers.length > 0}>
               <h3 class="c-choice-label" id={id + '-states'}>Open with state</h3>
               {#if study}{@render stateRow(entry, 'study', 'From study')}{/if}
-              {#each entry.states as file (file.path)}{@render stateRow(entry, file, qualifier(file, entry, 'Saved state'))}{/each}
+              {#each entry.states as file (file.path)}{@render stateRow(entry, file, qualifier(file.stem, entry.stem, 'Saved state'))}{/each}
               {@render stateRow(entry, null, 'Flat start')}
             </section>
             {#if opening}{@render progress()}{/if}

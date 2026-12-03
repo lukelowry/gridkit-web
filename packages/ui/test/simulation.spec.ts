@@ -250,7 +250,9 @@ test('replacing a state with matching metadata sends its new bytes once', async 
         input.dispatchEvent(new Event('change', { bubbles: true }));
       }, voltage);
     }
-    await expect(page.getByLabel('Starts from', { exact: true }).locator('option')).toHaveText(['example', 'No state']);
+    await page.getByRole('button', { name: 'Starts from, Saved state', exact: true }).click();
+    await expect(page.getByRole('dialog', { name: 'Starts from', exact: true }).getByRole('button')).toHaveText(['Saved state', 'Flat start', 'Open state files…']);
+    await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'Solver', exact: true }).click();
     await start.click();
     await expect.poll(runs.submitted).toBe(index + 1);

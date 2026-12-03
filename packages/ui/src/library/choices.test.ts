@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { LibraryCase, LibraryFile } from '@gridkit/library';
-import { favoritesIn, grouped, matches, preferred, sizeOf, sorted, wordsOf } from './choices.js';
+import { favoritesIn, grouped, matches, preferred, sizeOf, sorted, stateName, wordsOf } from './choices.js';
 
 const file = (path: string): LibraryFile => ({ path, stem: path.slice(path.lastIndexOf('/') + 1).replace(/\.(case|state|solver)\.json$/, ''), size: 1, modified: null });
 function entry(folder: string, stem: string, states: readonly string[] = [], solvers: readonly string[] = []): LibraryCase {
@@ -38,6 +38,11 @@ describe('search', () => {
 it('finds favorite cases and solver files in the library, in their order, leaving out what it does not hold', () => {
   const favorites = favoritesIn([ieee39, texas], ['IEEE/IEEE39/IEEE39.bus16-fault.solver.json', 'gone.case.json', 'Synthetic/ACTIVSg2000/ACTIVSg2000.case.json']);
   expect(favorites.map(favorite => [favorite.entry.stem, favorite.solver?.stem ?? null])).toEqual([['IEEE39', 'IEEE39.bus16-fault'], ['ACTIVSg2000', null]]);
+});
+
+it('names states beside their case: its own, what qualifies its name, another case\'s whole, or a flat start', () => {
+  expect([...ieee39.states, file('Other/TwoArea.state.json'), null].map(state => stateName(state, 'IEEE39.case.json')))
+    .toEqual(['Saved state', 'peak', 'TwoArea', 'Flat start']);
 });
 
 it('says sizes as people read them', () => {

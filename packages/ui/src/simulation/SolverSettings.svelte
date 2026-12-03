@@ -12,6 +12,7 @@
   import { eventActions, integrationDefaults, initialization, issueLabel, solverFields } from './solver-fields.js';
   import Icon from '../ui/Icon.svelte';
   import EntryPicker from '../table/EntryPicker.svelte';
+  import { stateName } from '../library/choices.js';
   let { document: model, value = $bindable(), caseFile, from, onshowstate, disabled = false, oninvalid }: {
     document: CaseDocument; value: Study;
     /** The open case's file name, and the state its runs start from, which the solver file names and State chooses. */
@@ -133,8 +134,11 @@
     <legend class="sr-only">Simulation settings</legend>
     <div class="solver-fields">
     <h3>Simulation</h3>
-    <p class="state-start">{from ? `Runs start from ${from.stem}.` : 'Every bus starts at 1.0∠0.'}
-      <button type="button" onclick={onshowstate}>Change in State</button></p>
+    <div class="property-row">
+      <label for={controlId('state')}>Starts from</label>
+      <div class="property-control"><button id={controlId('state')} type="button" class="c-select state-start" aria-label={`Starts from, ${stateName(from, caseFile)}`}
+        onclick={onshowstate}><Icon name="state" /><span>{stateName(from, caseFile)}</span></button></div>
+    </div>
     {#each basicFields as field (field.key)}{@render numberField(field)}{/each}
 
     <div class="events-heading"><h3>Events</h3><div class="actions">
@@ -266,8 +270,8 @@
     .impedance { grid-template-columns: repeat(2, minmax(0, 6rem)); }
   }
   .property-empty { margin: 4px 0; }
-  .state-start { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--spacing-xs); margin: 0 0 var(--spacing-sm);
-    color: var(--color-text-3); font: var(--type-caption); overflow-wrap: anywhere; }
+  /* Chosen in State, whose picker it opens, and shown as the header there shows it. */
+  .state-start { justify-content: flex-start; gap: 6px; }
   .solver-section { margin-top: 12px; }
   .solver-json { width: 100%; font-family: var(--font-mono); margin-top: 8px; min-height: 18rem; }
   .initialization select { text-overflow: ellipsis; }

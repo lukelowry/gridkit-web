@@ -7,6 +7,7 @@
   } = $props();
   const id = $props.id();
   let anchor: HTMLDivElement, popup: HTMLDivElement;
+  export function open() { popup.showPopover(); }
   export function close() {
     popup.hidePopover();
     anchor.querySelector('button')?.focus({ preventScroll: true });

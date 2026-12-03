@@ -1,7 +1,15 @@
-import type { LibraryCase, LibraryFile } from '@gridkit/library';
+import { named, type LibraryCase, type LibraryFile } from '@gridkit/library';
 
 const order = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 const lower = (text: string) => text.toLocaleLowerCase();
+
+/** A file's name beside the case named `base`: `fallback` for the case's own, else what qualifies the case's name, else its stem. */
+export const qualifier = (stem: string, base: string, fallback: string) =>
+  stem === base ? fallback : stem.startsWith(`${base}.`) ? stem.slice(base.length + 1) : stem;
+
+/** What the open case's runs start from, named beside its file `caseFile`: a state, or a flat start without one. */
+export const stateName = (state: { readonly stem: string } | null, caseFile: string) =>
+  state ? qualifier(state.stem, named(caseFile)?.stem ?? '', 'Saved state') : 'Flat start';
 
 /** Cases as the library shows them: by folder, the root's first, then by name, each in natural order. */
 export const sorted = (cases: Iterable<LibraryCase>): readonly LibraryCase[] =>

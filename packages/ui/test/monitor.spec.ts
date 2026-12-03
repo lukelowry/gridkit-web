@@ -87,6 +87,16 @@ for (const edge of [false, true]) test('monitor and network mirror hover and cli
   await expect(network).not.toHaveAccessibleDescription(/Hovered:/);
 });
 
+test('results docked at the side reach the top, the header ending beside them over the view running on beneath', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const panel = await openResults(page);
+  const box = async (item: Locator) => (await item.boundingBox())!;
+  const header = await box(page.getByRole('banner')), dock = await box(panel), network = await box(page.getByLabel('Network view', { exact: true }));
+  expect([dock.y, dock.y + dock.height]).toEqual([0, 900]);
+  expect(header.x + header.width).toBe(dock.x);
+  expect(network.x + network.width).toBe(1440);
+});
+
 test('the plot records the run from its first row, and playback speed opens once the run has ended', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const reads: unknown[] = [];

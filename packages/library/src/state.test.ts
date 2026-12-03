@@ -34,8 +34,8 @@ it('says which buses a state leaves flat, which entries name no element, and whi
   const issues = stateIssues(document, parseState(JSON.stringify({ header: {}, buses: { ...most, 99999: { Vr: 1, Vi: 0 } },
     devices: { ...devices, branch_1_2_1: { tap: 0 }, branch_1_39_1: { in_service: 'yes' }, nowhere: {} } })));
   expect(issues.map(issue => issue.message)).toEqual([
-    '2 buses have no state and start at 1.0∠0.',
-    '2 entries name no element of this case, such as bus 99999. Is this another case\'s state?',
+    '2 buses have no state.',
+    '2 entries name no element of this case, such as bus 99999.',
     'Branch branch_1_2_1, Tap ratio: Tap ratio must be greater than zero. (2 values in all)',
   ]);
   expect(issues[0]!.ref).toEqual(document.rows('buses')[0]!.ref);

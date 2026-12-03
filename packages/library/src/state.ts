@@ -43,13 +43,13 @@ const counted = (count: number, one: string, many: string) => `${count.toLocaleS
 export function stateIssues(document: CaseDocument, state: State): StateIssue[] {
   const issues: StateIssue[] = [], buses = document.rows('buses'), devices = document.rows('devices');
   const flat = buses.filter(row => !Object.hasOwn(state.buses, String(row.value.number)));
-  if (flat.length) issues.push({ ref: flat[0]!.ref, message: `${counted(flat.length, 'bus has', 'buses have')} no state and start at 1.0∠0.` });
+  if (flat.length) issues.push({ ref: flat[0]!.ref, message: `${counted(flat.length, 'bus has', 'buses have')} no state.` });
 
   const numbers = new Set(buses.map(row => String(row.value.number))), ids = new Set(devices.map(row => String(row.value.id)));
   const strangers = [...Object.keys(state.buses).filter(key => !numbers.has(key)).map(key => `bus ${key}`),
     ...Object.keys(state.devices).filter(key => !ids.has(key)).map(key => `device ${key}`)];
   if (strangers.length) issues.push({ ref: null,
-    message: `${counted(strangers.length, 'entry names', 'entries name')} no element of this case, such as ${strangers[0]}. Is this another case's state?` });
+    message: `${counted(strangers.length, 'entry names', 'entries name')} no element of this case, such as ${strangers[0]}.` });
 
   let refused = 0, first: StateIssue | undefined;
   for (const row of [...buses, ...devices]) {
