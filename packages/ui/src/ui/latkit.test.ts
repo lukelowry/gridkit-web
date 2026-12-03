@@ -16,21 +16,21 @@ test('device acquisition can retry and uses each consumer’s signal', async () 
   expect(await latkit()).toBe(gpu);
 });
 
-test('applies settings before the first view and respects a device-lowered ceiling across other changes', async () => {
-  const gpu = { budget: { bytes: 1024, tiles: 256, uploadPerFrame: 32, drawPerFrame: 100 }, lost: false };
+test('asks for the GPU with the budget the settings give, once they arrive, and sets each new one on it', async () => {
+  const gpu = { budget: {}, lost: false };
   shared.mockResolvedValue(gpu);
   const { configureRenderer, rendererStartup, latkit } = await import('./latkit.js');
   let finish!: () => void;
   rendererStartup(new Promise<void>(resolve => { finish = resolve; }));
   const pending = latkit();
   configureRenderer({ bytes: 800, tiles: 150 }, 1000);
+  expect(shared).not.toHaveBeenCalled();
   finish();
   await pending;
-  expect(gpu.budget).toMatchObject({ bytes: 800, tiles: 150 });
-  gpu.budget.bytes = 400;
-  configureRenderer({ bytes: 800, tiles: 200 }, 1000);
+  expect(shared.mock.lastCall?.[0].budget).toEqual({ bytes: 800, tiles: 150 });
+  // latkit keeps each option left out at its default, and a device's lowered memory.
   configureRenderer({}, 1000);
-  expect(gpu.budget).toMatchObject({ bytes: 400, tiles: 256 });
+  expect(gpu.budget).toEqual({});
 });
 
 test('a disposed view leaves a pending deployment-settings wait promptly', async () => {

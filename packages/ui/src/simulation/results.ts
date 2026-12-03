@@ -1,16 +1,12 @@
-import { Tiles } from 'latkit';
-import type { NetworkFeed, NetworkPage, TileSet } from './results.worker.js';
-import { plotDataset } from './plot.js';
-import { defaultResultPolicy, validateResultPolicy, type ResultPolicy } from './result-policy.js';
+import type { Plan } from './results.worker.js';
 
-/** What the page asks of a run's results worker, each answered once by its id: its run's port, each feed of it by number, and tiles. */
+/** What the page asks of a run's results worker, each answered once by its id: its run's port, each feed of it by number, and references. */
 export type ResultsCommand =
-  | { kind: 'open'; port: MessagePort; width: number; policy?: ResultPolicy }
-  | { kind: 'follow'; feed: number; request: NetworkFeed }
+  | { kind: 'open'; port: MessagePort; packetBytes: number }
+  | { kind: 'follow'; feed: number; plan: Plan }
   | { kind: 'next'; feed: number }
   | { kind: 'stop'; feed: number }
-  | { kind: 'tile'; source: number; path: string; set?: TileSet }
-  | { kind: 'release'; source: number };
+  | { kind: 'reference'; columns: readonly (string | null)[]; at: number | null };
 /** Each command, and the last word: the worker lets the run's port go, and ends. */
 export type ResultsMessage = (ResultsCommand & { id: number }) | { kind: 'close' };
 export interface ResultsReply {
@@ -30,40 +26,24 @@ export class Feed {
   stop() { this.#current?.abort(); this.#current = undefined; }
 }
 
-/** A tile set as the plot reads it: its tiles, and how many rows the run had recorded when they last caught up with it. */
-interface TileState { readonly id: number; readonly tiles: Tiles; rows: number }
-
 /** What a run says when its results cannot be read, as when the files this page was built with are gone since it opened. */
 const unreadable = "This run's results could not be read. Download the case, then reload the page.";
 
-/** How often the plot catches up with a run still recording: each time, latkit reads again the newest span of every level. */
-const catchUpMs = 250;
-
 /**
- * A run's results, read off the main thread in one worker however many views follow them: small commands in, rendering buffers
- * moved out. Each feed pulls a page only once the last is applied, so a hidden or slow view queues nothing.
+ * A run's results, read off the main thread in one worker however many recordings follow them: small commands in, latkit's
+ * batches moved out, each read under `packetBytes`. Each feed asks for a batch only once the last is applied, so a slow
+ * recording queues nothing.
  */
 export class RunResults {
   #worker: Worker;
   #id = 0;
   #feeds = 0;
-  #nextSource = 0;
   #pending = new Map<number, { resolve(value: unknown): void; reject(error: Error): void }>();
   #closed: Error | undefined;
   #opened: Promise<unknown>;
-  /** Tile sets in order of use, oldest first. */
-  #tiles = new Map<string, TileState>();
-  /** The set asked for last, which the plot draws. */
-  #shown: TileState | undefined;
-  /** How many rows the run has recorded, as it last said. */
-  #rows = 0;
-  /** When the tiles shown last caught up, and the catch-up waiting for its turn. */
-  #caught = -Infinity;
-  #waiting: ReturnType<typeof setTimeout> | undefined;
 
-  /** Reads the run whose port `port` gives, once it does: `width` columns, a channel each. */
-  constructor(port: Promise<MessagePort>, width: number, private policy: ResultPolicy = defaultResultPolicy) {
-    validateResultPolicy(policy);
+  /** Reads the run whose port `port` gives, once it does. */
+  constructor(port: Promise<MessagePort>, packetBytes: number) {
     this.#worker = new Worker(new URL('./results.worker.ts', import.meta.url), { type: 'module' });
     this.#worker.onmessage = ({ data }: MessageEvent<ResultsReply>) => {
       const pending = this.#pending.get(data.id);
@@ -76,7 +56,7 @@ export class RunResults {
     this.#worker.onmessageerror = () => fault(new Error('Cannot decode the result worker\'s reply.'));
     this.#opened = port.then(opened => {
       if (this.#closed) { opened.close(); throw this.#closed; }
-      return this.#request({ kind: 'open', port: opened, width, policy }, undefined, [opened]);
+      return this.#request({ kind: 'open', port: opened, packetBytes }, undefined, [opened]);
     });
     // A feed hears why it could not open.
     this.#opened.catch(() => {});
@@ -97,88 +77,35 @@ export class RunResults {
       catch (error) { cleanup(); reject(error); }
     });
   }
-  /** Reads `request` beside any other feed, and applies each page before asking for the next, until it ends or `signal` aborts. */
-  async follow(request: NetworkFeed, signal: AbortSignal, apply: (page: NetworkPage) => void | Promise<void>) {
+  /**
+   * Reads `plan` beside any other feed, and applies each batch before asking for the next, until the run has ended and every row
+   * is in, or `signal` aborts.
+   */
+  async follow(plan: Plan, signal: AbortSignal, apply: (batch: Uint8Array) => Promise<unknown>) {
     await this.#opened;
     signal.throwIfAborted();
     const feed = this.#feeds++;
     try {
-      await this.#request({ kind: 'follow', feed, request }, signal);
+      await this.#request({ kind: 'follow', feed, plan }, signal);
       while (true) {
-        const page = await this.#request<NetworkPage | null>({ kind: 'next', feed }, signal);
-        if (!page) return;
-        await apply(page);
+        const batch = await this.#request<Uint8Array | null>({ kind: 'next', feed }, signal);
+        if (!batch) return;
+        await apply(batch);
         signal.throwIfAborted();
       }
     } finally { void this.#request({ kind: 'stop', feed }).catch(() => {}); }
   }
-  /**
-   * `set`'s time tiles, which latkit fetches through this worker as the plot window needs them. One per set: a set asked for again
-   * draws what it fetched, and catches up with what the run recorded since.
-   */
-  tiles(set: TileSet): Tiles {
-    const key = JSON.stringify(set);
-    let state = this.#tiles.get(key);
-    if (state) {
-      this.#tiles.delete(key);
-    } else {
-      if (this.#tiles.size >= this.policy.recentTileSets) {
-        const [oldest, expired] = this.#tiles.entries().next().value!;
-        this.#tiles.delete(oldest);
-        void this.#request({ kind: 'release', source: expired.id }).catch(() => {});
-      }
-      const id = this.#nextSource++;
-      let description: TileSet | undefined = set;
-      const fetch = async (url: string) => {
-        await this.#opened;
-        const current = () => {
-          if (this.#tiles.get(key)?.id !== id) throw new DOMException('Plot replaced.', 'AbortError');
-        };
-        current();
-        // Messages arrive in order. Only the first file carries the column list.
-        const file = this.#request<Uint8Array>({ kind: 'tile', source: id, path: url.slice(url.indexOf('/') + 1),
-          ...description && { set: description } });
-        description = undefined;
-        try { return await file; }
-        finally { current(); }
-      };
-      state = { id, tiles: new Tiles(plotDataset, `plot:${id}/frames.json`, { fetch }), rows: this.#rows };
-    }
-    this.#tiles.set(key, state);
-    this.#shown = state;
-    this.#catchUp();
-    return state.tiles;
-  }
-  /** The run has recorded `rows`: the tiles shown fetch what they lack of them. */
-  recorded(rows: number) {
-    this.#rows = rows;
-    this.#catchUp();
-  }
-  /**
-   * Refreshes the tiles shown when the run has recorded rows since they last caught up, once a turn: rows recorded meanwhile wait
-   * for the next, and the last rows always land.
-   */
-  #catchUp() {
-    const shown = this.#shown;
-    if (!shown || shown.rows >= this.#rows || this.#waiting !== undefined) return;
-    const wait = this.#caught + catchUpMs - performance.now();
-    if (wait > 0) {
-      this.#waiting = setTimeout(() => { this.#waiting = undefined; this.#catchUp(); }, wait);
-      return;
-    }
-    this.#caught = performance.now();
-    shown.rows = this.#rows;
-    shown.tiles.refresh();
+  /** Each column's value at `at`, or at the run's first row without one, once it has one: NaN for `null`, and where none is. */
+  async reference(columns: readonly (string | null)[], at: number | null, signal: AbortSignal): Promise<Float64Array> {
+    await this.#opened;
+    return this.#request({ kind: 'reference', columns, at }, signal);
   }
   /** Ends every feed; the worker lets the run's port go, then ends itself. */
   close(error: Error = new DOMException('The result worker closed.', 'AbortError')) {
     if (this.#closed) return;
     this.#closed = error;
-    clearTimeout(this.#waiting);
     this.#worker.postMessage({ kind: 'close' } satisfies ResultsMessage);
     for (const pending of this.#pending.values()) pending.reject(error);
     this.#pending.clear();
-    this.#tiles.clear();
-    this.#shown = undefined;
   }
 }

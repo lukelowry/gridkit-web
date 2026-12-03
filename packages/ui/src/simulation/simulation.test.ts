@@ -1,25 +1,48 @@
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { readFile } from 'node:fs/promises';
-import { Data, load, Snapshot } from 'latkit';
+import { Data, load, Snapshot, type Source } from 'latkit';
 import ieee39 from '../../../../library/IEEE39/IEEE39.case.json';
 import wecc240 from '../../../../library/WECC240/WECC240.case.json';
 import { CaseDocument, parseCase } from '@gridkit/library';
 import { referenceField } from '../domain/measure.js';
 import type { Progress, ResultReader, RowsQuery, RunState, RunUpdate, Solver } from '@gridkit/solver';
 import { Connection } from '../services/connection.svelte.js';
-import { RunResults, type ResultsMessage, type ResultsReply } from './results.js';
+import type { ResultsMessage, ResultsReply } from './results.js';
 import { ResultHost, transferOf } from './results.worker.js';
 import { Simulation } from './simulation.svelte.js';
 import { defaultStudy, stateFile, switchable, type SimulationEvent } from '@gridkit/library/gridkit';
 import { picked } from '@gridkit/library/file';
 import * as gridkit from '@gridkit/library/gridkit';
-import { defaultMonitorOptions } from './plot.js';
+import { defaultMonitorOptions, plotDataset } from './plot.js';
+import { defaultResultPolicy } from './result-policy.js';
+import { record, type RecordingFolder } from './recording.js';
+import { outputDataset, referenceDataset } from './sampled.js';
 import { RunSession } from './run.svelte.js';
 
 const workers: { reader?: ResultReader } = {};
 vi.mock('latkit', async importOriginal => {
   const actual = await importOriginal<typeof import('latkit')>();
   return { ...actual, load: vi.fn(actual.load) };
+});
+/** The session's folder, in memory: each recording's files by its directory, and the directories removed. */
+const memory = vi.hoisted(() => {
+  const files = new Map<string, Uint8Array>(), removed = new Set<string>();
+  let made = 0;
+  const folder = (): RecordingFolder => ({
+    directory() {
+      const name = String(made++), write = async (path: string, bytes: Uint8Array) => { files.set(`${name}/${path}`, bytes.slice()); };
+      return {
+        store: { read: async path => files.get(`${name}/${path}`) ?? Promise.reject(new DOMException('Missing.', 'NotFoundError')), put: write, publish: write },
+        remove: async () => { removed.add(name); },
+      };
+    },
+    close: async () => {},
+  });
+  return { files, removed, folder };
+});
+vi.mock('./recording.js', async importOriginal => {
+  const actual = await importOriginal<typeof import('./recording.js')>();
+  return { ...actual, record: vi.fn(actual.record), openRecordingFolder: vi.fn(async () => memory.folder()) };
 });
 // Exercise the real facade and host together, including transferable detachment.
 class WorkerStub {
@@ -41,13 +64,36 @@ class WorkerStub {
 
 beforeAll(async () => { await load({ wasm: await WebAssembly.compile(new Uint8Array(await readFile(new URL(import.meta.resolve('latkit/wasm'))))) }); });
 let cleanup: (() => Promise<void>) | undefined;
-afterEach(async () => { await cleanup?.(); cleanup = undefined; vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+afterEach(async () => {
+  await cleanup?.(); cleanup = undefined; vi.restoreAllMocks(); vi.unstubAllGlobals();
+  vi.mocked(record).mockClear(); memory.files.clear(); memory.removed.clear();
+});
+const carried = { basis: 'value', band: null, speed: 1 } as const;
+/** The directory of the recording named `name`, as its base names it. */
+async function directoryOf(name: string) {
+  for (const [path, bytes] of memory.files) {
+    if (!path.endsWith('/base.latk')) continue;
+    const base = await Data.read(bytes);
+    try { if (base.name === name) return path.slice(0, path.indexOf('/')); } finally { base.destroy(); }
+  }
+}
+/** What the recording named `name` holds once it has finished, as latkit reads its archive. */
+async function archived(name: string) {
+  const directory = await directoryOf(name), manifest = memory.files.get(`${directory}/frames.json`);
+  if (!manifest) throw new Error(`${name} has not finished.`);
+  const data = await Data.read(memory.files.get(`${directory}/${JSON.parse(new TextDecoder().decode(manifest)).data}`)!);
+  for (const [path, bytes] of memory.files) if (path.startsWith(`${directory}/`) && /\/0\/0\/\d+\.latk$/.test(path)) data.apply(bytes);
+  return data;
+}
+const referenceOf = (run: { sources: readonly Source[] }) => run.sources.find(source => source.name === referenceDataset) as Data;
+/** The series colors of the plot recorded last. */
+const colors = () => [...vi.mocked(record).mock.calls.filter(([name]) => name === plotDataset).at(-1)![3].series as Float32Array];
 
 it('reports compilation failures before starting the solver or renderer', async () => {
   vi.spyOn(gridkit, 'compile').mockImplementationOnce(() => { throw new Error('Case cannot be compiled'); });
   const start = vi.fn(() => { throw new Error('Unexpected solver start'); });
   const run = new RunSession({ engine: {}, start, close() {} }, new CaseDocument(parseCase(JSON.stringify(ieee39))), 'IEEE39.case.json',
-    null, defaultStudy(), [], { basis: 'value', band: null, speed: 1 });
+    null, defaultStudy(), [], carried, defaultResultPolicy);
   try {
     await vi.waitFor(() => expect(run.error).toBe('Case cannot be compiled'));
     expect(run.failed).toBe(true);
@@ -59,7 +105,7 @@ it('reports compilation failures before starting the solver or renderer', async 
 it('skips solver submission when the run closes during compilation', async () => {
   const start = vi.fn(() => { throw new Error('Unexpected solver start'); });
   const run = new RunSession({ engine: {}, start, close() {} }, new CaseDocument(parseCase(JSON.stringify(ieee39))), 'IEEE39.case.json',
-    null, defaultStudy(), [], { basis: 'value', band: null, speed: 1 });
+    null, defaultStudy(), [], carried, defaultResultPolicy);
   run.close();
   await new Promise(resolve => setTimeout(resolve, 0));
   expect(run.error).toBe('');
@@ -72,7 +118,7 @@ it('asks a run it can no longer hear to stop, so it does not hold the solver', a
   const cancel = vi.fn(async () => {});
   const client: Solver = { engine: {}, close() {}, start: () => ({ cancel, results: async () => new MessageChannel().port1, artifacts: Promise.resolve([]),
     async *updates() { yield { state: 'running', progress: null }; throw new Error('Failed to fetch'); } }) };
-  const run = new RunSession(client, new CaseDocument(parseCase(JSON.stringify(ieee39))), 'IEEE39.case.json', null, defaultStudy(), [], { basis: 'value', band: null, speed: 1 });
+  const run = new RunSession(client, new CaseDocument(parseCase(JSON.stringify(ieee39))), 'IEEE39.case.json', null, defaultStudy(), [], carried, defaultResultPolicy);
   try {
     await vi.waitFor(() => expect(run.failed).toBe(true));
     expect(run.error).toBe('Failed to fetch');
@@ -85,7 +131,7 @@ it('runs a solver file that names its case and the state it starts from, and off
   const state = stateFile(picked([new File(['{"header":{}}'], 'a.state.json')]), { path: 'a.state.json', stem: 'a', size: 13, modified: null });
   const start = vi.fn<Solver['start']>(() => { throw new Error('Nothing runs here.'); });
   const run = new RunSession({ engine: {}, start, close() {} }, new CaseDocument(parseCase(JSON.stringify(ieee39))), 'IEEE39.case.json',
-    state, { ...defaultStudy(), tmax: 3 }, [], { basis: 'value', band: null, speed: 1 });
+    state, { ...defaultStudy(), tmax: 3 }, [], carried, defaultResultPolicy);
   try {
     await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
     const [solver, files] = start.mock.calls[0]!, name = await state.name();
@@ -125,8 +171,8 @@ async function setup(fixture: unknown, events: SimulationEvent[] = []) {
   let now = 0, value = 1, state: RunState = 'running';
   vi.spyOn(performance, 'now').mockImplementation(() => now);
   const document = new CaseDocument(parseCase(JSON.stringify(fixture)));
-  // What the run has recorded: a row per time, and those waiting for more.
-  const times = [0, 1], waiting = new Set<() => void>();
+  // What the run has recorded: a row per time, each column's value there, and those waiting for more.
+  const times = [0, 1], values = [value, value], waiting = new Set<() => void>();
   const grown = (signal: AbortSignal, done: () => boolean) => new Promise<void>((resolve, reject) => {
     if (done()) { resolve(); return; }
     const wake = () => { if (done()) { waiting.delete(wake); resolve(); } };
@@ -136,16 +182,13 @@ async function setup(fixture: unknown, events: SimulationEvent[] = []) {
   const ended = () => state !== 'running';
   const revision = () => ({ rows: times.length, state, range: [times[0]!, times.at(-1)!] as const });
   const rows = vi.fn(async (query: RowsQuery, signal: AbortSignal) => {
-    if (query.at !== undefined) {
-      return { ...revision(), samples: { kind: 'samples' as const, first: 0, columns: query.columns, times: Float64Array.of(0), values: new Float64Array(query.columns.length).fill(value) } };
-    }
-    const from = query.from ?? 0;
+    const from = query.at === undefined ? query.from ?? 0 : Math.max(0, times.findLastIndex(time => time <= query.at!)), width = query.columns.length;
     if (query.wait) await grown(signal, () => times.length > from || ended());
-    const held = times.slice(from);
-    return { ...revision(), samples: { kind: 'samples' as const, first: from, columns: query.columns, times: Float64Array.from(held), values: new Float64Array(held.length * query.columns.length).fill(value) } };
+    const count = Math.min(query.count || Infinity, times.length - from);
+    return { ...revision(), samples: { first: from, columns: query.columns, times: Float64Array.from(times.slice(from, from + count)),
+      values: Float64Array.from({ length: count * width }, (_, index) => values[from + Math.floor(index / width)]!) } };
   });
-  // The plot's tiles are read only as a view draws them, and no view draws here.
-  workers.reader = { rows, entries: async () => { throw new Error('Unexpected entries.'); }, close() {} };
+  workers.reader = { rows, close() {} };
   let progress: Progress = { rows: times.length, range: [0, 1] };
   let watch: ReturnType<typeof inbox<RunUpdate>>;
   const client: Solver = {
@@ -158,21 +201,25 @@ async function setup(fixture: unknown, events: SimulationEvent[] = []) {
   };
   const solver = new Connection(async () => client);
   await solver.connect();
-  const simulation = new Simulation(solver);
+  const simulation = new Simulation(solver, () => defaultResultPolicy);
   const study = { ...defaultStudy(), tmax: 20, events };
-  const runs = [simulation.start(document, 'IEEE39.case.json', null, study, [])];
-  cleanup = async () => { simulation.close(); await Promise.all(runs); };
+  const start = () => simulation.start(document, 'IEEE39.case.json', null, study, []);
+  start();
+  cleanup = async () => { simulation.close(); };
   await vi.waitFor(() => expect(simulation.run!.plot).toBeDefined());
+  // The network records nothing until its scene says what it reads, once the views draw the run, as the network view does.
+  expect(vi.mocked(record).mock.calls.some(([name]) => name === outputDataset({ table: 'Bus', output: 'Vm' }))).toBe(false);
+  simulation.run!.sample([{ collection: 'buses', field: 'Vm' }]);
   return {
     simulation, study, rows, rowsCalls: () => rows.mock.calls.length,
     advance(time: number, next: number, nextValue = value, nextState: RunUpdate['state'] & RunState = 'running') {
       now = time; value = nextValue; state = nextState;
-      times.push(next);
+      times.push(next); values.push(nextValue);
       progress = { rows: times.length, range: [0, next] };
       watch.send(nextState === 'failed' ? { state: nextState, progress, error: { code: 'test', message: 'Stopped' } } : { state: nextState, progress } as RunUpdate);
       for (const wake of [...waiting]) wake();
     },
-    restart() { simulation.close(); study.tmax = 5; runs.push(simulation.start(document, 'IEEE39.case.json', null, study, [])); },
+    restart() { simulation.close(); study.tmax = 5; start(); },
   };
 }
 
@@ -204,12 +251,12 @@ for (const fixture of [ieee39, wecc240]) {
     expect(simulation.run!.timeline).toEqual([0, 5]);
   });
 
-  it(`${fixture.header.case_name}: holds the whole run, so showing any time asks the solver nothing`, async () => {
+  it(`${fixture.header.case_name}: records the whole run, so showing any time asks the solver nothing`, async () => {
     const { simulation, advance, rowsCalls } = await setup(fixture);
     const run = simulation.run!;
-    await vi.waitFor(() => expect(run.sampledFields.some(field => field.field === 'Vm')).toBe(true));
+    await vi.waitFor(() => expect(run.outputs).toEqual([{ table: 'Bus', output: 'Vm' }]));
     advance(100, 2); advance(200, 3, 1, 'completed');
-    await vi.waitFor(() => expect(run.data!.describe().span?.[1]).toBe(3));
+    const recorded = await vi.waitFor(() => archived(outputDataset({ table: 'Bus', output: 'Vm' })));
     expect(run.playhead.time).toBe(3);
     await new Promise(resolve => setTimeout(resolve, 60));
     const asked = rowsCalls();
@@ -220,26 +267,30 @@ for (const fixture of [ieee39, wecc240]) {
     }
     await new Promise(resolve => setTimeout(resolve, 60));
     expect(rowsCalls()).toBe(asked);
-    expect(run.data!.get('Bus', simulationRow(run), 'Vm', { at: 2 })).toBe(1);
+    try {
+      expect(recorded.describe().span).toEqual([0, 3]);
+      expect(recorded.get('Bus', simulationRow(run), 'Vm', { at: 2 })).toBe(1);
+    } finally { recorded.destroy(); }
     expect(run.live).toBe(false);
   });
 
-  it(`${fixture.header.case_name}: measures the network from any recorded time without reading the run again`, async () => {
+  it(`${fixture.header.case_name}: measures the network from any recorded time by reading one row, recording nothing again`, async () => {
     const { simulation, advance, rows } = await setup(fixture);
     const run = simulation.run!, id = simulationRow(run), from = referenceField('Vm');
-    // Without a reference, deviations are measured from the first sample.
-    await vi.waitFor(() => expect(run.data!.get('Bus', id, from)).toBe(1));
+    const recordings = () => vi.mocked(record).mock.calls.filter(([name]) => name === outputDataset({ table: 'Bus', output: 'Vm' })).length;
+    // Without a reference, deviations are measured from the first row.
+    await vi.waitFor(() => expect(referenceOf(run).get('Bus', id, from)).toBe(1));
     advance(100, 2, 3);
-    await vi.waitFor(() => expect(run.data!.describe().span?.[1]).toBe(2));
-    const restarts = () => rows.mock.calls.filter(([query]) => query.at === undefined && !query.from).length, before = restarts();
+    await vi.waitFor(() => expect(run.range[1]).toBe(2));
     run.measure('change', 2);
-    expect(run.data!.get('Bus', id, from)).toBe(3);
+    await vi.waitFor(() => expect(referenceOf(run).get('Bus', id, from)).toBe(3));
+    expect(rows.mock.calls.map(([query]) => query)).toContainEqual(expect.objectContaining({ at: 2, count: 1 }));
     run.measure('change', null);
-    expect(run.data!.get('Bus', id, from)).toBe(1);
-    expect(restarts()).toBe(before);
+    await vi.waitFor(() => expect(referenceOf(run).get('Bus', id, from)).toBe(1));
+    expect(recordings()).toBe(1);
   });
 
-  it(`${fixture.header.case_name}: preserves manual framing, leaves the values to latkit's fit, and keeps each measure's tiles`, async () => {
+  it(`${fixture.header.case_name}: preserves manual framing, leaves the values to latkit's fit, and records each measure anew`, async () => {
     const { simulation, study, advance } = await setup(fixture);
     const run = simulation.run!, camera = run.plot!.camera, tiles = run.plot!.source;
     // Streaming adds samples and never commands the camera: latkit fits the values in view.
@@ -286,14 +337,19 @@ for (const fixture of [ieee39, wecc240]) {
     expect(run.basis).toBe('change');
     expect(run.networkMeasure).toEqual({ output: 'Va', basis: 'change' });
     await vi.waitFor(() => expect(run.plot).toMatchObject({ quantity: angle, basis: 'change' }));
-    // What the network's scene reads installs each output it names, once its samples arrive; every measure of it reads that.
+    // What the network's scene reads installs each output it names, once it records it and has its reference; every measure of it
+    // reads that, and an output no longer read goes, its reference with it.
+    const voltages = await directoryOf(outputDataset({ table: 'Bus', output: 'Vm' }));
     run.sample([{ collection: 'buses', field: 'Va~change' }]);
-    await vi.waitFor(() => expect(run.sampledFields.some(field => field.field === 'Va')).toBe(true));
-    expect(run.sampledFields.some(field => field.field === 'Vm')).toBe(false);
-    expect(run.data!.get('Bus', simulationRow(run), 'Vm')).toBeNull();
-    // A measure shown again draws the tiles it fetched.
+    await vi.waitFor(() => expect(run.outputs).toEqual([{ table: 'Bus', output: 'Va' }]));
+    expect(referenceOf(run).describe().tables[0]!.fields.map(field => field.name)).toEqual([referenceField('Va')]);
+    expect(run.sources.map(source => source.name)).toEqual([outputDataset({ table: 'Bus', output: 'Va' }), referenceDataset, 'switching']);
+    expect(memory.removed.has(voltages!)).toBe(true);
+    // Nothing is kept of a measure no longer shown: shown again, it records anew.
+    const changes = run.plot!.source;
     run.measure('value', null);
-    expect(run.plot!.source).toBe(angles);
+    await vi.waitFor(() => expect(run.plot).toMatchObject({ basis: 'value' }));
+    expect(run.plot!.source).not.toBe(changes);
 
     // The submitted output interval sets what is held, even after settings are edited.
     study.dt_monitor = 1;
@@ -301,11 +357,11 @@ for (const fixture of [ieee39, wecc240]) {
   });
 }
 
-it('loads recorded samples in an environment without a GPU', async () => {
+it('records a run in an environment without a GPU', async () => {
   const { simulation } = await setup(ieee39), run = simulation.run!;
+  await vi.waitFor(() => expect(referenceOf(run).get('Bus', simulationRow(run), referenceField('Vm'))).toBe(1));
   expect(run.error).toBe('');
   expect(run.failed).toBe(false);
-  await vi.waitFor(() => expect(run.data!.get('Bus', simulationRow(run), 'Vm', { at: 1 })).toBe(1));
 });
 
 it('keeps solver progress and terminal status when the renderer cannot initialize', async () => {
@@ -314,7 +370,7 @@ it('keeps solver progress and terminal status when the renderer cannot initializ
   const artifacts = [{ name: 'log', file: 'run.log', href: '/runs/test/run.log' }] as const;
   const client: Solver = { engine: {}, close() {}, start: () => ({ results, cancel, artifacts: Promise.resolve(artifacts),
     async *updates() { yield { state: 'completed', progress: { rows: 2, range: [0, 1] } }; } }) };
-  const run = new RunSession(client, new CaseDocument(parseCase(JSON.stringify(ieee39))), 'IEEE39.case.json', null, defaultStudy(), [], { basis: 'value', band: null, speed: 1 });
+  const run = new RunSession(client, new CaseDocument(parseCase(JSON.stringify(ieee39))), 'IEEE39.case.json', null, defaultStudy(), [], carried, defaultResultPolicy);
   try {
     await vi.waitFor(() => expect(run.error).toBe('Renderer unavailable'));
     expect(run.range).toEqual([0, 1]);
@@ -326,42 +382,46 @@ it('keeps solver progress and terminal status when the renderer cannot initializ
   } finally { run.close(); }
 });
 
-it('freezes the network recording and seeks an export-specific branch state while a live run continues', async () => {
+it('draws the recordings as written, freezes the reference and seeks an export-specific branch state while a live run continues', async () => {
   const branch = new CaseDocument(parseCase(JSON.stringify(ieee39))).rows('devices').find(switchable)!;
   const { simulation, advance } = await setup(ieee39, [{ type: 'out_of_service', time: 0.75, device: String(branch.value.id) }]);
-  const run = simulation.run!;
+  const run = simulation.run!, bus = simulationRow(run), from = referenceField('Vm');
   const id = run.document.rows('devices').find(row => row.value.id === branch.value.id && switchable(row))!.ref.id;
-  await vi.waitFor(() => expect(run.data!.describe().span?.[1]).toBe(1));
+  await vi.waitFor(() => expect(referenceOf(run).get('Bus', bus, from)).toBe(1));
   run.seek(0.25);
-  const snapshot = run.capture();
+  const capture = run.capture();
   try {
-    const [frozen, switching] = snapshot.sources(run.sources);
+    const [recording, frozen, switching] = capture.sources(run.sources);
+    expect(recording).toBe(run.sources[0]);
     expect(frozen).toBeInstanceOf(Snapshot);
     expect(switching).toBeInstanceOf(Data);
-    snapshot.seek(1);
+    expect(switching).not.toBe(run.sources[2]);
+    capture.seek(1);
     expect((switching as Data).get('BranchState', id, 'inService')).toBe(0);
-    expect((run.sources[1] as Data).get('BranchState', id, 'inService')).toBe(1);
+    expect((run.sources[2] as Data).get('BranchState', id, 'inService')).toBe(1);
     advance(100, 2, 3);
-    await vi.waitFor(() => expect(run.data!.describe().span?.[1]).toBe(2));
-    expect((frozen as Snapshot).describe().span?.[1]).toBe(1);
+    run.measure('change', 2);
+    await vi.waitFor(() => expect(referenceOf(run).get('Bus', bus, from)).toBe(3));
+    expect((frozen as Snapshot).get('Bus', bus, from)).toBe(1);
     expect(run.playhead.time).toBe(.25);
-  } finally { snapshot.close(); }
+  } finally { capture.close(); }
 });
 
 it('shares a grouped overview, keeps pinned channels individual and applies native follow only on a camera change', async () => {
   const { simulation } = await setup(ieee39), run = simulation.run!, first = run.quantity!.channels[0]!;
   run.configureMonitor({ ...defaultMonitorOptions, fill: 'band', groupBy: 'class', follow: 'trail', windowSeconds: 5, valueRange: [0, 2] });
+  await vi.waitFor(() => expect(run.plot!.groups).toEqual([{ id: JSON.stringify(['class', 'Bus']), label: 'Bus', columns: run.quantity!.channels.map(c => c.column) }]));
   const overview = run.plot!;
-  expect(overview.groups).toEqual([{ id: JSON.stringify(['class', 'Bus']), label: 'Bus', columns: run.quantity!.channels.map(c => c.column) }]);
   expect(overview.camera).toMatchObject({ follow: 'trail', y: [0, 2] });
   expect(overview.camera.x[1] - overview.camera.x[0]).toBe(5);
   run.configureMonitor({ ...defaultMonitorOptions, fill: 'band', groupBy: 'class', follow: 'trail', windowSeconds: 5, valueRange: [0, 2], width: 4 });
   expect(run.plot).toBe(overview);
   run.pinPlot(first.element);
+  await vi.waitFor(() => expect(run.plot!.quantity.channels).toEqual([first]));
   expect(run.plot!.groups).toBeUndefined();
-  expect(run.plot!.quantity.channels).toEqual([first]);
   run.setPlotMode('all');
-  expect(run.plot!.source).toBe(overview.source);
+  await vi.waitFor(() => expect(run.plot!.groups).toEqual(overview.groups));
+  expect(run.plot!.source).not.toBe(overview.source);
   run.configureMonitor({ ...defaultMonitorOptions, timeRange: [1, 4] });
   run.viewport({ x: [2, 3], y: null });
   expect(run.plotOpening.x).toEqual([2, 3]);
@@ -369,10 +429,22 @@ it('shares a grouped overview, keeps pinned channels individual and applies nati
   expect(run.plot!.camera.x).toEqual([1, 4]);
 });
 
+it('records the series shown anew when asked for again after their recording failed', async () => {
+  const { simulation } = await setup(ieee39), run = simulation.run!, first = run.quantity!.channels[0]!;
+  await vi.waitFor(() => expect(run.outputs).toEqual([{ table: 'Bus', output: 'Vm' }]));
+  vi.mocked(record).mockRejectedValueOnce(new Error('Disk full.'));
+  run.pinPlot(first.element);
+  await vi.waitFor(() => expect(run.error).toBe('Disk full.'));
+  expect(run.plot!.quantity.channels).toHaveLength(run.quantity!.channels.length);
+  // Selecting the pinned element asks for the same series.
+  run.focusPlot(first.element);
+  await vi.waitFor(() => expect(run.plot!.quantity.channels).toEqual([first]));
+});
+
 it('plots every series of a large quantity, narrows to selected and pinned elements when asked, and keeps network playback independent', async () => {
   const value = { ...ieee39, buses: [...ieee39.buses, ...Array.from({ length: 513 - ieee39.buses.length }, (_, i) => ({ ...ieee39.buses[0]!, number: 10_000 + i }))] };
   const { simulation } = await setup(value), run = simulation.run!;
-  const [first, second] = run.quantity!.channels, sets = vi.spyOn(RunResults.prototype, 'tiles'), colors = () => sets.mock.calls.at(-1)![0].series;
+  const [first, second] = run.quantity!.channels;
   expect(run.plotMode).toBe('all');
   expect(run.plot!.quantity.channels).toHaveLength(513);
   run.setPlotMode('focused');
@@ -393,7 +465,7 @@ it('plots every series of a large quantity, narrows to selected and pinned eleme
   expect(run.plot).toBeUndefined();
   run.setPlotMode('all');
   await vi.waitFor(() => expect(run.plot?.quantity.channels).toHaveLength(513));
-  await vi.waitFor(() => expect(run.data!.get('Bus', first!.element.id, 'Vm', { at: 1 })).toBe(1));
+  await vi.waitFor(() => expect(referenceOf(run).get('Bus', first!.element.id, referenceField('Vm'))).toBe(1));
   run.seek(0.5);
   expect(run.playhead.time).toBe(0.5);
 });

@@ -87,13 +87,12 @@ for (const edge of [false, true]) test('monitor and network mirror hover and cli
   await expect(network).not.toHaveAccessibleDescription(/Hovered:/);
 });
 
-test('the plot draws the run from its time tiles, and playback speed opens once the run has ended', async ({ page }) => {
+test('the plot records the run from its first row, and playback speed opens once the run has ended', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  const spans: unknown[] = [];
-  page.on('request', request => { if (request.url().endsWith('/entries')) spans.push(request.postDataJSON()); });
+  const reads: unknown[] = [];
+  page.on('request', request => { if (request.url().endsWith('/rows')) reads.push(request.postDataJSON()); });
   const panel = await openResults(page);
-  // The run's two rows are the first span of its finest level.
-  expect(spans).toContainEqual(expect.objectContaining({ level: 0, first: 0 }));
+  expect(reads).toContainEqual(expect.objectContaining({ from: 0, wait: true }));
   const speed = panel.getByRole('combobox', { name: 'Playback speed' });
   await expect(speed).toBeEnabled();
   await speed.selectOption({ label: '2×' });

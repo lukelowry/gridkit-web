@@ -1,21 +1,9 @@
-/** Per-run memory and transfer limits, snapshotted when a recording starts. */
+/** How a run's results reach the page, read when it starts. */
 export interface ResultPolicy {
-  readonly retentionBytes: number;
+  /** The most bytes of samples one read of the run holds. */
   readonly packetBytes: number;
-  readonly targetTileBytes: number;
-  readonly recentTileSets: number;
+  /** The most bytes of frames each recording keeps in memory before they are on disk: per recording, not per run. */
+  readonly pendingBytes: number;
 }
 
-export const defaultResultPolicy: ResultPolicy = {
-  retentionBytes: 256 * 1024 * 1024,
-  packetBytes: 2 * 1024 * 1024,
-  targetTileBytes: 1024 * 1024,
-  recentTileSets: 4,
-};
-
-export function validateResultPolicy(policy: ResultPolicy) {
-  if (Object.values(policy).some(value => !Number.isSafeInteger(value) || value < 1) ||
-      policy.packetBytes < 32 || policy.packetBytes > 8 * 1024 * 1024)
-    throw new RangeError('Result limits must be positive integers and packets must hold 32 bytes to 8 MiB.');
-  return policy;
-}
+export const defaultResultPolicy: ResultPolicy = { packetBytes: 2 * 1024 * 1024, pendingBytes: 256 * 1024 * 1024 };

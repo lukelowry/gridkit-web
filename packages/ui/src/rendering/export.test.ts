@@ -35,7 +35,7 @@ const live = (scene: Scene, camera: object, at = 0) => ({
 const network: Scene = { space: 'earth', theme: { base: 'dark', background: '#000000', earth: { ground: '#202020' }, text: { size: 12 } },
   marks: [{ name: 'buses', vertices: ['case', 'Bus'] }], controls: { hover: true }, ease: 0.3 };
 const plot: Scene = { space: { plot: { x: { label: null }, y: { label: null } } }, theme: { base: 'light', background: '#ffffff', text: { size: 11 } },
-  marks: [{ lines: ['simulation-plot', 'Trace'], trace: 'value' }] };
+  marks: [{ lines: ['simulation:plot', 'Trace'], trace: 'value' }] };
 const shownAs = (layout: readonly [number, number], ratio = 1, text = 1): Drawing => ({ size: { layout, ratio }, framing: 'shown', text });
 function running(time: number, following = false) {
   const playhead = new Playhead(vi.fn());

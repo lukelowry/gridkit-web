@@ -1,29 +1,39 @@
 import type { TimeRange } from '@gridkit/solver';
+import type { RowIds } from 'latkit';
 import type { Quantity } from './channels.js';
 import type { Basis } from '../domain/measure.js';
-import { defaultMonitorOptions, type MonitorOptions, type PlotData, type PlotGroup, type PlotViewport } from './plot.js';
-import type { RunResults } from './results.js';
-import type { TileSet } from './results.worker.js';
+import { defaultMonitorOptions, plotDataset, type MonitorOptions, type PlotData, type PlotGroup, type PlotViewport } from './plot.js';
+import { record, type Recording, type RecordingOptions } from './recording.js';
+import type { Plan } from './results.worker.js';
 
-export interface PlotFeedOptions {
-  /** The run's results, which its session owns. */
-  results: RunResults;
+export interface PlotFeedOptions extends RecordingOptions {
   /** The submitted duration, which the plot shows until zoomed. */
   timeline: TimeRange;
   time(): number;
+}
+
+/** What the plot was last asked to show. */
+interface Shown {
+  readonly columns: readonly string[];
+  readonly series: readonly number[] | undefined;
+  readonly groups: readonly PlotGroup[] | undefined;
+  readonly basis: Basis;
+  readonly reference: number | null;
 }
 
 const same = (a: readonly unknown[] | undefined, b: readonly unknown[] | undefined) =>
   a === b || (!!a && !!b && a.length === b.length && a.every((value, index) => value === b[index]));
 
 /**
- * What the plot draws: a quantity's time tiles, and the camera over them. latkit fetches the detail the plot window shows, and fits
- * the values in view unless a vertical gesture pinned them; only Fit and a new measure command the camera. A gesture's camera is
- * remembered for a plot drawn again, and changes nothing drawn.
+ * What the plot draws: a recording of the series shown, and the camera over it. Each new choice of series or measure records
+ * anew, and takes over the plot once it can draw; latkit fits the values in view unless a vertical gesture pinned them. Only Fit
+ * and a new measure command the camera. A gesture's camera is remembered for a plot drawn again, and changes nothing drawn.
  */
 export class PlotFeed {
   plot = $state.raw<PlotData>();
-  #set: TileSet | undefined;
+  #shown: Shown | undefined;
+  #recording: Recording | undefined;
+  #request = 0;
   #viewport: PlotViewport | null = null;
   #settings = defaultMonitorOptions;
 
@@ -51,19 +61,40 @@ export class PlotFeed {
   }
 
   /**
-   * Plots `quantity` as `basis` from `reference`, each series in the color `series` gives it, or by its place: its values fit anew,
-   * and the times shown stay.
+   * Plots `quantity` as `basis` from `reference`, each series in the color `series` gives it, or by its place; or each of
+   * `groups` as the least, mean and greatest of its series. Its values fit anew, and the times shown stay.
    */
   show(quantity: Quantity, basis: Basis, reference: number | null, series?: readonly number[], groups?: readonly PlotGroup[]) {
-    const columns = quantity.channels.map(channel => channel.column), shown = this.#set;
-    if (this.plot && shown && shown.basis === basis && shown.reference === reference && shown.groups === groups && same(shown.series, series) && same(shown.columns, columns)) return;
-    const set: TileSet = { columns, ...series && { series }, ...groups && { groups }, basis, reference }, source = this.options.results.tiles(set);
-    this.#set = set;
-    if (this.#viewport) this.#viewport = { ...this.#viewport, y: this.#settings.valueRange ?? null };
-    const camera = this.#viewport ?? this.#camera();
-    this.plot = { source, quantity, basis, reference, camera, ...groups && { groups } };
+    const columns = quantity.channels.map(channel => channel.column), shown = this.#shown;
+    if (shown && shown.basis === basis && shown.reference === reference && shown.groups === groups && same(shown.series, series) && same(shown.columns, columns)) return;
+    this.#shown = { columns, series, groups, basis, reference };
+    const request = ++this.#request;
+    const [plan, ids, order]: [Plan, RowIds, readonly number[]] = groups
+      ? [{ kind: 'band', table: 'Group', groups: groups.map(group => group.columns), basis, reference },
+        groups.map(group => group.id), groups.map((_, index) => index)]
+      : [{ kind: 'value', table: 'Trace', field: 'value', columns, basis, reference },
+        columns, series ?? columns.map((_, index) => index)];
+    void record(plotDataset, plan, ids, { series: Float32Array.from(order) }, this.options).then(recording => {
+      if (request !== this.#request) { recording.close(); return; }
+      this.#recording?.close();
+      this.#recording = recording;
+      if (this.#viewport) this.#viewport = { ...this.#viewport, y: this.#settings.valueRange ?? null };
+      this.plot = { source: recording.source, quantity, basis, reference, camera: this.#viewport ?? this.#camera(), ...groups && { groups } };
+    }, cause => {
+      if (request !== this.#request) return;
+      // Asked again, the same choice records anew.
+      this.#shown = undefined;
+      this.options.failed(cause);
+    });
   }
-  clear() { this.plot = undefined; this.#set = undefined; }
+  /** Shows nothing, and stops recording what it showed. */
+  clear() {
+    this.#request++;
+    this.#shown = undefined;
+    this.plot = undefined;
+    this.#recording?.close();
+    this.#recording = undefined;
+  }
   /** Remembers where a gesture left the camera: it commands nothing, and what is shown is fetched without asking. */
   viewport(viewport: PlotViewport) { this.#viewport = { ...viewport, x: [...viewport.x], y: viewport.y ? [...viewport.y] : null }; }
   fit() {

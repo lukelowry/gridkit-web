@@ -8,7 +8,7 @@ import { legible, rgbOf } from '../ui/color.js';
 import { controlsOf, resolveControls } from '../ui/latkit.js';
 import { dataset, tableOf } from './data.js';
 import { branchStateDataset, branchStateTable } from '../simulation/branches.js';
-import { simulationFields, simulationOption, type SampledField } from '../simulation/sampled.js';
+import { simulationFields, simulationOption, type RecordedOutput } from '../simulation/sampled.js';
 import type { Measure } from '../domain/measure.js';
 
 /** The space a scene draws in, by name; the earth's by projection. */
@@ -30,12 +30,12 @@ export interface NetworkScene {
 const markOf = (kind: 'vertices' | 'edges', table: string, options: Record<string, unknown>): Mark => kind === 'vertices'
   ? { vertices: [dataset, table], ...options } : { edges: [dataset, table], ...options };
 
-const noOutputs: ReadonlySet<string> = new Set();
-
 /** The network scene: mappings over catalog structure, with geography, simulation and accessible contrast. */
-export function networkScene({ document, preferences, palette, mappings, geographic, globe, simulation = false, sampled = [], measure, band, geography = [] }: {
+export function networkScene({ document, preferences, palette, mappings, geographic, globe, simulation = false, recorded = [], measure, band, geography = [] }: {
   document: CaseDocument; preferences: PreferencesState; palette?: Palette; mappings: SavedViews; geographic: boolean;
-  globe?: boolean | undefined; simulation?: boolean; sampled?: readonly SampledField[]; measure?: Measure | undefined; band?: number | null | undefined;
+  globe?: boolean | undefined; simulation?: boolean; measure?: Measure | undefined; band?: number | null | undefined;
+  /** The outputs a run has installed, which marks read of their tables. */
+  recorded?: readonly RecordedOutput[];
   /** The geography's tables, `[data, table]`, which draw under the case: its land and water filled over the ocean, or lines. */
   geography?: readonly { readonly table: readonly [data: string, table: string]; readonly kind: GeographyLayer['kind'] }[];
 }): NetworkScene {
@@ -56,10 +56,12 @@ export function networkScene({ document, preferences, palette, mappings, geograp
   // its order, which by default has buses over the branches that meet them. Where depth varies, the nearest opaque row shows
   // whatever the order, so only translucent rows, such as those a selection dims, go by it, as they do seen flat.
   const marks: Mark[] = [], entries: (SceneMark | null)[] = [];
-  // A map's land comes first, in the theme's area color, then its lakes in the ocean's, so both fill under the map's lines.
+  // A map's land comes first, in the theme's area color, then its lakes in the ocean's, so both fill under the map's lines. A
+  // selection never dims the map.
   for (const { table: [data, table], kind } of geography) {
-    marks.push(kind === 'lines' ? { lines: [data, table], width: 1, pick: false }
-      : { areas: [data, table], pick: false, ...kind === 'water' && ocean && { color: ocean } });
+    const theme = { focus: { dim: 1 } };
+    marks.push(kind === 'lines' ? { lines: [data, table], width: 1, pick: false, theme }
+      : { areas: [data, table], pick: false, theme, ...kind === 'water' && ocean && { color: ocean } });
     entries.push(null);
   }
   if (v.networkPoles) {
@@ -73,10 +75,9 @@ export function networkScene({ document, preferences, palette, mappings, geograp
     if (!present.has(table)) continue; // A declared class may have no rows yet.
     const fallback: Record<string, ExprInput> = { elevation: 0, color: resolved.theme.missing ?? '#808080',
       radius: resolved.theme.vertex?.radius ?? 4, width: 1, visible: false, label: '' };
-    const available = simulation ? new Set(sampled.filter(field => field.collection === mark.target.collection &&
-      (!mark.target.class || field.class === mark.target.class)).map(field => field.field)) : noOutputs;
+    const available = new Set(recorded.flatMap(output => output.table === table ? [output.output] : []));
     const options: Record<string, unknown> = Object.fromEntries(Object.entries(mark.options).map(([property, value]) =>
-      [property, simulationOption(value, available, mark.target, fallback[property] ?? 0, property)]));
+      [property, simulationOption(value, available, table, fallback[property] ?? 0, property)]));
     const only = (rows: Expr) => (options.visible === undefined ? rows : rows.and(options.visible as ExprInput)).toJSON();
     // Bus classes share one table; a class's mark shows only its rows.
     if (table === 'Bus' && mark.target.class) options.visible = only(field('class').is(mark.target.class));

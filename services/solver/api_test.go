@@ -143,7 +143,7 @@ func finished(t *testing.T, address string) Status {
 	return Status{}
 }
 
-// answer reads a header and the FP64 planes after it.
+// answer reads a header and the FP64 times and values after it.
 func answer(t *testing.T, response *http.Response, header any) []float64 {
 	t.Helper()
 	body, err := io.ReadAll(response.Body)
@@ -157,10 +157,10 @@ func answer(t *testing.T, response *http.Response, header any) []float64 {
 	if err := json.Unmarshal(body[4:4+size], header); err != nil {
 		t.Fatal(err)
 	}
-	planes := body[4+size:]
-	values := make([]float64, len(planes)/8)
+	numbers := body[4+size:]
+	values := make([]float64, len(numbers)/8)
 	for i := range values {
-		values[i] = math.Float64frombits(binary.LittleEndian.Uint64(planes[i*8:]))
+		values[i] = math.Float64frombits(binary.LittleEndian.Uint64(numbers[i*8:]))
 	}
 	return values
 }
@@ -284,16 +284,10 @@ func TestARunRecordsAndServesWhatGridKitWrites(t *testing.T) {
 		t.Fatalf("%+v", status)
 	}
 
-	var rows PlanesHeader
+	var rows RowsHeader
 	values := answer(t, postJSON(t, address+"/rows", RowsQuery{Columns: []string{"Bus_1_Va"}, MaxBytes: 4096}), &rows)
 	if rows.State != "completed" || rows.Rows != 2 || rows.Count != 2 || len(values) != 4 || values[3] != 4 {
 		t.Fatalf("%+v %v", rows, values)
-	}
-
-	var entries PlanesHeader
-	values = answer(t, postJSON(t, address+"/entries", EntriesQuery{Columns: []string{"Bus_1_Vm"}, Count: 8, MaxBytes: 4096}), &entries)
-	if entries.State != "completed" || entries.Count != 2 || len(values) != 4 || values[3] != 3 {
-		t.Errorf("%+v %v", entries, values)
 	}
 
 	download := func(name string) string {
@@ -339,7 +333,13 @@ func TestAFailedRunSaysWhy(t *testing.T) {
 		printed(recordingOf("t,a")):             "output", // no samples
 		`exit 0`:                                "output",
 		printed(recordingOf("t,a", 0, 1, 2)):    "output", // a partial row
+		printed([]byte("t,a")):                  "output", // a partial header
 		printed(recordingOf("t,a", 1, 0, 0, 1)): "output", // time running backwards
+		// GridKit's output flushes at buffer boundaries: where it fails, a recording cut short is its failure.
+		printed(recordingOf("t,a", 0, 1, 2)) + "; exit 3": "simulation",
+		printed([]byte("t,a")) + "; exit 3":               "simulation",
+		// One the service refuses is the recording's, however GridKit then ends.
+		printed(recordingOf("a,b", 0, 1)) + "; exit 3": "output",
 	} {
 		t.Run(script, func(t *testing.T) {
 			fakeSolver(t, script)
@@ -547,9 +547,9 @@ func TestCancellingKeepsAReadablePartialResult(t *testing.T) {
 	if status.State != "cancelled" || status.Rows != 2 {
 		t.Errorf("%+v", status)
 	}
-	var header PlanesHeader
-	answer(t, postJSON(t, address+"/entries", EntriesQuery{Columns: []string{"a"}, Count: 2, MaxBytes: 4096}), &header)
-	if header.State != "cancelled" {
+	var header RowsHeader
+	answer(t, postJSON(t, address+"/rows", RowsQuery{Columns: []string{"a"}, MaxBytes: 4096}), &header)
+	if header.State != "cancelled" || header.Count != 2 {
 		t.Errorf("%+v", header)
 	}
 }
@@ -559,24 +559,16 @@ func TestMalformedQueriesAreTheClientsMistake(t *testing.T) {
 	server := testService(t)
 	address := started(t, server)
 	finished(t, address)
-	for path, query := range map[string]any{
-		"/rows":    map[string]any{"columns": []string{"missing"}, "maxBytes": 64},
-		"/entries": map[string]any{"columns": [][]string{{"a"}}, "count": 1, "maxBytes": 4096},
-	} {
-		if response := postJSON(t, address+path, query); response.StatusCode != http.StatusBadRequest || codeOf(t, response) != "invalid" {
-			t.Errorf("%s: %d", path, response.StatusCode)
+	// The shared fixture holds the reads refused for what they ask; these cannot be read as a query at all.
+	for _, query := range []string{`not json`, `{"columns":[["a"]],"maxBytes":64}`} {
+		response, err := http.Post(address+"/rows", "application/json", strings.NewReader(query))
+		if err != nil {
+			t.Fatal(err)
 		}
-	}
-	for _, query := range []map[string]any{
-		{"columns": []string{}, "maxBytes": 64},
-		{"columns": []string{"a"}, "from": -1, "maxBytes": 64},
-		{"columns": []string{"a"}, "every": -1, "maxBytes": 64},
-		{"columns": []string{"a"}, "maxBytes": 8},
-		{"columns": []string{"a"}, "maxBytes": maxReadBytes + 1},
-	} {
-		if response := postJSON(t, address+"/rows", query); response.StatusCode != http.StatusBadRequest {
-			t.Errorf("%v: %d", query, response.StatusCode)
+		if response.StatusCode != http.StatusBadRequest || codeOf(t, response) != "invalid" {
+			t.Errorf("%s: %d", query, response.StatusCode)
 		}
+		response.Body.Close()
 	}
 	var failure Failure
 	getJSON(t, address+"?after=soon", http.StatusBadRequest, &failure)
@@ -590,7 +582,7 @@ func TestAWaitingReadWakesOnNewRowsAndStopsWithItsReader(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	began := time.Now()
-	var rows PlanesHeader
+	var rows RowsHeader
 	values := answer(t, postJSON(t, address+"/rows", RowsQuery{Columns: []string{"a"}, From: 1, Wait: true, MaxBytes: 4096}), &rows)
 	if rows.First != 1 || rows.Count != 1 || values[1] != 2 || time.Since(began) > 5*time.Second {
 		t.Fatalf("%+v %v after %v", rows, values, time.Since(began))

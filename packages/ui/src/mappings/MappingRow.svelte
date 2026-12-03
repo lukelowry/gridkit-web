@@ -1,7 +1,7 @@
 <script lang="ts">
   import { parseInput } from './expression-input.js';
   import { watchNotice } from '../ui/toasts.svelte.js';
-  import { field, type CustomColormap, type Colormap } from 'latkit';
+  import { colormapCss, field, type ColormapCssOptions, type CustomColormap, type Colormap } from 'latkit';
   import type { FieldInfo } from '@gridkit/library';
   import { errorMessage } from '../ui/errors.js';
   import { sampledName } from '../simulation/sampled.js';
@@ -15,7 +15,7 @@
   import FieldPicker from './FieldPicker.svelte';
   import SwatchRadio from '../ui/SwatchRadio.svelte';
   import type { NumericConstraint } from './numeric.js';
-  import { diverges, paletteLabel, palettes, rampCss, type ColorFit } from '../ui/ramps.js';
+  import { diverges, paletteLabel, palettes } from '../ui/ramps.js';
 
   /** Text typed that is not yet a mapping, kept across pages until it is; Apply waits while it has an error. */
   export interface MappingDraft { readonly texts?: Readonly<Record<string, string>>; readonly error?: string }
@@ -24,7 +24,7 @@
     samples: (name: string) => (string | number)[];
     draft?: MappingDraft | undefined; ondraft: (draft: MappingDraft) => void;
     onchange: (value: unknown) => void; range?: readonly [number, number] | undefined;
-    constraint?: NumericConstraint | undefined; allowMissing?: boolean; fit: ColorFit;
+    constraint?: NumericConstraint | undefined; allowMissing?: boolean; fit: ColormapCssOptions;
   } = $props();
   const id = $props.id();
   watchNotice(() => draft?.error ? `${label}: ${draft.error}` : '');
@@ -152,7 +152,7 @@
           popovertarget={popup} aria-haspopup="dialog" aria-expanded={open} aria-controls={popup}
           aria-describedby={draft?.error ? `${id}-error` : undefined}>
           <span class="summary">
-            {#if shown.kind === 'colormap'}<i class="c-ramp" style:background={rampCss(shown.colormap, fit)}></i>
+            {#if shown.kind === 'colormap'}<i class="c-ramp" style:background={colormapCss(shown.colormap, fit)}></i>
             {:else if fixedColor(shown)}<i class="c-ramp" style:background={fixedColor(shown)}></i>{/if}
             <span>{own.kind === 'inherit' ? 'Default' : summary(own)}{reach ? ` ${reach}` : ''}</span>
           </span>
@@ -194,14 +194,14 @@
                   {#if output?.kind !== 'text'}
                   <div class="palettes" role="radiogroup" aria-label={`${label} palette`}>
                     {#if isVoltage(own.colormap) || mapped?.field === 'params.kv'}
-                      <SwatchRadio name={id + '-palette'} label="Voltage levels" checked={isVoltage(own.colormap)} background={rampCss(voltages[0]!, fit)}
+                      <SwatchRadio name={id + '-palette'} label="Voltage levels" checked={isVoltage(own.colormap)} background={colormapCss(voltages[0]!, fit)}
                         onchange={() => apply({ ...own, colormap: voltages[0]! } as Encoding)} />
                     {/if}
                     {#if typeof own.colormap !== 'string' && !isVoltage(own.colormap)}
-                      <SwatchRadio name={id + '-palette'} label={paletteLabel(own.colormap)} checked background={rampCss(own.colormap, fit)} />
+                      <SwatchRadio name={id + '-palette'} label={paletteLabel(own.colormap)} checked background={colormapCss(own.colormap, fit)} />
                     {/if}
                     {#each palettes(deviating) as map (map.name)}
-                      <SwatchRadio name={id + '-palette'} label={map.label} checked={own.colormap === map.name} background={rampCss(map.name, fit)}
+                      <SwatchRadio name={id + '-palette'} label={map.label} checked={own.colormap === map.name} background={colormapCss(map.name, fit)}
                         onchange={() => apply({ ...own, colormap: map.name } as Encoding)} />
                     {/each}
                   </div>

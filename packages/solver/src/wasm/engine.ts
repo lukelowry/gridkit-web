@@ -17,7 +17,8 @@ export type EngineCommand =
   | ({ readonly kind: 'run' } & EngineRun);
 /**
  * What the engine's worker reports: that GridKit is ready for a run (or the error why not), then the run's columns, whole rows of
- * [t, values…] as they are written, and how main returned.
+ * [t, values…] as they are written, and how main returned; or why the run failed, in GridKit (`simulation`) or in a recording
+ * that cannot be trusted (`output`).
  */
 export type EngineEvent =
   | { readonly kind: 'ready' }
@@ -25,7 +26,7 @@ export type EngineEvent =
   | { readonly kind: 'rows'; readonly rows: Float64Array<ArrayBuffer> }
   | { readonly kind: 'log'; readonly text: string }
   | { readonly kind: 'exit'; readonly status: number }
-  | { readonly kind: 'error'; readonly message: string };
+  | { readonly kind: 'error'; readonly code: 'simulation' | 'output'; readonly message: string };
 
 /** What the solver needs of a worker it runs GridKit in. */
 export type EngineWorker = Pick<Worker, 'postMessage' | 'onmessage' | 'onerror' | 'terminate'>;
@@ -72,12 +73,12 @@ export function launcher(module: string, spawn: () => EngineWorker, compile: () 
         if (data.kind === 'exit' || data.kind === 'error') stop();
         report(data);
       };
-      worker.onerror = event => { event.preventDefault(); stop(); report({ kind: 'error', message: event.message || 'GridKit stopped.' }); };
+      worker.onerror = event => { event.preventDefault(); stop(); report({ kind: 'error', code: 'simulation', message: event.message || 'GridKit stopped.' }); };
       worker.postMessage({ kind: 'run', ...run } satisfies EngineCommand);
     })().catch((cause: unknown) => {
       if (stopped) return;
       stop();
-      report({ kind: 'error', message: `GridKit could not start: ${messageOf(cause)}` });
+      report({ kind: 'error', code: 'simulation', message: `GridKit could not start: ${messageOf(cause)}` });
     });
     return { stop };
   };

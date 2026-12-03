@@ -41,21 +41,21 @@ export function conformance(name: string, subject: Subject, timeout = 120_000) {
       expect(rows).toBeGreaterThan(0);
       await reading(openReader(await run.results()), async reader => {
         const { rows: recorded, state, samples } = await reader.rows({ columns, from: 0, maxBytes: 8 << 20 }, signal());
-        expect({ recorded, state, first: samples.first }).toEqual({ recorded: rows, state: 'completed', first: 0 });
-        expect(samples.times.length).toBeGreaterThan(0);
-        expect(samples.values).toHaveLength(samples.times.length * columns.length);
+        expect({ recorded, state, first: samples.first, read: samples.times.length }).toEqual({ recorded: rows, state: 'completed', first: 0, read: rows });
+        expect(samples.values).toHaveLength(rows * columns.length);
         for (let i = 1; i < samples.times.length; i++) expect(samples.times[i]).toBeGreaterThanOrEqual(samples.times[i - 1]!);
-        // Starting by time and by index must honor the same stride at the end of a recording.
-        const from = rows - 2;
-        const tail = { columns, every: 2, count: 2, maxBytes: 16 * (1 + columns.length) };
-        const indexed = await reader.rows({ ...tail, from }, signal());
+        // From three rows before the end, by index and by its time: as many as a budget of two rows holds.
+        const tail = { columns, maxBytes: 16 * (1 + columns.length) }, c = columns.length;
+        const indexed = await reader.rows({ ...tail, from: rows - 3 }, signal());
         const timed = await reader.rows({ ...tail, at: indexed.samples.times[0]! }, signal());
-        expect(indexed.samples.times).toHaveLength(1);
+        expect(indexed.samples).toEqual({ first: rows - 3, columns, times: samples.times.slice(-3, -1), values: samples.values.slice(-3 * c, -c) });
         expect(timed.samples).toEqual(indexed.samples);
-        // A coarse level holds the run's whole buckets: the rows past them are read from level 0.
-        const buckets = Math.floor(rows / 8), { block } = await reader.entries({ columns, level: 1, first: 0, count: buckets, maxBytes: 8 << 20 }, signal());
-        expect(block.kind === 'envelope' && [block.starts.length, block.starts[0], block.ends.at(-1)]).toEqual([buckets, samples.times[0], samples.times[8 * buckets - 1]]);
-        await expect(reader.rows({ columns: ['no such column'], maxBytes: 4096 }, signal())).rejects.toMatchObject({ code: 'invalid' });
+        // Past the end of a run that has ended, a read that would hold answers at once, with nothing.
+        const past = await reader.rows({ columns, from: rows, wait: true, maxBytes: 4096 }, signal());
+        expect([past.samples.first, past.samples.times.length]).toEqual([rows, 0]);
+        for (const query of [{ columns: ['no such column'] }, { columns: [] }, { columns: [columns[0]!, columns[0]!] }, { from: -1 }, { from: 0.5 },
+          { at: NaN }, { count: -1 }, { maxBytes: 8 * columns.length }, { maxBytes: (16 << 20) + 1 }])
+          await expect(reader.rows({ columns, maxBytes: 4096, ...query }, signal()), JSON.stringify(query)).rejects.toMatchObject({ code: 'invalid' });
       });
       expect((await run.artifacts).map(artifact => artifact.name).sort()).toEqual(['log', 'results']);
     });

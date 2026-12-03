@@ -2,12 +2,8 @@ import { Gpu, type Budget, type Controls, type FocusTheme, type Gestures } from 
 import type { Preferences } from '../preferences/definitions.js';
 
 let deadlineMs = 30_000;
-let policy: Partial<Budget> = {};
+let budget: Budget = {};
 let active: Gpu | undefined;
-let initial: Budget | undefined;
-let applied: Partial<Budget> = {};
-let requestedBytes: number | undefined;
-let ceiling = Infinity;
 let startup: Promise<void> | undefined;
 
 /** The site's first settings request shares startup time with GPU acquisition. */
@@ -18,25 +14,11 @@ export function renderSignal(life?: AbortSignal): AbortSignal {
   return life ? AbortSignal.any([life, deadline]) : deadline;
 }
 
-function applyPolicy(gpu: Gpu) {
-  const current = gpu.budget;
-  if (requestedBytes !== undefined && current.bytes < requestedBytes) ceiling = Math.min(ceiling, current.bytes);
-  const next = { ...current };
-  for (const key of ['bytes', 'tiles', 'uploadPerFrame', 'drawPerFrame'] as const) {
-    if (applied[key] === policy[key]) continue;
-    const value = policy[key] ?? initial?.[key];
-    if (value === undefined) delete next[key];
-    else next[key] = key === 'bytes' ? Math.min(ceiling, value) : value;
-  }
-  if (Object.keys({ ...current, ...next }).some(k => next[k as keyof Budget] !== current[k as keyof Budget])) gpu.budget = next;
-  requestedBytes = gpu.budget.bytes;
-  applied = policy;
-}
-
-export function configureRenderer(next: Partial<Budget>, deadline: number) {
+/** Sets what the GPU's views may use, each option left out at latkit's default, and how long the renderer may take to start. */
+export function configureRenderer(next: Budget, deadline: number) {
   deadlineMs = deadline;
-  policy = next;
-  if (active && !active.lost) applyPolicy(active);
+  budget = next;
+  if (active && !active.lost) active.budget = budget;
 }
 
 export function currentBudget() { return active && !active.lost ? active.budget : undefined; }
@@ -51,20 +33,11 @@ async function waitForSettings(signal: AbortSignal) {
   finally { signal.removeEventListener('abort', cancel); }
 }
 
-/** Latkit owns shared acquisition, cancellation and device recovery. */
+/** Latkit owns shared acquisition, cancellation and device recovery; the budget is set before any view draws. */
 export async function latkit(life?: AbortSignal): Promise<Gpu> {
   const signal = renderSignal(life);
-  const [gpu] = await Promise.all([Gpu.shared({ signal }), waitForSettings(signal)]);
-  signal.throwIfAborted();
-  if (active !== gpu) {
-    initial = gpu.budget;
-    applied = {};
-    ceiling = Infinity;
-    requestedBytes = undefined;
-    active = gpu;
-  }
-  applyPolicy(gpu);
-  return gpu;
+  await waitForSettings(signal);
+  return active = await Gpu.shared({ budget, signal });
 }
 
 /** Starts loading the GPU before a view asks for it, as when a case is chosen. A failure shows where a view asks. */

@@ -180,10 +180,8 @@
 
               {#if category.id === 'performance'}
                 {@const device = currentBudget()}
-                <!-- A device may leave the tile cache and trace segments unbounded: only what it sets is said. -->
-                {#if device}<p>Active GPU budget: {[`${device.bytes.toLocaleString()} bytes of data`, `${device.uploadPerFrame.toLocaleString()} upload bytes per frame`,
-                  ...device.tiles === undefined ? [] : [`${device.tiles.toLocaleString()} tile bytes`],
-                  ...device.drawPerFrame === undefined ? [] : [`${device.drawPerFrame.toLocaleString()} trace segments per frame`]].join(', ')}.</p>{/if}
+                {#if device}<p>Active GPU budget: {device.bytes.toLocaleString()} bytes of data, {device.uploadPerFrame.toLocaleString()} upload bytes per frame,
+                  {device.tiles.toLocaleString()} tile bytes, {device.drawPerFrame.toLocaleString()} trace segments per frame.</p>{/if}
               {/if}
               {#each category.keys as key, index (key)}
                 {@const preference = preferenceFields[key]}

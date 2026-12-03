@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -164,8 +165,10 @@ func (r *Run) simulate(ctx context.Context, solver string) *Failure {
 
 	var store *Store
 	published := time.Now()
-	recording := readRecording(read, func(columns []string) error {
-		store = newStore(r.dir, columns)
+	recording := readRecording(read, func(columns []string) (err error) {
+		if store, err = newStore(r.dir, columns); err != nil {
+			return err
+		}
 		r.mu.Lock()
 		r.store = store
 		r.mu.Unlock()
@@ -181,12 +184,14 @@ func (r *Run) simulate(ctx context.Context, solver string) *Failure {
 		}
 		return nil
 	})
-	if recording != nil {
+	// A recording cut short ended with GridKit, and is its failure where GridKit failed; for any other, the service stops GridKit.
+	short := errors.As(recording, new(cutShort))
+	if recording != nil && !short {
 		process.Process.Kill()
 	}
 	exit := process.Wait()
 	switch {
-	case recording != nil:
+	case recording != nil && !(short && exit != nil):
 		return &Failure{Code: "output", Message: recording.Error()}
 	case exit != nil:
 		return &Failure{Code: "simulation", Message: fmt.Sprintf("%s exited with code %d. Download the log for details.", solverCommand, process.ProcessState.ExitCode())}

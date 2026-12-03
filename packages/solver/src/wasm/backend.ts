@@ -52,8 +52,7 @@ export function wasmBackend({ engine, ...side }: Side, report: Report): Backend 
       for (const other of held.keys()) if (other !== run) release(other);
     },
     cancel: run => host.cancel(run),
-    rows: (run, query) => host.rows(run, query),
-    entries: (run, query) => host.entries(run, query),
+    rows: (run, query, signal) => host.rows(run, query, signal),
     async artifact(run, name) {
       return name === 'results' ? { header: {}, parts: host.csv(run) } : { header: { href: logLink(run) }, parts: [] };
     },

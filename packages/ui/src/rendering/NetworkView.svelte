@@ -61,9 +61,9 @@
 
   // Normalize CSS colors for the UI's contrast calculations; the theme attribute is set before effects read this.
   const palette = $derived.by(() => { void preferences.theme; void preferences.contrast; return themeColors(paletteTokens); });
-  const simulationActive = $derived(!!run?.data && run.channels.length > 0);
+  const simulationActive = $derived(!!run?.viewing && run.channels.length > 0);
   const scene = $derived.by(() => {
-    return networkScene({ document, preferences, palette, mappings, geographic, globe: projectionOverride, simulation: simulationActive, sampled: run?.sampledFields ?? [], measure: run?.networkMeasure, band: run?.band,
+    return networkScene({ document, preferences, palette, mappings, geographic, globe: projectionOverride, simulation: simulationActive, recorded: run?.outputs ?? [], measure: run?.networkMeasure, band: run?.band,
       geography: geographyTables });
   });
   // The buses' mark, whose colors tell the results.
@@ -77,7 +77,7 @@
     const unit = basis === 'percent' ? '%' : info?.unit;
     const ground = themeOf(scene.scene);
     return { name: `${info?.label ?? output}${unit ? ` (${unit})` : ''}`, map: read.map, domain: read.domain, signed: basis !== 'value',
-      fit: { grounds: [ground?.background].filter(color => typeof color === 'string'), floor: ground?.contrast ?? 4.5 } };
+      fit: { ...typeof ground?.background === 'string' && { background: ground.background }, contrast: ground?.contrast ?? 4.5 } };
   });
   $effect(() => { const shown = scale; untrack(() => onscale?.(shown)); });
   const space = $derived(scene.scene.space);
@@ -165,7 +165,7 @@
   });
   $effect(() => {
     const fields = scene.entries.flatMap(entry => entry ? sampledFields(entry.mark) : []);
-    if (run?.channels.length) untrack(() => run.sample(fields));
+    if (run) untrack(() => run.sample(fields));
   });
 
   $effect(() => {

@@ -8,6 +8,7 @@ import { contrast, rgbOf } from '../ui/color.js';
 import { isGeographic } from './data.js';
 import { failuresOf, networkScene, tablesOf, type NetworkScene } from './scene.js';
 import { defaultMarks } from '../domain/views.js';
+import { outputDataset, type RecordedOutput } from '../simulation/sampled.js';
 
 const fixture = () => parseCase(JSON.stringify(input));
 const target = { collection: 'buses', class: 'Bus' } as const;
@@ -35,6 +36,16 @@ it('draws branches out of service dashed and muted in their own mark, under a ma
   expect(JSON.stringify(drawn.visible)).not.toContain('BranchState');
   expect(JSON.stringify(drawn.visible)).toContain('params.R');
   expect(JSON.stringify(mark(scene(document), 'branches'))).not.toContain('BranchState');
+});
+
+it('reads an output of a mark\'s table only once the run has installed it, and its fallback until then', () => {
+  const document = documentWith({ marks: [busMark({ color: { colormap: 'rdbu', value: '$simulation.Vm', domain: [0.9, 1.1] } })] });
+  const color = (recorded: readonly RecordedOutput[]) => JSON.stringify(mark(networkScene({ document, preferences: createPreferences('{}'),
+    mappings: document.views, geographic: true, simulation: true, recorded }), 'buses')!.color);
+  const read = JSON.stringify([outputDataset({ table: 'Bus', output: 'Vm' }), 'Bus']);
+  expect(color([])).not.toContain(read);
+  expect(color([{ table: 'Bus', output: 'Va' }, { table: 'Branch', output: 'Vm' }])).not.toContain(read);
+  expect(color([{ table: 'Bus', output: 'Vm' }])).toContain(read);
 });
 
 it('draws mappings over the catalog structure, with preferences as theme, controls, and layout', () => {
@@ -185,9 +196,10 @@ it('draws geography under the case and applies the globe, grid, and pole choices
   const network = networkScene({ document, preferences, mappings: {}, geographic: true, globe: true, geography });
   expect(network.scene.space).toEqual({ earth: { projection: 'globe', grid: 'off', atmosphere: false } });
   // The land fills under the map's lines, in the ground's color, over the ocean the earth's ground becomes; its lakes fill over the
-  // land in the ocean's color.
-  expect(network.scene.marks!.slice(0, 3)).toEqual([{ areas: ['geography-0', 'land'], pick: false },
-    { areas: ['geography-1', 'lakes'], pick: false, color: 'var(--color-graph-water)' }, { lines: ['geography-2', 'lines'], width: 1, pick: false }]);
+  // land in the ocean's color. However a selection dims other elements, the map keeps its opacity.
+  const theme = { focus: { dim: 1 } };
+  expect(network.scene.marks!.slice(0, 3)).toEqual([{ areas: ['geography-0', 'land'], pick: false, theme },
+    { areas: ['geography-1', 'lakes'], pick: false, theme, color: 'var(--color-graph-water)' }, { lines: ['geography-2', 'lines'], width: 1, pick: false, theme }]);
   expect(network.scene.theme).toMatchObject({ line: { color: 'var(--color-graph-line)' },
     earth: { ground: 'var(--color-graph-water)' }, area: { color: 'var(--color-surface-2)' } });
   // A selection glows, and leaves everything else, its land and lakes too, as opaque as it was.

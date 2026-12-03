@@ -1,0 +1,117 @@
+import type { CaseDocument } from '@gridkit/library';
+import type { Channel } from '@gridkit/library/gridkit';
+import { Data, type Fields, type Source } from 'latkit';
+import { measureOf, referenceField } from '../domain/measure.js';
+import { tableOf, tables } from '../rendering/data.js';
+import { Feed } from './results.js';
+import { record, type Recording, type RecordingOptions } from './recording.js';
+import { outputDataset, referenceDataset, type RecordedOutput, type SampledField } from './sampled.js';
+
+/** A case table as the network records it: its rows, and each output's column for each row, or `null` where it records none. */
+interface Recorded { readonly ids: readonly string[]; readonly outputs: Map<string, (string | null)[]> }
+
+/**
+ * Everything the network draws of a run: each output its scene reads, recorded whole of every row of its table, and beside each
+ * its value at the reference. The scene says what it reads once the views draw the run, and `want` installs it. Showing any time
+ * or basis asks the solver nothing; a new reference reads one row.
+ */
+export class NetworkFeed {
+  /** Each installed output's value at the reference, beside it by name (`Vm~from`), on its table's rows. */
+  readonly reference = new Data(referenceDataset);
+  /** The outputs installed, each once its recording and its reference are: the scene reads only these. */
+  outputs = $state.raw<readonly RecordedOutput[]>([]);
+  /** What the network draws: each installed output's recording, and the reference. */
+  sources = $state.raw<readonly Source[]>([this.reference]);
+  /** The outputs the scene reads, by dataset name. */
+  #wanted = new Map<string, RecordedOutput>();
+  #tables = new Map<string, Recorded>();
+  #at: number | null = null;
+  #recordings = new Map<string, Promise<Recording>>();
+  #feed = new Feed();
+
+  constructor(private document: CaseDocument, private options: RecordingOptions) {}
+
+  /** Starts on `channels`, the run's outputs, once it has recorded some, measuring deviations from `reference`. */
+  start(channels: readonly Channel[], reference: number | null) {
+    const rows = tables(this.document), places = new Map<string, ReadonlyMap<string, number>>();
+    for (const { element, class: type, output, column } of channels) {
+      const table = tableOf({ collection: element.collection, ...type && { class: type } }), all = table ? rows.get(table) : undefined;
+      if (!table || !all) continue;
+      let place = places.get(table), recorded = this.#tables.get(table);
+      if (!place) places.set(table, place = new Map(all.map((row, index) => [row.ref.id, index])));
+      if (!recorded) this.#tables.set(table, recorded = { ids: all.map(row => row.ref.id), outputs: new Map() });
+      const index = place.get(element.id);
+      if (index === undefined) continue;
+      let columns = recorded.outputs.get(output);
+      if (!columns) recorded.outputs.set(output, columns = new Array<string | null>(all.length).fill(null));
+      columns[index] = column;
+    }
+    this.#at = reference;
+    this.#bind();
+  }
+  /** Installs the outputs the network's scene reads; each of their measures shares the one recording. */
+  want(fields: readonly SampledField[]) {
+    const wanted = new Map<string, RecordedOutput>();
+    for (const { field, ...target } of fields) {
+      const table = tableOf(target), output = table && { table, output: measureOf(field).output };
+      if (output) wanted.set(outputDataset(output), output);
+    }
+    if (wanted.size === this.#wanted.size && [...wanted.keys()].every(name => this.#wanted.has(name))) return;
+    this.#wanted = wanted;
+    if (this.#tables.size) this.#bind();
+  }
+  /** Measures deviations from `reference`, or the first row without one: the recordings stay, and only the reference is read. */
+  measureFrom(reference: number | null) {
+    this.#at = reference;
+    if (this.#tables.size) this.#bind();
+  }
+  #recordingOf({ table, output }: RecordedOutput): Promise<Recording> {
+    const name = outputDataset({ table, output });
+    let recording = this.#recordings.get(name);
+    if (!recording) {
+      const { ids, outputs } = this.#tables.get(table)!;
+      const made = recording = record(name, { kind: 'value', table, field: output, columns: outputs.get(output)!, basis: 'value', reference: null },
+        ids, {}, this.options);
+      this.#recordings.set(name, made);
+      made.catch(() => { if (this.#recordings.get(name) === made) this.#recordings.delete(name); });
+    }
+    return recording;
+  }
+  /**
+   * Installs what the scene wants of what the run records: each output's recording, and each table's reference fields read as one
+   * row, written together once all are ready. The reference then holds exactly the installed outputs, and recordings no longer
+   * wanted go.
+   */
+  #bind() {
+    const wanted = [...this.#wanted.values()].filter(({ table, output }) => this.#tables.get(table)?.outputs.has(output)), at = this.#at;
+    const grouped = new Map<string, RecordedOutput[]>();
+    for (const output of wanted) grouped.set(output.table, [...grouped.get(output.table) ?? [], output]);
+    this.#feed.start(async signal => {
+      const [recordings, references] = await Promise.all([Promise.all(wanted.map(output => this.#recordingOf(output))),
+        Promise.all([...grouped].map(([table, outputs]) => {
+          const recorded = this.#tables.get(table)!;
+          return this.options.results.reference(outputs.flatMap(({ output }) => recorded.outputs.get(output)!), at, signal);
+        }))]);
+      signal.throwIfAborted();
+      const read = new Map([...grouped.keys()].map((table, index) => [table, references[index]!]));
+      for (const table of new Set([...this.reference.describe().tables.map(({ name }) => name), ...grouped.keys()])) {
+        const { ids } = this.#tables.get(table)!, values = read.get(table), fields: Record<string, Fields[string]> = {};
+        grouped.get(table)?.forEach(({ output }, index) => { fields[referenceField(output)] = values!.subarray(index * ids.length, (index + 1) * ids.length); });
+        this.reference.replace(table, ids, fields);
+      }
+      this.outputs = wanted;
+      this.sources = [...recordings.map(recording => recording.source), this.reference];
+      const kept = new Set(wanted.map(outputDataset));
+      for (const [name, recording] of this.#recordings) if (!kept.has(name)) {
+        this.#recordings.delete(name);
+        void recording.then(made => made.close(), () => {});
+      }
+    }, this.options.failed);
+  }
+  close() {
+    this.#feed.stop();
+    for (const recording of this.#recordings.values()) void recording.then(made => made.close(), () => {});
+    this.#recordings.clear();
+    this.reference.destroy();
+  }
+}

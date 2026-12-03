@@ -8,7 +8,7 @@
   import type { PreferencesState } from '../preferences/state.svelte.js';
   import { resolveNetwork, networkTheme, paletteTokens, placementOf, effectiveOptions, positionOf, earthSpace } from './defaults.js';
   import type { OptionControl } from './encoding.js';
-  import type { ColorFit } from '../ui/ramps.js';
+  import type { ColormapCssOptions } from 'latkit';
   import MarkDetails from './MarkDetails.svelte';
   import MappingRow, { type MappingDraft } from './MappingRow.svelte';
   import IconToggles from '../ui/IconToggles.svelte';
@@ -47,9 +47,9 @@
   const markLabel = (mark: MarkDefinition) => ({ buses: 'Buses', branches: 'Branches' })[mark.id]
     ?? elementCatalog.get(mark.target.class ?? '')?.label ?? mark.target.class ?? mark.id;
   // Previews draw what the view draws: its colormaps fitted to its background, at its contrast.
-  const fit = $derived.by<ColorFit>(() => {
+  const fit = $derived.by<ColormapCssOptions>(() => {
     void preferences.theme;
-    return { grounds: [themeColors(paletteTokens).background], floor: preferences.contrast === 'high' ? 7 : 4.5 };
+    return { background: themeColors(paletteTokens).background, contrast: preferences.contrast === 'high' ? 7 : 4.5 };
   });
   /** An option's row; `unset` names what its default is when the mark sets nothing, latkit's own. */
   type Row = { id: string; label: string; option: keyof MappingOptions; control: OptionControl; range?: readonly [number, number]; unset?: string };

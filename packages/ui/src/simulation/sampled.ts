@@ -5,15 +5,17 @@ import { defaultMarks, type MarkDefinition } from '../domain/views.js';
 import { mapFieldReads, mapOptionExpressions, optionReads } from '../domain/expressions.js';
 import { resolveMappings, type NetworkLayers } from '../mappings/resolve.js';
 import { outputLabel } from './channels.js';
-import { recordableOutputs, type Channel, type WantedOutput } from '@gridkit/library/gridkit';
+import { recordableOutputs, type WantedOutput } from '@gridkit/library/gridkit';
 import { defaultBand, measureOf, referenceField } from '../domain/measure.js';
-import { recordingTable } from './recording-plan.js';
 
-export const simulationDataset = 'simulation';
 /** A sampled field the network reads, of the elements `target` names: `Vm` or `Vm~change`. */
 export interface SampledField extends ElementTarget { readonly field: string }
-export const matchesField = (channel: Channel, sampled: SampledField) => channel.element.collection === sampled.collection &&
-  (!sampled.class || channel.class === sampled.class) && channel.output === measureOf(sampled.field).output;
+/** An output the network records of every row of a case table, each of its measures reading the one recording. */
+export interface RecordedOutput { readonly table: string; readonly output: string }
+/** The dataset that records `output` of `table`'s rows, by time. */
+export const outputDataset = ({ table, output }: RecordedOutput) => `simulation:${table}:${output}`;
+/** The dataset that holds each recorded output's value at the reference, beside it by name (`Vm~from`), on its table's rows. */
+export const referenceDataset = 'simulation:reference';
 /** The sampled field `id` names, without its `simulation.`, or `null` for any other field. */
 export const sampledName = (id: string) => id.startsWith('simulation.') ? id.slice('simulation.'.length) : null;
 
@@ -85,23 +87,24 @@ export function mappedOutputs(document: CaseDocument, layers: NetworkLayers): Wa
 }
 
 /**
- * What sampled field `name` reads of `target`'s elements: an output as recorded, or its deviation from the value the recording
- * keeps beside it at the reference, as `affine` reads it for the plot. A zero reference has no percent: dividing by 0 is missing.
+ * What sampled field `name` reads of `table`'s rows: an output as recorded, or its deviation from its value at the reference, as
+ * `affine` reads it for the plot. A zero reference has no percent: dividing by 0 is missing.
  */
-export function sampledExpression(name: string, target: ElementTarget): Expr {
-  const { output, basis } = measureOf(name), table = [simulationDataset, recordingTable(target)] as const;
-  const value = field(output).from(table);
+export function sampledExpression(name: string, table: string): Expr {
+  const { output, basis } = measureOf(name);
+  const value = field(output).from([outputDataset({ table, output }), table]);
   if (basis === 'value') return value;
-  const from = field(referenceField(output)).from(table), change = value.sub(from);
+  const from = field(referenceField(output)).from([referenceDataset, table]), change = value.sub(from);
   return basis === 'change' ? change : change.mul(100).div(from.abs());
 }
 
 /**
- * A sampled option, or `fallback` until its samples are installed and wherever they are missing, so a missing radius never
- * hides a good color or elevation. A sampled scale or colormap without a domain holds still as time moves: a deviation across its
- * symmetric band, so no change stays the middle of the map, anything else over every recorded value.
+ * A sampled option of `table`'s rows, or `fallback` until its output is installed (`available`) and wherever its samples are
+ * missing, so a missing radius never hides a good color or elevation. A sampled scale or colormap without a domain holds still
+ * as time moves: a deviation across its symmetric band, so no change stays the middle of the map, anything else over every
+ * recorded value.
  */
-export function simulationOption(value: unknown, available: ReadonlySet<string>, target: ElementTarget, fallback: ExprInput, property?: string): unknown {
+export function simulationOption(value: unknown, available: ReadonlySet<string>, table: string, fallback: ExprInput, property?: string): unknown {
   return mapOptionExpressions(value, property ?? '', (expr, slot, nested) => {
     let first: string | undefined, missing = false;
     let mapped = mapFieldReads(expr, (id, original) => {
@@ -110,7 +113,7 @@ export function simulationOption(value: unknown, available: ReadonlySet<string>,
       first ??= name;
       if (!available.has(measureOf(name).output)) missing = true;
       if (missing) return original;
-      const read = sampledExpression(name, target);
+      const read = sampledExpression(name, table);
       return (record(original)?.step === true ? read.step() : read).toJSON();
     });
     if (!first) return expr;

@@ -1,28 +1,9 @@
-import { colormaps, type Colormap, type ColormapKind, type CustomColormap } from 'latkit';
-import { colorHex, legible } from './color.js';
-
-/** The ground and the contrast a view keeps its colormaps at: a preview has to show the colors the view draws. */
-export interface ColorFit { readonly grounds: readonly string[]; readonly floor: number }
+import { colormaps, type Colormap, type ColormapCssOptions, type ColormapKind, type CustomColormap } from 'latkit';
 
 const catalog = colormaps();
-function stopsOf(map: Colormap): [number, string][] {
-  const colors = typeof map === 'string' ? catalog.find(entry => entry.name === map)?.colors ?? [] : map.colors;
-  const categorical = paletteKind(map) === 'categorical';
-  return colors.flatMap((stop, i): [number, string][] => {
-    const color = typeof stop === 'string' ? stop : stop[1];
-    if (categorical) return [[i / colors.length, color], [(i + 1) / colors.length, color]];
-    return [[typeof stop === 'string' ? i / Math.max(1, colors.length - 1) : stop[0], color]];
-  });
-}
 export const paletteLabel = (map: Colormap) => typeof map === 'string' ? catalog.find(entry => entry.name === map)?.label ?? map : 'Custom palette';
 const paletteKind = (map: Colormap) => typeof map === 'string' ? catalog.find(entry => entry.name === map)?.kind : map.kind;
 export const diverges = (map: Colormap) => paletteKind(map) === 'diverging';
-
-/** `map` as a CSS gradient of the colors a view fitted to `fit` draws. */
-export function rampCss(map: Colormap, fit: ColorFit, direction = 'to right') {
-  const stops = stopsOf(map), colors = legible(stops.map(([, color]) => colorHex(color) ?? color), fit.grounds, fit.floor);
-  return `linear-gradient(${direction}, ${stops.map(([at], index) => `${colors[index]} ${at * 100}%`).join(', ')})`;
-}
 
 /** The palettes to choose from, those that suit first: a deviation reads best on a diverging map. A category has no ramp. */
 export function palettes(deviating: boolean) {
@@ -30,8 +11,8 @@ export function palettes(deviating: boolean) {
   return kinds.flatMap(kind => catalog.filter(entry => entry.kind === kind));
 }
 
-/** What a mark's color means while results play. */
-export interface ColorScale { readonly name: string; readonly map: Colormap; readonly domain: [number, number] | null; readonly signed: boolean; readonly fit: ColorFit }
+/** What a mark's color means while results play, and the background and contrast its view draws the colors at. */
+export interface ColorScale { readonly name: string; readonly map: Colormap; readonly domain: [number, number] | null; readonly signed: boolean; readonly fit: ColormapCssOptions }
 export function categoryNames(map: CustomColormap): string[] {
   return map.colors.map((_, index) => map.categories?.[index] ?? String(map.values?.[index] ?? index));
 }

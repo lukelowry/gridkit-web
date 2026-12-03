@@ -1,18 +1,18 @@
-import { expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import fixture from '../../test/stream.json';
 import { conformance } from '../../test/conformance.js';
 import { client } from '../client.js';
-import { openReader, type EntriesQuery } from '../index.js';
+import { openReader, type RowsQuery } from '../index.js';
 import type { RunStatus } from '../protocol.js';
 import { answer } from '../reply.js';
 import { serve } from '../serve.js';
 import { wasmBackend } from './backend.js';
 import { launcher, settingsOf, type EngineCommand, type EngineEvent, type EngineRun, type EngineWorker } from './engine.js';
 import { Host, type RecordingFiles } from './host.js';
-import { checkEntries, checkRows, readEntries, readRows } from './reads.js';
+import { Output } from './output.js';
 import { Store, type Blocks } from './store.js';
 
-/** Files held in memory, read and written by position as OPFS's sync access handles are. */
+/** A file held in memory, read and written by position as OPFS's sync access handles are. */
 const memory = (): Blocks => {
   let data = new Uint8Array(0), size = 0;
   return {
@@ -22,71 +22,48 @@ const memory = (): Blocks => {
       data.set(from, at); size = Math.max(size, at + from.length);
       return from.length;
     },
-    close() {},
   };
 };
 const names = (count: number) => Array.from({ length: count }, (_, i) => `c${i}`);
-const storeOf = (columns: readonly string[]) => new Store(columns, async () => memory());
+const storeOf = (columns: readonly string[]) => new Store(columns, memory());
 /** Rows of [i/rate, value(i, c)…] from `first` to `last`. */
 const rowsOf = (first: number, last: number, columns: number, rate: number, value: (i: number, c: number) => number) =>
   Float64Array.from({ length: (last - first) * (columns + 1) }, (_, k) => {
     const i = first + Math.floor(k / (columns + 1)), c = k % (columns + 1);
     return c ? value(i, c - 1) : i / rate;
   });
+/** What `act` throws. */
+const thrown = (act: () => unknown) => { try { act(); } catch (cause) { return cause; } };
 
 // The store, as the solver service's store_test.go checks it.
 
-it('folds every level\'s whole entries from their rows, however the rows arrive; a gap stays a gap', async () => {
-  const width = 200, store = storeOf(names(width)), columns = [width - 1, 3, 0];
-  const value = (i: number, column: number) => i === 77 && column === 3 ? NaN : Math.sin(i * (column + 1) / 50);
-  /** The least and greatest of rows `first` to `last` of `column`, or NaN where one has a gap. */
-  const fold = (first: number, last: number, column: number) => {
-    const values = Array.from({ length: last - first + 1 }, (_, k) => value(first + k, column));
-    return values.some(Number.isNaN) ? [NaN, NaN] : [Math.min(...values), Math.max(...values)];
-  };
-  let previous = 0;
-  for (const count of [1, 7, 8, 9, 63, 64, 65, 600, 1001]) {
-    await store.append(rowsOf(previous, count, width, 100, value));
-    previous = count;
-    for (let level = 0; level < store.levels; level++) {
-      const span = 8 ** level, n = Math.floor(count / span);
-      const entries = Array.from({ length: n }, (_, index) => [index * span, (index + 1) * span - 1] as const);
-      const starts = entries.map(([first]) => first / 100), ends = entries.map(([, last]) => last / 100);
-      const folded = entries.flatMap(([first, last]) => columns.map(column => fold(first, last, column)));
-      const lows = folded.map(([low]) => low), highs = folded.map(([, high]) => high);
-      expect([...store.planes(level, 0, n, columns)], `${count} rows, level ${level}`).toEqual(level ? [...starts, ...ends, ...lows, ...highs] : [...starts, ...lows]);
-    }
+it('reads whole rows a batch at a time, keeping the columns asked for in the order asked, however wide the rows', () => {
+  const width = 200, store = storeOf(names(width)), columns = [width - 1, 3, 0], value = (i: number, c: number) => i * 1000 + c;
+  store.append(rowsOf(0, 1001, width, 100, value));
+  // A batch holds 652 rows of 201 values: the second read spans two.
+  for (const [first, count] of [[0, 1], [1, 1000], [1001, 0]] as const) {
+    const rows = Array.from({ length: count }, (_, k) => first + k);
+    expect([...store.read(first, count, columns)], `${count} from ${first}`)
+      .toEqual([...rows.map(i => i / 100), ...rows.flatMap(i => columns.map(c => value(i, c)))]);
   }
 });
 
-it('opens every level with its first rows, so rows reaching a new level are kept at once', async () => {
-  let opened = 0;
-  const store = new Store(['a'], async () => { opened++; return memory(); });
-  expect(store.levels).toBe(0);
-  await store.append(rowsOf(0, 1, 1, 1, i => i));
-  const all = opened;
-  expect([all, store.levels]).toEqual([12, 1]);
-  // Past 8^5 rows, with nothing to wait on: the rows are committed before append returns.
-  void store.append(rowsOf(1, 40_000, 1, 1, i => i));
-  expect([store.extent.rows, store.levels, opened]).toEqual([40_000, 6, all]);
-});
-
-it('reads around a time, keeping equal times and gaps', async () => {
+it('reads around a time, keeping equal times and gaps', () => {
   const store = storeOf(['c']);
-  await store.append(Float64Array.of(0, 1, 1, 2, 1, 3, 2, NaN));
-  const first = store.rowAt(4, 1);
+  store.append(Float64Array.of(0, 1, 1, 2, 1, 3, 2, NaN));
+  const view = store.extent, first = store.rowAt(view, 1);
   expect(first).toBe(2);
-  expect([...store.planes(0, first, 2, [0])]).toEqual([1, 2, 3, NaN]);
+  expect([...store.read(first, 2, [0])]).toEqual([1, 2, 3, NaN]);
   // A pinned revision stops where it was.
-  expect(store.rowAt(2, 30)).toBe(1);
-  expect(store.rowAt(0, 30)).toBe(0);
-  expect(store.rowAt(4, -5)).toBe(0);
+  expect(store.rowAt({ ...view, rows: 2 }, 30)).toBe(1);
+  expect(store.rowAt({ ...view, rows: 0 }, 30)).toBe(0);
+  expect(store.rowAt(view, -5)).toBe(0);
 });
 
-it('refuses unordered or invalid times', async () => {
+it('refuses unordered or invalid times', () => {
   const store = storeOf(['a']);
-  await store.append(Float64Array.of(1, 0, 2, 0));
-  for (const rows of [[1.5, 0], [NaN, 0], [Infinity, 0]]) await expect(store.append(Float64Array.from(rows))).rejects.toMatchObject({ code: 'output' });
+  store.append(Float64Array.of(1, 0, 2, 0));
+  for (const rows of [[1.5, 0], [NaN, 0], [Infinity, 0]]) expect(thrown(() => store.append(Float64Array.from(rows)))).toMatchObject({ code: 'output' });
   expect(store.extent.rows).toBe(2);
 });
 
@@ -97,57 +74,19 @@ it('names what is wrong with a selection', () => {
   expect(() => store.selection(['a', 'a'])).toThrow('once');
 });
 
-it('writes the recording back as the solver service does', async () => {
+it('writes the recording back as the solver service does', () => {
   const store = storeOf(['Bus_1_Vm', 'Bus_1_Va']);
-  await store.append(Float64Array.of(0, 1.0370926850709157, -7.4044198300630096e-02, 1e-320, -0, NaN));
+  store.append(Float64Array.of(0, 1.0370926850709157, -7.4044198300630096e-02, 1e-320, -0, NaN));
   const text = [...store.csv(store.extent)].map(chunk => new TextDecoder().decode(chunk)).join('');
   expect(text).toBe('t,Bus_1_Vm,Bus_1_Va\n0.0000000000000000e+00,1.0370926850709157e+00,-7.4044198300630096e-02\n'
     + '9.9998886718268301e-321,-0.0000000000000000e+00,NaN\n');
 });
 
-it('refuses reads once retired', async () => {
+it('refuses reads once retired', () => {
   const store = storeOf(['a']);
-  await store.append(Float64Array.of(0, 1));
+  store.append(Float64Array.of(0, 1));
   store.retire();
-  expect(() => store.planes(0, 0, 1, [0])).toThrow('expired');
-});
-
-// Reads, as the solver service's reads_test.go checks them.
-
-it('answers the shared wire fixture exactly as the solver service does', async () => {
-  const store = storeOf(fixture.columns);
-  for (const row of fixture.rows) await store.append(Float64Array.from(row));
-  /** A reply's JSON header and its planes, as the service wrote them. */
-  const decoded = (text: string) => {
-    const bytes = Buffer.from(text, 'base64'), size = bytes.readUInt32LE(0);
-    return { header: JSON.parse(bytes.subarray(4, 4 + size).toString()), values: [...new Float64Array(bytes.buffer.slice(bytes.byteOffset + 4 + size, bytes.byteOffset + bytes.length))] };
-  };
-  const revision = { rows: store.extent.rows, state: 'completed', range: [store.extent.start, store.extent.end] };
-  const rows = readRows(store, store.extent, checkRows(store, { columns: fixture.columns, maxBytes: 4096 }));
-  expect({ header: { ...revision, first: rows.first, count: rows.count }, values: [...rows.values] }).toEqual(decoded(fixture.replies.rows));
-  // The coarse level's one whole bucket: rows 8 and 9 are read from level 0.
-  const query = { columns: fixture.columns, level: 1, first: 0, count: 2, maxBytes: 4096 };
-  const entries = readEntries(store, store.extent, checkEntries(store, query), query);
-  expect({ header: { ...revision, first: entries.first, count: entries.count }, values: [...entries.values] }).toEqual(decoded(fixture.replies.entries));
-});
-
-it('stops entries at what is recorded, and refuses a level it holds no whole entry of or a read past its budget', async () => {
-  const store = storeOf(['a']);
-  await store.append(rowsOf(0, 10, 1, 1, i => i));
-  const read = (asked: Partial<EntriesQuery>) => {
-    const query = { columns: ['a'], level: 0, first: 0, count: 8, maxBytes: 4096, ...asked };
-    return readEntries(store, store.extent, checkEntries(store, query), query).count;
-  };
-  expect([read({ first: 8 }), read({ first: 10 }), read({ level: 1 })]).toEqual([2, 0, 1]);
-  // Two coarse entries are 64 bytes: their starts, ends, minima and maxima.
-  for (const query of [{ columns: [] }, { level: -1 }, { level: 2 }, { first: -1 }, { count: 0 }, { level: 1, count: 2, maxBytes: 63 }, { maxBytes: (16 << 20) + 1 }])
-    expect(() => read(query), JSON.stringify(query)).toThrow('Invalid read.');
-});
-
-it('reads every Nth row as it says', async () => {
-  const store = storeOf(names(3));
-  await store.append(rowsOf(0, 100, 3, 1, (i, c) => i * 10 + c));
-  expect([...store.sampled(5, 3, 10, [2, 0])]).toEqual([5, 15, 25, 52, 50, 152, 150, 252, 250]);
+  expect(() => store.read(0, 1, [0])).toThrow('expired');
 });
 
 // The solver in the page: a run's life, read back through a reader's own port.
@@ -156,15 +95,14 @@ function host() {
   const statuses: { run: string; status: RunStatus; log?: string | undefined }[] = [], removed: string[] = [];
   let report: (event: EngineEvent) => void = () => {}, stopped = 0;
   const local = new Host({
-    recording: async run => ({ open: async () => memory(), remove: async () => { removed.push(run); } }) satisfies RecordingFiles,
+    recording: async run => ({ file: memory(), remove: async () => { removed.push(run); } }) satisfies RecordingFiles,
     launch: (_run, events) => { report = events; return { stop: () => { stopped++; } }; },
     status: (run, status, log) => statuses.push({ run, status, log }),
   });
   /** A reader of `run`, answered by the host as a solver's worker answers one. */
   const reader = (run: string) => {
     const { port1, port2 } = new MessageChannel();
-    answer(port1, async question => question.op === 'rows' ? local.rows(run, question.query)
-      : question.op === 'entries' ? local.entries(run, question.query) : { header: {}, parts: local.csv(run) });
+    answer(port1, async (question, signal) => question.op === 'rows' ? local.rows(run, question.query, signal) : { header: {}, parts: local.csv(run) });
     return openReader(port2);
   };
   const start = async (): Promise<EngineRun> => ({ solver: {}, files: {} });
@@ -172,6 +110,39 @@ function host() {
 }
 const last = (statuses: { status: RunStatus }[]) => statuses.at(-1)!.status;
 const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+
+// Reads, as the solver service's reads_test.go checks them, against the same fixture.
+
+/** A host whose run `a` recorded the shared fixture's rows, then completed. */
+async function recorded() {
+  const { local, start, emit } = host();
+  await local.start('a', new AbortController().signal, start);
+  emit({ kind: 'columns', columns: fixture.columns });
+  emit({ kind: 'rows', rows: Float64Array.from(fixture.rows.flat()) });
+  emit({ kind: 'exit', status: 0 });
+  return local;
+}
+
+it('answers the shared wire fixture byte for byte as the solver service does', async () => {
+  const local = await recorded(), bytes = Buffer.from(fixture.reply, 'base64'), size = bytes.readUInt32LE(0);
+  const { header, parts } = await local.rows('a', { columns: fixture.columns, maxBytes: 4096 }, new AbortController().signal);
+  expect(JSON.stringify(header)).toBe(bytes.subarray(4, 4 + size).toString());
+  expect(Buffer.from((parts as ArrayBuffer[])[0]!)).toEqual(bytes.subarray(4 + size));
+});
+
+it('reads as the shared fixture says, and refuses what the solver service refuses', async () => {
+  const local = await recorded(), signal = new AbortController().signal;
+  for (const read of fixture.reads) {
+    const { query, code, first = 0, count = 0 } = read as { query: RowsQuery; code?: string; first?: number; count?: number };
+    const answered = local.rows('a', query, signal);
+    if (code) { await expect(answered, JSON.stringify(query)).rejects.toMatchObject({ code }); continue; }
+    const { header, parts } = await answered, rows = fixture.rows.slice(first, first + count);
+    expect({ ...header, values: [...new Float64Array((parts as ArrayBuffer[])[0]!)] }, JSON.stringify(query)).toEqual({
+      rows: fixture.rows.length, state: 'completed', range: [0, fixture.rows.length - 1], first, count,
+      values: [...rows.map(([t]) => t), ...rows.map(([, v]) => v)],
+    });
+  }
+});
 
 it('runs a study and reads it back through the page\'s reader as the solver service would answer', async () => {
   const { local, statuses, start, reader, emit } = host(), signal = new AbortController().signal;
@@ -189,8 +160,8 @@ it('runs a study and reads it back through the page\'s reader as the solver serv
   expect([...rows.samples.values]).toEqual([1.1, 0.7]);
   await settle();
   expect(statuses.at(-1)).toMatchObject({ run: 'a', status: { state: 'completed', rows: 2, range: [0, 1] }, log: 'Hygov: effective Hdam raised\n' });
-  const { state, block } = await results.entries({ columns: ['v'], level: 0, first: 0, count: 8, maxBytes: 4096 }, signal);
-  expect({ state, kind: block.kind, values: block.kind === 'samples' && [...block.values] }).toEqual({ state: 'completed', kind: 'samples', values: [1.1, 0.7] });
+  const { state, samples } = await results.rows({ columns: ['v'], at: 0.5, maxBytes: 4096 }, signal);
+  expect({ state, first: samples.first, values: [...samples.values] }).toEqual({ state: 'completed', first: 0, values: [1.1, 0.7] });
   await expect(results.rows({ columns: ['missing'], maxBytes: 4096 }, signal)).rejects.toMatchObject({ code: 'invalid' });
   results.close();
 
@@ -199,12 +170,22 @@ it('runs a study and reads it back through the page\'s reader as the solver serv
   expect(chunks.join('')).toBe('t,v\n0.0000000000000000e+00,1.1000000000000001e+00\n1.0000000000000000e+00,6.9999999999999996e-01\n');
 });
 
-it('fails a run that exits badly or records nothing, as the solver service says it', async () => {
+it('stops holding a read for more rows as soon as its reader leaves', async () => {
+  const { local, start, emit } = host(), leaving = new AbortController();
+  await local.start('a', new AbortController().signal, start);
+  emit({ kind: 'columns', columns: ['v'] });
+  const held = local.rows('a', { columns: ['v'], from: 0, wait: true, maxBytes: 4096 }, leaving.signal);
+  leaving.abort();
+  await expect(held).rejects.toMatchObject({ name: 'AbortError' });
+});
+
+it('fails a run that exits badly, records nothing or what cannot be trusted, as the solver service says it', async () => {
   for (const [events, error] of [
     [[{ kind: 'columns', columns: ['v'] }, { kind: 'exit', status: 1 }], { code: 'simulation', message: 'DynamicSimulation exited with code 1. Download the log for details.' }],
     [[{ kind: 'columns', columns: ['v'] }, { kind: 'exit', status: 0 }], { code: 'output', message: 'DynamicSimulation recorded no samples.' }],
     [[{ kind: 'columns', columns: ['v'] }, { kind: 'rows', rows: Float64Array.of(1, 0, 0, 0) }], { code: 'output', message: 'The recording\'s times are not ordered.' }],
-    [[{ kind: 'error', message: 'Aborted(OOM)' }], { code: 'simulation', message: 'Aborted(OOM)' }],
+    [[{ kind: 'error', code: 'output', message: 'The recording has no time column.' }], { code: 'output', message: 'The recording has no time column.' }],
+    [[{ kind: 'error', code: 'simulation', message: 'Aborted(OOM)' }], { code: 'simulation', message: 'Aborted(OOM)' }],
   ] as [EngineEvent[], object][]) {
     const { local, statuses, start, emit } = host();
     await local.start('a', new AbortController().signal, start);
@@ -248,7 +229,7 @@ it('preserves the previous recording on abort during allocation and on launch fa
   const local = new Host({
     recording: async run => {
       if (run === 'aborted') cancelled.abort();
-      return { open: async () => memory(), remove: async () => { removed.push(run); } };
+      return { file: memory(), remove: async () => { removed.push(run); } };
     },
     launch: (input, emit) => {
       if ('fail' in input.solver) throw new Error('Engine unavailable');
@@ -265,9 +246,76 @@ it('preserves the previous recording on abort during allocation and on launch fa
   await expect(local.start('aborted', cancelled.signal, input)).rejects.toMatchObject({ name: 'AbortError' });
   await expect(local.start('failed', signal, async () => ({ solver: { fail: true }, files: {} }))).rejects.toThrow('Engine unavailable');
   expect(removed).toEqual(['aborted', 'failed']);
-  expect((await local.rows('original', { columns: ['v'], maxBytes: 4096 })).header.rows).toBe(1);
+  expect((await local.rows('original', { columns: ['v'], maxBytes: 4096 }, signal)).header.rows).toBe(1);
   await local.start('retry', signal, input);
   expect(removed).toContain('original');
+});
+
+// GridKit's output, read in its engine's worker as the solver service reads its recording.
+
+afterEach(() => { vi.restoreAllMocks(); });
+
+/** An Output on a clock the test moves, and what it sends, with what each send moves. */
+function outputOf() {
+  let now = 0;
+  vi.spyOn(performance, 'now').mockImplementation(() => now);
+  const sent: { event: EngineEvent; moved?: Transferable[] | undefined }[] = [];
+  return { output: new Output((event, moved) => { sent.push({ event, moved }); }), sent, wait: (ms: number) => { now += ms; } };
+}
+/** A recording as GridKit writes it: its header line, then its rows as doubles. */
+function recordingOf(header: string, ...values: number[]) {
+  const line = new TextEncoder().encode(`${header}\n`), bytes = new Uint8Array(line.length + 8 * values.length);
+  bytes.set(line); bytes.set(new Uint8Array(Float64Array.from(values).buffer), line.length);
+  return bytes;
+}
+type Ended = Parameters<Output['end']>[0];
+const exited: Ended = { kind: 'exit', status: 0 };
+const untrusted = (message: string): EngineEvent => ({ kind: 'error', code: 'output', message });
+
+it('reads a header however it is split, and sends whole rows at most every 50 ms, each moved in a buffer of exactly their size', () => {
+  // An 8-byte header, then three rows of 24 bytes.
+  const { output, sent, wait } = outputOf(), bytes = recordingOf(' t,a,b\r', 0, 1, 2, 1, 3, 4, 2, 5, 6);
+  output.write(bytes.subarray(0, 3));
+  output.write(bytes.subarray(3, 38));
+  expect(sent.map(({ event }) => event)).toEqual([{ kind: 'columns', columns: ['a', 'b'] }]);
+  wait(50);
+  output.write(bytes.subarray(38, 68));
+  const { event, moved } = sent[1]!, { rows } = event as Extract<EngineEvent, { kind: 'rows' }>;
+  expect({ rows: [...rows], size: rows.buffer.byteLength, moved }).toEqual({ rows: [0, 1, 2, 1, 3, 4], size: 48, moved: [rows.buffer] });
+  output.write(bytes.subarray(68));
+  expect(sent).toHaveLength(2);
+  output.end(exited);
+  expect(sent.slice(2).map(({ event }) => event)).toEqual([{ kind: 'rows', rows: Float64Array.of(2, 5, 6) }, exited]);
+});
+
+it('refuses a recording it cannot trust from a GridKit that succeeded, as the solver service does, and reads none of it after', () => {
+  for (const [bytes, said] of [
+    [recordingOf('a,b', 0, 1), [untrusted('The recording has no time column.')]],
+    [recordingOf('t', 0), [untrusted('The recording has no time column.')]],
+    [recordingOf('t,a', 0, 1, 2), [{ kind: 'columns', columns: ['a'] }, { kind: 'rows', rows: Float64Array.of(0, 1) }, untrusted('The recording ends in an incomplete row.')]],
+    [recordingOf('t,a', 0, 1).subarray(0, -3), [{ kind: 'columns', columns: ['a'] }, untrusted('The recording ends in an incomplete row.')]],
+    [new TextEncoder().encode('t,a'), [untrusted('The recording ends in its header.')]],
+    [new Uint8Array(), [exited]],
+  ] as [Uint8Array, EngineEvent[]][]) {
+    const { output, sent } = outputOf();
+    output.write(bytes);
+    output.end(exited);
+    expect(sent.map(({ event }) => event), new TextDecoder().decode(bytes)).toEqual(said);
+  }
+});
+
+it('says why GridKit failed, rather than that its recording was cut short: its output flushes at buffer boundaries, not rows', () => {
+  for (const [bytes, read] of [
+    [recordingOf('t,a', 0, 1, 2), [{ kind: 'columns', columns: ['a'] }, { kind: 'rows', rows: Float64Array.of(0, 1) }]],
+    [new TextEncoder().encode('t,a'), []],
+  ] as [Uint8Array, EngineEvent[]][]) {
+    for (const ended of [{ kind: 'exit', status: 3 }, { kind: 'error', code: 'simulation', message: 'Aborted(OOM)' }] as Ended[]) {
+      const { output, sent } = outputOf();
+      output.write(bytes);
+      output.end(ended);
+      expect(sent.map(({ event }) => event), JSON.stringify(ended)).toEqual([...read, ended]);
+    }
+  }
 });
 
 // The engine's workers: each run is given one that GridKit is ready in, readied ahead of it.
@@ -293,7 +341,7 @@ class Worked {
     this.given.push(command.kind);
     const say = (data: EngineEvent) => queueMicrotask(() => this.onmessage?.call(this as never, { data } as MessageEvent));
     if (command.kind === 'run') { say({ kind: 'columns', columns: ['v'] }); say({ kind: 'exit', status: 0 }); }
-    else say(this.behaviour === 'ready' ? { kind: 'ready' } : { kind: 'error', message: 'GridKit could not be instantiated.' });
+    else say(this.behaviour === 'ready' ? { kind: 'ready' } : { kind: 'error', code: 'simulation', message: 'GridKit could not be instantiated.' });
   }
   terminate() { this.terminated = true; }
 }
@@ -327,7 +375,7 @@ it('replaces a GridKit that could not load, and fails the run with why only when
   await vi.waitFor(() => expect(kinds(events)).toEqual(['columns', 'exit']));
   expect(replaced.spawned.map(worker => [worker.given.includes('run'), worker.terminated])).toEqual([[false, true], [false, false], [true, true]]);
   const failed = runs(['unpreparable', 'ready', 'unpreparable']), run = failed.run();
-  await vi.waitFor(() => expect(run.events).toEqual([{ kind: 'error', message: 'GridKit could not start: GridKit could not be instantiated.' }]));
+  await vi.waitFor(() => expect(run.events).toEqual([{ kind: 'error', code: 'simulation', message: 'GridKit could not start: GridKit could not be instantiated.' }]));
   expect(failed.spawned.map(worker => worker.given.includes('run'))).toEqual([false, false, false]);
 });
 
@@ -368,7 +416,7 @@ const study = (tmax: number) => async () => {
 conformance('GridKit in the page', {
   async connect() {
     const { port1, port2 } = new MessageChannel();
-    serve(async (_options, report) => wasmBackend({ recording: async () => ({ open: async () => memory(), remove: async () => {} }), launch: standIn, engine: {} }, report), port2);
+    serve(async (_options, report) => wasmBackend({ recording: async () => ({ file: memory(), remove: async () => {} }), launch: standIn, engine: {} }, report), port2);
     return (await client(port1, {}))!;
   },
   quick: study(1),

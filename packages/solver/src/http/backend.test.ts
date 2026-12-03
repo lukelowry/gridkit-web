@@ -7,7 +7,7 @@ const study = { tmax: 1, dt_monitor: .1, system_model_file: 'a.case.json' };
 const files = () => [{ name: 'a.case.json', open: vi.fn(() => new Blob(['{"buses":[]}'])) }];
 const missing = () => Response.json({ code: 'missing', message: 'The solver does not hold a file this run names.', files: ['a.case.json'] }, { status: 409 });
 const completed = { sequence: 2, state: 'completed', rows: 10, range: [0, 1] };
-/** A service's reply: its length-prefixed header, then its planes. */
+/** A service's reply: its length-prefixed header, then its times and values. */
 function frame(header: unknown, values = new Float64Array()) {
   const json = new TextEncoder().encode(JSON.stringify(header)), bytes = new Uint8Array(4 + json.length + values.byteLength);
   new DataView(bytes.buffer).setUint32(0, json.length, true);
@@ -168,23 +168,24 @@ it('stops a run through its address once it is accepted', async () => {
   expect(last).toEqual({ state: 'cancelled', progress: { rows: 4, range: [0, 1] } });
 });
 
-it('reads beneath the run\'s address what it was asked, and says what the service says of a failure', async () => {
-  let asked: unknown;
+it('reads beneath the run\'s address what it was asked, refuses there what the service would, and says what it says of a failure', async () => {
+  const asked: unknown[] = [];
   solver((path, init) => {
     if (path === '/api/solver/runs') return { id: 'run' };
-    if (path === '/api/solver/runs/run/rows') {
-      asked = JSON.parse(init!.body as string);
-      return new Response(frame({ rows: 7, state: 'completed', range: [0, 1], first: 5, count: 2 }, Float64Array.of(0, 1, 10, 11)));
-    }
-    if (path === '/api/solver/runs/run/entries') return Response.json({ code: 'expired', message: 'This simulation has expired.' }, { status: 410 });
-    return completed;
+    if (path !== '/api/solver/runs/run/rows') return completed;
+    asked.push(JSON.parse(init!.body as string));
+    return asked.length === 1 ? new Response(frame({ rows: 7, state: 'completed', range: [0, 1], first: 5, count: 2 }, Float64Array.of(0, 1, 10, 11)))
+      : Response.json({ code: 'expired', message: 'This simulation has expired.' }, { status: 410 });
   });
   const run = (await connected())!.start(study, files());
   for await (const _update of run.updates()) { /* Until it completes. */ }
   const reader = openReader(await run.results());
-  const { samples } = await reader.rows({ columns: ['v'], from: 5, every: 2, wait: true, maxBytes: 64 });
-  expect(asked).toEqual({ columns: ['v'], from: 5, every: 2, wait: true, maxBytes: 64 });
+  const { samples } = await reader.rows({ columns: ['v'], from: 5, count: 2, wait: true, maxBytes: 64 });
+  expect(asked).toEqual([{ columns: ['v'], from: 5, count: 2, wait: true, maxBytes: 64 }]);
   expect({ first: samples.first, times: [...samples.times], values: [...samples.values] }).toEqual({ first: 5, times: [0, 1], values: [10, 11] });
-  await expect(reader.entries({ columns: ['v'], level: 0, first: 0, count: 1, maxBytes: 4096 })).rejects.toMatchObject({ code: 'expired', message: 'This simulation has expired.' });
+  // JSON would send a time it cannot hold as null, which the service reads as none.
+  for (const at of [NaN, Infinity]) await expect(reader.rows({ columns: ['v'], at, maxBytes: 64 })).rejects.toMatchObject({ code: 'invalid' });
+  expect(asked).toHaveLength(1);
+  await expect(reader.rows({ columns: ['v'], at: 0.5, maxBytes: 64 })).rejects.toMatchObject({ code: 'expired', message: 'This simulation has expired.' });
   reader.close();
 });

@@ -13,8 +13,7 @@ export const rendererSchema = z.strictObject({
   budget: z.strictObject({ bytes: z.int().positive(), uploadPerFrame: z.int().positive(), tiles: z.int().positive(), drawPerFrame: z.int().positive() }).partial(),
   deadlineMs: preferenceFields.deadlineMs.schema.unwrap(),
   results: z.strictObject({
-    retentionBytes: preferenceFields.retentionBytes.schema.unwrap(), packetBytes: preferenceFields.packetBytes.schema.unwrap(),
-    targetTileBytes: preferenceFields.targetTileBytes.schema.unwrap(), recentTileSets: preferenceFields.recentTileSets.schema.unwrap(),
+    packetBytes: preferenceFields.packetBytes.schema.unwrap(), pendingBytes: preferenceFields.pendingBytes.schema.unwrap(),
   }).partial(),
   preferences: z.strictObject(Object.fromEntries(Object.entries(preferenceFields).map(([key, field]) => [key, field.schema.unwrap()]))).partial(),
   network: networkSchema, plot: monitorSchema,
@@ -32,14 +31,11 @@ export function sitePreferences(site: RendererSettings): Partial<Preferences> {
   } as Partial<Preferences>;
 }
 
-export function gpuPolicy(v: Preferences): Partial<Budget> {
+export function gpuPolicy(v: Preferences): Budget {
   return { ...v.gpuBytes && { bytes: v.gpuBytes }, ...v.tileBytes && { tiles: v.tileBytes },
     ...v.uploadPerFrame && { uploadPerFrame: v.uploadPerFrame }, ...v.drawPerFrame && { drawPerFrame: v.drawPerFrame } };
 }
-export function resultPolicy(v: Preferences): ResultPolicy {
-  const { retentionBytes, packetBytes, targetTileBytes, recentTileSets } = v;
-  return { retentionBytes, packetBytes, targetTileBytes, recentTileSets };
-}
+export function resultPolicy({ packetBytes, pendingBytes }: Preferences): ResultPolicy { return { packetBytes, pendingBytes }; }
 
 export function monitorIssue(layer: unknown): string {
   if (layer === undefined) return '';

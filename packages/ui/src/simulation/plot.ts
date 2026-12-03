@@ -3,8 +3,10 @@ import type { Quantity } from './channels.js';
 import type { Basis } from '../domain/measure.js';
 import type { TimeRange } from '@gridkit/solver';
 
-/** The dataset the plot's traces draw: table `Trace`, a row per series. */
-export const plotDataset = 'simulation-plot';
+/** The dataset the plot draws: table `Trace`, a row per series, or `Group`, a row per group. */
+export const plotDataset = 'simulation:plot';
+/** What a group's row records of its series, frame by frame. */
+export const bandFields = ['least', 'greatest', 'mean'] as const;
 
 export interface MonitorOptions {
   follow: Follow | null;
@@ -54,7 +56,7 @@ export interface PlotAxis {
 
 /** What the plot draws, independent of execution and transport. */
 export interface PlotData {
-  /** The quantity's time tiles: latkit fetches the detail the plot window shows. */
+  /** The recording of the series shown: latkit fetches the detail the plot window shows. */
   readonly source: Tiles;
   readonly quantity: Quantity;
   readonly groups?: readonly PlotGroup[];

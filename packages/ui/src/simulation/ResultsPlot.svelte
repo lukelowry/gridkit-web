@@ -57,7 +57,7 @@
   // Each changes only when what is drawn does, so a new camera re-derives nothing.
   const source = $derived(plot.source), quantity = $derived(plot.quantity), camera = $derived(plot.camera);
   const unit = $derived(measureUnit(quantity.unit, plot.basis));
-  const elements = $derived(new PlotElements(source.name, plot.groups ? [] : quantity.channels, plot.groups));
+  const elements = $derived(new PlotElements(plot.groups ? [] : quantity.channels, plot.groups));
   const label = (channel: Channel) => (channel.class ?? (channel.element.collection === 'buses' ? 'Bus' : 'Device')) + ' ' + channel.label;
   const inspectionId = $props.id();
   const inspection = $derived([selected && elements.channels(selected)[0] ? 'Selected: ' + label(elements.channels(selected)[0]!) : '', hovered && elements.channels(hovered)[0] ? 'Hovered: ' + label(elements.channels(hovered)[0]!) : ''].filter(Boolean).join('. '));
@@ -129,7 +129,7 @@
         listeners.push(live.on('at', at => onseek(at)), live.on('hovered', event => { hit = event.hit; onhover(elements.channel(hit?.row ?? null)?.element ?? null); }),
           live.on('selection', ({ rows, trigger }) => {
             if (!trigger || plot.groups) return;
-            const row = rows.find(row => row.data === source.name && row.table === 'Trace' && row.ids.length);
+            const row = rows.find(row => row.data === plotDataset && row.table === 'Trace' && row.ids.length);
             onselect(elements.channel(row ? { data: row.data, table: row.table, id: row.ids[0]! } : null)?.element ?? null);
           }),
           // A resize or wider value labels move where marks draw; a pan or a zoom moves the times.
@@ -140,14 +140,14 @@
             report(live!);
             onviewport({ x: [...camera.x], y: camera.y ? [...camera.y] : null, follow: camera.follow ?? null });
           }),
-          // Tiles keep refining while valid frames are on screen: the plot is ready once one is drawn.
+          // The recording keeps refining while valid frames are on screen: the plot is ready once one is drawn.
           live.on('waiting', () => { ready ||= live!.stats.frames > 0; }),
-          // A file of the run's results that could not be read is listed under the tiles' name until it is.
+          // A file of the recording that could not be read is listed under its name until it is.
           live.on('failures', failures => {
             const reads: string[] = [], settings: string[] = [];
             for (const failure of failures) {
               const root = failure.steps?.[0];
-              const sourceError = root === source.name || failure.path === source.name || failure.code === 'io';
+              const sourceError = root === plotDataset || failure.path === plotDataset || failure.code === 'io';
               if (sourceError) reads.push(failure.reason);
               else settings.push(failure.message);
             }
@@ -160,10 +160,10 @@
     return () => { disposed = true; abort.abort(); onhover(null); ondetail(null); observer.disconnect(); listeners.forEach(off => off()); live?.destroy(); };
   });
   $effect(() => { if (view) view.scene = scene; });
-  // A new set swaps what the view draws: the canvas, its camera, and its axes stay.
+  // A new recording swaps what the view draws: the canvas, its camera, and its axes stay.
   $effect(() => { if (view && view.sources[0] !== source) view.sources = [source]; });
   $effect(() => { if (view) view.selection = elements.rows(selected); });
-  $effect(() => { if (view && !plot.groups) view.hovered = hoveredChannel ? { data: source.name, table: 'Trace', id: hoveredChannel.column } : null; });
+  $effect(() => { if (view && !plot.groups) view.hovered = hoveredChannel ? { data: plotDataset, table: 'Trace', id: hoveredChannel.column } : null; });
   $effect(() => { if (view) return playhead.attach(view); });
   // Only a command moves the camera: Fit, a new measure, or a new run.
   $effect(() => {

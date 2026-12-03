@@ -90,7 +90,6 @@ export type Artifact = { readonly name: ArtifactName; readonly file: typeof arti
 /** A run's results, read through its port. */
 export interface ResultReader {
   rows(query: RowsQuery, signal?: AbortSignal): Promise<RowsReply>;
-  entries(query: EntriesQuery, signal?: AbortSignal): Promise<EntriesReply>;
   /** Ends the reader and its port. */
   close(): void;
 }
@@ -100,31 +99,20 @@ export interface RowsQuery {
   /** The first row, or `at`: the last at or before a time. */
   readonly from?: number;
   readonly at?: number;
-  /** Every Nth row from there. */
-  readonly every?: number;
+  /** At most this many rows; without it, as many as `maxBytes` holds. */
   readonly count?: number;
   /** Hold until the recording passes `from`, or the run ends. */
   readonly wait?: boolean;
-  /** The largest numeric payload of the reply. */
+  /** The largest numeric payload of the reply, at most 16 MiB. */
   readonly maxBytes: number;
 }
 export interface Samples {
-  readonly kind: 'samples';
   /** Absolute recorded row index, including distinct rows at duplicate times. */
   readonly first: number;
   readonly columns: readonly string[];
   readonly times: Float64Array;
   /** Time-major: values[row * columns.length + column]. NaN represents a gap. */
   readonly values: Float64Array;
-}
-export interface Envelope {
-  readonly kind: 'envelope';
-  readonly columns: readonly string[];
-  readonly starts: Float64Array;
-  readonly ends: Float64Array;
-  /** Bucket-major within each plane. Paired NaN values mark a bucket containing a gap, which is never bridged. */
-  readonly minimum: Float64Array;
-  readonly maximum: Float64Array;
 }
 /** What a reply says of the recording when it answered. */
 export interface Revision {
@@ -134,21 +122,6 @@ export interface Revision {
   readonly range: TimeRange | null;
 }
 export interface RowsReply extends Revision { readonly samples: Samples }
-
-/**
- * Entries of one level of detail, by absolute index: rows at level 0, and above it buckets of 8^level rows, each the least and
- * greatest of its rows. Above level 0, whole buckets only: latkit reads the rows past a level's last whole bucket from the levels
- * below.
- */
-export interface EntriesQuery {
-  readonly columns: readonly string[];
-  readonly level: number;
-  readonly first: number;
-  readonly count: number;
-  /** The largest numeric payload of the reply. */
-  readonly maxBytes: number;
-}
-export interface EntriesReply extends Revision { readonly block: Samples | Envelope }
 
 /** A reader of the run whose port `port` is (Run.results), in any thread, whatever solver serves it. */
 export const openReader: (port: MessagePort) => ResultReader = reader;

@@ -271,7 +271,7 @@
     <Lazy load={() => import('./PreferencesDialog.svelte')} dialog={{ label: 'Settings', onclose: () => close('preferences') }}>
       {#snippet children({ default: PreferencesDialog })}<PreferencesDialog {preferences} {caseOpen} document={current} {geographic}
       mappings={caseSession.mappings} onmappings={value => caseSession.updateMappings(value)}
-      initialPage={dialog.page} simulation={!!run?.data} measure={run?.networkMeasure} band={run?.band}
+      initialPage={dialog.page} simulation={!!run?.viewing} measure={run?.networkMeasure} band={run?.band}
       engine={simulation.solver.value?.engine ?? {}} {onpending} onclose={() => close('preferences')} />{/snippet}
     </Lazy>
   {:else if dialog.kind === 'case' && caseOpen}

@@ -12,7 +12,8 @@
   import { channelsOf, pinnedSeriesLimit } from './channels.js';
   import { sameReference } from '../domain/entries.js';
   import { defaultBand, measureUnit, percentable } from '../domain/measure.js';
-  import { rampCss, scaleTicks, type ColorScale } from '../ui/ramps.js';
+  import { colormapCss } from 'latkit';
+  import { scaleTicks, type ColorScale } from '../ui/ramps.js';
   import { notify } from '../ui/toasts.svelte.js';
   import { errorMessage } from '../ui/errors.js';
   import ResultsPlot from './ResultsPlot.svelte';
@@ -150,7 +151,7 @@
           {#if scale}
             <div class="color-scale">
               <span class="property-label">{scale.name}</span>
-              <i class="c-ramp" style:background={rampCss(scale.map, scale.fit)}></i>
+              <i class="c-ramp" style:background={colormapCss(scale.map, scale.fit)}></i>
               <div class="ticks">{#each scaleTicks(scale.map, scale.domain, scale.signed) as tick (tick.at)}<span style:--at={tick.at}>{tick.text}</span>{/each}</div>
               {#if deviating}
                 <span class="c-field"><span class="c-field__suffix">±</span>

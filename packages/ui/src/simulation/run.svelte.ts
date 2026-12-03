@@ -8,12 +8,13 @@ import { channelsOf, pinnedSeriesLimit, quantitiesOf, type Quantity } from './ch
 import { sameReference } from '../domain/entries.js';
 import { BranchState, branchStateDataset } from './branches.js';
 import { compile, solverFile, studyDownload, switchable, type Channel, type SimulationEvent, type StateFile, type Study, type WantedOutput } from '@gridkit/library/gridkit';
-import type { SampledField } from './sampled.js';
+import type { RecordedOutput, SampledField } from './sampled.js';
 import { PlotFeed } from './plot-feed.svelte.js';
 import { defaultMonitorOptions, type MonitorOptions, type PlotGroup, type PlotViewport } from './plot.js';
 import type { ResultPolicy } from './result-policy.js';
 import { Playhead } from './playhead.svelte.js';
-import { Recording } from './recording.svelte.js';
+import { NetworkFeed } from './network-feed.svelte.js';
+import { openRecordingFolder, type RecordingFolder } from './recording.js';
 import { Feed, RunResults } from './results.js';
 
 /** What one run's viewer carries into the next, so runs compare as they replace each other. */
@@ -21,8 +22,8 @@ export interface RunPreferences { readonly basis: Basis; readonly band: number |
 
 /**
  * One submitted run and everything shown of it: created as it starts and thrown away whole, so a late callback can only reach
- * an object nothing shows any more. It wires what owns each part: the `playhead` the time, the recording what the network draws,
- * the plot feed what the plot draws.
+ * an object nothing shows any more. It wires what owns each part: the `playhead` the time, the network feed what the network
+ * draws, the plot feed what the plot draws, each a recording of the run in the session's folder.
  */
 export class RunSession {
   /** Submitted duration, independent of available results and editable settings. */
@@ -57,7 +58,7 @@ export class RunSession {
   reference = $state<number | null>(null);
   /** How far from no change a deviation's colors reach, or the output's own band without one. */
   band = $state<number | null>(null);
-  #recording = $state.raw<Recording>();
+  #network = $state.raw<NetworkFeed>();
   #plotFeed = $state.raw<PlotFeed>();
   #busQuantity = $state.raw<Quantity>();
   /** What the network shows by default: the last bus quantity plotted. An angle has no percent. */
@@ -70,16 +71,19 @@ export class RunSession {
   /** Whether the time shown is moving with a run still recording. */
   get following() { return this.live && this.busy; }
   get playing() { return this.following || this.playhead.playing; }
-  /** The samples the network draws, once latkit has loaded; the session owns them. */
-  get data() { return this.#recording?.data; }
-  get sources(): Source[] { return [...this.data ? [this.data] : [], ...this.#switching ? [this.#switching] : []]; }
-  get sampledFields(): readonly SampledField[] { return this.#recording?.fields ?? []; }
+  /** Whether the views draw the run: once latkit has loaded and the session's folder is open. */
+  get viewing() { return !!this.#network; }
+  /** What the network draws of the run; the session owns them. */
+  get sources(): Source[] { return [...this.#network?.sources ?? [], ...this.#switching ? [this.#switching] : []]; }
+  /** The outputs the network has installed, which its scene reads. */
+  get outputs(): readonly RecordedOutput[] { return this.#network?.outputs ?? []; }
   get plot() { return this.#plotFeed?.plot; }
   /** Where the plot opens when it is drawn again: where gestures last left its camera. */
   get plotOpening(): PlotViewport { return this.#plotFeed?.opening ?? { x: this.timeline, y: null }; }
   #execution: Run | undefined;
   #cancellation: Promise<void> | undefined;
   #results: RunResults | undefined;
+  #folder: RecordingFolder | undefined;
   #branches: BranchState | undefined;
   #makeBranches: ((data: Data) => BranchState) | undefined;
   #switching: Data | undefined;
@@ -89,13 +93,13 @@ export class RunSession {
   #groups = new WeakMap<Quantity, Map<MonitorOptions['groupBy'], PlotGroup[]>>();
 
   /** Runs `study` of `document` from `state`, or from what the case itself holds, recording what the views read of it (`wanted`). */
-  constructor(client: Solver, readonly document: CaseDocument, caseFile: string, state: StateFile | null, study: Study, wanted: readonly WantedOutput[], carried: RunPreferences, policy?: ResultPolicy) {
+  constructor(client: Solver, readonly document: CaseDocument, caseFile: string, state: StateFile | null, study: Study, wanted: readonly WantedOutput[], carried: RunPreferences, policy: ResultPolicy) {
     // The study as it is now: later settings never change what runs.
     study = $state.snapshot(study);
     this.settingsDownload = studyDownload(study, { case: caseFile, state: state?.reference });
     // Compiled now, so a case GridKit cannot take fails the run, not the click that asked for it.
     const compiled = (async () => compile(document, wanted))();
-    const { tmax, events = [], dt_monitor } = structuredClone(study);
+    const { tmax, events = [] } = structuredClone(study);
     const branches = new Map(document.rows('devices').filter(switchable).map(row => [String(row.value.id), row.ref.id]));
     this.timeline = [0, tmax];
     this.events = events;
@@ -108,17 +112,17 @@ export class RunSession {
       signal.throwIfAborted();
       const run = this.#execution = client.start(solverFile(study, { case: file.name, state: named?.name }), named ? [file, named] : [file]);
       void run.artifacts.then(artifacts => { if (!signal.aborted) this.artifacts = artifacts; }, () => {});
-      let rows = 0;
       const report = (cause: unknown) => { this.#viewerError = errorMessage(cause); };
       this.#viewer.start(async life => {
         await load({ signal: renderSignal(life) });
-        life.throwIfAborted();
+        const folder = await openRecordingFolder();
+        if (life.aborted) { void folder.close(); life.throwIfAborted(); }
+        this.#folder = folder;
         this.playhead.initialize();
-        const results = this.#results = new RunResults(run.results(), channels.length, policy);
-        results.recorded(rows);
-        this.#recording = new Recording({ results, rows: Math.ceil(tmax / dt_monitor) + 1 + 2 * events.length,
-          extend: range => this.#extend(range), failed: report, ...policy && { policy } });
-        this.#plotFeed = new PlotFeed({ results, timeline: this.timeline, time: () => this.playhead.time });
+        const results = this.#results = new RunResults(run.results(), policy.packetBytes);
+        const recording = { results, folder, pendingBytes: policy.pendingBytes, failed: report };
+        this.#network = new NetworkFeed(document, recording);
+        this.#plotFeed = new PlotFeed({ ...recording, timeline: this.timeline, time: () => this.playhead.time });
         this.#plotFeed.configure(this.#monitor);
         this.#switching = new Data(branchStateDataset);
         const out = new Set([...branches].filter(([id]) => values?.devices[id]?.in_service === false).map(([, ref]) => ref));
@@ -126,7 +130,7 @@ export class RunSession {
         this.#branches = this.#makeBranches(this.#switching);
         this.#branches.seek(this.playhead.time);
         if (this.channels.length) {
-          this.#recording.start(this.channels, this.reference);
+          this.#network.start(this.channels, this.reference);
           this.#showPlot();
         }
       }, report);
@@ -136,16 +140,13 @@ export class RunSession {
         this.busy = !isTerminal(update.state);
         if (update.state === 'failed') this.#solverError = update.error.message;
         this.#extend(update.progress?.range ?? this.range);
-        if (!update.progress) continue;
-        rows = update.progress.rows;
-        this.#results?.recorded(rows);
-        if (this.channels.length) continue;
+        if (!update.progress || this.channels.length) continue;
         this.channels = channels;
         this.quantities = quantitiesOf(this.channels);
         const voltage = this.quantities.find(quantity => quantity.output === 'Vm' && quantity.channels[0]?.element.collection === 'buses');
         this.quantity = voltage ?? this.quantities[0];
         this.#busQuantity = voltage;
-        this.#recording?.start(this.channels, this.reference);
+        this.#network?.start(this.channels, this.reference);
         this.#showPlot();
       }
     }, cause => {
@@ -161,9 +162,12 @@ export class RunSession {
     this.playhead.extent(this.range, this.busy, this.live);
   }
 
-  /** A version of the recording and switching data that an export can seek without moving the live run. */
+  /**
+   * What an export draws of the run without moving the live one: the reference as it is now, and switching of its own to seek.
+   * The recordings draw as they are, since what they have written never changes.
+   */
   capture() {
-    const live = this.#recording?.data, version = live?.snapshot();
+    const live = this.#network?.reference, version = live?.snapshot();
     const original = this.#switching;
     const data = this.#makeBranches && this.events.some(event => 'device' in event) ? new Data(branchStateDataset) : undefined;
     let branches: BranchState | undefined;
@@ -177,7 +181,7 @@ export class RunSession {
   }
 
   /** Installs the sampled fields the network's scene reads. */
-  sample(fields: readonly SampledField[]) { this.#recording?.want(fields); }
+  sample(fields: readonly SampledField[]) { this.#network?.want(fields); }
 
   focusPlot(selected: ElementRef | null) {
     if (sameReference(selected, this.#selected)) return;
@@ -257,14 +261,15 @@ export class RunSession {
 
   /**
    * Shows `basis` from `reference`, in the plot and the network; the values refit, the times stay. The network reads either from
-   * what it recorded: a new basis through what its scene then reads, a new reference as each element's value there.
+   * what it recorded: a new basis through what its scene then reads, a new reference as each element's value there. A reference
+   * is a time the run has recorded, so what it reads there never changes.
    */
   measure(basis = this.basis, reference = this.reference) {
     const moved = reference !== this.reference;
     if (basis === this.basis && !moved) return;
     if (basis !== this.basis) this.band = null;
     this.basis = basis; this.reference = reference;
-    if (moved) this.#recording?.measureFrom(reference);
+    if (moved) this.#network?.measureFrom(reference);
     this.#showPlot();
   }
 
@@ -312,9 +317,11 @@ export class RunSession {
     this.playhead.close();
     if (this.busy) void this.#cancelExecution().catch(() => {});
     this.busy = false;
-    this.#recording?.close();
+    this.#network?.close();
+    this.#plotFeed?.clear();
     this.#switching?.destroy();
     this.#results?.close();
+    void this.#folder?.close();
   }
 
   /** Asks the solver to stop, and waits for its answer. */

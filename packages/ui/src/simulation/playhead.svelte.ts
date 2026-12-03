@@ -23,10 +23,10 @@ export class Playhead {
   initialize() {
     if (this.#native || this.#closed) return;
     const clock = this.#native = new NativePlayhead({ at: this.time, span: this.#span });
-    this.#off = clock.on('at', time => {
-      this.#show(time);
-      if (!this.#running && !clock.playing) this.playing = false;
-    });
+    const moved = clock.on('at', time => this.#show(time));
+    // Playback that stops at the end of a run still recording goes on as the run records more.
+    const stopped = clock.on('playing', playing => { if (!playing && !this.#running) this.playing = false; });
+    this.#off = () => { moved(); stopped(); };
     for (const view of this.#views) view.playhead = clock;
     if (this.#live) clock.live = true;
     else if (this.playing) clock.play(this.speed);

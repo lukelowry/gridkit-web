@@ -5,11 +5,10 @@ import type { ColormapName } from 'latkit';
 export type Basis = 'value' | 'change' | 'percent';
 export interface Measure { readonly output: string; readonly basis: Basis }
 /**
- * `(value - offset) * scale`, with `scale` above 0: a summary's minimum and maximum keep their order, so every basis passes
- * through latkit's levels of detail without reading the samples again. The plot applies it in full precision, before the
- * renderer's Float32, so a small change on a large value keeps its detail. The network reads the same measure as a latkit
- * expression of what it recorded (`sampledExpression`), in Float32: finer than a color or height shows of the per-unit and
- * radian outputs GridKit records.
+ * `(value - offset) * scale`, with `scale` above 0: a summary's minimum and maximum keep their order. The plot's recording
+ * applies it in full precision, before latkit's Float32, so a small change on a large value keeps its detail. The network reads
+ * the same measure as a latkit expression of each output's recording and its value at the reference (`sampledExpression`), in
+ * Float32: finer than a color or height shows of the per-unit and radian outputs GridKit records.
  */
 export interface Affine { readonly offset: number; readonly scale: number }
 
