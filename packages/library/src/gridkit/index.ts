@@ -1,6 +1,6 @@
 /**
  * @gridkit/library/gridkit: a case as GridKit's DynamicSimulation runs it. A study says how long, how finely, and what happens
- * when; a solver file holds a study and names the case and state it runs, which openSolverFile finds beside it in a library.
+ * when; a solver file holds a study and names the case and state it runs, which can be uploaded together.
  * solverFile makes a study the solver file of a run; compile makes the case file, and names the column each element's outputs
  * are recorded in; stateFile names a state as runs start from it.
  */

@@ -39,7 +39,7 @@ export function named(name: string): Named | null {
 }
 
 /** The folder holding `path`: '' at the root, else ending in a slash. */
-export const parentOf = (path: string) => path.slice(0, path.lastIndexOf('/') + 1);
+const parentOf = (path: string) => path.slice(0, path.lastIndexOf('/') + 1);
 
 /** A GridKit file in a library. */
 export interface LibraryFile {
@@ -55,8 +55,6 @@ export interface LibraryCase extends LibraryFile {
   readonly folder: string;
   /** Its states: its own first, then those qualified from it, in natural order. */
   readonly states: readonly LibraryFile[];
-  /** Its solver files, in the same order. */
-  readonly solvers: readonly LibraryFile[];
 }
 /** A folder, read: the folders in it, and its cases. Every other file is left out. */
 export interface Folder { readonly path: string; readonly folders: readonly string[]; readonly cases: readonly LibraryCase[] }
@@ -68,7 +66,7 @@ export function fileOf(folder: string, item: Item): (LibraryFile & Named) | null
 }
 
 /**
- * The folder at `path`, read from its `items`: each case with the states and solver files written for it. A file belongs to the
+ * The folder at `path`, read from its `items`: each case with its states. A state belongs to the
  * case in its folder with the longest stem it extends.
  */
 export function folderOf(path: string, items: Iterable<Item>): Folder {
@@ -76,11 +74,11 @@ export function folderOf(path: string, items: Iterable<Item>): Folder {
   for (const item of items) {
     if (item.folder) { if (visible.test(item.name)) folders.push(`${path}${item.name}/`); continue; }
     const file = fileOf(path, item);
-    if (file) files.push(file);
+    if (file && file.kind !== 'solver') files.push(file);
   }
   const plain = ({ path, stem, size, modified }: LibraryFile): LibraryFile => ({ path, stem, size, modified });
   const cases = files.filter(file => file.kind === 'case')
-    .map(file => ({ ...plain(file), folder: shownIn(path, file.stem), states: [] as LibraryFile[], solvers: [] as LibraryFile[] }));
+    .map(file => ({ ...plain(file), folder: shownIn(path, file.stem), states: [] as LibraryFile[] }));
   const byStem = new Map(cases.map(entry => [entry.stem, entry]));
   for (const file of files) {
     if (file.kind === 'case') continue;
@@ -88,7 +86,7 @@ export function folderOf(path: string, items: Iterable<Item>): Folder {
     while (stem) {
       const owner = byStem.get(stem);
       if (owner) {
-        (file.kind === 'state' ? owner.states : owner.solvers).push(plain(file));
+        owner.states.push(plain(file));
         break;
       }
       const dot = stem.lastIndexOf('.');
@@ -96,8 +94,8 @@ export function folderOf(path: string, items: Iterable<Item>): Folder {
       stem = stem.slice(0, dot);
     }
   }
-  for (const entry of cases) for (const list of [entry.states, entry.solvers])
-    list.sort((a, b) => Number(b.stem === entry.stem) - Number(a.stem === entry.stem) || order.compare(a.stem, b.stem));
+  for (const entry of cases)
+    entry.states.sort((a, b) => Number(b.stem === entry.stem) - Number(a.stem === entry.stem) || order.compare(a.stem, b.stem));
   return { path, folders: folders.sort(order.compare), cases: cases.sort((a, b) => order.compare(a.stem, b.stem)) };
 }
 
@@ -140,14 +138,14 @@ export function relative(at: string, path: string): string {
   return [...from.slice(common).map(() => '..'), ...to.slice(common)].join('/');
 }
 
-// Favorites name cases and solver files by their paths beneath the root, as folders list them.
+// Favorites name cases by their paths beneath the root, as folders list them.
 const favoritePath = z.string().refine(path => {
   const parts = path.split('/'), file = named(parts.pop()!);
-  return !!file && file.kind !== 'state' && parts.every(part => visible.test(part));
+  return file?.kind === 'case' && parts.every(part => visible.test(part));
 });
 const libraryInfo = z.object({ favorites: z.array(favoritePath).default([]) });
 
-/** The cases and solver files `library` keeps as favorites, in its library.json; none where it has none. */
+/** The cases the library keeps as favorites in library.json. */
 export async function favoritesOf(library: Library, signal?: AbortSignal): Promise<readonly string[]> {
   let text: string;
   try { text = await (await library.read('library.json', { signal })).text(); }

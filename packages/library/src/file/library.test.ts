@@ -31,9 +31,10 @@ function files(tree: Tree): Tree {
 }
 
 const ieee39 = text('IEEE39.case.json', '{"header":{}}'), state = text('IEEE39.state.json', '{}'), notes = text('notes.txt', 'not a case');
+const solver = text('IEEE39.solver.json', '{}');
 const tree = files({
   'library.json': text('library.json', '{"favorites":["IEEE39/IEEE39.case.json"]}'), 'notes.txt': notes,
-  IEEE39: { 'IEEE39.case.json': ieee39, 'IEEE39.state.json': state, 'README.md': text('README.md', '#') },
+  IEEE39: { 'IEEE39.case.json': ieee39, 'IEEE39.state.json': state, 'IEEE39.solver.json': solver, 'README.md': text('README.md', '#') },
   'TwoArea.case.json': text('TwoArea.case.json', '{"buses":[]}'),
 });
 
@@ -45,6 +46,7 @@ it('lists a folder as any library does, reading nothing it does not show', async
   ]);
   expect(handles.get(notes)!.getFile).not.toHaveBeenCalled();
   const read = folderOf('IEEE39/', await library.list('IEEE39/'));
+  expect(handles.get(solver)!.getFile).not.toHaveBeenCalled();
   expect(read.cases.map(entry => [entry.path, entry.folder, entry.states.map(item => item.path)])).toEqual([
     ['IEEE39/IEEE39.case.json', '', ['IEEE39/IEEE39.state.json']]]);
 });

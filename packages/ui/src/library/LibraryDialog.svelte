@@ -9,19 +9,10 @@
   import { casesOf } from './cases.svelte.js';
   import { favoritesIn, grouped, matches, preferred, qualifier, sizeOf, wordsOf } from './choices.js';
 
-  interface Choice { readonly state: LibraryFile | null; readonly solver: LibraryFile | null }
-  type Selection = { state: LibraryFile | null | 'study'; solver: LibraryFile | null };
-  let { library, label, oncase, onsolver, onclose }: {
+  let { library, label, oncase, onclose }: {
     library: Connection<Library>;
-    /** What the library is called: the service's, or a folder's name. */
     label: string;
-    /**
-     * Opens `entry` from `choice.state` under the study `choice.solver` holds, read as `choice` says; answers whether it opened,
-     * which closes the library.
-     */
-    oncase: (library: Library, entry: LibraryCase, choice: Choice & Reading) => Promise<boolean>;
-    /** Opens what the solver file `solver` names. */
-    onsolver: (library: Library, solver: LibraryFile, reading: Reading) => Promise<boolean>;
+    oncase: (library: Library, entry: LibraryCase, state: LibraryFile | null, reading: Reading) => Promise<boolean>;
     onclose: () => void;
   } = $props();
   const id = $props.id();
@@ -33,10 +24,9 @@
   const words = $derived(wordsOf(query));
   const shown = $derived(cases ? cases.cases.filter(entry => matches(entry, words)) : []);
   const favorites = $derived(cases && !words.length ? favoritesIn(cases.cases, cases.favorites) : []);
-  const pinned = $derived(new Map(favorites.map(item => [item.entry.path, item.solver])));
+  const pinned = $derived(new Set(favorites.map(entry => entry.path)));
   const groups = $derived(grouped(shown.filter(entry => !pinned.has(entry.path))));
   let entry = $state.raw<LibraryCase | null>(null);
-  let study = $state.raw<LibraryFile | null>(null);
   let detail = $state(false);
   let search: SearchField;
   let optionsPage: HTMLDivElement;
@@ -56,14 +46,9 @@
 
   const rowId = (path: string) => `${id}-${encodeURIComponent(path)}`;
 
-  function initial(entry: LibraryCase): Selection {
-    const solver = pinned.get(entry.path);
-    return solver ? { state: 'study', solver } : preferred(entry, words);
-  }
   function browseCase(next: LibraryCase) {
-    if (!next.states.length && !next.solvers.length) { void openEntry(next); return; }
+    if (!next.states.length) { void openEntry(next); return; }
     entry = next;
-    study = initial(next).solver;
     optionsPage.scrollTop = 0;
     detail = true;
   }
@@ -74,23 +59,17 @@
     if (row) row.focus({ preventScroll: true });
     else search.focus();
   }
-  /** Opens through `open`, showing how much of a case of `size` bytes has arrived, and returns focus where it was if it fails. */
-  async function opened(key: string, size: number, open: (library: Library, reading: Reading) => Promise<boolean>) {
+  async function openEntry(entry: LibraryCase, state = preferred(entry, words)) {
     if (opening || !library.value) return;
     const trigger = document.activeElement;
-    opening = key; received = 0; total = size;
-    try { await open(library.value, { signal: request.signal, progress: bytes => { received = bytes; } }); }
+    opening = entry.path; received = 0; total = entry.size;
+    try { await oncase(library.value, entry, state, { signal: request.signal, progress: bytes => { received = bytes; } }); }
     finally {
       opening = '';
       await tick();
       if (trigger instanceof HTMLElement && trigger.isConnected &&
         (document.activeElement === document.body || document.activeElement instanceof HTMLDialogElement)) trigger.focus({ preventScroll: true });
     }
-  }
-  function openEntry(entry: LibraryCase, { state, solver } = initial(entry)) {
-    return opened(entry.path, entry.size, (source, reading) =>
-      state === 'study' && solver ? onsolver(source, solver, reading)
-        : oncase(source, entry, { state: state === 'study' ? null : state, solver, ...reading }));
   }
 </script>
 
@@ -99,7 +78,7 @@
     <button type="button" class="c-action library__entry" id={rowId(item.path)} title={item.path}
       aria-busy={opening === item.path} disabled={!!opening} onclick={() => browseCase(item)}>
       <Icon name="network" /><span class="library__title">{item.stem}</span>
-      {#if item.states.length || item.solvers.length}<span class="library__next"><Icon name="next" /></span>{/if}
+      {#if item.states.length}<span class="library__next"><Icon name="next" /></span>{/if}
     </button>
     {#if opening === item.path && !detail}{@render progress()}{/if}
   </li>
@@ -109,9 +88,9 @@
   <span class="library__progress" role="status">Opening… {sizeOf(received)} of {sizeOf(total)}</span>
 {/snippet}
 
-{#snippet stateRow(item: LibraryCase, state: Selection['state'], name: string)}
+{#snippet stateRow(item: LibraryCase, state: LibraryFile | null, name: string)}
   <button type="button" class="c-action library__entry" disabled={!!opening}
-    onclick={() => void openEntry(item, { state, solver: study })}>
+    onclick={() => void openEntry(item, state)}>
     <Icon name="reference" /><span>{name}</span>
   </button>
 {/snippet}
@@ -121,9 +100,9 @@
   <div class="library">
     <div class="library__pages" class:detail>
       <div class="library__page" inert={detail} aria-hidden={detail}>
-        <SearchField bind:this={search} label="Find a case, state or study" placeholder="Find cases" bind:value={query} disabled={!!opening}
+        <SearchField bind:this={search} label="Find a case or state" placeholder="Find cases" bind:value={query} disabled={!!opening}
           onkeydown={event => {
-            const first = favorites[0]?.entry ?? shown[0];
+            const first = favorites[0] ?? shown[0];
             if (event.key === 'Enter' && first) { event.preventDefault(); void openEntry(first); }
           }} />
         <span class="sr-only" role="status">{#if cases && !cases.reading}{shown.length} {shown.length === 1 ? 'case' : 'cases'}{/if}</span>
@@ -138,7 +117,7 @@
                 <li class="library__group">
                   <h3 class="library__folder">Favorites</h3>
                   <ul aria-label="Favorites">
-                    {#each favorites as favorite (favorite.entry.path)}{@render caseRow(favorite.entry)}{/each}
+                    {#each favorites as favorite (favorite.path)}{@render caseRow(favorite)}{/each}
                   </ul>
                 </li>
               {/if}
@@ -158,19 +137,8 @@
       <div class="library__page" inert={!detail} aria-hidden={!detail}>
         <div class="library__content c-scroll-region" bind:this={optionsPage}>
           {#if entry}
-            {#if entry.solvers.length}
-              <fieldset class="c-options" disabled={!!opening}>
-                <legend>Study</legend>
-                <label class="c-action"><input type="radio" name={id + '-study'} checked={!study} onchange={() => { study = null; }} />Default</label>
-                {#each entry.solvers as file (file.path)}
-                  <label class="c-action"><input type="radio" name={id + '-study'} checked={study?.path === file.path}
-                    onchange={() => { study = file; }} /><span>{qualifier(file.stem, entry.stem, 'Saved study')}</span></label>
-                {/each}
-              </fieldset>
-            {/if}
-            <section aria-labelledby={id + '-states'} class:c-choice-group={entry.solvers.length > 0}>
+            <section aria-labelledby={id + '-states'}>
               <h3 class="c-choice-label" id={id + '-states'}>Open with state</h3>
-              {#if study}{@render stateRow(entry, 'study', 'From study')}{/if}
               {#each entry.states as file (file.path)}{@render stateRow(entry, file, qualifier(file.stem, entry.stem, 'Saved state'))}{/each}
               {@render stateRow(entry, null, 'Flat start')}
             </section>

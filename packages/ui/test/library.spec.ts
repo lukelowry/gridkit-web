@@ -10,7 +10,7 @@ const state = (vr: number) => ({ header: { format_version: 0.2 }, buses: { 1: { 
   devices: { 'line-1': { tap: 1, phase: 0 } } });
 const fault = { system_model_file: 'IEEE39.case.json', state_file: 'IEEE39.state.json', tmax: 4, dt_monitor: 0.01,
   events: [{ time: 1, type: 'fault_on', bus: 1, R: 0, X: 0.01 }, { time: 1.15, type: 'fault_off', bus: 1 }] };
-/** A library as GridKit keeps its cases: a folder for each, its states and solver files beside it. */
+/** A library as GridKit keeps its cases: a folder for each, its states beside it. */
 const kept = {
   'TwoArea/TwoArea.case.json': { ...small, header: { ...small.header, case_name: 'TwoArea' } },
   'TwoArea/TwoArea.state.json': state(1),
@@ -58,7 +58,9 @@ test('lists every case of the library by folder, finds one by what it starts fro
   // Nothing but the listings is read until a case opens.
   expect(reads.filter(path => !path.endsWith('/') && path !== '' && path !== 'library.json')).toEqual([]);
 
-  const search = dialog.getByRole('searchbox', { name: 'Find a case, state or study' });
+  const search = dialog.getByRole('searchbox', { name: 'Find a case or state' });
+  await search.fill('fault');
+  await expect(rows).toHaveCount(0);
   await search.fill('peak');
   await expect(rows.locator('.library__title')).toHaveText(['IEEE39']);
   await rows.first().click();
@@ -70,14 +72,14 @@ test('lists every case of the library by folder, finds one by what it starts fro
   await expect(search).toHaveValue('peak');
   await expect(rows.first()).toBeFocused();
   await rows.first().press('Enter');
-  await detail.getByRole('radio', { name: 'fault', exact: true }).check();
+  await expect(detail.getByRole('radio')).toHaveCount(0);
   await states.getByRole('button', { name: 'peak' }).click();
   await expect(detail).not.toBeVisible();
 
   await page.getByRole('button', { name: 'State', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Starts from, peak', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
-  await expect(page.getByLabel('Duration', { exact: true })).toHaveValue('4');
+  await expect(page.getByLabel('Duration', { exact: true })).toHaveValue('10');
   // State selection stays in the workspace header on Solver.
   await page.getByRole('button', { name: 'Starts from, peak', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Solver', exact: true })).toHaveAttribute('aria-current', 'page');
@@ -85,22 +87,22 @@ test('lists every case of the library by folder, finds one by what it starts fro
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
   await expect.poll(run.submitted).toBe(1);
-  expect(run.taken[0]).toMatchObject({ tmax: 4, state_file: expect.stringMatching(/^IEEE39\.peak\.[0-9a-f]{16}\.state\.json$/) });
+  expect(run.taken[0]).toMatchObject({ tmax: 10, state_file: expect.stringMatching(/^IEEE39\.peak\.[0-9a-f]{16}\.state\.json$/) });
   expect(run.sent()).toBe(2);
   expect(reads).toContain('IEEE/IEEE39/IEEE39.peak.state.json');
   expect(reads).not.toContain('IEEE/IEEE39/IEEE39.state.json');
+  expect(reads).not.toContain('IEEE/IEEE39/IEEE39.fault.solver.json');
 });
 
-test('favorites name cases and studies; a favorite study opens the case and state it names', async ({ page }) => {
-  await library(page, { ...kept, 'library.json': { favorites: ['IEEE/IEEE39/IEEE39.fault.solver.json', 'TwoArea/TwoArea.case.json', 'IEEE/IEEE39/IEEE39.case.json', 'gone.case.json'] } });
+test('favorite cases open with a choice of starting state', async ({ page }) => {
+  await library(page, { ...kept, 'library.json': { favorites: ['IEEE/IEEE39/IEEE39.case.json', 'TwoArea/TwoArea.case.json', 'gone.case.json'] } });
   const dialog = await openLibrary(page);
   const favorites = dialog.getByRole('list', { name: 'Favorites', exact: true });
   await expect(favorites.locator('.library__title')).toHaveText(['IEEE39', 'TwoArea']);
   await expect(dialog.locator('.library__entry')).toHaveCount(2);
   await favorites.getByRole('button', { name: 'IEEE39', exact: true }).click();
   const detail = page.getByRole('dialog', { name: 'IEEE39', exact: true });
-  await expect(detail.getByRole('radio', { name: 'fault', exact: true })).toBeChecked();
-  await detail.getByRole('button', { name: 'From study' }).click();
+  await detail.getByRole('button', { name: 'Saved state' }).click();
   await expect(detail).not.toBeVisible();
   await page.getByRole('button', { name: 'State', exact: true }).click();
   await page.getByRole('button', { name: 'Starts from, Saved state', exact: true }).click();
@@ -109,7 +111,7 @@ test('favorites name cases and studies; a favorite study opens the case and stat
   await expect(states.getByRole('button', { pressed: true })).toHaveText('Saved state');
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
-  await expect(page.getByLabel('Duration', { exact: true })).toHaveValue('4');
+  await expect(page.getByLabel('Duration', { exact: true })).toHaveValue('10');
 });
 
 test('invalid favorites leave browsing usable, and a later opening reads corrected ones', async ({ page }) => {
@@ -155,7 +157,7 @@ test('a folder that cannot be read says so, and is read again when asked, keepin
     : route.fulfill({ json: [{ name: 'example.case.json', is_dir: false, size: 100 }] }));
   const dialog = await openLibrary(page);
   await expect(dialog.getByRole('alert')).toHaveText(/Temporarily unavailable\./);
-  const search = dialog.getByRole('searchbox', { name: 'Find a case, state or study' });
+  const search = dialog.getByRole('searchbox', { name: 'Find a case or state' });
   await search.fill('example');
   await dialog.getByRole('button', { name: 'Try again', exact: true }).click();
   await expect(dialog.locator('.library__title')).toHaveText(['example']);
@@ -173,7 +175,7 @@ test('a large library stays within the dialog, and opens the first match with En
   const rows = dialog.locator('.library__entry');
   await expect(rows).toHaveCount(2500);
   expect(await dialog.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
-  const search = dialog.getByRole('searchbox', { name: 'Find a case, state or study' });
+  const search = dialog.getByRole('searchbox', { name: 'Find a case or state' });
   await search.fill('Case2499');
   await expect(rows.locator('.library__title')).toHaveText(['Case2499']);
   await search.press('Enter');

@@ -15,7 +15,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
     await page.setViewportSize({ width: colorScheme === 'light' ? 1440 : 390, height: 900 });
     await page.route('**/api/library/**', route => route.fulfill({ json: [{ name: 'Example.case.json', is_dir: false, size: 1024 },
-      { name: 'Example.state.json', is_dir: false, size: 512 }, { name: 'Example.fault.solver.json', is_dir: false, size: 256 }] }));
+      { name: 'Example.state.json', is_dir: false, size: 512 }] }));
     await page.route('**/api/library/library.json', route => route.fulfill({ status: 404 }));
     await page.goto('/');
     await accessible(page, 'Welcome');

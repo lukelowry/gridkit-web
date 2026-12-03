@@ -68,7 +68,7 @@
     solverInvalid: () => solver?.controls().invalid ?? false,
   });
   const { caseSession, dialogs: stack, open, openPreferences, openExport, lookup, runStudy, choose, chooseOnCanvas, openElement, changeView,
-    closeCase, openFiles, openCase, openSolverFile, offerStates, download, downloadCaseFile } = workspace;
+    closeCase, openFiles, openCase, offerStates, download, downloadCaseFile } = workspace;
   const { showing, close, pending } = stack;
   const openMenu = (ref: Parameters<typeof menuAt>[1], at: { x: number; y: number }, from: ElementViewName, local?: MenuItem[]) => menuAt(workspace, ref, at, from, local);
   const run = $derived(simulation.run);
@@ -307,7 +307,7 @@
     </Lazy>
   {:else if dialog.kind === 'library'}
     <LibraryDialog library={dialog.library} label={dialog.label} onclose={() => { if (!caseSession.busy) close('library'); }}
-      oncase={(source, entry, choice) => openCase(source, entry, choice)} onsolver={openSolverFile} />
+      oncase={openCase} />
   {:else if dialog.kind === 'leaveCase'}
     <Dialog label={`Close “${workspace.caseName}”?`} compact onclose={() => dialog.answer(false)}>
       <div class="case-warnings">

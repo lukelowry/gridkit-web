@@ -1,6 +1,6 @@
 import { tick } from 'svelte';
 import {
-  caseReadiness, fileOf, folderOf, serializeCase, targetKey, targetOf,
+  caseReadiness, fileOf, folderOf, named, serializeCase, targetKey, targetOf,
   type ElementRecord, type ElementRef, type Library, type LibraryCase, type LibraryFile, type Reading,
 } from '@gridkit/library';
 import { picked } from '@gridkit/library/file';
@@ -15,7 +15,7 @@ import type { ExportRequest } from '../rendering/export.js';
 import type { Simulation } from '../simulation/simulation.svelte.js';
 import type { NetworkLayers } from '../mappings/resolve.js';
 import { mappedOutputs } from '../simulation/sampled.js';
-import { openSolverFile, parseSolverFile, stateFile, withEvent, type EventType, type Study } from '@gridkit/library/gridkit';
+import { openSolverFile, stateFile, withEvent, type EventType, type Study } from '@gridkit/library/gridkit';
 import type { MenuItem } from '../ui/menu.js';
 import { notify } from '../ui/toasts.svelte.js';
 import { tableNames, type TableName } from '../preferences/definitions.js';
@@ -33,7 +33,7 @@ export const viewLabels: Record<ViewName, string> = { network: 'Network', model:
 export const isTable = (view: ViewName): view is TableName => (tableNames as readonly ViewName[]).includes(view);
 /** The class the tables show as a case opens, where it has plain buses. */
 const buses = targetKey({ collection: 'buses', class: 'Bus' });
-/** What to open of a library: a case, the state it starts from, and its study. */
+/** A case and starting state, with settings when the user opens a local solver file. */
 interface Opening { readonly entry: LibraryCase; readonly state: LibraryFile | null; readonly study?: Study | undefined }
 
 export interface WorkspaceOptions {
@@ -200,31 +200,20 @@ export class Workspace {
       await tick(); this.#options.focusWelcome();
     } catch (cause) { notify(errorMessage(cause)); }
   };
-  /**
-   * Opens `entry` from `library`: its case, offering the states beside it and starting from `state` (its first unless chosen),
-   * under the study `solver` holds. Answers whether it opened, which closes the library; given up with `reading.signal`.
-   */
-  openCase = (library: Library, entry: LibraryCase, { state, solver, ...reading }: Reading & {
-    readonly state?: LibraryFile | null | undefined; readonly solver?: LibraryFile | null | undefined;
-  } = {}) => this.#open(library, async () => ({ entry, state: state === undefined ? entry.states[0] ?? null : state,
-    study: solver ? parseSolverFile(await (await library.read(solver.path, { signal: reading.signal })).text()).study : undefined }), reading);
-  /** Opens what the solver file `file` in `library` names: its case, from its state, under its study. */
-  openSolverFile = (library: Library, file: LibraryFile, reading: Reading = {}) =>
-    this.#open(library, async () => {
-      const opened = await openSolverFile(library, file, reading.signal);
-      return { entry: opened.case, state: opened.state, study: opened.study };
-    }, reading);
+  openCase = (library: Library, entry: LibraryCase, state: LibraryFile | null = entry.states[0] ?? null, reading: Reading = {}) =>
+    this.#open(library, () => ({ entry, state }), reading);
   /**
    * Opens files picked or dropped together, as a library of them: a solver file opens what it names among them, else a case
    * opens with the states beside it; states alone are offered to the open case.
    */
   openFiles = async (files: readonly File[]) => {
     if (this.busy) return false;
-    const library = picked(files), items = await library.list(''), { cases } = folderOf('', items);
-    const named = items.flatMap(item => fileOf('', item) ?? []), solvers = named.filter(file => file.kind === 'solver');
-    if (solvers.length === 1) return this.openSolverFile(library, solvers[0]!);
+    const library = picked(files), items = await library.list('');
+    const solvers = files.filter(file => named(file.name)?.kind === 'solver');
+    if (solvers.length === 1) return this.#open(library, () => openSolverFile(solvers[0]!, items), {});
+    const { cases } = folderOf('', items);
     if (cases.length === 1) return this.openCase(library, cases[0]!);
-    if (!cases.length && !solvers.length && named.length && this.caseSession.opened) return this.offerStates(files);
+    if (!cases.length && !solvers.length && files.some(file => named(file.name)?.kind === 'state') && this.caseSession.opened) return this.offerStates(files);
     notify('Open one case at a time: a .case.json file, with its .state.json and .solver.json files if it has them.');
     return false;
   };
@@ -239,7 +228,7 @@ export class Workspace {
     this.notice = `Runs start from ${states[0]!.stem}.`;
     return true;
   };
-  async #open(library: Library, choose: () => Promise<Opening>, { signal, progress }: Reading) {
+  async #open(library: Library, choose: () => Opening | Promise<Opening>, { signal, progress }: Reading) {
     if (this.busy) return false;
     this.#reading = true;
     // The network shows next: its GPU loads while the case is read.
@@ -249,7 +238,7 @@ export class Workspace {
       const file = await library.read(entry.path, { signal, progress });
       signal?.throwIfAborted();
       const states = entry.states.map(item => stateFile(library, item, entry.path));
-      // A solver file may start its case from a state kept elsewhere.
+      // An uploaded solver file may name a state with a different stem.
       const start = state && (states.find(item => item.path === state.path) ?? stateFile(library, state, entry.path));
       if (!await this.caseSession.open(file, { states: start && !states.includes(start) ? [...states, start] : states, state: start, study })) return false;
       this.#reset(this.document.size ? 'network' : 'model');

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { LibraryError, type Item, type Library } from '../library.js';
-import { defaultStudy, openSolverFile, parseSolverFile, solverFile, stateFile, studyDownload } from './index.js';
+import { LibraryError, type Item } from '../library.js';
+import { defaultStudy, openSolverFile, parseSolverFile, solverFile, studyDownload } from './index.js';
 
 describe('parseSolverFile', () => {
   it('takes the study a solver file holds, and the files it names, by key; output is the solver\'s own', () => {
@@ -41,63 +41,29 @@ describe('solverFile', () => {
 
 describe('openSolverFile', () => {
   const item = (name: string): Item => ({ name, folder: false, size: name.length, modified: null });
-  /** A library of folders of files, each file holding `contents[path]` or `{}`. */
-  function library(folders: Record<string, readonly string[]>, contents: Record<string, unknown> = {}): Library & { listed: string[] } {
-    const listed: string[] = [];
-    return {
-      listed,
-      async list(path) {
-        listed.push(path);
-        const names = folders[path];
-        if (!names) throw new LibraryError('missing', 'The library has no such folder.');
-        return names.map(item);
-      },
-      async read(path) { return new File([JSON.stringify(contents[path] ?? {})], path); },
-    };
-  }
-  const study = { tmax: 10, dt_monitor: 0.01, events: [{ type: 'fault_on' as const, time: 1, bus: 16, R: 0, X: 0.01 }] };
+  const study = defaultStudy();
+  const items = ['IEEE39.case.json', 'IEEE39.state.json', 'peak.state.json'].map(item);
+  const open = (value: unknown) => openSolverFile(new File([JSON.stringify(value)], 'local.solver.json'), items);
 
-  it('opens the case and state a solver file names, found beside it, with its study', async () => {
-    const source = library({ 'IEEE/IEEE39/': ['IEEE39.case.json', 'IEEE39.state.json', 'IEEE39.peak.state.json', 'IEEE39.fault.solver.json'] },
-      { 'IEEE/IEEE39/IEEE39.fault.solver.json': { system_model_file: 'IEEE39.case.json', state_file: 'IEEE39.peak.state.json', ...study } });
-    const opened = await openSolverFile(source, { path: 'IEEE/IEEE39/IEEE39.fault.solver.json', stem: 'IEEE39.fault', size: 1, modified: null });
-    expect(opened.case).toMatchObject({ path: 'IEEE/IEEE39/IEEE39.case.json', stem: 'IEEE39', folder: 'IEEE/' });
-    expect(opened.case.states.map(state => state.stem)).toEqual(['IEEE39', 'IEEE39.peak']);
-    expect(opened.state).toEqual({ path: 'IEEE/IEEE39/IEEE39.peak.state.json', stem: 'IEEE39.peak', size: 22, modified: null });
+  it('uses the uploaded case and state, including a separately named state', async () => {
+    const opened = await open({ ...study, system_model_file: './IEEE39.case.json', state_file: 'peak.state.json' });
+    expect(opened.entry.path).toBe('IEEE39.case.json');
+    expect(opened.state?.path).toBe('peak.state.json');
     expect(opened.study).toEqual(study);
-    expect(source.listed).toEqual(['IEEE/IEEE39/']);
   });
-  it('finds a state in another folder, and starts from none where the solver file names none', async () => {
-    const source = library({ 'IEEE/': ['IEEE39.case.json'], 'states/': ['IEEE39.summer.state.json'] }, {
-      'IEEE/a.solver.json': { system_model_file: 'IEEE39.case.json', state_file: '../states/IEEE39.summer.state.json', ...study },
-      'IEEE/b.solver.json': { system_model_file: 'IEEE39.case.json', ...study } });
-    const file = (stem: string) => ({ path: `IEEE/${stem}.solver.json`, stem, size: 1, modified: null });
-    expect((await openSolverFile(source, file('a'))).state?.path).toBe('states/IEEE39.summer.state.json');
-    expect((await openSolverFile(source, file('b'))).state).toBeNull();
-  });
-  it('reopens exported settings beside the case, with a relative state reference or a flat start', async () => {
-    const folders = { 'IEEE/': ['model.case.json', 'model.solver.json'], 'shared/': ['peak.state.json'] };
-    const source = library(folders, {}), entry = { path: 'shared/peak.state.json', stem: 'peak', size: 2, modified: null };
-    const state = stateFile(source, entry, 'IEEE/model.case.json');
-    for (const reference of [state.reference, undefined]) {
-      const download = studyDownload(study, { case: 'model.case.json', state: reference });
-      const path = 'IEEE/' + download.file;
-      const reopened = await openSolverFile(library(folders, { [path]: JSON.parse(download.text) }),
-        { path, stem: 'model', size: download.text.length, modified: null });
-      expect(reopened.case.path).toBe('IEEE/model.case.json');
-      expect(reopened.state?.path).toBe(reference ? entry.path : undefined);
+  it('reopens exported settings with either the selected state or a flat start', async () => {
+    for (const state of ['IEEE39.state.json', undefined]) {
+      const download = studyDownload(study, { case: 'IEEE39.case.json', state });
+      const reopened = await openSolverFile(new File([download.text], download.file), items);
+      expect(reopened.entry.path).toBe('IEEE39.case.json');
+      expect(reopened.state?.path).toBe(state);
       expect(reopened.study).toEqual(study);
     }
   });
-  it('says what a solver file names that is not there, and refuses files the UI does not run', async () => {
-    const source = library({ '': ['IEEE39.case.json', 'IEEE39.state.json'] }, {
-      'none.solver.json': study, 'missing.solver.json': { system_model_file: 'IEEE14.case.json', ...study },
-      'stateless.solver.json': { system_model_file: 'IEEE39.case.json', state_file: 'IEEE39.json', ...study },
-      'partitioned.solver.json': { system_model_file: 'IEEE39.case.json', partition_file: 'IEEE39.partition.json', ...study } });
-    const open = (stem: string) => openSolverFile(source, { path: `${stem}.solver.json`, stem, size: 1, modified: null });
-    await expect(open('none')).rejects.toThrow('none names no case.');
-    await expect(open('missing')).rejects.toEqual(new LibraryError('missing', 'missing names IEEE14.case.json, which is not a case beside it.'));
-    await expect(open('stateless')).rejects.toEqual(new LibraryError('missing', 'stateless names IEEE39.json, which is not a state beside it.'));
-    await expect(open('partitioned')).rejects.toThrow('partitioned names files the UI does not run: partition_file.');
+  it('reports missing inputs and unsupported file references', async () => {
+    await expect(open(study)).rejects.toThrow('names no case');
+    await expect(open({ ...study, system_model_file: 'missing.case.json' })).rejects.toBeInstanceOf(LibraryError);
+    await expect(open({ ...study, system_model_file: 'IEEE39.case.json', state_file: 'missing.state.json' })).rejects.toThrow('is not a state file');
+    await expect(open({ ...study, system_model_file: 'IEEE39.case.json', partition_file: 'p.json' })).rejects.toThrow('partition_file');
   });
 });
