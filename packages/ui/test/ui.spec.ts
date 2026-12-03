@@ -141,6 +141,77 @@ test('table defaults to Bus with header controls and read-only element propertie
   for (const input of await unknown.locator('input, textarea').all()) await expect(input).toHaveAttribute('readonly', '');
 });
 
+test('column widths preview, cancel and persist independently of sorting and selection', async ({ page }) => {
+  await openCase(page);
+  await selectClass(page, '');
+  const grid = page.getByRole('grid', { name: 'All classes' });
+  const header = grid.locator('[role="columnheader"][data-column="class"]');
+  const handle = header.getByRole('separator');
+  await header.getByRole('button').click();
+  await grid.getByRole('gridcell', { name: 'North', exact: true }).click();
+  const selected = grid.getByRole('row', { selected: true });
+  const prefs = () => page.evaluate(() => localStorage.getItem('gridkit.preferences'));
+  const before = await prefs();
+  const box = (await handle.boundingBox())!;
+  const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 80, y);
+  await expect(header).toHaveCSS('width', '236px');
+  await expect(selected.getByRole('gridcell').nth(1)).toHaveCSS('width', '236px');
+  expect(await prefs()).toBe(before);
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await expect(header).toHaveCSS('width', '156px');
+  expect(await prefs()).toBe(before);
+
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 64, y);
+  await page.mouse.up();
+  await expect(handle).toHaveAttribute('aria-valuenow', '220');
+  await handle.press('Shift+ArrowRight');
+  await expect(header).toHaveCSS('width', '260px');
+  await handle.click();
+  const input = header.getByRole('spinbutton');
+  await input.fill('283');
+  await input.press('Enter');
+  await expect(handle).toBeFocused();
+  await expect(selected).toContainText('North');
+  await expect(header).toHaveAttribute('aria-sort', 'ascending');
+  await navigate(page, 'State');
+  await expect(handle).toHaveAttribute('aria-valuenow', '156');
+  await navigate(page, 'Model');
+  await expect(header).toHaveCSS('width', '283px');
+  await page.getByRole('button', { name: 'Columns', exact: true }).click();
+  const columns = page.getByRole('dialog', { name: 'Columns', exact: true });
+  await expect(columns.getByRole('spinbutton')).toHaveCount(0);
+  await columns.getByRole('button', { name: 'Reset columns' }).click();
+  await page.keyboard.press('Escape');
+  await expect(header).toHaveCSS('width', '156px');
+});
+
+test('the event picker resizes its pinned ID locally', async ({ page }) => {
+  await openCase(page);
+  await navigate(page, 'Solver');
+  await page.getByRole('button', { name: 'Add bus fault' }).click();
+  const trigger = page.getByRole('combobox', { name: 'Event 1 bus' });
+  await trigger.click();
+  const picker = page.getByRole('grid', { name: 'Buses', exact: true });
+  const handle = picker.getByRole('separator', { name: 'Resize ID column' });
+  await handle.press('End');
+  const max = Number(await handle.getAttribute('aria-valuemax'));
+  expect(max).toBeLessThanOrEqual((await picker.boundingBox())!.width / 2);
+  await expect(handle).toHaveAttribute('aria-valuenow', String(max));
+  await handle.click();
+  await picker.getByRole('spinbutton').fill('72');
+  await picker.getByRole('spinbutton').press('Escape');
+  await expect(handle).toHaveAttribute('aria-valuenow', String(max));
+  await page.keyboard.press('Escape');
+  await trigger.click();
+  await expect(handle).toHaveAttribute('aria-valuenow', '96');
+});
+
 test('renderer selection and view switching', async ({ page }) => {
   const failures: string[] = [];
   page.on('pageerror', error => failures.push(error.message));

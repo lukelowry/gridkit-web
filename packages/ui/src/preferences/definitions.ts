@@ -1,4 +1,5 @@
 import { defaultResultPolicy } from '../simulation/result-policy.js';
+import { columnWidth } from '../ui/table.js';
 import * as z from 'zod';
 
 export const categories = [
@@ -183,7 +184,9 @@ export function geographyOf(v: Preferences): readonly GeographyLayer[] {
 export const tableNames = ['model', 'state'] as const;
 export type TableName = (typeof tableNames)[number];
 export const tableSchema = z.object({
-  columns: z.array(z.object({ key: z.string(), width: z.number().min(60).max(600), visible: z.boolean() })).default([]),
-  sort: z.object({ key: z.string(), dir: z.enum(['asc', 'desc']) }).nullable().default(null),
+  columns: z.array(z.strictObject({ key: z.string(), visible: z.boolean() })),
+  widths: z.record(z.string(), z.number().int().min(columnWidth.min).max(columnWidth.max)),
+  sort: z.object({ key: z.string(), dir: z.enum(['asc', 'desc']) }).nullable(),
 });
 export type TablePreferences = z.infer<typeof tableSchema>;
+export const defaultTable: TablePreferences = { columns: [], widths: {}, sort: null };

@@ -5,7 +5,8 @@
   import type { HTMLAttributes } from 'svelte/elements';
   import { errorMessage } from './errors.js';
   import Icon from './Icon.svelte';
-  import { displayCell } from './table.js';
+  import ResizeHandle from './ResizeHandle.svelte';
+  import { columnWidth, displayCell } from './table.js';
 
   import type { TableColumn, TableSort, TableSource, TableWindow } from './table.js';
 
@@ -13,6 +14,7 @@
     source,
     identity,
     columns,
+    widths = $bindable({}),
     label,
     query,
     sort = $bindable(null),
@@ -30,6 +32,7 @@
     readonly source: TableSource;
     readonly identity: { readonly label: string; readonly width: number };
     readonly columns: readonly TableColumn[];
+    widths?: Record<string, number>;
     readonly label: string;
     readonly query: string;
     sort?: TableSort | null;
@@ -66,8 +69,21 @@
   let cursor = $state(0);
   const active = $derived(Math.min(cursor, view.total - 1));
   const heads: readonly TableColumn[] = $derived([{ key: 'id', ...identity }, ...columns]);
-  const template = $derived(`${heads.map(head => `${head.width}px`).join(' ')} minmax(0, 1fr)`);
-  const width = $derived(heads.reduce((sum, head) => sum + head.width, 0));
+  let viewportWidth = $state(0), viewportHeight = $state(0);
+  let preview = $state<{ key: string; width: number } | null>(null);
+  // Leave room beside the pinned ID when the viewport narrows, retaining its saved width.
+  const idMax = $derived(Math.max(columnWidth.min, Math.min(columnWidth.max, Math.floor(viewportWidth / 2))));
+  const sizes = $derived(heads.map((head, index) => Math.min(index === 0 ? idMax : columnWidth.max,
+    preview?.key === head.key ? preview.width : widths[head.key] ?? head.width)));
+  const template = $derived(`${sizes.map(size => `${size}px`).join(' ')} minmax(0, 1fr)`);
+  const width = $derived(sizes.reduce((sum, size) => sum + size, 0));
+  function commitWidth(head: TableColumn, size: number) {
+    if ((widths[head.key] ?? head.width) === size) return;
+    const next = { ...widths };
+    if (size === head.width) delete next[head.key];
+    else next[head.key] = size;
+    widths = next;
+  }
   export function focus() { grid?.focus({ preventScroll: true }); }
 
   const rowId = (position: number): string => `${id}-row-${position}`;
@@ -275,23 +291,31 @@
     aria-busy={loading}
     aria-activedescendant={active >= view.offset && active < view.offset + view.rows.length ? rowId(active) : undefined}
     style:--vt-cols={template}
+    style:--vt-guide-height={`${viewportHeight}px`}
     bind:this={grid}
+    bind:clientWidth={viewportWidth}
+    bind:clientHeight={viewportHeight}
     onscroll={(event) => (scrollTop = event.currentTarget.scrollTop)}
     onkeydown={keydown}
   >
     <div class="vt__measure" aria-hidden="true" bind:this={probe}></div>
-    <div class="vt__surface" data-part="surface" style:height={`${$virtualizer.getTotalSize()}px`} style:inline-size={`${width}px`}>
+    <div id={`${id}-surface`} class="vt__surface" data-part="surface" style:height={`${$virtualizer.getTotalSize()}px`} style:inline-size={`${width}px`}>
       <div class="vt__header" role="row" bind:this={header}>
-        {#each heads as head, index (head.key)}
+        {#each heads as head, index (resetKey + '/' + head.key)}
           {@const column = index === 0 ? null : index - 1}
+          {@const name = head.group ? `${head.group} ${head.label}` : head.label}
           <div class="vt__head" class:vt__numeric={head.numeric} role="columnheader" aria-sort={ariaSort(column)}
             aria-label={head.group ? `${head.group} ${head.label}` : undefined} title={head.group ? `${head.group}: ${head.label}` : undefined} data-column={head.key}>
-              <button type="button" class="vt__sort" aria-label={`Sort by ${head.group ? `${head.group} ` : ''}${head.label}`} onclick={() => sortBy(column)}>
+              <button type="button" class="vt__sort" aria-label={`Sort by ${name}`} onclick={() => sortBy(column)}>
                 <span class="vt__head-label">{head.label}</span>
                 {#if sort !== null && sort.column === column}
                   <Icon name={sort.dir === 'asc' ? 'up' : 'chevron'} />
                 {/if}
               </button>
+              <ResizeHandle edge="right" inline value={sizes[index]!} min={columnWidth.min} max={index === 0 ? idMax : columnWidth.max}
+                controls={`${id}-surface`} label={`Resize ${name} column`}
+                onpreview={width => { preview = width === null ? null : { key: head.key, width }; }}
+                oncommit={width => commitWidth(head, width)} onreset={() => commitWidth(head, head.width)} />
           </div>
         {/each}
       </div>
@@ -335,7 +359,9 @@
   .vt__empty { position: sticky; left: 0; width: 100%; margin: 0; padding: 32px 16px; color: var(--color-text-3); text-align: center; }
   .vt__surface { position: relative; min-width: 100%; }
   .vt__header { position: sticky; top: 0; z-index: 1; display: grid; grid-template-columns: var(--vt-cols); height: var(--vt-head-h); border-bottom: 1px solid var(--color-border); background: var(--color-surface-2); }
-  .vt__head { display: flex; flex-direction: column; justify-content: center; min-width: 0; padding: 4px 12px; }
+  .vt__head { position: relative; display: flex; flex-direction: column; justify-content: center; min-width: 0; padding: 4px 12px; }
+  .vt__head:has(:global(.resize-input)) .vt__sort { visibility: hidden; }
+  .vt__head:last-child { --resize-overhang: 0px; }
   .vt__sort { display: flex; align-items: center; gap: 4px; min-width: 0; min-height: 28px; padding: 0; border: 0; border-radius: var(--radius-sm); color: var(--color-text-2); text-align: left; }
   .vt__sort :global(svg) { flex: none; width: 12px; height: 12px; color: var(--color-primary-text); }
   .vt__head-label, .vt__cell > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -355,6 +381,7 @@
     .vt-shell { --vt-head-h: 52px; }
     .vt { --vt-row-h: var(--spacing-touch-h); }
     .vt__sort { min-height: 44px; }
+    .vt__head { padding-inline: 4px 24px; }
   }
   @media (forced-colors: active) { .vt__row--selected { outline: 1px solid Highlight; background: Highlight; color: HighlightText; } .vt__row--selected .vt__identity { color: HighlightText; } }
 </style>

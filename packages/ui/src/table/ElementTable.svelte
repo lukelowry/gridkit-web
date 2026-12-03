@@ -29,33 +29,43 @@
   const matching = $derived(key ? shown.filter(entry => targetKey(entry) === key) : shown);
   const available = $derived(columnsOf(matching, target, of));
   const saved = $derived(preferences.table(name, key));
-  const ordered = $derived([
-    ...saved.columns.filter(column => column.key !== 'class' && available.some(item => item.key === column.key)),
-    ...available.filter(column => column.key !== 'class' && !saved.columns.some(item => item.key === column.key))
-      .map(column => ({ ...column, visible: true })),
-  ].map(column => ({ ...available.find(item => item.key === column.key)!, ...column })));
+  const choices = $derived(saved.columns);
+  const savedSort = $derived(saved.sort);
+  const ordered = $derived.by(() => {
+    const remaining = new Map(available.filter(column => column.key !== 'class').map(column => [column.key, column]));
+    const ordered = [];
+    for (const { key, visible } of choices) {
+      const column = remaining.get(key);
+      if (column) {
+        ordered.push({ ...column, visible });
+        remaining.delete(key);
+      }
+    }
+    return [...ordered, ...Array.from(remaining.values(), column => ({ ...column, visible: true }))];
+  });
   const visible = $derived([...available.filter(column => column.key === 'class'), ...ordered.filter(column => column.visible)]);
   const source = $derived(tableSource(matching, visible));
   const byId = $derived(new Map(shown.map(entry => [entry.id, entry])));
   const caption = $derived(classesOf(shown).find(item => item.key === key)?.display ?? 'All classes');
-  const sort = $derived<TableSort | null>(saved.sort && (saved.sort.key === 'id' || visible.some(column => column.key === saved.sort!.key))
-    ? { column: saved.sort.key === 'id' ? null : visible.findIndex(column => column.key === saved.sort!.key), dir: saved.sort.dir } : null);
+  const sort = $derived<TableSort | null>(savedSort && (savedSort.key === 'id' || visible.some(column => column.key === savedSort.key))
+    ? { column: savedSort.key === 'id' ? null : visible.findIndex(column => column.key === savedSort.key), dir: savedSort.dir } : null);
 
-  export function controls() { return { columns: ordered, update, move, reset: () => preferences.setTable(name, key, { columns: [] }) }; }
+  export function controls() { return { columns: ordered, show, move, reset: () => preferences.setTable(name, key, { columns: [], widths: {} }) }; }
   export function focus() { table?.focus(); }
-  function update(column: string, patch: { width?: number; visible?: boolean }) {
-    preferences.setTable(name, key, { columns: ordered.map(item => item.key === column ? { ...item, ...patch } : item) });
+  function show(column: string, visible: boolean) {
+    preferences.setTable(name, key, { columns: ordered.map(item => ({ key: item.key, visible: item.key === column ? visible : item.visible })) });
   }
   function move(column: string, direction: number) {
     const next = [...ordered], index = next.findIndex(item => item.key === column);
     next.splice(index + direction, 0, next.splice(index, 1)[0]!);
-    preferences.setTable(name, key, { columns: next });
+    preferences.setTable(name, key, { columns: next.map(({ key, visible }) => ({ key, visible })) });
   }
 </script>
 
 <section class="element-table" aria-label={label} style:--table-row-height={preferences.value.tableDensity === 'comfortable' ? '40px' : '32px'}>
   <VirtualTable id="case-elements" bind:this={table} {source} columns={visible} identity={{ label: 'ID', width: 96 }} label={caption} {query}
-    resetKey={key} retainSelection={!active}
+    resetKey={name + key} retainSelection={!active}
+    bind:widths={() => saved.widths, widths => preferences.setTable(name, key, { widths })}
     emptyText={query.trim() ? 'No matching elements. Clear the search or choose another class.' : 'No elements in this class.'}
     {onresults}
     onopen={id => { const entry = byId.get(id); if (entry) onopen(entry); }}

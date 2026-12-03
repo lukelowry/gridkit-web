@@ -8,7 +8,7 @@
 </script>
 <div class="table-actions" role="group" aria-label="Table controls">
   <div class="class-filter"><ClassPicker {entries} bind:value={selectedClass} label="Table class" allLabel="All classes" /></div>
-  <TableColumns columns={state.columns} onupdate={state.update} onmove={state.move} onreset={state.reset} />
+  <TableColumns columns={state.columns} onshow={state.show} onmove={state.move} onreset={state.reset} />
 </div>
 <style>
   .table-actions { display: flex; align-items: center; gap: 8px; min-width: 0; }

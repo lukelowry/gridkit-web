@@ -79,12 +79,19 @@ it('filters classes without collisions and sorts native parameter columns numeri
 });
 
 it('keeps each table\'s columns by its name, then class', () => {
-  const preferences = createPreferences(JSON.stringify({ tables: { '["buses","Bus"]': { columns: [], sort: { key: 'id', dir: 'desc' } } } }));
+  const preferences = createPreferences(JSON.stringify({ tables: { model: { '["buses","Bus"]': {
+    columns: [{ key: 'name', width: 320, visible: true }], sort: { key: 'id', dir: 'desc' },
+  } } } }));
   expect(preferences.table('model', '["buses","Bus"]').sort).toBeNull();
   preferences.setTable('state', '["buses","Bus"]', { sort: { key: 'simulation.Vm', dir: 'asc' } });
   expect(preferences.table('state', '["buses","Bus"]').sort).toEqual({ key: 'simulation.Vm', dir: 'asc' });
+  const before = preferences.table('state', '["buses","Bus"]');
+  preferences.setTable('state', '["buses","Bus"]', { widths: { id: 130 } });
+  const resized = preferences.table('state', '["buses","Bus"]');
+  expect(resized.columns).toBe(before.columns);
+  expect(resized.sort).toBe(before.sort);
   expect(JSON.parse(preferences.serialize()).tables).toEqual({ model: {},
-    state: { '["buses","Bus"]': { columns: [], sort: { key: 'simulation.Vm', dir: 'asc' } } } });
+    state: { '["buses","Bus"]': { columns: [], widths: { id: 130 }, sort: { key: 'simulation.Vm', dir: 'asc' } } } });
 });
 
 it('restores deployment defaults on reset and merges only matching native structures across scopes', () => {

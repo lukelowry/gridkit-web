@@ -1,3 +1,5 @@
+export const columnWidth = { min: 60, max: 600 } as const;
+
 export interface TableSort {
   readonly column: number | null;
   readonly dir: 'asc' | 'desc';

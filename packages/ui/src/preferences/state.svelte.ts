@@ -1,7 +1,7 @@
 import * as z from 'zod';
 import { MediaQuery } from 'svelte/reactivity';
 import {
-  preferenceFields, preferenceKeys, defaults, tableNames, tableSchema,
+  preferenceFields, preferenceKeys, defaults, defaultTable, tableNames, tableSchema,
   type Preferences, type PreferenceKey, type TableName, type TablePreferences,
 } from './definitions.js';
 import { readSavedViews, record, type SavedViews } from '@gridkit/library';
@@ -10,6 +10,7 @@ import { sitePreferences, type RendererSettings } from './renderer.js';
 
 /** Each table's column choices, by class. */
 type Tables = Readonly<Record<TableName, Readonly<Record<string, TablePreferences>>>>;
+const tableChanges = tableSchema.partial();
 const uiKey = 'gridkit.preferences', rendererKey = 'gridkit.renderer';
 const rendererField = (key: string) => key === 'mappings' || key === 'frameRate' ||
   ['network', 'interaction', 'performance'].includes(preferenceFields[key as PreferenceKey]?.category);
@@ -102,9 +103,10 @@ export function createPreferences(snapshot?: string, deployment: RendererSetting
     get networkLayers() { return networkLayers; },
     get ownMappings() { return mappings; },
     setMappings(next: SavedViews) { mappings = readSavedViews(next); save(); },
-    table(name: TableName, key: string): TablePreferences { return tables[name][key] ?? { columns: [], sort: null }; },
+    table(name: TableName, key: string): TablePreferences { return tables[name][key] ?? defaultTable; },
     setTable(name: TableName, key: string, next: Partial<TablePreferences>) {
-      tables = { ...tables, [name]: { ...tables[name], [key]: tableSchema.parse({ ...tables[name][key], ...next }) } };
+      const updated = { ...(tables[name][key] ?? defaultTable), ...tableChanges.parse(next) };
+      tables = { ...tables, [name]: { ...tables[name], [key]: updated } };
       save();
     },
   };

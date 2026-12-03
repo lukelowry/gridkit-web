@@ -51,6 +51,7 @@
   let exportable = $state(false);
   let areaWidth = $state(0), areaHeight = $state(0), dockWidth = $state(0), dockHeight = $state(0);
   let resultsWidth = $state<number | null>(null), resultsHeight = $state<number | null>(null);
+  let dockPreview = $state<number | null>(null);
   let resultsCollapsed = $state(false);
   const resultsId = $props.id();
   let colorScale = $state.raw<ColorScale | null>(null);
@@ -116,7 +117,7 @@
   const maxDockHeight = $derived(Math.max(0, areaWidth < sideDockMin && view !== 'network'
     ? areaHeight * .5 : areaHeight - Math.min(96, areaHeight * .25)));
   const minDockHeight = $derived(Math.min(240, maxDockHeight));
-  const resultsSize = $derived(Math.round(side === 'right'
+  const resultsSize = $derived(dockPreview ?? Math.round(side === 'right'
     ? Math.min(maxDockWidth, Math.max(320, resultsWidth ?? Math.min(560, areaWidth * .32)))
     : Math.min(maxDockHeight, Math.max(minDockHeight, resultsHeight ?? 400))));
   const dock = $derived<Dock>(!caseOpen || !run ? undocked : side === 'right' ? { right: dockWidth, bottom: 0 } : { right: 0, bottom: dockHeight });
@@ -262,10 +263,11 @@
           style:width={side === 'right' ? `${resultsSize}px` : undefined}
           style:height={side === 'bottom' && !resultsCollapsed ? `${resultsSize}px` : undefined}>
           {#if side === 'right' || !resultsCollapsed}
-            <ResizeHandle orientation={side === 'right' ? 'vertical' : 'horizontal'} value={resultsSize}
+            <ResizeHandle edge={side === 'right' ? 'left' : 'top'} value={resultsSize}
               min={side === 'right' ? 320 : minDockHeight} max={side === 'right' ? maxDockWidth : maxDockHeight}
               controls={resultsId} label={side === 'right' ? 'Resize results width' : 'Resize results height'}
-              onresize={size => { if (side === 'right') resultsWidth = size; else resultsHeight = size; }}
+              onpreview={size => { dockPreview = size; }}
+              oncommit={size => { if (side === 'right') resultsWidth = size; else resultsHeight = size; }}
               onreset={() => { if (side === 'right') resultsWidth = null; else resultsHeight = null; }} />
           {/if}
           <Lazy load={() => import('../simulation/ResultsDock.svelte')}>
