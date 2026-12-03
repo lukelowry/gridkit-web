@@ -1,12 +1,13 @@
-import type { ColormapNode, CustomColormap, ScaleNode, Size, Theme } from 'latkit';
+import type { CustomColormap, Size, Theme } from 'latkit';
 import { elementCatalog, portsOf, record, type CaseDocument, type ElementTarget, type FieldInfo, type Position, type Space } from '@gridkit/library';
 import type { Preferences } from '../preferences/definitions.js';
 import { isDark, rgbOf } from '../ui/color.js';
 import { focusOf } from '../ui/latkit.js';
 import { defaultMarks, mergeTheme, type MarkDefinition } from '../domain/views.js';
 import { resolveMappings, type NetworkLayers } from './resolve.js';
+import { categoryMap, propertiesOf, type MappedProperty } from './mappings.js';
 import { untrack } from 'svelte';
-import { defaultBand, fieldOf, readings, type Measure } from '../domain/measure.js';
+import { defaultBand, flowReach, outputMeasure, readings } from '../domain/measure.js';
 
 /**
  * The palette of voltage levels, cool to hot: below 100 kV, 115–161, 230, 345, 500, and 765 kV. A level starts at each of
@@ -26,20 +27,33 @@ export function voltagePalette(dark: boolean): CustomColormap {
     [[edges[level]!, color], [edges[level + 1]!, color]]) };
 }
 
-/** What a measure spans: as recorded, its own domain, every recorded value without one; a deviation, a band around no change. */
-function measureDomain(measure: Measure, band?: number | null, recorded = readings[measure.output]?.domain): [number, number] | 'all' {
-  if (measure.basis === 'value') return recorded ?? 'all';
-  const reach = band ?? defaultBand(measure);
-  return [-reach, reach];
-}
-/** A bus's color for `measure`: a deviation always on a diverging map, no change at its middle. */
-export function measureColor(measure: Measure, band?: number | null): ColormapNode {
-  return { colormap: measure.basis === 'value' ? readings[measure.output]?.map ?? 'viridis' : 'rdbu',
-    value: `$sim.${fieldOf(measure)}`, domain: measureDomain(measure, band) };
-}
-/** How high a bus stands for `measure`, up to `height`. */
-export function measureHeight(measure: Measure, height: number, band?: number | null): ScaleNode {
-  return { scale: [0, height], value: `$sim.${fieldOf(measure)}`, domain: measureDomain(measure, band, readings[measure.output]?.height) };
+const voltages = [voltagePalette(false), voltagePalette(true)].map(map => JSON.stringify(map));
+/** Whether `map` is the voltage levels' palette, for either ground. A mapping keeps it in its light colors; each ground draws its own. */
+export const isVoltage = (map: unknown) => voltages.includes(JSON.stringify(map));
+
+/**
+ * How `property` reads `signal`: what choosing it in Mappings sets, and what a network reads by default. A GridKit output reads
+ * over its own domain and a deviation across its band, whether a state holds it or a run records it; a voltage level through
+ * the levels' palette; a text a color for each of its choices; anything else over the values shown, or a run's over every
+ * value it records (`networkOption`). Comets move at an output's own value where it says no full speed.
+ */
+export function reading({ path, control, range }: Pick<MappedProperty, 'path' | 'control' | 'range'>,
+  signal: Pick<FieldInfo, 'id' | 'kind' | 'choices'>): unknown {
+  const value = '$' + signal.id, measure = outputMeasure(signal.id), known = readings[measure.output];
+  const band = measure.basis === 'value' ? undefined : defaultBand(measure);
+  const domain = band ? [-band, band] : path === 'elevation' ? known?.height : known?.domain;
+  switch (control) {
+    case 'label': case 'direct': return value;
+    case 'speed': {
+      const reach = flowReach(measure);
+      return reach === undefined ? value : { scale: range, value, domain: [-reach, reach] };
+    }
+    case 'number': return { scale: range, value, ...domain && { domain } };
+    case 'color':
+      if (signal.kind === 'text') return { colormap: categoryMap(signal.choices ?? []), value };
+      if (signal.id === 'params.kv') return { colormap: voltagePalette(false), value, domain: [...voltageDomain] };
+      return { colormap: band ? 'rdbu' : known?.map ?? 'viridis', value, ...domain && { domain } };
+  }
 }
 
 /**
@@ -161,35 +175,35 @@ export function resolveNetwork({ source, preferences: v, theme = networkTheme(v)
   const resolved = resolveMappings(catalog, layers, source.fields, !!source.simulation);
   const space = resolved.space ?? (source.geographic ? 'earth' : 'plane');
   const drawing = drawingOf(source.document, earthSpace(space) ? 'geographic' : 'network');
-  const measure = { output: 'Vm', basis: 'value' as const };
   theme = mergeTheme(theme, resolved.theme);
   // Comets keep the ground a view's own theme sets, unless a comet color is chosen.
   if (!v.flowColor && record(resolved.theme.flow)?.color === undefined && theme.background !== undefined)
     theme = { ...theme, flow: { ...theme.flow, color: theme.background } };
   const position = positionOf(earthSpace(space) ? 'geographic' : 'network');
   const { radius, width } = fittedSizes(drawing, theme, v.networkMinRadius);
-  const height = drawing.height;
   const background = String(theme.background), dark = rgbOf(background) ? isDark(background) : theme.base === 'dark';
-  const level: ColormapNode = { colormap: voltagePalette(dark), value: '$params.kv', domain: [...voltageDomain] };
   const byId = new Map(catalog.map(mark => [mark.id, mark]));
-  const marks = resolved.marks.map((mark): MarkDefinition => {
+  /**
+   * Network buses read their voltage, as choosing it reads it: while results play its magnitude, sagging red below 1 p.u. and
+   * rising blue above, else its level, standing as high as it. Where buses overlap, the higher kV draws on top. A lone bus has
+   * no levels to stand apart on.
+   */
+  function voltage(mark: MarkDefinition): Record<string, unknown> {
+    const has = (id: string) => mark.target.collection === 'buses' && source.fields(mark.target).some(field => field.id === id && field.kind === 'number');
+    const kv = has('params.kv'), signal = source.simulation && has('sim.Vm') ? 'sim.Vm' : kv ? 'params.kv' : null;
+    if (!signal) return {};
+    const read = (path: string) => reading(propertiesOf(mark).find(property => property.path === path)!, { id: signal, kind: 'number' });
+    return { ...kv && { priority: '$params.kv' }, color: read('color'), ...(drawing.height || signal === 'sim.Vm') && { elevation: read('elevation') } };
+  }
+  /** The defaults under every layer's options, and voltage levels in the colors for this ground. */
+  function fill(mark: MarkDefinition): MarkDefinition {
     const base = byId.get(mark.id);
-    if (!base || base.kind !== mark.kind || base.target.collection !== mark.target.collection
-      || (base.target.class !== undefined && base.target.class !== mark.target.class)) return mark;
-    const kv = mark.target.collection === 'buses' && source.fields(mark.target).some(field => field.id === 'params.kv' && field.kind === 'number');
-    // Network buses are colored by voltage level and stand as high as their kV; where they overlap, the higher kV draws on top.
-    return mark.kind === 'vertices' ? { ...mark, options: {
-      position,
-      marker: 'ellipse', ...radius ? { radius } : {},
-      ...kv ? { color: level, priority: '$params.kv', ...height ? { elevation: { scale: [0, height], value: '$params.kv' } } : {} } : {},
-      // While results play, a bus shows voltage magnitude in the flat view too: voltage sags red below 1 p.u. and rises blue
-      // above, and a deviation does either way from no change.
-      ...(source.simulation && mark.target.collection === 'buses' && source.fields(mark.target).some(field => field.id === `sim.${measure.output}`) ? {
-        color: measureColor(measure),
-        elevation: measureHeight(measure, height || (earthSpace(space) ? 0.01 : 20)),
-      } : {}),
-      label: null, ...mark.options,
-    } } : { ...mark, options: { label: null, dash: false, ...width ? { width } : {}, ...mark.options } };
-  });
-  return { ...resolved, marks, space, theme, drawing };
+    const options = !base || base.kind !== mark.kind || base.target.collection !== mark.target.collection
+      || (base.target.class !== undefined && base.target.class !== mark.target.class) ? mark.options
+      : mark.kind === 'vertices' ? { position, marker: 'ellipse', ...radius ? { radius } : {}, ...voltage(mark), label: null, ...mark.options }
+      : { label: null, dash: false, ...width ? { width } : {}, ...mark.options };
+    const color = record(options.color);
+    return { ...mark, options: color && isVoltage(color.colormap) ? { ...options, color: { ...color, colormap: voltagePalette(dark) } } : options } as MarkDefinition;
+  }
+  return { ...resolved, marks: resolved.marks.map(fill), inherited: resolved.inherited.map(fill), space, theme, drawing };
 }

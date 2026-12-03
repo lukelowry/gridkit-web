@@ -210,7 +210,7 @@
       {#if networkView}
         {@const network = networkView.controls()}
         <div class="c-toolbar__group" role="group" aria-label="Network controls">
-          <MappingList marks={network.marks} document={current} state={caseSession.values} {preferences} />
+          <MappingList marks={network.marks} inherited={network.inherited} document={current} state={caseSession.values} {preferences} />
           <ProjectionPicker projection={network.projection} earth={network.earth} ready={network.ready} onproject={networkView.project} />
         </div>
       {/if}
@@ -223,7 +223,7 @@
         </div>
       </div>
     {:else if view === 'solver' && solver}
-      <div class="header-solver" role="group" aria-label="Simulation controls"><SolverActions {solver} /></div>
+      <div class="header-solver" role="group" aria-label="Simulation controls"><SolverActions {solver} {run} /></div>
     {/if}
 {/snippet}
 {#snippet appNavigation()}

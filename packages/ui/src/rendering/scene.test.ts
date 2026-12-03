@@ -180,14 +180,16 @@ it('keeps advanced Network expressions', () => {
 it('inherits voltage color and height while preserving browser overrides over the site\'s', () => {
   const document = new CaseDocument(fixture()), preferences = createPreferences('{}');
   const network = () => mark(scene(document, preferences), 'buses');
-  expect(network()).toMatchObject({ color: level, elevation: { scale: [0, expect.any(Number)], value: '$params.kv' } });
+  // Elevation reads in the drawing's heights.
+  const height = drawingOf(document, isGeographic(document) ? 'geographic' : 'network').height;
+  expect(network()).toMatchObject({ color: level, elevation: { mul: [{ scale: [0, 1], value: '$params.kv' }, height] } });
   expect(scene(document, preferences).diagnostics).toEqual([]);
   preferences.setMapping('buses', 'elevation', 0.5);
-  expect(network()).toMatchObject({ color: level, elevation: 0.5 });
+  expect(network()).toMatchObject({ color: level, elevation: { mul: [0.5, height] } });
   const site = { network: { marks: [busMark({ color: '#123456', elevation: 0.25 })] } } as RendererSettings;
   const customized = createPreferences('{}', site);
   customized.setMapping('buses', 'elevation', 0.5);
-  expect(mark(scene(document, customized), 'buses')).toMatchObject({ color: '#123456', elevation: 0.5 });
+  expect(mark(scene(document, customized), 'buses')).toMatchObject({ color: '#123456', elevation: { mul: [0.5, height] } });
 });
 
 it('draws geography under the case and applies the globe, grid, and pole choices', () => {
@@ -298,11 +300,11 @@ it('shares resolved native sizes, elevation, and palette between defaults, marks
   const busMark = resolved.marks.find(mark => mark.id === 'buses')!;
   if (busMark.kind !== 'vertices') throw new Error('Buses must be vertices.');
   const direct = busMark.options;
-  expect(direct).toMatchObject({ radius: { units: drawing.spacing / 4, atMost: 9 }, elevation: { scale: [0, drawing.height] },
+  expect(direct).toMatchObject({ radius: { units: drawing.spacing / 4, atMost: 9 }, elevation: { scale: [0, 1] },
     color: { value: '$params.kv', colormap: voltagePalette(true), domain: [60, 800] } });
   const network = scene(document, preferences);
   expect(mark(network, 'buses')!.radius).toEqual(direct.radius);
-  expect(mark(network, 'buses')!.elevation).toEqual(direct.elevation);
+  expect(mark(network, 'buses')!.elevation).toEqual({ mul: [direct.elevation, drawing.height] });
   const branch = mark(network, 'branches')!, pole = network.scene.marks!.find(mark => 'edges' in mark && mark.poles)!;
   expect(branch.width).toMatchObject({ units: drawing.spacing * 3 / 40, atMost: 3 });
   expect(pole).toMatchObject({ width: branch.width });

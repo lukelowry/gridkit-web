@@ -93,7 +93,8 @@ export class NetworkHost {
     this.ready = false;
     if ((error as LatkitError)?.code === 'stopped') {
       this.stopped = true;
-      this.fault = 'The graphics runtime stopped. Reload the page to draw again.';
+      // latkit's own words, which name the internal error it stopped on.
+      this.fault = reasons(error);
       return;
     }
     this.#failed = true;

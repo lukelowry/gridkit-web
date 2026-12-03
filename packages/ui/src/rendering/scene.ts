@@ -94,6 +94,8 @@ export function networkScene(options: NetworkOptions, resolved = networkPlan(opt
     const available = new Set(recorded.flatMap(output => output.table === table ? [output.output] : []));
     const options: Record<string, unknown> = Object.fromEntries(Object.entries(mark.options).map(([property, value]) =>
       [property, networkOption(value, available, table, fallback[property] ?? 0, property, inheritedStateOption(mark, property, value))]));
+    // Elevation reads in the drawing's heights, so one mapping stands as tall on every case; a lone bus stands on the view's own.
+    if (options.elevation != null) options.elevation = { mul: [options.elevation, drawing.height || (earthSpace(resolved.space) ? 0.01 : 20)] };
     const only = (rows: Expr) => (options.visible === undefined ? rows : rows.and(options.visible as ExprInput)).toJSON();
     // Bus classes share one table; a class's mark shows only its rows.
     if (table === 'Bus' && mark.target.class) options.visible = only(field('class').is(mark.target.class));

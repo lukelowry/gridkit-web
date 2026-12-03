@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { affine, defaultBand, fieldOf, flowReach, leastSpan, measureOf, measureUnit, percentable, referenceField, type Basis } from './measure.js';
+import { affine, defaultBand, fieldOf, flowReach, leastSpan, measureOf, measureUnit, outputMeasure, percentable, referenceField, type Basis } from './measure.js';
 
 it('names one sampled field for each measure, and reads it back', () => {
   for (const basis of ['value', 'change', 'percent'] as Basis[]) expect(measureOf(fieldOf({ output: 'Vm', basis }))).toEqual({ output: 'Vm', basis });
@@ -41,9 +41,15 @@ it('plots at least a tenth of the band the network colors across, and fits an ou
   expect(leastSpan({ output: 'Va', basis: 'percent' })).toBeNull();
 });
 
-it('moves comets at full speed from a branch power its own, and from any deviation its band', () => {
+it('moves comets at full speed from a branch power its own, from any deviation its band, and from nothing else', () => {
   expect(flowReach({ output: 'p1', basis: 'value' })).toBe(flowReach({ output: 'p2', basis: 'value' }));
   expect(flowReach({ output: 'p1', basis: 'value' })).toBeGreaterThan(0);
-  expect(flowReach({ output: 'omega', basis: 'value' })).toBe(1);
+  expect(flowReach({ output: 'omega', basis: 'value' })).toBeUndefined();
   expect(flowReach({ output: 'Vm', basis: 'change' })).toBe(defaultBand({ output: 'Vm', basis: 'change' }));
+});
+
+it('reads the same GridKit output of a state and of a run', () => {
+  expect(outputMeasure('state.Vm')).toEqual({ output: 'Vm', basis: 'value' });
+  expect(outputMeasure('sim.Vm~change')).toEqual({ output: 'Vm', basis: 'change' });
+  expect(outputMeasure('params.kv')).toEqual({ output: 'params.kv', basis: 'value' });
 });

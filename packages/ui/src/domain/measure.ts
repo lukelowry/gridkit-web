@@ -20,6 +20,8 @@ export function measureOf(field: string): Measure {
   const [output, basis = 'value'] = field.split('~');
   return { output: output!, basis: basis as Basis };
 }
+/** The GridKit output and measure `id` reads, whether a state holds it or a run records it: `Vm` of `state.Vm` and `sim.Vm~change`. */
+export const outputMeasure = (id: string) => measureOf(id.replace(/^(state|sim)\./, ''));
 /** A zero reference has no percent. */
 export function affine(basis: Basis, reference: number): Affine {
   if (basis === 'value') return { offset: 0, scale: 1 };
@@ -52,5 +54,8 @@ export function leastSpan({ output, basis }: Measure): number | null {
 /** A branch's power into the bus at either end, in per unit of the system base: what moves comets at full speed. */
 const branchPower = 2;
 const flowReaches: Readonly<Record<string, number>> = { p1: branchPower, p2: branchPower, q1: branchPower, q2: branchPower };
-/** How far `measure` reaches either way when it moves comets along a stroke: as recorded, its own reach, and a deviation its band. */
-export const flowReach = (measure: Measure) => measure.basis === 'value' ? flowReaches[measure.output] ?? 1 : defaultBand(measure);
+/**
+ * How far `measure` reaches either way when it moves comets along a stroke: a branch's power as recorded, a deviation its band;
+ * none for any other output.
+ */
+export const flowReach = (measure: Measure): number | undefined => measure.basis === 'value' ? flowReaches[measure.output] : defaultBand(measure);

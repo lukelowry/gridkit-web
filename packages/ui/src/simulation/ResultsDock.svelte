@@ -4,16 +4,13 @@
   import type { Preferences } from '../preferences/definitions.js';
   import type { PreferencesState } from '../preferences/state.svelte.js';
   import type { MonitorOptions, PlotAxis } from './plot.js';
-  import type { ArtifactName, TimeRange } from '@gridkit/solver';
+  import type { TimeRange } from '@gridkit/solver';
   import type { RunSession } from './run.svelte.js';
-  import { save } from '../ui/files.js';
   import { eventActions } from './solver-fields.js';
   import { speeds } from './playhead.svelte.js';
   import { measureUnit, percentable } from '../domain/measure.js';
   import { colormapCss } from 'latkit';
   import { scaleTicks, type ColorScale } from '../ui/ramps.js';
-  import { notify } from '../ui/toasts.svelte.js';
-  import { errorMessage } from '../ui/errors.js';
   import ResultsPlot from './ResultsPlot.svelte';
   import Icon from '../ui/Icon.svelte';
   import Popover from '../ui/Popover.svelte';
@@ -32,7 +29,6 @@
     /** Closes the results, discarding them. */
     onclose: () => void;
   } = $props();
-  const labels: Record<ArtifactName, string> = { results: 'results', log: 'log' };
   /** Where the dock button moves the results from each side, drawn as the layout it makes. */
   const docks = {
     bottom: { to: 'right', label: 'Dock results on the right', icon: 'dock-right' },
@@ -130,18 +126,6 @@
               <div class="ticks">{#each scaleTicks(scale.map, scale.domain, scale.signed) as tick (tick.at)}<span style:--at={tick.at}>{tick.text}</span>{/each}</div>
             </div>
           {/if}
-          <div class="c-options">
-            {#each job.artifacts as artifact (artifact.name)}
-              {#if 'href' in artifact}
-                <a class="c-action" href={artifact.href} download={artifact.file} onclick={close}><Icon name="download" />Download {labels[artifact.name]}</a>
-              {:else}
-                <!-- Made only when asked: the save starts in this click, which a save picker needs. -->
-                <button class="c-action" type="button" onclick={() => { close(); save(artifact.file, artifact.write).catch(cause => notify(errorMessage(cause))); }}><Icon name="download" />Download {labels[artifact.name]}</button>
-              {/if}
-            {/each}
-            <!-- What this run was given, which the solver settings may since have left: a solver file to keep beside its case. -->
-            <button class="c-action" type="button" onclick={() => { close(); save(job.settingsDownload.file, job.settingsDownload.text).catch(cause => notify(errorMessage(cause))); }}><Icon name="download" />Download run's solver settings</button>
-          </div>
           {#if side === 'bottom'}
             <div class="c-options">
               <button class="c-action" type="button" aria-label={collapsed ? 'Expand results' : 'Collapse results'} aria-expanded={!collapsed} aria-controls={contentId}

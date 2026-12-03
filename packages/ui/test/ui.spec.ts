@@ -714,6 +714,8 @@ test('mappings apply, edit and restore only from the Mappings header', async ({ 
   await expect(radius).toBeFocused();
   await expect(list).toBeVisible();
   await radius.click();
+  // A size reads numbers only.
+  await expect(menu.getByRole('menuitemradio', { name: 'name', exact: true })).toHaveCount(0);
   await menu.getByRole('menuitemradio', { name: 'number', exact: true }).click();
   await expect(menu).toBeHidden();
   await expect(radius.locator('.c-action__detail')).toHaveText('number');
@@ -729,15 +731,21 @@ test('mappings apply, edit and restore only from the Mappings header', async ({ 
   expect((await saved()).buses.radius.scale).toEqual([3, 16]);
   await page.reload();
   await openCase(page);
-  await (await mappingMenu(page, 'Bus', 'Radius')).getByRole('menuitem', { name: 'Restore default', exact: true }).click();
+  // Choosing what a property reads again reads none: its default where that reads no signal, else nothing.
+  await (await mappingMenu(page, 'Bus', 'Radius')).getByRole('menuitemradio', { name: 'number', exact: true }).click();
   expect(await saved()).toEqual({});
-  // A label reads nothing once turned off; every mapping restores at once.
+  const color = await mappingMenu(page, 'Bus', 'Color');
+  await expect(color.getByRole('menuitemradio', { name: 'params.kv', exact: true })).toHaveAttribute('aria-checked', 'true');
+  await expect(color.getByRole('menuitemradio', { name: 'None', exact: true })).toHaveCount(0);
+  await color.getByRole('menuitemradio', { name: 'params.kv', exact: true }).click();
+  expect(await saved()).toEqual({ buses: { color: null } });
+  await expect(list.getByRole('group', { name: 'Bus', exact: true }).getByRole('button', { name: /^Color/ }).locator('.c-action__detail')).toHaveCount(0);
+  // Choosing what the default reads keeps nothing of its own.
+  await (await mappingMenu(page, 'Bus', 'Color')).getByRole('menuitemradio', { name: 'params.kv', exact: true }).click();
+  expect(await saved()).toEqual({});
+  // Every mapping restores at once.
   await (await mappingMenu(page, 'Bus', 'Label')).getByRole('menuitemradio', { name: 'name', exact: true }).click();
   expect(await saved()).toEqual({ buses: { 'label.text': '$name' } });
-  const label = await mappingMenu(page, 'Bus', 'Label');
-  await expect(label.getByRole('menuitemradio', { name: 'None', exact: true })).toHaveAttribute('aria-checked', 'false');
-  await label.getByRole('menuitemradio', { name: 'None', exact: true }).click();
-  expect(await saved()).toEqual({ buses: { 'label.text': null } });
   await expect(restore).toBeEnabled();
   await restore.click();
   expect(await saved()).toEqual({});

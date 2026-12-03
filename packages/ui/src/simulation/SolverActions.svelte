@@ -1,10 +1,25 @@
 <script lang="ts">
+  import type { ArtifactName } from '@gridkit/solver';
   import type SolverView from './SolverView.svelte';
+  import type { RunSession } from './run.svelte.js';
+  import { download, save } from '../ui/files.js';
+  import { errorMessage } from '../ui/errors.js';
+  import type { MenuItem } from '../ui/menu.js';
+  import { notify } from '../ui/toasts.svelte.js';
   import Icon from '../ui/Icon.svelte';
   import Menu from '../ui/Menu.svelte';
-  let { solver }: { solver: SolverView } = $props();
+  let { solver, run }: { solver: SolverView; run: RunSession | null } = $props();
   const state = $derived(solver.controls());
   const description = $props.id();
+  const labels: Record<ArtifactName, string> = { results: 'results', log: 'log' };
+  /** Made only when asked: the save starts in the click, which a save picker needs. */
+  const saving = (...file: Parameters<typeof save>) => () => { save(...file).catch(cause => notify(errorMessage(cause))); };
+  // What the run made, and what it was given, which the solver settings may since have left: a solver file to keep beside its case.
+  const downloads = $derived<MenuItem[]>(run ? [
+    ...run.artifacts.map((artifact): MenuItem => ({ label: 'Download ' + labels[artifact.name], icon: 'download',
+      run: 'href' in artifact ? () => download(artifact.href, artifact.file) : saving(artifact.file, artifact.write) })),
+    { label: "Download run's solver settings", icon: 'download', run: saving(run.settingsDownload.file, run.settingsDownload.text) },
+  ] : []);
 </script>
 <div class="solver-actions">
   <button type="button" class="primary run" class:running={state.busy} aria-label={state.busy ? 'Stop simulation' : 'Run simulation'}
@@ -17,6 +32,7 @@
     [{ label: 'Check settings', icon: 'warning', disabled: !state.invalid, run: state.review }],
     [{ label: 'Import solver settings', icon: 'open', run: state.importSettings },
       { label: 'Download solver settings', icon: 'download', disabled: state.invalid, run: state.download }],
+    downloads,
     [{ label: 'Reset solver settings', icon: 'undo', run: state.reset }],
   ]}>
     {#snippet trigger(popup, expanded)}<button type="button" class="c-icon-btn" aria-label="Solver options" title="Solver options" aria-haspopup="menu" aria-expanded={expanded} popovertarget={popup}><Icon name="more" /></button>{/snippet}

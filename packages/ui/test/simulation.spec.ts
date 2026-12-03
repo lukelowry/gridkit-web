@@ -88,14 +88,16 @@ test('context simulations use current settings without confirmations, preserve t
   await expect(page.getByLabel('Duration', { exact: true })).toHaveValue('4');
   await page.getByLabel('Duration', { exact: true }).fill('5');
   expect(studies[0]).toMatchObject({ tmax: 4 });
-  const results = page.getByRole('region', { name: 'Simulation', exact: true });
-  await results.getByRole('button', { name: 'Plot options', exact: true }).click();
   const submittedFile = page.waitForEvent('download');
-  await results.getByRole('button', { name: "Download run's solver settings", exact: true }).click();
+  await options(page, "Download run's solver settings");
   const saved = await submittedFile;
   expect(saved.suggestedFilename()).toBe('example.solver.json');
   const original = await readFile((await saved.path())!);
   expect(JSON.parse(original.toString())).toMatchObject({ tmax: 4, system_model_file: 'example.case.json' });
+  // What the run made downloads beside what it was given.
+  const log = page.waitForEvent('download');
+  await options(page, 'Download log');
+  expect((await log).suggestedFilename()).toBe('run.log');
   const editorFile = page.waitForEvent('download');
   await options(page, 'Download solver settings');
   const edited = await readFile((await (await editorFile).path())!);

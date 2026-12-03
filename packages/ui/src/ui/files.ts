@@ -67,7 +67,11 @@ async function destination(name: FileName): Promise<WritableStream<Uint8Array> |
     }
   }
   const { output, file } = held(type);
-  void file.then(blob => download(blob, name), () => {});
+  void file.then(blob => {
+    const url = URL.createObjectURL(blob);
+    download(url, name);
+    setTimeout(() => URL.revokeObjectURL(url), 1_000);
+  }, () => {});
   return output;
 }
 
@@ -82,13 +86,11 @@ export function held(type: string) {
   return { output, file };
 }
 
-function download(blob: Blob, name: string) {
-  const url = URL.createObjectURL(blob), link = document.createElement('a');
-  link.href = url;
+/** Downloads what `href` serves as `name`. */
+export function download(href: string, name: string) {
+  const link = document.createElement('a');
+  link.href = href;
   link.download = name;
   document.body.append(link);
-  try { link.click(); } finally {
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1_000);
-  }
+  try { link.click(); } finally { link.remove(); }
 }

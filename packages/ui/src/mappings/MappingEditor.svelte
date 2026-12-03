@@ -1,19 +1,19 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { colormapCss, type Colormap, type ColormapCssOptions } from 'latkit';
+  import { colormapCss, type ColormapCssOptions } from 'latkit';
   import { record, type FieldInfo } from '@gridkit/library';
   import Dialog from '../ui/Dialog.svelte';
   import IconToggles from '../ui/IconToggles.svelte';
   import SwatchRadio from '../ui/SwatchRadio.svelte';
   import CategoryColors from './CategoryColors.svelte';
   import { errorMessage } from '../ui/errors.js';
-  import { defaultBand, fieldOf, measureOf, percentable, type Basis } from '../domain/measure.js';
+  import { defaultBand, fieldOf, flowReach, measureOf, outputMeasure, percentable, type Basis } from '../domain/measure.js';
   import { sampledName } from '../simulation/sampled.js';
   import { encodingOf, nodeOf, type Domain, type Encoding } from './encoding.js';
   import { numericConstraint } from './numeric.js';
-  import { categoryMap as colorCategories, speedDomain as reachOf, type Destination } from './mappings.js';
-  import { diverges, paletteLabel, palettes } from '../ui/ramps.js';
-  import { voltagePalette } from './defaults.js';
+  import { categoryMap as colorCategories, type Destination } from './mappings.js';
+  import { paletteLabel, palettes } from '../ui/ramps.js';
+  import { isVoltage, reading, voltagePalette } from './defaults.js';
 
   let { destination, output, value, samples, fit, onchange, onclose }: {
     destination: Destination; output: FieldInfo; value: unknown; samples: () => (string | number)[];
@@ -58,18 +58,17 @@
     typed(names[end], input, number => make(end === 0 ? [number, Number(otherText)] : [Number(otherText), number]), named);
   }
 
-  /** Reads `next` of its output, on its automatic range; a deviation starts on a diverging map, so no change is its middle. */
-  function setBasis(next: Basis) {
-    if (!mapped || !measure) return;
-    const field = fieldOf({ output: measure.output, basis: next });
-    if (mapped.kind === 'colormap') {
-      const { domain: _, ...rest } = mapped;
-      apply({ ...rest, field, ...next !== 'value' && !diverges(mapped.colormap) ? { colormap: 'rdbu' as const } : {} });
-    } else if (mapped.kind === 'scale') {
-      const { domain: _, ...rest } = mapped;
-      // A speed keeps no change still: it reaches as far either way as the new measure does.
-      apply({ ...rest, field, ...control === 'speed' ? { domain: reachOf(field) } : {} });
-    } else apply({ ...mapped, field });
+  /** Reads `basis` of its output afresh, as choosing it in Mappings reads it. */
+  function setBasis(basis: Basis) {
+    if (!measure) return;
+    next = reading(destination, { ...output, id: fieldOf({ output: measure.output, basis }) });
+    ondraft({});
+  }
+  /** ±as far as its output reaches, which a speed typed before its range moves across. */
+  function reachOf(id: string): [number, number] {
+    const reach = flowReach(outputMeasure(id));
+    if (reach === undefined) throw new Error('Enter the range first.');
+    return [-reach, reach];
   }
   const scaled = $derived(own.kind === 'scale' ? own : null);
   const ranged = $derived(own.kind === 'colormap' || own.kind === 'scale' ? own : null);
@@ -79,8 +78,7 @@
     return { ...rest, ...domain === undefined ? {} : { domain } } as Encoding;
   };
   const scaleTo = (scale: [number, number]): Encoding => ({ kind: 'scale', field: mapped!.field, scale, ...ranged?.domain ? { domain: ranged.domain } : {} });
-  const voltages = [voltagePalette(false), voltagePalette(true)];
-  const isVoltage = (map: Colormap) => voltages.some(voltage => JSON.stringify(voltage) === JSON.stringify(map));
+  const voltage = voltagePalette(false);
 
 </script>
 
@@ -112,8 +110,8 @@
     {#if output?.kind !== 'text'}
     <div class="palettes" role="radiogroup" aria-label={`${label} palette`}>
       {#if isVoltage(own.colormap) || mapped?.field === 'params.kv'}
-        <SwatchRadio name={id + '-palette'} label="Voltage levels" checked={isVoltage(own.colormap)} background={colormapCss(voltages[0]!, fit)}
-          onchange={() => apply({ ...own, colormap: voltages[0]! } as Encoding)} />
+        <SwatchRadio name={id + '-palette'} label="Voltage levels" checked={isVoltage(own.colormap)} background={colormapCss(voltage, fit)}
+          onchange={() => apply({ ...own, colormap: voltage } as Encoding)} />
       {/if}
       {#if typeof own.colormap !== 'string' && !isVoltage(own.colormap)}
         <SwatchRadio name={id + '-palette'} label={paletteLabel(own.colormap)} checked background={colormapCss(own.colormap, fit)} />

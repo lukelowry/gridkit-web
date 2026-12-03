@@ -11,24 +11,34 @@
   import type { MenuItem } from '../ui/menu.js';
   import PickerPanel from '../ui/PickerPanel.svelte';
   import Popover from '../ui/Popover.svelte';
-  import { paletteTokens } from './defaults.js';
-  import { destinationOf, editable, mapColumn, markName, optionAt, propertiesOf, readsAt, signalsFor, type Destination, type MappedProperty } from './mappings.js';
+  import { paletteTokens, reading } from './defaults.js';
+  import { destinationOf, editable, markName, optionAt, propertiesOf, readsAt, signalsFor, type Destination, type MappedProperty } from './mappings.js';
   import { categoryExamples } from './numeric.js';
 
   // The one place the network's mappings are set. Each mark drawn, the one on top first, lists the properties a signal can map to
   // and what each reads; choosing one lists the signals it can read. An advanced property is listed once mapped, until then under
   // More properties.
-  let { marks, document, state: selectedState, preferences }: {
-    marks: readonly MarkDefinition[]; document: CaseDocument; state: State | null; preferences: PreferencesState;
+  let { marks, inherited, document, state: selectedState, preferences }: {
+    marks: readonly MarkDefinition[];
+    /** The marks before this browser's mappings. */
+    inherited: readonly MarkDefinition[];
+    document: CaseDocument; state: State | null; preferences: PreferencesState;
   } = $props();
-  interface Row extends MappedProperty { key: string; name: string; value: unknown; own: boolean; reads: Measure[]; signals: FieldInfo[] }
+  interface Row extends MappedProperty {
+    key: string; name: string; value: unknown; reads: Measure[];
+    /** The outputs it reads without a mapping of its own. */
+    inherits: string[];
+    signals: FieldInfo[];
+  }
   const fields = $derived(networkFields(document, selectedState));
   const groups = $derived(marks.toReversed().map(mark => {
     const own = preferences.networkLayers.mappings[mark.id], signals = fields(mark.target);
+    const base = inherited.find(each => each.id === mark.id) ?? mark;
     const rows = propertiesOf(mark).map((property): Row => {
       const mine = !!own && Object.hasOwn(own, property.path), value = mine ? own[property.path] : optionAt(mark, property.path);
       return { ...property, key: mark.id + '/' + property.path, name: property.title[0]!.toUpperCase() + property.title.slice(1), value,
-        own: mine, reads: readsAt(property.path, value), signals: signalsFor(property, signals) };
+        reads: readsAt(property.path, value), inherits: readsAt(property.path, optionAt(base, property.path)).map(read => read.output),
+        signals: signalsFor(property, signals) };
     });
     return { mark, name: markName(mark), rows: rows.filter(row => !row.advanced || row.reads.length), more: rows.filter(row => row.advanced && !row.reads.length) };
   }));
@@ -43,26 +53,34 @@
     const values = categoryExamples(document, mark.target, field.id, selectedState);
     return values.length ? values : [field.kind === 'text' ? 'Category 1' : 1];
   }
-  /** The signals `row` can read, the case's, then the state's, then a run's; then what can be done with the one it reads. */
+  /**
+   * Choosing a signal reads it as the network reads it by default, and choosing the one read again reads none. Nothing is kept
+   * where the mark beneath already does either: reads that signal, or reads none.
+   */
+  function choose(mark: MarkDefinition, row: Row, id: string) {
+    const set = (node: unknown) => preferences.setMapping(mark.id, row.path, node);
+    if (row.reads.some(read => read.output === id)) set(row.inherits.length ? null : undefined);
+    else if (row.inherits.includes(id)) set(undefined);
+    else set(reading(row, row.signals.find(field => field.id === id)!));
+  }
+  /**
+   * The signals `row` can read, the case's, then the state's, then a run's, with any it reads that none has; then what can be done
+   * with the one it reads.
+   */
   function choices(mark: MarkDefinition, row: Row, close: () => void): MenuItem[][] {
     const destination = destinationOf(mark, row), current = row.reads.map(read => read.output);
-    const set = (node: unknown) => preferences.setMapping(mark.id, row.path, node);
-    const pick = (field: FieldInfo): MenuItem => ({ label: field.id, checked: current.includes(field.id),
-      run: () => { if (!current.includes(field.id)) set(mapColumn(field, destination, () => samples(mark, field))); } });
-    const origin = (field: FieldInfo) => field.id.startsWith('sim.') ? 2 : field.id.startsWith('state.') ? 1 : 0;
+    const pick = (id: string): MenuItem => ({ label: id, checked: current.includes(id), run: () => choose(mark, row, id) });
+    const ids = [...new Set([...row.signals.map(field => field.id), ...current])];
+    const origin = (id: string) => id.startsWith('sim.') ? 2 : id.startsWith('state.') ? 1 : 0;
     const read = current.length === 1 ? row.signals.find(field => field.id === current[0]) : undefined;
-    const actions: MenuItem[] = [];
-    if (read && editable(row, row.value, read.id)) actions.push({ label: 'Edit…', popup: 'dialog', run: () => {
-      close(); editing = { mark, destination, field: read, value: row.value };
-    } });
-    if (row.own) actions.push({ label: 'Restore default', run: () => set(undefined) });
     return [
-      row.path === 'label.text' || row.path === 'flow' ? [{ label: 'None', checked: !current.length, run: () => { if (current.length) set(null); } }] : [],
-      ...[0, 1, 2].map(group => row.signals.filter(field => origin(field) === group).map(pick)),
-      actions,
+      ...[0, 1, 2].map(group => ids.filter(id => origin(id) === group).map(pick)),
+      read && editable(row, row.value, read.id) ? [{ label: 'Edit…', popup: 'dialog', run: () => {
+        close(); editing = { mark, destination, field: read, value: row.value };
+      } }] : [],
     ];
   }
-  const unavailable = (row: Row) => !row.signals.length && !row.own;
+  const unavailable = (row: Row) => !row.signals.length && !row.reads.length;
   function show(key: string, anchor: HTMLButtonElement) { open = { key, anchor }; }
 </script>
 

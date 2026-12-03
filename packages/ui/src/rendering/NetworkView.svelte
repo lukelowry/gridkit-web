@@ -168,7 +168,7 @@
   const projection = $derived<'flat' | 'tilt' | 'globe'>(globe ? 'globe' : pitch >= 1 ? 'tilt' : 'flat');
   // The marks drawn, as their mappings resolve: what the header lists as mapped.
   const marks = $derived(scene.entries.flatMap(entry => entry ? [entry.mark] : []));
-  export function controls() { return { projection, earth, ready: host.ready, marks }; }
+  export function controls() { return { projection, earth, ready: host.ready, marks, inherited: plan.inherited }; }
   export function project(next: 'flat' | 'tilt' | 'globe') {
     if (!host.ready || (next === 'globe' && !earth) || next === projection) return;
     projectionOverride = next === 'globe';

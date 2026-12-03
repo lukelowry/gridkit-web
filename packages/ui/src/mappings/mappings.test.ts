@@ -5,7 +5,7 @@ import { destinationOf, editable, markName, optionAt, propertiesOf, readsAt, sig
 
 const buses = { id: 'buses', target: { collection: 'buses' }, kind: 'vertices', options: { color: { colormap: 'rdbu', value: '$sim.Vm~change' }, label: { text: '$name' } } } as MarkDefinition;
 const branches = { id: 'branches', target: { collection: 'devices', class: 'Branch' }, kind: 'edges', options: {} } as MarkDefinition;
-const column = (id: string, kind: FieldInfo['kind'], present = 1): FieldInfo => ({ id, label: id, kind, presence: { present, total: 1 } } as FieldInfo);
+const column = (id: string, kind: FieldInfo['kind'], present = 1, choices?: string[]): FieldInfo => ({ id, label: id, kind, ...choices && { choices }, presence: { present, total: 1 } } as FieldInfo);
 const property = (mark: MarkDefinition, path: string) => propertiesOf(mark).find(property => property.path === path)!;
 
 it('lists the properties a column can map to, the common before the advanced', () => {
@@ -14,18 +14,21 @@ it('lists the properties a column can map to, the common before the advanced', (
   expect(propertiesOf(branches).filter(property => !property.advanced).map(property => property.path))
     .toEqual(['color', 'width', 'flow', 'label.text', 'visible']);
   expect(propertiesOf(buses).filter(property => property.advanced).map(property => property.path))
-    .toEqual(['label.place', 'label.offset.0', 'label.offset.1']);
+    .toEqual(['label.offset.0', 'label.offset.1']);
   expect([markName(buses), markName(branches)]).toEqual(['Bus', 'Branch']);
 });
 
-it('offers each property the signals of the kinds it reads that any element has', () => {
-  const fields = [column('uuid', 'text'), column('name', 'text'), column('number', 'number'), column('placement.network.x', 'number'),
-    column('params.kv', 'number'), column('state.Vm', 'number', 0), column('params.open', 'bool'), column('params.from', 'reference'), column('sim.Vm', 'number')];
+it('offers each property the signals it takes that any element has', () => {
+  const fields = [column('uuid', 'text'), column('name', 'text'), column('params.type', 'text', 1, ['PQ', 'PV']), column('number', 'number'),
+    column('placement.network.x', 'number'), column('params.kv', 'number'), column('state.Vm', 'number', 0), column('params.open', 'bool'),
+    column('params.from', 'reference'), column('sim.Vm', 'number'), column('sim.p1', 'number')];
   const offered = (mark: MarkDefinition, path: string) => signalsFor(property(mark, path), fields).map(field => field.id);
-  expect(offered(buses, 'color')).toEqual(['name', 'number', 'params.kv', 'sim.Vm']);
-  expect(offered(branches, 'flow')).toEqual(['number', 'params.kv', 'sim.Vm']);
+  // A color takes a text only with choices; a size, a number alone; comets, a branch's power.
+  expect(offered(buses, 'color')).toEqual(['params.type', 'number', 'params.kv', 'sim.Vm', 'sim.p1']);
+  expect(offered(buses, 'radius')).toEqual(['number', 'params.kv', 'sim.Vm', 'sim.p1']);
+  expect(offered(buses, 'label.text')).toEqual(['name', 'params.type', 'number', 'params.kv', 'sim.Vm', 'sim.p1']);
+  expect(offered(branches, 'flow')).toEqual(['sim.p1']);
   expect(offered(buses, 'visible')).toEqual(['params.open']);
-  expect(offered(buses, 'label.place')).toEqual(['name']);
   expect(destinationOf(buses, property(buses, 'radius'))).toEqual({ mark: 'buses', path: 'radius', label: 'Bus radius', control: 'number', range: [3, 12], advanced: false });
 });
 

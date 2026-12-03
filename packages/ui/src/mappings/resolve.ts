@@ -27,7 +27,12 @@ export function withOption(options: Record<string, unknown>, path: string, value
   return { ...options, [key]: withOption(base, rest.join('.'), value) };
 }
 
-export interface ResolvedMappings extends Pick<ViewConfig, 'layout' | 'ease' | 'title' | 'controls' | 'camera'> { space?: Scene['space']; theme: Exclude<Theme, string>; marks: readonly MarkDefinition[]; diagnostics: readonly Diagnostic[] }
+export interface ResolvedMappings extends Pick<ViewConfig, 'layout' | 'ease' | 'title' | 'controls' | 'camera'> {
+  space?: Scene['space']; theme: Exclude<Theme, string>; marks: readonly MarkDefinition[];
+  /** The marks before this browser's mappings: what a property reads once its own mapping is gone. */
+  inherited: readonly MarkDefinition[];
+  diagnostics: readonly Diagnostic[];
+}
 
 /**
  * Merge options atomically; expressions, arrays and compound options are never deep-merged. A mapping of what a run records waits
@@ -112,6 +117,7 @@ export function resolveMappings(defaults: readonly MarkDefinition[], layers: Net
     return { ...mark, options } as MarkDefinition;
   }
   if (layers.styles) marks = marks.map(mark => applyOverrides(mark, layers.styles!, 'styles'));
+  const inherited = marks;
   if (layers.mappings) marks = marks.map(mark => applyOverrides(mark, layers.mappings!, 'mappings'));
-  return { ...appearance, ...(space === undefined ? {} : { space }), theme, marks, diagnostics };
+  return { ...appearance, ...(space === undefined ? {} : { space }), theme, marks, inherited, diagnostics };
 }
