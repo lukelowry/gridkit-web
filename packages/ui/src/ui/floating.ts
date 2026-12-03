@@ -23,11 +23,12 @@ export function trackFloating(popup: HTMLElement, origin: () => FloatingOrigin, 
     const anchor = origin();
     let left: number, top: number, room = Math.max(0, viewport.height - margin * 2);
     if (align === 'side' && anchor instanceof HTMLElement) {
-      const bounds = anchor.getBoundingClientRect(), panel = anchor.closest('[role="menu"]')!.getBoundingClientRect();
+      const bounds = anchor.getBoundingClientRect(), panel = anchor.closest('[popover]')!.getBoundingClientRect();
       const right = rightEdge - panel.right, leftRoom = panel.left - leftEdge;
       const below = bottomEdge - panel.bottom, above = panel.top - topEdge;
-      if (Math.max(right, leftRoom) < width && matchMedia('(pointer: coarse)').matches && Math.max(below, above) >= bounds.height) {
-        // A phone has room for two full-width panels vertically. Keep the parent's commands readable.
+      if (Math.max(right, leftRoom) < width && matchMedia('(pointer: coarse)').matches && Math.max(below, above) >= desired) {
+        // A phone stacks a menu under or over its panel where it fits whole, keeping the panel readable; otherwise it lies over
+        // the panel from its row.
         const down = below >= desired || below >= above;
         room = down ? below : above;
         left = panel.left;

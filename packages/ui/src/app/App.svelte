@@ -210,7 +210,7 @@
       {#if networkView}
         {@const network = networkView.controls()}
         <div class="c-toolbar__group" role="group" aria-label="Network controls">
-          <MappingList marks={network.marks} />
+          <MappingList marks={network.marks} document={current} state={caseSession.values} {preferences} />
           <ProjectionPicker projection={network.projection} earth={network.earth} ready={network.ready} onproject={networkView.project} />
         </div>
       {/if}
@@ -284,7 +284,7 @@
             </svelte:boundary>
           </div>
           <div class="view-pane content-pane table-pane" hidden={!isTable(view)}>
-            <ElementTable document={current} state={caseSession.values} simulation={!!workspace.run} bind:this={table} name={tableName} label={labels[tableName]} {entries} target={workspace.tableTarget}
+            <ElementTable document={current} bind:this={table} name={tableName} label={labels[tableName]} {entries} target={workspace.tableTarget}
               columns={workspace.columns[tableName]} active={isTable(view)} selected={lookup(selected) ?? null} {preferences}
               query={workspace.query} onresults={total => { tableMatches = total; }} onselect={choose} onopen={openElement}
               onmenu={(entry, at) => openMenu(entry, at, tableName)} />

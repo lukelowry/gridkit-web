@@ -1,13 +1,12 @@
 import { field, type CustomColormap } from 'latkit';
-import { record, type ElementTarget, type FieldInfo, type FieldKind } from '@gridkit/library';
+import { record, type FieldInfo, type FieldKind } from '@gridkit/library';
 import type { MarkDefinition } from '../domain/views.js';
 import { optionReads } from '../domain/expressions.js';
 import { flowReach, measureOf, type Measure } from '../domain/measure.js';
 import { sampledName } from '../simulation/sampled.js';
-import { nodeOf, type OptionControl } from './encoding.js';
+import { encodingOf, nodeOf, type OptionControl } from './encoding.js';
 import { numericConstraint } from './numeric.js';
 
-export interface ColumnSource { target: ElementTarget; field: FieldInfo }
 /** A property of a mark a column can map to: what it is called, how it is edited, and the kinds of column that can. */
 export interface MappedProperty {
   path: string; title: string; control: OptionControl | 'direct'; range: [number, number]; advanced: boolean;
@@ -66,11 +65,21 @@ export function propertiesOf(mark: MarkDefinition): MappedProperty[] {
   return result;
 }
 
-export function destinationsFor(source: ColumnSource, marks: readonly MarkDefinition[]): Destination[] {
-  const { kind } = source.field;
-  return marks.filter(mark => mark.target.collection === source.target.collection &&
-    (!mark.target.class || mark.target.class === source.target.class)).flatMap(mark => propertiesOf(mark).flatMap(({ kinds, title, ...property }) =>
-    kind && kinds.includes(kind) ? [{ ...property, mark: mark.id, label: markName(mark) + ' ' + title }] : []));
+/** Where `property` of `mark` maps a column, named by its mark: Bus color. */
+export function destinationOf(mark: MarkDefinition, { kinds: _, title, ...property }: MappedProperty): Destination {
+  return { ...property, mark: mark.id, label: markName(mark) + ' ' + title };
+}
+/** A signal is what a table shows of an element: its ID and name, its parameters, its state, and what a run records. */
+const signal = (id: string) => ['number', 'id', 'signal_id', 'name'].includes(id) || /^(params|state|sim)\./.test(id);
+/** The signals of `fields` that `property` can read: those of a kind it takes that any element has. */
+export function signalsFor(property: MappedProperty, fields: readonly FieldInfo[]): FieldInfo[] {
+  return fields.filter(field => signal(field.id) && field.kind && property.kinds.includes(field.kind) && field.presence.present > 0);
+}
+/** Whether the mapping editor adjusts `value`, set at `property`, as reading `id` alone. */
+export function editable(property: MappedProperty, value: unknown, id: string): boolean {
+  if (property.control === 'direct' || (property.control === 'label' && !id.startsWith('sim.'))) return false;
+  const encoding = encodingOf(value, property.control);
+  return encoding.kind !== 'formula' || record(value)?.match === '$' + id;
 }
 
 /** What `mark` sets `path` of its options to. */

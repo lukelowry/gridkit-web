@@ -270,11 +270,13 @@ test('renderer selection and view switching', async ({ page }) => {
   await projection.click();
   await projections.getByRole('button', { name: 'Flat', exact: true }).click();
   await expect(projection).toHaveAccessibleDescription('Flat');
-  // Every property a column maps to on each mark drawn, what is mapped beside what it reads.
+  // Every property a signal maps to on each mark drawn, what is mapped beside what it reads.
   await page.getByRole('button', { name: 'Mappings', exact: true }).click();
   const mappings = page.getByRole('dialog', { name: 'Mappings', exact: true });
-  await expect(mappings.getByRole('group', { name: 'Bus', exact: true }).getByRole('term')).toHaveText(['Color', 'Radius', 'Bearing', 'Elevation', 'Label', 'Visibility']);
-  await expect(mappings.getByRole('group', { name: 'Bus', exact: true }).getByRole('definition').first()).toHaveText('params.kv');
+  const buses = mappings.getByRole('group', { name: 'Bus', exact: true });
+  await expect(buses.locator('.c-action__label')).toHaveText(['Color', 'Radius', 'Bearing', 'Elevation', 'Label', 'Visibility']);
+  await expect(buses.locator('.c-action__detail')).toHaveText(['params.kv', 'params.kv']);
+  await expect(buses.getByRole('button').first()).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(mappings).toBeHidden();
   await navigate(page, 'Model');
@@ -295,7 +297,9 @@ test('renderer selection and view switching', async ({ page }) => {
   const globe = projections.getByRole('button', { name: 'Globe', exact: true });
   await expect(globe).toHaveAttribute('aria-disabled', 'true');
   await expect(globe).toHaveAttribute('title', 'Globe needs geographic bus coordinates');
-  // Playwright treats an aria-disabled button as disabled; a person can still press it, and nothing happens.
+  // Playwright treats an aria-disabled button as disabled; a person can still press it, and nothing happens. A forced click
+  // skips waiting for the popover to settle where it opens; hovering first waits.
+  await globe.hover();
   await globe.click({ force: true });
   await expect(globe).toHaveAttribute('aria-pressed', 'false');
   await expect(projections).toBeVisible();
@@ -617,12 +621,17 @@ test('10k bus tables keep DOM bounded and properties read-only', async ({ page }
   await expect(page.getByLabel('Element name')).toHaveAttribute('readonly', '');
 });
 
-async function columnOptions(page: Page, key: string) {
-  const header = page.locator('[role="columnheader"][data-column="' + key + '"]');
-  const touch = header.getByRole('button', { name: /column options$/ });
-  if (await touch.isVisible()) await touch.click();
-  else await header.click({ button: 'right' });
-  await expect(page.getByRole('menuitem', { name: 'Map to', exact: true })).toBeVisible();
+/** The network's Mappings row for `property` of `mark`, opened on the signals it can read. */
+async function mappingMenu(page: Page, mark: string, property: string) {
+  const mappings = page.getByRole('button', { name: 'Mappings', exact: true }), list = page.getByRole('dialog', { name: 'Mappings', exact: true });
+  if (!await list.isVisible()) {
+    if (!await mappings.isVisible()) await navigate(page, 'Network');
+    await mappings.click();
+  }
+  await list.getByRole('group', { name: mark, exact: true }).getByRole('button', { name: new RegExp('^' + property) }).click();
+  const menu = page.getByRole('menu', { name: `${mark} ${property.toLowerCase()}`, exact: true });
+  await expect(menu).toBeVisible();
+  return menu;
 }
 
 test('case issues open read-only properties and preserve unfinished downloads', async ({ page }) => {
@@ -657,16 +666,14 @@ test('a case opened while latkit still loads draws once it has', async ({ page }
 });
 
 
-test('saved-state column mappings survive state changes and a flat start', async ({ page }) => {
+test('saved-state mappings survive state changes and a flat start', async ({ page }) => {
   const file = (name: string, value: unknown) => ({ name, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(value)) });
   const snapshot = (Vr: number) => ({ header: {}, buses: { 1: { Vr, Vi: 0 }, 2: { Vr, Vi: 0 } } });
   await page.getByLabel('Open case files', { exact: true }).setInputFiles([
     file('example.case.json', fixture), file('example.state.json', snapshot(1.02)), file('example.peak.state.json', snapshot(0.94)),
   ]);
-  await page.getByRole('button', { name: 'State', exact: true }).click();
-  await columnOptions(page, 'state.Vr');
-  await page.getByRole('menuitem', { name: 'Map to', exact: true }).click();
-  await page.getByRole('menuitem', { name: /^Bus color/ }).click();
+  await (await mappingMenu(page, 'Bus', 'Color')).getByRole('menuitemradio', { name: 'state.Vr', exact: true }).click();
+  await page.keyboard.press('Escape');
   const starts = page.getByRole('button', { name: /^Starts from,/ });
   for (const choice of ['peak', 'Flat start', 'Saved state']) {
     await starts.click();
@@ -678,35 +685,63 @@ test('saved-state column mappings survive state changes and a flat start', async
     const cells = page.getByRole('gridcell', { name: choice === 'peak' ? '0.94' : '1.02', exact: true });
     await expect(cells).toHaveCount(choice === 'Flat start' ? 0 : 2);
   }
-  await columnOptions(page, 'state.Vr');
-  await expect(page.getByRole('menuitem', { name: 'Edit bus color…' })).toBeVisible();
+  const color = await mappingMenu(page, 'Bus', 'Color');
+  await expect(color.getByRole('menuitemradio', { name: 'state.Vr', exact: true })).toHaveAttribute('aria-checked', 'true');
+  await expect(color.getByRole('menuitem', { name: 'Edit…', exact: true })).toBeVisible();
 });
 
-test('column mappings apply, edit and restore from the same header', async ({ page, isMobile }) => {
+test('mappings apply, edit and restore only from the Mappings header', async ({ page }) => {
   await openCase(page);
-  const sort = page.getByRole('button', { name: 'Sort by ID', exact: true });
-  await sort.press('Shift+F10');
-  const mapTo = page.getByRole('menuitem', { name: 'Map to', exact: true });
-  await mapTo.press('ArrowRight');
-  const flyout = page.getByRole('menu', { name: 'Map to', exact: true });
-  await expect(flyout).toBeVisible();
+  // A table column has no mappings: only a calculated one has a menu.
+  const id = page.locator('[role="columnheader"][data-column="id"]');
+  await page.getByRole('button', { name: 'Sort by ID', exact: true }).press('Shift+F10');
+  await expect(page.getByRole('menu')).toHaveCount(0);
+  await expect(id.getByRole('button', { name: /column options$/ })).toHaveCount(0);
+  await navigate(page, 'Network');
+  const mappings = page.getByRole('button', { name: 'Mappings', exact: true });
+  await mappings.click();
+  const list = page.getByRole('dialog', { name: 'Mappings', exact: true });
+  const radius = list.getByRole('group', { name: 'Bus', exact: true }).getByRole('button', { name: /^Radius/ });
+  const restore = list.getByRole('button', { name: 'Restore defaults', exact: true });
+  await expect(radius.locator('.c-action__detail')).toHaveCount(0);
+  await expect(restore).toBeDisabled();
+  await radius.focus();
+  await page.keyboard.press('ArrowRight');
+  const menu = page.getByRole('menu', { name: 'Bus radius', exact: true });
+  await expect(menu.getByRole('menuitemradio').first()).toBeFocused();
   await page.keyboard.press('ArrowLeft');
-  await expect(mapTo).toBeFocused();
-  if (isMobile) await mapTo.click(); else await mapTo.hover();
-  await flyout.getByRole('menuitem', { name: /^Bus radius/ }).click();
+  await expect(menu).toBeHidden();
+  await expect(radius).toBeFocused();
+  await expect(list).toBeVisible();
+  await radius.click();
+  await menu.getByRole('menuitemradio', { name: 'number', exact: true }).click();
+  await expect(menu).toBeHidden();
+  await expect(radius.locator('.c-action__detail')).toHaveText('number');
   const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('gridkit.renderer')!).mappings);
   expect(await saved()).toEqual({ buses: { radius: { scale: [3, 12], value: '$number' } } });
-  await columnOptions(page, 'id');
-  await page.getByRole('menuitem', { name: 'Edit bus radius…' }).click();
+  await radius.click();
+  await expect(menu.getByRole('menuitemradio', { name: 'number', exact: true })).toHaveAttribute('aria-checked', 'true');
+  await menu.getByRole('menuitem', { name: 'Edit…', exact: true }).click();
   const editor = page.getByRole('dialog', { name: 'Edit bus radius' });
   await editor.getByRole('spinbutton', { name: 'Bus radius maximum', exact: true }).fill('16');
   await editor.getByRole('button', { name: 'Apply', exact: true }).click();
+  await expect(mappings).toBeFocused();
   expect((await saved()).buses.radius.scale).toEqual([3, 16]);
   await page.reload();
   await openCase(page);
-  await columnOptions(page, 'id');
-  await page.getByRole('menuitem', { name: 'Restore default bus radius' }).click();
+  await (await mappingMenu(page, 'Bus', 'Radius')).getByRole('menuitem', { name: 'Restore default', exact: true }).click();
   expect(await saved()).toEqual({});
+  // A label reads nothing once turned off; every mapping restores at once.
+  await (await mappingMenu(page, 'Bus', 'Label')).getByRole('menuitemradio', { name: 'name', exact: true }).click();
+  expect(await saved()).toEqual({ buses: { 'label.text': '$name' } });
+  const label = await mappingMenu(page, 'Bus', 'Label');
+  await expect(label.getByRole('menuitemradio', { name: 'None', exact: true })).toHaveAttribute('aria-checked', 'false');
+  await label.getByRole('menuitemradio', { name: 'None', exact: true }).click();
+  expect(await saved()).toEqual({ buses: { 'label.text': null } });
+  await expect(restore).toBeEnabled();
+  await restore.click();
+  expect(await saved()).toEqual({});
+  await expect(restore).toBeDisabled();
 });
 
 test('applies branch symbols and drawing coordinates', async ({ page }) => {
@@ -749,8 +784,7 @@ test('edits an ordinal palette by color index and preserves its implicit values'
   } } } })));
   await page.reload();
   await openCase(page);
-  await columnOptions(page, 'params.kv');
-  await page.getByRole('menuitem', { name: 'Edit bus color…' }).click();
+  await (await mappingMenu(page, 'Bus', 'Color')).getByRole('menuitem', { name: 'Edit…', exact: true }).click();
   await expect(page.getByLabel('Category 2 value')).toHaveValue('1');
   await expect(page.getByLabel('Category 2 value')).not.toBeEditable();
   await page.getByRole('button', { name: 'Add category' }).click();

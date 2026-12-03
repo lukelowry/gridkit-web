@@ -184,16 +184,16 @@ select > button { display: none; }
   background: transparent; color: inherit; text-align: left; text-decoration: none; white-space: normal; overflow-wrap: anywhere; font: var(--type-control);
 }
 .c-action > svg { flex: none; width: var(--option-icon-size); height: var(--option-icon-size); color: var(--color-text-2); }
-.c-action[data-picker-choice]:not([data-icon])[aria-pressed="false"] > svg { visibility: hidden; }
+.c-action:is([data-picker-choice]:not([data-icon])[aria-pressed="false"], [aria-checked="false"]) > svg:first-child { visibility: hidden; }
 /* A choice drawn by its own icon fills once chosen, as a pressed icon button does. */
 .c-action[data-picker-choice][data-icon][aria-pressed="true"] { background: var(--color-selected); border-color: var(--color-selection-border); }
 .c-action__label { flex: 1; min-width: 0; }
 .c-action__detail { min-width: 0; margin-inline-start: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-text-3); font: var(--type-caption); font-variant-numeric: tabular-nums; }
 .c-action:not(:disabled, [aria-disabled="true"], :has(input:disabled)):is(:hover, :focus-within),
 :where(select:open) option:not(:disabled):is(:hover, :focus-visible) { background: var(--color-row-hover); }
-.c-action:is([aria-pressed="true"], [data-current], :has(> input:checked)), :where(select:open) option:checked { color: var(--color-primary-text); }
+.c-action:is([aria-pressed="true"], [aria-checked="true"], [data-current], :has(> input:checked)), :where(select:open) option:checked { color: var(--color-primary-text); }
 .c-action[data-current] { border-color: var(--color-selection-border); }
-.c-action[aria-pressed="true"] > svg { color: inherit; }
+.c-action:is([aria-pressed="true"], [aria-checked="true"]) > svg { color: inherit; }
 label.c-action { cursor: pointer; }
 .c-action[aria-disabled="true"], label.c-action:has(input:disabled), :where(select:open) option:disabled { opacity: var(--opacity-disabled); cursor: default; }
 label.c-action > input:disabled { opacity: 1; }

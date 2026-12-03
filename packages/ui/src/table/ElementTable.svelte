@@ -1,18 +1,19 @@
 <script lang="ts">
-  import type { CaseDocument, State } from '@gridkit/library';
-  import Lazy from '../ui/Lazy.svelte';
-  import type { ColumnSource } from '../mappings/mappings.js';
+  import type { CaseDocument } from '@gridkit/library';
   import { targetKey, type ElementTarget } from '@gridkit/library';
   import type { Entry } from '../domain/entries.js';
   import type { TableName } from '../preferences/definitions.js';
   import type { PreferencesState } from '../preferences/state.svelte.js';
+  import { frequencySignal, type FrequencySignal } from '../simulation/frequency.js';
+  import { sampledName } from '../simulation/sampled.js';
   import type { TableSort } from '../ui/table.js';
   import VirtualTable from '../ui/VirtualTable.svelte';
-  import { classesOf, columnsOf, tableSource, type Columns } from './rows.js';
+  import ColumnMenu from './ColumnMenu.svelte';
+  import { classesOf, columnsOf, tableSource, type Columns, type ElementColumn } from './rows.js';
 
-  let { document, state: selectedState, simulation, name, label, entries, target, columns: of, selected, preferences, active, query = '', onresults, onselect, onopen, onmenu }: {
+  let { document, name, label, entries, target, columns: of, selected, preferences, active, query = '', onresults, onselect, onopen, onmenu }: {
     /** The table shown, whose column choices it keeps, and its name to assistive technology. */
-    document: CaseDocument; state: State | null; simulation: boolean; name: TableName; label: string;
+    document: CaseDocument; name: TableName; label: string;
     entries: readonly Entry[];
     /** The class it shows, or null for every class. */
     target: ElementTarget | null;
@@ -46,22 +47,20 @@
     }
     return [...ordered, ...Array.from(remaining.values(), column => ({ ...column, visible: !column.availableOnly }))];
   });
-  const visible = $derived([...available.filter(column => column.key === 'class'), ...ordered.filter(column => column.visible)]);
+  // A calculated column has a menu, saying how it is calculated.
+  const calculation = (column: ElementColumn) => frequencySignal(sampledName(column.field?.id ?? column.key) ?? '');
+  const visible = $derived([...available.filter(column => column.key === 'class'), ...ordered.filter(column => column.visible)]
+    .map(column => calculation(column) ? { ...column, menu: true } : column));
   const source = $derived(tableSource(matching, visible));
   const byId = $derived(new Map(shown.map(entry => [entry.id, entry])));
   const caption = $derived(classesOf(shown).find(item => item.key === key)?.display ?? 'All classes');
   const sort = $derived<TableSort | null>(savedSort && (savedSort.key === 'id' || visible.some(column => column.key === savedSort.key))
     ? { column: savedSort.key === 'id' ? null : visible.findIndex(column => column.key === savedSort.key), dir: savedSort.dir } : null);
 
-  let menu = $state.raw<{ label: string; sources: ColumnSource[]; at: { x: number; y: number } } | null>(null);
+  let menu = $state.raw<{ label: string; signal: FrequencySignal; at: { x: number; y: number } } | null>(null);
   function columnMenu(key: string, at: { x: number; y: number }) {
-    const column = visible.find(item => item.key === key);
-    const sources = (target ? [target] : document.targets).flatMap(target => {
-      const id = key === 'id' ? ({ buses: 'number', devices: 'id', signals: 'signal_id' } as const)[target.collection] : key;
-      const field = column?.field ?? document.fields(target).find(field => field.id === id);
-      return field ? [{ target, field }] : [];
-    });
-    menu = { at, sources, label: (column?.label ?? 'ID') + ' column options' };
+    const column = visible.find(item => item.key === key), signal = column && calculation(column);
+    if (signal) menu = { at, signal, label: column.label + ' column options' };
   }
   export function controls() { return { columns: ordered, show, move, reset: () => preferences.setTable(name, key, { columns: [], widths: {} }) }; }
   export function focus() { table?.focus(); }
@@ -92,9 +91,7 @@
     bind:selected={() => selected?.id ?? null, id => onselect((id === null ? undefined : byId.get(id)) ?? null)} />
   {#if menu && active}
     {@const shown = menu}
-    {#key shown}<Lazy load={() => import('../mappings/ColumnMenu.svelte')}>
-      {#snippet children({ default: ColumnMenu })}<ColumnMenu {document} state={selectedState} {simulation} {preferences} {...shown} onclose={() => { if (menu === shown) menu = null; }} />{/snippet}
-    </Lazy>{/key}
+    {#key shown}<ColumnMenu {document} {...shown} onclose={() => { if (menu === shown) menu = null; }} />{/key}
   {/if}
 </section>
 

@@ -124,6 +124,7 @@ export function createPreferences(snapshot?: string, deployment: RendererSetting
     get plot() { return plot; },
     setPlot(next: unknown) { plot = record(next); save(); },
     setMapping(mark: string, path: string, node: unknown) { mappings = changedOption(mappings, mark, path, node); save(); },
+    resetMappings() { mappings = {}; save(); },
     table(name: TableName, key: string): TablePreferences { return tables[name][key] ?? defaultTable; },
     setTable(name: TableName, key: string, next: Partial<TablePreferences>) {
       const updated = { ...(tables[name][key] ?? defaultTable), ...tableChanges.parse(next) };

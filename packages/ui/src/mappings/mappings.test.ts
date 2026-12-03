@@ -1,11 +1,12 @@
 import { expect, it } from 'vitest';
 import type { FieldInfo } from '@gridkit/library';
 import type { MarkDefinition } from '../domain/views.js';
-import { destinationsFor, markName, optionAt, propertiesOf, readsAt } from './mappings.js';
+import { destinationOf, editable, markName, optionAt, propertiesOf, readsAt, signalsFor } from './mappings.js';
 
 const buses = { id: 'buses', target: { collection: 'buses' }, kind: 'vertices', options: { color: { colormap: 'rdbu', value: '$sim.Vm~change' }, label: { text: '$name' } } } as MarkDefinition;
 const branches = { id: 'branches', target: { collection: 'devices', class: 'Branch' }, kind: 'edges', options: {} } as MarkDefinition;
-const column = (kind: FieldInfo['kind']): FieldInfo => ({ id: 'params.x', label: 'x', kind, presence: { present: 1, total: 1 } } as FieldInfo);
+const column = (id: string, kind: FieldInfo['kind'], present = 1): FieldInfo => ({ id, label: id, kind, presence: { present, total: 1 } } as FieldInfo);
+const property = (mark: MarkDefinition, path: string) => propertiesOf(mark).find(property => property.path === path)!;
 
 it('lists the properties a column can map to, the common before the advanced', () => {
   expect(propertiesOf(buses).filter(property => !property.advanced).map(property => property.path))
@@ -17,13 +18,23 @@ it('lists the properties a column can map to, the common before the advanced', (
   expect([markName(buses), markName(branches)]).toEqual(['Bus', 'Branch']);
 });
 
-it('offers each column the properties its kind can set, named by mark', () => {
-  const offered = (kind: FieldInfo['kind'], marks = [buses]) => destinationsFor({ target: { collection: 'buses' }, field: column(kind) }, marks).map(d => d.label);
-  expect(offered('bool')).toEqual(['Bus visibility']);
-  expect(offered('text')).toContain('Bus label position');
-  expect(offered('number')).not.toContain('Bus label position');
-  expect(offered('reference')).toEqual([]);
-  expect(offered('number', [branches])).toEqual([]);
+it('offers each property the signals of the kinds it reads that any element has', () => {
+  const fields = [column('uuid', 'text'), column('name', 'text'), column('number', 'number'), column('placement.network.x', 'number'),
+    column('params.kv', 'number'), column('state.Vm', 'number', 0), column('params.open', 'bool'), column('params.from', 'reference'), column('sim.Vm', 'number')];
+  const offered = (mark: MarkDefinition, path: string) => signalsFor(property(mark, path), fields).map(field => field.id);
+  expect(offered(buses, 'color')).toEqual(['name', 'number', 'params.kv', 'sim.Vm']);
+  expect(offered(branches, 'flow')).toEqual(['number', 'params.kv', 'sim.Vm']);
+  expect(offered(buses, 'visible')).toEqual(['params.open']);
+  expect(offered(buses, 'label.place')).toEqual(['name']);
+  expect(destinationOf(buses, property(buses, 'radius'))).toEqual({ mark: 'buses', path: 'radius', label: 'Bus radius', control: 'number', range: [3, 12], advanced: false });
+});
+
+it('edits a mapping only of one signal its editor can adjust', () => {
+  expect(editable(property(buses, 'color'), optionAt(buses, 'color'), 'sim.Vm')).toBe(true);
+  expect(editable(property(buses, 'label.text'), '$name', 'name')).toBe(false);
+  expect(editable(property(buses, 'label.text'), '$sim.Vm', 'sim.Vm')).toBe(true);
+  expect(editable(property(buses, 'visible'), '$params.open', 'params.open')).toBe(false);
+  expect(editable(property(buses, 'radius'), { add: ['$params.kv', '$params.x'] }, 'params.kv')).toBe(false);
 });
 
 it('reads what a property maps, each column by its measure', () => {

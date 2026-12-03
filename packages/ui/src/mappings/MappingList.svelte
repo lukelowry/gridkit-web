@@ -1,53 +1,134 @@
 <script lang="ts">
+  import type { CaseDocument, FieldInfo, State } from '@gridkit/library';
+  import type { Measure } from '../domain/measure.js';
   import type { MarkDefinition } from '../domain/views.js';
+  import type { PreferencesState } from '../preferences/state.svelte.js';
+  import { networkFields } from '../simulation/sampled.js';
+  import { themeColors } from '../ui/color.js';
   import Icon from '../ui/Icon.svelte';
+  import Lazy from '../ui/Lazy.svelte';
+  import Menu from '../ui/Menu.svelte';
+  import type { MenuItem } from '../ui/menu.js';
   import PickerPanel from '../ui/PickerPanel.svelte';
   import Popover from '../ui/Popover.svelte';
-  import { markName, optionAt, propertiesOf, readsAt } from './mappings.js';
+  import { paletteTokens } from './defaults.js';
+  import { destinationOf, editable, mapColumn, markName, optionAt, propertiesOf, readsAt, signalsFor, type Destination, type MappedProperty } from './mappings.js';
+  import { categoryExamples } from './numeric.js';
 
-  // What each mark drawn maps, the one drawn on top first: every property a column can map to and the columns it reads, an
-  // advanced one only once mapped.
-  let { marks }: { marks: readonly MarkDefinition[] } = $props();
-  const groups = $derived(marks.toReversed().map(mark => ({ id: mark.id, name: markName(mark), properties: propertiesOf(mark).flatMap(property => {
-    const reads = readsAt(property.path, optionAt(mark, property.path));
-    return property.advanced && !reads.length ? [] : [{ path: property.path, name: property.title[0]!.toUpperCase() + property.title.slice(1), reads }];
-  }) })));
+  // The one place the network's mappings are set. Each mark drawn, the one on top first, lists the properties a signal can map to
+  // and what each reads; choosing one lists the signals it can read. An advanced property is listed once mapped, until then under
+  // More properties.
+  let { marks, document, state: selectedState, preferences }: {
+    marks: readonly MarkDefinition[]; document: CaseDocument; state: State | null; preferences: PreferencesState;
+  } = $props();
+  interface Row extends MappedProperty { key: string; name: string; value: unknown; own: boolean; reads: Measure[]; signals: FieldInfo[] }
+  const fields = $derived(networkFields(document, selectedState));
+  const groups = $derived(marks.toReversed().map(mark => {
+    const own = preferences.networkLayers.mappings[mark.id], signals = fields(mark.target);
+    const rows = propertiesOf(mark).map((property): Row => {
+      const mine = !!own && Object.hasOwn(own, property.path), value = mine ? own[property.path] : optionAt(mark, property.path);
+      return { ...property, key: mark.id + '/' + property.path, name: property.title[0]!.toUpperCase() + property.title.slice(1), value,
+        own: mine, reads: readsAt(property.path, value), signals: signalsFor(property, signals) };
+    });
+    return { mark, name: markName(mark), rows: rows.filter(row => !row.advanced || row.reads.length), more: rows.filter(row => row.advanced && !row.reads.length) };
+  }));
+  const customized = $derived(Object.keys(preferences.networkLayers.mappings).length > 0);
   const bases = { change: { icon: 'delta', name: 'change' }, percent: { icon: 'percent', name: 'percent change' } } as const;
+  let open = $state.raw<{ key: string; anchor: HTMLButtonElement } | null>(null);
+  /** The marks whose unmapped advanced properties are listed. */
+  let expanded = $state.raw(new Set<string>());
+  let editing = $state.raw<{ mark: MarkDefinition; destination: Destination; field: FieldInfo; value: unknown }>();
+
+  function samples(mark: MarkDefinition, field: FieldInfo) {
+    const values = categoryExamples(document, mark.target, field.id, selectedState);
+    return values.length ? values : [field.kind === 'text' ? 'Category 1' : 1];
+  }
+  /** The signals `row` can read, the case's, then the state's, then a run's; then what can be done with the one it reads. */
+  function choices(mark: MarkDefinition, row: Row, close: () => void): MenuItem[][] {
+    const destination = destinationOf(mark, row), current = row.reads.map(read => read.output);
+    const set = (node: unknown) => preferences.setMapping(mark.id, row.path, node);
+    const pick = (field: FieldInfo): MenuItem => ({ label: field.id, checked: current.includes(field.id),
+      run: () => { if (!current.includes(field.id)) set(mapColumn(field, destination, () => samples(mark, field))); } });
+    const origin = (field: FieldInfo) => field.id.startsWith('sim.') ? 2 : field.id.startsWith('state.') ? 1 : 0;
+    const read = current.length === 1 ? row.signals.find(field => field.id === current[0]) : undefined;
+    const actions: MenuItem[] = [];
+    if (read && editable(row, row.value, read.id)) actions.push({ label: 'Edit…', popup: 'dialog', run: () => {
+      close(); editing = { mark, destination, field: read, value: row.value };
+    } });
+    if (row.own) actions.push({ label: 'Restore default', run: () => set(undefined) });
+    return [
+      row.path === 'label.text' || row.path === 'flow' ? [{ label: 'None', checked: !current.length, run: () => { if (current.length) set(null); } }] : [],
+      ...[0, 1, 2].map(group => row.signals.filter(field => origin(field) === group).map(pick)),
+      actions,
+    ];
+  }
+  const unavailable = (row: Row) => !row.signals.length && !row.own;
+  function show(key: string, anchor: HTMLButtonElement) { open = { key, anchor }; }
 </script>
 
-<Popover label="Mappings" width={280} align="end">
+{#snippet detail(reads: readonly Measure[])}
+  {#if reads.length}
+    <small class="c-action__detail" title={reads.map(read => read.output).join(', ')}>
+      {#each reads as read, index (index)}{#if index}, {/if}{read.output}{#if read.basis !== 'value'}<Icon name={bases[read.basis].icon} /><span class="sr-only">{bases[read.basis].name}</span>{/if}{/each}
+    </small>
+  {/if}
+{/snippet}
+
+<Popover label="Mappings" width={280} align="end" onclose={() => { open = null; }}>
   {#snippet trigger(id)}
-    <button type="button" class="c-icon-btn" aria-label="Mappings" title="Mappings" aria-haspopup="dialog" popovertarget={id}><Icon name="mapping" /></button>
+    <button type="button" class="c-icon-btn" aria-label="Mappings" title="Mappings" aria-haspopup="dialog" disabled={!marks.length} popovertarget={id}><Icon name="mapping" /></button>
   {/snippet}
-  {#snippet children()}
-    <PickerPanel label="Find mappings" search={false}>
+  {#snippet children(close)}
+    {#snippet property(mark: MarkDefinition, row: Row)}
+      {@const blocked = unavailable(row)}
+      <button type="button" class={['c-action', { unmapped: !row.reads.length }]} data-picker-choice aria-haspopup="menu" aria-expanded={open?.key === row.key}
+        aria-disabled={blocked || undefined} title={blocked ? 'No signals to map' : undefined}
+        onclick={event => { if (!blocked) { if (open?.key === row.key) open = null; else show(row.key, event.currentTarget); } }}
+        onkeydown={event => { if (event.key === 'ArrowRight' && !blocked) { event.preventDefault(); show(row.key, event.currentTarget); } }}>
+        <span class="c-action__label">{row.name}</span>{@render detail(row.reads)}<span class="chevron"><Icon name="chevron" /></span>
+      </button>
+      {#if open?.key === row.key}
+        <Menu label={destinationOf(mark, row).label} groups={choices(mark, row, close)} parent={open.anchor}
+          onclose={() => { if (open?.key === row.key) open = null; }} />
+      {/if}
+    {/snippet}
+    <PickerPanel label="Find mappings" search={false} maxHeight={560}>
       {#snippet header()}<h2>Mappings</h2>{/snippet}
-      {#each groups as group (group.id)}
+      {#each groups as group (group.mark.id)}
         <div class="c-choice-group" role="group" aria-label={group.name}>
           <p class="c-choice-label">{group.name}</p>
-          <dl>
-            {#each group.properties as property (property.path)}
-              <div class={['mapping', { unmapped: !property.reads.length }]}>
-                <dt>{property.name}</dt>
-                {#if property.reads.length}
-                  <dd class="c-action__detail" title={property.reads.map(read => read.output).join(', ')}>
-                    {#each property.reads as read, index (index)}{#if index}, {/if}{read.output}{#if read.basis !== 'value'}<Icon name={bases[read.basis].icon} /><span class="sr-only">{bases[read.basis].name}</span>{/if}{/each}
-                  </dd>
-                {:else}<dd class="sr-only">None</dd>{/if}
-              </div>
-            {/each}
-          </dl>
+          {#each group.rows as row (row.key)}{@render property(group.mark, row)}{/each}
+          {#if group.more.length}
+            {@const more = expanded.has(group.mark.id)}
+            <button type="button" class="c-action unmapped" data-picker-choice aria-expanded={more} onclick={() => {
+              expanded = new Set(more ? [...expanded].filter(id => id !== group.mark.id) : [...expanded, group.mark.id]);
+            }}><span class="c-action__label">More properties</span><span class={['chevron', { down: more }]}><Icon name="chevron" /></span></button>
+            {#if more}{#each group.more as row (row.key)}{@render property(group.mark, row)}{/each}{/if}
+          {/if}
         </div>
       {/each}
+      {#snippet footer()}
+        <button type="button" class="c-action" disabled={!customized} onclick={() => preferences.resetMappings()}><Icon name="undo" />Restore defaults</button>
+      {/snippet}
     </PickerPanel>
   {/snippet}
 </Popover>
+{#if editing}
+  {@const edit = editing}
+  <Lazy load={() => import('./MappingEditor.svelte')}>
+    {#snippet children({ default: MappingEditor })}
+      <MappingEditor destination={edit.destination} output={edit.field} value={edit.value} samples={() => samples(edit.mark, edit.field)}
+        fit={{ background: themeColors(paletteTokens).background, contrast: preferences.contrast === 'high' ? 7 : 4.5 }}
+        onchange={node => preferences.setMapping(edit.mark.id, edit.destination.path, node)} onclose={() => { editing = undefined; }} />
+    {/snippet}
+  </Lazy>
+{/if}
 
 <style>
-  dl { display: grid; margin: 0; }
-  /* Aligned with a choice row, and read only, so no taller than its text. */
-  .mapping { display: flex; align-items: center; gap: var(--spacing-sm); padding: var(--spacing-2xs) var(--spacing-sm); font: var(--type-control); }
-  .unmapped { opacity: var(--opacity-disabled); }
-  dt { flex: none; }
-  dd :global(svg) { width: 12px; height: 12px; margin-inline-start: 1px; vertical-align: -2px; }
+  /* Grayed until it reads a signal. */
+  .unmapped > .c-action__label { color: var(--color-text-3); }
+  .chevron { display: inline-flex; flex: none; color: var(--color-text-3); transform: rotate(-90deg); }
+  .chevron.down { transform: none; }
+  .chevron :global(svg) { width: var(--option-icon-size); height: var(--option-icon-size); }
+  .c-action__detail :global(svg) { width: 12px; height: 12px; margin-inline-start: 1px; vertical-align: -2px; }
 </style>

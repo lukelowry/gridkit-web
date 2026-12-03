@@ -20,6 +20,14 @@ async function contextMenu(cell: Locator) {
   await cell.click();
   await cell.press('Shift+F10');
 }
+/** Colors the buses by `signal`, from the network's Mappings. */
+async function mapBusColor(page: Page, signal: string) {
+  await page.getByRole('button', { name: 'Network', exact: true }).click();
+  await page.getByRole('button', { name: 'Mappings', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Mappings', exact: true }).getByRole('group', { name: 'Bus', exact: true }).getByRole('button', { name: /^Color/ }).click();
+  await page.getByRole('menu', { name: 'Bus color', exact: true }).getByRole('menuitemradio', { name: signal, exact: true }).click();
+  await page.keyboard.press('Escape');
+}
 
 
 test('solver fields and JSON take effect immediately, persist across navigation and export unchanged case data', async ({ page }) => {
@@ -266,17 +274,14 @@ test('State shows what the run recorded of the class shown at the time shown, in
   await expect(grid.getByRole('row').nth(1)).toContainText('South');
 });
 
-test('a State header maps a recordable output before running and the recording supplies its values', async ({ page }) => {
+test('a mapping of a recordable output waits for a run and the recording supplies its values', async ({ page }) => {
   const run = await completedRun(page);
   await openCase(page, small);
   await page.getByRole('button', { name: 'State', exact: true }).click();
   await page.getByRole('button', { name: 'Columns', exact: true }).click();
   await page.getByRole('button', { name: 'Show Simulation Vr', exact: true }).click();
   await page.keyboard.press('Escape');
-  const header = page.getByRole('button', { name: 'Sort by Simulation Vr', exact: true });
-  await header.press('Shift+F10');
-  await page.getByRole('menuitem', { name: 'Map to', exact: true }).press('ArrowRight');
-  await page.getByRole('menuitem', { name: /^Bus color/ }).click();
+  await mapBusColor(page, 'sim.Vr');
   expect(run.submitted()).toBe(0);
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
   await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
@@ -308,9 +313,7 @@ test('Bus frequency uses the case base in State, the plot and a pre-run network 
   const details = page.getByRole('dialog', { name: 'Bus frequency' });
   await expect(details).toContainText('50 Hz');
   await details.getByRole('button', { name: 'Close', exact: true }).click();
-  await header.press('Shift+F10');
-  await page.getByRole('menuitem', { name: 'Map to', exact: true }).press('ArrowRight');
-  await page.getByRole('menuitem', { name: /^Bus color/ }).click();
+  await mapBusColor(page, 'sim.busFrequency');
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
   await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
   await page.getByRole('combobox', { name: 'Plot quantity' }).selectOption({ label: 'Bus frequency' });
