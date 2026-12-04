@@ -2,7 +2,6 @@
   import type { CaseDocument } from '@gridkit/library';
   import Dialog from '../ui/Dialog.svelte';
   import Menu from '../ui/Menu.svelte';
-  import { outputLabel } from '../simulation/channels.js';
   import type { Derived } from '../simulation/derived.js';
 
   // A derived column's menu: how it is calculated.
@@ -10,7 +9,7 @@
     document: CaseDocument; output: Derived; at: { x: number; y: number }; label: string; onclose: () => void;
   } = $props();
   let details = $state(false);
-  const inputs = $derived(output.inputs.map(input => `${outputLabel(input.output)} (${input.output}${input.port ? ` at ${input.port}` : ''})`));
+  const inputs = $derived(output.inputs.map(input => `${input.output}${input.port ? ` at ${input.port}` : ''}`));
 </script>
 
 {#if details}

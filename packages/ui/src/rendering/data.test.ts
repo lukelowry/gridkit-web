@@ -1,3 +1,4 @@
+import { testModels } from '../../../library/test/models.js';
 import { loadTestLatkit } from '../../test/latkit.js';
 import { beforeAll, expect, it } from 'vitest';
 import { Data, field } from 'latkit';
@@ -28,7 +29,7 @@ it('derives bus identity labels without changing imported case data', () => {
 it('keys rows by element identity and leaves unresolved connections unwired', () => {
   const document = new CaseDocument(fixture), data = project(document);
   const [north, south] = document.rows('buses'), [line] = document.rows('devices'), [signal] = document.rows('signals');
-  expect(data.describe().tables.map(table => table.name)).toEqual(['Branch', 'Bus', 'Signal']);
+  expect(data.describe().tables.map(table => table.name)).toEqual(['Branch', 'Bus', 'FutureDevice', 'Signal']);
   expect(data.query({ of: 'Bus', select: {} }).ids).toEqual([north!.ref.id, south!.ref.id]);
   expect(data.get('Branch', line!.ref.id, 'ports.bus1')).toBe(north!.ref.id);
   expect(data.get('Bus', north!.ref.id, 'params.kv')).toBe(230);
@@ -39,7 +40,8 @@ it('keys rows by element identity and leaves unresolved connections unwired', ()
   expect(fields).not.toContain('uuid'); expect(fields).not.toContain('$bus');
   expect(refOf({ table: 'Branch', id: line!.ref.id })).toEqual(line!.ref);
   expect(refOf({ table: 'Signal', id: signal!.ref.id })).toEqual(signal!.ref);
-  expect(rowsOf(document, document.rows('devices')[1]!.ref)).toEqual([]);
+  const future = document.rows('devices')[1]!.ref;
+  expect(rowsOf(document, future)).toEqual([{ data: 'case', table: 'FutureDevice', ids: [future.id] }]);
   const ambiguous = new CaseDocument({ ...fixture, buses: [fixture.buses[0]!, ...fixture.buses] }), unresolved = project(ambiguous);
   expect(unresolved.get('Branch', ambiguous.rows('devices')[0]!.ref.id, 'ports.bus1')).toBeNull();
   data.destroy(); unresolved.destroy();
@@ -64,7 +66,7 @@ it('initializes signal identities and resolves device signal ports', () => {
   const document = new CaseDocument(parseCase(JSON.stringify({ ...input, devices: [
     { class: 'Ieeet1', id: 'exciter', ports: { bus: 1, efd: 0 }, params: {} },
     { class: 'Genrou', id: 'machine', ports: { bus: 1, efd: 0 }, params: {} },
-  ], signals: [{ signal_id: 0, name: 'Control' }] })));
+  ], signals: [{ signal_id: 0, name: 'Control' }] })), testModels);
   const data = project(document), signal = document.rows('signals')[0]!.ref;
   expect(data.query({ of: 'Signal', select: {} }).ids).toEqual([signal.id]);
   for (const device of document.rows('devices')) expect(data.get(String(device.value.class), device.ref.id, 'ports.efd')).toBe(signal.id);

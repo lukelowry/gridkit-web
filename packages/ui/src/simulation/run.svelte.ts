@@ -1,4 +1,4 @@
-import { isTerminal, type Artifact, type Run, type Solver, type TimeRange } from '@gridkit/solver';
+import { isTerminal, SolverError, type Artifact, type Run, type Solver, type TimeRange } from '@gridkit/solver';
 import type { CaseDocument, ElementTarget } from '@gridkit/library';
 import { Data, load, type Source } from 'latkit';
 import { percentable, rateable, type Basis } from '../domain/measure.js';
@@ -31,6 +31,7 @@ export class RunSession {
   /** Submitted duration, independent of available results and editable settings. */
   readonly timeline: TimeRange;
   readonly settingsDownload: ReturnType<typeof studyDownload>;
+  readonly study: Study;
   /** The submitted events, as the scrubber marks them. */
   readonly events: readonly SimulationEvent[];
   readonly playhead: Playhead;
@@ -97,13 +98,16 @@ export class RunSession {
   #groups = new WeakMap<Quantity, Map<MonitorOptions['groupBy'], PlotGroup[]>>();
 
   /** Runs `study` of `document` from `state`, or from what the case itself holds, recording what the views read of it (`wanted`). */
-  constructor(client: Solver, readonly document: CaseDocument, caseFile: string, state: StateFile | null, study: Study, wanted: readonly WantedOutput[], carried: RunPreferences, policy: ResultPolicy,
-    selection?: PlotSelection, private present?: (run: RunSession) => void) {
+  constructor(client: Solver, readonly document: CaseDocument, caseFile: string, readonly state: StateFile | null, study: Study, wanted: readonly WantedOutput[], carried: RunPreferences, policy: ResultPolicy,
+    selection?: PlotSelection, private present?: (run: RunSession) => void, schemaChanged?: () => void, submitted?: () => void) {
     // The study as it is now: later settings never change what runs.
-    study = $state.snapshot(study);
+    this.study = study = $state.snapshot(study);
     this.settingsDownload = studyDownload(study, { case: caseFile, state: state?.reference });
     // Compiled now, so a case GridKit cannot take fails the run, not the click that asked for it.
-    const compiled = (async () => compile(document, wanted))();
+    const compiled = (async () => {
+      if (document.models !== client.models) throw new Error('This case belongs to a different solver connection.');
+      return compile(document, wanted);
+    })();
     const { tmax, events = [] } = structuredClone(study);
     const branches = new Map(document.rows('devices').filter(switchable).map(row => [String(row.value.id), row.ref.id]));
     this.timeline = [0, tmax];
@@ -116,6 +120,7 @@ export class RunSession {
         state && state.name().then(name => ({ name, open: state.open }))]);
       signal.throwIfAborted();
       const run = this.#execution = client.start(solverFile(study, { case: file.name, state: named?.name }), named ? [file, named] : [file]);
+      submitted?.();
       void run.artifacts.then(artifacts => { if (!signal.aborted) this.artifacts = artifacts; }, () => {});
       const report = (cause: unknown) => {
         if (this.#frozen) return;
@@ -168,6 +173,7 @@ export class RunSession {
       }
     }, cause => {
       this.#solverError = errorMessage(cause); this.failed = true; this.busy = false; this.playhead.pause();
+      if (cause instanceof SolverError && cause.code === 'schema_changed') { schemaChanged?.(); return; }
       // Stop a run this page lost, so it does not hold the solver.
       void this.#cancelExecution().catch(() => {});
     });

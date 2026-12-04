@@ -6,9 +6,11 @@
   import type { MonitorOptions, PlotAxis } from './plot.js';
   import type { TimeRange } from '@gridkit/solver';
   import type { RunSession } from './run.svelte.js';
-  import { eventActions } from './solver-fields.js';
+  import { eventActions, hasSolverChanges } from './solver-fields.js';
+  import type { Study, StateFile } from '@gridkit/library/gridkit';
   import { speeds } from './playhead.svelte.js';
   import { measureUnit, percentable, rateable, referenced, type Basis } from '../domain/measure.js';
+  import { derivedOutput } from './derived.js';
   import { colormapCss } from 'latkit';
   import { scaleTicks, type ColorScale } from '../ui/ramps.js';
   import ResultsPlot from './ResultsPlot.svelte';
@@ -16,7 +18,8 @@
   import Popover from '../ui/Popover.svelte';
 
   type Side = Preferences['resultsDock'];
-  let { shown, job, preferences, monitor, side, scale = null, collapsed = $bindable(false), ondock, onclose, selected, hovered, onselect, onhover }: {
+  let { shown, job, state: selectedState, study, preferences, monitor, side, scale = null, collapsed = $bindable(false), ondock, onclose, selected, hovered, onselect, onhover }: {
+    state: StateFile | null; study: Study;
     selected: ElementRef | null; hovered: ElementRef | null;
     onselect: (ref: ElementRef | null) => void; onhover: (ref: ElementRef | null) => void;
     shown: RunSession | null; job: RunSession; preferences: PreferencesState; monitor: MonitorOptions; collapsed?: boolean;
@@ -35,6 +38,7 @@
     right: { to: 'bottom', label: 'Dock results at the bottom', icon: 'dock-bottom' },
   } as const;
   const run = $derived(shown ?? job);
+  const settingsChanged = $derived(hasSolverChanges(study, run.study));
   const preparing = $derived(shown !== job && !job.error && !job.cancelled && (job.busy || job.recorded));
   const plot = $derived(run.plot);
   const time = $derived(run.playhead.time);
@@ -52,6 +56,7 @@
   const deviating = $derived(referenced(run.basis));
   const measuredFrom = $derived(run.reference ?? run.range[0]);
   const quantity = $derived(plot?.quantity ?? run.quantity), unit = $derived(quantity?.unit);
+  const firstInterval = $derived(run.reference === null && derivedOutput(run.quantity?.output ?? '')?.stepped);
   const displayUnit = $derived(run.quantity ? measureUnit(unit, run.basis) : '');
   /** Each basis the plot reads, and why a quantity has none of it. */
   const bases: Record<Basis, { label: string; unavailable: (output: string, unit: string | undefined) => string }> = {
@@ -117,7 +122,7 @@
           </fieldset>
           {#if deviating}
             <div class="c-options" role="group" aria-label="Reference">
-              <span class="c-options__label">Reference at {seconds(measuredFrom)} s</span>
+              <span class="c-options__label">{firstInterval ? 'Reference from first uninterrupted interval' : `Reference at ${seconds(measuredFrom)} s`}</span>
               <button class="c-action" type="button" disabled={previous || run.reference === null} onclick={() => { close(); run.measure(run.basis, null); }}><Icon name="reference" />From start</button>
               <button class="c-action" type="button" disabled={previous || !run.recorded} onclick={() => { close(); run.measure(run.basis, run.playhead.time); }}><Icon name="reference" />From current time</button>
             </div>
@@ -149,6 +154,9 @@
     </div>
   </div>
   <div id={contentId} class="results-content" hidden={collapsed && side === 'bottom'}>
+    {#if run.recorded && (run.state !== selectedState || settingsChanged)}
+      <p class="run-source" role="status">Results from {run.state?.reference ?? 'flat start'}{settingsChanged ? ' with earlier solver settings' : ''}.</p>
+    {/if}
     <!-- Controls stay visible while the plot uses the remaining height. -->
     <div class="results-body">
       {#if plot}
@@ -168,7 +176,7 @@
           <i class="scrubber__recorded" style:transform={`scaleX(${fraction(run.range[1])})`}></i>
           <i class="scrubber__played" style:transform={`scaleX(${fraction(time)})`}></i>
         </div>
-        {#if deviating}<span class="scrubber__reference" aria-hidden="true" style:left={percent(measuredFrom)}></span>{/if}
+        {#if deviating && !firstInterval}<span class="scrubber__reference" aria-hidden="true" style:left={percent(measuredFrom)}></span>{/if}
         <div class="scrubber__marks" aria-hidden="true">
           {#each marks as event, index (index)}<span style:left={percent(event.time)} title={`${eventActions[event.type].label} at ${event.time} s`}></span>{/each}
         </div>
@@ -200,6 +208,7 @@
 </section>
 
 <style>
+  .run-source { margin: 0; padding: var(--spacing-xs) var(--spacing-sm); font: var(--type-caption); color: var(--color-text-2); overflow-wrap: anywhere; }
   .results-dock { display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100%;
     container: results / inline-size; border-top: 1px solid var(--color-border); background: var(--color-surface-1); font: var(--type-compact); }
   .results-dock.right { border-top: 0; border-left: 1px solid var(--color-border); }

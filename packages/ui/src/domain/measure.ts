@@ -63,7 +63,8 @@ export const defaultBand = ({ output, basis }: Measure) =>
  * not known, which the plot fits as closely as its values lie.
  */
 export function leastSpan({ output, basis }: Measure): number | null {
-  const band = readings[output]?.band[basis === 'value' ? 'change' : basis] ?? (basis === 'percent' || basis === 'rate' ? undefined : derivedOutput(output)?.band);
+  const derived = derivedOutput(output === 'busFrequency' ? 'frequencyDeviation' : output);
+  const band = readings[output]?.band[basis === 'value' ? 'change' : basis] ?? (basis === 'percent' || basis === 'rate' ? undefined : derived?.band);
   return band === undefined ? null : band / 10;
 }
 

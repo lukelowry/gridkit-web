@@ -62,7 +62,7 @@ export class ValuesAt {
   /** Reads what `channels` record of `target` from now on; null reads nothing. */
   show(target: ElementTarget | null, channels: readonly Channel[], derivedOutputs: readonly string[] = []) {
     this.#layout = target && layoutOf(target, channels, derivedOutputs);
-    if (!this.#layout) this.current = null;
+    this.current = null;
     this.moved();
   }
   /** The time shown moved: reads there once the read before is in. */
@@ -77,16 +77,20 @@ export class ValuesAt {
       while (this.#asked && this.#layout) {
         this.#asked = false;
         const layout = this.#layout, at = this.time(), started = performance.now();
-        const values = await this.results.valuesAt(layout.columns, at, this.#life.signal);
-        if (layout === this.#layout) {
+        try {
+          const values = await this.results.valuesAt(layout.columns, at, this.#life.signal);
+          if (layout !== this.#layout) continue;
           this.current = valuesOf(layout, at, values);
           this.updated();
+        } catch (cause) {
+          if (layout !== this.#layout) continue;
+          this.#layout = null;
+          this.current = null;
+          this.failed(cause);
+          return;
         }
         await after(started + interval - performance.now());
       }
-    } catch (cause) {
-      this.#layout = null;
-      if (!this.#life.signal.aborted) this.failed(cause);
     } finally { this.#reading = false; }
   }
   close() { this.#life.abort(); this.#layout = null; }

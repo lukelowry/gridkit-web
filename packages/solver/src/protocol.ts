@@ -1,4 +1,4 @@
-import { SolverError, type ArtifactName, type Engine, type Failure, type Revision, type RowsQuery, type RunId, type RunState, type SolverFile, type TimeRange } from './index.js';
+import { SolverError, type ArtifactName, type Failure, type Revision, type RowsQuery, type RunId, type RunState, type SolverFile, type TimeRange } from './index.js';
 
 // The one protocol every implementation speaks: the page commands its solver's worker, which says what each run does and asks for
 // the files it lacks; a reader asks through a port of its own, and hears a header, then the numbers or bytes it asked for, moved
@@ -26,10 +26,10 @@ export type Command =
   | { readonly id: number; readonly op: 'results'; readonly run: RunId; readonly port: MessagePort };
 /**
  * The worker to the page: each command's answer, a file a starting run names that the solver does not hold, and each run's
- * statuses as they change, or why it can no longer say. `open` answers with the engine, or without one when there is no solver.
+ * statuses as they change, or why it can no longer say. An open solver returns the engine's versions and model metadata.
  */
 export type Event =
-  | { readonly kind: 'answer'; readonly id: number; readonly error?: Failure; readonly engine?: Engine }
+  | { readonly kind: 'answer'; readonly id: number; readonly error?: Failure; readonly info?: unknown }
   | { readonly kind: 'need'; readonly run: RunId; readonly name: string }
   | { readonly kind: 'status'; readonly run: RunId; readonly status: RunStatus }
   | { readonly kind: 'lost'; readonly run: RunId; readonly error: Failure };

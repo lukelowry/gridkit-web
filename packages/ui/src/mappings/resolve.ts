@@ -1,35 +1,56 @@
 import type { Scene, Theme } from 'latkit';
 import { record, type ElementTarget, type FieldInfo } from '@gridkit/library';
-import { optionIssue, mergeControls, mergeSpace, mergeTheme, readMark, sameMark, type MarkDefinition, type Diagnostic, type ViewConfig } from '../domain/views.js';
+import { optionValue, optionIssue, mergeControls, mergeSpace, mergeTheme, readMark, sameMark, type MarkDefinition, type Diagnostic, type ViewConfig } from '../domain/views.js';
 import { networkSchema } from '../domain/view-schemas.js';
 import { optionReads } from '../domain/expressions.js';
 import { numericConstraint, numericIssue } from './numeric.js';
 import { measureOf } from '../domain/measure.js';
 
-/** The network's mappings: the deployment's, then this browser's over them. */
+/** Mark options keyed by mark ID and property path. */
 export type MarkOptions = Readonly<Record<string, Readonly<Record<string, unknown>>>>;
 export interface NetworkLayers { readonly site?: unknown; readonly browser?: unknown; readonly styles?: MarkOptions; readonly mappings?: MarkOptions }
+
+export function changedOption(before: MarkOptions, mark: string, path: string, node: unknown): MarkOptions {
+  const options = { ...before[mark] };
+  if (node === undefined) delete options[path];
+  else options[path] = optionValue(path, node);
+  const next = { ...before };
+  if (Object.keys(options).length) next[mark] = options;
+  else delete next[mark];
+  return next;
+}
+
+/** A whole style replaces edits below that path, such as the index of a replaced symbol. */
+export function changedStyle(before: MarkOptions, mark: string, path: string, node: unknown): MarkOptions {
+  const own = Object.fromEntries(Object.entries(before[mark] ?? {}).filter(([key]) => !key.startsWith(path + '.')));
+  return changedOption({ ...before, [mark]: own }, mark, path, node);
+}
+
+export function orderedOptions(options: Readonly<Record<string, unknown>>) {
+  return Object.entries(options).sort(([a], [b]) => a.split('.').length - b.split('.').length);
+}
 
 /** Replace one expression atomically, retaining siblings in compound mark options. */
 export function withOption(options: Record<string, unknown>, path: string, value: unknown): Record<string, unknown> {
   const [key, ...rest] = path.split('.') as [string, ...string[]];
   if (!rest.length) return { ...options, [key]: value };
   if (/^\d+$/.test(rest[0]!)) {
-    const list = Array.isArray(options[key]) ? [...options[key]] : [0, 0];
+    const list = Array.isArray(options[key]) ? [...options[key]] : key === 'markers' ? [] : [0, 0];
     const index = Number(rest.shift());
     const item = list[index];
-    if (key === 'markers' && item === undefined) return options;
+    if (key === 'markers' && rest.length && item == null) return options;
     const base = record(item) ?? (key === 'markers' ? { marker: item } : {});
     list[index] = rest.length ? withOption(base, rest.join('.'), value) : value;
     return { ...options, [key]: list };
   }
-  const base = record(options[key]) ?? (key === 'label' ? { text: options[key] ?? null } : {});
+  const own = record(options[key]);
+  const base = key === 'label' && !(own && 'text' in own) ? { text: options[key] ?? null } : own ?? {};
   return { ...options, [key]: withOption(base, rest.join('.'), value) };
 }
 
 export interface ResolvedMappings extends Pick<ViewConfig, 'layout' | 'ease' | 'title' | 'controls' | 'camera'> {
   space?: Scene['space']; theme: Exclude<Theme, string>; marks: readonly MarkDefinition[];
-  /** The marks before this browser's mappings: what a property reads once its own mapping is gone. */
+  /** The marks before this case's mappings: what a property reads once its own mapping is gone. */
   inherited: readonly MarkDefinition[];
   diagnostics: readonly Diagnostic[];
 }
@@ -98,12 +119,12 @@ export function resolveMappings(defaults: readonly MarkDefinition[], layers: Net
     marks = next;
   }
   function applyOverrides(mark: MarkDefinition, overridesByMark: MarkOptions, layer: string): MarkDefinition {
-    const overrides = Object.entries(overridesByMark[mark.id] ?? {});
+    const overrides = orderedOptions(overridesByMark[mark.id] ?? {});
     if (!overrides.length) return mark;
     const available = new Set(fields(mark.target).filter(f => !f.id.startsWith('state.') || f.presence.present).map(f => f.id));
     let options: Record<string, unknown> = { ...mark.options };
     // Apply compound options before individual slots, independently of the order the user set them.
-    for (const [path, node] of overrides.sort(([a], [b]) => a.split('.').length - b.split('.').length)) {
+    for (const [path, node] of overrides) {
       const property = path.split('.')[0]!;
       if (path.startsWith('marker.symbol.') && !record(options.marker)?.symbol) continue;
       if (path.startsWith('glow.') && !record(options.glow)) continue;
@@ -114,6 +135,7 @@ export function resolveMappings(defaults: readonly MarkDefinition[], layers: Net
       if (issue) diagnostics.push({ path: layer + '.' + mark.id + '.' + path, message: issue, code: 'invalid' });
       else options = withOption(options, path, node);
     }
+    if (layer === 'styles' && Array.isArray(options.markers)) options.markers = options.markers.filter(item => item != null);
     return { ...mark, options } as MarkDefinition;
   }
   if (layers.styles) marks = marks.map(mark => applyOverrides(mark, layers.styles!, 'styles'));

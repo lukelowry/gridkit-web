@@ -1,19 +1,20 @@
+import { testModels } from '../../../library/test/models.js';
 import { expect, it } from 'vitest';
 import ieee39 from '../../../../library/IEEE39/IEEE39.case.json';
 import wecc240 from '../../../../library/WECC240/WECC240.case.json';
-import { CaseDocument, elementCatalog, parseCase, portsOf, type ElementRef } from '@gridkit/library';
+import { CaseDocument, parseCase, portsOf, type ElementRef } from '@gridkit/library';
 import { derivedChannels, quantitiesOf } from './channels.js';
-import { compile, type Channel } from '@gridkit/library/gridkit';
+import { compile, recordableOutputs, type Channel } from '@gridkit/library/gridkit';
 
 for (const fixture of [ieee39, wecc240]) it(`${fixture.header.case_name}: groups channel metadata without native column names`, () => {
-  const document = new CaseDocument(parseCase(JSON.stringify(fixture)));
+  const document = new CaseDocument(parseCase(JSON.stringify(fixture)), testModels);
   const channels: Channel[] = [];
   for (const collection of ['buses', 'devices'] as const) for (const row of document.rows(collection)) {
-    const outputs = elementCatalog.get(String(row.value.class))!.model.outputs;
+    const outputs = recordableOutputs(document, { collection, class: String(row.value.class) });
     const recorded = collection === 'buses' ? ['Vm'] : row.value.mon ?? [];
     for (const name of recorded as string[]) {
-      const output = outputs.find(output => output.id.toLowerCase() === name.toLowerCase())!;
-      channels.push({ column: `channel-${channels.length}`, element: row.ref, output: output.id, unit: output.unit ?? '', label: String(row.value.id ?? row.value.number) });
+      const output = outputs.find(output => output.name.toLowerCase() === name.toLowerCase())!;
+      channels.push({ column: `channel-${channels.length}`, element: row.ref, output: output.name, unit: output.units, description: output.description, label: String(row.value.id ?? row.value.number) });
     }
   }
   const quantities = quantitiesOf(channels);
@@ -25,7 +26,7 @@ for (const fixture of [ieee39, wecc240]) it(`${fixture.header.case_name}: groups
 });
 
 it('derives each output of every element whose inputs a run records, its own and its from bus\'s, by their columns', () => {
-  const document = new CaseDocument(parseCase(JSON.stringify(ieee39)));
+  const document = new CaseDocument(parseCase(JSON.stringify(ieee39)), testModels);
   const { channels } = compile(document, [{ collection: 'devices', class: 'Branch', output: 'p1' }, { collection: 'devices', class: 'Branch', output: 'q1' }]);
   const derived = derivedChannels(document, channels);
   expect(derived.slice(0, channels.length)).toEqual(channels);

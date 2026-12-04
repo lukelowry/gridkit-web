@@ -11,7 +11,7 @@ export function settingsOf(solver: SolverFile): object {
 
 /** One run for the engine: its solver file as settingsOf gives it, and the files it names, by name. */
 export interface EngineRun { readonly solver: object; readonly files: Readonly<Record<string, Blob>> }
-/** An engine worker is readied ahead of its run, from the module the solver compiled once, then given the run. */
+/** Each run gets its own worker and an instance of the shared compiled module. */
 export type EngineCommand =
   | { readonly kind: 'prepare'; readonly module: string; readonly wasm: WebAssembly.Module }
   | ({ readonly kind: 'run' } & EngineRun);
@@ -36,9 +36,7 @@ export type Launch = (run: EngineRun, report: (event: EngineEvent) => void) => {
 const messageOf = (cause: unknown) => cause instanceof Error && cause.message ? cause.message : String(cause);
 
 /**
- * GridKit for each run, from `module`, compiled once for the page. The worker for the next run is readied ahead of it and watched
- * from the start: one whose script or GridKit cannot load is replaced once, and never handed a run it would not start. A failed
- * download is tried again by the next worker rather than kept.
+ * Compile GridKit on its first run. Share the compiled module across runs and release each worker when its run ends.
  */
 export function launcher(module: string, spawn: () => EngineWorker, compile: () => Promise<WebAssembly.Module>): Launch {
   let wasm: Promise<WebAssembly.Module> | undefined;
@@ -51,23 +49,22 @@ export function launcher(module: string, spawn: () => EngineWorker, compile: () 
         if (data.kind === 'ready') resolve(); else if (data.kind === 'error') reject(new Error(data.message));
       };
       worker.onerror = event => { event.preventDefault(); reject(new Error(event.message || 'GridKit could not be downloaded.')); };
-      compiled().then(wasm => worker.postMessage({ kind: 'prepare', module, wasm } satisfies EngineCommand), reject);
+      compiled().then(wasm => worker.postMessage({ kind: 'prepare', module, wasm } satisfies EngineCommand)).catch(reject);
     });
     ready.catch(() => worker.terminate());
     return { worker, ready };
   };
-  let spare = prepare();
-
   return (run, report) => {
-    const taken = spare;
-    spare = prepare();
-    let running: EngineWorker | undefined, stopped = false;
-    const stop = () => { stopped = true; running?.terminate(); };
+    let taken = prepare(), stopped = false;
+    const stop = () => { stopped = true; taken.worker.terminate(); };
     void (async () => {
-      // A worker that could not load, as over a dropped connection, is replaced once before the run is given up.
-      const { worker } = await taken.ready.then(() => taken, async () => { const fresh = prepare(); await fresh.ready; return fresh; });
-      running = worker;
-      if (stopped) { worker.terminate(); return; }
+      try { await taken.ready; } catch {
+        if (stopped) return;
+        taken = prepare();
+        await taken.ready;
+      }
+      if (stopped) return;
+      const { worker } = taken;
       worker.onmessage = ({ data }: MessageEvent<EngineEvent>) => {
         // A run's GridKit holds all the memory it grew until its worker ends.
         if (data.kind === 'exit' || data.kind === 'error') stop();

@@ -1,6 +1,7 @@
 import { serializeCaseRow, type Bus, type Device } from '../case.js';
 import { writePorts } from '../connections.js';
 import type { CaseDocument } from '../document.js';
+import { targetOf } from '../fields.js';
 import { recordingOf, type Channel, type Recording, type WantedOutput } from './recording.js';
 
 /** The case file of a run: named for one case and one recording of it, and written only when a solver asks for it. */
@@ -22,7 +23,7 @@ function caseFile(document: CaseDocument, { monitored }: Recording): Blob {
     parts.push(`,"${collection}":[`);
     rows[collection].forEach((row, index) => {
       if (index) parts.push(',');
-      const value: Record<string, unknown> = { ...writePorts(row, connection => typeof connection === 'number' ? connection : numbers.get(connection.id)!) };
+      const value: Record<string, unknown> = { ...writePorts(row, connection => typeof connection === 'number' ? connection : numbers.get(connection.id)!, document.ports(targetOf(row))) };
       if (collection === 'signals') { parts.push(JSON.stringify(value)); return; }
       // GridKit labels bus columns by name, which need not be unique (WECC240 repeats names); the number is.
       if (collection === 'buses') value.name = String(value.number);

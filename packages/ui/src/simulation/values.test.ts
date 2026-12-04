@@ -10,9 +10,9 @@ const bus = { collection: 'buses', class: 'Bus' } as const;
 
 /** Results that answer each read only when told to. */
 function reader() {
-  const asked: { columns: readonly (string | null)[]; at: number | null; answer(values: Float64Array): void }[] = [];
+  const asked: { columns: readonly (string | null)[]; at: number | null; answer(values: Float64Array): void; reject(cause: Error): void }[] = [];
   const results = { valuesAt: (columns: readonly (string | null)[], at: number | null) =>
-    new Promise<Float64Array>(answer => asked.push({ columns, at, answer })) } as unknown as RunResults;
+    new Promise<Float64Array>((answer, reject) => asked.push({ columns, at, answer, reject })) } as unknown as RunResults;
   return { asked, results };
 }
 
@@ -45,4 +45,29 @@ it('reads nothing of a class the run does not record, and stops once a read fail
   failing.moved();
   await Promise.resolve();
   expect(failed).toHaveBeenCalledOnce();
+});
+
+it('continues reading a replacement layout when the previous read rejects', async () => {
+  const { asked, results } = reader(), failed = vi.fn();
+  const values = new ValuesAt(results, () => 1, () => {}, failed);
+  values.show(bus, channels);
+  values.show(bus, [channels[1]!]);
+  asked[0]!.reject(new Error('Replaced'));
+  await vi.waitFor(() => expect(asked).toHaveLength(2));
+  expect(asked[1]!.columns).toEqual(['Bus_1_Va']);
+  asked[1]!.answer(Float64Array.of(0.25));
+  await vi.waitFor(() => expect(values.current?.value('a', 0)).toBe(0.25));
+  expect(failed).not.toHaveBeenCalled();
+  values.close();
+});
+
+it('ignores a read rejected after the case closes', async () => {
+  const { asked, results } = reader(), failed = vi.fn();
+  const values = new ValuesAt(results, () => 0, () => {}, failed);
+  values.show(bus, channels);
+  values.close();
+  asked[0]!.reject(new Error('Closed'));
+  await Promise.resolve();
+  expect(values.current).toBeNull();
+  expect(failed).not.toHaveBeenCalled();
 });

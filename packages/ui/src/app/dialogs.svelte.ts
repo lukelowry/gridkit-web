@@ -5,7 +5,7 @@ import type { Connection } from '../services/connection.svelte.js';
 
 /** What a dialog over the workspace shows. */
 export type Shown = { kind: 'preferences' } | { kind: 'case' } | { kind: 'issues' }
-  | { kind: 'leaveCase'; warnings: string[]; answer: (leave: boolean) => void }
+  | { kind: 'leaveCase'; next: string | undefined; warnings: string[]; answer: (leave: boolean) => void }
   /** A library to open a case from, and what it is called: the service, or a folder on this computer. */
   | { kind: 'library'; library: Connection<Library>; label: string }
   | { kind: 'element'; ref: ElementRef }

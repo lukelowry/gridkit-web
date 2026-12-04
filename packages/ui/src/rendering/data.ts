@@ -1,5 +1,5 @@
 import { reference, Data, type Fields, type Row, type Rows } from 'latkit';
-import { busDisplayLabel, collections, elementCatalog, portsOf, record, stateFields, stateOf, type State, targetOf, type CaseDocument, type Connection, type ElementRecord, type ElementRef, type ElementTarget, type PortDefinition } from '@gridkit/library';
+import { busDisplayLabel, collections, portsOf, record, stateFields, stateOf, type State, targetOf, type CaseDocument, type Connection, type ElementRecord, type ElementRef, type ElementTarget, type PortDefinition } from '@gridkit/library';
 
 /** The dataset each view draws, a dataset of its own. Row ids are element identities, so a hit names its element directly. */
 export const dataset = 'case';
@@ -8,7 +8,7 @@ export const dataset = 'case';
 export function tableOf(target: ElementTarget): string | null {
   if (target.collection === 'signals') return 'Signal';
   if (target.collection === 'buses') return 'Bus';
-  return elementCatalog.get(target.class ?? '')?.collection === 'devices' ? target.class! : null;
+  return target.class && target.class !== 'Bus' && target.class !== 'Signal' ? target.class : null;
 }
 /** The elements a table holds, whose fields it writes. */
 export const targetOfTable = (table: string): ElementTarget => table === 'Bus' ? { collection: 'buses' } : table === 'Signal' ? { collection: 'signals' }
@@ -81,7 +81,7 @@ export function tableColumns(document: CaseDocument, table: string): Column[] {
   }
   const port = (name: string, { target }: PortDefinition): Column =>
     [`ports.${name}`, rows => reference(target === 'buses' ? 'Bus' : 'Signal', rows.map(row => id(portsOf(row)[name])))];
-  for (const [name, item] of Object.entries(elementCatalog.get(table)?.ports ?? {})) columns.push(port(name, item));
+  for (const [name, item] of Object.entries(document.ports(targetOfTable(table)))) columns.push(port(name, item));
   return columns;
 }
 

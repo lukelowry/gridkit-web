@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { elementCatalog, elementIssues, portsOf, stateFields, stateOf, type CaseDocument, type ElementRef, type State } from '@gridkit/library';
+  import { elementIssues, portsOf, stateFields, stateOf, type CaseDocument, type ElementRef, type State } from '@gridkit/library';
   import { fieldsOf } from './fields.js';
   import Dialog from '../ui/Dialog.svelte';
   import FieldValues from './FieldValues.svelte';
@@ -16,7 +16,7 @@
   const row = untrack(() => document.get(ref)!);
   const { collection } = row.ref, value = row.value;
   const kind = collection === 'signals' ? 'Signal' : String(value.class);
-  const definition = elementCatalog.get(kind);
+  const definitions = untrack(() => document.ports({ collection, class: kind }));
   const metadata = untrack(() => document.fields({ collection, class: kind }));
   const identifier = String(collection === 'buses' ? value.number : collection === 'signals' ? value.signal_id : value.id);
   const name = collection !== 'devices' || typeof value.name === 'string' ? String(value.name ?? '') : undefined;
@@ -24,9 +24,9 @@
   const start = $derived(state && collection !== 'signals'
     ? fieldsOf(stateOf(state, row), stateFields(document, state, { collection, class: kind }), 'state.') : []);
   const connections = portsOf(row);
-  const ports = [...new Set([...Object.keys(definition?.ports ?? {}), ...Object.keys(connections)])].map(key => {
+  const ports = [...new Set([...Object.keys(definitions), ...Object.keys(connections)])].map(key => {
     const connection = connections[key];
-    return { key, label: definition?.ports[key]?.label ?? key,
+    return { key, label: definitions[key]?.label ?? key,
       text: connection == null ? 'Not connected' : typeof connection === 'number' ? String(connection) : connection.id };
   });
   const completion = untrack(() => elementIssues(document, row));

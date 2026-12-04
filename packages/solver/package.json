@@ -9,6 +9,7 @@
     "./wasm": "./src/wasm/index.ts"
   },
   "dependencies": {
+    "@gridkit/library": "workspace:*",
     "zod": "^4.0.0"
   },
   "scripts": {

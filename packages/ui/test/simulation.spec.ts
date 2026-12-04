@@ -1,3 +1,4 @@
+import { testInfo, testDigest } from '../../library/test/models.js';
 import { test, expect, type Page, type Locator } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import fixture from '../../../library/IEEE39/IEEE39.case.json' with { type: 'json' };
@@ -88,6 +89,7 @@ test('context simulations use current settings without confirmations, preserve t
   await expect(page.getByLabel('Duration', { exact: true })).toHaveValue('4');
   await page.getByLabel('Duration', { exact: true }).fill('5');
   expect(studies[0]).toMatchObject({ tmax: 4 });
+  await expect(page.getByRole('status').filter({ hasText: 'Results from flat start with earlier solver settings.' })).toBeVisible();
   const submittedFile = page.waitForEvent('download');
   await options(page, "Download run's solver settings");
   const saved = await submittedFile;
@@ -117,7 +119,7 @@ test('context simulations use current settings without confirmations, preserve t
   expect(prompts).toEqual([]);
 });
 
-test('browsing keeps the simulation running and opening another case stops it directly', async ({ page }) => {
+test('browsing keeps the simulation running until the replacement is confirmed', async ({ page }) => {
   const { submitted, finish, cancellations } = await runningRun(page);
   await page.route('**/api/library/library.json', route => route.fulfill({ status: 404 }));
   await page.route('**/api/library/', route => route.fulfill({ json: [{ name: 'Examples/', is_dir: true, size: 0 }] }));
@@ -145,6 +147,12 @@ test('browsing keeps the simulation running and opening another case stops it di
     await trigger.click();
     await page.getByRole('menuitem', { name: 'Open from library…' }).click();
     await next.press('Enter');
+    const replace = page.getByRole('dialog', { name: 'Open “Next.case.json”?' });
+    await expect(replace).toContainText('The running simulation will stop.');
+    expect(cancellations()).toBe(0);
+    await replace.getByRole('button', { name: 'Keep case open' }).click();
+    await next.click();
+    await replace.getByRole('button', { name: 'Open case', exact: true }).click();
     await expect(library).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Case menu, Next', exact: true })).toBeVisible();
     await expect(page.getByRole('region', { name: 'Simulation', exact: true })).toHaveCount(0);
@@ -195,15 +203,17 @@ test('solver connection recovery retries from its notice and keeps Run in place'
   let offline = true;
   await page.route('**/api/solver/', route => offline
     ? route.fulfill({ status: 503, json: { code: 'unavailable', message: 'Solver offline.' } })
-    : route.fulfill({ json: {} }));
+    : route.fulfill({ json: testInfo, headers: { 'GridKit-Manifest': testDigest } }));
   await openCase(page, small);
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
   const notice = page.getByRole('region', { name: 'Notifications' });
   await expect(notice.getByRole('alert')).toContainText('Solver offline.');
   const run = page.getByRole('button', { name: 'Run simulation', exact: true });
   const bounds = await run.boundingBox();
+  const retry = notice.getByRole('button', { name: 'Retry connection', exact: true });
+  await retry.focus();
   offline = false;
-  await notice.getByRole('button', { name: 'Retry connection', exact: true }).click();
+  await page.keyboard.press('Enter');
   await expect(run).toBeEnabled();
   await expect.poll(() => run.boundingBox()).toEqual(bounds);
   await expect(notice).toHaveCount(0);
@@ -245,7 +255,7 @@ test('replacing a state with matching metadata sends its new bytes once', async 
       }, voltage);
     }
     await page.getByRole('button', { name: 'Starts from, Saved state', exact: true }).click();
-    await expect(page.getByRole('dialog', { name: 'Starts from', exact: true }).getByRole('button')).toHaveText(['Saved state', 'Flat start', 'Open state files…']);
+    await expect(page.getByRole('dialog', { name: 'Starts from', exact: true }).getByRole('button')).toHaveText(['Saved state', 'Flat start', 'Download state', 'Open state files…']);
     await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'Solver', exact: true }).click();
     await start.click();
@@ -300,7 +310,7 @@ test('a mapping of a recordable output waits for a run and the recording supplie
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
-test('Bus frequency uses the case base in State, the plot and a pre-run network mapping', async ({ page }) => {
+test('Bus frequency uses the case base in State and the plot with frequency deviation mapped on the network', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   await completedRun(page);
@@ -314,8 +324,9 @@ test('Bus frequency uses the case base in State, the plot and a pre-run network 
   await page.getByRole('menuitem', { name: 'Calculation details' }).click();
   const details = page.getByRole('dialog', { name: 'Bus frequency' });
   await expect(details).toContainText('50 Hz');
+  await expect(details).toContainText('τ = 20 ms');
   await details.getByRole('button', { name: 'Close', exact: true }).click();
-  await mapBusColor(page, 'sim.busFrequency');
+  await mapBusColor(page, 'sim.frequencyDeviation');
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
   await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
   await page.getByRole('combobox', { name: 'Plot quantity' }).selectOption({ label: 'Bus frequency' });
@@ -327,5 +338,16 @@ test('Bus frequency uses the case base in State, the plot and a pre-run network 
   await page.getByRole('button', { name: 'Network', exact: true }).click();
   await expect(page.getByLabel('Network view', { exact: true })).toHaveAttribute('data-ready', 'true');
   await expect(page.getByRole('alert')).toHaveCount(0);
+  await page.getByRole('button', { name: /^Case menu, / }).click();
+  await page.getByRole('menuitem', { name: 'Close case', exact: true }).click();
+  await page.getByRole('dialog', { name: /^Close “/ }).getByRole('button', { name: 'Close case', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Welcome' })).toBeVisible();
+  await page.getByLabel('Open case files', { exact: true }).setInputFiles({
+    name: 'example.case.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(small)),
+  });
+  await page.getByRole('button', { name: 'State', exact: true }).click();
+  await expect(header).toHaveCount(0);
+  await page.getByRole('button', { name: 'Columns', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Show Derived Bus frequency', exact: true })).toBeVisible();
   expect(errors).toEqual([]);
 });

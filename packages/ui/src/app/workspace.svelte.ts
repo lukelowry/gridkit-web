@@ -8,7 +8,7 @@ import { tableQuery } from '../table/rows.js';
 import { entriesOf, entryOf, sameReference } from '../domain/entries.js';
 import { representation } from '../domain/views.js';
 import { errorMessage } from '../ui/errors.js';
-import { fileName, save } from '../ui/files.js';
+import { save } from '../ui/files.js';
 import { preload } from '../ui/latkit.js';
 import { isGeographic } from '../rendering/data.js';
 import type { ExportRequest } from '../rendering/export.js';
@@ -39,7 +39,7 @@ interface Opening { readonly entry: LibraryCase; readonly state: LibraryFile | n
 export interface WorkspaceOptions {
   readonly simulation: Simulation;
   /** The mappings every view of this browser starts from, under each case's own. */
-  networkLayers(): NetworkLayers;
+  appearance(): Omit<NetworkLayers, 'mappings'>;
   /** Moves focus into the table shown. */
   focusTable(): void;
   /** Opens the Solver view at its form, without starting text entry. */
@@ -51,7 +51,7 @@ export interface WorkspaceOptions {
 
 /** The open workspace: its case, the view on it, what is selected there, and what acts on them. */
 export class Workspace {
-  readonly caseSession = new CaseSession({ confirmClose: () => this.confirmClose(), stopRun: () => this.simulation.stop() });
+  readonly caseSession = new CaseSession({ models: () => this.simulation.solver.value?.models ?? null, confirmClose: next => this.confirmClose(next), stopRun: () => this.simulation.stop() });
   readonly dialogs = new Dialogs();
   view = $state<ViewName>('model');
   selected = $state<ElementRef | null>(null);
@@ -71,11 +71,15 @@ export class Workspace {
 
   constructor(options: WorkspaceOptions) { this.#options = options; }
 
+  readonly networkLayers = $derived.by(() => ({ ...this.#options.appearance(), mappings: this.caseSession.mappings.options }));
+
   get solverInvalid() { return this.#options.solverInvalid(); }
   get simulation() { return this.#options.simulation; }
   #reading = $state(false);
   get busy() { return this.#reading || this.caseSession.busy; }
-  get canRun() { return !this.busy && this.simulation.available && !this.simulation.busy; }
+  get canRun() {
+    return !this.busy && this.simulation.available && !this.simulation.busy && (!this.caseSession.state || !!this.caseSession.values);
+  }
   get document() { return this.caseSession.document; }
   get caseName() { return this.document.info.header.case_name.trim() || 'Untitled'; }
   readonly interactive = $derived(!this.busy && !this.dialogs.shown.length);
@@ -120,7 +124,7 @@ export class Workspace {
     if (next) this.caseSession.updateStudy(next);
     const document = this.document;
     this.simulation.start(document, this.caseSession.file, this.caseSession.state, this.caseSession.study,
-      mappedOutputs(document, this.#options.networkLayers(), this.caseSession.values));
+      mappedOutputs(document, this.networkLayers, this.caseSession.values));
     return true;
   };
 
@@ -168,17 +172,17 @@ export class Workspace {
   get closeWarnings(): string[] {
     const warnings: string[] = [];
     const run = this.simulation.run;
-    if (run?.busy) warnings.push('The running simulation will stop.');
+    if (this.simulation.busy) warnings.push('The running simulation will stop.');
     if (this.simulation.shown || run?.recorded || run?.artifacts.length) warnings.push('Simulation results will be cleared.');
     if (this.dialogs.pending.size || this.solverInvalid || this.caseSession.settingsChanged) warnings.push('Changes to settings will be discarded.');
     return warnings;
   }
-  private confirmClose(): boolean | Promise<boolean> {
+  private confirmClose(next?: string): boolean | Promise<boolean> {
     const warnings = this.closeWarnings;
     if (!warnings.length) return true;
     return new Promise(resolve => {
       this.open({
-        kind: 'leaveCase', warnings,
+        kind: 'leaveCase', next, warnings,
         answer: leave => { this.dialogs.close('leaveCase'); resolve(leave); },
       });
     });
@@ -210,6 +214,10 @@ export class Workspace {
     if (this.busy) return false;
     const library = picked(files), items = await library.list('');
     const solvers = files.filter(file => named(file.name)?.kind === 'solver');
+    if (solvers.length > 1) {
+      notify('Choose one solver file with the case and state it names.');
+      return false;
+    }
     if (solvers.length === 1) return this.#open(library, () => openSolverFile(solvers[0]!, items), {});
     const { cases } = folderOf('', items);
     if (cases.length === 1) return this.openCase(library, cases[0]!);
@@ -257,7 +265,7 @@ export class Workspace {
   downloadCaseFile = async () => {
     try {
       const value = this.document.export();
-      if (!await save(`${fileName(value.header.case_name)}.case.json`, serializeCase(value))) return;
+      if (!await save(this.caseSession.file as `${string}.case.json`, serializeCase(value))) return;
       this.notice = 'Case downloaded.';
     } catch (cause) {
       notify(errorMessage(cause, 'Could not download the case.'));

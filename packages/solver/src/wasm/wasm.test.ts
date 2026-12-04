@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { testInfo } from '../../../library/test/models.js';
 import fixture from '../../test/stream.json';
 import { conformance } from '../../test/conformance.js';
 import { client } from '../client.js';
@@ -318,7 +319,46 @@ it('says why GridKit failed, rather than that its recording was cut short: its o
   }
 });
 
-// The engine's workers: each run is given one that GridKit is ready in, readied ahead of it.
+// The engine compiles on demand and gives each run its own worker.
+
+it('opens the packaged solver from its image sidecars and reports an unavailable recording lock on start', async () => {
+  const { port1, port2 } = new MessageChannel();
+  const parent = { async *keys() {}, getDirectoryHandle: vi.fn() };
+  const directory = vi.fn(async () => ({ getDirectoryHandle: async () => parent })), worker = vi.fn();
+  const request = vi.fn().mockRejectedValue(new Error('Recording lock refused'));
+  const read = vi.fn(async (url: URL) => {
+    const name = url.pathname.split('/').at(-1);
+    if (name === 'versions.json') return Response.json(testInfo.engine);
+    if (name === 'component-manifest.json') return Response.json(testInfo.models);
+    throw new Error(`Unexpected engine download: ${url}`);
+  });
+  vi.stubGlobal('self', port2);
+  vi.stubGlobal('fetch', read);
+  vi.stubGlobal('Worker', worker);
+  vi.stubGlobal('navigator', { storage: { getDirectory: directory }, locks: { request } });
+  vi.stubGlobal('FileSystemFileHandle', class { createSyncAccessHandle() {} });
+  try {
+    await import('./worker.js');
+    const solver = await client(port1, { module: 'https://example.test/engine/DynamicSimulation.mjs' });
+    expect(solver!.engine).toEqual(testInfo.engine);
+    expect([...solver!.models]).toEqual(testInfo.models);
+    expect(read.mock.calls.map(([url]) => url.href).sort()).toEqual([
+      'https://example.test/engine/component-manifest.json', 'https://example.test/engine/versions.json',
+    ]);
+    expect(directory).not.toHaveBeenCalled();
+    expect(worker).not.toHaveBeenCalled();
+    const run = solver!.start({}, []);
+    const updates = run.updates()[Symbol.asyncIterator]();
+    expect((await updates.next()).value).toMatchObject({ state: 'preparing' });
+    await expect(updates.next()).rejects.toThrow('Recording lock refused');
+    expect(request).toHaveBeenCalledOnce();
+    expect(parent.getDirectoryHandle).not.toHaveBeenCalled();
+    solver!.close();
+  } finally {
+    port1.close(); port2.close();
+    vi.unstubAllGlobals();
+  }
+});
 
 it('points a solver file at where the engine keeps its files and its recording, and refuses a name that is a path', () => {
   expect(settingsOf({ tmax: 1, system_model_file: 'a.case.json', state_file: 'b.state.json', output_file: 'anywhere' }))
@@ -333,12 +373,13 @@ class Worked {
   onerror: Worker['onerror'] = null;
   given: EngineCommand['kind'][] = [];
   terminated = false;
-  constructor(readonly behaviour: 'ready' | 'unloadable' | 'unpreparable') {
+  constructor(readonly behaviour: 'ready' | 'unloadable' | 'unpreparable' | 'uncloneable') {
     // A script that cannot load fails before anything is said to it, with no message.
     if (behaviour === 'unloadable') queueMicrotask(() => this.onerror?.call(this as never, { message: '', preventDefault() {} } as ErrorEvent));
   }
   postMessage(command: EngineCommand) {
     this.given.push(command.kind);
+    if (this.behaviour === 'uncloneable') throw new DOMException('Cannot send module', 'DataCloneError');
     const say = (data: EngineEvent) => queueMicrotask(() => this.onmessage?.call(this as never, { data } as MessageEvent));
     if (command.kind === 'run') { say({ kind: 'columns', columns: ['v'] }); say({ kind: 'exit', status: 0 }); }
     else say(this.behaviour === 'ready' ? { kind: 'ready' } : { kind: 'error', code: 'simulation', message: 'GridKit could not be instantiated.' });
@@ -361,22 +402,34 @@ function runs(behaviours: Worked['behaviour'][], compile = async () => ({}) as W
 }
 const kinds = (events: readonly EngineEvent[]) => events.map(event => event.kind);
 
-it("readies the next run's GridKit ahead of it, and ends each run's worker with it", async () => {
-  const { spawned, run } = runs([]);
-  expect(spawned).toHaveLength(1);
+it('waits until a run to compile GridKit, reuses the module, and releases each worker', async () => {
+  const compile = vi.fn(async () => ({}) as WebAssembly.Module);
+  const { spawned, run } = runs([], compile);
+  expect(spawned).toHaveLength(0);
+  expect(compile).not.toHaveBeenCalled();
   const { events } = run();
   await vi.waitFor(() => expect(kinds(events)).toEqual(['columns', 'exit']));
-  expect(spawned.map(worker => worker.given)).toEqual([['prepare', 'run'], ['prepare']]);
-  expect(spawned.map(worker => worker.terminated)).toEqual([true, false]);
+  const again = run();
+  await vi.waitFor(() => expect(kinds(again.events)).toEqual(['columns', 'exit']));
+  expect(compile).toHaveBeenCalledTimes(1);
+  expect(spawned.map(worker => worker.given)).toEqual([['prepare', 'run'], ['prepare', 'run']]);
+  expect(spawned.every(worker => worker.terminated)).toBe(true);
 });
 
 it('replaces a GridKit that could not load, and fails the run with why only when its replacement cannot either', async () => {
-  const replaced = runs(['unloadable', 'ready', 'ready']), { events } = replaced.run();
+  const replaced = runs(['unloadable', 'ready']), { events } = replaced.run();
   await vi.waitFor(() => expect(kinds(events)).toEqual(['columns', 'exit']));
-  expect(replaced.spawned.map(worker => [worker.given.includes('run'), worker.terminated])).toEqual([[false, true], [false, false], [true, true]]);
-  const failed = runs(['unpreparable', 'ready', 'unpreparable']), run = failed.run();
+  expect(replaced.spawned.map(worker => [worker.given.includes('run'), worker.terminated])).toEqual([[false, true], [true, true]]);
+  const failed = runs(['unpreparable', 'unpreparable']), run = failed.run();
   await vi.waitFor(() => expect(run.events).toEqual([{ kind: 'error', code: 'simulation', message: 'GridKit could not start: GridKit could not be instantiated.' }]));
-  expect(failed.spawned.map(worker => worker.given.includes('run'))).toEqual([false, false, false]);
+  expect(failed.spawned.map(worker => worker.given.includes('run'))).toEqual([false, false]);
+});
+
+it('reports a module the browser cannot send to the engine worker', async () => {
+  const { run, spawned } = runs(['uncloneable', 'uncloneable']);
+  const { events } = run();
+  await vi.waitFor(() => expect(events).toEqual([{ kind: 'error', code: 'simulation', message: 'GridKit could not start: Cannot send module' }]));
+  expect(spawned.every(worker => worker.terminated)).toBe(true);
 });
 
 it('downloads GridKit again after a download fails, and starts no run that was stopped while it waited', async () => {
@@ -416,7 +469,7 @@ const study = (tmax: number) => async () => {
 conformance('GridKit in the page', {
   async connect() {
     const { port1, port2 } = new MessageChannel();
-    serve(async (_options, report) => wasmBackend({ recording: async () => ({ file: memory(), remove: async () => {} }), launch: standIn, engine: {} }, report), port2);
+    serve(async (_options, report) => wasmBackend({ recording: async () => ({ file: memory(), remove: async () => {} }), launch: standIn, info: testInfo }, report), port2);
     return (await client(port1, {}))!;
   },
   quick: study(1),

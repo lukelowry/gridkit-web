@@ -20,11 +20,15 @@ export interface Derived {
   readonly band?: number;
 }
 
+/** Time constant of the first-order lag on the bus angle's rate, in seconds. */
+export const frequencyLagSeconds = 0.020;
+const laggedFrequency = `first-order lag (τ = ${frequencyLagSeconds * 1000} ms) of wrapped ΔVa / (2π Δt)`;
+
 export const derivedOutputs = [
   { output: 'busFrequency', label: 'Bus frequency', unit: 'Hz', collection: 'buses', inputs: [{ output: 'Va' }],
-    calculation: 'f₀ + wrapped ΔVa / (2π Δt)', stepped: true },
+    calculation: 'f₀ + ' + laggedFrequency, stepped: true },
   { output: 'frequencyDeviation', label: 'Frequency deviation', unit: 'Hz', collection: 'buses', inputs: [{ output: 'Va' }],
-    calculation: 'wrapped ΔVa / (2π Δt)', stepped: true, band: 0.2 },
+    calculation: laggedFrequency, stepped: true, band: 0.2 },
   { output: 'loss', label: 'Losses', unit: 'p.u.', collection: 'devices', inputs: [{ output: 'p1' }, { output: 'p2' }],
     calculation: '−(p1 + p2)', stepped: false },
   // Energy leaving the from bus into the branch, as the dissipating energy flow method measures it, each Δ from the first row.
@@ -40,6 +44,12 @@ export const derivedOutput = (output: string): Derived | undefined => byOutput.g
 export const derivedColumn = (output: DerivedName, inputs: readonly string[]) => `@${output}:${inputs.join(',')}`;
 /** The column of `column`'s rate per second, which the results worker derives as it derives an output. */
 export const rateColumn = (column: string) => `@rate:${column}`;
+
+export function steppedColumn(column: string): boolean {
+  if (!column.startsWith('@')) return false;
+  const output = column.slice(1, column.indexOf(':'));
+  return output === 'rate' || derivedOutput(output)?.stepped === true;
+}
 
 /** What derived outputs read of the run beside its columns: the case's frequency, and the times of the study's events. */
 export interface DerivedContext { readonly baseHz: number; readonly events: readonly number[] }

@@ -3,6 +3,7 @@
   import { targetKey, type ElementTarget } from '@gridkit/library';
   import type { Entry } from '../domain/entries.js';
   import type { TableName } from '../preferences/definitions.js';
+  import type { TableSettings } from './settings.svelte.js';
   import type { PreferencesState } from '../preferences/state.svelte.js';
   import { derivedOutput, type Derived } from '../simulation/derived.js';
   import { sampledName } from '../simulation/sampled.js';
@@ -11,7 +12,7 @@
   import ColumnMenu from './ColumnMenu.svelte';
   import { classesOf, columnsOf, tableSource, type Columns, type ElementColumn } from './rows.js';
 
-  let { document, name, label, entries, target, columns: of, selected, preferences, active, query = '', onresults, onselect, onopen, onmenu }: {
+  let { document, name, label, entries, target, columns: of, selected, preferences, settings, active, query = '', onresults, onselect, onopen, onmenu }: {
     /** The table shown, whose column choices it keeps, and its name to assistive technology. */
     document: CaseDocument; name: TableName; label: string;
     entries: readonly Entry[];
@@ -19,7 +20,7 @@
     target: ElementTarget | null;
     /** What it shows of one class. */
     columns: Columns;
-    selected: Entry | null; preferences: PreferencesState; active: boolean; query?: string;
+    selected: Entry | null; settings: TableSettings; preferences: PreferencesState; active: boolean; query?: string;
     onresults: (total: number) => void;
     onselect: (entry: Entry | null) => void;
     onopen: (entry: Entry) => void;
@@ -32,7 +33,7 @@
   const key = $derived(target ? targetKey(target) : '');
   const matching = $derived(key ? shown.filter(entry => targetKey(entry) === key) : shown);
   const available = $derived(columnsOf(matching, target, of));
-  const saved = $derived(preferences.table(name, key));
+  const saved = $derived(settings.get(key));
   const choices = $derived(saved.columns);
   const savedSort = $derived(saved.sort);
   const ordered = $derived.by(() => {
@@ -62,10 +63,10 @@
     const column = visible.find(item => item.key === key), output = column && calculation(column);
     if (output) menu = { at, output, label: column.label + ' column options' };
   }
-  export function controls() { return { columns: ordered, show, move, reset: () => preferences.setTable(name, key, { columns: [], widths: {} }) }; }
+  export function controls() { return { columns: ordered, show, move, reset: () => settings.set(key, { columns: [], widths: {} }) }; }
   export function focus() { table?.focus(); }
   function show(column: string, visible: boolean) {
-    preferences.setTable(name, key, { columns: ordered.map(item => ({ key: item.key, visible: item.key === column ? visible : item.visible })) });
+    settings.set(key, { columns: ordered.map(item => ({ key: item.key, visible: item.key === column ? visible : item.visible })) });
   }
   function move(column: string, target: string, after: boolean) {
     const item = ordered.find(item => item.key === column);
@@ -73,19 +74,19 @@
     const at = next.findIndex(item => item.key === target);
     if (!item || at < 0) return;
     next.splice(at + Number(after), 0, item);
-    preferences.setTable(name, key, { columns: next.map(({ key, visible }) => ({ key, visible })) });
+    settings.set(key, { columns: next.map(({ key, visible }) => ({ key, visible })) });
   }
 </script>
 
 <section class="element-table" aria-label={label} style:--table-row-height={preferences.value.tableDensity === 'comfortable' ? '40px' : '32px'}>
   <VirtualTable id="case-elements" bind:this={table} {source} columns={visible} identity={{ label: 'ID', width: 96 }} label={caption} {query}
     resetKey={name + key} retainSelection={!active}
-    bind:widths={() => saved.widths, widths => preferences.setTable(name, key, { widths })}
+    bind:widths={() => saved.widths, widths => settings.set(key, { widths })}
     emptyText={query.trim() ? 'No matching elements. Clear the search or choose another class.' : 'No elements in this class.'}
     {onresults} oncolumnmenu={columnMenu}
     onopen={id => { const entry = byId.get(id); if (entry) onopen(entry); }}
     onmenu={(id, at) => { const entry = byId.get(id); if (entry) onmenu(entry, at); }}
-    bind:sort={() => sort, next => preferences.setTable(name, key, {
+    bind:sort={() => sort, next => settings.set(key, {
       sort: next ? { key: next.column === null ? 'id' : visible[next.column]!.key, dir: next.dir } : null,
     })}
     bind:selected={() => selected?.id ?? null, id => onselect((id === null ? undefined : byId.get(id)) ?? null)} />

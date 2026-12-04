@@ -1,11 +1,22 @@
 import { CaseDocument, createCase, parseCase, type State } from '@gridkit/library';
+import type { Models } from '@gridkit/library/models';
 import { defaultStudy, type StateFile, type Study } from '@gridkit/library/gridkit';
 import { hasSolverChanges } from '../simulation/solver-fields.js';
 import { fileName } from '../ui/files.js';
 import { errorMessage } from '../ui/errors.js';
+import { changedOption, type MarkOptions } from '../mappings/resolve.js';
+import { TableSettings } from '../table/settings.svelte.js';
+
+/** The open case owns its mapping edits, including explicit null overrides. */
+export class CaseMappings {
+  options = $state.raw<MarkOptions>({});
+  set(mark: string, path: string, value: unknown) { this.options = changedOption(this.options, mark, path, value); }
+  reset() { this.options = {}; }
+}
 
 interface SessionOptions {
-  confirmClose(): boolean | Promise<boolean>;
+  models(): Models | null;
+  confirmClose(next?: string): boolean | Promise<boolean>;
   stopRun(): Promise<void>;
 }
 
@@ -27,11 +38,17 @@ export class CaseSession {
   #study = $state<Study>(defaultStudy());
   /** What the case opened with, which Solver's changes are measured from. */
   #opened: { readonly state: StateFile | null; readonly study: Study } = { state: null, study: defaultStudy() };
+  mappings = $state.raw(new CaseMappings());
+  stateTable = $state.raw(new TableSettings());
   opened = $state(false);
   busy = $state(false);
 
   constructor(private options: SessionOptions) {}
-  get document() { return this.#document; }
+  // Rebinding restores the same case identities and leaves the active state and study alone.
+  readonly document = $derived.by(() => {
+    const current = this.#document, models = this.options.models();
+    return current.models === models ? current : new CaseDocument(current.export(), models);
+  });
   /** The open case's file name, as a solver file beside it names it. */
   get file() { return this.#file; }
   /** The states its runs may start from: those kept beside it, and any given since. */
@@ -71,17 +88,21 @@ export class CaseSession {
     if (this.busy) return false;
     this.busy = true;
     try {
-      const document = new CaseDocument(file ? parseCase(await file.text()) : createCase());
+      const document = new CaseDocument(file ? parseCase(await file.text()) : createCase(), this.options.models());
+      const initialStudy = $state.snapshot(study);
+      const activeStudy = structuredClone(initialStudy);
       if (this.opened) {
-        if (!file && !await this.options.confirmClose()) return false;
+        if (!await this.options.confirmClose(file?.name)) return false;
         await this.options.stopRun();
       }
       this.#document = document;
+      this.mappings = new CaseMappings();
+      this.stateTable = new TableSettings();
       this.#file = file ? file.name || `${fileName(document.info.header.case_name)}.case.json` : '';
       this.#states = states;
       this.useState(state);
-      this.#study = structuredClone(study);
-      this.#opened = { state, study: structuredClone(study) };
+      this.#study = activeStudy;
+      this.#opened = { state, study: initialStudy };
       this.opened = !!file;
       return true;
     } finally { this.busy = false; }

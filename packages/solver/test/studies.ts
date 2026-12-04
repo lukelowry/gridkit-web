@@ -1,0 +1,37 @@
+import { readFile } from 'node:fs/promises';
+import { CaseDocument, parseCase, type Case } from '@gridkit/library';
+import { compile } from '@gridkit/library/gridkit';
+import type { Models } from '@gridkit/library/models';
+
+const at = new URL('../../../library/', import.meta.url);
+export async function libraryCase(name: string) {
+  return parseCase(await readFile(new URL(`${name}/${name}.case.json`, at), 'utf8'));
+}
+export async function libraryState(name: string) {
+  return JSON.parse(await readFile(new URL(`${name}/${name}.state.json`, at), 'utf8')) as { buses: Record<string, { Vr: number; Vi: number }> };
+}
+
+/** Compile the study exactly as the UI does, asking for every advertised device monitor in this case. */
+export function compiled(model: Case, models: Models) {
+  const document = new CaseDocument(model, models);
+  const wanted = [...models].flatMap(model => model.monitors.map(({ name }) => ({
+    collection: 'devices' as const, class: model.class, output: name,
+  })));
+  return compile(document, wanted);
+}
+/** Both loads sit at a fixed 1 p.u. Their initial active powers must be -1/R on both engines. */
+export const wholeReals = parseCase(`{
+  "header":{"format_version":0.2,"format_revision":0,"case_name":"Whole reals","case_description":"","case_comments":""},
+  "params":{"freq_base":60,"va_base":100000000},
+  "buses":[
+    {"number":0,"class":"Bus","name":"0","params":{"kv":115}},
+    {"number":1,"class":"BusInfinite","name":"1","params":{"kv":115}}
+  ],
+  "devices":[
+    {"class":"Branch","id":"line","ports":{"bus1":0,"bus2":1},"params":{"R":0,"X":0.1}},
+    {"class":"Genrou","id":"machine","ports":{"bus":0},"params":{}},
+    {"class":"LoadZ","id":"signed","ports":{"bus":1},"params":{"R":-1.0,"X":0}},
+    {"class":"LoadZ","id":"large","ports":{"bus":1},"params":{"R":4294967297.0,"X":0}}
+  ]
+}`);
+export const initialPower = { LoadZ_signed_p: 1, LoadZ_large_p: -1 / 4294967297 };

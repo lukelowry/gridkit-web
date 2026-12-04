@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
@@ -21,16 +22,25 @@ import (
 
 // A case, and a solver file that names it.
 const (
-	aModel  = `{"buses":[]}`
-	aSolver = `{"tmax":1,"system_model_file":"a.case.json"}`
+	aModel     = `{"buses":[]}`
+	aSolver    = `{"tmax":1,"system_model_file":"a.case.json"}`
+	testModels = `[{"class":"Example","description":"Example","parameters":[],"buses":[],"inputs":[],"outputs":[],"monitors":[],"initial_values":[]}]`
 )
+
+var testDigest = fmt.Sprintf("%x", sha256.Sum256([]byte(testModels)))
 
 func testService(t *testing.T) *httptest.Server { return tokenService(t, "") }
 
 // tokenService answers on loopback, requiring `token` when it is set.
 func tokenService(t *testing.T, token string) *httptest.Server {
 	t.Helper()
-	service, err := newService(t.TempDir(), token)
+	metadata := t.TempDir()
+	for name, content := range map[string]string{"versions.json": `{"GridKit":"test"}`, "component-manifest.json": testModels} {
+		if err := os.WriteFile(filepath.Join(metadata, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	service, err := newService(t.TempDir(), token, metadata)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +89,15 @@ func put(t *testing.T, server *httptest.Server, name, text string) *http.Respons
 // begin asks the service to run a solver file.
 func begin(t *testing.T, server *httptest.Server, solver string) *http.Response {
 	t.Helper()
-	response, err := http.Post(server.URL+"/runs", "application/json", strings.NewReader(solver))
+	return beginWithDigest(t, server, solver, testDigest)
+}
+
+func beginWithDigest(t *testing.T, server *httptest.Server, solver, digest string) *http.Response {
+	t.Helper()
+	request, _ := http.NewRequest(http.MethodPost, server.URL+"/runs", strings.NewReader(solver))
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("GridKit-Manifest", digest)
+	response, err := http.DefaultClient.Do(request)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -484,12 +502,32 @@ func TestTheServiceKeepsTheFilesItsLastRunNamesAndForgetsTheRest(t *testing.T) {
 	}
 }
 
-func TestTheRootSaysWhatEngineRuns(t *testing.T) {
-	var engine map[string]string
-	getJSON(t, testService(t).URL+"/", http.StatusOK, &engine)
-	// Outside the image there is no versions.json.
-	if engine == nil || len(engine) != 0 {
-		t.Errorf("%+v", engine)
+func TestTheRootDescribesTheRunningEngineAndGuardsItsRuns(t *testing.T) {
+	server := testService(t)
+	response, err := http.Get(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	var info struct {
+		Engine map[string]string `json:"engine"`
+		Models json.RawMessage   `json:"models"`
+	}
+	if err := json.NewDecoder(response.Body).Decode(&info); err != nil {
+		t.Fatal(err)
+	}
+	if response.StatusCode != http.StatusOK || response.Header.Get("GridKit-Manifest") != testDigest ||
+		info.Engine["GridKit"] != "test" || string(info.Models) != testModels {
+		t.Fatalf("%d %s %+v", response.StatusCode, response.Header.Get("GridKit-Manifest"), info)
+	}
+	for digest, status := range map[string]int{"": http.StatusPreconditionRequired, strings.Repeat("0", 64): http.StatusConflict} {
+		refused := beginWithDigest(t, server, aSolver, digest)
+		if refused.StatusCode != status || codeOf(t, refused) != "schema_changed" {
+			t.Fatalf("digest %q: %d", digest, refused.StatusCode)
+		}
+	}
+	if files := missing(t, beginWithDigest(t, server, aSolver, testDigest)); !slices.Equal(files, []string{"a.case.json"}) {
+		t.Fatalf("current manifest: %v", files)
 	}
 }
 

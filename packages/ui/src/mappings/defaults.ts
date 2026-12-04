@@ -1,5 +1,5 @@
 import { field, type CustomColormap, type Size, type Theme } from 'latkit';
-import { elementCatalog, portsOf, record, type CaseDocument, type ElementTarget, type FieldInfo, type Position, type Space } from '@gridkit/library';
+import { portsOf, record, type CaseDocument, type ElementTarget, type FieldInfo, type Position, type Space } from '@gridkit/library';
 import type { Preferences } from '../preferences/definitions.js';
 import { isDark, rgbOf } from '../ui/color.js';
 import { focusOf } from '../ui/latkit.js';
@@ -35,13 +35,13 @@ export const isVoltage = (map: unknown) => voltages.includes(JSON.stringify(map)
 /**
  * How `property` reads `signal`: what choosing it in Mappings sets, and what a network reads by default. A GridKit output reads
  * over its own domain and a deviation across its band, whether a state holds it or a run records it; a voltage level through
- * the levels' palette; a text a color for each of its choices; anything else over the values shown, or a run's over every
+ * the levels' palette; a text a color for each of its categories; anything else over the values shown, or a run's over every
  * value it records (`networkOption`). Colors read through the network's palettes, a deviation its diverging one. A size reads
  * how far a deviation goes either way, as wide for a fall as for a rise; a height keeps its sign. Comets follow what an output
  * measures from a branch's from bus to its to bus, and move at its own value where it says no full speed.
  */
 export function reading({ path, control, range }: Pick<MappedProperty, 'path' | 'control' | 'range'>,
-  signal: Pick<FieldInfo, 'id' | 'kind' | 'choices'>): unknown {
+  signal: Pick<FieldInfo, 'id' | 'kind' | 'categories'>): unknown {
   const value = '$' + signal.id, measure = outputMeasure(signal.id), known = readings[measure.output];
   const band = deviates(measure) ? defaultBand(measure) : undefined;
   const domain = band ? [-band, band] : path === 'elevation' ? known?.height : known?.domain;
@@ -56,7 +56,7 @@ export function reading({ path, control, range }: Pick<MappedProperty, 'path' | 
       if (band && path !== 'elevation') return { scale: range, value: { abs: [value] }, domain: [0, band] };
       return { scale: range, value, ...domain && { domain } };
     case 'color': {
-      if (signal.kind === 'text') return { colormap: categoryMap(signal.choices ?? []), value };
+      if (signal.kind === 'text') return { colormap: categoryMap(signal.categories ?? []), value };
       if (signal.id === 'params.kv') return { colormap: voltagePalette(false), value, domain: [...voltageDomain] };
       const map = band ? 'diverging' : known?.map ?? 'sequential';
       return { colormap: map === 'sequential' || map === 'diverging' ? { kind: map } : map, value, ...domain && { domain } };
@@ -105,10 +105,10 @@ function measure(document: CaseDocument, space: 'network' | 'geographic'): Drawi
     return { extent, spacing: stepped(spacing), height: extent * 0.15, placed };
   };
   if (places.size < 2) return sized(stressGap * Math.sqrt(Math.max(buses.length, 1)), stressGap);
-  const branches = document.rows('devices').filter(row => elementCatalog.get(String(row.value.class))?.model.ends);
+  const branches = document.rows('devices').filter(row => row.value.class === 'Branch');
   const every = Math.max(1, Math.floor(branches.length / 512)), lengths: number[] = [];
   for (let index = 0; index < branches.length; index += every) {
-    const row = branches[index]!, [a, b] = elementCatalog.get(String(row.value.class))!.model.ends!.map(port => {
+    const row = branches[index]!, [a, b] = ['bus1', 'bus2'].map(port => {
       const bus = portsOf(row)[port];
       return typeof bus === 'object' ? places.get(bus.id) : undefined;
     });
@@ -179,7 +179,7 @@ export interface MappingSource {
 export function resolveNetwork({ source, preferences: v, theme = networkTheme(v), layers }: {
   source: MappingSource; preferences: Preferences; theme?: SceneTheme; layers: NetworkLayers;
 }) {
-  const catalog = defaultMarks(source.document.targets);
+  const catalog = defaultMarks();
   const resolved = resolveMappings(catalog, layers, source.fields, !!source.simulation);
   const space = resolved.space ?? (source.geographic ? 'earth' : 'plane');
   const drawing = drawingOf(source.document, earthSpace(space) ? 'geographic' : 'network');

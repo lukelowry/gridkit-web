@@ -3,13 +3,13 @@ import { isTerminal, openReader, type ResultReader, type RowsQuery } from '@grid
 import { affine, type Basis } from '../domain/measure.js';
 import type { ResultsCommand, ResultsMessage, ResultsReply } from './results.js';
 import { DerivedReader } from './derived-reader.js';
-import { rateColumn } from './derived.js';
+import { rateColumn, steppedColumn } from './derived.js';
 import { bandFields } from './plot.js';
 
 /**
  * What a recording reads of the run, and how it writes each row of `table`: one column's value as `field`, or nothing where the
  * row records none; or a group's columns as their least, greatest and mean. Each column reads as `basis`: a change from its value
- * at `reference`, or at the first row without one; or its rate, a column the reader derives.
+ * at `reference` or its starting reference, or its rate, a column the reader derives.
  */
 export type Plan =
   | { readonly kind: 'value'; readonly table: string; readonly field: string; readonly columns: readonly (string | null)[];
@@ -40,18 +40,28 @@ const appended = (table: string, times: Float64Array, fields: Readonly<Record<st
   ({ bytes: new Patch().append(table, times, fields).toBytes(), through: times[times.length - 1]! });
 
 /**
- * Each column's value at `at`, or at the first row without one, read as one row: NaN for `null`, and where the run recorded none.
+ * Read at the requested time. From start, a value uses row zero and a stepped output uses the first measurable interval.
  */
-export async function valuesAt(reader: ResultReader, columns: readonly (string | null)[], at: number | null, maxBytes: number,
+export async function valuesAt(reader: DerivedReader, columns: readonly (string | null)[], at: number | null, maxBytes: number,
   signal: AbortSignal): Promise<Float64Array> {
   const values = new Float64Array(columns.length).fill(NaN);
-  const read = columns.flatMap((column, index) => column === null ? [] : [index]);
-  for (const shard of shardsOf(read, widthOf(maxBytes))) {
-    const query: RowsQuery = { columns: shard.map(index => columns[index]!), count: 1, maxBytes: 8 * (1 + shard.length),
-      ...at === null ? { from: 0, wait: true } : { at } };
-    let { samples, state } = await reader.rows(query, signal);
-    while (at === null && !samples.times.length && !isTerminal(state)) ({ samples, state } = await reader.rows(query, signal));
-    if (samples.times.length) for (let i = 0; i < shard.length; i++) values[shard[i]!] = samples.values[i]!;
+  const direct: number[] = [], stepped: number[] = [];
+  columns.forEach((column, index) => {
+    if (column !== null) (at === null && steppedColumn(column) ? stepped : direct).push(index);
+  });
+  async function read(indices: number[], from: number) {
+    for (const shard of shardsOf(indices, widthOf(maxBytes))) {
+      const query: RowsQuery = { columns: shard.map(index => columns[index]!), count: 1, maxBytes: 8 * (1 + shard.length),
+        ...at === null ? { from, wait: true } : { at } };
+      let { samples, state } = await reader.rows(query, signal);
+      while (at === null && !samples.times.length && !isTerminal(state)) ({ samples, state } = await reader.rows(query, signal));
+      if (samples.times.length) for (let i = 0; i < shard.length; i++) values[shard[i]!] = samples.values[i]!;
+    }
+  }
+  await read(direct, 0);
+  if (stepped.length) {
+    const from = await reader.firstInterval(columns[stepped[0]!]!, maxBytes, signal);
+    if (from >= 0) await read(stepped, from);
   }
   return values;
 }
@@ -79,7 +89,7 @@ function fold({ least, greatest, sum, seen }: Band, raw: Float64Array, count: nu
  * `plan`'s rows of the run as latkit appends them, a batch per read from the run's first row: once caught up, each read holds
  * for more, until the run has ended and every row is in.
  */
-export async function* batches(reader: ResultReader, plan: Plan, maxBytes: number, signal: AbortSignal): AsyncGenerator<ResultBatch> {
+export async function* batches(reader: DerivedReader, plan: Plan, maxBytes: number, signal: AbortSignal): AsyncGenerator<ResultBatch> {
   const columns: string[] = [], targets: number[] = [], rate = plan.basis === 'rate';
   const read = (column: string, target: number) => { columns.push(rate ? rateColumn(column) : column); targets.push(target); };
   if (plan.kind === 'value') plan.columns.forEach((column, row) => { if (column !== null) read(column, row); });
@@ -131,7 +141,7 @@ export async function* batches(reader: ResultReader, plan: Plan, maxBytes: numbe
 
 /** What a run's results worker serves: one reader of the run, each recording's batches as each is asked, and values at a time. */
 export class ResultHost {
-  #reader: ResultReader | undefined;
+  #reader: DerivedReader | undefined;
   #maxBytes = 0;
   #life = new AbortController();
   #feeds = new Map<number, { batches: AsyncGenerator<ResultBatch>; abort: AbortController }>();

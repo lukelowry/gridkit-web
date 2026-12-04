@@ -4,10 +4,11 @@ import ieee39State from '../../../library/IEEE39/IEEE39.state.json';
 import wecc240 from '../../../library/WECC240/WECC240.case.json';
 import wecc240State from '../../../library/WECC240/WECC240.state.json';
 import { parseCase } from './case.js';
+import { testModels } from '../test/models.js';
 import { CaseDocument } from './document.js';
 import { parseState, stateFields, stateIssues, stateOf } from './state.js';
 
-const open = (value: unknown) => new CaseDocument(parseCase(JSON.stringify(value)));
+const open = (value: unknown) => new CaseDocument(parseCase(JSON.stringify(value)), testModels);
 
 it('reads a state file where it lies: frozen, never copied, its groups present', () => {
   const state = parseState('{"header":{"format_version":0.2},"buses":{"1":{"Vr":1.02,"Vi":-0.1}}}');
@@ -36,7 +37,7 @@ it('says which buses a state leaves flat, which entries name no element, and whi
   expect(issues.map(issue => issue.message)).toEqual([
     '2 buses have no state.',
     '2 entries name no element of this case, such as bus 99999.',
-    'Branch branch_1_2_1, Tap ratio: Tap ratio must be greater than zero. (2 values in all)',
+    'Branch branch_1_2_1, tap: Tap ratio must be greater than zero. (2 values in all)',
   ]);
   expect(issues[0]!.ref).toEqual(document.rows('buses')[0]!.ref);
   expect(issues[1]!.ref).toBeNull();
@@ -50,7 +51,7 @@ it('gives the table each model\'s state as fields, and how many of its elements 
     ['state.Vi', 'Voltage, imaginary', 'number', 'p.u.', { present: 39, total: 39 }]]);
   expect(stateFields(document, state, { collection: 'buses', class: 'Bus' })).toBe(fields);
   const branch = stateFields(document, state, { collection: 'devices', class: 'Branch' });
-  expect(branch.find(field => field.id === 'state.in_service')).toMatchObject({ kind: 'bool', presence: { present: 0 } });
+  expect(branch.find(field => field.id === 'state.in_service')).toMatchObject({ kind: null, presence: { present: 0 } });
   expect(branch.find(field => field.id === 'state.tap')?.presence.present).toBe(document.rows('devices').filter(row => row.value.class === 'Branch').length);
   expect(stateFields(document, state, { collection: 'signals', class: 'Signal' })).toEqual([]);
 });

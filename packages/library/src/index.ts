@@ -11,18 +11,13 @@
 export { collections, createCase, detailsOf, freezeJson, parseCase, serializeCase, serializeCaseRow } from './case.js';
 export type { Bus, Case, Collection, Details, Device, ElementRef, JsonObject, Signal } from './case.js';
 
-// GridKit's models: each one's parameters, state, connections and outputs.
-export { elementCatalog, models, parameterIssues } from './catalog.js';
-export type { ElementDefinition, Model, PortDefinition } from './catalog.js';
-export { required } from './manifest.js';
-export type { Requirement } from './manifest.js';
-
 // The immutable case document: indexed elements, stable identities and native connections.
 export { CaseDocument } from './document.js';
 export type {
   ConnectedDevice, Connection, ElementRecord, Position, Space,
 } from './document.js';
 export { portsOf } from './connections.js';
+export type { PortDefinition } from './connections.js';
 
 // Each element's fields, by path, and what kinds of values they hold across the case.
 export { busDisplayLabel, busName, elementFields, equal, record, targetKey, targetOf } from './fields.js';

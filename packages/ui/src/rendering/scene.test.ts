@@ -1,3 +1,4 @@
+import { testModels } from '../../../library/test/models.js';
 import { expect, it } from 'vitest';
 import { field, when } from 'latkit';
 import input from '../../../library/test/small.case.json';
@@ -5,11 +6,17 @@ import { CaseDocument, parseCase, parseState } from '@gridkit/library';
 import { drawingOf, positionOf, resolveNetwork, voltagePalette } from '../mappings/defaults.js';
 import { createPreferences, type PreferencesState } from '../preferences/state.svelte.js';
 import type { RendererSettings } from '../preferences/renderer.js';
+import type { MarkOptions } from '../mappings/resolve.js';
 import { contrast, rgbOf } from '../ui/color.js';
 import { isGeographic } from './data.js';
-import { failuresOf, networkPlan, networkScene, tablesOf, type NetworkScene } from './scene.js';
+import { failuresOf, networkPlan as resolvePlan, networkScene as resolveScene, tablesOf, type NetworkScene } from './scene.js';
 import { defaultMarks } from '../domain/views.js';
 import { outputDataset, type RecordedOutput } from '../simulation/sampled.js';
+
+type TestScene = Omit<Parameters<typeof resolveScene>[0], 'layers'> & { mappings?: MarkOptions };
+const optionsOf = ({ mappings = {}, ...options }: TestScene) => ({ ...options, layers: { ...options.preferences.appearance, mappings } });
+const networkScene = (options: TestScene) => resolveScene(optionsOf(options));
+const networkPlan = (options: TestScene) => resolvePlan(optionsOf(options));
 
 const fixture = () => parseCase(JSON.stringify(input));
 const target = { collection: 'buses', class: 'Bus' } as const;
@@ -17,8 +24,8 @@ const target = { collection: 'buses', class: 'Bus' } as const;
 const mapped = (network: unknown, stored: object = {}, site?: RendererSettings) => site ? createPreferences(JSON.stringify({ ...stored, network }), site)
   : createPreferences(JSON.stringify(stored), { network: JSON.parse(JSON.stringify(network)) });
 const busMark = (options: unknown) => ({ id: 'buses', target, kind: 'vertices', options });
-const scene = (document: CaseDocument, preferences: PreferencesState = createPreferences('{}')) =>
-  networkScene({ document, preferences, geographic: isGeographic(document) });
+const scene = (document: CaseDocument, preferences: PreferencesState = createPreferences('{}'), mappings: MarkOptions = {}) =>
+  networkScene({ document, preferences, mappings, geographic: isGeographic(document) });
 const mark = (result: NetworkScene, id: string) =>
   result.scene.marks!.find(mark => mark.name === id) as unknown as Record<string, unknown> | undefined;
 // The voltage palette on the light ground the theme's tokens resolve to without a palette.
@@ -47,13 +54,14 @@ it('draws branches out of service muted between open breakers in their own mark,
 });
 
 it('draws a run\'s rows within the least change at rest, under every row that changed, without glow, comets, or label', () => {
-  const document = new CaseDocument(fixture()), drawing = drawingOf(document, 'geographic');
+  const document = new CaseDocument(fixture(), testModels), drawing = drawingOf(document, 'geographic');
   const options = { color: { colormap: 'rdbu', value: '$sim.p1~change', domain: [-2, 2] }, label: { text: '$name' }, glow: { radius: 3 },
     width: { scale: [1, 6], value: { abs: ['$sim.p1~change'] }, domain: [0, 1] }, flow: { scale: [-60, 60], value: '$sim.p1~change', domain: [-1, 1] } };
-  const preferences = (stored: object = {}) => mapped({ marks: defaultMarks().map(mark => mark.id === 'branches' ? { ...mark, options } : mark) }, stored);
+  const preferences = (stored: object = {}) => mapped({ marks: defaultMarks().map(mark => mark.kind === 'edges'
+    ? { ...mark, options } : { ...mark, options: { color: { colormap: 'rdbu', value: '$sim.Vm~change', domain: [-0.1, 0.1] } } }) }, stored);
   const run = (recorded: readonly RecordedOutput[], stored?: object) =>
     networkScene({ document, preferences: preferences(stored), geographic: true, simulation: true, recorded });
-  const network = run([{ table: 'Branch', output: 'p1' }]), names = network.scene.marks!.map(mark => mark.name);
+  const network = run([{ table: 'Branch', output: 'p1' }, { table: 'Bus', output: 'Vm' }]), names = network.scene.marks!.map(mark => mark.name);
   const [rest, lit] = [mark(network, 'branches:rest')!, mark(network, 'branches')!];
   expect(names.indexOf('branches:rest')).toBeLessThan(Math.min(names.indexOf('branches'), names.indexOf('buses')));
   expect(network.entries[names.indexOf('branches:rest')]).toBeNull();
@@ -67,14 +75,28 @@ it('draws a run\'s rows within the least change at rest, under every row that ch
   expect(JSON.stringify(rest.color)).not.toContain(outputDataset({ table: 'Branch', output: 'p1' }));
   expect(rest).toMatchObject({ glow: null, label: null, flow: 0, legend: null,
     width: { units: { mul: [{ scale: [1, 1] }, drawing.spacing * 3 / 40 / 1.5] }, atLeast: 0.5, atMost: 1 } });
+  expect(network.scene.marks!.filter(mark => 'vertices' in mark)).toHaveLength(1);
+  expect(JSON.stringify(mark(network, 'buses')!.color)).toContain('"otherwise":0');
   expect(lit).toMatchObject({ glow: { radius: 3 }, label: { text: '$name' }, width: { atLeast: 0.5, atMost: 6 } });
   // Every row draws in one mark while the run has no change to read, and with no least change.
   expect(run([]).scene.marks!.some(mark => mark.name === 'branches:rest')).toBe(false);
   expect(run([{ table: 'Branch', output: 'p1' }], { leastChange: 0 }).scene.marks!.some(mark => mark.name === 'branches:rest')).toBe(false);
 });
 
+it('draws raised buses and their branch endpoints from the same vertex mark across the display threshold', () => {
+  const preferences = createPreferences('{}');
+  const mappings = { buses: { elevation: { scale: [-1, 1], value: '$sim.frequencyDeviation', domain: [-0.2, 0.2] } } };
+  const network = networkScene({ document: new CaseDocument(fixture(), testModels), preferences, mappings, geographic: true,
+    simulation: true, recorded: [{ table: 'Bus', output: 'frequencyDeviation' }] });
+  const vertices = network.scene.marks!.filter(mark => 'vertices' in mark);
+  expect(vertices).toHaveLength(1);
+  expect(vertices[0]).toMatchObject({ name: 'buses', vertices: ['case', 'Bus'] });
+  expect(vertices[0]).not.toHaveProperty('visible');
+  expect(JSON.stringify(vertices[0]!.elevation)).toContain(outputDataset({ table: 'Bus', output: 'frequencyDeviation' }));
+});
+
 it('colors a change in the diverging palette either way from none, or by how far it went up the sequential one', () => {
-  const document = new CaseDocument(fixture()), diverging = { colormap: { kind: 'diverging' }, value: '$sim.p1~change', domain: [-2, 2] };
+  const document = new CaseDocument(fixture(), testModels), diverging = { colormap: { kind: 'diverging' }, value: '$sim.p1~change', domain: [-2, 2] };
   const options = { color: diverging, width: { scale: [1, 6], value: '$sim.Vm', domain: [0.9, 1.1] } };
   const marks = defaultMarks().map(mark => mark.id === 'branches' ? { ...mark, options }
     : mark.id === 'buses' ? { ...mark, options: { color: { colormap: { kind: 'diverging' }, value: '$sim.Vm', domain: [0.9, 1.1] } } } : mark);
@@ -170,13 +192,13 @@ it('reports unsupported Network mark targets without losing supported marks', ()
   expect(network.diagnostics).toEqual([expect.objectContaining({ path: 'network.marks.signal-edges', code: 'unsupported' })]);
 });
 
-it('applies browser mappings and interaction preferences to the Network', () => {
+it('applies case mappings and interaction preferences to the Network', () => {
   const document = new CaseDocument(fixture()), preferences = createPreferences('{}');
   preferences.setStyle('buses', 'marker', 'diamond');
-  preferences.setMapping('buses', 'radius', field('params.kv').scale(3, 10).toJSON());
+  const mappings = { buses: { radius: field('params.kv').scale(3, 10).toJSON() } };
   preferences.set('pickRadius', 15);
   preferences.set('networkGridSpacing', 64);
-  const network = scene(document, preferences), drawing = drawingOf(document, 'geographic');
+  const network = scene(document, preferences, mappings), drawing = drawingOf(document, 'geographic');
   // A mapped size reads in pixels where the network's own sizes are fitted, and shrinks with them as the view zooms out.
   expect(mark(network, 'buses')).toMatchObject({ marker: 'diamond', label: null,
     radius: { units: { mul: [{ scale: [3, 10], value: '$params.kv' }, drawing.spacing / 4 / 5] }, atLeast: 1, atMost: 10 } });
@@ -237,12 +259,21 @@ it('inherits voltage color on a flat network while preserving browser overrides 
   const playing = mark(networkScene({ document, preferences, geographic: true, simulation: true, recorded: [{ table: 'Bus', output: 'Vm' }] }), 'buses')!;
   expect(JSON.stringify(playing.color)).toContain(JSON.stringify([outputDataset({ table: 'Bus', output: 'Vm' }), 'Bus']));
   expect(playing).not.toHaveProperty('elevation');
-  preferences.setMapping('buses', 'elevation', 0.5);
-  expect(network()).toMatchObject({ color: level, elevation: { mul: [0.5, height] } });
+  const mappings = { buses: { elevation: 0.5 } };
+  expect(mark(scene(document, preferences, mappings), 'buses')).toMatchObject({ color: level, elevation: { fallback: [{ mul: [0.5, height] }, 0] } });
   const site = { network: { marks: [busMark({ color: '#123456', elevation: 0.25 })] } } as RendererSettings;
   const customized = createPreferences('{}', site);
-  customized.setMapping('buses', 'elevation', 0.5);
-  expect(mark(scene(document, customized), 'buses')).toMatchObject({ color: '#123456', elevation: { mul: [0.5, height] } });
+  expect(mark(scene(document, customized, mappings), 'buses')).toMatchObject({ color: '#123456', elevation: { fallback: [{ mul: [0.5, height] }, 0] } });
+});
+
+it('keeps a plane network fittable when its elevation mapping reads an unpopulated field', () => {
+  const document = new CaseDocument(fixture()), preferences = createPreferences('{}');
+  expect(document.rows('buses').every(row => !row.placement.network)).toBe(true);
+  const mappings = { buses: { elevation: '$placement.network.y' } };
+  const network = networkScene({ document, preferences, mappings, geographic: false });
+  expect(mark(network, 'buses')?.elevation).toEqual({
+    fallback: [{ mul: ['$placement.network.y', drawingOf(document, 'network').height] }, 0],
+  });
 });
 
 it('draws geography under the case and applies the globe, grid, and pole choices', () => {
@@ -308,9 +339,11 @@ it('draws a colormap of a kind alone in the network\'s palette of it, on the lan
   const document = new CaseDocument(fixture());
   const preferences = createPreferences(JSON.stringify({ divergingPalette: ['#000000', '#ffffff', '#000000'], sequentialPalette: 'magma',
     networkLandColor: '#101010', networkMapColor: '#202020', networkContrast: 1, outOfServiceColor: '#ff0000' }));
-  preferences.setMapping('buses', 'color', { colormap: { kind: 'diverging' }, value: '$params.kv' });
-  preferences.setMapping('branches', 'color', { colormap: { kind: 'sequential' }, value: '$params.R' });
-  const network = networkScene({ document, preferences, geographic: true, simulation: true });
+  const mappings = {
+    buses: { color: { colormap: { kind: 'diverging' }, value: '$params.kv' } },
+    branches: { color: { colormap: { kind: 'sequential' }, value: '$params.R' } },
+  };
+  const network = networkScene({ document, preferences, mappings, geographic: true, simulation: true });
   expect(mark(network, 'buses')!.color).toEqual({ colormap: { kind: 'diverging', colors: ['#000000', '#ffffff', '#000000'] }, value: '$params.kv' });
   expect(JSON.stringify(mark(network, 'branches')!.color)).toContain('{"colormap":"magma","value":"$params.R"}');
   // An out-of-service branch takes the color chosen.
@@ -365,7 +398,7 @@ it('shares resolved native sizes and palette between defaults, marks, and poles'
   const preferences = mapped({ theme: { background: '#060404', vertex: { radius: 9 }, edge: { width: 3 } } }, { networkPoles: true });
   const drawing = drawingOf(document, 'geographic');
   const resolved = resolveNetwork({ source: { geographic: true, document, fields: target => document.fields(target) },
-    preferences: preferences.value, layers: preferences.networkLayers });
+    preferences: preferences.value, layers: preferences.appearance });
   const busMark = resolved.marks.find(mark => mark.id === 'buses')!;
   if (busMark.kind !== 'vertices') throw new Error('Buses must be vertices.');
   const direct = busMark.options;
@@ -383,7 +416,7 @@ it('keeps additional native marks independent of catalog defaults and preserves 
   const preferences = mapped({ marks: [busMark({ radius: { units: 0.02, atLeast: 2 } }),
     { id: 'additional', target, kind: 'vertices', options: { visible: true } }] });
   const resolved = resolveNetwork({ source: { geographic: true, document,
-    fields: target => document.fields(target) }, preferences: preferences.value, layers: preferences.networkLayers });
+    fields: target => document.fields(target) }, preferences: preferences.value, layers: preferences.appearance });
   expect(resolved.marks.find(mark => mark.id === 'additional')!.options).toEqual({ visible: true });
   expect(mark(scene(document, preferences), 'buses')!.radius).toEqual({ units: 0.02, atLeast: 2 });
 });
@@ -412,9 +445,9 @@ it('inherits native earth grid, camera and gesture fields across the site\'s set
 it('uses saved state for a color and inherits the site color when a state or a row is missing', () => {
   const document = new CaseDocument(fixture());
   const preferences = mapped({ marks: [busMark({ color: '#112233' })] });
-  preferences.setMapping('buses', 'color', { colormap: 'viridis', value: '$state.Vr' });
+  const mappings = { buses: { color: { colormap: 'viridis', value: '$state.Vr' } } };
   const state = parseState(JSON.stringify({ header: {}, buses: { 1: { Vr: 0.95 } } }));
-  const options = { document, preferences, geographic: false };
+  const options = { document, preferences, mappings, geographic: false };
   expect(mark(networkScene({ ...options, state }), 'buses')?.color).toEqual({
     fallback: [{ colormap: 'viridis', value: { field: 'state.Vr', from: ['state', 'Bus'] } }, '#112233'],
   });

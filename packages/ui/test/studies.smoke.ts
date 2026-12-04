@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { CaseDocument, createCase, models, parseCase } from '@gridkit/library';
+import { CaseDocument, createCase, parseCase } from '@gridkit/library';
 import { compile, solverFile, type Study } from '@gridkit/library/gridkit';
 import { openReader, type RunUpdate, type Solver } from '@gridkit/solver';
 import { connect } from '@gridkit/solver/http';
@@ -11,7 +11,6 @@ import { connect } from '@gridkit/solver/http';
  */
 const base = new URL('/api/solver/', process.env.GRIDKIT_SMOKE_ORIGIN ?? 'http://127.0.0.1:8080').href;
 const at = (name: string, kind: 'case' | 'state') => new URL(`../../../library/${name}/${name}.${kind}.json`, import.meta.url);
-const open = async (name: string) => new CaseDocument(parseCase(await readFile(at(name, 'case'), 'utf8')));
 /** A case's own state as a solver is given it, sent as it is kept, counting each time it is sent. */
 async function stateOf(name: string) {
   const bytes = await readFile(at(name, 'state'));
@@ -27,6 +26,7 @@ async function finish(updates: AsyncIterable<RunUpdate>, each: (update: RunUpdat
 
 describe('studies GridKit runs', { timeout: 300_000 }, () => {
   let solver: Solver;
+  const open = async (name: string) => new CaseDocument(parseCase(await readFile(at(name, 'case'), 'utf8')), solver.models);
   beforeAll(async () => { solver = (await connect({ base }))!; expect(solver).not.toBeNull(); });
   afterAll(() => solver?.close());
 
@@ -78,7 +78,7 @@ describe('studies GridKit runs', { timeout: 300_000 }, () => {
     reader.close();
   });
 
-  it.runIf(models.some(model => model.id === 'FunctionSignalSource'))('simulates exported function sources and signal buses', async () => {
+  it('simulates exported function sources and signal buses', async () => {
     const document = new CaseDocument(parseCase(JSON.stringify({ ...createCase(),
       buses: [
         { number: 1, class: 'BusInfinite', name: 'Infinite', params: { kv: 230 } },
@@ -95,7 +95,7 @@ describe('studies GridKit runs', { timeout: 300_000 }, () => {
         { signal_id: 0, name: 'Voltage real' }, { signal_id: 1, name: 'Voltage imaginary' },
         { signal_id: 2, name: 'Current real' }, { signal_id: 3, name: 'Current imaginary' },
       ],
-    })));
+    })), solver.models);
     const { file } = compile(document, []);
     const final = await finish(solver.start(solverFile({ tmax: 0.1, dt_monitor: 0.01 }, { case: file.name }), [file]).updates());
     expect(final.state, final.state === 'failed' ? final.error.message : '').toBe('completed');

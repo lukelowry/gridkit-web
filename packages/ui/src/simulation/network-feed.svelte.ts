@@ -66,7 +66,7 @@ export class NetworkFeed {
     this.#wanted = wanted;
     if (this.#tables.size) this.#install();
   }
-  /** Measures deviations from `reference`, or the first row without one: the recordings stay, and only the reference is read. */
+  /** Measures deviations from the selected time or each output's starting reference, reusing the recordings. */
   measureFrom(reference: number | null) {
     this.#at = reference;
     if ([...this.#wanted.values()].some(output => output.reference) && this.#tables.size) this.#install();

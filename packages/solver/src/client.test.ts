@@ -1,4 +1,5 @@
 import { expect, it, vi } from 'vitest';
+import { testInfo } from '../../library/test/models.js';
 import { client } from './client.js';
 import type { RunUpdate } from './index.js';
 import { serve, type Backend } from './serve.js';
@@ -6,7 +7,7 @@ import { serve, type Backend } from './serve.js';
 /** A solver whose backend starts a run as each test says, served to its page through a channel as a worker serves one. */
 async function connected(start: Backend['start'], cancel = vi.fn(async () => {})) {
   const { port1, port2 } = new MessageChannel();
-  serve(async () => ({ engine: {}, start, cancel, close() {} }) as unknown as Backend, port2);
+  serve(async () => ({ info: testInfo, start, cancel, close() {} }) as unknown as Backend, port2);
   return { solver: (await client(port1, {}))!, cancel };
 }
 async function last(updates: AsyncIterable<RunUpdate>) {

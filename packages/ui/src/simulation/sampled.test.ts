@@ -1,3 +1,4 @@
+import { testModels } from '../../../library/test/models.js';
 import { loadTestLatkit } from '../../test/latkit.js';
 import { beforeAll, expect, it } from 'vitest';
 import { Data } from 'latkit';
@@ -11,7 +12,7 @@ beforeAll(loadTestLatkit);
 const voltages = outputDataset({ table: 'Bus', output: 'Vm' });
 
 it('offers every output a run can record before any run, and a safe fallback without results', () => {
-  const document = new CaseDocument(parseCase(JSON.stringify(fixture))), fields = simulationFields(document);
+  const document = new CaseDocument(parseCase(JSON.stringify(fixture)), testModels), fields = simulationFields(document);
   const sampled = (target: Parameters<typeof fields>[0]) => fields(target).filter(field => field.id.startsWith('sim.'));
   expect(sampled({ collection: 'buses' }).map(field => [field.id, field.label, field.unit])).toEqual([
     ['sim.Vr', 'Real voltage', 'p.u.'], ['sim.Vi', 'Imaginary voltage', 'p.u.'], ['sim.Vm', 'Voltage magnitude', 'p.u.'], ['sim.Va', 'Voltage angle', 'rad'],
@@ -20,7 +21,7 @@ it('offers every output a run can record before any run, and a safe fallback wit
   // A branch's power, which no case monitors, is there to map: a run records what its mappings read.
   const branches = fixture.devices.filter(row => row.class === 'Branch').length;
   expect(sampled({ collection: 'devices', class: 'Branch' }).find(field => field.id === 'sim.p1'))
-    .toMatchObject({ label: 'Real power into from bus', presence: { present: branches } });
+    .toMatchObject({ label: 'Active power into bus 1', presence: { present: branches } });
   // So are what the app derives of a branch's power and its from bus's voltage, and of nothing else's.
   expect(sampled({ collection: 'devices', class: 'Branch' }).slice(-2).map(field => [field.id, field.label, field.unit, field.presence.present]))
     .toEqual([['sim.loss', 'Losses', 'p.u.', branches], ['sim.dissipatingEnergy', 'Dissipating energy flow', 'p.u./s', branches]]);
@@ -42,7 +43,7 @@ it('offers every output a run can record before any run, and a safe fallback wit
 });
 
 it('asks a run to record each output the mappings read, once, of the elements they read it of', () => {
-  const document = new CaseDocument(parseCase(JSON.stringify(fixture)));
+  const document = new CaseDocument(parseCase(JSON.stringify(fixture)), testModels);
   const flow = { scale: [-60, 60], value: '$sim.p1', domain: [-2, 2] };
   const branches = { id: 'branches', target: { collection: 'devices', class: 'Branch' }, kind: 'edges', options: { flow, width: { scale: [1, 4], value: '$sim.p1~change' } } };
   const buses = { id: 'buses', target: { collection: 'buses' }, kind: 'vertices', options: { color: { colormap: 'rdbu', value: '$sim.Vr' }, radius: '$params.kv' } };

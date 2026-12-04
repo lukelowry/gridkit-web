@@ -7,6 +7,7 @@
  *   ./http  a solver service, followed and read in a worker of its own
  *   ./wasm  GridKit in the page, its runs kept in the origin's private files
  */
+import type { Models } from '@gridkit/library/models';
 import { reader } from './reader.js';
 
 export type TimeRange = readonly [number, number];
@@ -25,11 +26,12 @@ export interface NamedFile {
   open(): Blob | Promise<Blob>;
 }
 
-/** Versions of the solver's GridKit build, by component; empty if unknown. */
+/** Versions of the solver's GridKit build, by component. */
 export type Engine = Readonly<Record<string, string>>;
 
 export interface Solver {
   readonly engine: Engine;
+  readonly models: Models;
   /**
    * Runs a solver file and answers at once; what the solver lacks is sent, and the run started, behind it. `files` are the files
    * the solver file names: each is opened only if the solver asks for it.

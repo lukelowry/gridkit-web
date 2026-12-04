@@ -1,10 +1,10 @@
-import { SolverError, type ArtifactName, type Engine, type RowsQuery, type RunId, type SolverFile } from './index.js';
+import { SolverError, type ArtifactName, type RowsQuery, type RunId, type SolverFile } from './index.js';
 import type { ArtifactHeader, Command, Event, Reply, RowsHeader, RunStatus } from './protocol.js';
 import { answer } from './reply.js';
 
 /** What an implementation does in its worker. serve() does the rest: the page, each reader, aborts, and moving every part. */
 export interface Backend {
-  readonly engine: Engine;
+  readonly info: unknown;
   /**
    * Resolves once `run` is accepted, or rejects it (busy, invalid, missing); its statuses follow through the report. `file` asks
    * the page for a file `solver` names: a backend asks only for what it does not hold. `signal` aborts where the page abandons
@@ -56,7 +56,7 @@ export function serve<Options>(open: Open<Options>, scope = self as unknown as E
       if (data.op === 'open') {
         backend?.close();
         backend = await open(data.options as Options, report);
-        send({ kind: 'answer', id: data.id, ...backend && { engine: backend.engine } });
+        send({ kind: 'answer', id: data.id, ...backend && { info: backend.info } });
         return;
       }
       const opened = backend;

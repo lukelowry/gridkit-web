@@ -1,11 +1,9 @@
-import { untrack } from 'svelte';
-import { field, type Expr, type ExprInput } from 'latkit';
+import { field, when, type Expr, type ExprInput } from 'latkit';
 import { record, stateFields, targetKey, type State, type CaseDocument, type ElementTarget, type FieldInfo } from '@gridkit/library';
 import { defaultMarks, type MarkDefinition } from '../domain/views.js';
 import { mapFieldReads, mapOptionExpressions, optionReads } from '../domain/expressions.js';
 import { resolveMappings, type NetworkLayers } from '../mappings/resolve.js';
 import { derivedOutput, derivedOutputs } from './derived.js';
-import { outputLabel } from './channels.js';
 import { recordableOutputs, type WantedOutput } from '@gridkit/library/gridkit';
 import { defaultBand, deviates, measureOf, referenceField, type Measure } from '../domain/measure.js';
 
@@ -37,37 +35,38 @@ export function simulationFields(document: CaseDocument): FieldLookup {
   const kept = fieldLookups.get(document);
   if (kept) return kept;
   const known = new Map<string, readonly FieldInfo[]>();
-  const scanned = new Set<string>();
-  const recorded = new Map<string, Map<string, { unit?: string | undefined; present: number }>>();
   const lookup: FieldLookup = target => {
     const key = targetKey(target);
-    let fields = known.get(key);
-    if (fields) return fields;
-    const own = document.fields(target), total = own.reduce((n, field) => Math.max(n, field.presence.total), 0);
-    // Build collection and class counts together, once for this immutable document.
-    if (target.collection !== 'signals' && !scanned.has(target.collection)) untrack(() => {
-      scanned.add(target.collection);
-      for (const row of document.rows(target.collection)) {
-        const keys = [targetKey({ collection: target.collection }), targetKey({ collection: target.collection, class: String(row.value.class) })];
-        for (const { id, unit } of recordableOutputs(row)) {
-          for (const group of keys) {
-            let outputs = recorded.get(group);
-            if (!outputs) recorded.set(group, outputs = new Map());
-            const output = outputs.get(id) ?? { unit, present: 0 };
-            output.present++; outputs.set(id, output);
-          }
-        }
+    const cached = known.get(key);
+    if (cached) return cached;
+    const own = document.fields(target), total = own.find(field => field.id === 'uuid')?.presence.total ?? 0;
+    const fields = [...own];
+    const outputs = new Map<string, { label: string; unit: string; present: number }>();
+    const classes = target.class === undefined ? document.targets.filter(item => item.collection === target.collection) : [target];
+    for (const item of classes) {
+      const count = document.fields(item).find(field => field.id === 'uuid')?.presence.total ?? 0;
+      if (!count) continue;
+      for (const { name, units, description } of recordableOutputs(document, item)) {
+        const entry = outputs.get(name);
+        if (entry) {
+          entry.present += count;
+          if (entry.unit !== units) entry.unit = '';
+          if (entry.label !== description) entry.label = name;
+        } else outputs.set(name, { label: description || name, unit: units, present: count });
       }
-    });
-    const outputs = recorded.get(key) ?? new Map<string, { unit?: string | undefined; present: number }>();
-    fields = [...own, ...[...outputs].map(([output, { unit, present }]) => ({ id: `sim.${output}`, label: outputLabel(output), kind: 'number' as const,
-      ...unit && { unit }, presence: { present, total } }))];
-    // A derived output, of the elements with its own inputs: a bus at a port records its voltage, as every bus does.
+    }
+    for (const [name, { label, unit, present }] of outputs)
+      fields.push({ id: 'sim.' + name, label, kind: 'number', ...(unit && { unit }), presence: { present, total } });
     for (const derived of derivedOutputs) if (derived.collection === target.collection) {
-      const own = derived.inputs.flatMap(input => 'port' in input ? [] : [outputs.get(input.output)?.present ?? 0]);
-      const present = Math.min(...own);
-      if (present) fields = [...fields, { id: 'sim.' + derived.output, label: derived.label, kind: 'number' as const, unit: derived.unit,
-        presence: { present, total } }];
+      const groups = classes.filter(item => derived.collection === 'buses' || item.class === 'Branch');
+      let present = 0;
+      for (const item of groups) {
+        const monitors = recordableOutputs(document, item);
+        if (derived.inputs.every(input => 'port' in input || monitors.some(field => field.name === input.output)))
+          present += document.fields(item).find(field => field.id === 'uuid')?.presence.total ?? 0;
+      }
+      if (present) fields.push({ id: 'sim.' + derived.output, label: derived.label, kind: 'number', unit: derived.unit,
+        presence: { present, total } });
     }
     known.set(key, fields);
     return fields;
@@ -96,7 +95,7 @@ export function sampledFields(mark: MarkDefinition): SampledField[] {
  * a mapping of any output its elements' models have draws once a run has it.
  */
 export function mappedOutputs(document: CaseDocument, layers: NetworkLayers, state: State | null = null): WantedOutput[] {
-  const { marks } = resolveMappings(defaultMarks(document.targets), layers, networkFields(document, state), true);
+  const { marks } = resolveMappings(defaultMarks(), layers, networkFields(document, state), true);
   const wanted = new Map<string, WantedOutput>();
   const want = (output: WantedOutput) => wanted.set(JSON.stringify([output.collection, output.class ?? null, output.output]), output);
   for (const mark of marks) for (const { field, ...target } of sampledFields(mark)) {
@@ -158,7 +157,7 @@ export const atRest = (value: unknown, property: string, available: ReadonlySet<
  * as time moves: a deviation across its symmetric band, so no change stays the middle of the map, anything else over every
  * recorded value.
  */
-export function networkOption(value: unknown, available: ReadonlySet<string>, table: string, fallback: ExprInput, property?: string, inherited?: unknown): unknown {
+export function networkOption(value: unknown, available: ReadonlySet<string>, table: string, fallback: ExprInput, property?: string, inherited?: unknown, active?: Expr): unknown {
   return mapOptionExpressions(value, property ?? '', (expr, slot, nested, baseSlot) => {
     let first: string | undefined, missing = false, readsState = false;
     let mapped = mapFieldReads(expr, (id, original) => {
@@ -172,7 +171,8 @@ export function networkOption(value: unknown, available: ReadonlySet<string>, ta
       if (!available.has(recordedOf(measureOf(name)))) missing = true;
       if (missing) return original;
       const read = sampledExpression(name, table);
-      return (record(original)?.step === true ? read.step() : read).toJSON();
+      const sample = record(original)?.step === true ? read.step() : read;
+      return active && deviates(measureOf(name)) ? when(active).then(sample).otherwise(0).toJSON() : sample.toJSON();
     });
     if (!first && !readsState) return expr;
     // An inherited length in drawing units is bounded in pixels. Expressions here return pixel sizes.

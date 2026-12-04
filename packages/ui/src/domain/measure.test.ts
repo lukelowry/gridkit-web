@@ -52,6 +52,7 @@ it('plots at least a tenth of the band the network colors across, and fits an ou
   expect(leastSpan({ output: 'Vm', basis: 'value' })).toBe(leastSpan({ output: 'Vm', basis: 'change' }));
   expect(leastSpan({ output: 'Vm', basis: 'percent' })).toBe(1);
   expect(leastSpan({ output: 'omega', basis: 'value' })).toBeNull();
+  expect(leastSpan({ output: 'busFrequency', basis: 'value' })).toBeCloseTo(0.02);
   expect(leastSpan({ output: 'Va', basis: 'percent' })).toBeNull();
 });
 

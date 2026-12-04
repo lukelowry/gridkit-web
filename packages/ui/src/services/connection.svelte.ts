@@ -57,6 +57,14 @@ export class Connection<T> {
   /** Retries now unless ready or unsupported, as when the UI is shown again. */
   recover() { if (this.status !== 'ready' && !this.#unsupported) void this.connect(); }
 
+  /** A run reached a different engine manifest. Only its connection needs reopening. */
+  reconnect(value: T) {
+    if (this.value !== value) return;
+    this.value = null;
+    this.#release?.(value);
+    void this.connect();
+  }
+
   /** Ends retries and releases the service, including one that finishes connecting after removal. */
   dispose() {
     if (this.#disposed) return;

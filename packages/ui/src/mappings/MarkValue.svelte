@@ -14,7 +14,7 @@
     onchange={next => onchange(parts.world && next !== undefined ? { ...parts.world, units: next } : next)} />
   <select aria-label={label + ' units'} value={parts.world ? 'units' : 'px'}
     onchange={({ currentTarget }) => onchange(currentTarget.value === 'units'
-      ? { ...parts.world, units: parts.amount ?? (kind === 'size' ? 1 : 0) } : parts.amount)}>
+      ? { ...parts.world, units: typeof parts.amount === 'number' ? parts.amount : kind === 'size' ? 1 : 0 } : typeof parts.amount === 'number' ? parts.amount : undefined)}>
     <option value="px">px</option><option value="units">Drawing units</option>
   </select>
 </span>

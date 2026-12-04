@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import fixture from '../test/small.case.json';
 import { createCase, parseCase, serializeCase } from './case.js';
 import { CaseDocument } from './document.js';
+import { testModels } from '../test/models.js';
 
 const input = () => parseCase(JSON.stringify(fixture));
 
@@ -124,4 +125,37 @@ it('indexes mixed field types and presence once and keeps metadata immutable', (
   expect(Object.isFrozen(document.targets)).toBe(true);
   expect(Object.isFrozen(document.fields({ collection: 'buses' }))).toBe(true);
   expect(new CaseDocument(createCase()).fields({ collection: 'buses' }).find(field => field.id === 'params.kv')?.presence).toEqual({ present: 0, total: 0 });
+});
+
+it('rebinds native ports to a solver catalog while preserving row identities', () => {
+  const offline = new CaseDocument(input()), device = offline.find('devices', 'future-1')!, signal = offline.find('signals', 0)!;
+  expect(offline.get(device)!.value.ports.input).toBe(0);
+  const connected = new CaseDocument(offline.export(), testModels);
+  expect(connected.get(device)!.value.ports.input).toEqual(signal);
+  expect(connected.dependents(signal)).toEqual([device]);
+  expect(connected.export().devices[1]!.ports.input).toBe(0);
+});
+
+it('round trips a bus’s split native signal ports and counts its outgoing references', () => {
+  const value = input(), document = new CaseDocument({ ...value, buses: [
+    { ...value.buses[0]!, class: 'SignalVoltageIn', ports_in: { vr: 0, vi: 1 }, ports_out: { ir: 2, ii: 3 } },
+    { ...value.buses[1]!, class: 'SignalVoltageOut' },
+  ], signals: [0, 1, 2, 3].map(signal_id => ({ signal_id, name: String(signal_id) })) }, testModels);
+  const row = document.rows('buses')[0]!;
+  expect(row.value.ports.vr).toEqual(document.find('signals', 0));
+  expect(row.value.ports.ir).toEqual(document.find('signals', 2));
+  expect(document.signalOutputCount(document.find('signals', 2)!)).toBe(1);
+  expect(document.ports({ collection: 'buses' }).vr).toMatchObject({ target: 'signals', direction: 'both' });
+  expect(document.export().buses[0]).toMatchObject({ ports_in: { vr: 0, vi: 1 }, ports_out: { ir: 2, ii: 3 } });
+});
+
+it('indexes observed string parameter categories across classes', () => {
+  const value = input(), document = new CaseDocument({ ...value, devices: [
+    { ...value.devices[0]!, params: { mode: 'A' } },
+    { ...value.devices[0]!, params: { mode: 'A' } },
+    { ...value.devices[1]!, params: { mode: 'B' } },
+  ] }, testModels);
+  const fields = document.fields({ collection: 'devices' });
+  expect(fields.find(field => field.id === 'params.mode')).toMatchObject({ kind: 'text', categories: ['A', 'B'] });
+  expect(fields.find(field => field.id === 'id')?.categories).toBeUndefined();
 });

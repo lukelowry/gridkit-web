@@ -5,6 +5,7 @@
   import { Data, type Source } from 'latkit';
   import type { CaseDocument, State, ElementRef } from '@gridkit/library';
   import { geographyOf, type GeographyLayer } from '../preferences/definitions.js';
+  import type { NetworkLayers } from '../mappings/resolve.js';
   import type { PreferencesState } from '../preferences/state.svelte.js';
   import { earthSpace, paletteTokens } from '../mappings/defaults.js';
   import { categoryNames, type ColorScale } from '../ui/ramps.js';
@@ -24,12 +25,12 @@
   import type { CaseView } from './view.js';
   import { undocked, NetworkHost, type Dock } from './network-host.svelte.js';
 
-  let { document, state: selectedState, geographic, active, selected, hovered, onhover, preferences, run, submitted, onscale, dock = undocked, onselect, onopen, onmenu, onexport, exportable = $bindable(false) }: {
+  let { layers, document, state: selectedState, geographic, active, selected, hovered, onhover, preferences, run, submitted, onscale, dock = undocked, onselect, onopen, onmenu, onexport, exportable = $bindable(false) }: {
     document: CaseDocument; state: State | null;
     geographic: boolean;
     active: boolean;
     selected: ElementRef | null; hovered: ElementRef | null; onhover: (ref: ElementRef | null) => void;
-    preferences: PreferencesState;
+    layers: NetworkLayers; preferences: PreferencesState;
     run: RunSession | null; submitted: RunSession | null;
     onscale?: (scale: ColorScale | null) => void;
     dock?: Dock;
@@ -62,7 +63,7 @@
   // Normalize CSS colors for the UI's contrast calculations; the theme attribute is set before effects read this.
   const palette = $derived.by(() => { void preferences.theme; void preferences.contrast; return themeColors(paletteTokens); });
   const simulationActive = $derived(!!run);
-  const optionsFor = (session: RunSession | null) => ({ document, state: selectedState, preferences, palette, geographic,
+  const optionsFor = (session: RunSession | null) => ({ layers, document, state: selectedState, preferences, palette, geographic,
     simulation: !!session });
   const base = $derived(networkPlan(optionsFor(null)));
   const requested = $derived(submitted ? networkPlan(optionsFor(submitted)) : null);

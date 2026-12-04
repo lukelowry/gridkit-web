@@ -8,6 +8,9 @@
   import PickerPanel from '../ui/PickerPanel.svelte';
   import Popover from '../ui/Popover.svelte';
   import { filterChoices } from '../ui/filter.js';
+  import { save } from '../ui/files.js';
+  import { notify } from '../ui/toasts.svelte.js';
+  import { errorMessage } from '../ui/errors.js';
 
   let { document, caseFile, states, from, values, error, disabled, onstate, onstatefiles }: {
     document: CaseDocument; caseFile: string;
@@ -20,6 +23,10 @@
   /** Where the state read would not start the case as it says. Why it could not be read is told where errors are. */
   const issues = $derived(from && values ? stateIssues(document, values).map(issue => issue.message) : []);
   const shown = $derived(filterChoices(states, query, name));
+  async function downloadState(state: StateFile) {
+    try { await save(`${state.stem}.state.json`, async output => { await (await state.open()).stream().pipeTo(output); }); }
+    catch (cause) { notify(errorMessage(cause, 'Could not download the state.')); }
+  }
 </script>
 
 <input type="file" hidden multiple accept=".json" aria-label="Choose state files" bind:this={picker}
@@ -39,6 +46,7 @@
       {/each}
       {#if !query.trim()}<ChoiceRow label={name(null)} selected={!from} onselect={() => { onstate(null); close(); }} />{/if}
       {#snippet footer()}
+        {#if from}<button type="button" class="c-action" onclick={() => { close(); if (from) void downloadState(from); }}><Icon name="download" />Download state</button>{/if}
         <button type="button" class="c-action" onclick={() => { close(); picker.click(); }}><Icon name="folder" />Open state files…</button>
       {/snippet}
     </PickerPanel>

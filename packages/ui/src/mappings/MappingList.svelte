@@ -2,6 +2,7 @@
   import type { CaseDocument, FieldInfo, State } from '@gridkit/library';
   import type { Measure } from '../domain/measure.js';
   import type { MarkDefinition } from '../domain/views.js';
+  import type { CaseMappings } from '../app/session.svelte.js';
   import type { PreferencesState } from '../preferences/state.svelte.js';
   import { networkFields } from '../simulation/sampled.js';
   import { themeColors } from '../ui/color.js';
@@ -18,11 +19,11 @@
   // The one place the network's mappings are set. Each mark drawn, the one on top first, lists the properties a signal can map to
   // and what each reads; choosing one lists the signals it can read. An advanced property is listed once mapped, until then under
   // More properties.
-  let { marks, inherited, document, state: selectedState, preferences }: {
+  let { marks, inherited, document, state: selectedState, preferences, mappings }: {
     marks: readonly MarkDefinition[];
-    /** The marks before this browser's mappings. */
+    /** The marks before this case's mappings. */
     inherited: readonly MarkDefinition[];
-    document: CaseDocument; state: State | null; preferences: PreferencesState;
+    document: CaseDocument; state: State | null; preferences: PreferencesState; mappings: CaseMappings;
   } = $props();
   interface Row extends MappedProperty {
     key: string; name: string; value: unknown; reads: Measure[];
@@ -32,7 +33,7 @@
   }
   const fields = $derived(networkFields(document, selectedState));
   const groups = $derived(marks.toReversed().map(mark => {
-    const own = preferences.networkLayers.mappings[mark.id], signals = fields(mark.target);
+    const own = mappings.options[mark.id], signals = fields(mark.target);
     const base = inherited.find(each => each.id === mark.id) ?? mark;
     const rows = propertiesOf(mark).map((property): Row => {
       const mine = !!own && Object.hasOwn(own, property.path), value = mine ? own[property.path] : optionAt(mark, property.path);
@@ -42,7 +43,7 @@
     });
     return { mark, name: markName(mark), rows: rows.filter(row => !row.advanced || row.reads.length), more: rows.filter(row => row.advanced && !row.reads.length) };
   }));
-  const customized = $derived(Object.keys(preferences.networkLayers.mappings).length > 0);
+  const customized = $derived(Object.keys(mappings.options).length > 0);
   const bases = { change: { icon: 'delta', name: 'change' }, percent: { icon: 'percent', name: 'percent change' }, rate: { icon: 'rate', name: 'rate' } } as const;
   let open = $state.raw<{ key: string; anchor: HTMLButtonElement } | null>(null);
   /** The marks whose unmapped advanced properties are listed. */
@@ -58,7 +59,7 @@
    * where the mark beneath already does either: reads that signal, or reads none.
    */
   function choose(mark: MarkDefinition, row: Row, id: string) {
-    const set = (node: unknown) => preferences.setMapping(mark.id, row.path, node);
+    const set = (node: unknown) => mappings.set(mark.id, row.path, node);
     if (row.reads.some(read => read.output === id)) set(row.inherits.length ? null : undefined);
     else if (row.inherits.includes(id)) set(undefined);
     else set(reading(row, row.signals.find(field => field.id === id)!));
@@ -126,7 +127,7 @@
         </div>
       {/each}
       {#snippet footer()}
-        <button type="button" class="c-action" disabled={!customized} onclick={() => preferences.resetMappings()}><Icon name="undo" />Restore defaults</button>
+        <button type="button" class="c-action" disabled={!customized} onclick={() => mappings.reset()}><Icon name="undo" />Reset case mappings</button>
       {/snippet}
     </PickerPanel>
   {/snippet}
@@ -139,7 +140,7 @@
         fit={{ background: preferences.value.networkBackground || themeColors(paletteTokens).background,
           contrast: Math.max(preferences.contrast === 'high' ? 7 : 1, preferences.value.networkContrast) }}
         network={{ sequential: preferences.value.sequentialPalette, diverging: preferences.value.divergingPalette }}
-        onchange={node => preferences.setMapping(edit.mark.id, edit.destination.path, node)} onclose={() => { editing = undefined; }} />
+        onchange={node => mappings.set(edit.mark.id, edit.destination.path, node)} onclose={() => { editing = undefined; }} />
     {/snippet}
   </Lazy>
 {/if}

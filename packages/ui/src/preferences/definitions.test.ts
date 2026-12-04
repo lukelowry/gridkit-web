@@ -12,7 +12,7 @@ import { defaults, geographyOf, preferenceFields, type PreferenceKey } from './d
 import { networkThemes } from './themes.js';
 import fixture from '../../../library/test/small.case.json';
 
-it('keeps preference drafts local until Apply and persists mappings once', () => {
+it('keeps preference drafts local until Apply and saves appearance on Apply', () => {
   const stored = new Map<string, string>();
   const save = vi.fn((key: string, value: string) => stored.set(key, value));
   vi.stubGlobal('localStorage', { getItem: (key: string) => stored.get(key) ?? null, setItem: save });
@@ -23,13 +23,29 @@ it('keeps preference drafts local until Apply and persists mappings once', () =>
     draft.setNetwork({ ease: 2 });
     expect(save).not.toHaveBeenCalled();
     expect(preferences.value.theme).toBe('system');
-    preferences.setMapping('buses', 'radius', 9);
     preferences.apply(draft.serialize());
-    expect(save).toHaveBeenCalledTimes(3);
+    expect(save).toHaveBeenCalledTimes(2);
     const restored = createPreferences();
     expect(restored.value.theme).toBe('dark');
     expect(restored.network).toEqual(draft.network);
-    expect(restored.networkLayers.mappings).toEqual({ buses: { radius: 9 } });
+    expect(JSON.parse(stored.get('gridkit.renderer')!)).not.toHaveProperty('mappings');
+  } finally { vi.unstubAllGlobals(); }
+});
+
+it('discards saved renderer bindings and State layout while keeping Model columns and theme', () => {
+  const model = { Bus: { columns: [], widths: { id: 165 }, sort: null } };
+  const stored = new Map([
+    ['gridkit.renderer', JSON.stringify({ mappings: { buses: { radius: '$number' } }, network: { ease: 2 } })],
+    ['gridkit.preferences', JSON.stringify({ theme: 'dark', tables: { model, state: model } })],
+  ]);
+  vi.stubGlobal('localStorage', { getItem: (key: string) => stored.get(key), removeItem: (key: string) => stored.delete(key),
+    setItem: (key: string, value: string) => stored.set(key, value) });
+  try {
+    const preferences = createPreferences();
+    expect(stored.has('gridkit.renderer')).toBe(false);
+    expect(preferences.value.theme).toBe('dark');
+    expect(preferences.modelTable.get('Bus').widths.id).toBe(165);
+    expect(JSON.parse(stored.get('gridkit.preferences')!)).toEqual({ theme: 'dark', tables: { model } });
   } finally { vi.unstubAllGlobals(); }
 });
 
@@ -83,7 +99,7 @@ it('draws every bus class in one table and leaves device references native', () 
   const document = new CaseDocument(value), drawn = tables(document);
   expect(drawn.get('Bus')!.map(row => row.ref)).toEqual(document.rows('buses').map(row => row.ref));
   expect(drawn.get('Branch')!.map(row => row.ref)).toEqual([document.rows('devices')[0]!.ref]);
-  expect([...drawn.keys()]).toEqual(['Bus', 'Signal', 'Branch']);
+  expect([...drawn.keys()]).toEqual(['Bus', 'Signal', 'Branch', 'FutureDevice']);
   expect(document.fields({ collection: 'buses', class: 'PQBus' }).map(field => field.id)).toContain('params.kv');
   expect(document.export().devices[0]!.ports).toEqual({ bus1: 1, bus2: 2 });
 });
@@ -98,16 +114,16 @@ it('filters classes without collisions and sorts native parameter columns numeri
   expect(classesOf([...rows, { ...rows[0]!, collection: 'devices' }]).filter(item => item.label === 'Bus')).toHaveLength(2);
 });
 
-it('keeps each table\'s columns by its name, then class', () => {
+it('updates Model table choices independently by class', () => {
   const preferences = createPreferences(JSON.stringify({ tables: { model: { '["buses","Bus"]': {
     columns: [{ key: 'name', width: 320, visible: true }], sort: { key: 'id', dir: 'desc' },
   } } } }));
-  expect(preferences.table('model', '["buses","Bus"]').sort).toBeNull();
-  preferences.setTable('state', '["buses","Bus"]', { sort: { key: 'sim.Vm', dir: 'asc' } });
-  expect(preferences.table('state', '["buses","Bus"]').sort).toEqual({ key: 'sim.Vm', dir: 'asc' });
-  const before = preferences.table('state', '["buses","Bus"]');
-  preferences.setTable('state', '["buses","Bus"]', { widths: { id: 130 } });
-  const resized = preferences.table('state', '["buses","Bus"]');
+  expect(preferences.modelTable.get('["buses","Bus"]').sort).toBeNull();
+  preferences.modelTable.set('["buses","Bus"]', { sort: { key: 'sim.Vm', dir: 'asc' } });
+  expect(preferences.modelTable.get('["buses","Bus"]').sort).toEqual({ key: 'sim.Vm', dir: 'asc' });
+  const before = preferences.modelTable.get('["buses","Bus"]');
+  preferences.modelTable.set('["buses","Bus"]', { widths: { id: 130 } });
+  const resized = preferences.modelTable.get('["buses","Bus"]');
   expect(resized.columns).toBe(before.columns);
   expect(resized.sort).toBe(before.sort);
   expect(JSON.parse(preferences.serialize())).not.toHaveProperty('tables');
@@ -126,7 +142,7 @@ it('restores deployment defaults on reset and merges only matching native struct
   browser.setNetwork({ space: { earth: { grid: 'dots' } }, camera: { zoom: 2 },
     controls: { gestures: { slide: 'tilt' } } });
   browser.setPlot({ x: { label: 'Seconds' }, valueRange: null, width: 4 });
-  expect(resolveMappings([], browser.networkLayers, () => [])).toMatchObject({ camera: { pitch: 20, zoom: 2 }, space: { earth: { daylight: 100, grid: 'dots' } },
+  expect(resolveMappings([], browser.appearance, () => [])).toMatchObject({ camera: { pitch: 20, zoom: 2 }, space: { earth: { daylight: 100, grid: 'dots' } },
     controls: { gestures: { wheel: 'pan', slide: 'tilt' } } });
   const effective = monitorOptions(site.plot, browser.plot);
   expect(effective).toMatchObject({ follow: 'trail', x: { precision: 3, label: 'Seconds' }, valueRange: null, width: 4 });

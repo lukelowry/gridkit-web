@@ -2,7 +2,8 @@
   import type { ArtifactName } from '@gridkit/solver';
   import type SolverView from './SolverView.svelte';
   import type { RunSession } from './run.svelte.js';
-  import { download, save } from '../ui/files.js';
+  import { save } from '../ui/files.js';
+  import { saveArtifact } from './downloads.js';
   import { errorMessage } from '../ui/errors.js';
   import type { MenuItem } from '../ui/menu.js';
   import { notify } from '../ui/toasts.svelte.js';
@@ -17,7 +18,7 @@
   // What the run made, and what it was given, which the solver settings may since have left: a solver file to keep beside its case.
   const downloads = $derived<MenuItem[]>(run ? [
     ...run.artifacts.map((artifact): MenuItem => ({ label: 'Download ' + labels[artifact.name], icon: 'download',
-      run: 'href' in artifact ? () => download(artifact.href, artifact.file) : saving(artifact.file, artifact.write) })),
+      run: () => { Promise.resolve(saveArtifact(artifact)).catch(cause => notify(errorMessage(cause))); } })),
     { label: "Download run's solver settings", icon: 'download', run: saving(run.settingsDownload.file, run.settingsDownload.text) },
   ] : []);
 </script>

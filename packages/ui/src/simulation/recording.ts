@@ -60,14 +60,20 @@ function storeOf(parent: FileSystemDirectoryHandle, name: string, gone: () => bo
  * that closed without removing its own, go first.
  */
 export async function openRecordingFolder(): Promise<RecordingFolder> {
-  if (typeof FileSystemFileHandle === 'undefined' || !('createWritable' in FileSystemFileHandle.prototype)) throw unsupported();
+  if (typeof FileSystemFileHandle === 'undefined' || !('createWritable' in FileSystemFileHandle.prototype)
+    || !navigator.storage?.getDirectory || !navigator.locks?.request) throw unsupported();
   const parent = await navigator.storage.getDirectory()
     .then(root => root.getDirectoryHandle(recordings, { create: true })).catch(() => { throw unsupported(); });
   for await (const name of parent.keys()) await navigator.locks.request(lock(name), { ifAvailable: true },
     held => held ? parent.removeEntry(name, { recursive: true }).catch(() => {}) : undefined);
   const session = crypto.randomUUID();
   let release!: () => void;
-  await new Promise<void>(held => void navigator.locks.request(lock(session), () => { held(); return new Promise<void>(done => { release = done; }); }));
+  await new Promise<void>((acquired, reject) => {
+    navigator.locks.request(lock(session), () => new Promise<void>(unlock => {
+      release = unlock;
+      acquired();
+    })).catch(reject);
+  });
   let folder: FileSystemDirectoryHandle;
   try { folder = await parent.getDirectoryHandle(session, { create: true }); } catch (cause) { release(); throw cause; }
   let closed = false, made = 0;

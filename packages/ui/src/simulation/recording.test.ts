@@ -209,3 +209,13 @@ it('releases the writer and directory when its source fails to open', async () =
   expect(folder.directories[0]!.removals).toBe(1);
   expect(follow).not.toHaveBeenCalled();
 });
+
+it('rejects a refused recording lock and can open the next session', async () => {
+  const { held } = origin();
+  vi.spyOn(navigator.locks, 'request').mockRejectedValueOnce(new Error('Lock refused'));
+  await expect(openRecordingFolder()).rejects.toThrow('Lock refused');
+  const folder = await openRecordingFolder();
+  expect(held.size).toBe(1);
+  await folder.close();
+  expect(held.size).toBe(0);
+});

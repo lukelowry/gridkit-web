@@ -5,7 +5,7 @@ import { destinationOf, editable, markName, optionAt, propertiesOf, readsAt, sig
 
 const buses = { id: 'buses', target: { collection: 'buses' }, kind: 'vertices', options: { color: { colormap: 'rdbu', value: '$sim.Vm~change' }, label: { text: '$name' } } } as MarkDefinition;
 const branches = { id: 'branches', target: { collection: 'devices', class: 'Branch' }, kind: 'edges', options: {} } as MarkDefinition;
-const column = (id: string, kind: FieldInfo['kind'], present = 1, choices?: string[]): FieldInfo => ({ id, label: id, kind, ...choices && { choices }, presence: { present, total: 1 } } as FieldInfo);
+const column = (id: string, kind: FieldInfo['kind'], present = 1, categories?: string[]): FieldInfo => ({ id, label: id, kind, ...categories && { categories }, presence: { present, total: 1 } } as FieldInfo);
 const property = (mark: MarkDefinition, path: string) => propertiesOf(mark).find(property => property.path === path)!;
 
 it('lists the properties a column can map to, the common before the advanced', () => {
@@ -23,7 +23,7 @@ it('offers each property the signals it takes that any element has', () => {
     column('placement.network.x', 'number'), column('params.kv', 'number'), column('state.Vm', 'number', 0), column('params.open', 'bool'),
     column('params.from', 'reference'), column('sim.Vm', 'number'), column('sim.p1', 'number')];
   const offered = (mark: MarkDefinition, path: string) => signalsFor(property(mark, path), fields).map(field => field.id);
-  // A color takes a text only with choices; a size, a number alone; comets, a branch's power.
+  // A color takes a text only with categories; a size, a number alone; comets, a branch's power.
   expect(offered(buses, 'color')).toEqual(['params.type', 'number', 'params.kv', 'sim.Vm', 'sim.p1']);
   expect(offered(buses, 'radius')).toEqual(['number', 'params.kv', 'sim.Vm', 'sim.p1']);
   expect(offered(buses, 'label.text')).toEqual(['name', 'params.type', 'number', 'params.kv', 'sim.Vm', 'sim.p1']);
@@ -45,4 +45,13 @@ it('reads what a property maps, each column by its measure', () => {
   expect(readsAt('color', optionAt(buses, 'color'))).toEqual([{ output: 'sim.Vm', basis: 'change' }]);
   expect(readsAt('label.text', optionAt(buses, 'label.text'))).toEqual([{ output: 'name', basis: 'value' }]);
   expect(readsAt('radius', optionAt(buses, 'radius'))).toEqual([]);
+});
+
+it('reads a deployment label written directly as a field or expression', () => {
+  for (const label of ['$name', { field: 'name' }]) {
+    const mark = { ...buses, options: { ...buses.options, label } };
+    expect(optionAt(mark, 'label.text')).toEqual(label);
+    expect(readsAt('label.text', optionAt(mark, 'label.text'))).toEqual([{ output: 'name', basis: 'value' }]);
+    expect(propertiesOf(mark).map(property => property.path)).toContain('label.offset.0');
+  }
 });

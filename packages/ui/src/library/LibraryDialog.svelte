@@ -6,6 +6,7 @@
   import Dialog from '../ui/Dialog.svelte';
   import Icon from '../ui/Icon.svelte';
   import SearchField from '../ui/SearchField.svelte';
+  import LibraryList from './LibraryList.svelte';
   import { casesOf } from './cases.svelte.js';
   import { favoritesIn, grouped, matches, preferred, qualifier, sizeOf, wordsOf } from './choices.js';
 
@@ -25,10 +26,17 @@
   const shown = $derived(cases ? cases.cases.filter(entry => matches(entry, words)) : []);
   const favorites = $derived(cases && !words.length ? favoritesIn(cases.cases, cases.favorites) : []);
   const pinned = $derived(new Set(favorites.map(entry => entry.path)));
-  const groups = $derived(grouped(shown.filter(entry => !pinned.has(entry.path))));
+  const groups = $derived([
+    ...(favorites.length ? [{ label: 'Favorites', heading: true, cases: favorites }] : []),
+    ...grouped(shown.filter(entry => !pinned.has(entry.path))).map(group => ({
+      label: group.folder.replace(/\/$/, '') || (favorites.length ? 'Other cases' : label),
+      heading: !!(group.folder || favorites.length), cases: group.cases,
+    })),
+  ]);
   let entry = $state.raw<LibraryCase | null>(null);
   let detail = $state(false);
   let search: SearchField;
+  let list = $state<LibraryList>();
   let optionsPage: HTMLDivElement;
   /** The row opening, and how much of its case has arrived. */
   let opening = $state(''), received = $state(0), total = $state(0);
@@ -44,8 +52,6 @@
   });
   function retry() { if (library.status === 'unreachable') void library.connect(); else cases?.refresh(); }
 
-  const rowId = (path: string) => `${id}-${encodeURIComponent(path)}`;
-
   function browseCase(next: LibraryCase) {
     if (!next.states.length) { void openEntry(next); return; }
     entry = next;
@@ -55,9 +61,7 @@
   async function back() {
     detail = false;
     await tick();
-    const row = entry && document.getElementById(rowId(entry.path));
-    if (row) row.focus({ preventScroll: true });
-    else search.focus();
+    if (!entry || !await list?.focusCase(entry.path)) search.focus();
   }
   async function openEntry(entry: LibraryCase, state = preferred(entry, words)) {
     if (opening || !library.value) return;
@@ -72,17 +76,6 @@
     }
   }
 </script>
-
-{#snippet caseRow(item: LibraryCase)}
-  <li>
-    <button type="button" class="c-action library__entry" id={rowId(item.path)} title={item.path}
-      aria-busy={opening === item.path} disabled={!!opening} onclick={() => browseCase(item)}>
-      <Icon name="network" /><span class="library__title">{item.stem}</span>
-      {#if item.states.length}<span class="library__next"><Icon name="next" /></span>{/if}
-    </button>
-    {#if opening === item.path && !detail}{@render progress()}{/if}
-  </li>
-{/snippet}
 
 {#snippet progress()}
   <span class="library__progress" role="status">Opening… {sizeOf(received)} of {sizeOf(total)}</span>
@@ -106,33 +99,14 @@
             if (event.key === 'Enter' && first) { event.preventDefault(); void openEntry(first); }
           }} />
         <span class="sr-only" role="status">{#if cases && !cases.reading}{shown.length} {shown.length === 1 ? 'case' : 'cases'}{/if}</span>
-        <div class="library__content c-scroll-region">
           {#if !cases || !cases.cases.length && cases.reading}
             <p class="library__state" role="status">{library.status === 'unreachable' ? '' : 'Loading…'}</p>
           {:else if !shown.length}
             <p class="library__state">{words.length ? 'No matching cases.' : 'No cases here.'}</p>
           {:else}
-            <ul class="library__groups" aria-label="Cases">
-              {#if favorites.length}
-                <li class="library__group">
-                  <h3 class="library__folder">Favorites</h3>
-                  <ul aria-label="Favorites">
-                    {#each favorites as favorite (favorite.path)}{@render caseRow(favorite)}{/each}
-                  </ul>
-                </li>
-              {/if}
-              {#each groups as group (group.folder)}
-                {@const folder = group.folder.replace(/\/$/, '') || (favorites.length ? 'Other cases' : label)}
-                <li class="library__group">
-                  {#if group.folder || favorites.length}<h3 class="library__folder">{folder}</h3>{/if}
-                  <ul aria-label={folder}>
-                    {#each group.cases as entry (entry.path)}{@render caseRow(entry)}{/each}
-                  </ul>
-                </li>
-              {/each}
-            </ul>
+            {#key query}<LibraryList bind:this={list} {groups} {opening} onchoose={browseCase} />{/key}
+            {#if opening && !detail}{@render progress()}{/if}
           {/if}
-        </div>
       </div>
       <div class="library__page" inert={!detail} aria-hidden={!detail}>
         <div class="library__content c-scroll-region" bind:this={optionsPage}>
@@ -156,11 +130,6 @@
   .library__pages.detail { transform: translateX(-100%); }
   .library__page { flex: 0 0 100%; min-width: 0; box-sizing: border-box; display: flex; flex-direction: column; gap: var(--spacing-sm); padding: var(--spacing-md); }
   .library__content { flex: 1; min-block-size: 0; }
-  ul { margin: 0; padding: 0; list-style: none; }
-  .library__group + .library__group { margin-block-start: var(--spacing-sm); }
-  .library__folder { margin: 0; padding: var(--spacing-xs) var(--spacing-sm); color: var(--color-text-3); font: var(--type-caption); overflow-wrap: anywhere; }
-  .library__title { min-width: 0; overflow: hidden; color: var(--color-text-1); text-overflow: ellipsis; white-space: nowrap; }
-  .library__next { display: flex; margin-inline-start: auto; }
   .library__progress { margin-inline-start: var(--spacing-lg); color: var(--color-text-3); font: var(--type-caption); font-variant-numeric: tabular-nums; }
   .library__state { margin: var(--spacing-sm); color: var(--color-text-2); font: var(--type-compact); overflow-wrap: anywhere; }
   :global(:root[data-motion="reduce"]) .library__pages { transition: none; }

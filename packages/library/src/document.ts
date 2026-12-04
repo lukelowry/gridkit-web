@@ -1,8 +1,8 @@
 import * as z from 'zod';
 import { collections, freeze, freezeJson, type Bus, type Case, type CaseValue, type Collection, type ElementRef, type Signal, type JsonObject } from './case.js';
-import { portCollection } from './catalog.js';
-import { portsOf, readPorts, writePorts } from './connections.js';
-import { FieldIndex, record, type ElementTarget } from './fields.js';
+import type { Models } from './models.js';
+import { declaredPorts, portsOf, readPorts, writePorts, type Ports } from './connections.js';
+import { FieldIndex, record, targetKey, targetOf, type ElementTarget } from './fields.js';
 
 export type Connection = ElementRef | number;
 export interface ConnectedDevice {
@@ -44,13 +44,16 @@ export class CaseDocument {
     buses: new Map(), devices: new Map(), signals: new Map(),
   };
   #incoming = new Map<string, Set<string>>();
+  #signalOutputs = new Map<string, number>();
   #rows: Partial<Record<Collection, readonly ElementRecord[]>> = {};
   readonly #info: CaseInfo;
   readonly #extra: Readonly<Record<string, unknown>>;
   readonly #hasSignals: boolean;
   readonly #fields: FieldIndex;
 
-  constructor(input: Case) {
+  readonly #ports = new Map<string, Ports>();
+
+  constructor(input: Case, readonly models: Models | null = null) {
     // A Case comes from parseCase/createCase or an immutable export. Share its validated data without exposing mutation operations.
     const source = freezeJson(input);
     const { header, params, buses, devices, signals, ...extra } = source;
@@ -86,11 +89,12 @@ export class CaseDocument {
       }
     }
     for (const collection of ['buses', 'devices'] as const) for (const row of this.rows(collection)) {
-      const payload = readPorts(row.value);
+      const definition = this.ports(targetOf(row));
+      const payload = readPorts(row, definition);
       const ports = Object.fromEntries(Object.entries(payload.ports).map(([port, number]) => {
         const saved = savedPorts.get(row.ref.id)?.[port];
         const target = saved && this.get(saved);
-        const kind = portCollection(row.value.class, port);
+        const kind = definition[port]?.target;
         // Reject stale metadata after an external edit; preserve unresolved/native values.
         const restored = target && (!kind || target.ref.collection === kind)
           && nativeId(target.ref.collection, target.value) === number ? target.ref : undefined;
@@ -103,11 +107,28 @@ export class CaseDocument {
     }
     // The connection pass replaced row records; public collection arrays hold the resolved records.
     this.#rows = {};
-    this.#fields = new FieldIndex(this.#elements.values());
+    this.#fields = new FieldIndex(this.#elements.values(), this);
   }
 
   get targets(): readonly ElementTarget[] { return this.#fields.targets(); }
   fields(target: ElementTarget) { return this.#fields.fields(target); }
+  ports(target: ElementTarget): Ports {
+    const key = targetKey(target);
+    let ports = this.#ports.get(key);
+    if (ports) return ports;
+    if (target.collection === 'buses' && target.class === undefined) {
+      const shared: Record<string, Ports[string]> = Object.create(null);
+      for (const bus of this.targets) if (bus.collection === 'buses') {
+        for (const [name, port] of Object.entries(this.ports(bus))) {
+          const previous = shared[name];
+          shared[name] = previous && previous.direction !== port.direction ? { ...port, direction: 'both' } : port;
+        }
+      }
+      ports = freeze(shared);
+    } else ports = declaredPorts(target, this.models);
+    this.#ports.set(key, ports);
+    return ports;
+  }
   get info(): CaseInfo { return this.#info; }
   get size(): number { return this.#elements.size; }
   get<C extends Collection>(ref: ElementRef<C>): ElementRecord<C> | undefined {
@@ -139,6 +160,7 @@ export class CaseDocument {
     if (!this.get(ref)) return [];
     return [...(this.#incoming.get(ref.id) ?? [])].map(id => this.#elements.get(id)!.ref);
   }
+  signalOutputCount(signal: ElementRef): number { return this.#signalOutputs.get(signal.id) ?? 0; }
   /** Human-facing/file representation of a connection, never used as internal identity. */
   number(connection: Connection): number {
     if (typeof connection === 'number') return connection;
@@ -155,7 +177,7 @@ export class CaseDocument {
       const extension = record(row.value.extension);
       const { geographic, ...placement } = row.placement;
       // This validated row keeps its collection when UI references become native port numbers.
-      const native = writePorts(row, connection => this.number(connection)) as NonNullable<CaseValue[C]>[number];
+      const native = writePorts(row, connection => this.number(connection), this.ports(targetOf(row))) as NonNullable<CaseValue[C]>[number];
       const value = {
         ...native,
         $ui: {
@@ -183,10 +205,13 @@ export class CaseDocument {
     ids.add(row.ref.id); index.set(key, ids);
   }
   #indexConnections(row: ElementRecord): void {
-    for (const port of Object.values(portsOf(row))) {
+    const definitions = this.ports(targetOf(row));
+    for (const [name, port] of Object.entries(portsOf(row))) {
       if (typeof port === 'number') continue;
       const ids = this.#incoming.get(port.id) ?? new Set<string>();
       ids.add(row.ref.id); this.#incoming.set(port.id, ids);
+      if (port.collection === 'signals' && definitions[name]?.direction === 'out')
+        this.#signalOutputs.set(port.id, (this.#signalOutputs.get(port.id) ?? 0) + 1);
     }
   }
 }

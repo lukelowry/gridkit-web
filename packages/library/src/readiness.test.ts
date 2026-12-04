@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import fixture from '../test/small.case.json';
 import { parseCase, serializeCase } from './case.js';
 import { CaseDocument } from './document.js';
+import { testModels } from '../test/models.js';
 import { baseIssues, caseReadiness } from './readiness.js';
 
 it('accepts the supported fields in a valid fixture without changing it', () => {
@@ -36,4 +37,27 @@ it('reports case bases and imported identifiers while preserving unfinished expo
   expect(caseReadiness(corrected).filter(issue => issue.ref === null)).toEqual([]);
   expect(caseReadiness(document).filter(issue => issue.ref === null)).toHaveLength(2);
   expect(JSON.parse(serializeCase(value))).toEqual(original);
+});
+
+it('checks connected signal producers without assuming every declared input is required', () => {
+  const base = parseCase(JSON.stringify(fixture));
+  const device = (kind: string, id: string, ports: Record<string, number>) => ({ class: kind, id, ports, params: {} });
+  const rows = [device('Genrou', 'machine', { speed: 0 }), device('Ieeet1', 'regulator', { speed: 0 })];
+  const check = (devices: typeof rows) => caseReadiness(new CaseDocument({ ...base, devices }, testModels));
+  expect(check(rows)).toEqual([]);
+  expect(check([rows[1]!]).map(issue => issue.field)).toEqual(['ports.speed']);
+  const ambiguous = check([...rows, device('Genrou', 'other', { speed: 0 })]);
+  expect(ambiguous).toHaveLength(3);
+  expect(ambiguous.every(issue => issue.message.includes('one output'))).toBe(true);
+  expect(check([device('Genrou', 'unknown-port', { undeclared: 0 })]).map(issue => issue.field)).toEqual(['ports.undeclared']);
+});
+
+it('requires a signal bus’s inputs and accepts unconnected outputs', () => {
+  const value = parseCase(JSON.stringify(fixture));
+  const check = (ports_in: Record<string, number>) => caseReadiness(new CaseDocument({
+    ...value, buses: [{ ...value.buses[0]!, class: 'SignalVoltageIn', ports_in }],
+    devices: [{ class: 'Genrou', id: 'source', params: {}, ports: { speed: 0 } }],
+  }, testModels));
+  expect(check({ vr: 0, vi: 0 })).toEqual([]);
+  expect(check({ vr: 0 }).map(issue => issue.field)).toEqual(['ports.vi']);
 });

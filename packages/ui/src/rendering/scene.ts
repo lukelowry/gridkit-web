@@ -56,6 +56,7 @@ function stillSize(rest: unknown): unknown {
 }
 
 interface NetworkOptions {
+  layers: NetworkLayers;
   document: CaseDocument; state?: State | null; preferences: PreferencesState; palette?: Palette; geographic: boolean;
   globe?: boolean | undefined; simulation?: boolean;
   /** The outputs a run has installed, which marks read of their tables. */
@@ -65,7 +66,7 @@ interface NetworkOptions {
 }
 
 /** Resolve the marks independently of which recordings are ready to draw them. */
-export function networkPlan({ document, state = null, preferences, palette, geographic, simulation = false }: NetworkOptions, layers: NetworkLayers = preferences.networkLayers) {
+export function networkPlan({ document, state = null, preferences, palette, geographic, simulation = false, layers }: NetworkOptions) {
   const v = preferences.value, high = preferences.contrast === 'high';
   const theme = networkTheme(v, palette, preferences.theme);
   if (high) { theme.vertex = { ...theme.vertex, radius: 7 }; theme.edge = { ...theme.edge, width: 2.5 }; }
@@ -86,8 +87,8 @@ export function networkScene(options: NetworkOptions, resolved = networkPlan(opt
   const outOfService = v.outOfServiceColor || `rgba(${r},${g},${b},0.7)`;
   const present = new Set(['Bus', 'Signal', ...document.targets.map(tableOf)]);
   const diagnostics: Diagnostic[] = [...resolved.diagnostics];
-  // Marks draw in one order however the network is seen: from the ground up, its geography and poles, then the rows at rest of
-  // each mapping, then each mapping in its order, which by default has buses over the branches that meet them. Where depth
+  // Marks draw in one order however the network is seen: from the ground up, its geography and poles, then branches at rest,
+  // then each mapping in its order, which by default has buses over the branches that meet them. Where depth
   // varies, the nearest opaque row shows whatever the order, so only translucent rows, such as those a selection dims, go by it,
   // as they do seen flat.
   const marks: Mark[] = [], entries: (SceneMark | null)[] = [];
@@ -104,7 +105,7 @@ export function networkScene(options: NetworkOptions, resolved = networkPlan(opt
     marks.push({ edges: [dataset, 'Bus'], poles: true, pick: false, ...sizes.width ? { width: sizes.width } : {} });
     entries.push(null);
   }
-  // Rows at rest draw under every row that has changed, so what moves stands clear of what holds still however they cross.
+  // Branches at rest draw under the active ones.
   const resting: Mark[] = [];
   let withoutState: Map<string, MarkDefinition> | undefined;
   function inheritedStateOption(mark: MarkDefinition, property: string, value: unknown) {
@@ -121,14 +122,20 @@ export function networkScene(options: NetworkOptions, resolved = networkPlan(opt
     const fallback: Record<string, ExprInput> = { elevation: 0, color: resolved.theme.missing ?? '#808080',
       radius: resolved.theme.vertex?.radius ?? 4, width: 1, visible: false, label: '' };
     const available = new Set(recorded.flatMap(output => output.table === table ? [output.output] : []));
+    const changedRows = changed(mark.options, available, table, v.leastChange / 100);
+    const activeBus = mark.kind === 'vertices' ? changedRows : null;
     const only = (options: Record<string, unknown>, rows: Expr) => (options.visible === undefined ? rows : rows.and(options.visible as ExprInput)).toJSON();
     /** `source` as latkit draws it: reading the run where it has the outputs, sized and raised in the drawing's lengths. */
     function drawn(source: Readonly<Record<string, unknown>>): Record<string, unknown> {
       const options: Record<string, unknown> = Object.fromEntries(Object.entries(source).map(([property, value]) =>
-        [property, networkOption(value, available, table!, fallback[property] ?? 0, property, inheritedStateOption(mark, property, value))]));
+        [property, networkOption(value, available, table!, fallback[property] ?? 0, property, inheritedStateOption(mark, property, value), activeBus ?? undefined)]));
       for (const size of ['radius', 'width'] as const) if (options[size] !== undefined) options[size] = fitted(options[size], source[size], sizes[size]);
       // Elevation reads in the drawing's heights, so one mapping stands as tall on every case; a lone bus stands on the view's own.
-      if (options.elevation != null) options.elevation = { mul: [options.elevation, drawing.height || (earthSpace(resolved.space) ? 0.01 : 20)] };
+      if (options.elevation != null) {
+        const height = drawing.height || (earthSpace(resolved.space) ? 0.01 : 20);
+        // Fit and branch endpoints both need a finite height, including rows where the mapping has no value.
+        options.elevation = { fallback: [{ mul: [options.elevation, height] }, 0] };
+      }
       // Bus classes share one table; a class's mark shows only its rows.
       if (table === 'Bus' && mark.target.class) options.visible = only(options, field('class').is(mark.target.class));
       return { ...options, ...structure, pick: true, select: true };
@@ -137,6 +144,16 @@ export function networkScene(options: NetworkOptions, resolved = networkPlan(opt
     const palette = record(record(mark.options.color)?.colormap);
     const categoryLegend = palette?.kind === 'categorical' && options.legend === undefined ? { legend: { title: mark.target.class ?? mark.target.collection } } : {};
     const base: Record<string, unknown> = { name: mark.id, ...categoryLegend, ...options };
+    // Branches attach to one vertex mark per table. Keep the bus and its endpoint on the same sampled geometry.
+    if (activeBus) {
+      const glow = record(base.glow);
+      if (glow) base.glow = { ...glow, opacity: when(activeBus).then((glow.opacity ?? 0.25) as ExprInput).otherwise(0) };
+      if (base.label != null) {
+        const label = record(base.label);
+        const style = label && 'text' in label ? label : { text: base.label };
+        base.label = { ...style, text: when(activeBus).then(style.text as ExprInput).otherwise('') };
+      }
+    }
     // While results play, a branch out of service keeps its mark, so its hover and selection stay: in the color chosen, else muted,
     // with neither comets nor glow, and its breakers drawn open where it leaves each end. In service it keeps no color of its own, so
     // it blends its ends' colors as it does without results.
@@ -150,11 +167,11 @@ export function networkScene(options: NetworkOptions, resolved = networkPlan(opt
     }
     // A row whose every deviation stays within the least change draws at rest, under those that changed: as if none, without its
     // glow, comets, or label.
-    const lit = changed(mark.options, available, table, v.leastChange / 100)?.or(open ?? false);
+    const lit = mark.kind === 'edges' && changedRows?.or(open ?? false);
     if (lit) {
       const still = Object.fromEntries(Object.entries(mark.options).map(([property, value]) => {
         const rest = atRest(value, property, available);
-        return [property, rest !== value && (property === 'width' || property === 'radius') ? stillSize(rest) : rest];
+        return [property, rest !== value && property === 'width' ? stillSize(rest) : rest];
       }));
       const rest = drawn({ ...still, glow: null, label: null, flow: 0 });
       resting.push(markOf(mark.kind, table, { ...rest, name: `${mark.id}:rest`, legend: null, visible: only(rest, lit.not()) }));

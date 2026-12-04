@@ -3,11 +3,11 @@
   import type { CaseDocument } from '@gridkit/library';
   import { errorMessage } from '../ui/errors.js';
   import { notify, watchNotice } from '../ui/toasts.svelte.js';
-  import { save } from '../ui/files.js';
+  import { saveStudy } from './downloads.js';
   import { entryOf } from '../domain/entries.js';
   import { entryChoices } from '../table/rows.js';
   import {
-    actionTime, defaultStudy, eventFor, parseSolverFile, studyDownload, studyIssues, studyTargets, withEvent, type EventType, type StateFile, type Study,
+    actionTime, defaultStudy, eventFor, parseSolverFile, studyIssues, studyTargets, withEvent, type EventType, type StateFile, type Study,
   } from '@gridkit/library/gridkit';
   import { eventActions, integrationDefaults, initialization, issueLabel, solverFields } from './solver-fields.js';
   import Icon from '../ui/Icon.svelte';
@@ -81,8 +81,7 @@
   /** Downloads the study as a solver file naming the case and state files by their own names, to keep beside them. */
   export async function download() {
     if (issues.length || jsonError) return;
-    const { file, text } = studyDownload($state.snapshot(value), { case: caseFile, state: from?.reference });
-    try { await save(file, text); }
+    try { await saveStudy(value, caseFile, from); }
     catch (cause) { notify(errorMessage(cause, 'Could not download the solver settings.'), { key: 'solver-settings' }); }
   }
   export function importSettings() { picker.click(); }

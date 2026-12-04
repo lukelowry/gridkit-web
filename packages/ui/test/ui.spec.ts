@@ -275,7 +275,7 @@ test('renderer selection and view switching', async ({ page }) => {
   const mappings = page.getByRole('dialog', { name: 'Mappings', exact: true });
   const buses = mappings.getByRole('group', { name: 'Bus', exact: true });
   await expect(buses.locator('.c-action__label')).toHaveText(['Color', 'Radius', 'Bearing', 'Elevation', 'Label', 'Visibility']);
-  await expect(buses.locator('.c-action__detail')).toHaveText(['params.kv', 'params.kv']);
+  await expect(buses.getByRole('button', { name: 'Color params.kv', exact: true })).toBeVisible();
   await expect(buses.getByRole('button').first()).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(mappings).toBeHidden();
@@ -443,6 +443,25 @@ test('rendering failure leaves table and files usable', async ({ page }) => {
   const downloading = page.waitForEvent('download');
   await fileAction(page, 'Download case');
   expect(await (await downloading).failure()).toBeNull();
+});
+
+test('fits plane vertices when every mapped elevation is missing', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  const buses = { id: 'buses', target: { collection: 'buses', class: 'Bus' }, kind: 'vertices',
+    options: { elevation: '$placement.network.y' } };
+  await page.route('**/config.json', route => route.fulfill({ json: { renderer: { network: { space: 'plane', marks: [buses] } } } }));
+  await page.reload();
+  await openCase(page);
+  await navigate(page, 'Network');
+  const network = page.getByLabel('Network view', { exact: true });
+  await expect(network).toHaveAttribute('data-ready', 'true');
+  const box = (await network.boundingBox())!;
+  await network.click({ button: 'right', position: { x: box.width - 4, y: box.height - 4 } });
+  await page.getByRole('menuitem', { name: 'Fit view', exact: true }).click();
+  await expect(network).toHaveAttribute('aria-busy', 'false');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  expect(errors).toEqual([]);
 });
 
 test('a stalled graphics download reports a failure and can be retried', async ({ page }) => {
@@ -702,7 +721,7 @@ test('mappings apply, edit and restore only from the Mappings header', async ({ 
   await mappings.click();
   const list = page.getByRole('dialog', { name: 'Mappings', exact: true });
   const radius = list.getByRole('group', { name: 'Bus', exact: true }).getByRole('button', { name: /^Radius/ });
-  const restore = list.getByRole('button', { name: 'Restore defaults', exact: true });
+  const restore = list.getByRole('button', { name: 'Reset case mappings', exact: true });
   await expect(radius.locator('.c-action__detail')).toHaveCount(0);
   await expect(restore).toBeDisabled();
   await radius.focus();
@@ -719,8 +738,8 @@ test('mappings apply, edit and restore only from the Mappings header', async ({ 
   await menu.getByRole('menuitemradio', { name: 'number', exact: true }).click();
   await expect(menu).toBeHidden();
   await expect(radius.locator('.c-action__detail')).toHaveText('number');
-  const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('gridkit.renderer')!).mappings);
-  expect(await saved()).toEqual({ buses: { radius: { scale: [3, 12], value: '$number' } } });
+  const savedRenderer = () => page.evaluate(() => JSON.parse(localStorage.getItem('gridkit.renderer') ?? '{}'));
+  expect(await savedRenderer()).not.toHaveProperty('mappings');
   await radius.click();
   await expect(menu.getByRole('menuitemradio', { name: 'number', exact: true })).toHaveAttribute('aria-checked', 'true');
   await menu.getByRole('menuitem', { name: 'Edit…', exact: true }).click();
@@ -728,28 +747,52 @@ test('mappings apply, edit and restore only from the Mappings header', async ({ 
   await editor.getByRole('spinbutton', { name: 'Bus radius maximum', exact: true }).fill('16');
   await editor.getByRole('button', { name: 'Apply', exact: true }).click();
   await expect(mappings).toBeFocused();
-  expect((await saved()).buses.radius.scale).toEqual([3, 16]);
+  await (await mappingMenu(page, 'Bus', 'Radius')).getByRole('menuitem', { name: 'Edit…', exact: true }).click();
+  await expect(editor.getByRole('spinbutton', { name: 'Bus radius maximum', exact: true })).toHaveValue('16');
+  await editor.getByRole('button', { name: 'Cancel', exact: true }).click();
   await page.reload();
   await openCase(page);
-  // Choosing what a property reads again reads none: its default where that reads no signal, else nothing.
-  await (await mappingMenu(page, 'Bus', 'Radius')).getByRole('menuitemradio', { name: 'number', exact: true }).click();
-  expect(await saved()).toEqual({});
+  const fresh = await mappingMenu(page, 'Bus', 'Radius');
+  await expect(fresh.getByRole('menuitemradio', { name: 'number', exact: true })).toHaveAttribute('aria-checked', 'false');
+  await page.keyboard.press('ArrowLeft');
+  await expect(restore).toBeDisabled();
   const color = await mappingMenu(page, 'Bus', 'Color');
   await expect(color.getByRole('menuitemradio', { name: 'params.kv', exact: true })).toHaveAttribute('aria-checked', 'true');
   await expect(color.getByRole('menuitemradio', { name: 'None', exact: true })).toHaveCount(0);
   await color.getByRole('menuitemradio', { name: 'params.kv', exact: true }).click();
-  expect(await saved()).toEqual({ buses: { color: null } });
+  await expect(restore).toBeEnabled();
   await expect(list.getByRole('group', { name: 'Bus', exact: true }).getByRole('button', { name: /^Color/ }).locator('.c-action__detail')).toHaveCount(0);
   // Choosing what the default reads keeps nothing of its own.
   await (await mappingMenu(page, 'Bus', 'Color')).getByRole('menuitemradio', { name: 'params.kv', exact: true }).click();
-  expect(await saved()).toEqual({});
+  await expect(restore).toBeDisabled();
   // Every mapping restores at once.
   await (await mappingMenu(page, 'Bus', 'Label')).getByRole('menuitemradio', { name: 'name', exact: true }).click();
-  expect(await saved()).toEqual({ buses: { 'label.text': '$name' } });
+  await expect(list.getByRole('group', { name: 'Bus', exact: true }).getByRole('button', { name: /^Label/ }).locator('.c-action__detail')).toHaveText('name');
   await expect(restore).toBeEnabled();
   await restore.click();
-  expect(await saved()).toEqual({});
+  expect(await savedRenderer()).not.toHaveProperty('mappings');
   await expect(restore).toBeDisabled();
+});
+
+test('case mappings are independent in two tabs and reset on closing the same case', async ({ page, context }) => {
+  await openCase(page);
+  await (await mappingMenu(page, 'Bus', 'Radius')).getByRole('menuitemradio', { name: 'number', exact: true }).click();
+  const other = await context.newPage();
+  await other.goto('./');
+  await openCase(other);
+  const choice = (tab: Page) => tab.getByRole('menuitemradio', { name: 'number', exact: true });
+  await mappingMenu(other, 'Bus', 'Radius');
+  await expect(choice(other)).toHaveAttribute('aria-checked', 'false');
+  await other.close();
+  await mappingMenu(page, 'Bus', 'Radius');
+  await expect(choice(page)).toHaveAttribute('aria-checked', 'true');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: /^Case menu, / }).click();
+  await page.getByRole('menuitem', { name: 'Close case', exact: true }).click();
+  await openCase(page);
+  await mappingMenu(page, 'Bus', 'Radius');
+  await expect(choice(page)).toHaveAttribute('aria-checked', 'false');
 });
 
 test('applies branch symbols and drawing coordinates', async ({ page }) => {
@@ -781,15 +824,17 @@ test('applies branch symbols and drawing coordinates', async ({ page }) => {
   await page.getByRole('button', { name: 'Apply', exact: true }).click();
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('gridkit.renderer')!));
   expect(saved.network.space.plane.y).toBe('down');
-  expect(saved.styles.branches).toMatchObject({ meet: 'nearest', blend: [0.3, 1], markers: [{ marker: 'rectangle', at: 0.4, size: { units: 1 } }] });
+  expect(saved.styles.branches).toMatchObject({ meet: 'nearest', blend: [0, 1], 'blend.0': 0.3,
+    'markers.0': { marker: 'rectangle', at: 0.5 }, 'markers.0.at': 0.4, 'markers.0.size': { units: 1 } });
   await navigate(page, 'Network');
   await expect(page.getByLabel('Network view', { exact: true })).toHaveAttribute('data-ready', 'true');
 });
 
 test('edits an ordinal palette by color index and preserves its implicit values', async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem('gridkit.renderer', JSON.stringify({ mappings: { buses: { color: {
-    value: '$params.kv', colormap: { kind: 'categorical', colors: ['#ff0000', '#0000ff'] },
-  } } } })));
+  const buses = { id: 'buses', target: { collection: 'buses', class: 'Bus' }, kind: 'vertices', options: {
+    color: { value: '$params.kv', colormap: { kind: 'categorical', colors: ['#ff0000', '#0000ff'] } },
+  } };
+  await page.route('**/config.json', route => route.fulfill({ json: { renderer: { network: { marks: [buses] } } } }));
   await page.reload();
   await openCase(page);
   await (await mappingMenu(page, 'Bus', 'Color')).getByRole('menuitem', { name: 'Edit…', exact: true }).click();
@@ -801,8 +846,11 @@ test('edits an ordinal palette by color index and preserves its implicit values'
   await page.getByLabel('Category 3 label').press('Tab');
   await page.getByRole('button', { name: 'Remove category 1' }).click();
   await page.getByRole('button', { name: 'Apply', exact: true }).click();
-  const palette = await page.evaluate(() => JSON.parse(localStorage.getItem('gridkit.renderer')!).mappings.buses.color.colormap);
-  expect(palette).toEqual({ kind: 'categorical', colors: ['#0000ff', '#0072b2'], categories: ['1', 'Spare'] });
+  await (await mappingMenu(page, 'Bus', 'Color')).getByRole('menuitem', { name: 'Edit…', exact: true }).click();
+  await expect(page.getByLabel('Category 1 color')).toHaveValue('#0000ff');
+  await expect(page.getByLabel('Category 2 color')).toHaveValue('#0072b2');
+  await expect(page.getByLabel('Category 2 label')).toHaveValue('Spare');
+  await expect(page.getByLabel('Category 2 value')).toHaveValue('1');
 });
 
 test('monitor settings show the deployment defaults and reset to them', async ({ page }) => {

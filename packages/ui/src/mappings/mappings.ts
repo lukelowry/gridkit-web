@@ -24,8 +24,8 @@ export function markName(mark: MarkDefinition): string {
 
 const number = (signal: FieldInfo) => signal.kind === 'number';
 const flag = (signal: FieldInfo) => signal.kind === 'bool';
-/** A color reads a number along a map, or a text with choices, a color each. */
-const colorable = (signal: FieldInfo) => number(signal) || (signal.kind === 'text' && !!signal.choices?.length);
+/** A color reads a number along a map, or a text with categories, a color each. */
+const colorable = (signal: FieldInfo) => number(signal) || (signal.kind === 'text' && !!signal.categories?.length);
 const writable = (signal: FieldInfo) => number(signal) || signal.kind === 'text';
 /** Comets move for an output that says how fast is full speed. */
 const moving = (signal: FieldInfo) => number(signal) && flowReach(outputMeasure(signal.id)) !== undefined;
@@ -67,7 +67,7 @@ export function propertiesOf(mark: MarkDefinition): MappedProperty[] {
   }
   if (mark.options.glow) add('glow.opacity', 'glow opacity', 'number', number, [0, 1], true);
   if (mark.kind === 'vertices' && record(mark.options.marker)?.symbol) add('marker.symbol.index', 'symbol index', 'direct', number, [0, 1], true);
-  if (record(mark.options.label)?.text != null) for (const [i, axis] of ['X', 'Y'].entries()) add('label.offset.' + i, 'label ' + axis + ' offset', 'number', number, [0, 12], true);
+  if (optionAt(mark, 'label.text') != null) for (const [i, axis] of ['X', 'Y'].entries()) add('label.offset.' + i, 'label ' + axis + ' offset', 'number', number, [0, 12], true);
   return result;
 }
 
@@ -90,6 +90,10 @@ export function editable(property: MappedProperty, value: unknown, id: string): 
 
 /** What `mark` sets `path` of its options to. */
 export function optionAt(mark: MarkDefinition, path: string): unknown {
+  if (path === 'label.text') {
+    const label = mark.options.label;
+    return label && typeof label === 'object' && 'text' in label ? label.text : label;
+  }
   return path.split('.').reduce<unknown>((value, key) => Array.isArray(value) ? value[Number(key)] : record(value)?.[key], mark.options);
 }
 /** The columns `value`, set at `path`, reads, each by its measure: `sim.Vm~change` reads `sim.Vm` by its change. */

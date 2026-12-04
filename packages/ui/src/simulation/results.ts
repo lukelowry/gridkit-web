@@ -97,7 +97,7 @@ export class RunResults {
       }
     } finally { void this.#request({ kind: 'stop', feed }).catch(() => {}); }
   }
-  /** Each column's value at `at`, or at the run's first row without one, once it has one: NaN for `null`, and where none is. */
+  /** Read at the playhead, or at the starting reference for each output when `at` is null. Missing values are NaN. */
   async valuesAt(columns: readonly (string | null)[], at: number | null, signal: AbortSignal): Promise<Float64Array> {
     await this.#opened;
     return this.#request({ kind: 'values', columns, at }, signal);

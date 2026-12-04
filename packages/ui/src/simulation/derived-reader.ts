@@ -1,12 +1,16 @@
 import { isTerminal, maxReadBytes, type ResultReader, type RowsQuery, type RowsReply } from '@gridkit/solver';
-import { derivedOutputs, type DerivedContext, type DerivedName } from './derived.js';
+import { derivedOutputs, frequencyLagSeconds, type DerivedContext, type DerivedName } from './derived.js';
 
 const turn = 2 * Math.PI;
 /** What a derived column reads: one of the derived outputs, or the rate of a column. */
 type Derivation = DerivedName | 'rate';
 const arity = new Map<string, number>([...derivedOutputs.map(({ output, inputs }) => [output, inputs.length] as const), ['rate', 1]]);
-/** The columns one derivation fills, and the inputs each reads, `arity` of them in a row. */
+/** Inputs index the native row, or the filtered bus deviations for the two frequency outputs. */
 interface Group { readonly derivation: Derivation; readonly outputs: Int32Array; readonly inputs: Int32Array }
+/** The state just before row `next`. A seek works on its own copy while other reads are in flight. */
+interface Cursor { next: number; time: number; inputs: Float64Array; lag: Float64Array }
+const copyCursor = (state: Cursor): Cursor => ({ ...state, inputs: state.inputs.slice(), lag: state.lag.slice() });
+interface FrequencyHistory { angles: Int32Array; checkpoints: Map<number, Cursor>; stride: number; limit: number }
 interface Layout {
   readonly id: number;
   /** The run's columns these read, each once. */
@@ -16,7 +20,9 @@ interface Layout {
   /** Whether any reads its inputs' first row, which `first` keeps once read. */
   readonly origin: boolean;
   first?: Float64Array;
-  tail?: { next: number; time: number; inputs: Float64Array };
+  tail?: Cursor;
+  /** One filter per distinct bus angle, shared by absolute frequency and deviation. */
+  readonly frequency?: FrequencyHistory;
 }
 interface Pending { controller: AbortController; users: number; reply: Promise<RowsReply> }
 
@@ -24,6 +30,7 @@ interface Pending { controller: AbortController; users: number; reply: Promise<R
 function layoutOf(columns: readonly string[], id: number): Layout {
   const inputs = new Map<string, number>(), direct: [number, number][] = [];
   const groups = new Map<Derivation, { outputs: number[]; inputs: number[] }>();
+  const angles = new Map<number, number>();
   const input = (name: string) => {
     let index = inputs.get(name);
     if (index === undefined) inputs.set(name, index = inputs.size);
@@ -36,9 +43,17 @@ function layoutOf(columns: readonly string[], id: number): Layout {
     let group = groups.get(derivation);
     if (!group) groups.set(derivation, group = { outputs: [], inputs: [] });
     group.outputs.push(output);
-    for (const name of names) group.inputs.push(input(name));
+    for (const name of names) {
+      const index = input(name);
+      if (derivation === 'busFrequency' || derivation === 'frequencyDeviation') {
+        if (!angles.has(index)) angles.set(index, angles.size);
+        group.inputs.push(angles.get(index)!);
+      } else group.inputs.push(index);
+    }
   });
   return { id, inputs: [...inputs.keys()], direct, origin: groups.has('dissipatingEnergy'),
+    ...angles.size && { frequency: { angles: Int32Array.from(angles.keys()), checkpoints: new Map<number, Cursor>(), stride: 256,
+      limit: Math.max(1, Math.min(16, Math.floor(maxReadBytes / (8 * (inputs.size + angles.size))))) } },
     groups: [...groups].map(([derivation, group]) => ({ derivation, outputs: Int32Array.from(group.outputs), inputs: Int32Array.from(group.inputs) })) };
 }
 
@@ -59,22 +74,30 @@ function after(events: readonly number[], time: number) {
   return low;
 }
 
+/** Space checkpoints farther apart as the run grows, keeping retained memory bounded. */
+function checkpoint(history: FrequencyHistory, state: Cursor) {
+  if (state.next % history.stride || history.checkpoints.has(state.next)) return;
+  while (history.checkpoints.size >= history.limit) {
+    history.stride *= 2;
+    for (const row of history.checkpoints.keys()) if (row % history.stride) history.checkpoints.delete(row);
+    if (state.next % history.stride) return;
+  }
+  history.checkpoints.set(state.next, copyCursor(state));
+}
+
 /**
  * Writes one frame of each group's columns into `values` at `at`, from its inputs in `now` at `from`, the frame `before`, and
  * the first row `first`. A step lasting `perSecond` reciprocal seconds; NaN where there is none to read.
  */
 function derive(groups: readonly Group[], values: Float64Array, at: number, now: Float64Array, from: number, before: Float64Array,
-  first: Float64Array | undefined, perSecond: number, baseHz: number) {
+  first: Float64Array | undefined, perSecond: number, baseHz: number, frequency: Float64Array) {
   for (const { derivation, outputs, inputs } of groups) {
     const count = outputs.length;
     switch (derivation) {
       case 'busFrequency': case 'frequencyDeviation': {
         // Network tiles and traces read one quantity in element order: contiguous doubles, no per-bus objects.
-        const base = derivation === 'busFrequency' ? baseHz : 0, scale = perSecond / turn;
-        for (let k = 0; k < count; k++) {
-          const angle = inputs[k]!;
-          values[at + outputs[k]!] = base + wrapped(now[from + angle]! - before[angle]!) * scale;
-        }
+        const base = derivation === 'busFrequency' ? baseHz : 0;
+        for (let k = 0; k < count; k++) values[at + outputs[k]!] = base + frequency[inputs[k]!]!;
         break;
       }
       case 'rate':
@@ -107,7 +130,26 @@ export class DerivedReader implements ResultReader {
   // Two completed immutable packets cover a plot and network following the same signal at slightly different speeds.
   #recent = new Map<string, RowsReply>();
   #pending = new Map<string, Pending>();
+  #firstInterval: number | undefined;
   constructor(private reader: ResultReader, private context: DerivedContext) {}
+
+  /** Row ending the first positive interval without switching. All stepped outputs share its time. */
+  async firstInterval(column: string, maxBytes: number, signal: AbortSignal): Promise<number> {
+    if (this.#firstInterval !== undefined) return this.#firstInterval;
+    const input = this.#layout([column])!.inputs[0]!;
+    const { events } = this.context;
+    let previous = Infinity;
+    for (let from = 0; ;) {
+      const { samples, state, rows } = await this.reader.rows({ columns: [input], from, wait: true, maxBytes: Math.min(maxBytes, 128) }, signal);
+      for (const [index, time] of samples.times.entries()) {
+        if (time > previous && (events[after(events, previous)] ?? Infinity) > time)
+          return this.#firstInterval = from + index;
+        previous = time;
+      }
+      from += samples.times.length;
+      if (from >= rows && isTerminal(state)) return this.#firstInterval = -1;
+    }
+  }
 
   #layout(columns: readonly string[]) {
     const existing = this.#layouts.get(columns);
@@ -177,30 +219,75 @@ export class DerivedReader implements ResultReader {
     if (!times.length) return { ...reply, samples: { ...reply.samples, columns: query.columns } };
 
     if (layout.origin && !layout.first) layout.first = first === 0 ? raw.slice(0, width) : Float64Array.from((await this.#row(layout, 0, signal)).values);
-    const tail = layout.tail, before = new Float64Array(width);
-    let previousTime = -Infinity;
-    if (tail?.next === first) {
-      before.set(tail.inputs);
-      previousTime = tail.time;
-    } else if (first > 0) {
+    const state = await this.#before(layout, first, signal);
+    const columns = query.columns.length, values = new Float64Array(times.length * columns);
+    this.#advance(layout, state, reply.samples, columns, values);
+    if (query.from !== undefined || layout.frequency) layout.tail = state;
+    return { ...reply, samples: { first, times, columns: query.columns, values } };
+  }
+
+  async #before(layout: Layout, first: number, signal: AbortSignal): Promise<Cursor> {
+    const { tail, frequency, inputs } = layout;
+    if (tail?.next === first) return copyCursor(tail);
+    const start = (): Cursor => ({ next: 0, time: -Infinity, inputs: new Float64Array(inputs.length),
+      lag: new Float64Array(frequency?.angles.length ?? 0) });
+    if (!first) return start();
+    if (!frequency) {
       const previous = await this.#row(layout, first - 1, signal);
-      if (previous.times.length) { previousTime = previous.times[0]!; before.set(previous.values); }
+      const state = start();
+      state.next = first;
+      state.time = previous.times[0] ?? -Infinity;
+      state.inputs.set(previous.values);
+      return state;
     }
-    const columns = query.columns.length, values = new Float64Array(times.length * columns), { events, baseHz } = this.context;
-    let event = after(events, previousTime);
+    // Recover the exact filter history for a seek, including a first read made late in the run.
+    let nearest = tail && tail.next <= first ? tail : undefined;
+    for (const saved of frequency.checkpoints.values())
+      if (saved.next <= first && saved.next > (nearest?.next ?? 0)) nearest = saved;
+    const state = nearest ? copyCursor(nearest) : start();
+    while (state.next < first) {
+      signal.throwIfAborted();
+      const count = first - state.next;
+      const { samples } = await this.reader.rows({ columns: inputs, from: state.next, count,
+        maxBytes: Math.min(maxReadBytes, count * 8 * (1 + inputs.length)) }, signal);
+      if (!samples.times.length || samples.first !== state.next) throw new Error('Could not read the bus frequency history.');
+      this.#advance(layout, state, samples, 0);
+    }
+    return state;
+  }
+
+  #advance(layout: Layout, state: Cursor, { times, values: raw }: RowsReply['samples'], columns: number, values?: Float64Array) {
+    const { events, baseHz } = this.context, width = layout.inputs.length, { frequency } = layout;
+    const measured = new Float64Array(state.lag.length);
+    let event = after(events, state.time);
     for (let frame = 0; frame < times.length; frame++) {
-      const time = times[frame]!, dt = time - previousTime;
+      const time = times[frame]!, dt = time - state.time;
       const crossed = event < events.length && events[event]! <= time;
       while (event < events.length && events[event]! <= time) event++;
       const perSecond = dt > 0 && Number.isFinite(dt) && !crossed ? 1 / dt : NaN;
       const from = frame * width, at = frame * columns;
-      for (const [input, output] of layout.direct) values[at + output] = raw[from + input]!;
-      derive(layout.groups, values, at, raw, from, before, layout.first, perSecond, baseHz);
-      before.set(raw.subarray(from, from + width));
-      previousTime = time;
+      if (frequency) {
+        // Exact first-order response to the mean angular rate over this recorded interval.
+        const gain = -Math.expm1(-dt / frequencyLagSeconds);
+        for (let k = 0; k < frequency.angles.length; k++) {
+          const input = frequency.angles[k]!;
+          const rate = wrapped(raw[from + input]! - state.inputs[input]!) * perSecond / turn;
+          // Keep the last filter state through a gap. No frequency is measured across it.
+          if (Number.isFinite(rate)) {
+            state.lag[k]! += gain * (rate - state.lag[k]!);
+            measured[k] = state.lag[k]!;
+          } else measured[k] = NaN;
+        }
+      }
+      if (values) {
+        for (const [input, output] of layout.direct) values[at + output] = raw[from + input]!;
+        derive(layout.groups, values, at, raw, from, state.inputs, layout.first, perSecond, baseHz, measured);
+      }
+      state.inputs.set(raw.subarray(from, from + width));
+      state.time = time;
+      state.next++;
+      if (frequency) checkpoint(frequency, state);
     }
-    if (query.from !== undefined) layout.tail = { next: first + times.length, time: previousTime, inputs: before };
-    return { ...reply, samples: { first, times, columns: query.columns, values } };
   }
   close() {
     for (const { controller } of this.#pending.values()) controller.abort();

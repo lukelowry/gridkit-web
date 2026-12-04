@@ -6,8 +6,8 @@ import { propertiesOf } from './mappings.js';
 
 const buses = { id: 'buses', target: { collection: 'buses' }, kind: 'vertices', options: {} } as MarkDefinition;
 const branches = { id: 'branches', target: { collection: 'devices', class: 'Branch' }, kind: 'edges', options: {} } as MarkDefinition;
-const read = (mark: MarkDefinition, path: string, id: string, kind: FieldInfo['kind'] = 'number', choices?: string[]) =>
-  reading(propertiesOf(mark).find(property => property.path === path)!, { id, kind, ...choices && { choices } });
+const read = (mark: MarkDefinition, path: string, id: string, kind: FieldInfo['kind'] = 'number', categories?: string[]) =>
+  reading(propertiesOf(mark).find(property => property.path === path)!, { id, kind, ...categories && { categories } });
 
 it('reads an output over its own domain and a deviation across its band, whether a state holds it or a run records it', () => {
   const diverging = { kind: 'diverging' };

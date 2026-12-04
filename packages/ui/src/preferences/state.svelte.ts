@@ -1,12 +1,12 @@
 import * as z from 'zod';
 import { MediaQuery } from 'svelte/reactivity';
 import {
-  preferenceFields, preferenceKeys, defaults, defaultTable, tableNames, tableSchema,
-  type Preferences, type PreferenceKey, type TableName, type TablePreferences,
+  preferenceFields, preferenceKeys, defaults, tableSchema,
+  type Preferences, type PreferenceKey,
 } from './definitions.js';
 import { record } from '@gridkit/library';
-import { optionValue } from '../domain/views.js';
-import type { MarkOptions } from '../mappings/resolve.js';
+import { TableSettings } from '../table/settings.svelte.js';
+import { changedStyle, type MarkOptions } from '../mappings/resolve.js';
 
 import { sitePreferences, type RendererSettings } from './renderer.js';
 import { networkThemes, type NetworkTheme, type NetworkThemeName } from './themes.js';
@@ -19,14 +19,23 @@ const themedStyles = [...new Set(Object.values(themes).flatMap(theme =>
   .map(pair => JSON.parse(pair) as [mark: string, path: string]);
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
-/** Each table's column choices, by class. */
-type Tables = Readonly<Record<TableName, Readonly<Record<string, TablePreferences>>>>;
-const tableChanges = tableSchema.partial();
 const uiKey = 'gridkit.preferences', rendererKey = 'gridkit.renderer';
-const rendererField = (key: string) => ['mappings', 'styles', 'network', 'plot'].includes(key) || key === 'frameRate' ||
+const rendererField = (key: string) => ['styles', 'network', 'plot'].includes(key) || key === 'frameRate' ||
   ['network', 'interaction'].includes(preferenceFields[key as PreferenceKey]?.category);
 function stored(key: string) {
-  try { return record(JSON.parse(localStorage.getItem(key) ?? '{}')) ?? {}; } catch { return {}; }
+  try {
+    const value = record(JSON.parse(localStorage.getItem(key) ?? '{}')) ?? {};
+    if (key === rendererKey && Object.hasOwn(value, 'mappings')) {
+      localStorage.removeItem(key);
+      return {};
+    }
+    const tables = record(value.tables);
+    if (key === uiKey && tables && Object.hasOwn(tables, 'state')) {
+      delete tables.state;
+      try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* The discarded settings stay inactive. */ }
+    }
+    return value;
+  } catch { return {}; }
 }
 function parse(text: string) {
   let stored: Record<string, unknown> = {};
@@ -43,21 +52,10 @@ function parse(text: string) {
       return result.success ? [[key, result.data]] : [];
     }));
   }
-  const mappings = records(z.record(z.string(), z.json()), stored.mappings);
   const styles = records(z.record(z.string(), z.json()), stored.styles);
   const network = record(stored.network), plot = record(stored.plot);
-  const tables = Object.fromEntries(tableNames.map(name => [name, records(tableSchema, record(stored.tables)?.[name])])) as Tables;
-  return { value, mappings, styles, network, plot, tables };
-}
-
-function changedOption(before: MarkOptions, mark: string, path: string, node: unknown): MarkOptions {
-  const options = { ...before[mark] };
-  if (node === undefined) delete options[path];
-  else options[path] = optionValue(path, node);
-  const next = { ...before };
-  if (Object.keys(options).length) next[mark] = options;
-  else delete next[mark];
-  return next;
+  const model = records(tableSchema, record(stored.tables)?.model);
+  return { value, styles, network, plot, model };
 }
 
 export function createPreferences(snapshot?: string, deployment: RendererSettings = {}) {
@@ -69,21 +67,20 @@ export function createPreferences(snapshot?: string, deployment: RendererSetting
   const initial = parse(text);
   let overrides = $state.raw(initial.value);
   const value = $derived({ ...defaults, ...sitePreferences(site), ...overrides } as Preferences);
-  let mappings = $state.raw<MarkOptions>(initial.mappings);
   let styles = $state.raw<MarkOptions>(initial.styles);
   let network = $state.raw(initial.network), plot = $state.raw(initial.plot);
-  let tables = $state.raw(initial.tables);
+  const modelTable = new TableSettings(initial.model, () => save());
   let issue = $state('');
   const dark = new MediaQuery('(prefers-color-scheme: dark)');
   const reduce = new MediaQuery('(prefers-reduced-motion: reduce)');
   const contrast = new MediaQuery('(prefers-contrast: more)'), forced = new MediaQuery('(forced-colors: active)');
-  const networkLayers = $derived({ site: site.network, browser: network, styles, mappings });
+  const appearance = $derived({ site: site.network, browser: network, styles });
   const serialize = () => JSON.stringify({ ...overrides, styles, network, plot });
   const partition = () => {
     const values = Object.entries(overrides);
     return {
-      [uiKey]: JSON.stringify({ ...Object.fromEntries(values.filter(([key]) => !rendererField(key))), tables }),
-      [rendererKey]: JSON.stringify({ ...Object.fromEntries(values.filter(([key]) => rendererField(key))), styles, network, plot, mappings }),
+      [uiKey]: JSON.stringify({ ...Object.fromEntries(values.filter(([key]) => !rendererField(key))), tables: { model: modelTable.classes } }),
+      [rendererKey]: JSON.stringify({ ...Object.fromEntries(values.filter(([key]) => rendererField(key))), styles, network, plot }),
     };
   };
   const saved: Record<string, string> = partition();
@@ -125,37 +122,31 @@ export function createPreferences(snapshot?: string, deployment: RendererSetting
       overrides = next;
       save();
     },
-    get networkLayers() { return networkLayers; },
+    get appearance() { return appearance; },
     /** The theme whose every setting and style holds, if one does: changing any of them leaves none. */
     get networkTheme() {
       return (Object.keys(themes) as NetworkThemeName[]).find(name => {
         const theme = themes[name]!, own = theme.preferences as Record<string, unknown>;
         return [...themed].every(key => same(overrides[key as PreferenceKey], own[key]))
-          && themedStyles.every(([mark, path]) => same(styles[mark]?.[path], theme.styles[mark]?.[path]));
+          && themedStyles.every(([mark, path]) => same(styles[mark]?.[path], theme.styles[mark]?.[path])
+            && !Object.keys(styles[mark] ?? {}).some(key => key.startsWith(path + '.')));
       });
     },
     setTheme(name: NetworkThemeName) {
       const theme = themes[name]!;
       overrides = { ...Object.fromEntries(Object.entries(overrides).filter(([key]) => !themed.has(key))), ...theme.preferences };
-      styles = themedStyles.reduce((next, [mark, path]) => changedOption(next, mark, path, undefined), styles);
+      styles = themedStyles.reduce((next, [mark, path]) => changedStyle(next, mark, path, undefined), styles);
       for (const [mark, paths] of Object.entries(theme.styles))
-        for (const [path, node] of Object.entries(paths)) styles = changedOption(styles, mark, path, node);
+        for (const [path, node] of Object.entries(paths)) styles = changedStyle(styles, mark, path, node);
       save();
     },
     get styles() { return styles; },
-    setStyle(mark: string, path: string, node: unknown) { styles = changedOption(styles, mark, path, node); save(); },
+    setStyle(mark: string, path: string, node: unknown) { styles = changedStyle(styles, mark, path, node); save(); },
     get network() { return network; },
     setNetwork(next: unknown) { network = record(next); save(); },
     get plot() { return plot; },
     setPlot(next: unknown) { plot = record(next); save(); },
-    setMapping(mark: string, path: string, node: unknown) { mappings = changedOption(mappings, mark, path, node); save(); },
-    resetMappings() { mappings = {}; save(); },
-    table(name: TableName, key: string): TablePreferences { return tables[name][key] ?? defaultTable; },
-    setTable(name: TableName, key: string, next: Partial<TablePreferences>) {
-      const updated = { ...(tables[name][key] ?? defaultTable), ...tableChanges.parse(next) };
-      tables = { ...tables, [name]: { ...tables[name], [key]: updated } };
-      save();
-    },
+    modelTable,
   };
 }
 export type PreferencesState = ReturnType<typeof createPreferences>;

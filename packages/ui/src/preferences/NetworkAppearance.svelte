@@ -1,8 +1,7 @@
 <script lang="ts">
   import { record } from '@gridkit/library';
-  import type { Label } from 'latkit';
-  import type { MarkDefinition, MappingOptions } from '../domain/views.js';
-  import { withOption } from '../mappings/resolve.js';
+  import type { MarkDefinition } from '../domain/views.js';
+  import { orderedOptions, withOption } from '../mappings/resolve.js';
   import MarkDetails from '../mappings/MarkDetails.svelte';
   import type { InputIssue } from './appearance-value.js';
   import type { PreferencesState } from './state.svelte.js';
@@ -13,9 +12,19 @@
   function setSpace(value: unknown) { preferences.setNetwork({ ...preferences.network, space: value }); }
   function editor(mark: MarkDefinition) {
     let options: Record<string, unknown> = { ...mark.options };
-    for (const [key, value] of Object.entries(preferences.styles[mark.id] ?? {})) options = withOption(options, key, value);
-    const set = <K extends keyof MappingOptions>(key: K, value: Required<MappingOptions>[K] | undefined) => preferences.setStyle(mark.id, key, value);
-    return { ...mark, options, set } as MarkDefinition & { set: typeof set };
+    for (const [key, value] of orderedOptions(preferences.styles[mark.id] ?? {})) options = withOption(options, key, value);
+    const set = (path: string, value: unknown) => preferences.setStyle(mark.id, path, value);
+    // Stable slots let a browser add/remove a marker without storing its siblings' field expressions.
+    const markers = Array.isArray(options.markers) ? options.markers : [];
+    const slots = markers.flatMap((item, index) => item == null ? [] : [index]);
+    if (mark.kind === 'edges') options.markers = slots.map(index => markers[index]);
+    const inherited = mark.kind === 'edges' ? mark.options.markers?.length ?? 0 : 0;
+    const current = { ...mark, options } as MarkDefinition;
+    return { ...current, set,
+      markerPath: (index: number) => 'markers.' + slots[index],
+      addMarker: () => set('markers.' + markers.length, { marker: 'rectangle', at: 0.5 }),
+      removeMarker: (index: number) => set('markers.' + slots[index], slots[index]! < inherited ? null : undefined),
+    };
   }
 </script>
 
@@ -52,7 +61,7 @@
         <option value="straight">Straight</option><option value="geodesic">Geodesic</option></select></label>
       <label class="property-row">Dashed <input type="checkbox" checked={!!own.options.dash} onchange={e => own.set('dash', e.currentTarget.checked)} /></label>
     {/if}
-    <MarkDetails editor={own} labelSize={preferences.value.networkFontSize} {onissue} onlabel={(label: Label) => own.set('label', label)} />
+    <MarkDetails editor={own} labelSize={preferences.value.networkFontSize} {onissue} />
     {#if preferences.styles[mark.id]}<button type="button" onclick={() => {
       for (const path of Object.keys(preferences.styles[mark.id] ?? {})) preferences.setStyle(mark.id, path, undefined);
     }}>Restore appearance</button>{/if}

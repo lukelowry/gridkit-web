@@ -1,3 +1,4 @@
+import { testInfo, testDigest } from '../../../library/test/models.js';
 import type { Page } from '@playwright/test';
 
 /**
@@ -42,7 +43,7 @@ export async function completedRun(page: Page) {
       }
       return route.fulfill({ contentType: 'application/octet-stream', body: Buffer.concat([size, header, data]) });
     }
-    return route.fulfill({ json: {} });
+    return route.fulfill({ json: testInfo, headers: { 'GridKit-Manifest': testDigest } });
   });
   return { taken, submitted: () => taken.length, sent: () => sent };
 }

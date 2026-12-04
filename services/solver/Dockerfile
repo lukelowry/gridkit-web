@@ -4,7 +4,7 @@ COPY . .
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /usr/local/bin/solver .
 
 # GridKit's image. Bump with apps/static/package-site.ts.
-FROM ghcr.io/birchfieldresearchgroup/gridkit:develop-perf-20261202T000411290838Z-9ca89d8@sha256:049b866504428e9cd67241c1da37fd5afcdc054eb679e7734ec86b0eda39b37f
+FROM ghcr.io/birchfieldresearchgroup/gridkit:develop-perf-20261204T003257295854Z-4d069a4@sha256:b8b504adecb84470a769eaa4fed37d978d5cd1e186bb40810e1cdf8d58e37a2d
 COPY --from=build /usr/local/bin/solver /usr/local/bin/solver
 RUN useradd --uid 10001 --create-home --user-group app && install -d -o app -g app /data
 USER 10001:10001

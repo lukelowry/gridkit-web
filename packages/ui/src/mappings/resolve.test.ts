@@ -3,7 +3,7 @@ import { field } from 'latkit';
 import fixture from '../../../library/test/small.case.json';
 import { CaseDocument, parseCase } from '@gridkit/library';
 import { defaultMarks } from '../domain/views.js';
-import { resolveMappings } from './resolve.js';
+import { changedStyle, resolveMappings } from './resolve.js';
 import { simulationFields } from '../simulation/sampled.js';
 
 const target = { collection: 'buses', class: 'Bus' } as const;
@@ -29,7 +29,7 @@ it('reads field presence and mixed kinds without losing absent schema fields', (
   expect(mixed.fields(target).find(field => field.id === 'params.kv')?.kind).toBeNull();
 });
 
-it('leaves a browser override dormant when its field is absent and keeps the inherited value', () => {
+it('leaves a case override dormant when its field is absent and keeps the inherited value', () => {
   const document = new CaseDocument(input());
   const user = { marks: [{ id: 'buses', target, kind: 'vertices', options: { radius: 9 } }] };
   const saved = { marks: [{ id: 'buses', target, kind: 'vertices', options: { radius: '$params.missing' } }] };
@@ -79,4 +79,24 @@ it('resets label text independently of its inherited position and width', () => 
     resolveMappings(defaultMarks(), { site, mappings }, target => document.fields(target)).marks[0]!.options.label;
   expect(resolve({ buses: { 'label.text': '$number' } })).toEqual({ text: '$number', place: 'left', maxWidth: 100 });
   expect(resolve({})).toEqual({ text: '$name', place: 'left', maxWidth: 100 });
+});
+
+it('edits style slots without capturing sibling expressions from the current deployment', () => {
+  const document = new CaseDocument(input());
+  let styles = changedStyle({}, 'branches', 'markers.1.size', 9);
+  styles = changedStyle(styles, 'branches', 'markers.0', null);
+  styles = changedStyle(styles, 'buses', 'label.size', 12);
+  const resolve = (field: string) => resolveMappings(defaultMarks(), { styles, site: { marks: [
+    { id: 'buses', target, kind: 'vertices', options: { label: { field } } },
+    { id: 'branches', target: { collection: 'devices', class: 'Branch' }, kind: 'edges',
+      options: { markers: ['rectangle', { marker: 'ellipse', at: '$params.R' }] } },
+  ] } }, target => document.fields(target));
+  for (const field of ['name', 'number']) {
+    const { marks, diagnostics } = resolve(field);
+    expect(diagnostics).toEqual([]);
+    expect(marks[0]?.options.label).toEqual({ text: { field }, size: 12 });
+    expect(marks[1]?.options).toMatchObject({ markers: [{ marker: 'ellipse', at: '$params.R', size: 9 }] });
+  }
+  expect(styles).toEqual({ buses: { 'label.size': 12 }, branches: { 'markers.0': null, 'markers.1.size': 9 } });
+  expect(changedStyle(styles, 'branches', 'markers.1', undefined).branches).toEqual({ 'markers.0': null });
 });

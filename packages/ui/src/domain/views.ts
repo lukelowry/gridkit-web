@@ -1,5 +1,5 @@
 import type { Edges, Vertices, Scene, Theme, LatkitError, Camera } from 'latkit';
-import { elementCatalog, record, type ElementTarget } from '@gridkit/library';
+import { record, type ElementTarget } from '@gridkit/library';
 
 /**
  * How the network draws. Mark options remain opaque until resolved, so options latkit adds are kept.
@@ -117,23 +117,14 @@ export interface Representation {
 }
 export function representation(target: ElementTarget): Representation | undefined {
   if (target.collection === 'buses') return { vertices: {} };
-  if (target.collection === 'signals') return undefined;
-  const ends = elementCatalog.get(target.class ?? '')?.model.ends;
-  return ends ? { edges: { ends: ends.map(name => `ports.${name}`) as [string, string] } } : undefined;
+  if (target.collection === 'devices' && target.class === 'Branch') return { edges: { ends: ['ports.bus1', 'ports.bus2'] } };
+  return undefined;
 }
 
-/** The marks that draw `targets` until a view lists its own: lines, each other edge model, then buses on top. */
-export function defaultMarks(targets: readonly ElementTarget[] = []): MarkDefinition[] {
-  const classes = new Map<string, ElementTarget>([['Branch', { collection: 'devices', class: 'Branch' }]]);
-  for (const target of targets) if (target.collection === 'devices')
-    classes.set(target.class!, target);
-  const marks: MarkDefinition[] = [];
-  for (const target of classes.values()) {
-    const rep = representation(target);
-    const id = target.class === 'Branch' ? 'branches' : `${target.collection}:${target.class}`;
-    if (rep?.edges) marks.push({ id, target, kind: 'edges', options: {} });
-    if (rep?.vertices) marks.push({ id, target, kind: 'vertices', options: {} });
-  }
-  marks.push({ id: 'buses', target: { collection: 'buses' }, kind: 'vertices', options: {} });
-  return marks;
+/** The native network: branches below buses. */
+export function defaultMarks(): MarkDefinition[] {
+  return [
+    { id: 'branches', target: { collection: 'devices', class: 'Branch' }, kind: 'edges', options: {} },
+    { id: 'buses', target: { collection: 'buses' }, kind: 'vertices', options: {} },
+  ];
 }

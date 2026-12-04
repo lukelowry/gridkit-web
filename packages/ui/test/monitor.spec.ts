@@ -1,7 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import fixture from '../../library/test/small.case.json' with { type: 'json' };
 import { completedRun } from './fixtures/completed-run.js';
-import { outputLabel } from '../src/simulation/channels.js';
 import type { MonitorOptions } from '../src/simulation/plot.js';
 
 async function openResults(page: Page, edge = false, plot: Partial<MonitorOptions> = {}) {
@@ -18,7 +17,7 @@ async function openResults(page: Page, edge = false, plot: Partial<MonitorOption
   await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
   const panel = page.getByRole('region', { name: 'Simulation', exact: true });
   await expect(panel.locator('canvas')).toHaveAttribute('aria-busy', 'false');
-  if (edge) await panel.getByRole('combobox', { name: 'Plot quantity' }).selectOption({ label: outputLabel('p1') });
+  if (edge) await panel.getByRole('combobox', { name: 'Plot quantity' }).selectOption({ label: 'Active power into bus 1' });
   await page.getByRole('button', { name: 'Network', exact: true }).click();
   await expect(page.getByLabel('Network view', { exact: true })).toHaveAttribute('data-ready', 'true');
   return panel;
