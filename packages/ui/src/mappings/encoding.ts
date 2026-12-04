@@ -1,5 +1,6 @@
 import { field, type Colormap } from 'latkit';
-import { recognize } from '../domain/views.js';
+import { signalDomain } from '../domain/measure.js';
+import { recognize, scaleInput } from '../domain/views.js';
 import { record } from '@gridkit/library';
 import { themeKind, type ThemeColormap } from '../ui/ramps.js';
 import { numericIssue, type NumericConstraint } from './numeric.js';
@@ -68,8 +69,8 @@ export function nodeOf(encoding: Encoding, constraint?: NumericConstraint): unkn
 }
 /** What a mark's color reads and how; `null` for any color that is not a plain colormap. */
 export function colorScaleOf(color: unknown) {
-  const preset = recognize(color);
-  if (preset.kind !== 'colormap') return null;
-  const domain = Array.isArray(preset.domain) && preset.domain.length === 2 && preset.domain.every(n => typeof n === 'number') ? preset.domain as [number, number] : null;
-  return { field: preset.field, map: preset.colormap as Colormap, domain };
+  const node = record(color), input = scaleInput(node?.value);
+  if (!node?.colormap || !input) return null;
+  const range = node.domain ?? signalDomain('color', input.field, input.magnitude);
+  return { ...input, map: node.colormap as Colormap, domain: isPair(range) ? range : null };
 }

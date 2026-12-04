@@ -49,6 +49,6 @@ it('reads an output that rests at zero as a deviation: across its band, through 
   expect(read(branches, 'flow', 'sim.dissipatingEnergy')).toEqual({ scale: [-60, 60], value: '$sim.dissipatingEnergy', domain: [-0.1, 0.1] });
   expect(read(branches, 'color', 'sim.dissipatingEnergy')).toEqual({ colormap: { kind: 'diverging' }, value: '$sim.dissipatingEnergy', domain: [-0.1, 0.1] });
   expect(read(buses, 'radius', 'sim.frequencyDeviation')).toEqual({ scale: [3, 12], value: { abs: ['$sim.frequencyDeviation'] }, domain: [0, 0.2] });
-  expect(read(buses, 'color', 'sim.busFrequency')).toEqual({ colormap: { kind: 'sequential' }, value: '$sim.busFrequency' });
+  expect(read(buses, 'color', 'sim.busFrequency')).toEqual({ colormap: { kind: 'sequential' }, value: '$sim.busFrequency', domain: 'all' });
   expect(read(branches, 'flow', 'sim.loss')).toBe('$sim.loss');
 });

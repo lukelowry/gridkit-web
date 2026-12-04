@@ -1,3 +1,6 @@
+import { networkPlan } from '../mappings/plan.js';
+import type { NetworkLayers } from '../mappings/resolve.js';
+import { createPreferences } from '../preferences/state.svelte.js';
 import { testModels } from '../../../library/test/models.js';
 import { loadTestLatkit } from '../../test/latkit.js';
 import { beforeAll, expect, it } from 'vitest';
@@ -5,7 +8,7 @@ import { Data } from 'latkit';
 import fixture from '../../../../library/IEEE39/IEEE39.case.json';
 import { CaseDocument, parseCase } from '@gridkit/library';
 import { affine, fieldOf, referenceField } from '../domain/measure.js';
-import { atRest, changed, mappedOutputs, outputDataset, referenceDataset, sampledExpression, sampledName, simulationFields, networkOption } from './sampled.js';
+import { changed, outputDataset, referenceDataset, sampledExpression, sampledName, simulationFields, networkOption } from './sampled.js';
 
 beforeAll(loadTestLatkit);
 
@@ -44,19 +47,22 @@ it('offers every output a run can record before any run, and a safe fallback wit
 
 it('asks a run to record each output the mappings read, once, of the elements they read it of', () => {
   const document = new CaseDocument(parseCase(JSON.stringify(fixture)), testModels);
+  const preferences = createPreferences('{}');
+  const wanted = (layers: NetworkLayers) => networkPlan({ document, geographic: false, preferences, simulation: true, layers }).wanted;
   const flow = { scale: [-60, 60], value: '$sim.p1', domain: [-2, 2] };
   const branches = { id: 'branches', target: { collection: 'devices', class: 'Branch' }, kind: 'edges', options: { flow, width: { scale: [1, 4], value: '$sim.p1~change' } } };
   const buses = { id: 'buses', target: { collection: 'buses' }, kind: 'vertices', options: { color: { colormap: 'rdbu', value: '$sim.Vr' }, radius: '$params.kv' } };
-  expect(mappedOutputs(document, { site: { marks: [branches, buses] }, mappings: { branches: branches.options } })).toEqual([
+  expect(wanted({ site: { marks: [branches, buses] }, mappings: { branches: branches.options } })).toEqual([
     { collection: 'devices', class: 'Branch', output: 'p1' }, { collection: 'buses', output: 'Vr' }]);
-  // Without mappings of what a run records, a run records only what it always does.
-  expect(mappedOutputs(document, {})).toEqual([]);
-  expect(mappedOutputs(document, { mappings: { buses: { radius: '$sim.busFrequency', elevation: '$sim.frequencyDeviation' } } }))
-    .toEqual([{ collection: 'buses', output: 'Va' }]);
+  // The effective run default reads bus voltage.
+  expect(wanted({})).toEqual([{ collection: 'buses', output: 'Vm' }]);
+  expect(wanted({ mappings: { buses: { radius: '$sim.busFrequency', elevation: '$sim.frequencyDeviation' } } }))
+    .toEqual([{ collection: 'buses', output: 'Va' }, { collection: 'buses', output: 'Vm' }]);
   // A derived output records its inputs: the branch's own, and every bus's at its ports.
-  expect(mappedOutputs(document, { mappings: { branches: { flow: '$sim.dissipatingEnergy', width: '$sim.p2~rate' } } })).toEqual([
-    { collection: 'devices', class: 'Branch', output: 'p1' }, { collection: 'devices', class: 'Branch', output: 'q1' },
-    { collection: 'buses', output: 'Va' }, { collection: 'buses', output: 'Vm' }, { collection: 'devices', class: 'Branch', output: 'p2' }]);
+  expect(wanted({ mappings: { branches: { flow: '$sim.dissipatingEnergy', width: '$sim.p2~rate' } } })).toEqual([
+    { collection: 'devices', class: 'Branch', output: 'p2' }, { collection: 'devices', class: 'Branch', output: 'p1' },
+    { collection: 'devices', class: 'Branch', output: 'q1' },
+    { collection: 'buses', output: 'Va' }, { collection: 'buses', output: 'Vm' }]);
 });
 
 it('names a sampled field by its own name, and reads a deviation from the reference beside its output', () => {
@@ -101,7 +107,6 @@ it('reads a rate from a recording of its own, and treats it and an output that r
   const lit = JSON.stringify(changed(options, new Set(['dissipatingEnergy', 'p2~rate']), 'Branch', 0.1));
   expect(lit).toContain(',0.010000000000000002]}');
   expect(lit).toContain(',0.4]}');
-  expect(atRest(options.color, 'color', new Set(['dissipatingEnergy']))).toEqual({ colormap: 'rdbu', value: 0 });
 });
 
 it('maps every property independently and keeps device identity separate', () => {
@@ -123,9 +128,9 @@ it('activates each property only after its selected field is committed', () => {
   expect(networkOption(radius, ready, target, 4)).toBe(4);
   ready.add('Va');
   expect(JSON.stringify(networkOption(radius, ready, target, 4))).toContain('Va');
-  // Without a domain, a sampled colormap spans every recorded value, so colors hold still during playback.
+  // Voltage uses the same physical color range as the editor.
   expect(networkOption({ colormap: 'viridis', value: '$sim.Vm' }, ready, target, '#888888'))
-    .toMatchObject({ fallback: [{ colormap: 'viridis', domain: 'all' }, '#888888'] });
+    .toMatchObject({ fallback: [{ colormap: 'viridis', domain: [0.8, 1.2] }, '#888888'] });
 });
 
 it('centers a deviation on no change, whatever the run recorded', () => {
@@ -151,4 +156,14 @@ it('maps compound marker and label leaves while preserving literal match keys an
   const map = { kind: 'categorical', colors: ['#ff0000'], values: ['$sim.Va'] };
   const colored = networkOption({ colormap: map, value: '$sim.Vm' }, new Set(['Vm']), target, null);
   expect(colored).toMatchObject({ fallback: [{ colormap: map, value: { from: [voltages, 'Bus'] } }, null] });
+});
+
+it('shares physical height, recording-wide and explicit domains without inferring ranges from compound expressions', () => {
+  const available = new Set(['Vm', 'busFrequency']);
+  const scale = (value: unknown, domain?: [number, number]) => networkOption({ scale: [0, 1], value, ...domain && { domain } }, available, 'Bus', 0, 'elevation');
+  expect(scale('$sim.Vm')).toMatchObject({ fallback: [{ domain: [0, 1.3] }, 0] });
+  expect(scale({ field: 'sim.busFrequency', step: true })).toMatchObject({ fallback: [{ domain: 'all', value: { step: true } }, 0] });
+  expect(scale('$sim.busFrequency')).toMatchObject({ fallback: [{ domain: 'all' }, 0] });
+  expect(scale('$sim.Vm', [0.95, 1.05])).toMatchObject({ fallback: [{ domain: [0.95, 1.05] }, 0] });
+  expect(JSON.stringify(scale({ add: ['$sim.Vm', '$sim.busFrequency'] }))).not.toContain('"domain"');
 });

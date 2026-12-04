@@ -41,15 +41,22 @@ export function json<T>(value: T): T {
   if (encoded === undefined) throw new Error('Mappings must be JSON.');
   return JSON.parse(encoded) as T;
 }
-function localField(value: unknown): string | null {
+function localField(value: unknown, stepped = false): string | null {
   if (typeof value === 'string' && value.startsWith('$')) return value.slice(1);
   const node = record(value);
-  return node && Object.keys(node).length === 1 && typeof node.field === 'string' ? node.field : null;
+  return node && typeof node.field === 'string' && Object.keys(node).every(key => key === 'field' || stepped && key === 'step' && typeof node.step === 'boolean') ? node.field : null;
 }
 /** The field `value` reads how far it goes either way, `{ abs: ['$x'] }`, as a size reads a deviation. */
-function magnitudeField(value: unknown): string | null {
+function magnitudeField(value: unknown, stepped = false): string | null {
   const node = record(value);
-  return node && Object.keys(node).length === 1 && Array.isArray(node.abs) && node.abs.length === 1 ? localField(node.abs[0]) : null;
+  return node && Object.keys(node).length === 1 && Array.isArray(node.abs) && node.abs.length === 1 ? localField(node.abs[0], stepped) : null;
+}
+/** The input to a numeric scale or color map, including a direct stepped read. Formulas choose their own range. */
+export function scaleInput(value: unknown) {
+  const field = localField(value, true);
+  if (field !== null) return { field, magnitude: false };
+  const magnitude = magnitudeField(value, true);
+  return magnitude === null ? null : { field: magnitude, magnitude: true };
 }
 export function recognize(value: unknown) {
   const node = record(value);

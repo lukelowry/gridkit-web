@@ -82,7 +82,7 @@ for (const edge of [false, true]) test('monitor and network mirror hover and cli
   await expect(plot).toHaveAccessibleDescription(new RegExp('Selected: ' + identity));
   await page.mouse.move(10, 10);
   await expect(readout).toHaveText('');
-  await panel.getByRole('button', { name: 'Close results' }).click();
+  await panel.getByRole('button', { name: 'Discard results' }).click();
   await expect(network).not.toHaveAccessibleDescription(/Hovered:/);
 });
 

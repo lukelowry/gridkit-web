@@ -1,11 +1,10 @@
-import { field, when, type Expr, type ExprInput } from 'latkit';
+import { field, type Expr, type ExprInput } from 'latkit';
 import { record, stateFields, targetKey, type State, type CaseDocument, type ElementTarget, type FieldInfo } from '@gridkit/library';
-import { defaultMarks, type MarkDefinition } from '../domain/views.js';
+import { scaleInput, type MarkDefinition } from '../domain/views.js';
 import { mapFieldReads, mapOptionExpressions, optionReads } from '../domain/expressions.js';
-import { resolveMappings, type NetworkLayers } from '../mappings/resolve.js';
 import { derivedOutput, derivedOutputs } from './derived.js';
 import { recordableOutputs, type WantedOutput } from '@gridkit/library/gridkit';
-import { defaultBand, deviates, measureOf, referenceField, type Measure } from '../domain/measure.js';
+import { defaultBand, deviates, signalDomain, measureOf, referenceField, type Measure } from '../domain/measure.js';
 
 /** A sampled field the network reads, of the elements `target` names: `Vm` or `Vm~change`. */
 export interface SampledField extends ElementTarget { readonly field: string }
@@ -28,7 +27,7 @@ const fieldLookups = new WeakMap<CaseDocument, FieldLookup>();
 
 /**
  * A case's fields beside every output a run of it can record, the same before, during, and after one. A mapping can name any of
- * them at any time, and a run records what the mappings name (`mappedOutputs`); a basis belongs to the field that names it, not
+ * them at any time, and a run records what the mappings name (`wantedOutputs`); a basis belongs to the field that names it, not
  * to this list.
  */
 export function simulationFields(document: CaseDocument): FieldLookup {
@@ -78,27 +77,35 @@ export function simulationFields(document: CaseDocument): FieldLookup {
 /** Fields a mark can read from the case, selected state and a recording. */
 export function networkFields(document: CaseDocument, state: State | null): FieldLookup {
   const fields = simulationFields(document);
-  return state ? target => [...fields(target), ...stateFields(document, state, target)] : fields;
+  if (!state) return fields;
+  const combined = new Map<string, readonly FieldInfo[]>();
+  return target => {
+    const key = targetKey(target);
+    let list = combined.get(key);
+    if (!list) combined.set(key, list = [...fields(target), ...stateFields(document, state, target)]);
+    return list;
+  };
 }
 
-export function sampledFields(mark: MarkDefinition): SampledField[] {
+export function mappingReads(mark: MarkDefinition) {
+  const stateProperties = new Set<string>();
   const names = new Set<string>();
   for (const [key, value] of Object.entries(mark.options)) for (const id of optionReads(key, value).fields) {
+    if (id.startsWith('state.')) stateProperties.add(key);
     const name = sampledName(id);
     if (name) names.add(name);
   }
-  return [...names].map(field => ({ ...mark.target, field }));
+  return { stateProperties, sampled: [...names].map(field => ({ ...mark.target, field })) };
 }
 
 /**
  * The outputs the network's mappings read, of the elements each reads them of: a run records them beside what it always does, so
  * a mapping of any output its elements' models have draws once a run has it.
  */
-export function mappedOutputs(document: CaseDocument, layers: NetworkLayers, state: State | null = null): WantedOutput[] {
-  const { marks } = resolveMappings(defaultMarks(), layers, networkFields(document, state), true);
+export function wantedOutputs(fields: readonly SampledField[]): WantedOutput[] {
   const wanted = new Map<string, WantedOutput>();
   const want = (output: WantedOutput) => wanted.set(JSON.stringify([output.collection, output.class ?? null, output.output]), output);
-  for (const mark of marks) for (const { field, ...target } of sampledFields(mark)) {
+  for (const { field, ...target } of fields) {
     const output = measureOf(field).output, derived = derivedOutput(output);
     if (!derived) { want({ ...target, output }); continue; }
     for (const input of derived.inputs) want(input.port ? { collection: 'buses', output: input.output } : { ...target, output: input.output });
@@ -147,44 +154,38 @@ export function changed(options: Readonly<Record<string, unknown>>, available: R
   return first ? rest.reduce((any, next) => any.or(next), first).fallback(false) : null;
 }
 
-/** `value` of `property` as it reads a row whose every deviation is none. */
-export const atRest = (value: unknown, property: string, available: ReadonlySet<string>) => mapOptionExpressions(value, property,
-  expr => mapFieldReads(expr, (id, original) => deviation(id, original, available) ? 0 : original));
-
 /**
  * A sampled option of `table`'s rows, or `fallback` until its output is installed (`available`) and wherever its samples are
- * missing, so a missing radius never hides a good color or elevation. A sampled scale or colormap without a domain holds still
- * as time moves: a deviation across its symmetric band, so no change stays the middle of the map, anything else over every
- * recorded value.
+ * missing. A scale or color map of one field uses its physical range, deviation band or recording-wide range.
  */
-export function networkOption(value: unknown, available: ReadonlySet<string>, table: string, fallback: ExprInput, property?: string, inherited?: unknown, active?: Expr): unknown {
+export function networkOption(value: unknown, available: ReadonlySet<string>, table: string, fallback: ExprInput, property?: string, inherited?: unknown): unknown {
   return mapOptionExpressions(value, property ?? '', (expr, slot, nested, baseSlot) => {
-    let first: string | undefined, missing = false, readsState = false;
-    let mapped = mapFieldReads(expr, (id, original) => {
+    let sampled = false, missing = false, readsState = false;
+    const mapped = mapFieldReads(expr, (id, original) => {
       if (id.startsWith('state.') && record(original)?.of == null) {
         readsState = true;
         return field(id).from(['state', table]).toJSON();
       }
       const name = sampledName(id);
       if (!name || record(original)?.of != null) return original;
-      first ??= name;
+      sampled = true;
       if (!available.has(recordedOf(measureOf(name)))) missing = true;
       if (missing) return original;
       const read = sampledExpression(name, table);
       const sample = record(original)?.step === true ? read.step() : read;
-      return active && deviates(measureOf(name)) ? when(active).then(sample).otherwise(0).toJSON() : sample.toJSON();
+      return sample.toJSON();
     });
-    if (!first && !readsState) return expr;
+    if (!sampled && !readsState) return expr;
     // An inherited length in drawing units is bounded in pixels. Expressions here return pixel sizes.
     const length = record(baseSlot);
     const inheritedValue = length && 'units' in length ? length.atMost : baseSlot;
     const base = readsState && inheritedValue !== undefined ? inheritedValue : !nested ? fallback : slot === 'visible' ? false : slot === 'text' ? '' : slot === 'color' ? null : 0;
     if (missing) return base;
-    const node = record(mapped);
-    if (first && node && ('scale' in node || 'colormap' in node) && record(node.colormap)?.kind !== 'categorical' && node.domain === undefined) {
-      // A deviation spans its band either way from none, or out from none as far as it goes either way.
-      const measure = measureOf(first), band = deviates(measure) ? defaultBand(measure) : null;
-      mapped = { ...node, domain: band ? [record(node.value)?.abs ? 0 : -band, band] : 'all' };
+    const node = record(expr);
+    if (node && ('scale' in node || 'colormap' in node) && node.domain === undefined && record(node.colormap)?.kind !== 'categorical') {
+      const input = scaleInput(node.value);
+      const domain = input && signalDomain(slot, input.field, input.magnitude);
+      if (domain) return { fallback: [{ ...record(mapped), domain }, base] };
     }
     return { fallback: [mapped, base] };
   }, inherited);

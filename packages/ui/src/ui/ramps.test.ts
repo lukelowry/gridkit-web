@@ -13,8 +13,10 @@ it('leads with diverging palettes for a deviation, and offers no categories', ()
 });
 
 it('reads a mark\'s colormap as a scale, and names its values at their places', () => {
-  expect(colorScaleOf({ colormap: 'rdbu', value: '$sim.Vm~change', domain: [-0.1, 0.1] })).toEqual({ field: 'sim.Vm~change', map: 'rdbu', domain: [-0.1, 0.1] });
+  expect(colorScaleOf({ colormap: 'rdbu', value: '$sim.Vm~change', domain: [-0.1, 0.1] })).toEqual({ field: 'sim.Vm~change', magnitude: false, map: 'rdbu', domain: [-0.1, 0.1] });
   expect(colorScaleOf({ colormap: 'viridis', value: '$params.kv', domain: 'all' })).toMatchObject({ domain: null });
+  expect(colorScaleOf({ colormap: 'viridis', value: { abs: ['$sim.frequencyDeviation'] } }))
+    .toMatchObject({ magnitude: true, domain: [0, 0.2] });
   expect(colorScaleOf('#123456')).toBeNull();
   expect(scaleTicks('rdbu', [-0.1, 0.1], true).map(tick => tick.text)).toEqual(['-0.1', '0', '+0.1']);
   expect(scaleTicks('rdbu', [0.8, 1.2], false).map(tick => tick.text)).toEqual(['0.8', '1', '1.2']);

@@ -1,48 +1,48 @@
 <script lang="ts">
-  import type { CaseDocument, FieldInfo, State } from '@gridkit/library';
+  import { targetKey, type FieldInfo } from '@gridkit/library';
   import type { Measure } from '../domain/measure.js';
   import type { MarkDefinition } from '../domain/views.js';
   import type { CaseMappings } from '../app/session.svelte.js';
-  import type { PreferencesState } from '../preferences/state.svelte.js';
-  import { networkFields } from '../simulation/sampled.js';
-  import { themeColors } from '../ui/color.js';
+  import type { NetworkPlan } from './plan.js';
+  import type { RunSession } from '../simulation/run.svelte.js';
+  import { sampledName } from '../simulation/sampled.js';
   import Icon from '../ui/Icon.svelte';
   import Lazy from '../ui/Lazy.svelte';
   import Menu from '../ui/Menu.svelte';
   import type { MenuItem } from '../ui/menu.js';
   import PickerPanel from '../ui/PickerPanel.svelte';
   import Popover from '../ui/Popover.svelte';
-  import { paletteTokens, reading } from './defaults.js';
+  import { reading } from './defaults.js';
   import { destinationOf, editable, markName, optionAt, propertiesOf, readsAt, signalsFor, type Destination, type MappedProperty } from './mappings.js';
   import { categoryExamples } from './numeric.js';
 
   // The one place the network's mappings are set. Each mark drawn, the one on top first, lists the properties a signal can map to
   // and what each reads; choosing one lists the signals it can read. An advanced property is listed once mapped, until then under
   // More properties.
-  let { marks, inherited, document, state: selectedState, preferences, mappings }: {
-    marks: readonly MarkDefinition[];
-    /** The marks before this case's mappings. */
-    inherited: readonly MarkDefinition[];
-    document: CaseDocument; state: State | null; preferences: PreferencesState; mappings: CaseMappings;
-  } = $props();
+  let { plan, run, mappings }: { plan: NetworkPlan; run: RunSession | null; mappings: CaseMappings } = $props();
+  const { marks, inherited, settings } = $derived(plan);
+  const recorded = $derived(run?.outputsByTarget ?? null);
   interface Row extends MappedProperty {
     key: string; name: string; value: unknown; reads: Measure[];
     /** The outputs it reads without a mapping of its own. */
     inherits: string[];
-    signals: FieldInfo[];
+    signals: FieldInfo[]; nextRun: boolean;
   }
-  const fields = $derived(networkFields(document, selectedState));
   const groups = $derived(marks.toReversed().map(mark => {
-    const own = mappings.options[mark.id], signals = fields(mark.target);
+    const own = mappings.options[mark.id], signals = plan.fields(mark.target);
+    const outputs = recorded?.get(targetKey(mark.target));
     const base = inherited.find(each => each.id === mark.id) ?? mark;
     const rows = propertiesOf(mark).map((property): Row => {
-      const mine = !!own && Object.hasOwn(own, property.path), value = mine ? own[property.path] : optionAt(mark, property.path);
+      const mine = !!own && Object.hasOwn(own, property.path), value = mine ? own[property.path] : property.path === 'color' ? mark.mappingColor : optionAt(mark, property.path);
+      const reads = readsAt(property.path, value);
+      const nextRun = recorded !== null && reads.some(({ output }) => { const name = sampledName(output); return name !== null && !outputs?.has(name); });
       return { ...property, key: mark.id + '/' + property.path, name: property.title[0]!.toUpperCase() + property.title.slice(1), value,
-        reads: readsAt(property.path, value), inherits: readsAt(property.path, optionAt(base, property.path)).map(read => read.output),
+        reads, nextRun, inherits: readsAt(property.path, optionAt(base, property.path)).map(read => read.output),
         signals: signalsFor(property, signals) };
     });
     return { mark, name: markName(mark), rows: rows.filter(row => !row.advanced || row.reads.length), more: rows.filter(row => row.advanced && !row.reads.length) };
   }));
+  const id = $props.id();
   const customized = $derived(Object.keys(mappings.options).length > 0);
   const bases = { change: { icon: 'delta', name: 'change' }, percent: { icon: 'percent', name: 'percent change' }, rate: { icon: 'rate', name: 'rate' } } as const;
   let open = $state.raw<{ key: string; anchor: HTMLButtonElement } | null>(null);
@@ -51,7 +51,7 @@
   let editing = $state.raw<{ mark: MarkDefinition; destination: Destination; field: FieldInfo; value: unknown }>();
 
   function samples(mark: MarkDefinition, field: FieldInfo) {
-    const values = categoryExamples(document, mark.target, field.id, selectedState);
+    const values = categoryExamples(plan.document, mark.target, field.id, plan.state);
     return values.length ? values : [field.kind === 'text' ? 'Category 1' : 1];
   }
   /**
@@ -101,11 +101,14 @@
     {#snippet property(mark: MarkDefinition, row: Row)}
       {@const blocked = unavailable(row)}
       <button type="button" class={['c-action', { unmapped: !row.reads.length }]} data-picker-choice aria-haspopup="menu" aria-expanded={open?.key === row.key}
-        aria-disabled={blocked || undefined} title={blocked ? 'No signals to map' : undefined}
+        aria-describedby={row.nextRun ? id + row.key : undefined} aria-disabled={blocked || undefined} title={blocked ? 'No signals to map' : undefined}
         onclick={event => { if (!blocked) { if (open?.key === row.key) open = null; else show(row.key, event.currentTarget); } }}
         onkeydown={event => { if (event.key === 'ArrowRight' && !blocked) { event.preventDefault(); show(row.key, event.currentTarget); } }}>
         <span class="c-action__label">{row.name}</span>{@render detail(row.reads)}<span class="chevron"><Icon name="chevron" /></span>
       </button>
+      {#if row.nextRun}
+        <small id={id + row.key} class="recording-note">Available on next run.</small>
+      {/if}
       {#if open?.key === row.key}
         <Menu label={destinationOf(mark, row).label} groups={choices(mark, row, close)} parent={open.anchor}
           onclose={() => { if (open?.key === row.key) open = null; }} />
@@ -137,15 +140,16 @@
   <Lazy load={() => import('./MappingEditor.svelte')}>
     {#snippet children({ default: MappingEditor })}
       <MappingEditor destination={edit.destination} output={edit.field} value={edit.value} samples={() => samples(edit.mark, edit.field)}
-        fit={{ background: preferences.value.networkBackground || themeColors(paletteTokens).background,
-          contrast: Math.max(preferences.contrast === 'high' ? 7 : 1, preferences.value.networkContrast) }}
-        network={{ sequential: preferences.value.sequentialPalette, diverging: preferences.value.divergingPalette }}
+        fit={{ background: settings.networkBackground || String(plan.theme.background),
+          contrast: Math.max(plan.highContrast ? 7 : 1, settings.networkContrast) }}
+        changeColor={settings.changeColor} network={{ sequential: settings.sequentialPalette, diverging: settings.divergingPalette }}
         onchange={node => mappings.set(edit.mark.id, edit.destination.path, node)} onclose={() => { editing = undefined; }} />
     {/snippet}
   </Lazy>
 {/if}
 
 <style>
+  .recording-note { display: block; margin-inline: var(--spacing-sm); color: var(--color-text-2); }
   /* Grayed until it reads a signal. */
   .unmapped > .c-action__label { color: var(--color-text-3); }
   .chevron { display: inline-flex; flex: none; color: var(--color-text-3); transform: rotate(-90deg); }

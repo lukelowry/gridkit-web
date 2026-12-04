@@ -76,7 +76,7 @@ test('welcome loads shared styles and defers graphics, results workers and optio
   await page.goto('/');
   await page.waitForFunction(() => performance.getEntriesByName('gridkit:services').length > 0);
   await expect(page.getByRole('region', { name: 'Welcome', exact: true })).toBeVisible();
-  expect(requests.filter(path => /\.wasm$|\.bin$|results\.worker|PreferencesDialog-|ExportDialog-|SolverSettings-|ResultsDock-|NetworkView-/.test(path))).toEqual([]);
+  expect(requests.filter(path => /\.wasm$|\.bin$|results\.worker|\/App-|PreferencesDialog-|ExportDialog-|SolverSettings-|ResultsDock-|NetworkView-/.test(path))).toEqual([]);
   const stylesAtStartup = requests.filter(path => path.endsWith('.css'));
   expect(stylesAtStartup).toHaveLength(1);
   await page.route(url => url.pathname.endsWith('.css'), route => route.abort('failed'));

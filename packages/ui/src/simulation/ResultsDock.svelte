@@ -43,6 +43,10 @@
   const plot = $derived(run.plot);
   const time = $derived(run.playhead.time);
   const previous = $derived(run !== job);
+  const viewerReady = $derived(!run.openingError && !run.openingResults);
+  const canPlay = $derived(!previous && run.recorded && viewerReady);
+  // State can still read individual samples when the browser cannot open a plot recording.
+  const canSeek = $derived(!previous && run.recorded && (viewerReady || !!run.values));
   let detail = $state<{ label: string; value: string; at: string } | null>(null);
   let measured = $state.raw<PlotAxis | null>(null);
   // The scrubber spans the plot's time axis and the times it shows, so each moment sits under the same moment on the plot. Where the
@@ -150,7 +154,7 @@
         {@const move = docks[side]}
         <button type="button" class="c-icon-btn" aria-label={move.label} title={move.label} onclick={() => ondock?.(move.to)}><Icon name={move.icon} /></button>
       {/if}
-      <button class="c-icon-btn" aria-label="Close results" title="Close and discard results" onclick={onclose}><Icon name="close" /></button>
+      <button type="button" aria-label="Discard results" onclick={onclose}>Discard <span class="discard-object">results</span></button>
     </div>
   </div>
   <div id={contentId} class="results-content" hidden={collapsed && side === 'bottom'}>
@@ -159,14 +163,20 @@
     {/if}
     <!-- Controls stay visible while the plot uses the remaining height. -->
     <div class="results-body">
+      {#if job.openingError}
+        <div class="results-recovery">
+          <p role="status">{!job.busy && !job.failed && !job.cancelled ? 'Simulation completed. ' : ''}Could not open {previous ? 'the new run’s results' : 'the results'}. {job.openingError}</p>
+          <button type="button" onclick={() => job.retryOpening()}>Retry opening results</button>
+        </div>
+      {/if}
       {#if plot}
         <!-- One view for the run: a new quantity, measure, or set of series changes what it draws, never the canvas. -->
         {#key plotAttempt}
           <ResultsPlot bind:this={plotView} {selected} {hovered} {onselect} {onhover} ondetail={next => { detail = next; }} {plot} opening={run.plotOpening}
             playhead={run.playhead} {preferences} {monitor} onretry={retryPlot} onseek={at => run.seek(at)} onviewport={viewport => run.viewport(viewport)} onaxis={next => { measured = next; }} />
         {/key}
-      {:else}
-        <p class="results-empty" role="status">{preparing ? 'Preparing results…' : 'No simulation results.'}</p>
+      {:else if !job.openingError}
+        <p class="results-empty" role="status">{preparing || job.openingResults ? 'Preparing results…' : 'No simulation results.'}</p>
       {/if}
     </div>
     <!-- The measured plot axis owns the rail; controls never shorten or offset its domain. -->
@@ -180,7 +190,7 @@
         <div class="scrubber__marks" aria-hidden="true">
           {#each marks as event, index (index)}<span style:left={percent(event.time)} title={`${eventActions[event.type].label} at ${event.time} s`}></span>{/each}
         </div>
-        <input bind:this={scrubber} aria-label="Simulation time" aria-valuetext={`${seconds(time)} seconds`} type="range" step="any" disabled={previous || !run.recorded} oninput={event => {
+        <input bind:this={scrubber} aria-label="Simulation time" aria-valuetext={`${seconds(time)} seconds`} type="range" step="any" disabled={!canSeek} oninput={event => {
           const input = event.currentTarget;
           const at = Math.max(run.range[0], Math.min(run.range[1], input.valueAsNumber));
           input.valueAsNumber = at;
@@ -190,7 +200,7 @@
     </div>
     <div class="playback">
       <button class="c-icon-btn" aria-label={run.playing ? 'Pause' : 'Play'} title={run.playing ? 'Pause' : 'Play'}
-        disabled={previous || !run.recorded} onclick={() => run.play(!run.playing)}><Icon name={run.playing ? 'pause' : 'play'} /></button>
+        disabled={!canPlay} onclick={() => run.play(!run.playing)}><Icon name={run.playing ? 'pause' : 'play'} /></button>
       <div class="playback-meta">
         <output class="time" aria-label="Current simulation time" aria-live="off"><span class="time-label">Time</span> {seconds(time)} <span class="time-duration">/ {seconds(run.timeline[1])}</span> <span>s</span></output>
         {#if previous}
@@ -198,7 +208,7 @@
         {:else}
           <output class="trace-detail" aria-label="Hovered series" aria-live="off" title={detail ? [detail.label, detail.value, detail.at].filter(Boolean).join(' / ') : undefined}><bdi>{detail?.label ?? ''}</bdi> <span>{detail?.value ?? ''}</span> <span>{detail?.at ?? ''}</span></output>
         {/if}
-        <select class="speed" aria-label="Playback speed" bind:value={run.playhead.speed} disabled={previous || !run.recorded || run.following}>
+        <select class="speed" aria-label="Playback speed" bind:value={run.playhead.speed} disabled={!canPlay || run.following}>
           <button type="button"><selectedcontent></selectedcontent></button>
           {#each speeds as speed (speed)}<option value={speed}>{speed}×</option>{/each}
         </select>
@@ -217,6 +227,7 @@
   .right .results-toolbar { min-block-size: calc(var(--spacing-touch-h) + 2 * var(--spacing-xs)); }
   .right .results-content { border-top-color: var(--color-border); }
   .results-panel-actions { display: flex; align-items: center; flex: none; gap: var(--spacing-2xs); margin-inline-start: auto; }
+  @container results (max-width: 25rem) { .discard-object { display: none; } }
   .results-measure { flex: 1; display: flex; align-items: center; gap: var(--spacing-xs); min-width: 0; }
   .results-quantity { flex: 1; width: 0; max-width: 18rem; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
   .results-measure > .field-unit { flex: none; margin: 0; white-space: nowrap; }
@@ -234,6 +245,9 @@
   .time-label { font: var(--type-caption); margin-right: var(--spacing-xs); }
   .speed { flex: none; text-align-last: right; }
   .results-empty { margin: 0; height: 100%; display: grid; place-items: center; padding: var(--spacing-lg) var(--spacing-md); color: var(--color-text-2); }
+  .results-recovery { overflow: auto; padding: var(--spacing-sm) var(--spacing-md); background: var(--color-error-surface); color: var(--color-error); }
+  .results-recovery p { margin: 0 0 var(--spacing-xs); overflow-wrap: anywhere; }
+  .results-recovery button { border-color: currentColor; }
   .timeline { position: relative; flex: none; height: 24px; }
   .playback { display: flex; align-items: center; flex: none; gap: var(--spacing-xs); padding: 0 var(--spacing-xs); border-top: 1px solid var(--color-divider); }
   .playback-meta { display: flex; flex: 1; min-width: 0; align-items: center; gap: var(--spacing-sm); }

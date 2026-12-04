@@ -31,6 +31,36 @@ async function mapBusColor(page: Page, signal: string) {
 }
 
 
+test('reopens results after a storage error without submitting another study', async ({ page }) => {
+  const run = await completedRun(page);
+  await openCase(page, small);
+  await page.getByRole('button', { name: 'Solver', exact: true }).click();
+  const storageAvailable = await page.evaluate(async () => {
+    const getDirectory = StorageManager.prototype.getDirectory;
+    const available = await navigator.storage.getDirectory().then(() => true, () => false);
+    StorageManager.prototype.getDirectory = async function () {
+      StorageManager.prototype.getDirectory = getDirectory;
+      throw new DOMException('Storage is temporarily unavailable.', 'UnknownError');
+    };
+    return available;
+  });
+  await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
+  const dock = page.getByRole('region', { name: 'Simulation', exact: true });
+  await expect(dock.getByRole('status').filter({ hasText: 'Storage is temporarily unavailable.' })).toBeVisible();
+  await expect(dock.getByRole('slider', { name: 'Simulation time' })).toBeDisabled();
+  await dock.getByRole('button', { name: 'Retry opening results' }).click();
+  if (storageAvailable) {
+    await expect(dock.locator('canvas')).toHaveAttribute('aria-busy', 'false');
+    await expect(dock.getByRole('slider', { name: 'Simulation time' })).toBeEnabled();
+  } else {
+    const status = dock.getByRole('status').filter({ hasText: 'Simulation completed. Could not open the results.' });
+    await expect(status).toBeVisible();
+    await expect(status).not.toContainText('Storage is temporarily unavailable.');
+    await expect(dock.getByRole('button', { name: 'Retry opening results' })).toBeEnabled();
+  }
+  expect(run.submitted()).toBe(1);
+});
+
 test('solver fields and JSON take effect immediately, persist across navigation and export unchanged case data', async ({ page }) => {
   const errors: string[] = [], prompts: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -307,6 +337,26 @@ test('a mapping of a recordable output waits for a run and the recording supplie
   }).toMatch(/^-?\d/);
   await page.getByRole('button', { name: 'Network', exact: true }).click();
   await expect(page.getByLabel('Network view', { exact: true })).toHaveAttribute('data-ready', 'true');
+  await mapBusColor(page, 'sim.Vi');
+  await page.getByRole('button', { name: 'Mappings', exact: true }).click();
+  const pending = page.getByRole('dialog', { name: 'Mappings' }).getByText('Available on next run.', { exact: true });
+  await expect(pending).toBeVisible();
+  const color = page.getByRole('dialog', { name: 'Mappings' }).getByRole('group', { name: 'Bus', exact: true }).getByRole('button', { name: /^Color/ });
+  const edit = page.getByRole('menu', { name: 'Bus color' }).getByRole('menuitem', { name: 'Edit…' });
+  const editor = page.getByRole('dialog', { name: 'Edit bus color' });
+  await color.click();
+  await edit.click();
+  await expect(editor.getByText('Entire recording')).toBeVisible();
+  await expect(editor.getByText('Range (p.u.)', { exact: true })).toBeVisible();
+  await editor.getByRole('button', { name: 'Cancel' }).click();
+  await mapBusColor(page, 'sim.frequencyDeviation');
+  await page.getByRole('button', { name: 'Mappings', exact: true }).click();
+  await expect(pending).toHaveCount(0);
+  await color.click();
+  await edit.click();
+  await expect(editor.getByRole('spinbutton', { name: 'Bus color band' })).toHaveValue('0.2');
+  await expect(editor.getByText('Range (Hz)', { exact: true })).toBeVisible();
+  await editor.getByRole('button', { name: 'Cancel' }).click();
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
 

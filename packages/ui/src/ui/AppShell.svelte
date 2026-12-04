@@ -111,6 +111,10 @@
     /* Without the frame's insets, the side dock keeps its own, as the header does. */
     .app-shell > :global(.app-dock.right) { padding: var(--safe-top) var(--safe-right) 0 0; background: var(--color-surface-1); }
   }
+  @media (max-width: 440px) {
+    .app-header { grid-template-columns: minmax(0, 1fr); row-gap: 0; }
+    .app-header :global(.header-solver) { justify-self: end; }
+  }
   @media (min-width: 768px) and (max-height: 480px) {
     .rail :global(button) { min-block-size: var(--spacing-touch-h); padding-block: var(--spacing-2xs); }
     .rail :global(svg) { inline-size: 16px; block-size: 16px; }

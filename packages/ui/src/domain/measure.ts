@@ -81,3 +81,18 @@ export const flowReach = (measure: Measure): number | undefined => deviates(meas
  * while power flows from the to bus.
  */
 export const flowSign = (output: string) => /^(p|q|ir|ii)1$/.test(output) ? -1 : 1;
+
+/** Default input range for a scale or numeric color mapping of one field. */
+export function signalDomain(property: string, field: string, magnitude = false): [number, number] | 'all' | undefined {
+  const measure = outputMeasure(field);
+  if (deviates(measure)) {
+    const band = defaultBand(measure);
+    return [magnitude ? 0 : -band, band];
+  }
+  if (property === 'flow') {
+    const reach = flowReach(measure);
+    if (reach !== undefined) return [-reach, reach];
+  }
+  const known = readings[measure.output];
+  return (property === 'elevation' ? known?.height : known?.domain) ?? (field.startsWith('sim.') && !magnitude ? 'all' : undefined);
+}

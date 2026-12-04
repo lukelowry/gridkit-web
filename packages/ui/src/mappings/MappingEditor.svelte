@@ -7,17 +7,18 @@
   import SwatchRadio from '../ui/SwatchRadio.svelte';
   import CategoryColors from './CategoryColors.svelte';
   import { errorMessage } from '../ui/errors.js';
-  import { defaultBand, deviates, fieldOf, flowReach, flowSign, measureOf, outputMeasure, percentable, rateable, type Basis } from '../domain/measure.js';
+  import { signalDomain, measureUnit, deviates, fieldOf, flowReach, flowSign, measureOf, outputMeasure, percentable, rateable, type Basis } from '../domain/measure.js';
   import { sampledName } from '../simulation/sampled.js';
   import { encodingOf, nodeOf, type Domain, type Encoding } from './encoding.js';
   import { numericConstraint } from './numeric.js';
   import { categoryMap as colorCategories, type Destination } from './mappings.js';
   import { colormapOf, paletteLabel, palettes, themeKind, type PaletteSetting, type ThemeColormap } from '../ui/ramps.js';
-  import { isVoltage, reading, voltagePalette } from './defaults.js';
+  import type { Preferences } from '../preferences/definitions.js';
+  import { isVoltage, magnitudeColor, reading, voltagePalette } from './defaults.js';
 
-  let { destination, output, value, samples, fit, network, onchange, onclose }: {
+  let { destination, output, value, samples, fit, network, changeColor, onchange, onclose }: {
     destination: Destination; output: FieldInfo; value: unknown; samples: () => (string | number)[];
-    fit: ColormapCssOptions;
+    fit: ColormapCssOptions; changeColor: Preferences['changeColor'];
     /** The network's palettes, by the kind of map each draws. */
     network: Record<ThemeColormap['kind'], PaletteSetting>;
     onchange: (node: unknown) => void; onclose: () => void;
@@ -77,7 +78,12 @@
   }
   const scaled = $derived(own.kind === 'scale' ? own : null);
   const ranged = $derived(own.kind === 'colormap' || own.kind === 'scale' ? own : null);
-  const domainPair = $derived(Array.isArray(ranged?.domain) ? ranged.domain as [number, number] : null);
+  const domain = $derived(ranged?.domain ?? (mapped && signalDomain(destination.path, mapped.field, !!scaled?.magnitude)));
+  const colorMagnitude = $derived(own.kind === 'colormap' && magnitudeColor(changeColor, own.colormap, own.field, domain));
+  const domainPair = $derived<[number, number] | null>(Array.isArray(domain)
+    ? colorMagnitude ? [0, Math.max(Math.abs(domain[0]), Math.abs(domain[1]))] : domain : null);
+  const inputUnit = $derived(measureUnit(output.unit, measure?.basis ?? 'value'));
+  const band = $derived(deviating && domainPair && domainPair[1] > 0 && domainPair[0] === (scaled?.magnitude || colorMagnitude ? 0 : -domainPair[1]));
   const domained = (domain: Domain | undefined): Encoding => {
     const { domain: _, ...rest } = ranged!;
     return { ...rest, ...domain === undefined ? {} : { domain } } as Encoding;
@@ -149,7 +155,7 @@
           }, 'the speed')} />
       </span>
     </div>
-    <div class="line"><span class="property-label">Range</span>
+    <div class="line"><span class="property-label">Range{inputUnit ? ` (${inputUnit})` : ''}</span>
       <span class="c-field"><span class="c-field__suffix">±</span>
         <input aria-label={`${label} range`} aria-invalid={!!draft?.error || undefined} aria-describedby={draft?.error ? `${id}-error` : undefined} type="number" min="0" step="any" value={texts.reach ?? (domainPair ? String(domainPair[1]) : '')}
           oninput={event => typed('reach', event.currentTarget.value, reach => {
@@ -170,10 +176,10 @@
     </div>
   {/if}
   {#if ranged && !categoryMap && control !== 'speed'}
-    <div class="line"><span class="property-label">Range</span>
-      {#if deviating}
-        <span class="c-field"><span class="c-field__suffix">±</span>
-          <input aria-label={`${label} band`} aria-invalid={!!draft?.error || undefined} aria-describedby={draft?.error ? `${id}-error` : undefined} type="number" min="0" step="any" placeholder={String(defaultBand({ output: recorded!, basis: measure!.basis }))} value={texts.band ?? (domainPair ? String(Math.abs(domainPair[1])) : '')}
+    <div class="line"><span class="property-label">Range{inputUnit ? ` (${inputUnit})` : ''}</span>
+      {#if band}
+        <span class="c-field"><span class="c-field__suffix">{scaled?.magnitude || colorMagnitude ? '0 –' : '±'}</span>
+          <input aria-label={`${label} band`} aria-invalid={!!draft?.error || undefined} aria-describedby={draft?.error ? `${id}-error` : undefined} type="number" min="0" step="any" value={texts.band ?? (domainPair ? String(Math.abs(domainPair[1])) : '')}
             oninput={event => { const input = event.currentTarget.value; if (!input.trim()) apply(domained(undefined)); else typed('band', input, band => domained(band > 0 ? across(band) : [band, band]), 'the band'); }} />
         </span>
       {:else}
@@ -186,6 +192,9 @@
       {/if}
     </div>
   {/if}
+    {#if ranged && !categoryMap && !domainPair}
+      <small>{domain === 'all' ? 'Entire recording' : 'Values shown'}</small>
+    {/if}
     {#if draft.error}<p id={id + '-error'} role="alert">{draft.error}</p>{/if}
   </div>
   {#snippet footer()}

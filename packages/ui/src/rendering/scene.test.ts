@@ -9,13 +9,15 @@ import type { RendererSettings } from '../preferences/renderer.js';
 import type { MarkOptions } from '../mappings/resolve.js';
 import { contrast, rgbOf } from '../ui/color.js';
 import { isGeographic } from './data.js';
-import { failuresOf, networkPlan as resolvePlan, networkScene as resolveScene, tablesOf, type NetworkScene } from './scene.js';
+import { failuresOf, networkScene as resolveScene, tablesOf, type NetworkScene } from './scene.js';
 import { defaultMarks } from '../domain/views.js';
 import { outputDataset, type RecordedOutput } from '../simulation/sampled.js';
 
-type TestScene = Omit<Parameters<typeof resolveScene>[0], 'layers'> & { mappings?: MarkOptions };
+import { networkPlan as resolvePlan } from '../mappings/plan.js';
+
+type TestScene = Omit<Parameters<typeof resolvePlan>[0], 'layers'> & NonNullable<Parameters<typeof resolveScene>[1]> & { mappings?: MarkOptions };
 const optionsOf = ({ mappings = {}, ...options }: TestScene) => ({ ...options, layers: { ...options.preferences.appearance, mappings } });
-const networkScene = (options: TestScene) => resolveScene(optionsOf(options));
+const networkScene = (options: TestScene) => resolveScene(resolvePlan(optionsOf(options)), options);
 const networkPlan = (options: TestScene) => resolvePlan(optionsOf(options));
 
 const fixture = () => parseCase(JSON.stringify(input));
@@ -53,34 +55,26 @@ it('draws branches out of service muted between open breakers in their own mark,
   expect(JSON.stringify(mark(scene(document, preferences), 'branches'))).not.toContain('BranchState');
 });
 
-it('draws a run\'s rows within the least change at rest, under every row that changed, without glow, comets, or label', () => {
-  const document = new CaseDocument(fixture(), testModels), drawing = drawingOf(document, 'geographic');
+it('applies the threshold only to automatic glow while mapped geometry, labels and flow follow their samples', () => {
+  const document = new CaseDocument(fixture(), testModels);
   const options = { color: { colormap: 'rdbu', value: '$sim.p1~change', domain: [-2, 2] }, label: { text: '$name' }, glow: { radius: 3 },
     width: { scale: [1, 6], value: { abs: ['$sim.p1~change'] }, domain: [0, 1] }, flow: { scale: [-60, 60], value: '$sim.p1~change', domain: [-1, 1] } };
   const preferences = (stored: object = {}) => mapped({ marks: defaultMarks().map(mark => mark.kind === 'edges'
     ? { ...mark, options } : { ...mark, options: { color: { colormap: 'rdbu', value: '$sim.Vm~change', domain: [-0.1, 0.1] } } }) }, stored);
-  const run = (recorded: readonly RecordedOutput[], stored?: object) =>
-    networkScene({ document, preferences: preferences(stored), geographic: true, simulation: true, recorded });
-  const network = run([{ table: 'Branch', output: 'p1' }, { table: 'Bus', output: 'Vm' }]), names = network.scene.marks!.map(mark => mark.name);
-  const [rest, lit] = [mark(network, 'branches:rest')!, mark(network, 'branches')!];
-  expect(names.indexOf('branches:rest')).toBeLessThan(Math.min(names.indexOf('branches'), names.indexOf('buses')));
-  expect(network.entries[names.indexOf('branches:rest')]).toBeNull();
-  // A row has changed once any change it reads goes a tenth of the band its mapping spans, or once it opens.
-  const visible = JSON.stringify(lit.visible);
-  expect(visible).toContain('{"ge":[{"abs":[');
-  for (const least of [0.2, 0.1]) expect(visible).toContain(`},${least}]}`);
-  expect(visible).toContain('BranchState');
-  expect(JSON.stringify(rest.visible)).toContain('"not"');
-  // At rest a row reads no change, and holds the width that reads, however far the view zooms in.
-  expect(JSON.stringify(rest.color)).not.toContain(outputDataset({ table: 'Branch', output: 'p1' }));
-  expect(rest).toMatchObject({ glow: null, label: null, flow: 0, legend: null,
-    width: { units: { mul: [{ scale: [1, 1] }, drawing.spacing * 3 / 40 / 1.5] }, atLeast: 0.5, atMost: 1 } });
-  expect(network.scene.marks!.filter(mark => 'vertices' in mark)).toHaveLength(1);
-  expect(JSON.stringify(mark(network, 'buses')!.color)).toContain('"otherwise":0');
-  expect(lit).toMatchObject({ glow: { radius: 3 }, label: { text: '$name' }, width: { atLeast: 0.5, atMost: 6 } });
-  // Every row draws in one mark while the run has no change to read, and with no least change.
-  expect(run([]).scene.marks!.some(mark => mark.name === 'branches:rest')).toBe(false);
-  expect(run([{ table: 'Branch', output: 'p1' }], { leastChange: 0 }).scene.marks!.some(mark => mark.name === 'branches:rest')).toBe(false);
+  const recorded = [{ table: 'Branch', output: 'p1' }, { table: 'Bus', output: 'Vm' }];
+  const network = networkScene({ document, preferences: preferences(), geographic: true, simulation: true, recorded });
+  expect(network.scene.marks!.map(mark => mark.name)).toEqual(['branches', 'buses']);
+  const branch = mark(network, 'branches')!;
+  expect(branch).toMatchObject({ label: { text: '$name' }, width: { atLeast: 0.5, atMost: 6 } });
+  for (const key of ['color', 'label', 'width', 'visible', 'flow'])
+    expect(JSON.stringify(branch[key]) ?? '').not.toContain('"ge"');
+  expect(JSON.stringify(branch.glow)).toContain('"ge"');
+  expect(JSON.stringify(mark(network, 'buses')!.color)).not.toContain('"ge"');
+  const manual = networkScene({ document, preferences: preferences(), geographic: true, simulation: true, recorded,
+    mappings: { branches: { 'glow.opacity': { scale: [0, 1], value: '$sim.p1~change', domain: [-1, 1] } } } });
+  const opacity = JSON.stringify(mark(manual, 'branches')!.glow);
+  expect(opacity).toContain(outputDataset({ table: 'Branch', output: 'p1' }));
+  expect(opacity).not.toContain('"ge"');
 });
 
 it('draws raised buses and their branch endpoints from the same vertex mark across the display threshold', () => {
@@ -204,6 +198,13 @@ it('applies case mappings and interaction preferences to the Network', () => {
     radius: { units: { mul: [{ scale: [3, 10], value: '$params.kv' }, drawing.spacing / 4 / 5] }, atLeast: 1, atMost: 10 } });
   expect(network.scene.controls).toMatchObject({ pickRadius: 15 });
   expect(network.scene.theme).toHaveProperty('grid.spacing', 64);
+});
+
+it('fits descending radii to their largest output and uses mapped pixels when the theme radius is zero', () => {
+  const document = new CaseDocument(fixture()), radius = { scale: [10, 2], value: '$params.kv' };
+  const mappings = { buses: { radius } };
+  expect(mark(scene(document, createPreferences('{}'), mappings), 'buses')?.radius).toMatchObject({ atMost: 10 });
+  expect(mark(scene(document, mapped({ theme: { vertex: { radius: 0 } } }), mappings), 'buses')?.radius).toEqual(radius);
 });
 
 it('labels numeric fields as latkit writes numbers, and shows a bus class mark only for its rows', () => {

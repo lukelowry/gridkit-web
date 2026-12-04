@@ -68,7 +68,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await accessible(page, 'Event target picker');
     await page.keyboard.press('Escape');
     await accessible(page, 'Solver events');
-    await page.getByLabel('Event 1 reactance (p.u.)', { exact: true }).fill('0');
+    await page.getByLabel('X p.u., event 1 reactance', { exact: true }).fill('0');
     await accessible(page, 'Solver validation');
   });
 

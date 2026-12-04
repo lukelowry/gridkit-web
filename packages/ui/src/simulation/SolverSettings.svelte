@@ -182,7 +182,7 @@
               {@const key = eventKey(index, field)}
               <div class="event-field">
                 <label for={controlId(key)}>{field}<span class="field-unit">p.u.</span></label>
-                <input id={controlId(key)} aria-label={`Event ${index + 1} ${field === 'R' ? 'resistance' : 'reactance'} (p.u.)`} type="number" step="any"
+                <input id={controlId(key)} aria-label={`${field} p.u., event ${index + 1} ${field === 'R' ? 'resistance' : 'reactance'}`} type="number" step="any"
                   bind:value={event[field as 'R' | 'X']} aria-invalid={errors.has(key) || errors.has(prefix + 'impedance') || undefined}
                   aria-describedby={[description(key), description(prefix + 'impedance')].filter(Boolean).join(' ') || undefined} />
                 {@render errorFor(key)}

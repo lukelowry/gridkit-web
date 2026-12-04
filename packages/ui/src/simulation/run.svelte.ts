@@ -4,7 +4,7 @@ import { Data, load, type Source } from 'latkit';
 import { percentable, rateable, type Basis } from '../domain/measure.js';
 import { errorMessage } from '../ui/errors.js';
 import { renderSignal } from '../ui/latkit.js';
-import { derivedChannels, quantitiesOf, type Quantity } from './channels.js';
+import { derivedChannels, outputsByTarget, quantitiesOf, type Quantity } from './channels.js';
 import { BranchState, branchStateDataset } from './branches.js';
 import { compile, solverFile, studyDownload, switchable, type Channel, type SimulationEvent, type StateFile, type Study, type WantedOutput } from '@gridkit/library/gridkit';
 import type { RecordedOutput, SampledField } from './sampled.js';
@@ -40,10 +40,14 @@ export class RunSession {
   cancelled = $state(false);
   #solverError = $state('');
   #viewerError = $state('');
-  get error() { return this.#solverError || this.#viewerError; }
+  openingError = $state('');
+  openingResults = $state(false);
+  #openViewer: (() => void) | undefined;
+  get error() { return this.#solverError || this.openingError || this.#viewerError; }
   busy = $state(true);
   quantities = $state.raw<Quantity[]>([]);
-  channels = $state.raw<readonly Channel[]>([]);
+  channels = $state.raw<readonly Channel[] | null>(null);
+  readonly outputsByTarget = $derived(this.channels && outputsByTarget(this.channels));
   /** What the run offers to download, once it has ended. */
   artifacts = $state.raw<readonly Artifact[]>([]);
   range = $state.raw<TimeRange>([0, 0]);
@@ -120,6 +124,7 @@ export class RunSession {
         state && state.name().then(name => ({ name, open: state.open }))]);
       signal.throwIfAborted();
       const run = this.#execution = client.start(solverFile(study, { case: file.name, state: named?.name }), named ? [file, named] : [file]);
+      const recorded = this.channels = derivedChannels(document, channels);
       submitted?.();
       void run.artifacts.then(artifacts => { if (!signal.aborted) this.artifacts = artifacts; }, () => {});
       const report = (cause: unknown) => {
@@ -131,27 +136,42 @@ export class RunSession {
       const results = this.#results = new RunResults(run.results(), policy.packetBytes, { baseHz: document.info.params.freq_base, events: events.map(event => event.time) });
       const updated = () => this.#advance(), time = () => this.playhead.time;
       this.#values = new ValuesAt(results, time, updated, report);
-      this.#viewer.start(async life => {
+      const recordingFailed = (cause: unknown) => {
+        if (this.#frozen) return;
+        this.openingResults = false;
+        this.openingError = errorMessage(cause);
+        this.#advance();
+      };
+      const openViewer = async (life: AbortSignal) => {
+        this.openingResults = true;
         await load({ signal: renderSignal(life) });
+        life.throwIfAborted();
         const folder = await openRecordingFolder();
-        if (life.aborted) { void folder.close(); life.throwIfAborted(); }
+        if (life.aborted || this.#frozen) { await folder.close(); return; }
         this.#folder = folder;
         this.playhead.initialize();
-        const recording = { results, folder, pendingBytes: policy.pendingBytes, updated, time, failed: report };
+        const recording = { results, folder, pendingBytes: policy.pendingBytes, updated, time,
+          failed: (cause: unknown) => { if (!life.aborted) recordingFailed(cause); } };
         this.#network = new NetworkFeed(document, recording);
         this.#plotFeed = new PlotFeed({ ...recording, timeline: this.timeline });
         this.#plotFeed.configure(this.#monitor);
         if (this.#fields) this.#network.want(this.#fields);
-        this.#switching = new Data(branchStateDataset);
-        const out = new Set([...branches].filter(([id]) => values?.devices[id]?.in_service === false).map(([, ref]) => ref));
-        this.#makeBranches = data => new BranchState(data, branches, events, out);
-        this.#branches = this.#makeBranches(this.#switching);
-        this.#branches.seek(this.playhead.time);
+        if (!this.#switching) {
+          this.#switching = new Data(branchStateDataset);
+          const out = new Set([...branches].filter(([id]) => values?.devices[id]?.in_service === false).map(([, ref]) => ref));
+          this.#makeBranches = data => new BranchState(data, branches, events, out);
+          this.#branches = this.#makeBranches(this.#switching);
+        }
+        this.#branches?.seek(this.playhead.time);
         if (this.recorded) {
-          this.#network.start(this.channels, this.reference);
+          this.#network.start(recorded, this.reference);
           this.#showPlot();
         }
-      }, report);
+        this.openingResults = false;
+        this.#advance();
+      };
+      this.#openViewer = () => this.#viewer.start(openViewer, recordingFailed);
+      this.#openViewer();
       for await (const update of run.updates(signal)) {
         signal.throwIfAborted();
         this.failed = update.state === 'failed';
@@ -161,13 +181,12 @@ export class RunSession {
         if (update.progress) this.#progress = update.progress.range;
         if (this.recorded || !update.progress?.rows) { this.#advance(); continue; }
         this.recorded = true;
-        this.channels = derivedChannels(document, channels);
-        this.quantities = quantitiesOf(this.channels);
+        this.quantities = quantitiesOf(recorded);
         const voltage = this.quantities.find(quantity => quantity.output === 'Vm' && quantity.channels[0]?.element.collection === 'buses');
         this.quantity = this.quantities.find(quantity => quantity.key === selection?.quantity) ?? voltage ?? this.quantities[0];
         this.#measurable();
-        this.#network?.start(this.channels, this.reference);
-        this.#values?.show(this.#valuesOf, this.channels, this.#derivedOutputs);
+        this.#network?.start(recorded, this.reference);
+        this.#values?.show(this.#valuesOf, recorded, this.#derivedOutputs);
         this.#showPlot();
         this.#advance();
       }
@@ -177,6 +196,15 @@ export class RunSession {
       // Stop a run this page lost, so it does not hold the solver.
       void this.#cancelExecution().catch(() => {});
     });
+  }
+
+  /** Reopen the recordings of this execution, including after the solver finishes. */
+  retryOpening() {
+    if (this.#frozen || !this.openingError) return;
+    this.#viewer.stop();
+    this.#closeRecordings();
+    this.openingError = '';
+    this.#openViewer?.();
   }
 
   /** Only the surfaces on screen constrain live time. A feed with no selected series has no time limit. */
@@ -190,7 +218,7 @@ export class RunSession {
     if (this.#frozen || !this.recorded || !this.#progress) return;
     const network = this.#drawNetwork, plot = this.#drawPlot;
     const ready = (!network || (this.#fields !== null && this.#network?.ready)) && (!plot || this.#plotFeed?.ready);
-    if (!ready && !this.#viewerError) return;
+    if (!ready && !this.#viewerError && !this.openingError) return;
     const [start, reported] = this.#progress;
     const end = Math.min(reported, network ? this.#network?.through ?? Infinity : Infinity, plot ? this.#plotFeed?.through ?? Infinity : Infinity);
     const moved = this.range[0] !== start || this.range[1] !== end;
@@ -199,7 +227,7 @@ export class RunSession {
       this.#clockBusy = this.busy;
       this.playhead.extent(this.range, this.busy, this.live);
     }
-    if (ready && this.present && (!this.#valuesOf || this.#values?.ready)) {
+    if (ready && !this.openingResults && !this.openingError && this.present && (!this.#valuesOf || this.#values?.ready)) {
       const present = this.present;
       this.present = undefined;
       present(this);
@@ -236,6 +264,7 @@ export class RunSession {
 
   /** Installs the sampled fields the network's scene reads. */
   sample(fields: readonly SampledField[]) {
+    if (this.#fields === fields) return;
     this.#fields = fields;
     this.#network?.want(fields);
     this.#advance();
@@ -247,7 +276,7 @@ export class RunSession {
         this.#derivedOutputs.every((output, i) => output === derivedOutputs[i])) return;
     this.#valuesOf = target;
     this.#derivedOutputs = derivedOutputs;
-    this.#values?.show(target, this.channels, derivedOutputs);
+    if (this.recorded && this.channels) this.#values?.show(target, this.channels, derivedOutputs);
     this.#advance();
   }
 
@@ -348,6 +377,15 @@ export class RunSession {
     try { await this.stop(); } catch (cause) { this.cancelled = false; this.#solverError = errorMessage(cause); }
   }
 
+  #closeRecordings() {
+    this.#network?.close();
+    this.#network = undefined;
+    this.#plotFeed?.clear();
+    this.#plotFeed = undefined;
+    void this.#folder?.close();
+    this.#folder = undefined;
+  }
+
   /** Stops everything the session runs and releases what it holds, cancelling a run still going. */
   close() {
     this.#frozen = true;
@@ -356,12 +394,10 @@ export class RunSession {
     this.playhead.close();
     if (this.busy) void this.#cancelExecution().catch(() => {});
     this.busy = false;
-    this.#network?.close();
-    this.#plotFeed?.clear();
+    this.#closeRecordings();
     this.#switching?.destroy();
     this.#values?.close();
     this.#results?.close();
-    void this.#folder?.close();
   }
 
   /** Asks the solver to stop, and waits for its answer. */

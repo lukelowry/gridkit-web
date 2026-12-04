@@ -101,7 +101,7 @@ export const preferenceFields = {
   flowWidth: length('Flow', 'Comet width', 4, 1, 16),
   // While results play, a row whose every mapped change stays within this share of its band draws at rest, under those that
   // changed, without glow or comets: a tenth, as the plot's least range is of the same band.
-  leastChange: num('network', 'Flow', 'Least change', 10, 0, 100, 1, '%'),
+  leastChange: num('network', 'Glow', 'Glow threshold', 10, 0, 100, 1, '%'),
   networkFont: font('network'),
   networkFontSize: num('network', 'Labels', 'Text size', 12, 6, 32, 1, 'px'),
   networkLabelHalo: length('Labels', 'Label halo', 2, 0, 8),

@@ -13,15 +13,17 @@ import { preload } from '../ui/latkit.js';
 import { isGeographic } from '../rendering/data.js';
 import type { ExportRequest } from '../rendering/export.js';
 import type { Simulation } from '../simulation/simulation.svelte.js';
-import type { NetworkLayers } from '../mappings/resolve.js';
-import { mappedOutputs } from '../simulation/sampled.js';
+import { networkPlan } from '../mappings/plan.js';
+import { paletteTokens } from '../mappings/defaults.js';
+import { themeColors } from '../ui/color.js';
+import type { PreferencesState } from '../preferences/state.svelte.js';
 import { openSolverFile, stateFile, withEvent, type EventType, type Study } from '@gridkit/library/gridkit';
 import type { MenuItem } from '../ui/menu.js';
 import { notify } from '../ui/toasts.svelte.js';
 import { tableNames, type TableName } from '../preferences/definitions.js';
 import { modelColumns, simulationColumns, stateColumns } from '../table/columns.js';
 import type { Columns } from '../table/rows.js';
-import { Dialogs, type Shown } from './dialogs.svelte.js';
+import type { Dialogs, Shown } from './dialogs.svelte.js';
 import { CaseSession } from './session.svelte.js';
 
 export const elementViews = ['network', ...tableNames] as const;
@@ -38,8 +40,7 @@ interface Opening { readonly entry: LibraryCase; readonly state: LibraryFile | n
 
 export interface WorkspaceOptions {
   readonly simulation: Simulation;
-  /** The mappings every view of this browser starts from, under each case's own. */
-  appearance(): Omit<NetworkLayers, 'mappings'>;
+  readonly preferences: PreferencesState;
   /** Moves focus into the table shown. */
   focusTable(): void;
   /** Opens the Solver view at its form, without starting text entry. */
@@ -52,7 +53,6 @@ export interface WorkspaceOptions {
 /** The open workspace: its case, the view on it, what is selected there, and what acts on them. */
 export class Workspace {
   readonly caseSession = new CaseSession({ models: () => this.simulation.solver.value?.models ?? null, confirmClose: next => this.confirmClose(next), stopRun: () => this.simulation.stop() });
-  readonly dialogs = new Dialogs();
   view = $state<ViewName>('model');
   selected = $state<ElementRef | null>(null);
   /** The class both tables show, by its key; '' shows every class. Selecting an element of another class turns them to its. */
@@ -69,9 +69,17 @@ export class Workspace {
   menu = $state.raw<{ at: { x: number; y: number }; label: string; groups: MenuItem[][] } | null>(null);
   #options: WorkspaceOptions;
 
-  constructor(options: WorkspaceOptions) { this.#options = options; }
+  constructor(options: WorkspaceOptions, readonly dialogs: Dialogs) { this.#options = options; }
 
-  readonly networkLayers = $derived.by(() => ({ ...this.#options.appearance(), mappings: this.caseSession.mappings.options }));
+  readonly #palette = $derived.by(() => {
+    void this.#options.preferences.theme;
+    void this.#options.preferences.contrast;
+    return themeColors(paletteTokens);
+  });
+  readonly #network = $derived.by(() => ({ document: this.document, state: this.caseSession.values, preferences: this.#options.preferences,
+    palette: this.#palette, geographic: this.geographic, layers: { ...this.#options.preferences.appearance, mappings: this.caseSession.mappings.options } }));
+  readonly caseNetwork = $derived(networkPlan(this.#network));
+  readonly runNetwork = $derived(networkPlan({ ...this.#network, simulation: true }));
 
   get solverInvalid() { return this.#options.solverInvalid(); }
   get simulation() { return this.#options.simulation; }
@@ -82,7 +90,7 @@ export class Workspace {
   }
   get document() { return this.caseSession.document; }
   get caseName() { return this.document.info.header.case_name.trim() || 'Untitled'; }
-  readonly interactive = $derived(!this.busy && !this.dialogs.shown.length);
+  get interactive() { return !this.busy && !this.dialogs.shown.length; }
   /** Each element as the views find it. */
   readonly entries = $derived(entriesOf(this.document));
   /** The class both tables show, or null for every class. */
@@ -124,7 +132,7 @@ export class Workspace {
     if (next) this.caseSession.updateStudy(next);
     const document = this.document;
     this.simulation.start(document, this.caseSession.file, this.caseSession.state, this.caseSession.study,
-      mappedOutputs(document, this.networkLayers, this.caseSession.values));
+      this.runNetwork.wanted);
     return true;
   };
 

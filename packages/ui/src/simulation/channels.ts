@@ -1,4 +1,4 @@
-import { portsOf, type CaseDocument } from '@gridkit/library';
+import { portsOf, targetKey, type CaseDocument } from '@gridkit/library';
 import type { Channel } from '@gridkit/library/gridkit';
 
 import { derivedColumn, derivedOutputs } from './derived.js';
@@ -57,4 +57,19 @@ export function quantitiesOf(channels: readonly Channel[]): Quantity[] {
     quantity.channels.push(channel);
   }
   return [...quantities].map(([key, quantity]) => ({ key, ...quantity }));
+}
+
+/** Recorded output names by collection and model class, including derived channels. */
+export function outputsByTarget(channels: readonly Channel[]): ReadonlyMap<string, ReadonlySet<string>> {
+  const byTarget = new Map<string, Set<string>>();
+  const add = (key: string, output: string) => {
+    let fields = byTarget.get(key);
+    if (!fields) byTarget.set(key, fields = new Set());
+    fields.add(output);
+  };
+  for (const { element, class: kind, output } of channels) {
+    add(targetKey({ collection: element.collection }), output);
+    if (kind) add(targetKey({ collection: element.collection, class: kind }), output);
+  }
+  return byTarget;
 }

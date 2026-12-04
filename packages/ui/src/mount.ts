@@ -1,12 +1,10 @@
 import { createPreferences } from './preferences/state.svelte.js';
-import { rendererStartup } from './ui/latkit.js';
-import { resultPolicy, type RendererSettings } from './preferences/renderer.js';
+import type { RendererSettings } from './preferences/renderer.js';
 import { mount, unmount } from 'svelte';
 import type { Library } from '@gridkit/library';
 import type { Solver } from '@gridkit/solver';
-import App from './app/App.svelte';
+import Launcher from './app/Launcher.svelte';
 import { Connection } from './services/connection.svelte.js';
-import { Simulation } from './simulation/simulation.svelte.js';
 import './styles.css';
 
 /** Connects to a service, or answers null where there is none. A failure is asked again, later and less often. */
@@ -32,9 +30,8 @@ export function mountUi(target: Element, { solver, library, renderer }: UiOption
     configured = true;
     preferences.configure(site);
   }).catch(cause => { if (!disposed) preferences.reportSiteIssue(cause instanceof Error ? cause.message : String(cause)); });
-  rendererStartup(configure());
   const connections = { solver: new Connection(solver, value => value.close()), library: new Connection(library) };
-  const app = mount(App, { target, props: { preferences, simulation: new Simulation(connections.solver, () => resultPolicy(preferences.site)), library: connections.library } });
+  const app = mount(Launcher, { target, props: { preferences, client: connections.solver, library: connections.library, settings: configure() } });
   // Each service's first verdict is marked, for what waits on the UI to settle: its browser tests. The results worker starts on the first run.
   void Promise.all(Object.values(connections).map(service => service.connect())).then(() => {
     if (disposed) return;

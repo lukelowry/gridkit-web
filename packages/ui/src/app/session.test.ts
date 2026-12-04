@@ -1,7 +1,8 @@
 import { expect, it, vi } from 'vitest';
 import { testModels } from '../../../library/test/models.js';
 import ieee39 from '../../../../library/IEEE39/IEEE39.case.json';
-import { mappedOutputs } from '../simulation/sampled.js';
+import { networkPlan } from '../mappings/plan.js';
+import { createPreferences } from '../preferences/state.svelte.js';
 import { CaseSession } from './session.svelte.js';
 import { folderOf, serializeCase } from '@gridkit/library';
 import { picked } from '@gridkit/library/file';
@@ -197,7 +198,9 @@ it('records branch power only for the IEEE39 case that requested it', async () =
   const session = new CaseSession({ models: () => testModels, confirmClose: () => true, stopRun: async () => {} });
   const file = new File([JSON.stringify(ieee39)], 'IEEE39.case.json');
   await session.open(file);
-  const compiled = () => compile(session.document, mappedOutputs(session.document, { mappings: session.mappings.options }));
+  const preferences = createPreferences('{}');
+  const compiled = () => compile(session.document, networkPlan({ document: session.document, layers: { mappings: session.mappings.options },
+    preferences, geographic: false, simulation: true }).wanted);
   const baseline = compiled();
   expect(baseline.channels).toHaveLength(88);
   session.mappings.set('branches', 'color', { colormap: 'viridis', value: '$sim.p1' });

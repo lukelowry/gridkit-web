@@ -17,7 +17,7 @@ import { picked } from '@gridkit/library/file';
 import * as gridkit from '@gridkit/library/gridkit';
 import { defaultMonitorOptions, plotDataset } from './plot.js';
 import { defaultResultPolicy } from './result-policy.js';
-import { record } from './recording.js';
+import { openRecordingFolder, record } from './recording.js';
 import { outputDataset, referenceDataset } from './sampled.js';
 import { RunSession } from './run.svelte.js';
 
@@ -376,6 +376,10 @@ for (const fixture of [ieee39, wecc240]) {
     advance(100, 2, 3);
     await vi.waitFor(() => expect(run.range[1]).toBe(2));
     const installed = run.outputs;
+    // A style edit publishes a fresh plan with the same sampled fields.
+    run.sample([{ collection: 'buses', field: 'Vm~change' }]);
+    expect(run.outputs).toBe(installed);
+    expect(recordings()).toBe(1);
     run.measure('change', 2);
     await vi.waitFor(() => expect(referenceOf(run).get('Bus', id, from)).toBe(3));
     expect(run.outputs).toBe(installed);
@@ -492,6 +496,22 @@ it('reads what the State table shows at the time shown, in full precision, only 
   expect(reads()).toBe(asked);
 });
 
+it('reopens a completed run after storage fails while replacing the displayed results', async () => {
+  const { simulation, advance, start } = await setup(ieee39);
+  const previous = simulation.run!;
+  advance(200, 2, 1, 'completed');
+  await vi.waitFor(() => expect(previous.busy).toBe(false));
+  vi.mocked(openRecordingFolder).mockRejectedValueOnce(new DOMException('Storage temporarily unavailable', 'UnknownError'));
+  const next = start([0, 1], 'completed');
+  await vi.waitFor(() => expect(next.openingError).toBe('Storage temporarily unavailable'));
+  expect(simulation.shown).toBe(previous);
+  next.retryOpening();
+  next.retryOpening();
+  await vi.waitFor(() => expect(simulation.shown).toBe(next));
+  expect(next.openingError).toBe('');
+  expect(next.plot).toBeDefined();
+});
+
 it('keeps solver progress, terminal status and its results when the renderer cannot initialize', async () => {
   vi.stubGlobal('Worker', WorkerStub);
   vi.mocked(load).mockRejectedValueOnce(new Error('Renderer unavailable'));
@@ -604,6 +624,6 @@ it('records the same bus frequency for the network and traces and reads it at th
   } finally { network.destroy(); plot.destroy(); }
 });
 
-function simulationRow(run: { channels: readonly { output: string; element: { id: string } }[] }) {
-  return run.channels.find(channel => channel.output === 'Vm')!.element.id;
+function simulationRow(run: RunSession) {
+  return run.channels!.find(channel => channel.output === 'Vm')!.element.id;
 }

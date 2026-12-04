@@ -7,7 +7,7 @@ import { defaultMarks, mergeTheme, recognize, representation, type MarkDefinitio
 import { resolveMappings, type NetworkLayers } from './resolve.js';
 import { categoryMap, propertiesOf, type MappedProperty } from './mappings.js';
 import { untrack } from 'svelte';
-import { defaultBand, deviates, flowReach, flowSign, outputMeasure, readings } from '../domain/measure.js';
+import { signalDomain, deviates, flowReach, flowSign, outputMeasure, readings } from '../domain/measure.js';
 import { colormapOf, themeKind } from '../ui/ramps.js';
 
 /**
@@ -32,6 +32,10 @@ const voltages = [voltagePalette(false), voltagePalette(true)].map(map => JSON.s
 /** Whether `map` is the voltage levels' palette, for either ground. A mapping keeps it in its light colors; each ground draws its own. */
 export const isVoltage = (map: unknown) => voltages.includes(JSON.stringify(map));
 
+/** Whether a theme color mapping displays the magnitude of a deviation. */
+export const magnitudeColor = (mode: Preferences['changeColor'], map: unknown, field: string, domain: unknown) =>
+  mode === 'magnitude' && domain !== 'all' && themeKind(map) === 'diverging' && deviates(outputMeasure(field));
+
 /**
  * How `property` reads `signal`: what choosing it in Mappings sets, and what a network reads by default. A GridKit output reads
  * over its own domain and a deviation across its band, whether a state holds it or a run records it; a voltage level through
@@ -43,8 +47,9 @@ export const isVoltage = (map: unknown) => voltages.includes(JSON.stringify(map)
 export function reading({ path, control, range }: Pick<MappedProperty, 'path' | 'control' | 'range'>,
   signal: Pick<FieldInfo, 'id' | 'kind' | 'categories'>): unknown {
   const value = '$' + signal.id, measure = outputMeasure(signal.id), known = readings[measure.output];
-  const band = deviates(measure) ? defaultBand(measure) : undefined;
-  const domain = band ? [-band, band] : path === 'elevation' ? known?.height : known?.domain;
+  const deviation = deviates(measure);
+  const magnitude = deviation && control === 'number' && path !== 'elevation';
+  const domain = signalDomain(path, signal.id, magnitude);
   switch (control) {
     case 'label': case 'direct': return value;
     case 'speed': {
@@ -53,12 +58,12 @@ export function reading({ path, control, range }: Pick<MappedProperty, 'path' | 
         : { scale: flowSign(measure.output) < 0 ? [high, low] : [low, high], value, domain: [-reach, reach] };
     }
     case 'number':
-      if (band && path !== 'elevation') return { scale: range, value: { abs: [value] }, domain: [0, band] };
+      if (magnitude) return { scale: range, value: { abs: [value] }, domain };
       return { scale: range, value, ...domain && { domain } };
     case 'color': {
       if (signal.kind === 'text') return { colormap: categoryMap(signal.categories ?? []), value };
       if (signal.id === 'params.kv') return { colormap: voltagePalette(false), value, domain: [...voltageDomain] };
-      const map = band ? 'diverging' : known?.map ?? 'sequential';
+      const map = deviation ? 'diverging' : known?.map ?? 'sequential';
       return { colormap: map === 'sequential' || map === 'diverging' ? { kind: map } : map, value, ...domain && { domain } };
     }
   }
@@ -222,21 +227,23 @@ export function resolveNetwork({ source, preferences: v, theme = networkTheme(v)
    * went alone where changes color by magnitude, from none up the sequential palette.
    */
   function colored(color: Record<string, unknown>): Record<string, unknown> {
-    const read = recognize(color), domain = color.domain;
-    if (v.changeColor === 'magnitude' && themeKind(color.colormap) === 'diverging' && read.kind === 'colormap' && deviates(outputMeasure(read.field)))
+    const read = recognize(color);
+    const domain = color.domain ?? (read.kind === 'colormap' ? signalDomain('color', read.field) : undefined);
+    if (read.kind === 'colormap' && magnitudeColor(v.changeColor, color.colormap, read.field, domain))
       return { colormap: drawn({ kind: 'sequential' }), value: { abs: [color.value] },
         ...Array.isArray(domain) && { domain: [0, Math.max(...domain.map(end => Math.abs(Number(end))))] } };
     return { ...color, colormap: drawn(color.colormap) };
   }
   /** The defaults under every layer's options, with their colors as drawn. */
-  function fill(mark: MarkDefinition): MarkDefinition {
+  function fill(mark: MarkDefinition) {
     const base = byId.get(mark.id);
     const options = !base || base.kind !== mark.kind || base.target.collection !== mark.target.collection
       || (base.target.class !== undefined && base.target.class !== mark.target.class) ? mark.options
       : mark.kind === 'vertices' ? { position, marker: 'ellipse', ...radius ? { radius } : {}, ...voltage(mark), label: null, ...mark.options }
       : { label: null, dash: false, ...width ? { width } : {}, ...level(mark), ...mark.options };
     const color = record(options.color);
-    return { ...mark, options: color && 'colormap' in color ? { ...options, color: colored(color) } : options } as MarkDefinition;
+    const drawn = { ...mark, options: color && 'colormap' in color ? { ...options, color: colored(color) } : options } as MarkDefinition;
+    return { ...drawn, mappingColor: options.color };
   }
   return { ...resolved, marks: resolved.marks.map(fill), inherited: resolved.inherited.map(fill), space, theme, drawing };
 }
