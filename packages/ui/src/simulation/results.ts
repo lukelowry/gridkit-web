@@ -1,10 +1,10 @@
 import type { Plan, ResultBatch } from './results.worker.js';
 
-import type { FrequencyContext } from './frequency.js';
+import type { DerivedContext } from './derived.js';
 
 /** What the page asks of a run's results worker, each answered once by its id: its run's port, each feed of it by number, and values at a time. */
 export type ResultsCommand =
-  | { kind: 'open'; port: MessagePort; packetBytes: number; frequency: FrequencyContext }
+  | { kind: 'open'; port: MessagePort; packetBytes: number; derived: DerivedContext }
   | { kind: 'follow'; feed: number; plan: Plan }
   | { kind: 'next'; feed: number }
   | { kind: 'stop'; feed: number }
@@ -45,7 +45,7 @@ export class RunResults {
   #opened: Promise<unknown>;
 
   /** Reads the run whose port `port` gives, once it does. */
-  constructor(port: Promise<MessagePort>, packetBytes: number, frequency: FrequencyContext) {
+  constructor(port: Promise<MessagePort>, packetBytes: number, derived: DerivedContext) {
     this.#worker = new Worker(new URL('./results.worker.ts', import.meta.url), { type: 'module' });
     this.#worker.onmessage = ({ data }: MessageEvent<ResultsReply>) => {
       const pending = this.#pending.get(data.id);
@@ -58,7 +58,7 @@ export class RunResults {
     this.#worker.onmessageerror = () => fault(new Error('Cannot decode the result worker\'s reply.'));
     this.#opened = port.then(opened => {
       if (this.#closed) { opened.close(); throw this.#closed; }
-      return this.#request({ kind: 'open', port: opened, packetBytes, frequency }, undefined, [opened]);
+      return this.#request({ kind: 'open', port: opened, packetBytes, derived }, undefined, [opened]);
     });
     // A feed hears why it could not open.
     this.#opened.catch(() => {});

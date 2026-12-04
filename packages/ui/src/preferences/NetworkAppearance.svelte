@@ -6,6 +6,7 @@
   import MarkDetails from '../mappings/MarkDetails.svelte';
   import type { InputIssue } from './appearance-value.js';
   import type { PreferencesState } from './state.svelte.js';
+  import { networkThemes, type NetworkThemeName } from './themes.js';
 
   let { marks, preferences, onissue }: { marks: readonly MarkDefinition[]; preferences: PreferencesState; onissue: InputIssue } = $props();
   const space = $derived(preferences.network?.space ?? preferences.site.network?.space);
@@ -18,6 +19,12 @@
   }
 </script>
 
+<!-- A theme writes the settings and styles below; once any is changed, none is chosen. -->
+<label class="property-row">Theme
+  <select aria-label="Network theme" value={preferences.networkTheme ?? ''} onchange={event => preferences.setTheme(event.currentTarget.value as NetworkThemeName)}>
+    <option value="" disabled>Custom</option>{#each Object.keys(networkThemes) as name (name)}<option value={name}>{name}</option>{/each}
+  </select>
+</label>
 <label class="property-row">Coordinates
   <select aria-label="Coordinates" value={space === 'plane' || record(space)?.plane ? 'plane' : space === undefined ? '' : 'earth'}
     onchange={event => setSpace(event.currentTarget.value || undefined)}>

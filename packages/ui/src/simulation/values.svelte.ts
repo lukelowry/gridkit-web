@@ -1,6 +1,6 @@
 import type { ElementTarget } from '@gridkit/library';
 import type { Channel } from '@gridkit/library/gridkit';
-import { frequencySignal } from './frequency.js';
+import { derivedOutput } from './derived.js';
 import type { RunResults } from './results.js';
 
 /** What a run recorded of one class's elements at one time, in full precision. */
@@ -22,7 +22,7 @@ interface Layout {
 }
 function layoutOf(target: ElementTarget, channels: readonly Channel[], derivedOutputs: readonly string[]): Layout | null {
   const own = channels.filter(channel => channel.element.collection === target.collection && channel.class === target.class &&
-    (!frequencySignal(channel.output) || derivedOutputs.includes(channel.output)));
+    (!derivedOutput(channel.output) || derivedOutputs.includes(channel.output)));
   if (!own.length) return null;
   const outputs = [...new Set(own.map(channel => channel.output))], rows = new Map<string, number>();
   for (const { element } of own) if (!rows.has(element.id)) rows.set(element.id, rows.size);

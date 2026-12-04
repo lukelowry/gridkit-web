@@ -4,15 +4,20 @@ import { record, stateFields, targetKey, type State, type CaseDocument, type Ele
 import { defaultMarks, type MarkDefinition } from '../domain/views.js';
 import { mapFieldReads, mapOptionExpressions, optionReads } from '../domain/expressions.js';
 import { resolveMappings, type NetworkLayers } from '../mappings/resolve.js';
-import { angleOutput, frequencySignal, frequencySignals } from './frequency.js';
+import { derivedOutput, derivedOutputs } from './derived.js';
 import { outputLabel } from './channels.js';
 import { recordableOutputs, type WantedOutput } from '@gridkit/library/gridkit';
-import { defaultBand, measureOf, referenceField } from '../domain/measure.js';
+import { defaultBand, deviates, measureOf, referenceField, type Measure } from '../domain/measure.js';
 
 /** A sampled field the network reads, of the elements `target` names: `Vm` or `Vm~change`. */
 export interface SampledField extends ElementTarget { readonly field: string }
-/** An output the network records of every row of a case table, each of its measures reading the one recording. */
+/**
+ * What the network records of every row of a case table: an output, which each of its measures but a rate reads, or its rate
+ * (`p1~rate`), a recording of its own.
+ */
 export interface RecordedOutput { readonly table: string; readonly output: string }
+/** What the network records for `measure`: its output, or its rate. */
+export const recordedOf = ({ output, basis }: Measure) => basis === 'rate' ? `${output}~rate` : output;
 /** The dataset that records `output` of `table`'s rows, by time. */
 export const outputDataset = ({ table, output }: RecordedOutput) => `simulation:${table}:${output}`;
 /** The dataset that holds each recorded output's value at the reference, beside it by name (`Vm~from`), on its table's rows. */
@@ -57,9 +62,13 @@ export function simulationFields(document: CaseDocument): FieldLookup {
     const outputs = recorded.get(key) ?? new Map<string, { unit?: string | undefined; present: number }>();
     fields = [...own, ...[...outputs].map(([output, { unit, present }]) => ({ id: `sim.${output}`, label: outputLabel(output), kind: 'number' as const,
       ...unit && { unit }, presence: { present, total } }))];
-    const angle = target.collection === 'buses' && outputs.get(angleOutput);
-    if (angle) fields = [...fields, ...frequencySignals.map(signal => ({ id: 'sim.' + signal.output, label: signal.label,
-      kind: 'number' as const, unit: signal.unit, presence: { present: angle.present, total } }))];
+    // A derived output, of the elements with its own inputs: a bus at a port records its voltage, as every bus does.
+    for (const derived of derivedOutputs) if (derived.collection === target.collection) {
+      const own = derived.inputs.flatMap(input => 'port' in input ? [] : [outputs.get(input.output)?.present ?? 0]);
+      const present = Math.min(...own);
+      if (present) fields = [...fields, { id: 'sim.' + derived.output, label: derived.label, kind: 'number' as const, unit: derived.unit,
+        presence: { present, total } }];
+    }
     known.set(key, fields);
     return fields;
   };
@@ -89,25 +98,59 @@ export function sampledFields(mark: MarkDefinition): SampledField[] {
 export function mappedOutputs(document: CaseDocument, layers: NetworkLayers, state: State | null = null): WantedOutput[] {
   const { marks } = resolveMappings(defaultMarks(document.targets), layers, networkFields(document, state), true);
   const wanted = new Map<string, WantedOutput>();
+  const want = (output: WantedOutput) => wanted.set(JSON.stringify([output.collection, output.class ?? null, output.output]), output);
   for (const mark of marks) for (const { field, ...target } of sampledFields(mark)) {
-    const output = measureOf(field).output;
-    const want: WantedOutput = { ...target, output: frequencySignal(output) ? angleOutput : output };
-    wanted.set(JSON.stringify([want.collection, want.class ?? null, want.output]), want);
+    const output = measureOf(field).output, derived = derivedOutput(output);
+    if (!derived) { want({ ...target, output }); continue; }
+    for (const input of derived.inputs) want(input.port ? { collection: 'buses', output: input.output } : { ...target, output: input.output });
   }
   return [...wanted.values()];
 }
 
 /**
- * What sampled field `name` reads of `table`'s rows: an output as recorded, or its deviation from its value at the reference, as
- * `affine` reads it for the plot. A zero reference has no percent: dividing by 0 is missing.
+ * What sampled field `name` reads of `table`'s rows: an output or its rate as recorded, or its deviation from its value at the
+ * reference, as `affine` reads it for the plot. A zero reference has no percent: dividing by 0 is missing.
  */
 export function sampledExpression(name: string, table: string): Expr {
-  const { output, basis } = measureOf(name);
-  const value = field(output).from([outputDataset({ table, output }), table]);
-  if (basis === 'value') return value;
+  const measure = measureOf(name), { output, basis } = measure, recorded = recordedOf(measure);
+  const value = field(recorded).from([outputDataset({ table, output: recorded }), table]);
+  if (basis === 'value' || basis === 'rate') return value;
   const from = field(referenceField(output)).from([referenceDataset, table]), change = value.sub(from);
   return basis === 'change' ? change : change.mul(100).div(from.abs());
 }
+
+/** The deviation a mark's option reads, of an output `available` holds: its sampled field's name. */
+function deviation(id: string, original: unknown, available: ReadonlySet<string>): string | null {
+  const name = sampledName(id);
+  if (!name || record(original)?.of != null) return null;
+  const measure = measureOf(name);
+  return deviates(measure) && available.has(recordedOf(measure)) ? name : null;
+}
+
+/**
+ * Whether each of `table`'s rows has changed, as `options` read it: whether any deviation they read has gone `share` of its band
+ * from none, the domain its mapping spans, else its default band. `null` where they read none, or `share` is 0.
+ */
+export function changed(options: Readonly<Record<string, unknown>>, available: ReadonlySet<string>, table: string, share: number): Expr | null {
+  const past = new Map<string, Expr>();
+  if (share > 0) for (const [property, value] of Object.entries(options)) mapOptionExpressions(value, property, expr => {
+    const domain = record(expr)?.domain;
+    mapFieldReads(expr, (id, original) => {
+      const name = deviation(id, original, available);
+      if (!name) return original;
+      const band = Array.isArray(domain) ? Math.max(...domain.map(end => Math.abs(Number(end)))) : defaultBand(measureOf(name));
+      past.set(`${name} ${band}`, sampledExpression(name, table).abs().ge(share * band));
+      return original;
+    });
+    return expr;
+  });
+  const [first, ...rest] = past.values();
+  return first ? rest.reduce((any, next) => any.or(next), first).fallback(false) : null;
+}
+
+/** `value` of `property` as it reads a row whose every deviation is none. */
+export const atRest = (value: unknown, property: string, available: ReadonlySet<string>) => mapOptionExpressions(value, property,
+  expr => mapFieldReads(expr, (id, original) => deviation(id, original, available) ? 0 : original));
 
 /**
  * A sampled option of `table`'s rows, or `fallback` until its output is installed (`available`) and wherever its samples are
@@ -126,7 +169,7 @@ export function networkOption(value: unknown, available: ReadonlySet<string>, ta
       const name = sampledName(id);
       if (!name || record(original)?.of != null) return original;
       first ??= name;
-      if (!available.has(measureOf(name).output)) missing = true;
+      if (!available.has(recordedOf(measureOf(name)))) missing = true;
       if (missing) return original;
       const read = sampledExpression(name, table);
       return (record(original)?.step === true ? read.step() : read).toJSON();
@@ -139,8 +182,9 @@ export function networkOption(value: unknown, available: ReadonlySet<string>, ta
     if (missing) return base;
     const node = record(mapped);
     if (first && node && ('scale' in node || 'colormap' in node) && record(node.colormap)?.kind !== 'categorical' && node.domain === undefined) {
-      const measure = measureOf(first), band = measure.basis === 'value' ? null : defaultBand(measure);
-      mapped = { ...node, domain: band ? [-band, band] : 'all' };
+      // A deviation spans its band either way from none, or out from none as far as it goes either way.
+      const measure = measureOf(first), band = deviates(measure) ? defaultBand(measure) : null;
+      mapped = { ...node, domain: band ? [record(node.value)?.abs ? 0 : -band, band] : 'all' };
     }
     return { fallback: [mapped, base] };
   }, inherited);

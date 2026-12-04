@@ -1,7 +1,7 @@
 import type { TimeRange } from '@gridkit/solver';
 import type { RowIds } from 'latkit';
 import type { Quantity } from './channels.js';
-import type { Basis } from '../domain/measure.js';
+import { referenced, type Basis } from '../domain/measure.js';
 import { defaultMonitorOptions, plotDataset, type MonitorOptions, type PlotData, type PlotGroup, type PlotViewport } from './plot.js';
 import { record, type Recording, type RecordingOptions } from './recording.js';
 import type { Plan } from './results.worker.js';
@@ -66,7 +66,7 @@ export class PlotFeed {
    * and greatest of its series. Its values fit anew, and the times shown stay.
    */
   show(quantity: Quantity, basis: Basis, selectedReference: number | null, groups?: readonly PlotGroup[]) {
-    const reference = basis === 'value' ? null : selectedReference;
+    const reference = referenced(basis) ? selectedReference : null;
     const columns = quantity.channels.map(channel => channel.column), shown = this.#shown;
     if (shown && shown.basis === basis && shown.reference === reference && shown.groups === groups && same(shown.columns, columns)) return;
     this.#shown = { columns, groups, basis, reference };

@@ -9,6 +9,15 @@ import { optionValue } from '../domain/views.js';
 import type { MarkOptions } from '../mappings/resolve.js';
 
 import { sitePreferences, type RendererSettings } from './renderer.js';
+import { networkThemes, type NetworkTheme, type NetworkThemeName } from './themes.js';
+
+const themes: Readonly<Record<string, NetworkTheme>> = networkThemes;
+/** What any theme writes: settings, and styles by mark and path. Choosing one clears all of it first, so none of another lingers. */
+const themed = new Set(Object.values(themes).flatMap(theme => Object.keys(theme.preferences)));
+const themedStyles = [...new Set(Object.values(themes).flatMap(theme =>
+  Object.entries(theme.styles).flatMap(([mark, paths]) => Object.keys(paths).map(path => JSON.stringify([mark, path])))))]
+  .map(pair => JSON.parse(pair) as [mark: string, path: string]);
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 /** Each table's column choices, by class. */
 type Tables = Readonly<Record<TableName, Readonly<Record<string, TablePreferences>>>>;
@@ -117,6 +126,22 @@ export function createPreferences(snapshot?: string, deployment: RendererSetting
       save();
     },
     get networkLayers() { return networkLayers; },
+    /** The theme whose every setting and style holds, if one does: changing any of them leaves none. */
+    get networkTheme() {
+      return (Object.keys(themes) as NetworkThemeName[]).find(name => {
+        const theme = themes[name]!, own = theme.preferences as Record<string, unknown>;
+        return [...themed].every(key => same(overrides[key as PreferenceKey], own[key]))
+          && themedStyles.every(([mark, path]) => same(styles[mark]?.[path], theme.styles[mark]?.[path]));
+      });
+    },
+    setTheme(name: NetworkThemeName) {
+      const theme = themes[name]!;
+      overrides = { ...Object.fromEntries(Object.entries(overrides).filter(([key]) => !themed.has(key))), ...theme.preferences };
+      styles = themedStyles.reduce((next, [mark, path]) => changedOption(next, mark, path, undefined), styles);
+      for (const [mark, paths] of Object.entries(theme.styles))
+        for (const [path, node] of Object.entries(paths)) styles = changedOption(styles, mark, path, node);
+      save();
+    },
     get styles() { return styles; },
     setStyle(mark: string, path: string, node: unknown) { styles = changedOption(styles, mark, path, node); save(); },
     get network() { return network; },

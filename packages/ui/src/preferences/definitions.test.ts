@@ -8,7 +8,8 @@ import { resolveMappings } from '../mappings/resolve.js';
 import { createPreferences } from './state.svelte.js';
 import { monitorIssue, monitorOptions, rendererSchema, resultPolicy } from './renderer.js';
 import { defaultResultPolicy } from '../simulation/result-policy.js';
-import { defaults, geographyOf } from './definitions.js';
+import { defaults, geographyOf, preferenceFields, type PreferenceKey } from './definitions.js';
+import { networkThemes } from './themes.js';
 import fixture from '../../../library/test/small.case.json';
 
 it('keeps preference drafts local until Apply and persists mappings once', () => {
@@ -45,6 +46,23 @@ it('keeps valid preferences and drops the rest', () => {
   restored.reset('pickRadius');
   expect(restored.value.pickRadius).toBe(6);
   expect(() => restored.set('pickRadius', -1)).toThrow();
+});
+
+it('writes a theme\'s settings and styles over another\'s, each its own setting, and names it only while every one holds', () => {
+  for (const theme of Object.values(networkThemes)) for (const [key, value] of Object.entries(theme.preferences))
+    expect(preferenceFields[key as PreferenceKey].schema.parse(value)).toEqual(value);
+  const preferences = createPreferences(JSON.stringify({ pickRadius: 12, flowSpacing: 40 }));
+  expect(preferences.networkTheme).toBeUndefined();
+  preferences.setTheme('Lightning');
+  expect(preferences.networkTheme).toBe('Lightning');
+  expect(preferences.value).toMatchObject({ ...networkThemes.Lightning.preferences, pickRadius: 12 });
+  expect(preferences.styles).toEqual(networkThemes.Lightning.styles);
+  preferences.set('flowSpacing', 120);
+  expect(preferences.networkTheme).toBeUndefined();
+  preferences.setTheme('Default');
+  expect(preferences.networkTheme).toBe('Default');
+  expect(preferences.value).toMatchObject({ flowSpacing: defaults.flowSpacing, sequentialPalette: 'viridis', pickRadius: 12 });
+  expect(preferences.styles).toEqual({});
 });
 
 it('fills a map\'s land and lakes over the ocean at the scale of its coasts, unless the ocean is turned off or no map is drawn', () => {

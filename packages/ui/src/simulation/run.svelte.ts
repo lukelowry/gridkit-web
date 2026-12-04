@@ -1,11 +1,10 @@
 import { isTerminal, type Artifact, type Run, type Solver, type TimeRange } from '@gridkit/solver';
 import type { CaseDocument, ElementTarget } from '@gridkit/library';
 import { Data, load, type Source } from 'latkit';
-import { percentable, type Basis } from '../domain/measure.js';
+import { percentable, rateable, type Basis } from '../domain/measure.js';
 import { errorMessage } from '../ui/errors.js';
 import { renderSignal } from '../ui/latkit.js';
-import { frequencyChannels } from './frequency.js';
-import { quantitiesOf, type Quantity } from './channels.js';
+import { derivedChannels, quantitiesOf, type Quantity } from './channels.js';
 import { BranchState, branchStateDataset } from './branches.js';
 import { compile, solverFile, studyDownload, switchable, type Channel, type SimulationEvent, type StateFile, type Study, type WantedOutput } from '@gridkit/library/gridkit';
 import type { RecordedOutput, SampledField } from './sampled.js';
@@ -157,11 +156,11 @@ export class RunSession {
         if (update.progress) this.#progress = update.progress.range;
         if (this.recorded || !update.progress?.rows) { this.#advance(); continue; }
         this.recorded = true;
-        this.channels = frequencyChannels(channels);
+        this.channels = derivedChannels(document, channels);
         this.quantities = quantitiesOf(this.channels);
         const voltage = this.quantities.find(quantity => quantity.output === 'Vm' && quantity.channels[0]?.element.collection === 'buses');
         this.quantity = this.quantities.find(quantity => quantity.key === selection?.quantity) ?? voltage ?? this.quantities[0];
-        if (this.basis === 'percent' && !percentable(this.quantity?.unit)) this.basis = 'change';
+        this.#measurable();
         this.#network?.start(this.channels, this.reference);
         this.#values?.show(this.#valuesOf, this.channels, this.#derivedOutputs);
         this.#showPlot();
@@ -282,8 +281,14 @@ export class RunSession {
     const quantity = this.quantities.find(quantity => quantity.key === key);
     if (!quantity || quantity === this.quantity) return;
     this.quantity = quantity;
-    if (this.basis === 'percent' && !percentable(quantity.unit)) this.basis = 'change';
+    this.#measurable();
     this.#showPlot();
+  }
+  /** Keeps a basis the quantity has: an angle's percent reads as its change, and a rate it has none of as its value. */
+  #measurable() {
+    const quantity = this.quantity;
+    if (this.basis === 'percent' && !percentable(quantity?.unit)) this.basis = 'change';
+    if (this.basis === 'rate' && quantity && !rateable(quantity.output, quantity.unit)) this.basis = 'value';
   }
 
   /**

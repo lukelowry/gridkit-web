@@ -2,13 +2,14 @@ import { Patch } from 'latkit';
 import { isTerminal, openReader, type ResultReader, type RowsQuery } from '@gridkit/solver';
 import { affine, type Basis } from '../domain/measure.js';
 import type { ResultsCommand, ResultsMessage, ResultsReply } from './results.js';
-import { FrequencyReader } from './frequency-reader.js';
+import { DerivedReader } from './derived-reader.js';
+import { rateColumn } from './derived.js';
 import { bandFields } from './plot.js';
 
 /**
  * What a recording reads of the run, and how it writes each row of `table`: one column's value as `field`, or nothing where the
- * row records none; or a group's columns as their least, greatest and mean. Each column reads as `basis` from its value at
- * `reference`, or at the first row without one.
+ * row records none; or a group's columns as their least, greatest and mean. Each column reads as `basis`: a change from its value
+ * at `reference`, or at the first row without one; or its rate, a column the reader derives.
  */
 export type Plan =
   | { readonly kind: 'value'; readonly table: string; readonly field: string; readonly columns: readonly (string | null)[];
@@ -79,22 +80,25 @@ function fold({ least, greatest, sum, seen }: Band, raw: Float64Array, count: nu
  * for more, until the run has ended and every row is in.
  */
 export async function* batches(reader: ResultReader, plan: Plan, maxBytes: number, signal: AbortSignal): AsyncGenerator<ResultBatch> {
-  const columns: string[] = [], targets: number[] = [];
-  if (plan.kind === 'value') plan.columns.forEach((column, row) => { if (column !== null) { columns.push(column); targets.push(row); } });
-  else plan.groups.forEach((group, index) => { for (const column of group) { columns.push(column); targets.push(index); } });
+  const columns: string[] = [], targets: number[] = [], rate = plan.basis === 'rate';
+  const read = (column: string, target: number) => { columns.push(rate ? rateColumn(column) : column); targets.push(target); };
+  if (plan.kind === 'value') plan.columns.forEach((column, row) => { if (column !== null) read(column, row); });
+  else plan.groups.forEach((group, index) => { for (const column of group) read(column, index); });
   if (!columns.length) return;
   const width = widthOf(maxBytes), size = plan.kind === 'value' ? plan.columns.length : plan.groups.length;
   const shards = shardsOf(columns, width).map((names, index): Shard =>
     ({ names, first: index * width, across: names.length, target: Int32Array.from(targets.slice(index * width, index * width + names.length)) }));
+  // A rate is its own column, read as it is.
+  const basis = rate ? 'value' : plan.basis;
   // Every row reads its own column in storage order, already measured as a raw value.
-  const dense = plan.kind === 'value' && plan.basis === 'value' && columns.length === size && shards.length === 1;
+  const dense = plan.kind === 'value' && basis === 'value' && columns.length === size && shards.length === 1;
   const measures = dense ? undefined : {
     offset: new Float64Array(columns.length), scale: new Float64Array(columns.length).fill(1),
   };
-  if (measures && plan.basis !== 'value') {
+  if (measures && basis !== 'value') {
     const references = await valuesAt(reader, columns, plan.reference, maxBytes, signal);
     for (let column = 0; column < columns.length; column++)
-      ({ offset: measures.offset[column], scale: measures.scale[column] } = affine(plan.basis, references[column]!));
+      ({ offset: measures.offset[column], scale: measures.scale[column] } = affine(basis, references[column]!));
   }
   for (let from = 0; ;) {
     const { rows, state, samples } = await reader.rows({ columns: shards[0]!.names, from, wait: true, maxBytes }, signal);
@@ -140,7 +144,7 @@ export class ResultHost {
     switch (command.kind) {
       case 'open':
         this.close();
-        this.#reader = new FrequencyReader(this.open(command.port), command.frequency);
+        this.#reader = new DerivedReader(this.open(command.port), command.derived);
         this.#maxBytes = command.packetBytes;
         this.#life = new AbortController();
         return null;

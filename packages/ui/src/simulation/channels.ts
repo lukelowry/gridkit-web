@@ -1,6 +1,7 @@
+import { portsOf, type CaseDocument } from '@gridkit/library';
 import type { Channel } from '@gridkit/library/gridkit';
 
-import { frequencySignal } from './frequency.js';
+import { derivedColumn, derivedOutput, derivedOutputs } from './derived.js';
 
 /** What a plot shows: the channels of one output of one scope, in one unit. */
 export interface Quantity {
@@ -25,7 +26,36 @@ const outputNames: Readonly<Record<string, string>> = {
   p2: 'Real power into to bus', q2: 'Reactive power into to bus', im2: 'Current magnitude at to bus',
   ir2: 'Real current into to bus', ii2: 'Imaginary current into to bus',
 };
-export const outputLabel = (output: string) => frequencySignal(output)?.label ?? outputNames[output] ?? output;
+export const outputLabel = (output: string) => derivedOutput(output)?.label ?? outputNames[output] ?? output;
+
+/**
+ * `recorded`, and each derived output of every element the run records all its inputs of: its own, and the bus's at each port it
+ * reads. Solver columns begin with a model name; a derived column names its inputs verbatim after its output.
+ */
+export function derivedChannels(document: CaseDocument, recorded: readonly Channel[]): Channel[] {
+  const byElement = new Map<string, Map<string, string>>();
+  for (const { element, output, column } of recorded) {
+    let outputs = byElement.get(element.id);
+    if (!outputs) byElement.set(element.id, outputs = new Map());
+    outputs.set(output, column);
+  }
+  const channels = [...recorded], seen = new Set<string>();
+  for (const channel of recorded) {
+    if (seen.has(channel.element.id)) continue;
+    seen.add(channel.element.id);
+    const row = document.get(channel.element), ports = row ? portsOf(row) : {};
+    for (const derived of derivedOutputs) if (derived.collection === channel.element.collection) {
+      const columns = derived.inputs.map(input => {
+        const port = 'port' in input ? ports[input.port] : undefined;
+        const element = 'port' in input ? typeof port === 'object' && port.collection === 'buses' ? port.id : '' : channel.element.id;
+        return byElement.get(element)?.get(input.output);
+      });
+      if (columns.every(column => column !== undefined))
+        channels.push({ ...channel, output: derived.output, unit: derived.unit, column: derivedColumn(derived.output, columns) });
+    }
+  }
+  return channels;
+}
 
 /** A quantity never combines different units or bus/device scopes. */
 export function quantitiesOf(channels: readonly Channel[]): Quantity[] {

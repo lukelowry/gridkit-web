@@ -2,23 +2,29 @@
   import type { CaseDocument } from '@gridkit/library';
   import Dialog from '../ui/Dialog.svelte';
   import Menu from '../ui/Menu.svelte';
-  import type { FrequencySignal } from '../simulation/frequency.js';
+  import { outputLabel } from '../simulation/channels.js';
+  import type { Derived } from '../simulation/derived.js';
 
-  // A calculated column's menu: how it is calculated.
-  let { document, signal, at, label, onclose }: {
-    document: CaseDocument; signal: FrequencySignal; at: { x: number; y: number }; label: string; onclose: () => void;
+  // A derived column's menu: how it is calculated.
+  let { document, output, at, label, onclose }: {
+    document: CaseDocument; output: Derived; at: { x: number; y: number }; label: string; onclose: () => void;
   } = $props();
   let details = $state(false);
+  const inputs = $derived(output.inputs.map(input => `${outputLabel(input.output)} (${input.output}${input.port ? ` at ${input.port}` : ''})`));
 </script>
 
 {#if details}
-  <Dialog label={signal.label} compact {onclose}>
+  <Dialog label={output.label} compact {onclose}>
     <div class="property-list">
-      <p>{signal.absolute ? 'Bus frequency adds the case frequency to the local frequency deviation.' : 'Frequency deviation measures the local change from the case frequency.'}</p>
-      <div class="property-row"><span>Case frequency</span><strong>{document.info.params.freq_base} Hz</strong></div>
-      <div class="property-row"><span>Input</span><span>Voltage angle (Va), radians</span></div>
-      <div class="property-row"><span>Deviation (Hz)</span><span>Wrapped angle change / (2π × elapsed seconds)</span></div>
-      <p>The first sample, missing angles, equal timestamps, and intervals crossing a scheduled event have no frequency estimate.</p>
+      {#if output.output === 'busFrequency'}
+        <div class="property-row"><span>Case frequency</span><strong>{document.info.params.freq_base} Hz</strong></div>
+      {/if}
+      <div class="property-row"><span>Inputs</span><span>{inputs.join(', ')}</span></div>
+      <div class="property-row"><span>Calculation</span><span>{output.calculation}</span></div>
+      <div class="property-row"><span>Unit</span><span>{output.unit}</span></div>
+      {#if output.stepped}
+        <div class="property-row"><span>None at</span><span>The first sample, missing inputs, equal times, a step across a scheduled event</span></div>
+      {/if}
     </div>
   </Dialog>
 {:else}

@@ -10,8 +10,12 @@ describe('encodings preserve latkit values', () => {
       ['color', 'color', { colormap: 'rdbu', value: '$sim.Vm', domain: 'all' }],
       ['color', 'color', { colormap: 'rdbu', value: '$sim.Vm~change', domain: [-0.1, 0.1] }],
       ['color', 'color', { colormap: { kind: 'sequential', colors: [[0, '#185e9c'], [1, '#860f27']] }, value: '$params.kv', domain: [60, 800] }],
+      // The network's palette of a kind.
+      ['color', 'color', { colormap: { kind: 'diverging' }, value: '$sim.Vm~change', domain: [-0.1, 0.1] }],
       ['color', 'color', '#123456'],
       ['radius', 'number', { scale: [3, 12], value: '$params.kv' }],
+      // How far a deviation goes either way.
+      ['width', 'number', { scale: [1, 6], value: { abs: ['$sim.p1~change'] }, domain: [0, 1] }],
       ['radius', 'number', '$params.kv'],
       ['radius', 'number', 7],
       ['label.text', 'label', '$number'],

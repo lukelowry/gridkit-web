@@ -11,7 +11,7 @@
   import { sampledFields, networkFields } from '../simulation/sampled.js';
   import type { RunSession } from '../simulation/run.svelte.js';
   import { optionReads } from '../domain/expressions.js';
-  import { measureOf } from '../domain/measure.js';
+  import { deviates, measureOf, measureUnit, outputMeasure } from '../domain/measure.js';
   import { colorScaleOf } from '../mappings/encoding.js';
   import { sameReference, entryOf } from '../domain/entries.js';
   import { themeColors } from '../ui/color.js';
@@ -84,10 +84,10 @@
     if (!simulationActive) return null;
     const mark = colored, read = colorScaleOf(mark?.options.color);
     if (!mark || !read) return null;
-    const { output, basis } = measureOf(read.field), info = networkFields(document, selectedState)(mark.target).find(field => field.id === output);
-    const unit = basis === 'percent' ? '%' : info?.unit;
-    const ground = themeOf(scene.scene);
-    return { name: `${info?.label ?? output}${unit ? ` (${unit})` : ''}`, map: read.map, domain: read.domain, signed: basis !== 'value',
+    const { output, basis } = measureOf(read.field);
+    const info = networkFields(document, selectedState)(mark.target).find(field => field.id === output);
+    const unit = measureUnit(info?.unit, basis), ground = themeOf(scene.scene);
+    return { name: `${info?.label ?? output}${unit ? ` (${unit})` : ''}`, map: read.map, domain: read.domain, signed: deviates(outputMeasure(read.field)),
       fit: { ...typeof ground?.background === 'string' && { background: ground.background }, contrast: ground?.contrast ?? 4.5 } };
   });
   $effect(() => { const shown = scale; untrack(() => onscale?.(shown)); });

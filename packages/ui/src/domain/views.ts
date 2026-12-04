@@ -46,6 +46,11 @@ function localField(value: unknown): string | null {
   const node = record(value);
   return node && Object.keys(node).length === 1 && typeof node.field === 'string' ? node.field : null;
 }
+/** The field `value` reads how far it goes either way, `{ abs: ['$x'] }`, as a size reads a deviation. */
+function magnitudeField(value: unknown): string | null {
+  const node = record(value);
+  return node && Object.keys(node).length === 1 && Array.isArray(node.abs) && node.abs.length === 1 ? localField(node.abs[0]) : null;
+}
 export function recognize(value: unknown) {
   const node = record(value);
   const only = (...keys: string[]) => !!node && Object.keys(node).every(key => keys.includes(key));
@@ -53,9 +58,12 @@ export function recognize(value: unknown) {
   if (field !== null) return { kind: 'field' as const, field };
   const input = localField(node?.value);
   if (input !== null) {
-    if (node?.scale && only('scale', 'value', 'domain')) return { kind: 'scale' as const, field: input, range: node.scale, domain: node.domain };
+    if (node?.scale && only('scale', 'value', 'domain')) return { kind: 'scale' as const, field: input, range: node.scale, domain: node.domain, magnitude: false };
     if (node?.colormap && only('colormap', 'value', 'domain')) return { kind: 'colormap' as const, field: input, colormap: node.colormap, domain: node.domain };
   }
+  const magnitude = magnitudeField(node?.value);
+  if (magnitude !== null && node?.scale && only('scale', 'value', 'domain'))
+    return { kind: 'scale' as const, field: magnitude, range: node.scale, domain: node.domain, magnitude: true };
   if (node?.units !== undefined && only('units', 'atLeast', 'atMost')) return { kind: 'units' as const, value: node.units, atLeast: node.atLeast, atMost: node.atMost };
   if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'string') return { kind: 'constant' as const, value };
   return { kind: 'expression' as const, value };

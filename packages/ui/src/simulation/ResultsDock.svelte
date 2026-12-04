@@ -8,7 +8,7 @@
   import type { RunSession } from './run.svelte.js';
   import { eventActions } from './solver-fields.js';
   import { speeds } from './playhead.svelte.js';
-  import { measureUnit, percentable } from '../domain/measure.js';
+  import { measureUnit, percentable, rateable, referenced, type Basis } from '../domain/measure.js';
   import { colormapCss } from 'latkit';
   import { scaleTicks, type ColorScale } from '../ui/ramps.js';
   import ResultsPlot from './ResultsPlot.svelte';
@@ -49,10 +49,17 @@
   const percent = (at: number) => `${fraction(at) * 100}%`;
   const marks = $derived(run.events.filter(event => event.time >= domain[0] && event.time <= domain[1]));
   const seconds = (at: number) => at.toFixed(2);
-  const deviating = $derived(run.basis !== 'value');
+  const deviating = $derived(referenced(run.basis));
   const measuredFrom = $derived(run.reference ?? run.range[0]);
-  const unit = $derived((plot?.quantity ?? run.quantity)?.unit);
+  const quantity = $derived(plot?.quantity ?? run.quantity), unit = $derived(quantity?.unit);
   const displayUnit = $derived(run.quantity ? measureUnit(unit, run.basis) : '');
+  /** Each basis the plot reads, and why a quantity has none of it. */
+  const bases: Record<Basis, { label: string; unavailable: (output: string, unit: string | undefined) => string }> = {
+    value: { label: 'Value', unavailable: () => '' },
+    change: { label: 'Change', unavailable: () => '' },
+    percent: { label: 'Percent change', unavailable: (_, unit) => percentable(unit) ? '' : 'Percent change is unavailable for angles.' },
+    rate: { label: 'Rate', unavailable: (output, unit) => rateable(output, unit) ? '' : unit === 'rad' ? "An angle's rate is a frequency." : 'A derived output has no rate.' },
+  };
   const scopes = $derived([...new Set(run.quantities.map(quantity => quantity.scope))]);
   const contentId = $props.id();
   let plotAttempt = $state(0);
@@ -90,7 +97,7 @@
           </optgroup>
         {/each}
       </select>
-      {#if displayUnit}<span class="field-unit" aria-label={run.basis === 'value' ? displayUnit : `${run.basis === 'percent' ? 'Percent change' : 'Change'}, ${displayUnit}`}>
+      {#if displayUnit}<span class="field-unit" aria-label={run.basis === 'value' ? displayUnit : `${bases[run.basis].label}, ${displayUnit}`}>
         {run.basis === 'percent' ? '% change' : `${run.basis === 'change' ? 'Δ ' : ''}${displayUnit}`}
       </span>{/if}
     </div>
@@ -100,11 +107,11 @@
         {#snippet children(close)}
           <fieldset class="c-options" disabled={previous || !run.quantity}>
             <legend>Display</legend>
-            {#each [{ value: 'value', label: 'Value' }, { value: 'change', label: 'Change' }, { value: 'percent', label: 'Percent change' }] as choice (choice.value)}
-              <label class="c-action" title={choice.value === 'percent' && !percentable(unit) ? 'Percent change is unavailable for angles.' : undefined}>
-                <input type="radio" name={`${contentId}-basis`} value={choice.value} checked={run.basis === choice.value}
-                  disabled={choice.value === 'percent' && !percentable(unit)}
-                  onchange={() => run.measure(choice.value as typeof run.basis)} />{choice.label}
+            {#each Object.entries(bases) as [value, choice] (value)}
+              {@const unavailable = choice.unavailable(quantity?.output ?? '', unit)}
+              <label class="c-action" title={unavailable || undefined}>
+                <input type="radio" name={`${contentId}-basis`} {value} checked={run.basis === value} disabled={!!unavailable}
+                  onchange={() => run.measure(value as Basis)} />{choice.label}
               </label>
             {/each}
           </fieldset>

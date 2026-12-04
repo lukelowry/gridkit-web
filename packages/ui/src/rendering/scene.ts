@@ -1,4 +1,4 @@
-import { field, when, type Camera, type Expr, type ExprInput, type LatkitError, type Mark, type Reach, type Scene } from 'latkit';
+import { field, when, type Camera, type Expr, type ExprInput, type LatkitError, type Mark, type Reach, type Scene, type Size } from 'latkit';
 import { record, type CaseDocument, type State } from '@gridkit/library';
 import { earthSpace, fittedSizes, resolveNetwork, networkTheme, oceanOf, type Palette } from '../mappings/defaults.js';
 import { optionReads } from '../domain/expressions.js';
@@ -10,14 +10,14 @@ import { legible, rgbOf } from '../ui/color.js';
 import { controlsOf, resolveControls } from '../ui/latkit.js';
 import { dataset, tableOf } from './data.js';
 import { branchStateDataset, branchStateTable } from '../simulation/branches.js';
-import { networkFields, networkOption, type RecordedOutput } from '../simulation/sampled.js';
+import { atRest, changed, networkFields, networkOption, type RecordedOutput } from '../simulation/sampled.js';
 
 /** The space a scene draws in, by name; the earth's by projection. */
 export const spaceOf = (scene: Scene) => { const space = record(scene.space); return String(record(space?.earth)?.projection ?? (typeof scene.space === 'string' ? scene.space : Object.keys(space ?? {})[0])); };
 /** A scene's theme, when it sets one beyond its base. */
 export const themeOf = (scene: Scene) => typeof scene.theme === 'object' ? scene.theme : undefined;
 
-/** The mapping behind a scene mark; `null` for the marks the UI adds, such as geography and poles. */
+/** The mapping behind a scene mark; `null` for the marks the UI adds, such as geography, poles, and a mapping's rows at rest. */
 export interface SceneMark { readonly mark: MarkDefinition; readonly path: string }
 export interface NetworkScene {
   readonly scene: Scene;
@@ -30,6 +30,30 @@ export interface NetworkScene {
 /** Mapped options are plain JSON until latkit reads them as a mark. */
 const markOf = (kind: 'vertices' | 'edges', table: string, options: Record<string, unknown>): Mark => kind === 'vertices'
   ? { vertices: [dataset, table], ...options } : { edges: [dataset, table], ...options };
+
+/** An open breaker, as a one-line diagram draws one: a hollow square on the line. */
+const breakerPath = 'M-.8-.8H.8V.8H-.8Z';
+
+/**
+ * A size a mapping scales across pixels, fitted as the network's own are (`fittedSizes`): those pixels where the drawing's branches
+ * are as long as its fit draws them, shrinking as the view zooms out to the fit's least, and growing as it zooms in to the scale's
+ * largest. Any other size stays as it is.
+ */
+function fitted(size: unknown, mapping: unknown, fit: Size | undefined): unknown {
+  const scale = record(mapping)?.scale, own = record(fit);
+  if (!Array.isArray(scale) || typeof own?.units !== 'number' || typeof own.atMost !== 'number') return size;
+  const [low, high] = scale as [number, number];
+  return { units: { mul: [size, own.units / own.atMost] }, atLeast: Math.min(Number(own.atLeast ?? 0), low), atMost: high };
+}
+
+/** A size a mapping scales across a band, held where a row of no change reads it, however far the view zooms in. */
+function stillSize(rest: unknown): unknown {
+  const node = record(rest), scale = node?.scale, domain = node?.domain;
+  if (!node || !Array.isArray(scale) || !Array.isArray(domain)) return rest;
+  const [low, high] = scale as [number, number], [from, to] = domain as [number, number];
+  const size = low + (to === from ? 0 : Math.min(1, Math.max(0, -from / (to - from)))) * (high - low);
+  return { ...node, scale: [size, size] };
+}
 
 interface NetworkOptions {
   document: CaseDocument; state?: State | null; preferences: PreferencesState; palette?: Palette; geographic: boolean;
@@ -57,12 +81,15 @@ export function networkScene(options: NetworkOptions, resolved = networkPlan(opt
   // reads on each, and on the view's background.
   const land = resolved.theme.earth?.ground, ocean = geography.some(layer => layer.kind !== 'lines') ? oceanOf(v, palette) : undefined;
   const grounds = [resolved.theme.background, land, ocean].filter(color => typeof color === 'string');
-  const floor = Math.max(high ? 7 : 4.5, resolved.theme.contrast ?? 0);
+  const floor = Math.max(high ? 7 : 1, resolved.theme.contrast ?? v.networkContrast);
+  const [r, g, b] = rgbOf(legible([palette?.line ?? '#808080'], grounds, floor)[0]!) ?? [128, 128, 128];
+  const outOfService = v.outOfServiceColor || `rgba(${r},${g},${b},0.7)`;
   const present = new Set(['Bus', 'Signal', ...document.targets.map(tableOf)]);
   const diagnostics: Diagnostic[] = [...resolved.diagnostics];
-  // Marks draw in one order however the network is seen: from the ground up, its geography and poles, then each mapping in
-  // its order, which by default has buses over the branches that meet them. Where depth varies, the nearest opaque row shows
-  // whatever the order, so only translucent rows, such as those a selection dims, go by it, as they do seen flat.
+  // Marks draw in one order however the network is seen: from the ground up, its geography and poles, then the rows at rest of
+  // each mapping, then each mapping in its order, which by default has buses over the branches that meet them. Where depth
+  // varies, the nearest opaque row shows whatever the order, so only translucent rows, such as those a selection dims, go by it,
+  // as they do seen flat.
   const marks: Mark[] = [], entries: (SceneMark | null)[] = [];
   // A map's land comes first, in the theme's area color, then its lakes in the ocean's, so both fill under the map's lines. A
   // selection never dims the map.
@@ -72,11 +99,13 @@ export function networkScene(options: NetworkOptions, resolved = networkPlan(opt
       : { areas: [data, table], pick: false, theme, ...kind === 'water' && ocean && { color: ocean } });
     entries.push(null);
   }
+  const sizes = fittedSizes(drawing, resolved.theme, v.networkMinRadius);
   if (v.networkPoles) {
-    const { width } = fittedSizes(drawing, resolved.theme, v.networkMinRadius);
-    marks.push({ edges: [dataset, 'Bus'], poles: true, pick: false, ...width ? { width } : {} });
+    marks.push({ edges: [dataset, 'Bus'], poles: true, pick: false, ...sizes.width ? { width: sizes.width } : {} });
     entries.push(null);
   }
+  // Rows at rest draw under every row that has changed, so what moves stands clear of what holds still however they cross.
+  const resting: Mark[] = [];
   let withoutState: Map<string, MarkDefinition> | undefined;
   function inheritedStateOption(mark: MarkDefinition, property: string, value: unknown) {
     if (!options.state || ![...optionReads(property, value).fields].some(id => id.startsWith('state.'))) return undefined;
@@ -92,27 +121,51 @@ export function networkScene(options: NetworkOptions, resolved = networkPlan(opt
     const fallback: Record<string, ExprInput> = { elevation: 0, color: resolved.theme.missing ?? '#808080',
       radius: resolved.theme.vertex?.radius ?? 4, width: 1, visible: false, label: '' };
     const available = new Set(recorded.flatMap(output => output.table === table ? [output.output] : []));
-    const options: Record<string, unknown> = Object.fromEntries(Object.entries(mark.options).map(([property, value]) =>
-      [property, networkOption(value, available, table, fallback[property] ?? 0, property, inheritedStateOption(mark, property, value))]));
-    // Elevation reads in the drawing's heights, so one mapping stands as tall on every case; a lone bus stands on the view's own.
-    if (options.elevation != null) options.elevation = { mul: [options.elevation, drawing.height || (earthSpace(resolved.space) ? 0.01 : 20)] };
-    const only = (rows: Expr) => (options.visible === undefined ? rows : rows.and(options.visible as ExprInput)).toJSON();
-    // Bus classes share one table; a class's mark shows only its rows.
-    if (table === 'Bus' && mark.target.class) options.visible = only(field('class').is(mark.target.class));
+    const only = (options: Record<string, unknown>, rows: Expr) => (options.visible === undefined ? rows : rows.and(options.visible as ExprInput)).toJSON();
+    /** `source` as latkit draws it: reading the run where it has the outputs, sized and raised in the drawing's lengths. */
+    function drawn(source: Readonly<Record<string, unknown>>): Record<string, unknown> {
+      const options: Record<string, unknown> = Object.fromEntries(Object.entries(source).map(([property, value]) =>
+        [property, networkOption(value, available, table!, fallback[property] ?? 0, property, inheritedStateOption(mark, property, value))]));
+      for (const size of ['radius', 'width'] as const) if (options[size] !== undefined) options[size] = fitted(options[size], source[size], sizes[size]);
+      // Elevation reads in the drawing's heights, so one mapping stands as tall on every case; a lone bus stands on the view's own.
+      if (options.elevation != null) options.elevation = { mul: [options.elevation, drawing.height || (earthSpace(resolved.space) ? 0.01 : 20)] };
+      // Bus classes share one table; a class's mark shows only its rows.
+      if (table === 'Bus' && mark.target.class) options.visible = only(options, field('class').is(mark.target.class));
+      return { ...options, ...structure, pick: true, select: true };
+    }
+    const options = drawn(mark.options);
     const palette = record(record(mark.options.color)?.colormap);
     const categoryLegend = palette?.kind === 'categorical' && options.legend === undefined ? { legend: { title: mark.target.class ?? mark.target.collection } } : {};
-    const base = { name: mark.id, ...categoryLegend, ...options, ...structure, pick: true, select: true };
-    // While results play, a branch out of service draws dashed and muted in the same mark, so its hover and selection stay.
-    // In service it keeps no color of its own, so it blends its ends' colors as it does without results.
-    if (simulation && table === 'Branch' && mark.kind === 'edges') {
-      const open = field('inService').from([branchStateDataset, branchStateTable]).gt(0).not();
-      const [r, g, b] = rgbOf(legible([String(resolved.theme.line?.color ?? '#808080')], grounds, floor)[0]!) ?? [128, 128, 128];
-      Object.assign(base, { dash: open.or((options.dash ?? false) as ExprInput),
-        color: when(open).then(`rgba(${r},${g},${b},0.7)`).otherwise((options.color ?? null) as ExprInput) });
+    const base: Record<string, unknown> = { name: mark.id, ...categoryLegend, ...options };
+    // While results play, a branch out of service keeps its mark, so its hover and selection stay: in the color chosen, else muted,
+    // with neither comets nor glow, and its breakers drawn open where it leaves each end. In service it keeps no color of its own, so
+    // it blends its ends' colors as it does without results.
+    const open = simulation && table === 'Branch' && mark.kind === 'edges' ? field('inService').from([branchStateDataset, branchStateTable]).gt(0).not() : null;
+    if (open) {
+      const glow = record(base.glow), breaker = (at: number) => ({ marker: { symbol: { paths: [breakerPath], stroke: 1.5 } }, at, color: outOfService, visible: open.toJSON() });
+      Object.assign(base, { color: when(open).then(outOfService).otherwise((base.color ?? null) as ExprInput),
+        ...base.flow !== undefined && { flow: when(open).then(0).otherwise(base.flow as ExprInput) },
+        ...glow && { glow: { ...glow, opacity: when(open).then(0).otherwise((glow.opacity ?? 0.25) as ExprInput) } },
+        markers: [...(base.markers as unknown[] | undefined) ?? [], breaker(0), breaker(1)].slice(-4) });
+    }
+    // A row whose every deviation stays within the least change draws at rest, under those that changed: as if none, without its
+    // glow, comets, or label.
+    const lit = changed(mark.options, available, table, v.leastChange / 100)?.or(open ?? false);
+    if (lit) {
+      const still = Object.fromEntries(Object.entries(mark.options).map(([property, value]) => {
+        const rest = atRest(value, property, available);
+        return [property, rest !== value && (property === 'width' || property === 'radius') ? stillSize(rest) : rest];
+      }));
+      const rest = drawn({ ...still, glow: null, label: null, flow: 0 });
+      resting.push(markOf(mark.kind, table, { ...rest, name: `${mark.id}:rest`, legend: null, visible: only(rest, lit.not()) }));
+      base.visible = only(options, lit);
     }
     marks.push(markOf(mark.kind, table, base));
     entries.push({ mark, path });
   }
+  const first = marks.length - entries.filter(entry => entry).length;
+  marks.splice(first, 0, ...resting);
+  entries.splice(first, 0, ...resting.map(() => null));
   const missing = legible([String(resolved.theme.missing)], grounds, floor)[0]!;
   const controls = controlsOf(v, preferences.motion), custom = resolved.controls;
   // A map goes as far as the earth does: out to the whole world, and anywhere on it. A drawing has no edge, so it keeps a wide

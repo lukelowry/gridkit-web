@@ -7,7 +7,7 @@ import { createPreferences, type PreferencesState } from '../preferences/state.s
 import type { RendererSettings } from '../preferences/renderer.js';
 import { contrast, rgbOf } from '../ui/color.js';
 import { isGeographic } from './data.js';
-import { failuresOf, networkScene, tablesOf, type NetworkScene } from './scene.js';
+import { failuresOf, networkPlan, networkScene, tablesOf, type NetworkScene } from './scene.js';
 import { defaultMarks } from '../domain/views.js';
 import { outputDataset, type RecordedOutput } from '../simulation/sampled.js';
 
@@ -25,20 +25,65 @@ const mark = (result: NetworkScene, id: string) =>
 const level = { colormap: voltagePalette(false), value: '$params.kv', domain: [60, 800] };
 
 
-it('draws branches out of service dashed and muted in their own mark, under a mapped visibility', () => {
+it('draws branches out of service muted between open breakers in their own mark, under a mapped visibility', () => {
   const document = new CaseDocument(fixture());
   const preferences = mapped({ marks: defaultMarks().map(mark => mark.id === 'branches' ? { ...mark, options: { visible: field('params.R').gt(0) } } : mark) });
   const input = networkScene({ document, preferences, geographic: true, simulation: true });
   expect(input.scene.marks!.filter(mark => mark.name?.startsWith('branches'))).toHaveLength(1);
-  const drawn = mark(input, 'branches')!, [dash, color] = [JSON.stringify(drawn.dash), JSON.stringify(drawn.color)];
-  expect(dash).toContain('BranchState');
+  const drawn = mark(input, 'branches')!, color = JSON.stringify(drawn.color);
+  expect(drawn.dash).toBe(false);
   expect(color).toContain('BranchState');
   expect(color).toMatch(/,0\.7\)/);
   // In service, a branch has no color of its own and keeps blending its ends' colors.
   expect(color).toContain('"otherwise":null');
+  // Its breakers draw open where it leaves each end, in its color.
+  const markers = drawn.markers as Record<string, unknown>[];
+  expect(markers.map(marker => marker.at)).toEqual([0, 1]);
+  for (const marker of markers) expect(JSON.stringify(marker)).toContain('BranchState');
+  expect(markers[0]).toMatchObject({ marker: { symbol: { stroke: 1.5 } }, color: color.match(/rgba\([^)]*\)/)![0] });
   expect(JSON.stringify(drawn.visible)).not.toContain('BranchState');
   expect(JSON.stringify(drawn.visible)).toContain('params.R');
   expect(JSON.stringify(mark(scene(document, preferences), 'branches'))).not.toContain('BranchState');
+});
+
+it('draws a run\'s rows within the least change at rest, under every row that changed, without glow, comets, or label', () => {
+  const document = new CaseDocument(fixture()), drawing = drawingOf(document, 'geographic');
+  const options = { color: { colormap: 'rdbu', value: '$sim.p1~change', domain: [-2, 2] }, label: { text: '$name' }, glow: { radius: 3 },
+    width: { scale: [1, 6], value: { abs: ['$sim.p1~change'] }, domain: [0, 1] }, flow: { scale: [-60, 60], value: '$sim.p1~change', domain: [-1, 1] } };
+  const preferences = (stored: object = {}) => mapped({ marks: defaultMarks().map(mark => mark.id === 'branches' ? { ...mark, options } : mark) }, stored);
+  const run = (recorded: readonly RecordedOutput[], stored?: object) =>
+    networkScene({ document, preferences: preferences(stored), geographic: true, simulation: true, recorded });
+  const network = run([{ table: 'Branch', output: 'p1' }]), names = network.scene.marks!.map(mark => mark.name);
+  const [rest, lit] = [mark(network, 'branches:rest')!, mark(network, 'branches')!];
+  expect(names.indexOf('branches:rest')).toBeLessThan(Math.min(names.indexOf('branches'), names.indexOf('buses')));
+  expect(network.entries[names.indexOf('branches:rest')]).toBeNull();
+  // A row has changed once any change it reads goes a tenth of the band its mapping spans, or once it opens.
+  const visible = JSON.stringify(lit.visible);
+  expect(visible).toContain('{"ge":[{"abs":[');
+  for (const least of [0.2, 0.1]) expect(visible).toContain(`},${least}]}`);
+  expect(visible).toContain('BranchState');
+  expect(JSON.stringify(rest.visible)).toContain('"not"');
+  // At rest a row reads no change, and holds the width that reads, however far the view zooms in.
+  expect(JSON.stringify(rest.color)).not.toContain(outputDataset({ table: 'Branch', output: 'p1' }));
+  expect(rest).toMatchObject({ glow: null, label: null, flow: 0, legend: null,
+    width: { units: { mul: [{ scale: [1, 1] }, drawing.spacing * 3 / 40 / 1.5] }, atLeast: 0.5, atMost: 1 } });
+  expect(lit).toMatchObject({ glow: { radius: 3 }, label: { text: '$name' }, width: { atLeast: 0.5, atMost: 6 } });
+  // Every row draws in one mark while the run has no change to read, and with no least change.
+  expect(run([]).scene.marks!.some(mark => mark.name === 'branches:rest')).toBe(false);
+  expect(run([{ table: 'Branch', output: 'p1' }], { leastChange: 0 }).scene.marks!.some(mark => mark.name === 'branches:rest')).toBe(false);
+});
+
+it('colors a change in the diverging palette either way from none, or by how far it went up the sequential one', () => {
+  const document = new CaseDocument(fixture()), diverging = { colormap: { kind: 'diverging' }, value: '$sim.p1~change', domain: [-2, 2] };
+  const options = { color: diverging, width: { scale: [1, 6], value: '$sim.Vm', domain: [0.9, 1.1] } };
+  const marks = defaultMarks().map(mark => mark.id === 'branches' ? { ...mark, options }
+    : mark.id === 'buses' ? { ...mark, options: { color: { colormap: { kind: 'diverging' }, value: '$sim.Vm', domain: [0.9, 1.1] } } } : mark);
+  const color = (changeColor: string, id: string) => networkPlan({ document, preferences: mapped({ marks }, { changeColor }), geographic: true,
+    simulation: true }).marks.find(mark => mark.id === id)!.options.color;
+  expect(color('signed', 'branches')).toEqual({ colormap: 'rdbu', value: '$sim.p1~change', domain: [-2, 2] });
+  expect(color('magnitude', 'branches')).toEqual({ colormap: 'viridis', value: { abs: ['$sim.p1~change'] }, domain: [0, 2] });
+  // A value reads either side of its middle, however changes color.
+  expect(color('magnitude', 'buses')).toEqual({ colormap: 'rdbu', value: '$sim.Vm', domain: [0.9, 1.1] });
 });
 
 it('reads an output of a mark\'s table only once the run has installed it, and its fallback until then', () => {
@@ -92,9 +137,10 @@ it('runs parallel circuits side by side and draws comets as the preferences set 
   expect(theme({ contrast: 'high' })).toMatchObject({ edge: { width: 2.5, parallel: { converge: 'fan' } } });
 });
 
-it('sizes the network in latkit\'s lengths, and orders overlapping buses by kV alongside layout', () => {
+it('sizes the network in latkit\'s lengths, and orders overlapping buses by kV, and branches by their higher end\'s, alongside layout', () => {
   const document = new CaseDocument(fixture());
   const network = scene(document), buses = mark(network, 'buses')!, drawing = drawingOf(document, 'geographic');
+  expect(mark(network, 'branches')).toHaveProperty('priority', field('params.kv').of('ports.bus1').max(field('params.kv').of('ports.bus2')).toJSON());
   // Geographic position lengths and elevation are degrees of arc.
   const branch = Math.hypot(0.1, 0.1);
   expect(Math.abs(Math.log2(drawing.spacing / branch))).toBeLessThanOrEqual(0.125);
@@ -130,8 +176,10 @@ it('applies browser mappings and interaction preferences to the Network', () => 
   preferences.setMapping('buses', 'radius', field('params.kv').scale(3, 10).toJSON());
   preferences.set('pickRadius', 15);
   preferences.set('networkGridSpacing', 64);
-  const network = scene(document, preferences);
-  expect(mark(network, 'buses')).toMatchObject({ marker: 'diamond', radius: { scale: [3, 10], value: '$params.kv' }, label: null });
+  const network = scene(document, preferences), drawing = drawingOf(document, 'geographic');
+  // A mapped size reads in pixels where the network's own sizes are fitted, and shrinks with them as the view zooms out.
+  expect(mark(network, 'buses')).toMatchObject({ marker: 'diamond', label: null,
+    radius: { units: { mul: [{ scale: [3, 10], value: '$params.kv' }, drawing.spacing / 4 / 5] }, atLeast: 1, atMost: 10 } });
   expect(network.scene.controls).toMatchObject({ pickRadius: 15 });
   expect(network.scene.theme).toHaveProperty('grid.spacing', 64);
 });
@@ -169,7 +217,7 @@ it('rejects unsafe radii in favor of inherited values and accepts a valid scale'
     .toEqual([expect.objectContaining({ path: 'site.network.marks[0].options.radius' })]);
   const scaled = scene(document, mapped({ marks: [busMark({ radius: { scale: [3, 10], value: '$params.kv' } })] }));
   expect(scaled.diagnostics).toEqual([]);
-  expect(mark(scaled, 'buses')?.radius).toEqual({ scale: [3, 10], value: '$params.kv' });
+  expect(mark(scaled, 'buses')?.radius).toMatchObject({ units: { mul: [{ scale: [3, 10], value: '$params.kv' }, expect.any(Number)] }, atMost: 10 });
 });
 
 it('keeps advanced Network expressions', () => {
@@ -177,13 +225,18 @@ it('keeps advanced Network expressions', () => {
   expect(mark(scene(new CaseDocument(fixture()), preferences), 'buses')?.color).toHaveProperty('when');
 });
 
-it('inherits voltage color and height while preserving browser overrides over the site\'s', () => {
+it('inherits voltage color on a flat network while preserving browser overrides over the site\'s', () => {
   const document = new CaseDocument(fixture()), preferences = createPreferences('{}');
   const network = () => mark(scene(document, preferences), 'buses');
   // Elevation reads in the drawing's heights.
   const height = drawingOf(document, isGeographic(document) ? 'geographic' : 'network').height;
-  expect(network()).toMatchObject({ color: level, elevation: { mul: [{ scale: [0, 1], value: '$params.kv' }, height] } });
+  expect(network()).toMatchObject({ color: level });
+  expect(network()).not.toHaveProperty('elevation');
   expect(scene(document, preferences).diagnostics).toEqual([]);
+  // While results play, a bus colors by its magnitude, and still lies flat.
+  const playing = mark(networkScene({ document, preferences, geographic: true, simulation: true, recorded: [{ table: 'Bus', output: 'Vm' }] }), 'buses')!;
+  expect(JSON.stringify(playing.color)).toContain(JSON.stringify([outputDataset({ table: 'Bus', output: 'Vm' }), 'Bus']));
+  expect(playing).not.toHaveProperty('elevation');
   preferences.setMapping('buses', 'elevation', 0.5);
   expect(network()).toMatchObject({ color: level, elevation: { mul: [0.5, height] } });
   const site = { network: { marks: [busMark({ color: '#123456', elevation: 0.25 })] } } as RendererSettings;
@@ -251,6 +304,22 @@ it('keeps every colormap at 4.5:1 with the background, or 7:1 with wider marks i
   expect(high.scene.theme).toMatchObject({ contrast: 7, vertex: { radius: 7 }, edge: { width: 2.5 } });
 });
 
+it('draws a colormap of a kind alone in the network\'s palette of it, on the land, map lines, and contrast the settings choose', () => {
+  const document = new CaseDocument(fixture());
+  const preferences = createPreferences(JSON.stringify({ divergingPalette: ['#000000', '#ffffff', '#000000'], sequentialPalette: 'magma',
+    networkLandColor: '#101010', networkMapColor: '#202020', networkContrast: 1, outOfServiceColor: '#ff0000' }));
+  preferences.setMapping('buses', 'color', { colormap: { kind: 'diverging' }, value: '$params.kv' });
+  preferences.setMapping('branches', 'color', { colormap: { kind: 'sequential' }, value: '$params.R' });
+  const network = networkScene({ document, preferences, geographic: true, simulation: true });
+  expect(mark(network, 'buses')!.color).toEqual({ colormap: { kind: 'diverging', colors: ['#000000', '#ffffff', '#000000'] }, value: '$params.kv' });
+  expect(JSON.stringify(mark(network, 'branches')!.color)).toContain('{"colormap":"magma","value":"$params.R"}');
+  // An out-of-service branch takes the color chosen.
+  expect(JSON.stringify(mark(network, 'branches')!.color)).toContain(',"#ff0000"]]');
+  expect(network.scene.theme).toMatchObject({ contrast: 1, line: { color: '#202020' }, earth: { ground: '#101010' } });
+  const high = createPreferences(JSON.stringify({ contrast: 'high', networkContrast: 1 }));
+  expect(networkScene({ document, preferences: high, geographic: true }).scene.theme).toMatchObject({ contrast: 7 });
+});
+
 it('draws voltage levels in bands that read on each ground, from the background\'s palette', () => {
   for (const [palette, theme] of [[light, 'light'], [dark, 'dark']] as const) {
     const network = networkScene({ document: new CaseDocument(fixture()), preferences: createPreferences(JSON.stringify({ theme })), palette, geographic: true });
@@ -291,7 +360,7 @@ it('sizes an explicitly chosen network layout from its own coordinates even in a
   expect(network.scene.layout).toBe('stress');
 });
 
-it('shares resolved native sizes, elevation, and palette between defaults, marks, and poles', () => {
+it('shares resolved native sizes and palette between defaults, marks, and poles', () => {
   const document = new CaseDocument(fixture());
   const preferences = mapped({ theme: { background: '#060404', vertex: { radius: 9 }, edge: { width: 3 } } }, { networkPoles: true });
   const drawing = drawingOf(document, 'geographic');
@@ -300,11 +369,10 @@ it('shares resolved native sizes, elevation, and palette between defaults, marks
   const busMark = resolved.marks.find(mark => mark.id === 'buses')!;
   if (busMark.kind !== 'vertices') throw new Error('Buses must be vertices.');
   const direct = busMark.options;
-  expect(direct).toMatchObject({ radius: { units: drawing.spacing / 4, atMost: 9 }, elevation: { scale: [0, 1] },
+  expect(direct).toMatchObject({ radius: { units: drawing.spacing / 4, atMost: 9 },
     color: { value: '$params.kv', colormap: voltagePalette(true), domain: [60, 800] } });
   const network = scene(document, preferences);
   expect(mark(network, 'buses')!.radius).toEqual(direct.radius);
-  expect(mark(network, 'buses')!.elevation).toEqual({ mul: [direct.elevation, drawing.height] });
   const branch = mark(network, 'branches')!, pole = network.scene.marks!.find(mark => 'edges' in mark && mark.poles)!;
   expect(branch.width).toMatchObject({ units: drawing.spacing * 3 / 40, atMost: 3 });
   expect(pole).toMatchObject({ width: branch.width });

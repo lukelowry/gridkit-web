@@ -4,7 +4,7 @@
   import type { Entry } from '../domain/entries.js';
   import type { TableName } from '../preferences/definitions.js';
   import type { PreferencesState } from '../preferences/state.svelte.js';
-  import { frequencySignal, type FrequencySignal } from '../simulation/frequency.js';
+  import { derivedOutput, type Derived } from '../simulation/derived.js';
   import { sampledName } from '../simulation/sampled.js';
   import type { TableSort } from '../ui/table.js';
   import VirtualTable from '../ui/VirtualTable.svelte';
@@ -48,7 +48,7 @@
     return [...ordered, ...Array.from(remaining.values(), column => ({ ...column, visible: !column.availableOnly }))];
   });
   // A calculated column has a menu, saying how it is calculated.
-  const calculation = (column: ElementColumn) => frequencySignal(sampledName(column.field?.id ?? column.key) ?? '');
+  const calculation = (column: ElementColumn) => derivedOutput(sampledName(column.field?.id ?? column.key) ?? '');
   const visible = $derived([...available.filter(column => column.key === 'class'), ...ordered.filter(column => column.visible)]
     .map(column => calculation(column) ? { ...column, menu: true } : column));
   const source = $derived(tableSource(matching, visible));
@@ -57,10 +57,10 @@
   const sort = $derived<TableSort | null>(savedSort && (savedSort.key === 'id' || visible.some(column => column.key === savedSort.key))
     ? { column: savedSort.key === 'id' ? null : visible.findIndex(column => column.key === savedSort.key), dir: savedSort.dir } : null);
 
-  let menu = $state.raw<{ label: string; signal: FrequencySignal; at: { x: number; y: number } } | null>(null);
+  let menu = $state.raw<{ label: string; output: Derived; at: { x: number; y: number } } | null>(null);
   function columnMenu(key: string, at: { x: number; y: number }) {
-    const column = visible.find(item => item.key === key), signal = column && calculation(column);
-    if (signal) menu = { at, signal, label: column.label + ' column options' };
+    const column = visible.find(item => item.key === key), output = column && calculation(column);
+    if (output) menu = { at, output, label: column.label + ' column options' };
   }
   export function controls() { return { columns: ordered, show, move, reset: () => preferences.setTable(name, key, { columns: [], widths: {} }) }; }
   export function focus() { table?.focus(); }

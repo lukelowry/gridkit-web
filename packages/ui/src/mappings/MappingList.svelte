@@ -43,7 +43,7 @@
     return { mark, name: markName(mark), rows: rows.filter(row => !row.advanced || row.reads.length), more: rows.filter(row => row.advanced && !row.reads.length) };
   }));
   const customized = $derived(Object.keys(preferences.networkLayers.mappings).length > 0);
-  const bases = { change: { icon: 'delta', name: 'change' }, percent: { icon: 'percent', name: 'percent change' } } as const;
+  const bases = { change: { icon: 'delta', name: 'change' }, percent: { icon: 'percent', name: 'percent change' }, rate: { icon: 'rate', name: 'rate' } } as const;
   let open = $state.raw<{ key: string; anchor: HTMLButtonElement } | null>(null);
   /** The marks whose unmapped advanced properties are listed. */
   let expanded = $state.raw(new Set<string>());
@@ -136,7 +136,9 @@
   <Lazy load={() => import('./MappingEditor.svelte')}>
     {#snippet children({ default: MappingEditor })}
       <MappingEditor destination={edit.destination} output={edit.field} value={edit.value} samples={() => samples(edit.mark, edit.field)}
-        fit={{ background: themeColors(paletteTokens).background, contrast: preferences.contrast === 'high' ? 7 : 4.5 }}
+        fit={{ background: preferences.value.networkBackground || themeColors(paletteTokens).background,
+          contrast: Math.max(preferences.contrast === 'high' ? 7 : 1, preferences.value.networkContrast) }}
+        network={{ sequential: preferences.value.sequentialPalette, diverging: preferences.value.divergingPalette }}
         onchange={node => preferences.setMapping(edit.mark.id, edit.destination.path, node)} onclose={() => { editing = undefined; }} />
     {/snippet}
   </Lazy>

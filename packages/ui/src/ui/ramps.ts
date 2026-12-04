@@ -1,9 +1,33 @@
-import { colormaps, type Colormap, type ColormapCssOptions, type ColormapKind, type CustomColormap } from 'latkit';
+import { colormaps, type Colormap, type ColormapCssOptions, type ColormapKind, type ColormapName, type CustomColormap } from 'latkit';
+import { record } from '@gridkit/library';
 
 const catalog = colormaps();
 export const paletteLabel = (map: Colormap) => typeof map === 'string' ? catalog.find(entry => entry.name === map)?.label ?? map : 'Custom palette';
-const paletteKind = (map: Colormap) => typeof map === 'string' ? catalog.find(entry => entry.name === map)?.kind : map.kind;
-export const diverges = (map: Colormap) => paletteKind(map) === 'diverging';
+const paletteKind = (map: Colormap | ThemeColormap) => typeof map === 'string' ? catalog.find(entry => entry.name === map)?.kind : map.kind;
+export const diverges = (map: Colormap | ThemeColormap) => paletteKind(map) === 'diverging';
+
+/** latkit's ramps, in its catalog's order: every colormap but its categories. */
+export const rampNames = catalog.filter(entry => entry.kind !== 'categorical').map(entry => entry.name) as [ColormapName, ...ColormapName[]];
+/** A palette setting: one of latkit's ramps, or colors low to high. */
+export type PaletteSetting = ColormapName | readonly string[];
+/** A colormap that names only its kind, `{ kind: 'diverging' }`: the network's palette of that kind draws it. */
+export interface ThemeColormap { readonly kind: 'sequential' | 'diverging' }
+export function themeKind(map: unknown): ThemeColormap['kind'] | undefined {
+  const own = record(map);
+  return own && Object.keys(own).length === 1 && (own.kind === 'sequential' || own.kind === 'diverging') ? own.kind : undefined;
+}
+/** The colormap a palette setting draws a map of `kind` in. */
+export const colormapOf = (palette: PaletteSetting, kind: ColormapKind): Colormap => typeof palette === 'string' ? palette as ColormapName : { kind, colors: [...palette] };
+/** A palette setting's colors as a CSS gradient, blended in OKLab as latkit blends them; it needs none of latkit's WebAssembly. */
+export function paletteCss(palette: PaletteSetting): string {
+  const colors = typeof palette === 'string' ? catalog.find(entry => entry.name === palette)?.colors ?? [] : palette;
+  return `linear-gradient(in oklab to right, ${colors.map(color => typeof color === 'string' ? color : `${color[1]} ${color[0] * 100}%`).join(', ')})`;
+}
+/** A ramp's colors as a palette setting takes them: five, evenly along it. */
+export function paletteColors(name: ColormapName): string[] {
+  const colors = catalog.find(entry => entry.name === name)!.colors.map(color => typeof color === 'string' ? color : color[1]);
+  return [0, 1, 2, 3, 4].map(step => colors[Math.round(step * (colors.length - 1) / 4)]!);
+}
 
 /** The palettes to choose from, those that suit first: a deviation reads best on a diverging map. A category has no ramp. */
 export function palettes(deviating: boolean) {

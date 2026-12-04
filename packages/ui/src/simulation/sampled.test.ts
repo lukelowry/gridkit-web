@@ -4,7 +4,7 @@ import { Data } from 'latkit';
 import fixture from '../../../../library/IEEE39/IEEE39.case.json';
 import { CaseDocument, parseCase } from '@gridkit/library';
 import { affine, fieldOf, referenceField } from '../domain/measure.js';
-import { mappedOutputs, outputDataset, referenceDataset, sampledExpression, sampledName, simulationFields, networkOption } from './sampled.js';
+import { atRest, changed, mappedOutputs, outputDataset, referenceDataset, sampledExpression, sampledName, simulationFields, networkOption } from './sampled.js';
 
 beforeAll(loadTestLatkit);
 
@@ -21,6 +21,10 @@ it('offers every output a run can record before any run, and a safe fallback wit
   const branches = fixture.devices.filter(row => row.class === 'Branch').length;
   expect(sampled({ collection: 'devices', class: 'Branch' }).find(field => field.id === 'sim.p1'))
     .toMatchObject({ label: 'Real power into from bus', presence: { present: branches } });
+  // So are what the app derives of a branch's power and its from bus's voltage, and of nothing else's.
+  expect(sampled({ collection: 'devices', class: 'Branch' }).slice(-2).map(field => [field.id, field.label, field.unit, field.presence.present]))
+    .toEqual([['sim.loss', 'Losses', 'p.u.', branches], ['sim.dissipatingEnergy', 'Dissipating energy flow', 'p.u./s', branches]]);
+  expect(sampled({ collection: 'devices', class: 'GENROU' }).map(field => field.id)).not.toContain('sim.loss');
   expect(sampled({ collection: 'signals' })).toEqual([]);
   // Every view shares the immutable document's one lookup and its answers.
   expect(simulationFields(document)).toBe(fields);
@@ -48,6 +52,10 @@ it('asks a run to record each output the mappings read, once, of the elements th
   expect(mappedOutputs(document, {})).toEqual([]);
   expect(mappedOutputs(document, { mappings: { buses: { radius: '$sim.busFrequency', elevation: '$sim.frequencyDeviation' } } }))
     .toEqual([{ collection: 'buses', output: 'Va' }]);
+  // A derived output records its inputs: the branch's own, and every bus's at its ports.
+  expect(mappedOutputs(document, { mappings: { branches: { flow: '$sim.dissipatingEnergy', width: '$sim.p2~rate' } } })).toEqual([
+    { collection: 'devices', class: 'Branch', output: 'p1' }, { collection: 'devices', class: 'Branch', output: 'q1' },
+    { collection: 'buses', output: 'Va' }, { collection: 'buses', output: 'Vm' }, { collection: 'devices', class: 'Branch', output: 'p2' }]);
 });
 
 it('names a sampled field by its own name, and reads a deviation from the reference beside its output', () => {
@@ -76,6 +84,23 @@ it('reads every measure of an output as the plot reads it, from its recording an
       expect([...read.fields.v as Float64Array]).toEqual(values.map((value, i) => { const { offset, scale } = affine(basis, references[i]!); return (value - offset) * scale; }));
     }
   } finally { data.destroy(); }
+});
+
+it('reads a rate from a recording of its own, and treats it and an output that rests at zero as a deviation', () => {
+  const rate = JSON.stringify(networkOption('$sim.p2~rate', new Set(['p2~rate']), 'Branch', 0));
+  expect(rate).toContain(JSON.stringify([outputDataset({ table: 'Branch', output: 'p2~rate' }), 'Branch']));
+  expect(rate).not.toContain(referenceDataset);
+  // Its output's recording is not its own.
+  expect(networkOption('$sim.p2~rate', new Set(['p2']), 'Branch', 0)).toBe(0);
+  expect(networkOption({ colormap: 'rdbu', value: '$sim.p2~rate' }, new Set(['p2~rate']), 'Branch', null))
+    .toMatchObject({ fallback: [{ domain: [-1, 1] }, null] });
+  expect(networkOption({ colormap: 'rdbu', value: '$sim.dissipatingEnergy' }, new Set(['dissipatingEnergy']), 'Branch', null))
+    .toMatchObject({ fallback: [{ domain: [-0.1, 0.1] }, null] });
+  const options = { color: { colormap: 'rdbu', value: '$sim.dissipatingEnergy' }, width: { scale: [1, 6], value: { abs: ['$sim.p2~rate'] }, domain: [0, 4] } };
+  const lit = JSON.stringify(changed(options, new Set(['dissipatingEnergy', 'p2~rate']), 'Branch', 0.1));
+  expect(lit).toContain(',0.010000000000000002]}');
+  expect(lit).toContain(',0.4]}');
+  expect(atRest(options.color, 'color', new Set(['dissipatingEnergy']))).toEqual({ colormap: 'rdbu', value: 0 });
 });
 
 it('maps every property independently and keeps device identity separate', () => {

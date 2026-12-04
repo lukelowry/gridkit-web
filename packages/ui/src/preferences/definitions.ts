@@ -1,4 +1,5 @@
 import { columnWidth } from '../ui/table.js';
+import { rampNames } from '../ui/ramps.js';
 import * as z from 'zod';
 
 export const categories = [
@@ -24,6 +25,9 @@ const choice = <const T extends readonly [string, ...string[]]>(category: Catego
     groups: groups as Partial<Record<string, string>>, schema: z.enum(options).default(value) });
 const color = (category: Category, group: string, label: string) =>
   ({ category, group, label, kind: 'color' as const, schema: z.string().regex(/^(|#[\da-f]{6}([\da-f]{2})?)$/i).default('') });
+/** A palette mapped colors of a kind take: one of latkit's ramps by name, or 2 to 9 colors from low to high. */
+const palette = (label: string, value: (typeof rampNames)[number]) => ({ category: 'network' as const, group: 'Colors', label, kind: 'palette' as const,
+  schema: z.union([z.enum(rampNames), z.array(z.string().regex(/^#[\da-f]{6}$/i)).min(2).max(9)]).default(value) });
 const font = (category: Category) => ({ category, group: 'Labels', label: 'Font', kind: 'text' as const, schema: z.string().max(200).default('') });
 const url = (category: Category, group: string, label: string) =>
   ({ category, group, label, kind: 'url' as const, schema: z.union([z.literal(''), z.url({ protocol: /^https?$/ })]).default('') });
@@ -95,14 +99,27 @@ export const preferenceFields = {
   flowSpacing: length('Flow', 'Comet spacing', 64, 8, 400),
   flowLength: length('Flow', 'Comet length', 24, 2, 200),
   flowWidth: length('Flow', 'Comet width', 4, 1, 16),
+  // While results play, a row whose every mapped change stays within this share of its band draws at rest, under those that
+  // changed, without glow or comets: a tenth, as the plot's least range is of the same band.
+  leastChange: num('network', 'Flow', 'Least change', 10, 0, 100, 1, '%'),
   networkFont: font('network'),
   networkFontSize: num('network', 'Labels', 'Text size', 12, 6, 32, 1, 'px'),
   networkLabelHalo: length('Labels', 'Label halo', 2, 0, 8),
   networkBackground: color('network', 'Colors', 'Background'),
+  networkLandColor: color('network', 'Colors', 'Land'),
+  networkMapColor: color('network', 'Colors', 'Map lines'),
   networkTextColor: color('network', 'Colors', 'Labels'),
   networkGridColor: color('network', 'Colors', 'Grid'),
   networkOceanColor: only(color('network', 'Colors', 'Ocean'), 'networkOcean', ['true']),
   flowColor: color('network', 'Colors', 'Comets'),
+  outOfServiceColor: color('network', 'Colors', 'Out of service'),
+  // What a mapping reads through unless it chooses its own: a value low to high, a deviation or a voltage either way from its middle.
+  sequentialPalette: palette('Sequential palette', 'viridis'),
+  divergingPalette: palette('Diverging palette', 'rdbu'),
+  // A change in the diverging palette reads either way from none, or how far it went alone, from none up the sequential palette.
+  changeColor: choice('network', 'Colors', 'Change color', ['signed', 'magnitude'], 'signed', { signed: 'Signed', magnitude: 'Magnitude' }),
+  // The least contrast each mapped color keeps with the ground it draws on; high contrast keeps at least 7.
+  networkContrast: num('network', 'Colors', 'Least contrast', 4.5, 1, 7, .5),
   defaultProjection: choice('network', 'Camera', 'Initial projection', ['flat', 'tilt', 'globe'], 'flat'),
   hoverScale: num('network', 'Highlight', 'Bus hover scale', 1.1, 1, 3, .1),
   wheel: choice('interaction', 'Navigation', 'Wheel zoom', ['wheel', 'modifier'], 'wheel', { wheel: 'Always', modifier: 'With Ctrl or Cmd' }),

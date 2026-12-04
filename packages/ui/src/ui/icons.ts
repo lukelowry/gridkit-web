@@ -7,6 +7,8 @@ export const glyphs = {
   reference: ['M4.5 14.5v-13h8l-2.5 3 2.5 3h-8'],
   delta: ['M8 2.5 13.5 13h-11z'],
   percent: ['M12.5 3.5l-9 9', [5, 5, 1.5], [11, 11, 1.5]],
+  // A slope, as steep as a value moves.
+  rate: ['M2.5 13.5 13 3M8.5 3H13v4.5'],
   // A mark's shapes and its strokes, drawn as what they choose.
   'shape-ellipse': [[8, 8, 5]],
   'shape-rectangle': ['M2.5 4.5h11v7h-11z'],
@@ -35,6 +37,8 @@ export const glyphs = {
   warning: ['M8 2 14 13H2zM8 6v3M8 11v.01'],
   search: [[6.75, 6.75, 4.25], 'M9.9 9.9 13.5 13.5'],
   close: ['m4 4 8 8M12 4l-8 8'],
+  add: ['M8 3v10M3 8h10'],
+  remove: ['M3 8h10'],
   more: [[3, 8, 0.5], [8, 8, 0.5], [13, 8, 0.5]],
   file: ['M3.5 1.75h6l3 3v9.5h-9zM9.5 1.75v3h3'],
   star: ['m8 1.5 2 4.1 4.5.7-3.25 3.2.75 4.5-4-2.1-4 2.1.75-4.5L1.5 6.3 6 5.6z'],

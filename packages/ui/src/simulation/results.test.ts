@@ -4,7 +4,7 @@ import { Data } from 'latkit';
 import { isTerminal, type ResultReader, type RowsQuery, type RunState } from '@gridkit/solver';
 import { RunResults, type ResultsMessage, type ResultsReply } from './results.js';
 import { batches, ResultHost, type Plan, type ResultBatch } from './results.worker.js';
-import { FrequencyReader } from './frequency-reader.js';
+import { DerivedReader } from './derived-reader.js';
 
 beforeAll(loadTestLatkit);
 afterEach(() => vi.unstubAllGlobals());
@@ -47,7 +47,7 @@ it.each([50, 60])('computes frequency on the %i Hz base across packets, gaps, wr
   const times = [0, 0.05, 0.15, 0.15, 0.2, 0.3, 0.4, 0.5, 0.6];
   const angle = [179, -179, -178, 90, 89, 88, NaN, 80, 80].map(deg => deg * Math.PI / 180);
   const { reader, queries } = run(times, (row, column) => column === 'Bus_1_Va' ? angle[row]! : 2);
-  const results = new FrequencyReader(reader, { baseHz, events: [0.28] });
+  const results = new DerivedReader(reader, { baseHz, events: [0.28] });
   const columns = ['Bus_1_Va', hz, deviation];
   const expected = [NaN, 2 / (360 * 0.05), 1 / 36, NaN, -1 / 18, NaN, NaN, NaN, 0];
   for (const from of [0, 3, 6]) {
@@ -72,7 +72,7 @@ it.each([50, 60])('computes frequency on the %i Hz base across packets, gaps, wr
 
 it('shares a frequency packet across views and aggregates derived values after angle wrapping', async () => {
   const { reader, queries } = run([0, 0.1], (row, name) => name === 'Bus_1_Va' ? 3.1 + (row ? -6.2 : 0) : row * -0.1);
-  const results = new FrequencyReader(reader, { baseHz: 60, events: [] });
+  const results = new DerivedReader(reader, { baseHz: 60, events: [] });
   const query = { from: 0, columns: [hz, '@busFrequency:Bus_2_Va'], wait: true, maxBytes: 4096 };
   const [a, b] = await Promise.all([results.rows(query, signal()), results.rows({ ...query, columns: [...query.columns] }, signal())]);
   expect(a).toBe(b);
@@ -89,9 +89,49 @@ it('shares a frequency packet across views and aggregates derived values after a
 const trace = (columns: readonly (string | null)[], measure: Pick<Plan, 'basis' | 'reference'> = { basis: 'value', reference: null }): Plan =>
   ({ kind: 'value', table: 'Trace', field: 'value', columns, ...measure });
 
+/** A branch and its from bus, a row a tenth of a second, a scheduled event between the last two. */
+const branch: Record<string, number[]> = {
+  Branch_1_p1: [-1, -1.2, -1.1, -1], Branch_1_p2: [0.98, 1.17, 1.08, 0.99], Branch_1_q1: [0.1, 0.2, 0.15, 0.1],
+  Bus_1_Va: [0.1, 0.12, 0.11, 0.1], Bus_1_Vm: [1, 0.99, 0.995, 1],
+};
+const loss = '@loss:Branch_1_p1,Branch_1_p2', rate = '@rate:Branch_1_p2';
+const energy = '@dissipatingEnergy:Branch_1_p1,Branch_1_q1,Bus_1_Va,Bus_1_Vm';
+/** Energy leaving the from bus into the branch over the step into `row`, per second. */
+function energyAt(row: number) {
+  const { Branch_1_p1: p, Branch_1_q1: q, Bus_1_Va: angle, Bus_1_Vm: voltage } = branch as Record<string, number[]>;
+  const dp = (p![row]! + p![row - 1]!) / 2 - p![0]!, dq = (q![row]! + q![row - 1]!) / 2 - q![0]!;
+  return -(dp * (angle![row]! - angle![row - 1]!) + dq * Math.log(voltage![row]! / voltage![row - 1]!)) / 0.1;
+}
+
+it('derives losses, rates and dissipating energy flow from several inputs each, from the first row, across packets and seeks', async () => {
+  const { reader, queries } = run([0, 0.1, 0.2, 0.3], (row, column) => branch[column]![row]!);
+  const results = new DerivedReader(reader, { baseHz: 60, events: [0.25] });
+  const columns = [loss, rate, energy, 'Branch_1_p2'];
+  const expected = [0, 1, 2, 3].map(row => [-(branch.Branch_1_p1![row]! + branch.Branch_1_p2![row]!),
+    row === 0 || row === 3 ? NaN : (branch.Branch_1_p2![row]! - branch.Branch_1_p2![row - 1]!) / 0.1,
+    row === 0 || row === 3 ? NaN : energyAt(row), branch.Branch_1_p2![row]!]);
+  const close = async (query: RowsQuery, from: number) => {
+    const { samples } = await results.rows(query, signal()), width = query.columns.length;
+    samples.values.forEach((value, index) => {
+      const want = expected[from + Math.floor(index / width)]![columns.indexOf(query.columns[index % width]!)]!;
+      if (Number.isNaN(want)) expect(value).toBeNaN(); else expect(value).toBeCloseTo(want, 12);
+    });
+    expect(samples.times).toHaveLength(query.count!);
+  };
+  // From the third row first: the first row and the one before are read once each, beside the inputs, each named once.
+  await close({ from: 2, columns, count: 2, maxBytes: 4096 }, 2);
+  expect(queries.map(({ columns: names, from, count }) => [names.length, from, count])).toEqual([[5, 2, 2], [5, 0, 1], [5, 1, 1]]);
+  await close({ from: 0, columns, count: 2, maxBytes: 4096 }, 0);
+  await close({ from: 2, columns: [...columns], count: 2, maxBytes: 4096 }, 2);
+  await close({ at: 0.2, columns: [energy], count: 1, maxBytes: 16 }, 2);
+  // A column's inputs may outnumber it: as many rows as asked, however few columns the budget holds.
+  expect(queries.find(query => query.at === 0.2)).toMatchObject({ columns: Object.keys(branch).filter(name => name !== 'Branch_1_p2'), maxBytes: 40, count: 1 });
+  results.close();
+});
+
 it('cancels one shared frequency request independently and never reuses a partial live packet as a complete one', async () => {
   const live = run([0, 1], row => row * 0.05, 0, 'running');
-  const results = new FrequencyReader(live.reader, { baseHz: 60, events: [] });
+  const results = new DerivedReader(live.reader, { baseHz: 60, events: [] });
   const query = { columns: [hz], from: 0, count: 2, wait: true, maxBytes: 32 };
   const abort = new AbortController(), first = results.rows(query, abort.signal);
   const other = results.rows(query, signal());
@@ -160,6 +200,16 @@ it('measures a trace from its reference in full precision, reading the reference
   expect(change.recorded.queries.filter(query => query.at !== undefined)).toEqual([expect.objectContaining({ columns: ['0'], at: 0.5, count: 1 })]);
 });
 
+it('records a rate as the column the reader derives of each, reading no reference', async () => {
+  const { reader, queries } = run([0, 0.5, 1], (row, column) => row * Number(column));
+  const results = new DerivedReader(reader, { baseHz: 60, events: [] });
+  const data = drawn('Trace', ['a'], await drain(batches(results, trace(['2'], { basis: 'rate', reference: 0.5 }), 4096, signal())));
+  try {
+    expect([0, 0.5, 1].map(at => data.get('Trace', 'a', 'value', { at }))).toEqual([null, 4, 4]);
+    expect(queries.map(query => [query.columns, query.at])).toEqual([[['2'], undefined]]);
+  } finally { data.destroy(); results.close(); }
+});
+
 it('takes each column\'s percent of its own reference, a negative one too, and reads none of a zero one', async () => {
   const references: Record<string, number> = { v: -2, w: 100, z: 0 }, values: Record<string, number> = { v: -3, w: 120, z: 1 };
   const { reader } = run([0, 1], (row, column) => (row ? values : references)[column]!);
@@ -203,7 +253,7 @@ it('serves a run\'s feeds side by side, stops each alone, reads values at a time
     return new Promise((_, reject) => signal!.addEventListener('abort', () => reject(signal!.reason)));
   } };
   const host = new ResultHost(() => reader), { port1 } = new MessageChannel();
-  await host.handle({ kind: 'open', port: port1, packetBytes: 4096, frequency: { baseHz: 60, events: [] } });
+  await host.handle({ kind: 'open', port: port1, packetBytes: 4096, derived: { baseHz: 60, events: [] } });
   await host.handle({ kind: 'follow', feed: 0, plan: trace(['0']) });
   await host.handle({ kind: 'follow', feed: 1, plan: trace(['0']) });
   const first = host.handle({ kind: 'next', feed: 0 }), rejected = expect(first).rejects.toMatchObject({ name: 'AbortError' });

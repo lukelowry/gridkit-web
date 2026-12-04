@@ -1,6 +1,7 @@
 import { field, type Colormap } from 'latkit';
 import { recognize } from '../domain/views.js';
 import { record } from '@gridkit/library';
+import { themeKind, type ThemeColormap } from '../ui/ramps.js';
 import { numericIssue, type NumericConstraint } from './numeric.js';
 
 /** What a mark option takes: a color, a number, a speed either way along a stroke, or a label's text. */
@@ -8,15 +9,15 @@ export type OptionControl = 'color' | 'number' | 'speed' | 'label';
 export type Domain = [low: number, high: number] | 'all';
 /**
  * A mark option as the UI reads it. Every saved value has one, and anything the UI has no controls for is a formula, its
- * latkit JSON kept as it is.
+ * latkit JSON kept as it is. A scale of a `magnitude` reads how far its field goes either way.
  */
 export type Encoding =
   | { kind: 'inherit' }
   | { kind: 'off' }
   | { kind: 'fixed'; value: number | string }
   | { kind: 'field'; field: string }
-  | { kind: 'colormap'; field: string; colormap: Colormap; domain?: Domain }
-  | { kind: 'scale'; field: string; scale: [low: number, high: number]; domain?: Domain }
+  | { kind: 'colormap'; field: string; colormap: Colormap | ThemeColormap; domain?: Domain }
+  | { kind: 'scale'; field: string; scale: [low: number, high: number]; domain?: Domain; magnitude?: boolean }
   | { kind: 'formula'; node: unknown };
 
 const isPair = (input: unknown): input is [number, number] => Array.isArray(input) && input.length === 2 && input.every(n => typeof n === 'number');
@@ -33,12 +34,12 @@ export function encodingOf(node: unknown, control: OptionControl): Encoding {
   if (preset.kind === 'constant') return (control === 'color' ? typeof node === 'string' : typeof node === 'number') ? { kind: 'fixed', value: node as number | string } : formula;
   if (preset.kind === 'field') return control !== 'color' ? { kind: 'field', field: preset.field } : formula;
   if (preset.kind === 'colormap' && control === 'color' && isDomain(preset.domain)
-    && (typeof preset.colormap === 'string' || Array.isArray(record(preset.colormap)?.colors)))
-    return { kind: 'colormap', field: preset.field, colormap: preset.colormap as Colormap, ...withDomain(preset.domain) };
+    && (typeof preset.colormap === 'string' || Array.isArray(record(preset.colormap)?.colors) || themeKind(preset.colormap)))
+    return { kind: 'colormap', field: preset.field, colormap: preset.colormap as Colormap | ThemeColormap, ...withDomain(preset.domain) };
   if (preset.kind === 'scale' && control === 'number' && isDomain(preset.domain) && isPair(preset.range))
-    return { kind: 'scale', field: preset.field, scale: preset.range, ...withDomain(preset.domain) };
+    return { kind: 'scale', field: preset.field, scale: preset.range, ...withDomain(preset.domain), ...preset.magnitude && { magnitude: true } };
   // A speed reads its field either way: ±reach moves at ±its speed, and no value moves nothing.
-  if (preset.kind === 'scale' && control === 'speed' && isSymmetric(preset.domain) && isSymmetric(preset.range))
+  if (preset.kind === 'scale' && !preset.magnitude && control === 'speed' && isSymmetric(preset.domain) && isSymmetric(preset.range))
     return { kind: 'scale', field: preset.field, scale: preset.range, domain: preset.domain };
   return formula;
 }
@@ -58,7 +59,8 @@ export function nodeOf(encoding: Encoding, constraint?: NumericConstraint): unkn
     case 'field': return field(encoding.field).toJSON();
     case 'colormap': return { colormap: encoding.colormap, value: field(encoding.field).toJSON(), ...domained(encoding.domain) };
     case 'scale': {
-      const node = { scale: encoding.scale, value: field(encoding.field).toJSON(), ...domained(encoding.domain) };
+      const read = field(encoding.field);
+      const node = { scale: encoding.scale, value: (encoding.magnitude ? read.abs() : read).toJSON(), ...domained(encoding.domain) };
       checked(node);
       return node;
     }

@@ -30,6 +30,7 @@ it('offers each property the signals it takes that any element has', () => {
   expect(offered(branches, 'flow')).toEqual(['sim.p1']);
   expect(offered(buses, 'visible')).toEqual(['params.open']);
   expect(destinationOf(buses, property(buses, 'radius'))).toEqual({ mark: 'buses', path: 'radius', label: 'Bus radius', control: 'number', range: [3, 12], advanced: false });
+  expect(destinationOf(branches, property(branches, 'flow')).label).toBe('Branch comet speed');
 });
 
 it('edits a mapping only of one signal its editor can adjust', () => {

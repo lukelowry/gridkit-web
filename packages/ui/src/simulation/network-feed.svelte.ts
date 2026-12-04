@@ -1,11 +1,11 @@
 import type { CaseDocument } from '@gridkit/library';
 import type { Channel } from '@gridkit/library/gridkit';
 import { Data, type Fields, type Source } from 'latkit';
-import { measureOf, referenceField } from '../domain/measure.js';
+import { measureOf, referenced, referenceField } from '../domain/measure.js';
 import { tableOf, tables } from '../rendering/data.js';
 import { Feed } from './results.js';
 import { record, type Recording, type RecordingOptions } from './recording.js';
-import { outputDataset, referenceDataset, type RecordedOutput, type SampledField } from './sampled.js';
+import { outputDataset, recordedOf, referenceDataset, type RecordedOutput, type SampledField } from './sampled.js';
 
 type Wanted = RecordedOutput & { readonly reference: boolean };
 /** A case table as the network records it: its rows, and each output's column for each row, or `null` where it records none. */
@@ -13,8 +13,8 @@ interface Recorded { readonly ids: readonly string[]; readonly outputs: Map<stri
 
 /**
  * Everything the network draws of a run: each output its scene reads, recorded whole of every row of its table, and beside each
- * its value at the reference. The scene says what it reads once the views draw the run, and `want` installs it. Showing any time
- * or basis asks the solver nothing; a new reference reads one row.
+ * its value at the reference, or its rate recorded of its own. The scene says what it reads once the views draw the run, and
+ * `want` installs it. Showing any time, value or change asks the solver nothing; a new reference reads one row.
  */
 export class NetworkFeed {
   /** Each installed output's value at the reference, beside it by name (`Vm~from`), on its table's rows. */
@@ -59,8 +59,8 @@ export class NetworkFeed {
     for (const { field, ...target } of fields) {
       const table = tableOf(target);
       if (!table) continue;
-      const { output, basis } = measureOf(field), name = outputDataset({ table, output });
-      wanted.set(name, { table, output, reference: basis !== 'value' || wanted.get(name)?.reference === true });
+      const measure = measureOf(field), output = recordedOf(measure), name = outputDataset({ table, output });
+      wanted.set(name, { table, output, reference: referenced(measure.basis) || wanted.get(name)?.reference === true });
     }
     if (wanted.size === this.#wanted.size && [...wanted].every(([name, output]) => this.#wanted.get(name)?.reference === output.reference)) return;
     this.#wanted = wanted;
@@ -75,8 +75,8 @@ export class NetworkFeed {
     const name = outputDataset({ table, output });
     const existing = this.#recordings.get(name);
     if (existing) return existing;
-    const { ids, outputs } = this.#tables.get(table)!;
-    const recording = record(name, { kind: 'value', table, field: output, columns: outputs.get(output)!, basis: 'value', reference: null },
+    const { ids, outputs } = this.#tables.get(table)!, measure = measureOf(output);
+    const recording = record(name, { kind: 'value', table, field: output, columns: outputs.get(measure.output)!, basis: measure.basis, reference: null },
       ids, {}, this.options);
     this.#recordings.set(name, recording);
     recording.ready.catch(() => { if (this.#recordings.get(name) === recording) this.#recordings.delete(name); });
@@ -88,7 +88,7 @@ export class NetworkFeed {
    * wanted go.
    */
   #install() {
-    const wanted = [...this.#wanted.values()].filter(({ table, output }) => this.#tables.get(table)?.outputs.has(output)), at = this.#at;
+    const wanted = [...this.#wanted.values()].filter(({ table, output }) => this.#tables.get(table)?.outputs.has(measureOf(output).output)), at = this.#at;
     const grouped = new Map<string, RecordedOutput[]>();
     for (const output of wanted) if (output.reference) {
       const group = grouped.get(output.table);

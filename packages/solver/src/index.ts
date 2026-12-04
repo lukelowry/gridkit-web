@@ -103,9 +103,10 @@ export interface RowsQuery {
   readonly count?: number;
   /** Hold until the recording passes `from`, or the run ends. */
   readonly wait?: boolean;
-  /** The largest numeric payload of the reply, at most 16 MiB. */
+  /** The largest numeric payload of the reply, at most `maxReadBytes`. */
   readonly maxBytes: number;
 }
+export { maxReadBytes } from './protocol.js';
 export interface Samples {
   /** Absolute recorded row index, including distinct rows at duplicate times. */
   readonly first: number;

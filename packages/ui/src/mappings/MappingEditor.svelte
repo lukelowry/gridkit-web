@@ -1,23 +1,26 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { colormapCss, type ColormapCssOptions } from 'latkit';
+  import { colormapCss, type ColormapCssOptions, type CustomColormap } from 'latkit';
   import { record, type FieldInfo } from '@gridkit/library';
   import Dialog from '../ui/Dialog.svelte';
   import IconToggles from '../ui/IconToggles.svelte';
   import SwatchRadio from '../ui/SwatchRadio.svelte';
   import CategoryColors from './CategoryColors.svelte';
   import { errorMessage } from '../ui/errors.js';
-  import { defaultBand, fieldOf, flowReach, measureOf, outputMeasure, percentable, type Basis } from '../domain/measure.js';
+  import { defaultBand, deviates, fieldOf, flowReach, flowSign, measureOf, outputMeasure, percentable, rateable, type Basis } from '../domain/measure.js';
   import { sampledName } from '../simulation/sampled.js';
   import { encodingOf, nodeOf, type Domain, type Encoding } from './encoding.js';
   import { numericConstraint } from './numeric.js';
   import { categoryMap as colorCategories, type Destination } from './mappings.js';
-  import { paletteLabel, palettes } from '../ui/ramps.js';
+  import { colormapOf, paletteLabel, palettes, themeKind, type PaletteSetting, type ThemeColormap } from '../ui/ramps.js';
   import { isVoltage, reading, voltagePalette } from './defaults.js';
 
-  let { destination, output, value, samples, fit, onchange, onclose }: {
+  let { destination, output, value, samples, fit, network, onchange, onclose }: {
     destination: Destination; output: FieldInfo; value: unknown; samples: () => (string | number)[];
-    fit: ColormapCssOptions; onchange: (node: unknown) => void; onclose: () => void;
+    fit: ColormapCssOptions;
+    /** The network's palettes, by the kind of map each draws. */
+    network: Record<ThemeColormap['kind'], PaletteSetting>;
+    onchange: (node: unknown) => void; onclose: () => void;
   } = $props();
   const label = $derived(destination.label), control = $derived(destination.control), range = $derived(destination.range);
   const constraint = $derived(numericConstraint(destination.path));
@@ -33,7 +36,7 @@
   const mapped = $derived(own.kind === 'field' || own.kind === 'colormap' || own.kind === 'scale' ? own : null);
   const measure = $derived(mapped && measureOf(mapped.field));
   const recorded = $derived(measure && sampledName(measure.output));
-  const deviating = $derived(!!recorded && measure?.basis !== 'value');
+  const deviating = $derived(!!recorded && deviates({ output: recorded, basis: measure!.basis }));
   const match = $derived(record(next));
   const pairs = $derived(Array.isArray(match?.cases) ? match.cases as [string | number, number][] : []);
   const categoriesFor = () => colorCategories(samples());
@@ -64,6 +67,8 @@
     next = reading(destination, { ...output, id: fieldOf({ output: measure.output, basis }) });
     ondraft({});
   }
+  /** Which way comets run for the output mapped: along what it measures, from a branch's from bus to its to bus. */
+  const sign = $derived(recorded ? flowSign(recorded) : 1);
   /** ±as far as its output reaches, which a speed typed before its range moves across. */
   function reachOf(id: string): [number, number] {
     const reach = flowReach(outputMeasure(id));
@@ -77,8 +82,13 @@
     const { domain: _, ...rest } = ranged!;
     return { ...rest, ...domain === undefined ? {} : { domain } } as Encoding;
   };
-  const scaleTo = (scale: [number, number]): Encoding => ({ kind: 'scale', field: mapped!.field, scale, ...ranged?.domain ? { domain: ranged.domain } : {} });
+  const scaleTo = (scale: [number, number]): Encoding => ({ kind: 'scale', field: mapped!.field, scale, ...ranged?.domain ? { domain: ranged.domain } : {},
+    ...scaled?.magnitude && { magnitude: true } });
+  /** A deviation's band: either way from none, or out from none as far as it goes either way. */
+  const across = (band: number): [number, number] => scaled?.magnitude ? [0, band] : [-band, band];
   const voltage = voltagePalette(false);
+  // The network's palette of the kind this reads: a deviation's diverging one, unless it reads one already.
+  const ownKind = $derived(own.kind === 'colormap' ? themeKind(own.colormap) ?? (deviating ? 'diverging' : 'sequential') : 'sequential');
 
 </script>
 
@@ -98,6 +108,8 @@
       <IconToggles label={`${label} basis`} value={measure!.basis === 'value' ? null : measure!.basis} onchange={setBasis} onclear={() => setBasis('value')} options={[
         { value: 'change', label: 'Change', icon: 'delta' },
         { value: 'percent', label: percentable(output?.unit) ? 'Percent change' : 'An angle has no percent', icon: 'percent', disabled: !percentable(output?.unit) },
+        { value: 'rate', label: rateable(recorded, output?.unit) ? 'Rate' : output?.unit === 'rad' ? 'An angle\'s rate is a frequency' : 'A derived output has no rate',
+          icon: 'rate', disabled: !rateable(recorded, output?.unit) },
       ]} />
     </div>
   {/if}
@@ -113,8 +125,11 @@
         <SwatchRadio name={id + '-palette'} label="Voltage levels" checked={isVoltage(own.colormap)} background={colormapCss(voltage, fit)}
           onchange={() => apply({ ...own, colormap: voltage } as Encoding)} />
       {/if}
-      {#if typeof own.colormap !== 'string' && !isVoltage(own.colormap)}
-        <SwatchRadio name={id + '-palette'} label={paletteLabel(own.colormap)} checked background={colormapCss(own.colormap, fit)} />
+      <SwatchRadio name={id + '-palette'} label={ownKind === 'diverging' ? 'Diverging palette' : 'Sequential palette'} checked={!!themeKind(own.colormap)}
+        background={colormapCss(colormapOf(network[ownKind], ownKind), fit)} onchange={() => apply({ ...own, colormap: { kind: ownKind } } as Encoding)} />
+      {#if typeof own.colormap !== 'string' && !isVoltage(own.colormap) && !themeKind(own.colormap)}
+        {@const custom = own.colormap as CustomColormap}
+        <SwatchRadio name={id + '-palette'} label={paletteLabel(custom)} checked background={colormapCss(custom, fit)} />
       {/if}
       {#each palettes(deviating) as map (map.name)}
         <SwatchRadio name={id + '-palette'} label={map.label} checked={own.colormap === map.name} background={colormapCss(map.name, fit)}
@@ -124,13 +139,13 @@
     {/if}
   {/if}
   {#if control === 'speed' && mapped}
-    <!-- Either way at once: the field at ±its range moves at ±the speed, and no value moves nothing. -->
+    <!-- Either way at once: the field at ±its range moves at ±the speed, along what it measures, and no value moves nothing. -->
     <div class="line"><span class="property-label">Speed</span>
       <span class="c-field"><span class="c-field__suffix">±</span>
-        <input aria-label={`${label} speed`} aria-invalid={!!draft?.error || undefined} aria-describedby={draft?.error ? `${id}-error` : undefined} type="number" min="0" step="any" value={texts.speed ?? (scaled ? String(scaled.scale[1]) : '')}
+        <input aria-label={`${label} speed`} aria-invalid={!!draft?.error || undefined} aria-describedby={draft?.error ? `${id}-error` : undefined} type="number" min="0" step="any" value={texts.speed ?? (scaled ? String(Math.abs(scaled.scale[1])) : '')}
           oninput={event => typed('speed', event.currentTarget.value, speed => {
             if (speed < 0) throw new Error('Enter a speed of at least 0.');
-            return { kind: 'scale', field: mapped!.field, scale: [-speed, speed], domain: domainPair ?? reachOf(mapped!.field) };
+            return { kind: 'scale', field: mapped!.field, scale: [-sign * speed, sign * speed], domain: domainPair ?? reachOf(mapped!.field) };
           }, 'the speed')} />
       </span>
     </div>
@@ -159,7 +174,7 @@
       {#if deviating}
         <span class="c-field"><span class="c-field__suffix">±</span>
           <input aria-label={`${label} band`} aria-invalid={!!draft?.error || undefined} aria-describedby={draft?.error ? `${id}-error` : undefined} type="number" min="0" step="any" placeholder={String(defaultBand({ output: recorded!, basis: measure!.basis }))} value={texts.band ?? (domainPair ? String(Math.abs(domainPair[1])) : '')}
-            oninput={event => { const input = event.currentTarget.value; if (!input.trim()) apply(domained(undefined)); else typed('band', input, band => domained(band > 0 ? [-band, band] : [band, band]), 'the band'); }} />
+            oninput={event => { const input = event.currentTarget.value; if (!input.trim()) apply(domained(undefined)); else typed('band', input, band => domained(band > 0 ? across(band) : [band, band]), 'the band'); }} />
         </span>
       {:else}
         <div class="pair">

@@ -46,7 +46,7 @@ export function propertiesOf(mark: MarkDefinition): MappedProperty[] {
     add('elevation', 'elevation', 'number', number, [0, 1]);
   } else {
     add('width', 'width', 'number', number, [1, 6]);
-    add('flow', 'flow', 'speed', moving, [-60, 60]);
+    add('flow', 'comet speed', 'speed', moving, [-60, 60]);
   }
   add('label.text', 'label', 'label', writable);
   add('visible', 'visibility', 'direct', flag);
