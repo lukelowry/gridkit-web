@@ -193,7 +193,7 @@
             <span class="c-field"><input aria-label="End" type="number" min={range[0]} max={range[1]} step="0.1" value={end}
               aria-invalid={!noVideo && !timed} aria-describedby={!noVideo && !timed ? `${id}-time-error` : undefined}
               onchange={event => { end = clamp(event.currentTarget.valueAsNumber); event.currentTarget.value = String(end); }} /><span class="c-field__suffix">s</span></span>
-            <button type="button" class="c-icon-btn" aria-label="Whole run" title="Whole run" disabled={start === range[0] && end === range[1]}
+            <button type="button" class="c-icon-btn" aria-label="Whole simulation" title="Whole simulation" disabled={start === range[0] && end === range[1]}
               onclick={() => { start = range[0]; end = range[1]; }}><Icon name="undo" /></button>
             <span class="sr-only" id="{id}-time-error">{!noVideo && !timed ? 'End must be after start.' : ''}</span>
           </div>

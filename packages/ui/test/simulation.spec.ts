@@ -340,7 +340,7 @@ test('a mapping of a recordable output waits for a run and the recording supplie
   await page.keyboard.press('Escape');
   // An output with no range of its own spans every value the run records; a deviation its band.
   const bounds = async () => (await scalePanel(page, 'Bus', 'Color')).getByRole('group', { name: 'Bounds', exact: true });
-  await expect((await bounds()).getByRole('radio', { name: 'Whole run', exact: true })).toBeChecked();
+  await expect((await bounds()).getByRole('radio', { name: 'Whole simulation', exact: true })).toBeChecked();
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
   await mapBusColor(page, 'sim.frequencyDeviation');
@@ -352,7 +352,7 @@ test('a mapping of a recordable output waits for a run and the recording supplie
   await expect(band.getByRole('spinbutton', { name: 'Maximum', exact: true })).toHaveValue('0.2');
   await expect(band.getByText('Hz', { exact: true }).first()).toBeVisible();
   // Bounds that fit a deviation keep zero in the middle.
-  await band.getByRole('radio', { name: 'Whole run', exact: true }).check();
+  await band.getByRole('radio', { name: 'Whole simulation', exact: true }).check();
   await expect(band.getByRole('spinbutton', { name: 'Center', exact: true })).toHaveValue('0');
   await page.keyboard.press('Escape');
   await expect(page.getByRole('alert')).toHaveCount(0);

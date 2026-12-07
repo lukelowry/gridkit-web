@@ -4,7 +4,7 @@
   /** What a scale spans, as Bounds names it: `0.8 – 1.2 p.u.` for a fixed range. */
   export function spanName(domain: Domain, recorded: boolean, unit: string) {
     if (Array.isArray(domain)) return `${rounded(domain[0])} – ${rounded(domain[1])}${unit ? ' ' + unit : ''}`;
-    return !recorded ? 'Whole case' : domain === 'all' ? 'Whole run' : 'Each time step';
+    return !recorded ? 'Whole case' : domain === 'all' ? 'Whole simulation' : 'Each time step';
   }
 </script>
 
