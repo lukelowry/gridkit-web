@@ -1,17 +1,11 @@
 import { isTerminal, SolverError, type Failure, type RowsQuery, type RunState } from '../index.js';
 import { checkRows, type Reply, type RowsHeader, type RunStatus } from '../protocol.js';
 import type { EngineEvent, EngineRun, Launch } from './engine.js';
-import { expired, Store, timeRange, type Blocks } from './store.js';
-
-/** Where a run's recording is kept: its file, open before GridKit records, until the run is retired. */
-export interface RecordingFiles {
-  readonly file: Blocks;
-  /** Closes the file and removes it. */
-  remove(): Promise<void>;
-}
+import { expired, Store, timeRange, type RowFile } from '../store.js';
 /** What the solver needs of where it runs: somewhere to keep each run's recording, GridKit for each run, and the page to tell. */
 export interface HostDeps {
-  recording(run: string): Promise<RecordingFiles>;
+  /** Where a run's recording is kept: its file, open before GridKit records, until the run is retired. */
+  recording(run: string): Promise<RowFile>;
   launch: Launch;
   /** Each new status of a run; the last carries its log. */
   status(run: string, status: RunStatus, log?: string): void;
@@ -34,7 +28,7 @@ class HostRun {
   #announced = 0;
   #launched: { stop(): void } | undefined;
 
-  constructor(readonly address: string, private files: RecordingFiles, private deps: HostDeps) {}
+  constructor(readonly address: string, private files: RowFile, private deps: HostDeps) {}
 
   get ended() { return isTerminal(this.state); }
 

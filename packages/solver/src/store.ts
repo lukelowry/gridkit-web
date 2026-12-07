@@ -1,9 +1,24 @@
-import { SolverError, type TimeRange } from '../index.js';
+import { SolverError, type TimeRange } from './index.js';
 
-/** A recording's file, read and written by position, as OPFS's sync access handles are. */
+// OPFS's synchronous access, which the DOM library leaves to workers.
+declare global {
+  interface FileSystemSyncAccessHandle {
+    read(into: Uint8Array, options: { at: number }): number;
+    write(from: Uint8Array, options: { at: number }): number;
+    close(): void;
+  }
+  interface FileSystemFileHandle { createSyncAccessHandle(): Promise<FileSystemSyncAccessHandle> }
+}
+
+/** A file of rows, read and written by position, as OPFS's sync access handles are. */
 export interface Blocks {
   read(into: Uint8Array, at: number): number;
   write(from: Uint8Array, at: number): number;
+}
+/** A row file and how it goes: closed and removed, which frees its lock. */
+export interface RowFile {
+  readonly file: Blocks;
+  remove(): Promise<void>;
 }
 
 /** One committed revision: readers take it, and the writer replaces it once its rows are written. */
@@ -23,7 +38,7 @@ function real(value: number) {
   return `${Object.is(value, -0) ? '-' : ''}${mantissa}e${exponent[0]}${exponent.slice(1).padStart(2, '0')}`;
 }
 
-/** Rows of [t, columns…] as FP64 in one file, the solver service's store in this page. */
+/** Rows of [t, columns…] as FP64 in one file: the solver service's store in this page, and the rows the app derives of a run. */
 export class Store {
   readonly columns: readonly string[];
   extent: Extent = { rows: 0, start: 0, end: 0 };
@@ -123,4 +138,41 @@ export class Store {
   retire() {
     this.#shut = true;
   }
+}
+
+/** No OPFS sync access: permanent, so never retried. */
+export const unsupported = () => new SolverError('unsupported', 'This browser cannot keep simulation results on disk.');
+/** Whether this worker can keep row files: OPFS with synchronous access, and Web Locks. */
+export const keepsRows = () => typeof FileSystemFileHandle !== 'undefined' && 'createSyncAccessHandle' in FileSystemFileHandle.prototype
+  && !!navigator.storage?.getDirectory && !!navigator.locks;
+
+/**
+ * Row files under `folder` of the origin's private files, each `rows.bin` in a directory of its own name, opened before anything
+ * is written: a handle opened deep into a busy run has been left waiting for good. Each is locked until removed, so other tabs'
+ * cleanup skips it; opening the folder first removes what no tab holds, left by tabs that closed without removing their own.
+ */
+export async function rowFiles(folder: string): Promise<(name: string) => Promise<RowFile>> {
+  if (!keepsRows()) throw unsupported();
+  const parent = await navigator.storage.getDirectory()
+    .then(root => root.getDirectoryHandle(folder, { create: true })).catch(() => { throw unsupported(); });
+  const lock = (name: string) => `${folder}:${name}`;
+  for await (const name of parent.keys()) await navigator.locks.request(lock(name), { ifAvailable: true },
+    held => held ? parent.removeEntry(name, { recursive: true }).catch(() => {}) : undefined);
+  return async name => {
+    let release!: () => void;
+    await new Promise<void>((acquired, reject) => {
+      navigator.locks.request(lock(name), () => new Promise<void>(unlock => {
+        release = unlock;
+        acquired();
+      })).catch(reject);
+    });
+    try {
+      const directory = await parent.getDirectoryHandle(name, { create: true });
+      const handle = await (await directory.getFileHandle('rows.bin', { create: true })).createSyncAccessHandle();
+      return {
+        file: { read: (into, at) => handle.read(into, { at }), write: (from, at) => handle.write(from, { at }) },
+        remove: () => { handle.close(); return parent.removeEntry(name, { recursive: true }).finally(release); },
+      };
+    } catch (cause) { release(); throw cause; }
+  };
 }

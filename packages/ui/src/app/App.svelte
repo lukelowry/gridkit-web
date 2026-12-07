@@ -3,8 +3,6 @@
   import { caseCommands, openMenu as menuAt, shortcutKey } from './commands.js';
   import { caseDownload, download } from './downloads.js';
   import { isTable, views, viewLabels as labels, Workspace, type ElementViewName } from './workspace.svelte.js';
-  import { derivedOutput } from '../simulation/derived.js';
-  import { sampledName } from '../simulation/sampled.js';
   import type { TableName } from '../preferences/definitions.js';
   import Lazy from '../ui/Lazy.svelte';
   import CaseIssues from './CaseIssues.svelte';
@@ -88,11 +86,7 @@
   // The State table reads what the run records of the class it shows, at the time shown, only while it is shown.
   $effect(() => {
     const session = run, target = view === 'state' ? workspace.tableTarget : null;
-    const outputs = target ? caseSession.stateTable.get(workspace.tableClass).columns.flatMap(column => {
-      const output = sampledName(column.key);
-      return column.visible && output && derivedOutput(output) ? [output] : [];
-    }) : [];
-    untrack(() => session?.showValues(target, outputs));
+    untrack(() => session?.showValues(target));
   });
   const selected = $derived(workspace.selected);
   const hovered = $derived(workspace.hovered);

@@ -1,6 +1,7 @@
 import { testModels } from '../../../library/test/models.js';
 import { MemoryRecordings } from '../../test/recordings.js';
 import { loadTestLatkit } from '../../test/latkit.js';
+import { memoryRowFile } from '../../test/row-file.js';
 import { afterEach, beforeAll, beforeEach, expect, it, vi, type MockInstance } from 'vitest';
 import { load, type Data, type Source } from 'latkit';
 import ieee39 from '../../../../library/IEEE39/IEEE39.case.json';
@@ -34,7 +35,7 @@ vi.mock('./recording.js', async importOriginal => {
 // Exercise the real facade and host together, including transferable detachment.
 class WorkerStub {
   onmessage?: (event: { data: ResultsReply }) => void;
-  host = new ResultHost(port => workers.reader ?? openReader(port));
+  host = new ResultHost(port => workers.reader ?? openReader(port), async () => memoryRowFile());
   closed = false;
   async postMessage(message: ResultsMessage) {
     if (message.kind === 'close') { this.terminate(); return; }
@@ -597,17 +598,28 @@ it('plots every series of a large quantity and keeps network playback independen
   expect(run.playhead.time).toBe(0.5);
 });
 
-it('records the same bus frequency for the network and traces and reads it at the State playhead', async () => {
+it('derives bus frequency once the run has ended and the plot asks for it, then reads it in the network, the plot and the State table', async () => {
   const { simulation, advance, rows } = await setup(ieee39), run = simulation.run!;
-  const frequency = run.quantities.find(quantity => quantity.output === 'busFrequency')!;
+  const frequency = run.quantities.find(quantity => quantity.output === 'busFrequency')!, voltage = run.quantity!;
   const first = frequency.channels[0]!, target = { collection: 'buses', class: first.class! } as const;
   run.sample([{ collection: 'buses', field: frequency.output }]);
+  run.showValues(target);
+  // A run still going has no frequency to plot.
   run.select(frequency.key);
-  run.showValues(target, [frequency.output]);
+  expect(run.quantity).toBe(voltage);
   // After a steady second, ramp the angle at +1 Hz for exactly one filter time constant.
   const at = 1.02, expected = ieee39.params.freq_base + 1 - Math.exp(-1);
   advance(50, at, 1 + 2 * Math.PI * 0.02, 'completed');
-  await vi.waitFor(() => expect(run.values?.at).toBe(at));
+  await vi.waitFor(() => { expect(run.busy).toBe(false); expect(run.values?.at).toBe(at); });
+  // Nothing derives until asked: the network and the State table read only what the run records.
+  expect(run.derivation).toBe('idle');
+  expect(run.values!.outputs).not.toContain(frequency.output);
+  expect(run.outputs).toEqual([]);
+  run.select(frequency.key);
+  expect(run.quantity).toBe(frequency);
+  expect(run.derivation).toBe('deriving');
+  await vi.waitFor(() => expect(run.derivation).toBe('ready'));
+  await vi.waitFor(() => expect(run.values?.outputs).toContain(frequency.output));
   expect(run.values!.value(first.element.id, run.values!.outputs.indexOf(frequency.output))).toBeCloseTo(expected, 10);
   await vi.waitFor(() => {
     expect(run.outputs).toEqual([{ table: 'Bus', output: frequency.output }]);

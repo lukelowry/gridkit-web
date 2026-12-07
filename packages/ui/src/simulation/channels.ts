@@ -1,7 +1,7 @@
-import { portsOf, targetKey, type CaseDocument } from '@gridkit/library';
+import { targetKey } from '@gridkit/library';
 import type { Channel } from '@gridkit/library/gridkit';
 
-import { derivedColumn, derivedOutputs } from './derived.js';
+import { derivedColumn, derivedInput, derivedOutputs } from './derived.js';
 
 /** What a plot shows: the channels of one output of one scope, in one unit. */
 export interface Quantity {
@@ -14,32 +14,12 @@ export interface Quantity {
   readonly channels: readonly Channel[];
 }
 
-/**
- * `recorded`, and each derived output of every element the run records all its inputs of: its own, and the bus's at each port it
- * reads. Solver columns begin with a model name; a derived column names its inputs verbatim after its output.
- */
-export function derivedChannels(document: CaseDocument, recorded: readonly Channel[]): Channel[] {
-  const byElement = new Map<string, Map<string, string>>();
-  for (const { element, output, column } of recorded) {
-    let outputs = byElement.get(element.id);
-    if (!outputs) byElement.set(element.id, outputs = new Map());
-    outputs.set(output, column);
-  }
-  const channels = [...recorded], seen = new Set<string>();
-  for (const channel of recorded) {
-    if (seen.has(channel.element.id)) continue;
-    seen.add(channel.element.id);
-    const row = document.get(channel.element), ports = row ? portsOf(row) : {};
-    for (const derived of derivedOutputs) if (derived.collection === channel.element.collection && (derived.collection === 'buses' || row?.value.class === 'Branch')) {
-      const columns = derived.inputs.map(input => {
-        const port = 'port' in input ? ports[input.port] : undefined;
-        const element = 'port' in input ? typeof port === 'object' && port.collection === 'buses' ? port.id : '' : channel.element.id;
-        return byElement.get(element)?.get(input.output);
-      });
-      if (columns.every(column => column !== undefined))
-        channels.push({ ...channel, output: derived.output, unit: derived.unit, description: derived.label, column: derivedColumn(derived.output, columns) });
-    }
-  }
+/** `recorded`, and each derived output of every bus it records the angle of, its column named after that angle's. */
+export function derivedChannels(recorded: readonly Channel[]): Channel[] {
+  const channels = [...recorded];
+  for (const channel of recorded) if (channel.element.collection === 'buses' && channel.output === derivedInput)
+    for (const { output, unit, label } of derivedOutputs)
+      channels.push({ ...channel, output, unit, description: label, column: derivedColumn(output, channel.column) });
   return channels;
 }
 

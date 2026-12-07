@@ -7,8 +7,6 @@ export const glyphs = {
   reference: ['M4.5 14.5v-13h8l-2.5 3 2.5 3h-8'],
   delta: ['M8 2.5 13.5 13h-11z'],
   percent: ['M12.5 3.5l-9 9', [5, 5, 1.5], [11, 11, 1.5]],
-  // A slope, as steep as a value moves.
-  rate: ['M2.5 13.5 13 3M8.5 3H13v4.5'],
   // Bars either side of a value: how far it goes either way.
   absolute: ['M3.5 2.5v11M12.5 2.5v11M6 5.5l4 5M10 5.5l-4 5'],
   // A mark's shapes and its strokes, drawn as what they choose.
@@ -57,6 +55,8 @@ export const glyphs = {
   // A video frame: the same export glyph in navigation and preferences.
   export: ['M2 3.5h8.5v9H2zM10.5 6 14 4v8l-3.5-2'],
   undo: ['M5.5 4 2.5 7l3 3', 'M2.5 7h7a3.5 3.5 0 0 1 0 7H8'],
+  // An arrow coming round again: what a run computes of itself once asked.
+  refresh: ['M13.5 8a5.5 5.5 0 1 1-1.6-3.9', 'M9.4 4.1h2.5V1.6'],
   fit: ['M2.5 5.5v-3h3M10.5 2.5h3v3M13.5 10.5v3h-3M5.5 13.5h-3v-3M6 6h4v4H6z'],
   // The workspace with a panel docked along one side.
   'dock-bottom': ['M2.5 2.5h11v11h-11zM2.5 9.5h11M5.5 11.5h5'],

@@ -2,7 +2,7 @@ import { testModels } from '../../../library/test/models.js';
 import { expect, it } from 'vitest';
 import ieee39 from '../../../../library/IEEE39/IEEE39.case.json';
 import wecc240 from '../../../../library/WECC240/WECC240.case.json';
-import { CaseDocument, parseCase, portsOf, type ElementRef } from '@gridkit/library';
+import { CaseDocument, parseCase } from '@gridkit/library';
 import { derivedChannels, quantitiesOf } from './channels.js';
 import { compile, recordableOutputs, type Channel } from '@gridkit/library/gridkit';
 
@@ -25,17 +25,14 @@ for (const fixture of [ieee39, wecc240]) it(`${fixture.header.case_name}: groups
   expect(quantitiesOf([first, { ...first, unit: 'V' }, { ...first, element: { collection: 'devices', id: 'same-output' } }])).toHaveLength(3);
 });
 
-it('derives each output of every element whose inputs a run records, its own and its from bus\'s, by their columns', () => {
+it('derives both frequencies of every bus whose angle a run records, each column named after the angle', () => {
   const document = new CaseDocument(parseCase(JSON.stringify(ieee39)), testModels);
-  const { channels } = compile(document, [{ collection: 'devices', class: 'Branch', output: 'p1' }, { collection: 'devices', class: 'Branch', output: 'q1' }]);
-  const derived = derivedChannels(document, channels);
+  const { channels } = compile(document, []);
+  const derived = derivedChannels(channels);
   expect(derived.slice(0, channels.length)).toEqual(channels);
-  const row = document.rows('devices').find(row => row.value.class === 'Branch')!, bus = document.get(portsOf(row).bus1 as ElementRef)!;
-  const column = (element: ElementRef, output: string) => channels.find(channel => channel.element.id === element.id && channel.output === output)!.column;
-  const own = (output: string) => derived.filter(channel => channel.element.id === row.ref.id && channel.output === output);
-  expect(own('dissipatingEnergy')).toEqual([expect.objectContaining({ unit: 'p.u./s', class: 'Branch',
-    column: `@dissipatingEnergy:${[column(row.ref, 'p1'), column(row.ref, 'q1'), column(bus.ref, 'Va'), column(bus.ref, 'Vm')].join(',')}` })]);
-  // Losses read p2, which this run does not record.
-  expect(own('loss')).toEqual([]);
+  const bus = document.rows('buses')[0]!, angle = channels.find(channel => channel.element.id === bus.ref.id && channel.output === 'Va')!;
   expect(derived.filter(channel => channel.element.id === bus.ref.id).map(channel => channel.output)).toEqual(['Va', 'Vm', 'busFrequency', 'frequencyDeviation']);
+  expect(derived.find(channel => channel.element.id === bus.ref.id && channel.output === 'busFrequency'))
+    .toEqual({ ...angle, output: 'busFrequency', unit: 'Hz', description: 'Bus frequency', column: `@busFrequency:${angle.column}` });
+  expect(derived.filter(channel => channel.element.collection === 'devices')).toEqual(channels.filter(channel => channel.element.collection === 'devices'));
 });

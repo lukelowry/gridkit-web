@@ -9,9 +9,9 @@ import { answer } from '../reply.js';
 import { serve } from '../serve.js';
 import { wasmBackend } from './backend.js';
 import { launcher, settingsOf, type EngineCommand, type EngineEvent, type EngineRun, type EngineWorker } from './engine.js';
-import { Host, type RecordingFiles } from './host.js';
+import { Host } from './host.js';
 import { Output } from './output.js';
-import { Store, type Blocks } from './store.js';
+import { Store, type Blocks, type RowFile } from '../store.js';
 
 /** A file held in memory, read and written by position as OPFS's sync access handles are. */
 const memory = (): Blocks => {
@@ -96,7 +96,7 @@ function host() {
   const statuses: { run: string; status: RunStatus; log?: string | undefined }[] = [], removed: string[] = [];
   let report: (event: EngineEvent) => void = () => {}, stopped = 0;
   const local = new Host({
-    recording: async run => ({ file: memory(), remove: async () => { removed.push(run); } }) satisfies RecordingFiles,
+    recording: async run => ({ file: memory(), remove: async () => { removed.push(run); } }) satisfies RowFile,
     launch: (_run, events) => { report = events; return { stop: () => { stopped++; } }; },
     status: (run, status, log) => statuses.push({ run, status, log }),
   });

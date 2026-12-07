@@ -20,7 +20,7 @@
     ({ ...group, rows: rows.filter(row => !row.advanced || row.reads.length), more: rows.filter(row => row.advanced && !row.reads.length) })));
   const id = $props.id();
   const customized = $derived(Object.keys(mappings.options).length > 0);
-  const basisNames = { change: 'change', percent: 'percent change', rate: 'rate' } as const;
+  const basisNames = { change: 'change', percent: 'percent change' } as const;
   /** The marks whose unmapped advanced properties are listed. */
   let expanded = $state.raw(new Set<string>());
 

@@ -2,19 +2,14 @@ import { field, type Expr, type ExprInput } from 'latkit';
 import { record, stateFields, targetKey, type State, type CaseDocument, type ElementTarget, type FieldInfo } from '@gridkit/library';
 import type { MarkDefinition } from '../domain/views.js';
 import { mapFieldReads, mapOptionExpressions, optionReads } from '../domain/expressions.js';
-import { derivedOutput, derivedOutputs } from './derived.js';
+import { derivedInput, derivedOutput, derivedOutputs } from './derived.js';
 import { recordableOutputs, type WantedOutput } from '@gridkit/library/gridkit';
-import { defaultBand, deviates, measureOf, referenceField, type Measure } from '../domain/measure.js';
+import { defaultBand, deviates, measureOf, referenceField } from '../domain/measure.js';
 
 /** A sampled field the network reads, of the elements `target` names: `Vm` or `Vm~change`. */
 export interface SampledField extends ElementTarget { readonly field: string }
-/**
- * What the network records of every row of a case table: an output, which each of its measures but a rate reads, or its rate
- * (`p1~rate`), a field of its own.
- */
+/** What the network records of every row of a case table: an output, which each of its measures reads. */
 export interface RecordedOutput { readonly table: string; readonly output: string }
-/** What the network records for `measure`: its output, or its rate. */
-export const recordedOf = ({ output, basis }: Measure) => basis === 'rate' ? `${output}~rate` : output;
 /** The run's recording the network draws: every case table's rows it reads, and each output it records of them as a field. */
 export const runDataset = 'simulation';
 /** The dataset that holds each recorded output's value at the reference, beside it by name (`Vm~from`), on its table's rows. */
@@ -56,17 +51,9 @@ export function simulationFields(document: CaseDocument): FieldLookup {
     }
     for (const [name, { label, unit, present }] of outputs)
       fields.push({ id: 'sim.' + name, label, kind: 'number', ...(unit && { unit }), presence: { present, total } });
-    for (const derived of derivedOutputs) if (derived.collection === target.collection) {
-      const groups = classes.filter(item => derived.collection === 'buses' || item.class === 'Branch');
-      let present = 0;
-      for (const item of groups) {
-        const monitors = recordableOutputs(document, item);
-        if (derived.inputs.every(input => 'port' in input || monitors.some(field => field.name === input.output)))
-          present += document.fields(item).find(field => field.id === 'uuid')?.presence.total ?? 0;
-      }
-      if (present) fields.push({ id: 'sim.' + derived.output, label: derived.label, kind: 'number', unit: derived.unit,
-        presence: { present, total } });
-    }
+    const angle = target.collection === 'buses' ? outputs.get(derivedInput) : undefined;
+    if (angle) for (const { output, label, unit } of derivedOutputs)
+      fields.push({ id: 'sim.' + output, label, kind: 'number', unit, presence: { present: angle.present, total } });
     known.set(key, fields);
     return fields;
   };
@@ -106,21 +93,19 @@ export function wantedOutputs(fields: readonly SampledField[]): WantedOutput[] {
   const wanted = new Map<string, WantedOutput>();
   const want = (output: WantedOutput) => wanted.set(JSON.stringify([output.collection, output.class ?? null, output.output]), output);
   for (const { field, ...target } of fields) {
-    const output = measureOf(field).output, derived = derivedOutput(output);
-    if (!derived) { want({ ...target, output }); continue; }
-    for (const input of derived.inputs) want(input.port ? { collection: 'buses', output: input.output } : { ...target, output: input.output });
+    const output = measureOf(field).output;
+    want({ ...target, output: derivedOutput(output) ? derivedInput : output });
   }
   return [...wanted.values()];
 }
 
 /**
- * What sampled field `name` reads of `table`'s rows: an output or its rate as recorded, or its deviation from its value at the
+ * What sampled field `name` reads of `table`'s rows: an output as recorded, or its deviation from its value at the
  * reference, as `affine` reads it for the plot. A zero reference has no percent: dividing by 0 is missing.
  */
 export function sampledExpression(name: string, table: string): Expr {
-  const measure = measureOf(name), { output, basis } = measure, recorded = recordedOf(measure);
-  const value = field(recorded).from([runDataset, table]);
-  if (basis === 'value' || basis === 'rate') return value;
+  const { output, basis } = measureOf(name), value = field(output).from([runDataset, table]);
+  if (basis === 'value') return value;
   const from = field(referenceField(output)).from([referenceDataset, table]), change = value.sub(from);
   return basis === 'change' ? change : change.mul(100).div(from.abs());
 }
@@ -130,7 +115,7 @@ function deviation(id: string, original: unknown, available: ReadonlySet<string>
   const name = sampledName(id);
   if (!name || record(original)?.of != null) return null;
   const measure = measureOf(name);
-  return deviates(measure) && available.has(recordedOf(measure)) ? name : null;
+  return deviates(measure) && available.has(measure.output) ? name : null;
 }
 
 /**
@@ -169,7 +154,7 @@ export function networkOption(value: unknown, available: ReadonlySet<string>, ta
       const name = sampledName(id);
       if (!name || record(original)?.of != null) return original;
       sampled = true;
-      if (!available.has(recordedOf(measureOf(name)))) missing = true;
+      if (!available.has(measureOf(name).output)) missing = true;
       if (missing) return original;
       const read = sampledExpression(name, table);
       const sample = record(original)?.step === true ? read.step() : read;

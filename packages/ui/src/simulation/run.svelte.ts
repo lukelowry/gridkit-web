@@ -1,11 +1,12 @@
 import { isTerminal, SolverError, type Artifact, type Run, type Solver, type TimeRange } from '@gridkit/solver';
 import type { CaseDocument, ElementTarget } from '@gridkit/library';
 import { load, type Data, type Source } from 'latkit';
-import { percentable, rateable, type Basis } from '../domain/measure.js';
+import { percentable, type Basis } from '../domain/measure.js';
 import { errorMessage } from '../ui/errors.js';
 import type { Download } from '../ui/files.js';
 import { renderSignal } from '../ui/latkit.js';
 import { derivedChannels, outputsByTarget, quantitiesOf, type Quantity } from './channels.js';
+import { derivedInput, derivedOutput } from './derived.js';
 import { switching } from './branches.js';
 import { compile, solverFile, studyDownload, switchable, type Channel, type SimulationEvent, type StateFile, type Study, type WantedOutput } from '@gridkit/library/gridkit';
 import type { RecordedOutput, SampledField } from './sampled.js';
@@ -48,7 +49,12 @@ export class RunSession {
   get error() { return this.#solverError || this.openingError || this.#viewerError; }
   busy = $state(true);
   quantities = $state.raw<Quantity[]>([]);
+  /** What the run offers: every output it records, and the frequencies it derives of them once it has ended and they are asked for. */
   channels = $state.raw<readonly Channel[] | null>(null);
+  /** Whether the run's frequencies are derived: only once it has ended, when the plot is first asked for one. */
+  derivation = $state<'idle' | 'deriving' | 'ready'>('idle');
+  /** What the solver records of the run. */
+  #recorded: readonly Channel[] = [];
   readonly outputsByTarget = $derived(this.channels && outputsByTarget(this.channels));
   /** What the run offers to download, once it has ended. */
   artifacts = $state.raw<readonly Artifact[]>([]);
@@ -66,7 +72,6 @@ export class RunSession {
   #values = $state.raw<ValuesAt>();
   /** The class the State table shows, whose values the run reads. */
   #valuesOf: ElementTarget | null = null;
-  #derivedOutputs: readonly string[] = [];
   #progress: TimeRange | null = null;
   #clockBusy: boolean | undefined;
   recorded = $state(false);
@@ -125,7 +130,8 @@ export class RunSession {
         state && state.name().then(name => ({ name, open: state.open }))]);
       signal.throwIfAborted();
       const run = this.#execution = client.start(solverFile(study, { case: file.name, state: named?.name }), named ? [file, named] : [file]);
-      const recorded = this.channels = derivedChannels(document, channels);
+      this.#recorded = channels;
+      this.channels = derivedChannels(channels);
       submitted?.();
       void run.artifacts.then(artifacts => { if (!signal.aborted) this.artifacts = artifacts; }, () => {});
       const report = (cause: unknown) => {
@@ -160,7 +166,7 @@ export class RunSession {
         this.#switching ??= switching(branches, events,
           new Set([...branches].filter(([id]) => values?.devices[id]?.in_service === false).map(([, ref]) => ref)));
         if (this.recorded) {
-          this.#network.start(recorded, this.reference);
+          this.#network.start(this.#readable(), this.reference);
           this.#showPlot();
         }
         this.openingResults = false;
@@ -177,12 +183,12 @@ export class RunSession {
         if (update.progress) this.#progress = update.progress.range;
         if (this.recorded || !update.progress?.rows) { this.#advance(); continue; }
         this.recorded = true;
-        this.quantities = quantitiesOf(recorded);
+        this.quantities = quantitiesOf(this.channels);
         const voltage = this.quantities.find(quantity => quantity.output === 'Vm' && quantity.channels[0]?.element.collection === 'buses');
-        this.quantity = this.quantities.find(quantity => quantity.key === selection?.quantity) ?? voltage ?? this.quantities[0];
+        this.quantity = this.quantities.find(quantity => quantity.key === selection?.quantity && !derivedOutput(quantity.output)) ?? voltage ?? this.quantities[0];
         this.#measurable();
-        this.#network?.start(recorded, this.reference);
-        this.#values?.show(this.#valuesOf, recorded, this.#derivedOutputs);
+        this.#network?.start(this.#readable(), this.reference);
+        this.#values?.show(this.#valuesOf, this.#readable());
         this.#showPlot();
         this.#advance();
       }
@@ -248,14 +254,40 @@ export class RunSession {
     this.#advance();
   }
   /** Reads what the run records of `target` at the time shown, for the State table; null reads nothing. */
-  showValues(target: ElementTarget | null, derivedOutputs: readonly string[] = []) {
-    if (this.#frozen) return;
-    if (this.#valuesOf === target && this.#derivedOutputs.length === derivedOutputs.length &&
-        this.#derivedOutputs.every((output, i) => output === derivedOutputs[i])) return;
+  showValues(target: ElementTarget | null) {
+    if (this.#frozen || this.#valuesOf === target) return;
     this.#valuesOf = target;
-    this.#derivedOutputs = derivedOutputs;
-    if (this.recorded && this.channels) this.#values?.show(target, this.channels, derivedOutputs);
+    if (this.recorded) this.#values?.show(target, this.#readable());
     this.#advance();
+  }
+
+  /** What the run's results read: what it records, and its frequencies once derived. */
+  #readable() { return this.derivation === 'ready' ? this.channels! : this.#recorded; }
+  /** Whether `quantity` is a frequency the run has yet to derive. */
+  #pending(quantity: Quantity) { return this.derivation !== 'ready' && !!derivedOutput(quantity.output); }
+
+  /**
+   * Derives the frequency of every bus the run records the angle of, in one pass of the ended run, kept beside its results: then
+   * the network, the State table and the plot read them as they do what it records.
+   */
+  async #derive() {
+    if (this.busy || this.#frozen || this.derivation !== 'idle' || !this.#results) return;
+    this.derivation = 'deriving';
+    const angles = this.#recorded.filter(channel => channel.element.collection === 'buses' && channel.output === derivedInput);
+    try {
+      await this.#results.derive(angles.map(channel => channel.column));
+    } catch (cause) {
+      if (this.#frozen) return;
+      this.derivation = 'idle';
+      if (this.quantity && this.#pending(this.quantity)) this.quantity = this.plot?.quantity ?? this.quantity;
+      this.#viewerError = errorMessage(cause);
+      return;
+    }
+    if (this.#frozen) return;
+    this.derivation = 'ready';
+    this.#network?.add(this.channels!.filter(channel => derivedOutput(channel.output)));
+    this.#values?.show(this.#valuesOf, this.channels!);
+    this.#showPlot();
   }
 
   configureMonitor(monitor: MonitorOptions) {
@@ -285,23 +317,22 @@ export class RunSession {
 
   #showPlot() {
     const quantity = this.quantity;
-    if (!quantity) return;
+    if (!quantity || this.#pending(quantity)) return;
     this.#plotFeed?.show(quantity, this.basis, this.reference, this.#monitor.fill === 'band' ? this.#grouped(quantity) : undefined);
   }
 
-  /** Plots the selected quantity. */
+  /** Plots the selected quantity: a frequency once the run has derived them, which the first one asked for of an ended run does. */
   select(key: string) {
     const quantity = this.quantities.find(quantity => quantity.key === key);
-    if (!quantity || quantity === this.quantity) return;
+    if (!quantity || quantity === this.quantity || this.#pending(quantity) && this.busy) return;
     this.quantity = quantity;
     this.#measurable();
-    this.#showPlot();
+    if (this.#pending(quantity)) void this.#derive();
+    else this.#showPlot();
   }
-  /** Keeps a basis the quantity has: an angle's percent reads as its change, and a rate it has none of as its value. */
+  /** Keeps a basis the quantity has: an angle's percent reads as its change. */
   #measurable() {
-    const quantity = this.quantity;
-    if (this.basis === 'percent' && !percentable(quantity?.unit)) this.basis = 'change';
-    if (this.basis === 'rate' && quantity && !rateable(quantity.output, quantity.unit)) this.basis = 'value';
+    if (this.basis === 'percent' && !percentable(this.quantity?.unit)) this.basis = 'change';
   }
 
   /**

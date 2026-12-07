@@ -9,11 +9,13 @@
   import { eventActions } from './solver-fields.js';
   import { speeds } from './playhead.svelte.js';
   import { bases, measureUnit, referenced, type Basis } from '../domain/measure.js';
+  import { derivedOutput } from './derived.js';
   import { colormapCss } from 'latkit';
   import { scaleTicks, type ColorScale } from '../ui/ramps.js';
   import ResultsPlot from './ResultsPlot.svelte';
   import Icon from '../ui/Icon.svelte';
   import Popover from '../ui/Popover.svelte';
+  import LoadingBar from '../ui/LoadingBar.svelte';
 
   type Side = Preferences['resultsDock'];
   let { shown, latest, source, preferences, monitor, side, scale = null, collapsed = $bindable(false), ondock, onclose, selected, hovered, onselect, onhover }: {
@@ -92,7 +94,13 @@
         {#if !run.quantities.length}<option value="">{preparing ? 'Preparing results…' : 'No quantities'}</option>{/if}
         {#each scopes as scope (scope)}
           <optgroup label={scope}>
-            {#each run.quantities.filter(quantity => quantity.scope === scope) as quantity (quantity.key)}<option value={quantity.key}>{quantity.label}</option>{/each}
+            {#each run.quantities.filter(quantity => quantity.scope === scope) as quantity (quantity.key)}
+              <!-- A frequency the run derives once it has ended, when it is first chosen. -->
+              {@const pending = run.derivation !== 'ready' && !!derivedOutput(quantity.output)}
+              <option value={quantity.key} disabled={pending && run.busy}
+                title={pending ? run.busy ? 'Computed once the run ends' : 'Compute' : undefined}>{quantity.label}{#if pending}<span
+                  class={['compute', run.derivation === 'deriving' && 'computing']}><Icon name="refresh" /></span>{/if}</option>
+            {/each}
           </optgroup>
         {/each}
       </select>
@@ -108,7 +116,7 @@
           <fieldset class="c-options" disabled={previous || !run.quantity}>
             <legend>Display</legend>
             {#each Object.entries(bases) as [value, choice] (value)}
-              {@const unavailable = choice.unavailable(quantity?.output ?? '', unit)}
+              {@const unavailable = choice.unavailable(unit)}
               <label class="c-action" title={unavailable || undefined}>
                 <input type="radio" name={`${contentId}-basis`} {value} checked={run.basis === value} disabled={!!unavailable}
                   onchange={() => run.measure(value as Basis)} />{choice.label}
@@ -151,6 +159,7 @@
   <div id={contentId} class="results-content" hidden={collapsed && side === 'bottom'}>
     <!-- Controls stay visible while the plot uses the remaining height. -->
     <div class="results-body">
+      <LoadingBar busy={run.derivation === 'deriving'} label="Computing frequencies" />
       {#if latest.openingError}
         <div class="results-recovery">
           <p role="status">{!latest.busy && !latest.failed && !latest.cancelled ? 'Simulation completed. ' : ''}Could not open {previous ? 'the new run’s results' : 'the results'}. {latest.openingError}</p>
@@ -222,9 +231,17 @@
   @container results (max-width: 25rem) { .run-source-name { display: none; } }
   .results-measure { flex: 1; display: flex; align-items: center; gap: var(--spacing-xs); min-width: 0; }
   .results-quantity { flex: 1; width: 0; max-width: 18rem; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
+  /* Beside a frequency to derive, at the end of its choice; the label alone once chosen. */
+  .compute { display: inline-flex; flex: none; margin-inline-start: auto; color: var(--color-text-3); }
+  .compute :global(svg) { width: var(--option-icon-size); height: var(--option-icon-size); }
+  .computing :global(svg) { animation: computing 1s linear infinite; }
+  .results-quantity :global(selectedcontent .compute) { display: none; }
+  @keyframes computing { to { rotate: 1turn; } }
+  :global(:root[data-motion="reduce"]) .computing :global(svg) { animation: none; }
+  @media (prefers-reduced-motion: reduce) { .computing :global(svg) { animation: none; } }
   .results-measure > .field-unit { flex: none; margin: 0; white-space: nowrap; }
   .results-content { display: flex; flex: 1; flex-direction: column; min-height: 0; overflow: hidden; border-top: 1px solid var(--color-divider); }
-  .results-body { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; }
+  .results-body { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; }
   .results-body :global(.plot-canvas) { flex: 1; }
   select { width: auto; min-height: var(--control-height); border-color: transparent; background-color: transparent; padding-block: var(--spacing-2xs); }
   /* What the network's colors mean, in the options, opening them above the commands. */

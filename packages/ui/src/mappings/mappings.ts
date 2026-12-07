@@ -89,7 +89,7 @@ export function scaled(property: Pick<MappedProperty, 'control'>, value: unknown
 }
 
 /** The mark of a measure that reads other than an output's value. */
-export const basisIcons: Readonly<Record<Exclude<Basis, 'value'>, IconName>> = { change: 'delta', percent: 'percent', rate: 'rate' };
+export const basisIcons: Readonly<Record<Exclude<Basis, 'value'>, IconName>> = { change: 'delta', percent: 'percent' };
 
 /** A property of a mark drawn: what it reads, of its own mapping or the layers beneath, and what it can. */
 export interface PropertyRow extends MappedProperty {

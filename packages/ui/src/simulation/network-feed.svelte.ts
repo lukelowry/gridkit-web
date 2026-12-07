@@ -6,7 +6,7 @@ import { tableOf, tables } from '../rendering/data.js';
 import { Feed } from './results.js';
 import { Recording, type RecordingOptions } from './recording.js';
 import type { Plan } from './results.worker.js';
-import { recordedOf, referenceDataset, runDataset, type RecordedOutput, type SampledField } from './sampled.js';
+import { referenceDataset, runDataset, type RecordedOutput, type SampledField } from './sampled.js';
 
 type Wanted = RecordedOutput & { readonly reference: boolean };
 /** A case table as the network records it: its rows, and each output's column for each row, or `null` where it records none. */
@@ -52,6 +52,21 @@ export class NetworkFeed {
 
   /** Starts on `channels`, the run's outputs, once it has recorded some, measuring deviations from `reference`. */
   start(channels: readonly Channel[], reference: number | null) {
+    this.#place(channels);
+    const base = new Patch(runDataset).axis('Time', 's');
+    for (const [table, { ids }] of this.#tables) base.replace(table, ids);
+    const recording = this.#recording = Recording.open(base, this.options);
+    recording.then(opened => { this.#opened = opened; }, () => {});
+    this.#at = reference;
+    this.#install();
+  }
+  /** Adds `channels` to the outputs the run offers the scene, as the frequencies it derives once it has ended. */
+  add(channels: readonly Channel[]) {
+    this.#place(channels);
+    if (this.#recording) this.#install();
+  }
+  /** Places each of `channels` on its element's row of its case table. */
+  #place(channels: readonly Channel[]) {
     const rows = tables(this.document), places = new Map<string, ReadonlyMap<string, number>>();
     for (const { element, class: type, output, column } of channels) {
       const table = tableOf({ collection: element.collection, ...type && { class: type } }), all = table ? rows.get(table) : undefined;
@@ -65,12 +80,6 @@ export class NetworkFeed {
       if (!columns) recorded.outputs.set(output, columns = new Array<string | null>(all.length).fill(null));
       columns[index] = column;
     }
-    const base = new Patch(runDataset).axis('Time', 's');
-    for (const [table, { ids }] of this.#tables) base.replace(table, ids);
-    const recording = this.#recording = Recording.open(base, this.options);
-    recording.then(opened => { this.#opened = opened; }, () => {});
-    this.#at = reference;
-    this.#install();
   }
   /** Installs the outputs the network's scene reads; each of their measures shares the output's field. */
   want(fields: readonly SampledField[]) {
@@ -78,7 +87,7 @@ export class NetworkFeed {
     for (const { field, ...target } of fields) {
       const table = tableOf(target);
       if (!table) continue;
-      const measure = measureOf(field), output = { table, output: recordedOf(measure) }, name = nameOf(output);
+      const measure = measureOf(field), output = { table, output: measure.output }, name = nameOf(output);
       wanted.set(name, { ...output, reference: referenced(measure.basis) || wanted.get(name)?.reference === true });
     }
     if (wanted.size === this.#wanted.size && [...wanted].every(([name, output]) => this.#wanted.get(name)?.reference === output.reference)) return;
@@ -96,8 +105,8 @@ export class NetworkFeed {
     for (const output of outputs) {
       const name = nameOf(output);
       if (this.#recorded.has(name)) continue;
-      const { output: read, basis } = measureOf(output.output), columns = this.#tables.get(output.table)!.outputs.get(read)!;
-      this.#recorded.set(name, { kind: 'value', table: output.table, field: output.output, columns, basis, reference: null });
+      const columns = this.#tables.get(output.table)!.outputs.get(output.output)!;
+      this.#recorded.set(name, { kind: 'value', table: output.table, field: output.output, columns, basis: 'value', reference: null });
     }
     if (this.#following && this.#recorded.size === before) return this.#following;
     const following = this.#following = recording.follow(this.#recorded, this.options.time());
@@ -109,7 +118,7 @@ export class NetworkFeed {
    * written together once all are ready. The reference then holds exactly the installed outputs.
    */
   #install() {
-    const wanted = [...this.#wanted.values()].filter(({ table, output }) => this.#tables.get(table)?.outputs.has(measureOf(output).output)), at = this.#at;
+    const wanted = [...this.#wanted.values()].filter(({ table, output }) => this.#tables.get(table)?.outputs.has(output)), at = this.#at;
     const grouped = new Map<string, RecordedOutput[]>();
     for (const output of wanted) if (output.reference) {
       const group = grouped.get(output.table);

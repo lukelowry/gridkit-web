@@ -23,10 +23,9 @@ it('offers every output a run can record before any run, and a safe fallback wit
   const branches = fixture.devices.filter(row => row.class === 'Branch').length;
   expect(sampled({ collection: 'devices', class: 'Branch' }).find(field => field.id === 'sim.p1'))
     .toMatchObject({ label: 'Active power into bus 1', presence: { present: branches } });
-  // So are what the app derives of a branch's power and its from bus's voltage, and of nothing else's.
-  expect(sampled({ collection: 'devices', class: 'Branch' }).slice(-2).map(field => [field.id, field.label, field.unit, field.presence.present]))
-    .toEqual([['sim.loss', 'Losses', 'p.u.', branches], ['sim.dissipatingEnergy', 'Dissipating energy flow', 'p.u./s', branches]]);
-  expect(sampled({ collection: 'devices', class: 'GENROU' }).map(field => field.id)).not.toContain('sim.loss');
+  // The frequencies the app derives of a bus's angle are there to map on every bus, and nothing else.
+  expect(sampled({ collection: 'buses' }).at(-1)!.presence).toEqual({ present: fixture.buses.length, total: fixture.buses.length });
+  expect(sampled({ collection: 'devices', class: 'GENROU' }).map(field => field.id)).not.toContain('sim.busFrequency');
   expect(sampled({ collection: 'signals' })).toEqual([]);
   // Every view shares the immutable document's one lookup and its answers.
   expect(simulationFields(document)).toBe(fields);
@@ -56,11 +55,6 @@ it('asks a run to record each output the mappings read, once, of the elements th
   expect(wanted({})).toEqual([{ collection: 'buses', output: 'Vm' }]);
   expect(wanted({ mappings: { buses: { radius: '$sim.busFrequency', elevation: '$sim.frequencyDeviation' } } }))
     .toEqual([{ collection: 'buses', output: 'Va' }, { collection: 'buses', output: 'Vm' }]);
-  // A derived output records its inputs: the branch's own, and every bus's at its ports.
-  expect(wanted({ mappings: { branches: { flow: '$sim.dissipatingEnergy', width: '$sim.p2~rate' } } })).toEqual([
-    { collection: 'devices', class: 'Branch', output: 'p2' }, { collection: 'devices', class: 'Branch', output: 'p1' },
-    { collection: 'devices', class: 'Branch', output: 'q1' },
-    { collection: 'buses', output: 'Va' }, { collection: 'buses', output: 'Vm' }]);
 });
 
 it('names a sampled field by its own name, and reads a deviation from the reference beside its output', () => {
@@ -91,15 +85,15 @@ it('reads every measure of an output as the plot reads it, from its recording an
   } finally { data.destroy(); }
 });
 
-it('reads a rate from a field of its own, and treats it and an output that rests at zero as a deviation', () => {
-  const rate = JSON.stringify(networkOption('$sim.p2~rate', new Set(['p2~rate']), 'Branch', 0));
-  expect(rate).toContain(JSON.stringify({ field: 'p2~rate', from: [runDataset, 'Branch'] }));
-  expect(rate).not.toContain(referenceDataset);
-  // Its output's field is not its own.
-  expect(networkOption('$sim.p2~rate', new Set(['p2']), 'Branch', 0)).toBe(0);
-  const options = { color: { colormap: 'rdbu', value: '$sim.dissipatingEnergy' }, width: { scale: [1, 6], value: { abs: ['$sim.p2~rate'] }, domain: [0, 4] } };
-  const lit = JSON.stringify(changed(options, new Set(['dissipatingEnergy', 'p2~rate']), 'Branch', 0.1));
-  expect(lit).toContain(',0.010000000000000002]}');
+it('reads a frequency deviation as recorded, and as a deviation from none across its band', () => {
+  const deviation = JSON.stringify(networkOption('$sim.frequencyDeviation', new Set(['frequencyDeviation']), 'Bus', 0));
+  expect(deviation).toContain(JSON.stringify({ field: 'frequencyDeviation', from: [runDataset, 'Bus'] }));
+  expect(deviation).not.toContain(referenceDataset);
+  // Until the run derives it, its mapping draws the fallback.
+  expect(networkOption('$sim.frequencyDeviation', new Set(['Va']), 'Bus', 0)).toBe(0);
+  const options = { color: { colormap: 'rdbu', value: '$sim.frequencyDeviation' }, radius: { scale: [1, 6], value: { abs: ['$sim.frequencyDeviation'] }, domain: [0, 4] } };
+  const lit = JSON.stringify(changed(options, new Set(['frequencyDeviation']), 'Bus', 0.1));
+  expect(lit).toContain(',0.020000000000000004]}');
   expect(lit).toContain(',0.4]}');
 });
 

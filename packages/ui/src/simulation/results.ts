@@ -1,9 +1,13 @@
 import type { Followed, ResultBatch } from './results.worker.js';
 import type { DerivedContext } from './derived.js';
 
-/** What the page asks of a run's results worker, each answered once by its id: its run's port, each feed of it by number, and values at a time. */
+/**
+ * What the page asks of a run's results worker, each answered once by its id: its run's port, each feed of it by number, values at
+ * a time, and the frequencies of `angles` derived once the run has ended.
+ */
 export type ResultsCommand =
   | { kind: 'open'; port: MessagePort; packetBytes: number; derived: DerivedContext }
+  | { kind: 'derive'; angles: readonly string[] }
   | { kind: 'follow'; feed: number; followed: readonly Followed[] }
   | { kind: 'next'; feed: number }
   | { kind: 'stop'; feed: number }
@@ -95,6 +99,11 @@ export class RunResults {
         signal.throwIfAborted();
       }
     } finally { void this.#request({ kind: 'stop', feed }).catch(() => {}); }
+  }
+  /** Derives the frequency of each of `angles` once the run has ended: then each derived column of them reads as a recorded one. */
+  async derive(angles: readonly string[]): Promise<void> {
+    await this.#opened;
+    await this.#request({ kind: 'derive', angles });
   }
   /** Read at the playhead, or at the starting reference for each output when `at` is null. Missing values are NaN. */
   async valuesAt(columns: readonly (string | null)[], at: number | null, signal: AbortSignal): Promise<Float64Array> {

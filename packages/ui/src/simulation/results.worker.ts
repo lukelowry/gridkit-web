@@ -1,15 +1,15 @@
 import { Patch } from 'latkit';
 import { isTerminal, openReader, type ResultReader, type RowsQuery } from '@gridkit/solver';
+import { rowFiles, type RowFile } from '@gridkit/solver/store';
 import { affine, type Basis } from '../domain/measure.js';
 import type { ResultsCommand, ResultsMessage, ResultsReply } from './results.js';
 import { DerivedReader } from './derived-reader.js';
-import { rateColumn } from './derived.js';
 import { bandFields } from './plot.js';
 
 /**
  * What a recording reads of the run, and how it writes each row of `table`: one column's value as `field`, or nothing where the
- * row records none; or a group's columns as their least, greatest and mean. Each column reads as `basis`: a change from its value
- * at `reference` or its starting reference, or its rate, a column the reader derives.
+ * row records none; or a group's columns as their least, greatest and mean. Each column reads as `basis`: as it is, or a change
+ * from its value at `reference` or its starting reference.
  */
 export type Plan =
   | { readonly kind: 'value'; readonly table: string; readonly field: string; readonly columns: readonly (string | null)[];
@@ -58,21 +58,18 @@ interface Field {
 }
 
 /**
- * `followed` as the worker writes it, or null where it reads no column. Each column reads as the plan's basis: a change from its
- * value at the reference or the run's first row, measured in full precision before stored as Float32, or its rate, a column the
- * reader derives. A value plan writes nothing where a row records none; a band plan each group's least, greatest and mean, its
- * gaps left out.
+ * `followed` as the worker writes it, or null where it reads no column. Each column reads as the plan's basis: as it is, or a
+ * change from its value at the reference or the run's first row, measured in full precision before stored as Float32. A value
+ * plan writes nothing where a row records none; a band plan each group's least, greatest and mean, its gaps left out.
  */
 async function fieldOf(reader: DerivedReader, { name, plan, from }: Followed, maxBytes: number, signal: AbortSignal): Promise<Field | null> {
-  const columns: string[] = [], targets: number[] = [], rate = plan.basis === 'rate';
-  const read = (column: string, target: number) => { columns.push(rate ? rateColumn(column) : column); targets.push(target); };
+  const columns: string[] = [], targets: number[] = [];
+  const read = (column: string, target: number) => { columns.push(column); targets.push(target); };
   if (plan.kind === 'value') plan.columns.forEach((column, row) => { if (column !== null) read(column, row); });
   else plan.groups.forEach((group, index) => { for (const column of group) read(column, index); });
   if (!columns.length) return null;
   const target = Int32Array.from(targets), across = columns.length, size = plan.kind === 'value' ? plan.columns.length : plan.groups.length;
-  const offset = new Float64Array(across), scale = new Float64Array(across).fill(1);
-  // A rate is its own column, read as it is.
-  const basis = rate ? 'value' : plan.basis;
+  const offset = new Float64Array(across), scale = new Float64Array(across).fill(1), { basis } = plan;
   if (basis !== 'value') {
     const references = await valuesAt(reader, columns, plan.reference, maxBytes, signal);
     for (let column = 0; column < across; column++) ({ offset: offset[column], scale: scale[column] } = affine(basis, references[column]!));
@@ -161,13 +158,16 @@ export async function* batches(reader: DerivedReader, followed: readonly Followe
   }
 }
 
-/** What a run's results worker serves: one reader of the run, each recording's batches as each is asked, and values at a time. */
+/**
+ * What a run's results worker serves: one reader of the run, each recording's batches as each is asked, values at a time, and the
+ * frequencies it derives once the run has ended, in a row file `files` opens.
+ */
 export class ResultHost {
   #reader: DerivedReader | undefined;
   #maxBytes = 0;
   #life = new AbortController();
   #feeds = new Map<number, { batches: AsyncGenerator<ResultBatch>; abort: AbortController }>();
-  constructor(private open: (port: MessagePort) => ResultReader) {}
+  constructor(private open: (port: MessagePort) => ResultReader, private files: () => Promise<RowFile>) {}
   #read() {
     if (!this.#reader) throw new Error('No results to read.');
     return this.#reader;
@@ -176,7 +176,7 @@ export class ResultHost {
     switch (command.kind) {
       case 'open':
         this.close();
-        this.#reader = new DerivedReader(this.open(command.port), command.derived);
+        this.#reader = new DerivedReader(this.open(command.port), command.derived, this.files);
         this.#maxBytes = command.packetBytes;
         this.#life = new AbortController();
         return null;
@@ -197,6 +197,9 @@ export class ResultHost {
         return null;
       case 'values':
         return valuesAt(this.#read(), command.columns, command.at, this.#maxBytes, this.#life.signal);
+      case 'derive':
+        await this.#read().derive(command.angles, this.#life.signal);
+        return null;
     }
   }
   #stop(id: number) {
@@ -220,7 +223,12 @@ export const transferOf = (value: ResultBatch | Float64Array | null) =>
 
 // Inside the worker: commands in order, each answered once; closing lets the run's port go before the worker ends.
 if ('WorkerGlobalScope' in globalThis) {
-  const host = new ResultHost(openReader);
+  // Each run's derived frequencies in gridkit-derived/<name>, the folder opened when the first run derives.
+  let files: Promise<(name: string) => Promise<RowFile>> | undefined;
+  const host = new ResultHost(openReader, async () => {
+    files ??= rowFiles('gridkit-derived').catch((cause: unknown) => { files = undefined; throw cause; });
+    return (await files)(crypto.randomUUID());
+  });
   self.onmessage = async ({ data }: MessageEvent<ResultsMessage>) => {
     if (data.kind === 'close') { host.close(); self.close(); return; }
     try {

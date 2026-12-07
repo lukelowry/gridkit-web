@@ -46,12 +46,10 @@ it('moves comets along the power a branch carries, as fast as it reaches, from e
   expect(read(branches, 'flow', 'sim.p1')).toEqual({ scale: [60, -60], value: '$sim.p1', domain: [-2, 2] });
   expect(read(branches, 'flow', 'state.q2')).toEqual({ scale: [-60, 60], value: '$state.q2', domain: [-2, 2] });
   expect(read(branches, 'flow', 'sim.p1~change')).toEqual({ scale: [60, -60], value: '$sim.p1~change', domain: [-1, 1] });
-  expect(read(branches, 'flow', 'sim.p2~rate')).toEqual({ scale: [-60, 60], value: '$sim.p2~rate', domain: [-1, 1] });
 });
 
 it('reads an output that rests at zero as a deviation: across its band, through the diverging palette', () => {
-  expect(read(branches, 'flow', 'sim.dissipatingEnergy')).toEqual({ scale: [-60, 60], value: '$sim.dissipatingEnergy', domain: [-0.1, 0.1] });
-  expect(read(branches, 'color', 'sim.dissipatingEnergy')).toEqual({ colormap: { kind: 'diverging' }, value: '$sim.dissipatingEnergy', domain: [-0.1, 0.1] });
+  expect(read(buses, 'color', 'sim.frequencyDeviation')).toEqual({ colormap: { kind: 'diverging' }, value: '$sim.frequencyDeviation', domain: [-0.2, 0.2] });
   expect(read(buses, 'radius', 'sim.frequencyDeviation')).toEqual({ scale: [3, 12], value: { abs: ['$sim.frequencyDeviation'] }, domain: [0, 0.2] });
   expect(read(buses, 'color', 'sim.busFrequency')).toEqual({ colormap: { kind: 'sequential' }, value: '$sim.busFrequency', domain: 'all' });
 });

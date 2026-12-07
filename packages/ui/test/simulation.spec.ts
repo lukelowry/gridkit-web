@@ -377,7 +377,13 @@ test('Bus frequency uses the case base in State and the plot with frequency devi
   await mapBusColor(page, 'sim.frequencyDeviation');
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
   await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
-  await page.getByRole('combobox', { name: 'Plot quantity' }).selectOption({ label: 'Bus frequency' });
+  // A frequency derives once the run has ended, when the plot first asks for one.
+  const quantity = page.getByRole('combobox', { name: 'Plot quantity' });
+  const frequency = quantity.getByRole('option', { name: 'Bus frequency', exact: true });
+  await expect(frequency).toBeEnabled();
+  await expect(frequency).toHaveAttribute('title', 'Compute');
+  await quantity.selectOption({ label: 'Bus frequency' });
+  await expect(frequency).not.toHaveAttribute('title');
   const dock = page.getByRole('region', { name: 'Simulation', exact: true });
   await expect(dock.locator('canvas')).toHaveAttribute('aria-busy', 'false');
   await expect(dock.getByText('Hz', { exact: true })).toBeVisible();
