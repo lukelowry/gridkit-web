@@ -3,7 +3,7 @@ import { isTerminal, openReader, type ResultReader, type RowsQuery } from '@grid
 import { affine, type Basis } from '../domain/measure.js';
 import type { ResultsCommand, ResultsMessage, ResultsReply } from './results.js';
 import { DerivedReader } from './derived-reader.js';
-import { rateColumn, steppedColumn } from './derived.js';
+import { rateColumn } from './derived.js';
 import { bandFields } from './plot.js';
 
 /**
@@ -17,125 +17,147 @@ export type Plan =
   | { readonly kind: 'band'; readonly table: string; readonly groups: readonly (readonly string[])[];
       readonly basis: Basis; readonly reference: number | null };
 
-/** Each read column's `(value - offset) * scale`, applied in full precision. */
-interface Measures { readonly offset: Float64Array; readonly scale: Float64Array }
-/** Where a shard's columns go: the first's index among the plan's columns, how many, and the row or group each fills. */
-interface Shard { readonly names: readonly string[]; readonly first: number; readonly across: number; readonly target: Int32Array }
-/**
- * Each group's least and greatest, frame by frame, and the sum and count of its mean. Rounding to Float32 keeps order, so the
- * least of the rounded values is the rounded least.
- */
-interface Band { readonly least: Float32Array; readonly greatest: Float32Array; readonly sum: Float64Array; readonly seen: Uint32Array }
-
 /** Columns a read of one row holds beside its time, under `maxBytes`. */
 const widthOf = (maxBytes: number) => Math.floor(maxBytes / 8) - 1;
 const shardsOf = <T>(items: readonly T[], width: number) =>
   Array.from({ length: Math.ceil(items.length / width) }, (_, index) => items.slice(index * width, (index + 1) * width));
 
-/** A nonempty patch and the last solver time it contains. Every recording starts at the first row. */
-export interface ResultBatch { readonly bytes: Uint8Array; readonly through: number }
-
-/** A batch as latkit appends it to every row of `table`: the one place the solver's times become latkit's coordinates. */
-const appended = (table: string, times: Float64Array, fields: Readonly<Record<string, Float32Array>>) =>
-  ({ bytes: new Patch().append(table, times, fields).toBytes(), through: times[times.length - 1]! });
-
-/**
- * Read at the requested time. From start, a value uses row zero and a stepped output uses the first measurable interval.
- */
+/** Each column's value at `at`, or at the run's first row; none for a null column, or before the run has a row. */
 export async function valuesAt(reader: DerivedReader, columns: readonly (string | null)[], at: number | null, maxBytes: number,
   signal: AbortSignal): Promise<Float64Array> {
   const values = new Float64Array(columns.length).fill(NaN);
-  const direct: number[] = [], stepped: number[] = [];
-  columns.forEach((column, index) => {
-    if (column !== null) (at === null && steppedColumn(column) ? stepped : direct).push(index);
-  });
-  async function read(indices: number[], from: number) {
-    for (const shard of shardsOf(indices, widthOf(maxBytes))) {
-      const query: RowsQuery = { columns: shard.map(index => columns[index]!), count: 1, maxBytes: 8 * (1 + shard.length),
-        ...at === null ? { from, wait: true } : { at } };
-      let { samples, state } = await reader.rows(query, signal);
-      while (at === null && !samples.times.length && !isTerminal(state)) ({ samples, state } = await reader.rows(query, signal));
-      if (samples.times.length) for (let i = 0; i < shard.length; i++) values[shard[i]!] = samples.values[i]!;
-    }
-  }
-  await read(direct, 0);
-  if (stepped.length) {
-    const from = await reader.firstInterval(columns[stepped[0]!]!, maxBytes, signal);
-    if (from >= 0) await read(stepped, from);
+  const read = columns.flatMap((column, index) => column === null ? [] : [index]);
+  for (const shard of shardsOf(read, widthOf(maxBytes))) {
+    const query: RowsQuery = { columns: shard.map(index => columns[index]!), count: 1, maxBytes: 8 * (1 + shard.length),
+      ...at === null ? { from: 0, wait: true } : { at } };
+    let { samples, state } = await reader.rows(query, signal);
+    while (at === null && !samples.times.length && !isTerminal(state)) ({ samples, state } = await reader.rows(query, signal));
+    if (samples.times.length) for (let i = 0; i < shard.length; i++) values[shard[i]!] = samples.values[i]!;
   }
   return values;
 }
 
-/** Writes a shard's frames into the rows they fill, each value measured, then stored as Float32. */
-function scatter(into: Float32Array, raw: Float64Array, count: number, size: number, { first, across, target }: Shard, { offset, scale }: Measures) {
-  for (let t = 0; t < count; t++) for (let c = 0; c < across; c++) {
-    const column = first + c;
-    into[t * size + target[c]!] = (raw[t * across + c]! - offset[column]!) * scale[column]!;
-  }
-}
-/** Folds a shard's frames into each group's band, each value measured, its gaps left out. */
-function fold({ least, greatest, sum, seen }: Band, raw: Float64Array, count: number, size: number, { first, across, target }: Shard,
-  { offset, scale }: Measures) {
-  for (let t = 0; t < count; t++) for (let c = 0; c < across; c++) {
-    const column = first + c, at = t * size + target[c]!, value = (raw[t * across + c]! - offset[column]!) * scale[column]!;
-    if (!Number.isFinite(value)) continue;
-    sum[at]! += value; seen[at]!++;
-    if (value < least[at]!) least[at] = value;
-    if (value > greatest[at]!) greatest[at] = value;
-  }
+/** A field a recording follows, from row `from`: every row before it, it holds. */
+export interface Followed { readonly name: string; readonly plan: Plan; readonly from: number }
+/** A nonempty patch of fields `names`, which then hold every row before `next`, through solver time `through`. */
+export interface ResultBatch { readonly bytes: Uint8Array; readonly names: readonly string[]; readonly next: number; readonly through: number }
+
+/** How long a recording caught up with a running run gathers what it records into one batch, in milliseconds. */
+const liveBatchMs = 250;
+
+/**
+ * A followed field as the worker writes it: the columns it reads, and its fields of `table` for `count` frames of rows `raw`,
+ * `stride` values each, its columns at `index` in each.
+ */
+interface Field {
+  readonly name: string;
+  readonly table: string;
+  readonly columns: readonly string[];
+  from: number;
+  write(raw: Float64Array, count: number, stride: number, index: Int32Array): Record<string, Float32Array>;
 }
 
 /**
- * `plan`'s rows of the run as latkit appends them, a batch per read from the run's first row: once caught up, each read holds
- * for more, until the run has ended and every row is in.
+ * `followed` as the worker writes it, or null where it reads no column. Each column reads as the plan's basis: a change from its
+ * value at the reference or the run's first row, measured in full precision before stored as Float32, or its rate, a column the
+ * reader derives. A value plan writes nothing where a row records none; a band plan each group's least, greatest and mean, its
+ * gaps left out.
  */
-export async function* batches(reader: DerivedReader, plan: Plan, maxBytes: number, signal: AbortSignal): AsyncGenerator<ResultBatch> {
+async function fieldOf(reader: DerivedReader, { name, plan, from }: Followed, maxBytes: number, signal: AbortSignal): Promise<Field | null> {
   const columns: string[] = [], targets: number[] = [], rate = plan.basis === 'rate';
   const read = (column: string, target: number) => { columns.push(rate ? rateColumn(column) : column); targets.push(target); };
   if (plan.kind === 'value') plan.columns.forEach((column, row) => { if (column !== null) read(column, row); });
   else plan.groups.forEach((group, index) => { for (const column of group) read(column, index); });
-  if (!columns.length) return;
-  const width = widthOf(maxBytes), size = plan.kind === 'value' ? plan.columns.length : plan.groups.length;
-  const shards = shardsOf(columns, width).map((names, index): Shard =>
-    ({ names, first: index * width, across: names.length, target: Int32Array.from(targets.slice(index * width, index * width + names.length)) }));
+  if (!columns.length) return null;
+  const target = Int32Array.from(targets), across = columns.length, size = plan.kind === 'value' ? plan.columns.length : plan.groups.length;
+  const offset = new Float64Array(across), scale = new Float64Array(across).fill(1);
   // A rate is its own column, read as it is.
   const basis = rate ? 'value' : plan.basis;
-  // Every row reads its own column in storage order, already measured as a raw value.
-  const dense = plan.kind === 'value' && basis === 'value' && columns.length === size && shards.length === 1;
-  const measures = dense ? undefined : {
-    offset: new Float64Array(columns.length), scale: new Float64Array(columns.length).fill(1),
-  };
-  if (measures && basis !== 'value') {
+  if (basis !== 'value') {
     const references = await valuesAt(reader, columns, plan.reference, maxBytes, signal);
-    for (let column = 0; column < columns.length; column++)
-      ({ offset: measures.offset[column], scale: measures.scale[column] } = affine(basis, references[column]!));
+    for (let column = 0; column < across; column++) ({ offset: offset[column], scale: scale[column] } = affine(basis, references[column]!));
   }
-  for (let from = 0; ;) {
-    const { rows, state, samples } = await reader.rows({ columns: shards[0]!.names, from, wait: true, maxBytes }, signal);
-    const count = samples.times.length, cells = count * size;
-    if (count) {
-      const values = plan.kind === 'value' ? new Float32Array(cells) : undefined;
-      const band = values ? undefined : { least: new Float32Array(cells).fill(Infinity), greatest: new Float32Array(cells).fill(-Infinity),
-        sum: new Float64Array(cells), seen: new Uint32Array(cells) };
-      if (values && columns.length < size) values.fill(NaN);
-      for (const [index, shard] of shards.entries()) {
-        const raw = index ? (await reader.rows({ columns: shard.names, from, count, maxBytes }, signal)).samples.values : samples.values;
-        if (dense) values!.set(raw);
-        else if (values) scatter(values, raw, count, size, shard, measures!);
-        else fold(band!, raw, count, size, shard, measures!);
-      }
-      if (plan.kind === 'value') yield appended(plan.table, samples.times, { [plan.field]: values! });
-      else {
-        const { least, greatest, sum, seen } = band!, mean = new Float32Array(cells);
-        for (let i = 0; i < cells; i++) {
-          const n = seen[i]!;
-          if (n) mean[i] = sum[i]! / n; else least[i] = greatest[i] = mean[i] = NaN;
-        }
-        yield appended(plan.table, samples.times, { least, greatest, mean } satisfies Record<typeof bandFields[number], Float32Array>);
-      }
-      from += count;
+  const measured = (raw: Float64Array, t: number, stride: number, index: Int32Array, c: number) =>
+    (raw[t * stride + index[c]!]! - offset[c]!) * scale[c]!;
+  if (plan.kind === 'value') return { name, table: plan.table, columns, from, write(raw, count, stride, index) {
+    const values = new Float32Array(count * size);
+    if (across < size) values.fill(NaN);
+    for (let t = 0; t < count; t++) for (let c = 0; c < across; c++) values[t * size + target[c]!] = measured(raw, t, stride, index, c);
+    return { [plan.field]: values };
+  } };
+  return { name, table: plan.table, columns, from, write(raw, count, stride, index) {
+    // Rounding to Float32 keeps order, so the least of the rounded values is the rounded least.
+    const cells = count * size, least = new Float32Array(cells).fill(Infinity), greatest = new Float32Array(cells).fill(-Infinity);
+    const sum = new Float64Array(cells), seen = new Uint32Array(cells), mean = new Float32Array(cells);
+    for (let t = 0; t < count; t++) for (let c = 0; c < across; c++) {
+      const at = t * size + target[c]!, value = measured(raw, t, stride, index, c);
+      if (!Number.isFinite(value)) continue;
+      sum[at]! += value; seen[at]!++;
+      if (value < least[at]!) least[at] = value;
+      if (value > greatest[at]!) greatest[at] = value;
     }
-    if (from >= rows && isTerminal(state)) return;
+    for (let i = 0; i < cells; i++) {
+      const n = seen[i]!;
+      if (n) mean[i] = sum[i]! / n; else least[i] = greatest[i] = mean[i] = NaN;
+    }
+    return { least, greatest, mean } satisfies Record<typeof bandFields[number], Float32Array>;
+  } };
+}
+
+/**
+ * Rows of `columns` from row `from`, at most `count`, each row their values in order: a read per shard, each the same rows. The
+ * first waits for a row while the run has none there.
+ */
+async function rowsOf(reader: DerivedReader, columns: readonly string[], from: number, count: number, maxBytes: number, signal: AbortSignal) {
+  const shards = shardsOf(columns, widthOf(maxBytes));
+  const reply = await reader.rows({ columns: shards[0]!, from, wait: true, maxBytes, ...Number.isFinite(count) && { count } }, signal);
+  const rows = reply.samples.times.length;
+  if (shards.length === 1 || !rows) return { ...reply, values: reply.samples.values };
+  const values = new Float64Array(rows * columns.length);
+  for (const [index, shard] of shards.entries()) {
+    const raw = index ? (await reader.rows({ columns: shard, from, count: rows, maxBytes }, signal)).samples.values : reply.samples.values;
+    const at = index * shards[0]!.length, across = shard.length;
+    for (let t = 0; t < rows; t++) values.set(raw.subarray(t * across, (t + 1) * across), t * columns.length + at);
+  }
+  return { ...reply, values };
+}
+
+const delay = (ms: number, signal: AbortSignal) => new Promise<void>((resolve, reject) => {
+  const abort = () => { clearTimeout(timer); reject(signal.reason); };
+  const timer = setTimeout(() => { signal.removeEventListener('abort', abort); resolve(); }, ms);
+  signal.addEventListener('abort', abort, { once: true });
+});
+
+/**
+ * The rows of every field `followed` as latkit appends them, each field from its own row: one read of the columns of the fields
+ * furthest behind, until they reach the next. Once all have caught up, each read holds for more, a quarter second's worth while
+ * the run goes on, until it has ended and every row is in.
+ */
+export async function* batches(reader: DerivedReader, followed: readonly Followed[], maxBytes: number,
+  signal: AbortSignal): AsyncGenerator<ResultBatch> {
+  const fields = (await Promise.all(followed.map(field => fieldOf(reader, field, maxBytes, signal)))).filter(field => field !== null);
+  while (fields.length) {
+    const from = Math.min(...fields.map(field => field.from)), due = fields.filter(field => field.from === from);
+    const ahead = Math.min(...fields.map(field => field.from > from ? field.from : Infinity));
+    const columns = [...new Set(due.flatMap(field => field.columns))], place = new Map(columns.map((column, index) => [column, index]));
+    const started = performance.now();
+    const { rows, state, samples: { times }, values } = await rowsOf(reader, columns, from, ahead - from, maxBytes, signal);
+    const count = times.length;
+    if (count) {
+      const tables = new Map<string, Record<string, Float32Array>>();
+      for (const field of due) {
+        const written = field.write(values, count, columns.length, Int32Array.from(field.columns, column => place.get(column)!));
+        tables.set(field.table, { ...tables.get(field.table), ...written });
+        field.from += count;
+      }
+      const patch = new Patch();
+      for (const [table, written] of tables) patch.append(table, times, written);
+      yield { bytes: patch.toBytes(), names: due.map(field => field.name), next: from + count, through: times[count - 1]! };
+    }
+    if (fields.every(field => field.from >= rows)) {
+      if (isTerminal(state)) return;
+      await delay(started + liveBatchMs - performance.now(), signal);
+    }
   }
 }
 
@@ -161,7 +183,7 @@ export class ResultHost {
       case 'follow': {
         this.#stop(command.feed);
         const reader = this.#read(), abort = new AbortController();
-        this.#feeds.set(command.feed, { abort, batches: batches(reader, command.plan, this.#maxBytes, abort.signal) });
+        this.#feeds.set(command.feed, { abort, batches: batches(reader, command.followed, this.#maxBytes, abort.signal) });
         return null;
       }
       case 'next': {

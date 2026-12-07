@@ -50,10 +50,12 @@ class WorkerStub {
 }
 
 beforeAll(loadTestLatkit);
-/** Each field a run's recordings take, by name: the network's `Bus:Vm`, or the plot's. */
-let fields: MockInstance<Recording['record']>;
-beforeEach(() => { fields = vi.spyOn(Recording.prototype, 'record'); });
-const recordings = (name: string) => fields.mock.calls.filter(([field]) => field === name).length;
+/** What a run's recordings follow, each call its fields by name: the network's `Bus:Vm`, or the plot's. */
+let follows: MockInstance<Recording['follow']>;
+beforeEach(() => { follows = vi.spyOn(Recording.prototype, 'follow'); });
+/** How many recordings have followed field `name`. */
+const recordings = (name: string) =>
+  new Set(follows.mock.calls.flatMap(([fields], index) => fields.has(name) ? [follows.mock.contexts[index]] : [])).size;
 let cleanup: (() => Promise<void>) | undefined;
 afterEach(async () => {
   await cleanup?.(); cleanup = undefined; vi.restoreAllMocks(); vi.unstubAllGlobals();
@@ -573,7 +575,7 @@ it('shares a grouped overview and applies native follow only on a camera change'
 it('records the series shown anew when asked for again after their recording failed', async () => {
   const { simulation } = await setup(ieee39), run = simulation.run!;
   await vi.waitFor(() => expect(run.outputs).toEqual([{ table: 'Bus', output: 'Vm' }]));
-  fields.mockRejectedValueOnce(new Error('Disk full.'));
+  follows.mockRejectedValueOnce(new Error('Disk full.'));
   run.measure('change');
   await vi.waitFor(() => expect(run.error).toBe('Disk full.'));
   expect(run.plot!.basis).toBe('value');
@@ -616,7 +618,8 @@ it('records the same bus frequency for the network and traces and reads it at th
   try {
     expect(network.get('Bus', first.element.id, frequency.output, { at })).toBeCloseTo(expected, 4);
     expect(plot.get('Trace', first.column, 'value', { at })).toBeCloseTo(expected, 4);
-    expect(network.get('Bus', first.element.id, frequency.output, { at: 0 })).toBeNull();
+    // The filter starts at rest: the case's frequency from the run's first time.
+    expect(network.get('Bus', first.element.id, frequency.output, { at: 0 })).toBe(ieee39.params.freq_base);
     expect(rows.mock.calls.every(([query]) => query.columns.every(name => !name.startsWith('@')))).toBe(true);
   } finally { network.destroy(); plot.destroy(); }
 });

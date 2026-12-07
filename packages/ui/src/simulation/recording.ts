@@ -74,19 +74,22 @@ export interface RecordingOptions {
   readonly pendingBytes: number;
   /** Called after each batch views can draw. */
   updated(): void;
-  /** Called with a failure after a field has reached the time it was asked to. */
+  /** Called with a failure after the fields followed have reached the time they were asked to. */
   failed(cause: unknown): void;
 }
 
 /**
- * A recording of a run that views draw as it grows: the rows of its tables, and a field of them for each plan it records. A field
- * joins with its first batch, read from the run's first row, so one asked for late still covers every time, and a seek changes
- * every field in the same frame. It never finishes, so a field can join after the run has ended.
+ * A recording of a run that views draw as it grows: the rows of its tables, and a field of them for each plan it records, all read
+ * together. A field joins with its first batch, read from the run's first row, so one asked for late still covers every time, and
+ * a seek changes every field in the same frame. It never finishes, so a field can join after the run has ended.
  */
 export class Recording {
   #life = new AbortController();
-  #appending: Promise<unknown> = Promise.resolve();
+  /** Each field's next row, and the last time it holds. */
+  #next = new Map<string, number>();
   #through = new Map<string, number>();
+  /** What it follows now, which the next follow stops, and when it has stopped. */
+  #following: { readonly abort: AbortController; readonly done: Promise<void> } | undefined;
 
   private constructor(readonly source: Tiles, private writer: TileWriter, private directory: RecordingDirectory, private options: RecordingOptions) {}
 
@@ -108,31 +111,37 @@ export class Recording {
   through(name: string): number | null { return this.#through.get(name) ?? null; }
 
   /**
-   * Records `plan` as field `name`, from the run's first row to its last. Resolves once the field holds `at`, or all the run
-   * recorded, with whether it holds anything; rejects if it fails or closes before then.
+   * Records each of `fields`, a plan by name, to the run's last row, in one read of the run: each from the row after the last it
+   * holds, so a field it held before goes on where it was. A plan of no columns records nothing. Stops what it followed before,
+   * and starts once that has. Resolves once every field holds `at`, or all the run recorded; rejects if it fails or stops before
+   * then.
    */
-  record(name: string, plan: Plan, at: number): Promise<boolean> {
-    const { signal } = this.#life, { results, updated, failed } = this.options;
+  follow(fields: ReadonlyMap<string, Plan>, at: number): Promise<void> {
+    const plans = [...fields].filter(([, plan]) =>
+      plan.kind === 'value' ? plan.columns.some(column => column !== null) : plan.groups.some(group => group.length));
+    const previous = this.#following, abort = new AbortController(), signal = AbortSignal.any([this.#life.signal, abort.signal]);
+    previous?.abort.abort();
+    const { results, updated, failed } = this.options;
+    const holds = () => plans.every(([name]) => (this.#through.get(name) ?? -Infinity) >= at);
     return new Promise((resolve, reject) => {
       let reached = false;
-      const reach = () => { if (!reached) { reached = true; resolve(this.#through.has(name)); } };
-      results.follow(plan, signal, async ({ bytes, through }) => {
-        await this.#append(bytes);
-        this.#through.set(name, through);
-        if (through >= at) reach();
-        updated();
+      const reach = () => { if (!reached) { reached = true; resolve(); } };
+      // The writer takes one batch at a time, in the order they come: a follow starts from where the last one's batches left off.
+      const done = (previous?.done ?? Promise.resolve()).then(() => {
+        if (holds()) reach();
+        const followed = plans.map(([name, plan]) => ({ name, plan, from: this.#next.get(name) ?? 0 }));
+        return results.follow(followed, signal, async ({ bytes, names, next, through }) => {
+          await this.writer.append(bytes);
+          for (const name of names) { this.#next.set(name, next); this.#through.set(name, through); }
+          if (holds()) reach();
+          updated();
+        });
       }).then(reach, cause => {
         if (!reached) reject(cause);
         else if (!signal.aborted) failed(cause);
       });
+      this.#following = { abort, done };
     });
-  }
-
-  /** The writer takes one batch at a time, in the order they come. */
-  #append(bytes: Uint8Array) {
-    const appended = this.#appending.then(() => this.writer.append(bytes));
-    this.#appending = appended.catch(() => {});
-    return appended;
   }
 
   /** Stops recording, and removes its files. */

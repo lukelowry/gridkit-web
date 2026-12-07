@@ -5,18 +5,30 @@ const turn = 2 * Math.PI;
 /** What a derived column reads: one of the derived outputs, or the rate of a column. */
 type Derivation = DerivedName | 'rate';
 const arity = new Map<string, number>([...derivedOutputs.map(({ output, inputs }) => [output, inputs.length] as const), ['rate', 1]]);
-/** Inputs index the native row, or the filtered bus deviations for the two frequency outputs. */
-interface Group { readonly derivation: Derivation; readonly outputs: Int32Array; readonly inputs: Int32Array }
-/** The state just before row `next`. A seek works on its own copy while other reads are in flight. */
-interface Cursor { next: number; time: number; inputs: Float64Array; lag: Float64Array }
-const copyCursor = (state: Cursor): Cursor => ({ ...state, inputs: state.inputs.slice(), lag: state.lag.slice() });
+/**
+ * Inputs index the native row, or the filtered bus deviations for the two frequency outputs. A rate or dissipating energy flow
+ * holds its outputs' last measures from `slot` on.
+ */
+interface Group { readonly derivation: Derivation; readonly outputs: Int32Array; readonly inputs: Int32Array; readonly slot: number }
+/**
+ * The state just before row `next`: the inputs there, each frequency filter's output, each held output's last measure, and
+ * whether any step before was measured. A seek works on its own copy while other reads are in flight.
+ */
+interface Cursor { next: number; time: number; measured: boolean; inputs: Float64Array; lag: Float64Array; held: Float64Array }
+const copyCursor = (state: Cursor): Cursor => ({ ...state, inputs: state.inputs.slice(), lag: state.lag.slice(), held: state.held.slice() });
 interface FrequencyHistory { angles: Int32Array; checkpoints: Map<number, Cursor>; stride: number; limit: number }
 interface Layout {
   readonly id: number;
+  /** How many columns a read of it fills. */
+  readonly columns: number;
   /** The run's columns these read, each once. */
   readonly inputs: readonly string[];
   readonly direct: readonly (readonly [number, number])[];
   readonly groups: readonly Group[];
+  /** How many outputs hold their last measure. */
+  readonly held: number;
+  /** Whether any output reads a frame against the one before, and so remembers what came before. */
+  readonly stepped: boolean;
   /** Whether any reads its inputs' first row, which `first` keeps once read. */
   readonly origin: boolean;
   first?: Float64Array;
@@ -51,11 +63,21 @@ function layoutOf(columns: readonly string[], id: number): Layout {
       } else group.inputs.push(index);
     }
   });
-  return { id, inputs: [...inputs.keys()], direct, origin: groups.has('dissipatingEnergy'),
+  let held = 0;
+  const compiled = [...groups].map(([derivation, group]): Group => {
+    const slot = held;
+    if (derivation === 'rate' || derivation === 'dissipatingEnergy') held += group.outputs.length;
+    return { derivation, outputs: Int32Array.from(group.outputs), inputs: Int32Array.from(group.inputs), slot };
+  });
+  return { id, columns: columns.length, inputs: [...inputs.keys()], direct, groups: compiled, held, stepped: angles.size > 0 || held > 0,
+    origin: groups.has('dissipatingEnergy'),
     ...angles.size && { frequency: { angles: Int32Array.from(angles.keys()), checkpoints: new Map<number, Cursor>(), stride: 256,
-      limit: Math.max(1, Math.min(16, Math.floor(maxReadBytes / (8 * (inputs.size + angles.size))))) } },
-    groups: [...groups].map(([derivation, group]) => ({ derivation, outputs: Int32Array.from(group.outputs), inputs: Int32Array.from(group.inputs) })) };
+      limit: Math.max(1, Math.min(16, Math.floor(maxReadBytes / (8 * (inputs.size + angles.size))))) } } };
 }
+
+/** A cursor before row `next` that has read nothing: every filter and held output at rest. */
+const start = (layout: Layout, next: number): Cursor => ({ next, time: -Infinity, measured: false, inputs: new Float64Array(layout.inputs.length),
+  lag: new Float64Array(layout.frequency?.angles.length ?? 0), held: new Float64Array(layout.held) });
 
 /** GridKit reports principal angles in radians: a step wraps to the shorter way round, and an exact half-turn has none. */
 function wrapped(delta: number) {
@@ -86,12 +108,20 @@ function checkpoint(history: FrequencyHistory, state: Cursor) {
 }
 
 /**
+ * A held output's value at a frame: what it measures over the step into it, or across a step it cannot measure, what it last did.
+ * A missing input measures nothing.
+ */
+const hold = (held: Float64Array, slot: number, value: number, perSecond: number) =>
+  Number.isNaN(perSecond) ? held[slot]! : Number.isNaN(value) ? value : (held[slot] = value);
+
+/**
  * Writes one frame of each group's columns into `values` at `at`, from its inputs in `now` at `from`, the frame `before`, and
- * the first row `first`. A step lasting `perSecond` reciprocal seconds; NaN where there is none to read.
+ * the first row `first`. A step lasting `perSecond` reciprocal seconds, NaN where it cannot be measured; `held`, each held
+ * output's last measure.
  */
 function derive(groups: readonly Group[], values: Float64Array, at: number, now: Float64Array, from: number, before: Float64Array,
-  first: Float64Array | undefined, perSecond: number, baseHz: number, frequency: Float64Array) {
-  for (const { derivation, outputs, inputs } of groups) {
+  first: Float64Array | undefined, perSecond: number, baseHz: number, frequency: Float64Array, held: Float64Array) {
+  for (const { derivation, outputs, inputs, slot } of groups) {
     const count = outputs.length;
     switch (derivation) {
       case 'busFrequency': case 'frequencyDeviation': {
@@ -103,7 +133,7 @@ function derive(groups: readonly Group[], values: Float64Array, at: number, now:
       case 'rate':
         for (let k = 0; k < count; k++) {
           const input = inputs[k]!;
-          values[at + outputs[k]!] = (now[from + input]! - before[input]!) * perSecond;
+          values[at + outputs[k]!] = hold(held, slot + k, (now[from + input]! - before[input]!) * perSecond, perSecond);
         }
         break;
       case 'loss':
@@ -114,7 +144,8 @@ function derive(groups: readonly Group[], values: Float64Array, at: number, now:
         for (let k = 0; k < count; k++) {
           const p = inputs[4 * k]!, q = inputs[4 * k + 1]!, angle = inputs[4 * k + 2]!, voltage = inputs[4 * k + 3]!;
           const dp = (now[from + p]! + before[p]!) / 2 - first![p]!, dq = (now[from + q]! + before[q]!) / 2 - first![q]!;
-          values[at + outputs[k]!] = -(dp * wrapped(now[from + angle]! - before[angle]!) + dq * Math.log(now[from + voltage]! / before[voltage]!)) * perSecond;
+          values[at + outputs[k]!] = hold(held, slot + k,
+            -(dp * wrapped(now[from + angle]! - before[angle]!) + dq * Math.log(now[from + voltage]! / before[voltage]!)) * perSecond, perSecond);
         }
         break;
     }
@@ -130,26 +161,7 @@ export class DerivedReader implements ResultReader {
   // Two completed immutable packets cover a plot and network following the same signal at slightly different speeds.
   #recent = new Map<string, RowsReply>();
   #pending = new Map<string, Pending>();
-  #firstInterval: number | undefined;
   constructor(private reader: ResultReader, private context: DerivedContext) {}
-
-  /** Row ending the first positive interval without switching. All stepped outputs share its time. */
-  async firstInterval(column: string, maxBytes: number, signal: AbortSignal): Promise<number> {
-    if (this.#firstInterval !== undefined) return this.#firstInterval;
-    const input = this.#layout([column])!.inputs[0]!;
-    const { events } = this.context;
-    let previous = Infinity;
-    for (let from = 0; ;) {
-      const { samples, state, rows } = await this.reader.rows({ columns: [input], from, wait: true, maxBytes: Math.min(maxBytes, 128) }, signal);
-      for (const [index, time] of samples.times.entries()) {
-        if (time > previous && (events[after(events, previous)] ?? Infinity) > time)
-          return this.#firstInterval = from + index;
-        previous = time;
-      }
-      from += samples.times.length;
-      if (from >= rows && isTerminal(state)) return this.#firstInterval = -1;
-    }
-  }
 
   #layout(columns: readonly string[]) {
     const existing = this.#layouts.get(columns);
@@ -220,68 +232,75 @@ export class DerivedReader implements ResultReader {
 
     if (layout.origin && !layout.first) layout.first = first === 0 ? raw.slice(0, width) : Float64Array.from((await this.#row(layout, 0, signal)).values);
     const state = await this.#before(layout, first, signal);
-    const columns = query.columns.length, values = new Float64Array(times.length * columns);
-    this.#advance(layout, state, reply.samples, columns, values);
-    if (query.from !== undefined || layout.frequency) layout.tail = state;
+    const values = new Float64Array(times.length * layout.columns);
+    this.#advance(layout, state, reply.samples, values);
+    if (query.from !== undefined || layout.stepped) layout.tail = state;
     return { ...reply, samples: { first, times, columns: query.columns, values } };
   }
 
+  /** The cursor before row `first`, recovering as much of what came before as its outputs remember. */
   async #before(layout: Layout, first: number, signal: AbortSignal): Promise<Cursor> {
-    const { tail, frequency, inputs } = layout;
+    const { tail, frequency } = layout;
     if (tail?.next === first) return copyCursor(tail);
-    const start = (): Cursor => ({ next: 0, time: -Infinity, inputs: new Float64Array(inputs.length),
-      lag: new Float64Array(frequency?.angles.length ?? 0) });
-    if (!first) return start();
-    if (!frequency) {
-      const previous = await this.#row(layout, first - 1, signal);
-      const state = start();
-      state.next = first;
-      state.time = previous.times[0] ?? -Infinity;
-      state.inputs.set(previous.values);
-      return state;
+    // Plain columns and losses remember nothing, and nothing comes before the first row.
+    if (!layout.stepped || !first) return start(layout, first);
+    if (frequency) {
+      // A filter remembers its whole history: replay it from the nearest checkpoint, including for a first read made late in the run.
+      let nearest = tail && tail.next <= first ? tail : undefined;
+      for (const saved of frequency.checkpoints.values())
+        if (saved.next <= first && saved.next > (nearest?.next ?? 0)) nearest = saved;
+      return this.#replay(layout, nearest ? copyCursor(nearest) : start(layout, 0), first, signal);
     }
-    // Recover the exact filter history for a seek, including a first read made late in the run.
-    let nearest = tail && tail.next <= first ? tail : undefined;
-    for (const saved of frequency.checkpoints.values())
-      if (saved.next <= first && saved.next > (nearest?.next ?? 0)) nearest = saved;
-    const state = nearest ? copyCursor(nearest) : start();
-    while (state.next < first) {
+    // A held output remembers only its last measured step: replay from far enough back to see one.
+    for (let back = 2; ; back *= 2) {
+      const state = await this.#replay(layout, start(layout, Math.max(0, first - back)), first, signal);
+      if (state.measured || back >= first) return state;
+    }
+  }
+
+  /** Advances `state` through the rows before `until`. */
+  async #replay(layout: Layout, state: Cursor, until: number, signal: AbortSignal) {
+    const { inputs } = layout;
+    while (state.next < until) {
       signal.throwIfAborted();
-      const count = first - state.next;
+      const count = until - state.next;
       const { samples } = await this.reader.rows({ columns: inputs, from: state.next, count,
         maxBytes: Math.min(maxReadBytes, count * 8 * (1 + inputs.length)) }, signal);
-      if (!samples.times.length || samples.first !== state.next) throw new Error('Could not read the bus frequency history.');
-      this.#advance(layout, state, samples, 0);
+      if (!samples.times.length || samples.first !== state.next) throw new Error('Could not read what came before the rows asked for.');
+      this.#advance(layout, state, samples);
     }
     return state;
   }
 
-  #advance(layout: Layout, state: Cursor, { times, values: raw }: RowsReply['samples'], columns: number, values?: Float64Array) {
-    const { events, baseHz } = this.context, width = layout.inputs.length, { frequency } = layout;
-    const measured = new Float64Array(state.lag.length);
+  /**
+   * Advances `state` through `samples`, writing each frame's columns into `values`. A replay writes none, though held outputs
+   * still take each step. A step across a scheduled event, or of no positive length, is not measured.
+   */
+  #advance(layout: Layout, state: Cursor, { times, values: raw }: RowsReply['samples'], values?: Float64Array) {
+    const { events, baseHz } = this.context, width = layout.inputs.length, { frequency, columns } = layout;
+    const filtered = new Float64Array(state.lag.length), out = values ?? (layout.held ? new Float64Array(columns) : undefined);
     let event = after(events, state.time);
     for (let frame = 0; frame < times.length; frame++) {
       const time = times[frame]!, dt = time - state.time;
       const crossed = event < events.length && events[event]! <= time;
       while (event < events.length && events[event]! <= time) event++;
       const perSecond = dt > 0 && Number.isFinite(dt) && !crossed ? 1 / dt : NaN;
-      const from = frame * width, at = frame * columns;
+      if (!Number.isNaN(perSecond)) state.measured = true;
+      const from = frame * width, at = values ? frame * columns : 0;
       if (frequency) {
         // Exact first-order response to the mean angular rate over this recorded interval.
         const gain = -Math.expm1(-dt / frequencyLagSeconds);
         for (let k = 0; k < frequency.angles.length; k++) {
-          const input = frequency.angles[k]!;
-          const rate = wrapped(raw[from + input]! - state.inputs[input]!) * perSecond / turn;
-          // Keep the last filter state through a gap. No frequency is measured across it.
-          if (Number.isFinite(rate)) {
-            state.lag[k]! += gain * (rate - state.lag[k]!);
-            measured[k] = state.lag[k]!;
-          } else measured[k] = NaN;
+          const input = frequency.angles[k]!, angle = raw[from + input]!;
+          const rate = wrapped(angle - state.inputs[input]!) * perSecond / turn;
+          // The filter starts at rest and holds its output through a step it cannot measure; only a missing angle has none.
+          if (Number.isFinite(rate)) state.lag[k]! += gain * (rate - state.lag[k]!);
+          filtered[k] = Number.isNaN(angle) ? NaN : state.lag[k]!;
         }
       }
-      if (values) {
-        for (const [input, output] of layout.direct) values[at + output] = raw[from + input]!;
-        derive(layout.groups, values, at, raw, from, state.inputs, layout.first, perSecond, baseHz, measured);
+      if (out) {
+        for (const [input, output] of layout.direct) out[at + output] = raw[from + input]!;
+        derive(layout.groups, out, at, raw, from, state.inputs, layout.first, perSecond, baseHz, filtered, state.held);
       }
       state.inputs.set(raw.subarray(from, from + width));
       state.time = time;
@@ -289,6 +308,7 @@ export class DerivedReader implements ResultReader {
       if (frequency) checkpoint(frequency, state);
     }
   }
+
   close() {
     for (const { controller } of this.#pending.values()) controller.abort();
     this.#pending.clear();

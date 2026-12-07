@@ -22,8 +22,9 @@
       <div class="property-row"><span>Calculation</span><span>{output.calculation}</span></div>
       <div class="property-row"><span>Unit</span><span>{output.unit}</span></div>
       {#if output.stepped}
-        <div class="property-row"><span>None at</span><span>The first sample, missing inputs, equal times, a step across a scheduled event</span></div>
+        <div class="property-row"><span>Held at</span><span>The first sample, equal times, a step across a scheduled event</span></div>
       {/if}
+      <div class="property-row"><span>None at</span><span>Missing inputs</span></div>
     </div>
   </Dialog>
 {:else}

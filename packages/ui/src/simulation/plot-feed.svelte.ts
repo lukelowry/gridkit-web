@@ -86,10 +86,10 @@ export class PlotFeed {
     const base = new Patch(plotDataset).axis('Time', 's').replace(plan.table, ids, { series: Float32Array.from(ids, (_, index) => index) });
     const opening = this.#opening = Recording.open(base, this.options);
     void opening.then(async recording => {
-      const holds = await recording.record(field, plan, this.options.time());
+      await recording.follow(new Map([[field, plan]]), this.options.time());
       if (opening !== this.#opening) return;
       this.#opening = undefined;
-      if (!holds) { recording.close(); this.clear(); return; }
+      if (recording.through(field) === null) { recording.close(); this.clear(); return; }
       this.#recording?.close();
       this.ready = true;
       this.#recording = recording;

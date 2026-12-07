@@ -4,7 +4,7 @@ import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { Patch, TileStore, TileWriter } from 'latkit';
 import { openRecordingFolder, Recording } from './recording.js';
 import type { RunResults } from './results.js';
-import type { Plan, ResultBatch } from './results.worker.js';
+import type { Followed, Plan, ResultBatch } from './results.worker.js';
 
 beforeAll(loadTestLatkit);
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
@@ -115,61 +115,66 @@ it('rejects a refused recording lock and can open the next session', async () =>
 });
 
 const base = () => new Patch('simulation').axis('Time', 's').replace('Bus', ['a', 'b'], { label: ['A', 'B'] });
-const plan = (field: string): Plan => ({ kind: 'value', table: 'Bus', field, columns: ['a', 'b'], basis: 'value', reference: null });
-const batch = (field: string, times: number[], values: number[]): ResultBatch =>
-  ({ bytes: new Patch().append('Bus', times, { [field]: Float32Array.from(values) }).toBytes(), through: times.at(-1)! });
-/** A run's results whose feed of each field gives `batches[field]`, then waits on `ends[field]`, or for the feed to stop. */
-function resultsOf(batches: Record<string, ResultBatch[]>, ends: Record<string, Promise<void>> = {}) {
-  const follow = vi.fn(async (plan: Plan, signal: AbortSignal, apply: (batch: ResultBatch) => Promise<unknown>) => {
-    const field = plan.kind === 'value' ? plan.field : 'band';
-    for (const next of batches[field] ?? []) { await apply(next); signal.throwIfAborted(); }
-    await Promise.race([ends[field] ?? Promise.resolve(), new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)))]);
+const plan = (field: string, columns: readonly (string | null)[] = ['a', 'b']): Plan =>
+  ({ kind: 'value', table: 'Bus', field, columns, basis: 'value', reference: null });
+/** A batch of `fields` of rows a and b, frame by frame, at `times`, after which they hold every row before `next`. */
+const batch = (fields: Record<string, number[]>, times: number[], next: number): ResultBatch => {
+  const values = Object.fromEntries(Object.entries(fields).map(([field, values]) => [field, Float32Array.from(values)]));
+  return { bytes: new Patch().append('Bus', times, values).toBytes(), names: Object.keys(fields).map(field => `Bus:${field}`), next, through: times.at(-1)! };
+};
+/** A run's results whose follows each give the batches of the next of `feeds`, then wait on its end, or for the follow to stop. */
+function resultsOf(...feeds: { readonly batches?: readonly ResultBatch[]; readonly end?: Promise<void> }[]) {
+  const follow = vi.fn(async (_followed: readonly Followed[], signal: AbortSignal, apply: (batch: ResultBatch) => Promise<unknown>) => {
+    signal.throwIfAborted();
+    const { batches = [], end = new Promise<void>(() => {}) } = feeds.shift() ?? {};
+    for (const next of batches) { await apply(next); signal.throwIfAborted(); }
+    await Promise.race([end, new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)))]);
   });
   return { follow } as unknown as RunResults & { follow: typeof follow };
 }
 
-it('records each plan as a field of one recording, which joins it with its first batch, one batch at a time', async () => {
+it('follows every field in one read, each from the row after the last it holds, a new follow stopping the one before', async () => {
   const folder = new MemoryRecordings(), failed = vi.fn(), updated = vi.fn();
-  let end!: () => void;
-  const ended = new Promise<void>(resolve => { end = resolve; });
-  const results = resultsOf({
-    Vm: [batch('Vm', [0, 1], [1, 2, 3, NaN]), batch('Vm', [2, 3], [5, 6, 7, 8])],
-    Va: [batch('Va', [0, 1, 2, 3], [10, 11, 12, 13, 14, 15, 16, 17])],
-    P: [batch('P', [0, 1], [20, 21, 22, 23])],
-  }, { Vm: ended });
+  const results = resultsOf(
+    { batches: [batch({ Vm: [1, 2, 3, NaN], Va: [10, 11, 12, 13] }, [0, 1], 2), batch({ Vm: [5, 6, 7, 8], Va: [14, 15, 16, 17] }, [2, 3], 4)] },
+    { batches: [batch({ P: [20, 21, 22, 23, 24, 25, 26, 27] }, [0, 1, 2, 3], 4)] },
+  );
   const recording = await Recording.open(base(), { results, folder, pendingBytes: 1 << 20, updated, failed });
   expect(recording.source.name).toBe('simulation');
-  // Each field reaches the time shown before it draws. Fed side by side, the writer takes their batches one at a time.
-  expect(await Promise.all([recording.record('Bus:Vm', plan('Vm'), 2), recording.record('Bus:Va', plan('Va'), 3)]))
-    .toEqual([true, true]);
-  // One asked for once the others have recorded further still starts at the run's first row.
-  expect(await recording.record('Bus:P', plan('P'), 1)).toBe(true);
-  expect([recording.through('Bus:Vm'), recording.through('Bus:Va'), recording.through('Bus:P'), recording.through('Bus:Q')]).toEqual([3, 3, 1, null]);
-  expect(updated).toHaveBeenCalledTimes(4);
+  // Every field reaches the time shown before it draws.
+  await recording.follow(new Map([['Bus:Vm', plan('Vm')], ['Bus:Va', plan('Va')]]), 2);
+  const first = results.follow.mock.calls[0]!;
+  expect(first[0]).toEqual([{ name: 'Bus:Vm', plan: plan('Vm'), from: 0 }, { name: 'Bus:Va', plan: plan('Va'), from: 0 }]);
+  // One asked for once the others have recorded further starts at the run's first row, and the others go on where they were.
+  // A plan of no columns records nothing.
+  await recording.follow(new Map([['Bus:Vm', plan('Vm')], ['Bus:Va', plan('Va')], ['Bus:P', plan('P')], ['Bus:Q', plan('Q', [null, null])]]), 1);
+  expect(first[1].aborted).toBe(true);
+  expect(results.follow.mock.calls[1]![0].map(({ name, from }) => [name, from])).toEqual([['Bus:Vm', 4], ['Bus:Va', 4], ['Bus:P', 0]]);
+  expect(['Bus:Vm', 'Bus:Va', 'Bus:P', 'Bus:Q'].map(name => recording.through(name))).toEqual([3, 3, 3, null]);
+  expect(updated).toHaveBeenCalledTimes(3);
   const data = await folder.directories[0]!.data();
   try {
     expect(data.get('Bus', 'a', 'label')).toBe('A');
     expect([0, 2, 3].map(at => data.get('Bus', 'b', 'Vm', { at }))).toEqual([2, 6, 8]);
     expect(data.get('Bus', 'a', 'Vm', { at: 1 })).toBe(3);
     expect([0, 3].map(at => data.get('Bus', 'a', 'Va', { at }))).toEqual([10, 16]);
-    expect([0, 1].map(at => data.get('Bus', 'b', 'P', { at }))).toEqual([21, 23]);
+    expect([0, 3].map(at => data.get('Bus', 'b', 'P', { at }))).toEqual([21, 27]);
   } finally { data.destroy(); }
-  end();
   recording.close(); recording.close();
   expect(folder.directories[0]!.removals).toBe(1);
   expect(failed).not.toHaveBeenCalled();
 });
 
-it('settles empty, failed, and closed feeds before they reach the time shown', async () => {
+it('settles empty, failed, and closed follows before they reach the time shown', async () => {
   const folder = new MemoryRecordings(), failed = vi.fn(), updated = vi.fn(), error = new Error('Unreadable.');
-  const results = resultsOf({}, { P: new Promise(() => {}) });
+  const results = resultsOf();
   results.follow.mockImplementationOnce(async () => {});
   results.follow.mockImplementationOnce(async () => { throw error; });
   const recording = await Recording.open(base(), { results, folder, pendingBytes: 1 << 20, updated, failed });
-  expect(await recording.record('Bus:Vm', plan('Vm'), 0)).toBe(false);
+  await recording.follow(new Map([['Bus:Vm', plan('Vm')]]), 0);
   expect(recording.through('Bus:Vm')).toBeNull();
-  await expect(recording.record('Bus:Va', plan('Va'), 0)).rejects.toBe(error);
-  const pending = recording.record('Bus:P', plan('P'), 0);
+  await expect(recording.follow(new Map([['Bus:Va', plan('Va')]]), 0)).rejects.toBe(error);
+  const pending = recording.follow(new Map([['Bus:P', plan('P')]]), 0);
   recording.close();
   await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
   expect(failed).not.toHaveBeenCalled();
@@ -178,9 +183,9 @@ it('settles empty, failed, and closed feeds before they reach the time shown', a
 it('reports a later failure while keeping the batches taken drawable', async () => {
   const folder = new MemoryRecordings(), failed = vi.fn(), updated = vi.fn(), error = new Error('Disk full.');
   let fail!: (error: Error) => void;
-  const results = resultsOf({ Vm: [batch('Vm', [0], [1, 2])] }, { Vm: new Promise((_, reject) => { fail = reject; }) });
+  const results = resultsOf({ batches: [batch({ Vm: [1, 2] }, [0], 1)], end: new Promise((_, reject) => { fail = reject; }) });
   const recording = await Recording.open(base(), { results, folder, pendingBytes: 1 << 20, updated, failed });
-  expect(await recording.record('Bus:Vm', plan('Vm'), 0)).toBe(true);
+  await recording.follow(new Map([['Bus:Vm', plan('Vm')]]), 0);
   fail(error);
   await vi.waitFor(() => expect(failed).toHaveBeenCalledExactlyOnceWith(error));
   expect(recording.through('Bus:Vm')).toBe(0);

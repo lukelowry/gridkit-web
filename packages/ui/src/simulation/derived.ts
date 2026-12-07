@@ -14,7 +14,7 @@ export interface Derived {
   readonly inputs: readonly { readonly output: string; readonly port?: string }[];
   /** How it is calculated, as its column's details show it. */
   readonly calculation: string;
-  /** Whether it reads a frame against the one before, which the first frame and a scheduled event leave without. */
+  /** Whether it reads a frame against the one before, holding what it last read where the first frame or a scheduled event leaves none. */
   readonly stepped: boolean;
   /** For an output that rests at zero, as a change does: how far either way it reads. */
   readonly band?: number;
@@ -44,12 +44,6 @@ export const derivedOutput = (output: string): Derived | undefined => byOutput.g
 export const derivedColumn = (output: DerivedName, inputs: readonly string[]) => `@${output}:${inputs.join(',')}`;
 /** The column of `column`'s rate per second, which the results worker derives as it derives an output. */
 export const rateColumn = (column: string) => `@rate:${column}`;
-
-export function steppedColumn(column: string): boolean {
-  if (!column.startsWith('@')) return false;
-  const output = column.slice(1, column.indexOf(':'));
-  return output === 'rate' || derivedOutput(output)?.stepped === true;
-}
 
 /** What derived outputs read of the run beside its columns: the case's frequency, and the times of the study's events. */
 export interface DerivedContext { readonly baseHz: number; readonly events: readonly number[] }

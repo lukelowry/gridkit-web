@@ -5,6 +5,7 @@ import { measureOf, referenced, referenceField } from '../domain/measure.js';
 import { tableOf, tables } from '../rendering/data.js';
 import { Feed } from './results.js';
 import { Recording, type RecordingOptions } from './recording.js';
+import type { Plan } from './results.worker.js';
 import { recordedOf, referenceDataset, runDataset, type RecordedOutput, type SampledField } from './sampled.js';
 
 type Wanted = RecordedOutput & { readonly reference: boolean };
@@ -39,7 +40,9 @@ export class NetworkFeed {
   #at: number | null = null;
   #recording: Promise<Recording> | undefined;
   #opened: Recording | undefined;
-  #fields = new Map<string, Promise<boolean>>();
+  /** Every output the scene has read, by field name, which the recording follows to the run's end. */
+  #recorded = new Map<string, Plan>();
+  #following: Promise<void> | undefined;
   #feed = new Feed();
 
   constructor(private document: CaseDocument, private options: NetworkFeedOptions) {}
@@ -87,18 +90,19 @@ export class NetworkFeed {
     this.#at = reference;
     if ([...this.#wanted.values()].some(output => output.reference) && this.#recording) this.#install();
   }
-  /** Records `output` as a field of the run's recording, once. */
-  #field(recording: Recording, output: RecordedOutput): Promise<boolean> {
-    const name = nameOf(output);
-    let held = this.#fields.get(name);
-    if (!held) {
+  /** Records each of `outputs` as a field of the run's recording beside every one before: anew only once there are more. */
+  #follow(recording: Recording, outputs: readonly RecordedOutput[]): Promise<void> {
+    const before = this.#recorded.size;
+    for (const output of outputs) {
+      const name = nameOf(output);
+      if (this.#recorded.has(name)) continue;
       const { output: read, basis } = measureOf(output.output), columns = this.#tables.get(output.table)!.outputs.get(read)!;
-      held = recording.record(name, { kind: 'value', table: output.table, field: output.output, columns, basis, reference: null },
-        this.options.time());
-      this.#fields.set(name, held);
-      held.catch(() => { if (this.#fields.get(name) === held) this.#fields.delete(name); });
+      this.#recorded.set(name, { kind: 'value', table: output.table, field: output.output, columns, basis, reference: null });
     }
-    return held;
+    if (this.#following && this.#recorded.size === before) return this.#following;
+    const following = this.#following = recording.follow(this.#recorded, this.options.time());
+    following.catch(() => { if (this.#following === following) this.#following = undefined; });
+    return following;
   }
   /**
    * Installs what the scene wants of what the run records: each output's field, and each table's reference fields read as one row,
@@ -114,7 +118,7 @@ export class NetworkFeed {
     this.ready = false;
     this.#feed.start(async signal => {
       const recording = await this.#recording!;
-      const [held, references] = await Promise.all([Promise.all(wanted.map(output => this.#field(recording, output))),
+      const [, references] = await Promise.all([this.#follow(recording, wanted),
         Promise.all([...grouped].map(([table, outputs]) => {
           const recorded = this.#tables.get(table)!;
           return this.options.results.valuesAt(outputs.flatMap(({ output }) => recorded.outputs.get(output)!), at, signal);
@@ -126,7 +130,7 @@ export class NetworkFeed {
         grouped.get(table)?.forEach(({ output }, index) => { fields[referenceField(output)] = values!.subarray(index * ids.length, (index + 1) * ids.length); });
         this.reference.replace(table, ids, fields);
       }
-      const outputs = wanted.filter((_, index) => held[index]);
+      const outputs = wanted.filter(output => recording.through(nameOf(output)) !== null);
       if (outputs.length !== this.outputs.length || outputs.some((output, index) => nameOf(output) !== nameOf(this.outputs[index]!)))
         this.outputs = outputs.map(({ table, output }) => ({ table, output }));
       if (!this.sources.length) this.sources = [recording.source, this.reference];
