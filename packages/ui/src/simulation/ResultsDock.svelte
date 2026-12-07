@@ -155,7 +155,7 @@
         {@const move = docks[side]}
         <button type="button" class="c-icon-btn" aria-label={move.label} title={move.label} onclick={() => ondock?.(move.to)}><Icon name={move.icon} /></button>
       {/if}
-      <button type="button" aria-label="Discard results" onclick={onclose}>Discard <span class="discard-object">results</span></button>
+      <button type="button" class="c-icon-btn" aria-label="Discard results" title="Discard results" onclick={onclose}><Icon name="close" /></button>
     </div>
   </div>
   <div id={contentId} class="results-content" hidden={collapsed && side === 'bottom'}>
@@ -229,7 +229,7 @@
     color: var(--color-text-2); font: var(--type-caption); }
   .run-source :global(svg) { flex: none; }
   .run-source-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  @container results (max-width: 25rem) { .discard-object, .run-source-name { display: none; } }
+  @container results (max-width: 25rem) { .run-source-name { display: none; } }
   .results-measure { flex: 1; display: flex; align-items: center; gap: var(--spacing-xs); min-width: 0; }
   .results-quantity { flex: 1; width: 0; max-width: 18rem; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
   .results-measure > .field-unit { flex: none; margin: 0; white-space: nowrap; }
