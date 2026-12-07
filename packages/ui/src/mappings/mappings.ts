@@ -1,19 +1,18 @@
 import type { CustomColormap } from 'latkit';
-import { record, type FieldInfo } from '@gridkit/library';
+import { record, targetKey, type ElementTarget, type FieldInfo } from '@gridkit/library';
 import type { MarkDefinition } from '../domain/views.js';
 import { optionReads } from '../domain/expressions.js';
-import { flowReach, measureOf, outputMeasure, type Measure } from '../domain/measure.js';
-import { encodingOf, type OptionControl } from './encoding.js';
+import { flowReach, measureOf, outputMeasure, type Basis, type Measure } from '../domain/measure.js';
+import { sampledName } from '../simulation/sampled.js';
+import type { IconName } from '../ui/icons.js';
+import { encodingOf, type Encoding, type OptionControl } from './encoding.js';
+import type { MarkOptions } from './resolve.js';
 
 /** A property of a mark a signal can map to: what it is called, how it is edited, what it outputs, and which signals it takes. */
 export interface MappedProperty {
   path: string; title: string; control: OptionControl | 'direct'; range: [number, number]; advanced: boolean;
   /** Whether it can read `signal`. */
   takes: (signal: FieldInfo) => boolean;
-}
-export interface Destination {
-  mark: string; path: string; label: string; control: OptionControl | 'direct';
-  range: [number, number]; advanced: boolean;
 }
 
 /** What a mark's properties are named after: its class, or Bus and Branch. */
@@ -71,21 +70,57 @@ export function propertiesOf(mark: MarkDefinition): MappedProperty[] {
   return result;
 }
 
-/** Where `property` of `mark` maps a signal, named by its mark: Bus color. */
-export function destinationOf(mark: MarkDefinition, { takes: _, title, ...property }: MappedProperty): Destination {
-  return { ...property, mark: mark.id, label: markName(mark) + ' ' + title };
-}
+/** What `property` of `mark` is called beside its mark's: Bus color. */
+export const propertyLabel = (mark: MarkDefinition, property: Pick<MappedProperty, 'title'>) => markName(mark) + ' ' + property.title;
 /** A signal is what a table shows of an element: its ID and name, its parameters, its state, and what a run records. */
 const signal = (id: string) => ['number', 'id', 'signal_id', 'name'].includes(id) || /^(params|state|sim)\./.test(id);
 /** The signals of `fields` that `property` can read: those it takes that any element has. */
 export function signalsFor(property: MappedProperty, fields: readonly FieldInfo[]): FieldInfo[] {
   return fields.filter(field => signal(field.id) && field.presence.present > 0 && property.takes(field));
 }
-/** Whether the mapping editor adjusts `value`, set at `property`, as reading `id` alone. */
-export function editable(property: MappedProperty, value: unknown, id: string): boolean {
-  if (property.control === 'direct' || (property.control === 'label' && !id.startsWith('sim.'))) return false;
+/**
+ * How Scales sets `value`, set at `property`: a column it reads through a scale or a colormap, or a run's output it reads as it
+ * is, by its value or how it changes. `null` for anything else.
+ */
+export function scaled(property: Pick<MappedProperty, 'control'>, value: unknown): Extract<Encoding, { kind: 'field' | 'scale' | 'colormap' }> | null {
+  if (property.control === 'direct') return null;
   const encoding = encodingOf(value, property.control);
-  return encoding.kind !== 'formula' || record(value)?.match === '$' + id;
+  return encoding.kind === 'scale' || encoding.kind === 'colormap' || encoding.kind === 'field' && sampledName(encoding.field) !== null ? encoding : null;
+}
+
+/** The mark of a measure that reads other than an output's value. */
+export const basisIcons: Readonly<Record<Exclude<Basis, 'value'>, IconName>> = { change: 'delta', percent: 'percent', rate: 'rate' };
+
+/** A property of a mark drawn: what it reads, of its own mapping or the layers beneath, and what it can. */
+export interface PropertyRow extends MappedProperty {
+  key: string; name: string; label: string; value: unknown; reads: Measure[];
+  /** The outputs it reads without a mapping of its own. */
+  inherits: string[];
+  signals: FieldInfo[];
+  /** Whether it reads an output the run has not recorded, which the next run records. */
+  nextRun: boolean;
+}
+type Drawn = MarkDefinition & { mappingColor?: unknown };
+/**
+ * The properties of each mark drawn, the one on top first: `own`, the case's mappings, over the layers beneath, `inherited`, and
+ * the outputs a run has `recorded` of each target.
+ */
+export function propertyGroups({ marks, inherited, fields }: {
+  marks: readonly Drawn[]; inherited: readonly MarkDefinition[]; fields(target: ElementTarget): readonly FieldInfo[];
+}, own: MarkOptions, recorded: ReadonlyMap<string, ReadonlySet<string>> | null) {
+  return marks.toReversed().map(mark => {
+    const mine = own[mark.id], signals = fields(mark.target), outputs = recorded?.get(targetKey(mark.target));
+    const base = inherited.find(each => each.id === mark.id) ?? mark;
+    const rows = propertiesOf(mark).map((property): PropertyRow => {
+      const value = mine && Object.hasOwn(mine, property.path) ? mine[property.path] : property.path === 'color' ? mark.mappingColor : optionAt(mark, property.path);
+      const reads = readsAt(property.path, value);
+      const nextRun = recorded !== null && reads.some(({ output }) => { const name = sampledName(output); return name !== null && !outputs?.has(name); });
+      return { ...property, key: mark.id + '/' + property.path, name: property.title[0]!.toUpperCase() + property.title.slice(1),
+        label: propertyLabel(mark, property), value, reads, nextRun,
+        inherits: readsAt(property.path, optionAt(base, property.path)).map(read => read.output), signals: signalsFor(property, signals) };
+    });
+    return { mark, name: markName(mark), rows };
+  });
 }
 
 /** What `mark` sets `path` of its options to. */

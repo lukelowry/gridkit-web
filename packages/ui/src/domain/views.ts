@@ -63,14 +63,13 @@ export function recognize(value: unknown) {
   const only = (...keys: string[]) => !!node && Object.keys(node).every(key => keys.includes(key));
   const field = localField(value);
   if (field !== null) return { kind: 'field' as const, field };
-  const input = localField(node?.value);
-  if (input !== null) {
-    if (node?.scale && only('scale', 'value', 'domain')) return { kind: 'scale' as const, field: input, range: node.scale, domain: node.domain, magnitude: false };
-    if (node?.colormap && only('colormap', 'value', 'domain')) return { kind: 'colormap' as const, field: input, colormap: node.colormap, domain: node.domain };
+  const input = localField(node?.value), magnitude = input === null ? magnitudeField(node?.value) : null;
+  const read = input ?? magnitude;
+  if (read !== null) {
+    const reads = { field: read, domain: node!.domain, magnitude: magnitude !== null };
+    if (node!.scale && only('scale', 'value', 'domain')) return { kind: 'scale' as const, ...reads, range: node!.scale };
+    if (node!.colormap && only('colormap', 'value', 'domain')) return { kind: 'colormap' as const, ...reads, colormap: node!.colormap };
   }
-  const magnitude = magnitudeField(node?.value);
-  if (magnitude !== null && node?.scale && only('scale', 'value', 'domain'))
-    return { kind: 'scale' as const, field: magnitude, range: node.scale, domain: node.domain, magnitude: true };
   if (node?.units !== undefined && only('units', 'atLeast', 'atMost')) return { kind: 'units' as const, value: node.units, atLeast: node.atLeast, atMost: node.atMost };
   if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'string') return { kind: 'constant' as const, value };
   return { kind: 'expression' as const, value };

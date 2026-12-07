@@ -99,10 +99,6 @@ it('reads a rate from a recording of its own, and treats it and an output that r
   expect(rate).not.toContain(referenceDataset);
   // Its output's recording is not its own.
   expect(networkOption('$sim.p2~rate', new Set(['p2']), 'Branch', 0)).toBe(0);
-  expect(networkOption({ colormap: 'rdbu', value: '$sim.p2~rate' }, new Set(['p2~rate']), 'Branch', null))
-    .toMatchObject({ fallback: [{ domain: [-1, 1] }, null] });
-  expect(networkOption({ colormap: 'rdbu', value: '$sim.dissipatingEnergy' }, new Set(['dissipatingEnergy']), 'Branch', null))
-    .toMatchObject({ fallback: [{ domain: [-0.1, 0.1] }, null] });
   const options = { color: { colormap: 'rdbu', value: '$sim.dissipatingEnergy' }, width: { scale: [1, 6], value: { abs: ['$sim.p2~rate'] }, domain: [0, 4] } };
   const lit = JSON.stringify(changed(options, new Set(['dissipatingEnergy', 'p2~rate']), 'Branch', 0.1));
   expect(lit).toContain(',0.010000000000000002]}');
@@ -128,15 +124,10 @@ it('activates each property only after its selected field is committed', () => {
   expect(networkOption(radius, ready, target, 4)).toBe(4);
   ready.add('Va');
   expect(JSON.stringify(networkOption(radius, ready, target, 4))).toContain('Va');
-  // Voltage uses the same physical color range as the editor.
-  expect(networkOption({ colormap: 'viridis', value: '$sim.Vm' }, ready, target, '#888888'))
-    .toMatchObject({ fallback: [{ colormap: 'viridis', domain: [0.8, 1.2] }, '#888888'] });
 });
 
-it('centers a deviation on no change, whatever the run recorded', () => {
+it('reads a deviation once its output is recorded', () => {
   const target = 'Bus';
-  expect(networkOption({ colormap: 'rdbu', value: '$sim.Vm~change' }, new Set(['Vm']), target, '#888888'))
-    .toMatchObject({ fallback: [{ colormap: 'rdbu', domain: [-0.1, 0.1] }, '#888888'] });
   expect(networkOption({ colormap: 'rdbu', value: '$sim.Vm~percent', domain: [-2, 2] }, new Set(['Vm']), target, '#888888'))
     .toMatchObject({ fallback: [{ domain: [-2, 2] }, '#888888'] });
   // A deviation waits for its output's samples, and needs nothing else installed.
@@ -158,12 +149,10 @@ it('maps compound marker and label leaves while preserving literal match keys an
   expect(colored).toMatchObject({ fallback: [{ colormap: map, value: { from: [voltages, 'Bus'] } }, null] });
 });
 
-it('shares physical height, recording-wide and explicit domains without inferring ranges from compound expressions', () => {
+it('spans what a mapping says, and the values shown where it says nothing', () => {
   const available = new Set(['Vm', 'busFrequency']);
-  const scale = (value: unknown, domain?: [number, number]) => networkOption({ scale: [0, 1], value, ...domain && { domain } }, available, 'Bus', 0, 'elevation');
-  expect(scale('$sim.Vm')).toMatchObject({ fallback: [{ domain: [0, 1.3] }, 0] });
-  expect(scale({ field: 'sim.busFrequency', step: true })).toMatchObject({ fallback: [{ domain: 'all', value: { step: true } }, 0] });
-  expect(scale('$sim.busFrequency')).toMatchObject({ fallback: [{ domain: 'all' }, 0] });
+  const scale = (value: unknown, domain?: unknown) => networkOption({ scale: [0, 1], value, ...domain !== undefined && { domain } }, available, 'Bus', 0, 'elevation');
+  expect(scale({ field: 'sim.busFrequency', step: true }, 'all')).toMatchObject({ fallback: [{ domain: 'all', value: { step: true } }, 0] });
   expect(scale('$sim.Vm', [0.95, 1.05])).toMatchObject({ fallback: [{ domain: [0.95, 1.05] }, 0] });
-  expect(JSON.stringify(scale({ add: ['$sim.Vm', '$sim.busFrequency'] }))).not.toContain('"domain"');
+  expect(JSON.stringify(scale('$sim.Vm'))).not.toContain('"domain"');
 });

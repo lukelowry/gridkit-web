@@ -8,7 +8,7 @@
   import type { RunSession } from './run.svelte.js';
   import { eventActions } from './solver-fields.js';
   import { speeds } from './playhead.svelte.js';
-  import { measureUnit, percentable, rateable, referenced, type Basis } from '../domain/measure.js';
+  import { bases, measureUnit, referenced, type Basis } from '../domain/measure.js';
   import { derivedOutput } from './derived.js';
   import { colormapCss } from 'latkit';
   import { scaleTicks, type ColorScale } from '../ui/ramps.js';
@@ -63,12 +63,6 @@
   const firstInterval = $derived(run.reference === null && derivedOutput(run.quantity?.output ?? '')?.stepped);
   const displayUnit = $derived(run.quantity ? measureUnit(unit, run.basis) : '');
   /** Each basis the plot reads, and why a quantity has none of it. */
-  const bases: Record<Basis, { label: string; unavailable: (output: string, unit: string | undefined) => string }> = {
-    value: { label: 'Value', unavailable: () => '' },
-    change: { label: 'Change', unavailable: () => '' },
-    percent: { label: 'Percent change', unavailable: (_, unit) => percentable(unit) ? '' : 'Percent change is unavailable for angles.' },
-    rate: { label: 'Rate', unavailable: (output, unit) => rateable(output, unit) ? '' : unit === 'rad' ? "An angle's rate is a frequency." : 'A derived output has no rate.' },
-  };
   const scopes = $derived([...new Set(run.quantities.map(quantity => quantity.scope))]);
   const contentId = $props.id();
   let plotAttempt = $state(0);

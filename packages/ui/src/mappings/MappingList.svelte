@@ -1,104 +1,66 @@
 <script lang="ts">
-  import { targetKey, type FieldInfo } from '@gridkit/library';
   import type { Measure } from '../domain/measure.js';
   import type { MarkDefinition } from '../domain/views.js';
   import type { CaseMappings } from '../app/session.svelte.js';
   import type { NetworkPlan } from './plan.js';
   import type { RunSession } from '../simulation/run.svelte.js';
-  import { sampledName } from '../simulation/sampled.js';
   import Icon from '../ui/Icon.svelte';
-  import Lazy from '../ui/Lazy.svelte';
   import type { Command, MenuGroups } from '../ui/menu.js';
   import PickerPanel from '../ui/PickerPanel.svelte';
   import Popover from '../ui/Popover.svelte';
   import SubmenuRow from '../ui/SubmenuRow.svelte';
-  import { reading } from './defaults.js';
-  import { destinationOf, editable, markName, optionAt, propertiesOf, readsAt, signalsFor, type Destination, type MappedProperty } from './mappings.js';
-  import { categoryExamples } from './numeric.js';
+  import { magnitudeOf, reading } from './defaults.js';
+  import { basisIcons, propertyGroups, type PropertyRow } from './mappings.js';
 
   // The one place the network's mappings are set. Each mark drawn, the one on top first, lists the properties a signal can map to
   // and what each reads; choosing one lists the signals it can read. An advanced property is listed once mapped, until then under
   // More properties.
   let { plan, run, mappings }: { plan: NetworkPlan; run: RunSession | null; mappings: CaseMappings } = $props();
-  const { marks, inherited, settings } = $derived(plan);
-  const recorded = $derived(run?.outputsByTarget ?? null);
-  interface Row extends MappedProperty {
-    key: string; name: string; value: unknown; reads: Measure[];
-    /** The outputs it reads without a mapping of its own. */
-    inherits: string[];
-    signals: FieldInfo[]; nextRun: boolean;
-  }
-  const groups = $derived(marks.toReversed().map(mark => {
-    const own = mappings.options[mark.id], signals = plan.fields(mark.target);
-    const outputs = recorded?.get(targetKey(mark.target));
-    const base = inherited.find(each => each.id === mark.id) ?? mark;
-    const rows = propertiesOf(mark).map((property): Row => {
-      const mine = !!own && Object.hasOwn(own, property.path), value = mine ? own[property.path] : property.path === 'color' ? mark.mappingColor : optionAt(mark, property.path);
-      const reads = readsAt(property.path, value);
-      const nextRun = recorded !== null && reads.some(({ output }) => { const name = sampledName(output); return name !== null && !outputs?.has(name); });
-      return { ...property, key: mark.id + '/' + property.path, name: property.title[0]!.toUpperCase() + property.title.slice(1), value,
-        reads, nextRun, inherits: readsAt(property.path, optionAt(base, property.path)).map(read => read.output),
-        signals: signalsFor(property, signals) };
-    });
-    return { mark, name: markName(mark), rows: rows.filter(row => !row.advanced || row.reads.length), more: rows.filter(row => row.advanced && !row.reads.length) };
-  }));
+  const groups = $derived(propertyGroups(plan, mappings.options, run?.outputsByTarget ?? null).map(({ rows, ...group }) =>
+    ({ ...group, rows: rows.filter(row => !row.advanced || row.reads.length), more: rows.filter(row => row.advanced && !row.reads.length) })));
   const id = $props.id();
   const customized = $derived(Object.keys(mappings.options).length > 0);
-  const bases = { change: { icon: 'delta', name: 'change' }, percent: { icon: 'percent', name: 'percent change' }, rate: { icon: 'rate', name: 'rate' } } as const;
+  const basisNames = { change: 'change', percent: 'percent change', rate: 'rate' } as const;
   /** The marks whose unmapped advanced properties are listed. */
   let expanded = $state.raw(new Set<string>());
-  let editing = $state.raw<{ mark: MarkDefinition; destination: Destination; field: FieldInfo; value: unknown }>();
 
-  function samples(mark: MarkDefinition, field: FieldInfo) {
-    const values = categoryExamples(plan.document, mark.target, field.id, plan.state);
-    return values.length ? values : [field.kind === 'text' ? 'Category 1' : 1];
-  }
   /**
    * Choosing a signal reads it as the network reads it by default, and choosing the one read again reads none. Nothing is kept
    * where the mark beneath already does either: reads that signal, or reads none.
    */
-  function choose(mark: MarkDefinition, row: Row, id: string) {
+  function choose(mark: MarkDefinition, row: PropertyRow, id: string) {
     const set = (node: unknown) => mappings.set(mark.id, row.path, node);
     if (row.reads.some(read => read.output === id)) set(row.inherits.length ? null : undefined);
     else if (row.inherits.includes(id)) set(undefined);
-    else set(reading(row, row.signals.find(field => field.id === id)!));
+    else set(reading(row, row.signals.find(field => field.id === id)!, magnitudeOf(row, id, plan.settings.changeColor)));
   }
-  /**
-   * The signals `row` can read, the case's, then the state's, then a run's, with any it reads that none has; then what can be done
-   * with the one it reads.
-   */
-  function choices(mark: MarkDefinition, row: Row, close: () => void): MenuGroups {
-    const destination = destinationOf(mark, row), current = row.reads.map(read => read.output);
+  /** The signals `row` can read, the case's, then the state's, then a run's, with any it reads that none has. */
+  function choices(mark: MarkDefinition, row: PropertyRow): MenuGroups {
+    const current = row.reads.map(read => read.output);
     const pick = (id: string): Command => ({ label: id, checked: current.includes(id), run: () => choose(mark, row, id) });
     const ids = [...new Set([...row.signals.map(field => field.id), ...current])];
     const origin = (id: string) => id.startsWith('sim.') ? 2 : id.startsWith('state.') ? 1 : 0;
-    const read = current.length === 1 ? row.signals.find(field => field.id === current[0]) : undefined;
-    return [
-      ...[0, 1, 2].map(group => ids.filter(id => origin(id) === group).map(pick)),
-      read && editable(row, row.value, read.id) ? [{ label: 'Edit…', popup: 'dialog', run: () => {
-        close(); editing = { mark, destination, field: read, value: row.value };
-      } }] : [],
-    ];
+    return [0, 1, 2].map(group => ids.filter(id => origin(id) === group).map(pick));
   }
-  const unavailable = (row: Row) => !row.signals.length && !row.reads.length;
+  const unavailable = (row: PropertyRow) => !row.signals.length && !row.reads.length;
 </script>
 
 {#snippet detail(reads: readonly Measure[])}
   {#if reads.length}
     <small class="c-action__detail" title={reads.map(read => read.output).join(', ')}>
-      {#each reads as read, index (index)}{#if index}, {/if}{read.output}{#if read.basis !== 'value'}<Icon name={bases[read.basis].icon} /><span class="sr-only">{bases[read.basis].name}</span>{/if}{/each}
+      {#each reads as read, index (index)}{#if index}, {/if}{read.output}{#if read.basis !== 'value'}<Icon name={basisIcons[read.basis]} /><span class="sr-only">{basisNames[read.basis]}</span>{/if}{/each}
     </small>
   {/if}
 {/snippet}
 
 <Popover label="Mappings" width={280} align="end">
   {#snippet trigger(id)}
-    <button type="button" class="c-icon-btn" aria-label="Mappings" title="Mappings" aria-haspopup="dialog" disabled={!marks.length} popovertarget={id}><Icon name="mapping" /></button>
+    <button type="button" class="c-icon-btn" aria-label="Mappings" title="Mappings" aria-haspopup="dialog" disabled={!plan.marks.length} popovertarget={id}><Icon name="mapping" /></button>
   {/snippet}
-  {#snippet children(close)}
-    {#snippet property(mark: MarkDefinition, row: Row)}
+  {#snippet children()}
+    {#snippet property(mark: MarkDefinition, row: PropertyRow)}
       {@const blocked = unavailable(row)}
-      <SubmenuRow label={destinationOf(mark, row).label} groups={choices(mark, row, close)} disabled={blocked} data-picker-choice
+      <SubmenuRow label={row.label} groups={choices(mark, row)} disabled={blocked} data-picker-choice
         aria-describedby={row.nextRun ? id + row.key : undefined} title={blocked ? 'No signals to map' : undefined}>
         <span class={['c-action__label', { unmapped: !row.reads.length }]}>{row.name}</span>{@render detail(row.reads)}
       </SubmenuRow>
@@ -127,18 +89,6 @@
     </PickerPanel>
   {/snippet}
 </Popover>
-{#if editing}
-  {@const edit = editing}
-  <Lazy load={() => import('./MappingEditor.svelte')}>
-    {#snippet children({ default: MappingEditor })}
-      <MappingEditor destination={edit.destination} output={edit.field} value={edit.value} samples={() => samples(edit.mark, edit.field)}
-        fit={{ background: settings.networkBackground || String(plan.theme.background),
-          contrast: Math.max(plan.highContrast ? 7 : 1, settings.networkContrast) }}
-        changeColor={settings.changeColor} network={{ sequential: settings.sequentialPalette, diverging: settings.divergingPalette }}
-        onchange={node => mappings.set(edit.mark.id, edit.destination.path, node)} onclose={() => { editing = undefined; }} />
-    {/snippet}
-  </Lazy>
-{/if}
 
 <style>
   .recording-note { display: block; margin-inline: var(--spacing-sm); color: var(--color-text-2); }

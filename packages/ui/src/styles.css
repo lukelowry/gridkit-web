@@ -210,6 +210,8 @@ label.c-action > input { margin: 0; }
 .c-choice-group:not(:first-child) { padding-top: var(--spacing-xs); border-top: 1px solid var(--color-divider); }
 .c-options + .c-options { border-top: 1px solid var(--color-divider); }
 .c-options legend, .c-options__label, .c-choice-label { margin: 0; padding: var(--spacing-xs) var(--spacing-sm); color: var(--color-text-3); font: var(--type-caption); }
+/* A legend heads its group under the divider before it, rather than breaking that divider. */
+.c-options > legend { float: left; width: 100%; }
 .c-field:has(input:disabled) { border-color: color-mix(in oklch, var(--color-control-border) calc(var(--opacity-disabled) * 100%), transparent); }
 .c-icon-btn { display: inline-grid; place-items: center; width: var(--control-height); height: var(--control-height); padding: 0; flex-shrink: 0; }
 .c-icon-btn svg { display: block; }

@@ -1,10 +1,10 @@
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 import fixture from '../../library/test/small.case.json' with { type: 'json' };
 import emptyFixture from './fixtures/empty.case.json' with { type: 'json' };
 import { defaults, geographyOf } from '../src/preferences/definitions.js';
-import { caseCommand, json, mappingMenu, openFiles, stateMenu } from './app.js';
+import { caseCommand, json, mappingMenu, openFiles, scalePanel, stateMenu } from './app.js';
 
 // Compare the native case separately from the UI's persisted identity/layout metadata.
 function nativeCase(value: typeof fixture) {
@@ -682,10 +682,10 @@ test('state mappings survive changes of state and a flat start', async ({ page }
   }
   const color = await mappingMenu(page, 'Bus', 'Color');
   await expect(color.getByRole('menuitemradio', { name: 'state.Vr', exact: true })).toHaveAttribute('aria-checked', 'true');
-  await expect(color.getByRole('menuitem', { name: 'Edit…', exact: true })).toBeVisible();
+  await expect((await scalePanel(page, 'Bus', 'Color')).getByRole('radio', { name: 'Whole case', exact: true })).toBeChecked();
 });
 
-test('mappings apply, edit and restore only from the Mappings header', async ({ page }) => {
+test('mappings apply, scale and restore only from the network header', async ({ page }) => {
   await openCase(page);
   // A table column has no mappings: only a calculated one has a menu.
   const id = page.locator('[role="columnheader"][data-column="id"]');
@@ -718,14 +718,15 @@ test('mappings apply, edit and restore only from the Mappings header', async ({ 
   expect(await savedRenderer()).not.toHaveProperty('mappings');
   await radius.click();
   await expect(menu.getByRole('menuitemradio', { name: 'number', exact: true })).toHaveAttribute('aria-checked', 'true');
-  await menu.getByRole('menuitem', { name: 'Edit…', exact: true }).click();
-  const editor = page.getByRole('dialog', { name: 'Edit bus radius' });
-  await editor.getByRole('spinbutton', { name: 'Bus radius maximum', exact: true }).fill('16');
-  await editor.getByRole('button', { name: 'Apply', exact: true }).click();
-  await expect(mappings).toBeFocused();
-  await (await mappingMenu(page, 'Bus', 'Radius')).getByRole('menuitem', { name: 'Edit…', exact: true }).click();
-  await expect(editor.getByRole('spinbutton', { name: 'Bus radius maximum', exact: true })).toHaveValue('16');
-  await editor.getByRole('button', { name: 'Cancel', exact: true }).click();
+  // Scales sets how it reads, at once.
+  const output = (panel: Locator) => panel.getByRole('group', { name: 'Radius', exact: true }).getByRole('spinbutton', { name: 'Maximum', exact: true });
+  await output(await scalePanel(page, 'Bus', 'Radius')).fill('16');
+  await page.keyboard.press('Escape');
+  const scales = page.getByRole('dialog', { name: 'Scales', exact: true });
+  await expect(scales.getByRole('button', { name: /^Radius/ })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(scales).toBeHidden();
+  await expect(output(await scalePanel(page, 'Bus', 'Radius'))).toHaveValue('16');
   await page.reload();
   await openCase(page);
   const fresh = await mappingMenu(page, 'Bus', 'Radius');
@@ -812,7 +813,7 @@ test('edits an ordinal palette by color index and preserves its implicit values'
   await page.route('**/config.json', route => route.fulfill({ json: { renderer: { network: { marks: [buses] } } } }));
   await page.reload();
   await openCase(page);
-  await (await mappingMenu(page, 'Bus', 'Color')).getByRole('menuitem', { name: 'Edit…', exact: true }).click();
+  await scalePanel(page, 'Bus', 'Color');
   await expect(page.getByLabel('Category 2 value')).toHaveValue('1');
   await expect(page.getByLabel('Category 2 value')).not.toBeEditable();
   await page.getByRole('button', { name: 'Add category' }).click();
@@ -820,8 +821,9 @@ test('edits an ordinal palette by color index and preserves its implicit values'
   await page.getByLabel('Category 3 label').fill('Spare');
   await page.getByLabel('Category 3 label').press('Tab');
   await page.getByRole('button', { name: 'Remove category 1' }).click();
-  await page.getByRole('button', { name: 'Apply', exact: true }).click();
-  await (await mappingMenu(page, 'Bus', 'Color')).getByRole('menuitem', { name: 'Edit…', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await scalePanel(page, 'Bus', 'Color');
   await expect(page.getByLabel('Category 1 color')).toHaveValue('#0000ff');
   await expect(page.getByLabel('Category 2 color')).toHaveValue('#0072b2');
   await expect(page.getByLabel('Category 2 label')).toHaveValue('Spare');

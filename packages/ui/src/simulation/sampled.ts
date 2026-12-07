@@ -1,10 +1,10 @@
 import { field, type Expr, type ExprInput } from 'latkit';
 import { record, stateFields, targetKey, type State, type CaseDocument, type ElementTarget, type FieldInfo } from '@gridkit/library';
-import { scaleInput, type MarkDefinition } from '../domain/views.js';
+import type { MarkDefinition } from '../domain/views.js';
 import { mapFieldReads, mapOptionExpressions, optionReads } from '../domain/expressions.js';
 import { derivedOutput, derivedOutputs } from './derived.js';
 import { recordableOutputs, type WantedOutput } from '@gridkit/library/gridkit';
-import { defaultBand, deviates, signalDomain, measureOf, referenceField, type Measure } from '../domain/measure.js';
+import { defaultBand, deviates, measureOf, referenceField, type Measure } from '../domain/measure.js';
 
 /** A sampled field the network reads, of the elements `target` names: `Vm` or `Vm~change`. */
 export interface SampledField extends ElementTarget { readonly field: string }
@@ -156,7 +156,7 @@ export function changed(options: Readonly<Record<string, unknown>>, available: R
 
 /**
  * A sampled option of `table`'s rows, or `fallback` until its output is installed (`available`) and wherever its samples are
- * missing. A scale or color map of one field uses its physical range, deviation band or recording-wide range.
+ * missing.
  */
 export function networkOption(value: unknown, available: ReadonlySet<string>, table: string, fallback: ExprInput, property?: string, inherited?: unknown): unknown {
   return mapOptionExpressions(value, property ?? '', (expr, slot, nested, baseSlot) => {
@@ -180,13 +180,6 @@ export function networkOption(value: unknown, available: ReadonlySet<string>, ta
     const length = record(baseSlot);
     const inheritedValue = length && 'units' in length ? length.atMost : baseSlot;
     const base = readsState && inheritedValue !== undefined ? inheritedValue : !nested ? fallback : slot === 'visible' ? false : slot === 'text' ? '' : slot === 'color' ? null : 0;
-    if (missing) return base;
-    const node = record(expr);
-    if (node && ('scale' in node || 'colormap' in node) && node.domain === undefined && record(node.colormap)?.kind !== 'categorical') {
-      const input = scaleInput(node.value);
-      const domain = input && signalDomain(slot, input.field, input.magnitude);
-      if (domain) return { fallback: [{ ...record(mapped), domain }, base] };
-    }
-    return { fallback: [mapped, base] };
+    return missing ? base : { fallback: [mapped, base] };
   }, inherited);
 }

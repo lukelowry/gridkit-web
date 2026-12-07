@@ -18,6 +18,7 @@
   import type NetworkView from '../rendering/NetworkView.svelte';
   import ProjectionPicker from '../rendering/ProjectionPicker.svelte';
   import MappingList from '../mappings/MappingList.svelte';
+  import ScaleList from '../mappings/ScaleList.svelte';
   import Icon from '../ui/Icon.svelte';
   import Menu from '../ui/Menu.svelte';
   import type { Command } from '../ui/menu.js';
@@ -167,7 +168,9 @@
         {@const network = networkView.controls()}
         <div class="c-toolbar__group" role="group" aria-label="Network controls">
           {#key caseSession.mappings}
-            <MappingList mappings={caseSession.mappings} plan={workspace.run ? workspace.runNetwork : workspace.caseNetwork} run={workspace.run} />
+            {@const plan = workspace.run ? workspace.runNetwork : workspace.caseNetwork}
+            <ScaleList mappings={caseSession.mappings} {plan} run={workspace.run} ready={network.ready} />
+            <MappingList mappings={caseSession.mappings} {plan} run={workspace.run} />
           {/key}
           <ProjectionPicker projection={network.projection} earth={network.earth} ready={network.ready} onproject={networkView.project} />
         </div>

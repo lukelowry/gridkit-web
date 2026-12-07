@@ -12,11 +12,16 @@ describe('encodings preserve latkit values', () => {
       ['color', 'color', { colormap: { kind: 'sequential', colors: [[0, '#185e9c'], [1, '#860f27']] }, value: '$params.kv', domain: [60, 800] }],
       // The network's palette of a kind.
       ['color', 'color', { colormap: { kind: 'diverging' }, value: '$sim.Vm~change', domain: [-0.1, 0.1] }],
+      // How far a change goes either way.
+      ['color', 'color', { colormap: { kind: 'sequential' }, value: { abs: ['$sim.Vm~change'] }, domain: [0, 0.1] }],
       ['color', 'color', '#123456'],
       ['radius', 'number', { scale: [3, 12], value: '$params.kv' }],
       // How far a deviation goes either way.
       ['width', 'number', { scale: [1, 6], value: { abs: ['$sim.p1~change'] }, domain: [0, 1] }],
       ['radius', 'number', '$params.kv'],
+      // Comets either way along a stroke, or back along it.
+      ['flow', 'speed', { scale: [60, -60], value: '$sim.p1', domain: [-2, 2] }],
+      ['flow', 'speed', { scale: [-60, 60], value: '$sim.p1', domain: 'all' }],
       ['radius', 'number', 7],
       ['label.text', 'label', '$number'],
       ['label', 'label', null],
@@ -45,23 +50,22 @@ describe('encodings preserve latkit values', () => {
       expect(nodeOf(encoding)).toBe(value);
     }
   });
-  it('reads a speed either way: a field reaching ±its range moves at ±its speed, and anything one-sided is a formula', () => {
-    const flow = { scale: [-60, 60], value: '$sim.p1', domain: [-2, 2] };
-    expect(encodingOf(flow, 'speed')).toEqual({ kind: 'scale', field: 'sim.p1', scale: [-60, 60], domain: [-2, 2] });
-    expect(optionValue('flow', nodeOf(encodingOf(flow, 'speed')))).toEqual(flow);
-    for (const value of [12, -12, '$sim.p1']) expect(optionValue('flow', nodeOf(encodingOf(value, 'speed')))).toEqual(value);
-    // A domain fitted to what is shown, or a range that does not pass through 0, would move comets where nothing flows.
-    for (const value of [{ ...flow, domain: undefined }, { ...flow, domain: 'all' }, { ...flow, domain: [0, 2] }, { ...flow, scale: [0, 60] }])
-      expect(encodingOf(value, 'speed').kind).toBe('formula');
+  it('spans the values shown where latkit is given no domain', () => {
+    expect(encodingOf({ scale: [3, 12], value: '$params.kv' }, 'number'))
+      .toEqual({ kind: 'scale', field: 'params.kv', magnitude: false, scale: [3, 12], domain: 'shown' });
+    expect(encodingOf({ colormap: 'viridis', value: { abs: ['$sim.Vm~change'] } }, 'color'))
+      .toEqual({ kind: 'colormap', field: 'sim.Vm~change', magnitude: true, colormap: 'viridis', domain: 'shown' });
+    expect(nodeOf({ kind: 'colormap', field: 'params.kv', magnitude: false, colormap: 'viridis', domain: 'shown' }))
+      .toEqual({ colormap: 'viridis', value: '$params.kv' });
   });
   it('rejects reversed domains', () => {
-    const scale = { kind: 'scale' as const, field: 'params.kv', scale: [3, 12] as [number, number] };
+    const scale = { kind: 'scale' as const, field: 'params.kv', magnitude: false, scale: [3, 12] as [number, number] };
     expect(() => nodeOf({ ...scale, domain: [765, 69] })).toThrow('maximum');
   });
   it('rejects negative dimensions without restricting signed elevation or reversed output ranges', () => {
     expect(() => nodeOf({ kind: 'fixed', value: -5 }, 'nonnegative')).toThrow('at least 0');
     expect(nodeOf({ kind: 'fixed', value: -5 })).toBe(-5);
-    const scale = { kind: 'scale' as const, field: 'params.kv', scale: [12, 3] as [number, number] };
+    const scale = { kind: 'scale' as const, field: 'params.kv', magnitude: false, scale: [12, 3] as [number, number], domain: 'shown' as const };
     expect(nodeOf(scale, 'nonnegative')).toMatchObject({ scale: [12, 3] });
     expect(() => nodeOf({ ...scale, scale: [12, -1] }, 'nonnegative')).toThrow('at least 0');
   });

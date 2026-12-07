@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import fixture from '../../../library/IEEE39/IEEE39.case.json' with { type: 'json' };
 import small from '../../library/test/small.case.json' with { type: 'json' };
 import { completedRun, runningRun } from './fixtures/completed-run.js';
-import { caseCommand, json, mappingMenu, openFiles, stateMenu } from './app.js';
+import { caseCommand, json, mappingMenu, openFiles, scalePanel, stateMenu } from './app.js';
 
 async function openCase(page: Page, value: unknown = fixture) {
   await page.goto('/');
@@ -337,22 +337,21 @@ test('a mapping of a recordable output waits for a run and the recording supplie
   await page.getByRole('button', { name: 'Mappings', exact: true }).click();
   const pending = page.getByRole('dialog', { name: 'Mappings' }).getByText('Available on next run.', { exact: true });
   await expect(pending).toBeVisible();
-  const color = page.getByRole('dialog', { name: 'Mappings' }).getByRole('group', { name: 'Bus', exact: true }).getByRole('button', { name: /^Color/ });
-  const edit = page.getByRole('menu', { name: 'Bus color' }).getByRole('menuitem', { name: 'Edit…' });
-  const editor = page.getByRole('dialog', { name: 'Edit bus color' });
-  await color.click();
-  await edit.click();
-  await expect(editor.getByText('Entire recording')).toBeVisible();
-  await expect(editor.getByText('Range (p.u.)', { exact: true })).toBeVisible();
-  await editor.getByRole('button', { name: 'Cancel' }).click();
+  await page.keyboard.press('Escape');
+  // An output with no range of its own spans every value the run records; a deviation its band.
+  const bounds = async () => (await scalePanel(page, 'Bus', 'Color')).getByRole('group', { name: 'Bounds', exact: true });
+  await expect((await bounds()).getByRole('radio', { name: 'Whole run', exact: true })).toBeChecked();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
   await mapBusColor(page, 'sim.frequencyDeviation');
   await page.getByRole('button', { name: 'Mappings', exact: true }).click();
   await expect(pending).toHaveCount(0);
-  await color.click();
-  await edit.click();
-  await expect(editor.getByRole('spinbutton', { name: 'Bus color band' })).toHaveValue('0.2');
-  await expect(editor.getByText('Range (Hz)', { exact: true })).toBeVisible();
-  await editor.getByRole('button', { name: 'Cancel' }).click();
+  await page.keyboard.press('Escape');
+  const band = await bounds();
+  await expect(band.getByRole('radio', { name: 'Fixed', exact: true })).toBeChecked();
+  await expect(band.getByRole('spinbutton', { name: 'Maximum', exact: true })).toHaveValue('0.2');
+  await expect(band.getByText('Hz', { exact: true }).first()).toBeVisible();
+  await page.keyboard.press('Escape');
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
 

@@ -89,17 +89,17 @@ it('draws raised buses and their branch endpoints from the same vertex mark acro
   expect(JSON.stringify(vertices[0]!.elevation)).toContain(outputDataset({ table: 'Bus', output: 'frequencyDeviation' }));
 });
 
-it('colors a change in the diverging palette either way from none, or by how far it went up the sequential one', () => {
-  const document = new CaseDocument(fixture(), testModels), diverging = { colormap: { kind: 'diverging' }, value: '$sim.p1~change', domain: [-2, 2] };
-  const options = { color: diverging, width: { scale: [1, 6], value: '$sim.Vm', domain: [0.9, 1.1] } };
-  const marks = defaultMarks().map(mark => mark.id === 'branches' ? { ...mark, options }
-    : mark.id === 'buses' ? { ...mark, options: { color: { colormap: { kind: 'diverging' }, value: '$sim.Vm', domain: [0.9, 1.1] } } } : mark);
+it('draws a colormap of a kind in the network palette of it, as its mapping reads, whatever changes color by', () => {
+  const document = new CaseDocument(fixture(), testModels);
+  const options = { color: { colormap: { kind: 'diverging' }, value: '$sim.p1~change', domain: [-2, 2] } };
+  const magnitude = { color: { colormap: { kind: 'sequential' }, value: { abs: ['$sim.Vm~change'] }, domain: [0, 0.1] } };
+  const marks = defaultMarks().map(mark => mark.id === 'branches' ? { ...mark, options } : mark.id === 'buses' ? { ...mark, options: magnitude } : mark);
   const color = (changeColor: string, id: string) => networkPlan({ document, preferences: mapped({ marks }, { changeColor }), geographic: true,
     simulation: true }).marks.find(mark => mark.id === id)!.options.color;
-  expect(color('signed', 'branches')).toEqual({ colormap: 'rdbu', value: '$sim.p1~change', domain: [-2, 2] });
-  expect(color('magnitude', 'branches')).toEqual({ colormap: 'viridis', value: { abs: ['$sim.p1~change'] }, domain: [0, 2] });
-  // A value reads either side of its middle, however changes color.
-  expect(color('magnitude', 'buses')).toEqual({ colormap: 'rdbu', value: '$sim.Vm', domain: [0.9, 1.1] });
+  for (const changeColor of ['signed', 'magnitude']) {
+    expect(color(changeColor, 'branches')).toEqual({ colormap: 'rdbu', value: '$sim.p1~change', domain: [-2, 2] });
+    expect(color(changeColor, 'buses')).toEqual({ colormap: 'viridis', value: { abs: ['$sim.Vm~change'] }, domain: [0, 0.1] });
+  }
 });
 
 it('reads an output of a mark\'s table only once the run has installed it, and its fallback until then', () => {

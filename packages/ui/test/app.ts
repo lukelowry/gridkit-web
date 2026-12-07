@@ -34,3 +34,15 @@ export async function mappingMenu(page: Page, mark: string, property: string) {
   await expect(menu).toBeVisible();
   return menu;
 }
+/** The panel Scales opens of `mark`'s `property`, from the network header. */
+export async function scalePanel(page: Page, mark: string, property: string) {
+  const scales = page.getByRole('button', { name: 'Scales', exact: true }), list = page.getByRole('dialog', { name: 'Scales', exact: true });
+  if (!await list.isVisible()) {
+    if (!await scales.isVisible()) await page.getByRole('button', { name: 'Network', exact: true }).click();
+    await scales.click();
+  }
+  await list.getByRole('group', { name: mark, exact: true }).getByRole('button', { name: new RegExp('^' + property) }).click();
+  const panel = page.getByRole('dialog', { name: `${mark} ${property.toLowerCase()}`, exact: true });
+  await expect(panel).toBeVisible();
+  return panel;
+}

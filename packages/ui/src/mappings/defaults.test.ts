@@ -1,13 +1,17 @@
 import { expect, it } from 'vitest';
 import type { FieldInfo } from '@gridkit/library';
 import type { MarkDefinition } from '../domain/views.js';
-import { isVoltage, reading, voltagePalette } from './defaults.js';
+import type { Preferences } from '../preferences/definitions.js';
+import { isVoltage, magnitudeOf, reading, voltagePalette } from './defaults.js';
 import { propertiesOf } from './mappings.js';
 
 const buses = { id: 'buses', target: { collection: 'buses' }, kind: 'vertices', options: {} } as MarkDefinition;
 const branches = { id: 'branches', target: { collection: 'devices', class: 'Branch' }, kind: 'edges', options: {} } as MarkDefinition;
-const read = (mark: MarkDefinition, path: string, id: string, kind: FieldInfo['kind'] = 'number', categories?: string[]) =>
-  reading(propertiesOf(mark).find(property => property.path === path)!, { id, kind, ...categories && { categories } });
+const read = (mark: MarkDefinition, path: string, id: string, kind: FieldInfo['kind'] = 'number', categories?: string[],
+  changeColor: Preferences['changeColor'] = 'signed') => {
+  const property = propertiesOf(mark).find(property => property.path === path)!;
+  return reading(property, { id, kind, ...categories && { categories } }, magnitudeOf(property, id, changeColor));
+};
 
 it('reads an output over its own domain and a deviation across its band, whether a state holds it or a run records it', () => {
   const diverging = { kind: 'diverging' };
@@ -50,5 +54,14 @@ it('reads an output that rests at zero as a deviation: across its band, through 
   expect(read(branches, 'color', 'sim.dissipatingEnergy')).toEqual({ colormap: { kind: 'diverging' }, value: '$sim.dissipatingEnergy', domain: [-0.1, 0.1] });
   expect(read(buses, 'radius', 'sim.frequencyDeviation')).toEqual({ scale: [3, 12], value: { abs: ['$sim.frequencyDeviation'] }, domain: [0, 0.2] });
   expect(read(buses, 'color', 'sim.busFrequency')).toEqual({ colormap: { kind: 'sequential' }, value: '$sim.busFrequency', domain: 'all' });
-  expect(read(branches, 'flow', 'sim.loss')).toBe('$sim.loss');
+});
+
+it('colors a change either way from none, or by how far it went where changes color by magnitude', () => {
+  expect(read(branches, 'color', 'sim.p1~change', 'number', undefined, 'magnitude'))
+    .toEqual({ colormap: { kind: 'sequential' }, value: { abs: ['$sim.p1~change'] }, domain: [0, 1] });
+  // A value reads either side of its middle, however changes color.
+  expect(read(buses, 'color', 'sim.Vm', 'number', undefined, 'magnitude')).toEqual({ colormap: { kind: 'diverging' }, value: '$sim.Vm', domain: [0.8, 1.2] });
+  // Asked for, any column reads how far it goes.
+  expect(reading(propertiesOf(buses).find(property => property.path === 'color')!, { id: 'params.kv', kind: 'number' }, true))
+    .toEqual({ colormap: { kind: 'sequential' }, value: { abs: ['$params.kv'] } });
 });

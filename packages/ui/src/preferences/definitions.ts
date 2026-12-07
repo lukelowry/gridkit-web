@@ -116,7 +116,8 @@ export const preferenceFields = {
   // What a mapping reads through unless it chooses its own: a value low to high, a deviation or a voltage either way from its middle.
   sequentialPalette: palette('Sequential palette', 'viridis'),
   divergingPalette: palette('Diverging palette', 'rdbu'),
-  // A change in the diverging palette reads either way from none, or how far it went alone, from none up the sequential palette.
+  // How a change mapped to a color reads, once mapped: either way from none in the diverging palette, or how far it went alone,
+  // from none up the sequential palette. Scales sets each mapping's own.
   changeColor: choice('network', 'Colors', 'Change color', ['signed', 'magnitude'], 'signed', { signed: 'Signed', magnitude: 'Magnitude' }),
   // The least contrast each mapped color keeps with the ground it draws on; high contrast keeps at least 7.
   networkContrast: num('network', 'Colors', 'Least contrast', 4.5, 1, 7, .5),

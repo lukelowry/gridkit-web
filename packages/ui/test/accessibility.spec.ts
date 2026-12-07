@@ -2,7 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { test, expect, type Page } from '@playwright/test';
 import fixture from '../../library/test/small.case.json' with { type: 'json' };
 import { completedRun } from './fixtures/completed-run.js';
-import { json, openFiles } from './app.js';
+import { json, openFiles, scalePanel } from './app.js';
 
 async function accessible(page: Page, surface: string) {
   const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
@@ -59,10 +59,10 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await radius.click();
     await accessible(page, 'Mapping signals');
     await page.getByRole('menuitemradio', { name: 'number', exact: true }).click();
-    await radius.click();
-    await page.getByRole('menuitem', { name: 'Edit…', exact: true }).click();
-    await accessible(page, 'Mapping range');
-    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await scalePanel(page, 'Bus', 'Radius');
+    await accessible(page, 'Scales');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'Solver', exact: true }).click();
     await page.getByRole('button', { name: 'Solver options', exact: true }).click();
     await accessible(page, 'Solver commands');

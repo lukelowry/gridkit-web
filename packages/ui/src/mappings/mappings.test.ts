@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import type { FieldInfo } from '@gridkit/library';
 import type { MarkDefinition } from '../domain/views.js';
-import { destinationOf, editable, markName, optionAt, propertiesOf, readsAt, signalsFor } from './mappings.js';
+import { markName, optionAt, propertiesOf, propertyLabel, readsAt, scaled, signalsFor } from './mappings.js';
 
 const buses = { id: 'buses', target: { collection: 'buses' }, kind: 'vertices', options: { color: { colormap: 'rdbu', value: '$sim.Vm~change' }, label: { text: '$name' } } } as MarkDefinition;
 const branches = { id: 'branches', target: { collection: 'devices', class: 'Branch' }, kind: 'edges', options: {} } as MarkDefinition;
@@ -29,16 +29,17 @@ it('offers each property the signals it takes that any element has', () => {
   expect(offered(buses, 'label.text')).toEqual(['name', 'params.type', 'number', 'params.kv', 'sim.Vm', 'sim.p1']);
   expect(offered(branches, 'flow')).toEqual(['sim.p1']);
   expect(offered(buses, 'visible')).toEqual(['params.open']);
-  expect(destinationOf(buses, property(buses, 'radius'))).toEqual({ mark: 'buses', path: 'radius', label: 'Bus radius', control: 'number', range: [3, 12], advanced: false });
-  expect(destinationOf(branches, property(branches, 'flow')).label).toBe('Branch comet speed');
+  expect(propertyLabel(buses, property(buses, 'radius'))).toBe('Bus radius');
+  expect(propertyLabel(branches, property(branches, 'flow'))).toBe('Branch comet speed');
 });
 
-it('edits a mapping only of one signal its editor can adjust', () => {
-  expect(editable(property(buses, 'color'), optionAt(buses, 'color'), 'sim.Vm')).toBe(true);
-  expect(editable(property(buses, 'label.text'), '$name', 'name')).toBe(false);
-  expect(editable(property(buses, 'label.text'), '$sim.Vm', 'sim.Vm')).toBe(true);
-  expect(editable(property(buses, 'visible'), '$params.open', 'params.open')).toBe(false);
-  expect(editable(property(buses, 'radius'), { add: ['$params.kv', '$params.x'] }, 'params.kv')).toBe(false);
+it('scales a column read through a scale or a colormap, or an output a run records read as it is', () => {
+  expect(scaled(property(buses, 'color'), optionAt(buses, 'color'))).toMatchObject({ kind: 'colormap', field: 'sim.Vm~change', domain: 'shown' });
+  expect(scaled(property(branches, 'flow'), { scale: [60, -60], value: '$sim.p1', domain: [-2, 2] })).toMatchObject({ kind: 'scale', domain: [-2, 2] });
+  expect(scaled(property(buses, 'label.text'), '$sim.Vm')).toEqual({ kind: 'field', field: 'sim.Vm' });
+  expect(scaled(property(buses, 'label.text'), '$name')).toBeNull();
+  expect(scaled(property(buses, 'visible'), '$params.open')).toBeNull();
+  expect(scaled(property(buses, 'radius'), { add: ['$params.kv', '$params.x'] })).toBeNull();
 });
 
 it('reads what a property maps, each column by its measure', () => {

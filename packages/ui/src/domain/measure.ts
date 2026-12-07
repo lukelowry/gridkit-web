@@ -38,6 +38,13 @@ export function affine(basis: Basis, reference: number): Affine {
 export const percentable = (unit: string | undefined) => unit !== 'rad';
 /** An angle's rate is a frequency, which buses derive; a derived output has none. */
 export const rateable = (output: string, unit: string | undefined) => unit !== 'rad' && !derivedOutput(output);
+/** What each basis is called, and why an output, by its unit, has none of it. */
+export const bases: Readonly<Record<Basis, { label: string; unavailable: (output: string, unit: string | undefined) => string }>> = {
+  value: { label: 'Value', unavailable: () => '' },
+  change: { label: 'Change', unavailable: () => '' },
+  percent: { label: 'Percent change', unavailable: (_, unit) => percentable(unit) ? '' : 'Percent change is unavailable for angles.' },
+  rate: { label: 'Rate', unavailable: (output, unit) => rateable(output, unit) ? '' : unit === 'rad' ? "An angle's rate is a frequency." : 'A derived output has no rate.' },
+};
 export function measureUnit(unit: string | undefined, basis: Basis) {
   if (basis === 'percent') return '%';
   return basis === 'rate' ? `${unit ?? ''}/s` : unit ?? '';
@@ -81,18 +88,3 @@ export const flowReach = (measure: Measure): number | undefined => deviates(meas
  * while power flows from the to bus.
  */
 export const flowSign = (output: string) => /^(p|q|ir|ii)1$/.test(output) ? -1 : 1;
-
-/** Default input range for a scale or numeric color mapping of one field. */
-export function signalDomain(property: string, field: string, magnitude = false): [number, number] | 'all' | undefined {
-  const measure = outputMeasure(field);
-  if (deviates(measure)) {
-    const band = defaultBand(measure);
-    return [magnitude ? 0 : -band, band];
-  }
-  if (property === 'flow') {
-    const reach = flowReach(measure);
-    if (reach !== undefined) return [-reach, reach];
-  }
-  const known = readings[measure.output];
-  return (property === 'elevation' ? known?.height : known?.domain) ?? (field.startsWith('sim.') && !magnitude ? 'all' : undefined);
-}

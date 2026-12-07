@@ -9,6 +9,8 @@ export const glyphs = {
   percent: ['M12.5 3.5l-9 9', [5, 5, 1.5], [11, 11, 1.5]],
   // A slope, as steep as a value moves.
   rate: ['M2.5 13.5 13 3M8.5 3H13v4.5'],
+  // Bars either side of a value: how far it goes either way.
+  absolute: ['M3.5 2.5v11M12.5 2.5v11M6 5.5l4 5M10 5.5l-4 5'],
   // A mark's shapes and its strokes, drawn as what they choose.
   'shape-ellipse': [[8, 8, 5]],
   'shape-rectangle': ['M2.5 4.5h11v7h-11z'],
@@ -63,6 +65,8 @@ export const glyphs = {
   theme: [[8, 8, 5.5], 'M8 2.5v11M8 5h4.6M8 8h5.5M8 11h4.6'],
   // Two links of a chain: a column mapped to what a network mark draws.
   mapping: ['M8 4.5 9.25 3.25a2.5 2.5 0 0 1 3.5 3.5L11.5 8', 'M8 11.5 6.75 12.75a2.5 2.5 0 0 1-3.5-3.5L4.5 8', 'M6 10l4-4'],
+  // A ramp over its ticks: how a mapping spans its values.
+  scale: ['M2.5 3.5h11v5h-11zM6.17 3.5v5M9.83 3.5v5', 'M2.5 11v2.5M8 11v2.5M13.5 11v2.5'],
   'projection-flat': ['M2 4l4-1.5 4 1.5 4-1.5V12l-4 1.5L6 12l-4 1.5zM6 2.5V12M10 4v9.5'],
   'projection-tilt': ['M5 4h6l3 8H2zM8 4v8M3.5 8h9'],
   'projection-globe': [[8, 8, 5.5], 'M2.75 8h10.5M8 2.5c1.65 1.45 2.5 3.25 2.5 5.5S9.65 12.05 8 13.5', 'M8 2.5C6.35 3.95 5.5 5.75 5.5 8s.85 4.05 2.5 5.5'],
