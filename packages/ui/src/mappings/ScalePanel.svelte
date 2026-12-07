@@ -134,7 +134,7 @@
     <legend>Display</legend>
     {#if recorded}
       {#each Object.entries(bases) as [basis, choice] (basis)}
-        {@const unavailable = choice.unavailable(info?.unit)}
+        {@const unavailable = choice.unavailable(measure.output, info?.unit)}
         <label class="c-action" title={unavailable || undefined}>
           <input type="radio" name={id + '-basis'} checked={measure.basis === basis} disabled={!!unavailable} onchange={() => {
             const field = fieldOf({ output: measure.output, basis: basis as Basis });

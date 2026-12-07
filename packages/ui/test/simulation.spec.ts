@@ -335,8 +335,9 @@ test('a mapping of a recordable output waits for a run and the recording supplie
   await expect(page.getByLabel('Network view', { exact: true })).toHaveAttribute('data-ready', 'true');
   await mapBusColor(page, 'sim.Vi');
   await page.getByRole('button', { name: 'Mappings', exact: true }).click();
-  const pending = page.getByRole('dialog', { name: 'Mappings' }).getByText('Available on next run.', { exact: true });
+  const pending = page.getByRole('dialog', { name: 'Mappings' }).getByTitle('Available on next run', { exact: true });
   await expect(pending).toBeVisible();
+  await expect(pending).toHaveAccessibleDescription('Available on next run.');
   await page.keyboard.press('Escape');
   // An output with no range of its own spans every value the run records; a deviation its band.
   const bounds = async () => (await scalePanel(page, 'Bus', 'Color')).getByRole('group', { name: 'Bounds', exact: true });

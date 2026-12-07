@@ -1,13 +1,16 @@
 <script lang="ts">
+  import { symbol } from 'latkit';
   import { record } from '@gridkit/library';
   import type { MarkDefinition } from '../domain/views.js';
   import { orderedOptions, withOption } from '../mappings/resolve.js';
-  import MarkDetails from '../mappings/MarkDetails.svelte';
+  import MarkDetails, { defaultSymbol } from '../mappings/MarkDetails.svelte';
+  import Icon from '../ui/Icon.svelte';
   import type { InputIssue } from './appearance-value.js';
   import type { PreferencesState } from './state.svelte.js';
   import { networkThemes, type NetworkThemeName } from './themes.js';
 
   let { marks, preferences, onissue }: { marks: readonly MarkDefinition[]; preferences: PreferencesState; onissue: InputIssue } = $props();
+  const busShapes = { ellipse: 'Ellipse', rectangle: 'Rectangle', rounded: 'Rounded', diamond: 'Diamond', block: 'Block', none: 'Label only', symbol: 'SVG path' };
   const space = $derived(preferences.network?.space ?? preferences.site.network?.space);
   function setSpace(value: unknown) { preferences.setNetwork({ ...preferences.network, space: value }); }
   function editor(mark: MarkDefinition) {
@@ -47,14 +50,19 @@
     </select>
   </label>
 {/if}
-{#each marks as mark (mark.id)}
+<!-- Buses first, as Mappings and Scales list them. -->
+{#each marks.toSorted((a, b) => Number(a.kind === 'edges') - Number(b.kind === 'edges')) as mark (mark.id)}
   {@const own = editor(mark)}
-  <details class="c-details"><summary>{mark.id === 'buses' ? 'Buses' : mark.id === 'branches' ? 'Branches' : mark.id}</summary>
+  {@const name = mark.id === 'buses' ? 'Buses' : mark.id === 'branches' ? 'Branches' : mark.id}
+  <details class="c-details"><summary><Icon name="chevron" />{name}</summary>
     <label class="property-row">Visible <input type="checkbox" checked={own.options.visible !== false} onchange={e => own.set('visible', e.currentTarget.checked)} /></label>
     {#if own.kind === 'vertices'}
-      <label class="property-row">Shape <select value={typeof own.options.marker === 'string' ? own.options.marker : ''}
-        onchange={e => own.set('marker', e.currentTarget.value as 'ellipse' | 'rectangle' | 'rounded' | 'diamond' | 'block')}>
-        <option value="" disabled>Custom</option>{#each ['ellipse', 'rectangle', 'rounded', 'diamond', 'block'] as shape (shape)}<option value={shape}>{shape}</option>{/each}
+      {@const marker = own.options.marker}
+      <!-- latkit draws an ellipse where no marker is set. -->
+      <label class="property-row">Shape <select aria-label="Bus shape"
+        value={marker === undefined ? 'ellipse' : typeof marker === 'string' ? marker : record(marker)?.symbol ? 'symbol' : ''}
+        onchange={e => own.set('marker', e.currentTarget.value === 'symbol' ? symbol(defaultSymbol) : e.currentTarget.value)}>
+        <option value="" disabled>Custom</option>{#each Object.entries(busShapes) as [value, name] (value)}<option {value}>{name}</option>{/each}
       </select></label>
     {:else}
       <label class="property-row">Routing <select value={own.options.route ?? 'straight'} onchange={e => own.set('route', e.currentTarget.value === 'geodesic' ? 'geodesic' : 'straight')}>
@@ -64,6 +72,6 @@
     <MarkDetails editor={own} labelSize={preferences.value.networkFontSize} {onissue} />
     {#if preferences.styles[mark.id]}<button type="button" onclick={() => {
       for (const path of Object.keys(preferences.styles[mark.id] ?? {})) preferences.setStyle(mark.id, path, undefined);
-    }}>Restore appearance</button>{/if}
+    }}>Reset {name.toLowerCase()}</button>{/if}
   </details>
 {/each}

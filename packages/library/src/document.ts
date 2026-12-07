@@ -70,9 +70,9 @@ export class CaseDocument {
         if (used.has(id)) throw new Error(`Duplicate identity: ${id}.`);
         used.add(id);
         const ref = freeze({ collection, id });
-        const { $ui: _metadata, ...original } = value;
-        let payload = original;
-        const placement: Partial<Record<Space, Position>> = Object.fromEntries(Object.entries(meta?.placement ?? {}).filter(([, point]) => point !== undefined));
+        let payload = value;
+        if (saved !== undefined) { const { $ui: _metadata, ...original } = value; payload = original; }
+        const placement: Partial<Record<Space, Position>> = meta?.placement.network ? { network: meta.placement.network } : {};
         const extension = record(payload.extension);
         const x = extension?.longitude, y = extension?.latitude;
         if (typeof x === 'number' && typeof y === 'number' && Number.isFinite(x) && Number.isFinite(y) && Math.abs(x) <= 180 && Math.abs(y) <= 90) {

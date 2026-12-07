@@ -15,11 +15,6 @@ interface Recorded { readonly ids: readonly string[]; readonly outputs: Map<stri
 /** The field of the run's recording that holds `output` of `table`'s rows. */
 const nameOf = ({ table, output }: RecordedOutput) => `${table}:${output}`;
 
-export interface NetworkFeedOptions extends RecordingOptions {
-  /** The time shown, which an output's field reaches before the network draws it. */
-  time(): number;
-}
-
 /**
  * Everything the network draws of a run: one recording of every case table it reads, each output its scene reads a field of it,
  * and beside them each output's value at the reference. An output joins the recording when the scene first reads it, recorded
@@ -45,7 +40,7 @@ export class NetworkFeed {
   #following: Promise<void> | undefined;
   #feed = new Feed();
 
-  constructor(private document: CaseDocument, private options: NetworkFeedOptions) {}
+  constructor(private document: CaseDocument, private options: RecordingOptions) {}
 
   /** The last time every output the scene reads is recorded through. */
   get through() { return Math.min(...this.outputs.map(output => this.#opened?.through(nameOf(output)) ?? Infinity)); }
@@ -109,7 +104,7 @@ export class NetworkFeed {
       this.#recorded.set(name, { kind: 'value', table: output.table, field: output.output, columns, basis: 'value', reference: null });
     }
     if (this.#following && this.#recorded.size === before) return this.#following;
-    const following = this.#following = recording.follow(this.#recorded, this.options.time());
+    const following = this.#following = recording.follow(this.#recorded);
     following.catch(() => { if (this.#following === following) this.#following = undefined; });
     return following;
   }

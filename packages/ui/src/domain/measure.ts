@@ -31,13 +31,18 @@ export function affine(basis: Basis, reference: number): Affine {
   if (basis === 'percent') return reference ? { offset: reference, scale: 100 / Math.abs(reference) } : { offset: NaN, scale: 1 };
   return { offset: 0, scale: 1 };
 }
-/** An angle has no base to be a percent of. */
-export const percentable = (unit: string | undefined) => unit !== 'rad';
+/**
+ * An angle has no base to be a percent of, and an output that rests at zero none of its reference: a derived deviation, or GridKit's
+ * machine speed deviation (`omega`).
+ */
+export const percentable = (output: string, unit: string | undefined) =>
+  unit !== 'rad' && output !== 'omega' && derivedOutput(output)?.band === undefined;
 /** What each basis is called, and why an output, by its unit, has none of it. */
-export const bases: Readonly<Record<Basis, { label: string; unavailable: (unit: string | undefined) => string }>> = {
+export const bases: Readonly<Record<Basis, { label: string; unavailable: (output: string, unit: string | undefined) => string }>> = {
   value: { label: 'Value', unavailable: () => '' },
   change: { label: 'Change', unavailable: () => '' },
-  percent: { label: 'Percent change', unavailable: unit => percentable(unit) ? '' : 'Percent change is unavailable for angles.' },
+  percent: { label: 'Percent change', unavailable: (output, unit) => percentable(output, unit) ? ''
+    : unit === 'rad' ? 'Percent change is unavailable for angles.' : 'Percent change is unavailable for deviations.' },
 };
 export const measureUnit = (unit: string | undefined, basis: Basis) => basis === 'percent' ? '%' : unit ?? '';
 /** Whether `measure` rests at zero, so it reads either way from none: a change, or an output that rests there itself. */

@@ -13,7 +13,6 @@
 
 <section aria-label="About">
   <div class="property-heading"><h3>About</h3></div>
-  <p class="description">Software specifications</p>
   {#each sections as section (section.label)}
     <table>
       <caption>{section.label}</caption>
@@ -30,7 +29,6 @@
 </section>
 
 <style>
-  .description { margin: 4px 0 16px; color: var(--color-text-2); }
   table { width: 100%; table-layout: fixed; border-collapse: collapse; }
   table + table { margin-top: 20px; }
   caption { padding-bottom: var(--spacing-sm); text-align: left; font: var(--type-title); }

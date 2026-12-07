@@ -72,6 +72,8 @@ export interface RecordingOptions {
   readonly folder: RecordingFolder;
   /** The most bytes of frames a recording keeps in memory, whether or not they are on disk. */
   readonly pendingBytes: number;
+  /** The time shown, which every field a follow records reaches before views draw it. */
+  time(): number;
   /** Called after each batch views can draw. */
   updated(): void;
   /** Called with a failure after the fields followed have reached the time they were asked to. */
@@ -113,16 +115,16 @@ export class Recording {
   /**
    * Records each of `fields`, a plan by name, to the run's last row, in one read of the run: each from the row after the last it
    * holds, so a field it held before goes on where it was. A plan of no columns records nothing. Stops what it followed before,
-   * and starts once that has. Resolves once every field holds `at`, or all the run recorded; rejects if it fails or stops before
-   * then.
+   * and starts once that has. Resolves once every field holds the time shown, as it is then, or all the run recorded; rejects if
+   * it fails or stops before then.
    */
-  follow(fields: ReadonlyMap<string, Plan>, at: number): Promise<void> {
+  follow(fields: ReadonlyMap<string, Plan>): Promise<void> {
     const plans = [...fields].filter(([, plan]) =>
       plan.kind === 'value' ? plan.columns.some(column => column !== null) : plan.groups.some(group => group.length));
     const previous = this.#following, abort = new AbortController(), signal = AbortSignal.any([this.#life.signal, abort.signal]);
     previous?.abort.abort();
-    const { results, updated, failed } = this.options;
-    const holds = () => plans.every(([name]) => (this.#through.get(name) ?? -Infinity) >= at);
+    const { results, time, updated, failed } = this.options;
+    const holds = () => { const shown = time(); return plans.every(([name]) => (this.#through.get(name) ?? -Infinity) >= shown); };
     return new Promise((resolve, reject) => {
       let reached = false;
       const reach = () => { if (!reached) { reached = true; resolve(); } };

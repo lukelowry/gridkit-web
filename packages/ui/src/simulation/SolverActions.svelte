@@ -46,5 +46,7 @@
   .run-label > span { grid-area: 1 / 1; }
   .inactive { visibility: hidden; }
   .running { background: var(--color-error-surface); border-color: var(--color-error); color: var(--color-error); }
+  /* Above the primary hover, which would put the error text on the primary color. */
+  .running:hover:not(:disabled) { background: color-mix(in oklch, var(--color-error-surface) 90%, var(--color-error)); }
   @media (max-width: 767px) { .run { padding-inline: var(--spacing-sm); } }
 </style>

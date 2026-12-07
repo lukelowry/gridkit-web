@@ -20,11 +20,14 @@ it('takes every basis as an offset and a positive scale, so a summary keeps its 
   expect((['value', 'change', 'percent'] as Basis[]).filter(referenced)).toEqual(['change', 'percent']);
 });
 
-it('keeps a change in its unit and a percent in its own; an angle has no percent', () => {
+it('keeps a change in its unit and a percent in its own; an angle and an output resting at zero have no percent', () => {
   expect(measureUnit('p.u.', 'change')).toBe('p.u.');
   expect(measureUnit('p.u.', 'percent')).toBe('%');
-  expect(percentable('rad')).toBe(false);
-  expect(percentable('p.u.')).toBe(true);
+  expect(percentable('Va', 'rad')).toBe(false);
+  expect(percentable('Vm', 'p.u.')).toBe(true);
+  expect(percentable('omega', 'p.u.')).toBe(false);
+  expect(percentable('frequencyDeviation', 'Hz')).toBe(false);
+  expect(percentable('busFrequency', 'Hz')).toBe(true);
 });
 
 it('gives every deviation a band, from the output where it has its own', () => {

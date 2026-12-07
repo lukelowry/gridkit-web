@@ -330,9 +330,9 @@ export class RunSession {
     if (this.#pending(quantity)) void this.#derive();
     else this.#showPlot();
   }
-  /** Keeps a basis the quantity has: an angle's percent reads as its change. */
+  /** Keeps a basis the quantity has: an angle's or a deviation's percent reads as its change. */
   #measurable() {
-    if (this.basis === 'percent' && !percentable(this.quantity?.unit)) this.basis = 'change';
+    if (this.basis === 'percent' && this.quantity && !percentable(this.quantity.output, this.quantity.unit)) this.basis = 'change';
   }
 
   /**

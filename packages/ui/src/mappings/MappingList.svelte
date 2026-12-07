@@ -61,11 +61,11 @@
     {#snippet property(mark: MarkDefinition, row: PropertyRow)}
       {@const blocked = unavailable(row)}
       <SubmenuRow label={row.label} groups={choices(mark, row)} disabled={blocked} data-picker-choice
-        aria-describedby={row.nextRun ? id + row.key : undefined} title={blocked ? 'No signals to map' : undefined}>
-        <span class={['c-action__label', { unmapped: !row.reads.length }]}>{row.name}</span>{@render detail(row.reads)}
+        aria-describedby={row.nextRun ? id + row.key : undefined} title={blocked ? 'No signals to map' : row.nextRun ? 'Available on next run' : undefined}>
+        <span class={['c-action__label', { unmapped: !row.reads.length }]}>{row.name}</span>{@render detail(row.reads)}{#if row.nextRun}<span class="next-run"><Icon name="play" /></span>{/if}
       </SubmenuRow>
       {#if row.nextRun}
-        <small id={id + row.key} class="recording-note">Available on next run.</small>
+        <span id={id + row.key} class="sr-only">Available on next run.</span>
       {/if}
     {/snippet}
     <PickerPanel label="Find mappings" search={false} maxHeight={560}>
@@ -91,7 +91,8 @@
 </Popover>
 
 <style>
-  .recording-note { display: block; margin-inline: var(--spacing-sm); color: var(--color-text-2); }
+  .next-run { display: inline-flex; flex: none; color: var(--color-text-3); }
+  .next-run :global(svg) { width: 12px; height: 12px; }
   /* Grayed until it reads a signal. */
   .unmapped { color: var(--color-text-3); }
   .down { transform: none; }

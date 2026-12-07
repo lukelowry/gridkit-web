@@ -1,7 +1,7 @@
 <script lang="ts">
   import LoadingBar from '../ui/LoadingBar.svelte';
   import { watchNotice } from '../ui/toasts.svelte.js';
-  import { onDestroy, untrack } from 'svelte';
+  import { onDestroy, onMount, untrack } from 'svelte';
   import { Data, type Source } from 'latkit';
   import type { CaseDocument, State, ElementRef } from '@gridkit/library';
   import { geographyOf, type GeographyLayer } from '../preferences/definitions.js';
@@ -249,6 +249,8 @@
     };
   });
 
+  // A case opens into this view after what had focus is gone, and the view loads after the case opens.
+  onMount(() => { if (active && window.document.activeElement === window.document.body) canvas?.focus({ preventScroll: true }); });
   onDestroy(() => {
     onhover(null); host.destroy();
     for (const { data } of geography) data.destroy();
@@ -261,8 +263,7 @@
   <LoadingBar busy={active && !fault && !empty && (!drawn || geographyPending)} label="Loading network" />
   {#if active && empty}
     <div class="view-message empty-message">
-      <p>This case contains no network elements.</p>
-      <span>Open a populated case to view its network.</span>
+      <p>No network elements.</p>
     </div>
   {/if}
 </div>
@@ -275,5 +276,4 @@
   :global(:root[data-motion="reduce"]) canvas { transition: none; }
   canvas:focus-visible { outline-offset: calc(-1 * var(--focus-width)); }
   .empty-message { pointer-events: none; }
-  .empty-message span { font: var(--type-compact); }
 </style>

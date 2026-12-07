@@ -82,7 +82,7 @@
   <VirtualTable id="case-elements" bind:this={table} {source} columns={visible} identity={{ label: 'ID', width: 96 }} label={caption} {query}
     resetKey={name + key} retainSelection={!active}
     bind:widths={() => saved.widths, widths => settings.set(key, { widths })}
-    emptyText={query.trim() ? 'No matching elements. Clear the search or choose another class.' : 'No elements in this class.'}
+    emptyText={query.trim() ? 'No matching elements.' : 'No elements in this class.'}
     {onresults} oncolumnmenu={columnMenu}
     onopen={id => { const entry = byId.get(id); if (entry) onopen(entry); }}
     onmenu={(id, at) => { const entry = byId.get(id); if (entry) onmenu(entry, at); }}

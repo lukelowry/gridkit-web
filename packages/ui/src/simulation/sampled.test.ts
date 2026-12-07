@@ -136,6 +136,10 @@ it('maps compound marker and label leaves while preserving literal match keys an
   expect(hot).toMatchObject([{ at: 0.5, size: { units: { fallback: [{ field: 'Vm', from: [runDataset, 'Bus'] }, 0] } } }]);
   expect(networkOption({ text: '$name', offset: [2, '$sim.Vm'] }, new Set(), target, '', 'label'))
     .toEqual({ text: '$name', offset: [2, 0] });
+  // A label's text reads none, never a color, until its samples arrive.
+  expect(networkOption({ text: '$sim.Vm' }, new Set(), target, 0, 'label')).toEqual({ text: null });
+  expect(networkOption({ text: '$sim.Vm' }, new Set(['Vm']), target, 0, 'label')).toMatchObject({ text: { fallback: [{ field: 'Vm' }, null] } });
+  expect(networkOption({ text: '$state.Vr' }, new Set(), target, 0, 'label')).toMatchObject({ text: { fallback: [{ field: 'state.Vr', from: ['state', target] }, null] } });
   const map = { kind: 'categorical', colors: ['#ff0000'], values: ['$sim.Va'] };
   const colored = networkOption({ colormap: map, value: '$sim.Vm' }, new Set(['Vm']), target, null);
   expect(colored).toMatchObject({ fallback: [{ colormap: map, value: { from: [runDataset, 'Bus'] } }, null] });

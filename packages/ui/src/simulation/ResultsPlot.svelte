@@ -172,6 +172,8 @@
     current.camera = nativeCamera(commanded);
     following = !!commanded.follow;
     appliedView = current; appliedCamera = commanded;
+    // A command raises no camera event: the scrubber reads the times it put in view here.
+    report(current);
   });
   // Following changes the effective x range without a camera event. Read it after the native frame.
   $effect(() => {

@@ -4,6 +4,7 @@
   import { fieldsOf } from './fields.js';
   import Dialog from '../ui/Dialog.svelte';
   import FieldValues from './FieldValues.svelte';
+  import Icon from '../ui/Icon.svelte';
   import PropertySections from '../ui/PropertySections.svelte';
   import type { IconName } from '../ui/icons.js';
 
@@ -27,7 +28,7 @@
   const ports = [...new Set([...Object.keys(definitions), ...Object.keys(connections)])].map(key => {
     const connection = connections[key];
     return { key, label: definitions[key]?.label ?? key,
-      text: connection == null ? 'Not connected' : typeof connection === 'number' ? String(connection) : connection.id };
+      text: connection == null ? 'Not connected' : String(document.number(connection)) };
   });
   const completion = untrack(() => elementIssues(document, row));
   const sections: readonly { id: string; label: string; icon: IconName }[] = $derived([
@@ -45,7 +46,7 @@
       <section data-section="details" aria-label="Details">
         <h3>Details</h3>
         {#if completion.length}
-          <details class="completion"><summary>Needs attention ({completion.length})</summary>
+          <details class="c-details completion"><summary><Icon name="chevron" />Needs attention ({completion.length})</summary>
             <ul>{#each completion as issue, index (index)}<li>{issue.message}</li>{/each}</ul>
           </details>
         {/if}

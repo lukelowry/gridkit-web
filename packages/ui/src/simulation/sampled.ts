@@ -164,7 +164,8 @@ export function networkOption(value: unknown, available: ReadonlySet<string>, ta
     // An inherited length in drawing units is bounded in pixels. Expressions here return pixel sizes.
     const length = record(baseSlot);
     const inheritedValue = length && 'units' in length ? length.atMost : baseSlot;
-    const base = readsState && inheritedValue !== undefined ? inheritedValue : !nested ? fallback : slot === 'visible' ? false : slot === 'text' ? '' : slot === 'color' ? null : 0;
+    // An expression has no text of its own: a label without its value reads none.
+    const base = readsState && inheritedValue !== undefined ? inheritedValue : !nested ? fallback : slot === 'visible' ? false : slot === 'text' || slot === 'color' ? null : 0;
     return missing ? base : { fallback: [mapped, base] };
   }, inherited);
 }

@@ -42,12 +42,12 @@ export function busDisplayLabel(row: ElementRecord): string {
 
 /** Canonical field paths. Reading values is separate from discovering metadata. */
 export function elementFields(row: ElementRecord): Record<string, unknown> {
-  const result: Record<string, unknown> = { uuid: row.ref.id, ...Object.fromEntries(
-    ['number', 'id', 'signal_id', 'class', 'name'].filter(key => row.value[key] !== undefined).map(key => [key, row.value[key]])),
-  };
+  const result: Record<string, unknown> = { uuid: row.ref.id }, value: Record<string, unknown> = row.value;
+  for (const key of ['number', 'id', 'signal_id', 'class', 'name']) if (value[key] !== undefined) result[key] = value[key];
   if (row.ref.collection === 'buses') result.displayLabel = busDisplayLabel(row);
   for (const group of ['ports', 'params']) {
-    for (const [key, value] of Object.entries(record(row.value[group]) ?? {})) result[`${group}.${key}`] = value;
+    const fields = record(value[group]);
+    if (fields) for (const key in fields) result[`${group}.${key}`] = fields[key];
   }
   for (const [space, point] of Object.entries(row.placement)) if (point) {
     const axes = space === 'geographic' ? ['longitude', 'latitude'] : ['x', 'y'];
@@ -95,10 +95,12 @@ export class FieldIndex {
       let group = this.#groups.get(key);
       if (!group) { group = { target, total: 0, fields: new Map(), categories: new Map() }; this.#groups.set(key, group); }
       group.total++;
-      for (const [id, value] of Object.entries(elementFields(row))) {
-        const kind = valueKind(id, value), counts = group.fields.get(id) ?? new Map();
+      const fields = elementFields(row);
+      for (const id in fields) {
+        const value = fields[id], kind = valueKind(id, value);
+        let counts = group.fields.get(id);
+        if (!counts) group.fields.set(id, counts = new Map());
         counts.set(kind, (counts.get(kind) ?? 0) + 1);
-        group.fields.set(id, counts);
         if (id.startsWith('params.') && typeof value === 'string') {
           let categories = group.categories.get(id);
           if (!categories) group.categories.set(id, categories = new Set());

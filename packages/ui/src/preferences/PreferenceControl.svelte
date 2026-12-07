@@ -58,11 +58,11 @@
     <input {disabled} type="color" aria-label={`${label} picker`} value={String(value).slice(0, 7) || '#808080'}
       oninput={event => onchange(event.currentTarget.value)} />
     <input {disabled} {id} aria-label={label} aria-invalid={!!error || undefined} aria-describedby={error ? id + '-error' : undefined} placeholder="Theme" value={String(value)} spellcheck="false"
-      pattern="(|#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?)" maxlength="9"
+      maxlength="9"
       onchange={event => {
-        const input = event.currentTarget;
-        error = input.checkValidity() ? '' : 'Use a six- or eight-digit hex color.';
-        if (!error) onchange(input.value);
+        const result = preference.schema.safeParse(event.currentTarget.value.trim());
+        error = result.success ? '' : 'Use a six- or eight-digit hex color.';
+        if (result.success) onchange(result.data);
       }} />
   </div>
 {:else if preference.kind === 'palette'}

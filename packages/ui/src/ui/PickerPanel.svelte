@@ -6,6 +6,7 @@
     empty?: boolean; emptyText?: string; height?: number; maxHeight?: number; virtual?: boolean; onfocusresults?: () => void;
   } = $props();
   let results: HTMLDivElement;
+  let field = $state<HTMLInputElement>();
   function focusResults() {
     if (onfocusresults) { onfocusresults(); return; }
     const target = [...results.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), [role="grid"]')].find(node => node.checkVisibility());
@@ -13,6 +14,9 @@
     target?.scrollIntoView({ block: 'nearest' });
   }
   function navigate(event: KeyboardEvent) {
+    // Typing among the results searches them: the key lands in the search field it moves to.
+    if (field && event.key.length === 1 && event.key !== ' ' && !event.ctrlKey && !event.metaKey && !event.altKey
+      && !(event.target instanceof HTMLInputElement)) { field.focus({ preventScroll: true }); return; }
     if (!(event.target instanceof Element) || !event.target.closest('[data-picker-choice]')) return;
     const choices = [...results.querySelectorAll<HTMLButtonElement>('[data-picker-choice]')].filter(node => node.checkVisibility());
     const index = choices.indexOf(document.activeElement as HTMLButtonElement);
@@ -22,7 +26,7 @@
 </script>
 <div class="picker-panel">
   {#if header}<header>{@render header()}</header>{/if}
-  {#if search}<div class="picker-search"><SearchField {label} bind:value={query} onkeydown={event => {
+  {#if search}<div class="picker-search"><SearchField {label} bind:value={query} bind:input={field} onkeydown={event => {
     if (event.key === 'ArrowDown' || event.key === 'Enter') { event.preventDefault(); focusResults(); }
   }} /></div>{/if}
   {@render leading?.()}

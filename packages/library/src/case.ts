@@ -168,8 +168,8 @@ function rememberParams(text: string, value: Case) {
   let current: { params: JsonObject; depth: number; start: number } | undefined;
   visit(text, {
     onObjectBegin(start, _length, _line, _column, path) {
-      depth++;
-      if (current) return;
+      // A row's params open three objects deep: the case, the row, its params.
+      if (++depth !== 3 || current) return;
       const parts = path();
       const [collection, index, key] = parts;
       if (parts.length !== 3 || (collection !== 'buses' && collection !== 'devices') || typeof index !== 'number' || key !== 'params') return;

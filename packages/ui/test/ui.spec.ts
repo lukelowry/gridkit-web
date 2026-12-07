@@ -639,7 +639,7 @@ test('case issues open read-only properties and preserve unfinished downloads', 
   await openCase(page, incomplete);
   await showCaseInfo(page);
   await page.getByRole('button', { name: 'Download case', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: 'Needs attention', exact: true })).toContainText('Correct these issues in the source case before simulation.');
+  await expect(page.getByRole('dialog', { name: 'Needs attention', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'View Branch line-1', exact: true }).click();
   await expect(page.getByLabel('To bus', { exact: true })).toHaveValue('Not connected');
   await expect(page.getByLabel('To bus', { exact: true })).toHaveAttribute('readonly', '');
@@ -778,8 +778,8 @@ test('applies branch symbols and drawing coordinates', async ({ page }) => {
   await page.getByLabel('Coordinates', { exact: true }).selectOption('plane');
   await page.locator('details > summary').filter({ hasText: /^Buses$/ }).click();
   await page.getByLabel('Drawing Y axis').selectOption('down');
+  await page.getByLabel('Bus shape').selectOption('symbol');
   await page.getByText('Symbol and label', { exact: true }).click();
-  await page.getByLabel('Bus display').selectOption('symbol');
   await expect(page.getByLabel('Bus symbol preview')).toBeVisible();
   await page.getByLabel('Bus symbol outline').check();
   await page.getByLabel('Bus symbol stroke width units').selectOption('units');
@@ -835,7 +835,7 @@ test('monitor settings show the deployment defaults and reset to them', async ({
   await page.reload();
   await openCase(page);
   const settings = page.getByRole('dialog', { name: 'Settings' });
-  const follow = settings.getByLabel('Camera follow'), span = settings.getByLabel('Follow window (s)');
+  const follow = settings.getByLabel('Camera follow'), span = settings.getByLabel('Follow window', { exact: true });
   const reset = settings.getByRole('button', { name: 'Reset to defaults', exact: true });
   const apply = settings.getByRole('button', { name: 'Apply', exact: true });
   const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('gridkit.renderer') ?? '{}').plot);

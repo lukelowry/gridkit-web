@@ -139,15 +139,17 @@ it('follows every field in one read, each from the row after the last it holds, 
     { batches: [batch({ Vm: [1, 2, 3, NaN], Va: [10, 11, 12, 13] }, [0, 1], 2), batch({ Vm: [5, 6, 7, 8], Va: [14, 15, 16, 17] }, [2, 3], 4)] },
     { batches: [batch({ P: [20, 21, 22, 23, 24, 25, 26, 27] }, [0, 1, 2, 3], 4)] },
   );
-  const recording = await Recording.open(base(), { results, folder, pendingBytes: 1 << 20, updated, failed });
+  let shown = 2;
+  const recording = await Recording.open(base(), { results, folder, pendingBytes: 1 << 20, time: () => shown, updated, failed });
   expect(recording.source.name).toBe('simulation');
   // Every field reaches the time shown before it draws.
-  await recording.follow(new Map([['Bus:Vm', plan('Vm')], ['Bus:Va', plan('Va')]]), 2);
+  await recording.follow(new Map([['Bus:Vm', plan('Vm')], ['Bus:Va', plan('Va')]]));
   const first = results.follow.mock.calls[0]!;
   expect(first[0]).toEqual([{ name: 'Bus:Vm', plan: plan('Vm'), from: 0 }, { name: 'Bus:Va', plan: plan('Va'), from: 0 }]);
   // One asked for once the others have recorded further starts at the run's first row, and the others go on where they were.
   // A plan of no columns records nothing.
-  await recording.follow(new Map([['Bus:Vm', plan('Vm')], ['Bus:Va', plan('Va')], ['Bus:P', plan('P')], ['Bus:Q', plan('Q', [null, null])]]), 1);
+  shown = 1;
+  await recording.follow(new Map([['Bus:Vm', plan('Vm')], ['Bus:Va', plan('Va')], ['Bus:P', plan('P')], ['Bus:Q', plan('Q', [null, null])]]));
   expect(first[1].aborted).toBe(true);
   expect(results.follow.mock.calls[1]![0].map(({ name, from }) => [name, from])).toEqual([['Bus:Vm', 4], ['Bus:Va', 4], ['Bus:P', 0]]);
   expect(['Bus:Vm', 'Bus:Va', 'Bus:P', 'Bus:Q'].map(name => recording.through(name))).toEqual([3, 3, 3, null]);
@@ -165,16 +167,41 @@ it('follows every field in one read, each from the row after the last it holds, 
   expect(failed).not.toHaveBeenCalled();
 });
 
+it('resolves once every field holds the time shown as it is then, not as it was when asked', async () => {
+  const folder = new MemoryRecordings(), failed = vi.fn(), updated = vi.fn();
+  let shown = 0, more!: () => void;
+  const gate = new Promise<void>(resolve => { more = resolve; });
+  const results = resultsOf();
+  results.follow.mockImplementationOnce(async (_followed, _signal, apply) => {
+    await apply(batch({ Vm: [1, 2, 3, 4] }, [0, 1], 2));
+    await gate;
+    await apply(batch({ Vm: [5, 6] }, [2], 3));
+    await new Promise(() => {});
+  });
+  const recording = await Recording.open(base(), { results, folder, pendingBytes: 1 << 20, time: () => shown, updated, failed });
+  let reached = false;
+  const following = recording.follow(new Map([['Bus:Vm', plan('Vm')]])).then(() => { reached = true; });
+  // The time shown moves on while the field catches up: holding 1, it is still short of the 2 shown by then.
+  shown = 2;
+  await vi.waitFor(() => expect(recording.through('Bus:Vm')).toBe(1));
+  expect(reached).toBe(false);
+  more();
+  await following;
+  expect(recording.through('Bus:Vm')).toBe(2);
+  recording.close();
+  expect(failed).not.toHaveBeenCalled();
+});
+
 it('settles empty, failed, and closed follows before they reach the time shown', async () => {
   const folder = new MemoryRecordings(), failed = vi.fn(), updated = vi.fn(), error = new Error('Unreadable.');
   const results = resultsOf();
   results.follow.mockImplementationOnce(async () => {});
   results.follow.mockImplementationOnce(async () => { throw error; });
-  const recording = await Recording.open(base(), { results, folder, pendingBytes: 1 << 20, updated, failed });
-  await recording.follow(new Map([['Bus:Vm', plan('Vm')]]), 0);
+  const recording = await Recording.open(base(), { results, folder, pendingBytes: 1 << 20, time: () => 0, updated, failed });
+  await recording.follow(new Map([['Bus:Vm', plan('Vm')]]));
   expect(recording.through('Bus:Vm')).toBeNull();
-  await expect(recording.follow(new Map([['Bus:Va', plan('Va')]]), 0)).rejects.toBe(error);
-  const pending = recording.follow(new Map([['Bus:P', plan('P')]]), 0);
+  await expect(recording.follow(new Map([['Bus:Va', plan('Va')]]))).rejects.toBe(error);
+  const pending = recording.follow(new Map([['Bus:P', plan('P')]]));
   recording.close();
   await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
   expect(failed).not.toHaveBeenCalled();
@@ -184,8 +211,8 @@ it('reports a later failure while keeping the batches taken drawable', async () 
   const folder = new MemoryRecordings(), failed = vi.fn(), updated = vi.fn(), error = new Error('Disk full.');
   let fail!: (error: Error) => void;
   const results = resultsOf({ batches: [batch({ Vm: [1, 2] }, [0], 1)], end: new Promise((_, reject) => { fail = reject; }) });
-  const recording = await Recording.open(base(), { results, folder, pendingBytes: 1 << 20, updated, failed });
-  await recording.follow(new Map([['Bus:Vm', plan('Vm')]]), 0);
+  const recording = await Recording.open(base(), { results, folder, pendingBytes: 1 << 20, time: () => 0, updated, failed });
+  await recording.follow(new Map([['Bus:Vm', plan('Vm')]]));
   fail(error);
   await vi.waitFor(() => expect(failed).toHaveBeenCalledExactlyOnceWith(error));
   expect(recording.through('Bus:Vm')).toBe(0);
@@ -197,7 +224,7 @@ it('releases the writer and directory when its source fails to open', async () =
   const folder = new MemoryRecordings(), failure = new Error('Cannot open recording source.');
   vi.spyOn(TileWriter.prototype, 'source').mockRejectedValueOnce(failure);
   const destroy = vi.spyOn(TileWriter.prototype, 'destroy');
-  await expect(Recording.open(base(), { results: resultsOf({}), folder, pendingBytes: 1 << 20, updated: vi.fn(), failed: vi.fn() })).rejects.toBe(failure);
+  await expect(Recording.open(base(), { results: resultsOf({}), folder, pendingBytes: 1 << 20, time: () => 0, updated: vi.fn(), failed: vi.fn() })).rejects.toBe(failure);
   expect(destroy).toHaveBeenCalledOnce();
   expect(folder.directories[0]!.removals).toBe(1);
 });

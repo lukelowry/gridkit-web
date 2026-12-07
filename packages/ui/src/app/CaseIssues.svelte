@@ -25,7 +25,6 @@
 
 <Dialog label="Needs attention" closeLabel="Close case issues" {onclose}>
   <div class="issues">
-    <p>Correct these issues in the source case before simulation.</p>
     <ul>
       {#each elements as element (element.ref?.id ?? 'case')}
         <li><button type="button" onclick={() => onopen(element.ref)} aria-label={`View ${element.label}`}>
@@ -43,7 +42,6 @@
 
 <style>
   .issues { overflow: auto; padding: var(--spacing-lg); font: var(--type-compact); }
-  p { margin: 0 0 var(--spacing-md); }
   ul { padding: 0; margin: 0; list-style: none; }
   li { border-bottom: 1px solid var(--color-divider); }
   li button { display: grid; gap: var(--spacing-xs); width: 100%; padding: var(--spacing-md) var(--spacing-sm); text-align: left; }

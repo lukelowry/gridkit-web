@@ -48,14 +48,14 @@
 
 <canvas bind:this={canvas} aria-label={name + ' preview'}></canvas>
 {#if fault}<span role="status">{fault}</span>{/if}
-<label>SVG paths <textarea aria-label={name + ' SVG paths, one per line'} value={spec.paths.join('\n')}
+<label class="property-row">SVG paths <textarea aria-label={name + ' SVG paths, one per line'} value={spec.paths.join('\n')}
   onchange={({ currentTarget }) => {
     const paths = currentTarget.value.split('\n').map(path => path.trim()).filter(Boolean);
     if (paths.length) onchange('paths', paths); else currentTarget.value = spec.paths.join('\n');
   }}></textarea></label>
-<label>Path index <AppearanceValue label={name + ' path index'} value={spec.index} kind="index" placeholder="0" {onissue}
+<label class="property-row">Path index <AppearanceValue label={name + ' path index'} value={spec.index} kind="index" placeholder="0" {onissue}
   onchange={index => onchange('index', index)} /></label>
-<label>Outline <input aria-label={name + ' outline'} type="checkbox" checked={spec.stroke != null}
+<label class="property-row">Outline <input aria-label={name + ' outline'} type="checkbox" checked={spec.stroke != null}
   onchange={({ currentTarget }) => onchange('stroke', currentTarget.checked ? 1 : null)} /></label>
 {#if spec.stroke != null}
   <LengthInput label={name + ' stroke width'} min={Number.MIN_VALUE} value={spec.stroke} onchange={stroke => onchange('stroke', stroke)} />
@@ -63,6 +63,5 @@
 
 <style>
   canvas { width: 100%; height: 3rem; }
-  label { display: grid; grid-template-columns: 1fr 1.4fr; align-items: center; gap: var(--spacing-sm); margin-block: var(--spacing-xs); }
-  input, textarea { min-width: 0; }
+  .property-row > textarea { width: 100%; min-width: 0; }
 </style>

@@ -86,7 +86,7 @@ export function networkScene(resolved: NetworkPlan, { globe, recorded = [], geog
   for (const mark of resolved.marks) {
     const { table, structure } = mark, path = 'network.marks.' + mark.id;
     const fallback: Record<string, ExprInput> = { elevation: 0, color: resolved.theme.missing ?? '#808080',
-      radius: resolved.theme.vertex?.radius ?? 4, width: 1, visible: false, label: '' };
+      radius: resolved.theme.vertex?.radius ?? 4, width: 1, visible: false, label: null };
     const available = byTable.get(table) ?? empty;
     const options: Record<string, unknown> = {};
     for (const [property, value] of Object.entries(mark.options)) {
@@ -105,7 +105,7 @@ export function networkScene(resolved: NetworkPlan, { globe, recorded = [], geog
       options.visible = (options.visible === undefined ? rows : rows.and(options.visible as ExprInput)).toJSON();
     }
     const palette = record(record(mark.options.color)?.colormap);
-    const categoryLegend = palette?.kind === 'categorical' && options.legend === undefined ? { legend: { title: mark.target.class ?? mark.target.collection } } : {};
+    const categoryLegend = palette?.kind === 'categorical' && options.legend === undefined ? { legend: { title: mark.target.class ?? table } } : {};
     const base: Record<string, unknown> = { name: mark.id, ...categoryLegend, ...options, ...structure, pick: true, select: true };
     const glow = record(base.glow), opacity = record(mark.options.glow)?.opacity;
     if (glow && (opacity === undefined || typeof opacity === 'number') && !mark.mappedGlowOpacity) {

@@ -169,20 +169,16 @@ it('derives only once the run has ended, keeping nothing of a pass that fails, a
   expect((await valuesAt(single.results, [hz], null, 16, signal()))[0]).toBe(60);
 });
 
-it('records a run from its first row to its last: once caught up, it gathers a quarter second a read until the run has ended', async () => {
-  vi.useFakeTimers();
+it('records a run from its first row to its last: once caught up, each read waits for the rows it records next', async () => {
   const live = run([0, 1, 2], (row, column) => row * 10 + Number(column), 2, 'running');
   const read = batches(live.results, following(trace(['0', '1'])), 4096, signal()), applied: ResultBatch[] = [];
   applied.push((await read.next()).value!);
   const next = read.next();
-  await vi.advanceTimersByTimeAsync(249);
-  expect(live.queries).toHaveLength(1);
-  await vi.advanceTimersByTimeAsync(1);
+  await flush();
   expect(live.queries.map(({ from, wait, count }) => [from, wait, count])).toEqual([[0, true, undefined], [2, true, undefined]]);
   live.record(3, 'completed');
   applied.push((await next).value!);
   expect((await read.next()).done).toBe(true);
-  vi.useRealTimers();
   expect(applied.map(({ names, next, through }) => [names, next, through])).toEqual([[['plot'], 2, 1], [['plot'], 3, 2]]);
   const data = drawn('Trace', ['0', '1'], applied);
   try {

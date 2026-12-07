@@ -148,7 +148,7 @@
         {#snippet trigger(popup, expanded)}
           {@const issues = caseSession.stateIssues}
           <button type="button" class="case-button" aria-label={`Case menu, ${workspace.caseName}`} title={[workspace.caseName, ...issues].join('\n')}
-            aria-describedby={`${popup}-issues`} aria-haspopup="menu" aria-expanded={expanded} popovertarget={popup} disabled={busy}>
+            aria-describedby={`${popup}-issues`} aria-haspopup="menu" aria-expanded={expanded} popovertarget={popup}>
             <img src={leaf} alt="" width="20" height="20" />
             {#if issues.length}<span class={['state-warning', { error: !!caseSession.stateError }]}><Icon name="warning" /></span>{/if}
             <span class="case-name">{workspace.caseName}</span><Icon name="chevron" />

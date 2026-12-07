@@ -79,6 +79,14 @@ it('writes a theme\'s settings and styles over another\'s, each its own setting,
   expect(preferences.networkTheme).toBe('Default');
   expect(preferences.value).toMatchObject({ flowSpacing: defaults.flowSpacing, sequentialPalette: 'viridis', pickRadius: 12 });
   expect(preferences.styles).toEqual({});
+  preferences.setTheme('Lightning');
+  preferences.setNetwork({ space: 'plane' });
+  expect(preferences.ownsAppearance).toBe(true);
+  preferences.reset(Object.keys(networkThemes.Lightning.preferences) as PreferenceKey[]);
+  preferences.resetAppearance();
+  expect(preferences.ownsAppearance).toBe(false);
+  expect(preferences.networkTheme).toBe('Default');
+  expect(preferences.network).toBeUndefined();
 });
 
 it('fills a map\'s land and lakes over the ocean at the scale of its coasts, unless the ocean is turned off or no map is drawn', () => {

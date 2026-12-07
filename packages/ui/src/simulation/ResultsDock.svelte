@@ -116,7 +116,7 @@
           <fieldset class="c-options" disabled={previous || !run.quantity}>
             <legend>Display</legend>
             {#each Object.entries(bases) as [value, choice] (value)}
-              {@const unavailable = choice.unavailable(unit)}
+              {@const unavailable = quantity ? choice.unavailable(quantity.output, unit) : ''}
               <label class="c-action" title={unavailable || undefined}>
                 <input type="radio" name={`${contentId}-basis`} {value} checked={run.basis === value} disabled={!!unavailable}
                   onchange={() => run.measure(value as Basis)} />{choice.label}

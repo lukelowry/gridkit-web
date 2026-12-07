@@ -11,7 +11,7 @@
   import Toasts from '../ui/Toasts.svelte';
   import { errorMessage, reload, replaced } from '../ui/errors.js';
   import type { Command } from '../ui/menu.js';
-  import { announce, notify, toasts, watchNotice } from '../ui/toasts.svelte.js';
+  import { announce, clearNotice, notify, toasts, watchNotice } from '../ui/toasts.svelte.js';
   import { Dialogs } from './dialogs.svelte.js';
   import Welcome from './Welcome.svelte';
 
@@ -36,10 +36,11 @@
     return items;
   });
 
-  // Keep the picker and library usable before loading the views that work with a case.
+  // Keep the picker and library usable before loading the views that work with a case. Each try says only why it failed.
   async function open(read: (workspace: Workspace) => Promise<boolean>) {
     if (busy) return false;
     opening = true;
+    clearNotice('open');
     void announce('Opening case…');
     try {
       if (!CaseApp) {
@@ -48,7 +49,7 @@
       }
       return app ? await read(app.workspace) : false;
     } catch (cause) {
-      notify(errorMessage(cause, 'Could not open the case.'));
+      notify(errorMessage(cause, 'Could not open the case.'), { key: 'open' });
       return false;
     } finally { opening = false; }
   }

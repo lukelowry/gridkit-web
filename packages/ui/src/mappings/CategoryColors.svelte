@@ -35,5 +35,5 @@
 <button type="button" disabled={values.length >= 256} onclick={append}>Add category</button>
 <style>
   .category { display: grid; grid-template-columns: 1fr 1fr auto auto; gap: var(--spacing-xs); }
-  input { min-width: 0; width: 100%; }
+  input:not([type="color"]) { min-width: 0; width: 100%; }
 </style>

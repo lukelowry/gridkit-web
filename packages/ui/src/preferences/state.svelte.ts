@@ -144,6 +144,10 @@ export function createPreferences(snapshot?: string, deployment: RendererSetting
     setStyle(mark: string, path: string, node: unknown) { styles = changedStyle(styles, mark, path, node); save(); },
     get network() { return network; },
     setNetwork(next: unknown) { network = record(next); save(); },
+    /** Whether the browser keeps network options or mark styles of its own over the site's. */
+    get ownsAppearance() { return Object.keys(styles).length > 0 || JSON.stringify(network ?? {}) !== '{}'; },
+    /** Drops the browser's own network options and mark styles, leaving the site's. */
+    resetAppearance() { styles = {}; network = undefined; save(); },
     get plot() { return plot; },
     setPlot(next: unknown) { plot = record(next); save(); },
     modelTable,

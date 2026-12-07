@@ -230,7 +230,7 @@ export class Workspace {
     const library = picked(files), items = await library.list('');
     const solvers = files.filter(file => named(file.name)?.kind === 'solver');
     if (solvers.length > 1) {
-      notify('Choose one solver file with the case and state it names.');
+      notify('Choose one solver file.', { key: 'open' });
       return false;
     }
     if (solvers.length === 1) return this.#open(library, () => openSolverFile(solvers[0]!, items), {});
@@ -242,7 +242,7 @@ export class Workspace {
       void announce(states.length === 1 ? 'State opened.' : 'States opened.');
       return true;
     }
-    notify('Open one case at a time: a .case.json file, with its .state.json and .solver.json files if it has them.');
+    notify(cases.length ? 'Choose one case.' : 'Choose a .case.json file.', { key: 'open' });
     return false;
   };
   async #open(library: Library, choose: () => Opening | Promise<Opening>, { signal, progress }: Reading) {
@@ -260,9 +260,10 @@ export class Workspace {
       if (!await this.caseSession.open(file, { states: start && !states.includes(start) ? [...states, start] : states, state: start, study })) return false;
       this.#reset(this.document.size ? 'network' : 'model');
       void announce('Case opened.');
+      void this.focusView();
       return true;
     } catch (cause) {
-      if (!signal?.aborted) notify(errorMessage(cause, 'Could not open the case.'));
+      if (!signal?.aborted) notify(errorMessage(cause, 'Could not open the case.'), { key: 'open' });
       return false;
     } finally { this.#reading = false; }
   }

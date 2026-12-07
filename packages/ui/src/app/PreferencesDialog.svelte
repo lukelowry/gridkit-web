@@ -67,8 +67,10 @@
   const matchingMonitor = $derived(words.length > 0 && words.every(word => 'monitor settings'.includes(word)));
   const found = $derived(shown.reduce((count, category) => count + category.keys.length, 0) + Number(matchingMonitor) + Number(matchingAbout));
   function showPage(page: string) { active = page; query = ''; }
-  async function reset(keys: Parameters<typeof draft.reset>[0], label: string, target: HTMLElement) {
+  let restored = $state(0);
+  async function reset(keys: Parameters<typeof draft.reset>[0], label: string, target: HTMLElement, appearance = false) {
     draft.reset(keys);
+    if (appearance) { draft.resetAppearance(); restored++; }
     for (const key of typeof keys === 'string' ? [keys] : keys) controlRevision[key] = (controlRevision[key] ?? 0) + 1;
     await tick();
     target.focus({ preventScroll: true });
@@ -106,7 +108,7 @@
     </nav>
     {#if showingAbout}
       <!-- svelte-ignore a11y_no_noninteractive_tabindex (This read-only region needs focus for keyboard scrolling.) -->
-      <div class="property-list c-scroll-region" role="region" aria-label="Software specifications" tabindex="0"><AboutPanel {engine} /></div>
+      <div class="property-list c-scroll-region" role="region" aria-label="Versions" tabindex="0"><AboutPanel {engine} /></div>
     {/if}
     <div class="property-list c-scroll-region" hidden={!showingMonitor}>
       <section aria-label="Monitor settings">
@@ -124,12 +126,13 @@
             <section aria-labelledby={`${id}-${category.id}`}>
               <div class="property-heading"><h3 id={`${id}-${category.id}`} tabindex="-1">{category.label}</h3>
                 <button class="reset-section" aria-label={`Reset ${category.label} section`}
-                  disabled={!preferenceKeys.some(key => preferenceFields[key].category === category.id && (draft.modified(key) || invalidFields[key]))}
+                  disabled={!preferenceKeys.some(key => preferenceFields[key].category === category.id && (draft.modified(key) || invalidFields[key]))
+                    && !(category.id === 'network' && (draft.ownsAppearance || Object.entries(invalidFields).some(([key, bad]) => bad && !Object.hasOwn(preferenceFields, key))))}
                   onclick={event => reset(preferenceKeys.filter(key => preferenceFields[key].category === category.id), category.label,
-                    event.currentTarget.parentElement!.querySelector('h3')!)}>Reset section</button>
+                    event.currentTarget.parentElement!.querySelector('h3')!, category.id === 'network')}>Reset section</button>
               </div>
               {#if category.id === 'network' && !words.length}
-                <NetworkAppearance {marks} preferences={draft} onissue={(key, issue) => { invalidFields[key] = !!issue; }} />
+                {#key restored}<NetworkAppearance {marks} preferences={draft} onissue={(key, issue) => { invalidFields[key] = !!issue; }} />{/key}
               {/if}
               {#each category.keys as key, index (key)}
                 {@const preference = preferenceFields[key]}

@@ -9,8 +9,6 @@ import type { Plan } from './results.worker.js';
 export interface PlotFeedOptions extends RecordingOptions {
   /** The submitted duration, which the plot shows until zoomed. */
   timeline: TimeRange;
-  /** The time shown, which a new recording reaches before the plot draws it. */
-  time(): number;
 }
 
 /** What the plot was last asked to show. */
@@ -86,7 +84,7 @@ export class PlotFeed {
     const base = new Patch(plotDataset).axis('Time', 's').replace(plan.table, ids, { series: Float32Array.from(ids, (_, index) => index) });
     const opening = this.#opening = Recording.open(base, this.options);
     void opening.then(async recording => {
-      await recording.follow(new Map([[field, plan]]), this.options.time());
+      await recording.follow(new Map([[field, plan]]));
       if (opening !== this.#opening) return;
       this.#opening = undefined;
       if (recording.through(field) === null) { recording.close(); this.clear(); return; }

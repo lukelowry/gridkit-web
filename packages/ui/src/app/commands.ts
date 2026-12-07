@@ -50,16 +50,20 @@ export function openMenu(workspace: Workspace, ref: ElementRef | null, at: { x: 
   if (groups.some(group => group.length)) workspace.menu = { at, label: entry ? `${entry.class} ${entry.label}` : viewLabels[from], groups };
 }
 
-/** The open case's menu: `opening` another, the case itself, the state its runs start from, and closing it. */
+/**
+ * The open case's menu: `opening` another, the case itself, the state its runs start from, and closing it. While a case is read or
+ * closed it offers none, its trigger still holding focus for what asks.
+ */
 export function caseCommands(workspace: Workspace, opening: readonly Command[]): MenuGroups {
+  const disabled = workspace.busy;
   return [
     opening,
     [
-      { label: 'Case information', icon: 'info', popup: 'dialog', run: () => workspace.open({ kind: 'case' }) },
-      { label: 'Download case', icon: 'download', run: workspace.downloadCase },
-      stateCommands(workspace.caseSession),
+      { label: 'Case information', icon: 'info', popup: 'dialog', disabled, run: () => workspace.open({ kind: 'case' }) },
+      { label: 'Download case', icon: 'download', disabled, run: workspace.downloadCase },
+      { ...stateCommands(workspace.caseSession), disabled },
     ],
-    [{ label: 'Close case', icon: 'close', run: workspace.closeCase }],
+    [{ label: 'Close case', icon: 'close', disabled, run: workspace.closeCase }],
   ];
 }
 
@@ -83,7 +87,7 @@ export function shortcutKey(workspace: Workspace, event: KeyboardEvent) {
   if (workspace.view === 'solver') return;
   if (!workspace.caseSession.opened || !workspace.interactive || event.defaultPrevented || event.isComposing || document.querySelector('[popover="auto"]:popover-open')) return;
   const target = event.target;
-  if (target instanceof Element && target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="dialog"], [role="separator"]')) return;
+  if (target instanceof Element && target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), dialog, [role="dialog"], [role="separator"]')) return;
   if (!(target instanceof Element) || !target.closest('.view-pane:not([hidden])') || event.repeat) return;
   if (matchesShortcut(event, 'cancel')) {
     if (target instanceof HTMLCanvasElement) return;

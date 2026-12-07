@@ -42,9 +42,6 @@ export interface Followed { readonly name: string; readonly plan: Plan; readonly
 /** A nonempty patch of fields `names`, which then hold every row before `next`, through solver time `through`. */
 export interface ResultBatch { readonly bytes: Uint8Array; readonly names: readonly string[]; readonly next: number; readonly through: number }
 
-/** How long a recording caught up with a running run gathers what it records into one batch, in milliseconds. */
-const liveBatchMs = 250;
-
 /**
  * A followed field as the worker writes it: the columns it reads, and its fields of `table` for `count` frames of rows `raw`,
  * `stride` values each, its columns at `index` in each.
@@ -119,16 +116,10 @@ async function rowsOf(reader: DerivedReader, columns: readonly string[], from: n
   return { ...reply, values };
 }
 
-const delay = (ms: number, signal: AbortSignal) => new Promise<void>((resolve, reject) => {
-  const abort = () => { clearTimeout(timer); reject(signal.reason); };
-  const timer = setTimeout(() => { signal.removeEventListener('abort', abort); resolve(); }, ms);
-  signal.addEventListener('abort', abort, { once: true });
-});
-
 /**
  * The rows of every field `followed` as latkit appends them, each field from its own row: one read of the columns of the fields
- * furthest behind, until they reach the next. Once all have caught up, each read holds for more, a quarter second's worth while
- * the run goes on, until it has ended and every row is in.
+ * furthest behind, until they reach the next. Once all have caught up, each read waits for the rows the run records next, until
+ * it has ended and every row is in.
  */
 export async function* batches(reader: DerivedReader, followed: readonly Followed[], maxBytes: number,
   signal: AbortSignal): AsyncGenerator<ResultBatch> {
@@ -137,7 +128,6 @@ export async function* batches(reader: DerivedReader, followed: readonly Followe
     const from = Math.min(...fields.map(field => field.from)), due = fields.filter(field => field.from === from);
     const ahead = Math.min(...fields.map(field => field.from > from ? field.from : Infinity));
     const columns = [...new Set(due.flatMap(field => field.columns))], place = new Map(columns.map((column, index) => [column, index]));
-    const started = performance.now();
     const { rows, state, samples: { times }, values } = await rowsOf(reader, columns, from, ahead - from, maxBytes, signal);
     const count = times.length;
     if (count) {
@@ -151,10 +141,7 @@ export async function* batches(reader: DerivedReader, followed: readonly Followe
       for (const [table, written] of tables) patch.append(table, times, written);
       yield { bytes: patch.toBytes(), names: due.map(field => field.name), next: from + count, through: times[count - 1]! };
     }
-    if (fields.every(field => field.from >= rows)) {
-      if (isTerminal(state)) return;
-      await delay(started + liveBatchMs - performance.now(), signal);
-    }
+    if (fields.every(field => field.from >= rows) && isTerminal(state)) return;
   }
 }
 
