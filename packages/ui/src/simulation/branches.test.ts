@@ -1,15 +1,18 @@
 import { loadTestLatkit } from '../../test/latkit.js';
-import { beforeAll, expect, it, vi } from 'vitest';
-import { Data } from 'latkit';
+import { beforeAll, expect, it } from 'vitest';
+import type { Data } from 'latkit';
 import { CaseDocument, parseCase } from '@gridkit/library';
-import { BranchState, branchStateTable } from './branches.js';
+import { branchStateTable, switching } from './branches.js';
 import { switchable, type SimulationEvent } from '@gridkit/library/gridkit';
 import ieee39 from '../../../../library/IEEE39/IEEE39.case.json';
 import wecc240 from '../../../../library/WECC240/WECC240.case.json';
 
 beforeAll(loadTestLatkit);
 
-for (const input of [ieee39, wecc240]) it(`${input.header.case_name}: switches by snapshot identity, reverses events, and survives result replacement`, () => {
+/** Whether branch `id` is in service at `time`, as a mark reads it held. */
+const inService = (data: Data, id: string, time: number) => data.get(branchStateTable, id, 'inService', { at: time });
+
+for (const input of [ieee39, wecc240]) it(`${input.header.case_name}: switches each branch by snapshot identity at its events' times`, () => {
   const document = new CaseDocument(parseCase(JSON.stringify(input)));
   const rows = document.rows('devices').filter(switchable), [a, b] = rows;
   const branches = new Map(rows.map(row => [String(row.value.id), row.ref.id]));
@@ -22,22 +25,12 @@ for (const input of [ieee39, wecc240]) it(`${input.header.case_name}: switches b
     { type: 'out_of_service', time: 2, device: String(a!.value.id) },
     { type: 'in_service', time: 3, device: String(a!.value.id) },
   ];
-  const data = new Data('simulation').axis('Time', 's'), state = new BranchState(data, branches, events);
-  const value = (id: string) => data.get(branchStateTable, id, 'inService');
-  expect(value(a!.ref.id)).toBe(1); expect(value(b!.ref.id)).toBe(0);
-  // Editing the next study or replacing its branch lookup cannot change the captured run.
+  const data = switching(branches, events, new Set());
+  // Editing the next study or replacing its branch lookup cannot change the run's.
   events[2]!.time = 100; branches.clear();
-  const set = vi.spyOn(data, 'set');
-  state.seek(0.9); expect(set).not.toHaveBeenCalled();
-  state.seek(1); expect(value(a!.ref.id)).toBe(0); expect(set).toHaveBeenCalledTimes(1);
-  state.seek(2.5); expect(set).toHaveBeenCalledTimes(1); // Repeated open and same-time close/open cancel out.
-  state.seek(3); expect(value(a!.ref.id)).toBe(1);
-  state.seek(2); expect(value(a!.ref.id)).toBe(0);
-  state.seek(0); expect(value(a!.ref.id)).toBe(1); expect(value(b!.ref.id)).toBe(0);
-  state.seek(20); expect(value(a!.ref.id)).toBe(1);
-  data.replace('buses', ['sample-bus'], { Vm: [1] }).forget(100);
-  expect(value(b!.ref.id)).toBe(0);
-  expect(rows.slice(2).every(row => value(row.ref.id) === 1)).toBe(true);
+  expect(inService(data, b!.ref.id, 0)).toBe(0);
+  expect([0, 0.9, 1, 1.5, 2, 2.5, 3, 20].map(time => inService(data, a!.ref.id, time))).toEqual([1, 1, 0, 0, 0, 0, 1, 1]);
+  expect(rows.slice(2).every(row => inService(data, row.ref.id, 3) === 1)).toBe(true);
   data.destroy();
 });
 
@@ -45,11 +38,8 @@ it('starts a branch its state takes out of service out of service, and closes it
   const document = new CaseDocument(parseCase(JSON.stringify(ieee39)));
   const rows = document.rows('devices').filter(switchable), [a, b] = rows;
   const branches = new Map(rows.map(row => [String(row.value.id), row.ref.id]));
-  const data = new Data('simulation').axis('Time', 's');
-  const state = new BranchState(data, branches, [{ type: 'in_service', time: 1, device: String(a!.value.id) }], new Set([a!.ref.id]));
-  const value = (id: string) => data.get(branchStateTable, id, 'inService');
-  expect(value(a!.ref.id)).toBe(0); expect(value(b!.ref.id)).toBe(1);
-  state.seek(1); expect(value(a!.ref.id)).toBe(1);
-  state.seek(0); expect(value(a!.ref.id)).toBe(0);
+  const data = switching(branches, [{ type: 'in_service', time: 1, device: String(a!.value.id) }], new Set([a!.ref.id]));
+  expect(inService(data, a!.ref.id, 0)).toBe(0); expect(inService(data, b!.ref.id, 0)).toBe(1);
+  expect(inService(data, a!.ref.id, 1)).toBe(1);
   data.destroy();
 });

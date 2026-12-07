@@ -3,33 +3,33 @@ import type { TimeRange } from '@gridkit/solver';
 
 export const speeds = [0.25, 0.5, 1, 2, 4] as const;
 
-/** The run owns one clock. LatKit drives all attached views in the same frame. */
+/**
+ * The run's one clock, which latkit moves every view attached to in the same frame. Played along a run still recording, it rests
+ * at the end until there is more, and plays on.
+ */
 export class Playhead {
   time = $state(0);
+  /** Whether it plays: at the end of a run still recording, it is waiting to. */
   playing = $state(false);
   #speed = $state(1);
   #native: NativePlayhead | undefined;
-  #off: (() => void) | undefined;
   #views = new Set<View>();
   #span: TimeRange = [0, 0];
-  #live = false;
   #running = true;
-  #hidden = false;
+  #live = false;
   #closed = false;
 
   constructor(private moved: (time: number) => void) {}
 
-  /** Called after the renderer's WASM has loaded. Solver control works before then. */
+  /** Called once latkit has loaded. Solver control works before then. */
   initialize() {
     if (this.#native || this.#closed) return;
-    const clock = this.#native = new NativePlayhead({ at: this.time, span: this.#span });
-    const moved = clock.on('at', time => this.#show(time));
-    // Playback that stops at the end of a run still recording goes on as the run records more.
-    const stopped = clock.on('playing', playing => { if (!playing && !this.#running) this.playing = false; });
-    this.#off = () => { moved(); stopped(); };
+    const clock = this.#native = new NativePlayhead({ at: this.time, span: this.#span, atEnd: this.#running ? 'wait' : 'stop' });
+    clock.on('at', time => this.#show(time));
+    clock.on('playing', playing => { if (!playing && !this.#running) this.playing = false; });
     for (const view of this.#views) view.playhead = clock;
-    if (this.#live) clock.live = true;
-    else if (this.playing) clock.play(this.speed);
+    if (this.#live && this.#running) clock.live = true;
+    else if (this.playing) clock.play(this.#speed);
   }
 
   get views(): ReadonlySet<View> { return this.#views; }
@@ -37,7 +37,7 @@ export class Playhead {
   set speed(value: number) {
     if (!Number.isFinite(value) || value <= 0 || value === this.#speed) return;
     this.#speed = value;
-    if (this.playing && !this.#live) this.#native?.play(value);
+    if (this.playing) this.#native?.play(value);
   }
 
   attach(view: View) {
@@ -57,31 +57,26 @@ export class Playhead {
     }
   }
 
-  visible(visible: boolean, following: boolean) {
-    this.#hidden = !visible;
-    if (!visible) this.pause();
-    else if (following) this.follow();
-  }
-
-  /** Extending a live span lets LatKit interpolate arrivals. At completion show the last committed row. */
-  extent(span: TimeRange, running: boolean, following: boolean) {
+  /** The times recorded, and whether the run records more: playing, it waits at their end for more. */
+  extent(span: TimeRange, running: boolean) {
+    this.#span = span;
     this.#running = running;
     const clock = this.#native;
-    if (this.#span[0] !== span[0] || this.#span[1] !== span[1]) {
-      this.#span = span;
-      if (clock) clock.span = span;
+    if (clock) {
+      clock.span = span;
+      clock.atEnd = running ? 'wait' : 'stop';
+      if (!running && !clock.playing) this.playing = false;
     }
-    if (following) {
-      if (running) {
-        if (!this.#hidden && (!this.#live || !clock)) this.follow();
-      } else {
-        this.pause();
-        this.show(span[1]);
-      }
-    } else if (this.playing && clock && !clock.playing) {
-      if (this.time < span[1]) clock.play(this.speed);
-      else if (!running) this.pause();
-    }
+    if (!this.#live) return;
+    // Followed, a run still recording shows its newest time, which latkit plays along once loaded.
+    if (!running) this.#settle();
+    else if (!clock) this.#show(span[1]);
+  }
+  /** Shows the last time of a run that has ended, and stays followed as its recording catches up. */
+  #settle() {
+    const end = this.#span[1];
+    if (this.#native) this.#native.at = end;
+    this.#show(end);
   }
 
   #show(time: number) {
@@ -95,16 +90,18 @@ export class Playhead {
     if (this.#native) this.#native.at = at;
     this.#show(at);
   }
+  /** Plays along the end of the run as it records, or shows the end of one that has ended. */
   follow() {
-    this.playing = false;
     this.#live = true;
-    if (this.#native) this.#native.live = true;
+    this.playing = false;
+    if (!this.#running) this.#settle();
+    else if (this.#native) this.#native.live = true;
     else this.#show(this.#span[1]);
   }
   play() {
     this.#live = false;
     this.playing = true;
-    this.#native?.play(this.speed);
+    this.#native?.play(this.#speed);
   }
   pause() {
     this.#live = false;
@@ -114,7 +111,6 @@ export class Playhead {
   close() {
     this.#closed = true;
     this.pause();
-    this.#off?.();
     for (const view of this.#views) this.#detach(view);
     this.#views.clear();
     this.#native?.destroy();

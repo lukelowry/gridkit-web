@@ -74,7 +74,7 @@ function domainOf(property: string, field: string, magnitude: boolean): Domain {
 export function reading({ path, control, range }: Pick<MappedProperty, 'path' | 'control' | 'range'>,
   signal: Pick<FieldInfo, 'id' | 'kind' | 'categories'>, magnitude: boolean): unknown {
   const value = '$' + signal.id, measure = outputMeasure(signal.id), known = readings[measure.output];
-  const reads = { field: signal.id, magnitude, domain: domainOf(path, signal.id, magnitude) };
+  const reads = { field: signal.id, magnitude, domain: domainOf(path, signal.id, magnitude), center: null };
   switch (control) {
     case 'label': case 'direct': return value;
     case 'speed': return nodeOf({ kind: 'scale', ...reads, scale: flowSign(measure.output) < 0 ? [range[1], range[0]] : range });

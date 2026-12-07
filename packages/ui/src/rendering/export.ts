@@ -11,7 +11,7 @@ export interface ExportRequest {
   readonly canvas: readonly [width: number, height: number];
   readonly tables?: readonly TableInput[] | undefined;
   readonly at?: number;
-  readonly run?: Pick<RunSession, 'playhead' | 'range' | 'capture'> | undefined;
+  readonly run?: Pick<RunSession, 'playhead' | 'range'> | undefined;
   readonly plot?: { readonly view: View; readonly dock: Dock } | undefined;
 }
 export interface PictureSize { readonly layout: readonly [width: number, height: number]; readonly ratio: number }
@@ -78,30 +78,25 @@ function pictureScene(scene: Scene, text: number): Scene {
 async function pictureViews(request: ExportRequest, drawing: Drawing, frame: ExportFrame | undefined, signal?: AbortSignal) {
   const opening = renderSignal(signal);
   const live = request.view, owned: View[] = [];
-  const original = { scene: live.scene, camera: live.camera, insets: live.insets, orbit: live.orbit, at: live.at, sources: live.sources, playhead: live.playhead };
-  const capture = request.run?.capture();
+  const original = { scene: live.scene, camera: live.camera, insets: live.insets, orbit: live.orbit, at: live.at, playhead: live.playhead };
   const at = frame?.at ?? request.at ?? original.at;
   const layout = composition(request, drawing);
   let borrowed = false;
   const close = () => {
-    try {
-      for (const view of owned) view.destroy();
-      if (borrowed) {
-        if (capture) live.sources = original.sources;
-        live.scene = original.scene; live.camera = original.camera; live.insets = original.insets; live.orbit = original.orbit;
-        if (original.playhead) live.playhead = original.playhead;
-        else live.at = original.at;
-      }
-    } finally { capture?.close(); }
+    for (const view of owned) view.destroy();
+    if (borrowed) {
+      live.scene = original.scene; live.camera = original.camera; live.insets = original.insets; live.orbit = original.orbit;
+      if (original.playhead) live.playhead = original.playhead;
+      else live.at = original.at;
+    }
   };
   try {
-    capture?.seek(at);
     const scene = pictureScene(original.scene, drawing.text), fit = drawing.framing === 'fit' && !!request.tables?.length;
     let main: View;
     if (fit) {
       const camera = original.camera;
       opening.throwIfAborted();
-      main = await View.create(null, scene, { gpu: live.gpu, sources: capture?.sources(live.sources) ?? live.sources,
+      main = await View.create(null, scene, { gpu: live.gpu, sources: live.sources,
         ...'zoom' in camera && { camera: { pitch: camera.pitch, bearing: camera.bearing } }, signal: opening });
       owned.push(main);
       opening.throwIfAborted();
@@ -110,7 +105,6 @@ async function pictureViews(request: ExportRequest, drawing: Drawing, frame: Exp
     } else {
       main = live; borrowed = true;
       if (original.playhead) main.playhead = null;
-      if (capture) main.sources = capture.sources(original.sources);
       main.scene = scene; main.orbit = 0;
     }
     main.at = at;
@@ -126,10 +120,7 @@ async function pictureViews(request: ExportRequest, drawing: Drawing, frame: Exp
       traces.at = main.at; traces.selection = source.selection;
       placed.push({ view: traces, region: layout.plot });
     }
-    return { main, placed, scale: layout.scale, close, seek(time: number) {
-      capture?.seek(time);
-      for (const { view } of placed) view.at = time;
-    } };
+    return { main, placed, scale: layout.scale, close, seek(time: number) { for (const { view } of placed) view.at = time; } };
   } catch (cause) { close(); throw cause; }
 }
 

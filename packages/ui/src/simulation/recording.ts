@@ -1,14 +1,11 @@
-import { Patch, TileWriter, type Fields, type RowIds, type TileStore, type Tiles } from 'latkit';
+import { TileStore, TileWriter, type Patch, type Tiles } from 'latkit';
 import type { RunResults } from './results.js';
 import type { Plan } from './results.worker.js';
-import { bandFields } from './plot.js';
 
 /** The origin's private folder that holds every session's recordings, each session in a folder of its own. */
 const recordings = 'gridkit-recordings';
 /** The Web Lock a page holds while it writes a session's folder. */
 const lock = (session: string) => `gridkit-recordings:${session}`;
-/** No OPFS writable files: permanent, so never retried. */
-const unsupported = () => new Error('This browser cannot keep simulation results on disk.');
 /** What a removed recording's files answer: latkit fetches nothing more of them, and counts no failure. */
 const removed = () => new DOMException('The recording was removed.', 'AbortError');
 
@@ -20,69 +17,40 @@ export interface RecordingDirectory {
 }
 /** A session's recordings, each in a directory of its folder, which goes with the session. */
 export interface RecordingFolder {
-  directory(): RecordingDirectory;
+  directory(): Promise<RecordingDirectory>;
   /** Removes the folder and every recording in it, and lets it go. */
   close(): Promise<void>;
 }
 
-/** Directory `name` of `parent` as a store: each directory in it is made as the first file in it is written. */
-function storeOf(parent: FileSystemDirectoryHandle, name: string, gone: () => boolean): TileStore {
-  const directories = new Map<string, Promise<FileSystemDirectoryHandle>>();
-  const directoryOf = (path: string): Promise<FileSystemDirectoryHandle> => {
-    let kept = directories.get(path);
-    if (!kept) {
-      const cut = path.lastIndexOf('/');
-      const [above, own] = path ? [directoryOf(cut < 0 ? '' : path.slice(0, cut)), path.slice(cut + 1)] : [Promise.resolve(parent), name];
-      directories.set(path, kept = above.then(directory => directory.getDirectoryHandle(own, { create: true })));
-      kept.catch(() => directories.delete(path));
-    }
-    return kept;
-  };
-  const fileOf = async (path: string, create: boolean) => {
-    const cut = path.lastIndexOf('/');
-    return (await directoryOf(cut < 0 ? '' : path.slice(0, cut))).getFileHandle(path.slice(cut + 1), { create });
-  };
-  const guarded = async <T>(task: () => Promise<T>) => {
-    if (gone()) throw removed();
-    try { return await task(); } catch (cause) { throw gone() ? removed() : cause; }
-  };
-  // A writable file replaces the old one only as it closes, so a reader sees the whole of one or the other.
-  const write = (path: string, bytes: Uint8Array) => guarded(async () => {
-    const writable = await (await fileOf(path, true)).createWritable();
-    try { await writable.write(bytes as Uint8Array<ArrayBuffer>); await writable.close(); }
-    catch (cause) { await writable.abort().catch(() => {}); throw cause; }
-  });
-  return { read: path => guarded(async () => (await fileOf(path, false)).getFile()), put: write, publish: write };
-}
-
 /**
  * A new folder for a session's recordings, held under a Web Lock while the page keeps it. Folders no page holds, left by a page
- * that closed without removing its own, go first.
+ * that closed without removing its own, go first. latkit writes each recording's files.
  */
 export async function openRecordingFolder(): Promise<RecordingFolder> {
-  if (typeof FileSystemFileHandle === 'undefined' || !('createWritable' in FileSystemFileHandle.prototype)
-    || !navigator.storage?.getDirectory || !navigator.locks?.request) throw unsupported();
-  const root = await navigator.storage.getDirectory();
-  const parent = await root.getDirectoryHandle(recordings, { create: true });
+  const parent = await (await navigator.storage.getDirectory()).getDirectoryHandle(recordings, { create: true });
   for await (const name of parent.keys()) await navigator.locks.request(lock(name), { ifAvailable: true },
     held => held ? parent.removeEntry(name, { recursive: true }).catch(() => {}) : undefined);
   const session = crypto.randomUUID();
-  let release!: () => void;
-  await new Promise<void>((acquired, reject) => {
-    navigator.locks.request(lock(session), () => new Promise<void>(unlock => {
-      release = unlock;
-      acquired();
-    })).catch(reject);
+  const release = await new Promise<() => void>((held, reject) => {
+    navigator.locks.request(lock(session), () => new Promise<void>(held)).catch(reject);
   });
   let folder: FileSystemDirectoryHandle;
   try { folder = await parent.getDirectoryHandle(session, { create: true }); } catch (cause) { release(); throw cause; }
   let closed = false, made = 0;
   return {
-    directory() {
-      const name = String(made++);
+    async directory() {
+      const name = String(made++), files = await TileStore.opfs(`${recordings}/${session}/${name}`);
       let gone = false;
+      const guarded = async <T>(task: () => Promise<T>) => {
+        if (closed || gone) throw removed();
+        try { return await task(); } catch (cause) { throw closed || gone ? removed() : cause; }
+      };
       return {
-        store: storeOf(folder, name, () => closed || gone),
+        store: {
+          read: path => guarded(() => files.read(path)),
+          put: (path, bytes) => guarded(() => files.put(path, bytes)),
+          publish: (path, bytes) => guarded(() => files.publish(path, bytes)),
+        },
         remove: async () => {
           gone = true;
           await folder.removeEntry(name, { recursive: true }).catch(() => {});
@@ -102,63 +70,76 @@ export interface RecordingOptions {
   readonly results: RunResults;
   /** The session's folder, which holds each recording's files. */
   readonly folder: RecordingFolder;
-  /** The most bytes of frames each recording keeps in memory before they are on disk. */
+  /** The most bytes of frames a recording keeps in memory, whether or not they are on disk. */
   readonly pendingBytes: number;
-  time(): number;
+  /** Called after each batch views can draw. */
   updated(): void;
+  /** Called with a failure after a field has reached the time it was asked to. */
   failed(cause: unknown): void;
 }
-/** One recording of a run: the tiles views draw, written as the run records, until it has ended or is closed. */
-export interface Recording {
-  /** The source after it can draw the requested time (or its last row), or null if the feed ended empty. */
-  readonly ready: Promise<Tiles | null>;
-  readonly through: number | null;
-  close(): void;
-}
 
-/** Streams one recording under the writer's backpressure. Its files live until its owner releases it. */
-export function record(name: string, plan: Plan, ids: RowIds, fields: Fields, { results, folder, pendingBytes, time, updated, failed }: RecordingOptions): Recording {
-  const life = new AbortController();
-  const directory = folder.directory();
-  let writer: TileWriter | undefined;
-  let through: number | null = null;
-  const at = time();
-  let published = false;
-  function close() {
-    if (life.signal.aborted) return;
-    life.abort();
-    writer?.destroy();
-    void directory.remove();
+/**
+ * A recording of a run that views draw as it grows: the rows of its tables, and a field of them for each plan it records. A field
+ * joins with its first batch, read from the run's first row, so one asked for late still covers every time, and a seek changes
+ * every field in the same frame. It never finishes, so a field can join after the run has ended.
+ */
+export class Recording {
+  #life = new AbortController();
+  #appending: Promise<unknown> = Promise.resolve();
+  #through = new Map<string, number>();
+
+  private constructor(readonly source: Tiles, private writer: TileWriter, private directory: RecordingDirectory, private options: RecordingOptions) {}
+
+  /** Opens a recording of `base`'s tables, which holds the axis and their rows, in a new directory of the session's folder. */
+  static async open(base: Patch, options: RecordingOptions): Promise<Recording> {
+    const directory = await options.folder.directory();
+    let writer: TileWriter | undefined;
+    try {
+      writer = await TileWriter.create(base.toBytes(), { store: directory.store, maxPendingBytes: options.pendingBytes });
+      return new Recording(await writer.source(), writer, directory, options);
+    } catch (cause) {
+      writer?.destroy();
+      void directory.remove();
+      throw cause;
+    }
   }
-  async function write(publish: (source: Tiles | null) => void) {
-    const recorded = plan.kind === 'value' ? [plan.field] : bandFields;
-    const base = new Patch(name).axis('Time', 's').replace(plan.table, ids, fields)
-      .append(plan.table, [], Object.fromEntries(recorded.map(field => [field, new Float32Array(0)]))).toBytes();
-    const active = await TileWriter.create(base, {
-      fields: recorded.map(field => [plan.table, field] as const), store: directory.store, maxPendingBytes: pendingBytes,
+
+  /** The last time field `name` holds, or null before its first batch. */
+  through(name: string): number | null { return this.#through.get(name) ?? null; }
+
+  /**
+   * Records `plan` as field `name`, from the run's first row to its last. Resolves once the field holds `at`, or all the run
+   * recorded, with whether it holds anything; rejects if it fails or closes before then.
+   */
+  record(name: string, plan: Plan, at: number): Promise<boolean> {
+    const { signal } = this.#life, { results, updated, failed } = this.options;
+    return new Promise((resolve, reject) => {
+      let reached = false;
+      const reach = () => { if (!reached) { reached = true; resolve(this.#through.has(name)); } };
+      results.follow(plan, signal, async ({ bytes, through }) => {
+        await this.#append(bytes);
+        this.#through.set(name, through);
+        if (through >= at) reach();
+        updated();
+      }).then(reach, cause => {
+        if (!reached) reject(cause);
+        else if (!signal.aborted) failed(cause);
+      });
     });
-    if (life.signal.aborted) { active.destroy(); life.signal.throwIfAborted(); }
-    writer = active;
-    const source = await active.source();
-    life.signal.throwIfAborted();
-    await results.follow(plan, life.signal, async batch => {
-      await active.append(batch.bytes);
-      life.signal.throwIfAborted();
-      through = batch.through;
-      if (!published && through >= at) { published = true; publish(source); }
-      updated();
-    });
-    life.signal.throwIfAborted();
-    await active.finish();
-    if (!published) publish(through === null ? null : source);
   }
-  const ready = new Promise<Tiles | null>((resolve, reject) => {
-    life.signal.addEventListener('abort', () => reject(life.signal.reason), { once: true });
-    void write(resolve).catch(cause => {
-      if (life.signal.aborted) return;
-      if (!published) { reject(cause); close(); }
-      else failed(cause);
-    });
-  });
-  return { ready, get through() { return through; }, close };
+
+  /** The writer takes one batch at a time, in the order they come. */
+  #append(bytes: Uint8Array) {
+    const appended = this.#appending.then(() => this.writer.append(bytes));
+    this.#appending = appended.catch(() => {});
+    return appended;
+  }
+
+  /** Stops recording, and removes its files. */
+  close() {
+    if (this.#life.signal.aborted) return;
+    this.#life.abort();
+    this.writer.destroy();
+    void this.directory.remove();
+  }
 }

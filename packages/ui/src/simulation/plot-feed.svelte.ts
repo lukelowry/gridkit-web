@@ -1,14 +1,16 @@
 import type { TimeRange } from '@gridkit/solver';
-import type { RowIds } from 'latkit';
+import { Patch, type RowIds } from 'latkit';
 import type { Quantity } from './channels.js';
 import { referenced, type Basis } from '../domain/measure.js';
 import { defaultMonitorOptions, plotDataset, type MonitorOptions, type PlotData, type PlotGroup, type PlotViewport } from './plot.js';
-import { record, type Recording, type RecordingOptions } from './recording.js';
+import { Recording, type RecordingOptions } from './recording.js';
 import type { Plan } from './results.worker.js';
 
 export interface PlotFeedOptions extends RecordingOptions {
   /** The submitted duration, which the plot shows until zoomed. */
   timeline: TimeRange;
+  /** The time shown, which a new recording reaches before the plot draws it. */
+  time(): number;
 }
 
 /** What the plot was last asked to show. */
@@ -18,6 +20,11 @@ interface Shown {
   readonly basis: Basis;
   readonly reference: number | null;
 }
+
+/** The field of a plot's recording: its series' traces, or its groups' bands. */
+const field = 'plot';
+/** Closes a recording once it has opened, which a newer one replaced. */
+const close = (recording: Promise<Recording> | undefined) => void recording?.then(opened => opened.close(), () => {});
 
 const same = (a: readonly unknown[] | undefined, b: readonly unknown[] | undefined) =>
   a === b || (!!a && !!b && a.length === b.length && a.every((value, index) => value === b[index]));
@@ -31,14 +38,15 @@ export class PlotFeed {
   plot = $state.raw<PlotData>();
   #shown: Shown | undefined;
   #recording: Recording | undefined;
-  #opening: Recording | undefined;
+  /** The recording of the series last asked for, until it can draw or another is. */
+  #opening: Promise<Recording> | undefined;
   #viewport: PlotViewport | null = null;
   #settings = defaultMonitorOptions;
 
   constructor(private options: PlotFeedOptions) {}
 
   ready = true;
-  get through() { return this.#recording?.through ?? Infinity; }
+  get through() { return this.#recording?.through(field) ?? Infinity; }
 
   /** Where a plot drawn again opens: where gestures last left its camera, else where it was last told to be. */
   get opening(): PlotViewport { return this.#viewport ?? this.plot?.camera ?? this.#camera(); }
@@ -71,23 +79,26 @@ export class PlotFeed {
     if (shown && shown.basis === basis && shown.reference === reference && shown.groups === groups && same(shown.columns, columns)) return;
     this.#shown = { columns, groups, basis, reference };
     this.ready = false;
-    this.#opening?.close();
+    close(this.#opening);
     const [plan, ids]: [Plan, RowIds] = groups
       ? [{ kind: 'band', table: 'Group', groups: groups.map(group => group.columns), basis, reference }, groups.map(group => group.id)]
       : [{ kind: 'value', table: 'Trace', field: 'value', columns, basis, reference }, columns];
-    const recording = this.#opening = record(plotDataset, plan, ids, { series: Float32Array.from(ids, (_, index) => index) }, this.options);
-    void recording.ready.then(source => {
-      if (recording !== this.#opening) return;
+    const base = new Patch(plotDataset).axis('Time', 's').replace(plan.table, ids, { series: Float32Array.from(ids, (_, index) => index) });
+    const opening = this.#opening = Recording.open(base, this.options);
+    void opening.then(async recording => {
+      const holds = await recording.record(field, plan, this.options.time());
+      if (opening !== this.#opening) return;
       this.#opening = undefined;
-      if (!source) { recording.close(); this.clear(); return; }
+      if (!holds) { recording.close(); this.clear(); return; }
       this.#recording?.close();
       this.ready = true;
       this.#recording = recording;
       if (this.#viewport) this.#viewport = { ...this.#viewport, y: this.#settings.valueRange ?? null };
-      this.plot = { source, quantity, basis, reference, camera: this.#viewport ?? this.#camera(), ...groups && { groups } };
+      this.plot = { source: recording.source, quantity, basis, reference, camera: this.#viewport ?? this.#camera(), ...groups && { groups } };
       this.options.updated();
-    }, cause => {
-      if (recording !== this.#opening) return;
+    }).catch((cause: unknown) => {
+      close(opening);
+      if (opening !== this.#opening) return;
       this.#opening = undefined;
       // Asked again, the same choice records anew.
       this.#shown = undefined;
@@ -97,7 +108,7 @@ export class PlotFeed {
   /** Shows nothing, and stops recording what it showed. */
   clear() {
     this.ready = true;
-    this.#opening?.close();
+    close(this.#opening);
     this.#opening = undefined;
     this.#shown = undefined;
     this.plot = undefined;

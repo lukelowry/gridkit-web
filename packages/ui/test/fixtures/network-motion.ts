@@ -7,7 +7,7 @@ import { themeColors } from '../../src/ui/color.js';
 import { networkPlan } from '../../src/mappings/plan.js';
 import { createPreferences } from '../../src/preferences/state.svelte.js';
 import { networkScene } from '../../src/rendering/scene.js';
-import { outputDataset, referenceDataset } from '../../src/simulation/sampled.js';
+import { referenceDataset, runDataset } from '../../src/simulation/sampled.js';
 
 export async function busPositions(canvas: HTMLCanvasElement) {
   await load();
@@ -15,10 +15,9 @@ export async function busPositions(canvas: HTMLCanvasElement) {
   const id = document.rows('buses')[0]!.ref.id;
   const base = new Data('case').replace('Bus', [id], { 'placement.network.x': [0], 'placement.network.y': [0], 'params.kv': [230] });
   const times = [0, 1, 2, 3];
-  const recording = (output: string, values: number[]) => new Data(outputDataset({ table: 'Bus', output })).axis('Time', 's')
-    .replace('Bus', [id]).append('Bus', times, { [output]: Float32Array.from(values) });
-  const sources = [base, recording('frequencyDeviation', [0, 0.01, 0.03, 0.01]), recording('Vm', [1, 1, 1, 1.04]),
-    new Data(referenceDataset).replace('Bus', [id], { 'Vm~from': [1] })];
+  const run = new Data(runDataset).axis('Time', 's').replace('Bus', [id])
+    .append('Bus', times, { frequencyDeviation: Float32Array.of(0, 0.01, 0.03, 0.01), Vm: Float32Array.of(1, 1, 1, 1.04) });
+  const sources = [base, run, new Data(referenceDataset).replace('Bus', [id], { 'Vm~from': [1] })];
   const preferences = createPreferences('{}');
   const mappings = { buses: { elevation: { scale: [0, 1], value: '$sim.frequencyDeviation', domain: [-0.2, 0.2] },
     color: { colormap: 'rdbu', value: '$sim.Vm~change', domain: [-0.1, 0.1] } } };

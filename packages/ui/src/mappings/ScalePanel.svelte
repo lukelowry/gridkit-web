@@ -81,9 +81,11 @@
   const domain = $derived(ranged?.domain ?? 'shown');
   const span = $derived(fixing || Array.isArray(domain) ? 'fixed' : recorded ? domain : 'shown');
   const spans = $derived(recorded ? (['shown', 'all', 'fixed'] as const) : (['shown', 'fixed'] as const));
+  /** A change keeps zero in the middle of bounds that fit it. */
+  const centered = $derived(!ranged?.magnitude && deviates(outputMeasure(encoding.field)));
   function bound(choice: 'shown' | 'all' | 'fixed') {
     issues = { ...issues, bounds: '' }; texts = {};
-    if (choice !== 'fixed') { fixing = false; write({ ...ranged!, domain: choice }); }
+    if (choice !== 'fixed') { fixing = false; write({ ...ranged!, domain: choice, center: ranged!.center ?? (centered ? 0 : null) }); }
     else if (Array.isArray(usual)) write({ ...ranged!, domain: usual });
     else fixing = true;
   }
@@ -160,6 +162,16 @@
     {/each}
     {#if span === 'fixed'}
       {@render ends('bounds', Array.isArray(domain) ? domain : null, unit, pair => ({ ...ranged, domain: pair }))}
+    {:else}
+      <label class="center" title="Bounds reach as far below this value as above it"><span>Center</span>
+        <span class="c-field">
+          <input type="number" step="any" aria-label="Center" value={ranged.center ?? ''} onchange={event => {
+            const center = event.currentTarget.valueAsNumber;
+            write({ ...ranged, center: Number.isFinite(center) ? center : null });
+          }} />
+          {#if unit}<span class="c-field__suffix">{unit}</span>{/if}
+        </span>
+      </label>
     {/if}
   </fieldset>
 {/if}
@@ -206,6 +218,9 @@
 <style>
   .range { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--spacing-xs); padding: var(--spacing-2xs) var(--spacing-sm) var(--spacing-xs); }
   .range input { min-width: 0; }
+  .center { display: flex; align-items: center; gap: var(--spacing-sm); padding: var(--spacing-2xs) var(--spacing-sm) var(--spacing-xs); }
+  .center .c-field { flex: 1; min-width: 0; }
+  .center input { min-width: 0; }
   .categories { display: grid; gap: var(--spacing-xs); padding: var(--spacing-2xs) var(--spacing-sm) var(--spacing-xs); }
   .swatch { flex: none; width: 56px; }
   /* As long as a select's list, scrolled within. */

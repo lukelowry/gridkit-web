@@ -351,6 +351,9 @@ test('a mapping of a recordable output waits for a run and the recording supplie
   await expect(band.getByRole('radio', { name: 'Fixed', exact: true })).toBeChecked();
   await expect(band.getByRole('spinbutton', { name: 'Maximum', exact: true })).toHaveValue('0.2');
   await expect(band.getByText('Hz', { exact: true }).first()).toBeVisible();
+  // Bounds that fit a deviation keep zero in the middle.
+  await band.getByRole('radio', { name: 'Whole run', exact: true }).check();
+  await expect(band.getByRole('spinbutton', { name: 'Center', exact: true })).toHaveValue('0');
   await page.keyboard.press('Escape');
   await expect(page.getByRole('alert')).toHaveCount(0);
 });

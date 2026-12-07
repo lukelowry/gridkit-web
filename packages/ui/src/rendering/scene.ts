@@ -33,16 +33,15 @@ const markOf = (kind: 'vertices' | 'edges', table: string, options: Record<strin
 const breakerPath = 'M-.8-.8H.8V.8H-.8Z';
 
 /**
- * A size a mapping scales across pixels, fitted as the network's own are (`fittedSizes`): those pixels where the drawing's branches
- * are as long as its fit draws them, shrinking as the view zooms out to the fit's least, and growing as it zooms in to the scale's
- * largest. Any other size stays as it is.
+ * A size a mapping scales across pixels, fitted as the network's own are (`fittedSizes`): each row draws its own pixels where the
+ * drawing's branches are as long as its fit draws them and closer, and shrinks as the view zooms out, to the share of them the
+ * network's own sizes keep. Any other size stays as it is.
  */
 function fitted(size: unknown, mapping: unknown, fit: Size | undefined): unknown {
-  const scale = record(mapping)?.scale, own = record(fit);
-  if (!Array.isArray(scale) || scale.length !== 2 || !scale.every(Number.isFinite)
-    || typeof own?.units !== 'number' || typeof own.atMost !== 'number' || own.atMost <= 0) return size;
-  const [low, high] = scale as [number, number];
-  return { units: { mul: [size, own.units / own.atMost] }, atLeast: Math.min(Number(own.atLeast ?? 0), low, high), atMost: Math.max(low, high) };
+  const own = record(fit);
+  if (!Array.isArray(record(mapping)?.scale) || typeof own?.units !== 'number' || typeof own.atMost !== 'number' || own.atMost <= 0) return size;
+  const most = own.atMost, share = (pixels: number) => ({ mul: [size, pixels / most] });
+  return { units: share(own.units), atLeast: share(Number(own.atLeast ?? 0)), atMost: size };
 }
 
 interface SceneOptions {
@@ -116,7 +115,7 @@ export function networkScene(resolved: NetworkPlan, { globe, recorded = [], geog
     // While results play, a branch out of service keeps its mark, so its hover and selection stay: in the color chosen, else muted,
     // with neither comets nor glow, and its breakers drawn open where it leaves each end. In service it keeps no color of its own, so
     // it blends its ends' colors as it does without results.
-    const open = simulation && table === 'Branch' && mark.kind === 'edges' ? field('inService').from([branchStateDataset, branchStateTable]).gt(0).not() : null;
+    const open = simulation && table === 'Branch' && mark.kind === 'edges' ? field('inService').from([branchStateDataset, branchStateTable]).step().gt(0).not() : null;
     if (open) {
       const glow = record(base.glow), breaker = (at: number) => ({ marker: { symbol: { paths: [breakerPath], stroke: 1.5 } }, at, color: outOfService, visible: open.toJSON() });
       Object.assign(base, { color: when(open).then(outOfService).otherwise((base.color ?? null) as ExprInput),

@@ -84,8 +84,6 @@
   $effect(() => { if (scrubber) scrubber.value = String(time); });
 </script>
 
-<!-- A hidden tab stops playing back; a run still recording is followed again once the tab shows. -->
-<svelte:document onvisibilitychange={() => run.playhead.visible(!document.hidden, run.following)} />
 <section class={['results-dock', side]} aria-label="Simulation">
   <div class="results-toolbar">
     <div class="results-measure">

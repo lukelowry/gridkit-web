@@ -10,13 +10,13 @@ import { defaultBand, deviates, measureOf, referenceField, type Measure } from '
 export interface SampledField extends ElementTarget { readonly field: string }
 /**
  * What the network records of every row of a case table: an output, which each of its measures but a rate reads, or its rate
- * (`p1~rate`), a recording of its own.
+ * (`p1~rate`), a field of its own.
  */
 export interface RecordedOutput { readonly table: string; readonly output: string }
 /** What the network records for `measure`: its output, or its rate. */
 export const recordedOf = ({ output, basis }: Measure) => basis === 'rate' ? `${output}~rate` : output;
-/** The dataset that records `output` of `table`'s rows, by time. */
-export const outputDataset = ({ table, output }: RecordedOutput) => `simulation:${table}:${output}`;
+/** The run's recording the network draws: every case table's rows it reads, and each output it records of them as a field. */
+export const runDataset = 'simulation';
 /** The dataset that holds each recorded output's value at the reference, beside it by name (`Vm~from`), on its table's rows. */
 export const referenceDataset = 'simulation:reference';
 /** The sampled field `id` names, without its `sim.`, or `null` for any other field. */
@@ -119,7 +119,7 @@ export function wantedOutputs(fields: readonly SampledField[]): WantedOutput[] {
  */
 export function sampledExpression(name: string, table: string): Expr {
   const measure = measureOf(name), { output, basis } = measure, recorded = recordedOf(measure);
-  const value = field(recorded).from([outputDataset({ table, output: recorded }), table]);
+  const value = field(recorded).from([runDataset, table]);
   if (basis === 'value' || basis === 'rate') return value;
   const from = field(referenceField(output)).from([referenceDataset, table]), change = value.sub(from);
   return basis === 'change' ? change : change.mul(100).div(from.abs());

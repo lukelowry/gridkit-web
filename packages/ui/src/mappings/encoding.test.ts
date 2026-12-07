@@ -14,6 +14,9 @@ describe('encodings preserve latkit values', () => {
       ['color', 'color', { colormap: { kind: 'diverging' }, value: '$sim.Vm~change', domain: [-0.1, 0.1] }],
       // How far a change goes either way.
       ['color', 'color', { colormap: { kind: 'sequential' }, value: { abs: ['$sim.Vm~change'] }, domain: [0, 0.1] }],
+      // A change whose bounds fit the values, with zero in the middle.
+      ['color', 'color', { colormap: { kind: 'diverging' }, value: '$sim.Vm~change', domain: 'all', center: 0 }],
+      ['color', 'color', { colormap: 'rdbu', value: '$sim.Vm~change', center: 0 }],
       ['color', 'color', '#123456'],
       ['radius', 'number', { scale: [3, 12], value: '$params.kv' }],
       // How far a deviation goes either way.
@@ -22,6 +25,7 @@ describe('encodings preserve latkit values', () => {
       // Comets either way along a stroke, or back along it.
       ['flow', 'speed', { scale: [60, -60], value: '$sim.p1', domain: [-2, 2] }],
       ['flow', 'speed', { scale: [-60, 60], value: '$sim.p1', domain: 'all' }],
+      ['flow', 'speed', { scale: [-60, 60], value: '$sim.p1', center: 0 }],
       ['radius', 'number', 7],
       ['label.text', 'label', '$number'],
       ['label', 'label', null],
@@ -40,6 +44,8 @@ describe('encodings preserve latkit values', () => {
       [{ scale: [3, 12], value: '$params.kv', clamp: false }, 'number'],
       [{ text: '$name', font: 'Custom Font' }, 'label'],
       [{ colormap: 'rdbu', value: { abs: { sub: ['$sim.Vm', 1] } } }, 'color'],
+      [{ colormap: 'rdbu', value: '$sim.Vm~change', center: 0, exponent: 0.5 }, 'color'],
+      [{ scale: [1, 6], value: '$sim.Vm', center: '1' }, 'number'],
       [{ fallback: ['$params.kv', 0] }, 'number'],
       ['$params.kv', 'color'],
       ['#123456', 'number'],
@@ -52,20 +58,20 @@ describe('encodings preserve latkit values', () => {
   });
   it('spans the values shown where latkit is given no domain', () => {
     expect(encodingOf({ scale: [3, 12], value: '$params.kv' }, 'number'))
-      .toEqual({ kind: 'scale', field: 'params.kv', magnitude: false, scale: [3, 12], domain: 'shown' });
+      .toEqual({ kind: 'scale', field: 'params.kv', magnitude: false, scale: [3, 12], domain: 'shown', center: null });
     expect(encodingOf({ colormap: 'viridis', value: { abs: ['$sim.Vm~change'] } }, 'color'))
-      .toEqual({ kind: 'colormap', field: 'sim.Vm~change', magnitude: true, colormap: 'viridis', domain: 'shown' });
-    expect(nodeOf({ kind: 'colormap', field: 'params.kv', magnitude: false, colormap: 'viridis', domain: 'shown' }))
+      .toEqual({ kind: 'colormap', field: 'sim.Vm~change', magnitude: true, colormap: 'viridis', domain: 'shown', center: null });
+    expect(nodeOf({ kind: 'colormap', field: 'params.kv', magnitude: false, colormap: 'viridis', domain: 'shown', center: null }))
       .toEqual({ colormap: 'viridis', value: '$params.kv' });
   });
   it('rejects reversed domains', () => {
-    const scale = { kind: 'scale' as const, field: 'params.kv', magnitude: false, scale: [3, 12] as [number, number] };
+    const scale = { kind: 'scale' as const, field: 'params.kv', magnitude: false, scale: [3, 12] as [number, number], center: null };
     expect(() => nodeOf({ ...scale, domain: [765, 69] })).toThrow('maximum');
   });
   it('rejects negative dimensions without restricting signed elevation or reversed output ranges', () => {
     expect(() => nodeOf({ kind: 'fixed', value: -5 }, 'nonnegative')).toThrow('at least 0');
     expect(nodeOf({ kind: 'fixed', value: -5 })).toBe(-5);
-    const scale = { kind: 'scale' as const, field: 'params.kv', magnitude: false, scale: [12, 3] as [number, number], domain: 'shown' as const };
+    const scale = { kind: 'scale' as const, field: 'params.kv', magnitude: false, scale: [12, 3] as [number, number], domain: 'shown' as const, center: null };
     expect(nodeOf(scale, 'nonnegative')).toMatchObject({ scale: [12, 3] });
     expect(() => nodeOf({ ...scale, scale: [12, -1] }, 'nonnegative')).toThrow('at least 0');
   });

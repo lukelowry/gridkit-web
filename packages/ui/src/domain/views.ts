@@ -66,9 +66,9 @@ export function recognize(value: unknown) {
   const input = localField(node?.value), magnitude = input === null ? magnitudeField(node?.value) : null;
   const read = input ?? magnitude;
   if (read !== null) {
-    const reads = { field: read, domain: node!.domain, magnitude: magnitude !== null };
-    if (node!.scale && only('scale', 'value', 'domain')) return { kind: 'scale' as const, ...reads, range: node!.scale };
-    if (node!.colormap && only('colormap', 'value', 'domain')) return { kind: 'colormap' as const, ...reads, colormap: node!.colormap };
+    const reads = { field: read, domain: node!.domain, center: node!.center, magnitude: magnitude !== null };
+    if (node!.scale && only('scale', 'value', 'domain', 'center')) return { kind: 'scale' as const, ...reads, range: node!.scale };
+    if (node!.colormap && only('colormap', 'value', 'domain', 'center')) return { kind: 'colormap' as const, ...reads, colormap: node!.colormap };
   }
   if (node?.units !== undefined && only('units', 'atLeast', 'atMost')) return { kind: 'units' as const, value: node.units, atLeast: node.atLeast, atMost: node.atMost };
   if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'string') return { kind: 'constant' as const, value };

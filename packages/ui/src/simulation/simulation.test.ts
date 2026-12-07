@@ -1,8 +1,8 @@
 import { testModels } from '../../../library/test/models.js';
 import { MemoryRecordings } from '../../test/recordings.js';
 import { loadTestLatkit } from '../../test/latkit.js';
-import { afterEach, beforeAll, expect, it, vi } from 'vitest';
-import { Data, load, Snapshot, type Source } from 'latkit';
+import { afterEach, beforeAll, beforeEach, expect, it, vi, type MockInstance } from 'vitest';
+import { load, type Data, type Source } from 'latkit';
 import ieee39 from '../../../../library/IEEE39/IEEE39.case.json';
 import wecc240 from '../../../../library/WECC240/WECC240.case.json';
 import { CaseDocument, parseCase } from '@gridkit/library';
@@ -17,8 +17,8 @@ import { picked } from '@gridkit/library/file';
 import * as gridkit from '@gridkit/library/gridkit';
 import { defaultMonitorOptions, plotDataset } from './plot.js';
 import { defaultResultPolicy } from './result-policy.js';
-import { openRecordingFolder, record } from './recording.js';
-import { outputDataset, referenceDataset } from './sampled.js';
+import { openRecordingFolder, Recording } from './recording.js';
+import { referenceDataset, runDataset } from './sampled.js';
 import { RunSession } from './run.svelte.js';
 
 const workers: { reader?: ResultReader } = {};
@@ -29,7 +29,7 @@ vi.mock('latkit', async importOriginal => {
 let memory = new MemoryRecordings();
 vi.mock('./recording.js', async importOriginal => {
   const actual = await importOriginal<typeof import('./recording.js')>();
-  return { ...actual, record: vi.fn(actual.record), openRecordingFolder: vi.fn(async () => memory) };
+  return { ...actual, openRecordingFolder: vi.fn(async () => memory) };
 });
 // Exercise the real facade and host together, including transferable detachment.
 class WorkerStub {
@@ -50,14 +50,17 @@ class WorkerStub {
 }
 
 beforeAll(loadTestLatkit);
+/** Each field a run's recordings take, by name: the network's `Bus:Vm`, or the plot's. */
+let fields: MockInstance<Recording['record']>;
+beforeEach(() => { fields = vi.spyOn(Recording.prototype, 'record'); });
+const recordings = (name: string) => fields.mock.calls.filter(([field]) => field === name).length;
 let cleanup: (() => Promise<void>) | undefined;
 afterEach(async () => {
   await cleanup?.(); cleanup = undefined; vi.restoreAllMocks(); vi.unstubAllGlobals();
-  vi.mocked(record).mockClear(); memory = new MemoryRecordings();
+  memory = new MemoryRecordings();
 });
 const carried = { basis: 'value', band: null, speed: 1 } as const;
 const referenceOf = (run: { sources: readonly Source[] }) => run.sources.find(source => source.name === referenceDataset) as Data;
-/** The series colors of the plot recorded last. */
 
 it('reports compilation failures before starting the solver or renderer', async () => {
   vi.spyOn(gridkit, 'compile').mockImplementationOnce(() => { throw new Error('Case cannot be compiled'); });
@@ -208,7 +211,7 @@ async function setup(fixture: unknown, events: SimulationEvent[] = []) {
   cleanup = async () => { simulation.close(); };
   await vi.waitFor(() => expect(simulation.run!.plot).toBeDefined());
   // The network records nothing until its scene says what it reads, once the views draw the run, as the network view does.
-  expect(vi.mocked(record).mock.calls.some(([name]) => name === outputDataset({ table: 'Bus', output: 'Vm' }))).toBe(false);
+  expect(recordings('Bus:Vm')).toBe(0);
   simulation.run!.sample([{ collection: 'buses', field: 'Vm~change' }]);
   simulation.run!.draw(true, true);
   return {
@@ -268,7 +271,7 @@ it('keeps the displayed run until the replacement plot and network can both draw
   await vi.waitFor(() => expect(simulation.shown).toBe(next));
   expect(next.range).toEqual([0, 0]);
   expect(next.outputs).toEqual([{ table: 'Bus', output: 'Vm' }]);
-  expect(next.sources.some(source => source.name === referenceDataset)).toBe(false);
+  expect(referenceOf(next).describe().tables).toEqual([]);
   expect(rows.mock.calls.slice(firstRead).some(([query]) => query.count === 1)).toBe(false);
   expect(next.plot).toBeDefined();
 });
@@ -349,7 +352,8 @@ for (const fixture of [ieee39, wecc240]) {
     const run = simulation.run!;
     await vi.waitFor(() => expect(run.outputs).toEqual([{ table: 'Bus', output: 'Vm' }]));
     advance(100, 2); advance(200, 3, 1, 'completed');
-    const recorded = await vi.waitFor(async () => (await memory.named(outputDataset({ table: 'Bus', output: 'Vm' }))).archived());
+    await vi.waitFor(() => expect(run.range[1]).toBe(3));
+    const recorded = await (await memory.named(runDataset)).data();
     expect(run.playhead.time).toBe(3);
     await new Promise(resolve => setTimeout(resolve, 60));
     const asked = rowsCalls();
@@ -370,7 +374,6 @@ for (const fixture of [ieee39, wecc240]) {
   it(`${fixture.header.case_name}: measures the network from any recorded time by reading one row, recording nothing again`, async () => {
     const { simulation, advance, rows } = await setup(fixture);
     const run = simulation.run!, id = simulationRow(run), from = referenceField('Vm');
-    const recordings = () => vi.mocked(record).mock.calls.filter(([name]) => name === outputDataset({ table: 'Bus', output: 'Vm' })).length;
     // Without a reference, deviations are measured from the first row.
     await vi.waitFor(() => expect(referenceOf(run).get('Bus', id, from)).toBe(1));
     advance(100, 2, 3);
@@ -379,14 +382,14 @@ for (const fixture of [ieee39, wecc240]) {
     // A style edit publishes a fresh plan with the same sampled fields.
     run.sample([{ collection: 'buses', field: 'Vm~change' }]);
     expect(run.outputs).toBe(installed);
-    expect(recordings()).toBe(1);
+    expect(recordings('Bus:Vm')).toBe(1);
     run.measure('change', 2);
     await vi.waitFor(() => expect(referenceOf(run).get('Bus', id, from)).toBe(3));
     expect(run.outputs).toBe(installed);
     expect(rows.mock.calls.map(([query]) => query)).toContainEqual(expect.objectContaining({ at: 2, count: 1 }));
     run.measure('change', null);
     await vi.waitFor(() => expect(referenceOf(run).get('Bus', id, from)).toBe(1));
-    expect(recordings()).toBe(1);
+    expect(recordings('Bus:Vm')).toBe(1);
   });
 
   it(`${fixture.header.case_name}: preserves manual framing, leaves the values to latkit's fit, and records each measure anew`, async () => {
@@ -434,14 +437,18 @@ for (const fixture of [ieee39, wecc240]) {
     run.select(angle.key);
     expect(run.basis).toBe('change');
     await vi.waitFor(() => expect(run.plot).toMatchObject({ quantity: angle, basis: 'change' }));
-    // What the network's scene reads installs each output it names, once it records it and has its reference; every measure of it
-    // reads that, and an output no longer read goes, its reference with it.
-    const voltages = await memory.named(outputDataset({ table: 'Bus', output: 'Vm' }));
+    // What the network's scene reads installs each output it names, once its field of the run's one recording reaches the time
+    // shown and its reference is read; every measure of it reads that. An output no longer read keeps recording, so read again it
+    // draws at once; its reference goes.
+    const network = await memory.named(runDataset), sources = run.sources;
     run.sample([{ collection: 'buses', field: 'Va~change' }]);
     await vi.waitFor(() => expect(run.outputs).toEqual([{ table: 'Bus', output: 'Va' }]));
     expect(referenceOf(run).describe().tables[0]!.fields.map(field => field.name)).toEqual([referenceField('Va')]);
-    expect(run.sources.map(source => source.name)).toEqual([outputDataset({ table: 'Bus', output: 'Va' }), referenceDataset, 'switching']);
-    expect(voltages.removals).toBe(1);
+    expect(run.sources.map(source => source.name)).toEqual([runDataset, referenceDataset, 'switching']);
+    expect(run.sources).toEqual(sources);
+    run.sample([{ collection: 'buses', field: 'Vm' }]);
+    await vi.waitFor(() => expect(run.outputs).toEqual([{ table: 'Bus', output: 'Vm' }]));
+    expect([recordings('Bus:Vm'), recordings('Bus:Va'), network.removals]).toEqual([1, 1, 0]);
     // Nothing is kept of a measure no longer shown: shown again, it records anew.
     const changes = run.plot!.source;
     run.measure('value', null);
@@ -457,15 +464,14 @@ for (const fixture of [ieee39, wecc240]) {
 it('keeps the raw plot recording and camera when only the reference moves', async () => {
   const { simulation } = await setup(ieee39);
   const run = simulation.run!, plot = run.plot!;
-  const recordings = () => vi.mocked(record).mock.calls.filter(([name]) => name === plotDataset).length;
-  const before = recordings();
+  const before = recordings('plot');
   run.measure('value', 1);
   expect(run.reference).toBe(1);
-  expect(recordings()).toBe(before);
+  expect(recordings('plot')).toBe(before);
   expect(run.plot?.source).toBe(plot.source);
   expect(run.plot?.camera).toBe(plot.camera);
   run.measure('change', 1);
-  expect(recordings()).toBe(before + 1);
+  await vi.waitFor(() => expect(recordings('plot')).toBe(before + 1));
 });
 
 it('records a run in an environment without a GPU', async () => {
@@ -532,29 +538,18 @@ it('keeps solver progress, terminal status and its results when the renderer can
   } finally { run.close(); }
 });
 
-it('draws the recordings as written, freezes the reference and seeks an export-specific branch state while a live run continues', async () => {
+it('switches a branch at its event time, for whatever time each view shows, while a live run continues', async () => {
   const branch = new CaseDocument(parseCase(JSON.stringify(ieee39)), testModels).rows('devices').find(switchable)!;
   const { simulation, advance } = await setup(ieee39, [{ type: 'out_of_service', time: 0.75, device: String(branch.value.id) }]);
-  const run = simulation.run!, bus = simulationRow(run), from = referenceField('Vm');
+  const run = simulation.run!;
   const id = run.document.rows('devices').find(row => row.value.id === branch.value.id && switchable(row))!.ref.id;
-  await vi.waitFor(() => expect(referenceOf(run).get('Bus', bus, from)).toBe(1));
+  await vi.waitFor(() => expect(run.sources.some(source => source.name === 'switching')).toBe(true));
+  const switching = run.sources.find(source => source.name === 'switching') as Data;
+  const inService = (at: number) => switching.get('BranchState', id, 'inService', { at });
   run.seek(0.25);
-  const capture = run.capture();
-  try {
-    const [recording, frozen, switching] = capture.sources(run.sources);
-    expect(recording).toBe(run.sources[0]);
-    expect(frozen).toBeInstanceOf(Snapshot);
-    expect(switching).toBeInstanceOf(Data);
-    expect(switching).not.toBe(run.sources[2]);
-    capture.seek(1);
-    expect((switching as Data).get('BranchState', id, 'inService')).toBe(0);
-    expect((run.sources[2] as Data).get('BranchState', id, 'inService')).toBe(1);
-    advance(100, 2, 3);
-    run.measure('change', 2);
-    await vi.waitFor(() => expect(referenceOf(run).get('Bus', bus, from)).toBe(3));
-    expect((frozen as Snapshot).get('Bus', bus, from)).toBe(1);
-    expect(run.playhead.time).toBe(.25);
-  } finally { capture.close(); }
+  advance(100, 2, 3);
+  expect([0.25, 0.75, 2].map(inService)).toEqual([1, 0, 0]);
+  expect(run.playhead.time).toBe(.25);
 });
 
 it('shares a grouped overview and applies native follow only on a camera change', async () => {
@@ -578,7 +573,7 @@ it('shares a grouped overview and applies native follow only on a camera change'
 it('records the series shown anew when asked for again after their recording failed', async () => {
   const { simulation } = await setup(ieee39), run = simulation.run!;
   await vi.waitFor(() => expect(run.outputs).toEqual([{ table: 'Bus', output: 'Vm' }]));
-  vi.mocked(record).mockImplementationOnce(() => ({ ready: Promise.reject(new Error('Disk full.')), through: null, close() {} }));
+  fields.mockRejectedValueOnce(new Error('Disk full.'));
   run.measure('change');
   await vi.waitFor(() => expect(run.error).toBe('Disk full.'));
   expect(run.plot!.basis).toBe('value');
@@ -592,8 +587,9 @@ it('plots every series of a large quantity and keeps network playback independen
   const { simulation } = await setup(value), run = simulation.run!;
   const first = run.quantity!.channels[0]!;
   expect(run.plot!.quantity.channels).toHaveLength(513);
-  expect([...vi.mocked(record).mock.calls.filter(([name]) => name === plotDataset).at(-1)![3].series as Float32Array])
-    .toEqual(Array.from({ length: 513 }, (_, index) => index));
+  const base = await (await memory.named(plotDataset)).base();
+  try { expect([...base.query({ of: 'Trace', select: { series: '$series' } }).fields.series as Float64Array]).toEqual(Array.from({ length: 513 }, (_, index) => index)); }
+  finally { base.destroy(); }
   await vi.waitFor(() => expect(referenceOf(run).get('Bus', first.element.id, referenceField('Vm'))).toBe(1));
   run.seek(0.5);
   expect(run.playhead.time).toBe(0.5);
@@ -611,11 +607,12 @@ it('records the same bus frequency for the network and traces and reads it at th
   advance(50, at, 1 + 2 * Math.PI * 0.02, 'completed');
   await vi.waitFor(() => expect(run.values?.at).toBe(at));
   expect(run.values!.value(first.element.id, run.values!.outputs.indexOf(frequency.output))).toBeCloseTo(expected, 10);
-  const network = await vi.waitFor(async () => (await memory.named(outputDataset({ table: 'Bus', output: frequency.output }))).archived());
-  const plot = await vi.waitFor(async () => {
+  await vi.waitFor(() => {
+    expect(run.outputs).toEqual([{ table: 'Bus', output: frequency.output }]);
     expect(run.plot!.quantity.output).toBe(frequency.output);
-    return (await memory.named(plotDataset)).archived();
+    expect(run.range[1]).toBe(at);
   });
+  const network = await (await memory.named(runDataset)).data(), plot = await (await memory.named(plotDataset)).data();
   try {
     expect(network.get('Bus', first.element.id, frequency.output, { at })).toBeCloseTo(expected, 4);
     expect(plot.get('Trace', first.column, 'value', { at })).toBeCloseTo(expected, 4);

@@ -8,11 +8,9 @@ import { Data } from 'latkit';
 import fixture from '../../../../library/IEEE39/IEEE39.case.json';
 import { CaseDocument, parseCase } from '@gridkit/library';
 import { affine, fieldOf, referenceField } from '../domain/measure.js';
-import { changed, outputDataset, referenceDataset, sampledExpression, sampledName, simulationFields, networkOption } from './sampled.js';
+import { changed, referenceDataset, runDataset, sampledExpression, sampledName, simulationFields, networkOption } from './sampled.js';
 
 beforeAll(loadTestLatkit);
-
-const voltages = outputDataset({ table: 'Bus', output: 'Vm' });
 
 it('offers every output a run can record before any run, and a safe fallback without results', () => {
   const document = new CaseDocument(parseCase(JSON.stringify(fixture)), testModels), fields = simulationFields(document);
@@ -72,13 +70,13 @@ it('names a sampled field by its own name, and reads a deviation from the refere
   const change = JSON.stringify(networkOption('$sim.Vm~change', new Set(['Vm']), 'Bus', 0));
   expect(change).toContain(`"${referenceField('Vm')}"`);
   expect(change).toContain(JSON.stringify([referenceDataset, 'Bus']));
-  expect(change).toContain(JSON.stringify([voltages, 'Bus']));
+  expect(change).toContain(JSON.stringify([runDataset, 'Bus']));
   expect(change).not.toContain('"Vm~change"');
   expect(JSON.stringify(networkOption({ field: 'sim.Vm~change', step: true }, new Set(['Vm']), 'Bus', 0))).toContain('step');
 });
 
 it('reads every measure of an output as the plot reads it, from its recording and its value at the reference', () => {
-  const data = new Data(voltages).axis('Time', 's'), ids = ['a', 'b', 'c'], references = [1, 2, 0], values = [1.5, 1.25, 0.5];
+  const data = new Data(runDataset).axis('Time', 's'), ids = ['a', 'b', 'c'], references = [1, 2, 0], values = [1.5, 1.25, 0.5];
   try {
     data.replace('Bus', ids, {});
     data.append('Bus', [0, 1], { Vm: Float32Array.of(...references, ...values) }, { ids });
@@ -86,18 +84,18 @@ it('reads every measure of an output as the plot reads it, from its recording an
     for (const basis of ['value', 'change', 'percent'] as const) {
       // A view joins the reference's rows to the recording's; a query reads one dataset, so it holds both here.
       const read = data.query({ of: 'Bus', at: 1, select: { v: JSON.parse(JSON.stringify(sampledExpression(fieldOf({ output: 'Vm', basis }), 'Bus'))
-        .replaceAll(JSON.stringify(referenceDataset), JSON.stringify(voltages))) } });
+        .replaceAll(JSON.stringify(referenceDataset), JSON.stringify(runDataset))) } });
       // The plot's affine, where a zero reference has no percent.
       expect([...read.fields.v as Float64Array]).toEqual(values.map((value, i) => { const { offset, scale } = affine(basis, references[i]!); return (value - offset) * scale; }));
     }
   } finally { data.destroy(); }
 });
 
-it('reads a rate from a recording of its own, and treats it and an output that rests at zero as a deviation', () => {
+it('reads a rate from a field of its own, and treats it and an output that rests at zero as a deviation', () => {
   const rate = JSON.stringify(networkOption('$sim.p2~rate', new Set(['p2~rate']), 'Branch', 0));
-  expect(rate).toContain(JSON.stringify([outputDataset({ table: 'Branch', output: 'p2~rate' }), 'Branch']));
+  expect(rate).toContain(JSON.stringify({ field: 'p2~rate', from: [runDataset, 'Branch'] }));
   expect(rate).not.toContain(referenceDataset);
-  // Its output's recording is not its own.
+  // Its output's field is not its own.
   expect(networkOption('$sim.p2~rate', new Set(['p2']), 'Branch', 0)).toBe(0);
   const options = { color: { colormap: 'rdbu', value: '$sim.dissipatingEnergy' }, width: { scale: [1, 6], value: { abs: ['$sim.p2~rate'] }, domain: [0, 4] } };
   const lit = JSON.stringify(changed(options, new Set(['dissipatingEnergy', 'p2~rate']), 'Branch', 0.1));
@@ -141,12 +139,12 @@ it('maps compound marker and label leaves while preserving literal match keys an
   const cold = networkOption(style, new Set(), target, 0, 'markers');
   expect(cold).toEqual([{ ...style[0], size: { units: 0 } }]);
   const hot = networkOption(style, new Set(['Vm']), target, 0, 'markers');
-  expect(hot).toMatchObject([{ at: 0.5, size: { units: { fallback: [{ field: 'Vm', from: [voltages, 'Bus'] }, 0] } } }]);
+  expect(hot).toMatchObject([{ at: 0.5, size: { units: { fallback: [{ field: 'Vm', from: [runDataset, 'Bus'] }, 0] } } }]);
   expect(networkOption({ text: '$name', offset: [2, '$sim.Vm'] }, new Set(), target, '', 'label'))
     .toEqual({ text: '$name', offset: [2, 0] });
   const map = { kind: 'categorical', colors: ['#ff0000'], values: ['$sim.Va'] };
   const colored = networkOption({ colormap: map, value: '$sim.Vm' }, new Set(['Vm']), target, null);
-  expect(colored).toMatchObject({ fallback: [{ colormap: map, value: { from: [voltages, 'Bus'] } }, null] });
+  expect(colored).toMatchObject({ fallback: [{ colormap: map, value: { from: [runDataset, 'Bus'] } }, null] });
 });
 
 it('spans what a mapping says, and the values shown where it says nothing', () => {

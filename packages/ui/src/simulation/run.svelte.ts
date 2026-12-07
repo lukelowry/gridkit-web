@@ -1,12 +1,12 @@
 import { isTerminal, SolverError, type Artifact, type Run, type Solver, type TimeRange } from '@gridkit/solver';
 import type { CaseDocument, ElementTarget } from '@gridkit/library';
-import { Data, load, type Source } from 'latkit';
+import { load, type Data, type Source } from 'latkit';
 import { percentable, rateable, type Basis } from '../domain/measure.js';
 import { errorMessage } from '../ui/errors.js';
 import type { Download } from '../ui/files.js';
 import { renderSignal } from '../ui/latkit.js';
 import { derivedChannels, outputsByTarget, quantitiesOf, type Quantity } from './channels.js';
-import { BranchState, branchStateDataset } from './branches.js';
+import { switching } from './branches.js';
 import { compile, solverFile, studyDownload, switchable, type Channel, type SimulationEvent, type StateFile, type Study, type WantedOutput } from '@gridkit/library/gridkit';
 import type { RecordedOutput, SampledField } from './sampled.js';
 import { PlotFeed } from './plot-feed.svelte.js';
@@ -95,8 +95,6 @@ export class RunSession {
   #cancellation: Promise<void> | undefined;
   #results: RunResults | undefined;
   #folder: RecordingFolder | undefined;
-  #branches: BranchState | undefined;
-  #makeBranches: ((data: Data) => BranchState) | undefined;
   #switching: Data | undefined;
   #observer = new Feed();
   #viewer = new Feed();
@@ -119,8 +117,9 @@ export class RunSession {
     this.timeline = [0, tmax];
     this.events = events;
     this.basis = carried.basis;
-    this.playhead = new Playhead(time => { this.#branches?.seek(time); this.#values?.moved(); });
+    this.playhead = new Playhead(() => this.#values?.moved());
     this.playhead.speed = carried.speed;
+    this.playhead.follow();
     this.#observer.start(async signal => {
       const [{ channels, file }, values, named] = await Promise.all([compiled, state?.values() ?? null,
         state && state.name().then(name => ({ name, open: state.open }))]);
@@ -158,13 +157,8 @@ export class RunSession {
         this.#plotFeed = new PlotFeed({ ...recording, timeline: this.timeline });
         this.#plotFeed.configure(this.#monitor);
         if (this.#fields) this.#network.want(this.#fields);
-        if (!this.#switching) {
-          this.#switching = new Data(branchStateDataset);
-          const out = new Set([...branches].filter(([id]) => values?.devices[id]?.in_service === false).map(([, ref]) => ref));
-          this.#makeBranches = data => new BranchState(data, branches, events, out);
-          this.#branches = this.#makeBranches(this.#switching);
-        }
-        this.#branches?.seek(this.playhead.time);
+        this.#switching ??= switching(branches, events,
+          new Set([...branches].filter(([id]) => values?.devices[id]?.in_service === false).map(([, ref]) => ref)));
         if (this.recorded) {
           this.#network.start(recorded, this.reference);
           this.#showPlot();
@@ -227,7 +221,7 @@ export class RunSession {
     if (moved) this.range = [start, end];
     if (moved || this.#clockBusy !== this.busy) {
       this.#clockBusy = this.busy;
-      this.playhead.extent(this.range, this.busy, this.live);
+      this.playhead.extent(this.range, this.busy);
     }
     if (ready && !this.openingResults && !this.openingError && this.present && (!this.#valuesOf || this.#values?.ready)) {
       const present = this.present;
@@ -244,24 +238,6 @@ export class RunSession {
     this.playhead.pause();
     this.#values?.close();
     this.#results?.close();
-  }
-
-  /**
-   * What an export draws of the run without moving the live one: the reference as it is now, and switching of its own to seek.
-   * The recordings draw as they are, since what they have written never changes.
-   */
-  capture() {
-    const live = this.#network?.reference, version = live?.snapshot();
-    const original = this.#switching;
-    const data = this.#makeBranches && this.events.some(event => 'device' in event) ? new Data(branchStateDataset) : undefined;
-    let branches: BranchState | undefined;
-    try { if (data) branches = this.#makeBranches!(data); }
-    catch (cause) { version?.destroy(); data?.destroy(); throw cause; }
-    return {
-      sources: (sources: readonly Source[]) => sources.map(source => source === live && version ? version : source === original && data ? data : source),
-      seek: (at: number) => branches?.seek(at),
-      close: () => { version?.destroy(); data?.destroy(); },
-    };
   }
 
   /** Installs the sampled fields the network's scene reads. */
@@ -347,8 +323,7 @@ export class RunSession {
   /** Follows the run as it records. */
   follow() {
     this.live = true;
-    if (this.busy) this.playhead.follow();
-    else this.playhead.extent(this.range, false, true);
+    this.playhead.follow();
   }
 
   seek(time: number) {

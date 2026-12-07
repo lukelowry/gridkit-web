@@ -1,10 +1,32 @@
-import { Data } from 'latkit';
+import { Data, TileWriter } from 'latkit';
+import { vi } from 'vitest';
 import type { RecordingDirectory, RecordingFolder } from '../src/simulation/recording.js';
 
-/** A recording's OPFS files in memory. Keep them inspectable after removal. */
+const byStore = new WeakMap<object, MemoryRecording>(), byWriter = new WeakMap<TileWriter, MemoryRecording>();
+
+/** Keeps each batch a writer of a memory recording takes beside its files, so a test reads what views draw without a finish. */
+function watchWriters() {
+  if (vi.isMockFunction(TileWriter.create)) return;
+  const create = TileWriter.create, append = TileWriter.prototype.append;
+  vi.spyOn(TileWriter, 'create').mockImplementation(async (base, options) => {
+    const writer = await create.call(TileWriter, base, options), recording = byStore.get(options.store);
+    if (recording) byWriter.set(writer, recording);
+    return writer;
+  });
+  vi.spyOn(TileWriter.prototype, 'append').mockImplementation(async function (this: TileWriter, patch) {
+    const cursor = await append.call(this, patch);
+    byWriter.get(this)?.batches.push(patch instanceof Uint8Array ? patch.slice() : patch.toBytes());
+    return cursor;
+  });
+}
+
+/** A recording's OPFS files in memory, and the batches its writer took. Keep them inspectable after removal. */
 class MemoryRecording implements RecordingDirectory {
   readonly files = new Map<string, Uint8Array>();
+  readonly batches: Uint8Array[] = [];
   removals = 0;
+
+  constructor() { byStore.set(this.store, this); }
 
   private bytes(path: string) {
     const bytes = this.files.get(path);
@@ -21,17 +43,11 @@ class MemoryRecording implements RecordingDirectory {
     return Data.read(this.bytes(checkpoint.data));
   }
 
-  /** Rebuild the archived samples in field and frame order using the writer's manifest. */
-  async archived() {
-    const manifest: { data: string; url: string; chunk: number; frames: { frames: [number, number] }[] } =
-      JSON.parse(new TextDecoder().decode(this.bytes('frames.json')));
-    const data = await Data.read(this.bytes(manifest.data));
+  /** What its views draw: its base, and every batch its writer took, in order. */
+  async data() {
+    const data = await this.base();
     try {
-      for (const [field, { frames: [first, end] }] of manifest.frames.entries()) {
-        const template = manifest.url.replace('{field}', String(field)).replace('{level}', '0');
-        for (let span = Math.floor(first / manifest.chunk); span < Math.ceil(end / manifest.chunk); span++)
-          data.apply(this.bytes(template.replace('{index}', String(span))));
-      }
+      for (const batch of this.batches) data.apply(batch);
       return data;
     } catch (error) { data.destroy(); throw error; }
   }
@@ -40,7 +56,8 @@ class MemoryRecording implements RecordingDirectory {
 export class MemoryRecordings implements RecordingFolder {
   readonly directories: MemoryRecording[] = [];
 
-  directory() {
+  async directory() {
+    watchWriters();
     const recording = new MemoryRecording();
     this.directories.push(recording);
     return recording;

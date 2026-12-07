@@ -2,7 +2,7 @@ import { testModels } from '../../../library/test/models.js';
 import { expect, it } from 'vitest';
 import { field, when } from 'latkit';
 import input from '../../../library/test/small.case.json';
-import { CaseDocument, parseCase, parseState } from '@gridkit/library';
+import { CaseDocument, parseCase, parseState, record } from '@gridkit/library';
 import { drawingOf, positionOf, resolveNetwork, voltagePalette } from '../mappings/defaults.js';
 import { createPreferences, type PreferencesState } from '../preferences/state.svelte.js';
 import type { RendererSettings } from '../preferences/renderer.js';
@@ -11,9 +11,11 @@ import { contrast, rgbOf } from '../ui/color.js';
 import { isGeographic } from './data.js';
 import { failuresOf, networkScene as resolveScene, tablesOf, type NetworkScene } from './scene.js';
 import { defaultMarks } from '../domain/views.js';
-import { outputDataset, type RecordedOutput } from '../simulation/sampled.js';
-
+import { runDataset, type RecordedOutput } from '../simulation/sampled.js';
 import { networkPlan as resolvePlan } from '../mappings/plan.js';
+
+/** How a mark reads `output` of `table`'s rows from the run's recording. */
+const readOf = (table: string, output: string) => JSON.stringify({ field: output, from: [runDataset, table] }).slice(1, -1);
 
 type TestScene = Omit<Parameters<typeof resolvePlan>[0], 'layers'> & NonNullable<Parameters<typeof resolveScene>[1]> & { mappings?: MarkOptions };
 const optionsOf = ({ mappings = {}, ...options }: TestScene) => ({ ...options, layers: { ...options.preferences.appearance, mappings } });
@@ -65,7 +67,8 @@ it('applies the threshold only to automatic glow while mapped geometry, labels a
   const network = networkScene({ document, preferences: preferences(), geographic: true, simulation: true, recorded });
   expect(network.scene.marks!.map(mark => mark.name)).toEqual(['branches', 'buses']);
   const branch = mark(network, 'branches')!;
-  expect(branch).toMatchObject({ label: { text: '$name' }, width: { atLeast: 0.5, atMost: 6 } });
+  // Each row's mapped width is fitted as the network's own: a third of it at least, as the theme's stroke is.
+  expect(branch).toMatchObject({ label: { text: '$name' }, width: { atLeast: { mul: [record(branch.width)?.atMost, expect.closeTo(1 / 3)] } } });
   for (const key of ['color', 'label', 'width', 'visible', 'flow'])
     expect(JSON.stringify(branch[key]) ?? '').not.toContain('"ge"');
   expect(JSON.stringify(branch.glow)).toContain('"ge"');
@@ -73,7 +76,7 @@ it('applies the threshold only to automatic glow while mapped geometry, labels a
   const manual = networkScene({ document, preferences: preferences(), geographic: true, simulation: true, recorded,
     mappings: { branches: { 'glow.opacity': { scale: [0, 1], value: '$sim.p1~change', domain: [-1, 1] } } } });
   const opacity = JSON.stringify(mark(manual, 'branches')!.glow);
-  expect(opacity).toContain(outputDataset({ table: 'Branch', output: 'p1' }));
+  expect(opacity).toContain(readOf('Branch', 'p1'));
   expect(opacity).not.toContain('"ge"');
 });
 
@@ -86,7 +89,7 @@ it('draws raised buses and their branch endpoints from the same vertex mark acro
   expect(vertices).toHaveLength(1);
   expect(vertices[0]).toMatchObject({ name: 'buses', vertices: ['case', 'Bus'] });
   expect(vertices[0]).not.toHaveProperty('visible');
-  expect(JSON.stringify(vertices[0]!.elevation)).toContain(outputDataset({ table: 'Bus', output: 'frequencyDeviation' }));
+  expect(JSON.stringify(vertices[0]!.elevation)).toContain(readOf('Bus', 'frequencyDeviation'));
 });
 
 it('draws a colormap of a kind in the network palette of it, as its mapping reads, whatever changes color by', () => {
@@ -107,7 +110,7 @@ it('reads an output of a mark\'s table only once the run has installed it, and i
   const preferences = mapped({ marks: [busMark({ color: { colormap: 'rdbu', value: '$sim.Vm', domain: [0.9, 1.1] } })] });
   const color = (recorded: readonly RecordedOutput[]) => JSON.stringify(mark(networkScene({ document, preferences,
     geographic: true, simulation: true, recorded }), 'buses')!.color);
-  const read = JSON.stringify([outputDataset({ table: 'Bus', output: 'Vm' }), 'Bus']);
+  const read = readOf('Bus', 'Vm');
   expect(color([])).not.toContain(read);
   expect(color([{ table: 'Bus', output: 'Va' }, { table: 'Branch', output: 'Vm' }])).not.toContain(read);
   expect(color([{ table: 'Bus', output: 'Vm' }])).toContain(read);
@@ -195,15 +198,16 @@ it('applies case mappings and interaction preferences to the Network', () => {
   const network = scene(document, preferences, mappings), drawing = drawingOf(document, 'geographic');
   // A mapped size reads in pixels where the network's own sizes are fitted, and shrinks with them as the view zooms out.
   expect(mark(network, 'buses')).toMatchObject({ marker: 'diamond', label: null,
-    radius: { units: { mul: [{ scale: [3, 10], value: '$params.kv' }, drawing.spacing / 4 / 5] }, atLeast: 1, atMost: 10 } });
+    radius: { units: { mul: [{ scale: [3, 10], value: '$params.kv' }, drawing.spacing / 4 / 5] }, atLeast: { mul: [{ scale: [3, 10], value: '$params.kv' }, 1 / 5] },
+      atMost: { scale: [3, 10], value: '$params.kv' } } });
   expect(network.scene.controls).toMatchObject({ pickRadius: 15 });
   expect(network.scene.theme).toHaveProperty('grid.spacing', 64);
 });
 
-it('fits descending radii to their largest output and uses mapped pixels when the theme radius is zero', () => {
+it('fits a mapped radius to the output of each row, and uses mapped pixels when the theme radius is zero', () => {
   const document = new CaseDocument(fixture()), radius = { scale: [10, 2], value: '$params.kv' };
   const mappings = { buses: { radius } };
-  expect(mark(scene(document, createPreferences('{}'), mappings), 'buses')?.radius).toMatchObject({ atMost: 10 });
+  expect(mark(scene(document, createPreferences('{}'), mappings), 'buses')?.radius).toMatchObject({ atMost: radius });
   expect(mark(scene(document, mapped({ theme: { vertex: { radius: 0 } } }), mappings), 'buses')?.radius).toEqual(radius);
 });
 
@@ -240,7 +244,8 @@ it('rejects unsafe radii in favor of inherited values and accepts a valid scale'
     .toEqual([expect.objectContaining({ path: 'site.network.marks[0].options.radius' })]);
   const scaled = scene(document, mapped({ marks: [busMark({ radius: { scale: [3, 10], value: '$params.kv' } })] }));
   expect(scaled.diagnostics).toEqual([]);
-  expect(mark(scaled, 'buses')?.radius).toMatchObject({ units: { mul: [{ scale: [3, 10], value: '$params.kv' }, expect.any(Number)] }, atMost: 10 });
+  expect(mark(scaled, 'buses')?.radius).toMatchObject({ units: { mul: [{ scale: [3, 10], value: '$params.kv' }, expect.any(Number)] },
+    atMost: { scale: [3, 10], value: '$params.kv' } });
 });
 
 it('keeps advanced Network expressions', () => {
@@ -258,7 +263,7 @@ it('inherits voltage color on a flat network while preserving browser overrides 
   expect(scene(document, preferences).diagnostics).toEqual([]);
   // While results play, a bus colors by its magnitude, and still lies flat.
   const playing = mark(networkScene({ document, preferences, geographic: true, simulation: true, recorded: [{ table: 'Bus', output: 'Vm' }] }), 'buses')!;
-  expect(JSON.stringify(playing.color)).toContain(JSON.stringify([outputDataset({ table: 'Bus', output: 'Vm' }), 'Bus']));
+  expect(JSON.stringify(playing.color)).toContain(readOf('Bus', 'Vm'));
   expect(playing).not.toHaveProperty('elevation');
   const mappings = { buses: { elevation: 0.5 } };
   expect(mark(scene(document, preferences, mappings), 'buses')).toMatchObject({ color: level, elevation: { fallback: [{ mul: [0.5, height] }, 0] } });

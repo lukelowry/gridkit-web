@@ -10,20 +10,22 @@ export type OptionControl = 'color' | 'number' | 'speed' | 'label';
 export type Domain = 'shown' | 'all' | [low: number, high: number];
 /**
  * A mark option as the UI reads it. Every saved value has one, and anything the UI has no controls for is a formula, its
- * latkit JSON kept as it is. A scale or colormap of a `magnitude` reads how far its field goes either way.
+ * latkit JSON kept as it is. A scale or colormap of a `magnitude` reads how far its field goes either way, and maps `center`
+ * to its middle, which bounds that fit the values reach as far either side of.
  */
 export type Encoding =
   | { kind: 'inherit' }
   | { kind: 'off' }
   | { kind: 'fixed'; value: number | string }
   | { kind: 'field'; field: string }
-  | { kind: 'colormap'; field: string; magnitude: boolean; colormap: Colormap | ThemeColormap; domain: Domain }
-  | { kind: 'scale'; field: string; magnitude: boolean; scale: [low: number, high: number]; domain: Domain }
+  | { kind: 'colormap'; field: string; magnitude: boolean; colormap: Colormap | ThemeColormap; domain: Domain; center: number | null }
+  | { kind: 'scale'; field: string; magnitude: boolean; scale: [low: number, high: number]; domain: Domain; center: number | null }
   | { kind: 'formula'; node: unknown };
 
 const isPair = (input: unknown): input is [number, number] => Array.isArray(input) && input.length === 2 && input.every(n => typeof n === 'number');
 // latkit spans the values shown wherever a domain is left out.
 const domainOf = (input: unknown): Domain | null => input === undefined ? 'shown' : input === 'all' || isPair(input) ? input : null;
+const centerOf = (input: unknown): number | null | undefined => input == null ? null : typeof input === 'number' ? input : undefined;
 
 export function encodingOf(node: unknown, control: OptionControl): Encoding {
   if (node === undefined) return { kind: 'inherit' };
@@ -33,22 +35,22 @@ export function encodingOf(node: unknown, control: OptionControl): Encoding {
   if (preset.kind === 'constant') return (control === 'color' ? typeof node === 'string' : typeof node === 'number') ? { kind: 'fixed', value: node as number | string } : formula;
   if (preset.kind === 'field') return control !== 'color' ? { kind: 'field', field: preset.field } : formula;
   if (preset.kind !== 'colormap' && preset.kind !== 'scale') return formula;
-  const domain = domainOf(preset.domain), reads = { field: preset.field, magnitude: preset.magnitude };
-  if (!domain) return formula;
+  const domain = domainOf(preset.domain), center = centerOf(preset.center), reads = { field: preset.field, magnitude: preset.magnitude };
+  if (!domain || center === undefined) return formula;
   if (preset.kind === 'colormap' && control === 'color'
     && (typeof preset.colormap === 'string' || Array.isArray(record(preset.colormap)?.colors) || themeKind(preset.colormap)))
-    return { kind: 'colormap', ...reads, colormap: preset.colormap as Colormap | ThemeColormap, domain };
+    return { kind: 'colormap', ...reads, colormap: preset.colormap as Colormap | ThemeColormap, domain, center };
   if (preset.kind === 'scale' && (control === 'number' || control === 'speed') && isPair(preset.range))
-    return { kind: 'scale', ...reads, scale: preset.range, domain };
+    return { kind: 'scale', ...reads, scale: preset.range, domain, center };
   return formula;
 }
 
 /** The option's latkit JSON, `undefined` to inherit; throws what is wrong with an encoding that cannot be one. */
 export function nodeOf(encoding: Encoding, constraint?: NumericConstraint): unknown {
   const read = ({ field: id, magnitude }: { field: string; magnitude: boolean }) => (magnitude ? field(id).abs() : field(id)).toJSON();
-  const spanned = (domain: Domain) => {
+  const spanned = ({ domain, center }: { domain: Domain; center: number | null }) => {
     if (Array.isArray(domain) && domain[0] >= domain[1]) throw new Error('Input maximum must be greater than its minimum.');
-    return domain === 'shown' ? {} : { domain };
+    return { ...domain !== 'shown' && { domain }, ...center !== null && { center } };
   };
   switch (encoding.kind) {
     case 'inherit': return undefined;
@@ -60,9 +62,9 @@ export function nodeOf(encoding: Encoding, constraint?: NumericConstraint): unkn
       return encoding.value;
     }
     case 'field': return field(encoding.field).toJSON();
-    case 'colormap': return { colormap: encoding.colormap, value: read(encoding), ...spanned(encoding.domain) };
+    case 'colormap': return { colormap: encoding.colormap, value: read(encoding), ...spanned(encoding) };
     case 'scale': {
-      const node = { scale: encoding.scale, value: read(encoding), ...spanned(encoding.domain) };
+      const node = { scale: encoding.scale, value: read(encoding), ...spanned(encoding) };
       const issue = numericIssue(node, constraint);
       if (issue) throw new Error(issue);
       return node;
