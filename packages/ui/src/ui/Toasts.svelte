@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import { observeViewport, viewportBounds } from './viewport.js';
   import Icon from './Icon.svelte';
-  import { dismiss, toasts, notificationHosts, registerNotifications } from './toasts.svelte.js';
+  import { announcement, dismiss, toasts, notificationHosts, registerNotifications } from './toasts.svelte.js';
   let { inline = false }: { inline?: boolean } = $props();
   const id = $props.id();
   let host: HTMLElement;
@@ -38,12 +38,14 @@
   }
 </script>
 
+<!-- Present while hidden, so what is said here is heard. -->
+<p class="sr-only" role="status">{announcement.host === id ? announcement.text : ''}</p>
 <!-- Over the workspace and above the results, newest last; a message arriving never moves the views under it. -->
 <section class="toasts" class:inline aria-label="Notifications" popover={inline ? undefined : 'manual'}
   hidden={inline && (!active || !toasts.length)} bind:this={host}>
   {#each active ? toasts : [] as toast (toast.id)}
-    <div class={['toast', toast.tone]} role={toast.tone === 'error' ? 'alert' : 'status'}>
-      <span class="toast__mark"><Icon name={toast.tone === 'error' ? 'warning' : 'info'} /></span>
+    <div class="toast" role="alert">
+      <span class="toast__mark"><Icon name="warning" /></span>
       <div class="toast__body">
         <p dir="auto">{toast.text}</p>
         {#if toast.link || toast.action || toast.secondary}
@@ -67,12 +69,11 @@
     width: max-content; overflow: auto; overscroll-behavior: contain; }
   .toasts:popover-open { display: grid; justify-items: end; gap: var(--spacing-sm); }
   .toasts.inline:not([hidden]) { position: static; flex: none; display: grid; width: auto; gap: var(--spacing-xs); padding: 0 var(--spacing-md) var(--spacing-sm); }
-  .toast { --toast-color: var(--color-info); --toast-surface: var(--color-info-surface);
+  .toast { --toast-color: var(--color-error); --toast-surface: var(--color-error-surface);
     display: flex; align-items: flex-start; gap: var(--spacing-sm); padding: var(--spacing-compact) var(--spacing-xs) var(--spacing-compact) var(--spacing-md);
     border: 1px solid color-mix(in oklch, var(--toast-color) 40%, var(--toast-surface));
     border-radius: var(--radius-lg); background: var(--toast-surface); color: var(--toast-color); box-shadow: var(--shadow-overlay);
     min-width: 0; max-width: 100%; font: var(--type-compact); }
-  .toast.error { --toast-color: var(--color-error); --toast-surface: var(--color-error-surface); }
   .toast__mark { display: flex; padding-block: var(--spacing-sm); }
   /* Actions sit beside a message they fit beside, and end its line; under a longer one, they end the line below. */
   .toast__body { display: flex; flex: 1; flex-wrap: wrap; align-items: center; column-gap: var(--spacing-sm); min-width: 0; }

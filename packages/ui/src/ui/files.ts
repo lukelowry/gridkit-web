@@ -11,6 +11,8 @@ const types = { json: 'application/json', csv: 'text/csv', log: 'text/plain', pn
 export type FileName = `${string}.${keyof typeof types}`;
 /** Makes a file into `output` and closes it; on failure, whoever gave `output` aborts it. */
 export type Make = (output: WritableStream<Uint8Array>) => Promise<void>;
+/** A file to download, as a run's artifacts are: written as it is saved, or served at `href`. */
+export type Download = { readonly file: FileName } & ({ readonly write: string | Make } | { readonly href: string });
 
 /** `name` as any file system takes it. */
 export const fileName = (name: string) => (name.trim() || 'untitled').replace(/[<>:"/\\|?*\u0000-\u001F]/g, '_');
@@ -69,7 +71,7 @@ async function destination(name: FileName): Promise<WritableStream<Uint8Array> |
   const { output, file } = held(type);
   void file.then(blob => {
     const url = URL.createObjectURL(blob);
-    download(url, name);
+    saveLink(url, name);
     setTimeout(() => URL.revokeObjectURL(url), 1_000);
   }, () => {});
   return output;
@@ -86,8 +88,8 @@ export function held(type: string) {
   return { output, file };
 }
 
-/** Downloads what `href` serves as `name`. */
-export function download(href: string, name: string) {
+/** Saves what `href` serves as `name`, as the browser downloads it. */
+export function saveLink(href: string, name: string) {
   const link = document.createElement('a');
   link.href = href;
   link.download = name;

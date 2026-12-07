@@ -3,16 +3,13 @@ import { testModels } from '../../../library/test/models.js';
 import ieee39 from '../../../../library/IEEE39/IEEE39.case.json';
 import { networkPlan } from '../mappings/plan.js';
 import { createPreferences } from '../preferences/state.svelte.js';
-import { CaseSession } from './session.svelte.js';
-import { folderOf, serializeCase } from '@gridkit/library';
-import { picked } from '@gridkit/library/file';
-import { compile, defaultStudy, stateFile } from '@gridkit/library/gridkit';
+import { caseSession, opening, smallCase as file } from '../../test/cases.js';
+import { serializeCase } from '@gridkit/library';
+import { compile, defaultStudy } from '@gridkit/library/gridkit';
 import fixture from '../../../library/test/small.case.json';
 
-const file = () => new File([JSON.stringify(fixture)], 'example.case.json');
-
 it('preserves native export formatting after a file opens', async () => {
-  const session = new CaseSession({ models: () => null, stopRun: async () => {}, confirmClose: () => true });
+  const session = caseSession();
   await session.open(new File([JSON.stringify({ ...fixture, devices: [
     { class: 'LoadZ', id: 'load', ports: { bus: 1 }, params: { R: 1, X: 0 } },
   ] }).replace('"R":1', '"R":-1.0')], 'example.case.json'));
@@ -21,7 +18,7 @@ it('preserves native export formatting after a file opens', async () => {
 
 it('keeps the previous case and study when a replacement is invalid or cancellation fails', async () => {
   const stopRun = vi.fn(async () => {});
-  const session = new CaseSession({ models: () => null, stopRun, confirmClose: () => true });
+  const session = caseSession({ stopRun });
   await session.open(file());
   session.updateStudy({ ...session.study, tmax: 15 });
   const current = session.document, study = session.study;
@@ -35,7 +32,7 @@ it('keeps the previous case and study when a replacement is invalid or cancellat
 });
 
 it('keeps current solver values separate from the opened case', async () => {
-  const session = new CaseSession({ models: () => null, stopRun: async () => {}, confirmClose: () => true });
+  const session = caseSession();
   await session.open(file());
   expect(session.settingsChanged).toBe(false);
   session.updateStudy({ ...session.study, tmax: 15 });
@@ -48,7 +45,7 @@ it('keeps current solver values separate from the opened case', async () => {
 
 it('keeps the changed study when replacement is declined and stops it once when accepted', async () => {
   const confirmClose = vi.fn(() => false), stopRun = vi.fn(async () => {});
-  const session = new CaseSession({ models: () => null, stopRun, confirmClose });
+  const session = caseSession({ stopRun, confirmClose });
   await session.open(file());
   session.updateStudy({ ...session.study, tmax: 15 });
   const current = session.document;
@@ -64,16 +61,11 @@ it('keeps the changed study when replacement is declined and stops it once when 
   expect(confirmClose).toHaveBeenCalledTimes(2);
 });
 
-/** A case opened with the states beside it, as files picked together give them. */
-async function opening(...states: File[]) {
-  const library = picked([file(), ...states]), { cases: [entry] } = folderOf('', await library.list(''));
-  return { file: await library.read(entry!.path), states: entry!.states.map(item => stateFile(library, item)) };
-}
 const own = () => new File(['{"header":{},"buses":{"1":{"Vr":1.02,"Vi":-0.1}}}'], 'example.state.json');
 const peak = () => new File(['{"header":{},"buses":{"1":{"Vr":0.98,"Vi":-0.2}}}'], 'example.peak.state.json');
 
 it('replaces a state with matching metadata and gives the solver the bytes the view reads', async () => {
-  const session = new CaseSession({ models: () => null, stopRun: async () => {}, confirmClose: () => true });
+  const session = caseSession();
   const opened = (voltage: string) => opening(new File([
     `{"header":{},"buses":{"1":{"Vr":${voltage},"Vi":0}}}`,
   ], 'example.state.json', { lastModified: 1000 }));
@@ -90,10 +82,11 @@ it('replaces a state with matching metadata and gives the solver the bytes the v
 });
 
 it('starts runs from the state it opens with, its own by default, reading its values behind it', async () => {
-  const session = new CaseSession({ models: () => null, stopRun: async () => {}, confirmClose: () => true });
+  const session = caseSession();
   const { file: opened, states } = await opening(peak(), own());
   await session.open(opened, { states });
   expect(session.file).toBe('example.case.json');
+  expect(session.stem).toBe('example');
   expect(session.states.map(state => state.stem)).toEqual(['example', 'example.peak']);
   expect(session.state).toBe(states[0]);
   expect(session.settingsChanged).toBe(false);
@@ -121,7 +114,7 @@ it('starts runs from the state it opens with, its own by default, reading its va
 });
 
 it('says why a state cannot be read, and offers states given since, starting from the first', async () => {
-  const session = new CaseSession({ models: () => null, stopRun: async () => {}, confirmClose: () => true });
+  const session = caseSession();
   const broken = await opening(new File(['[]'], 'example.state.json'));
   await session.open(broken.file, { states: broken.states });
   await vi.waitFor(() => expect(session.stateError).toBe('state: Expected an object.'));
@@ -137,7 +130,7 @@ it('says why a state cannot be read, and offers states given since, starting fro
 });
 
 it('opens with the study a solver file holds, and counts only changes from it', async () => {
-  const session = new CaseSession({ models: () => null, stopRun: async () => {}, confirmClose: () => true });
+  const session = caseSession();
   const study = { ...defaultStudy(), tmax: 3, events: [{ type: 'fault_on' as const, time: 1, bus: 1, R: 0, X: 0.01 }] };
   await session.open(file(), { study });
   expect(session.study).toEqual(study);
@@ -149,7 +142,7 @@ it('opens with the study a solver file holds, and counts only changes from it', 
 
 it('declining close preserves the case and run, accepting stops it once', async () => {
   const confirmClose = vi.fn(() => true), stopRun = vi.fn(async () => {});
-  const session = new CaseSession({ models: () => null, confirmClose, stopRun });
+  const session = caseSession({ confirmClose, stopRun });
   await session.open(file());
   session.study.tmax = 20;
   confirmClose.mockReturnValueOnce(false);
@@ -166,7 +159,7 @@ it('declining close preserves the case and run, accepting stops it once', async 
 
 it('keeps mapping and State edits until a case change succeeds, even when reopening the same file', async () => {
   const confirmClose = vi.fn(() => true), stopRun = vi.fn(async () => {});
-  const session = new CaseSession({ models: () => testModels, confirmClose, stopRun });
+  const session = caseSession({ models: () => testModels, confirmClose, stopRun });
   const { file, states } = await opening(own(), peak());
   await session.open(file, { states });
   const { mappings, stateTable } = session;
@@ -200,7 +193,7 @@ it('keeps mapping and State edits until a case change succeeds, even when reopen
 });
 
 it('records branch power only for the IEEE39 case that requested it', async () => {
-  const session = new CaseSession({ models: () => testModels, confirmClose: () => true, stopRun: async () => {} });
+  const session = caseSession({ models: () => testModels });
   const file = new File([JSON.stringify(ieee39)], 'IEEE39.case.json');
   await session.open(file);
   const preferences = createPreferences('{}');

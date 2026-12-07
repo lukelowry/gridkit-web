@@ -7,10 +7,10 @@
   import PropertySections from '../ui/PropertySections.svelte';
   import type { IconName } from '../ui/icons.js';
 
-  let { document, ref, state = null, onclose }: {
+  let { document, ref, values = null, onclose }: {
     document: CaseDocument; ref: ElementRef;
     /** What the state runs start from gives this element, once read. */
-    state?: State | null;
+    values?: State | null;
     onclose: () => void;
   } = $props();
   const row = untrack(() => document.get(ref)!);
@@ -21,8 +21,8 @@
   const identifier = String(collection === 'buses' ? value.number : collection === 'signals' ? value.signal_id : value.id);
   const name = collection !== 'devices' || typeof value.name === 'string' ? String(value.name ?? '') : undefined;
   const params = collection !== 'signals' ? fieldsOf(value.params, metadata, 'params.') : undefined;
-  const start = $derived(state && collection !== 'signals'
-    ? fieldsOf(stateOf(state, row), stateFields(document, state, { collection, class: kind }), 'state.') : []);
+  const start = $derived(values && collection !== 'signals'
+    ? fieldsOf(stateOf(values, row), stateFields(document, values, { collection, class: kind }), 'state.') : []);
   const connections = portsOf(row);
   const ports = [...new Set([...Object.keys(definitions), ...Object.keys(connections)])].map(key => {
     const connection = connections[key];

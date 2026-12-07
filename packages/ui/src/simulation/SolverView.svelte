@@ -1,13 +1,11 @@
 <script lang="ts">
   import type { CaseDocument } from '@gridkit/library';
-  import type { StateFile, Study } from '@gridkit/library/gridkit';
+  import type { Study } from '@gridkit/library/gridkit';
   import Lazy from '../ui/Lazy.svelte';
   import { watchNotice } from '../ui/toasts.svelte.js';
   import type SolverSettings from './SolverSettings.svelte';
-  let { document, study = $bindable(), caseFile, from,
-    canRun, busy, unavailableReason, connectionError, onretry, onrun, onstop }: {
+  let { document, study = $bindable(), canRun, busy, unavailableReason, connectionError, onretry, onrun, onstop }: {
     document: CaseDocument; study: Study;
-    caseFile: string; from: StateFile | null;
     canRun: boolean; busy: boolean; unavailableReason: string; connectionError: string;
     onretry?: (() => void) | undefined; onrun: () => void; onstop: () => void;
   } = $props();
@@ -18,7 +16,7 @@
     return { invalid, canRun: canRun && !!form, busy,
       availability: !canRun && !busy ? unavailableReason || 'Simulation unavailable.' : '',
       review: () => form?.focusIssue(), run: onrun, stop: onstop,
-      importSettings: () => form?.importSettings(), download: () => form?.download(),
+      importSettings: () => form?.importSettings(),
       reset: () => { form?.reset(); focus(); } };
   }
 </script>
@@ -26,7 +24,7 @@
   <div class="solver-body property-list c-scroll-region"><div class="solver-form">
     <Lazy load={() => import('./SolverSettings.svelte')}>
       {#snippet children({ default: SolverSettings })}<SolverSettings bind:this={form} {document} bind:value={study}
-        {caseFile} {from} oninvalid={next => { invalid = next; }} />{/snippet}
+        oninvalid={next => { invalid = next; }} />{/snippet}
     </Lazy>
   </div></div>
 </section>

@@ -13,7 +13,7 @@
   import Dialog from '../ui/Dialog.svelte';
   import Icon from '../ui/Icon.svelte';
   import LoadingBar from '../ui/LoadingBar.svelte';
-  import { notify, watchNotice } from '../ui/toasts.svelte.js';
+  import { announce, watchNotice } from '../ui/toasts.svelte.js';
   import { heightFor, picture, pixelsOf, video, videoSize, type Drawing, type ExportFrame, type ExportRequest, type PictureSize } from './export.js';
 
   let { request, name, preferences, onclose }: {
@@ -108,7 +108,7 @@
         ...settings.exportFormat === 'jpeg' && { quality: settings.exportQuality } });
     error = '';
     void save(file, output => { signal.throwIfAborted(); progress = 0; return write(output); }).then(made => {
-      if (made && !signal.aborted) { notify(`Saved ${file}`, { tone: 'info' }); onclose(); }
+      if (made && !signal.aborted) { onclose(); void announce(`${file} saved.`); }
     }, (cause: unknown) => { if (!signal.aborted) error = errorMessage(cause, 'Could not export.'); })
       .finally(() => { if (working === abort) { working = undefined; progress = null; } });
   }

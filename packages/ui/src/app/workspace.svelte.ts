@@ -1,6 +1,6 @@
 import { tick } from 'svelte';
 import {
-  caseReadiness, fileOf, folderOf, named, serializeCase, targetKey, targetOf,
+  caseReadiness, fileOf, folderOf, named, targetKey, targetOf,
   type ElementRecord, type ElementRef, type Library, type LibraryCase, type LibraryFile, type Reading,
 } from '@gridkit/library';
 import { picked } from '@gridkit/library/file';
@@ -8,22 +8,24 @@ import { tableQuery } from '../table/rows.js';
 import { entriesOf, entryOf, sameReference } from '../domain/entries.js';
 import { representation } from '../domain/views.js';
 import { errorMessage } from '../ui/errors.js';
-import { save } from '../ui/files.js';
 import { preload } from '../ui/latkit.js';
 import { isGeographic } from '../rendering/data.js';
 import type { ExportRequest } from '../rendering/export.js';
 import type { Simulation } from '../simulation/simulation.svelte.js';
+import { hasSolverChanges } from '../simulation/solver-fields.js';
+import { stateName } from '../library/choices.js';
 import { networkPlan } from '../mappings/plan.js';
 import { paletteTokens } from '../mappings/defaults.js';
 import { themeColors } from '../ui/color.js';
 import type { PreferencesState } from '../preferences/state.svelte.js';
 import { openSolverFile, stateFile, withEvent, type EventType, type Study } from '@gridkit/library/gridkit';
 import type { MenuGroups } from '../ui/menu.js';
-import { notify } from '../ui/toasts.svelte.js';
+import { announce, notify } from '../ui/toasts.svelte.js';
 import { tableNames, type TableName } from '../preferences/definitions.js';
 import { modelColumns, simulationColumns, stateColumns } from '../table/columns.js';
 import type { Columns } from '../table/rows.js';
 import type { Dialogs, Shown } from './dialogs.svelte.js';
+import { caseDownload, download } from './downloads.js';
 import { CaseSession } from './session.svelte.js';
 
 export const elementViews = ['network', ...tableNames] as const;
@@ -64,7 +66,6 @@ export class Workspace {
     else if (this.#hoverSource === source) { this.#hoverSource = null; this.hovered = null; }
   };
   query = $state('');
-  notice = $state('');
   solverVisited = $state(false);
   menu = $state.raw<{ at: { x: number; y: number }; label: string; groups: MenuGroups } | null>(null);
   #options: WorkspaceOptions;
@@ -97,6 +98,13 @@ export class Workspace {
   readonly tableTarget = $derived(this.document.targets.find(target => targetKey(target) === this.tableClass) ?? null);
   /** The run of the open case, while its results are shown. */
   get run() { const run = this.simulation.shown ?? this.simulation.run; return run?.document === this.document ? run : null; }
+  /** Where the results shown ran from, while a run would now start elsewhere: their state's name, and whether solver settings changed since. */
+  readonly runSource = $derived.by(() => {
+    const run = this.run, session = this.caseSession;
+    if (!run?.recorded) return null;
+    const settings = hasSolverChanges(session.study, run.study);
+    return run.state === session.state && !settings ? null : { state: stateName(run.state, session.stem), settings };
+  });
   readonly #model = $derived(modelColumns(this.document));
   readonly #state = $derived(stateColumns(this.document, this.caseSession.values));
   /**
@@ -151,7 +159,7 @@ export class Workspace {
   chooseOnCanvas = (ref: ElementRef | null) => {
     const row = ref && this.document.get(ref), entry = row && entryOf(this.document, row);
     this.#select(row);
-    this.notice = entry ? `${entry.class} ${entry.label} selected.` : '';
+    if (entry) void announce(`${entry.class} ${entry.label} selected.`);
   };
   openElement = (ref: ElementRef) => {
     this.choose(ref);
@@ -202,13 +210,12 @@ export class Workspace {
     this.solverVisited = false;
     this.query = '';
     this.view = next;
-    this.notice = '';
   }
   closeCase = async () => {
     if (this.busy) return;
     try {
       if (!await this.caseSession.close()) return;
-      this.#reset('model'); this.notice = 'Case closed.';
+      this.#reset('model'); void announce('Case closed.');
       await tick(); this.#options.focusWelcome();
     } catch (cause) { notify(errorMessage(cause)); }
   };
@@ -232,7 +239,7 @@ export class Workspace {
     const states = items.flatMap(item => { const file = fileOf('', item); return file?.kind === 'state' ? [stateFile(library, file)] : []; });
     if (!cases.length && states.length && this.caseSession.opened) {
       this.caseSession.offerStates(states);
-      this.notice = states.length === 1 ? 'State opened.' : 'States opened.';
+      void announce(states.length === 1 ? 'State opened.' : 'States opened.');
       return true;
     }
     notify('Open one case at a time: a .case.json file, with its .state.json and .solver.json files if it has them.');
@@ -252,37 +259,16 @@ export class Workspace {
       const start = state && (states.find(item => item.path === state.path) ?? stateFile(library, state, entry.path));
       if (!await this.caseSession.open(file, { states: start && !states.includes(start) ? [...states, start] : states, state: start, study })) return false;
       this.#reset(this.document.size ? 'network' : 'model');
-      this.notice = 'Case opened.';
+      void announce('Case opened.');
       return true;
     } catch (cause) {
       if (!signal?.aborted) notify(errorMessage(cause, 'Could not open the case.'));
       return false;
     } finally { this.#reading = false; }
   }
-  /** Downloads the case, or shows why it is not ready to run. */
+  /** Downloads the case, unchanged, or first shows why it is unfinished. */
   downloadCase = () => {
     if (this.issues.length) { this.dialogs.close('case'); this.open({ kind: 'issues' }); }
-    else void this.downloadCaseFile();
-  };
-  /** Downloads the state the open case's runs start from. */
-  downloadState = async () => {
-    const state = this.caseSession.state;
-    if (!state) return;
-    try {
-      if (!await save(`${state.stem}.state.json`, async output => { await (await state.open()).stream().pipeTo(output); })) return;
-      this.notice = 'State downloaded.';
-    } catch (cause) {
-      notify(errorMessage(cause, 'Could not download the state.'));
-    }
-  };
-  /** Downloads the opened case without changing it. */
-  downloadCaseFile = async () => {
-    try {
-      const value = this.document.export();
-      if (!await save(this.caseSession.file as `${string}.case.json`, serializeCase(value))) return;
-      this.notice = 'Case downloaded.';
-    } catch (cause) {
-      notify(errorMessage(cause, 'Could not download the case.'));
-    }
+    else void download(caseDownload(this.caseSession), 'Case');
   };
 }

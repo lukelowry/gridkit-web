@@ -10,8 +10,8 @@
   import AppShell from '../ui/AppShell.svelte';
   import Toasts from '../ui/Toasts.svelte';
   import { errorMessage, reload, replaced } from '../ui/errors.js';
-  import type { MenuCommand } from '../ui/menu.js';
-  import { notify, toasts, watchNotice } from '../ui/toasts.svelte.js';
+  import type { Command } from '../ui/menu.js';
+  import { announce, notify, toasts, watchNotice } from '../ui/toasts.svelte.js';
   import { Dialogs } from './dialogs.svelte.js';
   import Welcome from './Welcome.svelte';
 
@@ -26,7 +26,7 @@
   let opening = $state(false);
   const busy = $derived(opening || !!app?.workspace.busy);
   const actions = $derived.by(() => {
-    const items: MenuCommand[] = [];
+    const items: Command[] = [];
     if (library.status !== 'absent') {
       const connecting = library.status === 'connecting';
       items.push({ label: 'Open from library…', icon: 'library', popup: 'dialog', busy: connecting,
@@ -40,6 +40,7 @@
   async function open(read: (workspace: Workspace) => Promise<boolean>) {
     if (busy) return false;
     opening = true;
+    void announce('Opening case…');
     try {
       if (!CaseApp) {
         CaseApp = (await import('./App.svelte')).default;
@@ -62,7 +63,7 @@
   watchNotice(() => preferences.issue);
   let outdated = false;
   $effect(() => {
-    if (outdated || !toasts.some(toast => toast.tone === 'error')) return;
+    if (outdated || !toasts.length) return;
     void replaced().then(yes => {
       if (!yes || outdated) return;
       outdated = true;
@@ -83,7 +84,6 @@
     event.currentTarget.value = '';
     files(selected);
   }} />
-<p class="sr-only" role="status">{busy ? 'Opening case…' : app?.workspace.notice ?? ''}</p>
 {#if !app?.workspace.caseSession.opened}
   <AppShell {busy}>
     <div class="view-area"><Welcome bind:this={welcome} {actions} /><Toasts /></div>

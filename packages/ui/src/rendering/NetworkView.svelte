@@ -15,15 +15,15 @@
   import { sameReference, entryOf } from '../domain/entries.js';
   import { renderSignal } from '../ui/latkit.js';
   import { errorMessage, reload } from '../ui/errors.js';
-  import type { MenuItem } from '../ui/menu.js';
+  import type { Command } from '../ui/menu.js';
   import { dataset, refOf, rowsOf, stateData, tables } from './data.js';
   import { networkScene, spaceOf, tablesOf, themeOf } from './scene.js';
   import type { ExportRequest } from './export.js';
   import type { CaseView } from './view.js';
   import { undocked, NetworkHost, type Dock } from './network-host.svelte.js';
 
-  let { base, runPlan, document, state: selectedState, active, selected, hovered, onhover, preferences, run, submitted, onscale, dock = undocked, onselect, onopen, onmenu, onexport, exportable = $bindable(false) }: {
-    document: CaseDocument; state: State | null;
+  let { base, runPlan, document, values, active, selected, hovered, onhover, preferences, run, submitted, onscale, dock = undocked, onselect, onopen, onmenu, onexport, exportable = $bindable(false) }: {
+    document: CaseDocument; values: State | null;
     active: boolean;
     selected: ElementRef | null; hovered: ElementRef | null; onhover: (ref: ElementRef | null) => void;
     base: NetworkPlan; runPlan: NetworkPlan; preferences: PreferencesState;
@@ -32,7 +32,7 @@
     dock?: Dock;
     onselect: (ref: ElementRef | null) => void;
     onopen: (ref: ElementRef) => void;
-    onmenu: (ref: ElementRef | null, at: { x: number; y: number }, local: MenuItem[]) => void;
+    onmenu: (ref: ElementRef | null, at: { x: number; y: number }, local: readonly Command[]) => void;
     onexport: (request: ExportRequest, subject: string) => void;
     exportable?: boolean;
   } = $props();
@@ -100,7 +100,7 @@
     return [mark.id + ': ' + categoryNames(map).join(', ')];
   }).join('. '));
   const rows = $derived(tables(document));
-  const stateSource = $derived(selectedState && plan.usesState ? stateData(document, selectedState) : null);
+  const stateSource = $derived(values && plan.usesState ? stateData(document, values) : null);
   $effect(() => { const data = stateSource; return () => data?.destroy(); });
   const extra = (): Source[] => [...stateSource ? [stateSource] : [], ...geography.map(layer => layer.data), ...run?.sources ?? []];
   const host = new NetworkHost({

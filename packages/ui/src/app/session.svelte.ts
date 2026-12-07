@@ -1,4 +1,4 @@
-import { CaseDocument, createCase, parseCase, stateIssues, type State } from '@gridkit/library';
+import { CaseDocument, createCase, named, parseCase, stateIssues, type State } from '@gridkit/library';
 import type { Models } from '@gridkit/library/models';
 import { defaultStudy, type StateFile, type Study } from '@gridkit/library/gridkit';
 import { hasSolverChanges } from '../simulation/solver-fields.js';
@@ -51,6 +51,8 @@ export class CaseSession {
   });
   /** The open case's file name, as a solver file beside it names it. */
   get file() { return this.#file; }
+  /** That name without its kind: what the names of its states and solver files begin with. */
+  readonly stem = $derived(named(this.#file)?.stem ?? '');
   /** The states its runs may start from: those kept beside it, and any given since. */
   get states() { return this.#states; }
   /** The state its runs start from; null starts them flat. */

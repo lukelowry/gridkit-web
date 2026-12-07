@@ -2,6 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import small from '../../library/test/small.case.json' with { type: 'json' };
 import { completedRun } from './fixtures/completed-run.js';
+import { json, openFiles, stateMenu } from './app.js';
 
 /** Every service's first answer is in, so the welcome page shows what is there. */
 const settled = (page: Page) => page.waitForFunction(() => performance.getEntriesByName('gridkit:services').length);
@@ -21,15 +22,6 @@ const kept = {
   'IEEE/IEEE39/IEEE39.fault.solver.json': fault,
   'IEEE/IEEE39/README.md': 'Notes',
 };
-
-/** Opens the State menu within the Case menu. */
-async function stateMenu(page: Page) {
-  await page.getByRole('button', { name: /^Case menu, / }).click();
-  await page.getByRole('menuitem', { name: /^State/ }).click();
-  const menu = page.getByRole('menu', { name: 'State', exact: true });
-  await expect(menu).toBeVisible();
-  return menu;
-}
 
 /** A library service holding `files` by path: a folder lists what is beneath it, as Caddy lists one. Answers what was read. */
 async function library(page: Page, files: Record<string, unknown>) {
@@ -258,19 +250,17 @@ test('closing the library while a case downloads opens nothing later', async ({ 
 
 test('files picked together open as a library opens them, and states picked later are offered to the open case', async ({ page }) => {
   await page.goto('/');
-  const json = (name: string, value: unknown) => ({ name, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(value)) });
   // A state alone opens nothing.
-  await page.getByLabel('Open case files', { exact: true }).setInputFiles([json('IEEE39.state.json', state(1.02))]);
+  await openFiles(page, json('IEEE39.state.json', state(1.02)));
   await expect(page.getByRole('alert')).toContainText('Open one case at a time');
-  await page.getByLabel('Open case files', { exact: true }).setInputFiles([json('IEEE39.peak.state.json', state(0.97)),
-    json('IEEE39.case.json', ieee39), json('IEEE39.state.json', state(1.02))]);
+  await openFiles(page, json('IEEE39.peak.state.json', state(0.97)), json('IEEE39.case.json', ieee39), json('IEEE39.state.json', state(1.02)));
   await expect(page.getByRole('button', { name: 'Case menu, IEEE39', exact: true })).toBeVisible();
   const states = await stateMenu(page), choices = states.getByRole('menuitemradio');
   await expect(choices).toHaveText(['IEEE39', 'peak', 'Flat start']);
   await expect(page.getByRole('menuitem', { name: /^State/ })).toContainText('IEEE39');
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
-  await page.getByLabel('Open case files', { exact: true }).setInputFiles([json('IEEE39.winter.state.json', { header: {}, buses: { 99: { Vr: 1, Vi: 0 } } })]);
+  await openFiles(page, json('IEEE39.winter.state.json', { header: {}, buses: { 99: { Vr: 1, Vi: 0 } } }));
   await expect(page.getByRole('status').filter({ hasText: '2 buses have no state.' })).toContainText('such as bus 99.');
   await expect(page.getByRole('button', { name: 'Case menu, IEEE39', exact: true })).toHaveAttribute('title', /2 buses have no state\./);
   await stateMenu(page);
@@ -283,8 +273,8 @@ test('files picked together open as a library opens them, and states picked late
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
   // A solver file opens what it names among the files picked with it, in place of the case whose state was changed.
-  await page.getByLabel('Open case files', { exact: true }).setInputFiles([json('IEEE39.fault.solver.json', { ...fault, state_file: 'IEEE39.peak.state.json' }),
-    json('IEEE39.case.json', ieee39), json('IEEE39.peak.state.json', state(0.97))]);
+  await openFiles(page, json('IEEE39.fault.solver.json', { ...fault, state_file: 'IEEE39.peak.state.json' }),
+    json('IEEE39.case.json', ieee39), json('IEEE39.peak.state.json', state(0.97)));
   await page.getByRole('dialog', { name: 'Open “IEEE39.case.json”?' }).getByRole('button', { name: 'Open case' }).click();
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
   await expect(page.getByLabel('Duration', { exact: true })).toHaveValue('4');

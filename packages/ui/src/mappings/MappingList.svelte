@@ -8,10 +8,10 @@
   import { sampledName } from '../simulation/sampled.js';
   import Icon from '../ui/Icon.svelte';
   import Lazy from '../ui/Lazy.svelte';
-  import Menu from '../ui/Menu.svelte';
-  import type { MenuCommand, MenuGroups } from '../ui/menu.js';
+  import type { Command, MenuGroups } from '../ui/menu.js';
   import PickerPanel from '../ui/PickerPanel.svelte';
   import Popover from '../ui/Popover.svelte';
+  import SubmenuRow from '../ui/SubmenuRow.svelte';
   import { reading } from './defaults.js';
   import { destinationOf, editable, markName, optionAt, propertiesOf, readsAt, signalsFor, type Destination, type MappedProperty } from './mappings.js';
   import { categoryExamples } from './numeric.js';
@@ -45,7 +45,6 @@
   const id = $props.id();
   const customized = $derived(Object.keys(mappings.options).length > 0);
   const bases = { change: { icon: 'delta', name: 'change' }, percent: { icon: 'percent', name: 'percent change' }, rate: { icon: 'rate', name: 'rate' } } as const;
-  let open = $state.raw<{ key: string; anchor: HTMLButtonElement } | null>(null);
   /** The marks whose unmapped advanced properties are listed. */
   let expanded = $state.raw(new Set<string>());
   let editing = $state.raw<{ mark: MarkDefinition; destination: Destination; field: FieldInfo; value: unknown }>();
@@ -70,7 +69,7 @@
    */
   function choices(mark: MarkDefinition, row: Row, close: () => void): MenuGroups {
     const destination = destinationOf(mark, row), current = row.reads.map(read => read.output);
-    const pick = (id: string): MenuCommand => ({ label: id, checked: current.includes(id), run: () => choose(mark, row, id) });
+    const pick = (id: string): Command => ({ label: id, checked: current.includes(id), run: () => choose(mark, row, id) });
     const ids = [...new Set([...row.signals.map(field => field.id), ...current])];
     const origin = (id: string) => id.startsWith('sim.') ? 2 : id.startsWith('state.') ? 1 : 0;
     const read = current.length === 1 ? row.signals.find(field => field.id === current[0]) : undefined;
@@ -82,7 +81,6 @@
     ];
   }
   const unavailable = (row: Row) => !row.signals.length && !row.reads.length;
-  function show(key: string, anchor: HTMLButtonElement) { open = { key, anchor }; }
 </script>
 
 {#snippet detail(reads: readonly Measure[])}
@@ -93,25 +91,19 @@
   {/if}
 {/snippet}
 
-<Popover label="Mappings" width={280} align="end" onclose={() => { open = null; }}>
+<Popover label="Mappings" width={280} align="end">
   {#snippet trigger(id)}
     <button type="button" class="c-icon-btn" aria-label="Mappings" title="Mappings" aria-haspopup="dialog" disabled={!marks.length} popovertarget={id}><Icon name="mapping" /></button>
   {/snippet}
   {#snippet children(close)}
     {#snippet property(mark: MarkDefinition, row: Row)}
       {@const blocked = unavailable(row)}
-      <button type="button" class={['c-action', { unmapped: !row.reads.length }]} data-picker-choice aria-haspopup="menu" aria-expanded={open?.key === row.key}
-        aria-describedby={row.nextRun ? id + row.key : undefined} aria-disabled={blocked || undefined} title={blocked ? 'No signals to map' : undefined}
-        onclick={event => { if (!blocked) { if (open?.key === row.key) open = null; else show(row.key, event.currentTarget); } }}
-        onkeydown={event => { if (event.key === 'ArrowRight' && !blocked) { event.preventDefault(); show(row.key, event.currentTarget); } }}>
-        <span class="c-action__label">{row.name}</span>{@render detail(row.reads)}<span class="c-action__chevron"><Icon name="chevron" /></span>
-      </button>
+      <SubmenuRow label={destinationOf(mark, row).label} groups={choices(mark, row, close)} disabled={blocked} data-picker-choice
+        aria-describedby={row.nextRun ? id + row.key : undefined} title={blocked ? 'No signals to map' : undefined}>
+        <span class={['c-action__label', { unmapped: !row.reads.length }]}>{row.name}</span>{@render detail(row.reads)}
+      </SubmenuRow>
       {#if row.nextRun}
         <small id={id + row.key} class="recording-note">Available on next run.</small>
-      {/if}
-      {#if open?.key === row.key}
-        <Menu label={destinationOf(mark, row).label} groups={choices(mark, row, close)} parent={open.anchor}
-          onclose={() => { if (open?.key === row.key) open = null; }} />
       {/if}
     {/snippet}
     <PickerPanel label="Find mappings" search={false} maxHeight={560}>
@@ -122,9 +114,9 @@
           {#each group.rows as row (row.key)}{@render property(group.mark, row)}{/each}
           {#if group.more.length}
             {@const more = expanded.has(group.mark.id)}
-            <button type="button" class="c-action unmapped" data-picker-choice aria-expanded={more} onclick={() => {
+            <button type="button" class="c-action" data-picker-choice aria-expanded={more} onclick={() => {
               expanded = new Set(more ? [...expanded].filter(id => id !== group.mark.id) : [...expanded, group.mark.id]);
-            }}><span class="c-action__label">More properties</span><span class={['c-action__chevron', { down: more }]}><Icon name="chevron" /></span></button>
+            }}><span class="c-action__label unmapped">More properties</span><span class={['c-action__chevron', { down: more }]}><Icon name="chevron" /></span></button>
             {#if more}{#each group.more as row (row.key)}{@render property(group.mark, row)}{/each}{/if}
           {/if}
         </div>
@@ -151,7 +143,7 @@
 <style>
   .recording-note { display: block; margin-inline: var(--spacing-sm); color: var(--color-text-2); }
   /* Grayed until it reads a signal. */
-  .unmapped > .c-action__label { color: var(--color-text-3); }
+  .unmapped { color: var(--color-text-3); }
   .down { transform: none; }
   .c-action__detail :global(svg) { width: 12px; height: 12px; margin-inline-start: 1px; vertical-align: -2px; }
 </style>

@@ -4,6 +4,7 @@ import { test, expect, type Page } from '@playwright/test';
 import fixture from '../../library/test/small.case.json' with { type: 'json' };
 import emptyFixture from './fixtures/empty.case.json' with { type: 'json' };
 import { defaults, geographyOf } from '../src/preferences/definitions.js';
+import { caseCommand, json, mappingMenu, openFiles, stateMenu } from './app.js';
 
 // Compare the native case separately from the UI's persisted identity/layout metadata.
 function nativeCase(value: typeof fixture) {
@@ -15,10 +16,7 @@ function nativeCase(value: typeof fixture) {
 }
 
 async function openCase(page: Page, value: { readonly header: { readonly case_name: string }; readonly [key: string]: unknown } = fixture) {
-  await page.getByLabel('Open case files', { exact: true }).setInputFiles({
-    name: 'example.case.json', mimeType: 'application/json',
-    buffer: Buffer.from(JSON.stringify(value)),
-  });
+  await openFiles(page, json('example.case.json', value));
   await expect(page.locator('main')).toHaveAttribute('aria-busy', 'false');
   await showCaseInfo(page);
   await expect(page.getByLabel('Name', { exact: true })).toHaveValue(value.header.case_name);
@@ -27,8 +25,7 @@ async function openCase(page: Page, value: { readonly header: { readonly case_na
 
 async function showCaseInfo(page: Page) {
   if (!await page.getByRole('dialog', { name: 'Case information', exact: true }).isVisible()) {
-    await page.getByRole('button', { name: /^Case menu, / }).click();
-    await page.getByRole('menuitem', { name: 'Case information', exact: true }).click();
+    await caseCommand(page, 'Case information');
   }
 }
 
@@ -383,7 +380,7 @@ test('Settings opens once and commits the draft when storage is full', async ({ 
   await settings.evaluate(button => { (button as HTMLButtonElement).click(); (button as HTMLButtonElement).click(); });
   const modal = page.getByRole('dialog', { name: 'Settings', exact: true });
   try {
-    await expect(modal.getByRole('status')).toHaveText('Loading…');
+    await expect(modal.getByRole('status').filter({ hasText: 'Loading…' })).toBeVisible();
     await expect(page.locator('dialog[open]')).toHaveCount(1);
   } finally { release(); }
 
@@ -475,8 +472,7 @@ test('a stalled graphics download reports a failure and can be retried', async (
   await page.route('**/*.wasm', async route => { await held; await route.continue().catch(() => {}); });
   try {
     await page.reload();
-    await page.locator('input[type=file]').setInputFiles({ name: 'example.case.json', mimeType: 'application/json',
-      buffer: Buffer.from(JSON.stringify(fixture)) });
+    await openFiles(page, json('example.case.json', fixture));
     await expect(page.getByRole('progressbar', { name: 'Loading network' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Open Model', exact: true })).toHaveCount(0);
     const header = page.getByRole('banner'), bounds = await header.boundingBox();
@@ -583,8 +579,7 @@ test('closing protects changed solver settings and stops prompting when the orig
   await openCase(page);
   await navigate(page, 'Solver');
   await page.getByLabel('Duration', { exact: true }).fill('3');
-  await page.getByRole('button', { name: /^Case menu, / }).click();
-  await page.getByRole('menuitem', { name: 'Close case', exact: true }).click();
+  await caseCommand(page, 'Close case');
   const confirmation = page.getByRole('dialog', { name: `Close “${fixture.header.case_name}”?` });
   await expect(confirmation).toContainText('Changes to settings will be discarded.');
   await confirmation.getByRole('button', { name: 'Keep case open' }).click();
@@ -593,8 +588,7 @@ test('closing protects changed solver settings and stops prompting when the orig
   const initialization = page.getByLabel('Initialization', { exact: true });
   await initialization.selectOption('y');
   await initialization.selectOption('ya_ydp');
-  await page.getByRole('button', { name: /^Case menu, / }).click();
-  await page.getByRole('menuitem', { name: 'Close case', exact: true }).click();
+  await caseCommand(page, 'Close case');
   await expect(page.getByRole('region', { name: 'Welcome' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Open files…' })).toBeFocused();
   await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -640,19 +634,6 @@ test('10k bus tables keep DOM bounded and properties read-only', async ({ page }
   await expect(page.getByLabel('Element name')).toHaveAttribute('readonly', '');
 });
 
-/** The network's Mappings row for `property` of `mark`, opened on the signals it can read. */
-async function mappingMenu(page: Page, mark: string, property: string) {
-  const mappings = page.getByRole('button', { name: 'Mappings', exact: true }), list = page.getByRole('dialog', { name: 'Mappings', exact: true });
-  if (!await list.isVisible()) {
-    if (!await mappings.isVisible()) await navigate(page, 'Network');
-    await mappings.click();
-  }
-  await list.getByRole('group', { name: mark, exact: true }).getByRole('button', { name: new RegExp('^' + property) }).click();
-  const menu = page.getByRole('menu', { name: `${mark} ${property.toLowerCase()}`, exact: true });
-  await expect(menu).toBeVisible();
-  return menu;
-}
-
 test('case issues open read-only properties and preserve unfinished downloads', async ({ page }) => {
   const incomplete = { ...fixture, devices: [{ ...fixture.devices[0]!, ports: { bus1: 1 } }] };
   await openCase(page, incomplete);
@@ -686,17 +667,12 @@ test('a case opened while latkit still loads draws once it has', async ({ page }
 
 
 test('state mappings survive changes of state and a flat start', async ({ page }) => {
-  const file = (name: string, value: unknown) => ({ name, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(value)) });
   const snapshot = (Vr: number) => ({ header: {}, buses: { 1: { Vr, Vi: 0 }, 2: { Vr, Vi: 0 } } });
-  await page.getByLabel('Open case files', { exact: true }).setInputFiles([
-    file('example.case.json', fixture), file('example.state.json', snapshot(1.02)), file('example.peak.state.json', snapshot(0.94)),
-  ]);
+  await openFiles(page, json('example.case.json', fixture), json('example.state.json', snapshot(1.02)), json('example.peak.state.json', snapshot(0.94)));
   await (await mappingMenu(page, 'Bus', 'Color')).getByRole('menuitemradio', { name: 'state.Vr', exact: true }).click();
   await page.keyboard.press('Escape');
   for (const choice of ['peak', 'Flat start', 'example']) {
-    await page.getByRole('button', { name: /^Case menu, / }).click();
-    await page.getByRole('menuitem', { name: /^State/ }).click();
-    await page.getByRole('menu', { name: 'State', exact: true }).getByRole('menuitemradio', { name: choice, exact: true }).click();
+    await (await stateMenu(page)).getByRole('menuitemradio', { name: choice, exact: true }).click();
     await page.getByRole('button', { name: 'Network', exact: true }).click();
     await expect(page.getByLabel('Network view', { exact: true })).toHaveAttribute('data-ready', 'true');
     await expect(page.getByRole('alert')).toHaveCount(0);
@@ -788,8 +764,7 @@ test('case mappings are independent in two tabs and reset on closing the same ca
   await expect(choice(page)).toHaveAttribute('aria-checked', 'true');
   await page.keyboard.press('ArrowLeft');
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: /^Case menu, / }).click();
-  await page.getByRole('menuitem', { name: 'Close case', exact: true }).click();
+  await caseCommand(page, 'Close case');
   await openCase(page);
   await mappingMenu(page, 'Bus', 'Radius');
   await expect(choice(page)).toHaveAttribute('aria-checked', 'false');

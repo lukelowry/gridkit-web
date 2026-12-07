@@ -6,7 +6,7 @@ import { runDefaults, studyIssues, studySchema, type Study } from './study.js';
  */
 export function studyDownload(study: Study, files: { readonly case: string; readonly state?: string | undefined }) {
   const stem = files.case.replace(/\.case\.json$/, '');
-  return { file: `${stem}.solver.json` as const, text: JSON.stringify({ system_model_file: files.case,
+  return { file: `${stem}.solver.json` as const, write: JSON.stringify({ system_model_file: files.case,
     ...files.state !== undefined && { state_file: files.state }, output_file: `${stem}.results.csv`, ...study }, null, 2) };
 }
 

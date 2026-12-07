@@ -4,12 +4,11 @@ import { readFile } from 'node:fs/promises';
 import fixture from '../../../library/IEEE39/IEEE39.case.json' with { type: 'json' };
 import small from '../../library/test/small.case.json' with { type: 'json' };
 import { completedRun, runningRun } from './fixtures/completed-run.js';
+import { caseCommand, json, mappingMenu, openFiles, stateMenu } from './app.js';
 
 async function openCase(page: Page, value: unknown = fixture) {
   await page.goto('/');
-  await page.getByLabel('Open case files', { exact: true }).setInputFiles({
-    name: 'example.case.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(value)),
-  });
+  await openFiles(page, json('example.case.json', value));
   await page.getByRole('button', { name: 'Model', exact: true }).click();
 }
 async function options(page: Page, name: string) {
@@ -23,10 +22,7 @@ async function contextMenu(cell: Locator) {
 }
 /** Colors the buses by `signal`, from the network's Mappings. */
 async function mapBusColor(page: Page, signal: string) {
-  await page.getByRole('button', { name: 'Network', exact: true }).click();
-  await page.getByRole('button', { name: 'Mappings', exact: true }).click();
-  await page.getByRole('dialog', { name: 'Mappings', exact: true }).getByRole('group', { name: 'Bus', exact: true }).getByRole('button', { name: /^Color/ }).click();
-  await page.getByRole('menu', { name: 'Bus color', exact: true }).getByRole('menuitemradio', { name: signal, exact: true }).click();
+  await (await mappingMenu(page, 'Bus', 'Color')).getByRole('menuitemradio', { name: signal, exact: true }).click();
   await page.keyboard.press('Escape');
 }
 
@@ -78,24 +74,24 @@ test('solver fields and JSON take effect immediately, persist across navigation 
   await page.getByRole('button', { name: 'Model', exact: true }).click();
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
   await expect(page.getByLabel('Duration', { exact: true })).toHaveValue('12');
-  const json = page.getByLabel('Solver JSON', { exact: true });
-  if (!await json.isVisible()) await form.getByRole('button', { name: 'JSON', exact: true }).click();
-  const current = JSON.parse(await json.inputValue());
-  await json.fill(JSON.stringify({ ...current, tmax: 15 }));
+  const editor = page.getByLabel('Solver JSON', { exact: true });
+  if (!await editor.isVisible()) await form.getByRole('button', { name: 'JSON', exact: true }).click();
+  const current = JSON.parse(await editor.inputValue());
+  await editor.fill(JSON.stringify({ ...current, tmax: 15 }));
   await expect(page.getByLabel('Duration', { exact: true })).toHaveValue('15');
   const download = page.waitForEvent('download');
   await options(page, 'Download solver settings');
   const saved = JSON.parse(await readFile((await (await download).path())!, 'utf8'));
   expect(saved).toMatchObject({ tmax: 15, rel_tol: 1e-7 });
   expect(saved.events[0]).toMatchObject({ time: 3, type: 'fault_on' });
-  await json.fill('{ invalid');
-  await expect(json).toHaveAttribute('aria-invalid', 'true');
+  await editor.fill('{ invalid');
+  await expect(editor).toHaveAttribute('aria-invalid', 'true');
   await expect(page.getByRole('region', { name: 'Notifications' }).getByRole('alert')).toContainText('Enter valid JSON');
   await expect(page.getByRole('button', { name: 'Run simulation', exact: true })).toBeDisabled();
-  await json.fill(JSON.stringify(saved));
-  await expect(json).not.toHaveAttribute('aria-invalid', 'true');
+  await editor.fill(JSON.stringify(saved));
+  await expect(editor).not.toHaveAttribute('aria-invalid', 'true');
   await expect(page.getByRole('button', { name: /Apply JSON|Discard JSON/ })).toHaveCount(0);
-  await page.getByLabel('Import solver file').setInputFiles({ name: 'settings.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ tmax: 7, dt_monitor: 0.01 })) });
+  await page.getByLabel('Import solver file').setInputFiles(json('settings.json', { tmax: 7, dt_monitor: 0.01 }));
   await expect(page.getByLabel('Duration', { exact: true })).toHaveValue('7');
   await options(page, 'Reset solver settings');
   await expect(page.getByLabel('Duration', { exact: true })).toHaveValue('10');
@@ -220,8 +216,7 @@ test('closing a running case requests cancellation once even before terminal sta
     await page.getByRole('button', { name: 'Solver', exact: true }).click();
     await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
     await expect.poll(submitted).toBe(1);
-    await page.getByRole('button', { name: /^Case menu, / }).click();
-    await page.getByRole('menuitem', { name: 'Close case', exact: true }).click();
+    await caseCommand(page, 'Close case');
     await page.getByRole('dialog', { name: /^Close “/ }).getByRole('button', { name: 'Close case', exact: true }).click();
     await expect(page.getByRole('region', { name: 'Welcome' })).toBeVisible();
     expect(cancellations()).toBe(1);
@@ -274,7 +269,6 @@ test('replacing a state with matching metadata sends its new bytes once', async 
   await openCase(page, small);
   const picker = page.getByLabel('Open case files', { exact: true });
   const start = page.getByRole('button', { name: 'Run simulation', exact: true });
-  const states = page.getByRole('menu', { name: 'State', exact: true });
   for (const [index, voltage] of ['1.00', '0.95', null].entries()) {
     if (voltage !== null) {
       await picker.evaluate((input: HTMLInputElement, vr) => {
@@ -284,8 +278,7 @@ test('replacing a state with matching metadata sends its new bytes once', async 
         input.dispatchEvent(new Event('change', { bubbles: true }));
       }, voltage);
     }
-    await page.getByRole('button', { name: /^Case menu, / }).click();
-    await page.getByRole('menuitem', { name: /^State/ }).click();
+    const states = await stateMenu(page);
     await expect(states.getByRole('menuitemradio')).toHaveText(['example', 'Flat start']);
     await expect(states.getByRole('menuitemradio', { checked: true })).toHaveText('example');
     await page.keyboard.press('Escape');
@@ -391,13 +384,10 @@ test('Bus frequency uses the case base in State and the plot with frequency devi
   await page.getByRole('button', { name: 'Network', exact: true }).click();
   await expect(page.getByLabel('Network view', { exact: true })).toHaveAttribute('data-ready', 'true');
   await expect(page.getByRole('alert')).toHaveCount(0);
-  await page.getByRole('button', { name: /^Case menu, / }).click();
-  await page.getByRole('menuitem', { name: 'Close case', exact: true }).click();
+  await caseCommand(page, 'Close case');
   await page.getByRole('dialog', { name: /^Close “/ }).getByRole('button', { name: 'Close case', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Welcome' })).toBeVisible();
-  await page.getByLabel('Open case files', { exact: true }).setInputFiles({
-    name: 'example.case.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(small)),
-  });
+  await openFiles(page, json('example.case.json', small));
   await page.getByRole('button', { name: 'State', exact: true }).click();
   await expect(header).toHaveCount(0);
   await page.getByRole('button', { name: 'Columns', exact: true }).click();

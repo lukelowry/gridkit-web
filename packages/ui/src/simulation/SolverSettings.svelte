@@ -2,20 +2,17 @@
   import { tick, untrack } from 'svelte';
   import type { CaseDocument } from '@gridkit/library';
   import { errorMessage } from '../ui/errors.js';
-  import { notify, watchNotice } from '../ui/toasts.svelte.js';
-  import { saveStudy } from './downloads.js';
+  import { announce, clearNotice, notify, watchNotice } from '../ui/toasts.svelte.js';
   import { entryOf } from '../domain/entries.js';
   import { entryChoices } from '../table/rows.js';
   import {
-    actionTime, defaultStudy, eventFor, parseSolverFile, studyIssues, studyTargets, withEvent, type EventType, type StateFile, type Study,
+    actionTime, defaultStudy, eventFor, parseSolverFile, studyIssues, studyTargets, withEvent, type EventType, type Study,
   } from '@gridkit/library/gridkit';
   import { eventActions, integrationDefaults, initialization, issueLabel, solverFields } from './solver-fields.js';
   import Icon from '../ui/Icon.svelte';
   import EntryPicker from '../table/EntryPicker.svelte';
-  let { document: model, value = $bindable(), caseFile, from, disabled = false, oninvalid }: {
+  let { document: model, value = $bindable(), disabled = false, oninvalid }: {
     document: CaseDocument; value: Study;
-    /** The case and state named in a downloaded solver file. */
-    caseFile: string; from: StateFile | null;
     disabled?: boolean; oninvalid: (invalid: boolean) => void;
   } = $props();
   const id = $props.id();
@@ -75,19 +72,13 @@
   async function importFile(file: File) {
     try {
       if (file.size > 1 << 20) throw new Error('Solver settings must be smaller than 1 MiB.');
-      replace(await file.text()); notify('Solver settings imported.', { key: 'solver-settings', tone: 'info' });
+      replace(await file.text()); clearNotice('solver-settings'); void announce('Solver settings imported.');
     } catch (cause) { notify(errorMessage(cause), { key: 'solver-settings' }); }
-  }
-  /** Downloads the study as a solver file naming the case and state files by their own names, to keep beside them. */
-  export async function download() {
-    if (issues.length || jsonError) return;
-    try { await saveStudy(value, caseFile, from); }
-    catch (cause) { notify(errorMessage(cause, 'Could not download the solver settings.'), { key: 'solver-settings' }); }
   }
   export function importSettings() { picker.click(); }
   export function reset() {
     value = defaultStudy(); jsonText = null; jsonError = '';
-    notify('Solver settings reset.', { key: 'solver-settings', tone: 'info' });
+    clearNotice('solver-settings'); void announce('Solver settings reset.');
   }
   async function focusField(key: string) {
     if (key === 'json') jsonOpen = true;

@@ -3,6 +3,7 @@ import type { CaseDocument, ElementTarget } from '@gridkit/library';
 import { Data, load, type Source } from 'latkit';
 import { percentable, rateable, type Basis } from '../domain/measure.js';
 import { errorMessage } from '../ui/errors.js';
+import type { Download } from '../ui/files.js';
 import { renderSignal } from '../ui/latkit.js';
 import { derivedChannels, outputsByTarget, quantitiesOf, type Quantity } from './channels.js';
 import { BranchState, branchStateDataset } from './branches.js';
@@ -30,7 +31,8 @@ interface PlotSelection { readonly quantity?: string | undefined; }
 export class RunSession {
   /** Submitted duration, independent of available results and editable settings. */
   readonly timeline: TimeRange;
-  readonly settingsDownload: ReturnType<typeof studyDownload>;
+  /** The study it ran, as a solver file to keep beside its case. */
+  readonly solverDownload: Download;
   readonly study: Study;
   /** The submitted events, as the scrubber marks them. */
   readonly events: readonly SimulationEvent[];
@@ -102,11 +104,11 @@ export class RunSession {
   #groups = new WeakMap<Quantity, Map<MonitorOptions['groupBy'], PlotGroup[]>>();
 
   /** Runs `study` of `document` from `state`, or from what the case itself holds, recording what the views read of it (`wanted`). */
-  constructor(client: Solver, readonly document: CaseDocument, readonly caseFile: string, readonly state: StateFile | null, study: Study, wanted: readonly WantedOutput[], carried: RunPreferences, policy: ResultPolicy,
+  constructor(client: Solver, readonly document: CaseDocument, caseFile: string, readonly state: StateFile | null, study: Study, wanted: readonly WantedOutput[], carried: RunPreferences, policy: ResultPolicy,
     selection?: PlotSelection, private present?: (run: RunSession) => void, schemaChanged?: () => void, submitted?: () => void) {
     // The study as it is now: later settings never change what runs.
     this.study = study = $state.snapshot(study);
-    this.settingsDownload = studyDownload(study, { case: caseFile, state: state?.reference });
+    this.solverDownload = studyDownload(study, { case: caseFile, state: state?.reference });
     // Compiled now, so a case GridKit cannot take fails the run, not the click that asked for it.
     const compiled = (async () => {
       if (document.models !== client.models) throw new Error('This case belongs to a different solver connection.');

@@ -1,14 +1,12 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
-  import { named, type ElementRef } from '@gridkit/library';
-  import { stateName } from '../library/choices.js';
+  import type { ElementRef } from '@gridkit/library';
   import type { Preferences } from '../preferences/definitions.js';
   import type { PreferencesState } from '../preferences/state.svelte.js';
   import type { MonitorOptions, PlotAxis } from './plot.js';
   import type { TimeRange } from '@gridkit/solver';
   import type { RunSession } from './run.svelte.js';
-  import { eventActions, hasSolverChanges } from './solver-fields.js';
-  import type { Study, StateFile } from '@gridkit/library/gridkit';
+  import { eventActions } from './solver-fields.js';
   import { speeds } from './playhead.svelte.js';
   import { measureUnit, percentable, rateable, referenced, type Basis } from '../domain/measure.js';
   import { derivedOutput } from './derived.js';
@@ -19,11 +17,12 @@
   import Popover from '../ui/Popover.svelte';
 
   type Side = Preferences['resultsDock'];
-  let { shown, job, state: selectedState, study, preferences, monitor, side, scale = null, collapsed = $bindable(false), ondock, onclose, selected, hovered, onselect, onhover }: {
-    state: StateFile | null; study: Study;
+  let { shown, latest, source, preferences, monitor, side, scale = null, collapsed = $bindable(false), ondock, onclose, selected, hovered, onselect, onhover }: {
+    /** Where the results shown ran from, while a run would now start elsewhere. */
+    source: { readonly state: string; readonly settings: boolean } | null;
     selected: ElementRef | null; hovered: ElementRef | null;
     onselect: (ref: ElementRef | null) => void; onhover: (ref: ElementRef | null) => void;
-    shown: RunSession | null; job: RunSession; preferences: PreferencesState; monitor: MonitorOptions; collapsed?: boolean;
+    shown: RunSession | null; latest: RunSession; preferences: PreferencesState; monitor: MonitorOptions; collapsed?: boolean;
     /** Where in the workspace the results lie. */
     side: Side;
     /** What the network's colors mean, for what it reads. */
@@ -38,12 +37,12 @@
     bottom: { to: 'right', label: 'Dock results on the right', icon: 'dock-right' },
     right: { to: 'bottom', label: 'Dock results at the bottom', icon: 'dock-bottom' },
   } as const;
-  const run = $derived(shown ?? job);
-  const settingsChanged = $derived(hasSolverChanges(study, run.study));
-  const preparing = $derived(shown !== job && !job.error && !job.cancelled && (job.busy || job.recorded));
+  const run = $derived(shown ?? latest);
+  const from = $derived(source ? `Results from ${source.state}${source.settings ? ' with earlier solver settings' : ''}.` : '');
+  const preparing = $derived(shown !== latest && !latest.error && !latest.cancelled && (latest.busy || latest.recorded));
   const plot = $derived(run.plot);
   const time = $derived(run.playhead.time);
-  const previous = $derived(run !== job);
+  const previous = $derived(run !== latest);
   const viewerReady = $derived(!run.openingError && !run.openingResults);
   const canPlay = $derived(!previous && run.recorded && viewerReady);
   // State can still read individual samples when the browser cannot open a plot recording.
@@ -112,6 +111,7 @@
       </span>{/if}
     </div>
     <div class="results-panel-actions">
+      <span class="run-source" role="status" title={from || undefined}>{#if source}<Icon name="state" /><span class="run-source-name" aria-hidden="true">{source.state}</span>{#if source.settings}<Icon name="solver" />{/if}<span class="sr-only">{from}</span>{/if}</span>
       <Popover label="Plot options" width={256} align="end">
         {#snippet trigger(popup)}<button class="c-icon-btn" aria-label="Plot options" title="Plot options" aria-haspopup="dialog" popovertarget={popup}><Icon name="more" /></button>{/snippet}
         {#snippet children(close)}
@@ -159,15 +159,12 @@
     </div>
   </div>
   <div id={contentId} class="results-content" hidden={collapsed && side === 'bottom'}>
-    {#if run.recorded && (run.state !== selectedState || settingsChanged)}
-      <p class="run-source" role="status">Results from {stateName(run.state, named(run.caseFile)?.stem ?? '')}{settingsChanged ? ' with earlier solver settings' : ''}.</p>
-    {/if}
     <!-- Controls stay visible while the plot uses the remaining height. -->
     <div class="results-body">
-      {#if job.openingError}
+      {#if latest.openingError}
         <div class="results-recovery">
-          <p role="status">{!job.busy && !job.failed && !job.cancelled ? 'Simulation completed. ' : ''}Could not open {previous ? 'the new run’s results' : 'the results'}. {job.openingError}</p>
-          <button type="button" onclick={() => job.retryOpening()}>Retry opening results</button>
+          <p role="status">{!latest.busy && !latest.failed && !latest.cancelled ? 'Simulation completed. ' : ''}Could not open {previous ? 'the new run’s results' : 'the results'}. {latest.openingError}</p>
+          <button type="button" onclick={() => latest.retryOpening()}>Retry opening results</button>
         </div>
       {/if}
       {#if plot}
@@ -176,8 +173,8 @@
           <ResultsPlot bind:this={plotView} {selected} {hovered} {onselect} {onhover} ondetail={next => { detail = next; }} {plot} opening={run.plotOpening}
             playhead={run.playhead} {preferences} {monitor} onretry={retryPlot} onseek={at => run.seek(at)} onviewport={viewport => run.viewport(viewport)} onaxis={next => { measured = next; }} />
         {/key}
-      {:else if !job.openingError}
-        <p class="results-empty" role="status">{preparing || job.openingResults ? 'Preparing results…' : 'No simulation results.'}</p>
+      {:else if !latest.openingError}
+        <p class="results-empty" role="status">{preparing || latest.openingResults ? 'Preparing results…' : 'No simulation results.'}</p>
       {/if}
     </div>
     <!-- The measured plot axis owns the rail; controls never shorten or offset its domain. -->
@@ -219,7 +216,6 @@
 </section>
 
 <style>
-  .run-source { margin: 0; padding: var(--spacing-xs) var(--spacing-sm); font: var(--type-caption); color: var(--color-text-2); overflow-wrap: anywhere; }
   .results-dock { display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100%;
     container: results / inline-size; border-top: 1px solid var(--color-border); background: var(--color-surface-1); font: var(--type-compact); }
   .results-dock.right { border-top: 0; border-left: 1px solid var(--color-border); }
@@ -228,7 +224,12 @@
   .right .results-toolbar { min-block-size: calc(var(--spacing-touch-h) + 2 * var(--spacing-xs)); }
   .right .results-content { border-top-color: var(--color-border); }
   .results-panel-actions { display: flex; align-items: center; flex: none; gap: var(--spacing-2xs); margin-inline-start: auto; }
-  @container results (max-width: 25rem) { .discard-object { display: none; } }
+  /* Where the results shown ran from, its words in its tooltip. */
+  .run-source { display: inline-flex; align-items: center; gap: var(--spacing-2xs); max-width: 12rem; margin-inline-end: var(--spacing-xs);
+    color: var(--color-text-2); font: var(--type-caption); }
+  .run-source :global(svg) { flex: none; }
+  .run-source-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  @container results (max-width: 25rem) { .discard-object, .run-source-name { display: none; } }
   .results-measure { flex: 1; display: flex; align-items: center; gap: var(--spacing-xs); min-width: 0; }
   .results-quantity { flex: 1; width: 0; max-width: 18rem; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
   .results-measure > .field-unit { flex: none; margin: 0; white-space: nowrap; }

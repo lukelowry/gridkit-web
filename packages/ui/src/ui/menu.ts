@@ -3,13 +3,15 @@ import type { IconName } from './icons.js';
 interface Item {
   readonly label: string;
   readonly detail?: string;
+  /** More about it than its label and detail say, as its tooltip. */
+  readonly description?: string | undefined;
   readonly icon?: IconName;
   readonly disabled?: boolean;
   readonly busy?: boolean;
 }
 
-/** Something a menu does. */
-export interface MenuCommand extends Item {
+/** Something to do, as a menu, a context menu or the welcome page offers it. */
+export interface Command extends Item {
   readonly popup?: 'dialog';
   /** One of a choice: checked once chosen, the others of its group unchecked. */
   readonly checked?: boolean;
@@ -20,6 +22,6 @@ export interface MenuCommand extends Item {
 /** A menu within a menu, opened beside its row. */
 export interface Submenu extends Item { readonly groups: MenuGroups }
 
-/** Commands are shared by context menus and header menus; presentation owns focus and dismissal. */
-export type MenuItem = MenuCommand | Submenu;
+/** What a menu lists; presentation owns focus and dismissal. */
+export type MenuItem = Command | Submenu;
 export type MenuGroups = readonly (readonly MenuItem[])[];

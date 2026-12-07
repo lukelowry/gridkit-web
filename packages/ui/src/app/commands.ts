@@ -1,9 +1,12 @@
-import { named, targetOf, type ElementRef } from '@gridkit/library';
+import { targetOf, type ElementRef } from '@gridkit/library';
 import { representation } from '../domain/views.js';
 import { stateName } from '../library/choices.js';
 import { eventActions } from '../simulation/solver-fields.js';
 import { faultable, switchable, type EventType, type StateFile } from '@gridkit/library/gridkit';
-import type { MenuCommand, MenuGroups, MenuItem } from '../ui/menu.js';
+import type { Command, MenuGroups, Submenu } from '../ui/menu.js';
+import { announce } from '../ui/toasts.svelte.js';
+import { download, stateDownload } from './downloads.js';
+import type { CaseSession } from './session.svelte.js';
 import { matchesShortcut, shortcutHint } from './shortcuts.js';
 import { isTable, viewLabels, elementViews, type ElementViewName, type Workspace } from './workspace.svelte.js';
 
@@ -18,10 +21,10 @@ function simulateNow(workspace: Workspace, ref: ElementRef, type: EventType) {
   const row = workspace.document.get(ref);
   if (!row) return;
   const study = workspace.actionStudy(type, row);
-  if (workspace.runStudy(study)) workspace.notice = 'Simulation started.';
+  if (workspace.runStudy(study)) void announce('Simulation started.');
 }
 /** An element's simulation commands: its action at once, with Solver's defaults, or seeded in Solver for more. */
-const simulationCommands = (workspace: Workspace, ref: ElementRef, type: 'fault_on' | 'out_of_service'): MenuCommand[] => [
+const simulationCommands = (workspace: Workspace, ref: ElementRef, type: 'fault_on' | 'out_of_service'): Command[] => [
   { label: type === 'fault_on' ? 'Simulate fault' : 'Simulate line opening', icon: eventActions[type].icon,
     disabled: !workspace.canRun || workspace.solverInvalid, run: () => simulateNow(workspace, ref, type) },
   { label: 'More…', icon: 'solver', run: () => scheduleEvent(workspace, ref, type) },
@@ -39,7 +42,7 @@ function commandsOf(workspace: Workspace, ref: ElementRef, from: ElementViewName
 }
 
 /** Selects what a menu is about, as a click would, and offers its commands; a menu about nothing offers the view's own. */
-export function openMenu(workspace: Workspace, ref: ElementRef | null, at: { x: number; y: number }, from: ElementViewName, local: MenuItem[] = []) {
+export function openMenu(workspace: Workspace, ref: ElementRef | null, at: { x: number; y: number }, from: ElementViewName, local: readonly Command[] = []) {
   if (!workspace.interactive) return;
   if (isTable(from)) workspace.choose(ref);
   else workspace.chooseOnCanvas(ref);
@@ -48,22 +51,31 @@ export function openMenu(workspace: Workspace, ref: ElementRef | null, at: { x: 
 }
 
 /** The open case's menu: `opening` another, the case itself, the state its runs start from, and closing it. */
-export function caseCommands(workspace: Workspace, opening: readonly MenuCommand[]): MenuGroups {
-  const session = workspace.caseSession, base = named(session.file)?.stem ?? '';
-  const choose = (state: StateFile | null): MenuCommand =>
-    ({ label: stateName(state, base), checked: state === session.state, run: () => session.chooseState(state) });
+export function caseCommands(workspace: Workspace, opening: readonly Command[]): MenuGroups {
   return [
     opening,
     [
       { label: 'Case information', icon: 'info', popup: 'dialog', run: () => workspace.open({ kind: 'case' }) },
       { label: 'Download case', icon: 'download', run: workspace.downloadCase },
-      { label: 'State', icon: session.stateIssues.length ? 'warning' : 'state', detail: stateName(session.state, base), groups: [
-        [...session.states.map(choose), choose(null)],
-        [{ label: 'Download state', icon: 'download', disabled: !session.state, run: workspace.downloadState }],
-      ] },
+      stateCommands(workspace.caseSession),
     ],
     [{ label: 'Close case', icon: 'close', run: workspace.closeCase }],
   ];
+}
+
+/** The states the open case's runs may start from, then a flat start, the one they do checked; then downloading it. */
+export function stateCommands(session: CaseSession): Submenu {
+  const { state: chosen, stem, stateIssues } = session;
+  const choose = (state: StateFile | null): Command =>
+    ({ label: stateName(state, stem), checked: state === chosen, run: () => session.chooseState(state) });
+  return {
+    label: 'State', icon: stateIssues.length ? 'warning' : 'state', detail: stateName(chosen, stem),
+    description: stateIssues.join('\n') || undefined,
+    groups: [
+      [...session.states.map(choose), choose(null)],
+      [{ label: 'Download state', icon: 'download', disabled: !chosen, run: () => { if (chosen) void download(stateDownload(chosen), 'State'); } }],
+    ],
+  };
 }
 
 /** Keys that act on the workspace rather than on a control. */

@@ -1,9 +1,7 @@
 <script lang="ts">
   import type { CaseSession } from './session.svelte.js';
   import type { RunSession } from '../simulation/run.svelte.js';
-  import { saveArtifact, saveStudy } from '../simulation/downloads.js';
-  import { errorMessage } from '../ui/errors.js';
-  import { notify } from '../ui/toasts.svelte.js';
+  import { download, solverDownload } from './downloads.js';
   import Dialog from '../ui/Dialog.svelte';
   import Icon from '../ui/Icon.svelte';
 
@@ -13,11 +11,9 @@
   } = $props();
   let saving = $state(false);
   const results = $derived(run?.artifacts.find(file => file.name === 'results'));
-  async function keep(write: () => unknown) {
+  async function keep(downloading: Promise<void>) {
     saving = true;
-    try { await write(); }
-    catch (cause) { notify(errorMessage(cause)); }
-    finally { saving = false; }
+    try { await downloading; } finally { saving = false; }
   }
 </script>
 
@@ -25,11 +21,11 @@
   <div class="case-warnings">
     {#each warnings as warning (warning)}<p>{warning}</p>{/each}
     {#if session.settingsChanged && !invalid}
-      <button class="c-action" disabled={saving} onclick={() => keep(() => saveStudy(session.study, session.file, session.state))}><Icon name="download" />Download solver settings</button>
+      <button class="c-action" disabled={saving} onclick={() => keep(download(solverDownload(session), 'Solver settings'))}><Icon name="download" />Download solver settings</button>
     {/if}
     {#if results}
       {@const file = results}
-      <button class="c-action" disabled={saving} onclick={() => keep(() => saveArtifact(file))}><Icon name="download" />Download results</button>
+      <button class="c-action" disabled={saving} onclick={() => keep(download(file, 'Results'))}><Icon name="download" />Download results</button>
     {/if}
   </div>
   {#snippet footer()}

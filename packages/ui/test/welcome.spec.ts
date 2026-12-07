@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import fixture from '../../library/test/small.case.json' with { type: 'json' };
+import { caseCommand, json, openFiles } from './app.js';
 
 for (const capability of ['hidePopover', 'any'] as const) {
   test(`startup explains missing ${capability} support`, async ({ page }) => {
@@ -43,12 +44,10 @@ test('Library is primary, files are available, and closing the case restores foc
   await expect(page.getByRole('button', { name: 'New case', exact: true })).toHaveCount(0);
   await library.press('Enter');
   await page.getByRole('dialog', { name: 'Library', exact: true }).getByRole('button', { name: /^example/ }).click();
-  await page.getByRole('button', { name: /^Case menu, / }).click();
-  await page.getByRole('menuitem', { name: 'Case information', exact: true }).click();
+  await caseCommand(page, 'Case information');
   await expect(page.getByLabel('Name', { exact: true })).toHaveValue(fixture.header.case_name);
   await page.getByRole('button', { name: 'Close case information', exact: true }).click();
-  await page.getByRole('button', { name: /^Case menu, / }).click();
-  await page.getByRole('menuitem', { name: 'Close case', exact: true }).click();
+  await caseCommand(page, 'Close case');
   await expect(library).toBeFocused();
 });
 
@@ -58,7 +57,7 @@ test('file commands work without storage or site settings and an invalid file pr
   await page.goto('/');
   const first = page.waitForEvent('filechooser');
   await page.getByRole('button', { name: 'Open files…', exact: true }).click();
-  await (await first).setFiles({ name: 'example.case.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(fixture)) });
+  await (await first).setFiles(json('example.case.json', fixture));
   const current = page.getByRole('button', { name: `Case menu, ${fixture.header.case_name}`, exact: true });
   await current.click();
   const second = page.waitForEvent('filechooser');
@@ -80,7 +79,7 @@ test('welcome loads shared styles and defers graphics, results workers and optio
   const stylesAtStartup = requests.filter(path => path.endsWith('.css'));
   expect(stylesAtStartup).toHaveLength(1);
   await page.route(url => url.pathname.endsWith('.css'), route => route.abort('failed'));
-  await page.getByLabel('Open case files', { exact: true }).setInputFiles({ name: 'example.case.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(fixture)) });
+  await openFiles(page, json('example.case.json', fixture));
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
   await expect(page.getByLabel('Duration', { exact: true })).toBeVisible();
   expect(requests.filter(path => path.endsWith('.css'))).toEqual(stylesAtStartup);
@@ -91,7 +90,7 @@ test('a page whose files were replaced since it opened says so, and offers the p
   await page.route('**/config.json', route => route.fulfill({ json: {} }));
   await page.route('**/api/**', route => route.fulfill({ status: 404 }));
   await page.goto('/');
-  await page.getByLabel('Open case files', { exact: true }).setInputFiles({ name: 'example.case.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(fixture)) });
+  await openFiles(page, json('example.case.json', fixture));
   // Redeploy: the index names a new entry script and old chunks 404.
   await page.route(url => url.pathname === '/', route => route.request().isNavigationRequest() ? route.continue()
     : route.fulfill({ contentType: 'text/html', body: '<!doctype html><script type="module" src="./assets/index-next.js"></script>' }));

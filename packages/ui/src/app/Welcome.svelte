@@ -1,9 +1,9 @@
 <script lang="ts">
   import Icon from '../ui/Icon.svelte';
   import leaf from '../assets/leaf.svg';
-  import type { MenuCommand } from '../ui/menu.js';
+  import type { Command } from '../ui/menu.js';
 
-  let { actions }: { actions: readonly MenuCommand[] } = $props();
+  let { actions }: { actions: readonly Command[] } = $props();
   let commands: HTMLDivElement;
 
   export function focus() {

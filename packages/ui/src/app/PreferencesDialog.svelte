@@ -3,7 +3,7 @@
   import { applies, categories, preferenceFields, preferenceKeys } from '../preferences/definitions.js';
   import { createPreferences, type PreferencesState } from '../preferences/state.svelte.js';
   import type { Engine } from '@gridkit/solver';
-  import { watchNotice } from '../ui/toasts.svelte.js';
+  import { announce, watchNotice } from '../ui/toasts.svelte.js';
   import { errorMessage } from '../ui/errors.js';
   import Dialog from '../ui/Dialog.svelte';
   import SearchField from '../ui/SearchField.svelte';
@@ -47,7 +47,6 @@
   let query = $state('');
   let active = $state('appearance');
   let search = $state<SearchField>();
-  let notice = $state('');
   const words = $derived(query.trim().toLowerCase().split(/\s+/).filter(Boolean));
   const showingMonitor = $derived(active === 'monitor' && !words.length);
   const monitor = $derived(monitorOptions(draft.site.plot, draft.plot));
@@ -69,12 +68,11 @@
   const found = $derived(shown.reduce((count, category) => count + category.keys.length, 0) + Number(matchingMonitor) + Number(matchingAbout));
   function showPage(page: string) { active = page; query = ''; }
   async function reset(keys: Parameters<typeof draft.reset>[0], label: string, target: HTMLElement) {
-    notice = '';
     draft.reset(keys);
     for (const key of typeof keys === 'string' ? [keys] : keys) controlRevision[key] = (controlRevision[key] ?? 0) + 1;
     await tick();
     target.focus({ preventScroll: true });
-    notice = `${label} reset to default.`;
+    void announce(`${label} reset to default.`);
   }
 </script>
 
@@ -84,7 +82,6 @@
       {#snippet trailing()}<span class="found" role="status">{query.trim() ? `${found} found` : ''}</span>{/snippet}
     </SearchField>
   </div>
-  <p class="sr-only" role="status">{notice}</p>
   <div class="property-layout">
     <div class="section-picker">
       <Icon name={categories.find(page => page.id === active)?.icon ?? 'info'} />

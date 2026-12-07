@@ -1,11 +1,10 @@
 import { test, expect, type Locator } from '@playwright/test';
 import fixture from '../../library/test/small.case.json' with { type: 'json' };
+import { json, openFiles } from './app.js';
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
-  await page.getByLabel('Open case files', { exact: true }).setInputFiles({
-    name: 'example.case.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(fixture)),
-  });
+  await openFiles(page, json('example.case.json', fixture));
   await page.getByRole('button', { name: 'Model', exact: true }).click();
 });
 

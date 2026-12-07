@@ -69,8 +69,6 @@
   --color-error: oklch(43% 0.13 24);
   /* Semantic colors belong to messages and state; the canvas keeps its own data palette. */
   --color-error-surface: oklch(95% 0.025 24);
-  --color-info: oklch(42% 0.08 240);
-  --color-info-surface: oklch(95% 0.02 240);
   --color-warning: oklch(43% 0.085 80);
   --color-warning-surface: oklch(96% 0.035 80);
   --color-success: oklch(42% 0.07 165);
@@ -100,8 +98,6 @@
   --color-graph-hover: oklch(92% 0.005 22 / 0.5);
   --color-error: oklch(70% 0.14 35);
   --color-error-surface: oklch(24% 0.045 24);
-  --color-info: oklch(76% 0.08 240);
-  --color-info-surface: oklch(23% 0.035 240);
   --color-warning: oklch(78% 0.11 80);
   --color-warning-surface: oklch(25% 0.04 80);
   --color-success: oklch(75% 0.09 165);
@@ -311,7 +307,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 @media (forced-colors: active) {
   /* The browser forces the page's colors but not the canvases', which draw from these. */
   :root[data-theme] { --color-bg: Canvas; --color-surface-1: Canvas; --color-surface-2: Canvas; --color-text-1: CanvasText; --color-primary-text: CanvasText;
-    --color-focus: Highlight; --color-selection-border: Highlight; --color-info: CanvasText; --color-info-surface: Canvas; --color-warning: CanvasText; --color-warning-surface: Canvas;
+    --color-focus: Highlight; --color-selection-border: Highlight; --color-warning: CanvasText; --color-warning-surface: Canvas;
     --color-success: CanvasText; --color-error: CanvasText; --color-error-surface: Canvas;
     --color-graph-grid: Canvas; --color-graph-line: CanvasText; --color-graph-water: Canvas; --color-graph-hover: GrayText; --color-graph-selection: Highlight; }
 }

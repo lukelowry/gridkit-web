@@ -1,0 +1,36 @@
+import { expect, type Page } from '@playwright/test';
+
+/** `value` as the JSON file `name`, as a file picker gives it. */
+export const json = (name: string, value: unknown) => ({ name, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(value)) });
+
+/** Picks `files` to open: a case, and the states and solver files beside it. */
+export const openFiles = (page: Page, ...files: ReturnType<typeof json>[]) =>
+  page.getByLabel('Open case files', { exact: true }).setInputFiles(files);
+
+/** Runs the Case menu's command `name`. */
+export async function caseCommand(page: Page, name: string) {
+  await page.getByRole('button', { name: /^Case menu, / }).click();
+  await page.getByRole('menu', { name: 'Case menu', exact: true }).getByRole('menuitem', { name, exact: true }).click();
+}
+
+/** Opens the State menu within the Case menu. */
+export async function stateMenu(page: Page) {
+  await page.getByRole('button', { name: /^Case menu, / }).click();
+  await page.getByRole('menuitem', { name: /^State/ }).click();
+  const menu = page.getByRole('menu', { name: 'State', exact: true });
+  await expect(menu).toBeVisible();
+  return menu;
+}
+
+/** The network's Mappings row for `property` of `mark`, opened on the signals it can read. */
+export async function mappingMenu(page: Page, mark: string, property: string) {
+  const mappings = page.getByRole('button', { name: 'Mappings', exact: true }), list = page.getByRole('dialog', { name: 'Mappings', exact: true });
+  if (!await list.isVisible()) {
+    if (!await mappings.isVisible()) await page.getByRole('button', { name: 'Network', exact: true }).click();
+    await mappings.click();
+  }
+  await list.getByRole('group', { name: mark, exact: true }).getByRole('button', { name: new RegExp('^' + property) }).click();
+  const menu = page.getByRole('menu', { name: `${mark} ${property.toLowerCase()}`, exact: true });
+  await expect(menu).toBeVisible();
+  return menu;
+}

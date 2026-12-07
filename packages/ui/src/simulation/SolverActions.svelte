@@ -2,25 +2,25 @@
   import type { ArtifactName } from '@gridkit/solver';
   import type SolverView from './SolverView.svelte';
   import type { RunSession } from './run.svelte.js';
-  import { save } from '../ui/files.js';
-  import { saveArtifact } from './downloads.js';
-  import { errorMessage } from '../ui/errors.js';
-  import type { MenuCommand } from '../ui/menu.js';
-  import { notify } from '../ui/toasts.svelte.js';
+  import type { CaseSession } from '../app/session.svelte.js';
+  import { download, solverDownload } from '../app/downloads.js';
+  import type { Command } from '../ui/menu.js';
   import Icon from '../ui/Icon.svelte';
   import Menu from '../ui/Menu.svelte';
-  let { solver, run }: { solver: SolverView; run: RunSession | null } = $props();
+  let { solver, session, run }: { solver: SolverView; session: CaseSession; run: RunSession | null } = $props();
   const state = $derived(solver.controls());
   const description = $props.id();
-  const labels: Record<ArtifactName, string> = { results: 'results', log: 'log' };
-  /** Made only when asked: the save starts in the click, which a save picker needs. */
-  const saving = (...file: Parameters<typeof save>) => () => { save(...file).catch(cause => notify(errorMessage(cause))); };
+  const labels: Record<ArtifactName, string> = { results: 'Results', log: 'Log' };
   // What the run made, and what it was given, which the solver settings may since have left: a solver file to keep beside its case.
-  const downloads = $derived<MenuCommand[]>(run ? [
-    ...run.artifacts.map((artifact): MenuCommand => ({ label: 'Download ' + labels[artifact.name], icon: 'download',
-      run: () => { Promise.resolve(saveArtifact(artifact)).catch(cause => notify(errorMessage(cause))); } })),
-    { label: "Download run's solver settings", icon: 'download', run: saving(run.settingsDownload.file, run.settingsDownload.text) },
-  ] : []);
+  const downloads = $derived.by((): Command[] => {
+    if (!run) return [];
+    const settings = run.solverDownload;
+    return [
+      ...run.artifacts.map((artifact): Command => ({ label: `Download ${labels[artifact.name].toLowerCase()}`, icon: 'download',
+        run: () => { void download(artifact, labels[artifact.name]); } })),
+      { label: "Download run's solver settings", icon: 'download', run: () => { void download(settings, 'Solver settings'); } },
+    ];
+  });
 </script>
 <div class="solver-actions">
   <button type="button" class="primary run" class:running={state.busy} aria-label={state.busy ? 'Stop simulation' : 'Run simulation'}
@@ -32,7 +32,7 @@
   <Menu label="Solver options" align="end" groups={[
     [{ label: 'Check settings', icon: 'warning', disabled: !state.invalid, run: state.review }],
     [{ label: 'Import solver settings', icon: 'open', run: state.importSettings },
-      { label: 'Download solver settings', icon: 'download', disabled: state.invalid, run: state.download }],
+      { label: 'Download solver settings', icon: 'download', disabled: state.invalid, run: () => { void download(solverDownload(session), 'Solver settings'); } }],
     downloads,
     [{ label: 'Reset solver settings', icon: 'undo', run: state.reset }],
   ]}>
