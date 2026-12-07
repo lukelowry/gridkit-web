@@ -98,14 +98,18 @@ it('starts runs from the state it opens with, its own by default, reading its va
   expect(session.state).toBe(states[0]);
   expect(session.settingsChanged).toBe(false);
   await vi.waitFor(() => expect(session.values?.buses['1']).toEqual({ Vr: 1.02, Vi: -0.1 }));
-  session.useState(states[1]!);
+  // Each state gives only the first of the case's two buses.
+  expect(session.stateIssues).toEqual(['1 bus has no state.']);
+  session.chooseState(states[1]!);
   expect(session.values).toBeNull();
+  expect(session.stateIssues).toEqual([]);
   expect(session.settingsChanged).toBe(true);
   await vi.waitFor(() => expect(session.values?.buses['1']).toEqual({ Vr: 0.98, Vi: -0.2 }));
-  session.useState(null);
+  session.chooseState(null);
   expect(session.state).toBeNull();
+  expect(session.stateIssues).toEqual([]);
   expect(session.settingsChanged).toBe(true);
-  session.useState(states[0]!);
+  session.chooseState(states[0]!);
   expect(session.settingsChanged).toBe(false);
   // Opened from no state, it starts flat until one is chosen.
   await session.open(opened, { states, state: null });
@@ -121,6 +125,7 @@ it('says why a state cannot be read, and offers states given since, starting fro
   const broken = await opening(new File(['[]'], 'example.state.json'));
   await session.open(broken.file, { states: broken.states });
   await vi.waitFor(() => expect(session.stateError).toBe('state: Expected an object.'));
+  expect(session.stateIssues).toEqual(['state: Expected an object.']);
   const given = (await opening(peak())).states;
   session.offerStates(given);
   expect(session.states.map(state => state.stem)).toEqual(['example', 'example.peak']);
@@ -167,7 +172,7 @@ it('keeps mapping and State edits until a case change succeeds, even when reopen
   const { mappings, stateTable } = session;
   mappings.set('buses', 'color', null);
   stateTable.set('Bus', { columns: [{ key: 'sim.busFrequency', visible: true }], widths: { name: 220 }, sort: { key: 'name', dir: 'asc' } });
-  session.useState(states[1]!);
+  session.chooseState(states[1]!);
   confirmClose.mockReturnValueOnce(false);
   expect(await session.close()).toBe(false);
   await expect(session.open(new File(['{'], 'invalid.case.json'))).rejects.toThrow();

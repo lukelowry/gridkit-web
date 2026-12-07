@@ -685,7 +685,7 @@ test('a case opened while latkit still loads draws once it has', async ({ page }
 });
 
 
-test('saved-state mappings survive state changes and a flat start', async ({ page }) => {
+test('state mappings survive changes of state and a flat start', async ({ page }) => {
   const file = (name: string, value: unknown) => ({ name, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(value)) });
   const snapshot = (Vr: number) => ({ header: {}, buses: { 1: { Vr, Vi: 0 }, 2: { Vr, Vi: 0 } } });
   await page.getByLabel('Open case files', { exact: true }).setInputFiles([
@@ -693,10 +693,10 @@ test('saved-state mappings survive state changes and a flat start', async ({ pag
   ]);
   await (await mappingMenu(page, 'Bus', 'Color')).getByRole('menuitemradio', { name: 'state.Vr', exact: true }).click();
   await page.keyboard.press('Escape');
-  const starts = page.getByRole('button', { name: /^Starts from,/ });
-  for (const choice of ['peak', 'Flat start', 'Saved state']) {
-    await starts.click();
-    await page.getByRole('dialog', { name: 'Starts from' }).getByRole('button', { name: choice, exact: true }).click();
+  for (const choice of ['peak', 'Flat start', 'example']) {
+    await page.getByRole('button', { name: /^Case menu, / }).click();
+    await page.getByRole('menuitem', { name: /^State/ }).click();
+    await page.getByRole('menu', { name: 'State', exact: true }).getByRole('menuitemradio', { name: choice, exact: true }).click();
     await page.getByRole('button', { name: 'Network', exact: true }).click();
     await expect(page.getByLabel('Network view', { exact: true })).toHaveAttribute('data-ready', 'true');
     await expect(page.getByRole('alert')).toHaveCount(0);

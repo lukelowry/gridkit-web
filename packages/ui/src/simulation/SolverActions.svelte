@@ -5,7 +5,7 @@
   import { save } from '../ui/files.js';
   import { saveArtifact } from './downloads.js';
   import { errorMessage } from '../ui/errors.js';
-  import type { MenuItem } from '../ui/menu.js';
+  import type { MenuCommand } from '../ui/menu.js';
   import { notify } from '../ui/toasts.svelte.js';
   import Icon from '../ui/Icon.svelte';
   import Menu from '../ui/Menu.svelte';
@@ -16,8 +16,8 @@
   /** Made only when asked: the save starts in the click, which a save picker needs. */
   const saving = (...file: Parameters<typeof save>) => () => { save(...file).catch(cause => notify(errorMessage(cause))); };
   // What the run made, and what it was given, which the solver settings may since have left: a solver file to keep beside its case.
-  const downloads = $derived<MenuItem[]>(run ? [
-    ...run.artifacts.map((artifact): MenuItem => ({ label: 'Download ' + labels[artifact.name], icon: 'download',
+  const downloads = $derived<MenuCommand[]>(run ? [
+    ...run.artifacts.map((artifact): MenuCommand => ({ label: 'Download ' + labels[artifact.name], icon: 'download',
       run: () => { Promise.resolve(saveArtifact(artifact)).catch(cause => notify(errorMessage(cause))); } })),
     { label: "Download run's solver settings", icon: 'download', run: saving(run.settingsDownload.file, run.settingsDownload.text) },
   ] : []);

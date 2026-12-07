@@ -102,7 +102,7 @@ export class RunSession {
   #groups = new WeakMap<Quantity, Map<MonitorOptions['groupBy'], PlotGroup[]>>();
 
   /** Runs `study` of `document` from `state`, or from what the case itself holds, recording what the views read of it (`wanted`). */
-  constructor(client: Solver, readonly document: CaseDocument, caseFile: string, readonly state: StateFile | null, study: Study, wanted: readonly WantedOutput[], carried: RunPreferences, policy: ResultPolicy,
+  constructor(client: Solver, readonly document: CaseDocument, readonly caseFile: string, readonly state: StateFile | null, study: Study, wanted: readonly WantedOutput[], carried: RunPreferences, policy: ResultPolicy,
     selection?: PlotSelection, private present?: (run: RunSession) => void, schemaChanged?: () => void, submitted?: () => void) {
     // The study as it is now: later settings never change what runs.
     this.study = study = $state.snapshot(study);

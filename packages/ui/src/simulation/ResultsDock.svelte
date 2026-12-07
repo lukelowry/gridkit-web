@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
-  import type { ElementRef } from '@gridkit/library';
+  import { named, type ElementRef } from '@gridkit/library';
+  import { stateName } from '../library/choices.js';
   import type { Preferences } from '../preferences/definitions.js';
   import type { PreferencesState } from '../preferences/state.svelte.js';
   import type { MonitorOptions, PlotAxis } from './plot.js';
@@ -159,7 +160,7 @@
   </div>
   <div id={contentId} class="results-content" hidden={collapsed && side === 'bottom'}>
     {#if run.recorded && (run.state !== selectedState || settingsChanged)}
-      <p class="run-source" role="status">Results from {run.state?.reference ?? 'flat start'}{settingsChanged ? ' with earlier solver settings' : ''}.</p>
+      <p class="run-source" role="status">Results from {stateName(run.state, named(run.caseFile)?.stem ?? '')}{settingsChanged ? ' with earlier solver settings' : ''}.</p>
     {/if}
     <!-- Controls stay visible while the plot uses the remaining height. -->
     <div class="results-body">

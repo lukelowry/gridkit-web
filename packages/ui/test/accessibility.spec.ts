@@ -21,7 +21,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await accessible(page, 'Welcome');
     await page.getByRole('button', { name: /Open from library/ }).click();
     await page.getByRole('button', { name: /^Example/ }).click();
-    await expect(page.getByRole('region', { name: 'Open with state', exact: true })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'State', exact: true })).toBeVisible();
     await accessible(page, 'Library');
     await page.getByRole('button', { name: 'Close library', exact: true }).click();
     await page.getByLabel('Open case files', { exact: true }).setInputFiles({ name: 'example.case.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(fixture)) });
@@ -41,6 +41,9 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await page.getByRole('button', { name: 'Close element', exact: true }).click();
     await page.getByRole('button', { name: /^Case menu, / }).click();
     await accessible(page, 'GridKit commands');
+    await page.getByRole('menuitem', { name: /^State/ }).click();
+    await accessible(page, 'State choices');
+    await page.keyboard.press('Escape');
     await page.getByRole('menuitem', { name: 'Case information', exact: true }).click();
     await accessible(page, 'Case properties');
     await page.getByRole('button', { name: 'Close case information', exact: true }).click();

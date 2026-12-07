@@ -1,8 +1,9 @@
-import { targetOf, type ElementRef } from '@gridkit/library';
+import { named, targetOf, type ElementRef } from '@gridkit/library';
 import { representation } from '../domain/views.js';
+import { stateName } from '../library/choices.js';
 import { eventActions } from '../simulation/solver-fields.js';
-import { faultable, switchable, type EventType } from '@gridkit/library/gridkit';
-import type { MenuItem } from '../ui/menu.js';
+import { faultable, switchable, type EventType, type StateFile } from '@gridkit/library/gridkit';
+import type { MenuCommand, MenuGroups, MenuItem } from '../ui/menu.js';
 import { matchesShortcut, shortcutHint } from './shortcuts.js';
 import { isTable, viewLabels, elementViews, type ElementViewName, type Workspace } from './workspace.svelte.js';
 
@@ -20,14 +21,14 @@ function simulateNow(workspace: Workspace, ref: ElementRef, type: EventType) {
   if (workspace.runStudy(study)) workspace.notice = 'Simulation started.';
 }
 /** An element's simulation commands: its action at once, with Solver's defaults, or seeded in Solver for more. */
-const simulationCommands = (workspace: Workspace, ref: ElementRef, type: 'fault_on' | 'out_of_service'): MenuItem[] => [
+const simulationCommands = (workspace: Workspace, ref: ElementRef, type: 'fault_on' | 'out_of_service'): MenuCommand[] => [
   { label: type === 'fault_on' ? 'Simulate fault' : 'Simulate line opening', icon: eventActions[type].icon,
     disabled: !workspace.canRun || workspace.solverInvalid, run: () => simulateNow(workspace, ref, type) },
   { label: 'More…', icon: 'solver', run: () => scheduleEvent(workspace, ref, type) },
 ];
 
 /** Element commands share the same property, navigation, and simulation actions as the dialogs. */
-function commandsOf(workspace: Workspace, ref: ElementRef, from: ElementViewName): MenuItem[][] {
+function commandsOf(workspace: Workspace, ref: ElementRef, from: ElementViewName): MenuGroups {
   const row = workspace.document.get(ref)!;
   const draws: Record<ElementViewName, unknown> = { network: representation(targetOf(row)), model: true, state: row.ref.collection !== 'signals' };
   return [
@@ -44,6 +45,25 @@ export function openMenu(workspace: Workspace, ref: ElementRef | null, at: { x: 
   else workspace.chooseOnCanvas(ref);
   const entry = workspace.lookup(workspace.selected), groups = entry ? commandsOf(workspace, entry, from) : [local];
   if (groups.some(group => group.length)) workspace.menu = { at, label: entry ? `${entry.class} ${entry.label}` : viewLabels[from], groups };
+}
+
+/** The open case's menu: `opening` another, the case itself, the state its runs start from, and closing it. */
+export function caseCommands(workspace: Workspace, opening: readonly MenuCommand[]): MenuGroups {
+  const session = workspace.caseSession, base = named(session.file)?.stem ?? '';
+  const choose = (state: StateFile | null): MenuCommand =>
+    ({ label: stateName(state, base), checked: state === session.state, run: () => session.chooseState(state) });
+  return [
+    opening,
+    [
+      { label: 'Case information', icon: 'info', popup: 'dialog', run: () => workspace.open({ kind: 'case' }) },
+      { label: 'Download case', icon: 'download', run: workspace.downloadCase },
+      { label: 'State', icon: session.stateIssues.length ? 'warning' : 'state', detail: stateName(session.state, base), groups: [
+        [...session.states.map(choose), choose(null)],
+        [{ label: 'Download state', icon: 'download', disabled: !session.state, run: workspace.downloadState }],
+      ] },
+    ],
+    [{ label: 'Close case', icon: 'close', run: workspace.closeCase }],
+  ];
 }
 
 /** Keys that act on the workspace rather than on a control. */

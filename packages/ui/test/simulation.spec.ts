@@ -119,7 +119,7 @@ test('context simulations use current settings without confirmations, preserve t
   await expect(page.getByLabel('Duration', { exact: true })).toHaveValue('4');
   await page.getByLabel('Duration', { exact: true }).fill('5');
   expect(studies[0]).toMatchObject({ tmax: 4 });
-  await expect(page.getByRole('status').filter({ hasText: 'Results from flat start with earlier solver settings.' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'Results from Flat start with earlier solver settings.' })).toBeVisible();
   const submittedFile = page.waitForEvent('download');
   await options(page, "Download run's solver settings");
   const saved = await submittedFile;
@@ -272,10 +272,10 @@ test('a failed run offers its log, and a new run clears the failure even when st
 test('replacing a state with matching metadata sends its new bytes once', async ({ page }) => {
   const runs = await completedRun(page);
   await openCase(page, small);
-  const picker = page.getByLabel('Choose state files', { exact: true });
+  const picker = page.getByLabel('Open case files', { exact: true });
   const start = page.getByRole('button', { name: 'Run simulation', exact: true });
+  const states = page.getByRole('menu', { name: 'State', exact: true });
   for (const [index, voltage] of ['1.00', '0.95', null].entries()) {
-    await page.getByRole('button', { name: 'State', exact: true }).click();
     if (voltage !== null) {
       await picker.evaluate((input: HTMLInputElement, vr) => {
         const items = new DataTransfer();
@@ -284,8 +284,11 @@ test('replacing a state with matching metadata sends its new bytes once', async 
         input.dispatchEvent(new Event('change', { bubbles: true }));
       }, voltage);
     }
-    await page.getByRole('button', { name: 'Starts from, Saved state', exact: true }).click();
-    await expect(page.getByRole('dialog', { name: 'Starts from', exact: true }).getByRole('button')).toHaveText(['Saved state', 'Flat start', 'Download state', 'Open state files…']);
+    await page.getByRole('button', { name: /^Case menu, / }).click();
+    await page.getByRole('menuitem', { name: /^State/ }).click();
+    await expect(states.getByRole('menuitemradio')).toHaveText(['example', 'Flat start']);
+    await expect(states.getByRole('menuitemradio', { checked: true })).toHaveText('example');
+    await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'Solver', exact: true }).click();
     await start.click();

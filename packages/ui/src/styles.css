@@ -189,6 +189,9 @@ select > button { display: none; }
 .c-action[data-picker-choice][data-icon][aria-pressed="true"] { background: var(--color-selected); border-color: var(--color-selection-border); }
 .c-action__label { flex: 1; min-width: 0; }
 .c-action__detail { min-width: 0; margin-inline-start: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-text-3); font: var(--type-caption); font-variant-numeric: tabular-nums; }
+/* A row that opens a menu beside it. */
+.c-action__chevron { display: inline-flex; flex: none; color: var(--color-text-3); transform: rotate(-90deg); }
+.c-action__chevron > svg { width: var(--option-icon-size); height: var(--option-icon-size); }
 .c-action:not(:disabled, [aria-disabled="true"], :has(input:disabled)):is(:hover, :focus-within),
 :where(select:open) option:not(:disabled):is(:hover, :focus-visible) { background: var(--color-row-hover); }
 .c-action:is([aria-pressed="true"], [aria-checked="true"], [data-current], :has(> input:checked)), :where(select:open) option:checked { color: var(--color-primary-text); }

@@ -22,6 +22,15 @@ const kept = {
   'IEEE/IEEE39/README.md': 'Notes',
 };
 
+/** Opens the State menu within the Case menu. */
+async function stateMenu(page: Page) {
+  await page.getByRole('button', { name: /^Case menu, / }).click();
+  await page.getByRole('menuitem', { name: /^State/ }).click();
+  const menu = page.getByRole('menu', { name: 'State', exact: true });
+  await expect(menu).toBeVisible();
+  return menu;
+}
+
 /** A library service holding `files` by path: a folder lists what is beneath it, as Caddy lists one. Answers what was read. */
 async function library(page: Page, files: Record<string, unknown>) {
   const reads: string[] = [];
@@ -67,8 +76,8 @@ test('lists every case of the library by folder, finds one by what it starts fro
   await rows.first().click();
   const detail = page.getByRole('dialog', { name: 'IEEE39', exact: true });
   await expect(detail.getByRole('button', { name: 'Back to library' })).toBeFocused();
-  const states = detail.getByRole('region', { name: 'Open with state' });
-  await expect(states.getByRole('button')).toHaveText(['Saved state', 'peak', 'Flat start']);
+  const states = detail.getByRole('region', { name: 'State', exact: true });
+  await expect(states.getByRole('button')).toHaveText(['IEEE39', 'peak', 'Flat start']);
   await detail.press('Escape');
   await expect(search).toHaveValue('peak');
   await expect(rows.first()).toBeFocused();
@@ -77,14 +86,16 @@ test('lists every case of the library by folder, finds one by what it starts fro
   await states.getByRole('button', { name: 'peak' }).click();
   await expect(detail).not.toBeVisible();
 
-  await page.getByRole('button', { name: 'State', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Starts from, peak', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
   await expect(page.getByLabel('Duration', { exact: true })).toHaveValue('10');
-  // State selection stays in the workspace header on Solver.
-  await page.getByRole('button', { name: 'Starts from, peak', exact: true }).click();
+  // The case menu chooses the state from any view.
+  const chosen = await stateMenu(page);
   await expect(page.getByRole('button', { name: 'Solver', exact: true })).toHaveAttribute('aria-current', 'page');
-  await expect(page.getByRole('dialog', { name: 'Starts from', exact: true }).getByRole('button', { pressed: true })).toHaveText('peak');
+  await expect(chosen.getByRole('menuitemradio', { checked: true })).toHaveText('peak');
+  await expect(chosen.getByRole('menuitemradio', { checked: true })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(chosen).toBeHidden();
+  await expect(page.getByRole('menuitem', { name: /^State/ })).toBeFocused();
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
   await expect.poll(run.submitted).toBe(1);
@@ -100,22 +111,22 @@ test('downloaded case, state and solver files reopen together under their origin
   await library(page, { 'regional.case.json': ieee39, 'regional.state.json': state(0.97) });
   const dialog = await openLibrary(page);
   await dialog.getByRole('button', { name: 'regional', exact: true }).click();
-  await page.getByRole('dialog', { name: 'regional', exact: true }).getByRole('button', { name: 'Saved state', exact: true }).click();
+  await page.getByRole('dialog', { name: 'regional', exact: true }).getByRole('button', { name: 'regional', exact: true }).click();
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
   const duration = page.getByLabel('Duration', { exact: true });
   await duration.fill('7');
-  async function download(role: 'menuitem' | 'button', name: string) {
+  async function download(name: string) {
     const ready = page.waitForEvent('download');
-    await page.getByRole(role, { name, exact: true }).click();
+    await page.getByRole('menuitem', { name, exact: true }).click();
     const result = await ready;
     return { name: result.suggestedFilename(), mimeType: 'application/json', buffer: await readFile((await result.path())!) };
   }
   await page.getByRole('button', { name: 'Case menu, IEEE39', exact: true }).click();
-  const model = await download('menuitem', 'Download case');
-  await page.getByRole('button', { name: 'Starts from, Saved state' }).click();
-  const from = await download('button', 'Download state');
+  const model = await download('Download case');
+  await stateMenu(page);
+  const from = await download('Download state');
   await page.getByRole('button', { name: 'Solver options' }).click();
-  const solver = await download('menuitem', 'Download solver settings');
+  const solver = await download('Download solver settings');
   expect([model.name, from.name, solver.name]).toEqual(['regional.case.json', 'regional.state.json', 'regional.solver.json']);
   expect(JSON.parse(from.buffer.toString())).toEqual(state(0.97));
   const picker = page.getByLabel('Open case files', { exact: true });
@@ -128,7 +139,7 @@ test('downloaded case, state and solver files reopen together under their origin
   await replace.getByRole('button', { name: 'Open case', exact: true }).click();
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
   await expect(duration).toHaveValue('7');
-  await expect(page.getByRole('button', { name: 'Starts from, Saved state' })).toBeVisible();
+  await expect((await stateMenu(page)).getByRole('menuitemradio', { checked: true })).toHaveText('regional');
 });
 
 test('favorite cases open with a choice of starting state', async ({ page }) => {
@@ -139,13 +150,13 @@ test('favorite cases open with a choice of starting state', async ({ page }) => 
   await expect(dialog.locator('.library__entry')).toHaveCount(2);
   await favorites.getByRole('button', { name: 'IEEE39', exact: true }).click();
   const detail = page.getByRole('dialog', { name: 'IEEE39', exact: true });
-  await detail.getByRole('button', { name: 'Saved state' }).click();
+  await detail.getByRole('button', { name: 'IEEE39', exact: true }).click();
   await expect(detail).not.toBeVisible();
-  await page.getByRole('button', { name: 'State', exact: true }).click();
-  await page.getByRole('button', { name: 'Starts from, Saved state', exact: true }).click();
-  const states = page.getByRole('dialog', { name: 'Starts from', exact: true });
-  await expect(states.getByRole('button')).toHaveText(['Saved state', 'peak', 'Flat start', 'Download state', 'Open state files…']);
-  await expect(states.getByRole('button', { pressed: true })).toHaveText('Saved state');
+  const states = await stateMenu(page);
+  await expect(states.getByRole('menuitemradio')).toHaveText(['IEEE39', 'peak', 'Flat start']);
+  await expect(states.getByRole('menuitemradio', { checked: true })).toHaveText('IEEE39');
+  await expect(states.getByRole('menuitem')).toHaveText(['Download state']);
+  await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
   await expect(page.getByLabel('Duration', { exact: true })).toHaveValue('10');
@@ -254,26 +265,28 @@ test('files picked together open as a library opens them, and states picked late
   await page.getByLabel('Open case files', { exact: true }).setInputFiles([json('IEEE39.peak.state.json', state(0.97)),
     json('IEEE39.case.json', ieee39), json('IEEE39.state.json', state(1.02))]);
   await expect(page.getByRole('button', { name: 'Case menu, IEEE39', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'State', exact: true }).click();
-  const starts = page.getByRole('button', { name: /^Starts from, / }), states = page.getByRole('dialog', { name: 'Starts from', exact: true });
-  await expect(starts).toHaveAccessibleName('Starts from, Saved state');
-  await starts.click();
-  await expect(states.getByRole('button')).toHaveText(['Saved state', 'peak', 'Flat start', 'Download state', 'Open state files…']);
+  const states = await stateMenu(page), choices = states.getByRole('menuitemradio');
+  await expect(choices).toHaveText(['IEEE39', 'peak', 'Flat start']);
+  await expect(page.getByRole('menuitem', { name: /^State/ })).toContainText('IEEE39');
   await page.keyboard.press('Escape');
-  await page.getByLabel('Choose state files', { exact: true }).setInputFiles([json('IEEE39.winter.state.json', { header: {}, buses: { 99: { Vr: 1, Vi: 0 } } })]);
-  await expect(starts).toHaveAccessibleName('Starts from, winter');
+  await page.keyboard.press('Escape');
+  await page.getByLabel('Open case files', { exact: true }).setInputFiles([json('IEEE39.winter.state.json', { header: {}, buses: { 99: { Vr: 1, Vi: 0 } } })]);
   await expect(page.getByRole('status').filter({ hasText: '2 buses have no state.' })).toContainText('such as bus 99.');
-  await starts.click();
-  await expect(states.getByRole('button')).toHaveText(['Saved state', 'peak', 'winter', 'Flat start', 'Download state', 'Open state files…']);
-  await states.getByRole('button', { name: 'Flat start', exact: true }).click();
-  await expect(starts).toHaveAccessibleName('Starts from, Flat start');
+  await expect(page.getByRole('button', { name: 'Case menu, IEEE39', exact: true })).toHaveAttribute('title', /2 buses have no state\./);
+  await stateMenu(page);
+  await expect(choices).toHaveText(['IEEE39', 'peak', 'winter', 'Flat start']);
+  await expect(states.getByRole('menuitemradio', { checked: true })).toHaveText('winter');
+  await choices.filter({ hasText: 'Flat start' }).click();
+  await expect(states).toBeHidden();
   await expect(page.getByRole('status').filter({ hasText: 'no state' })).toHaveCount(0);
+  await expect((await stateMenu(page)).getByRole('menuitem', { name: 'Download state', exact: true })).toHaveAttribute('aria-disabled', 'true');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
   // A solver file opens what it names among the files picked with it, in place of the case whose state was changed.
   await page.getByLabel('Open case files', { exact: true }).setInputFiles([json('IEEE39.fault.solver.json', { ...fault, state_file: 'IEEE39.peak.state.json' }),
     json('IEEE39.case.json', ieee39), json('IEEE39.peak.state.json', state(0.97))]);
   await page.getByRole('dialog', { name: 'Open “IEEE39.case.json”?' }).getByRole('button', { name: 'Open case' }).click();
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
   await expect(page.getByLabel('Duration', { exact: true })).toHaveValue('4');
-  await page.getByRole('button', { name: 'State', exact: true }).click();
-  await expect(starts).toHaveAccessibleName('Starts from, peak');
+  await expect((await stateMenu(page)).getByRole('menuitemradio', { checked: true })).toHaveText('peak');
 });

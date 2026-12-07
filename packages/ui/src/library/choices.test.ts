@@ -38,9 +38,9 @@ it('finds favorite cases in the library, in their order, leaving out what it doe
   expect(favorites.map(entry => entry.stem)).toEqual(['IEEE39', 'ACTIVSg2000']);
 });
 
-it('names states beside their case: its own, what qualifies its name, another case\'s whole, or a flat start', () => {
-  expect([...ieee39.states, file('Other/TwoArea.state.json'), null].map(state => stateName(state, 'IEEE39.case.json')))
-    .toEqual(['Saved state', 'peak', 'TwoArea', 'Flat start']);
+it('names states beside their case: by what qualifies its name, else by their stem, or a flat start', () => {
+  expect([...ieee39.states, file('Other/TwoArea.state.json'), null].map(state => stateName(state, 'IEEE39')))
+    .toEqual(['IEEE39', 'peak', 'TwoArea', 'Flat start']);
 });
 
 it('says sizes as people read them', () => {

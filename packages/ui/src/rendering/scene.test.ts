@@ -443,7 +443,7 @@ it('inherits native earth grid, camera and gesture fields across the site\'s set
   expect(invalid.diagnostics.map(issue => issue.path)).toEqual(expect.arrayContaining(['browser.network.space', 'browser.network.camera']));
 });
 
-it('uses saved state for a color and inherits the site color when a state or a row is missing', () => {
+it('uses the state for a color and inherits the site color when a state or a row is missing', () => {
   const document = new CaseDocument(fixture());
   const preferences = mapped({ marks: [busMark({ color: '#112233' })] });
   const mappings = { buses: { color: { colormap: 'viridis', value: '$state.Vr' } } };

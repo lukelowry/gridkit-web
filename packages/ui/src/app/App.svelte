@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte';
-  import { openMenu as menuAt, shortcutKey } from './commands.js';
+  import { caseCommands, openMenu as menuAt, shortcutKey } from './commands.js';
   import { isTable, views, viewLabels as labels, Workspace, type ElementViewName } from './workspace.svelte.js';
   import { derivedOutput } from '../simulation/derived.js';
   import { sampledName } from '../simulation/sampled.js';
@@ -10,7 +10,6 @@
   import CaseDetails from './CaseDetails.svelte';
   import TableActions from '../table/TableActions.svelte';
   import ElementTable from '../table/ElementTable.svelte';
-  import StatePicker from './StatePicker.svelte';
   import Search from './Search.svelte';
   import ElementDialog from '../elements/ElementDialog.svelte';
   import Notice from '../ui/Notice.svelte';
@@ -20,7 +19,7 @@
   import MappingList from '../mappings/MappingList.svelte';
   import Icon from '../ui/Icon.svelte';
   import Menu from '../ui/Menu.svelte';
-  import type { MenuItem } from '../ui/menu.js';
+  import type { MenuCommand, MenuItem } from '../ui/menu.js';
   import Toasts from '../ui/Toasts.svelte';
   import { clearNotice, notify, watchNotice } from '../ui/toasts.svelte.js';
   import AppShell from '../ui/AppShell.svelte';
@@ -44,7 +43,7 @@
   import type { Connection } from '../services/connection.svelte.js';
 
   let { client, preferences, stack, openActions, focusWelcome, settings }: {
-    client: Connection<Solver>; preferences: PreferencesState; stack: Dialogs; openActions: readonly MenuItem[];
+    client: Connection<Solver>; preferences: PreferencesState; stack: Dialogs; openActions: readonly MenuCommand[];
     focusWelcome: () => void; settings: Promise<void> | undefined;
   } = $props();
   const simulation = new Simulation(untrack(() => client), () => resultPolicy(preferences.site));
@@ -74,7 +73,7 @@
     solverInvalid: () => solver?.controls().invalid ?? false,
   }, untrack(() => stack));
   const { caseSession, open, openPreferences, openExport, lookup, runStudy, choose, chooseOnCanvas, openElement, changeView,
-    closeCase, offerStates, download, downloadCaseFile } = workspace;
+    downloadCase, downloadCaseFile } = workspace;
   const { showing, close, pending } = workspace.dialogs;
   const openMenu = (ref: Parameters<typeof menuAt>[1], at: { x: number; y: number }, from: ElementViewName, local?: MenuItem[]) => menuAt(workspace, ref, at, from, local);
   const run = $derived(simulation.run);
@@ -150,20 +149,17 @@
 
 {#snippet appHeader()}
     <div class="identity">
-      <Menu label="Case menu" groups={[openActions, [
-        { label: 'Case information', icon: 'info', popup: 'dialog', run: () => open({ kind: 'case' }) },
-        { label: 'Download case', icon: 'download', run: download },
-      ], [{ label: 'Close case', icon: 'close', run: closeCase }]]}>
+      <Menu label="Case menu" groups={caseCommands(workspace, openActions)}>
         {#snippet trigger(popup, expanded)}
-          <HeaderSelect text={workspace.caseName} class="case-button" aria-label={`Case menu, ${workspace.caseName}`} title={workspace.caseName}
-            aria-haspopup="menu" aria-expanded={expanded} popovertarget={popup} disabled={busy}>
+          {@const issues = caseSession.stateIssues}
+          <HeaderSelect text={workspace.caseName} class="case-button" aria-label={`Case menu, ${workspace.caseName}`} title={[workspace.caseName, ...issues].join('\n')}
+            aria-describedby={`${popup}-issues`} aria-haspopup="menu" aria-expanded={expanded} popovertarget={popup} disabled={busy}>
             <img src={leaf} alt="" width="20" height="20" />
+            {#if issues.length}<span class={['state-warning', { error: !!caseSession.stateError }]}><Icon name="warning" /></span>{/if}
           </HeaderSelect>
+          <span class="sr-only" id={`${popup}-issues`} role="status">{issues.join(' ')}</span>
         {/snippet}
       </Menu>
-      <StatePicker document={current} caseFile={caseSession.file} states={caseSession.states} from={caseSession.state}
-        values={caseSession.values} error={caseSession.stateError} disabled={busy} onstate={next => caseSession.useState(next)}
-        onstatefiles={files => { void offerStates(files); }} />
     </div>
     <div class="header-network" hidden={view !== 'network'}>
       {#if networkView}
@@ -270,7 +266,7 @@
       engine={simulation.solver.value?.engine ?? {}} {onpending} onclose={() => close('preferences')} />{/snippet}
     </Lazy>
   {:else if dialog.kind === 'case' && caseOpen}
-    <CaseDetails value={current.info} disabled={busy} onclose={() => close('case')} ondownload={download} />
+    <CaseDetails value={current.info} disabled={busy} onclose={() => close('case')} ondownload={downloadCase} />
   {:else if dialog.kind === 'element'}
     {#key current}<ElementDialog document={current} ref={dialog.ref} state={caseSession.values} onclose={() => close('element')} />{/key}
   {:else if dialog.kind === 'export'}
@@ -295,4 +291,6 @@
   .view-area { container: workspace / size; }
   .content-pane { width: calc(100% - var(--dock-width, 0px)); height: calc(100% - var(--dock-height, 0px)); }
   .table-pane { display: flex; flex-direction: column; }
+  .state-warning { display: inline-flex; flex: none; color: var(--color-warning); }
+  .state-warning.error { color: var(--color-error); }
 </style>

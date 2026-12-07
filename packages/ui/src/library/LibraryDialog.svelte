@@ -8,7 +8,7 @@
   import SearchField from '../ui/SearchField.svelte';
   import LibraryList from './LibraryList.svelte';
   import { casesOf } from './cases.svelte.js';
-  import { favoritesIn, grouped, matches, preferred, qualifier, sizeOf, wordsOf } from './choices.js';
+  import { favoritesIn, grouped, matches, preferred, sizeOf, stateName, wordsOf } from './choices.js';
 
   let { library, label, oncase, onclose }: {
     library: Connection<Library>;
@@ -81,10 +81,10 @@
   <span class="library__progress" role="status">Opening… {sizeOf(received)} of {sizeOf(total)}</span>
 {/snippet}
 
-{#snippet stateRow(item: LibraryCase, state: LibraryFile | null, name: string)}
+{#snippet stateRow(item: LibraryCase, state: LibraryFile | null)}
   <button type="button" class="c-action library__entry" disabled={!!opening}
     onclick={() => void openEntry(item, state)}>
-    <Icon name="reference" /><span>{name}</span>
+    <Icon name="reference" /><span>{stateName(state, item.stem)}</span>
   </button>
 {/snippet}
 
@@ -112,9 +112,9 @@
         <div class="library__content c-scroll-region" bind:this={optionsPage}>
           {#if entry}
             <section aria-labelledby={id + '-states'}>
-              <h3 class="c-choice-label" id={id + '-states'}>Open with state</h3>
-              {#each entry.states as file (file.path)}{@render stateRow(entry, file, qualifier(file.stem, entry.stem, 'Saved state'))}{/each}
-              {@render stateRow(entry, null, 'Flat start')}
+              <h3 class="c-choice-label" id={id + '-states'}>State</h3>
+              {#each entry.states as file (file.path)}{@render stateRow(entry, file)}{/each}
+              {@render stateRow(entry, null)}
             </section>
             {#if opening}{@render progress()}{/if}
           {/if}

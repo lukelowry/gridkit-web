@@ -1,4 +1,4 @@
-import { CaseDocument, createCase, parseCase, type State } from '@gridkit/library';
+import { CaseDocument, createCase, parseCase, stateIssues, type State } from '@gridkit/library';
 import type { Models } from '@gridkit/library/models';
 import { defaultStudy, type StateFile, type Study } from '@gridkit/library/gridkit';
 import { hasSolverChanges } from '../simulation/solver-fields.js';
@@ -59,14 +59,17 @@ export class CaseSession {
   get values() { return this.#values; }
   /** Why that state could not be read. */
   get stateError() { return this.#stateError; }
+  /** What is wrong with that state: why it could not be read, or where it would not start the case as it says. */
+  readonly stateIssues = $derived(this.#stateError ? [this.#stateError]
+    : this.#values ? stateIssues(this.document, this.#values).map(issue => issue.message) : []);
   get study() { return this.#study; }
   get settingsChanged() {
     return this.#state !== this.#opened.state || hasSolverChanges(this.#study, this.#opened.study);
   }
 
   updateStudy(study: Study) { this.#study = study; }
-  /** Starts the open case's runs from `state`, or flat without one. Its values are read behind it, for the views. */
-  useState(state: StateFile | null) {
+  /** Chooses the state the open case's runs start from; null starts them flat. Its values are read behind it, for the views. */
+  chooseState(state: StateFile | null) {
     this.#state = state; this.#values = null; this.#stateError = '';
     state?.values().then(values => { if (this.#state === state) this.#values = values; },
       (cause: unknown) => { if (this.#state === state) this.#stateError = errorMessage(cause, 'The state could not be read.'); });
@@ -78,7 +81,7 @@ export class CaseSession {
     const choices = new Map(this.#states.map(state => [state.reference, state]));
     for (const state of states) choices.set(state.reference, state);
     this.#states = [...choices.values()];
-    this.useState(choices.get(first.reference)!);
+    this.chooseState(choices.get(first.reference)!);
   }
 
   open(file: File, opening: Opening = {}) { return this.#replace(file, opening); }
@@ -100,7 +103,7 @@ export class CaseSession {
       this.stateTable = new TableSettings();
       this.#file = file ? file.name || `${fileName(document.info.header.case_name)}.case.json` : '';
       this.#states = states;
-      this.useState(state);
+      this.chooseState(state);
       this.#study = activeStudy;
       this.#opened = { state, study: initialStudy };
       this.opened = !!file;

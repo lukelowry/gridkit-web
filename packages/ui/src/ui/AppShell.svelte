@@ -55,7 +55,6 @@
     background: var(--color-surface-1); z-index: 3;
   }
   .app-header :global(.identity) { display: flex; align-items: center; gap: var(--spacing-xs); min-inline-size: 0; }
-  .app-header :global(.identity > .popover-anchor:first-child) { max-inline-size: 55%; flex: none; }
   .app-header :global(.case-button) { font-weight: var(--weight-emphasis); }
   :global(:root[data-theme="dark"]) .app-header :global(.case-button img) { filter: brightness(0) invert(0.92); }
   .app-header :global(.header-table) { display: flex; align-items: center; justify-content: flex-end; gap: var(--spacing-md); min-width: 0; }

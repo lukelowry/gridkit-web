@@ -10,7 +10,7 @@
   import AppShell from '../ui/AppShell.svelte';
   import Toasts from '../ui/Toasts.svelte';
   import { errorMessage, reload, replaced } from '../ui/errors.js';
-  import type { MenuItem } from '../ui/menu.js';
+  import type { MenuCommand } from '../ui/menu.js';
   import { notify, toasts, watchNotice } from '../ui/toasts.svelte.js';
   import { Dialogs } from './dialogs.svelte.js';
   import Welcome from './Welcome.svelte';
@@ -26,7 +26,7 @@
   let opening = $state(false);
   const busy = $derived(opening || !!app?.workspace.busy);
   const actions = $derived.by(() => {
-    const items: MenuItem[] = [];
+    const items: MenuCommand[] = [];
     if (library.status !== 'absent') {
       const connecting = library.status === 'connecting';
       items.push({ label: 'Open from library…', icon: 'library', popup: 'dialog', busy: connecting,

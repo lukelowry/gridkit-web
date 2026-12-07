@@ -9,7 +9,7 @@
   import Icon from '../ui/Icon.svelte';
   import Lazy from '../ui/Lazy.svelte';
   import Menu from '../ui/Menu.svelte';
-  import type { MenuItem } from '../ui/menu.js';
+  import type { MenuCommand, MenuGroups } from '../ui/menu.js';
   import PickerPanel from '../ui/PickerPanel.svelte';
   import Popover from '../ui/Popover.svelte';
   import { reading } from './defaults.js';
@@ -68,9 +68,9 @@
    * The signals `row` can read, the case's, then the state's, then a run's, with any it reads that none has; then what can be done
    * with the one it reads.
    */
-  function choices(mark: MarkDefinition, row: Row, close: () => void): MenuItem[][] {
+  function choices(mark: MarkDefinition, row: Row, close: () => void): MenuGroups {
     const destination = destinationOf(mark, row), current = row.reads.map(read => read.output);
-    const pick = (id: string): MenuItem => ({ label: id, checked: current.includes(id), run: () => choose(mark, row, id) });
+    const pick = (id: string): MenuCommand => ({ label: id, checked: current.includes(id), run: () => choose(mark, row, id) });
     const ids = [...new Set([...row.signals.map(field => field.id), ...current])];
     const origin = (id: string) => id.startsWith('sim.') ? 2 : id.startsWith('state.') ? 1 : 0;
     const read = current.length === 1 ? row.signals.find(field => field.id === current[0]) : undefined;
@@ -104,7 +104,7 @@
         aria-describedby={row.nextRun ? id + row.key : undefined} aria-disabled={blocked || undefined} title={blocked ? 'No signals to map' : undefined}
         onclick={event => { if (!blocked) { if (open?.key === row.key) open = null; else show(row.key, event.currentTarget); } }}
         onkeydown={event => { if (event.key === 'ArrowRight' && !blocked) { event.preventDefault(); show(row.key, event.currentTarget); } }}>
-        <span class="c-action__label">{row.name}</span>{@render detail(row.reads)}<span class="chevron"><Icon name="chevron" /></span>
+        <span class="c-action__label">{row.name}</span>{@render detail(row.reads)}<span class="c-action__chevron"><Icon name="chevron" /></span>
       </button>
       {#if row.nextRun}
         <small id={id + row.key} class="recording-note">Available on next run.</small>
@@ -124,7 +124,7 @@
             {@const more = expanded.has(group.mark.id)}
             <button type="button" class="c-action unmapped" data-picker-choice aria-expanded={more} onclick={() => {
               expanded = new Set(more ? [...expanded].filter(id => id !== group.mark.id) : [...expanded, group.mark.id]);
-            }}><span class="c-action__label">More properties</span><span class={['chevron', { down: more }]}><Icon name="chevron" /></span></button>
+            }}><span class="c-action__label">More properties</span><span class={['c-action__chevron', { down: more }]}><Icon name="chevron" /></span></button>
             {#if more}{#each group.more as row (row.key)}{@render property(group.mark, row)}{/each}{/if}
           {/if}
         </div>
@@ -152,8 +152,6 @@
   .recording-note { display: block; margin-inline: var(--spacing-sm); color: var(--color-text-2); }
   /* Grayed until it reads a signal. */
   .unmapped > .c-action__label { color: var(--color-text-3); }
-  .chevron { display: inline-flex; flex: none; color: var(--color-text-3); transform: rotate(-90deg); }
-  .chevron.down { transform: none; }
-  .chevron :global(svg) { width: var(--option-icon-size); height: var(--option-icon-size); }
+  .down { transform: none; }
   .c-action__detail :global(svg) { width: 12px; height: 12px; margin-inline-start: 1px; vertical-align: -2px; }
 </style>

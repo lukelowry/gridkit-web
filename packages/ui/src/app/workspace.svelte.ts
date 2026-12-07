@@ -18,7 +18,7 @@ import { paletteTokens } from '../mappings/defaults.js';
 import { themeColors } from '../ui/color.js';
 import type { PreferencesState } from '../preferences/state.svelte.js';
 import { openSolverFile, stateFile, withEvent, type EventType, type Study } from '@gridkit/library/gridkit';
-import type { MenuItem } from '../ui/menu.js';
+import type { MenuGroups } from '../ui/menu.js';
 import { notify } from '../ui/toasts.svelte.js';
 import { tableNames, type TableName } from '../preferences/definitions.js';
 import { modelColumns, simulationColumns, stateColumns } from '../table/columns.js';
@@ -66,7 +66,7 @@ export class Workspace {
   query = $state('');
   notice = $state('');
   solverVisited = $state(false);
-  menu = $state.raw<{ at: { x: number; y: number }; label: string; groups: MenuItem[][] } | null>(null);
+  menu = $state.raw<{ at: { x: number; y: number }; label: string; groups: MenuGroups } | null>(null);
   #options: WorkspaceOptions;
 
   constructor(options: WorkspaceOptions, readonly dialogs: Dialogs) { this.#options = options; }
@@ -229,20 +229,14 @@ export class Workspace {
     if (solvers.length === 1) return this.#open(library, () => openSolverFile(solvers[0]!, items), {});
     const { cases } = folderOf('', items);
     if (cases.length === 1) return this.openCase(library, cases[0]!);
-    if (!cases.length && !solvers.length && files.some(file => named(file.name)?.kind === 'state') && this.caseSession.opened) return this.offerStates(files);
+    const states = items.flatMap(item => { const file = fileOf('', item); return file?.kind === 'state' ? [stateFile(library, file)] : []; });
+    if (!cases.length && states.length && this.caseSession.opened) {
+      this.caseSession.offerStates(states);
+      this.notice = states.length === 1 ? 'State opened.' : 'States opened.';
+      return true;
+    }
     notify('Open one case at a time: a .case.json file, with its .state.json and .solver.json files if it has them.');
     return false;
-  };
-  /** Offers the state files among `files` to the open case, and starts its runs from the first. */
-  offerStates = async (files: readonly File[]) => {
-    const library = picked(files), states = (await library.list('')).flatMap(item => {
-      const file = fileOf('', item);
-      return file?.kind === 'state' ? [stateFile(library, file)] : [];
-    });
-    if (!states.length) { notify('Choose a state file: its name ends in .state.json.'); return false; }
-    this.caseSession.offerStates(states);
-    this.notice = `Runs start from ${states[0]!.stem}.`;
-    return true;
   };
   async #open(library: Library, choose: () => Opening | Promise<Opening>, { signal, progress }: Reading) {
     if (this.busy) return false;
@@ -265,9 +259,21 @@ export class Workspace {
       return false;
     } finally { this.#reading = false; }
   }
-  download = () => {
+  /** Downloads the case, or shows why it is not ready to run. */
+  downloadCase = () => {
     if (this.issues.length) { this.dialogs.close('case'); this.open({ kind: 'issues' }); }
     else void this.downloadCaseFile();
+  };
+  /** Downloads the state the open case's runs start from. */
+  downloadState = async () => {
+    const state = this.caseSession.state;
+    if (!state) return;
+    try {
+      if (!await save(`${state.stem}.state.json`, async output => { await (await state.open()).stream().pipeTo(output); })) return;
+      this.notice = 'State downloaded.';
+    } catch (cause) {
+      notify(errorMessage(cause, 'Could not download the state.'));
+    }
   };
   /** Downloads the opened case without changing it. */
   downloadCaseFile = async () => {

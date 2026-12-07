@@ -18,17 +18,18 @@ test('case commands and state choices follow the same row styles', async ({ page
       iconWidth: button.querySelector('svg')!.getBoundingClientRect().width };
   });
   const caseMenu = page.getByRole('menu', { name: 'Case menu' });
-  const statePicker = page.getByRole('dialog', { name: 'Starts from' });
+  const states = page.getByRole('menu', { name: 'State', exact: true });
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 844 });
     await page.getByRole('button', { name: /^Case menu,/ }).click();
     await expect(caseMenu).toHaveAttribute('data-positioned', '');
     const command = await measure(caseMenu.getByRole('menuitem', { name: 'Open files…', exact: true }));
+    await caseMenu.getByRole('menuitem', { name: /^State/ }).click();
+    await expect(states).toHaveAttribute('data-positioned', '');
+    expect(await measure(states.getByRole('menuitemradio', { checked: true }))).toEqual(command);
+    expect(await measure(states.getByRole('menuitem', { name: 'Download state', exact: true }))).toEqual(command);
     await page.keyboard.press('Escape');
-    await page.getByRole('button', { name: /^Starts from,/ }).click();
-    await expect(statePicker).toHaveAttribute('data-positioned', '');
-    expect(await measure(statePicker.getByRole('button', { pressed: true }))).toEqual(command);
-    expect(await measure(statePicker.getByRole('button', { name: 'Open state files…' }))).toEqual(command);
+    await expect(caseMenu).toBeVisible();
     await page.keyboard.press('Escape');
   }
 });
@@ -46,6 +47,24 @@ test('header command menus share arrow navigation, typeahead, disabled actions a
   await page.keyboard.press('Escape');
   await expect(brand).toBeFocused();
   await expect(brand).toHaveAttribute('aria-expanded', 'false');
+  // A menu within it opens on what is chosen and returns to its row; Tab leaves both.
+  const row = menu.getByRole('menuitem', { name: /^State/ }), states = page.getByRole('menu', { name: 'State', exact: true });
+  await brand.press('ArrowDown');
+  await page.keyboard.press('s');
+  await expect(row).toBeFocused();
+  await expect(row).toHaveAttribute('aria-haspopup', 'menu');
+  await page.keyboard.press('ArrowRight');
+  await expect(row).toHaveAttribute('aria-expanded', 'true');
+  await expect(states.getByRole('menuitemradio', { name: 'Flat start', checked: true })).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
+  await expect(states).toBeHidden();
+  await expect(row).toBeFocused();
+  await expect(row).toHaveAttribute('aria-expanded', 'false');
+  await page.keyboard.press('Enter');
+  await expect(states.getByRole('menuitemradio', { name: 'Flat start' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(states).toBeHidden();
+  await expect(menu).toBeHidden();
   await brand.click();
   await expect(menu.getByRole('menuitem').first()).toBeFocused();
   await page.keyboard.press('Tab');
