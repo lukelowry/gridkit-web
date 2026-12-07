@@ -3,10 +3,33 @@ import type { Quantity } from './channels.js';
 import type { Basis } from '../domain/measure.js';
 import type { TimeRange } from '@gridkit/solver';
 
-/** The dataset the plot draws: table `Trace`, a row per series, or `Group`, a row per group. */
+/** The dataset the plot draws: the run's plot recording, which holds a table of each quantity's series, a row each, and of its groups by each grouping, a row each. */
 export const plotDataset = 'simulation:plot';
 /** What a group's row records of its series, frame by frame. */
 export const bandFields = ['least', 'greatest', 'mean'] as const;
+/** How a quantity's series group into bands: all of its scope together, or each class. */
+export const groupings = ['all', 'class'] as const;
+export type Grouping = typeof groupings[number];
+
+/** The table of the plot's recording that holds `quantity`'s series, or its groups by `by`. */
+export const plotTable = (quantity: Quantity, by?: Grouping) => by ? `${quantity.key}/${by}` : quantity.key;
+/**
+ * The field of a plot table that holds `part` of its rows as `basis` reads it from `reference`: a series' `value`, or a group's
+ * `least`, `greatest` and `mean`; of a change `value~change`, and from a time `value~change@2.5`.
+ */
+export const plotField = (part: 'value' | typeof bandFields[number], basis: Basis, reference: number | null) =>
+  basis === 'value' ? part : `${part}~${basis}${reference === null ? '' : `@${reference}`}`;
+/** `quantity`'s series grouped by `by`. */
+export function groupsOf(quantity: Quantity, by: Grouping): PlotGroup[] {
+  const groups = new Map<string, { id: string; label: string; columns: string[] }>();
+  for (const channel of quantity.channels) {
+    const label = by === 'class' && channel.class ? channel.class : quantity.scope;
+    let group = groups.get(label);
+    if (!group) groups.set(label, group = { id: JSON.stringify([by, label]), label, columns: [] });
+    group.columns.push(channel.column);
+  }
+  return [...groups.values()];
+}
 
 export interface MonitorOptions {
   follow: Follow | null;
@@ -17,7 +40,7 @@ export interface MonitorOptions {
   fill: 'none' | 'baseline' | 'band';
   baseline: number;
   fillOpacity: number;
-  groupBy: 'all' | 'class';
+  groupBy: Grouping;
   colorBy: 'series' | 'value';
   palette?: Colormap;
   x?: Axis;
@@ -56,8 +79,10 @@ export interface PlotAxis {
 
 /** What the plot draws, independent of execution and transport. */
 export interface PlotData {
-  /** The recording of the series shown: latkit fetches the detail the plot window shows. */
+  /** The run's plot recording: latkit fetches the detail the plot window shows. */
   readonly source: Tiles;
+  /** The table of it drawn: the quantity's series, or its groups. */
+  readonly table: string;
   readonly quantity: Quantity;
   readonly groups?: readonly PlotGroup[];
   /** What the traces show of it. */

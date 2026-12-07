@@ -6,7 +6,7 @@
   import { sameReference } from '../domain/entries.js';
   import { PlotElements } from './inspection.js';
   import { View, type Camera, type Lines, type Scene, type Hit } from 'latkit';
-  import { plotDataset, type MonitorOptions, type PlotAxis, type PlotData, type PlotViewport } from './plot.js';
+  import { plotDataset, plotField, type MonitorOptions, type PlotAxis, type PlotData, type PlotViewport } from './plot.js';
   import type { Playhead } from './playhead.svelte.js';
   import { leastSpan, measureUnit } from '../domain/measure.js';
   import type { PreferencesState } from '../preferences/state.svelte.js';
@@ -55,9 +55,9 @@
   let appliedCamera: PlotViewport | undefined;
   export function focus() { canvas.focus({ preventScroll: true }); }
   // Each changes only when what is drawn does, so a new camera re-derives nothing.
-  const source = $derived(plot.source), quantity = $derived(plot.quantity), camera = $derived(plot.camera);
+  const source = $derived(plot.source), table = $derived(plot.table), quantity = $derived(plot.quantity), camera = $derived(plot.camera);
   const unit = $derived(measureUnit(quantity.unit, plot.basis));
-  const elements = $derived(new PlotElements(plot.groups ? [] : quantity.channels, plot.groups));
+  const elements = $derived(new PlotElements(table, plot.groups ? [] : quantity.channels, plot.groups));
   const label = (channel: Channel) => (channel.class ?? (channel.element.collection === 'buses' ? 'Bus' : 'Device')) + ' ' + channel.label;
   const inspectionId = $props.id();
   const inspection = $derived([selected && elements.channels(selected)[0] ? 'Selected: ' + label(elements.channels(selected)[0]!) : '', hovered && elements.channels(hovered)[0] ? 'Hovered: ' + label(elements.channels(hovered)[0]!) : ''].filter(Boolean).join('. '));
@@ -75,8 +75,9 @@
   // Input and highlights follow the settings the network follows; pressing or dragging across the plot moves the time shown.
   const controls = $derived(controlsOf(preferences.value, preferences.motion));
   const marks = $derived.by<Lines[]>(() => {
-    const grouped = !!plot.groups;
-    const table = grouped ? 'Group' : 'Trace', field = grouped ? 'mean' : 'value';
+    // The choice drawn is a field of its table of the run's plot recording.
+    const grouped = !!plot.groups, named = (part: Parameters<typeof plotField>[0]) => plotField(part, plot.basis, plot.reference);
+    const field = named(grouped ? 'mean' : 'value');
     const ramp = monitor.palette ?? (monitor.colorBy === 'value' ? 'viridis' : {
       kind: 'categorical' as const, colors: [palette.trace, '#0072b2', '#009e73', '#d55e00', '#cc79a7', '#56b4e9', '#e69f00', '#6c6c6c'],
     });
@@ -84,7 +85,7 @@
       width: preferences.contrast === 'high' ? Math.max(2.5, monitor.width) : monitor.width,
       color: { colormap: ramp, value: monitor.colorBy === 'series' ? '$series' : '$' + field,
         ...monitor.colorBy === 'value' && { domain: 'all' } }, ...monitor.glow && { glow: monitor.glow } };
-    return grouped ? [{ ...trace, name: 'band', trace: 'greatest', fill: 'least' }, { ...trace, name: 'mean' }]
+    return grouped ? [{ ...trace, name: 'band', trace: named('greatest'), fill: named('least') }, { ...trace, name: 'mean' }]
       : [{ ...trace, ...monitor.fill === 'baseline' && { fill: monitor.baseline } }];
   });
   const theme = $derived.by(() => {
@@ -129,7 +130,7 @@
         listeners.push(live.on('at', at => onseek(at)), live.on('hovered', event => { hit = event.hit; onhover(elements.channel(hit?.row ?? null)?.element ?? null); }),
           live.on('selection', ({ rows, trigger }) => {
             if (!trigger || plot.groups) return;
-            const row = rows.find(row => row.data === plotDataset && row.table === 'Trace' && row.ids.length);
+            const row = rows.find(row => row.data === plotDataset && row.table === table && row.ids.length);
             onselect(elements.channel(row ? { data: row.data, table: row.table, id: row.ids[0]! } : null)?.element ?? null);
           }),
           // A resize or wider value labels move where marks draw; a pan or a zoom moves the times.
@@ -160,10 +161,10 @@
     return () => { disposed = true; abort.abort(); onhover(null); ondetail(null); observer.disconnect(); listeners.forEach(off => off()); live?.destroy(); };
   });
   $effect(() => { if (view) view.scene = scene; });
-  // A new recording swaps what the view draws: the canvas, its camera, and its axes stay.
+  // Every choice is a field of the run's one recording, so only a recording opened again swaps what the view draws.
   $effect(() => { if (view && view.sources[0] !== source) view.sources = [source]; });
   $effect(() => { if (view) view.selection = elements.rows(selected); });
-  $effect(() => { if (view && !plot.groups) view.hovered = hoveredChannel ? { data: plotDataset, table: 'Trace', id: hoveredChannel.column } : null; });
+  $effect(() => { if (view && !plot.groups) view.hovered = hoveredChannel ? { data: plotDataset, table, id: hoveredChannel.column } : null; });
   $effect(() => { if (view) return playhead.attach(view); });
   // Only a command moves the camera: Fit, a new measure, or a new run.
   $effect(() => {

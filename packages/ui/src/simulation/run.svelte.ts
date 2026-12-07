@@ -11,7 +11,7 @@ import { switching } from './branches.js';
 import { compile, solverFile, studyDownload, switchable, type Channel, type SimulationEvent, type StateFile, type Study, type WantedOutput } from '@gridkit/library/gridkit';
 import type { RecordedOutput, SampledField } from './sampled.js';
 import { PlotFeed } from './plot-feed.svelte.js';
-import { defaultMonitorOptions, type MonitorOptions, type PlotGroup, type PlotViewport } from './plot.js';
+import { defaultMonitorOptions, type MonitorOptions, type PlotViewport } from './plot.js';
 import type { ResultPolicy } from './result-policy.js';
 import { Playhead } from './playhead.svelte.js';
 import { NetworkFeed } from './network-feed.svelte.js';
@@ -104,7 +104,6 @@ export class RunSession {
   #observer = new Feed();
   #viewer = new Feed();
   #monitor = defaultMonitorOptions;
-  #groups = new WeakMap<Quantity, Map<MonitorOptions['groupBy'], PlotGroup[]>>();
 
   /** Runs `study` of `document` from `state`, or from what the case itself holds, recording what the views read of it (`wanted`). */
   constructor(client: Solver, readonly document: CaseDocument, caseFile: string, readonly state: StateFile | null, study: Study, wanted: readonly WantedOutput[], carried: RunPreferences, policy: ResultPolicy,
@@ -167,6 +166,7 @@ export class RunSession {
           new Set([...branches].filter(([id]) => values?.devices[id]?.in_service === false).map(([, ref]) => ref)));
         if (this.recorded) {
           this.#network.start(this.#readable(), this.reference);
+          this.#plotFeed.start(this.quantities);
           this.#showPlot();
         }
         this.openingResults = false;
@@ -188,6 +188,7 @@ export class RunSession {
         this.quantity = this.quantities.find(quantity => quantity.key === selection?.quantity && !derivedOutput(quantity.output)) ?? voltage ?? this.quantities[0];
         this.#measurable();
         this.#network?.start(this.#readable(), this.reference);
+        this.#plotFeed?.start(this.quantities);
         this.#values?.show(this.#valuesOf, this.#readable());
         this.#showPlot();
         this.#advance();
@@ -297,28 +298,10 @@ export class RunSession {
     if ((previous.fill === 'band') !== (monitor.fill === 'band') || previous.groupBy !== monitor.groupBy) this.#showPlot();
   }
 
-  #grouped(quantity: Quantity): PlotGroup[] {
-    const by = this.#monitor.groupBy;
-    let cached = this.#groups.get(quantity);
-    if (!cached) this.#groups.set(quantity, cached = new Map());
-    const kept = cached.get(by);
-    if (kept) return kept;
-    const groups = new Map<string, { id: string; label: string; columns: string[] }>();
-    for (const channel of quantity.channels) {
-      const label = by === 'class' && channel.class ? channel.class : quantity.scope;
-      let group = groups.get(label);
-      if (!group) groups.set(label, group = { id: JSON.stringify([by, label]), label, columns: [] });
-      group.columns.push(channel.column);
-    }
-    const result = [...groups.values()];
-    cached.set(by, result);
-    return result;
-  }
-
   #showPlot() {
     const quantity = this.quantity;
     if (!quantity || this.#pending(quantity)) return;
-    this.#plotFeed?.show(quantity, this.basis, this.reference, this.#monitor.fill === 'band' ? this.#grouped(quantity) : undefined);
+    this.#plotFeed?.show(quantity, this.basis, this.reference, this.#monitor.fill === 'band' ? this.#monitor.groupBy : undefined);
   }
 
   /** Plots the selected quantity: a frequency once the run has derived them, which the first one asked for of an ended run does. */
@@ -388,7 +371,7 @@ export class RunSession {
   #closeRecordings() {
     this.#network?.close();
     this.#network = undefined;
-    this.#plotFeed?.clear();
+    this.#plotFeed?.close();
     this.#plotFeed = undefined;
     void this.#folder?.close();
     this.#folder = undefined;

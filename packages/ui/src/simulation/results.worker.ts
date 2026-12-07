@@ -4,18 +4,18 @@ import { rowFiles, type RowFile } from '@gridkit/solver/store';
 import { affine, type Basis } from '../domain/measure.js';
 import type { ResultsCommand, ResultsMessage, ResultsReply } from './results.js';
 import { DerivedReader } from './derived-reader.js';
-import { bandFields } from './plot.js';
+import type { bandFields } from './plot.js';
 
 /**
  * What a recording reads of the run, and how it writes each row of `table`: one column's value as `field`, or nothing where the
- * row records none; or a group's columns as their least, greatest and mean. Each column reads as `basis`: as it is, or a change
- * from its value at `reference` or its starting reference.
+ * row records none; or a group's columns as their least, greatest and mean, each the field `fields` names. Each column reads as
+ * `basis`: as it is, or a change from its value at `reference` or its starting reference.
  */
 export type Plan =
   | { readonly kind: 'value'; readonly table: string; readonly field: string; readonly columns: readonly (string | null)[];
       readonly basis: Basis; readonly reference: number | null }
-  | { readonly kind: 'band'; readonly table: string; readonly groups: readonly (readonly string[])[];
-      readonly basis: Basis; readonly reference: number | null };
+  | { readonly kind: 'band'; readonly table: string; readonly fields: Readonly<Record<typeof bandFields[number], string>>;
+      readonly groups: readonly (readonly string[])[]; readonly basis: Basis; readonly reference: number | null };
 
 /** Columns a read of one row holds beside its time, under `maxBytes`. */
 const widthOf = (maxBytes: number) => Math.floor(maxBytes / 8) - 1;
@@ -94,7 +94,7 @@ async function fieldOf(reader: DerivedReader, { name, plan, from }: Followed, ma
       const n = seen[i]!;
       if (n) mean[i] = sum[i]! / n; else least[i] = greatest[i] = mean[i] = NaN;
     }
-    return { least, greatest, mean } satisfies Record<typeof bandFields[number], Float32Array>;
+    return { [plan.fields.least]: least, [plan.fields.greatest]: greatest, [plan.fields.mean]: mean };
   } };
 }
 

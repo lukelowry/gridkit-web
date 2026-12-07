@@ -10,11 +10,13 @@ it('maps recording columns to bus and device identities without mixing equal ids
     { column: 'edge-i', element: edge, output: 'I', unit: 'p.u.', label: 'Line' },
     { column: 'edge-other', element: edge, output: 'I', unit: 'p.u.', label: 'Line other end' },
   ];
-  const links = new PlotElements(channels);
+  const links = new PlotElements('Trace', channels);
   expect(links.rows(bus)).toEqual([{ data: plotDataset, table: 'Trace', ids: ['bus-v'] }]);
   expect(links.rows(edge)).toEqual([{ data: plotDataset, table: 'Trace', ids: ['edge-i', 'edge-other'] }]);
   expect(links.channel({ data: plotDataset, table: 'Trace', id: 'edge-i' })?.element).toEqual(edge);
   expect(links.channel({ data: 'case', table: 'Trace', id: 'bus-v' })).toBeUndefined();
+  // A row of another table of the plot's recording is none of the table drawn.
+  expect(links.channel({ data: plotDataset, table: 'Other', id: 'bus-v' })).toBeUndefined();
   expect(links.rows({ collection: 'buses', id: 'missing' })).toEqual([]);
   expect(links.rows(null)).toEqual([]);
 });

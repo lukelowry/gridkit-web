@@ -47,6 +47,8 @@ function drawn(table: string, ids: readonly string[], applied: readonly ResultBa
 }
 const signal = () => new AbortController().signal;
 const hz = '@busFrequency:Bus_1_Va', deviation = '@frequencyDeviation:Bus_1_Va';
+/** A band's fields, each under its own name. */
+const fields = { least: 'least', greatest: 'greatest', mean: 'mean' } as const;
 
 it.each([50, 60])('derives frequency on the %i Hz base in one pass across gaps and wraps, holding it through event rows', async baseHz => {
   const times = [0, 0.05, 0.15, 0.15, 0.2, 0.3, 0.4, 0.5, 0.6];
@@ -127,7 +129,7 @@ it('aggregates derived values after angle wrapping', async () => {
   const { reader } = run([0, 0.1], (row, name) => name === 'Bus_1_Va' ? 3.1 + (row ? -6.2 : 0) : row * -0.1);
   const results = derived(reader);
   await results.derive(['Bus_1_Va', 'Bus_2_Va'], signal());
-  const plan: Plan = { kind: 'band', groups: [[hz, '@busFrequency:Bus_2_Va']], basis: 'value', reference: null, table: 'Group' };
+  const plan: Plan = { kind: 'band', groups: [[hz, '@busFrequency:Bus_2_Va']], basis: 'value', reference: null, table: 'Group', fields };
   const data = drawn('Group', ['buses'], await drain(batches(results, following(plan), 4096, signal())));
   try {
     const gain = 1 - Math.exp(-0.1 / 0.02), rate = (delta: number) => gain * delta / (2 * Math.PI * 0.1);
@@ -218,7 +220,7 @@ it('reads the fields it follows together, catching up one that joins late before
   const followed: Followed[] = [
     { name: 'Bus:Vm', plan: value('Vm', ['0', '1']), from: 2 },
     { name: 'Bus:Va', plan: value('Va', ['1', '2']), from: 0 },
-    { name: 'Group', plan: { kind: 'band', table: 'Group', groups: [['0', '2']], basis: 'value', reference: null }, from: 2 },
+    { name: 'Group', plan: { kind: 'band', table: 'Group', fields, groups: [['0', '2']], basis: 'value', reference: null }, from: 2 },
   ];
   const applied = await drain(batches(results, followed, 4096, signal()));
   expect(applied.map(({ names, next, through }) => [names, next, through])).toEqual([[['Bus:Va'], 2, 1], [['Bus:Vm', 'Bus:Va', 'Group'], 4, 3]]);
@@ -286,14 +288,15 @@ it('folds each group\'s series into its least, greatest and mean, frame by frame
   // Each series deviates from its value at the first row, far from zero.
   const baseline = 98_000_000;
   const { results } = run([0, 1, 2, 3], (row, column) => baseline + (row && { a: row % 2 ? 0.25 : 0.75, d: row % 2 ? 0.75 : 0.25, b: row === 3 ? NaN : -1, c: NaN }[column]!));
-  const plan: Plan = { kind: 'band', table: 'Group', groups: [['d', 'a'], ['b', 'c']], basis: 'change', reference: 0 };
+  // Each of a band's fields goes by the name its plan gives it.
+  const plan: Plan = { kind: 'band', table: 'Group', fields: { least: 'least', greatest: 'greatest', mean: 'mean~change@0' }, groups: [['d', 'a'], ['b', 'c']], basis: 'change', reference: 0 };
   // Two columns a read: each group's series fold across shards.
   const data = drawn('Group', ['west', 'east'], await drain(batches(results, following(plan), 24, signal())));
   try {
-    expect(['least', 'greatest', 'mean'].map(field => data.get('Group', 'west', field, { at: 1 }))).toEqual([0.25, 0.75, 0.5]);
-    expect(['least', 'greatest', 'mean'].map(field => data.get('Group', 'east', field, { at: 1 }))).toEqual([-1, -1, -1]);
-    expect(['least', 'greatest', 'mean'].map(field => data.get('Group', 'west', field, { at: 2 }))).toEqual([0.25, 0.75, 0.5]);
-    expect(data.get('Group', 'east', 'mean', { at: 3 })).toBeNull();
+    expect(['least', 'greatest', 'mean~change@0'].map(field => data.get('Group', 'west', field, { at: 1 }))).toEqual([0.25, 0.75, 0.5]);
+    expect(['least', 'greatest', 'mean~change@0'].map(field => data.get('Group', 'east', field, { at: 1 }))).toEqual([-1, -1, -1]);
+    expect(['least', 'greatest', 'mean~change@0'].map(field => data.get('Group', 'west', field, { at: 2 }))).toEqual([0.25, 0.75, 0.5]);
+    expect(data.get('Group', 'east', 'mean~change@0', { at: 3 })).toBeNull();
   } finally { data.destroy(); }
 });
 

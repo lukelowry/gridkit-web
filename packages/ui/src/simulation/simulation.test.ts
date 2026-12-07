@@ -16,7 +16,7 @@ import { Simulation } from './simulation.svelte.js';
 import { defaultStudy, stateFile, switchable, type SimulationEvent } from '@gridkit/library/gridkit';
 import { picked } from '@gridkit/library/file';
 import * as gridkit from '@gridkit/library/gridkit';
-import { defaultMonitorOptions, plotDataset } from './plot.js';
+import { defaultMonitorOptions, plotDataset, plotTable } from './plot.js';
 import { defaultResultPolicy } from './result-policy.js';
 import { openRecordingFolder, Recording } from './recording.js';
 import { referenceDataset, runDataset } from './sampled.js';
@@ -395,8 +395,8 @@ for (const fixture of [ieee39, wecc240]) {
     expect(recordings('Bus:Vm')).toBe(1);
   });
 
-  it(`${fixture.header.case_name}: preserves manual framing, leaves the values to latkit's fit, and records each measure anew`, async () => {
-    const { simulation, study, advance } = await setup(fixture);
+  it(`${fixture.header.case_name}: preserves manual framing, leaves the values to latkit's fit, and keeps each choice it recorded`, async () => {
+    const { simulation, study, advance, rows } = await setup(fixture);
     const run = simulation.run!, camera = run.plot!.camera, tiles = run.plot!.source;
     // Streaming adds samples and never commands the camera: latkit fits the values in view.
     expect(camera.y).toBeNull();
@@ -424,14 +424,15 @@ for (const fixture of [ieee39, wecc240]) {
     const angle = run.quantities.find(quantity => quantity.output === 'Va')!;
     run.select(angle.key);
     await vi.waitFor(() => expect(run.plot!.quantity).toBe(angle));
-    const angles = run.plot!.source;
-    expect(angles).not.toBe(tiles);
+    // A quantity is a table of the run's one plot recording: the view goes on drawing the same source.
+    expect(run.plot!.source).toBe(tiles);
+    expect(run.plot!.table).toBe(plotTable(angle));
     // A new quantity unpins the values, keeping the times.
     expect(run.plot!.camera).toMatchObject({ x: [1, 2], y: null });
     run.fit();
     expect(run.plot!.camera.x).toEqual([0, 20]);
 
-    // A measure replaces the plot's feed and refits its values, keeping its times; an angle has no percent.
+    // A measure is another field of the quantity's table, and refits its values, keeping its times; an angle has no percent.
     run.measure('percent', 1);
     await vi.waitFor(() => expect(run.plot).toMatchObject({ basis: 'percent', reference: 1 }));
     expect(run.plot!.camera).toMatchObject({ x: [0, 20], y: null });
@@ -452,11 +453,14 @@ for (const fixture of [ieee39, wecc240]) {
     run.sample([{ collection: 'buses', field: 'Vm' }]);
     await vi.waitFor(() => expect(run.outputs).toEqual([{ table: 'Bus', output: 'Vm' }]));
     expect([recordings('Bus:Vm'), recordings('Bus:Va'), network.removals]).toEqual([1, 1, 0]);
-    // Nothing is kept of a measure no longer shown: shown again, it records anew.
-    const changes = run.plot!.source;
+    // A choice no longer shown is kept, and records no more: shown again, it draws at once and goes on from the row after the
+    // last it held, so nothing of the run is read twice.
+    const asked = rows.mock.calls.length;
     run.measure('value', null);
-    await vi.waitFor(() => expect(run.plot).toMatchObject({ basis: 'value' }));
-    expect(run.plot!.source).not.toBe(changes);
+    await vi.waitFor(() => expect(run.plot).toMatchObject({ quantity: angle, basis: 'value', source: tiles }));
+    await vi.waitFor(() => expect(rows.mock.calls.slice(asked).map(([query]) => query.from)).toEqual([5]));
+    // The network's recording, and the plot's: every choice was a field of the one.
+    expect(memory.directories).toHaveLength(2);
 
     // The submitted output interval sets what is held, even after settings are edited.
     study.dt_monitor = 1;
@@ -464,17 +468,17 @@ for (const fixture of [ieee39, wecc240]) {
   });
 }
 
-it('keeps the raw plot recording and camera when only the reference moves', async () => {
+it('keeps the plot and its camera when only the reference of a plain value moves, and records a measure from it as a field of its own', async () => {
   const { simulation } = await setup(ieee39);
   const run = simulation.run!, plot = run.plot!;
-  const before = recordings('plot');
+  const before = follows.mock.calls.length;
   run.measure('value', 1);
   expect(run.reference).toBe(1);
-  expect(recordings('plot')).toBe(before);
-  expect(run.plot?.source).toBe(plot.source);
-  expect(run.plot?.camera).toBe(plot.camera);
+  expect(follows.mock.calls.length).toBe(before);
+  expect(run.plot).toBe(plot);
   run.measure('change', 1);
-  await vi.waitFor(() => expect(recordings('plot')).toBe(before + 1));
+  await vi.waitFor(() => expect(run.plot).toMatchObject({ basis: 'change', reference: 1, source: plot.source, table: plot.table }));
+  expect([...follows.mock.calls.at(-1)![0].keys()]).toEqual([`${plot.table}:value~change@1`]);
 });
 
 it('records a run in an environment without a GPU', async () => {
@@ -566,7 +570,9 @@ it('shares a grouped overview and applies native follow only on a camera change'
   expect(run.plot).toBe(overview);
   run.configureMonitor({ ...defaultMonitorOptions, timeRange: [1, 4] });
   await vi.waitFor(() => expect(run.plot!.groups).toBeUndefined());
-  expect(run.plot!.source).not.toBe(overview.source);
+  // The groups and the series are two tables of the one recording.
+  expect([overview.table, run.plot!.table]).toEqual([plotTable(run.quantity!, 'class'), plotTable(run.quantity!)]);
+  expect(run.plot!.source).toBe(overview.source);
   run.viewport({ x: [2, 3], y: null });
   expect(run.plotOpening.x).toEqual([2, 3]);
   run.fit();
@@ -591,7 +597,7 @@ it('plots every series of a large quantity and keeps network playback independen
   const first = run.quantity!.channels[0]!;
   expect(run.plot!.quantity.channels).toHaveLength(513);
   const base = await (await memory.named(plotDataset)).base();
-  try { expect([...base.query({ of: 'Trace', select: { series: '$series' } }).fields.series as Float64Array]).toEqual(Array.from({ length: 513 }, (_, index) => index)); }
+  try { expect([...base.query({ of: plotTable(run.quantity!), select: { series: '$series' } }).fields.series as Float64Array]).toEqual(Array.from({ length: 513 }, (_, index) => index)); }
   finally { base.destroy(); }
   await vi.waitFor(() => expect(referenceOf(run).get('Bus', first.element.id, referenceField('Vm'))).toBe(1));
   run.seek(0.5);
@@ -629,7 +635,7 @@ it('derives bus frequency once the run has ended and the plot asks for it, then 
   const network = await (await memory.named(runDataset)).data(), plot = await (await memory.named(plotDataset)).data();
   try {
     expect(network.get('Bus', first.element.id, frequency.output, { at })).toBeCloseTo(expected, 4);
-    expect(plot.get('Trace', first.column, 'value', { at })).toBeCloseTo(expected, 4);
+    expect(plot.get(plotTable(frequency), first.column, 'value', { at })).toBeCloseTo(expected, 4);
     // The filter starts at rest: the case's frequency from the run's first time.
     expect(network.get('Bus', first.element.id, frequency.output, { at: 0 })).toBe(ieee39.params.freq_base);
     expect(rows.mock.calls.every(([query]) => query.columns.every(name => !name.startsWith('@')))).toBe(true);
