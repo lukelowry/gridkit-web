@@ -5,7 +5,6 @@ import { Data } from 'latkit';
 import { isTerminal, type ResultReader, type RowsQuery, type RunState } from '@gridkit/solver';
 import { RunResults, type ResultsMessage, type ResultsReply } from './results.js';
 import { batches, valuesAt, ResultHost, type Followed, type Plan, type ResultBatch } from './results.worker.js';
-import { timeField } from './plot.js';
 import { DerivedReader } from './derived-reader.js';
 import type { DerivedContext } from './derived.js';
 
@@ -144,24 +143,6 @@ const band = (columns: readonly string[], measure: Pick<Extract<Plan, { kind: 'b
   ({ kind: 'band', table: 'Trace', fields: { least: 'least', greatest: 'greatest', mean: 'value' }, groups: columns.map(column => [column]), ...measure });
 /** `plan`, followed alone from the run's first row. */
 const following = (plan: Plan): Followed[] => [{ name: 'plot', plan, from: 0 }];
-
-it.each(['linear', 'stepBefore', 'stepAfter'] as const)('keeps %s time colors continuous across sparse packets and a resumed read', async interpolation => {
-  const { results } = run([0, 1, 3, 4], row => [0, 10, 30, NaN][row]!);
-  const plan = { ...trace(['Vm']), timeColors: { duration: 4, interpolation } };
-  const stream = batches(results, following(plan), 32, signal()); // Two samples per packet.
-  const first = (await stream.next()).value!;
-  await stream.return(undefined);
-  const next = await drain(batches(results, [{ name: 'plot', from: first.next, plan }], 32, signal()));
-  const data = drawn('Trace', ['a'], [first, ...next]);
-  const at = (step: number, t: number) => data.get('Trace', 'a', timeField('value', step, interpolation), { at: t });
-  try {
-    const boundary = interpolation === 'linear' ? 20 : interpolation === 'stepBefore' ? 30 : 10;
-    expect(at(15, 2)).toBe(boundary);
-    expect(at(16, 2)).toBe(boundary);
-    expect(at(3, .5)).toBe(interpolation === 'linear' ? 5 : interpolation === 'stepBefore' ? 10 : 0);
-    expect(at(29, 3.7)).toBeNull();
-  } finally { data.destroy(); results.close(); }
-});
 
 it('derives only once the run has ended, keeping nothing of a pass that fails, and draws a change of a frequency from the first row', async () => {
   const times = [0, 0, 0.1, 0.2, 0.3], angles = [0, 0.7, 1.2, 1.21, 1.24], file = memory();

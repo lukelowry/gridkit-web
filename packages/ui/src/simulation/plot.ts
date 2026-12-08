@@ -4,22 +4,14 @@ import type { Quantity } from './channels.js';
 import { measureUnit, type Basis } from '../domain/measure.js';
 import type { TimeRange } from '@gridkit/solver';
 
-/** The dataset the plot draws: the run's plot recording, which holds a table of each quantity's series, a row each, and of its groups by each grouping, a row each. */
-export const plotDataset = 'simulation:plot';
 /** What a group's row records of its series, frame by frame. */
 export const bandFields = ['least', 'greatest', 'mean'] as const;
 /** How a quantity's series group into bands: all of its scope together, or each class. */
 export const groupings = ['all', 'class'] as const;
 export type Grouping = typeof groupings[number];
 
-/** The table of the plot's recording that holds `quantity`'s series, or its groups by `by`. */
-export const plotTable = (quantity: Quantity, by?: Grouping) => by ? `${quantity.key}/${by}` : quantity.key;
-/** The dataset beside the plot's recording that holds each series' value at the reference, on its quantity's table. */
-export const plotReferenceDataset = 'simulation:plot:reference';
-/** The field of a quantity's table its series record, each as the run records it: the plot's scene measures it. */
-export const seriesField = 'value';
-/** The field of the reference dataset that holds each series' value at the reference. */
-export const fromField = 'from';
+/** The table of the run's recording that holds `quantity`'s groups by `by`, a row each. */
+export const groupTable = (quantity: Quantity, by: Grouping) => `${quantity.key}/${by}`;
 /**
  * The field of a group's table that holds `part` of its series as `basis` reads them from `reference`: `least`, `greatest` and
  * `mean`; of a change `mean~change`, and from a time `mean~change@2.5`.
@@ -87,8 +79,6 @@ export interface TraceColorScale {
   centerZero?: boolean;
 }
 
-export const timeOnX = (mode: MonitorOptions['colorBy']) => mode === 'time' || mode === 'x';
-
 export const traceScaleKey = (quantity: Quantity | null, basis: Basis) => quantity ? basis + ':' + quantity.key : 'time';
 
 /** Scale identity follows the measured quantity even when it moves between axes. */
@@ -100,25 +90,21 @@ export function traceColorSource(mode: MonitorOptions['colorBy'], x: Quantity | 
     : { key: 'time', name: 'Time', unit: 's', time: true };
 }
 
-export function colorDomain(scale: TraceColorScale | undefined, extent?: TimeRange) {
-  const bounds = scale?.range ?? extent;
-  if (!bounds) return { domain: 'all' as const, ...scale?.centerZero && { center: 0 } };
-  let [low, high] = bounds;
-  if (!scale?.range && scale?.centerZero) { high = Math.max(Math.abs(low), Math.abs(high)); low = -high; }
-  if (low === high) { const pad = Math.max(1, Math.abs(low)) * 1e-9; low -= pad; high += pad; }
-  return { domain: [low, high] as [number, number], ...scale?.centerZero && low < 0 && high > 0 && { center: 0 } };
+/** The domain a trace's color maps through: the range set, else `timeline` for time, else every value it takes. */
+export function colorDomain(scale: TraceColorScale | undefined, timeline?: TimeRange) {
+  const [low, high] = scale?.range ?? timeline ?? [NaN, NaN];
+  const center = scale?.centerZero && !(low >= 0 || high <= 0) && { center: 0 };
+  if (Number.isNaN(low)) return { domain: 'all' as const, ...center };
+  const pad = low === high ? Math.max(1, Math.abs(low)) * 1e-9 : 0;
+  return { domain: [low - pad, high + pad] as [number, number], ...center };
 }
-
-// A native plot colors a whole row at once. Give each time interval its own sampled field on the same row.
-export const timeSteps = 32;
-export const timeField = (field: string, step: number, interpolation: Interpolation) => field + '/time/' + interpolation + '/' + step;
-export const timeStep = (time: number, duration: number) => Math.max(0, Math.min(timeSteps - 1, Math.floor(time / duration * timeSteps)));
 
 export interface PlotGroup { readonly id: string; readonly label: string; readonly columns: readonly string[] }
 
 export interface PlotViewport {
   readonly follow?: Follow | null;
-  readonly x: TimeRange;
+  /** The times shown, or across a plot of `[x, y]` the values; null frames what it draws. */
+  readonly x: TimeRange | null;
   /** Null requests automatic value bounds. */
   readonly y: TimeRange | null;
 }
@@ -136,19 +122,25 @@ export interface PlotAxis {
 
 /** What the plot draws, independent of execution and transport. */
 export interface PlotData {
-  /** The run's plot recording: latkit fetches the detail the plot window shows. */
+  /** The run's recording, which the network draws too: latkit fetches the detail the plot shows. */
   readonly source: Tiles;
-  /** Each series' value at the reference, which the scene measures its change from. */
+  /** Each output's value at the reference, beside it by name (`Vm~from`) on its case table's rows. */
   readonly from: Data;
-  /** The table of it drawn: the quantity's series, or its groups. */
-  readonly table: string;
-  readonly timeColors?: { timeline: TimeRange; interpolation: Interpolation };
+  /** The tables it draws: each case table that holds the quantities its lines read, or the table of the groups. */
+  readonly tables: readonly string[];
+  /** Up the plot. */
   readonly quantity: Quantity;
+  /** Across the plot, of the same elements, as a line of `[x, y]`; null draws time across. */
+  readonly x: Quantity | null;
+  /** The quantity that colors each sample, of the same elements. */
+  readonly color: Quantity | null;
   readonly groups?: readonly PlotGroup[];
   /** What the traces show of it. */
   readonly basis: Basis;
   /** The time they deviate from, or the first sample without one. */
   readonly reference: number | null;
+  /** The submitted duration, which time colors span. */
+  readonly timeline: TimeRange;
   /**
    * Where the plot looks, independent of the rows recorded and playback: a new one commands the view, as Fit, a new measure, or a
    * new run does, and a gesture makes none.

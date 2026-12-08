@@ -1,21 +1,21 @@
 import { isTerminal, SolverError, type Artifact, type Run, type Solver, type TimeRange } from '@gridkit/solver';
-import type { CaseDocument, ElementTarget } from '@gridkit/library';
+import type { CaseDocument, ElementRef, ElementTarget } from '@gridkit/library';
 import { load, type Data, type Source } from 'latkit';
 import { percentable, type Basis } from '../domain/measure.js';
 import { errorMessage } from '../ui/errors.js';
 import type { Download } from '../ui/files.js';
 import { renderSignal } from '../ui/latkit.js';
-import { derivedChannels, outputsByTarget, quantitiesOf, type Quantity } from './channels.js';
+import { canColorChannels, derivedChannels, outputsByTarget, overlap, quantitiesOf, type Quantity } from './channels.js';
+import { sameReference } from '../domain/entries.js';
 import { derivedInput, derivedOutput } from './derived.js';
 import { switching } from './branches.js';
 import { compile, solverFile, studyDownload, switchable, type Channel, type SimulationEvent, type StateFile, type Study, type WantedOutput } from '@gridkit/library/gridkit';
 import type { RecordedOutput, SampledField } from './sampled.js';
-import { Coordinates, canColorChannels, overlap } from './coordinates.svelte.js';
 import { PlotFeed } from './plot-feed.svelte.js';
-import { defaultMonitorOptions, timeOnX, type MonitorOptions, type PlotViewport } from './plot.js';
+import { defaultMonitorOptions, type MonitorOptions, type PlotViewport } from './plot.js';
 import type { ResultPolicy } from './result-policy.js';
 import { Playhead } from './playhead.svelte.js';
-import { NetworkFeed } from './network-feed.svelte.js';
+import { RunFeed } from './run-feed.svelte.js';
 import { openRecordingFolder, type RecordingFolder } from './recording.js';
 import { Feed, RunResults } from './results.js';
 import { ValuesAt, type RunValues } from './values.svelte.js';
@@ -28,8 +28,8 @@ type PlotSelection = Record<Axis | 'color', string | null>;
 
 /**
  * One submitted run and everything shown of it: created as it starts and thrown away whole, so a late callback can only reach
- * an object nothing shows any more. It wires what owns each part: the `playhead` the time, the network feed what the network
- * draws, the plot feed what the plot draws, each a recording of the run in the session's folder, and its values what the State
+ * an object nothing shows any more. It wires what owns each part: the `playhead` the time, the run's feed what every view
+ * draws, one recording of the run in the session's folder, the plot feed what the plot shows of it, and its values what the State
  * table shows.
  */
 export class RunSession {
@@ -66,15 +66,14 @@ export class RunSession {
   range = $state.raw<TimeRange>([0, 0]);
   /** Whether the time shown follows the run as it records. */
   live = $state(true);
-  /** A null axis reads solver time. */
+  /** A null x reads solver time across; nothing but a quantity runs up the plot. */
   axes = $state.raw<Axes>({ x: null, y: null });
   colorQuantity = $state.raw<Quantity | null>(null);
-  coordinates = $state.raw<Coordinates>();
   /** How the plot measures its quantity. */
   basis = $state<Basis>('value');
   /** The time deviations are measured from, or the first sample without one. */
   reference = $state<number | null>(null);
-  #network = $state.raw<NetworkFeed>();
+  #feed = $state.raw<RunFeed>();
   #plotFeed = $state.raw<PlotFeed>();
   #values = $state.raw<ValuesAt>();
   /** The class the State table shows, whose values the run reads. */
@@ -94,10 +93,10 @@ export class RunSession {
   get following() { return this.live && this.busy; }
   get playing() { return this.following || this.playhead.playing; }
   /** What the network draws of the run; the session owns them. */
-  get sources(): Source[] { return [...this.#network?.sources ?? [], ...this.#switching ? [this.#switching] : []]; }
-  get networkReady() { return this.#network?.ready ?? false; }
+  get sources(): Source[] { return [...this.#feed?.sources ?? [], ...this.#switching ? [this.#switching] : []]; }
+  get networkReady() { return this.#feed?.ready ?? false; }
   /** The outputs the network has installed, which its scene reads. */
-  get outputs(): readonly RecordedOutput[] { return this.#network?.outputs ?? []; }
+  get outputs(): readonly RecordedOutput[] { return this.#feed?.outputs ?? []; }
   /** What the State table shows of the run: what it records of the class shown, at the time shown, once read. */
   get values(): RunValues | null { return this.#values?.current ?? null; }
   get plot() { return this.#plotFeed?.plot; }
@@ -164,15 +163,14 @@ export class RunSession {
         this.playhead.initialize();
         const recording = { results, folder, pendingBytes: policy.pendingBytes, updated, time,
           failed: (cause: unknown) => { if (!life.aborted) recordingFailed(cause); } };
-        this.#network = new NetworkFeed(document, recording);
-        this.#plotFeed = new PlotFeed({ ...recording, timeline: this.timeline });
+        this.#feed = new RunFeed(document, recording);
+        this.#plotFeed = new PlotFeed(this.#feed, { timeline: this.timeline, time });
         this.#plotFeed.configure(this.#monitor);
-        if (this.#fields) this.#network.want(this.#fields);
+        if (this.#fields) this.#feed.want(this.#fields);
         this.#switching ??= switching(branches, events,
           new Set([...branches].filter(([id]) => values?.devices[id]?.in_service === false).map(([, ref]) => ref)));
         if (this.recorded) {
-          this.#network.start(this.channels ?? [], this.reference);
-          this.#plotFeed.start(this.#plotQuantities);
+          this.#feed.start(this.channels ?? [], this.#plotQuantities, this.reference);
           this.#showPlot();
         }
         this.openingResults = false;
@@ -193,13 +191,12 @@ export class RunSession {
         const voltage = this.quantities.find(quantity => quantity.output === 'Vm' && quantity.channels[0]?.element.collection === 'buses');
         const restore = (key?: string | null) => this.quantities.find(q => q.key === key);
         const x = restore(selection?.x) ?? null;
-        const y = selection?.y === null && x ? null : restore(selection?.y) ?? voltage ?? this.quantities[0] ?? null;
+        const y = restore(selection?.y) ?? voltage ?? this.quantities[0] ?? null;
         this.axes = this.#resolveAxes({ x, y }) ?? { x: null, y };
         const color = restore(selection?.color);
         this.colorQuantity = color && this.canColor(color) ? color : null;
         this.#measurable();
-        this.#network?.start(this.channels ?? [], this.reference);
-        this.#plotFeed?.start(this.#plotQuantities);
+        this.#feed?.start(this.channels ?? [], this.#plotQuantities, this.reference);
         this.#values?.show(this.#valuesOf, this.channels ?? []);
         this.#showPlot();
         this.#advance();
@@ -230,11 +227,13 @@ export class RunSession {
 
   #advance() {
     if (this.#frozen || !this.recorded || !this.#progress) return;
+    // A choice the plot was asked for draws once the run's recording holds it.
+    this.#plotFeed?.update();
     const network = this.#drawNetwork, plot = this.#drawPlot;
-    const ready = (!network || (this.#fields !== null && this.#network?.ready)) && (!plot || (this.coordinates?.ready ?? this.#plotFeed?.ready));
+    const ready = (!network || (this.#fields !== null && this.#feed?.ready)) && (!plot || this.#plotFeed?.ready);
     if (!ready && !this.#viewerError && !this.openingError) return;
     const [start, reported] = this.#progress;
-    const end = Math.min(reported, network ? this.#network?.through ?? Infinity : Infinity, plot ? (this.coordinates ? this.coordinates.through : this.#plotFeed?.through) ?? Infinity : Infinity);
+    const end = Math.min(reported, network ? this.#feed?.networkThrough ?? Infinity : Infinity, plot ? this.#plotFeed?.through ?? Infinity : Infinity);
     const moved = this.range[0] !== start || this.range[1] !== end;
     if (moved) this.range = [start, end];
     if (moved || this.#clockBusy !== this.busy) {
@@ -255,7 +254,6 @@ export class RunSession {
     this.live = false;
     this.playhead.pause();
     this.#values?.close();
-    this.coordinates?.stop();
     this.#results?.close();
   }
 
@@ -263,7 +261,7 @@ export class RunSession {
   sample(fields: readonly SampledField[]) {
     if (this.#fields === fields) return;
     this.#fields = fields;
-    this.#network?.want(fields);
+    this.#feed?.want(fields);
     this.#advance();
   }
   /** Reads what the run records of `target` at the time shown, for the State table; null reads nothing. */
@@ -292,7 +290,7 @@ export class RunSession {
     const added = this.#plotQuantities.filter(q => derivedOutput(q.output)).flatMap(q => q.channels);
     this.channels = [...this.channels!, ...added];
     this.derivation = 'ready';
-    this.#network?.add(added);
+    this.#feed?.add(added);
     this.#values?.show(this.#valuesOf, this.channels);
   }
 
@@ -302,27 +300,31 @@ export class RunSession {
     this.#plotFeed?.configure(monitor);
     if (this.#frozen) return;
     if (this.colorQuantity && (previous.colorBy !== monitor.colorBy || !this.canColor(this.colorQuantity))) { this.selectColor(null); return; }
-    if (!this.axes.x && !this.colorQuantity && ((previous.fill === 'band') !== (monitor.fill === 'band') || previous.groupBy !== monitor.groupBy ||
-      timeOnX(previous.colorBy) !== timeOnX(monitor.colorBy) || (timeOnX(monitor.colorBy) && previous.interpolation !== monitor.interpolation))) this.#showPlot();
+    // Only bands record anything of their own: colors and steps are the scene's.
+    if ((previous.fill === 'band') !== (monitor.fill === 'band') || previous.groupBy !== monitor.groupBy) this.#showPlot();
   }
 
   #showPlot() {
-    const { x, y } = this.axes;
-    if (!this.#plotFeed || !this.#results) return;
-    this.coordinates?.close();
-    this.coordinates = undefined;
-    if (x || this.colorQuantity) {
-      this.#plotFeed.suspend();
-      this.coordinates = new Coordinates(x, y, this.#results, this.basis, this.reference, () => this.playhead.time,
-        () => this.#advance(), cause => { this.openingError = errorMessage(cause); this.#advance(); }, this.colorQuantity);
-    } else if (y) this.#plotFeed.show(y, this.basis, this.reference, this.#monitor.fill === 'band' ? this.#monitor.groupBy : undefined);
+    const { x, y } = this.axes, color = this.colorQuantity;
+    if (!y) return;
+    // Groups draw only across time, each a band of its series.
+    const by = !x && !color && this.#monitor.fill === 'band' ? this.#monitor.groupBy : undefined;
+    this.#plotFeed?.show({ x, y, color, basis: this.basis, reference: this.reference, ...by && { by } });
   }
 
-  get supportsSignalColor() { return !!this.axes.x || this.#monitor.fill === 'none' && this.#monitor.interpolation === 'linear'; }
+  /** A sample colors by another quantity at any fill or step; only a group's band has no element of its own. */
+  get supportsSignalColor() { return !!this.axes.x || this.#monitor.fill !== 'band'; }
 
   canColor(quantity: Quantity) {
     const { x, y } = this.axes;
-    return this.supportsSignalColor && canColorChannels(x, y, quantity);
+    return this.supportsSignalColor && !!y && canColorChannels(x, y, quantity);
+  }
+  /** The color quantity's value of `ref` at `at`, as the run recorded it; null where it records none. */
+  async colorAt(ref: ElementRef, at: number, signal: AbortSignal): Promise<number | null> {
+    const channel = this.colorQuantity?.channels.find(channel => sameReference(channel.element, ref));
+    if (!channel || !this.#results) return null;
+    const [value] = await this.#results.valuesAt([channel.column], at, signal);
+    return value !== undefined && Number.isFinite(value) ? value : null;
   }
   selectColor(quantity: Quantity | null) {
     if (this.#frozen || this.colorQuantity === quantity || quantity && (!this.quantities.includes(quantity) || !this.canColor(quantity))) return;
@@ -332,13 +334,9 @@ export class RunSession {
 
   #resolveAxes(change: Partial<Axes>): Axes | null {
     const next = { ...this.axes, ...change };
-    if (!next.x && !next.y) {
-      // Moving Time onto the signal axis swaps the existing signal onto the other axis.
-      if ('x' in change && !('y' in change)) next.y = this.axes.x;
-      if ('y' in change && !('x' in change)) next.x = this.axes.y;
-    }
-    if (!next.x && !next.y || Object.values(change).some(q => q && !this.quantities.includes(q))) return null;
-    return next.x && next.y && !overlap(next.x, next.y) ? null : next;
+    // Time runs only across the plot.
+    if (!next.y || Object.values(change).some(q => q && !this.quantities.includes(q))) return null;
+    return next.x && !overlap(next.x, next.y) ? null : next;
   }
 
   canMap(change: Partial<Axes>) { return !!this.#resolveAxes(change); }
@@ -368,12 +366,12 @@ export class RunSession {
     const moved = reference !== this.reference;
     if (basis === this.basis && !moved) return;
     this.basis = basis; this.reference = reference;
-    if (moved) this.#network?.measureFrom(reference);
+    if (moved) this.#feed?.measureFrom(reference);
     this.#showPlot();
   }
 
   viewport(viewport: PlotViewport) { this.#plotFeed?.viewport(viewport); }
-  fit() { if (this.coordinates) this.coordinates.fitRequest++; else this.#plotFeed?.fit(); }
+  fit() { this.#plotFeed?.fit(); }
 
   /** Follows the run as it records. */
   follow() {
@@ -410,10 +408,8 @@ export class RunSession {
   }
 
   #closeRecordings() {
-    this.coordinates?.close(); this.coordinates = undefined;
-    this.#network?.close();
-    this.#network = undefined;
-    this.#plotFeed?.close();
+    this.#feed?.close();
+    this.#feed = undefined;
     this.#plotFeed = undefined;
     void this.#folder?.close();
     this.#folder = undefined;

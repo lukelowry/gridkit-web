@@ -13,9 +13,13 @@
   import PaletteChoices from '../mappings/PaletteChoices.svelte';
   import { traceScaleKey, traceColormap, traceColorSource, type TraceColorScale, type MonitorOptions } from './plot.js';
 
-  let { monitor, preferences, run, previous, onclose }: {
-    monitor: MonitorOptions; preferences: PreferencesState; run: RunSession; previous: boolean; onclose: () => void;
+  let { monitor, preferences, run, previous, ends, onclose }: {
+    monitor: MonitorOptions; preferences: PreferencesState; run: RunSession; previous: boolean;
+    /** The ends the plot's colors map through, as its view reports them. */
+    ends: [number, number] | null;
+    onclose: () => void;
   } = $props();
+  const format = (n: number) => Number(n.toPrecision(4)).toString();
   const quantity = $derived(run.axes.y);
   const source = $derived(traceColorSource(monitor.colorBy, run.axes.x, quantity, run.colorQuantity, run.basis));
   const scale = $derived(source ? monitor.colorScales?.[source.key] : undefined);
@@ -73,7 +77,7 @@
   <ScaleRow name="Color" label="Trace color scale" swatch={paletteCss(map)}>
     {#if source}
       {#key source.key}
-        <AxisBounds range={scale?.range} autoLabel="Whole run" label={[source.name, source.unit && '(' + source.unit + ')'].filter(Boolean).join(' ')}
+        <AxisBounds range={scale?.range} autoLabel={ends ? ends.map(format).join(' to ') : 'Whole run'} label={[source.name, source.unit && '(' + source.unit + ')'].filter(Boolean).join(' ')}
           onchange={range => setScale(range ? { range } : { range: undefined })} />
         {#if !source.time}
           <label class="c-action"><input type="checkbox" checked={!!scale?.centerZero} disabled={!!scale?.range && (scale.range[0] >= 0 || scale.range[1] <= 0)}
