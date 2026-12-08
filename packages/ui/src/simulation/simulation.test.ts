@@ -10,7 +10,7 @@ import { CaseDocument, parseCase } from '@gridkit/library';
 import { referenceField } from '../domain/measure.js';
 import { openReader, SolverError, type Progress, type ResultReader, type RowsQuery, type RunState, type RunUpdate, type Solver } from '@gridkit/solver';
 import { Connection } from '../services/connection.svelte.js';
-import type { ResultsMessage, ResultsReply } from './results.js';
+import { RunResults, type ResultsMessage, type ResultsReply } from './results.js';
 import { ResultHost, transferOf } from './results.worker.js';
 import { Simulation } from './simulation.svelte.js';
 import { defaultStudy, stateFile, switchable, type SimulationEvent } from '@gridkit/library/gridkit';
@@ -614,27 +614,40 @@ it('plots every series of a large quantity and keeps network playback independen
   expect(run.playhead.time).toBe(0.5);
 });
 
-it('derives bus frequency once the run has ended and the plot asks for it, then reads it in the network, the plot and the State table', async () => {
+it('publishes derived frequencies only after an explicit successful computation for this run', async () => {
   const { simulation, advance, rows } = await setup(ieee39), run = simulation.run!;
-  const frequency = run.quantities.find(quantity => quantity.output === 'busFrequency')!, voltage = run.axes.y!;
-  const first = frequency.channels[0]!, target = { collection: 'buses', class: first.class! } as const;
-  run.sample([{ collection: 'buses', field: frequency.output }]);
+  const voltage = run.axes.y!, firstBus = voltage.channels[0]!, target = { collection: 'buses', class: firstBus.class! } as const;
+  const derive = vi.spyOn(RunResults.prototype, 'derive');
+  const offered = () => run.quantities.some(q => q.output === 'busFrequency');
+  run.sample([{ collection: 'buses', field: 'busFrequency' }]);
   run.showValues(target);
-  // A run still going has no frequency to plot.
-  run.select('y', frequency.key);
-  expect(run.axes.y).toBe(voltage);
-  // After a steady second, ramp the angle at +1 Hz for exactly one filter time constant.
+  await run.computeDerivedSignals();
+  expect(derive).not.toHaveBeenCalled();
+  expect(offered()).toBe(false);
   const at = 1.02, expected = ieee39.params.freq_base + 1 - Math.exp(-1);
   advance(50, at, 1 + 2 * Math.PI * 0.02, 'completed');
   await vi.waitFor(() => { expect(run.busy).toBe(false); expect(run.values?.at).toBe(at); });
-  // Nothing derives until asked: the network and the State table read only what the run records.
   expect(run.derivation).toBe('idle');
-  expect(run.values!.outputs).not.toContain(frequency.output);
+  expect(run.values!.outputs).not.toContain('busFrequency');
   expect(run.outputs).toEqual([]);
-  run.select('y', frequency.key);
-  expect(run.axes.y).toBe(frequency);
+  derive.mockRejectedValueOnce(new Error('Could not read angles.'));
+  await run.computeDerivedSignals();
+  expect(run.error).toBe('Could not read angles.');
+  expect(run.derivation).toBe('idle');
+  expect(offered()).toBe(false);
+  const pending = run.computeDerivedSignals();
   expect(run.derivation).toBe('deriving');
-  await vi.waitFor(() => expect(run.derivation).toBe('ready'));
+  expect(offered()).toBe(false);
+  await Promise.all([pending, run.computeDerivedSignals()]);
+  await run.computeDerivedSignals();
+  expect(derive).toHaveBeenCalledTimes(2);
+  derive.mockRestore();
+  expect(run.error).toBe('');
+  expect(run.derivation).toBe('ready');
+  expect(run.axes.y).toBe(voltage);
+  expect(run.plot!.quantity).toBe(voltage);
+  const frequency = run.quantities.find(q => q.output === 'busFrequency')!, first = frequency.channels[0]!;
+  run.select('y', frequency.key);
   await vi.waitFor(() => expect(run.values?.outputs).toContain(frequency.output));
   expect(run.values!.value(first.element.id, run.values!.outputs.indexOf(frequency.output))).toBeCloseTo(expected, 10);
   await vi.waitFor(() => {

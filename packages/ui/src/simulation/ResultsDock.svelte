@@ -43,7 +43,11 @@
     }
     if (side === 'bottom') layout.push({ label: collapsed ? 'Expand monitor' : 'Collapse monitor', icon: collapsed ? 'up' : 'chevron',
       run: () => { collapsed = !collapsed; } });
-    return [layout, [{ label: 'Close monitor', icon: 'close', description: 'Discard results', run: onclose }]];
+    const compute: Command[] = run.hasFrequencyInput && run.derivation !== 'ready' && !previous ? [{
+      label: 'Compute derived signals', icon: 'refresh', busy: run.derivation === 'deriving', disabled: run.busy || run.derivation === 'deriving',
+      description: run.busy ? 'Available when the run ends' : undefined, run: () => { void run.computeDerivedSignals(); },
+    }] : [];
+    return [layout, compute, [{ label: 'Close monitor', icon: 'close', description: 'Discard results', run: onclose }]];
   });
   const run = $derived(shown ?? latest);
   const from = $derived(source ? `Results from ${source.state}${source.settings ? ' with earlier solver settings' : ''}.` : '');
@@ -111,7 +115,7 @@
   <div class="results-content" hidden={collapsed && side === 'bottom'}>
     <!-- Controls stay visible while the plot uses the remaining height. -->
     <div class="results-body">
-      <LoadingBar busy={run.derivation === 'deriving'} label="Computing frequencies" />
+      <LoadingBar busy={!previous && run.derivation === 'deriving'} label="Computing frequencies" />
       {#if latest.openingError}
         <div class="results-recovery">
           <p role="status">{!latest.busy && !latest.failed && !latest.cancelled ? 'Simulation completed. ' : ''}Could not open {previous ? 'the new run’s results' : 'the results'}. {latest.openingError}</p>

@@ -44,19 +44,21 @@ export class RunSession {
   failed = $state(false);
   cancelled = $state(false);
   #solverError = $state('');
+  #derivationError = $state('');
   #viewerError = $state('');
   openingError = $state('');
   openingResults = $state(false);
   #openViewer: (() => void) | undefined;
-  get error() { return this.#solverError || this.openingError || this.#viewerError; }
+  get error() { return this.#solverError || this.openingError || this.#viewerError || this.#derivationError; }
   busy = $state(true);
-  quantities = $state.raw<Quantity[]>([]);
-  /** What the run offers: every output it records, and the frequencies it derives of them once it has ended and they are asked for. */
-  channels = $state.raw<readonly Channel[] | null>(null);
-  /** Whether the run's frequencies are derived: only once it has ended, when the plot is first asked for one. */
+  /** The recording needs its table layout up front, including empty tables for optional frequencies. */
+  #plotQuantities = $state.raw<Quantity[]>([]);
   derivation = $state<'idle' | 'deriving' | 'ready'>('idle');
-  /** What the solver records of the run. */
-  #recorded: readonly Channel[] = [];
+  readonly quantities = $derived(this.derivation === 'ready' ? this.#plotQuantities : this.#plotQuantities.filter(q => !derivedOutput(q.output)));
+  /** Only channels whose samples the run can read. */
+  channels = $state.raw<readonly Channel[] | null>(null);
+  #angles = $derived(this.channels?.filter(c => c.element.collection === 'buses' && c.output === derivedInput) ?? []);
+  get hasFrequencyInput() { return this.recorded && this.#angles.length > 0; }
   readonly outputsByTarget = $derived(this.channels && outputsByTarget(this.channels));
   /** What the run offers to download, once it has ended. */
   artifacts = $state.raw<readonly Artifact[]>([]);
@@ -133,8 +135,7 @@ export class RunSession {
         state && state.name().then(name => ({ name, open: state.open }))]);
       signal.throwIfAborted();
       const run = this.#execution = client.start(solverFile(study, { case: file.name, state: named?.name }), named ? [file, named] : [file]);
-      this.#recorded = channels;
-      this.channels = derivedChannels(channels);
+      this.channels = channels;
       submitted?.();
       void run.artifacts.then(artifacts => { if (!signal.aborted) this.artifacts = artifacts; }, () => {});
       const report = (cause: unknown) => {
@@ -169,8 +170,8 @@ export class RunSession {
         this.#switching ??= switching(branches, events,
           new Set([...branches].filter(([id]) => values?.devices[id]?.in_service === false).map(([, ref]) => ref)));
         if (this.recorded) {
-          this.#network.start(this.#readable(), this.reference);
-          this.#plotFeed.start(this.quantities);
+          this.#network.start(this.channels ?? [], this.reference);
+          this.#plotFeed.start(this.#plotQuantities);
           this.#showPlot();
         }
         this.openingResults = false;
@@ -187,18 +188,18 @@ export class RunSession {
         if (update.progress) this.#progress = update.progress.range;
         if (this.recorded || !update.progress?.rows) { this.#advance(); continue; }
         this.recorded = true;
-        this.quantities = quantitiesOf(this.channels);
+        this.#plotQuantities = quantitiesOf(derivedChannels(channels));
         const voltage = this.quantities.find(quantity => quantity.output === 'Vm' && quantity.channels[0]?.element.collection === 'buses');
-        const restore = (key?: string | null) => this.quantities.find(q => q.key === key && !derivedOutput(q.output));
+        const restore = (key?: string | null) => this.quantities.find(q => q.key === key);
         const x = restore(selection?.x) ?? null;
         const y = selection?.y === null && x ? null : restore(selection?.y) ?? voltage ?? this.quantities[0] ?? null;
         this.axes = { x: x && (!y || overlap(x, y)) ? x : null, y };
         const color = restore(selection?.color);
         this.colorQuantity = color && this.canColor(color) ? color : null;
         this.#measurable();
-        this.#network?.start(this.#readable(), this.reference);
-        this.#plotFeed?.start(this.quantities);
-        this.#values?.show(this.#valuesOf, this.#readable());
+        this.#network?.start(this.channels ?? [], this.reference);
+        this.#plotFeed?.start(this.#plotQuantities);
+        this.#values?.show(this.#valuesOf, this.channels ?? []);
         this.#showPlot();
         this.#advance();
       }
@@ -268,41 +269,30 @@ export class RunSession {
   showValues(target: ElementTarget | null) {
     if (this.#frozen || this.#valuesOf === target) return;
     this.#valuesOf = target;
-    if (this.recorded) this.#values?.show(target, this.#readable());
+    if (this.recorded) this.#values?.show(target, this.channels ?? []);
     this.#advance();
   }
 
-  /** What the run's results read: what it records, and its frequencies once derived. */
-  #readable() { return this.derivation === 'ready' ? this.channels! : this.#recorded; }
-  /** Whether `quantity` is a frequency the run has yet to derive. */
-  needsDerivation(quantity: Quantity) { return this.derivation !== 'ready' && !!derivedOutput(quantity.output); }
-
-  /**
-   * Derives the frequency of every bus the run records the angle of, in one pass of the ended run, kept beside its results: then
-   * the network, the State table and the plot read them as they do what it records.
-   */
-  async #derive() {
-    if (this.busy || this.#frozen || this.derivation !== 'idle' || !this.#results) return;
+  /** Publish both frequencies together after the worker finishes. Computing them leaves the current plot in place. */
+  async computeDerivedSignals() {
+    if (this.busy || this.#frozen || !this.hasFrequencyInput || this.derivation !== 'idle' || !this.#results) return;
     this.derivation = 'deriving';
-    const angles = this.#recorded.filter(channel => channel.element.collection === 'buses' && channel.output === derivedInput);
+    this.#derivationError = '';
     try {
-      await this.#results.derive(angles.map(channel => channel.column));
+      await this.#results.derive(this.#angles.map(channel => channel.column));
     } catch (cause) {
-      if (this.#frozen) return;
-      this.derivation = 'idle';
-      const { x, y } = this.axes;
-      this.axes = { x: x && this.needsDerivation(x) ? this.coordinates?.x ?? null : x,
-        y: y && this.needsDerivation(y) ? this.coordinates?.y ?? this.plot?.quantity ?? this.quantities[0] ?? null : y };
-      if (this.colorQuantity && this.needsDerivation(this.colorQuantity)) this.colorQuantity = null;
-      this.#showPlot();
-      this.#viewerError = errorMessage(cause);
+      if (!this.#frozen) {
+        this.#derivationError = errorMessage(cause);
+        this.derivation = 'idle';
+      }
       return;
     }
     if (this.#frozen) return;
+    const added = this.#plotQuantities.filter(q => derivedOutput(q.output)).flatMap(q => q.channels);
+    this.channels = [...this.channels!, ...added];
     this.derivation = 'ready';
-    this.#network?.add(this.channels!.filter(channel => derivedOutput(channel.output)));
-    this.#values?.show(this.#valuesOf, this.channels!);
-    this.#showPlot();
+    this.#network?.add(added);
+    this.#values?.show(this.#valuesOf, this.channels);
   }
 
   configureMonitor(monitor: MonitorOptions) {
@@ -317,7 +307,7 @@ export class RunSession {
 
   #showPlot() {
     const { x, y } = this.axes;
-    if (!this.#plotFeed || !this.#results || (this.colorQuantity && this.needsDerivation(this.colorQuantity)) || (x && this.needsDerivation(x)) || (y && this.needsDerivation(y))) return;
+    if (!this.#plotFeed || !this.#results) return;
     this.coordinates?.close();
     this.coordinates = undefined;
     if (x || this.colorQuantity) {
@@ -332,10 +322,9 @@ export class RunSession {
     return (!!x || this.#monitor.fill === 'none' && this.#monitor.interpolation === 'linear') && canColorChannels(x, y, quantity);
   }
   selectColor(quantity: Quantity | null) {
-    if (this.#frozen || this.colorQuantity === quantity || quantity && (!this.canColor(quantity) || this.busy && this.needsDerivation(quantity))) return;
+    if (this.#frozen || this.colorQuantity === quantity || quantity && (!this.quantities.includes(quantity) || !this.canColor(quantity))) return;
     this.colorQuantity = quantity;
-    if (quantity && this.needsDerivation(quantity)) void this.#derive();
-    else this.#showPlot();
+    this.#showPlot();
   }
 
   canMap(axis: Axis, quantity: Quantity) {
@@ -346,7 +335,7 @@ export class RunSession {
     if (this.#frozen) return;
     const quantity = key === null ? null : this.quantities.find(q => q.key === key);
     if (quantity === undefined || quantity === this.axes[axis] ||
-        quantity && (!this.canMap(axis, quantity) || this.needsDerivation(quantity) && this.busy)) return;
+        quantity && !this.canMap(axis, quantity)) return;
     const other = axis === 'x' ? 'y' : 'x';
     const next = { ...this.axes, [axis]: quantity };
     // Moving Time to the other axis swaps the signal across so there is still a curve.
@@ -354,8 +343,7 @@ export class RunSession {
     this.axes = next;
     if (this.colorQuantity && !this.canColor(this.colorQuantity)) this.colorQuantity = null;
     this.#measurable();
-    if (quantity && this.needsDerivation(quantity)) void this.#derive();
-    else this.#showPlot();
+    this.#showPlot();
   }
   /** Keeps a basis the quantity has: an angle's or a deviation's percent reads as its change. */
   #measurable() {

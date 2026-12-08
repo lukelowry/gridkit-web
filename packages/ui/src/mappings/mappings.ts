@@ -3,7 +3,7 @@ import { record, targetKey, type ElementTarget, type FieldInfo } from '@gridkit/
 import type { MarkDefinition } from '../domain/views.js';
 import { optionReads } from '../domain/expressions.js';
 import { flowReach, measureOf, outputMeasure, type Basis, type Measure } from '../domain/measure.js';
-import { sampledName } from '../domain/signals.js';
+import { sampledName, signalAvailable } from '../domain/signals.js';
 import type { IconName } from '../ui/icons.js';
 import { encodingOf, type Encoding, type OptionControl } from './encoding.js';
 import type { MarkOptions } from './resolve.js';
@@ -109,11 +109,12 @@ export function propertyGroups({ marks, inherited, fields }: {
   marks: readonly Drawn[]; inherited: readonly MarkDefinition[]; fields(target: ElementTarget): readonly FieldInfo[];
 }, own: MarkOptions, recorded: ReadonlyMap<string, ReadonlySet<string>> | null) {
   return marks.toReversed().map(mark => {
-    const mine = own[mark.id], signals = fields(mark.target), outputs = recorded?.get(targetKey(mark.target));
+    const mine = own[mark.id], outputs = recorded?.get(targetKey(mark.target));
+    const signals = fields(mark.target).filter(field => signalAvailable(field.id, outputs));
     const base = inherited.find(each => each.id === mark.id) ?? mark;
     const rows = propertiesOf(mark).map((property): PropertyRow => {
       const value = mine && Object.hasOwn(mine, property.path) ? mine[property.path] : property.path === 'color' ? mark.mappingColor : optionAt(mark, property.path);
-      const reads = readsAt(property.path, value);
+      const reads = readsAt(property.path, value).filter(read => signalAvailable(read.output, outputs));
       const nextRun = recorded !== null && reads.some(({ output }) => { const name = sampledName(output); return name !== null && !outputs?.has(name); });
       return { ...property, key: mark.id + '/' + property.path, name: property.title[0]!.toUpperCase() + property.title.slice(1),
         label: propertyLabel(mark, property), value, reads, nextRun,

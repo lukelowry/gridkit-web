@@ -13,15 +13,11 @@
     run: RunSession; previous: boolean } = $props();
   function choice(axis: 'x' | 'y' | 'color', quantity: Quantity): Omit<Command, 'label'> {
     const restricted = axis === 'color' && !run.axes.x && (monitor.fill !== 'none' || monitor.interpolation !== 'linear');
-    const choice = { description: restricted ? 'Available for unfilled, linear traces' : quantity.label,
+    return { description: restricted ? 'Available for unfilled, linear traces' : quantity.label,
       ...(run.quantities.some(other => other !== quantity && other.output === quantity.output) && { detail: [quantity.scope, quantity.unit].filter(Boolean).join(', ') }),
       disabled: axis === 'color' ? !run.canColor(quantity) : !run.canMap(axis, quantity),
       checked: quantity.key === (axis === 'color' ? run.colorQuantity : run.axes[axis])?.key,
       run: () => axis === 'color' ? run.selectColor(quantity) : run.select(axis, quantity.key) };
-    if (!run.needsDerivation(quantity)) return choice;
-    const busy = run.derivation === 'deriving';
-    return { ...choice, icon: 'refresh', disabled: choice.disabled || run.busy, busy,
-      description: restricted ? choice.description : busy ? 'Computing' : run.busy ? 'Computed once the run ends' : 'Compute' };
   }
   function groups(axis: 'x' | 'y') {
     const time = { label: 'Time', checked: !run.axes[axis], run: () => run.select(axis, null) };
@@ -34,7 +30,7 @@
 </script>
 
 <MappingSection title="Trace Mappings">
-  {#each ['x', 'y'] as const as axis (axis)}
+  {#each ['y', 'x'] as const as axis (axis)}
     <SubmenuRow label={'Trace ' + axis.toUpperCase()} data-picker-choice disabled={previous || !run.quantities.length} groups={groups(axis)}>
       <span class="c-action__label">{axis.toUpperCase()}</span><small class="c-action__detail">{run.axes[axis]?.output ?? 'Time'}</small>
     </SubmenuRow>

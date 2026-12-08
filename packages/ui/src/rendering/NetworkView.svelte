@@ -1,9 +1,10 @@
 <script lang="ts">
+  import { signalAvailable } from '../domain/signals.js';
   import LoadingBar from '../ui/LoadingBar.svelte';
   import { watchNotice } from '../ui/toasts.svelte.js';
   import { onDestroy, onMount, untrack } from 'svelte';
   import { Data, type Source } from 'latkit';
-  import type { CaseDocument, State, ElementRef } from '@gridkit/library';
+  import { targetKey, type CaseDocument, type State, type ElementRef } from '@gridkit/library';
   import { geographyOf, type GeographyLayer } from '../preferences/definitions.js';
   import type { NetworkPlan } from '../mappings/plan.js';
   import type { PreferencesState } from '../preferences/state.svelte.js';
@@ -75,6 +76,7 @@
     const mark = colored, read = colorScaleOf(mark?.options.color);
     if (!mark || !read) return null;
     const { output, basis } = measureOf(read.field);
+    if (!signalAvailable(output, run?.outputsByTarget?.get(targetKey(mark.target)))) return null;
     const info = plan.fields(mark.target).find(field => field.id === output);
     const unit = measureUnit(info?.unit, basis), ground = themeOf(scene.scene);
     return { name: `${info?.label ?? output}${read.magnitude ? ' magnitude' : ''}${unit ? ` (${unit})` : ''}`, map: read.map, domain: read.domain, signed: !read.magnitude && deviates(outputMeasure(read.field)),

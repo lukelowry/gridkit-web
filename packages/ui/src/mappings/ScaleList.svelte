@@ -21,7 +21,7 @@
   let { plan, run, mappings, ready, scale }: { plan: NetworkPlan; run: RunSession | null; mappings: CaseMappings; ready: boolean; scale: ColorScale | null } = $props();
   const { settings } = $derived(plan);
   const groups = $derived(propertyGroups(plan, mappings.options, run?.outputsByTarget ?? null).flatMap(group => {
-    const rows = group.rows.flatMap(row => { const encoding = scaled(row, row.value); return encoding ? [{ row, encoding }] : []; });
+    const rows = group.rows.flatMap(row => { const encoding = row.reads.length && scaled(row, row.value); return encoding ? [{ row, encoding }] : []; });
     return rows.length ? [{ ...group, rows }] : [];
   }));
   const fit = $derived({ background: settings.networkBackground || String(plan.theme.background),

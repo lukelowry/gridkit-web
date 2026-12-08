@@ -15,3 +15,8 @@ export function sampledName(id: string) {
   const source = signalSource(id);
   return source === 'Monitor' || source === 'Derived' ? signalName(id) : null;
 }
+
+/** Derived fields become selectable only when this run has produced them for the target. */
+export function signalAvailable(id: string, outputs: ReadonlySet<string> | undefined) {
+  return signalSource(id) !== 'Derived' || !!outputs?.has(signalName(id));
+}

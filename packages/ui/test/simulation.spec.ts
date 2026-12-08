@@ -27,6 +27,11 @@ async function mapBusColor(page: Page, group: 'Monitor' | 'Derived', signal: str
 }
 
 
+async function computeDerivedSignals(page: Page) {
+  await page.getByRole('button', { name: 'Monitor options' }).click();
+  await page.getByRole('menuitem', { name: 'Compute derived signals' }).click();
+}
+
 test('reopens results after a storage error without submitting another study', async ({ page }) => {
   const run = await completedRun(page);
   await openCase(page, small);
@@ -337,6 +342,7 @@ test('a mapping of a recordable output waits for a run and the recording supplie
   await expect((await bounds()).getByRole('radio', { name: 'Whole simulation', exact: true })).toBeChecked();
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
+  await computeDerivedSignals(page);
   await mapBusColor(page, 'Derived', 'frequencyDeviation');
   await page.getByRole('button', { name: 'Mappings', exact: true }).click();
   await expect(pending).toHaveCount(0);
@@ -368,27 +374,28 @@ test('Bus frequency uses the case base in State and the plot with frequency devi
   await expect(details).toContainText('50 Hz');
   await expect(details).toContainText('τ = 20 ms');
   await details.getByRole('button', { name: 'Close', exact: true }).click();
-  await mapBusColor(page, 'Derived', 'frequencyDeviation');
+  const bindings = await mappingMenu(page, 'Bus', 'Color');
+  await expect(bindings.getByRole('group', { name: 'Derived' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
   await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
-  // A frequency derives once the run has ended, when the plot first asks for one.
+  const dock = page.getByRole('region', { name: 'Simulation', exact: true });
   const values = await traceAxisMenu(page);
   const derived = values.getByRole('group', { name: 'Derived', exact: true });
-  const frequency = derived.getByRole('menuitemradio', { name: 'busFrequency', exact: true });
-  const deviation = derived.getByRole('menuitemradio', { name: 'frequencyDeviation', exact: true });
-  await expect(frequency).toBeEnabled();
-  await expect(frequency).toHaveAttribute('title', 'Compute');
-  await expect(deviation).toHaveAttribute('title', 'Compute');
-  await expect(frequency.locator('svg').last()).toBeVisible();
-  await frequency.press('Enter');
+  await expect(derived).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  const mappings = dock.getByRole('dialog', { name: 'Trace mappings' });
+  await expect(mappings.locator('.c-action__label')).toHaveText(['Y', 'X', 'Color']);
+  await page.keyboard.press('Escape');
+  await computeDerivedSignals(page);
   await traceAxisMenu(page);
-  await expect(frequency).toBeChecked();
+  const frequency = derived.getByRole('menuitemradio', { name: 'busFrequency', exact: true });
   await expect(frequency).toHaveAttribute('title', 'Bus frequency');
-  await expect(deviation).toHaveAttribute('title', 'Frequency deviation');
-  await expect(derived.locator('.choice-icon')).toHaveCount(0);
+  await expect(derived.getByRole('menuitemradio', { name: 'frequencyDeviation', exact: true })).toBeVisible();
+  await frequency.press('Enter');
   await page.keyboard.press('Escape');
-  await page.keyboard.press('Escape');
-  const dock = page.getByRole('region', { name: 'Simulation', exact: true });
+  await mapBusColor(page, 'Derived', 'frequencyDeviation');
   await expect(dock.locator('canvas')).toHaveAttribute('aria-busy', 'false');
   await expect(dock.locator('.results-toolbar')).not.toContainText('Hz');
   await page.getByRole('button', { name: 'State', exact: true }).click();
@@ -396,6 +403,25 @@ test('Bus frequency uses the case base in State and the plot with frequency devi
   await page.getByRole('button', { name: 'Network', exact: true }).click();
   await expect(page.getByLabel('Network view', { exact: true })).toHaveAttribute('data-ready', 'true');
   await expect(page.getByRole('alert')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Solver', exact: true }).click();
+  await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
+  await traceAxisMenu(page);
+  await expect(derived).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await mappingMenu(page, 'Bus', 'Color');
+  await expect(bindings.getByRole('group', { name: 'Derived' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  const scales = page.getByRole('button', { name: 'Scales', exact: true });
+  // The saved frequency binding is the only scale in this case.
+  await expect(scales).toBeDisabled();
+  await computeDerivedSignals(page);
+  await expect(scales).toBeEnabled();
+  await mappingMenu(page, 'Bus', 'Color');
+  await expect(bindings.getByRole('menuitemradio', { name: 'frequencyDeviation' })).toBeChecked();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
   await caseCommand(page, 'Close case');
   await expect(page.getByRole('region', { name: 'Welcome' })).toBeVisible();
   await openFiles(page, json('example.case.json', small));
