@@ -37,7 +37,7 @@ export function groupsOf(quantity: Quantity, by: Grouping): PlotGroup[] {
   return [...groups.values()];
 }
 
-export const traceColors = { series: 'Series', value: 'Value' } as const;
+export const traceColors = { series: 'Series', value: 'Y' } as const;
 
 export interface MonitorOptions {
   follow: Follow | null;
@@ -53,8 +53,8 @@ export interface MonitorOptions {
   palette?: Colormap;
   x?: Axis;
   y?: Axis;
-  timeRange?: TimeRange | null;
-  valueRange?: TimeRange | null;
+  xRange?: TimeRange | null;
+  yRange?: TimeRange | null;
   title?: Scene['title'];
   theme?: Exclude<Theme, string>;
   controls?: Controls;

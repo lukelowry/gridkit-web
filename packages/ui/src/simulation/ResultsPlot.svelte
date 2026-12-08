@@ -2,7 +2,7 @@
   import { watchNotice } from '../ui/toasts.svelte.js';
   import { onMount } from 'svelte';
   import type { ElementRef } from '@gridkit/library';
-  import type { Channel } from '@gridkit/library/gridkit';
+  import { channelLabel } from './channels.js';
   import { sameReference } from '../domain/entries.js';
   import { PlotElements } from './inspection.js';
   import { field, View, type Camera, type Lines, type Scene, type Hit } from 'latkit';
@@ -59,15 +59,14 @@
   const sources = $derived([plot.source, plot.from]), table = $derived(plot.table), quantity = $derived(plot.quantity), camera = $derived(plot.camera);
   const unit = $derived(measureUnit(quantity.unit, plot.basis));
   const elements = $derived(new PlotElements(table, plot.groups ? [] : quantity.channels, plot.groups));
-  const label = (channel: Channel) => (channel.class ?? (channel.element.collection === 'buses' ? 'Bus' : 'Device')) + ' ' + channel.label;
   const inspectionId = $props.id();
-  const inspection = $derived([selected && elements.channels(selected)[0] ? 'Selected: ' + label(elements.channels(selected)[0]!) : '', hovered && elements.channels(hovered)[0] ? 'Hovered: ' + label(elements.channels(hovered)[0]!) : ''].filter(Boolean).join('. '));
+  const inspection = $derived([selected && elements.channels(selected)[0] ? 'Selected: ' + channelLabel(elements.channels(selected)[0]!) : '', hovered && elements.channels(hovered)[0] ? 'Hovered: ' + channelLabel(elements.channels(hovered)[0]!) : ''].filter(Boolean).join('. '));
   const localChannel = $derived(elements.channel(hit?.row ?? null));
   const hoveredChannel = $derived(localChannel && sameReference(localChannel.element, hovered) ? localChannel : elements.channels(hovered)[0]);
   const group = $derived(elements.group(hit?.row ?? null));
   const sample = $derived(hit && (group || elements.channel(hit.row) === hoveredChannel) ? hit.sample : undefined);
   const numbers = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 6 });
-  $effect(() => ondetail(group || hoveredChannel ? { label: group ? group.label + (hit?.mark === 'mean' ? ' (mean)' : ' (maximum)') : label(hoveredChannel!), value: sample ? numbers.format(sample.value) + (unit ? ' ' + unit : '' ) : '', at: sample ? sample.at.toFixed(3) + ' s' : '' } : null));
+  $effect(() => ondetail(group || hoveredChannel ? { label: group ? group.label + (hit?.mark === 'mean' ? ' (mean)' : ' (maximum)') : channelLabel(hoveredChannel!), value: sample ? numbers.format(sample.value) + (unit ? ' ' + unit : '' ) : '', at: sample ? sample.at.toFixed(3) + ' s' : '' } : null));
   const palette = $derived.by(() => {
     void preferences.theme; void preferences.contrast;
     return themeColors({ background: '--color-surface-1', grid: '--color-graph-grid', text: '--color-text-1', ticks: '--color-text-3',

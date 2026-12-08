@@ -117,6 +117,18 @@ async function rowsOf(reader: DerivedReader, columns: readonly string[], from: n
   return { ...reply, values };
 }
 
+export interface CoordinateBatch { times: Float64Array; values: Float64Array }
+
+/** Both axis columns come from the same solver rows, including across packet boundaries. */
+async function* coordinates(reader: DerivedReader, columns: readonly string[], maxBytes: number, signal: AbortSignal) {
+  let from = 0;
+  while (true) {
+    const { samples: { times }, values, rows, state } = await rowsOf(reader, columns, from, Infinity, maxBytes, signal);
+    if (times.length) { from += times.length; yield { times, values }; }
+    if (from >= rows && isTerminal(state)) return;
+  }
+}
+
 /**
  * The rows of every field `followed` as latkit appends them, each field from its own row: one read of the columns of the fields
  * furthest behind, until they reach the next. Once all have caught up, each read waits for the rows the run records next, until
@@ -154,13 +166,13 @@ export class ResultHost {
   #reader: DerivedReader | undefined;
   #maxBytes = 0;
   #life = new AbortController();
-  #feeds = new Map<number, { batches: AsyncGenerator<ResultBatch>; abort: AbortController }>();
+  #feeds = new Map<number, { batches: AsyncGenerator<ResultBatch | CoordinateBatch>; abort: AbortController }>();
   constructor(private open: (port: MessagePort) => ResultReader, private files: () => Promise<RowFile>) {}
   #read() {
     if (!this.#reader) throw new Error('No results to read.');
     return this.#reader;
   }
-  async handle(command: ResultsCommand): Promise<ResultBatch | Float64Array | null> {
+  async handle(command: ResultsCommand): Promise<ResultBatch | CoordinateBatch | Float64Array | null> {
     switch (command.kind) {
       case 'open':
         this.close();
@@ -168,10 +180,13 @@ export class ResultHost {
         this.#maxBytes = command.packetBytes;
         this.#life = new AbortController();
         return null;
+      case 'coordinates':
       case 'follow': {
         this.#stop(command.feed);
         const reader = this.#read(), abort = new AbortController();
-        this.#feeds.set(command.feed, { abort, batches: batches(reader, command.followed, this.#maxBytes, abort.signal) });
+        const stream = command.kind === 'coordinates' ? coordinates(reader, command.columns, this.#maxBytes, abort.signal)
+          : batches(reader, command.followed, this.#maxBytes, abort.signal);
+        this.#feeds.set(command.feed, { abort, batches: stream });
         return null;
       }
       case 'next': {
@@ -206,8 +221,11 @@ export class ResultHost {
   }
 }
 /** The buffer a reply gives up, moved to the main thread rather than copied. */
-export const transferOf = (value: ResultBatch | Float64Array | null) =>
-  (value ? [('bytes' in value ? value.bytes : value).buffer] : []).filter((buffer): buffer is ArrayBuffer => buffer instanceof ArrayBuffer);
+export function transferOf(value: ResultBatch | CoordinateBatch | Float64Array | null) {
+  if (!value) return [];
+  const buffers = 'times' in value ? [value.times.buffer, value.values.buffer] : ['bytes' in value ? value.bytes.buffer : value.buffer];
+  return [...new Set(buffers)].filter((buffer): buffer is ArrayBuffer => buffer instanceof ArrayBuffer);
+}
 
 // Inside the worker: commands in order, each answered once; closing lets the run's port go before the worker ends.
 if ('WorkerGlobalScope' in globalThis) {

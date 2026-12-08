@@ -24,7 +24,9 @@ const rendererField = (key: string) => ['styles', 'network', 'plot'].includes(ke
   ['network', 'interaction'].includes(preferenceFields[key as PreferenceKey]?.category);
 /** Drop obsolete field-bearing settings as a unit, including when settings are imported. */
 function discardOldFields(settings: Record<string, unknown>) {
-  let discarded = false;
+  const plot = record(settings.plot);
+  let discarded = !!plot && ('timeRange' in plot || 'valueRange' in plot);
+  if (discarded) delete settings.plot;
   for (const key of ['styles', 'network', 'tables']) {
     if (settings[key] && /"\$?(?:sim\.|mon\.(?:busFrequency|frequencyDeviation)(?=["~]))/.test(JSON.stringify(settings[key]))) {
       delete settings[key];

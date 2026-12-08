@@ -92,14 +92,14 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await results.getByRole('button', { name: 'Trace scales', exact: true }).click();
     await accessible(page, 'Trace scales');
     const scales = results.getByRole('dialog', { name: 'Trace scales', exact: true });
-    await scales.getByRole('button', { name: 'Value Auto', exact: true }).press('ArrowRight');
-    const value = scales.getByRole('dialog', { name: 'Trace value scale', exact: true });
+    await scales.getByRole('button', { name: 'Y Auto', exact: true }).press('ArrowRight');
+    const value = scales.getByRole('dialog', { name: 'Trace Y scale', exact: true });
     await value.getByRole('radio', { name: 'Fixed', exact: true }).check();
     await value.getByRole('spinbutton', { name: 'Minimum' }).fill('0');
     await value.getByRole('spinbutton', { name: 'Maximum' }).fill('2');
     await value.getByRole('spinbutton', { name: 'Minimum' }).focus();
     await page.keyboard.press('Escape');
-    await expect(scales.getByRole('button', { name: 'Value 0 to 2', exact: true })).toBeFocused();
+    await expect(scales.getByRole('button', { name: 'Y 0 to 2', exact: true })).toBeFocused();
     await scales.getByRole('button', { name: 'Color', exact: true }).press('ArrowRight');
     const color = scales.getByRole('dialog', { name: 'Trace color scale', exact: true });
     await color.getByRole('radio', { name: 'Plasma', exact: true }).check();

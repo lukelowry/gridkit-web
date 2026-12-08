@@ -34,13 +34,13 @@ export async function mappingMenu(page: Page, mark: string, property: string) {
   await expect(menu).toBeVisible();
   return menu;
 }
-export async function traceValueMenu(page: Page) {
+export async function traceAxisMenu(page: Page, axis: 'X' | 'Y' = 'Y') {
   const panel = page.getByRole('dialog', { name: 'Trace mappings', exact: true });
   if (!await panel.isVisible()) await page.getByRole('button', { name: 'Trace mappings', exact: true }).click();
-  const value = panel.getByRole('button', { name: /^Value\b/ });
+  const value = panel.getByRole('button', { name: new RegExp('^' + axis + '\\b') });
   await expect(value).toBeEnabled();
   await value.press('ArrowRight');
-  const menu = page.getByRole('menu', { name: 'Trace value', exact: true });
+  const menu = page.getByRole('menu', { name: 'Trace ' + axis, exact: true });
   await expect(menu).toBeVisible();
   return menu;
 }

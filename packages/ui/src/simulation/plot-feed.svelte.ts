@@ -59,21 +59,21 @@ export class PlotFeed {
   get opening(): PlotViewport { return this.#viewport ?? this.plot?.camera ?? this.#camera(); }
 
   #camera(): PlotViewport {
-    const { windowSeconds: width, follow, timeRange, valueRange } = this.#settings;
+    const { windowSeconds: width, follow, xRange, yRange } = this.#settings;
     const at = this.options.time(), low = this.options.timeline[0];
     let x = this.options.timeline;
     if (follow === 'trail') x = [at - width, at];
     else if (follow === 'center') x = [at - width / 2, at + width / 2];
     else if (follow) x = [low, low + width];
-    return { x: timeRange ?? x, y: valueRange ?? null, ...follow && { follow } };
+    return { x: xRange ?? x, y: yRange ?? null, ...follow && { follow } };
   }
 
   configure(next: MonitorOptions) {
     const previous = this.#settings;
     this.#settings = next;
     if (previous.follow !== next.follow || previous.windowSeconds !== next.windowSeconds ||
-        !same(previous.timeRange ?? undefined, next.timeRange ?? undefined) ||
-        !same(previous.valueRange ?? undefined, next.valueRange ?? undefined)) this.fit();
+        !same(previous.xRange ?? undefined, next.xRange ?? undefined) ||
+        !same(previous.yRange ?? undefined, next.yRange ?? undefined)) this.fit();
   }
 
   /** Starts on `quantities`, what the run offers to plot, once it has recorded some: opens its plot recording, a table for each. */
@@ -107,6 +107,7 @@ export class PlotFeed {
       : { kind: 'value', table, field: seriesField, columns };
     const name = `${table}:${plan.kind === 'band' ? plan.fields.mean : plan.field}`;
     void opening.then(async recording => {
+      if (asked !== this.#shown) return;
       // Series it holds already record on from the row they were at: a new measure of them reads only their values at the reference.
       const [from] = await Promise.all([
         groups || !referenced(basis) ? null : this.options.results.valuesAt(columns, reference, this.#life.signal),
@@ -121,7 +122,7 @@ export class PlotFeed {
         this.plot = undefined;
       } else {
         this.#drawn = name;
-        if (this.#viewport) this.#viewport = { ...this.#viewport, y: this.#settings.valueRange ?? null };
+        if (this.#viewport) this.#viewport = { ...this.#viewport, y: this.#settings.yRange ?? null };
         this.plot = { source: recording.source, from: this.#from, table, quantity, basis, reference, camera: this.#viewport ?? this.#camera(), ...groups && { groups } };
       }
       this.options.updated();
@@ -131,6 +132,11 @@ export class PlotFeed {
       this.#shown = undefined;
       this.options.failed(cause);
     });
+  }
+  suspend() {
+    this.#shown = undefined;
+    this.#drawn = undefined;
+    this.#opened?.stop();
   }
   /** Remembers where a gesture left the camera: it commands nothing, and what is shown is fetched without asking. */
   viewport(viewport: PlotViewport) { this.#viewport = { ...viewport, x: [...viewport.x], y: viewport.y ? [...viewport.y] : null }; }

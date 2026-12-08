@@ -156,7 +156,7 @@ it('updates Model table choices independently by class', () => {
 it('restores deployment defaults on reset and merges only matching native structures across scopes', () => {
   const site = rendererSchema.parse({ budget: { bytes: 123456 }, results: { packetBytes: 64 }, preferences: { pickRadius: 9 },
     network: { space: { earth: { daylight: 100, grid: 'lines' } }, camera: { pitch: 20 }, controls: { gestures: { wheel: 'pan' } } },
-    plot: { follow: 'trail', x: { precision: 3, label: 'Time' }, valueRange: [0, 10] } });
+    plot: { follow: 'trail', x: { precision: 3, label: 'Time' }, yRange: [0, 10] } });
   const browser = createPreferences('{}', site);
   browser.set('pickRadius', 12);
   expect(browser.value.pickRadius).toBe(12);
@@ -165,11 +165,11 @@ it('restores deployment defaults on reset and merges only matching native struct
   expect(resultPolicy(site)).toEqual({ ...defaultResultPolicy, packetBytes: 64 });
   browser.setNetwork({ space: { earth: { grid: 'dots' } }, camera: { zoom: 2 },
     controls: { gestures: { slide: 'tilt' } } });
-  browser.setPlot({ x: { label: 'Seconds' }, valueRange: null, width: 4 });
+  browser.setPlot({ x: { label: 'Seconds' }, yRange: null, width: 4 });
   expect(resolveMappings([], browser.appearance, () => [])).toMatchObject({ camera: { pitch: 20, zoom: 2 }, space: { earth: { daylight: 100, grid: 'dots' } },
     controls: { gestures: { wheel: 'pan', slide: 'tilt' } } });
   const effective = monitorOptions(site.plot, browser.plot);
-  expect(effective).toMatchObject({ follow: 'trail', x: { precision: 3, label: 'Seconds' }, valueRange: null, width: 4 });
+  expect(effective).toMatchObject({ follow: 'trail', x: { precision: 3, label: 'Seconds' }, yRange: null, width: 4 });
   const invalid = { follow: 'orbit', width: 3 };
   expect(monitorOptions(site.plot, invalid)).toMatchObject({ follow: 'trail', width: 3 });
   expect(monitorIssue(invalid)).toContain('plot.follow');

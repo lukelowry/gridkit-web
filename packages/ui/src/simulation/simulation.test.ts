@@ -304,7 +304,7 @@ it('keeps the previous recordings after a replacement fails, and releases them a
   const { simulation, advance, start, rows } = await setup(ieee39);
   const previous = simulation.run!;
   const angle = previous.quantities.find(quantity => quantity.output === 'Va')!;
-  previous.select(angle.key);
+  previous.select('y', angle.key);
   await vi.waitFor(() => expect(previous.plot?.quantity).toBe(angle));
   advance(200, 2, 1, 'completed');
   await vi.waitFor(() => expect(previous.playhead.time).toBe(2));
@@ -422,7 +422,7 @@ for (const fixture of [ieee39, wecc240]) {
     expect(run.plotOpening).toEqual({ x: [1, 2], y: [0.8, 1.2] });
 
     const angle = run.quantities.find(quantity => quantity.output === 'Va')!;
-    run.select(angle.key);
+    run.select('y', angle.key);
     await vi.waitFor(() => expect(run.plot!.quantity).toBe(angle));
     // A quantity is a table of the run's one plot recording: the view goes on drawing the same source.
     expect(run.plot!.source).toBe(tiles);
@@ -437,9 +437,9 @@ for (const fixture of [ieee39, wecc240]) {
     run.measure('percent', 1);
     await vi.waitFor(() => expect(run.plot).toMatchObject({ basis: 'percent', reference: 1 }));
     expect(run.plot!.camera).toMatchObject({ x: [0, 20], y: null });
-    run.select(run.quantities.find(quantity => quantity.output === 'Vm')!.key);
+    run.select('y', run.quantities.find(quantity => quantity.output === 'Vm')!.key);
     expect(run.basis).toBe('percent');
-    run.select(angle.key);
+    run.select('y', angle.key);
     expect(run.basis).toBe('change');
     await vi.waitFor(() => expect(run.plot).toMatchObject({ quantity: angle, basis: 'change' }));
     // What the network's scene reads installs each output it names, once its field of the run's one recording reaches the time
@@ -571,17 +571,17 @@ it('switches a branch at its event time, for whatever time each view shows, whil
 
 it('shares a grouped overview and applies native follow only on a camera change', async () => {
   const { simulation } = await setup(ieee39), run = simulation.run!;
-  run.configureMonitor({ ...defaultMonitorOptions, fill: 'band', groupBy: 'class', follow: 'trail', windowSeconds: 5, valueRange: [0, 2] });
-  await vi.waitFor(() => expect(run.plot!.groups).toEqual([{ id: JSON.stringify(['class', 'Bus']), label: 'Bus', columns: run.quantity!.channels.map(c => c.column) }]));
+  run.configureMonitor({ ...defaultMonitorOptions, fill: 'band', groupBy: 'class', follow: 'trail', windowSeconds: 5, yRange: [0, 2] });
+  await vi.waitFor(() => expect(run.plot!.groups).toEqual([{ id: JSON.stringify(['class', 'Bus']), label: 'Bus', columns: run.axes.y!.channels.map(c => c.column) }]));
   const overview = run.plot!;
   expect(overview.camera).toMatchObject({ follow: 'trail', y: [0, 2] });
   expect(overview.camera.x[1] - overview.camera.x[0]).toBe(5);
-  run.configureMonitor({ ...defaultMonitorOptions, fill: 'band', groupBy: 'class', follow: 'trail', windowSeconds: 5, valueRange: [0, 2], width: 4 });
+  run.configureMonitor({ ...defaultMonitorOptions, fill: 'band', groupBy: 'class', follow: 'trail', windowSeconds: 5, yRange: [0, 2], width: 4 });
   expect(run.plot).toBe(overview);
-  run.configureMonitor({ ...defaultMonitorOptions, timeRange: [1, 4] });
+  run.configureMonitor({ ...defaultMonitorOptions, xRange: [1, 4] });
   await vi.waitFor(() => expect(run.plot!.groups).toBeUndefined());
   // The groups and the series are two tables of the one recording.
-  expect([overview.table, run.plot!.table]).toEqual([plotTable(run.quantity!, 'class'), plotTable(run.quantity!)]);
+  expect([overview.table, run.plot!.table]).toEqual([plotTable(run.axes.y!, 'class'), plotTable(run.axes.y!)]);
   expect(run.plot!.source).toBe(overview.source);
   run.viewport({ x: [2, 3], y: null });
   expect(run.plotOpening.x).toEqual([2, 3]);
@@ -604,10 +604,10 @@ it('records the series shown anew when asked for again after their recording fai
 it('plots every series of a large quantity and keeps network playback independent', async () => {
   const value = { ...ieee39, buses: [...ieee39.buses, ...Array.from({ length: 513 - ieee39.buses.length }, (_, i) => ({ ...ieee39.buses[0]!, number: 10_000 + i }))] };
   const { simulation } = await setup(value), run = simulation.run!;
-  const first = run.quantity!.channels[0]!;
+  const first = run.axes.y!.channels[0]!;
   expect(run.plot!.quantity.channels).toHaveLength(513);
   const base = await (await memory.named(plotDataset)).base();
-  try { expect([...base.query({ of: plotTable(run.quantity!), select: { series: '$series' } }).fields.series as Float64Array]).toEqual(Array.from({ length: 513 }, (_, index) => index)); }
+  try { expect([...base.query({ of: plotTable(run.axes.y!), select: { series: '$series' } }).fields.series as Float64Array]).toEqual(Array.from({ length: 513 }, (_, index) => index)); }
   finally { base.destroy(); }
   await vi.waitFor(() => expect(referenceOf(run).get('Bus', first.element.id, referenceField('Vm'))).toBe(1));
   run.seek(0.5);
@@ -616,13 +616,13 @@ it('plots every series of a large quantity and keeps network playback independen
 
 it('derives bus frequency once the run has ended and the plot asks for it, then reads it in the network, the plot and the State table', async () => {
   const { simulation, advance, rows } = await setup(ieee39), run = simulation.run!;
-  const frequency = run.quantities.find(quantity => quantity.output === 'busFrequency')!, voltage = run.quantity!;
+  const frequency = run.quantities.find(quantity => quantity.output === 'busFrequency')!, voltage = run.axes.y!;
   const first = frequency.channels[0]!, target = { collection: 'buses', class: first.class! } as const;
   run.sample([{ collection: 'buses', field: frequency.output }]);
   run.showValues(target);
   // A run still going has no frequency to plot.
-  run.select(frequency.key);
-  expect(run.quantity).toBe(voltage);
+  run.select('y', frequency.key);
+  expect(run.axes.y).toBe(voltage);
   // After a steady second, ramp the angle at +1 Hz for exactly one filter time constant.
   const at = 1.02, expected = ieee39.params.freq_base + 1 - Math.exp(-1);
   advance(50, at, 1 + 2 * Math.PI * 0.02, 'completed');
@@ -631,8 +631,8 @@ it('derives bus frequency once the run has ended and the plot asks for it, then 
   expect(run.derivation).toBe('idle');
   expect(run.values!.outputs).not.toContain(frequency.output);
   expect(run.outputs).toEqual([]);
-  run.select(frequency.key);
-  expect(run.quantity).toBe(frequency);
+  run.select('y', frequency.key);
+  expect(run.axes.y).toBe(frequency);
   expect(run.derivation).toBe('deriving');
   await vi.waitFor(() => expect(run.derivation).toBe('ready'));
   await vi.waitFor(() => expect(run.values?.outputs).toContain(frequency.output));

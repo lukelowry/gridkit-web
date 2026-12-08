@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import fixture from '../../../library/IEEE39/IEEE39.case.json' with { type: 'json' };
 import small from '../../library/test/small.case.json' with { type: 'json' };
 import { completedRun, runningRun } from './fixtures/completed-run.js';
-import { caseCommand, json, mappingMenu, openFiles, scalePanel, stateMenu, traceValueMenu } from './app.js';
+import { caseCommand, json, mappingMenu, openFiles, scalePanel, stateMenu, traceAxisMenu } from './app.js';
 
 async function openCase(page: Page, value: unknown = fixture) {
   await page.goto('/');
@@ -379,7 +379,7 @@ test('Bus frequency uses the case base in State and the plot with frequency devi
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
   await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
   // A frequency derives once the run has ended, when the plot first asks for one.
-  const values = await traceValueMenu(page);
+  const values = await traceAxisMenu(page);
   const derived = values.getByRole('group', { name: 'Derived', exact: true });
   const frequency = derived.getByRole('menuitemradio', { name: 'busFrequency', exact: true });
   const deviation = derived.getByRole('menuitemradio', { name: 'frequencyDeviation', exact: true });
@@ -388,7 +388,7 @@ test('Bus frequency uses the case base in State and the plot with frequency devi
   await expect(deviation).toHaveAttribute('title', 'Compute');
   await expect(frequency.locator('svg').last()).toBeVisible();
   await frequency.press('Enter');
-  await traceValueMenu(page);
+  await traceAxisMenu(page);
   await expect(frequency).toBeChecked();
   await expect(frequency).toHaveAttribute('title', 'Bus frequency');
   await expect(deviation).toHaveAttribute('title', 'Frequency deviation');

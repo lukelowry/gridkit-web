@@ -17,7 +17,7 @@
   import { errorMessage, reload } from '../ui/errors.js';
   import type { Command } from '../ui/menu.js';
   import { dataset, refOf, rowsOf, stateData, tables } from './data.js';
-  import { networkScene, spaceOf, tablesOf, themeOf } from './scene.js';
+  import { networkScene, tablesOf, themeOf } from './scene.js';
   import type { ExportRequest } from './export.js';
   import type { CaseView } from './view.js';
   import { undocked, NetworkHost, type Dock } from './network-host.svelte.js';
@@ -116,7 +116,7 @@
     const opened = host.opened;
     if (!opened || !canvas) return;
     const played = simulationActive && run ? run : undefined;
-    const plot = played && [...played.playhead.views].find(view => spaceOf(view.scene) === 'plot');
+    const plot = played && [...played.playhead.views].find(view => view !== opened.view);
     onexport({ view: opened.view, canvas: [canvas.clientWidth, canvas.clientHeight], tables: host.framed(), ...played && { run: played },
       ...plot && { plot: { view: plot, dock, pinned } } }, 'network');
   }

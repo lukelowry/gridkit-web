@@ -10,6 +10,7 @@ import { derivedInput, derivedOutput } from './derived.js';
 import { switching } from './branches.js';
 import { compile, solverFile, studyDownload, switchable, type Channel, type SimulationEvent, type StateFile, type Study, type WantedOutput } from '@gridkit/library/gridkit';
 import type { RecordedOutput, SampledField } from './sampled.js';
+import { Coordinates, overlap } from './coordinates.svelte.js';
 import { PlotFeed } from './plot-feed.svelte.js';
 import { defaultMonitorOptions, type MonitorOptions, type PlotViewport } from './plot.js';
 import type { ResultPolicy } from './result-policy.js';
@@ -21,7 +22,8 @@ import { ValuesAt, type RunValues } from './values.svelte.js';
 
 /** What one run's viewer carries into the next, so runs compare as they replace each other. */
 export interface RunPreferences { readonly basis: Basis; readonly speed: number }
-interface PlotSelection { readonly quantity?: string | undefined; }
+type Axis = 'x' | 'y';
+type PlotSelection = Record<Axis, string | null>;
 
 /**
  * One submitted run and everything shown of it: created as it starts and thrown away whole, so a late callback can only reach
@@ -61,8 +63,9 @@ export class RunSession {
   range = $state.raw<TimeRange>([0, 0]);
   /** Whether the time shown follows the run as it records. */
   live = $state(true);
-  /** The quantity the plot shows. */
-  quantity = $state.raw<Quantity>();
+  /** A null axis reads solver time. */
+  axes = $state.raw<Record<Axis, Quantity | null>>({ x: null, y: null });
+  coordinates = $state.raw<Coordinates>();
   /** How the plot measures its quantity. */
   basis = $state<Basis>('value');
   /** The time deviations are measured from, or the first sample without one. */
@@ -81,7 +84,7 @@ export class RunSession {
   #frozen = false;
 
   get selection(): PlotSelection {
-    return { quantity: this.quantity?.key };
+    return { x: this.axes.x?.key ?? null, y: this.axes.y?.key ?? null };
   }
   /** Whether the time shown is moving with a run still recording. */
   get following() { return this.live && this.busy; }
@@ -185,7 +188,10 @@ export class RunSession {
         this.recorded = true;
         this.quantities = quantitiesOf(this.channels);
         const voltage = this.quantities.find(quantity => quantity.output === 'Vm' && quantity.channels[0]?.element.collection === 'buses');
-        this.quantity = this.quantities.find(quantity => quantity.key === selection?.quantity && !derivedOutput(quantity.output)) ?? voltage ?? this.quantities[0];
+        const restore = (key?: string | null) => this.quantities.find(q => q.key === key && !derivedOutput(q.output));
+        const x = restore(selection?.x) ?? null;
+        const y = selection?.y === null && x ? null : restore(selection?.y) ?? voltage ?? this.quantities[0] ?? null;
+        this.axes = { x: x && (!y || overlap(x, y)) ? x : null, y };
         this.#measurable();
         this.#network?.start(this.#readable(), this.reference);
         this.#plotFeed?.start(this.quantities);
@@ -220,10 +226,10 @@ export class RunSession {
   #advance() {
     if (this.#frozen || !this.recorded || !this.#progress) return;
     const network = this.#drawNetwork, plot = this.#drawPlot;
-    const ready = (!network || (this.#fields !== null && this.#network?.ready)) && (!plot || this.#plotFeed?.ready);
+    const ready = (!network || (this.#fields !== null && this.#network?.ready)) && (!plot || (this.coordinates?.ready ?? this.#plotFeed?.ready));
     if (!ready && !this.#viewerError && !this.openingError) return;
     const [start, reported] = this.#progress;
-    const end = Math.min(reported, network ? this.#network?.through ?? Infinity : Infinity, plot ? this.#plotFeed?.through ?? Infinity : Infinity);
+    const end = Math.min(reported, network ? this.#network?.through ?? Infinity : Infinity, plot ? this.coordinates?.through ?? this.#plotFeed?.through ?? Infinity : Infinity);
     const moved = this.range[0] !== start || this.range[1] !== end;
     if (moved) this.range = [start, end];
     if (moved || this.#clockBusy !== this.busy) {
@@ -244,6 +250,7 @@ export class RunSession {
     this.live = false;
     this.playhead.pause();
     this.#values?.close();
+    this.coordinates?.stop();
     this.#results?.close();
   }
 
@@ -280,7 +287,10 @@ export class RunSession {
     } catch (cause) {
       if (this.#frozen) return;
       this.derivation = 'idle';
-      if (this.quantity && this.needsDerivation(this.quantity)) this.quantity = this.plot?.quantity ?? this.quantity;
+      const { x, y } = this.axes;
+      this.axes = { x: x && this.needsDerivation(x) ? this.coordinates?.x ?? null : x,
+        y: y && this.needsDerivation(y) ? this.coordinates?.y ?? this.plot?.quantity ?? this.quantities[0] ?? null : y };
+      this.#showPlot();
       this.#viewerError = errorMessage(cause);
       return;
     }
@@ -295,27 +305,44 @@ export class RunSession {
     const previous = this.#monitor;
     this.#monitor = monitor;
     this.#plotFeed?.configure(monitor);
-    if ((previous.fill === 'band') !== (monitor.fill === 'band') || previous.groupBy !== monitor.groupBy) this.#showPlot();
+    if (!this.axes.x && ((previous.fill === 'band') !== (monitor.fill === 'band') || previous.groupBy !== monitor.groupBy)) this.#showPlot();
   }
 
   #showPlot() {
-    const quantity = this.quantity;
-    if (!quantity || this.needsDerivation(quantity)) return;
-    this.#plotFeed?.show(quantity, this.basis, this.reference, this.#monitor.fill === 'band' ? this.#monitor.groupBy : undefined);
+    const { x, y } = this.axes;
+    if (!this.#plotFeed || !this.#results || (x && this.needsDerivation(x)) || (y && this.needsDerivation(y))) return;
+    this.coordinates?.close();
+    this.coordinates = undefined;
+    if (x) {
+      this.#plotFeed.suspend();
+      this.coordinates = new Coordinates(x, y, this.#results, this.basis, this.reference, () => this.playhead.time,
+        () => this.#advance(), cause => { this.openingError = errorMessage(cause); this.#advance(); });
+    } else if (y) this.#plotFeed.show(y, this.basis, this.reference, this.#monitor.fill === 'band' ? this.#monitor.groupBy : undefined);
   }
 
-  /** Plots the selected quantity: a frequency once the run has derived them, which the first one asked for of an ended run does. */
-  select(key: string) {
-    const quantity = this.quantities.find(quantity => quantity.key === key);
-    if (!quantity || quantity === this.quantity || this.needsDerivation(quantity) && this.busy) return;
-    this.quantity = quantity;
+  canMap(axis: Axis, quantity: Quantity) {
+    const other = this.axes[axis === 'x' ? 'y' : 'x'];
+    return !other || overlap(quantity, other);
+  }
+  select(axis: Axis, key: string | null) {
+    if (this.#frozen) return;
+    const quantity = key === null ? null : this.quantities.find(q => q.key === key);
+    if (quantity === undefined || quantity === this.axes[axis] ||
+        quantity && (!this.canMap(axis, quantity) || this.needsDerivation(quantity) && this.busy)) return;
+    const other = axis === 'x' ? 'y' : 'x';
+    const next = { ...this.axes, [axis]: quantity };
+    // Moving Time to the other axis swaps the signal across so there is still a curve.
+    if (!quantity && !next[other]) next[other] = this.axes[axis];
+    this.axes = next;
     this.#measurable();
-    if (this.needsDerivation(quantity)) void this.#derive();
+    if (quantity && this.needsDerivation(quantity)) void this.#derive();
     else this.#showPlot();
   }
   /** Keeps a basis the quantity has: an angle's or a deviation's percent reads as its change. */
   #measurable() {
-    if (this.basis === 'percent' && this.quantity && !percentable(this.quantity.output, this.quantity.unit)) this.basis = 'change';
+    const y = this.axes.y;
+    if (!y) this.basis = 'value';
+    else if (this.basis === 'percent' && !percentable(y.output, y.unit)) this.basis = 'change';
   }
 
   /**
@@ -332,7 +359,7 @@ export class RunSession {
   }
 
   viewport(viewport: PlotViewport) { this.#plotFeed?.viewport(viewport); }
-  fit() { this.#plotFeed?.fit(); }
+  fit() { if (this.coordinates) this.coordinates.fitRequest++; else this.#plotFeed?.fit(); }
 
   /** Follows the run as it records. */
   follow() {
@@ -369,6 +396,7 @@ export class RunSession {
   }
 
   #closeRecordings() {
+    this.coordinates?.close(); this.coordinates = undefined;
     this.#network?.close();
     this.#network = undefined;
     this.#plotFeed?.close();

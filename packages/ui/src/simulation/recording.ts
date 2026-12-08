@@ -146,6 +146,8 @@ export class Recording {
     });
   }
 
+  stop() { this.#following?.abort.abort(); }
+
   /** Stops recording, and removes its files. */
   close() {
     if (this.#life.signal.aborted) return;

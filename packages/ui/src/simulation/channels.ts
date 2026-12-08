@@ -23,6 +23,10 @@ export function derivedChannels(recorded: readonly Channel[]): Channel[] {
   return channels;
 }
 
+export function channelLabel(channel: Channel) {
+  return (channel.class ?? (channel.element.collection === 'buses' ? 'Bus' : 'Device')) + ' ' + channel.label;
+}
+
 /** A quantity never combines different units or bus/device scopes. */
 export function quantitiesOf(channels: readonly Channel[]): Quantity[] {
   const quantities = new Map<string, Omit<Quantity, 'key' | 'channels' | 'label'> & { label: string; channels: Channel[] }>();

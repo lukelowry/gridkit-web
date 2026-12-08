@@ -11,22 +11,27 @@
 
   let { monitor, preferences, run, previous }: { monitor: MonitorOptions; preferences: PreferencesState;
     run: RunSession; previous: boolean } = $props();
-  function valueChoice(quantity: Quantity): Omit<Command, 'label'> {
+  function choice(axis: 'x' | 'y', quantity: Quantity): Omit<Command, 'label'> {
     const choice = { description: quantity.label,
       ...(run.quantities.some(other => other !== quantity && other.output === quantity.output) && { detail: [quantity.scope, quantity.unit].filter(Boolean).join(', ') }),
-      checked: quantity.key === run.quantity?.key, run: () => run.select(quantity.key) };
+      disabled: !run.canMap(axis, quantity), checked: quantity.key === run.axes[axis]?.key, run: () => run.select(axis, quantity.key) };
     if (!run.needsDerivation(quantity)) return choice;
     const busy = run.derivation === 'deriving';
-    return { ...choice, icon: 'refresh', disabled: run.busy, busy,
+    return { ...choice, icon: 'refresh', disabled: choice.disabled || run.busy, busy,
       description: busy ? 'Computing' : run.busy ? 'Computed once the run ends' : 'Compute' };
   }
-  const values = $derived(signalChoices(run.quantities, quantity => sampledField(quantity.output), valueChoice));
+  function groups(axis: 'x' | 'y') {
+    const time = { label: 'Time', checked: !run.axes[axis], run: () => run.select(axis, null) };
+    return [[time], ...signalChoices(run.quantities, q => sampledField(q.output), q => choice(axis, q))];
+  }
 </script>
 
 <MappingSection title="Trace Mappings">
-  <SubmenuRow label="Trace value" data-picker-choice disabled={previous || !values.length} groups={values}>
-    <span class="c-action__label">Value</span><small class="c-action__detail">{run.quantity?.output}</small>
-  </SubmenuRow>
+  {#each ['x', 'y'] as const as axis (axis)}
+    <SubmenuRow label={'Trace ' + axis.toUpperCase()} data-picker-choice disabled={previous || !run.quantities.length} groups={groups(axis)}>
+      <span class="c-action__label">{axis.toUpperCase()}</span><small class="c-action__detail">{run.axes[axis]?.output ?? 'Time'}</small>
+    </SubmenuRow>
+  {/each}
   <SubmenuRow label="Trace color" data-picker-choice groups={[Object.entries(traceColors).map(([key, label]) => ({
     label, checked: monitor.colorBy === key, run: () => preferences.setPlot({ ...preferences.plot, colorBy: key }),
   }))]}>

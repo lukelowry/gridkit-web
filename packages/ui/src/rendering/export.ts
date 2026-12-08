@@ -120,7 +120,7 @@ async function pictureViews(request: ExportRequest, drawing: Drawing, frame: Exp
     const placed: { view: View; region: Rect }[] = [{ view: main, region: layout.main }];
     if (request.plot && layout.plot) {
       const source = request.plot.view;
-      const camera: Camera = drawing.framing === 'fit' && frame ? { x: [...frame.span], y: null } : source.camera;
+      const camera: Camera = drawing.framing === 'fit' && frame && 'x' in source.camera ? { x: [...frame.span], y: null } : source.camera;
       opening.throwIfAborted();
       const traces = await View.create(null, pictureScene(source.scene, drawing.text), { gpu: source.gpu, sources: source.sources, camera, signal: opening });
       owned.push(traces); opening.throwIfAborted();

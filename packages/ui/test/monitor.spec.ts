@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import fixture from '../../library/test/small.case.json' with { type: 'json' };
 import { completedRun } from './fixtures/completed-run.js';
-import { json, openFiles, traceValueMenu } from './app.js';
+import { json, openFiles, traceAxisMenu } from './app.js';
 import type { MonitorOptions } from '../src/simulation/plot.js';
 
 async function startRun(page: Page, edge = false, plot: Partial<MonitorOptions> = {}) {
@@ -25,7 +25,7 @@ async function openResults(page: Page, edge = false, plot: Partial<MonitorOption
   const panel = await startRun(page, edge, plot);
   await expect(panel.locator('canvas')).toHaveAttribute('aria-busy', 'false');
   if (edge) {
-    const values = await traceValueMenu(page);
+    const values = await traceAxisMenu(page);
     await values.getByRole('group', { name: 'Monitor', exact: true }).getByRole('menuitemradio', { name: 'p1', exact: true }).click();
     await page.keyboard.press('Escape');
   }
@@ -38,7 +38,7 @@ async function openResults(page: Page, edge = false, plot: Partial<MonitorOption
 // into the canvas's 2D context.
 async function drawnPoint(canvas: Locator, kind: 'blue' | 'red' | 'south' | 'edge', limit?: number) {
   const bounds = (await canvas.boundingBox())!;
-  const result = await canvas.evaluate((canvas: HTMLCanvasElement, { kind, limit }) => {
+  const inspect = () => canvas.evaluate((canvas: HTMLCanvasElement, { kind, limit }) => {
     const { width, height } = canvas, data = canvas.getContext('2d')!.getImageData(0, 0, width, height).data;
     const right = limit === undefined ? width : limit * width / canvas.clientWidth;
     let point: [number, number] | null = null, score = Infinity;
@@ -62,8 +62,10 @@ async function drawnPoint(canvas: Locator, kind: 'blue' | 'red' | 'south' | 'edg
     }
     return { point, width, height };
   }, { kind, limit: limit === undefined ? undefined : limit - bounds.x });
-  expect(result.point, 'the renderer draws the requested trace or element').not.toBeNull();
-  return [bounds.x + result.point![0] * bounds.width / result.width, bounds.y + result.point![1] * bounds.height / result.height] as const;
+  let result: Awaited<ReturnType<typeof inspect>>;
+  await expect.poll(async () => (result = await inspect()).point, { message: 'the renderer draws the requested trace or element' }).not.toBeNull();
+  const { point, width, height } = result!;
+  return [bounds.x + point![0] * bounds.width / width, bounds.y + point![1] * bounds.height / height] as const;
 }
 
 for (const edge of [false, true]) test('monitor and network mirror hover and clicks for ' + (edge ? 'edges' : 'vertices'), async ({ page }) => {
@@ -97,6 +99,48 @@ for (const edge of [false, true]) test('monitor and network mirror hover and cli
   await expect(network).not.toHaveAccessibleDescription(/Hovered:/);
 });
 
+test('X and Y pair bus samples and Time can move between axes', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const errors: string[] = [];
+  page.on('pageerror', e => errors.push(e.message));
+  const dock = await openResults(page);
+  const choose = async (axis: 'X' | 'Y', signal: string) => {
+    const menu = await traceAxisMenu(page, axis);
+    await menu.getByRole('menuitemradio', { name: signal, exact: true }).click();
+    await page.keyboard.press('Escape');
+  };
+  await choose('X', 'Va');
+  const plot = dock.getByLabel('Vm (p.u.) against Va (rad)', { exact: true });
+  await expect(plot).toHaveAttribute('aria-busy', 'false');
+  const scrubber = dock.getByRole('slider', { name: 'Simulation time' });
+  const duration = await scrubber.getAttribute('max');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  const point = await drawnPoint(plot, 'blue');
+  await page.mouse.move(...point);
+  await expect(dock.getByLabel('Hovered series')).toHaveText(/Bus 2.*Va.*Vm.* s/);
+  await page.mouse.click(...point);
+  await expect(page.getByLabel('Network view', { exact: true })).toHaveAccessibleDescription(/Selected: Bus 2/);
+  await dock.getByRole('button', { name: 'Trace scales', exact: true }).click();
+  const scales = dock.getByRole('dialog', { name: 'Trace scales', exact: true });
+  await scales.getByRole('button', { name: 'X Auto', exact: true }).press('ArrowRight');
+  const x = scales.getByRole('dialog', { name: 'Trace X scale', exact: true });
+  await x.getByRole('radio', { name: 'Fixed', exact: true }).check();
+  await x.getByRole('spinbutton', { name: 'Minimum' }).fill('0');
+  await x.getByRole('spinbutton', { name: 'Maximum' }).fill('2');
+  await x.getByRole('spinbutton', { name: 'Minimum' }).focus();
+  await page.keyboard.press('Escape');
+  await expect(scales.getByRole('button', { name: 'X 0 to 2', exact: true })).toBeFocused();
+  await expect(scales.getByRole('button', { name: 'Y Auto', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dock.locator('.xtick')).toHaveText(['0', '1', '2']);
+  await expect(scrubber).toHaveAttribute('max', duration!);
+  await choose('Y', 'Time');
+  await expect(dock.getByLabel('Time (s) against Va (rad)', { exact: true })).toHaveAttribute('aria-busy', 'false');
+  await choose('X', 'Time');
+  await expect(dock.locator('canvas')).toHaveAccessibleName(/Voltage angle plot.*time in seconds/);
+  expect(errors).toEqual([]);
+});
+
 test('a Network rerun keeps the mapped values, clock and plot canvas until its rows arrive', async ({ page, isMobile }) => {
   test.skip(isMobile, 'The desktop Network menu opens with a right-click.');
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -122,7 +166,7 @@ test('a Network rerun keeps the mapped values, clock and plot canvas until its r
     await drawnPoint(network, 'south', right);
   } finally { release(); }
   await expect(dock.getByText('Preparing results. Showing previous run.')).toHaveCount(0);
-  const values = await traceValueMenu(page);
+  const values = await traceAxisMenu(page);
   await expect(values.getByRole('menuitemradio', { checked: true })).toBeEnabled();
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
@@ -178,8 +222,8 @@ test('the plot measures each series from its value at the reference, reading one
   const options = page.getByRole('dialog', { name: 'Trace scales', exact: true });
   const choose = async (role: 'radio' | 'button', name: string) => {
     if (!await options.isVisible()) await panel.getByRole('button', { name: 'Trace scales', exact: true }).click();
-    await options.getByRole('button', { name: /^Value/ }).press('ArrowRight');
-    const value = page.getByRole('dialog', { name: 'Trace value scale', exact: true });
+    await options.getByRole('button', { name: /^Y/ }).press('ArrowRight');
+    const value = page.getByRole('dialog', { name: 'Trace Y scale', exact: true });
     await value.getByRole(role, { name, exact: true }).click();
     if (await value.isVisible()) await page.keyboard.press('Escape');
     if (await options.isVisible()) await page.keyboard.press('Escape');

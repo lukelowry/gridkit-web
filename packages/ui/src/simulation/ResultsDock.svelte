@@ -9,6 +9,7 @@
   import { eventActions } from './solver-fields.js';
   import { speeds } from './playhead.svelte.js';
   import { referenced } from '../domain/measure.js';
+  import CoordinatePlot from './CoordinatePlot.svelte';
   import ResultsPlot from './ResultsPlot.svelte';
   import Icon from '../ui/Icon.svelte';
   import IconButton from '../ui/IconButton.svelte';
@@ -50,7 +51,7 @@
   let measured = $state.raw<PlotAxis | null>(null);
   // The scrubber spans the plot's time axis and the times it shows, so each moment sits under the same moment on the plot. Where the
   // axis was last drawn holds while no plot is shown and across runs, so the rail stays put; its times are then the run's.
-  const domain = $derived<TimeRange>(plot && measured ? [measured.from, measured.to] : run.timeline);
+  const domain = $derived<TimeRange>(!run.coordinates && plot && measured ? [measured.from, measured.to] : run.timeline);
   const span = $derived(Math.max(domain[1] - domain[0], Number.EPSILON));
   const fraction = (at: number) => Math.min(1, Math.max(0, (at - domain[0]) / span));
   const percent = (at: number) => `${fraction(at) * 100}%`;
@@ -60,7 +61,7 @@
   const measuredFrom = $derived(run.reference ?? run.range[0]);
   const contentId = $props.id();
   let plotAttempt = $state(0);
-  let plotView = $state<ResultsPlot>();
+  let plotView = $state<{ focus(): void }>();
   /** A plot that cannot draw starts again in a new view; results it could not read it reads again itself. */
   async function retryPlot() {
     plotAttempt++;
@@ -90,7 +91,7 @@
           <TraceScale {preferences} {monitor} {run} {previous} onclose={close} />
           <div class="plot-actions" role="group" aria-label="Plot controls">
             <IconButton label="Follow live" icon="play" disabled={!run.busy || run.live} onclick={() => { close(); run.follow(); }} />
-            <IconButton label="Fit plot" icon="fit" disabled={!plot} onclick={() => { close(); run.fit(); }} />
+            <IconButton label="Fit plot" icon="fit" disabled={!plot && !run.coordinates} onclick={() => { close(); run.fit(); }} />
             {#if side === 'bottom'}
               <IconButton label={collapsed ? 'Expand results' : 'Collapse results'} icon={collapsed ? 'up' : 'chevron'}
                 aria-expanded={!collapsed} aria-controls={contentId} onclick={() => { close(); collapsed = !collapsed; }} />
@@ -118,7 +119,14 @@
           <button type="button" onclick={() => latest.retryOpening()}>Retry opening results</button>
         </div>
       {/if}
-      {#if plot}
+      {#if run.coordinates}
+        {#key run.coordinates}
+          {#key plotAttempt}
+            <CoordinatePlot bind:this={plotView} data={run.coordinates} {run} {monitor} {preferences} {selected} {hovered} {onselect} {onhover}
+              ondetail={next => { detail = next; }} onretry={retryPlot} />
+          {/key}
+        {/key}
+      {:else if plot}
         <!-- One view for the run: a new quantity, measure, or set of series changes what it draws, never the canvas. -->
         {#key plotAttempt}
           <ResultsPlot bind:this={plotView} {selected} {hovered} {onselect} {onhover} ondetail={next => { detail = next; }} {plot} opening={run.plotOpening}
@@ -130,7 +138,7 @@
     </div>
     <!-- The measured plot axis owns the rail; controls never shorten or offset its domain. -->
     <div class="timeline">
-      <div class="scrubber" style:left={`${measured?.left ?? 8}px`} style:right={`${measured?.right ?? 8}px`}>
+      <div class="scrubber" style:left={`${run.coordinates ? 8 : measured?.left ?? 8}px`} style:right={`${run.coordinates ? 8 : measured?.right ?? 8}px`}>
         <div class="scrubber__track" aria-hidden="true">
           <i class="scrubber__recorded" style:transform={`scaleX(${fraction(run.range[1])})`}></i>
           <i class="scrubber__played" style:transform={`scaleX(${fraction(time)})`}></i>

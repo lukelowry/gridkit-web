@@ -1,4 +1,4 @@
-import type { Followed, ResultBatch } from './results.worker.js';
+import type { CoordinateBatch, Followed, ResultBatch } from './results.worker.js';
 import type { DerivedContext } from './derived.js';
 
 /**
@@ -9,6 +9,7 @@ export type ResultsCommand =
   | { kind: 'open'; port: MessagePort; packetBytes: number; derived: DerivedContext }
   | { kind: 'derive'; angles: readonly string[] }
   | { kind: 'follow'; feed: number; followed: readonly Followed[] }
+  | { kind: 'coordinates'; feed: number; columns: readonly string[] }
   | { kind: 'next'; feed: number }
   | { kind: 'stop'; feed: number }
   | { kind: 'values'; columns: readonly (string | null)[]; at: number | null };
@@ -87,13 +88,19 @@ export class RunResults {
    * ended and every row is in, or `signal` aborts.
    */
   async follow(followed: readonly Followed[], signal: AbortSignal, apply: (batch: ResultBatch) => Promise<unknown>) {
+    return this.#stream({ kind: 'follow', feed: this.#feeds++, followed }, signal, apply);
+  }
+  coordinates(columns: readonly string[], signal: AbortSignal, apply: (batch: CoordinateBatch) => void) {
+    return this.#stream({ kind: 'coordinates', feed: this.#feeds++, columns }, signal, apply);
+  }
+  async #stream<T>(command: Extract<ResultsCommand, { kind: 'coordinates' | 'follow' }>, signal: AbortSignal, apply: (batch: T) => unknown) {
     await this.#opened;
     signal.throwIfAborted();
-    const feed = this.#feeds++;
+    const { feed } = command;
     try {
-      await this.#request({ kind: 'follow', feed, followed }, signal);
+      await this.#request(command, signal);
       while (true) {
-        const batch = await this.#request<ResultBatch | null>({ kind: 'next', feed }, signal);
+        const batch = await this.#request<T | null>({ kind: 'next', feed }, signal);
         if (!batch) return;
         await apply(batch);
         signal.throwIfAborted();
