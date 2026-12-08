@@ -1,7 +1,6 @@
 import { CaseDocument, createCase, named, parseCase, stateIssues, type State } from '@gridkit/library';
 import type { Models } from '@gridkit/library/models';
 import { defaultStudy, type StateFile, type Study } from '@gridkit/library/gridkit';
-import { hasSolverChanges } from '../simulation/solver-fields.js';
 import { fileName } from '../ui/files.js';
 import { errorMessage } from '../ui/errors.js';
 import { changedOption, type MarkOptions } from '../mappings/resolve.js';
@@ -16,8 +15,7 @@ export class CaseMappings {
 
 interface SessionOptions {
   models(): Models | null;
-  confirmClose(next?: string): boolean | Promise<boolean>;
-  stopRun(): Promise<void>;
+  closeRun(): void;
 }
 
 /** What a case opens with: the states its runs may start from, the one they start from (the first by default), and its study. */
@@ -36,8 +34,6 @@ export class CaseSession {
   #values = $state.raw<State | null>(null);
   #stateError = $state('');
   #study = $state<Study>(defaultStudy());
-  /** What the case opened with, which Solver's changes are measured from. */
-  #opened: { readonly state: StateFile | null; readonly study: Study } = { state: null, study: defaultStudy() };
   mappings = $state.raw(new CaseMappings());
   stateTable = $state.raw(new TableSettings());
   opened = $state(false);
@@ -65,9 +61,6 @@ export class CaseSession {
   readonly stateIssues = $derived(this.#stateError ? [this.#stateError]
     : this.#values ? stateIssues(this.document, this.#values).map(issue => issue.message) : []);
   get study() { return this.#study; }
-  get settingsChanged() {
-    return this.#state !== this.#opened.state || hasSolverChanges(this.#study, this.#opened.study);
-  }
 
   updateStudy(study: Study) { this.#study = study; }
   /** Chooses the state the open case's runs start from; null starts them flat. Its values are read behind it, for the views. */
@@ -94,12 +87,8 @@ export class CaseSession {
     this.busy = true;
     try {
       const document = new CaseDocument(file ? parseCase(await file.text()) : createCase(), this.options.models());
-      const initialStudy = $state.snapshot(study);
-      const activeStudy = structuredClone(initialStudy);
-      if (this.opened) {
-        if (!await this.options.confirmClose(file?.name)) return false;
-        await this.options.stopRun();
-      }
+      const activeStudy = structuredClone($state.snapshot(study));
+      if (this.opened) this.options.closeRun();
       this.#document = document;
       this.mappings = new CaseMappings();
       this.stateTable = new TableSettings();
@@ -107,7 +96,6 @@ export class CaseSession {
       this.#states = states;
       this.chooseState(state);
       this.#study = activeStudy;
-      this.#opened = { state, study: initialStudy };
       this.opened = !!file;
       return true;
     } finally { this.busy = false; }

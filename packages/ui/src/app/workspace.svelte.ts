@@ -54,7 +54,7 @@ export interface WorkspaceOptions {
 
 /** The open workspace: its case, the view on it, what is selected there, and what acts on them. */
 export class Workspace {
-  readonly caseSession = new CaseSession({ models: () => this.simulation.solver.value?.models ?? null, confirmClose: next => this.confirmClose(next), stopRun: () => this.simulation.stop() });
+  readonly caseSession = new CaseSession({ models: () => this.simulation.solver.value?.models ?? null, closeRun: () => this.simulation.close() });
   view = $state<ViewName>('model');
   selected = $state<ElementRef | null>(null);
   /** The class both tables show, by its key; '' shows every class. Selecting an element of another class turns them to its. */
@@ -184,25 +184,6 @@ export class Workspace {
     else document.querySelector<HTMLCanvasElement>('canvas:not([hidden])')?.focus({ preventScroll: true });
   };
 
-  /** Evaluated on exit so edits and simulation progress never scan the case or its results. */
-  get closeWarnings(): string[] {
-    const warnings: string[] = [];
-    const run = this.simulation.run;
-    if (this.simulation.busy) warnings.push('The running simulation will stop.');
-    if (this.simulation.shown || run?.recorded || run?.artifacts.length) warnings.push('Simulation results will be cleared.');
-    if (this.dialogs.pending.size || this.solverInvalid || this.caseSession.settingsChanged) warnings.push('Changes to settings will be discarded.');
-    return warnings;
-  }
-  private confirmClose(next?: string): boolean | Promise<boolean> {
-    const warnings = this.closeWarnings;
-    if (!warnings.length) return true;
-    return new Promise(resolve => {
-      this.open({
-        kind: 'leaveCase', next, warnings,
-        answer: leave => { this.dialogs.close('leaveCase'); resolve(leave); },
-      });
-    });
-  }
   #reset(next: ViewName) {
     this.dialogs.clear();
     this.selected = null; this.hovered = null; this.#hoverSource = null;

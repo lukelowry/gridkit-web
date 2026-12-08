@@ -3,13 +3,11 @@
   import { observeViewport, viewportBounds } from './viewport.js';
   import Icon from './Icon.svelte';
   import { announcement, dismiss, toasts, notificationHosts, registerNotifications } from './toasts.svelte.js';
-  let { inline = false }: { inline?: boolean } = $props();
   const id = $props.id();
   let host: HTMLElement;
   const active = $derived(notificationHosts.at(-1) === id);
   onMount(() => registerNotifications(id));
   $effect(() => {
-    if (inline) return;
     const messages = toasts.map(toast => toast.id).join();
     if (!active || !messages) { host.hidePopover(); return; }
     function fit() {
@@ -41,8 +39,7 @@
 <!-- Present while hidden, so what is said here is heard. -->
 <p class="sr-only" role="status">{announcement.host === id ? announcement.text : ''}</p>
 <!-- Over the workspace and above the results, newest last; a message arriving never moves the views under it. -->
-<section class="toasts" class:inline aria-label="Notifications" popover={inline ? undefined : 'manual'}
-  hidden={inline && (!active || !toasts.length)} bind:this={host}>
+<section class="toasts" aria-label="Notifications" popover="manual" bind:this={host}>
   {#each active ? toasts : [] as toast (toast.id)}
     <div class="toast" role="alert">
       <span class="toast__mark"><Icon name="warning" /></span>
@@ -68,7 +65,6 @@
   .toasts { position: fixed; inset: auto; margin: 0; padding: 0; border: 0; background: transparent; color: inherit;
     width: max-content; overflow: auto; overscroll-behavior: contain; }
   .toasts:popover-open { display: grid; justify-items: end; gap: var(--spacing-sm); }
-  .toasts.inline:not([hidden]) { position: static; flex: none; display: grid; width: auto; gap: var(--spacing-xs); padding: 0 var(--spacing-md) var(--spacing-sm); }
   .toast { --toast-color: var(--color-error); --toast-surface: var(--color-error-surface);
     display: flex; align-items: flex-start; gap: var(--spacing-sm); padding: var(--spacing-compact) var(--spacing-xs) var(--spacing-compact) var(--spacing-md);
     border: 1px solid color-mix(in oklch, var(--toast-color) 40%, var(--toast-surface));

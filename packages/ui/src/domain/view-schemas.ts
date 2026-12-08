@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { colormaps } from 'latkit';
+import { traceColors } from '../simulation/plot.js';
 import { readMark } from './views.js';
 
 const object = z.record(z.string(), z.json());
@@ -36,7 +37,7 @@ export const monitorSchema = z.strictObject({
   windowSeconds: z.number().positive(), ahead: z.boolean(),
   width: z.number().nonnegative().max(64), interpolation: z.enum(['linear', 'stepBefore', 'stepAfter']),
   fill: z.enum(['none', 'baseline', 'band']), baseline: z.number(), fillOpacity: z.number().min(0).max(1),
-  groupBy: z.enum(['all', 'class']), colorBy: z.enum(['series', 'value']),
+  groupBy: z.enum(['all', 'class']), colorBy: z.enum(Object.keys(traceColors) as (keyof typeof traceColors)[]),
   palette, x: axis, y: axis, yRange: range.nullable(), xRange: range.nullable(), title,
   controls, theme: object, glow: z.strictObject({ radius: z.number().min(0).max(64),
     opacity: z.json().optional(), color: z.string().nullable().optional() }).nullable(),

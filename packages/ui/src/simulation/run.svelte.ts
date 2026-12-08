@@ -305,7 +305,8 @@ export class RunSession {
     const previous = this.#monitor;
     this.#monitor = monitor;
     this.#plotFeed?.configure(monitor);
-    if (!this.axes.x && ((previous.fill === 'band') !== (monitor.fill === 'band') || previous.groupBy !== monitor.groupBy)) this.#showPlot();
+    if (!this.axes.x && ((previous.fill === 'band') !== (monitor.fill === 'band') || previous.groupBy !== monitor.groupBy ||
+      (previous.colorBy === 'time') !== (monitor.colorBy === 'time') || (monitor.colorBy === 'time' && previous.interpolation !== monitor.interpolation))) this.#showPlot();
   }
 
   #showPlot() {

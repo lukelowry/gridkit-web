@@ -6,7 +6,7 @@
   import { type Coordinates, coordinatesDataset } from './coordinates.svelte.js';
   import type { RunSession } from './run.svelte.js';
   import { channelLabel } from './channels.js';
-  import { traceColormap, type MonitorOptions } from './plot.js';
+  import { timeColor, traceColormap, type MonitorOptions } from './plot.js';
   import type { PreferencesState } from '../preferences/state.svelte.js';
   import { leastSpan, measureUnit } from '../domain/measure.js';
   import { sameReference } from '../domain/entries.js';
@@ -48,25 +48,19 @@
   const scene = $derived.by<Scene>(() => {
     const position = [field('x').sub(cx).mul(sx), field('y').sub(cy).mul(sy)] as [ReturnType<typeof field>, ReturnType<typeof field>];
     const map = traceColormap(monitor, palette.trace);
-    const color = (value: string) => ({ colormap: map, value: monitor.colorBy === 'series' ? '$series' : value,
-      ...monitor.colorBy === 'value' && { domain: [...y] as [number, number] } });
+    const byTime = monitor.colorBy === 'time';
+    const color = (value: string) => monitor.colorBy === 'series' ? { colormap: map, value: '$series' }
+      : byTime ? timeColor(map, '$time', run.timeline) : { colormap: map, value, domain: [...y] as [number, number] };
     const emphasis = field('series').eq(seriesOf(selected)).or(field('series').eq(seriesOf(hovered)));
-    const controls = resolveControls(controlsOf(preferences.value, preferences.motion), monitor.controls, preferences.motion === 'reduce');
-    // Cartesian axes remain horizontal and vertical through all camera gestures.
-    const flat = typeof controls === 'string' ? controls : { ...controls, gestures: {
-      secondary: 'pan' as const, 'shift+primary': 'pan' as const, ...Object.fromEntries(Object.entries(controls.gestures ?? {})
-        .map(([input, action]) => {
-          if (action !== 'turn' && action !== 'tilt') return [input, action];
-          return [input, input.endsWith('twist') ? 'none' : 'pan'];
-        })),
-    } };
+    const controls = resolveControls(controlsOf(preferences.value, preferences.motion), monitor.controls, preferences.motion === 'reduce', true);
     const width = preferences.contrast === 'high' ? Math.max(2.5, monitor.width) : monitor.width;
     return { space: { plane: { grid: 'off' } }, ease: 0, ...monitor.title !== undefined && { title: monitor.title },
-      theme: { ...monitor.theme, background: palette.background, focus: focusOf(preferences.value, palette) },
-      controls: flat,
+      theme: { ...monitor.theme, background: palette.background, focus: focusOf(preferences.value, palette),
+        ...byTime && { edge: { ...monitor.theme?.edge, color: null } } },
+      controls,
       marks: [
-        { vertices: [coordinatesDataset, 'samples'], position, marker: 'none', pick: false },
-        { edges: [coordinatesDataset, 'segments'], ends: ['a', 'b'], color: color('$value'), width: emphasis.mul(2).add(width),
+        { vertices: [coordinatesDataset, 'samples'], position, marker: 'none', pick: false, ...byTime && { color: color('$y') } },
+        { edges: [coordinatesDataset, 'segments'], ends: ['a', 'b'], ...!byTime && { color: color('$value') }, width: emphasis.mul(2).add(width),
           ...monitor.glow && { glow: monitor.glow } },
         { vertices: [coordinatesDataset, 'cursor'], position, color: color('$y'), radius: emphasis.mul(2).add(3.5) },
       ] };

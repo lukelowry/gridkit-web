@@ -4,11 +4,10 @@
   import Icon from './Icon.svelte';
   import { observeViewport, viewportBounds } from './viewport.js';
 
-  let { label, closeLabel = 'Close', compact = false, busy = false, inlineNotices = false, back, onclose, children, footer, leading, tabs }: {
+  let { label, closeLabel = 'Close', compact = false, busy = false, back, onclose, children, footer, leading, tabs }: {
     label: string; closeLabel?: string; compact?: boolean;
     /** While busy, a press outside the dialog leaves it open; Esc and Close still ask `onclose`. */
     busy?: boolean;
-    inlineNotices?: boolean;
     back?: { label: string; run(): void } | undefined;
     onclose: () => void; children: Snippet; footer?: Snippet | undefined; leading?: Snippet;
     /** Tabs beside the title, choosing what the whole dialog shows. */
@@ -84,10 +83,10 @@
     <button type="button" class="c-icon-btn" aria-label={closeLabel} title={closeLabel} onclick={onclose}><Icon name="close" /></button>
   </header>
   <div class="dialog-content">
-    <div class="dialog-body">{@render children()}{#if ready && inlineNotices}<Toasts inline />{/if}</div>
+    <div class="dialog-body">{@render children()}</div>
   </div>
   {#if footer || leading}<footer>{#if leading}<div class="footer-leading">{@render leading()}</div>{/if}{@render footer?.()}</footer>{/if}
-  {#if ready && !inlineNotices}<Toasts />{/if}
+  {#if ready}<Toasts />{/if}
 </dialog>
 
 <style>

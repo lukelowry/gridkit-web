@@ -1,4 +1,4 @@
-import { Gpu, type Budget, type Controls, type FocusTheme, type Gestures } from 'latkit';
+import { Gpu, type Action, type Budget, type Controls, type FocusTheme, type Gestures } from 'latkit';
 import type { Preferences } from '../preferences/definitions.js';
 
 const defaultDeadlineMs = 30_000;
@@ -62,7 +62,22 @@ export const controlsOf = (v: Preferences, motion: 'reduce' | 'full'): Exclude<C
   motion: motion === 'reduce' ? 'reduced' : 'full', fps: Number(v.frameRate),
 });
 
-export function resolveControls(base: Exclude<Controls, string>, custom: Controls | undefined, reduce: boolean): Controls {
+// LatKit's JS type accepts any action for any key. Its renderer checks each physical input separately.
+function gesturesFor(base: Gestures, custom: Gestures, flat: boolean): Gestures {
+  const gestures: Gestures = {};
+  for (const layer of [base, custom]) for (const [key, action] of Object.entries(layer)) {
+    const parts = key.split('+'), input = parts.pop()!;
+    if (new Set(parts).size !== parts.length || parts.some(part => !['shift', 'control', 'alt', 'meta'].includes(part))) continue;
+    if (!Object.hasOwn(actions, input) || (action !== 'none' && !actions[input]!.includes(action))) continue;
+    gestures[key] = flat && (action === 'turn' || action === 'tilt') ? (input === 'twist' ? 'none' : 'pan') : action;
+  }
+  return gestures;
+}
+const drag: Action[] = ['pan', 'turn', 'tilt', 'box', 'zoomBox', 'scrub', 'connect'];
+const actions: Record<string, Action[]> = { primary: drag, secondary: drag, middle: drag,
+  wheel: ['zoom', 'pan', 'turn', 'tilt'], pinch: ['zoom'], twist: ['turn'], slide: ['pan', 'tilt'] };
+
+export function resolveControls(base: Exclude<Controls, string>, custom: Controls | undefined, reduce: boolean, flat = false): Controls {
   if (typeof custom === 'string') {
     if (!reduce) return custom;
     // Both native presets turn off all camera gestures. Preserve that behavior when adding a motion preference.
@@ -70,7 +85,7 @@ export function resolveControls(base: Exclude<Controls, string>, custom: Control
       wheel: 'none', pinch: 'none', twist: 'none', slide: 'none' };
     return { gestures, motion: 'reduced', ...(custom === 'none' && { keyboard: false, hover: false, press: 0 }) };
   }
-  return { ...base, ...custom, gestures: { ...base.gestures, ...custom?.gestures }, ...(reduce && { motion: 'reduced' }) };
+  return { ...base, ...custom, gestures: gesturesFor({ ...flat && { secondary: 'pan', 'shift+primary': 'pan' }, ...base.gestures }, custom?.gestures ?? {}, flat), ...(reduce && { motion: 'reduced' }) };
 }
 
 /**

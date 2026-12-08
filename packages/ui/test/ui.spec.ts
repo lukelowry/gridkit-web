@@ -572,22 +572,23 @@ test('context menus select what they open over and run its commands', async ({ p
   expect(failures).toEqual([]);
 });
 
-test('closing protects changed solver settings and stops prompting when the original value is restored', async ({ page }) => {
+test('edited settings never prompt on reload or case close', async ({ page }) => {
   const prompts: string[] = [];
   page.removeAllListeners('dialog');
   page.on('dialog', async dialog => { prompts.push(dialog.message()); await dialog.dismiss(); });
   await openCase(page);
   await navigate(page, 'Solver');
   await page.getByLabel('Duration', { exact: true }).fill('3');
-  await caseCommand(page, 'Close case');
-  const confirmation = page.getByRole('dialog', { name: `Close “${fixture.header.case_name}”?` });
-  await expect(confirmation).toContainText('Changes to settings will be discarded.');
-  await confirmation.getByRole('button', { name: 'Keep case open' }).click();
-  await expect(page.getByLabel('Duration', { exact: true })).toHaveValue('3');
-  await page.getByLabel('Duration', { exact: true }).fill('10');
-  const initialization = page.getByLabel('Initialization', { exact: true });
-  await initialization.selectOption('y');
-  await initialization.selectOption('ya_ydp');
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button', { name: 'Interaction', exact: true }).click();
+  await page.getByRole('spinbutton', { name: 'Interaction Navigation Picking tolerance' }).fill('15');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole('region', { name: 'Welcome' })).toBeVisible();
+  await openCase(page);
+  await navigate(page, 'Solver');
+  await page.getByLabel('Duration', { exact: true }).fill('3');
   await caseCommand(page, 'Close case');
   await expect(page.getByRole('region', { name: 'Welcome' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Open files…' })).toBeFocused();

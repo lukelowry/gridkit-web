@@ -35,7 +35,6 @@
 
   import ResizeHandle from '../ui/ResizeHandle.svelte';
   import { undocked, type Dock } from '../rendering/network-host.svelte.js';
-  import LeaveCase from './LeaveCase.svelte';
   import type { Solver } from '@gridkit/solver';
   import type { Dialogs } from './dialogs.svelte.js';
   import type { Connection } from '../services/connection.svelte.js';
@@ -71,7 +70,7 @@
   }, untrack(() => stack));
   const { caseSession, open, openPreferences, openExport, lookup, runStudy, choose, chooseOnCanvas, openElement, changeView,
     downloadCase } = workspace;
-  const { showing, close, pending } = workspace.dialogs;
+  const { showing, close } = workspace.dialogs;
   const openMenu = (ref: Parameters<typeof menuAt>[1], at: { x: number; y: number }, from: ElementViewName, local?: readonly Command[]) => menuAt(workspace, ref, at, from, local);
   const run = $derived(simulation.run);
   const shown = $derived(simulation.shown);
@@ -115,10 +114,7 @@
     ? Math.min(maxDockWidth, Math.max(320, resultsWidth ?? Math.min(560, areaWidth * .32)))
     : Math.min(maxDockHeight, Math.max(minDockHeight, resultsHeight ?? 400))));
   const dock = $derived<Dock>(!caseOpen || !run ? undocked : side === 'right' ? { right: dockWidth, bottom: 0 } : { right: 0, bottom: dockHeight });
-  onDestroy(() => {
-    stack.shown.find(dialog => dialog.kind === 'leaveCase')?.answer(false);
-    simulation.close();
-  });
+  onDestroy(() => simulation.close());
   // A failed run offers its log. Its log comes after its failure, so the notice takes the link when it does. A run that recorded
   // nothing leaves nothing to show, so its results close then, its log still offered here.
   $effect(() => {
@@ -131,14 +127,9 @@
       if (current.failed && !current.recorded && log && !simulation.shown && simulation.run === current) simulation.close();
     });
   });
-  function beforeUnload(event: BeforeUnloadEvent) {
-    if (!workspace.closeWarnings.length) return;
-    event.preventDefault();
-    event.returnValue = '';
-  }
 </script>
 
-<svelte:window onbeforeunload={beforeUnload} onkeydowncapture={event => shortcutKey(workspace, event)} />
+<svelte:window onkeydowncapture={event => shortcutKey(workspace, event)} />
 
 {#snippet appHeader()}
     <div class="identity">
@@ -254,11 +245,10 @@
 </AppShell>
 {/if}
 {#each dialogs as dialog (dialog)}
-  {@const onpending = (value: boolean) => { if (value) pending.add(dialog); else pending.delete(dialog); }}
   {#if dialog.kind === 'preferences'}
     <Lazy load={() => import('./PreferencesDialog.svelte')} dialog={{ label: 'Settings', onclose: () => close('preferences') }}>
       {#snippet children({ default: PreferencesDialog })}<PreferencesDialog {preferences} marks={resolveMappings(defaultMarks(), { site: preferences.site.network }, target => current.fields(target)).marks}
-      engine={simulation.solver.value?.engine ?? {}} {onpending} onclose={() => close('preferences')} />{/snippet}
+      engine={simulation.solver.value?.engine ?? {}} onclose={() => close('preferences')} />{/snippet}
     </Lazy>
   {:else if dialog.kind === 'case' && caseOpen}
     <CaseDetails value={current.info} disabled={busy} onclose={() => close('case')} ondownload={downloadCase} />
@@ -268,9 +258,6 @@
     <Lazy load={() => import('../rendering/ExportDialog.svelte')} dialog={{ label: 'Export', onclose: () => close('export') }}>
       {#snippet children({ default: ExportDialog })}<ExportDialog request={dialog.request} name={dialog.name} {preferences} onclose={() => close('export')} />{/snippet}
     </Lazy>
-  {:else if dialog.kind === 'leaveCase'}
-    <LeaveCase name={workspace.caseName} next={dialog.next} warnings={dialog.warnings} session={caseSession} {run}
-      invalid={workspace.solverInvalid} answer={dialog.answer} />
   {:else if dialog.kind === 'issues'}
     <CaseIssues {issues} {lookup} onclose={() => close('issues')}
       onopen={ref => { close('issues'); if (ref) openElement(ref); else open({ kind: 'case' }); }} ondownload={() => { close('issues'); void download(caseDownload(caseSession), 'Case'); }} />

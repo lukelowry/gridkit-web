@@ -13,6 +13,7 @@ export interface PlotFeedOptions extends RecordingOptions {
 
 /** What the plot was last asked to show. */
 interface Shown {
+  readonly timeColors: MonitorOptions['interpolation'] | null;
   readonly quantity: Quantity;
   readonly by: Grouping | undefined;
   readonly basis: Basis;
@@ -97,15 +98,17 @@ export class PlotFeed {
    */
   show(quantity: Quantity, basis: Basis, selectedReference: number | null, by?: Grouping) {
     const reference = referenced(basis) ? selectedReference : null, shown = this.#shown, opening = this.#recording;
-    if (!opening || (shown && shown.quantity === quantity && shown.by === by && shown.basis === basis && shown.reference === reference)) return;
-    const asked = this.#shown = { quantity, by, basis, reference };
+    const timeColors = this.#settings.colorBy === 'time' ? this.#settings.interpolation : null;
+    if (!opening || (shown && shown.timeColors === timeColors && shown.quantity === quantity && shown.by === by && shown.basis === basis && shown.reference === reference)) return;
+    const asked = this.#shown = { quantity, by, basis, reference, timeColors };
     this.ready = false;
     const table = plotTable(quantity, by), groups = by && this.#groups.get(table), columns = quantity.channels.map(channel => channel.column);
     const plan: Plan = groups
       ? { kind: 'band', table, groups: groups.map(group => group.columns), basis, reference,
           fields: { least: bandField('least', basis, reference), greatest: bandField('greatest', basis, reference), mean: bandField('mean', basis, reference) } }
       : { kind: 'value', table, field: seriesField, columns };
-    const name = `${table}:${plan.kind === 'band' ? plan.fields.mean : plan.field}`;
+    if (timeColors) plan.timeColors = { duration: this.options.timeline[1], interpolation: timeColors };
+    const name = `${table}:${plan.kind === 'band' ? plan.fields.mean : plan.field}${timeColors ? '/time/' + timeColors : ''}`;
     void opening.then(async recording => {
       if (asked !== this.#shown) return;
       // Series it holds already record on from the row they were at: a new measure of them reads only their values at the reference.
@@ -123,7 +126,7 @@ export class PlotFeed {
       } else {
         this.#drawn = name;
         if (this.#viewport) this.#viewport = { ...this.#viewport, y: this.#settings.yRange ?? null };
-        this.plot = { source: recording.source, from: this.#from, table, quantity, basis, reference, camera: this.#viewport ?? this.#camera(), ...groups && { groups } };
+        this.plot = { source: recording.source, from: this.#from, table, quantity, basis, reference, ...timeColors && { timeColors: { timeline: this.options.timeline, interpolation: timeColors } }, camera: this.#viewport ?? this.#camera(), ...groups && { groups } };
       }
       this.options.updated();
     }).catch((cause: unknown) => {

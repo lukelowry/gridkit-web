@@ -145,7 +145,7 @@ test('context simulations use current settings without confirmations, preserve t
   expect(prompts).toEqual([]);
 });
 
-test('browsing keeps the simulation running until the replacement is confirmed', async ({ page }) => {
+test('browsing keeps the simulation running until the replacement opens', async ({ page }) => {
   const { submitted, finish, cancellations } = await runningRun(page);
   await page.route('**/api/library/library.json', route => route.fulfill({ status: 404 }));
   await page.route('**/api/library/', route => route.fulfill({ json: [{ name: 'Examples/', is_dir: true, size: 0 }] }));
@@ -173,16 +173,10 @@ test('browsing keeps the simulation running until the replacement is confirmed',
     await trigger.click();
     await page.getByRole('menuitem', { name: 'Open from library…' }).click();
     await next.press('Enter');
-    const replace = page.getByRole('dialog', { name: 'Open “Next.case.json”?' });
-    await expect(replace).toContainText('The running simulation will stop.');
-    expect(cancellations()).toBe(0);
-    await replace.getByRole('button', { name: 'Keep case open' }).click();
-    await next.click();
-    await replace.getByRole('button', { name: 'Open case', exact: true }).click();
     await expect(library).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Case menu, Next', exact: true })).toBeVisible();
     await expect(page.getByRole('region', { name: 'Simulation', exact: true })).toHaveCount(0);
-    expect(cancellations()).toBe(1);
+    await expect.poll(cancellations).toBe(1);
   } finally { finish('cancelled'); }
 });
 
@@ -217,9 +211,8 @@ test('closing a running case requests cancellation once even before terminal sta
     await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
     await expect.poll(submitted).toBe(1);
     await caseCommand(page, 'Close case');
-    await page.getByRole('dialog', { name: /^Close “/ }).getByRole('button', { name: 'Close case', exact: true }).click();
     await expect(page.getByRole('region', { name: 'Welcome' })).toBeVisible();
-    expect(cancellations()).toBe(1);
+    await expect.poll(cancellations).toBe(1);
   } finally { finish('cancelled'); }
 });
 
@@ -404,7 +397,6 @@ test('Bus frequency uses the case base in State and the plot with frequency devi
   await expect(page.getByLabel('Network view', { exact: true })).toHaveAttribute('data-ready', 'true');
   await expect(page.getByRole('alert')).toHaveCount(0);
   await caseCommand(page, 'Close case');
-  await page.getByRole('dialog', { name: /^Close “/ }).getByRole('button', { name: 'Close case', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Welcome' })).toBeVisible();
   await openFiles(page, json('example.case.json', small));
   await page.getByRole('button', { name: 'State', exact: true }).click();

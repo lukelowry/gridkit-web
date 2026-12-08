@@ -6,7 +6,7 @@
   import { sameReference } from '../domain/entries.js';
   import { PlotElements } from './inspection.js';
   import { field, View, type Camera, type Lines, type Scene, type Hit } from 'latkit';
-  import { traceColormap, bandField, fromField, plotDataset, plotReferenceDataset, seriesField, type MonitorOptions, type PlotAxis, type PlotData, type PlotViewport } from './plot.js';
+  import { timeColor, timeField, timeSteps, traceColormap, bandField, fromField, plotDataset, plotReferenceDataset, seriesField, type MonitorOptions, type PlotAxis, type PlotData, type PlotViewport } from './plot.js';
   import { measured } from './sampled.js';
   import type { Playhead } from './playhead.svelte.js';
   import { leastSpan, measureUnit } from '../domain/measure.js';
@@ -66,7 +66,7 @@
   const group = $derived(elements.group(hit?.row ?? null));
   const sample = $derived(hit && (group || elements.channel(hit.row) === hoveredChannel) ? hit.sample : undefined);
   const numbers = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 6 });
-  $effect(() => ondetail(group || hoveredChannel ? { label: group ? group.label + (hit?.mark === 'mean' ? ' (mean)' : ' (maximum)') : channelLabel(hoveredChannel!), value: sample ? numbers.format(sample.value) + (unit ? ' ' + unit : '' ) : '', at: sample ? sample.at.toFixed(3) + ' s' : '' } : null));
+  $effect(() => ondetail(group || hoveredChannel ? { label: group ? group.label + (hit?.mark?.split('/')[0] === 'mean' ? ' (mean)' : ' (maximum)') : channelLabel(hoveredChannel!), value: sample ? numbers.format(sample.value) + (unit ? ' ' + unit : '' ) : '', at: sample ? sample.at.toFixed(3) + ' s' : '' } : null));
   const palette = $derived.by(() => {
     void preferences.theme; void preferences.contrast;
     return themeColors({ background: '--color-surface-1', grid: '--color-graph-grid', text: '--color-text-1', ticks: '--color-text-3',
@@ -77,15 +77,20 @@
   const marks = $derived.by<Lines[]>(() => {
     // A group's band is a field of its table for the measure shown. A series is one field of its table, as the run records it,
     // which the scene measures from the series' value at the reference; its color reads the value drawn.
-    const grouped = !!plot.groups, band = (part: Parameters<typeof bandField>[0]) => bandField(part, plot.basis, plot.reference);
-    const drawn = grouped ? field(band('mean')) : measured(field(seriesField), field(fromField).from([plotReferenceDataset, table]), plot.basis);
     const ramp = traceColormap(monitor, palette.trace);
-    const trace: Lines = { lines: [plotDataset, table], trace: drawn, interpolation: monitor.interpolation,
-      width: preferences.contrast === 'high' ? Math.max(2.5, monitor.width) : monitor.width,
-      color: { colormap: ramp, value: monitor.colorBy === 'series' ? '$series' : drawn,
-        ...monitor.colorBy === 'value' && { domain: 'all' } }, ...monitor.glow && { glow: monitor.glow } };
-    return grouped ? [{ ...trace, name: 'band', trace: band('greatest'), fill: band('least') }, { ...trace, name: 'mean' }]
-      : [{ ...trace, ...monitor.fill === 'baseline' && { fill: monitor.baseline } }];
+    const marksFor = (step?: number): Lines[] => {
+      const name = (key: string) => step === undefined ? key : timeField(key, step, plot.timeColors!.interpolation);
+      const band = (part: Parameters<typeof bandField>[0]) => name(bandField(part, plot.basis, plot.reference));
+      const drawn = plot.groups ? field(band('mean')) : measured(field(name(seriesField)), field(fromField).from([plotReferenceDataset, table]), plot.basis);
+      const timeline = plot.timeColors?.timeline;
+      const color = timeline && step !== undefined ? timeColor(ramp, timeline[1] * step / (timeSteps - 1), timeline)
+        : monitor.colorBy === 'value' ? { colormap: ramp, value: drawn, domain: 'all' as const } : { colormap: ramp, value: '$series' };
+      const trace: Lines = { lines: [plotDataset, table], trace: drawn, interpolation: monitor.interpolation, color,
+        width: preferences.contrast === 'high' ? Math.max(2.5, monitor.width) : monitor.width, ...monitor.glow && { glow: monitor.glow } };
+      return plot.groups ? [{ ...trace, name: name('band'), trace: band('greatest'), fill: band('least') }, { ...trace, name: name('mean') }]
+        : [{ ...trace, ...monitor.fill === 'baseline' && { fill: monitor.baseline } }];
+    };
+    return plot.timeColors ? Array.from({ length: timeSteps }, (_, i) => marksFor(i)).flat() : marksFor();
   });
   const theme = $derived.by(() => {
     const minimum = preferences.contrast === 'high' ? 7 : 4.5;

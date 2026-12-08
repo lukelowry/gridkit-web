@@ -37,7 +37,7 @@ export function groupsOf(quantity: Quantity, by: Grouping): PlotGroup[] {
   return [...groups.values()];
 }
 
-export const traceColors = { series: 'Series', value: 'Y' } as const;
+export const traceColors = { series: 'Series', value: 'Y', time: 'Time' } as const;
 
 export interface MonitorOptions {
   follow: Follow | null;
@@ -66,10 +66,19 @@ export const defaultMonitorOptions: MonitorOptions = {
 };
 
 export function traceColormap(monitor: MonitorOptions, firstColor: string): Colormap {
-  return monitor.palette ?? (monitor.colorBy === 'value' ? 'viridis' : {
+  return monitor.palette ?? (monitor.colorBy !== 'series' ? 'viridis' : {
     kind: 'categorical', colors: [firstColor, '#0072b2', '#009e73', '#d55e00', '#cc79a7', '#56b4e9', '#e69f00', '#6c6c6c'],
   });
 }
+
+export function timeColor(colormap: Colormap, value: string | number, timeline: TimeRange) {
+  return { colormap, value, domain: [...timeline] as [number, number] };
+}
+
+// A native plot colors a whole row at once. Give each time interval its own sampled field on the same row.
+export const timeSteps = 32;
+export const timeField = (field: string, step: number, interpolation: Interpolation) => field + '/time/' + interpolation + '/' + step;
+export const timeStep = (time: number, duration: number) => Math.max(0, Math.min(timeSteps - 1, Math.floor(time / duration * timeSteps)));
 
 export interface PlotGroup { readonly id: string; readonly label: string; readonly columns: readonly string[] }
 
@@ -99,6 +108,7 @@ export interface PlotData {
   readonly from: Data;
   /** The table of it drawn: the quantity's series, or its groups. */
   readonly table: string;
+  readonly timeColors?: { timeline: TimeRange; interpolation: Interpolation };
   readonly quantity: Quantity;
   readonly groups?: readonly PlotGroup[];
   /** What the traces show of it. */

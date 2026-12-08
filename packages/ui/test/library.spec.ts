@@ -126,9 +126,6 @@ test('downloaded case, state and solver files reopen together under their origin
   await expect(page.getByRole('alert')).toContainText('Choose one solver file');
   await expect(duration).toHaveValue('7');
   await picker.setInputFiles([model, from, solver]);
-  const replace = page.getByRole('dialog', { name: 'Open “regional.case.json”?' });
-  await expect(replace.getByRole('button', { name: 'Download solver settings' })).toBeEnabled();
-  await replace.getByRole('button', { name: 'Open case', exact: true }).click();
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
   await expect(duration).toHaveValue('7');
   await expect((await stateMenu(page)).getByRole('menuitemradio', { checked: true })).toHaveText('regional');
@@ -278,7 +275,6 @@ test('files picked together open as a library opens them, and states picked late
   // A solver file opens what it names among the files picked with it, in place of the case whose state was changed.
   await openFiles(page, json('IEEE39.fault.solver.json', { ...fault, state_file: 'IEEE39.peak.state.json' }),
     json('IEEE39.case.json', ieee39), json('IEEE39.peak.state.json', state(0.97)));
-  await page.getByRole('dialog', { name: 'Open “IEEE39.case.json”?' }).getByRole('button', { name: 'Open case' }).click();
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
   await expect(page.getByLabel('Duration', { exact: true })).toHaveValue('4');
   await expect((await stateMenu(page)).getByRole('menuitemradio', { checked: true })).toHaveText('peak');

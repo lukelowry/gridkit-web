@@ -141,6 +141,48 @@ test('X and Y pair bus samples and Time can move between axes', async ({ page })
   expect(errors).toEqual([]);
 });
 
+for (const fill of ['none', 'band'] as const) test('time colors the recorded path with ' + fill + ' fill and persisted touch bindings', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const dock = await openResults(page, false, {
+    controls: { gestures: { twist: 'pan', 'shift+twist': 'pan', slide: 'tilt' } },
+    palette: { kind: 'sequential', colors: [[0, '#e00000'], [.09, '#0040ff'], [1, '#0040ff']] },
+    width: 4, fill, xRange: [0, 1],
+  });
+  await dock.getByRole('button', { name: 'Trace mappings' }).click();
+  await page.getByRole('button', { name: /^Color Series/ }).press('ArrowRight');
+  await page.getByRole('menu', { name: 'Trace color' }).getByRole('menuitemradio', { name: 'Time' }).click();
+  await page.keyboard.press('Escape');
+  // Both fixture buses change throughout [0, 1]. A row colored only at the playhead would have one hue throughout.
+  const colors = (reverse: boolean) => dock.locator('canvas').evaluate((canvas: HTMLCanvasElement, reverse) => {
+    const { width, height } = canvas, pixels = canvas.getContext('2d')!.getImageData(0, 0, width, height).data;
+    const red = [0, 0], blue = [0, 0];
+    for (let y = 10; y < height - 20; y++) for (let x = 0; x < width; x++) {
+      const part = x < width * .45 ? 0 : x > width * .65 ? 1 : -1;
+      if (part < 0) continue;
+      const i = (y * width + x) * 4, r = pixels[i]!, b = pixels[i + 2]!;
+      if (r > b + 70) red[part]!++;
+      if (b > r + 70) blue[part]!++;
+    }
+    const early = reverse ? 1 : 0, late = 1 - early;
+    return red[early]! > 8 && red[early]! > red[late]! * 2 && blue[late]! > 8 && blue[late]! > blue[early]! * 2;
+  }, reverse);
+  await expect.poll(() => colors(false)).toBe(true);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  const x = await traceAxisMenu(page, 'X');
+  await x.getByRole('menuitemradio', { name: 'Va', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await expect(dock.getByLabel('Vm (p.u.) against Va (rad)')).toHaveAttribute('aria-busy', 'false');
+  // Remove the fixed time bounds now that X is voltage angle.
+  await dock.getByRole('button', { name: 'Trace scales', exact: true }).click();
+  const scales = page.getByRole('dialog', { name: 'Trace scales', exact: true });
+  await scales.getByRole('button', { name: 'X 0 to 1', exact: true }).press('ArrowRight');
+  await scales.getByRole('radio', { name: 'Auto', exact: true }).check();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await expect.poll(() => colors(true)).toBe(true);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
 test('a Network rerun keeps the mapped values, clock and plot canvas until its rows arrive', async ({ page, isMobile }) => {
   test.skip(isMobile, 'The desktop Network menu opens with a right-click.');
   await page.setViewportSize({ width: 1440, height: 900 });

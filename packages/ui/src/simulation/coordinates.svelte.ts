@@ -54,7 +54,7 @@ export class Coordinates {
     const indices = new Map(columns.map((column, i) => [column, i]));
     const xs = pairs.map(pair => indices.get(pair.channel.column)!);
     const ys = pairs.map(pair => pair.y ? indices.get(pair.y)! : -1);
-    this.source.axis('Time', 's').replace('samples', { count: 0 }, { x: [], y: [] })
+    this.source.axis('Time', 's').replace('samples', { count: 0 }, { x: [], y: [], time: [] })
       .replace('segments', { count: 0 }, { a: reference('samples', []), b: reference('samples', []), series: [], value: [] })
       .replace('cursor', { count: pairs.length }, { series: xs.map((_, i) => i) });
     const signal = this.#abort.signal;
@@ -96,8 +96,9 @@ export class Coordinates {
       }
       valid[row] = Number(finite);
     }
-    const patch = new Patch().set('samples', ids, { x, y })
-      .append('cursor', times, { x, y });
+    const time = Float64Array.from({ length: x.length }, (_, i) => times[Math.floor(i / width)]!);
+    const patch = new Patch().set('samples', ids, { x, y, time })
+      .append('cursor', times, { x, y, time });
     if (edges.length) patch.set('segments', edges, { a: reference('samples', from), b: reference('samples', edges), series, value: colors });
     this.source.apply(patch);
     this.#previous = valid;

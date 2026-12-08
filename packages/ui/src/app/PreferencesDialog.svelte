@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, tick, untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { applies, categories, preferenceFields, preferenceKeys } from '../preferences/definitions.js';
   import { createPreferences, type PreferencesState } from '../preferences/state.svelte.js';
   import type { Engine } from '@gridkit/solver';
@@ -15,10 +15,10 @@
   import NetworkAppearance from '../preferences/NetworkAppearance.svelte';
   import AboutPanel from './AboutPanel.svelte';
 
-  let { preferences, marks, engine, onpending, onclose }: {
+  let { preferences, marks, engine, onclose }: {
     preferences: PreferencesState; marks: readonly MarkDefinition[];
     engine: Engine;
-    onpending: (pending: boolean) => void; onclose: () => void;
+    onclose: () => void;
   } = $props();
   const baseline = untrack(() => preferences.serialize());
   const draft = untrack(() => createPreferences(baseline, preferences.site));
@@ -29,9 +29,6 @@
   const invalid = $derived(advancedInvalid ||  Object.values(invalidFields).some(Boolean));
   let error = $state('');
   watchNotice(() => error);
-  $effect(() => onpending(dirty || invalid));
-  onDestroy(() => onpending(false));
-  function close() { if ((!dirty && !invalid) || window.confirm('Discard settings changes?')) onclose(); }
   function apply() {
     error = '';
     try {
@@ -39,7 +36,6 @@
         error = 'Resolve the settings errors before continuing.'; return;
       }
       if (dirty) preferences.apply(draft.serialize());
-      onpending(false);
       onclose();
     } catch (cause) { error = errorMessage(cause, 'Could not apply changes.'); }
   }
@@ -78,7 +74,7 @@
   }
 </script>
 
-<Dialog label="Settings" closeLabel="Close settings" onclose={close}>
+<Dialog label="Settings" closeLabel="Close settings" {onclose}>
   <div class="preferences-bar">
     <SearchField label="Search settings" bind:this={search} bind:value={query}>
       {#snippet trailing()}<span class="found" role="status">{query.trim() ? `${found} found` : ''}</span>{/snippet}

@@ -16,16 +16,14 @@ it('preserves native export formatting after a file opens', async () => {
   expect(serializeCase(session.document.export())).toContain('"R":-1.0');
 });
 
-it('keeps the previous case and study when a replacement is invalid or cancellation fails', async () => {
-  const stopRun = vi.fn(async () => {});
-  const session = caseSession({ stopRun });
+it('keeps the previous case and study when a replacement is invalid', async () => {
+  const closeRun = vi.fn();
+  const session = caseSession({ closeRun });
   await session.open(file());
   session.updateStudy({ ...session.study, tmax: 15 });
   const current = session.document, study = session.study;
   await expect(session.open(new File(['{'], 'invalid.json'))).rejects.toThrow();
-  expect(stopRun).not.toHaveBeenCalled();
-  stopRun.mockRejectedValueOnce(new Error('Cancellation failed'));
-  await expect(session.open(file())).rejects.toThrow('Cancellation failed');
+  expect(closeRun).not.toHaveBeenCalled();
   expect(session.document).toBe(current);
   expect(session.study).toBe(study);
   expect(session.busy).toBe(false);
@@ -34,31 +32,20 @@ it('keeps the previous case and study when a replacement is invalid or cancellat
 it('keeps current solver values separate from the opened case', async () => {
   const session = caseSession();
   await session.open(file());
-  expect(session.settingsChanged).toBe(false);
   session.updateStudy({ ...session.study, tmax: 15 });
-  expect(session.settingsChanged).toBe(true);
   expect(session.document.info.header.case_name).toBe(fixture.header.case_name);
   expect(session.study.tmax).toBe(15);
-  session.study.tmax = 10;
-  expect(session.settingsChanged).toBe(false);
 });
 
-it('keeps the changed study when replacement is declined and stops it once when accepted', async () => {
-  const confirmClose = vi.fn(() => false), stopRun = vi.fn(async () => {});
-  const session = caseSession({ stopRun, confirmClose });
+it('replaces an edited case and closes its run once', async () => {
+  const closeRun = vi.fn();
+  const session = caseSession({ closeRun });
   await session.open(file());
   session.updateStudy({ ...session.study, tmax: 15 });
   const current = session.document;
-  expect(await session.open(file())).toBe(false);
-  expect(session.document).toBe(current);
-  expect(session.study.tmax).toBe(15);
-  expect(stopRun).not.toHaveBeenCalled();
-  confirmClose.mockReturnValueOnce(true);
   expect(await session.open(file())).toBe(true);
   expect(session.document).not.toBe(current);
-  expect(session.settingsChanged).toBe(false);
-  expect(stopRun).toHaveBeenCalledOnce();
-  expect(confirmClose).toHaveBeenCalledTimes(2);
+  expect(closeRun).toHaveBeenCalledOnce();
 });
 
 const own = () => new File(['{"header":{},"buses":{"1":{"Vr":1.02,"Vi":-0.1}}}'], 'example.state.json');
@@ -89,25 +76,20 @@ it('starts runs from the state it opens with, its own by default, reading its va
   expect(session.stem).toBe('example');
   expect(session.states.map(state => state.stem)).toEqual(['example', 'example.peak']);
   expect(session.state).toBe(states[0]);
-  expect(session.settingsChanged).toBe(false);
   await vi.waitFor(() => expect(session.values?.buses['1']).toEqual({ Vr: 1.02, Vi: -0.1 }));
   // Each state gives only the first of the case's two buses.
   expect(session.stateIssues).toEqual(['1 bus has no state.']);
   session.chooseState(states[1]!);
   expect(session.values).toBeNull();
   expect(session.stateIssues).toEqual([]);
-  expect(session.settingsChanged).toBe(true);
   await vi.waitFor(() => expect(session.values?.buses['1']).toEqual({ Vr: 0.98, Vi: -0.2 }));
   session.chooseState(null);
   expect(session.state).toBeNull();
   expect(session.stateIssues).toEqual([]);
-  expect(session.settingsChanged).toBe(true);
   session.chooseState(states[0]!);
-  expect(session.settingsChanged).toBe(false);
   // Opened from no state, it starts flat until one is chosen.
   await session.open(opened, { states, state: null });
   expect(session.state).toBeNull();
-  expect(session.settingsChanged).toBe(false);
   await session.close();
   expect(session.states).toEqual([]);
   expect(session.state).toBeNull();
@@ -129,48 +111,39 @@ it('says why a state cannot be read, and offers states given since, starting fro
   expect(session.states).toHaveLength(2);
 });
 
-it('opens with the study a solver file holds, and counts only changes from it', async () => {
+it('opens with the study a solver file holds, and isolates its edits', async () => {
   const session = caseSession();
   const study = { ...defaultStudy(), tmax: 3, events: [{ type: 'fault_on' as const, time: 1, bus: 1, R: 0, X: 0.01 }] };
   await session.open(file(), { study });
   expect(session.study).toEqual(study);
-  expect(session.settingsChanged).toBe(false);
   session.study.events![0]!.time = 2;
-  expect(session.settingsChanged).toBe(true);
   expect(study.events[0]!.time).toBe(1);
 });
 
-it('declining close preserves the case and run, accepting stops it once', async () => {
-  const confirmClose = vi.fn(() => true), stopRun = vi.fn(async () => {});
-  const session = caseSession({ confirmClose, stopRun });
+it('closing an edited case closes its run once', async () => {
+  const closeRun = vi.fn();
+  const session = caseSession({ closeRun });
   await session.open(file());
   session.study.tmax = 20;
-  confirmClose.mockReturnValueOnce(false);
-  expect(await session.close()).toBe(false);
-  expect(stopRun).not.toHaveBeenCalled();
+  expect(closeRun).not.toHaveBeenCalled();
   expect(session.study.tmax).toBe(20);
   expect(await session.close()).toBe(true);
-  expect(confirmClose).toHaveBeenCalledTimes(2);
-  expect(stopRun).toHaveBeenCalledOnce();
+  expect(closeRun).toHaveBeenCalledOnce();
   expect(session.opened).toBe(false);
   expect(session.document.size).toBe(0);
   expect(session.study.tmax).toBe(10);
 });
 
 it('keeps mapping and State edits until a case change succeeds, even when reopening the same file', async () => {
-  const confirmClose = vi.fn(() => true), stopRun = vi.fn(async () => {});
-  const session = caseSession({ models: () => testModels, confirmClose, stopRun });
+  const closeRun = vi.fn();
+  const session = caseSession({ models: () => testModels, closeRun });
   const { file, states } = await opening(own(), peak());
   await session.open(file, { states });
   const { mappings, stateTable } = session;
   mappings.set('buses', 'color', null);
   stateTable.set('Bus', { columns: [{ key: 'derived.busFrequency', visible: true }], widths: { name: 220 }, sort: { key: 'name', dir: 'asc' } });
   session.chooseState(states[1]!);
-  confirmClose.mockReturnValueOnce(false);
-  expect(await session.close()).toBe(false);
   await expect(session.open(new File(['{'], 'invalid.case.json'))).rejects.toThrow();
-  stopRun.mockRejectedValueOnce(new Error('Cannot stop'));
-  await expect(session.open(file)).rejects.toThrow('Cannot stop');
   expect(session.mappings).toBe(mappings);
   expect(session.stateTable).toBe(stateTable);
   expect(mappings.options).toEqual({ buses: { color: null } });

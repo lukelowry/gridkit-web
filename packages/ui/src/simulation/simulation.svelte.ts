@@ -70,11 +70,4 @@ export class Simulation {
     this.#submitted = this.shown = null;
   }
   cancel() { return (this.#preparing ?? this.#submitted)?.cancel(); }
-  async stop() {
-    this.#preparing?.close();
-    this.#preparing = null;
-    const run = this.#submitted;
-    await run?.stop();
-    if (run === this.run) this.close();
-  }
 }

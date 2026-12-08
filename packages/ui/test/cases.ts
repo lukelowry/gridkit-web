@@ -9,7 +9,7 @@ export const smallCase = () => new File([JSON.stringify(fixture)], 'example.case
 
 /** A session without models that closes without asking and has no run to stop; `options` replaces any of these. */
 export const caseSession = (options: Partial<ConstructorParameters<typeof CaseSession>[0]> = {}) =>
-  new CaseSession({ models: () => null, stopRun: async () => {}, confirmClose: () => true, ...options });
+  new CaseSession({ models: () => null, closeRun: () => {}, ...options });
 
 /** The small case and the states beside it, as files picked together give them. */
 export async function opening(...states: File[]) {

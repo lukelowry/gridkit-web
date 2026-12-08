@@ -1,10 +1,10 @@
-import { Patch } from 'latkit';
+import { Patch, type Interpolation } from 'latkit';
 import { isTerminal, openReader, type ResultReader, type RowsQuery } from '@gridkit/solver';
 import { rowFiles, type RowFile } from '@gridkit/solver/store';
 import { affine, type Basis } from '../domain/measure.js';
 import type { ResultsCommand, ResultsMessage, ResultsReply } from './results.js';
 import { DerivedReader } from './derived-reader.js';
-import type { bandFields } from './plot.js';
+import { timeField, timeStep, timeSteps, type bandFields } from './plot.js';
 
 /**
  * What a recording reads of the run, and how it writes each row of `table`: one column's value as `field`, as the run records
@@ -12,10 +12,10 @@ import type { bandFields } from './plot.js';
  * names. Each of a group's columns reads as `basis`: as it is, or a change from its value at `reference` or its starting
  * reference. A view measures a value's change itself, from the value it holds at the reference.
  */
-export type Plan =
+export type Plan = { timeColors?: { duration: number; interpolation: Interpolation } } & (
   | { readonly kind: 'value'; readonly table: string; readonly field: string; readonly columns: readonly (string | null)[] }
   | { readonly kind: 'band'; readonly table: string; readonly fields: Readonly<Record<typeof bandFields[number], string>>;
-      readonly groups: readonly (readonly string[])[]; readonly basis: Basis; readonly reference: number | null };
+      readonly groups: readonly (readonly string[])[]; readonly basis: Basis; readonly reference: number | null });
 
 /** Columns a read of one row holds beside its time, under `maxBytes`. */
 const widthOf = (maxBytes: number) => Math.floor(maxBytes / 8) - 1;
@@ -51,6 +51,7 @@ interface Field {
   readonly table: string;
   readonly columns: readonly string[];
   from: number;
+  timeColors?: { options: NonNullable<Plan['timeColors']>; resumed: boolean; previous?: Boundary };
   write(raw: Float64Array, count: number, stride: number, index: Int32Array): Record<string, Float32Array>;
 }
 
@@ -67,7 +68,10 @@ async function fieldOf(reader: DerivedReader, { name, plan, from }: Followed, ma
   else plan.groups.forEach((group, index) => { for (const column of group) read(column, index); });
   if (!columns.length) return null;
   const target = Int32Array.from(targets), across = columns.length, size = plan.kind === 'value' ? plan.columns.length : plan.groups.length;
-  if (plan.kind === 'value') return { name, table: plan.table, columns, from, write(raw, count, stride, index) {
+  // Resume a colored trace with one prior row to interpolate its first interval across the read boundary.
+  const field = { name, table: plan.table, columns, from: plan.timeColors ? Math.max(0, from - 1) : from,
+    ...plan.timeColors && { timeColors: { options: plan.timeColors, resumed: from > 0 } } };
+  if (plan.kind === 'value') return { ...field, write(raw, count, stride, index) {
     const values = new Float32Array(count * size);
     if (across < size) values.fill(NaN);
     for (let t = 0; t < count; t++) for (let c = 0; c < across; c++) values[t * size + target[c]!] = raw[t * stride + index[c]!]!;
@@ -80,7 +84,7 @@ async function fieldOf(reader: DerivedReader, { name, plan, from }: Followed, ma
   }
   const measured = (raw: Float64Array, t: number, stride: number, index: Int32Array, c: number) =>
     (raw[t * stride + index[c]!]! - offset[c]!) * scale[c]!;
-  return { name, table: plan.table, columns, from, write(raw, count, stride, index) {
+  return { ...field, write(raw, count, stride, index) {
     // Rounding to Float32 keeps order, so the least of the rounded values is the rounded least.
     const cells = count * size, least = new Float32Array(cells).fill(Infinity), greatest = new Float32Array(cells).fill(-Infinity);
     const sum = new Float64Array(cells), seen = new Uint32Array(cells), mean = new Float32Array(cells);
@@ -129,6 +133,47 @@ async function* coordinates(reader: DerivedReader, columns: readonly string[], m
   }
 }
 
+type Samples = Record<string, Float32Array>;
+interface Boundary { at: number; values: Samples }
+
+/** Clip native trace fields at palette stops. Only the two adjoining intervals share a boundary sample. */
+function appendTimeFields(patch: Patch, table: string, { duration, interpolation }: NonNullable<Plan['timeColors']>,
+    times: Float64Array, fields: Samples, previous: Boundary | undefined, resumed: boolean): Boundary {
+  const slice = (start: number, end: number): Samples => Object.fromEntries(Object.entries(fields).map(([key, values]) => {
+    const width = values.length / times.length;
+    return [key, values.subarray(start * width, end * width)];
+  }));
+  const append = (step: number, at: number | Float64Array, values: Samples) =>
+    patch.append(table, at, Object.fromEntries(Object.entries(values).map(([key, value]) => [timeField(key, step, interpolation), value])));
+  let start = resumed ? 1 : 0;
+  if (resumed) previous = { at: times[0]!, values: slice(0, 1) };
+  let step = timeStep(previous?.at ?? times[0]!, duration);
+  for (let i = start; i < times.length; i++) {
+    const at = times[i]!, next = timeStep(at, duration);
+    if (next === step) continue;
+    if (i > start) append(step, times.subarray(start, i), slice(start, i));
+    const left = i ? { at: times[i - 1]!, values: slice(i - 1, i) } : previous!;
+    const right = slice(i, i + 1);
+    while (step < next) {
+      const boundary = duration * (step + 1) / timeSteps;
+      const ratio = (boundary - left.at) / (at - left.at);
+      const values = boundary === at ? right : Object.fromEntries(Object.entries(right).map(([key, row]) =>
+        [key, row.map((b, j) => {
+          const a = left.values[key]![j]!;
+          if (!Number.isFinite(a) || !Number.isFinite(b)) return NaN;
+          return interpolation === 'stepAfter' ? a : interpolation === 'stepBefore' ? b : a + ratio * (b - a);
+        })]));
+      append(step++, boundary, values);
+      if (boundary < at) append(step, boundary, values);
+    }
+    start = i;
+  }
+  if (start < times.length) append(step, times.subarray(start), slice(start, times.length));
+  // Keep only one frame between packets, including when a packet contains just the resumed sample.
+  return { at: times[times.length - 1]!, values: Object.fromEntries(Object.entries(slice(times.length - 1, times.length))
+    .map(([key, row]) => [key, row.slice()])) };
+}
+
 /**
  * The rows of every field `followed` as latkit appends them, each field from its own row: one read of the columns of the fields
  * furthest behind, until they reach the next. Once all have caught up, each read waits for the rows the run records next, until
@@ -144,13 +189,17 @@ export async function* batches(reader: DerivedReader, followed: readonly Followe
     const { rows, state, samples: { times }, values } = await rowsOf(reader, columns, from, ahead - from, maxBytes, signal);
     const count = times.length;
     if (count) {
+      const patch = new Patch();
       const tables = new Map<string, Record<string, Float32Array>>();
       for (const field of due) {
         const written = field.write(values, count, columns.length, Int32Array.from(field.columns, column => place.get(column)!));
-        tables.set(field.table, { ...tables.get(field.table), ...written });
+        const series = field.timeColors;
+        if (series) {
+          series.previous = appendTimeFields(patch, field.table, series.options, times, written, series.previous, series.resumed);
+          series.resumed = false;
+        } else tables.set(field.table, { ...tables.get(field.table), ...written });
         field.from += count;
       }
-      const patch = new Patch();
       for (const [table, written] of tables) patch.append(table, times, written);
       yield { bytes: patch.toBytes(), names: due.map(field => field.name), next: from + count, through: times[count - 1]! };
     }
