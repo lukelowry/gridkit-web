@@ -140,11 +140,37 @@ export class Store {
   }
 }
 
-/** No OPFS sync access: permanent, so never retried. */
-export const unsupported = () => new SolverError('unsupported', 'This browser cannot keep simulation results on disk.');
-/** Whether this worker can keep row files: OPFS with synchronous access, and Web Locks. */
-export const keepsRows = () => typeof FileSystemFileHandle !== 'undefined' && 'createSyncAccessHandle' in FileSystemFileHandle.prototype
-  && !!navigator.storage?.getDirectory && !!navigator.locks;
+/** Session-only storage for browsers without a working OPFS backend. */
+export const sessionStorageBytes = 128 * 1024 * 1024;
+export function storageUnavailable(cause: unknown) {
+  return cause instanceof DOMException && ['SecurityError', 'NotAllowedError', 'NotSupportedError', 'UnknownError', 'InvalidStateError'].includes(cause.name);
+}
+
+function memoryRows(budget: { used: number }): RowFile {
+  const blockSize = 64 * 1024, blocks: Uint8Array[] = [];
+  let length = 0, closed = false;
+  function transfer(bytes: Uint8Array, at: number, write: boolean) {
+    if (closed) throw expired();
+    const count = write ? bytes.length : Math.max(0, Math.min(bytes.length, length - at));
+    const needed = Math.ceil((at + count) / blockSize) - blocks.length;
+    if (write && needed > 0) {
+      if (budget.used + needed * blockSize > sessionStorageBytes)
+        throw new SolverError('storage', 'Browser storage is unavailable and this study exceeds session memory. Shorten the study or record fewer signals.');
+      while (blocks.length * blockSize < at + count) { blocks.push(new Uint8Array(blockSize)); budget.used += blockSize; }
+    }
+    for (let offset = 0; offset < count;) {
+      const position = at + offset, block = blocks[Math.floor(position / blockSize)]!, within = position % blockSize;
+      const size = Math.min(count - offset, blockSize - within);
+      if (write) block.set(bytes.subarray(offset, offset + size), within);
+      else bytes.set(block.subarray(within, within + size), offset);
+      offset += size;
+    }
+    if (write) length = Math.max(length, at + count);
+    return count;
+  }
+  return { file: { read: (into, at) => transfer(into, at, false), write: (from, at) => transfer(from, at, true) },
+    async remove() { closed = true; budget.used -= blocks.length * blockSize; blocks.length = 0; } };
+}
 
 /**
  * Row files under `folder` of the origin's private files, each `rows.bin` in a directory of its own name, opened before anything
@@ -152,9 +178,12 @@ export const keepsRows = () => typeof FileSystemFileHandle !== 'undefined' && 'c
  * cleanup skips it; opening the folder first removes what no tab holds, left by tabs that closed without removing their own.
  */
 export async function rowFiles(folder: string): Promise<(name: string) => Promise<RowFile>> {
-  if (!keepsRows()) throw unsupported();
-  const parent = await navigator.storage.getDirectory()
-    .then(root => root.getDirectoryHandle(folder, { create: true })).catch(() => { throw unsupported(); });
+  const budget = { used: 0 };
+  if (typeof FileSystemFileHandle === 'undefined' || !('createSyncAccessHandle' in FileSystemFileHandle.prototype) || !navigator.storage?.getDirectory || !navigator.locks)
+    return async () => memoryRows(budget);
+  let parent: FileSystemDirectoryHandle;
+  try { parent = await (await navigator.storage.getDirectory()).getDirectoryHandle(folder, { create: true }); }
+  catch (cause) { if (storageUnavailable(cause)) return async () => memoryRows(budget); throw cause; }
   const lock = (name: string) => `${folder}:${name}`;
   for await (const name of parent.keys()) await navigator.locks.request(lock(name), { ifAvailable: true },
     held => held ? parent.removeEntry(name, { recursive: true }).catch(() => {}) : undefined);
@@ -173,6 +202,10 @@ export async function rowFiles(folder: string): Promise<(name: string) => Promis
         file: { read: (into, at) => handle.read(into, { at }), write: (from, at) => handle.write(from, { at }) },
         remove: () => { handle.close(); return parent.removeEntry(name, { recursive: true }).finally(release); },
       };
-    } catch (cause) { release(); throw cause; }
+    } catch (cause) {
+      try { await parent.removeEntry(name, { recursive: true }).catch(() => {}); } finally { release(); }
+      if (storageUnavailable(cause)) return memoryRows(budget);
+      throw cause;
+    }
   };
 }

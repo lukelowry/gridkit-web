@@ -103,7 +103,7 @@ export class Workspace {
     const run = this.run, session = this.caseSession;
     if (!run?.recorded) return null;
     const settings = hasSolverChanges(session.study, run.study);
-    return run.state === session.state && !settings ? null : { state: stateName(run.state, session.stem), settings };
+    return run.state === session.state && !settings ? null : { state: run.state ? stateName(run.state, session.stem) : 'case initialization', settings };
   });
   readonly #model = $derived(modelColumns(this.document));
   readonly #state = $derived(stateColumns(this.document, this.caseSession.values));

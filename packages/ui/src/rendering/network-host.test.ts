@@ -96,7 +96,7 @@ it('says what to change when the browser has no WebGL2', async () => {
   const host = makeHost();
   host.activate(true);
   await host.show(canvas);
-  expect(host.fault).toBe('This browser has no WebGL2. Turn on hardware acceleration in its settings, or use Table.');
+  expect(host.fault).toBe('This browser has no WebGL2. Turn on hardware acceleration in its settings, or open Model.');
   host.destroy();
 });
 

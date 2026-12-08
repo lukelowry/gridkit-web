@@ -7,7 +7,7 @@
   import type { RunSession } from './run.svelte.js';
   import { attachTraceMenu, type TraceMenu } from './inspection.js';
   import { channelLabel } from './channels.js';
-  import { colorDomain, traceColorSource, traceColormap, type MonitorOptions } from './plot.js';
+  import { colorDomain, traceScaleKey, traceColorSource, traceColormap, type MonitorOptions } from './plot.js';
   import type { PreferencesState } from '../preferences/state.svelte.js';
   import { leastSpan, measureUnit } from '../domain/measure.js';
   import { sameReference } from '../domain/entries.js';
@@ -34,8 +34,10 @@
     const [a, b] = extent, pad = Math.max((b - a) * .05, ((minimum ?? 0) - (b - a)) / 2, Math.max(1, Math.abs(a)) * 1e-9);
     return [a - pad, b + pad];
   }
-  const x = $derived(range(monitor.xRange, data.extent?.x, monitor.x?.minSpan ?? (data.x ? leastSpan({ output: data.x.output, basis: 'value' }) : 0)));
-  const y = $derived(range(monitor.yRange, data.extent?.y, monitor.y?.minSpan ?? (data.y ? leastSpan({ output: data.y.output, basis: run.basis }) : 0)));
+  const xRange = $derived(monitor.xRange?.[traceScaleKey(data.x, 'value')]);
+  const yRange = $derived(monitor.yRange?.[traceScaleKey(data.y, run.basis)]);
+  const x = $derived(range(xRange, data.extent?.x, monitor.x?.minSpan ?? (data.x ? leastSpan({ output: data.x.output, basis: 'value' }) : 0)));
+  const y = $derived(range(yRange, data.extent?.y, monitor.y?.minSpan ?? (data.y ? leastSpan({ output: data.y.output, basis: run.basis }) : 0)));
   const xUnit = $derived(data.x?.unit ?? 's'), yUnit = $derived(data.y ? measureUnit(data.y.unit, run.basis) : 's');
   const title = (name: string, unit: string) => unit ? name + ' (' + unit + ')' : name;
   const xLabel = $derived(monitor.x?.label ?? title(data.x?.output ?? 'Time', xUnit));
@@ -71,6 +73,7 @@
   });
   const indexOf = (h: Hit) => Number(h.row.id) % data.channels.length;
   function sample(h: Hit) {
+    if (data.tooLarge) return null;
     if (h.row.table === 'cursor') return data.at(Number(h.row.id), run.playhead.time);
     const id = Number(h.row.id), a = data.point(id - data.channels.length), b = data.point(id);
     const dx = (b.x - a.x) * sx, dy = (b.y - a.y) * sy;
@@ -124,7 +127,7 @@
     return () => { abort.abort(); detach?.(); view?.destroy(); onhover(null); ondetail(null); };
   });
   $effect(() => { if (live) live.scene = scene; });
-  $effect(() => { void data.fitRequest; void monitor.xRange; void monitor.yRange; if (live) { live.camera = home; camera = home; } });
+  $effect(() => { void data.fitRequest; void xRange; void yRange; if (live) { live.camera = home; camera = home; } });
   watchNotice(() => error ? 'The plot could not be drawn. ' + error : '', () => ({ action: { label: 'Retry plot', run: onretry } }));
   const inspection = $props.id();
   function ticks(axis: Axis | undefined, center: number, span: number) {

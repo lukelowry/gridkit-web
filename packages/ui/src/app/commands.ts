@@ -69,16 +69,16 @@ export function caseCommands(workspace: Workspace, opening: readonly Command[]):
   ];
 }
 
-/** The states the open case's runs may start from, then a flat start, the one they do checked; then downloading it. */
+/** Saved starting states and the download for the selected state. */
 export function stateCommands(session: CaseSession): Submenu {
   const { state: chosen, stem, stateIssues } = session;
-  const choose = (state: StateFile | null): Command =>
+  const choose = (state: StateFile): Command =>
     ({ label: stateName(state, stem), checked: state === chosen, run: () => session.chooseState(state) });
   return {
-    label: 'State', icon: stateIssues.length ? 'warning' : 'state', detail: stateName(chosen, stem),
+    label: 'State', icon: stateIssues.length ? 'warning' : 'state', ...chosen && { detail: stateName(chosen, stem) },
     description: stateIssues.join('\n') || undefined,
     groups: [
-      [...session.states.map(choose), choose(null)],
+      session.states.map(choose),
       [{ label: 'Download state', icon: 'download', disabled: !chosen, run: () => { if (chosen) void download(stateDownload(chosen), 'State'); } }],
     ],
   };

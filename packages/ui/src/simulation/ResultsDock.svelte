@@ -138,7 +138,9 @@
           <button type="button" onclick={() => latest.retryOpening()}>Retry opening results</button>
         </div>
       {/if}
-      {#if run.coordinates}
+      {#if run.coordinates?.tooLarge}
+        <p class="results-empty" role="status">This mapping exceeds one million points. Choose a smaller signal set or increase the output interval.</p>
+      {:else if run.coordinates}
         {#key run.coordinates}
           {#key plotAttempt}
             <CoordinatePlot bind:this={plotView} data={run.coordinates} {run} {monitor} {preferences} {selected} {hovered} {onselect} {onmenu} {onhover}

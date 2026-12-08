@@ -73,6 +73,24 @@ function origin() {
 }
 const bytesOf = async (store: TileStore, path: string) => [...new Uint8Array(await (await store.read(path) as Blob).arrayBuffer())];
 
+it('plots in session memory when the browser refuses the tile store', async () => {
+  const { held } = origin();
+  vi.mocked(TileStore.opfs).mockRejectedValue(Object.assign(new Error('Unavailable'), { code: 'unsupported' }));
+  const folder = await openRecordingFolder(), first = await folder.directory(), second = await folder.directory();
+  const bytes = Uint8Array.of(1);
+  await first.store.put('part', bytes);
+  bytes[0] = 2;
+  expect(await bytesOf(first.store, 'part')).toEqual([1]);
+  await second.store.publish('part', bytes);
+  await first.remove();
+  await expect(first.store.read('part')).rejects.toMatchObject({ name: 'AbortError' });
+  expect(await bytesOf(second.store, 'part')).toEqual([2]);
+  await folder.close();
+  expect(held.size).toBe(0);
+  await expect(second.store.put('part', bytes)).rejects.toMatchObject({ name: 'AbortError' });
+  await expect(folder.directory()).rejects.toMatchObject({ name: 'AbortError' });
+});
+
 it('keeps a session\'s recordings in a folder of its own, under a lock, and clears the folders no page holds first', async () => {
   const { root, held } = origin();
   const parent = await root.getDirectoryHandle('gridkit-recordings', { create: true });

@@ -65,6 +65,15 @@ it('discards retired monitor field settings while preserving unrelated preferenc
   } finally { vi.unstubAllGlobals(); }
 });
 
+it('drops stored plot settings with unqualified axis bounds', () => {
+  for (const axis of ['xRange', 'yRange']) {
+    const stored = { theme: 'dark', plot: { [axis]: [1, 2] } };
+    const preferences = createPreferences(JSON.stringify(stored));
+    expect(preferences.plot).toBeUndefined();
+    expect(preferences.value.theme).toBe('dark');
+  }
+});
+
 it('keeps valid preferences and drops the rest', () => {
   const stored = { theme: 'dark', networkGrid: false, pickRadius: 12, wheel: 'invalid', unknown: true,
     network: { theme: { vertex: { radius: 8 } } } };
@@ -156,7 +165,7 @@ it('updates Model table choices independently by class', () => {
 it('restores deployment defaults on reset and merges only matching native structures across scopes', () => {
   const site = rendererSchema.parse({ budget: { bytes: 123456 }, results: { packetBytes: 64 }, preferences: { pickRadius: 9 },
     network: { space: { earth: { daylight: 100, grid: 'lines' } }, camera: { pitch: 20 }, controls: { gestures: { wheel: 'pan' } } },
-    plot: { follow: 'trail', x: { precision: 3, label: 'Time' }, yRange: [0, 10] } });
+    plot: { follow: 'trail', x: { precision: 3, label: 'Time' }, yRange: { time: [0, 10] } } });
   const browser = createPreferences('{}', site);
   browser.set('pickRadius', 12);
   expect(browser.value.pickRadius).toBe(12);

@@ -180,12 +180,13 @@ test('X and Y pair bus samples and Time can move between axes', async ({ page })
   await color.getByRole('spinbutton', { name: 'Maximum' }).fill('1.1');
   await color.getByRole('spinbutton', { name: 'Maximum' }).press('Tab');
   await page.keyboard.press('Escape');
-  await expect(scales.getByRole('button', { name: 'X 0 to 2', exact: true })).toBeVisible();
+  await expect(scales.getByRole('button', { name: 'X Auto', exact: true })).toBeVisible();
   await expect(scales.getByRole('button', { name: 'Y Auto', exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
   await choose('X', 'Va');
   await expect(dock.getByLabel('Va (rad) against Va (rad)', { exact: true })).toHaveAttribute('aria-busy', 'false');
   await dock.getByRole('button', { name: 'Trace scales', exact: true }).click();
+  await expect(scales.getByRole('button', { name: 'X 0 to 2', exact: true })).toBeVisible();
   await scales.getByRole('button', { name: 'Color', exact: true }).press('ArrowRight');
   await expect(color.getByRole('spinbutton', { name: 'Minimum' })).toHaveValue('0.9');
   await expect(page.getByRole('alert')).toHaveCount(0);
@@ -200,7 +201,7 @@ for (const [mode, fill] of [['Time', 'none'], ['Time', 'band'], ['X', 'none']] a
       ? [[0, '#e00000'], [.3, '#e00000'], [.7, '#0040ff'], [1, '#0040ff']]
       : [[0, '#e00000'], [.09, '#0040ff'], [1, '#0040ff']] },
     ...mode === 'X' && { colorScales: { time: { range: [0, 1] } } },
-    width: 4, fill, xRange: [0, 1],
+    width: 4, fill, xRange: { time: [0, 1] },
   });
   await dock.getByRole('button', { name: 'Trace mappings' }).click();
   await page.getByRole('button', { name: /^Color Series/ }).press('ArrowRight');
@@ -226,13 +227,6 @@ for (const [mode, fill] of [['Time', 'none'], ['Time', 'band'], ['X', 'none']] a
   await x.getByRole('menuitemradio', { name: 'Va', exact: true }).click();
   await page.keyboard.press('Escape');
   await expect(dock.getByLabel('Vm (p.u.) against Va (rad)')).toHaveAttribute('aria-busy', 'false');
-  // Remove the fixed time bounds now that X is voltage angle.
-  await dock.getByRole('button', { name: 'Trace scales', exact: true }).click();
-  const scales = page.getByRole('dialog', { name: 'Trace scales', exact: true });
-  await scales.getByRole('button', { name: 'X 0 to 1', exact: true }).press('ArrowRight');
-  await scales.getByRole('radio', { name: 'Auto', exact: true }).check();
-  await page.keyboard.press('Escape');
-  await page.keyboard.press('Escape');
   await expect.poll(() => colors(mode === 'Time')).toBe(true);
   await expect(page.getByRole('alert')).toHaveCount(0);
 });

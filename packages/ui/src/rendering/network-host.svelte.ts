@@ -99,7 +99,7 @@ export class NetworkHost {
     this.#failed = true;
     const waiting = this.opened?.view.waiting.join(', ');
     this.fault = (error as LatkitError)?.code === 'timeout'
-      ? `The graphics view did not finish drawing: ${reasons(error)}${waiting ? ` while waiting on ${waiting}` : ''}. Try again, or open Table to inspect the case.`
+      ? `The graphics view did not finish drawing: ${reasons(error)}${waiting ? ` while waiting on ${waiting}` : ''}. Try again, or open Model to inspect the case.`
       : error instanceof Error ? reasons(error) : errorMessage(error, 'Rendering is unavailable.');
   }
   activate(active: boolean) { this.#active = active; }
@@ -131,7 +131,7 @@ export class NetworkHost {
       const signal = renderSignal(abort.signal);
       const gpu = await latkit(signal).catch((error: LatkitError) => {
         throw error?.code === 'unsupported'
-          ? new Error('This browser has no WebGL2. Turn on hardware acceleration in its settings, or use Table.') : error;
+          ? new Error('This browser has no WebGL2. Turn on hardware acceleration in its settings, or open Model.') : error;
       });
       if (!current()) return;
       opened = new CaseView(this.source.document());

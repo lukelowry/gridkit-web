@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { LibraryCase, LibraryFile } from '@gridkit/library';
-import { favoritesIn, grouped, matches, preferred, sizeOf, sorted, stateName, wordsOf } from './choices.js';
+import { favoritesIn, grouped, matches, sizeOf, sorted, stateName, wordsOf } from './choices.js';
 
 const file = (path: string): LibraryFile => ({ path, stem: path.slice(path.lastIndexOf('/') + 1).replace(/\.(case|state)\.json$/, ''), size: 1, modified: null });
 function entry(folder: string, stem: string, states: readonly string[] = []): LibraryCase {
@@ -22,14 +22,10 @@ describe('search', () => {
     const find = (query: string) => [ieee39, texas, twoArea].filter(item => matches(item, wordsOf(query))).map(item => item.stem);
     expect(find('')).toEqual(['IEEE39', 'ACTIVSg2000', 'TwoArea']);
     expect(find('  synthetic   ')).toEqual(['ACTIVSg2000']);
+    expect(find('Default State')).toEqual(['IEEE39', 'ACTIVSg2000']);
     expect(find('SUMMER')).toEqual(['ACTIVSg2000']);
     expect(find('ieee peak')).toEqual(['IEEE39']);
     expect(find('ieee summer')).toEqual([]);
-  });
-  it('starts from what a query asks for, else from the case\'s own state', () => {
-    expect(preferred(texas, wordsOf('texas summer'))?.stem).toBe('ACTIVSg2000.summer');
-    expect(preferred(texas, wordsOf('activsg2000'))?.stem).toBe('ACTIVSg2000');
-    expect(preferred(twoArea, [])).toBeNull();
   });
 });
 
@@ -38,9 +34,9 @@ it('finds favorite cases in the library, in their order, leaving out what it doe
   expect(favorites.map(entry => entry.stem)).toEqual(['IEEE39', 'ACTIVSg2000']);
 });
 
-it('names states beside their case: by what qualifies its name, else by their stem, or a flat start', () => {
-  expect([...ieee39.states, file('Other/TwoArea.state.json'), null].map(state => stateName(state, 'IEEE39')))
-    .toEqual(['IEEE39', 'peak', 'TwoArea', 'Flat start']);
+it('names states beside their case: by what qualifies its name, else by their stem', () => {
+  expect([...ieee39.states, file('Other/TwoArea.state.json')].map(state => stateName(state, 'IEEE39')))
+    .toEqual(['Default State', 'peak', 'TwoArea']);
 });
 
 it('says sizes as people read them', () => {

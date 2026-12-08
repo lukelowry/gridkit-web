@@ -50,6 +50,8 @@
     onmenu?: (key: string, at: { readonly x: number; readonly y: number }) => void;
   } = $props();
 
+  // Firefox dispatches contextmenu before release. Open on release so the same gesture cannot dismiss the popover.
+  const mouseContext = (event: MouseEvent) => event.button === 2 && (!(event instanceof PointerEvent) || event.pointerType === 'mouse');
   function columnMenu(event: MouseEvent | KeyboardEvent, { key, menu }: TableColumn) {
     if (!oncolumnmenu || !menu) return;
     const head = (event.currentTarget as HTMLElement).closest('[role="columnheader"]')!;
@@ -58,7 +60,7 @@
     const opener = head.querySelector<HTMLButtonElement>('.vt__sort')!;
     (event.currentTarget instanceof HTMLButtonElement && event.currentTarget.classList.contains('vt__menu') ? event.currentTarget : opener).focus({ preventScroll: true });
     const box = opener.getBoundingClientRect();
-    oncolumnmenu(key, event.type === 'contextmenu' && event instanceof MouseEvent && event.button === 2
+    oncolumnmenu(key, event instanceof MouseEvent && event.button === 2
       ? { x: event.clientX, y: event.clientY } : { x: box.left, y: box.bottom });
   }
   const id = $props.id();
@@ -318,7 +320,11 @@
         {#each heads as head, index (resetKey + '/' + head.key)}
           {@const column = index === 0 ? null : index - 1}
           {@const name = head.group ? `${head.group} ${head.label}` : head.label}
-          <div class="vt__head" class:vt__numeric={head.numeric} role="columnheader" tabindex="-1" oncontextmenu={event => columnMenu(event, head)} aria-sort={ariaSort(column)}
+          <div class="vt__head" class:vt__numeric={head.numeric} role="columnheader" tabindex="-1" onpointerup={event => { if (event.button === 2 && event.pointerType === 'mouse') columnMenu(event, head); }}
+              oncontextmenu={event => {
+                if (mouseContext(event)) { if (oncolumnmenu && head.menu) event.preventDefault(); }
+                else columnMenu(event, head);
+              }} aria-sort={ariaSort(column)}
             aria-label={head.group ? `${head.group} ${head.label}` : undefined} title={head.group ? `${head.group}: ${head.label}` : undefined} data-column={head.key}>
               <button type="button" class="vt__sort" onkeydown={event => columnMenu(event, head)} aria-label={`Sort by ${name}`} onclick={() => sortBy(column)}>
                 <span class="vt__head-label">{head.label}</span>
@@ -339,7 +345,11 @@
       </div>
 
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-      <div class="vt__body" role="rowgroup" onclick={pressed} oncontextmenu={menu} ondblclick={event => {
+      <div class="vt__body" role="rowgroup" onclick={pressed} onpointerup={event => { if (event.button === 2 && event.pointerType === 'mouse') menu(event); }}
+        oncontextmenu={event => {
+          if (mouseContext(event)) { if (onmenu && rowAt(event.target)) event.preventDefault(); }
+          else menu(event);
+        }} ondblclick={event => {
         const row = rowAt(event.target);
         if (row) onopen?.(row.key);
       }}>

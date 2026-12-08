@@ -471,11 +471,12 @@ test('rendering failure leaves table and files usable', async ({ page }) => {
 
 test('fits plane vertices when every mapped elevation is missing', async ({ page }) => {
   const errors: string[] = [];
-  page.on('pageerror', error => errors.push(error.message));
   const buses = { id: 'buses', target: { collection: 'buses', class: 'Bus' }, kind: 'vertices',
     options: { elevation: '$placement.network.y' } };
   await page.route('**/config.json', route => route.fulfill({ json: { renderer: { network: { space: 'plane', marks: [buses] } } } }));
   await page.reload();
+  // The reload cancels pending requests on the preceding page.
+  page.on('pageerror', error => errors.push(error.message));
   await openCase(page);
   await navigate(page, 'Network');
   const network = page.getByLabel('Network view', { exact: true });
@@ -694,19 +695,19 @@ test('a case opened while latkit still loads draws once it has', async ({ page }
 });
 
 
-test('state mappings survive changes of state and a flat start', async ({ page }) => {
+test('state mappings survive changes of saved state', async ({ page }) => {
   const snapshot = (Vr: number) => ({ header: {}, buses: { 1: { Vr, Vi: 0 }, 2: { Vr, Vi: 0 } } });
   await openFiles(page, json('example.case.json', fixture), json('example.state.json', snapshot(1.02)), json('example.peak.state.json', snapshot(0.94)));
   await (await mappingMenu(page, 'Bus', 'Color')).getByRole('group', { name: 'State', exact: true }).getByRole('menuitemradio', { name: 'Vr', exact: true }).click();
   await page.keyboard.press('Escape');
-  for (const choice of ['peak', 'Flat start', 'example']) {
+  for (const choice of ['peak', 'Default State']) {
     await (await stateMenu(page)).getByRole('menuitemradio', { name: choice, exact: true }).click();
     await page.getByRole('button', { name: 'Network', exact: true }).click();
     await expect(page.getByLabel('Network view', { exact: true })).toHaveAttribute('data-ready', 'true');
     await expect(page.getByRole('alert')).toHaveCount(0);
     await page.getByRole('button', { name: 'State', exact: true }).click();
     const cells = page.getByRole('gridcell', { name: choice === 'peak' ? '0.94' : '1.02', exact: true });
-    await expect(cells).toHaveCount(choice === 'Flat start' ? 0 : 2);
+    await expect(cells).toHaveCount(2);
   }
   const color = await mappingMenu(page, 'Bus', 'Color');
   await expect(color.getByRole('group', { name: 'State', exact: true }).getByRole('menuitemradio', { name: 'Vr', exact: true })).toHaveAttribute('aria-checked', 'true');

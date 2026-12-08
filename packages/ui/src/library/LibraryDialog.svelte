@@ -8,7 +8,7 @@
   import SearchField from '../ui/SearchField.svelte';
   import LibraryList from './LibraryList.svelte';
   import { casesOf } from './cases.svelte.js';
-  import { favoritesIn, grouped, matches, preferred, sizeOf, stateName, wordsOf } from './choices.js';
+  import { favoritesIn, grouped, matches, sizeOf, stateName, wordsOf } from './choices.js';
 
   let { library, label, oncase, onclose }: {
     library: Connection<Library>;
@@ -63,7 +63,7 @@
     await tick();
     if (!entry || !await list?.focusCase(entry.path)) search.focus();
   }
-  async function openEntry(entry: LibraryCase, state = preferred(entry, words)) {
+  async function openEntry(entry: LibraryCase, state = entry.states[0] ?? null) {
     if (opening || !library.value) return;
     const trigger = document.activeElement;
     opening = entry.path; received = 0; total = entry.size;
@@ -81,7 +81,7 @@
   <span class="library__progress" role="status">Opening… {sizeOf(received)} of {sizeOf(total)}</span>
 {/snippet}
 
-{#snippet stateRow(item: LibraryCase, state: LibraryFile | null)}
+{#snippet stateRow(item: LibraryCase, state: LibraryFile)}
   <button type="button" class="c-action library__entry" disabled={!!opening}
     onclick={() => void openEntry(item, state)}>
     <Icon name="reference" /><span>{stateName(state, item.stem)}</span>
@@ -114,7 +114,6 @@
             <section aria-labelledby={id + '-states'}>
               <h3 class="c-choice-label" id={id + '-states'}>State</h3>
               {#each entry.states as file (file.path)}{@render stateRow(entry, file)}{/each}
-              {@render stateRow(entry, null)}
             </section>
             {#if opening}{@render progress()}{/if}
           {/if}

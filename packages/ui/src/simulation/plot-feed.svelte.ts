@@ -2,7 +2,7 @@ import type { TimeRange } from '@gridkit/solver';
 import { Data, Patch } from 'latkit';
 import type { Quantity } from './channels.js';
 import { referenced, type Basis } from '../domain/measure.js';
-import { timeOnX, bandField, defaultMonitorOptions, fromField, groupings, groupsOf, plotDataset, plotReferenceDataset, plotTable, seriesField, type Grouping, type MonitorOptions, type PlotData, type PlotGroup, type PlotViewport } from './plot.js';
+import { traceScaleKey, timeOnX, bandField, defaultMonitorOptions, fromField, groupings, groupsOf, plotDataset, plotReferenceDataset, plotTable, seriesField, type Grouping, type MonitorOptions, type PlotData, type PlotGroup, type PlotViewport } from './plot.js';
 import { Recording, type RecordingOptions } from './recording.js';
 import type { Plan } from './results.worker.js';
 
@@ -59,22 +59,26 @@ export class PlotFeed {
   /** Where a plot drawn again opens: where gestures last left its camera, else where it was last told to be. */
   get opening(): PlotViewport { return this.#viewport ?? this.plot?.camera ?? this.#camera(); }
 
+  #yRange(settings: MonitorOptions) {
+    return this.#shown && settings.yRange?.[traceScaleKey(this.#shown.quantity, this.#shown.basis)];
+  }
+
   #camera(): PlotViewport {
-    const { windowSeconds: width, follow, xRange, yRange } = this.#settings;
+    const { windowSeconds: width, follow, xRange } = this.#settings;
     const at = this.options.time(), low = this.options.timeline[0];
     let x = this.options.timeline;
     if (follow === 'trail') x = [at - width, at];
     else if (follow === 'center') x = [at - width / 2, at + width / 2];
     else if (follow) x = [low, low + width];
-    return { x: xRange ?? x, y: yRange ?? null, ...follow && { follow } };
+    return { x: xRange?.time ?? x, y: this.#yRange(this.#settings) ?? null, ...follow && { follow } };
   }
 
   configure(next: MonitorOptions) {
     const previous = this.#settings;
     this.#settings = next;
     if (previous.follow !== next.follow || previous.windowSeconds !== next.windowSeconds ||
-        !same(previous.xRange ?? undefined, next.xRange ?? undefined) ||
-        !same(previous.yRange ?? undefined, next.yRange ?? undefined)) this.fit();
+        !same(previous.xRange?.time, next.xRange?.time) ||
+        !same(this.#yRange(previous), this.#yRange(next))) this.fit();
   }
 
   /** Starts on `quantities`, what the run offers to plot, once it has recorded some: opens its plot recording, a table for each. */
@@ -125,7 +129,7 @@ export class PlotFeed {
         this.plot = undefined;
       } else {
         this.#drawn = name;
-        if (this.#viewport) this.#viewport = { ...this.#viewport, y: this.#settings.yRange ?? null };
+        if (this.#viewport) this.#viewport = { ...this.#viewport, y: this.#yRange(this.#settings) ?? null };
         this.plot = { source: recording.source, from: this.#from, table, quantity, basis, reference, ...timeColors && { timeColors: { timeline: this.options.timeline, interpolation: timeColors } }, camera: this.#viewport ?? this.#camera(), ...groups && { groups } };
       }
       this.options.updated();

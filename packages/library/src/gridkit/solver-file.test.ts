@@ -51,7 +51,7 @@ describe('openSolverFile', () => {
     expect(opened.state?.path).toBe('peak.state.json');
     expect(opened.study).toEqual(study);
   });
-  it('reopens exported settings with either the selected state or a flat start', async () => {
+  it('reopens exported settings with or without a state file', async () => {
     for (const state of ['IEEE39.state.json', undefined]) {
       const download = studyDownload(study, { case: 'IEEE39.case.json', state });
       const reopened = await openSolverFile(new File([download.write], download.file), items);

@@ -1,3 +1,4 @@
+import { sessionStorageBytes, storageUnavailable } from '@gridkit/solver/store';
 import { TileStore, TileWriter, type Patch, type Tiles } from 'latkit';
 import type { RunResults } from './results.js';
 import type { Plan } from './results.worker.js';
@@ -22,12 +23,45 @@ export interface RecordingFolder {
   close(): Promise<void>;
 }
 
+/** A session can still plot when its browser refuses the OPFS capability probe. */
+function transientFolder(): RecordingFolder {
+  const directories = new Set<RecordingDirectory>();
+  let used = 0, closed = false;
+  return {
+    async directory() {
+      if (closed) throw removed();
+      const files = new Map<string, Blob>();
+      const write = async (path: string, bytes: Uint8Array) => {
+        if (!directories.has(directory)) throw removed();
+        const total = used - (files.get(path)?.size ?? 0) + bytes.byteLength;
+        if (total > sessionStorageBytes) throw new Error('Browser storage is unavailable and this plot exceeds session memory. Record fewer signals or shorten the study.');
+        files.set(path, new Blob([bytes.slice()])); used = total;
+      };
+      const directory: RecordingDirectory = {
+        store: { put: write, publish: write, async read(path) {
+          if (!directories.has(directory)) throw removed();
+          const file = files.get(path);
+          if (!file) throw new DOMException('Missing recording file.', 'NotFoundError');
+          return file;
+        } },
+        async remove() { directories.delete(directory); for (const file of files.values()) used -= file.size; files.clear(); },
+      };
+      directories.add(directory);
+      return directory;
+    },
+    async close() { closed = true; await Promise.all([...directories].map(directory => directory.remove())); },
+  };
+}
+
 /**
  * A new folder for a session's recordings, held under a Web Lock while the page keeps it. Folders no page holds, left by a page
  * that closed without removing its own, go first. latkit writes each recording's files.
  */
 export async function openRecordingFolder(): Promise<RecordingFolder> {
-  const parent = await (await navigator.storage.getDirectory()).getDirectoryHandle(recordings, { create: true });
+  if (!navigator.storage?.getDirectory || !navigator.locks) return transientFolder();
+  let parent: FileSystemDirectoryHandle;
+  try { parent = await (await navigator.storage.getDirectory()).getDirectoryHandle(recordings, { create: true }); }
+  catch (cause) { if (storageUnavailable(cause)) return transientFolder(); throw cause; }
   for await (const name of parent.keys()) await navigator.locks.request(lock(name), { ifAvailable: true },
     held => held ? parent.removeEntry(name, { recursive: true }).catch(() => {}) : undefined);
   const session = crypto.randomUUID();
@@ -37,9 +71,21 @@ export async function openRecordingFolder(): Promise<RecordingFolder> {
   let folder: FileSystemDirectoryHandle;
   try { folder = await parent.getDirectoryHandle(session, { create: true }); } catch (cause) { release(); throw cause; }
   let closed = false, made = 0;
+  let transient: RecordingFolder | undefined;
   return {
     async directory() {
-      const name = String(made++), files = await TileStore.opfs(`${recordings}/${session}/${name}`);
+      if (closed) throw removed();
+      if (transient) return transient.directory();
+      const name = String(made++);
+      let files: TileStore;
+      try { files = await TileStore.opfs(`${recordings}/${session}/${name}`); }
+      catch (cause) {
+        if (closed) throw removed();
+        const code = (cause as { code?: string } | null)?.code;
+        if (code !== 'unsupported' && code !== 'io' && !storageUnavailable(cause)) throw cause;
+        transient ??= transientFolder();
+        return transient.directory();
+      }
       let gone = false;
       const guarded = async <T>(task: () => Promise<T>) => {
         if (closed || gone) throw removed();
@@ -60,6 +106,7 @@ export async function openRecordingFolder(): Promise<RecordingFolder> {
     close: async () => {
       if (closed) return;
       closed = true;
+      await transient?.close();
       try { await parent.removeEntry(session, { recursive: true }).catch(() => {}); } finally { release(); }
     },
   };

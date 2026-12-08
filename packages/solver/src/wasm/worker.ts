@@ -1,12 +1,11 @@
 import { SolverError } from '../index.js';
 import { serve } from '../serve.js';
-import { keepsRows, rowFiles, unsupported, type RowFile } from '../store.js';
+import { rowFiles, type RowFile } from '../store.js';
 import { wasmBackend } from './backend.js';
 import { launcher } from './engine.js';
 import type { Options } from './index.js';
 
 serve<Options>(async ({ module }, report) => {
-  if (!keepsRows()) throw unsupported();
   const read = async (file: string) => {
     const response = await fetch(new URL(file, module));
     if (!response.ok) throw new SolverError('unavailable', `GridKit could not load ${file} (${response.status}).`);

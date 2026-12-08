@@ -38,6 +38,8 @@ export function canColorChannels(x: Quantity | null, y: Quantity | null, color: 
 }
 
 export const coordinatesDataset = 'simulation:coordinates';
+// Each point is resident in both the sample and cursor tables, with an edge to the preceding frame.
+const maxCoordinatePoints = 1_000_000;
 type Extent = readonly [number, number];
 interface Chunk { first: number; times: Float64Array }
 
@@ -65,6 +67,7 @@ export class Coordinates {
   extent = $state.raw<{ x: Extent; y: Extent; color?: Extent }>();
   through = $state<number>();
   ready = false;
+  tooLarge = $state(false);
   fitRequest = $state(0);
   #abort = new AbortController();
   #chunks: Chunk[] = [];
@@ -92,6 +95,14 @@ export class Coordinates {
       const transforms = refs && Array.from(refs, value => affine(basis, value));
       await results.coordinates(columns, signal, batch => {
         const width = pairs.length, cells = batch.times.length * width;
+        if ((this.#frames + batch.times.length) * width > maxCoordinatePoints) {
+          this.tooLarge = true;
+          this.ready = true;
+          this.through = undefined;
+          this.close();
+          updated();
+          return;
+        }
         const x = new Float64Array(cells), y = new Float64Array(cells);
         const colors = color ? new Float64Array(cells) : null;
         for (let i = 0; i < cells; i++) {
@@ -160,5 +171,5 @@ export class Coordinates {
     return between(a, b, (time - a.t) / (b.t - a.t));
   }
   stop() { this.#abort.abort(); }
-  close() { this.stop(); this.source.destroy(); }
+  close() { this.stop(); this.#chunks = []; this.#frames = 0; this.source.destroy(); }
 }

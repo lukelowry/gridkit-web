@@ -1,4 +1,5 @@
 import './styles.css';
+import './zod.js';
 
 const status = document.getElementById('startup-status')!;
 const canMount =

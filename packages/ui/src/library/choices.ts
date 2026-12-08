@@ -1,11 +1,11 @@
-import type { LibraryCase, LibraryFile } from '@gridkit/library';
+import type { LibraryCase } from '@gridkit/library';
 
 const order = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 const lower = (text: string) => text.toLocaleLowerCase();
 
-/** A state's name beside the case whose stem is `base`: what qualifies the case's name, else its stem; a flat start without one. */
-export const stateName = (state: { readonly stem: string } | null, base: string) =>
-  !state ? 'Flat start' : state.stem.startsWith(`${base}.`) ? state.stem.slice(base.length + 1) : state.stem;
+/** The bundled state has the same stem as its case. Local imports keep their distinguishing names. */
+export const stateName = (state: { readonly stem: string }, base: string) =>
+  state.stem === base ? 'Default State' : state.stem.startsWith(base + '.') ? state.stem.slice(base.length + 1) : state.stem;
 
 /** Cases as the library shows them: by folder, the root's first, then by name, each in natural order. */
 export const sorted = (cases: Iterable<LibraryCase>): readonly LibraryCase[] =>
@@ -16,13 +16,8 @@ export const wordsOf = (query: string) => lower(query.trim()).split(/\s+/).filte
 
 /** Whether every word occurs in the case's name, its folder or a state name. */
 export const matches = (entry: LibraryCase, words: readonly string[]) => words.every(word =>
-  [entry.stem, entry.folder, ...entry.states.map(file => file.stem)].some(text => lower(text).includes(word)));
-
-/** The state named in the query, or the first state of the case. */
-export function preferred(entry: LibraryCase, words: readonly string[]): LibraryFile | null {
-  const asked = words.filter(word => !lower(entry.stem).includes(word) && !lower(entry.folder).includes(word));
-  return entry.states.find(file => asked.some(word => lower(file.stem).includes(word))) ?? entry.states[0] ?? null;
-}
+  lower(entry.stem).includes(word) || lower(entry.folder).includes(word) ||
+  entry.states.some(file => wordsOf(stateName(file, entry.stem)).some(part => part.startsWith(word))));
 
 /** Favorite cases in manifest order. */
 export function favoritesIn(cases: readonly LibraryCase[], paths: readonly string[]): LibraryCase[] {

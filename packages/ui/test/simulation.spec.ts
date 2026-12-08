@@ -36,29 +36,20 @@ test('reopens results after a storage error without submitting another study', a
   const run = await completedRun(page);
   await openCase(page, small);
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
-  const storageAvailable = await page.evaluate(async () => {
+  await page.evaluate(async () => {
     const getDirectory = StorageManager.prototype.getDirectory;
-    const available = await navigator.storage.getDirectory().then(() => true, () => false);
     StorageManager.prototype.getDirectory = async function () {
       StorageManager.prototype.getDirectory = getDirectory;
-      throw new DOMException('Storage is temporarily unavailable.', 'UnknownError');
+      throw new DOMException('Storage is temporarily unavailable.', 'QuotaExceededError');
     };
-    return available;
   });
   await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
   const dock = page.getByRole('region', { name: 'Simulation', exact: true });
   await expect(dock.getByRole('status').filter({ hasText: 'Storage is temporarily unavailable.' })).toBeVisible();
   await expect(dock.getByRole('slider', { name: 'Simulation time' })).toBeDisabled();
   await dock.getByRole('button', { name: 'Retry opening results' }).click();
-  if (storageAvailable) {
-    await expect(dock.locator('canvas')).toHaveAttribute('aria-busy', 'false');
-    await expect(dock.getByRole('slider', { name: 'Simulation time' })).toBeEnabled();
-  } else {
-    const status = dock.getByRole('status').filter({ hasText: 'Simulation completed. Could not open the results.' });
-    await expect(status).toBeVisible();
-    await expect(status).not.toContainText('Storage is temporarily unavailable.');
-    await expect(dock.getByRole('button', { name: 'Retry opening results' })).toBeEnabled();
-  }
+  await expect(dock.locator('canvas')).toHaveAttribute('aria-busy', 'false');
+  await expect(dock.getByRole('slider', { name: 'Simulation time' })).toBeEnabled();
   expect(run.submitted()).toBe(1);
 });
 
@@ -120,7 +111,7 @@ test('context simulations use current settings without confirmations, preserve t
   await expect(page.getByLabel('Duration', { exact: true })).toHaveValue('4');
   await page.getByLabel('Duration', { exact: true }).fill('5');
   expect(studies[0]).toMatchObject({ tmax: 4 });
-  await expect(page.getByRole('status').filter({ hasText: 'Results from Flat start with earlier solver settings.' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'Results from case initialization with earlier solver settings.' })).toBeVisible();
   const submittedFile = page.waitForEvent('download');
   await options(page, "Download run's solver settings");
   const saved = await submittedFile;
@@ -277,8 +268,8 @@ test('replacing a state with matching metadata sends its new bytes once', async 
       }, voltage);
     }
     const states = await stateMenu(page);
-    await expect(states.getByRole('menuitemradio')).toHaveText(['example', 'Flat start']);
-    await expect(states.getByRole('menuitemradio', { checked: true })).toHaveText('example');
+    await expect(states.getByRole('menuitemradio')).toHaveText(['Default State']);
+    await expect(states.getByRole('menuitemradio', { checked: true })).toHaveText('Default State');
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'Solver', exact: true }).click();

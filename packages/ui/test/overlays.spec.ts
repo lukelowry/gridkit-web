@@ -4,7 +4,7 @@ import { json, openFiles } from './app.js';
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
-  await openFiles(page, json('example.case.json', fixture));
+  await openFiles(page, json('example.case.json', fixture), json('example.state.json', { header: {}, buses: {} }));
   await page.getByRole('button', { name: 'Model', exact: true }).click();
 });
 
@@ -54,13 +54,13 @@ test('header command menus share arrow navigation, typeahead, disabled actions a
   await expect(row).toHaveAttribute('aria-haspopup', 'menu');
   await page.keyboard.press('ArrowRight');
   await expect(row).toHaveAttribute('aria-expanded', 'true');
-  await expect(states.getByRole('menuitemradio', { name: 'Flat start', checked: true })).toBeFocused();
+  await expect(states.getByRole('menuitemradio', { name: 'Default State', checked: true })).toBeFocused();
   await page.keyboard.press('ArrowLeft');
   await expect(states).toBeHidden();
   await expect(row).toBeFocused();
   await expect(row).toHaveAttribute('aria-expanded', 'false');
   await page.keyboard.press('Enter');
-  await expect(states.getByRole('menuitemradio', { name: 'Flat start' })).toBeFocused();
+  await expect(states.getByRole('menuitemradio', { name: 'Default State' })).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(states).toBeHidden();
   await expect(menu).toBeHidden();

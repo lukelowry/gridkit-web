@@ -34,6 +34,25 @@ it('pairs by element, keeps a loop in time order and breaks at a missing coordin
   } finally { plot.close(); }
 });
 
+it('stops an oversized coordinate mapping before allocating its sample tables', async () => {
+  const [x] = quantitiesOf([bus('a', 'Vr'), bus('b', 'Vr')]);
+  let stopped = false;
+  const failed = vi.fn();
+  const plot = new Coordinates(x!, null, {
+    valuesAt: vi.fn(),
+    async coordinates(_, signal, append) {
+      append({ times: new Float64Array(500_001), values: new Float64Array() });
+      stopped = signal.aborted;
+    },
+  }, 'value', null, () => 0, () => {}, failed);
+  try {
+    await vi.waitFor(() => expect(plot.tooLarge).toBe(true));
+    expect(stopped).toBe(true);
+    expect(plot.at(0, 0)).toBeNull();
+    expect(failed).not.toHaveBeenCalled();
+  } finally { plot.close(); }
+});
+
 it('joins color by element, preserves uncolored geometry and excludes gaps from the scale', async () => {
   const [x, y, color, spare] = quantitiesOf([bus('a', 'Vr'), bus('b', 'Vr'), bus('c', 'Vr'), bus('b', 'Vi'), bus('a', 'Vi'),
     bus('c', 'Vm'), bus('b', 'Vm'), bus('c', 'P')]);

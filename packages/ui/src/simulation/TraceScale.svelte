@@ -11,7 +11,7 @@
   import { themeColors } from '../ui/color.js';
   import { paletteCss } from '../ui/ramps.js';
   import PaletteChoices from '../mappings/PaletteChoices.svelte';
-  import { traceColormap, traceColorSource, type TraceColorScale, type MonitorOptions } from './plot.js';
+  import { traceScaleKey, traceColormap, traceColorSource, type TraceColorScale, type MonitorOptions } from './plot.js';
 
   let { monitor, preferences, run, previous, onclose }: {
     monitor: MonitorOptions; preferences: PreferencesState; run: RunSession; previous: boolean; onclose: () => void;
@@ -47,14 +47,20 @@
 <MappingSection title="Trace Scales">
   {#each ['x', 'y'] as const as axis (axis)}
     {@const key = axis === 'x' ? 'xRange' : 'yRange'}
-    <ScaleRow name={axis.toUpperCase()} label={'Trace ' + axis.toUpperCase() + ' scale'} detail={monitor[key]?.join(' to ') ?? 'Auto'}>
+    {@const signal = traceScaleKey(run.axes[axis], axis === 'y' ? run.basis : 'value')}
+    {@const fixed = monitor[key]?.[signal]}
+    <ScaleRow name={axis.toUpperCase()} label={'Trace ' + axis.toUpperCase() + ' scale'} detail={fixed?.join(' to ') ?? 'Auto'}>
       {#if axis === 'y' && quantity}
         <fieldset class="c-options" disabled={previous}>
           <legend>Display</legend>
           <MeasureChoices output={quantity.output} unit={quantity.unit} value={run.basis} onchange={basis => run.measure(basis)} />
         </fieldset>
       {/if}
-      <AxisBounds range={monitor[key]} onchange={range => preferences.setPlot({ ...preferences.plot, [key]: range })} />
+      <AxisBounds range={fixed} onchange={range => {
+        const ranges = { ...monitor[key] };
+        if (range) ranges[signal] = range; else delete ranges[signal];
+        preferences.setPlot({ ...preferences.plot, [key]: ranges });
+      }} />
       {#if axis === 'y' && referenced(run.basis)}
         <fieldset class="c-options" disabled={previous}>
           <legend>Reference at {(run.reference ?? run.range[0]).toFixed(2)} s</legend>

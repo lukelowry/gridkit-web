@@ -571,14 +571,14 @@ it('switches a branch at its event time, for whatever time each view shows, whil
 
 it('shares a grouped overview and applies native follow only on a camera change', async () => {
   const { simulation } = await setup(ieee39), run = simulation.run!;
-  run.configureMonitor({ ...defaultMonitorOptions, fill: 'band', groupBy: 'class', follow: 'trail', windowSeconds: 5, yRange: [0, 2] });
+  run.configureMonitor({ ...defaultMonitorOptions, fill: 'band', groupBy: 'class', follow: 'trail', windowSeconds: 5, yRange: { ['value:' + run.axes.y!.key]: [0, 2] } });
   await vi.waitFor(() => expect(run.plot!.groups).toEqual([{ id: JSON.stringify(['class', 'Bus']), label: 'Bus', columns: run.axes.y!.channels.map(c => c.column) }]));
   const overview = run.plot!;
   expect(overview.camera).toMatchObject({ follow: 'trail', y: [0, 2] });
   expect(overview.camera.x[1] - overview.camera.x[0]).toBe(5);
-  run.configureMonitor({ ...defaultMonitorOptions, fill: 'band', groupBy: 'class', follow: 'trail', windowSeconds: 5, yRange: [0, 2], width: 4 });
+  run.configureMonitor({ ...defaultMonitorOptions, fill: 'band', groupBy: 'class', follow: 'trail', windowSeconds: 5, yRange: { ['value:' + run.axes.y!.key]: [0, 2] }, width: 4 });
   expect(run.plot).toBe(overview);
-  run.configureMonitor({ ...defaultMonitorOptions, xRange: [1, 4] });
+  run.configureMonitor({ ...defaultMonitorOptions, xRange: { time: [1, 4] } });
   await vi.waitFor(() => expect(run.plot!.groups).toBeUndefined());
   // The groups and the series are two tables of the one recording.
   expect([overview.table, run.plot!.table]).toEqual([plotTable(run.axes.y!, 'class'), plotTable(run.axes.y!)]);

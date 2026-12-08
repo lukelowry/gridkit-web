@@ -1,8 +1,8 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { expect, it } from 'vitest';
-import type { Case } from '@gridkit/library';
+import { parseCase, type Case } from '@gridkit/library';
 import { Models, solverInfoSchema } from '@gridkit/library/models';
 import { settingsOf } from '../src/wasm/engine.js';
 import { paths } from '../src/wasm/paths.js';
@@ -37,10 +37,15 @@ async function run(model: Case, from?: unknown) {
   return { columns, first: row(0), last: row(rows.byteLength - 8 * columns.length) };
 }
 
-it.each(['IEEE39', 'WECC240'])('records every requested column for %s with the packaged engine', async name => {
-  const { last } = await run(await libraryCase(name), await libraryState(name));
+// The release checkout also contains the large cases published to R2.
+const library = new URL('../../../library/', import.meta.url);
+const cases = (await readdir(library, { recursive: true })).filter(path => path.endsWith('.case.json'));
+it.each(cases)('starts %s from its default state with the packaged engine', async path => {
+  const model = parseCase(await readFile(resolve(fileURLToPath(library), path), 'utf8'));
+  const state = JSON.parse(await readFile(resolve(fileURLToPath(library), path.replace(/\.case\.json$/, '.state.json')), 'utf8'));
+  const { last } = await run(model, state);
   expect(last.t).toBeCloseTo(0.1);
-});
+}, 120_000);
 
 it('preserves signed and large whole real parameters in the WASM engine', async () => {
   const { first } = await run(wholeReals);

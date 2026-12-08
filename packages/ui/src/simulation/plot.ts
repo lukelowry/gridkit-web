@@ -55,8 +55,8 @@ export interface MonitorOptions {
   palette?: Colormap;
   x?: Axis;
   y?: Axis;
-  xRange?: TimeRange | null;
-  yRange?: TimeRange | null;
+  xRange?: Record<string, TimeRange> | null;
+  yRange?: Record<string, TimeRange> | null;
   title?: Scene['title'];
   theme?: Exclude<Theme, string>;
   controls?: Controls;
@@ -89,12 +89,14 @@ export interface TraceColorScale {
 
 export const timeOnX = (mode: MonitorOptions['colorBy']) => mode === 'time' || mode === 'x';
 
+export const traceScaleKey = (quantity: Quantity | null, basis: Basis) => quantity ? basis + ':' + quantity.key : 'time';
+
 /** Scale identity follows the measured quantity even when it moves between axes. */
 export function traceColorSource(mode: MonitorOptions['colorBy'], x: Quantity | null, y: Quantity | null, signal: Quantity | null, basis: Basis) {
   if (!signal && mode === 'series') return null;
   const q = signal ?? (mode === 'x' ? x : mode === 'value' ? y : null);
   const measure = !signal && mode === 'value' ? basis : 'value';
-  return q ? { key: measure + ':' + q.key, name: q.output, unit: measureUnit(q.unit, measure), time: false }
+  return q ? { key: traceScaleKey(q, measure), name: q.output, unit: measureUnit(q.unit, measure), time: false }
     : { key: 'time', name: 'Time', unit: 's', time: true };
 }
 

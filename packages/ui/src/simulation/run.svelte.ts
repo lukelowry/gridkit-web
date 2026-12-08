@@ -234,7 +234,7 @@ export class RunSession {
     const ready = (!network || (this.#fields !== null && this.#network?.ready)) && (!plot || (this.coordinates?.ready ?? this.#plotFeed?.ready));
     if (!ready && !this.#viewerError && !this.openingError) return;
     const [start, reported] = this.#progress;
-    const end = Math.min(reported, network ? this.#network?.through ?? Infinity : Infinity, plot ? this.coordinates?.through ?? this.#plotFeed?.through ?? Infinity : Infinity);
+    const end = Math.min(reported, network ? this.#network?.through ?? Infinity : Infinity, plot ? (this.coordinates ? this.coordinates.through : this.#plotFeed?.through) ?? Infinity : Infinity);
     const moved = this.range[0] !== start || this.range[1] !== end;
     if (moved) this.range = [start, end];
     if (moved || this.#clockBusy !== this.busy) {
