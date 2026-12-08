@@ -551,11 +551,11 @@ test('context menus select what they open over and run its commands', async ({ p
   const grid = page.getByRole('grid', { name: 'Bus', exact: true }), north = grid.getByRole('gridcell', { name: 'North', exact: true });
   await north.click({ button: 'right' });
   await expect(menu).toHaveAccessibleName('Bus 1');
-  await expect(labels).toHaveText(['Properties', 'Simulate fault', 'More…', 'Show in Network', 'Show in State']);
-  await expect(menu.getByRole('menuitem', { name: 'Properties', exact: true })).toBeFocused();
+  await expect(labels).toHaveText(['Simulate fault', 'More…', 'Show in Network', 'Show in State', 'Properties']);
+  await expect(menu.getByRole('menuitem', { name: 'Simulate fault', exact: true })).toBeFocused();
   await expect(menu.getByRole('menuitem', { name: 'Delete', exact: true })).toHaveCount(0);
   await page.keyboard.press('ArrowUp');
-  await expect(menu.getByRole('menuitem', { name: 'Show in State', exact: true })).toBeFocused();
+  await expect(menu.getByRole('menuitem', { name: 'Properties', exact: true })).toBeFocused();
   await page.keyboard.press('Escape');
   // The table exposes branch properties and returns focus to its grid.
   await selectClass(page, JSON.stringify(['devices', 'Branch']));
@@ -580,7 +580,7 @@ test('context menus select what they open over and run its commands', async ({ p
     await network.click({ button: 'right', position: { x: box.width / 2 + 63, y: box.height / 2 - 77 } });
     await expect(menu).toHaveAccessibleName('Branch line-1', { timeout: 1000 });
   }).toPass({ timeout: 15000 });
-  await expect(labels).toHaveText(['Properties', 'Simulate line opening', 'More…', 'Show in Model', 'Show in State']);
+  await expect(labels).toHaveText(['Simulate line opening', 'More…', 'Show in Model', 'Show in State', 'Properties']);
   await menu.getByRole('menuitem', { name: 'Show in Model' }).click();
   await expect(branchGrid).toBeFocused();
   await expect(branchGrid.getByRole('row', { selected: true })).toContainText('line-1');

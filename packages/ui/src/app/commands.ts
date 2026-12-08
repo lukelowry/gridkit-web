@@ -30,24 +30,26 @@ const simulationCommands = (workspace: Workspace, ref: ElementRef, type: 'fault_
   { label: 'More…', icon: 'solver', run: () => scheduleEvent(workspace, ref, type) },
 ];
 
+type MenuOrigin = ElementViewName | 'monitor';
+
 /** Element commands share the same property, navigation, and simulation actions as the dialogs. */
-function commandsOf(workspace: Workspace, ref: ElementRef, from: ElementViewName): readonly (readonly Command[])[] {
+function commandsOf(workspace: Workspace, ref: ElementRef, from: MenuOrigin): readonly (readonly Command[])[] {
   const row = workspace.document.get(ref)!;
   const draws: Record<ElementViewName, unknown> = { network: representation(targetOf(row)), model: true, state: row.ref.collection !== 'signals' };
   return [
-    [{ label: 'Properties', icon: 'settings', keys: shortcutHint('open'), run: () => workspace.openElement(ref) }],
     faultable(row) ? simulationCommands(workspace, ref, 'fault_on') : switchable(row) ? simulationCommands(workspace, ref, 'out_of_service') : [],
     elementViews.filter(other => other !== from && draws[other]).map(other => ({ label: `Show in ${viewLabels[other]}`, icon: other, run: () => workspace.showInView(other, ref) })),
+    [{ label: 'Properties', icon: 'settings', keys: shortcutHint('open'), run: () => workspace.openElement(ref) }],
   ];
 }
 
 /** Selects what a menu is about, as a click would, and offers its commands; a menu about nothing offers the view's own. */
-export function openMenu(workspace: Workspace, ref: ElementRef | null, at: { x: number; y: number }, from: ElementViewName, local: readonly Command[] = []) {
+export function openMenu(workspace: Workspace, ref: ElementRef | null, at: { x: number; y: number }, from: MenuOrigin, local: readonly Command[] = []) {
   if (!workspace.interactive) return;
-  if (isTable(from)) workspace.choose(ref);
+  if (from !== 'monitor' && isTable(from)) workspace.choose(ref);
   else workspace.chooseOnCanvas(ref);
   const entry = workspace.lookup(workspace.selected), groups = entry ? commandsOf(workspace, entry, from) : [local];
-  if (groups.some(group => group.length)) workspace.menu = { at, label: entry ? `${entry.class} ${entry.label}` : viewLabels[from], groups };
+  if (groups.some(group => group.length)) workspace.menu = { at, label: entry ? `${entry.class} ${entry.label}` : from === 'monitor' ? 'Monitor' : viewLabels[from], groups };
 }
 
 /**

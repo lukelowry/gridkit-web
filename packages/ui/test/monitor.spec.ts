@@ -82,6 +82,11 @@ for (const edge of [false, true]) test('monitor and network mirror hover and cli
   await page.mouse.click(...point);
   await expect(network).toHaveAccessibleDescription(new RegExp('Selected: ' + identity));
   await expect(plot).toHaveAccessibleDescription(new RegExp('Selected: ' + identity));
+  await page.mouse.click(...point, { button: 'right' });
+  const menu = page.getByRole('menu', { name: identity, exact: true });
+  await expect(menu.getByRole('menuitem').last()).toHaveAccessibleName('Properties');
+  await menu.getByRole('menuitem', { name: 'Properties' }).click();
+  await page.getByRole('button', { name: 'Close element' }).click();
   const location = await drawnPoint(network, edge ? 'edge' : 'south', (await panel.boundingBox())!.x);
   await page.mouse.move(10, 10);
   await expect(readout).toHaveText('');
@@ -120,6 +125,9 @@ test('X and Y pair bus samples and Time can move between axes', async ({ page })
   const point = await drawnPoint(plot, 'blue');
   await page.mouse.move(...point);
   await expect(dock.getByLabel('Hovered series')).toHaveText(/Bus 2.*Va.*Vm.* s/);
+  await page.mouse.click(...point, { button: 'right' });
+  await expect(page.getByRole('menu', { name: 'Bus 2', exact: true }).getByRole('menuitem').last()).toHaveAccessibleName('Properties');
+  await page.keyboard.press('Escape');
   await page.mouse.click(...point);
   await expect(page.getByLabel('Network view', { exact: true })).toHaveAccessibleDescription(/Selected: Bus 2/);
   await dock.getByRole('button', { name: 'Trace scales', exact: true }).click();

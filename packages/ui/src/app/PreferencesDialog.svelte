@@ -1,4 +1,6 @@
 <script lang="ts">
+  import '../preferences/settings.css';
+  import SettingsHeading from '../preferences/SettingsHeading.svelte';
   import { tick, untrack } from 'svelte';
   import { applies, categories, preferenceFields, preferenceKeys } from '../preferences/definitions.js';
   import { createPreferences, type PreferencesState } from '../preferences/state.svelte.js';
@@ -26,7 +28,7 @@
   let advancedInvalid = $state(false);
   let invalidFields = $state<Record<string, boolean>>({});
   let controlRevision = $state<Record<string, number>>({});
-  const invalid = $derived(advancedInvalid ||  Object.values(invalidFields).some(Boolean));
+  const invalid = $derived(advancedInvalid || Object.values(invalidFields).some(Boolean));
   let error = $state('');
   watchNotice(() => error);
   function apply() {
@@ -39,6 +41,7 @@
       onclose();
     } catch (cause) { error = errorMessage(cause, 'Could not apply changes.'); }
   }
+  const pages = [...categories, { id: 'monitor', label: 'Monitor', icon: 'solver' }, { id: 'about', label: 'About', icon: 'info' }] as const;
   const id = $props.id();
   let query = $state('');
   let active = $state('appearance');
@@ -82,51 +85,40 @@
   </div>
   <div class="property-layout">
     <div class="section-picker">
-      <Icon name={categories.find(page => page.id === active)?.icon ?? 'info'} />
+      <Icon name={pages.find(page => page.id === active)!.icon} />
       <select aria-label="Settings section" value={active} onchange={event => showPage(event.currentTarget.value)}>
-        <optgroup label="Settings">{#each categories as category (category.id)}<option value={category.id}>{category.label}</option>{/each}</optgroup>
-        <option value="monitor">Monitor</option>
-        <option value="about">About</option>
+        {#each pages as page (page.id)}<option value={page.id}>{page.label}</option>{/each}
       </select>
     </div>
     <nav class="property-nav" aria-label="Preference categories">
-      <div class="preference-links">
-        {#each categories as category (category.id)}
-          <button class="category-link" aria-current={!words.length && active === category.id ? 'true' : undefined}
-            onclick={() => showPage(category.id)}><Icon name={category.icon} /><span>{category.label}</span></button>
-        {/each}
-        <button class="category-link" aria-current={showingMonitor ? 'true' : undefined} onclick={() => showPage('monitor')}><Icon name="info" />Monitor</button>
-      </div>
-      <div class="about-link">
-        <button class="category-link" aria-current={showingAbout ? 'true' : undefined}
-          onclick={() => showPage('about')}><Icon name="info" /><span>About</span></button>
-      </div>
+      {#each pages as page (page.id)}
+        <button class="category-link" aria-current={!words.length && active === page.id ? 'true' : undefined}
+          onclick={() => showPage(page.id)}><Icon name={page.icon} /><span>{page.label}</span></button>
+      {/each}
     </nav>
     {#if showingAbout}
       <!-- svelte-ignore a11y_no_noninteractive_tabindex (This read-only region needs focus for keyboard scrolling.) -->
-      <div class="property-list c-scroll-region" role="region" aria-label="Versions" tabindex="0"><AboutPanel {engine} /></div>
+      <div class="settings-sheet c-scroll-region" role="region" aria-label="Versions" tabindex="0"><AboutPanel {engine} /></div>
     {/if}
-    <div class="property-list c-scroll-region" hidden={!showingMonitor}>
+    <div class="settings-sheet c-scroll-region" hidden={!showingMonitor}>
       <section aria-label="Monitor settings">
-        <div class="property-heading"><h3>Monitor</h3><button disabled={!draft.plot && !advancedInvalid} onclick={resetMonitor}>Reset to defaults</button></div>
+        <SettingsHeading label="Monitor" resetLabel="Reset to defaults" disabled={!draft.plot && !advancedInvalid}
+          onreset={heading => { resetMonitor(); heading.focus(); }} />
         {#key resets}<MonitorOptions own={draft.plot} {monitor} onchange={draft.setPlot} oninvalid={next => { advancedInvalid = next; }} />{/key}
       </section>
     </div>
     {#key `${active}:${words.length > 0}`}
-      <div class="property-list c-scroll-region" hidden={showingMonitor || showingAbout}>
+      <div class="settings-sheet c-scroll-region" hidden={showingMonitor || showingAbout}>
           {#if matchingAbout}
             <button class="settings-result" onclick={() => showPage('about')}><Icon name="info" />About</button>
           {/if}
           {#if matchingMonitor}<button class="settings-result" onclick={() => showPage('monitor')}><Icon name="info" />Monitor</button>{/if}
           {#each visible as category (category.id)}
             <section aria-labelledby={`${id}-${category.id}`}>
-              <div class="property-heading"><h3 id={`${id}-${category.id}`} tabindex="-1">{category.label}</h3>
-                <button class="reset-section" aria-label={`Reset ${category.label} section`}
-                  disabled={!preferenceKeys.some(key => preferenceFields[key].category === category.id && (draft.modified(key) || invalidFields[key]))
-                    && !(category.id === 'network' && (draft.ownsAppearance || Object.entries(invalidFields).some(([key, bad]) => bad && !Object.hasOwn(preferenceFields, key))))}
-                  onclick={event => reset(preferenceKeys.filter(key => preferenceFields[key].category === category.id), category.label,
-                    event.currentTarget.parentElement!.querySelector('h3')!, category.id === 'network')}>Reset section</button>
-              </div>
+              <SettingsHeading id={`${id}-${category.id}`} label={category.label} resetLabel={`Reset ${category.label} section`}
+                disabled={!preferenceKeys.some(key => preferenceFields[key].category === category.id && (draft.modified(key) || invalidFields[key]))
+                  && !(category.id === 'network' && (draft.ownsAppearance || Object.entries(invalidFields).some(([key, bad]) => bad && !Object.hasOwn(preferenceFields, key))))}
+                onreset={heading => reset(preferenceKeys.filter(key => preferenceFields[key].category === category.id), category.label, heading, category.id === 'network')} />
               {#if category.id === 'network' && !words.length}
                 {#key restored}<NetworkAppearance {marks} preferences={draft} onissue={(key, issue) => { invalidFields[key] = !!issue; }} />{/key}
               {/if}
@@ -137,13 +129,13 @@
                 {@const control = `${id}-${key}`}
                 {@const label = category.id === 'appearance' ? preference.label : `${category.label} ${preference.group} ${preference.label}`.replace(/  /g, ' ')}
                 {#if preference.group && (index === 0 || preferenceFields[category.keys[index - 1]!].group !== preference.group)}<h4>{preference.group}</h4>{/if}
-                <div class={['property-row preference', { 'preference-url': preference.kind === 'url' }]} data-modified={modified || undefined}
+                <div class="settings-row preference" data-modified={modified || undefined}
                   role="group" aria-label={label} tabindex="-1">
                   <div class="preference-name"><label for={control}>{preference.label}</label>
                     <button disabled={!modified && !invalidFields[key]} class="c-icon-btn reset" aria-label={`Reset ${label}`} title="Reset to default"
                       onclick={event => reset(key, label, event.currentTarget.closest<HTMLElement>('.preference')!)}><Icon name="undo" /></button>
                   </div>
-                  <div class="property-control">{#key controlRevision[key] ?? 0}<PreferenceControl {preference} {value} {label} id={control} disabled={!applies(key, draft.value)} oninvalid={next => { invalidFields[key] = next; }} onchange={next => draft.set(key, next)} />{/key}</div>
+                  <div class="settings-control">{#key controlRevision[key] ?? 0}<PreferenceControl {preference} {value} {label} id={control} disabled={!applies(key, draft.value)} oninvalid={next => { invalidFields[key] = next; }} onchange={next => draft.set(key, next)} />{/key}</div>
                 </div>
               {/each}
             </section>
@@ -167,13 +159,7 @@
 <style>
   .preferences-bar { padding: var(--spacing-sm) var(--spacing-md); border-bottom: 1px solid var(--color-border); }
   .found { color: var(--color-text-2); font: var(--type-caption); white-space: nowrap; }
-  .preference[data-modified]::before { content: ''; position: absolute; inset-block: 4px; left: 0; width: 1px; background: var(--color-primary-text); }
-  .preference-name { display: flex; align-items: center; gap: var(--spacing-2xs); min-width: 0; }
-  .preference-url { grid-template-columns: minmax(0, 1fr); gap: var(--spacing-sm); padding-block: var(--spacing-md); }
-  .reset { width: var(--control-height); height: var(--control-height); min-height: var(--control-height); flex-shrink: 0; }
-  .reset :global(svg) { width: 12px; height: 12px; }
   .preferences-empty { color: var(--color-text-2); padding-block: var(--spacing-lg); }
-  .about-link { margin-top: var(--spacing-md); padding-top: var(--spacing-sm); border-top: 1px solid var(--color-border); }
   .settings-result { display: flex; align-items: center; gap: var(--spacing-sm); width: 100%; text-align: left; }
   .section-picker { display: none; }
   @media (max-width: 767px) {

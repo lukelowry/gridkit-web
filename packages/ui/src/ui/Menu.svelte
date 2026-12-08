@@ -125,7 +125,7 @@
             role="menuitem" tabindex={-1} onpointermove={hover}>{@render content(item)}</Flyout>
         {:else if 'groups' in item}
           <SubmenuRow label={item.label} groups={item.groups} disabled={item.disabled} title={item.description} role="menuitem" tabindex={-1}
-            aria-busy={item.busy || undefined} onpointermove={hover} onleave={() => { close(true); leave(); }}>{@render content(item)}</SubmenuRow>
+            onpointermove={hover} onleave={() => { close(true); leave(); }}>{@render content(item)}</SubmenuRow>
         {:else}
           <button class="c-action" type="button" role={item.checked === undefined ? 'menuitem' : 'menuitemradio'} aria-checked={item.checked} tabindex="-1"
             title={item.description} aria-disabled={item.disabled || undefined} aria-keyshortcuts={item.keys?.aria} aria-haspopup={item.popup}
@@ -141,8 +141,4 @@
 <style>
   .choice-icon { display: inline-flex; flex: none; margin-inline-start: auto; }
   .choice-icon :global(svg) { width: var(--option-icon-size); height: var(--option-icon-size); }
-  @media (prefers-reduced-motion: no-preference) {
-    :global(:root:not([data-motion="reduce"])) [aria-busy="true"] .choice-icon { animation: computing 1s linear infinite; }
-  }
-  @keyframes computing { to { rotate: 1turn; } }
 </style>

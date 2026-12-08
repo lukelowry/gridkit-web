@@ -4,7 +4,7 @@
   import type { ElementRef } from '@gridkit/library';
   import { channelLabel } from './channels.js';
   import { sameReference } from '../domain/entries.js';
-  import { PlotElements } from './inspection.js';
+  import { attachTraceMenu, PlotElements, type TraceMenu } from './inspection.js';
   import { field, View, type Camera, type Lines, type Scene, type Hit } from 'latkit';
   import { colorDomain, traceColorSource, timeField, timeSteps, traceColormap, bandField, fromField, plotDataset, plotReferenceDataset, seriesField, type MonitorOptions, type PlotAxis, type PlotData, type PlotViewport } from './plot.js';
   import { measured } from './sampled.js';
@@ -16,8 +16,9 @@
   import { mergeTheme } from '../domain/views.js';
   import { errorMessage } from '../ui/errors.js';
 
-  let { plot, opening, playhead, preferences, monitor, onseek, onviewport, onaxis, onretry, selected, hovered, onselect, onhover, ondetail }: {
+  let { plot, opening, playhead, preferences, monitor, onseek, onviewport, onaxis, onretry, selected, hovered, onselect, onmenu, onhover, ondetail }: {
     selected: ElementRef | null; hovered: ElementRef | null;
+    onmenu: TraceMenu;
     onselect: (ref: ElementRef | null) => void; onhover: (ref: ElementRef | null) => void;
     ondetail: (detail: { label: string; value: string; at: string } | null) => void;
     plot: PlotData; playhead: Playhead; preferences: PreferencesState; monitor: MonitorOptions;
@@ -133,7 +134,8 @@
         following = !!initial.follow;
         if (disposed) { live.destroy(); return; }
         appliedView = live; appliedCamera = command;
-        listeners.push(live.on('at', at => onseek(at)), live.on('hovered', event => { hit = event.hit; onhover(elements.channel(hit?.row ?? null)?.element ?? null); }),
+        listeners.push(attachTraceMenu(live, canvas, row => elements.channel(row)?.element,
+          () => elements.channels(selected).length ? selected : null, onmenu), live.on('at', at => onseek(at)), live.on('hovered', event => { hit = event.hit; onhover(elements.channel(hit?.row ?? null)?.element ?? null); }),
           live.on('selection', ({ rows, trigger }) => {
             if (!trigger || plot.groups) return;
             const row = rows.find(row => row.data === plotDataset && row.table === table && row.ids.length);

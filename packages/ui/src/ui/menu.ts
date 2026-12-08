@@ -8,12 +8,12 @@ interface Item {
   readonly description?: string | undefined;
   readonly icon?: IconName;
   readonly disabled?: boolean;
-  readonly busy?: boolean;
 }
 
 /** Something to do, as a menu, a context menu or the welcome page offers it. */
 export interface Command extends Item {
   readonly popup?: 'dialog';
+  readonly busy?: boolean;
   /** One of a choice: checked once chosen, the others of its group unchecked. */
   readonly checked?: boolean;
   readonly keys?: { readonly shown: string; readonly aria: string } | undefined;

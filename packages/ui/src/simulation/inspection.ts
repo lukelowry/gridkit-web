@@ -1,6 +1,6 @@
 import type { ElementRef } from '@gridkit/library';
 import type { Channel } from '@gridkit/library/gridkit';
-import type { Row, Rows } from 'latkit';
+import type { Row, Rows, View } from 'latkit';
 import { plotDataset, type PlotGroup } from './plot.js';
 
 const key = (ref: ElementRef) => JSON.stringify([ref.collection, ref.id]);
@@ -25,4 +25,18 @@ export class PlotElements {
     const channels = this.channels(ref);
     return channels.length ? [{ data: plotDataset, table: this.table, ids: channels.map(channel => channel.column) }] : [];
   }
+}
+
+export type TraceMenu = (ref: ElementRef, at: { x: number; y: number }) => void;
+
+/** Open the same element menu from either trace renderer, at the pointer or keyboard invocation. */
+export function attachTraceMenu(view: View, canvas: HTMLCanvasElement, resolve: (row: Row) => ElementRef | undefined,
+  selection: () => ElementRef | null, open: TraceMenu) {
+  return view.on('menu', ({ hits, trigger }) => {
+    const ref = hits.map(hit => resolve(hit.row)).find(Boolean) ?? (trigger.device === 'keyboard' ? selection() : null);
+    if (!ref) return;
+    const bounds = canvas.getBoundingClientRect();
+    canvas.focus({ preventScroll: true });
+    open(ref, { x: bounds.left + trigger.point[0], y: bounds.top + trigger.point[1] });
+  });
 }

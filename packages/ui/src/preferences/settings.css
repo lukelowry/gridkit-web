@@ -1,0 +1,51 @@
+/* Settings pages share one control column, including inside expanded mark editors. */
+.settings-sheet {
+  container-type: inline-size;
+  min-width: 0;
+  min-height: 0;
+  padding: var(--spacing-sm) var(--spacing-md) var(--spacing-md);
+  overflow-wrap: anywhere;
+}
+.settings-sheet section + section { margin-block-start: var(--spacing-lg); }
+.settings-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--control-height);
+  border-bottom: 1px solid var(--color-border);
+}
+.settings-heading h3, .settings-values, .settings-values dd { margin: 0; }
+.settings-sheet h4 {
+  margin: var(--spacing-md) 0 var(--spacing-2xs);
+  color: var(--color-text-2);
+  font: var(--type-label);
+}
+.settings-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, min(46%, 19rem));
+  align-items: center;
+  gap: 0 var(--spacing-sm);
+  min-height: var(--control-height);
+  padding-block: var(--spacing-2xs);
+  font: var(--type-compact);
+}
+.settings-row + .settings-row { border-top: 1px solid var(--color-divider); }
+.settings-row:hover, .settings-row:focus-within { background: var(--color-row-hover); }
+.settings-control { display: grid; min-width: 0; }
+.settings-row > :is(input, select, textarea, small), .settings-row > .c-field { grid-column: 2; }
+.settings-row :is(input, select, textarea), .settings-row > span { min-width: 0; }
+.settings-row > :is(input:not([type="checkbox"]), select, textarea), .settings-control > :is(input:not([type="checkbox"]), select) { width: 100%; }
+.settings-row input[type="checkbox"] { justify-self: start; }
+.settings-row .preference-name { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-xs); }
+.settings-row .preference-name label { display: flex; flex: 1; align-items: center; min-height: var(--control-height); font: inherit; }
+.settings-row .reset { flex: none; }
+.settings-row .reset:disabled { visibility: hidden; }
+.settings-row[data-modified] .reset { color: var(--color-primary-text); }
+.settings-values dd { font-variant-numeric: tabular-nums; }
+.settings-sheet .c-details { margin-block: var(--spacing-xs); }
+.settings-sheet .c-details fieldset { min-width: 0; margin: var(--spacing-sm) 0; padding: 0; border: 0; }
+.settings-sheet .c-details legend { font: var(--type-label); }
+@media (max-width: 767px) {
+  .settings-sheet { flex: 1; }
+}

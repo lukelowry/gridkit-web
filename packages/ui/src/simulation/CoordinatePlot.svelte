@@ -5,6 +5,7 @@
   import type { TimeRange } from '@gridkit/solver';
   import { between, type Coordinates, coordinatesDataset } from './coordinates.svelte.js';
   import type { RunSession } from './run.svelte.js';
+  import { attachTraceMenu, type TraceMenu } from './inspection.js';
   import { channelLabel } from './channels.js';
   import { colorDomain, traceColorSource, traceColormap, type MonitorOptions } from './plot.js';
   import type { PreferencesState } from '../preferences/state.svelte.js';
@@ -15,9 +16,10 @@
   import { errorMessage } from '../ui/errors.js';
   import { watchNotice } from '../ui/toasts.svelte.js';
 
-  let { data, run, monitor, preferences, selected, hovered, onhover, onselect, ondetail, onretry }: {
+  let { data, run, monitor, preferences, selected, hovered, onhover, onselect, onmenu, ondetail, onretry }: {
     data: Coordinates; run: RunSession; monitor: MonitorOptions; preferences: PreferencesState;
     selected: ElementRef | null; hovered: ElementRef | null;
+    onmenu: TraceMenu;
     onhover: (ref: ElementRef | null) => void; onselect: (ref: ElementRef | null) => void;
     ondetail: (detail: { label: string; value: string; at: string } | null) => void; onretry: () => void;
   } = $props();
@@ -102,6 +104,8 @@
       if (signal.aborted) { view.destroy(); return; }
       live = view;
       detach = run.playhead.attach(view);
+      attachTraceMenu(view, canvas, row => row.data === coordinatesDataset && (row.table === 'cursor' || row.table === 'segments')
+        ? data.channels[Number(row.id) % data.channels.length]?.element : undefined, () => seriesOf(selected) >= 0 ? selected : null, onmenu);
       view.on('camera', next => { if ('zoom' in next) camera = next; });
       view.on('hovered', event => { hit = event.hit; onhover(hit ? data.channels[indexOf(hit)]!.element : null); });
       view.on('selection', ({ rows, trigger }) => {

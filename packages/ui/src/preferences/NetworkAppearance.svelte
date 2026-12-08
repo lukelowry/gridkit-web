@@ -32,19 +32,19 @@
 </script>
 
 <!-- A theme writes the settings and styles below; once any is changed, none is chosen. -->
-<label class="property-row">Theme
+<label class="settings-row">Theme
   <select aria-label="Network theme" value={preferences.networkTheme ?? ''} onchange={event => preferences.setTheme(event.currentTarget.value as NetworkThemeName)}>
     <option value="" disabled>Custom</option>{#each Object.keys(networkThemes) as name (name)}<option value={name}>{name}</option>{/each}
   </select>
 </label>
-<label class="property-row">Coordinates
+<label class="settings-row">Coordinates
   <select aria-label="Coordinates" value={space === 'plane' || record(space)?.plane ? 'plane' : space === undefined ? '' : 'earth'}
     onchange={event => setSpace(event.currentTarget.value || undefined)}>
     <option value="">Automatic</option><option value="plane">Network layout</option><option value="earth">Geographic</option>
   </select>
 </label>
 {#if space === 'plane' || record(space)?.plane}
-  <label class="property-row">Drawing Y axis
+  <label class="settings-row">Drawing Y axis
     <select aria-label="Drawing Y axis" value={record(record(space)?.plane)?.y ?? 'up'} onchange={event => setSpace({ plane: { ...record(record(space)?.plane), y: event.currentTarget.value } })}>
       <option value="up">Up</option><option value="down">Down</option>
     </select>
@@ -55,19 +55,19 @@
   {@const own = editor(mark)}
   {@const name = mark.id === 'buses' ? 'Buses' : mark.id === 'branches' ? 'Branches' : mark.id}
   <details class="c-details"><summary><Icon name="chevron" />{name}</summary>
-    <label class="property-row">Visible <input type="checkbox" checked={own.options.visible !== false} onchange={e => own.set('visible', e.currentTarget.checked)} /></label>
+    <label class="settings-row">Visible <input type="checkbox" checked={own.options.visible !== false} onchange={e => own.set('visible', e.currentTarget.checked)} /></label>
     {#if own.kind === 'vertices'}
       {@const marker = own.options.marker}
       <!-- latkit draws an ellipse where no marker is set. -->
-      <label class="property-row">Shape <select aria-label="Bus shape"
+      <label class="settings-row">Shape <select aria-label="Bus shape"
         value={marker === undefined ? 'ellipse' : typeof marker === 'string' ? marker : record(marker)?.symbol ? 'symbol' : ''}
         onchange={e => own.set('marker', e.currentTarget.value === 'symbol' ? symbol(defaultSymbol) : e.currentTarget.value)}>
         <option value="" disabled>Custom</option>{#each Object.entries(busShapes) as [value, name] (value)}<option {value}>{name}</option>{/each}
       </select></label>
     {:else}
-      <label class="property-row">Routing <select value={own.options.route ?? 'straight'} onchange={e => own.set('route', e.currentTarget.value === 'geodesic' ? 'geodesic' : 'straight')}>
+      <label class="settings-row">Routing <select value={own.options.route ?? 'straight'} onchange={e => own.set('route', e.currentTarget.value === 'geodesic' ? 'geodesic' : 'straight')}>
         <option value="straight">Straight</option><option value="geodesic">Geodesic</option></select></label>
-      <label class="property-row">Dashed <input type="checkbox" checked={!!own.options.dash} onchange={e => own.set('dash', e.currentTarget.checked)} /></label>
+      <label class="settings-row">Dashed <input type="checkbox" checked={!!own.options.dash} onchange={e => own.set('dash', e.currentTarget.checked)} /></label>
     {/if}
     <MarkDetails editor={own} labelSize={preferences.value.networkFontSize} {onissue} />
     {#if preferences.styles[mark.id]}<button type="button" onclick={() => {

@@ -286,9 +286,6 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .property-list section + section { margin-top: var(--spacing-md); }
 .property-list h3 { padding: var(--spacing-md) 0 var(--spacing-2xs); }
 .property-list h4 { margin: var(--spacing-xl) 0 var(--spacing-xs); font: var(--type-label); font-weight: var(--weight-emphasis); color: var(--color-text-3); }
-.property-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-md); padding-top: var(--spacing-sm); }
-.property-heading h3 { padding-top: 0; }
-.property-heading > button { white-space: nowrap; }
 .property-row { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 13rem; align-items: center; gap: var(--spacing-lg); min-height: var(--spacing-touch-h); margin-inline: calc(-1 * var(--spacing-sm)); padding: var(--spacing-xs) var(--spacing-sm); }
 .property-row + .property-row { border-top: 1px solid var(--color-divider); }
 .property-row:hover, .property-row:focus-within { background: var(--color-row-hover); }
@@ -304,9 +301,6 @@ dd { margin: 0; overflow-wrap: anywhere; }
   .property-nav .category-link { flex: none; width: auto; white-space: nowrap; }
   .property-list { flex: 1; min-height: 0; padding: 0 var(--spacing-md) var(--spacing-md); }
   .property-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: var(--spacing-sm); padding-block: var(--spacing-2xs); }
-}
-@media (max-width: 420px) {
-  .property-heading { flex-wrap: wrap; }
 }
 @media (forced-colors: active) {
   /* The browser forces the page's colors but not the canvases', which draw from these. */

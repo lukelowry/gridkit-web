@@ -56,7 +56,6 @@ export const glyphs = {
   export: ['M2 3.5h8.5v9H2zM10.5 6 14 4v8l-3.5-2'],
   undo: ['M5.5 4 2.5 7l3 3', 'M2.5 7h7a3.5 3.5 0 0 1 0 7H8'],
   // An arrow coming round again: what a run computes of itself once asked.
-  refresh: ['M13.5 8a5.5 5.5 0 1 1-1.6-3.9', 'M9.4 4.1h2.5V1.6'],
   fit: ['M2.5 5.5v-3h3M10.5 2.5h3v3M13.5 10.5v3h-3M5.5 13.5h-3v-3M6 6h4v4H6z'],
   // The workspace with a panel docked along one side.
   'dock-bottom': ['M2.5 2.5h11v11h-11zM2.5 9.5h11M5.5 11.5h5'],

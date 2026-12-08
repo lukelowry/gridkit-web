@@ -2,7 +2,7 @@
   import { onDestroy, untrack } from 'svelte';
   import { caseCommands, openMenu as menuAt, shortcutKey } from './commands.js';
   import { caseDownload, download } from './downloads.js';
-  import { isTable, views, viewLabels as labels, Workspace, type ElementViewName } from './workspace.svelte.js';
+  import { isTable, views, viewLabels as labels, Workspace } from './workspace.svelte.js';
   import type { TableName } from '../preferences/definitions.js';
   import Lazy from '../ui/Lazy.svelte';
   import CaseIssues from './CaseIssues.svelte';
@@ -71,7 +71,7 @@
   const { caseSession, open, openPreferences, openExport, lookup, runStudy, choose, chooseOnCanvas, openElement, changeView,
     downloadCase } = workspace;
   const { showing, close } = workspace.dialogs;
-  const openMenu = (ref: Parameters<typeof menuAt>[1], at: { x: number; y: number }, from: ElementViewName, local?: readonly Command[]) => menuAt(workspace, ref, at, from, local);
+  const openMenu = (ref: Parameters<typeof menuAt>[1], at: { x: number; y: number }, from: Parameters<typeof menuAt>[3], local?: readonly Command[]) => menuAt(workspace, ref, at, from, local);
   const run = $derived(simulation.run);
   const shown = $derived(simulation.shown);
   const current = $derived(caseSession.document);
@@ -199,7 +199,7 @@
       {/if}
       <Lazy load={() => import('../simulation/ResultsDock.svelte')}>
         {#snippet children({ default: ResultsDock })}<ResultsDock {shown} latest={run} source={workspace.runSource} {preferences} {monitor} {side} {selected} {hovered} onselect={chooseOnCanvas} onhover={ref => workspace.hover('plot', ref)} bind:collapsed={resultsCollapsed}
-        onclose={() => { simulation.close(); void workspace.focusView(); }}
+        onmenu={(ref, at) => openMenu(ref, at, 'monitor')} onclose={() => { simulation.close(); void workspace.focusView(); }}
         ondock={areaWidth >= sideDockMin ? next => preferences.set('resultsDock', next) : undefined} />{/snippet}
       </Lazy>
     </div>

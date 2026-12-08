@@ -10,6 +10,7 @@
   import { speeds } from './playhead.svelte.js';
   import { referenced } from '../domain/measure.js';
   import CoordinatePlot from './CoordinatePlot.svelte';
+  import type { TraceMenu } from './inspection.js';
   import ResultsPlot from './ResultsPlot.svelte';
   import Icon from '../ui/Icon.svelte';
   import IconButton from '../ui/IconButton.svelte';
@@ -21,10 +22,11 @@
   import LoadingBar from '../ui/LoadingBar.svelte';
 
   type Side = Preferences['resultsDock'];
-  let { shown, latest, source, preferences, monitor, side, collapsed = $bindable(false), ondock, onclose, selected, hovered, onselect, onhover }: {
+  let { shown, latest, source, preferences, monitor, side, collapsed = $bindable(false), ondock, onclose, selected, hovered, onselect, onmenu, onhover }: {
     /** Where the results shown ran from, while a run would now start elsewhere. */
     source: { readonly state: string; readonly settings: boolean } | null;
     selected: ElementRef | null; hovered: ElementRef | null;
+    onmenu: TraceMenu;
     onselect: (ref: ElementRef | null) => void; onhover: (ref: ElementRef | null) => void;
     shown: RunSession | null; latest: RunSession; preferences: PreferencesState; monitor: MonitorOptions; collapsed?: boolean;
     /** Where in the workspace the results lie. */
@@ -44,7 +46,7 @@
     if (side === 'bottom') layout.push({ label: collapsed ? 'Expand monitor' : 'Collapse monitor', icon: collapsed ? 'up' : 'chevron',
       run: () => { collapsed = !collapsed; } });
     const compute: Command[] = run.hasFrequencyInput && run.derivation !== 'ready' && !previous ? [{
-      label: 'Compute derived signals', icon: 'refresh', busy: run.derivation === 'deriving', disabled: run.busy || run.derivation === 'deriving',
+      label: 'Compute derived signals', icon: 'solver', busy: run.derivation === 'deriving', disabled: run.busy || run.derivation === 'deriving',
       description: run.busy ? 'Available when the run ends' : undefined, run: () => { void run.computeDerivedSignals(); },
     }] : [];
     return [layout, compute, [{ label: 'Close monitor', icon: 'close', description: 'Discard results', run: onclose }]];
@@ -125,14 +127,14 @@
       {#if run.coordinates}
         {#key run.coordinates}
           {#key plotAttempt}
-            <CoordinatePlot bind:this={plotView} data={run.coordinates} {run} {monitor} {preferences} {selected} {hovered} {onselect} {onhover}
+            <CoordinatePlot bind:this={plotView} data={run.coordinates} {run} {monitor} {preferences} {selected} {hovered} {onselect} {onmenu} {onhover}
               ondetail={next => { detail = next; }} onretry={retryPlot} />
           {/key}
         {/key}
       {:else if plot}
         <!-- One view for the run: a new quantity, measure, or set of series changes what it draws, never the canvas. -->
         {#key plotAttempt}
-          <ResultsPlot bind:this={plotView} {selected} {hovered} {onselect} {onhover} ondetail={next => { detail = next; }} {plot} opening={run.plotOpening}
+          <ResultsPlot bind:this={plotView} {selected} {hovered} {onselect} {onmenu} {onhover} ondetail={next => { detail = next; }} {plot} opening={run.plotOpening}
             playhead={run.playhead} {preferences} {monitor} onretry={retryPlot} onseek={at => run.seek(at)} onviewport={viewport => run.viewport(viewport)} onaxis={next => { measured = next; }} />
         {/key}
       {:else if !latest.openingError}
