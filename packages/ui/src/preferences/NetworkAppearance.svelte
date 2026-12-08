@@ -1,16 +1,15 @@
 <script lang="ts">
-  import { symbol } from 'latkit';
   import { record } from '@gridkit/library';
   import type { MarkDefinition } from '../domain/views.js';
   import { orderedOptions, withOption } from '../mappings/resolve.js';
-  import MarkDetails, { defaultSymbol } from '../mappings/MarkDetails.svelte';
-  import Icon from '../ui/Icon.svelte';
+  import { announce } from '../ui/toasts.svelte.js';
+  import IconButton from '../ui/IconButton.svelte';
+  import MarkOptions from './MarkOptions.svelte';
   import type { InputIssue } from './appearance-value.js';
   import type { PreferencesState } from './state.svelte.js';
   import { networkThemes, type NetworkThemeName } from './themes.js';
 
   let { marks, preferences, onissue }: { marks: readonly MarkDefinition[]; preferences: PreferencesState; onissue: InputIssue } = $props();
-  const busShapes = { ellipse: 'Ellipse', rectangle: 'Rectangle', rounded: 'Rounded', diamond: 'Diamond', block: 'Block', none: 'Label only', symbol: 'SVG path' };
   const space = $derived(preferences.network?.space ?? preferences.site.network?.space);
   function setSpace(value: unknown) { preferences.setNetwork({ ...preferences.network, space: value }); }
   function editor(mark: MarkDefinition) {
@@ -28,6 +27,12 @@
       addMarker: () => set('markers.' + markers.length, { marker: 'rectangle', at: 0.5 }),
       removeMarker: (index: number) => set('markers.' + slots[index], slots[index]! < inherited ? null : undefined),
     };
+  }
+  /** Drops every style this browser set on `mark`, then keeps focus on its heading as the reset hides. */
+  function reset(mark: MarkDefinition, name: string, heading: HTMLElement) {
+    for (const path of Object.keys(preferences.styles[mark.id] ?? {})) preferences.setStyle(mark.id, path, undefined);
+    heading.focus({ preventScroll: true });
+    void announce(`${name} reset to default.`);
   }
 </script>
 
@@ -52,26 +57,11 @@
 {/if}
 <!-- Buses first, as Mappings and Scales list them. -->
 {#each marks.toSorted((a, b) => Number(a.kind === 'edges') - Number(b.kind === 'edges')) as mark (mark.id)}
-  {@const own = editor(mark)}
   {@const name = mark.id === 'buses' ? 'Buses' : mark.id === 'branches' ? 'Branches' : mark.id}
-  <details class="c-details"><summary><Icon name="chevron" />{name}</summary>
-    <label class="settings-row">Visible <input type="checkbox" checked={own.options.visible !== false} onchange={e => own.set('visible', e.currentTarget.checked)} /></label>
-    {#if own.kind === 'vertices'}
-      {@const marker = own.options.marker}
-      <!-- latkit draws an ellipse where no marker is set. -->
-      <label class="settings-row">Shape <select aria-label="Bus shape"
-        value={marker === undefined ? 'ellipse' : typeof marker === 'string' ? marker : record(marker)?.symbol ? 'symbol' : ''}
-        onchange={e => own.set('marker', e.currentTarget.value === 'symbol' ? symbol(defaultSymbol) : e.currentTarget.value)}>
-        <option value="" disabled>Custom</option>{#each Object.entries(busShapes) as [value, name] (value)}<option {value}>{name}</option>{/each}
-      </select></label>
-    {:else}
-      <label class="settings-row">Routing <select value={own.options.route ?? 'straight'} onchange={e => own.set('route', e.currentTarget.value === 'geodesic' ? 'geodesic' : 'straight')}>
-        <option value="straight">Straight</option><option value="geodesic">Geodesic</option></select></label>
-      <label class="settings-row">Dashed <input type="checkbox" checked={!!own.options.dash} onchange={e => own.set('dash', e.currentTarget.checked)} /></label>
-    {/if}
-    <MarkDetails editor={own} labelSize={preferences.value.networkFontSize} {onissue} />
-    {#if preferences.styles[mark.id]}<button type="button" onclick={() => {
-      for (const path of Object.keys(preferences.styles[mark.id] ?? {})) preferences.setStyle(mark.id, path, undefined);
-    }}>Reset {name.toLowerCase()}</button>{/if}
-  </details>
+  <div class="settings-group">
+    <h4 tabindex="-1">{name}</h4>
+    <IconButton class="reset" label={`Reset ${name.toLowerCase()}`} icon="undo" title="Reset to default" disabled={!preferences.styles[mark.id]}
+      onclick={event => reset(mark, name, event.currentTarget.previousElementSibling as HTMLElement)} />
+  </div>
+  <MarkOptions editor={editor(mark)} labelSize={preferences.value.networkFontSize} {onissue} />
 {/each}

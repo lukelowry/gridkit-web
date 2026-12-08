@@ -2,36 +2,36 @@ import { Patch } from 'latkit';
 import { isTerminal, openReader, type ResultReader, type RowsQuery } from '@gridkit/solver';
 import { rowFiles, type RowFile } from '@gridkit/solver/store';
 import { affine, type Basis } from '../domain/measure.js';
-import type { ResultsCommand, ResultsMessage, ResultsReply } from './results.js';
+import type { ResultsCommand, ResultsMessage, ResultsReply, RowOf } from './results.js';
 import { DerivedReader } from './derived-reader.js';
 import type { bandFields } from './plot.js';
 
 /**
  * What a recording reads of the run, and how it writes each row of `table`: one column's value as `field`, as the run records
  * it, or nothing where the row records none; or a group's columns as their least, greatest and mean, each the field `fields`
- * names. Each of a group's columns reads as `basis`: as it is, or a change from its value at `reference` or its starting
- * reference. A view measures a value's change itself, from the value it holds at the reference.
+ * names. Each of a group's columns reads as `basis`: as it is, or a change from its value in the `reference` row. A view
+ * measures a value's change itself, from the value it holds at the reference.
  */
 export type Plan =
   | { readonly kind: 'value'; readonly table: string; readonly field: string; readonly columns: readonly (string | null)[] }
   | { readonly kind: 'band'; readonly table: string; readonly fields: Readonly<Record<typeof bandFields[number], string>>;
-      readonly groups: readonly (readonly string[])[]; readonly basis: Basis; readonly reference: number | null };
+      readonly groups: readonly (readonly string[])[]; readonly basis: Basis; readonly reference: RowOf };
 
 /** Columns a read of one row holds beside its time, under `maxBytes`. */
 const widthOf = (maxBytes: number) => Math.floor(maxBytes / 8) - 1;
 const shardsOf = <T>(items: readonly T[], width: number) =>
   Array.from({ length: Math.ceil(items.length / width) }, (_, index) => items.slice(index * width, (index + 1) * width));
 
-/** Each column's value at `at`, or at the run's first row; none for a null column, or before the run has a row. */
-export async function valuesAt(reader: DerivedReader, columns: readonly (string | null)[], at: number | null, maxBytes: number,
+/** Each column's value in `row`; none for a null column, or where the run has no such row. */
+export async function valuesAt(reader: DerivedReader, columns: readonly (string | null)[], row: RowOf, maxBytes: number,
   signal: AbortSignal): Promise<Float64Array> {
   const values = new Float64Array(columns.length).fill(NaN);
   const read = columns.flatMap((column, index) => column === null ? [] : [index]);
   for (const shard of shardsOf(read, widthOf(maxBytes))) {
     const query: RowsQuery = { columns: shard.map(index => columns[index]!), count: 1, maxBytes: 8 * (1 + shard.length),
-      ...at === null ? { from: 0, wait: true } : { at } };
+      ...'at' in row ? { at: row.at } : { from: row.row, wait: true } };
     let { samples, state } = await reader.rows(query, signal);
-    while (at === null && !samples.times.length && !isTerminal(state)) ({ samples, state } = await reader.rows(query, signal));
+    while ('row' in row && !samples.times.length && !isTerminal(state)) ({ samples, state } = await reader.rows(query, signal));
     if (samples.times.length) for (let i = 0; i < shard.length; i++) values[shard[i]!] = samples.values[i]!;
   }
   return values;
@@ -186,7 +186,7 @@ export class ResultHost {
         this.#stop(command.feed);
         return null;
       case 'values':
-        return valuesAt(this.#read(), command.columns, command.at, this.#maxBytes, this.#life.signal);
+        return valuesAt(this.#read(), command.columns, command.row, this.#maxBytes, this.#life.signal);
       case 'derive':
         await this.#read().derive(command.angles, this.#life.signal);
         return null;

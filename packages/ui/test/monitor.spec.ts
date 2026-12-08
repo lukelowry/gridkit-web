@@ -306,6 +306,45 @@ test('pinning results reserves their space on the right and at the bottom', asyn
   await expect.poll(() => bottom(canvas)).toBe(await bottom(panel));
 });
 
+test('the monitor options set how the plot draws over the deployment defaults, at once, and reset to them', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.route('**/config.json', route => route.fulfill({ json: { renderer: { plot: { follow: 'trail', windowSeconds: 12 } } } }));
+  const panel = await openResults(page), options = panel.getByRole('button', { name: 'Monitor options' });
+  const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('gridkit.renderer') ?? '{}').plot);
+  const open = async (name: string) => {
+    await options.click();
+    await page.getByRole('menuitem', { name: new RegExp('^' + name) }).press('ArrowRight');
+    return page.getByRole('menu', { name, exact: true });
+  };
+  let follow = await open('Follow');
+  await expect(follow.getByRole('menuitemradio', { name: 'Trail', exact: true })).toBeChecked();
+  await expect(follow.getByRole('menuitemradio', { name: '12 s', exact: true })).toBeChecked();
+  await follow.getByRole('menuitemradio', { name: 'Page', exact: true }).click();
+  await expect(follow).toBeHidden();
+  expect(await saved()).toEqual({ follow: 'page' });
+  let axes = await open('Axes');
+  await expect(axes.getByRole('menuitemcheckbox', { name: 'Grid lines', exact: true })).toBeChecked();
+  await axes.getByRole('menuitemcheckbox', { name: 'Titles', exact: true }).click();
+  expect(await saved()).toEqual({ follow: 'page', axisTitles: false });
+  axes = await open('Axes');
+  await expect(axes.getByRole('menuitemcheckbox', { name: 'Titles', exact: true })).not.toBeChecked();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  // Mappings come first: across another quantity, the series draw as lines and no band can.
+  const x = await traceAxisMenu(page, 'X');
+  await x.getByRole('menuitemradio', { name: 'Va', exact: true }).click();
+  await page.keyboard.press('Escape');
+  const trace = await open('Trace');
+  await expect(trace.getByRole('menuitemradio', { name: 'Band', exact: true })).toHaveAttribute('aria-disabled', 'true');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await options.click();
+  await page.getByRole('menuitem', { name: 'Reset monitor settings', exact: true }).click();
+  expect(await saved()).toBeUndefined();
+  follow = await open('Follow');
+  await expect(follow.getByRole('menuitemradio', { name: 'Trail', exact: true })).toBeChecked();
+});
+
 test('the plot records the run from its first row, and playback speed opens once the run has ended', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const reads: unknown[] = [];

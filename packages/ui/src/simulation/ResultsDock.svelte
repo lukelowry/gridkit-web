@@ -14,7 +14,7 @@
   import Icon from '../ui/Icon.svelte';
   import IconButton from '../ui/IconButton.svelte';
   import OptionsMenu from '../ui/OptionsMenu.svelte';
-  import type { Command, MenuGroups } from '../ui/menu.js';
+  import type { Command, MenuGroups, MenuItem } from '../ui/menu.js';
   import MappingPopover from '../mappings/MappingPopover.svelte';
   import Menu from '../ui/Menu.svelte';
   import { traceChoices } from './trace-choices.js';
@@ -50,7 +50,37 @@
       label: 'Compute derived signals', icon: 'solver', busy: run.derivation === 'deriving', disabled: run.busy || run.derivation === 'deriving',
       description: run.busy ? 'Available when the run ends' : undefined, run: () => { void run.computeDerivedSignals(); },
     }] : [];
-    return [layout, compute, [{ label: 'Close monitor', icon: 'close', description: 'Discard results', run: onclose }]];
+    return [layout, style, compute, [{ label: 'Close monitor', icon: 'close', description: 'Discard results', run: onclose }]];
+  });
+  const follows = { '': 'Fixed', trail: 'Trail', grow: 'Grow', page: 'Page', center: 'Center' } as const;
+  /** A few common values and the one drawn with, as a site may set any. */
+  const presets = (values: readonly number[], current: number) => [...new Set([...values, current])].sort((a, b) => a - b);
+  // How the plot draws: each choice applies at once, over the site's defaults, until reset.
+  const style = $derived.by<MenuItem[]>(() => {
+    const set = (change: Partial<MonitorOptions>) => preferences.setPlot({ ...preferences.plot, ...change });
+    const toggle = (label: string, key: 'axisTitles' | 'grid' | 'ahead'): Command =>
+      ({ label, checked: monitor[key], toggles: true, run: () => set({ [key]: !monitor[key] }) });
+    const choose = <K extends 'interpolation' | 'fill' | 'groupBy'>(key: K, labels: Record<MonitorOptions[K], string>, disabled = (_: MonitorOptions[K]) => false): Command[] =>
+      (Object.entries(labels) as [MonitorOptions[K], string][]).map(([value, label]) =>
+        ({ label, checked: monitor[key] === value, disabled: disabled(value), run: () => set({ [key]: value }) }));
+    return [
+      { label: 'Axes', icon: 'scale', groups: [[toggle('Titles', 'axisTitles'), toggle('Grid lines', 'grid')]] },
+      { label: 'Trace', icon: 'theme', groups: [
+        { label: 'Width', items: presets([1, 1.5, 2, 3], monitor.width).map(width =>
+          ({ label: `${width} px`, checked: monitor.width === width, run: () => set({ width }) })) },
+        { label: 'Interpolation', items: choose('interpolation', { linear: 'Linear', stepBefore: 'Step before', stepAfter: 'Step after' }) },
+        { label: 'Fill', items: choose('fill', { none: 'None', baseline: 'Baseline', band: 'Band' }, fill => fill === 'band' && !run.canBand) },
+        { label: 'Band grouping', items: choose('groupBy', { all: 'All', class: 'Class' }, () => monitor.fill !== 'band' || !run.canBand) },
+      ] },
+      { label: 'Follow', icon: 'next', detail: follows[monitor.follow ?? ''], groups: [
+        Object.entries(follows).map(([follow, label]) =>
+          ({ label, checked: (monitor.follow ?? '') === follow, run: () => set({ follow: (follow || null) as MonitorOptions['follow'] }) })),
+        { label: 'Window', items: presets([5, 10, 20, 60], monitor.windowSeconds).map(windowSeconds =>
+          ({ label: `${windowSeconds} s`, checked: monitor.windowSeconds === windowSeconds, disabled: !monitor.follow, run: () => set({ windowSeconds }) })) },
+        [toggle('Draw ahead of playhead', 'ahead')],
+      ] },
+      { label: 'Reset monitor settings', icon: 'undo', disabled: !preferences.plot, run: () => preferences.setPlot(undefined) },
+    ];
   });
   const run = $derived(shown ?? latest);
   const from = $derived(source ? `Results from ${source.state}${source.settings ? ' with earlier solver settings' : ''}.` : '');
@@ -144,7 +174,7 @@
         {#key plotAttempt}
           <ResultsPlot bind:this={plotView} {selected} {hovered} {onselect} {onmenu} {onhover} ondetail={next => { detail = next; }} {plot} opening={run.plotOpening}
             playhead={run.playhead} {preferences} {monitor} onretry={retryPlot} onseek={at => run.seek(at)} onviewport={viewport => run.viewport(viewport)} onaxis={next => { measured = next; }}
-            oncolors={ends => { colorEnds = ends; }} colorAt={(ref, at, signal) => run.colorAt(ref, at, signal)} />
+            oncolors={ends => { colorEnds = ends; }} colorAt={(ref, frame, signal) => run.colorAt(ref, frame, signal)} />
         {/key}
       {:else if !latest.openingError}
         <p class="results-empty" role="status">{preparing || latest.openingResults ? 'Preparing results…' : 'No simulation results.'}</p>

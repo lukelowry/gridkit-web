@@ -34,8 +34,8 @@
     onaxis: (axis: PlotAxis) => void;
     /** The ends the traces' colors map through, as the view reports them. */
     oncolors: (ends: [number, number] | null) => void;
-    /** The color quantity's value of an element at a time, as the run recorded it. */
-    colorAt: (ref: ElementRef, at: number, signal: AbortSignal) => Promise<number | null>;
+    /** The color quantity's value of an element in a frame of the recording, as the run recorded it. */
+    colorAt: (ref: ElementRef, frame: number, signal: AbortSignal) => Promise<number | null>;
   } = $props();
   let canvas: HTMLCanvasElement;
   let view = $state.raw<View>();
@@ -73,6 +73,7 @@
   const sources = $derived([plot.source, plot.from]), quantity = $derived(plot.quantity), camera = $derived(plot.camera);
   const unit = $derived(measureUnit(quantity.unit, plot.basis));
   const title = (name: string, unit: string) => unit ? `${name} (${unit})` : name;
+  const xTitle = $derived(plot.x ? title(plot.x.output, plot.x.unit) : title('Time', 's')), yTitle = $derived(title(quantity.output, unit));
   const elements = $derived(new PlotElements(plot.tables, plot.groups ? [] : quantity.channels, plot.groups));
   const named = (ref: ElementRef | null) => { const channel = elements.of(ref); return channel ? channelLabel(channel) : ''; };
   const inspectionId = $props.id();
@@ -81,14 +82,15 @@
   const hoveredChannel = $derived(localChannel && sameReference(localChannel.element, hovered) ? localChannel : elements.of(hovered));
   const group = $derived(elements.group(hit?.row ?? null));
   const sample = $derived(hit && (group || elements.channel(hit.row) === hoveredChannel) ? hit.sample : undefined);
-  // A color quantity other than the axes' reads its own value at the hit, from the run.
+  // A color quantity other than the axes' reads its own value from the run, once for each frame the hit lies nearest.
   const extra = $derived(plot.color && plot.color !== plot.x && (plot.color !== quantity || plot.basis !== 'value') ? plot.color : null);
+  const frame = $derived(sample && Number(sample.frame));
   $effect(() => {
-    const ref = hoveredChannel?.element, at = sample?.at;
+    const ref = hoveredChannel?.element, nearest = frame;
     colorValue = null;
-    if (!extra || !ref || at === undefined) return;
+    if (!extra || !ref || nearest === undefined) return;
     const abort = new AbortController();
-    colorAt(ref, at, abort.signal).then(value => { colorValue = value; }, () => {});
+    colorAt(ref, nearest, abort.signal).then(value => { colorValue = value; }, () => {});
     return () => abort.abort();
   });
   const numbers = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 6 });
@@ -131,8 +133,9 @@
       // A table that records none of the color quantity draws its lines in the theme's color.
       const color = colorOf(signal ? colored!.includes(table) ? read(signal, 'value') : null
         : source?.time ? coordinate() : across && monitor.colorBy === 'x' ? across : y);
+      // A baseline fill reaches zero of the measure shown: of a change or a percent, the reference.
       if (!across) return [{ lines: [runDataset, table], trace: y, interpolation: monitor.interpolation, color, ...stroke,
-        ...monitor.fill === 'baseline' && { fill: monitor.baseline } } satisfies Lines];
+        ...monitor.fill === 'baseline' && { fill: 0 } } satisfies Lines];
       // A line of `[x, y]` runs straight through every sample; a vertex marks where each element is at the time shown.
       return [{ lines: [runDataset, table], trace: [across, y], color, ...stroke } satisfies Lines,
         { vertices: [runDataset, table], position: [across, y], color, radius: 3.5 }];
@@ -142,14 +145,16 @@
     const minimum = preferences.contrast === 'high' ? 7 : 4.5;
     const merged = mergeTheme({ base: preferences.theme, background: palette.background, grid: { color: palette.grid },
       padding: 2, focus: focusOf(preferences.value, palette), text: { color: palette.ticks, ...typography },
-      plot: { playhead: palette.text }, line: { fill: monitor.fillOpacity } }, monitor.theme ?? {});
+      plot: { playhead: palette.text } }, monitor.theme ?? {});
     return { ...merged, contrast: Math.max(minimum, merged.contrast ?? minimum) };
   });
   const scene = $derived<Scene>({
     ease: 0, theme, ...monitor.title !== undefined && { title: monitor.title },
     space: { plot: { ahead: monitor.ahead,
-      x: { label: null, ...plot.x && { minSpan: leastSpan({ output: plot.x.output, basis: 'value' }) }, ...monitor.x },
-      y: { label: null, minSpan: leastSpan({ output: quantity.output, basis: plot.basis }), ...monitor.y } } },
+      x: { ...plot.x && { minSpan: leastSpan({ output: plot.x.output, basis: 'value' }) }, ...monitor.x,
+        label: monitor.axisTitles ? xTitle : null, grid: monitor.grid },
+      y: { minSpan: leastSpan({ output: quantity.output, basis: plot.basis }), ...monitor.y,
+        label: monitor.axisTitles ? yTitle : null, grid: monitor.grid } } },
     marks,
     // Across time a drag scrubs; across a plot of `[x, y]` latkit pans instead.
     controls: resolveControls({ ...controls, gestures: { ...controls.gestures, primary: 'scrub' } }, monitor.controls, preferences.motion === 'reduce'),
@@ -253,7 +258,7 @@
 <div class="plot-canvas">
   <span class="sr-only" id={inspectionId}>{inspection}</span>
   <canvas bind:this={canvas} tabindex={error ? -1 : 0} aria-busy={!ready && !error} aria-describedby={inspectionId}
-    aria-label={plot.x ? `${title(quantity.output, unit)} against ${title(plot.x.output, plot.x.unit)}` : `${quantity.label} plot${unit ? ` (${unit})` : ''}, time in seconds`}></canvas>
+    aria-label={plot.x ? `${yTitle} against ${xTitle}` : `${quantity.label} plot${unit ? ` (${unit})` : ''}, time in seconds`}></canvas>
 </div>
 
 <style>

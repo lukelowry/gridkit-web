@@ -3,6 +3,7 @@ import { fieldOf, referenced, type Basis } from '../domain/measure.js';
 import { targetOfTable } from '../rendering/data.js';
 import { tablesOf, type Quantity } from './channels.js';
 import { bandField, defaultMonitorOptions, groupsOf, groupTable, traceScaleKey, type Grouping, type MonitorOptions, type PlotData, type PlotGroup, type PlotViewport } from './plot.js';
+import { referenceRow } from './results.js';
 import type { RunFeed } from './run-feed.svelte.js';
 
 /** What the plot is asked to show: `y` against time, or against `x` of the same elements, colored by `color`; or `y`'s groups by `by`. */
@@ -76,7 +77,7 @@ export class PlotFeed {
       const groups = groupsOf(y, by), table = groupTable(y, by);
       const fields = { least: bandField('least', basis, reference), greatest: bandField('greatest', basis, reference), mean: bandField('mean', basis, reference) };
       next = { choice: asked, tables: [table], groups, names: this.feed.plot([], { name: `${table}:${fields.mean}`,
-        plan: { kind: 'band', table, groups: groups.map(group => group.columns), basis, reference, fields } }) };
+        plan: { kind: 'band', table, groups: groups.map(group => group.columns), basis, reference: referenceRow(reference), fields } }) };
     } else {
       // Each line runs through the case tables that hold every quantity it draws, and reads a color where its table records one.
       const tables = tablesOf(y).filter(table => !x || tablesOf(x).includes(table));

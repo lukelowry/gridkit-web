@@ -24,6 +24,8 @@ export const glyphs = {
   pause: ['M5 3v10M11 3v10'],
   stop: ['M4 4h8v8H4z'],
   info: [[8, 8, 5.5], 'M8 7.5v3.5M8 5v.01'],
+  // A pointer: how the views answer the mouse and keys.
+  pointer: ['M4 2.5v10l2.75-2.5 1.75 4 1.75-.75-1.75-4H12.5z'],
   network: ['M4.6 9.8 7 5.7M9.4 5.6l2 3.2', [3.5, 11.5, 2], [8, 4, 2], [12.5, 10.5, 2]],
   columns: ['M2.5 2.5h11v11h-11zM6.25 2.5v11M10 2.5v11'],
   filter: ['M2 3h12L9.5 8.5V12l-3 1V8.5z'],

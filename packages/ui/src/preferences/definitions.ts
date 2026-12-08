@@ -5,7 +5,7 @@ import * as z from 'zod';
 export const categories = [
   { id: 'appearance', label: 'Appearance', icon: 'theme' },
   { id: 'network', label: 'Network', icon: 'network' },
-  { id: 'interaction', label: 'Interaction', icon: 'info' },
+  { id: 'interaction', label: 'Interaction', icon: 'pointer' },
   { id: 'table', label: 'Tables', icon: 'columns' },
   { id: 'export', label: 'Export', icon: 'export' },
 ] as const;
@@ -123,7 +123,6 @@ export const preferenceFields = {
   // The least contrast each mapped color keeps with the ground it draws on; high contrast keeps at least 7.
   networkContrast: num('network', 'Colors', 'Least contrast', 4.5, 1, 7, .5),
   defaultProjection: choice('network', 'Camera', 'Initial projection', ['flat', 'tilt', 'globe'], 'flat'),
-  hoverScale: num('network', 'Highlight', 'Bus hover scale', 1.1, 1, 3, .1),
   wheel: choice('interaction', 'Navigation', 'Wheel zoom', ['wheel', 'modifier'], 'wheel', { wheel: 'Always', modifier: 'With Ctrl or Cmd' }),
   keyboard: bool('interaction', 'Navigation', 'Keyboard navigation', true),
   cycle: bool('interaction', 'Navigation', 'Cycle overlapping', false),
@@ -133,6 +132,7 @@ export const preferenceFields = {
   hoverColor: color('interaction', 'Highlight', 'Hover color'),
   selectionColor: color('interaction', 'Highlight', 'Selection color'),
   hoverWidth: num('interaction', 'Highlight', 'Glow width', 3, 0, 16, .5, 'px'),
+  hoverScale: num('interaction', 'Highlight', 'Bus hover scale', 1.1, 1, 3, .1),
   tableDensity: choice('table', '', 'Row density', ['compact', 'comfortable'], 'compact'),
   exportFormat: choice('export', 'Image', 'Format', ['png', 'jpeg', 'webp'], 'png', { png: 'PNG', jpeg: 'JPEG', webp: 'WebP' }),
   exportQuality: only(num('export', 'Image', 'JPEG quality', 90, 1, 100), 'exportFormat', ['jpeg']),

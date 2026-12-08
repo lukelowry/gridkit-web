@@ -5,7 +5,7 @@ import { measureOf, referenced, referenceField } from '../domain/measure.js';
 import { tableOf, tables } from '../rendering/data.js';
 import { tableOfChannel, type Quantity } from './channels.js';
 import { groupings, groupsOf, groupTable } from './plot.js';
-import { Feed } from './results.js';
+import { Feed, referenceRow } from './results.js';
 import { Recording, type RecordingOptions } from './recording.js';
 import type { Plan } from './results.worker.js';
 import { referenceDataset, runDataset, type RecordedOutput, type SampledField } from './sampled.js';
@@ -184,7 +184,7 @@ export class RunFeed {
       const [, references] = await Promise.all([this.#follow(recording, wanted, band),
         Promise.all([...grouped].map(([table, outputs]) => {
           const recorded = this.#tables.get(table)!;
-          return this.options.results.valuesAt(outputs.flatMap(({ output }) => recorded.outputs.get(output)!), at, signal);
+          return this.options.results.valuesAt(outputs.flatMap(({ output }) => recorded.outputs.get(output)!), referenceRow(at), signal);
         }))]);
       signal.throwIfAborted();
       const read = new Map([...grouped.keys()].map((table, index) => [table, references[index]!]));

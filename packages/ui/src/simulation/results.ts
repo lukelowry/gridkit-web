@@ -1,9 +1,14 @@
 import type { Followed, ResultBatch } from './results.worker.js';
 import type { DerivedContext } from './derived.js';
 
+/** A row of the run: the last at or before a time, or a row by its place in the run, read once the run has it. */
+export type RowOf = { readonly at: number } | { readonly row: number };
+/** Where a measure reads its reference: at `reference`, or the run's first row. */
+export const referenceRow = (reference: number | null): RowOf => reference === null ? { row: 0 } : { at: reference };
+
 /**
- * What the page asks of a run's results worker, each answered once by its id: its run's port, each feed of it by number, values at
- * a time, and the frequencies of `angles` derived once the run has ended.
+ * What the page asks of a run's results worker, each answered once by its id: its run's port, each feed of it by number, values in
+ * a row, and the frequencies of `angles` derived once the run has ended.
  */
 export type ResultsCommand =
   | { kind: 'open'; port: MessagePort; packetBytes: number; derived: DerivedContext }
@@ -11,7 +16,7 @@ export type ResultsCommand =
   | { kind: 'follow'; feed: number; followed: readonly Followed[] }
   | { kind: 'next'; feed: number }
   | { kind: 'stop'; feed: number }
-  | { kind: 'values'; columns: readonly (string | null)[]; at: number | null };
+  | { kind: 'values'; columns: readonly (string | null)[]; row: RowOf };
 /** Each command, and the last word: the worker lets the run's port go, and ends. */
 export type ResultsMessage = (ResultsCommand & { id: number }) | { kind: 'close' };
 export interface ResultsReply {
@@ -105,10 +110,10 @@ export class RunResults {
     await this.#opened;
     await this.#request({ kind: 'derive', angles });
   }
-  /** Read at the playhead, or at the starting reference for each output when `at` is null. Missing values are NaN. */
-  async valuesAt(columns: readonly (string | null)[], at: number | null, signal: AbortSignal): Promise<Float64Array> {
+  /** Each column's value in `row`; missing values are NaN. */
+  async valuesAt(columns: readonly (string | null)[], row: RowOf, signal: AbortSignal): Promise<Float64Array> {
     await this.#opened;
-    return this.#request({ kind: 'values', columns, at }, signal);
+    return this.#request({ kind: 'values', columns, row }, signal);
   }
   /** Ends every feed; the worker lets the run's port go, then ends itself. */
   close(error: Error = new DOMException('The result worker closed.', 'AbortError')) {

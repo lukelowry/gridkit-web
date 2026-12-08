@@ -494,7 +494,7 @@ it('keeps the plot and its camera when only the reference of a plain value moves
 });
 
 it('draws a quantity against another of the same elements from the one recording, colored by a third, and runs time only across', async () => {
-  const { simulation } = await setup(ieee39), run = simulation.run!, tiles = run.plot!.source, voltage = run.axes.y!;
+  const { simulation, rows } = await setup(ieee39), run = simulation.run!, tiles = run.plot!.source, voltage = run.axes.y!;
   const angle = run.quantities.find(quantity => quantity.output === 'Va')!;
   expect(run.canMap({ y: null })).toBe(false);
   run.selectAxes({ x: angle });
@@ -510,7 +510,10 @@ it('draws a quantity against another of the same elements from the one recording
   expect(run.canColor(voltage)).toBe(true);
   run.selectColor(voltage);
   await vi.waitFor(() => expect(run.plot!.color).toBe(voltage));
+  // A hover reads the color of the frame it lies nearest: the run's row of its place.
+  const read = rows.mock.calls.length;
   expect(await run.colorAt(voltage.channels[0]!.element, 1, new AbortController().signal)).toBe(1);
+  expect(rows.mock.calls.slice(read).map(([query]) => query)).toEqual([expect.objectContaining({ from: 1, count: 1 })]);
   // Back across time, the quantity across goes, and its color stays.
   run.selectAxes({ x: null });
   await vi.waitFor(() => expect(run.plot).toMatchObject({ x: null, color: voltage, camera: { x: [0, 20], y: null } }));
@@ -604,6 +607,14 @@ it('shares a grouped overview and applies native follow only on a camera change'
   expect(to - from).toBe(5);
   run.configureMonitor({ ...defaultMonitorOptions, fill: 'band', groupBy: 'class', follow: 'trail', windowSeconds: 5, yRange: { ['value:' + run.axes.y!.key]: [0, 2] }, width: 4 });
   expect(run.plot).toBe(overview);
+  // Mappings come first: a color quantity draws each element as its own line, and the bands return once it goes.
+  const angle = run.quantities.find(quantity => quantity.output === 'Va')!;
+  expect(run.canColor(angle)).toBe(true);
+  run.selectColor(angle);
+  await vi.waitFor(() => expect(run.plot).toMatchObject({ color: angle, tables: ['Bus'] }));
+  expect([run.canBand, run.plot!.groups]).toEqual([false, undefined]);
+  run.selectColor(null);
+  await vi.waitFor(() => expect(run.plot!.groups).toHaveLength(1));
   run.configureMonitor({ ...defaultMonitorOptions, xRange: { time: [1, 4] } });
   await vi.waitFor(() => expect(run.plot!.groups).toBeUndefined());
   // The groups and the series are two tables of the one recording.

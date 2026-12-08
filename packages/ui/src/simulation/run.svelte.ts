@@ -307,23 +307,25 @@ export class RunSession {
   #showPlot() {
     const { x, y } = this.axes, color = this.colorQuantity;
     if (!y) return;
-    // Groups draw only across time, each a band of its series.
-    const by = !x && !color && this.#monitor.fill === 'band' ? this.#monitor.groupBy : undefined;
+    const by = this.canBand && this.#monitor.fill === 'band' ? this.#monitor.groupBy : undefined;
     this.#plotFeed?.show({ x, y, color, basis: this.basis, reference: this.reference, ...by && { by } });
   }
 
-  /** A sample colors by another quantity at any fill or step; only a group's band has no element of its own. */
-  get supportsSignalColor() { return !!this.axes.x || this.#monitor.fill !== 'band'; }
+  /**
+   * Whether a band fill can draw: groups lie only across time, and have no element of their own to color. Mappings come first, so
+   * an `x` or a color quantity draws each element instead.
+   */
+  get canBand() { return !this.axes.x && !this.colorQuantity; }
 
   canColor(quantity: Quantity) {
     const { x, y } = this.axes;
-    return this.supportsSignalColor && !!y && canColorChannels(x, y, quantity);
+    return !!y && canColorChannels(x, y, quantity);
   }
-  /** The color quantity's value of `ref` at `at`, as the run recorded it; null where it records none. */
-  async colorAt(ref: ElementRef, at: number, signal: AbortSignal): Promise<number | null> {
+  /** The color quantity's value of `ref` in `frame` of the recording, which holds a frame per row of the run; null where it records none. */
+  async colorAt(ref: ElementRef, frame: number, signal: AbortSignal): Promise<number | null> {
     const channel = this.colorQuantity?.channels.find(channel => sameReference(channel.element, ref));
     if (!channel || !this.#results) return null;
-    const [value] = await this.#results.valuesAt([channel.column], at, signal);
+    const [value] = await this.#results.valuesAt([channel.column], { row: frame }, signal);
     return value !== undefined && Number.isFinite(value) ? value : null;
   }
   selectColor(quantity: Quantity | null) {

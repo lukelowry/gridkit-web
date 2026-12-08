@@ -129,7 +129,7 @@ it('aggregates derived values after angle wrapping', async () => {
   const { reader } = run([0, 0.1], (row, name) => name === 'Bus_1_Va' ? 3.1 + (row ? -6.2 : 0) : row * -0.1);
   const results = derived(reader);
   await results.derive(['Bus_1_Va', 'Bus_2_Va'], signal());
-  const plan: Plan = { kind: 'band', groups: [[hz, '@busFrequency:Bus_2_Va']], basis: 'value', reference: null, table: 'Group', fields };
+  const plan: Plan = { kind: 'band', groups: [[hz, '@busFrequency:Bus_2_Va']], basis: 'value', reference: { row: 0 }, table: 'Group', fields };
   const data = drawn('Group', ['buses'], await drain(batches(results, following(plan), 4096, signal())));
   try {
     const gain = 1 - Math.exp(-0.1 / 0.02), rate = (delta: number) => gain * delta / (2 * Math.PI * 0.1);
@@ -150,17 +150,17 @@ it('derives only once the run has ended, keeping nothing of a pass that fails, a
   const results = derived(live.reader, { baseHz: 50, events: [0.1] }, file);
   await expect(results.derive(['Bus_1_Va'], signal())).rejects.toThrow('once it has ended');
   expect(file.removed).toBe(true);
-  await expect(valuesAt(results, [hz], null, 32, signal())).rejects.toThrow('has not derived');
+  await expect(valuesAt(results, [hz], { row: 0 }, 32, signal())).rejects.toThrow('has not derived');
   live.record(times.length, 'completed');
   file.removed = false;
   await results.derive(['Bus_1_Va'], signal());
   // The first row reads the filter at rest: the case's frequency.
-  expect([...await valuesAt(results, [hz, 'Vm', null], null, 32, signal())]).toEqual([50, 1, NaN]);
+  expect([...await valuesAt(results, [hz, 'Vm', null], { row: 0 }, 32, signal())]).toEqual([50, 1, NaN]);
   const retained = Math.exp(-0.1 / 0.02);
   const first = (1 - retained) * 0.1 / (2 * Math.PI);
   const last = retained * first + (1 - retained) * 0.3 / (2 * Math.PI);
-  expect((await valuesAt(results, [hz], 0.1, 32, signal()))[0]).toBe(50);
-  const change = drawn('Trace', ['bus'], await drain(batches(results, following(band([hz], { basis: 'change', reference: null })), 32, signal())));
+  expect((await valuesAt(results, [hz], { at: 0.1 }, 32, signal()))[0]).toBe(50);
+  const change = drawn('Trace', ['bus'], await drain(batches(results, following(band([hz], { basis: 'change', reference: { row: 0 } })), 32, signal())));
   try {
     expect([0, 0.1].map(at => change.get('Trace', 'bus', 'value', { at }))).toEqual([0, 0]);
     expect(change.get('Trace', 'bus', 'value', { at: 0.2 })).toBeCloseTo(first, 6);
@@ -170,7 +170,7 @@ it('derives only once the run has ended, keeping nothing of a pass that fails, a
   expect(file.removed).toBe(true);
   const single = run([0], () => 0);
   await single.results.derive(['Bus_1_Va'], signal());
-  expect((await valuesAt(single.results, [hz], null, 16, signal()))[0]).toBe(60);
+  expect((await valuesAt(single.results, [hz], { row: 0 }, 16, signal()))[0]).toBe(60);
 });
 
 it('records a run from its first row to its last: once caught up, each read waits for the rows it records next', async () => {
@@ -180,10 +180,13 @@ it('records a run from its first row to its last: once caught up, each read wait
   const next = read.next();
   await flush();
   expect(live.queries.map(({ from, wait, count }) => [from, wait, count])).toEqual([[0, true, undefined], [2, true, undefined]]);
+  // A row read by its place waits for the run to record it: each frame of the recording is the row of its place.
+  const third = valuesAt(live.results, ['1'], { row: 2 }, 4096, signal());
   live.record(3, 'completed');
   applied.push((await next).value!);
   expect((await read.next()).done).toBe(true);
   expect(applied.map(({ names, next, through }) => [names, next, through])).toEqual([[['plot'], 2, 1], [['plot'], 3, 2]]);
+  expect([...await third]).toEqual([21]);
   const data = drawn('Trace', ['0', '1'], applied);
   try {
     expect(data.describe().span).toEqual([0, 2]);
@@ -212,7 +215,7 @@ it('draws both frequencies from the first time of a run on, holding each through
     for (const at of [0.1, 0.2, 0.3]) expect(ids.map(id => data.get('Trace', id, 'value', { at })).includes(null)).toBe(false);
     expect(data.get('Trace', 'd', 'value', { at: 0.3 })).toBe(data.get('Trace', 'd', 'value', { at: 0.2 }));
   } finally { data.destroy(); }
-  expect([...await valuesAt(results, columns, 0, 4096, signal())]).toEqual([60, 0]);
+  expect([...await valuesAt(results, columns, { at: 0 }, 4096, signal())]).toEqual([60, 0]);
   results.close();
 });
 
@@ -222,7 +225,7 @@ it('reads the fields it follows together, catching up one that joins late before
   const followed: Followed[] = [
     { name: 'Bus:Vm', plan: value('Vm', ['0', '1']), from: 2 },
     { name: 'Bus:Va', plan: value('Va', ['1', '2']), from: 0 },
-    { name: 'Group', plan: { kind: 'band', table: 'Group', fields, groups: [['0', '2']], basis: 'value', reference: null }, from: 2 },
+    { name: 'Group', plan: { kind: 'band', table: 'Group', fields, groups: [['0', '2']], basis: 'value', reference: { row: 0 } }, from: 2 },
   ];
   const applied = await drain(batches(results, followed, 4096, signal()));
   expect(applied.map(({ names, next, through }) => [names, next, through])).toEqual([[['Bus:Va'], 2, 1], [['Bus:Vm', 'Bus:Va', 'Group'], 4, 3]]);
@@ -257,7 +260,7 @@ it('records a value as the run does, and measures a band from its reference in f
     return { recorded, done: drain(batches(recorded.results, following(plan), 4096, signal())) };
   };
   // Float32 keeps only whole pascals here: as recorded, the quarter pascal is gone.
-  const value = read(trace(['0'])), change = read(band(['0'], { basis: 'change', reference: 0.5 }));
+  const value = read(trace(['0'])), change = read(band(['0'], { basis: 'change', reference: { at: 0.5 } }));
   for (const [{ done }, expected] of [[value, offsets.map(offset => Math.fround(pressure + offset))], [change, offsets]] as const) {
     const data = drawn('Trace', ['0'], await done);
     try { expect([1, 2].map(at => data.get('Trace', '0', 'value', { at }))).toEqual(expected); } finally { data.destroy(); }
@@ -269,7 +272,7 @@ it('records a value as the run does, and measures a band from its reference in f
 it('takes each column\'s percent of its own reference, a negative one too, and reads none of a zero one', async () => {
   const references: Record<string, number> = { v: -2, w: 100, z: 0 }, values: Record<string, number> = { v: -3, w: 120, z: 1 };
   const { results } = run([0, 1], (row, column) => (row ? values : references)[column]!);
-  const plan = band(['v', 'w', 'z'], { basis: 'percent', reference: 0 });
+  const plan = band(['v', 'w', 'z'], { basis: 'percent', reference: { at: 0 } });
   const data = drawn('Trace', ['v', 'w', 'z'], await drain(batches(results, following(plan), 4096, signal())));
   try {
     expect(['v', 'w', 'z'].map(id => data.get('Trace', id, 'value', { at: 1 }))).toEqual([-50, 20, null]);
@@ -278,7 +281,7 @@ it('takes each column\'s percent of its own reference, a negative one too, and r
 
 it('measures from the run\'s first row without a reference, waiting for it', async () => {
   const live = run([3, 4], (row, column) => row + Number(column), 0, 'running');
-  const read = batches(live.results, following(band(['1'], { basis: 'change', reference: null })), 4096, signal());
+  const read = batches(live.results, following(band(['1'], { basis: 'change', reference: { row: 0 } })), 4096, signal());
   const first = read.next();
   await flush();
   expect(live.queries).toEqual([expect.objectContaining({ from: 0, wait: true, count: 1 })]);
@@ -292,7 +295,7 @@ it('folds each group\'s series into its least, greatest and mean, frame by frame
   const baseline = 98_000_000;
   const { results } = run([0, 1, 2, 3], (row, column) => baseline + (row && { a: row % 2 ? 0.25 : 0.75, d: row % 2 ? 0.75 : 0.25, b: row === 3 ? NaN : -1, c: NaN }[column]!));
   // Each of a band's fields goes by the name its plan gives it.
-  const plan: Plan = { kind: 'band', table: 'Group', fields: { least: 'least', greatest: 'greatest', mean: 'mean~change@0' }, groups: [['d', 'a'], ['b', 'c']], basis: 'change', reference: 0 };
+  const plan: Plan = { kind: 'band', table: 'Group', fields: { least: 'least', greatest: 'greatest', mean: 'mean~change@0' }, groups: [['d', 'a'], ['b', 'c']], basis: 'change', reference: { at: 0 } };
   // Two columns a read: each group's series fold across shards.
   const data = drawn('Group', ['west', 'east'], await drain(batches(results, following(plan), 24, signal())));
   try {
@@ -321,10 +324,10 @@ it('serves a run\'s feeds side by side, stops each alone, reads values at a time
   await rejected;
   expect(signals.map(signal => signal.aborted)).toEqual([true, false]);
   await expect(host.handle({ kind: 'next', feed: 0 })).rejects.toThrow('No result feed');
-  expect([...await host.handle({ kind: 'values', columns: ['2', null], at: 1 }) as Float64Array]).toEqual([3, NaN]);
+  expect([...await host.handle({ kind: 'values', columns: ['2', null], row: { at: 1 } }) as Float64Array]).toEqual([3, NaN]);
   await host.handle({ kind: 'derive', angles: ['0'] });
   // A radian over a second: a sixth of a hertz or so, through a lag long since settled.
-  const [frequency, other] = await host.handle({ kind: 'values', columns: ['@busFrequency:0', '1'], at: 1 }) as Float64Array;
+  const [frequency, other] = await host.handle({ kind: 'values', columns: ['@busFrequency:0', '1'], row: { at: 1 } }) as Float64Array;
   expect([frequency, other]).toEqual([expect.closeTo(60 + 1 / (2 * Math.PI), 12), 2]);
   host.close();
   expect(file.removed).toBe(true);
@@ -367,7 +370,7 @@ it('reports a failed result-worker load and lets another run use a fresh worker'
   const second = facade();
   expect(second.stub).not.toBe(first.stub);
   unloaded(second.stub);
-  await expect(second.results.valuesAt(['v'], null, signal())).rejects.toThrow("This run's results could not be read.");
+  await expect(second.results.valuesAt(['v'], { row: 0 }, signal())).rejects.toThrow("This run's results could not be read.");
   first.port.close(); second.port.close();
 });
 
@@ -390,9 +393,9 @@ it('opens the run\'s port once, asks for a batch only once the last is applied, 
   stub.reply('next', null);
   await reading;
   expect(stub.messages.at(-1)).toMatchObject({ kind: 'stop', feed: 0 });
-  const values = results.valuesAt(['v', null], 2, signal());
+  const values = results.valuesAt(['v', null], { at: 2 }, signal());
   await flush();
-  expect(stub.messages.at(-1)).toMatchObject({ kind: 'values', columns: ['v', null], at: 2 });
+  expect(stub.messages.at(-1)).toMatchObject({ kind: 'values', columns: ['v', null], row: { at: 2 } });
   stub.reply('values', Float64Array.of(1, NaN));
   expect([...await values]).toEqual([1, NaN]);
   results.close();

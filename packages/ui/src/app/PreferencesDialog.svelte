@@ -11,8 +11,6 @@
   import SearchField from '../ui/SearchField.svelte';
   import PreferenceControl from '../preferences/PreferenceControl.svelte';
   import Icon from '../ui/Icon.svelte';
-  import MonitorOptions from '../preferences/MonitorOptions.svelte';
-  import { monitorOptions } from '../preferences/renderer.js';
   import type { MarkDefinition } from '../domain/views.js';
   import NetworkAppearance from '../preferences/NetworkAppearance.svelte';
   import AboutPanel from './AboutPanel.svelte';
@@ -25,10 +23,9 @@
   const baseline = untrack(() => preferences.serialize());
   const draft = untrack(() => createPreferences(baseline, preferences.site));
   const dirty = $derived(draft.serialize() !== baseline);
-  let advancedInvalid = $state(false);
   let invalidFields = $state<Record<string, boolean>>({});
   let controlRevision = $state<Record<string, number>>({});
-  const invalid = $derived(advancedInvalid || Object.values(invalidFields).some(Boolean));
+  const invalid = $derived(Object.values(invalidFields).some(Boolean));
   let error = $state('');
   watchNotice(() => error);
   function apply() {
@@ -41,16 +38,12 @@
       onclose();
     } catch (cause) { error = errorMessage(cause, 'Could not apply changes.'); }
   }
-  const pages = [...categories, { id: 'monitor', label: 'Monitor', icon: 'solver' }, { id: 'about', label: 'About', icon: 'info' }] as const;
+  const pages = [...categories, { id: 'about', label: 'About', icon: 'info' }] as const;
   const id = $props.id();
   let query = $state('');
   let active = $state('appearance');
   let search = $state<SearchField>();
   const words = $derived(query.trim().toLowerCase().split(/\s+/).filter(Boolean));
-  const showingMonitor = $derived(active === 'monitor' && !words.length);
-  const monitor = $derived(monitorOptions(draft.site.plot, draft.plot));
-  let resets = $state(0);
-  function resetMonitor() { draft.setPlot(undefined); advancedInvalid = false; resets++; }
   const showingAbout = $derived(active === 'about' && !words.length);
   const matchingAbout = $derived(words.length > 0 && words.every(word =>
     'about software specifications version versions build gridkit web latkit svelte simulation engine sundials suitesparse'.includes(word)));
@@ -63,8 +56,7 @@
     }),
   })).filter(category => category.keys.length));
   const visible = $derived(words.length ? shown : shown.filter(category => category.id === active));
-  const matchingMonitor = $derived(words.length > 0 && words.every(word => 'monitor settings'.includes(word)));
-  const found = $derived(shown.reduce((count, category) => count + category.keys.length, 0) + Number(matchingMonitor) + Number(matchingAbout));
+  const found = $derived(shown.reduce((count, category) => count + category.keys.length, 0) + Number(matchingAbout));
   function showPage(page: string) { active = page; query = ''; }
   let restored = $state(0);
   async function reset(keys: Parameters<typeof draft.reset>[0], label: string, target: HTMLElement, appearance = false) {
@@ -100,19 +92,11 @@
       <!-- svelte-ignore a11y_no_noninteractive_tabindex (This read-only region needs focus for keyboard scrolling.) -->
       <div class="settings-sheet c-scroll-region" role="region" aria-label="Versions" tabindex="0"><AboutPanel {engine} /></div>
     {/if}
-    <div class="settings-sheet c-scroll-region" hidden={!showingMonitor}>
-      <section aria-label="Monitor settings">
-        <SettingsHeading label="Monitor" resetLabel="Reset to defaults" disabled={!draft.plot && !advancedInvalid}
-          onreset={heading => { resetMonitor(); heading.focus(); }} />
-        {#key resets}<MonitorOptions own={draft.plot} {monitor} onchange={draft.setPlot} oninvalid={next => { advancedInvalid = next; }} />{/key}
-      </section>
-    </div>
     {#key `${active}:${words.length > 0}`}
-      <div class="settings-sheet c-scroll-region" hidden={showingMonitor || showingAbout}>
+      <div class="settings-sheet c-scroll-region" hidden={showingAbout}>
           {#if matchingAbout}
             <button class="settings-result" onclick={() => showPage('about')}><Icon name="info" />About</button>
           {/if}
-          {#if matchingMonitor}<button class="settings-result" onclick={() => showPage('monitor')}><Icon name="info" />Monitor</button>{/if}
           {#each visible as category (category.id)}
             <section aria-labelledby={`${id}-${category.id}`}>
               <SettingsHeading id={`${id}-${category.id}`} label={category.label} resetLabel={`Reset ${category.label} section`}
@@ -140,7 +124,7 @@
               {/each}
             </section>
           {/each}
-          {#if !visible.length && !Number(matchingMonitor) && !matchingAbout}
+          {#if !visible.length && !matchingAbout}
             <div class="preferences-empty"><p>No settings found.</p><button onclick={() => { query = ''; search?.focus(); }}>Clear search</button></div>
           {/if}
       </div>

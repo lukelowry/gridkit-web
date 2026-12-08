@@ -6,7 +6,7 @@ import { readMark } from './views.js';
 const object = z.record(z.string(), z.json());
 const range = z.tuple([z.number(), z.number()]).refine(([low, high]) => high > low, 'Use an increasing range.');
 const axis = z.strictObject({
-  label: z.string().nullable(), grid: z.boolean(), hidden: z.boolean(),
+  hidden: z.boolean(),
   ticks: z.array(z.union([z.number(), z.tuple([z.number(), z.string().nullable()])])).nullable(),
   format: z.enum(['auto', 'fixed', 'scientific', 'engineering']), precision: z.int().min(0).max(15).nullable(),
   unit: z.string().nullable(), minSpan: z.number().positive().nullable(),
@@ -36,8 +36,9 @@ export const monitorSchema = z.strictObject({
   follow: z.enum(['trail', 'grow', 'page', 'center']).nullable(),
   windowSeconds: z.number().positive(), ahead: z.boolean(),
   width: z.number().nonnegative().max(64), interpolation: z.enum(['linear', 'stepBefore', 'stepAfter']),
-  fill: z.enum(['none', 'baseline', 'band']), baseline: z.number(), fillOpacity: z.number().min(0).max(1),
+  fill: z.enum(['none', 'baseline', 'band']),
   groupBy: z.enum(['all', 'class']), colorBy: z.enum(Object.keys(traceColors) as (keyof typeof traceColors)[]),
+  axisTitles: z.boolean(), grid: z.boolean(),
   colorScales: z.record(z.string(), z.strictObject({ range: range.optional(), palette: palette.optional(), centerZero: z.boolean().optional() })),
   palette, x: axis, y: axis, yRange: z.record(z.string(), range).nullable(), xRange: z.record(z.string(), range).nullable(), title,
   controls, theme: object, glow: z.strictObject({ radius: z.number().min(0).max(64),

@@ -16,6 +16,8 @@ export interface Command extends Item {
   readonly busy?: boolean;
   /** One of a choice: checked once chosen, the others of its group unchecked. */
   readonly checked?: boolean;
+  /** Turns `checked` on and off by itself, apart from the others of its group. */
+  readonly toggles?: boolean;
   readonly keys?: { readonly shown: string; readonly aria: string } | undefined;
   readonly run: () => void;
 }
