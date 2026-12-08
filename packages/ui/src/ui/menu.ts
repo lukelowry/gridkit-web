@@ -24,4 +24,4 @@ export interface Submenu extends Item { readonly groups: MenuGroups }
 
 /** What a menu lists; presentation owns focus and dismissal. */
 export type MenuItem = Command | Submenu;
-export type MenuGroups = readonly (readonly MenuItem[])[];
+export type MenuGroups = readonly (readonly MenuItem[] | { readonly label: string; readonly items: readonly MenuItem[] })[];

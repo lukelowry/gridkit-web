@@ -73,7 +73,7 @@ export function propertiesOf(mark: MarkDefinition): MappedProperty[] {
 /** What `property` of `mark` is called beside its mark's: Bus color. */
 export const propertyLabel = (mark: MarkDefinition, property: Pick<MappedProperty, 'title'>) => markName(mark) + ' ' + property.title;
 /** A signal is what a table shows of an element: its ID and name, its parameters, its state, and what a run records. */
-const signal = (id: string) => ['number', 'id', 'signal_id', 'name'].includes(id) || /^(params|state|sim)\./.test(id);
+const signal = (id: string) => ['number', 'id', 'signal_id', 'name'].includes(id) || /^(params|state|mon)\./.test(id);
 /** The signals of `fields` that `property` can read: those it takes that any element has. */
 export function signalsFor(property: MappedProperty, fields: readonly FieldInfo[]): FieldInfo[] {
   return fields.filter(field => signal(field.id) && field.presence.present > 0 && property.takes(field));
@@ -131,7 +131,7 @@ export function optionAt(mark: MarkDefinition, path: string): unknown {
   }
   return path.split('.').reduce<unknown>((value, key) => Array.isArray(value) ? value[Number(key)] : record(value)?.[key], mark.options);
 }
-/** The columns `value`, set at `path`, reads, each by its measure: `sim.Vm~change` reads `sim.Vm` by its change. */
+/** The columns `value`, set at `path`, reads, each by its measure: `mon.Vm~change` reads `mon.Vm` by its change. */
 export function readsAt(path: string, value: unknown): Measure[] {
   return [...optionReads(path.includes('.') ? '' : path, value).fields].map(measureOf);
 }

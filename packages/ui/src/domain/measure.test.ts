@@ -64,6 +64,6 @@ it('runs comets against what an output into a branch\'s from bus measures', () =
 
 it('reads the same GridKit output of a state and of a run', () => {
   expect(outputMeasure('state.Vm')).toEqual({ output: 'Vm', basis: 'value' });
-  expect(outputMeasure('sim.Vm~change')).toEqual({ output: 'Vm', basis: 'change' });
+  expect(outputMeasure('mon.Vm~change')).toEqual({ output: 'Vm', basis: 'change' });
   expect(outputMeasure('params.kv')).toEqual({ output: 'params.kv', basis: 'value' });
 });

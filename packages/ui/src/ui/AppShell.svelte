@@ -90,6 +90,7 @@
     .app-header { grid-template-columns: minmax(0, 1fr) calc(3 * var(--control-height) + 8px);
       padding: calc(var(--spacing-xs) + var(--safe-top)) calc(var(--spacing-sm) + var(--safe-right))
         var(--spacing-xs) calc(var(--spacing-sm) + var(--safe-left)); gap: var(--spacing-xs); }
+    .app-header:has(:global(.header-solver)) { grid-template-columns: minmax(0, 1fr) auto; }
     .app-header :global(.header-search) { grid-column: 2; width: 44px; flex: none; }
     .app-header :global(.header-table) { gap: var(--spacing-xs); }
     .rail :global(.mobile-action-label) { display: block; }

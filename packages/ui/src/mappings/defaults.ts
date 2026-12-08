@@ -61,7 +61,7 @@ function domainOf(property: string, field: string, magnitude: boolean): Domain {
   const reach = property === 'flow' ? flowReach(measure) : undefined;
   if (reach !== undefined) return [-reach, reach];
   const known = readings[measure.output];
-  return (property === 'elevation' ? known?.height : known?.domain) ?? (field.startsWith('sim.') ? 'all' : 'shown');
+  return (property === 'elevation' ? known?.height : known?.domain) ?? (field.startsWith('mon.') ? 'all' : 'shown');
 }
 
 /**
@@ -223,7 +223,7 @@ export function resolveNetwork({ source, preferences: v, theme = networkTheme(v)
    */
   function voltage(mark: MarkDefinition): Record<string, unknown> {
     const has = (id: string) => mark.target.collection === 'buses' && source.fields(mark.target).some(info => info.id === id && info.kind === 'number');
-    const kv = has('params.kv'), signal = source.simulation && has('sim.Vm') ? 'sim.Vm' : kv ? 'params.kv' : null;
+    const kv = has('params.kv'), signal = source.simulation && has('mon.Vm') ? 'mon.Vm' : kv ? 'params.kv' : null;
     if (!signal) return {};
     const property = propertiesOf(mark).find(property => property.path === 'color')!;
     const color = reading(property, { id: signal, kind: 'number' }, magnitudeOf(property, signal, v.changeColor));

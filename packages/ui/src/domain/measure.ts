@@ -22,8 +22,8 @@ export function measureOf(field: string): Measure {
   const [output, basis = 'value'] = field.split('~');
   return { output: output!, basis: basis as Basis };
 }
-/** The GridKit output and measure `id` reads, whether a state holds it or a run records it: `Vm` of `state.Vm` and `sim.Vm~change`. */
-export const outputMeasure = (id: string) => measureOf(id.replace(/^(state|sim)\./, ''));
+/** The GridKit output and measure `id` reads, whether a state holds it or a run records it: `Vm` of `state.Vm` and `mon.Vm~change`. */
+export const outputMeasure = (id: string) => measureOf(id.replace(/^(state|mon)\./, ''));
 /** Whether `basis` reads from the run's reference, as a change does. */
 export const referenced = (basis: Basis) => basis !== 'value';
 /** A zero reference has no percent. */

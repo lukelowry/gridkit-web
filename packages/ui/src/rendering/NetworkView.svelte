@@ -22,13 +22,12 @@
   import type { CaseView } from './view.js';
   import { undocked, NetworkHost, type Dock } from './network-host.svelte.js';
 
-  let { base, runPlan, document, values, active, selected, hovered, onhover, preferences, run, submitted, onscale, dock = undocked, onselect, onopen, onmenu, onexport, exportable = $bindable(false) }: {
+  let { base, runPlan, document, values, active, selected, hovered, onhover, preferences, run, submitted, dock = undocked, onselect, onopen, onmenu, onexport, exportable = $bindable(false) }: {
     document: CaseDocument; values: State | null;
     active: boolean;
     selected: ElementRef | null; hovered: ElementRef | null; onhover: (ref: ElementRef | null) => void;
     base: NetworkPlan; runPlan: NetworkPlan; preferences: PreferencesState;
     run: RunSession | null; submitted: RunSession | null;
-    onscale?: (scale: ColorScale | null) => void;
     dock?: Dock;
     onselect: (ref: ElementRef | null) => void;
     onopen: (ref: ElementRef) => void;
@@ -81,7 +80,6 @@
     return { name: `${info?.label ?? output}${read.magnitude ? ' magnitude' : ''}${unit ? ` (${unit})` : ''}`, map: read.map, domain: read.domain, signed: !read.magnitude && deviates(outputMeasure(read.field)),
       fit: { ...typeof ground?.background === 'string' && { background: ground.background }, contrast: ground?.contrast ?? 4.5 } };
   });
-  $effect(() => { const shown = scale; untrack(() => onscale?.(shown)); });
   const space = $derived(scene.scene.space);
   const earth = $derived(earthSpace(space));
   const globe = $derived(typeof space === 'object' && 'earth' in space && space.earth.projection === 'globe');
@@ -157,7 +155,7 @@
   }
   const projection = $derived<'flat' | 'tilt' | 'globe'>(globe ? 'globe' : pitch >= 1 ? 'tilt' : 'flat');
   // The marks drawn, as their mappings resolve: what the header lists as mapped.
-  export function controls() { return { projection, earth, ready: host.ready }; }
+  export function controls() { return { projection, earth, scale, ready: host.ready }; }
   export function project(next: 'flat' | 'tilt' | 'globe') {
     if (!host.ready || (next === 'globe' && !earth) || next === projection) return;
     projectionOverride = next === 'globe';

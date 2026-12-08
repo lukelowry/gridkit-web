@@ -8,17 +8,20 @@
   import type { RunSession } from './run.svelte.js';
   import { eventActions } from './solver-fields.js';
   import { speeds } from './playhead.svelte.js';
-  import { bases, measureUnit, referenced, type Basis } from '../domain/measure.js';
+  import { bases, measureUnit, referenced } from '../domain/measure.js';
+  import type { Quantity } from './channels.js';
   import { derivedOutput } from './derived.js';
-  import { colormapCss } from 'latkit';
-  import { scaleTicks, type ColorScale } from '../ui/ramps.js';
   import ResultsPlot from './ResultsPlot.svelte';
   import Icon from '../ui/Icon.svelte';
-  import Popover from '../ui/Popover.svelte';
+  import IconButton from '../ui/IconButton.svelte';
+  import MeasureChoices from '../mappings/MeasureChoices.svelte';
+  import MappingPopover from '../mappings/MappingPopover.svelte';
+  import TraceMappings from './TraceMappings.svelte';
+  import TraceScale from './TraceScale.svelte';
   import LoadingBar from '../ui/LoadingBar.svelte';
 
   type Side = Preferences['resultsDock'];
-  let { shown, latest, source, preferences, monitor, side, scale = null, collapsed = $bindable(false), ondock, onclose, selected, hovered, onselect, onhover }: {
+  let { shown, latest, source, preferences, monitor, side, collapsed = $bindable(false), ondock, onclose, selected, hovered, onselect, onhover }: {
     /** Where the results shown ran from, while a run would now start elsewhere. */
     source: { readonly state: string; readonly settings: boolean } | null;
     selected: ElementRef | null; hovered: ElementRef | null;
@@ -26,8 +29,6 @@
     shown: RunSession | null; latest: RunSession; preferences: PreferencesState; monitor: MonitorOptions; collapsed?: boolean;
     /** Where in the workspace the results lie. */
     side: Side;
-    /** What the network's colors mean, for what it reads. */
-    scale?: ColorScale | null;
     /** Moves the results to the other side; without it, they stay where they are. */
     ondock?: ((side: Side) => void) | undefined;
     /** Closes the results, discarding them. */
@@ -35,8 +36,8 @@
   } = $props();
   /** Where the dock button moves the results from each side, drawn as the layout it makes. */
   const docks = {
-    bottom: { to: 'right', label: 'Dock results on the right', icon: 'dock-right' },
-    right: { to: 'bottom', label: 'Dock results at the bottom', icon: 'dock-bottom' },
+    bottom: { to: 'right', label: 'Move results to the right', icon: 'dock-right' },
+    right: { to: 'bottom', label: 'Move results to the bottom', icon: 'dock-bottom' },
   } as const;
   const run = $derived(shown ?? latest);
   const from = $derived(source ? `Results from ${source.state}${source.settings ? ' with earlier solver settings' : ''}.` : '');
@@ -64,6 +65,7 @@
   const displayUnit = $derived(run.quantity ? measureUnit(unit, run.basis) : '');
   /** Each basis the plot reads, and why a quantity has none of it. */
   const scopes = $derived([...new Set(run.quantities.map(quantity => quantity.scope))]);
+  const pendingQuantity = (q: Quantity) => run.derivation !== 'ready' && !!derivedOutput(q.output);
   const contentId = $props.id();
   let plotAttempt = $state(0);
   let plotView = $state<ResultsPlot>();
@@ -86,7 +88,7 @@
 
 <section class={['results-dock', side]} aria-label="Simulation">
   <div class="results-toolbar">
-    <button type="button" class="c-icon-btn" aria-label="Pin results panel" aria-pressed={preferences.value.resultsPinned}
+    <button type="button" class="c-icon-btn results-pin" aria-label="Pin results panel" aria-pressed={preferences.value.resultsPinned}
       title={preferences.value.resultsPinned ? 'Unpin results panel' : 'Pin results panel'}
       onclick={() => preferences.set('resultsPinned', !preferences.value.resultsPinned)}><Icon name="pin" /></button>
     <div class="results-measure">
@@ -99,7 +101,7 @@
           <optgroup label={scope}>
             {#each run.quantities.filter(quantity => quantity.scope === scope) as quantity (quantity.key)}
               <!-- A frequency the run derives once it has ended, when it is first chosen. -->
-              {@const pending = run.derivation !== 'ready' && !!derivedOutput(quantity.output)}
+              {@const pending = pendingQuantity(quantity)}
               <option value={quantity.key} disabled={pending && run.busy}
                 title={pending ? run.busy ? 'Computed once the run ends' : 'Compute' : undefined}>{quantity.label}{#if pending}<span
                   class={['compute', run.derivation === 'deriving' && 'computing']}><Icon name="refresh" /></span>{/if}</option>
@@ -113,18 +115,12 @@
     </div>
     <div class="results-panel-actions">
       <span class="run-source" role="status" title={from || undefined}>{#if source}<Icon name="state" /><span class="run-source-name" aria-hidden="true">{source.state}</span>{#if source.settings}<Icon name="solver" />{/if}<span class="sr-only">{from}</span>{/if}</span>
-      <Popover label="Plot options" width={256} align="end">
-        {#snippet trigger(popup)}<button class="c-icon-btn" aria-label="Plot options" title="Plot options" aria-haspopup="dialog" popovertarget={popup}><Icon name="more" /></button>{/snippet}
+      <MappingPopover kind="Scales" label="Trace scales">
         {#snippet children(close)}
+          <TraceScale {preferences} {monitor} />
           <fieldset class="c-options" disabled={previous || !run.quantity}>
             <legend>Display</legend>
-            {#each Object.entries(bases) as [value, choice] (value)}
-              {@const unavailable = quantity ? choice.unavailable(quantity.output, unit) : ''}
-              <label class="c-action" title={unavailable || undefined}>
-                <input type="radio" name={`${contentId}-basis`} {value} checked={run.basis === value} disabled={!!unavailable}
-                  onchange={() => run.measure(value as Basis)} />{choice.label}
-              </label>
-            {/each}
+            <MeasureChoices output={quantity?.output ?? ''} {unit} value={run.basis} onchange={basis => run.measure(basis)} />
           </fieldset>
           {#if deviating}
             <div class="c-options" role="group" aria-label="Reference">
@@ -137,13 +133,6 @@
             <button class="c-action" type="button" disabled={!run.busy || run.live} onclick={() => { close(); run.follow(); }}><Icon name="play" />Follow live</button>
             <button class="c-action" type="button" disabled={!plot} onclick={() => { close(); run.fit(); }}><Icon name="fit" />Fit plot</button>
           </div>
-          {#if scale}
-            <div class="color-scale">
-              <span class="property-label">{scale.name}</span>
-              <i class="c-ramp" style:background={colormapCss(scale.map, scale.fit)}></i>
-              <div class="ticks">{#each scaleTicks(scale.map, scale.domain, scale.signed) as tick (tick.at)}<span style:--at={tick.at}>{tick.text}</span>{/each}</div>
-            </div>
-          {/if}
           {#if side === 'bottom'}
             <div class="c-options">
               <button class="c-action" type="button" aria-label={collapsed ? 'Expand results' : 'Collapse results'} aria-expanded={!collapsed} aria-controls={contentId}
@@ -151,12 +140,15 @@
             </div>
           {/if}
         {/snippet}
-      </Popover>
+      </MappingPopover>
+      <MappingPopover kind="Mappings" label="Trace mappings">
+        <TraceMappings {monitor} {preferences} {run} {scopes} {previous} pending={pendingQuantity} />
+      </MappingPopover>
       {#if ondock}
         {@const move = docks[side]}
-        <button type="button" class="c-icon-btn" aria-label={move.label} title={move.label} onclick={() => ondock?.(move.to)}><Icon name={move.icon} /></button>
+        <IconButton label={move.label} icon={move.icon} onclick={() => ondock?.(move.to)} />
       {/if}
-      <button type="button" class="c-icon-btn" aria-label="Discard results" title="Discard results" onclick={onclose}><Icon name="close" /></button>
+      <IconButton label="Discard results" icon="close" onclick={onclose} />
     </div>
   </div>
   <div id={contentId} class="results-content" hidden={collapsed && side === 'bottom'}>
@@ -199,8 +191,8 @@
       </div>
     </div>
     <div class="playback">
-      <button class="c-icon-btn" aria-label={run.playing ? 'Pause' : 'Play'} title={run.playing ? 'Pause' : 'Play'}
-        disabled={!canPlay} onclick={() => run.play(!run.playing)}><Icon name={run.playing ? 'pause' : 'play'} /></button>
+      <IconButton label={run.playing ? 'Pause' : 'Play'} icon={run.playing ? 'pause' : 'play'}
+        disabled={!canPlay} onclick={() => run.play(!run.playing)} />
       <div class="playback-meta">
         <output class="time" aria-label="Current simulation time" aria-live="off"><span class="time-label">Time</span> {seconds(time)} <span class="time-duration">/ {seconds(run.timeline[1])}</span> <span>s</span></output>
         {#if previous}
@@ -222,6 +214,7 @@
     container: results / inline-size; border-top: 1px solid var(--color-border); background: var(--color-surface-1); font: var(--type-compact); }
   .results-dock.right { border-top: 0; border-left: 1px solid var(--color-border); }
   .results-toolbar { display: flex; align-items: center; flex: none; gap: var(--spacing-xs); padding: var(--spacing-2xs) var(--spacing-xs); }
+  .results-pin[aria-pressed="true"] :global(svg) { fill: currentColor; }
   /* At the side the results reach the top: their toolbar stands as tall as the header beside it, one line beneath both. */
   .right .results-toolbar { min-block-size: calc(var(--spacing-touch-h) + 2 * var(--spacing-xs)); }
   .right .results-content { border-top-color: var(--color-border); }
@@ -247,11 +240,6 @@
   .results-body { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; }
   .results-body :global(.plot-canvas) { flex: 1; }
   select { width: auto; min-height: var(--control-height); border-color: transparent; background-color: transparent; padding-block: var(--spacing-2xs); }
-  /* What the network's colors mean, in the options, opening them above the commands. */
-  .color-scale { display: grid; gap: var(--spacing-xs); padding: var(--spacing-sm); border-bottom: 1px solid var(--color-border); }
-  .ticks { position: relative; height: 1.1rem; color: var(--color-text-3); font: var(--type-caption); font-variant-numeric: tabular-nums; }
-  /* Each value centers under its place, the ends held inside the ramp. */
-  .ticks span { position: absolute; left: calc(var(--at) * 100%); transform: translateX(calc(var(--at) * -100%)); white-space: nowrap; }
   .time { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; contain: layout paint; white-space: nowrap; }
   .time span { color: var(--color-text-3); }
   .time-label { font: var(--type-caption); margin-right: var(--spacing-xs); }

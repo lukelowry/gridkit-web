@@ -76,9 +76,9 @@ export function optionReads(property: string, value: unknown) {
   let issue: string | undefined, sampledRoot = false;
   mapOptionExpressions(value, property, (expr, _, nested) => mapFieldReads(expr, (name, original) => {
     fields.add(name);
-    if (!nested && name.startsWith('sim.')) sampledRoot = true;
+    if (!nested && name.startsWith('mon.')) sampledRoot = true;
     const node = record(original);
-    if (node?.of != null && typeof node.field === 'string' && node.field.startsWith('sim.'))
+    if (node?.of != null && typeof node.field === 'string' && node.field.startsWith('mon.'))
       issue = 'Map simulation fields on their own elements; simulation joins cannot also read through a reference.';
     return original;
   }));

@@ -1,6 +1,6 @@
 import { stateFields, stateOf, targetKey, type CaseDocument, type ElementTarget, type FieldInfo, type State } from '@gridkit/library';
 import { derivedOutput } from '../simulation/derived.js';
-import { simulationFields } from '../simulation/sampled.js';
+import { monitorFields } from '../simulation/sampled.js';
 import type { Entry } from '../domain/entries.js';
 import type { RunValues } from '../simulation/values.svelte.js';
 import type { Columns, ElementColumn } from './rows.js';
@@ -38,16 +38,16 @@ export const stateColumns = (document: CaseDocument, state: State | null): Colum
   }));
 
 /** Recordable outputs are available in Columns before a run; recorded outputs appear by default. */
-export function simulationColumns(document: CaseDocument, values: RunValues | null, target: ElementTarget): readonly ElementColumn[] {
+export function monitorColumns(document: CaseDocument, values: RunValues | null, target: ElementTarget): readonly ElementColumn[] {
   const recorded = values && targetKey(values.target) === targetKey(target) ? values : null;
-  const fields = simulationFields(document)(target).filter(field => field.id.startsWith('sim.'));
-  const byName = new Map(fields.map(field => [field.id.slice('sim.'.length), field]));
+  const fields = monitorFields(document)(target).filter(field => field.id.startsWith('mon.'));
+  const byName = new Map(fields.map(field => [field.id.slice('mon.'.length), field]));
   const outputs = new Set([...(recorded?.outputs ?? []), ...byName.keys()]);
   return [...outputs].flatMap((output, index) => {
     const field = byName.get(output);
     if (!field) return [];
     const derived = derivedOutput(output), recordedHere = index < (recorded?.outputs.length ?? 0);
-    const column = fieldColumn(field, derived ? 'Derived' : 'Simulation', entry => recordedHere ? recorded?.value(entry.id, index) : undefined);
+    const column = fieldColumn(field, derived ? 'Derived' : 'Monitor', entry => recordedHere ? recorded?.value(entry.id, index) : undefined);
     return [{ ...column, ...derived && { label: derived.label }, availableOnly: !!derived || !recordedHere }];
   });
 }

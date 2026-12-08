@@ -59,10 +59,10 @@ it('draws branches out of service muted between open breakers in their own mark,
 
 it('applies the threshold only to automatic glow while mapped geometry, labels and flow follow their samples', () => {
   const document = new CaseDocument(fixture(), testModels);
-  const options = { color: { colormap: 'rdbu', value: '$sim.p1~change', domain: [-2, 2] }, label: { text: '$name' }, glow: { radius: 3 },
-    width: { scale: [1, 6], value: { abs: ['$sim.p1~change'] }, domain: [0, 1] }, flow: { scale: [-60, 60], value: '$sim.p1~change', domain: [-1, 1] } };
+  const options = { color: { colormap: 'rdbu', value: '$mon.p1~change', domain: [-2, 2] }, label: { text: '$name' }, glow: { radius: 3 },
+    width: { scale: [1, 6], value: { abs: ['$mon.p1~change'] }, domain: [0, 1] }, flow: { scale: [-60, 60], value: '$mon.p1~change', domain: [-1, 1] } };
   const preferences = (stored: object = {}) => mapped({ marks: defaultMarks().map(mark => mark.kind === 'edges'
-    ? { ...mark, options } : { ...mark, options: { color: { colormap: 'rdbu', value: '$sim.Vm~change', domain: [-0.1, 0.1] } } }) }, stored);
+    ? { ...mark, options } : { ...mark, options: { color: { colormap: 'rdbu', value: '$mon.Vm~change', domain: [-0.1, 0.1] } } }) }, stored);
   const recorded = [{ table: 'Branch', output: 'p1' }, { table: 'Bus', output: 'Vm' }];
   const network = networkScene({ document, preferences: preferences(), geographic: true, simulation: true, recorded });
   expect(network.scene.marks!.map(mark => mark.name)).toEqual(['branches', 'buses']);
@@ -74,7 +74,7 @@ it('applies the threshold only to automatic glow while mapped geometry, labels a
   expect(JSON.stringify(branch.glow)).toContain('"ge"');
   expect(JSON.stringify(mark(network, 'buses')!.color)).not.toContain('"ge"');
   const manual = networkScene({ document, preferences: preferences(), geographic: true, simulation: true, recorded,
-    mappings: { branches: { 'glow.opacity': { scale: [0, 1], value: '$sim.p1~change', domain: [-1, 1] } } } });
+    mappings: { branches: { 'glow.opacity': { scale: [0, 1], value: '$mon.p1~change', domain: [-1, 1] } } } });
   const opacity = JSON.stringify(mark(manual, 'branches')!.glow);
   expect(opacity).toContain(readOf('Branch', 'p1'));
   expect(opacity).not.toContain('"ge"');
@@ -82,7 +82,7 @@ it('applies the threshold only to automatic glow while mapped geometry, labels a
 
 it('draws raised buses and their branch endpoints from the same vertex mark across the display threshold', () => {
   const preferences = createPreferences('{}');
-  const mappings = { buses: { elevation: { scale: [-1, 1], value: '$sim.frequencyDeviation', domain: [-0.2, 0.2] } } };
+  const mappings = { buses: { elevation: { scale: [-1, 1], value: '$mon.frequencyDeviation', domain: [-0.2, 0.2] } } };
   const network = networkScene({ document: new CaseDocument(fixture(), testModels), preferences, mappings, geographic: true,
     simulation: true, recorded: [{ table: 'Bus', output: 'frequencyDeviation' }] });
   const vertices = network.scene.marks!.filter(mark => 'vertices' in mark);
@@ -94,20 +94,20 @@ it('draws raised buses and their branch endpoints from the same vertex mark acro
 
 it('draws a colormap of a kind in the network palette of it, as its mapping reads, whatever changes color by', () => {
   const document = new CaseDocument(fixture(), testModels);
-  const options = { color: { colormap: { kind: 'diverging' }, value: '$sim.p1~change', domain: [-2, 2] } };
-  const magnitude = { color: { colormap: { kind: 'sequential' }, value: { abs: ['$sim.Vm~change'] }, domain: [0, 0.1] } };
+  const options = { color: { colormap: { kind: 'diverging' }, value: '$mon.p1~change', domain: [-2, 2] } };
+  const magnitude = { color: { colormap: { kind: 'sequential' }, value: { abs: ['$mon.Vm~change'] }, domain: [0, 0.1] } };
   const marks = defaultMarks().map(mark => mark.id === 'branches' ? { ...mark, options } : mark.id === 'buses' ? { ...mark, options: magnitude } : mark);
   const color = (changeColor: string, id: string) => networkPlan({ document, preferences: mapped({ marks }, { changeColor }), geographic: true,
     simulation: true }).marks.find(mark => mark.id === id)!.options.color;
   for (const changeColor of ['signed', 'magnitude']) {
-    expect(color(changeColor, 'branches')).toEqual({ colormap: 'rdbu', value: '$sim.p1~change', domain: [-2, 2] });
-    expect(color(changeColor, 'buses')).toEqual({ colormap: 'viridis', value: { abs: ['$sim.Vm~change'] }, domain: [0, 0.1] });
+    expect(color(changeColor, 'branches')).toEqual({ colormap: 'rdbu', value: '$mon.p1~change', domain: [-2, 2] });
+    expect(color(changeColor, 'buses')).toEqual({ colormap: 'viridis', value: { abs: ['$mon.Vm~change'] }, domain: [0, 0.1] });
   }
 });
 
 it('reads an output of a mark\'s table only once the run has installed it, and its fallback until then', () => {
   const document = new CaseDocument(fixture());
-  const preferences = mapped({ marks: [busMark({ color: { colormap: 'rdbu', value: '$sim.Vm', domain: [0.9, 1.1] } })] });
+  const preferences = mapped({ marks: [busMark({ color: { colormap: 'rdbu', value: '$mon.Vm', domain: [0.9, 1.1] } })] });
   const color = (recorded: readonly RecordedOutput[]) => JSON.stringify(mark(networkScene({ document, preferences,
     geographic: true, simulation: true, recorded }), 'buses')!.color);
   const read = readOf('Bus', 'Vm');

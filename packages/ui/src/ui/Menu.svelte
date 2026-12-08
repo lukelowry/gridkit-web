@@ -17,7 +17,7 @@
     | { parent: HTMLButtonElement; onleave?: (() => void) | undefined };
   let { label, groups, onclose, ...anchor }: { label: string; groups: MenuGroups; onclose?: () => void } & Anchor = $props();
   const id = $props.id();
-  const shown = $derived(groups.filter(group => group.length));
+  const shown = $derived(groups.map(group => 'items' in group ? group : { items: group, label: undefined }).filter(group => group.items.length));
   const items = () => [...popup.querySelectorAll<HTMLButtonElement>(':scope > [role="group"] > button[role^="menuitem"]')];
   let wrapper = $state<HTMLDivElement>();
   let popup: HTMLDivElement;
@@ -112,8 +112,9 @@
     }
   }}>
   {#each shown as group, g (g)}
-    <div class="c-options" role="group">
-      {#each group as item, i (i)}
+    <div class="c-options" role="group" aria-label={group.label}>
+      {#if group.label}<span class="c-options__label">{group.label}</span>{/if}
+      {#each group.items as item, i (i)}
         {#if 'groups' in item}
           <SubmenuRow label={item.label} groups={item.groups} disabled={item.disabled} title={item.description} role="menuitem" tabindex={-1}
             aria-busy={item.busy || undefined} onpointermove={hover} onleave={() => { close(true); leave(); }}>{@render content(item)}</SubmenuRow>

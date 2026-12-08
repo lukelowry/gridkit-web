@@ -143,7 +143,7 @@ test('pinning results reserves their space on the right and at the bottom', asyn
   await page.setViewportSize({ width: 390, height: 844 });
   const bottom = async (item: Locator) => { const rect = await box(item); return rect.y + rect.height; };
   await expect.poll(async () => (await box(panel)).y - await bottom(canvas)).toBe(0);
-  await panel.getByRole('button', { name: 'Plot options' }).click();
+  await panel.getByRole('button', { name: 'Trace scales' }).click();
   await page.getByRole('button', { name: 'Collapse results' }).click();
   await expect.poll(async () => (await box(panel)).y - await bottom(canvas)).toBe(0);
   await pin.click();
@@ -168,9 +168,9 @@ test('the plot measures each series from its value at the reference, reading one
   const reads: { from?: number; count?: number }[] = [];
   page.on('request', request => { if (request.url().endsWith('/rows')) reads.push(request.postDataJSON()); });
   const panel = await openResults(page), plot = panel.locator('canvas'), readout = panel.getByLabel('Hovered series', { exact: true });
-  const options = page.getByRole('dialog', { name: 'Plot options', exact: true });
+  const options = page.getByRole('dialog', { name: 'Trace scales', exact: true });
   const choose = async (role: 'radio' | 'button', name: string) => {
-    if (!await options.isVisible()) await panel.getByRole('button', { name: 'Plot options', exact: true }).click();
+    if (!await options.isVisible()) await panel.getByRole('button', { name: 'Trace scales', exact: true }).click();
     await options.getByRole(role, { name, exact: true }).click();
     if (await options.isVisible()) await page.keyboard.press('Escape');
   };

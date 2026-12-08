@@ -6,7 +6,7 @@
   import { sameReference } from '../domain/entries.js';
   import { PlotElements } from './inspection.js';
   import { field, View, type Camera, type Lines, type Scene, type Hit } from 'latkit';
-  import { bandField, fromField, plotDataset, plotReferenceDataset, seriesField, type MonitorOptions, type PlotAxis, type PlotData, type PlotViewport } from './plot.js';
+  import { traceColormap, bandField, fromField, plotDataset, plotReferenceDataset, seriesField, type MonitorOptions, type PlotAxis, type PlotData, type PlotViewport } from './plot.js';
   import { measured } from './sampled.js';
   import type { Playhead } from './playhead.svelte.js';
   import { leastSpan, measureUnit } from '../domain/measure.js';
@@ -80,9 +80,7 @@
     // which the scene measures from the series' value at the reference; its color reads the value drawn.
     const grouped = !!plot.groups, band = (part: Parameters<typeof bandField>[0]) => bandField(part, plot.basis, plot.reference);
     const drawn = grouped ? field(band('mean')) : measured(field(seriesField), field(fromField).from([plotReferenceDataset, table]), plot.basis);
-    const ramp = monitor.palette ?? (monitor.colorBy === 'value' ? 'viridis' : {
-      kind: 'categorical' as const, colors: [palette.trace, '#0072b2', '#009e73', '#d55e00', '#cc79a7', '#56b4e9', '#e69f00', '#6c6c6c'],
-    });
+    const ramp = traceColormap(monitor, palette.trace);
     const trace: Lines = { lines: [plotDataset, table], trace: drawn, interpolation: monitor.interpolation,
       width: preferences.contrast === 'high' ? Math.max(2.5, monitor.width) : monitor.width,
       color: { colormap: ramp, value: monitor.colorBy === 'series' ? '$series' : drawn,

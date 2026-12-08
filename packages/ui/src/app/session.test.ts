@@ -164,7 +164,7 @@ it('keeps mapping and State edits until a case change succeeds, even when reopen
   await session.open(file, { states });
   const { mappings, stateTable } = session;
   mappings.set('buses', 'color', null);
-  stateTable.set('Bus', { columns: [{ key: 'sim.busFrequency', visible: true }], widths: { name: 220 }, sort: { key: 'name', dir: 'asc' } });
+  stateTable.set('Bus', { columns: [{ key: 'mon.busFrequency', visible: true }], widths: { name: 220 }, sort: { key: 'name', dir: 'asc' } });
   session.chooseState(states[1]!);
   confirmClose.mockReturnValueOnce(false);
   expect(await session.close()).toBe(false);
@@ -174,7 +174,7 @@ it('keeps mapping and State edits until a case change succeeds, even when reopen
   expect(session.mappings).toBe(mappings);
   expect(session.stateTable).toBe(stateTable);
   expect(mappings.options).toEqual({ buses: { color: null } });
-  expect(stateTable.get('Bus').columns[0]?.key).toBe('sim.busFrequency');
+  expect(stateTable.get('Bus').columns[0]?.key).toBe('mon.busFrequency');
 
   expect(await session.open(file, { states })).toBe(true);
   expect(session.mappings.options).toEqual({});
@@ -201,7 +201,7 @@ it('records branch power only for the IEEE39 case that requested it', async () =
     preferences, geographic: false, simulation: true }).wanted);
   const baseline = compiled();
   expect(baseline.channels).toHaveLength(88);
-  session.mappings.set('branches', 'color', { colormap: 'viridis', value: '$sim.p1' });
+  session.mappings.set('branches', 'color', { colormap: 'viridis', value: '$mon.p1' });
   const mapped = compiled();
   expect(mapped.channels).toHaveLength(134);
   expect(mapped.channels.filter(channel => channel.output === 'p1')).toHaveLength(46);

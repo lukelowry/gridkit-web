@@ -10,17 +10,19 @@
 
 <script lang="ts">
   import { colormapCss, type Colormap, type ColormapCssOptions } from 'latkit';
-  import { bases, deviates, fieldOf, measureOf, measureUnit, outputMeasure, type Basis } from '../domain/measure.js';
+  import { deviates, fieldOf, measureOf, measureUnit, outputMeasure } from '../domain/measure.js';
   import type { Preferences } from '../preferences/definitions.js';
   import { sampledName } from '../simulation/sampled.js';
   import { errorMessage } from '../ui/errors.js';
   import Flyout from '../ui/Flyout.svelte';
   import Icon from '../ui/Icon.svelte';
-  import { paletteLabel, palettes, themeKind, type ThemeColormap } from '../ui/ramps.js';
+  import { paletteLabel, themeKind, type ThemeColormap } from '../ui/ramps.js';
+  import MeasureChoices from './MeasureChoices.svelte';
+  import PaletteChoices from './PaletteChoices.svelte';
   import CategoryColors from './CategoryColors.svelte';
   import { drawnColormap, isVoltage, magnitudeOf, reading, voltageDomain, voltagePalette } from './defaults.js';
   import { encodingOf, nodeOf, type Encoding } from './encoding.js';
-  import { basisIcons, categoryMap, type PropertyRow } from './mappings.js';
+  import { categoryMap, type PropertyRow } from './mappings.js';
   import { numericConstraint } from './numeric.js';
 
   type Scaled = Extract<Encoding, { kind: 'field' | 'scale' | 'colormap' }>;
@@ -94,7 +96,6 @@
   const ownKind = $derived<ThemeColormap['kind']>(colormap && themeKind(colormap.colormap)
     || (!ranged?.magnitude && deviates(outputMeasure(encoding.field)) ? 'diverging' : 'sequential'));
   const css = (map: unknown) => colormapCss(drawnColormap(map, settings, dark) as Colormap, fit);
-  const chosen = (map: unknown) => JSON.stringify(map) === JSON.stringify(colormap?.colormap);
   /** Reads through `map`, over its usual range where it leaves a palette of its own. */
   function paint(map: Colormap | ThemeColormap) {
     const own = categories || isVoltage(colormap!.colormap);
@@ -104,12 +105,6 @@
   }
   const custom = $derived(colormap && typeof colormap.colormap === 'object' && !categories && !isVoltage(colormap.colormap) && !themeKind(colormap.colormap)
     ? colormap.colormap as Colormap : null);
-  const ramps = $derived.by(() => {
-    const entries = palettes(ownKind === 'diverging');
-    return [...new Set(entries.map(entry => entry.kind))].map(kind => [kind, entries.filter(entry => entry.kind === kind)] as const);
-  });
-  const kindNames: Record<string, string> = { sequential: 'Sequential', diverging: 'Diverging', cyclic: 'Cyclic' };
-
   const scale = $derived(encoding.kind === 'scale' ? encoding : null);
   const outputUnit = $derived(row.path === 'bearing' ? '°' : /radius|width|size|offset/.test(row.path) ? 'px' : '');
   const shown = (range: 'bounds' | 'output', end: 0 | 1, pair: readonly [number, number] | null) =>
@@ -133,15 +128,10 @@
   <fieldset class="c-options">
     <legend>Display</legend>
     {#if recorded}
-      {#each Object.entries(bases) as [basis, choice] (basis)}
-        {@const unavailable = choice.unavailable(measure.output, info?.unit)}
-        <label class="c-action" title={unavailable || undefined}>
-          <input type="radio" name={id + '-basis'} checked={measure.basis === basis} disabled={!!unavailable} onchange={() => {
-            const field = fieldOf({ output: measure.output, basis: basis as Basis });
-            read(field, magnitudeOf(row, field, settings.changeColor));
-          }} />{#if basis === 'value'}<span class="mark"></span>{:else}<Icon name={basisIcons[basis as Exclude<Basis, 'value'>]} />{/if}{choice.label}
-        </label>
-      {/each}
+      <MeasureChoices output={recorded} unit={info?.unit} value={measure.basis} onchange={basis => {
+        const field = fieldOf({ output: measure.output, basis });
+        read(field, magnitudeOf(row, field, settings.changeColor));
+      }} />
     {/if}
     {#if ranged && !categories && !text && row.control !== 'speed'}
       <label class="c-action"><input type="checkbox" checked={ranged.magnitude} onchange={() => read(encoding.field, !ranged.magnitude)} /><Icon name="absolute" />Absolute value</label>
@@ -193,12 +183,7 @@
             {#if !recorded}{@render choice('Distinct values', categories ?? categoryMap(examples()), !!categories)}{/if}
             {#if custom}{@render choice(paletteLabel(custom), custom, true)}{/if}
           </div>
-          {#each ramps as [kind, entries] (kind)}
-            <fieldset class="c-options">
-              <legend>{kindNames[kind]}</legend>
-              {#each entries as entry (entry.name)}{@render choice(entry.label, entry.name, chosen(entry.name))}{/each}
-            </fieldset>
-          {/each}
+          <PaletteChoices diverging={ownKind === 'diverging'} selected={colormap.colormap} {css} onchange={paint} name={id + '-colormap'} />
         </div>
       {/snippet}
     </Flyout>
@@ -225,5 +210,4 @@
   .swatch { flex: none; width: 56px; }
   /* As long as a select's list, scrolled within. */
   .palettes { max-height: 24rem; overflow: auto; overscroll-behavior: contain; }
-  .mark { flex: none; width: var(--option-icon-size); }
 </style>

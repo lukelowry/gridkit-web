@@ -4,7 +4,7 @@
   import { record } from '@gridkit/library';
   import { watchNotice } from '../ui/toasts.svelte.js';
   import { monitorSchema } from './renderer.js';
-  import type { MonitorOptions } from '../simulation/plot.js';
+  import { traceColors, type MonitorOptions } from '../simulation/plot.js';
 
   /** `own` is what this browser sets over the site's defaults; `monitor`, the options the monitor draws with. */
   let { own, monitor, onchange, oninvalid }: {
@@ -20,7 +20,7 @@
     { key: 'interpolation', label: 'Interpolation', options: { linear: 'Linear', stepBefore: 'Step before', stepAfter: 'Step after' } },
     { key: 'fill', label: 'Trace fill', options: { none: 'None', baseline: 'Baseline', band: 'Band' } },
     { key: 'groupBy', label: 'Band grouping', options: { all: 'All', class: 'Class' } },
-    { key: 'colorBy', label: 'Trace color', options: { series: 'Series', value: 'Value' } },
+    { key: 'colorBy', label: 'Trace color', options: traceColors },
   ] as const;
   const numeric = [
     { key: 'windowSeconds', label: 'Follow window', unit: 's', min: 0.000001, max: Infinity },

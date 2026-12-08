@@ -70,15 +70,10 @@ test('header command menus share arrow navigation, typeahead, disabled actions a
   await expect(menu).not.toBeVisible();
   await expect(brand).not.toBeFocused();
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
-  const options = page.getByRole('button', { name: 'Solver options', exact: true });
+  const options = page.getByRole('button', { name: 'Downloads', exact: true });
   await options.press('ArrowDown');
-  const review = page.getByRole('menuitem', { name: 'Check settings', exact: true });
-  await expect(review).toBeFocused();
-  await expect(review).toBeDisabled();
-  await review.press('Enter');
-  await expect(page.getByRole('menu', { name: 'Solver options', exact: true })).toBeVisible();
-  await page.keyboard.press('End');
-  await expect(page.getByRole('menuitem', { name: 'Reset solver settings', exact: true })).toBeFocused();
+  const settings = page.getByRole('menuitem', { name: 'Download solver settings', exact: true });
+  await expect(settings).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(options).toBeFocused();
   await options.click();

@@ -3,7 +3,7 @@ import { CaseDocument, parseCase, parseState } from '@gridkit/library';
 import fixture from '../../../library/test/small.case.json';
 import { entriesOf } from '../domain/entries.js';
 import type { RunValues } from '../simulation/values.svelte.js';
-import { modelColumns, simulationColumns, stateColumns } from './columns.js';
+import { modelColumns, monitorColumns, stateColumns } from './columns.js';
 
 const document = new CaseDocument(parseCase(JSON.stringify(fixture)));
 const entries = entriesOf(document), [north, south] = entries.filter(entry => entry.collection === 'buses');
@@ -28,9 +28,9 @@ it('tables the state by element, and nothing without one', () => {
 
 it('tables what a run recorded of the class shown, and nothing of another', () => {
   const values: RunValues = { target: bus, at: 1, outputs: ['Vm', 'Va'], value: (id, output) => id === north!.id ? [0.98, -4][output] : undefined };
-  const columns = simulationColumns(document, values, bus).filter(column => !column.availableOnly);
-  expect(columns.map(column => [column.key, column.group])).toEqual([['sim.Vm', 'Simulation'], ['sim.Va', 'Simulation']]);
+  const columns = monitorColumns(document, values, bus).filter(column => !column.availableOnly);
+  expect(columns.map(column => [column.key, column.group])).toEqual([['mon.Vm', 'Monitor'], ['mon.Va', 'Monitor']]);
   expect(columns.map(column => column.read(north!))).toEqual([0.98, -4]);
-  expect(simulationColumns(document, values, line).every(column => column.availableOnly)).toBe(true);
-  expect(simulationColumns(document, null, bus)).toContainEqual(expect.objectContaining({ key: 'sim.Vm', availableOnly: true }));
+  expect(monitorColumns(document, values, line).every(column => column.availableOnly)).toBe(true);
+  expect(monitorColumns(document, null, bus)).toContainEqual(expect.objectContaining({ key: 'mon.Vm', availableOnly: true }));
 });

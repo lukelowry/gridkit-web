@@ -49,6 +49,22 @@ it('discards saved renderer bindings and State layout while keeping Model column
   } finally { vi.unstubAllGlobals(); }
 });
 
+it('discards retired monitor field settings while preserving unrelated preferences', () => {
+  const network = { ease: 2 }, plot = { colorBy: 'value' };
+  const stored = new Map([
+    ['gridkit.renderer', JSON.stringify({ network, plot, styles: { Bus: { color: '$sim.Vr' } } })],
+    ['gridkit.preferences', JSON.stringify({ theme: 'dark', tables: { model: { Bus: { columns: ['sim.Vr'] } } } })],
+  ]);
+  vi.stubGlobal('localStorage', { getItem: (key: string) => stored.get(key),
+    setItem: (key: string, value: string) => stored.set(key, value) });
+  try {
+    const preferences = createPreferences();
+    expect(preferences.styles).toEqual({});
+    expect(JSON.parse(stored.get('gridkit.renderer')!)).toEqual({ network, plot });
+    expect(JSON.parse(stored.get('gridkit.preferences')!)).toEqual({ theme: 'dark' });
+  } finally { vi.unstubAllGlobals(); }
+});
+
 it('keeps valid preferences and drops the rest', () => {
   const stored = { theme: 'dark', networkGrid: false, pickRadius: 12, wheel: 'invalid', unknown: true,
     network: { theme: { vertex: { radius: 8 } } } };
@@ -127,8 +143,8 @@ it('updates Model table choices independently by class', () => {
     columns: [{ key: 'name', width: 320, visible: true }], sort: { key: 'id', dir: 'desc' },
   } } } }));
   expect(preferences.modelTable.get('["buses","Bus"]').sort).toBeNull();
-  preferences.modelTable.set('["buses","Bus"]', { sort: { key: 'sim.Vm', dir: 'asc' } });
-  expect(preferences.modelTable.get('["buses","Bus"]').sort).toEqual({ key: 'sim.Vm', dir: 'asc' });
+  preferences.modelTable.set('["buses","Bus"]', { sort: { key: 'mon.Vm', dir: 'asc' } });
+  expect(preferences.modelTable.get('["buses","Bus"]').sort).toEqual({ key: 'mon.Vm', dir: 'asc' });
   const before = preferences.modelTable.get('["buses","Bus"]');
   preferences.modelTable.set('["buses","Bus"]', { widths: { id: 130 } });
   const resized = preferences.modelTable.get('["buses","Bus"]');

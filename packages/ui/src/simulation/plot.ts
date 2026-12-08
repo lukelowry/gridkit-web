@@ -37,6 +37,8 @@ export function groupsOf(quantity: Quantity, by: Grouping): PlotGroup[] {
   return [...groups.values()];
 }
 
+export const traceColors = { series: 'Series', value: 'Value' } as const;
+
 export interface MonitorOptions {
   follow: Follow | null;
   windowSeconds: number;
@@ -47,7 +49,7 @@ export interface MonitorOptions {
   baseline: number;
   fillOpacity: number;
   groupBy: Grouping;
-  colorBy: 'series' | 'value';
+  colorBy: keyof typeof traceColors;
   palette?: Colormap;
   x?: Axis;
   y?: Axis;
@@ -62,6 +64,12 @@ export const defaultMonitorOptions: MonitorOptions = {
   follow: null, windowSeconds: 20, ahead: true, width: 1.5, interpolation: 'linear', fill: 'none',
   baseline: 0, fillOpacity: 0.25, groupBy: 'all', colorBy: 'series',
 };
+
+export function traceColormap(monitor: MonitorOptions, firstColor: string): Colormap {
+  return monitor.palette ?? (monitor.colorBy === 'value' ? 'viridis' : {
+    kind: 'categorical', colors: [firstColor, '#0072b2', '#009e73', '#d55e00', '#cc79a7', '#56b4e9', '#e69f00', '#6c6c6c'],
+  });
+}
 
 export interface PlotGroup { readonly id: string; readonly label: string; readonly columns: readonly string[] }
 

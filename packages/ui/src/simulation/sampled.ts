@@ -14,8 +14,8 @@ export interface RecordedOutput { readonly table: string; readonly output: strin
 export const runDataset = 'simulation';
 /** The dataset that holds each recorded output's value at the reference, beside it by name (`Vm~from`), on its table's rows. */
 export const referenceDataset = 'simulation:reference';
-/** The sampled field `id` names, without its `sim.`, or `null` for any other field. */
-export const sampledName = (id: string) => id.startsWith('sim.') ? id.slice('sim.'.length) : null;
+/** The sampled field `id` names, without its `mon.`, or `null` for any other field. */
+export const sampledName = (id: string) => id.startsWith('mon.') ? id.slice('mon.'.length) : null;
 
 type FieldLookup = (target: ElementTarget) => readonly FieldInfo[];
 const fieldLookups = new WeakMap<CaseDocument, FieldLookup>();
@@ -25,7 +25,7 @@ const fieldLookups = new WeakMap<CaseDocument, FieldLookup>();
  * them at any time, and a run records what the mappings name (`wantedOutputs`); a basis belongs to the field that names it, not
  * to this list.
  */
-export function simulationFields(document: CaseDocument): FieldLookup {
+export function monitorFields(document: CaseDocument): FieldLookup {
   const kept = fieldLookups.get(document);
   if (kept) return kept;
   const known = new Map<string, readonly FieldInfo[]>();
@@ -50,10 +50,10 @@ export function simulationFields(document: CaseDocument): FieldLookup {
       }
     }
     for (const [name, { label, unit, present }] of outputs)
-      fields.push({ id: 'sim.' + name, label, kind: 'number', ...(unit && { unit }), presence: { present, total } });
+      fields.push({ id: 'mon.' + name, label, kind: 'number', ...(unit && { unit }), presence: { present, total } });
     const angle = target.collection === 'buses' ? outputs.get(derivedInput) : undefined;
     if (angle) for (const { output, label, unit } of derivedOutputs)
-      fields.push({ id: 'sim.' + output, label, kind: 'number', unit, presence: { present: angle.present, total } });
+      fields.push({ id: 'mon.' + output, label, kind: 'number', unit, presence: { present: angle.present, total } });
     known.set(key, fields);
     return fields;
   };
@@ -63,7 +63,7 @@ export function simulationFields(document: CaseDocument): FieldLookup {
 
 /** Fields a mark can read from the case, selected state and a recording. */
 export function networkFields(document: CaseDocument, state: State | null): FieldLookup {
-  const fields = simulationFields(document);
+  const fields = monitorFields(document);
   if (!state) return fields;
   const combined = new Map<string, readonly FieldInfo[]>();
   return target => {

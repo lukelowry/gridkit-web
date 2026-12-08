@@ -34,7 +34,6 @@
   import SolverView from '../simulation/SolverView.svelte';
 
   import ResizeHandle from '../ui/ResizeHandle.svelte';
-  import type { ColorScale } from '../ui/ramps.js';
   import { undocked, type Dock } from '../rendering/network-host.svelte.js';
   import LeaveCase from './LeaveCase.svelte';
   import type { Solver } from '@gridkit/solver';
@@ -60,7 +59,6 @@
   let dockPreview = $state<number | null>(null);
   let resultsCollapsed = $state(false);
   const resultsId = $props.id();
-  let colorScale = $state.raw<ColorScale | null>(null);
   // The GPU's limits, as the deployment sets them: applied here alone, whenever they change.
   $effect(() => configureRenderer(preferences.site.budget ?? {}, preferences.site.deadlineMs));
   export const workspace = new Workspace({
@@ -163,7 +161,7 @@
         <div class="c-toolbar__group" role="group" aria-label="Network controls">
           {#key caseSession.mappings}
             {@const plan = workspace.run ? workspace.runNetwork : workspace.caseNetwork}
-            <ScaleList mappings={caseSession.mappings} {plan} run={workspace.run} ready={network.ready} />
+            <ScaleList mappings={caseSession.mappings} {plan} run={workspace.run} ready={network.ready} scale={network.scale} />
             <MappingList mappings={caseSession.mappings} {plan} run={workspace.run} />
           {/key}
           <ProjectionPicker projection={network.projection} earth={network.earth} ready={network.ready} onproject={networkView.project} />
@@ -199,15 +197,17 @@
       style:width={side === 'right' ? `${resultsSize}px` : undefined}
       style:height={side === 'bottom' && !resultsCollapsed ? `${resultsSize}px` : undefined}>
       {#if side === 'right' || !resultsCollapsed}
-        <ResizeHandle edge={side === 'right' ? 'left' : 'top'} value={resultsSize}
-          min={side === 'right' ? 320 : minDockHeight} max={side === 'right' ? maxDockWidth : maxDockHeight}
-          controls={resultsId} label={side === 'right' ? 'Resize results width' : 'Resize results height'}
-          onpreview={size => { dockPreview = size; }}
-          oncommit={size => { if (side === 'right') resultsWidth = size; else resultsHeight = size; }}
-          onreset={() => { if (side === 'right') resultsWidth = null; else resultsHeight = null; }} />
+        {#key side}
+          <ResizeHandle edge={side === 'right' ? 'left' : 'top'} value={resultsSize}
+            min={side === 'right' ? 320 : minDockHeight} max={side === 'right' ? maxDockWidth : maxDockHeight}
+            controls={resultsId} label={side === 'right' ? 'Resize results width' : 'Resize results height'}
+            onpreview={size => { dockPreview = size; }}
+            oncommit={size => { if (side === 'right') resultsWidth = size; else resultsHeight = size; }}
+            onreset={() => { if (side === 'right') resultsWidth = null; else resultsHeight = null; }} />
+        {/key}
       {/if}
       <Lazy load={() => import('../simulation/ResultsDock.svelte')}>
-        {#snippet children({ default: ResultsDock })}<ResultsDock {shown} latest={run} source={workspace.runSource} {preferences} {monitor} {side} {selected} {hovered} onselect={chooseOnCanvas} onhover={ref => workspace.hover('plot', ref)} bind:collapsed={resultsCollapsed} scale={colorScale}
+        {#snippet children({ default: ResultsDock })}<ResultsDock {shown} latest={run} source={workspace.runSource} {preferences} {monitor} {side} {selected} {hovered} onselect={chooseOnCanvas} onhover={ref => workspace.hover('plot', ref)} bind:collapsed={resultsCollapsed}
         onclose={() => { simulation.close(); void workspace.focusView(); }}
         ondock={areaWidth >= sideDockMin ? next => preferences.set('resultsDock', next) : undefined} />{/snippet}
       </Lazy>
@@ -223,7 +223,7 @@
             <svelte:boundary>
               <Lazy load={() => import('../rendering/NetworkView.svelte')}>
                 {#snippet children({ default: NetworkView })}<NetworkView bind:this={networkView} base={workspace.caseNetwork} runPlan={workspace.runNetwork} bind:exportable document={current} values={caseSession.values} active={view === 'network'} {selected} {hovered} onhover={ref => workspace.hover('network', ref)} {preferences}
-                run={shown?.document === current ? shown : null} submitted={run?.document === current ? run : null} {dock} onscale={next => { colorScale = next; }}
+                run={shown?.document === current ? shown : null} submitted={run?.document === current ? run : null} {dock}
                 onselect={chooseOnCanvas} onopen={openElement} onmenu={(ref, at, local) => openMenu(ref, at, 'network', local)}
                 onexport={openExport} />{/snippet}
               </Lazy>

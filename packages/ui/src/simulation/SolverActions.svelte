@@ -5,7 +5,7 @@
   import type { CaseSession } from '../app/session.svelte.js';
   import { download, solverDownload } from '../app/downloads.js';
   import type { Command } from '../ui/menu.js';
-  import Icon from '../ui/Icon.svelte';
+  import IconButton from '../ui/IconButton.svelte';
   import Menu from '../ui/Menu.svelte';
   let { solver, session, run }: { solver: SolverView; session: CaseSession; run: RunSession | null } = $props();
   const state = $derived(solver.controls());
@@ -22,31 +22,22 @@
     ];
   });
 </script>
-<div class="solver-actions">
-  <button type="button" class="primary run" class:running={state.busy} aria-label={state.busy ? 'Stop simulation' : 'Run simulation'}
+<div class="c-toolbar__group solver-actions">
+  <IconButton label={state.busy ? 'Stop simulation' : 'Run simulation'} icon={state.busy ? 'stop' : 'play'}
     disabled={!state.busy && (!state.canRun || state.invalid)} aria-describedby={state.invalid || state.availability ? description : undefined}
-    onclick={() => { if (state.busy) state.stop(); else state.run(); }}>
-    <Icon name={state.busy ? 'stop' : 'play'} /><span class="run-label"><span class:inactive={state.busy}>Run</span><span class:inactive={!state.busy}>Stop</span></span>
-  </button>
-  <span class="sr-only" id={description} role="status">{state.invalid ? 'Check settings in Solver options.' : state.availability}</span>
-  <Menu label="Solver options" align="end" groups={[
-    [{ label: 'Check settings', icon: 'warning', disabled: !state.invalid, run: state.review }],
-    [{ label: 'Import solver settings', icon: 'open', run: state.importSettings },
-      { label: 'Download solver settings', icon: 'download', disabled: state.invalid, run: () => { void download(solverDownload(session), 'Solver settings'); } }],
+    onclick={() => { if (state.busy) state.stop(); else state.run(); }} />
+  <span class="sr-only" id={description} role="status">{state.invalid ? 'Check solver settings.' : state.availability}</span>
+  {#if state.invalid}<IconButton label="Check settings" icon="warning" onclick={state.review} />{/if}
+  <IconButton label="Import solver settings" icon="open" onclick={state.importSettings} />
+  <Menu label="Downloads" align="end" groups={[
+    [{ label: 'Download solver settings', icon: 'download', disabled: state.invalid, run: () => { void download(solverDownload(session), 'Solver settings'); } }],
     downloads,
-    [{ label: 'Reset solver settings', icon: 'undo', run: state.reset }],
   ]}>
-    {#snippet trigger(popup, expanded)}<button type="button" class="c-icon-btn" aria-label="Solver options" title="Solver options" aria-haspopup="menu" aria-expanded={expanded} popovertarget={popup}><Icon name="more" /></button>{/snippet}
+    {#snippet trigger(popup, expanded)}<IconButton label="Downloads" icon="download" aria-haspopup="menu" aria-expanded={expanded} popovertarget={popup} />{/snippet}
   </Menu>
+  <IconButton label="Reset solver settings" icon="undo" onclick={state.reset} />
 </div>
+
 <style>
-  .solver-actions, .run { display: flex; align-items: center; gap: var(--spacing-xs); }
-  .solver-actions { justify-content: flex-end; flex-wrap: nowrap; }
-  .run-label { display: grid; }
-  .run-label > span { grid-area: 1 / 1; }
-  .inactive { visibility: hidden; }
-  .running { background: var(--color-error-surface); border-color: var(--color-error); color: var(--color-error); }
-  /* Above the primary hover, which would put the error text on the primary color. */
-  .running:hover:not(:disabled) { background: color-mix(in oklch, var(--color-error-surface) 90%, var(--color-error)); }
-  @media (max-width: 767px) { .run { padding-inline: var(--spacing-sm); } }
+  .solver-actions { justify-content: flex-end; }
 </style>

@@ -117,7 +117,7 @@ test('downloaded case, state and solver files reopen together under their origin
   const model = await download('Download case');
   await stateMenu(page);
   const from = await download('Download state');
-  await page.getByRole('button', { name: 'Solver options' }).click();
+  await page.getByRole('button', { name: 'Downloads' }).click();
   const solver = await download('Download solver settings');
   expect([model.name, from.name, solver.name]).toEqual(['regional.case.json', 'regional.state.json', 'regional.solver.json']);
   expect(JSON.parse(from.buffer.toString())).toEqual(state(0.97));

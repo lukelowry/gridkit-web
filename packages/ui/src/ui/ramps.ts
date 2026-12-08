@@ -19,8 +19,12 @@ export function themeKind(map: unknown): ThemeColormap['kind'] | undefined {
 /** The colormap a palette setting draws a map of `kind` in. */
 export const colormapOf = (palette: PaletteSetting, kind: ColormapKind): Colormap => typeof palette === 'string' ? palette as ColormapName : { kind, colors: [...palette] };
 /** A palette setting's colors as a CSS gradient, blended in OKLab as latkit blends them; it needs none of latkit's WebAssembly. */
-export function paletteCss(palette: PaletteSetting): string {
-  const colors = typeof palette === 'string' ? catalog.find(entry => entry.name === palette)?.colors ?? [] : palette;
+export function paletteCss(palette: PaletteSetting | CustomColormap): string {
+  const colors = typeof palette === 'string' ? catalog.find(entry => entry.name === palette)?.colors ?? [] : 'colors' in palette ? palette.colors : palette;
+  if (typeof palette === 'object' && 'kind' in palette && palette.kind === 'categorical') {
+    const bands = colors.map((entry, i) => `${typeof entry === 'string' ? entry : entry[1]} ${i * 100 / colors.length}% ${(i + 1) * 100 / colors.length}%`);
+    return `linear-gradient(to right, ${bands.join(', ')})`;
+  }
   return `linear-gradient(in oklab to right, ${colors.map(color => typeof color === 'string' ? color : `${color[1]} ${color[0] * 100}%`).join(', ')})`;
 }
 /** A ramp's colors as a palette setting takes them: five, evenly along it. */

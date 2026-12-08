@@ -22,7 +22,7 @@ import { openSolverFile, stateFile, withEvent, type EventType, type Study } from
 import type { MenuGroups } from '../ui/menu.js';
 import { announce, notify } from '../ui/toasts.svelte.js';
 import { tableNames, type TableName } from '../preferences/definitions.js';
-import { modelColumns, simulationColumns, stateColumns } from '../table/columns.js';
+import { modelColumns, monitorColumns, stateColumns } from '../table/columns.js';
 import type { Columns } from '../table/rows.js';
 import type { Dialogs, Shown } from './dialogs.svelte.js';
 import { caseDownload, download } from './downloads.js';
@@ -113,7 +113,7 @@ export class Workspace {
    */
   readonly columns: Readonly<Record<TableName, Columns>> = $derived.by(() => {
     const state = this.#state, values = this.run?.values ?? null;
-    return { model: this.#model, state: target => [...state(target), ...simulationColumns(this.document, values, target)] };
+    return { model: this.#model, state: target => [...state(target), ...monitorColumns(this.document, values, target)] };
   });
   readonly issues = $derived(caseReadiness(this.document));
   readonly geographic = $derived(isGeographic(this.document));

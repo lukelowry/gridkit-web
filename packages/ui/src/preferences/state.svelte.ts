@@ -22,6 +22,17 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 const uiKey = 'gridkit.preferences', rendererKey = 'gridkit.renderer';
 const rendererField = (key: string) => ['styles', 'network', 'plot'].includes(key) || key === 'frameRate' ||
   ['network', 'interaction'].includes(preferenceFields[key as PreferenceKey]?.category);
+/** Drop obsolete field-bearing settings as a unit, including when settings are imported. */
+function discardOldFields(settings: Record<string, unknown>) {
+  let discarded = false;
+  for (const key of ['styles', 'network', 'tables']) {
+    if (settings[key] && /"\$?sim\./.test(JSON.stringify(settings[key]))) {
+      delete settings[key];
+      discarded = true;
+    }
+  }
+  return discarded;
+}
 function stored(key: string) {
   try {
     const value = record(JSON.parse(localStorage.getItem(key) ?? '{}')) ?? {};
@@ -29,9 +40,13 @@ function stored(key: string) {
       localStorage.removeItem(key);
       return {};
     }
+    let discarded = discardOldFields(value);
     const tables = record(value.tables);
     if (key === uiKey && tables && Object.hasOwn(tables, 'state')) {
       delete tables.state;
+      discarded = true;
+    }
+    if (discarded) {
       try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* The discarded settings stay inactive. */ }
     }
     return value;
@@ -40,6 +55,7 @@ function stored(key: string) {
 function parse(text: string) {
   let stored: Record<string, unknown> = {};
   try { stored = record(JSON.parse(text)) ?? {}; } catch { /* Use defaults. */ }
+  discardOldFields(stored);
   const value = Object.fromEntries(preferenceKeys.flatMap(key => {
     if (!Object.hasOwn(stored, key)) return [];
     const read = preferenceFields[key].schema.safeParse(stored[key]);

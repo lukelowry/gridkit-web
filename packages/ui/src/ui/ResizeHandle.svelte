@@ -41,12 +41,12 @@
     if (!event) return;
     const delta = position(event) - origin;
     if (moved || Math.abs(delta) >= 3) oncommit(bounded(start + direction * delta));
-    else if (inline) editing = true;
+    else editing = true;
   }
   function finishEdit(input: HTMLInputElement, apply: boolean, restoreFocus: boolean) {
     if (!editing) return;
     editing = false;
-    if (apply && input.validity.valid && Number.isFinite(input.valueAsNumber)) oncommit(input.valueAsNumber);
+    if (apply && input.validity.valid && Number.isFinite(input.valueAsNumber) && input.valueAsNumber !== value) oncommit(input.valueAsNumber);
     if (restoreFocus) handle.focus({ preventScroll: true });
   }
   function keydown(event: KeyboardEvent) {
@@ -73,15 +73,15 @@
 <div bind:this={handle} class={['resize-handle', orientation, edge, { inline, dragging: drag?.moved }]}
   role="separator" tabindex="0" aria-label={label} aria-orientation={orientation} aria-controls={controls}
   aria-valuemin={Math.round(min)} aria-valuemax={Math.round(max)} aria-valuenow={Math.round(value)}
-  aria-valuetext={`${Math.round(value)} pixels`} title={inline ? 'Drag to resize, click to enter a width, or use the arrow keys. Enter resets.' : 'Drag or use the arrow keys. Enter resets.'}
+  aria-valuetext={`${Math.round(value)} pixels`} title="Drag or use arrow keys to resize. Click to enter a size. Enter resets."
   onpointerdown={start} onpointermove={move} onpointerup={event => finish(event.pointerId, event)}
   onpointercancel={event => finish(event.pointerId)} onlostpointercapture={event => finish(event.pointerId)}
-  onkeydown={keydown} ondblclick={inline ? undefined : onreset}>
+  onkeydown={keydown} ondblclick={inline ? undefined : () => { editing = false; handle.focus({ preventScroll: true }); onreset(); }}>
   {#if !inline}<span aria-hidden="true"></span>{/if}
 </div>
 {#if editing}
   <input class="resize-input" type="number" inputmode="numeric" aria-label={`${label} in pixels`}
-    {min} {max} step="1" value={value}
+    min={Math.round(min)} max={Math.round(max)} step="1" value={value}
     {@attach node => { node.focus({ preventScroll: true }); node.select(); }}
     onblur={e => finishEdit(e.currentTarget, true, false)}
     onkeydown={e => {
@@ -105,6 +105,8 @@
   .inline:focus-visible::before { outline: var(--focus-ring); outline-offset: -1px; }
   .inline.dragging::before { inset-block: 0 auto; height: var(--vt-guide-height); pointer-events: none; }
   .resize-input { position: absolute; z-index: 5; inset-inline: 3px; top: 50%; transform: translateY(-50%); width: calc(100% - 6px); min-width: 0; max-width: 9ch; padding-inline: var(--spacing-xs); font-variant-numeric: tabular-nums; }
+  .left + .resize-input { inset-inline: var(--spacing-xl) auto; }
+  .top + .resize-input { inset: var(--spacing-xl) auto auto 50%; transform: translateX(-50%); }
   @media (any-pointer: coarse) { .inline { width: 24px; } }
   .resize-handle span { position: absolute; display: grid; place-items: center; width: 44px; height: 44px; }
   .horizontal span { left: calc(50% - 22px); top: -16px; }

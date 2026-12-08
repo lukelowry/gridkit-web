@@ -4,7 +4,7 @@ import fixture from '../../../library/test/small.case.json';
 import { CaseDocument, parseCase } from '@gridkit/library';
 import { defaultMarks } from '../domain/views.js';
 import { changedStyle, resolveMappings } from './resolve.js';
-import { simulationFields } from '../simulation/sampled.js';
+import { monitorFields } from '../simulation/sampled.js';
 
 const target = { collection: 'buses', class: 'Bus' } as const;
 const input = () => parseCase(JSON.stringify(fixture));
@@ -45,15 +45,15 @@ it('allows native referenced fields and diagnoses cross-dataset simulation refer
   const resolved = resolveMappings(defaultMarks(), { site: { marks: [mark] } }, target => document.fields(target));
   expect(resolved.diagnostics).toEqual([]);
   expect(resolved.marks[0]!.options).toMatchObject({ width: mark.options.width });
-  const invalid = { ...mark, options: { width: { field: 'sim.Vm', of: 'ports.bus1' } } };
+  const invalid = { ...mark, options: { width: { field: 'mon.Vm', of: 'ports.bus1' } } };
   expect(resolveMappings(defaultMarks(), { site: { marks: [invalid] } }, target => document.fields(target), true).diagnostics[0]?.message)
     .toContain('simulation joins');
 });
 
 it('keeps a mapping of what a run records waiting until one has results, and takes any of its measures then', () => {
   const document = new CaseDocument(input());
-  const fields = (target: Parameters<ReturnType<typeof simulationFields>>[0]) => simulationFields(document)(target);
-  const color = { colormap: 'rdbu', value: '$sim.Vm~change', domain: [-0.1, 0.1] };
+  const fields = (target: Parameters<ReturnType<typeof monitorFields>>[0]) => monitorFields(document)(target);
+  const color = { colormap: 'rdbu', value: '$mon.Vm~change', domain: [-0.1, 0.1] };
   const saved = { marks: [{ id: 'buses', target, kind: 'vertices', options: { color } }] };
   const waiting = resolveMappings(defaultMarks(), { site: saved }, fields);
   expect(waiting.diagnostics).toEqual([]);
@@ -61,7 +61,7 @@ it('keeps a mapping of what a run records waiting until one has results, and tak
   const playing = resolveMappings(defaultMarks(), { site: saved }, fields, true);
   expect(playing.diagnostics).toEqual([]);
   expect(playing.marks.find(mark => mark.id === 'buses')?.options).toMatchObject({ color });
-  const unknown = { marks: [{ id: 'buses', target, kind: 'vertices', options: { radius: '$sim.nope~change' } }] };
+  const unknown = { marks: [{ id: 'buses', target, kind: 'vertices', options: { radius: '$mon.nope~change' } }] };
   expect(resolveMappings(defaultMarks(), { site: unknown }, fields, true).diagnostics[0]).toMatchObject({ code: 'missing-field' });
 });
 

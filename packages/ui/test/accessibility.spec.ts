@@ -64,7 +64,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'Solver', exact: true }).click();
-    await page.getByRole('button', { name: 'Solver options', exact: true }).click();
+    await page.getByRole('button', { name: 'Downloads', exact: true }).click();
     await accessible(page, 'Solver commands');
     await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'Add bus fault', exact: true }).click();
@@ -89,11 +89,11 @@ for (const colorScheme of ['light', 'dark'] as const) {
     const results = page.getByRole('region', { name: 'Simulation', exact: true });
     await expect(results.locator('canvas')).toHaveAttribute('aria-busy', 'false');
     await accessible(page, 'Results');
-    await results.getByRole('button', { name: 'Plot options', exact: true }).click();
-    await accessible(page, 'Plot options');
+    await results.getByRole('button', { name: 'Trace scales', exact: true }).click();
+    await accessible(page, 'Trace scales');
     await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'State', exact: true }).click();
-    await expect(page.getByRole('region', { name: 'State', exact: true }).getByRole('columnheader', { name: 'Simulation Vm', exact: true })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'State', exact: true }).getByRole('columnheader', { name: 'Monitor Vm', exact: true })).toBeVisible();
     await accessible(page, 'State with results');
     await page.getByRole('button', { name: 'Network', exact: true }).click();
     await page.getByRole('button', { name: 'Export', exact: true }).click();

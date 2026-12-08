@@ -12,8 +12,8 @@ async function openCase(page: Page, value: unknown = fixture) {
   await page.getByRole('button', { name: 'Model', exact: true }).click();
 }
 async function options(page: Page, name: string) {
-  await page.getByRole('button', { name: 'Solver options', exact: true }).click();
-  await page.getByRole('menu', { name: 'Solver options', exact: true }).getByRole('menuitem', { name, exact: true }).click();
+  await page.getByRole('button', { name: 'Downloads', exact: true }).click();
+  await page.getByRole('menu', { name: 'Downloads', exact: true }).getByRole('menuitem', { name, exact: true }).click();
 }
 
 async function contextMenu(cell: Locator) {
@@ -93,7 +93,7 @@ test('solver fields and JSON take effect immediately, persist across navigation 
   await expect(page.getByRole('button', { name: /Apply JSON|Discard JSON/ })).toHaveCount(0);
   await page.getByLabel('Import solver file').setInputFiles(json('settings.json', { tmax: 7, dt_monitor: 0.01 }));
   await expect(page.getByLabel('Duration', { exact: true })).toHaveValue('7');
-  await options(page, 'Reset solver settings');
+  await page.getByRole('button', { name: 'Reset solver settings' }).click();
   await expect(page.getByLabel('Duration', { exact: true })).toHaveValue('10');
   expect(prompts).toEqual([]);
   expect(errors).toEqual([]);
@@ -193,7 +193,7 @@ test('Run becomes Stop at a fixed width and cancels the run', async ({ page }) =
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
   const run = page.getByRole('button', { name: 'Run simulation', exact: true });
   const duration = page.getByLabel('Duration', { exact: true });
-  const more = page.getByRole('button', { name: 'Solver options', exact: true });
+  const more = page.getByRole('button', { name: 'Downloads', exact: true });
   await expect(run).toBeEnabled();
   const baseline = await Promise.all([run, duration, more].map(control => control.boundingBox()));
   await run.click();
@@ -306,7 +306,7 @@ test('State shows what the run recorded of the class shown at the time shown, in
   // The run ends at 1 s, where each bus's Va and Vm have fallen by 0.3.
   await expect(row('North').getByRole('gridcell')).toHaveText(['1', 'North', '0.9', '0.7']);
   await expect(row('South').getByRole('gridcell')).toHaveText(['2', 'South', '1', '0.8']);
-  const sort = grid.getByRole('button', { name: 'Sort by Simulation Vm', exact: true });
+  const sort = grid.getByRole('button', { name: 'Sort by Monitor Vm', exact: true });
   await sort.click();
   await sort.click();
   await expect(grid.getByRole('row').nth(1)).toContainText('South');
@@ -317,9 +317,9 @@ test('a mapping of a recordable output waits for a run and the recording supplie
   await openCase(page, small);
   await page.getByRole('button', { name: 'State', exact: true }).click();
   await page.getByRole('button', { name: 'Columns', exact: true }).click();
-  await page.getByRole('button', { name: 'Show Simulation Vr', exact: true }).click();
+  await page.getByRole('button', { name: 'Show Monitor Vr', exact: true }).click();
   await page.keyboard.press('Escape');
-  await mapBusColor(page, 'sim.Vr');
+  await mapBusColor(page, 'mon.Vr');
   expect(run.submitted()).toBe(0);
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
   await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
@@ -333,7 +333,7 @@ test('a mapping of a recordable output waits for a run and the recording supplie
   }).toMatch(/^-?\d/);
   await page.getByRole('button', { name: 'Network', exact: true }).click();
   await expect(page.getByLabel('Network view', { exact: true })).toHaveAttribute('data-ready', 'true');
-  await mapBusColor(page, 'sim.Vi');
+  await mapBusColor(page, 'mon.Vi');
   await page.getByRole('button', { name: 'Mappings', exact: true }).click();
   const pending = page.getByRole('dialog', { name: 'Mappings' }).getByTitle('Available on next run', { exact: true });
   await expect(pending).toBeVisible();
@@ -344,7 +344,7 @@ test('a mapping of a recordable output waits for a run and the recording supplie
   await expect((await bounds()).getByRole('radio', { name: 'Whole simulation', exact: true })).toBeChecked();
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
-  await mapBusColor(page, 'sim.frequencyDeviation');
+  await mapBusColor(page, 'mon.frequencyDeviation');
   await page.getByRole('button', { name: 'Mappings', exact: true }).click();
   await expect(pending).toHaveCount(0);
   await page.keyboard.press('Escape');
@@ -375,7 +375,7 @@ test('Bus frequency uses the case base in State and the plot with frequency devi
   await expect(details).toContainText('50 Hz');
   await expect(details).toContainText('τ = 20 ms');
   await details.getByRole('button', { name: 'Close', exact: true }).click();
-  await mapBusColor(page, 'sim.frequencyDeviation');
+  await mapBusColor(page, 'mon.frequencyDeviation');
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
   await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
   // A frequency derives once the run has ended, when the plot first asks for one.
