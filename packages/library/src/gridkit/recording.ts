@@ -1,7 +1,7 @@
-import { elementCatalog } from '../catalog.js';
+import { busClasses, busMonitors } from '../bus.js';
 import type { ElementRef } from '../case.js';
 import type { CaseDocument, ElementRecord } from '../document.js';
-import type { ElementTarget } from '../fields.js';
+import { targetOf, type ElementTarget } from '../fields.js';
 
 /** An output of the elements `target` names that a view reads: a run records it beside what it always records. */
 export interface WantedOutput extends ElementTarget { readonly output: string }
@@ -12,6 +12,7 @@ export interface Channel {
   readonly element: ElementRef;
   readonly output: string;
   readonly label: string;
+  readonly description?: string;
   readonly unit: string;
   readonly class?: string | undefined;
 }
@@ -23,28 +24,38 @@ export interface Recording {
   readonly monitored: ReadonlyMap<string, readonly string[]>;
 }
 
-/** What a run can record of `row`: every output of its model. */
-export const recordableOutputs = (row: ElementRecord) => elementCatalog.get(String(row.value.class))?.model.outputs ?? [];
+/** The output names that GridKit accepts in a case row's mon array. */
+export function recordableOutputs(document: CaseDocument, target: ElementTarget) {
+  if (target.collection === 'buses') return busMonitors;
+  return target.collection === 'devices' && target.class ? document.models?.get(target.class)?.monitors ?? [] : [];
+}
 
-/** What a run records of `row`: a bus's voltage, a device's speed and whatever its case monitors, and what `wanted` reads of it. */
-function recordedOutputs(row: ElementRecord, wanted: readonly WantedOutput[]) {
-  const requested = row.ref.collection === 'buses' ? ['Vm', 'Va'] : [...Array.isArray(row.value.mon) ? row.value.mon : [], 'omega'];
-  for (const want of wanted)
-    if (want.collection === row.ref.collection && (!want.class || want.class === String(row.value.class))) requested.push(want.output);
-  return recordableOutputs(row).filter(output => requested.some(name => String(name).toLowerCase() === output.id.toLowerCase()));
+function recordedOutputs(document: CaseDocument, row: ElementRecord, wanted: readonly WantedOutput[]) {
+  const target = targetOf(row), bus = target.collection === 'buses';
+  const requested = new Set<string>();
+  const add = (name: string) => requested.add(bus ? name.toLowerCase() : name);
+  if (bus) { add('Vm'); add('Va'); }
+  if (Array.isArray(row.value.mon)) for (const name of row.value.mon) if (typeof name === 'string') add(name);
+  for (const want of wanted) if (want.collection === target.collection && (!want.class || want.class === target.class)) add(want.output);
+  return recordableOutputs(document, target).filter(field => requested.has(bus ? field.name.toLowerCase() : field.name));
 }
 
 /** What GridKit records of `document` for views that read `wanted`. Refuses a case whose columns it could not tell apart. */
 export function recordingOf(document: CaseDocument, wanted: readonly WantedOutput[]): Recording {
+  if (!document.models) throw new Error('Connect to a solver to compile a case.');
   const channels: Channel[] = [], monitored = new Map<string, readonly string[]>();
   for (const collection of ['buses', 'devices'] as const) for (const row of document.rows(collection)) {
+    const kind = String(row.value.class);
+    if (collection === 'buses' ? !busClasses.has(kind) : !document.models.get(kind))
+      throw new Error(`Unknown model: ${kind}.`);
     const label = String(collection === 'buses' ? row.value.number : row.value.id);
     if (/[,\r\n]/.test(label)) throw new Error(`GridKit cannot record ${label}: identifiers cannot contain commas or newlines.`);
-    const outputs = [...recordedOutputs(row, wanted)].sort((a, b) => a.id < b.id ? -1 : 1);
-    monitored.set(row.ref.id, outputs.map(output => output.id));
+    const outputs = recordedOutputs(document, row, wanted).sort((a, b) => a.name < b.name ? -1 : 1);
+    monitored.set(row.ref.id, outputs.map(output => output.name));
     // GridKit writes every bus class's columns under Bus.
     const scope = collection === 'buses' ? 'Bus' : String(row.value.class);
-    for (const { id, unit } of outputs) channels.push({ column: `${scope}_${label}_${id}`, element: row.ref, output: id, unit: unit ?? '', class: String(row.value.class), label });
+    for (const { name, units, description } of outputs) channels.push({ column: `${scope}_${label}_${name}`, element: row.ref,
+      output: name, unit: units, description, class: kind, label });
   }
   if (new Set(channels.map(channel => channel.column)).size !== channels.length) throw new Error('GridKit cannot record two elements under one identifier.');
   return { channels, monitored };

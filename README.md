@@ -25,22 +25,6 @@ docker compose up
 Then open [gridkit.localhost:8080](http://gridkit.localhost:8080). Its library is the `library/` folder: add a folder per
 case, with its `.case.json` and the `.state.json` it starts from.
 
-## Remote simulation
-
-To run studies on a solver elsewhere (this repo's `solver` service, given a token), set it in a `.env` beside
-`compose.yaml`:
-
-```sh
-GRIDKIT_SOLVER_URL=https://solver.example.com
-GRIDKIT_SOLVER_TOKEN=your-token
-```
-
-Then start everything but the local solver:
-
-```sh
-docker compose up ui library
-```
-
 ## Author
 
 [Luke Lowery](https://lukelowry.github.io/), PhD student in the

@@ -16,8 +16,8 @@ const (
 	solverCommand = "DynamicSimulation"
 	// The recording's write end is the first extra file a child inherits.
 	recordingPath = "/proc/self/fd/3"
-	// GridKit's component versions, served as-is at the API root.
-	enginePath = "/opt/gridkit/share/gridkit/versions.json"
+	// Both files in this directory are produced by the engine's image build.
+	engineDir = "/opt/gridkit/share/gridkit"
 )
 
 // solverSettings fixes which files a run reads and writes, and that GridKit records numbers, not text; everything else is
@@ -85,6 +85,12 @@ func checkModel(source io.Reader) error {
 	return err
 }
 
+// cutShort is a recording that ends partway through its header or a row: GridKit's failure where GridKit failed, as its
+// output flushes at buffer boundaries, not rows.
+type cutShort string
+
+func (c cutShort) Error() string { return string(c) }
+
 // readRecording parses a header naming the columns, then whole rows of doubles, t first, as they arrive. GridKit writes its
 // machine's doubles beside this service, so the rows are read straight into the numbers committed, which `commit` must not
 // keep.
@@ -95,7 +101,7 @@ func readRecording(source io.Reader, begin func(columns []string) error, commit 
 	case err == io.EOF && header == "":
 		return nil
 	case err == io.EOF:
-		return errors.New("the recording ends in its header")
+		return cutShort("the recording ends in its header")
 	case err != nil:
 		return err
 	}
@@ -122,7 +128,7 @@ func readRecording(source io.Reader, begin func(columns []string) error, commit 
 		}
 		if ended {
 			if filled > 0 {
-				return errors.New("the recording ends in an incomplete row")
+				return cutShort("the recording ends in an incomplete row")
 			}
 			return nil
 		}

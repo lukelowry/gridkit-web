@@ -1,40 +1,41 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { elementCatalog, elementIssues, portsOf, stateFields, stateOf, type CaseDocument, type ElementRef, type State } from '@gridkit/library';
+  import { elementIssues, portsOf, stateFields, stateOf, type CaseDocument, type ElementRef, type State } from '@gridkit/library';
   import { fieldsOf } from './fields.js';
   import Dialog from '../ui/Dialog.svelte';
   import FieldValues from './FieldValues.svelte';
+  import Icon from '../ui/Icon.svelte';
   import PropertySections from '../ui/PropertySections.svelte';
   import type { IconName } from '../ui/icons.js';
 
-  let { document, ref, state = null, onclose }: {
+  let { document, ref, values = null, onclose }: {
     document: CaseDocument; ref: ElementRef;
     /** What the state runs start from gives this element, once read. */
-    state?: State | null;
+    values?: State | null;
     onclose: () => void;
   } = $props();
   const row = untrack(() => document.get(ref)!);
   const { collection } = row.ref, value = row.value;
   const kind = collection === 'signals' ? 'Signal' : String(value.class);
-  const definition = elementCatalog.get(kind);
+  const definitions = untrack(() => document.ports({ collection, class: kind }));
   const metadata = untrack(() => document.fields({ collection, class: kind }));
   const identifier = String(collection === 'buses' ? value.number : collection === 'signals' ? value.signal_id : value.id);
   const name = collection !== 'devices' || typeof value.name === 'string' ? String(value.name ?? '') : undefined;
   const params = collection !== 'signals' ? fieldsOf(value.params, metadata, 'params.') : undefined;
-  const start = $derived(state && collection !== 'signals'
-    ? fieldsOf(stateOf(state, row), stateFields(document, state, { collection, class: kind }), 'state.') : []);
+  const start = $derived(values && collection !== 'signals'
+    ? fieldsOf(stateOf(values, row), stateFields(document, values, { collection, class: kind }), 'state.') : []);
   const connections = portsOf(row);
-  const ports = [...new Set([...Object.keys(definition?.ports ?? {}), ...Object.keys(connections)])].map(key => {
+  const ports = [...new Set([...Object.keys(definitions), ...Object.keys(connections)])].map(key => {
     const connection = connections[key];
-    return { key, label: definition?.ports[key]?.label ?? key,
-      text: connection == null ? 'Not connected' : typeof connection === 'number' ? String(connection) : connection.id };
+    return { key, label: definitions[key]?.label ?? key,
+      text: connection == null ? 'Not connected' : String(document.number(connection)) };
   });
   const completion = untrack(() => elementIssues(document, row));
   const sections: readonly { id: string; label: string; icon: IconName }[] = $derived([
     { id: 'details', label: 'Details', icon: 'info' },
     ...(ports.length ? [{ id: 'connections', label: 'Connections', icon: 'network' as const }] : []),
-    ...(params ? [{ id: 'parameters', label: 'Parameters', icon: 'settings' as const }] : []),
-    ...(start.length ? [{ id: 'state', label: 'State', icon: 'table' as const }] : []),
+    ...(params ? [{ id: 'parameters', label: 'Parameters', icon: 'model' as const }] : []),
+    ...(start.length ? [{ id: 'state', label: 'State', icon: 'state' as const }] : []),
   ]);
   const id = $props.id();
 </script>
@@ -45,7 +46,7 @@
       <section data-section="details" aria-label="Details">
         <h3>Details</h3>
         {#if completion.length}
-          <details class="completion"><summary>Needs attention ({completion.length})</summary>
+          <details class="c-details completion"><summary><Icon name="chevron" />Needs attention ({completion.length})</summary>
             <ul>{#each completion as issue, index (index)}<li>{issue.message}</li>{/each}</ul>
           </details>
         {/if}

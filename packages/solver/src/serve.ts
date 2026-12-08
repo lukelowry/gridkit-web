@@ -1,10 +1,10 @@
-import { SolverError, type ArtifactName, type Engine, type EntriesQuery, type RowsQuery, type RunId, type SolverFile } from './index.js';
-import type { ArtifactHeader, Command, Event, PlanesHeader, Reply, RunStatus } from './protocol.js';
+import { SolverError, type ArtifactName, type RowsQuery, type RunId, type SolverFile } from './index.js';
+import type { ArtifactHeader, Command, Event, Reply, RowsHeader, RunStatus } from './protocol.js';
 import { answer } from './reply.js';
 
 /** What an implementation does in its worker. serve() does the rest: the page, each reader, aborts, and moving every part. */
 export interface Backend {
-  readonly engine: Engine;
+  readonly info: unknown;
   /**
    * Resolves once `run` is accepted, or rejects it (busy, invalid, missing); its statuses follow through the report. `file` asks
    * the page for a file `solver` names: a backend asks only for what it does not hold. `signal` aborts where the page abandons
@@ -12,8 +12,7 @@ export interface Backend {
    */
   start(run: RunId, solver: SolverFile, file: (name: string) => Promise<Blob>, signal: AbortSignal): Promise<void>;
   cancel(run: RunId): Promise<void>;
-  rows(run: RunId, query: RowsQuery, signal: AbortSignal): Promise<Reply<PlanesHeader>>;
-  entries(run: RunId, query: EntriesQuery, signal: AbortSignal): Promise<Reply<PlanesHeader>>;
+  rows(run: RunId, query: RowsQuery, signal: AbortSignal): Promise<Reply<RowsHeader>>;
   artifact(run: RunId, name: ArtifactName, signal: AbortSignal): Promise<Reply<ArtifactHeader>>;
   close(): void;
 }
@@ -57,7 +56,7 @@ export function serve<Options>(open: Open<Options>, scope = self as unknown as E
       if (data.op === 'open') {
         backend?.close();
         backend = await open(data.options as Options, report);
-        send({ kind: 'answer', id: data.id, ...backend && { engine: backend.engine } });
+        send({ kind: 'answer', id: data.id, ...backend && { info: backend.info } });
         return;
       }
       const opened = backend;
@@ -87,8 +86,8 @@ export function serve<Options>(open: Open<Options>, scope = self as unknown as E
           if (abandoned) abandoned.abort(); else await opened.cancel(data.run);
           break;
         }
-        case 'results': answer(data.port, (question, signal) => question.op === 'rows' ? opened.rows(data.run, question.query, signal)
-          : question.op === 'entries' ? opened.entries(data.run, question.query, signal) : opened.artifact(data.run, question.name, signal)); break;
+        case 'results': answer(data.port, (question, signal) => question.op === 'rows'
+          ? opened.rows(data.run, question.query, signal) : opened.artifact(data.run, question.name, signal)); break;
       }
       send({ kind: 'answer', id: data.id });
     } catch (cause) { send({ kind: 'answer', id: data.id, error: SolverError.of(cause) }); }

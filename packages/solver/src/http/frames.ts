@@ -1,8 +1,8 @@
-import { SolverError, type EntriesQuery, type RowsQuery } from '../index.js';
-import type { PlanesHeader, Reply } from '../protocol.js';
+import { SolverError, type RowsQuery } from '../index.js';
+import type { Reply, RowsHeader } from '../protocol.js';
 
-// The service's replies: a length-prefixed JSON header, then its planes. Each is refused before it is held if it is more than was
-// asked for.
+// The service's replies: a length-prefixed JSON header, then its rows' times and values. Each is refused before it is held if it
+// is more than was asked for.
 
 const invalid = () => new SolverError('protocol', 'Invalid solver reply.');
 
@@ -45,12 +45,11 @@ class Body {
   }
 }
 
-/** Rows, or entries of a level: their header, then one part, their planes. */
-export async function planesReply(response: Response, query: RowsQuery | EntriesQuery): Promise<Reply<PlanesHeader>> {
+/** Rows: their header, then one part, their times and values. */
+export async function rowsReply(response: Response, query: RowsQuery): Promise<Reply<RowsHeader>> {
   const body = new Body(response.body);
   try {
-    const header = await body.header<PlanesHeader>(), planes = 'level' in query && query.level ? 2 : 1;
-    const size = 8 * planes * header.count * (1 + query.columns.length);
+    const header = await body.header<RowsHeader>(), size = 8 * header.count * (1 + query.columns.length);
     if (size > query.maxBytes) throw invalid();
     return { header, parts: [await body.take(size)] };
   } finally { await body.close(); }

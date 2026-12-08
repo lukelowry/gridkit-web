@@ -1,41 +1,38 @@
 <script lang="ts">
+  import { signalAvailable } from '../domain/signals.js';
   import LoadingBar from '../ui/LoadingBar.svelte';
   import { watchNotice } from '../ui/toasts.svelte.js';
-  import { onDestroy, untrack } from 'svelte';
+  import { onDestroy, onMount, untrack } from 'svelte';
   import { Data, type Source } from 'latkit';
-  import type { CaseDocument, ElementRef, SavedViews } from '@gridkit/library';
+  import { targetKey, type CaseDocument, type State, type ElementRef } from '@gridkit/library';
   import { geographyOf, type GeographyLayer } from '../preferences/definitions.js';
+  import type { NetworkPlan } from '../mappings/plan.js';
   import type { PreferencesState } from '../preferences/state.svelte.js';
-  import { earthSpace, paletteTokens } from '../mappings/defaults.js';
+  import { earthSpace } from '../mappings/defaults.js';
   import { categoryNames, type ColorScale } from '../ui/ramps.js';
-  import { sampledFields, simulationFields } from '../simulation/sampled.js';
   import type { RunSession } from '../simulation/run.svelte.js';
-  import { measureOf } from '../domain/measure.js';
+  import { deviates, measureOf, measureUnit, outputMeasure } from '../domain/measure.js';
   import { colorScaleOf } from '../mappings/encoding.js';
   import { sameReference, entryOf } from '../domain/entries.js';
-  import { themeColors } from '../ui/color.js';
   import { renderSignal } from '../ui/latkit.js';
   import { errorMessage, reload } from '../ui/errors.js';
-  import type { MenuItem } from '../ui/menu.js';
-  import { dataset, refOf, rowsOf, tables } from './data.js';
-  import { networkScene, spaceOf, tablesOf, themeOf } from './scene.js';
+  import type { Command } from '../ui/menu.js';
+  import { dataset, refOf, rowsOf, stateData, tables } from './data.js';
+  import { networkScene, tablesOf, themeOf } from './scene.js';
   import type { ExportRequest } from './export.js';
   import type { CaseView } from './view.js';
   import { undocked, NetworkHost, type Dock } from './network-host.svelte.js';
 
-  let { document, mappings, geographic, active, selected, hovered, onhover, preferences, run = null, onscale, dock = undocked, onselect, onopen, onmenu, onexport, exportable = $bindable(false) }: {
-    document: CaseDocument;
-    mappings: SavedViews;
-    geographic: boolean;
+  let { base, runPlan, document, values, active, selected, hovered, onhover, preferences, run, submitted, dock = undocked, onselect, onopen, onmenu, onexport, exportable = $bindable(false) }: {
+    document: CaseDocument; values: State | null;
     active: boolean;
     selected: ElementRef | null; hovered: ElementRef | null; onhover: (ref: ElementRef | null) => void;
-    preferences: PreferencesState;
-    run?: RunSession | null;
-    onscale?: (scale: ColorScale | null) => void;
+    base: NetworkPlan; runPlan: NetworkPlan; preferences: PreferencesState;
+    run: RunSession | null; submitted: RunSession | null;
     dock?: Dock;
     onselect: (ref: ElementRef | null) => void;
     onopen: (ref: ElementRef) => void;
-    onmenu: (ref: ElementRef | null, at: { x: number; y: number }, local: MenuItem[]) => void;
+    onmenu: (ref: ElementRef | null, at: { x: number; y: number }, local: readonly Command[]) => void;
     onexport: (request: ExportRequest, subject: string) => void;
     exportable?: boolean;
   } = $props();
@@ -59,13 +56,18 @@
   let geographyPending = $state(false);
   let picked: ElementRef | null | undefined;
 
-  // Normalize CSS colors for the UI's contrast calculations; the theme attribute is set before effects read this.
-  const palette = $derived.by(() => { void preferences.theme; void preferences.contrast; return themeColors(paletteTokens); });
-  const simulationActive = $derived(!!run?.data && run.channels.length > 0);
-  const scene = $derived.by(() => {
-    return networkScene({ document, preferences, palette, mappings, geographic, globe: projectionOverride, simulation: simulationActive, sampled: run?.sampledFields ?? [], measure: run?.networkMeasure, band: run?.band,
-      geography: geographyTables });
+  const simulationActive = $derived(!!run);
+  // Publish the marks with their recordings. Changing quantity or basis can open new sources within the same run.
+  let installed = $state.raw<{ session: RunSession; plan: NetworkPlan }>();
+  $effect.pre(() => {
+    const session = submitted;
+    if (!session) { installed = undefined; return; }
+    const requested = runPlan, fields = requested.sampled;
+    untrack(() => session.sample(fields));
+    if (session === run && session.networkReady) installed = { session, plan: requested };
   });
+  const plan = $derived(run && installed?.session === run ? installed.plan : base);
+  const scene = $derived(networkScene(plan, { globe: projectionOverride, recorded: run?.outputs ?? [], geography: geographyTables }));
   // The buses' mark, whose colors tell the results.
   const colored = $derived(scene.entries.find(entry => entry?.mark.target.collection === 'buses')?.mark);
   // What the buses' colors mean while results play; latkit fits a colormap to the view's background.
@@ -73,13 +75,13 @@
     if (!simulationActive) return null;
     const mark = colored, read = colorScaleOf(mark?.options.color);
     if (!mark || !read) return null;
-    const { output, basis } = measureOf(read.field), info = simulationFields(document)(mark.target).find(field => field.id === output);
-    const unit = basis === 'percent' ? '%' : info?.unit;
-    const ground = themeOf(scene.scene);
-    return { name: `${info?.label ?? output}${unit ? ` (${unit})` : ''}`, map: read.map, domain: read.domain, signed: basis !== 'value',
-      fit: { grounds: [ground?.background].filter(color => typeof color === 'string'), floor: ground?.contrast ?? 4.5 } };
+    const { output, basis } = measureOf(read.field);
+    if (!signalAvailable(output, run?.outputsByTarget?.get(targetKey(mark.target)))) return null;
+    const info = plan.fields(mark.target).find(field => field.id === output);
+    const unit = measureUnit(info?.unit, basis), ground = themeOf(scene.scene);
+    return { name: `${info?.label ?? output}${read.magnitude ? ' magnitude' : ''}${unit ? ` (${unit})` : ''}`, map: read.map, domain: read.domain, signed: !read.magnitude && deviates(outputMeasure(read.field)),
+      fit: { ...typeof ground?.background === 'string' && { background: ground.background }, contrast: ground?.contrast ?? 4.5 } };
   });
-  $effect(() => { const shown = scale; untrack(() => onscale?.(shown)); });
   const space = $derived(scene.scene.space);
   const earth = $derived(earthSpace(space));
   const globe = $derived(typeof space === 'object' && 'earth' in space && space.earth.projection === 'globe');
@@ -98,9 +100,12 @@
     return [mark.id + ': ' + categoryNames(map).join(', ')];
   }).join('. '));
   const rows = $derived(tables(document));
-  const extra = (): Source[] => [...geography.map(layer => layer.data), ...run?.sources ?? []];
+  const stateSource = $derived(values && plan.usesState ? stateData(document, values) : null);
+  $effect(() => { const data = stateSource; return () => data?.destroy(); });
+  const extra = (): Source[] => [...stateSource ? [stateSource] : [], ...geography.map(layer => layer.data), ...run?.sources ?? []];
+  const pinned = $derived(preferences.value.resultsPinned);
   const host = new NetworkHost({
-    document: () => document, scene: () => scene, rows: () => rows, extra, dock: () => dock,
+    document: () => document, scene: () => scene, rows: () => rows, extra, dock: () => pinned ? undocked : dock,
     pitch: () => preferences.value.defaultProjection === 'tilt' ? tilt : 0,
     listen,
   });
@@ -113,9 +118,9 @@
     const opened = host.opened;
     if (!opened || !canvas) return;
     const played = simulationActive && run ? run : undefined;
-    const plot = played && [...played.playhead.views].find(view => spaceOf(view.scene) === 'plot');
+    const plot = played && [...played.playhead.views].find(view => view !== opened.view);
     onexport({ view: opened.view, canvas: [canvas.clientWidth, canvas.clientHeight], tables: host.framed(), ...played && { run: played },
-      ...plot && { plot: { view: plot, dock } } }, 'network');
+      ...plot && { plot: { view: plot, dock, pinned } } }, 'network');
   }
   function listen(opened: CaseView) {
     const view = opened.view;
@@ -150,22 +155,17 @@
     });
     view.on('camera', camera => { if ('pitch' in camera) pitch = camera.pitch; });
   }
-  export function controls() { return { globe, pitch, earth, ready: host.ready }; }
-  function fit() { if (fittable) host.fit(); }
+  const projection = $derived<'flat' | 'tilt' | 'globe'>(globe ? 'globe' : pitch >= 1 ? 'tilt' : 'flat');
+  // The marks drawn, as their mappings resolve: what the header lists as mapped.
+  export function controls() { return { projection, earth, scale, ready: host.ready }; }
   export function project(next: 'flat' | 'tilt' | 'globe') {
-    if (!host.ready || (next === 'globe' && !earth)) return;
-    const current = globe ? 'globe' : pitch >= 1 ? 'tilt' : 'flat';
-    if (next === current) { fit(); return; }
+    if (!host.ready || (next === 'globe' && !earth) || next === projection) return;
     projectionOverride = next === 'globe';
     host.opened?.view.fly({ pitch: next === 'tilt' ? tilt : 0 });
   }
   $effect(() => {
     const opened = host.opened;
-    if (opened && simulationActive) return run!.playhead.attach(opened.view);
-  });
-  $effect(() => {
-    const fields = scene.entries.flatMap(entry => entry ? sampledFields(entry.mark) : []);
-    if (run?.channels.length) untrack(() => run.sample(fields));
+    if (opened && active && run) return run.playhead.attach(opened.view);
   });
 
   $effect(() => {
@@ -179,7 +179,7 @@
     scene; rows; extra();
     if (opened) untrack(() => host.update());
   });
-  $effect(() => { if (active) host.applyInsets(); });
+  $effect(() => { if (active) host.applyInsets(pinned); });
   $effect(() => {
     const opened = host.opened;
     if (!active || host.stopped || !opened) return;
@@ -250,6 +250,8 @@
     };
   });
 
+  // A case opens into this view after what had focus is gone, and the view loads after the case opens.
+  onMount(() => { if (active && window.document.activeElement === window.document.body) canvas?.focus({ preventScroll: true }); });
   onDestroy(() => {
     onhover(null); host.destroy();
     for (const { data } of geography) data.destroy();
@@ -262,8 +264,7 @@
   <LoadingBar busy={active && !fault && !empty && (!drawn || geographyPending)} label="Loading network" />
   {#if active && empty}
     <div class="view-message empty-message">
-      <p>This case contains no network elements.</p>
-      <span>Open a populated case to view its network.</span>
+      <p>No network elements.</p>
     </div>
   {/if}
 </div>
@@ -276,5 +277,4 @@
   :global(:root[data-motion="reduce"]) canvas { transition: none; }
   canvas:focus-visible { outline-offset: calc(-1 * var(--focus-width)); }
   .empty-message { pointer-events: none; }
-  .empty-message span { font: var(--type-compact); }
 </style>

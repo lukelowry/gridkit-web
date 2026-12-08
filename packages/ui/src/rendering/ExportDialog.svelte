@@ -13,8 +13,8 @@
   import Dialog from '../ui/Dialog.svelte';
   import Icon from '../ui/Icon.svelte';
   import LoadingBar from '../ui/LoadingBar.svelte';
-  import { notify, watchNotice } from '../ui/toasts.svelte.js';
-  import { heightFor, picture, pixelsOf, video, videoSize, type Drawing, type ExportFrame, type ExportRequest, type PictureSize } from './export.js';
+  import { announce, watchNotice } from '../ui/toasts.svelte.js';
+  import { heightFor, layoutOf, picture, pixelsOf, video, videoSize, type Drawing, type ExportFrame, type ExportRequest, type PictureSize } from './export.js';
 
   let { request, name, preferences, onclose }: {
     request: ExportRequest; name: string; preferences: PreferencesState; onclose: () => void;
@@ -52,7 +52,7 @@
   const shown = $derived<ExportRequest>({ ...request, at: shownTime, plot: settings.exportPlot ? request.plot : undefined });
   const requestedSize = $derived.by<PictureSize>(() => {
     const scale = Number(settings.exportScale);
-    if (settings.exportSize === 'view') return { layout: request.canvas, ratio: scale };
+    if (settings.exportSize === 'view') return { layout: layoutOf(shown), ratio: scale };
     if (settings.exportSize === 'custom') return { layout: [settings.exportWidth / scale, settings.exportHeight / scale], ratio: scale };
     return paper ? { layout: [paper.width, heightFor(shown, paper.width)], ratio: paper.ratio } : preset as PictureSize;
   });
@@ -108,7 +108,7 @@
         ...settings.exportFormat === 'jpeg' && { quality: settings.exportQuality } });
     error = '';
     void save(file, output => { signal.throwIfAborted(); progress = 0; return write(output); }).then(made => {
-      if (made && !signal.aborted) { notify(`Saved ${file}`, { tone: 'info' }); onclose(); }
+      if (made && !signal.aborted) { onclose(); void announce(`${file} saved.`); }
     }, (cause: unknown) => { if (!signal.aborted) error = errorMessage(cause, 'Could not export.'); })
       .finally(() => { if (working === abort) { working = undefined; progress = null; } });
   }
@@ -193,7 +193,7 @@
             <span class="c-field"><input aria-label="End" type="number" min={range[0]} max={range[1]} step="0.1" value={end}
               aria-invalid={!noVideo && !timed} aria-describedby={!noVideo && !timed ? `${id}-time-error` : undefined}
               onchange={event => { end = clamp(event.currentTarget.valueAsNumber); event.currentTarget.value = String(end); }} /><span class="c-field__suffix">s</span></span>
-            <button type="button" class="c-icon-btn" aria-label="Whole run" title="Whole run" disabled={start === range[0] && end === range[1]}
+            <button type="button" class="c-icon-btn" aria-label="Whole simulation" title="Whole simulation" disabled={start === range[0] && end === range[1]}
               onclick={() => { start = range[0]; end = range[1]; }}><Icon name="undo" /></button>
             <span class="sr-only" id="{id}-time-error">{!noVideo && !timed ? 'End must be after start.' : ''}</span>
           </div>
@@ -233,25 +233,25 @@
 
 <style>
   .kinds { display: flex; gap: var(--spacing-2xs); }
-  .kinds button { min-height: 26px; padding: 2px var(--spacing-sm); color: var(--color-text-2); font: var(--type-label); }
+  .kinds button { min-height: 26px; padding: var(--spacing-2xs) var(--spacing-sm); color: var(--color-text-2); font: var(--type-label); }
   .kinds button[aria-selected="true"] { background: var(--color-selected); color: var(--color-primary-text); }
   .export { display: grid; grid-template-columns: minmax(0, 1fr) 22rem; flex: 1; min-height: 0; }
-  .preview { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; margin: 0; padding: 12px;
+  .preview { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; margin: 0; padding: var(--spacing-md);
     border-right: 1px solid var(--color-border); background: var(--color-surface-2); }
   .picture-area { container-type: size; display: grid; place-items: center; flex: 1; min-height: 0; }
   .picture { padding: 0; cursor: zoom-in; width: min(100cqw, calc(100cqh * var(--ratio))); aspect-ratio: var(--ratio); overflow: hidden;
     border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: var(--color-surface-1); }
   .picture img { display: block; width: 100%; height: 100%; }
   .picture.clear { background: repeating-conic-gradient(var(--color-surface-1) 0 25%, var(--color-surface-2) 0 50%) 0 0 / 16px 16px; }
-  figcaption { display: flex; flex: none; align-items: center; gap: 8px; min-height: 32px; color: var(--color-text-2); font: var(--type-caption); }
+  figcaption { display: flex; flex: none; align-items: center; gap: var(--spacing-sm); min-height: 32px; color: var(--color-text-2); font: var(--type-caption); }
   figcaption input { flex: 1; min-width: 0; accent-color: var(--color-primary-text); padding-inline: 0; }
   figcaption span { min-width: 5.5em; text-align: right; font-variant-numeric: tabular-nums; }
-  .expanded-preview { display: grid; place-items: center; flex: 1; min-height: 0; padding: 8px; background: var(--color-surface-2); }
+  .expanded-preview { display: grid; place-items: center; flex: 1; min-height: 0; padding: var(--spacing-sm); background: var(--color-surface-2); }
   .expanded-preview img { width: 100%; height: 100%; min-height: 0; object-fit: contain; }
   .panel { min-height: 0; overflow: auto; overscroll-behavior: contain; }
-  .settings { display: grid; grid-template-columns: 4.5rem minmax(0, 1fr); align-items: center; gap: 8px 12px; padding: 16px; }
+  .settings { display: grid; grid-template-columns: 4.5rem minmax(0, 1fr); align-items: center; gap: var(--spacing-sm) var(--spacing-md); padding: var(--spacing-lg); }
   .settings > label { color: var(--color-text-2); font: var(--type-compact); }
-  .controls { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .controls { display: flex; align-items: center; gap: var(--spacing-compact); min-width: 0; }
   .controls :global(select), .controls :global(.c-field) { flex: 1; min-width: 0; width: 0; }
   .controls :global(.c-field input) { text-align: right; }
   .controls :global(select:last-of-type:not(:first-of-type)) { flex: 0 0 4rem; }
@@ -267,9 +267,9 @@
   .export-progress::-moz-progress-bar { background: var(--color-primary-text); }
   @media (max-width: 767px) {
     .export { display: flex; flex-direction: column; overflow: auto; overscroll-behavior: contain; }
-    .preview { flex: none; height: clamp(140px, 28dvh, 240px); border-right: 0; border-bottom: 1px solid var(--color-border); padding: 8px 12px; }
+    .preview { flex: none; height: clamp(140px, 28dvh, 240px); border-right: 0; border-bottom: 1px solid var(--color-border); padding: var(--spacing-sm) var(--spacing-md); }
     .panel { flex: none; overflow: visible; }
     .kinds button, figcaption { min-height: var(--spacing-touch-h); }
-    .settings { gap: 6px 8px; padding: 12px; }
+    .settings { gap: var(--spacing-compact) var(--spacing-sm); padding: var(--spacing-md); }
   }
 </style>

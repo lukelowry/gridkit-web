@@ -1,12 +1,10 @@
-import { onDestroy, untrack } from 'svelte';
+import { onDestroy, tick, untrack } from 'svelte';
 
-/** A message over the workspace, which never moves what is under it. */
+/** A problem over the workspace, which never moves what is under it; it stays until resolved or dismissed. */
 export interface Toast {
   readonly id: number;
   readonly key: string | undefined;
   readonly text: string;
-  /** Errors stay until dismissed; information leaves on its own. */
-  readonly tone: 'error' | 'info';
   /** A file the message offers, such as a run's log, and the name it saves as. */
   readonly link?: { readonly label: string; readonly href: string; readonly file: string } | undefined;
   /** What to do about it, such as running again; choosing it dismisses the message. */
@@ -14,25 +12,34 @@ export interface Toast {
   readonly secondary?: Toast['action'];
 }
 
-const linger = 6_000;
-const timers = new Map<number, ReturnType<typeof setTimeout>>();
 let last = 0;
 export const toasts: Toast[] = $state([]);
 
-/** Shows `text`, replacing an earlier toast with the same `key`; errors remain until resolved or dismissed. */
-export function notify(text: string, { tone = 'error', link, action, secondary, key }: { tone?: Toast['tone']; link?: Toast['link']; action?: Toast['action']; secondary?: Toast['action']; key?: string } = {}) {
+/** Shows the problem `text`, replacing an earlier toast with the same `key`. */
+export function notify(text: string, { link, action, secondary, key }: { link?: Toast['link']; action?: Toast['action']; secondary?: Toast['action']; key?: string } = {}) {
   if (key) dismiss(...toasts.filter(toast => toast.key === key).map(toast => toast.id));
-  const toast: Toast = { id: ++last, key, text, tone, link, action, secondary };
-  toasts.push(toast);
-  if (tone === 'info') timers.set(toast.id, setTimeout(() => dismiss(toast.id), linger));
+  toasts.push({ id: ++last, key, text, link, action, secondary });
 }
 
 export function dismiss(...ids: number[]) {
   for (const id of ids) {
-    clearTimeout(timers.get(id)); timers.delete(id);
     const index = toasts.findIndex(toast => toast.id === id);
     if (index >= 0) toasts.splice(index, 1);
   }
+}
+
+/** What was last said of something done, and the host that says it. */
+export const announcement = $state({ text: '', host: '' });
+/**
+ * Says what was done, as `text`, to a screen reader and nothing else: in the host on top once the change that prompted it is
+ * drawn, so a dialog it closed or a case it opened has settled.
+ */
+export async function announce(text: string) {
+  await tick();
+  // Emptied first, so the same words said again are said again.
+  announcement.text = ''; announcement.host = notificationHosts.at(-1) ?? '';
+  await tick();
+  announcement.text = text;
 }
 
 /** Only the topmost dialog (or the workspace) presents the shared queue. */

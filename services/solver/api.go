@@ -3,10 +3,11 @@ package main
 import (
 	"context"
 	"crypto/rand"
-	"crypto/subtle"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"net/url"
@@ -18,7 +19,7 @@ import (
 )
 
 const (
-	// A read fits a span of 8 coarse entries of 100k columns.
+	// The most a read may ask for, in bytes.
 	maxReadBytes   = 16 << 20
 	maxSolverBytes = 1 << 20
 	maxQueryBytes  = 16 << 20
@@ -66,18 +67,40 @@ func fail(w http.ResponseWriter, err error) {
 // Service owns the one run it retains, and the files that run names. It reads neither models nor settings: GridKit judges
 // those.
 type Service struct {
-	data, token string
-	// GridKit's versions.json, or {} outside its image.
-	engine json.RawMessage
-	files  *Files
+	data     string
+	info     []byte
+	manifest string
+	files    *Files
 
 	mu       sync.Mutex
 	current  *Run
 	starting bool
 }
 
-// newService requires `token` of every API request when it is set.
-func newService(data, token string) (*Service, error) {
+func newService(data, metadata string) (*Service, error) {
+	versions, err := os.ReadFile(filepath.Join(metadata, "versions.json"))
+	if err != nil {
+		return nil, err
+	}
+	var engine map[string]string
+	if err := json.Unmarshal(versions, &engine); err != nil || len(engine) == 0 {
+		return nil, errors.New("invalid GridKit versions.json")
+	}
+	manifest, err := os.ReadFile(filepath.Join(metadata, "component-manifest.json"))
+	if err != nil {
+		return nil, err
+	}
+	var models []json.RawMessage
+	if err := json.Unmarshal(manifest, &models); err != nil || len(models) == 0 {
+		return nil, errors.New("invalid GridKit component-manifest.json")
+	}
+	info, err := json.Marshal(struct {
+		Engine map[string]string `json:"engine"`
+		Models []json.RawMessage `json:"models"`
+	}{engine, models})
+	if err != nil {
+		return nil, err
+	}
 	if err := os.MkdirAll(data, 0o700); err != nil {
 		return nil, err
 	}
@@ -95,11 +118,7 @@ func newService(data, token string) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	engine, err := os.ReadFile(enginePath)
-	if err != nil || !json.Valid(engine) {
-		engine = []byte("{}")
-	}
-	return &Service{data: data, token: token, engine: engine, files: files}, nil
+	return &Service{data: data, info: info, manifest: fmt.Sprintf("%x", sha256.Sum256(manifest)), files: files}, nil
 }
 
 // stop ends a run still going, as the service shuts down.
@@ -112,7 +131,7 @@ func (s *Service) stop() {
 	}
 }
 
-// routes serves the API at this service's root, where a UI host mounts it as api/solver/. Only /health is open.
+// routes serves the API at this service's root, where a UI host mounts it as api/solver/.
 func (s *Service) routes() http.Handler {
 	api := http.NewServeMux()
 	route := func(pattern string, handler func(http.ResponseWriter, *http.Request) error) {
@@ -122,31 +141,28 @@ func (s *Service) routes() http.Handler {
 			}
 		})
 	}
-	// The root answers GridKit's versions; a UI host finds its solver here.
-	api.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) { reply(w, http.StatusOK, s.engine) })
+	api.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("GridKit-Manifest", s.manifest)
+		w.Write(s.info)
+	})
 	route("PUT /files/{name}", s.put)
 	route("POST /runs", s.begin)
 	route("GET /runs/{id}", s.status)
 	route("POST /runs/{id}/rows", s.rows)
-	route("POST /runs/{id}/entries", s.entries)
 	route("POST /runs/{id}/cancel", s.cancel)
 	route("GET /runs/{id}/results", s.results)
 	route("GET /runs/{id}/log", s.file("run.log", "text/plain"))
 	route("GET /runs/{id}/solver", s.file("solver.json", "application/json"))
 	root := http.NewServeMux()
 	root.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
-	root.Handle("/", s.gate(api))
+	root.Handle("/", sameOrigin(api))
 	return root
 }
 
-// gate admits requests that carry its token and come from its own origin.
-func (s *Service) gate(next http.Handler) http.Handler {
+func sameOrigin(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if s.token != "" && subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+s.token)) != 1 {
-			w.Header().Set("WWW-Authenticate", "Bearer")
-			fail(w, failure("authentication", "Solver authentication required.", http.StatusUnauthorized))
-			return
-		}
 		if origin := r.Header.Get("Origin"); origin != "" {
 			if parsed, err := url.Parse(origin); err != nil || parsed.Host != r.Host {
 				fail(w, failure("origin", "Use the UI's origin for simulation requests.", http.StatusForbidden))
@@ -197,6 +213,12 @@ func (s *Service) put(w http.ResponseWriter, r *http.Request) error {
 // begin takes a solver file. It starts it only where the service holds every file it names: where it does not, it answers
 // which, and starts nothing. An unfinished run refuses a solver file only while its page still polls.
 func (s *Service) begin(w http.ResponseWriter, r *http.Request) error {
+	if r.Header.Get("GridKit-Manifest") == "" {
+		return failure("schema_changed", "Read the solver's model metadata before starting a simulation.", http.StatusPreconditionRequired)
+	}
+	if r.Header.Get("GridKit-Manifest") != s.manifest {
+		return failure("schema_changed", "GridKit model metadata has changed. Reconnect before starting a simulation.", http.StatusConflict)
+	}
 	s.mu.Lock()
 	previous := s.current
 	if s.starting || (previous != nil && !previous.ended() && previous.watched()) {

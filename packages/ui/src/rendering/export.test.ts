@@ -1,4 +1,4 @@
-import type { Scene, Source, View } from 'latkit';
+import type { Scene, View } from 'latkit';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { Playhead } from '../simulation/playhead.svelte.js';
 import { composition, heightFor, picture, video, videoSize, pixelsOf, type Drawing, type ExportRequest } from './export.js';
@@ -35,16 +35,15 @@ const live = (scene: Scene, camera: object, at = 0) => ({
 const network: Scene = { space: 'earth', theme: { base: 'dark', background: '#000000', earth: { ground: '#202020' }, text: { size: 12 } },
   marks: [{ name: 'buses', vertices: ['case', 'Bus'] }], controls: { hover: true }, ease: 0.3 };
 const plot: Scene = { space: { plot: { x: { label: null }, y: { label: null } } }, theme: { base: 'light', background: '#ffffff', text: { size: 11 } },
-  marks: [{ lines: ['simulation-plot', 'Trace'], trace: 'value' }] };
+  marks: [{ lines: ['simulation:plot', 'Trace'], trace: 'value' }] };
 const shownAs = (layout: readonly [number, number], ratio = 1, text = 1): Drawing => ({ size: { layout, ratio }, framing: 'shown', text });
 function running(time: number, following = false) {
   const playhead = new Playhead(vi.fn());
-  playhead.extent([0, 10], false, false);
+  playhead.extent([0, 10], false);
   const shown = { network: live(network, { center: [0, 0], zoom: 2, pitch: 0, bearing: 0 }, time), plot: live(plot, { x: [0, 10], y: [0, 2] }, time) };
   playhead.attach(shown.network); playhead.attach(shown.plot); playhead.show(time);
-  const capture = { sources: (sources: readonly Source[]) => [...sources], seek: vi.fn<(at: number) => void>(), close: vi.fn() };
-  const run = { playhead, range: [0, 10] as const, live: following, capture: () => capture };
-  return { run, playhead, shown, capture };
+  const run = { playhead, range: [0, 10] as const, live: following };
+  return { run, playhead, shown };
 }
 it('captures the actual layout and camera, preserves colors, then restores the borrowed view before writing', async () => {
   const view = live(network, { center: [1, 2], zoom: 3, bearing: 4, pitch: 30 }, 4), before = { ...view };
@@ -68,7 +67,7 @@ it('fits a separate view without changing the live camera or layout', async () =
   expect(view).toEqual(before);
 });
 it('preserves aspect, dock side and share at any pixel density', () => {
-  const request: ExportRequest = { view: live(network, {}), canvas: [800, 600], plot: { view: live(plot, {}), dock: { right: 200, bottom: 0 } } };
+  const request: ExportRequest = { view: live(network, {}), canvas: [800, 600], plot: { view: live(plot, {}), dock: { right: 200, bottom: 0 }, pinned: false } };
   expect(composition(request, shownAs([800, 600], 2))).toEqual({ scale: 2, main: [0, 0, 1, 1], plot: [.75, 0, .25, 1] });
   const wide = composition(request, shownAs([1200, 600], 2));
   expect(wide.scale).toBe(2);
@@ -76,6 +75,8 @@ it('preserves aspect, dock side and share at any pixel density', () => {
   expect(composition({ ...request, plot: { ...request.plot!, dock: { right: 0, bottom: 150 } } }, shownAs([800, 600])))
     .toEqual({ scale: 1, main: [0, 0, 1, 1], plot: [0, .75, 1, .25] });
   expect(heightFor(request, 336)).toBe(252);
+  expect(composition({ ...request, canvas: [600, 600], plot: { ...request.plot!, pinned: true } }, shownAs([800, 600])))
+    .toEqual({ scale: 1, main: [0, 0, .75, 1], plot: [.75, 0, .25, 1] });
 });
 it('uses encoder dimensions for both preview and video', () => {
   expect(pixelsOf(videoSize({ layout: [401, 301], ratio: 1 }))).toEqual([400, 300]);
@@ -83,7 +84,7 @@ it('uses encoder dimensions for both preview and video', () => {
 it('previews and records the same plot bounds, colors and arrangement, restoring playback afterward', async () => {
   const { run, playhead, shown } = running(.5);
   playhead.play();
-  const request: ExportRequest & { run: typeof run } = { view: shown.network, canvas: [800, 600], run, plot: { view: shown.plot, dock: { right: 200, bottom: 0 } } };
+  const request: ExportRequest & { run: typeof run } = { view: shown.network, canvas: [800, 600], run, plot: { view: shown.plot, dock: { right: 200, bottom: 0 }, pinned: false } };
   const options = shownAs([800, 600]);
   await picture(request, new WritableStream(), { ...options, format: 'png', frame: { at: 1, turn: 0, span: [1, 2] } });
   const preview = mocks.shots[0]!;
@@ -100,11 +101,9 @@ it('previews and records the same plot bounds, colors and arrangement, restoring
   expect(shown.network.camera).toMatchObject({ bearing: 0 });
   for (const view of mocks.made) expect(view.destroy).toHaveBeenCalledOnce();
 });
-it('advances snapshot data without seeking or pausing the following run', async () => {
-  const { run, playhead, shown, capture } = running(10, true);
+it('draws each frame at its own time without seeking or pausing the following run', async () => {
+  const { run, playhead, shown } = running(10, true);
   await video({ view: shown.network, canvas: [800, 600], run }, new WritableStream(), { ...shownAs([800, 600]), fps: 2, from: 0, to: 1, speed: 1 });
-  expect(capture.seek.mock.calls.map(([time]) => time)).toEqual([0, 0, .5, 1]);
-  expect(capture.close).toHaveBeenCalledOnce();
   expect([run.live, playhead.time]).toEqual([true, 10]);
 });
 it('serializes overlapping previews and restores the view after a failed capture', async () => {

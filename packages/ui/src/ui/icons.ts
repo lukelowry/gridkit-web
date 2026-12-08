@@ -7,6 +7,8 @@ export const glyphs = {
   reference: ['M4.5 14.5v-13h8l-2.5 3 2.5 3h-8'],
   delta: ['M8 2.5 13.5 13h-11z'],
   percent: ['M12.5 3.5l-9 9', [5, 5, 1.5], [11, 11, 1.5]],
+  // Bars either side of a value: how far it goes either way.
+  absolute: ['M3.5 2.5v11M12.5 2.5v11M6 5.5l4 5M10 5.5l-4 5'],
   // A mark's shapes and its strokes, drawn as what they choose.
   'shape-ellipse': [[8, 8, 5]],
   'shape-rectangle': ['M2.5 4.5h11v7h-11z'],
@@ -23,12 +25,20 @@ export const glyphs = {
   stop: ['M4 4h8v8H4z'],
   info: [[8, 8, 5.5], 'M8 7.5v3.5M8 5v.01'],
   network: ['M4.6 9.8 7 5.7M9.4 5.6l2 3.2', [3.5, 11.5, 2], [8, 4, 2], [12.5, 10.5, 2]],
-  table: ['M2.5 2.5h11v11h-11zM2.5 6h11M6.5 6v7.5M2.5 9.75h11'],
   columns: ['M2.5 2.5h11v11h-11zM6.25 2.5v11M10 2.5v11'],
-  mappings: ['M2 4h3M9 4h5M2 12h7M13 12h1', [7, 4, 2], [11, 12, 2]],
+  filter: ['M2 3h12L9.5 8.5V12l-3 1V8.5z'],
+  visible: ['M1.5 8s2.3-4.5 6.5-4.5 6.5 4.5 6.5 4.5-2.3 4.5-6.5 4.5S1.5 8 1.5 8z', [8, 8, 1.75]],
+  hidden: ['M2 2l12 12M5.9 3.9A6 6 0 0 1 8 3.5c4.2 0 6.5 4.5 6.5 4.5a13 13 0 0 1-1.8 2.3M10.1 12.1a6 6 0 0 1-2.1.4C3.8 12.5 1.5 8 1.5 8a13 13 0 0 1 1.8-2.3'],
+  grip: ['M4 5.5h8M4 8h8M4 10.5h8'],
+  // A triangle, a square and a circle: the models a case's elements are, and what the case sets of each.
+  model: ['M8 2 11 7H5z', 'M2 9.5h4.5v4.5H2z', [11.75, 11.75, 2.25]],
+  // A gauge: what each element holds at a time, as its state gives it or a run records it.
+  state: ['M4.1 12.4A5.5 5.5 0 1 1 11.9 12.4', 'M8 8.5l2.5-2.5', [8, 8.5, 0.75]],
   warning: ['M8 2 14 13H2zM8 6v3M8 11v.01'],
   search: [[6.75, 6.75, 4.25], 'M9.9 9.9 13.5 13.5'],
   close: ['m4 4 8 8M12 4l-8 8'],
+  add: ['M8 3v10M3 8h10'],
+  remove: ['M3 8h10'],
   more: [[3, 8, 0.5], [8, 8, 0.5], [13, 8, 0.5]],
   file: ['M3.5 1.75h6l3 3v9.5h-9zM9.5 1.75v3h3'],
   star: ['m8 1.5 2 4.1 4.5.7-3.25 3.2.75 4.5-4-2.1-4 2.1.75-4.5L1.5 6.3 6 5.6z'],
@@ -45,12 +55,18 @@ export const glyphs = {
   // A video frame: the same export glyph in navigation and preferences.
   export: ['M2 3.5h8.5v9H2zM10.5 6 14 4v8l-3.5-2'],
   undo: ['M5.5 4 2.5 7l3 3', 'M2.5 7h7a3.5 3.5 0 0 1 0 7H8'],
+  // An arrow coming round again: what a run computes of itself once asked.
   fit: ['M2.5 5.5v-3h3M10.5 2.5h3v3M13.5 10.5v3h-3M5.5 13.5h-3v-3M6 6h4v4H6z'],
   // The workspace with a panel docked along one side.
   'dock-bottom': ['M2.5 2.5h11v11h-11zM2.5 9.5h11M5.5 11.5h5'],
   'dock-right': ['M2.5 2.5h11v11h-11zM9.5 2.5v11M11.5 5.5v5'],
+  pin: ['M6 2h4L9.5 7l2.5 2v1H4V9l2.5-2zM8 10v4'],
   settings: ['M6.5 1.5h3l.4 1.8 1.2.7 1.8-.5 1.5 2.6-1.4 1.3v1.2l1.4 1.3-1.5 2.6-1.8-.5-1.2.7-.4 1.8h-3l-.4-1.8-1.2-.7-1.8.5-1.5-2.6L3 8.6V7.4L1.6 6.1l1.5-2.6 1.8.5 1.2-.7z', [8, 8, 2.25]],
   theme: [[8, 8, 5.5], 'M8 2.5v11M8 5h4.6M8 8h5.5M8 11h4.6'],
+  // Two links of a chain: a column mapped to what a network mark draws.
+  mapping: ['M8 4.5 9.25 3.25a2.5 2.5 0 0 1 3.5 3.5L11.5 8', 'M8 11.5 6.75 12.75a2.5 2.5 0 0 1-3.5-3.5L4.5 8', 'M6 10l4-4'],
+  // A ramp over its ticks: how a mapping spans its values.
+  scale: ['M2.5 3.5h11v5h-11zM6.17 3.5v5M9.83 3.5v5', 'M2.5 11v2.5M8 11v2.5M13.5 11v2.5'],
   'projection-flat': ['M2 4l4-1.5 4 1.5 4-1.5V12l-4 1.5L6 12l-4 1.5zM6 2.5V12M10 4v9.5'],
   'projection-tilt': ['M5 4h6l3 8H2zM8 4v8M3.5 8h9'],
   'projection-globe': [[8, 8, 5.5], 'M2.75 8h10.5M8 2.5c1.65 1.45 2.5 3.25 2.5 5.5S9.65 12.05 8 13.5', 'M8 2.5C6.35 3.95 5.5 5.75 5.5 8s.85 4.05 2.5 5.5'],

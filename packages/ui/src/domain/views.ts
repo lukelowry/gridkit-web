@@ -1,11 +1,8 @@
 import type { Edges, Vertices, Scene, Theme, LatkitError, Camera } from 'latkit';
-import {
-  elementCatalog, readSavedViews, record,
-  type ElementTarget, type SavedViews,
-} from '@gridkit/library';
+import { record, type ElementTarget } from '@gridkit/library';
 
 /**
- * How a case draws its network. Mark options remain opaque until resolved, so later options survive export.
+ * How the network draws. Mark options remain opaque until resolved, so options latkit adds are kept.
  */
 export interface MarkOptions { vertices: Vertices; edges: Edges }
 export type MarkKind = keyof MarkOptions;
@@ -20,7 +17,6 @@ export interface ViewConfig extends Pick<Scene, 'controls' | 'layout' | 'ease' |
   readonly theme?: Exclude<Theme, string>;
   readonly marks?: readonly MarkDefinition[];
 }
-export interface MarkRef { readonly mark: string }
 export type MappingOptions = Properties<'vertices'> & Properties<'edges'>;
 export interface Diagnostic { readonly path: string; readonly message: string; readonly code: LatkitError['code'] | 'missing-field'; readonly steps?: readonly (string | number)[] }
 
@@ -45,20 +41,34 @@ export function json<T>(value: T): T {
   if (encoded === undefined) throw new Error('Mappings must be JSON.');
   return JSON.parse(encoded) as T;
 }
-function localField(value: unknown): string | null {
+function localField(value: unknown, stepped = false): string | null {
   if (typeof value === 'string' && value.startsWith('$')) return value.slice(1);
   const node = record(value);
-  return node && Object.keys(node).length === 1 && typeof node.field === 'string' ? node.field : null;
+  return node && typeof node.field === 'string' && Object.keys(node).every(key => key === 'field' || stepped && key === 'step' && typeof node.step === 'boolean') ? node.field : null;
+}
+/** The field `value` reads how far it goes either way, `{ abs: ['$x'] }`, as a size reads a deviation. */
+function magnitudeField(value: unknown, stepped = false): string | null {
+  const node = record(value);
+  return node && Object.keys(node).length === 1 && Array.isArray(node.abs) && node.abs.length === 1 ? localField(node.abs[0], stepped) : null;
+}
+/** The input to a numeric scale or color map, including a direct stepped read. Formulas choose their own range. */
+export function scaleInput(value: unknown) {
+  const field = localField(value, true);
+  if (field !== null) return { field, magnitude: false };
+  const magnitude = magnitudeField(value, true);
+  return magnitude === null ? null : { field: magnitude, magnitude: true };
 }
 export function recognize(value: unknown) {
   const node = record(value);
   const only = (...keys: string[]) => !!node && Object.keys(node).every(key => keys.includes(key));
   const field = localField(value);
   if (field !== null) return { kind: 'field' as const, field };
-  const input = localField(node?.value);
-  if (input !== null) {
-    if (node?.scale && only('scale', 'value', 'domain')) return { kind: 'scale' as const, field: input, range: node.scale, domain: node.domain };
-    if (node?.colormap && only('colormap', 'value', 'domain')) return { kind: 'colormap' as const, field: input, colormap: node.colormap, domain: node.domain };
+  const input = localField(node?.value), magnitude = input === null ? magnitudeField(node?.value) : null;
+  const read = input ?? magnitude;
+  if (read !== null) {
+    const reads = { field: read, domain: node!.domain, center: node!.center, magnitude: magnitude !== null };
+    if (node!.scale && only('scale', 'value', 'domain', 'center')) return { kind: 'scale' as const, ...reads, range: node!.scale };
+    if (node!.colormap && only('colormap', 'value', 'domain', 'center')) return { kind: 'colormap' as const, ...reads, colormap: node!.colormap };
   }
   if (node?.units !== undefined && only('units', 'atLeast', 'atMost')) return { kind: 'units' as const, value: node.units, atLeast: node.atLeast, atMost: node.atMost };
   if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'string') return { kind: 'constant' as const, value };
@@ -106,45 +116,6 @@ export function mergeTheme(base: Exclude<Theme, string>, override: Exclude<Theme
   return merge(base, override) as Exclude<Theme, string>;
 }
 
-/** Copies mark identities on first edit so every other property continues to inherit. */
-export function mappingDraft(saved: SavedViews, defaults: () => readonly MarkDefinition[]) {
-  let value = readSavedViews(saved);
-  function viewData() {
-    const data = value.network;
-    if (data !== undefined && !record(data)) throw new Error('This view has unreadable mappings. Reset the view before editing it.');
-    return record(data) ?? {};
-  }
-  function marks(): unknown[] {
-    const list = viewData().marks;
-    if (list !== undefined && !Array.isArray(list)) throw new Error('This view has an unreadable mark list.');
-    return list ? [...list as unknown[]] : defaults().map(mark => ({ ...mark, options: {} }));
-  }
-  function update(target: MarkRef, option: string, next: unknown, reset: boolean) {
-    const list = marks(), index = list.findIndex(mark => readMark(mark)?.id === target.mark);
-    const mark = readMark(list[index]);
-    if (!mark) throw new Error(`Unknown mark: ${target.mark}.`);
-    const options = { ...mark.options } as Record<string, unknown>;
-    if (reset && !Object.hasOwn(options, option)) return;
-    if (reset) delete options[option];
-    else options[option] = optionValue(option, next);
-    list[index] = { ...mark, options };
-    value = { ...value, network: { ...viewData(), marks: list } };
-  }
-  return {
-    get value(): SavedViews { return value; },
-    map<K extends keyof MappingOptions>(target: MarkRef, option: K, next: Required<MappingOptions>[K]) { update(target, option, next, false); },
-    reset(target: MarkRef, option: keyof MappingOptions) { update(target, option, undefined, true); },
-    view(patch: Omit<ViewConfig, 'marks'>) {
-      const data = json(patch);
-      if (data.theme !== undefined && !record(data.theme)) throw new Error('Invalid theme.');
-      value = { ...value, network: { ...viewData(), ...data } };
-    },
-    resetSpace() { const { space: _, ...network } = viewData(); value = { ...value, network }; },
-    resetView() { const { network: _, ...rest } = value; value = rest; },
-  };
-}
-export type MappingTransaction = Omit<ReturnType<typeof mappingDraft>, 'value'>;
-
 /** How the network draws an element: a bus as a marker, a model with two bus ends as an edge between them. */
 export interface Representation {
   readonly vertices?: Record<string, never>;
@@ -152,23 +123,14 @@ export interface Representation {
 }
 export function representation(target: ElementTarget): Representation | undefined {
   if (target.collection === 'buses') return { vertices: {} };
-  if (target.collection === 'signals') return undefined;
-  const ends = elementCatalog.get(target.class ?? '')?.model.ends;
-  return ends ? { edges: { ends: ends.map(name => `ports.${name}`) as [string, string] } } : undefined;
+  if (target.collection === 'devices' && target.class === 'Branch') return { edges: { ends: ['ports.bus1', 'ports.bus2'] } };
+  return undefined;
 }
 
-/** The marks that draw `targets` until a view lists its own: lines, each other edge model, then buses on top. */
-export function defaultMarks(targets: readonly ElementTarget[] = []): MarkDefinition[] {
-  const classes = new Map<string, ElementTarget>([['Branch', { collection: 'devices', class: 'Branch' }]]);
-  for (const target of targets) if (target.collection === 'devices')
-    classes.set(target.class!, target);
-  const marks: MarkDefinition[] = [];
-  for (const target of classes.values()) {
-    const rep = representation(target);
-    const id = target.class === 'Branch' ? 'branches' : `${target.collection}:${target.class}`;
-    if (rep?.edges) marks.push({ id, target, kind: 'edges', options: {} });
-    if (rep?.vertices) marks.push({ id, target, kind: 'vertices', options: {} });
-  }
-  marks.push({ id: 'buses', target: { collection: 'buses' }, kind: 'vertices', options: {} });
-  return marks;
+/** The native network: branches below buses. */
+export function defaultMarks(): MarkDefinition[] {
+  return [
+    { id: 'branches', target: { collection: 'devices', class: 'Branch' }, kind: 'edges', options: {} },
+    { id: 'buses', target: { collection: 'buses' }, kind: 'vertices', options: {} },
+  ];
 }

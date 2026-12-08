@@ -1,4 +1,3 @@
-import './zod.js'; // before any module builds a schema
 import { tick } from 'svelte';
 import { connect as library } from '@gridkit/library/http';
 import { connect as solver } from '@gridkit/solver/settings';

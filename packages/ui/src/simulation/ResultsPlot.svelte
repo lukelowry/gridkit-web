@@ -2,11 +2,12 @@
   import { watchNotice } from '../ui/toasts.svelte.js';
   import { onMount } from 'svelte';
   import type { ElementRef } from '@gridkit/library';
-  import type { Channel } from '@gridkit/library/gridkit';
+  import { channelLabel } from './channels.js';
   import { sameReference } from '../domain/entries.js';
-  import { PlotElements } from './inspection.js';
-  import { View, type Camera, type Lines, type Scene, type Hit } from 'latkit';
-  import { plotDataset, type MonitorOptions, type PlotAxis, type PlotData, type PlotViewport } from './plot.js';
+  import { attachTraceMenu, PlotElements, type TraceMenu } from './inspection.js';
+  import { field, View, type Camera, type Lines, type Scene, type Hit } from 'latkit';
+  import { colorDomain, traceColorSource, timeField, timeSteps, traceColormap, bandField, fromField, plotDataset, plotReferenceDataset, seriesField, type MonitorOptions, type PlotAxis, type PlotData, type PlotViewport } from './plot.js';
+  import { measured } from './sampled.js';
   import type { Playhead } from './playhead.svelte.js';
   import { leastSpan, measureUnit } from '../domain/measure.js';
   import type { PreferencesState } from '../preferences/state.svelte.js';
@@ -15,8 +16,9 @@
   import { mergeTheme } from '../domain/views.js';
   import { errorMessage } from '../ui/errors.js';
 
-  let { plot, opening, playhead, preferences, monitor, onseek, onviewport, onaxis, onretry, selected, hovered, onselect, onhover, ondetail }: {
+  let { plot, opening, playhead, preferences, monitor, onseek, onviewport, onaxis, onretry, selected, hovered, onselect, onmenu, onhover, ondetail }: {
     selected: ElementRef | null; hovered: ElementRef | null;
+    onmenu: TraceMenu;
     onselect: (ref: ElementRef | null) => void; onhover: (ref: ElementRef | null) => void;
     ondetail: (detail: { label: string; value: string; at: string } | null) => void;
     plot: PlotData; playhead: Playhead; preferences: PreferencesState; monitor: MonitorOptions;
@@ -55,18 +57,17 @@
   let appliedCamera: PlotViewport | undefined;
   export function focus() { canvas.focus({ preventScroll: true }); }
   // Each changes only when what is drawn does, so a new camera re-derives nothing.
-  const source = $derived(plot.source), quantity = $derived(plot.quantity), camera = $derived(plot.camera);
+  const sources = $derived([plot.source, plot.from]), table = $derived(plot.table), quantity = $derived(plot.quantity), camera = $derived(plot.camera);
   const unit = $derived(measureUnit(quantity.unit, plot.basis));
-  const elements = $derived(new PlotElements(source.name, plot.groups ? [] : quantity.channels, plot.groups));
-  const label = (channel: Channel) => (channel.class ?? (channel.element.collection === 'buses' ? 'Bus' : 'Device')) + ' ' + channel.label;
+  const elements = $derived(new PlotElements(table, plot.groups ? [] : quantity.channels, plot.groups));
   const inspectionId = $props.id();
-  const inspection = $derived([selected && elements.channels(selected)[0] ? 'Selected: ' + label(elements.channels(selected)[0]!) : '', hovered && elements.channels(hovered)[0] ? 'Hovered: ' + label(elements.channels(hovered)[0]!) : ''].filter(Boolean).join('. '));
+  const inspection = $derived([selected && elements.channels(selected)[0] ? 'Selected: ' + channelLabel(elements.channels(selected)[0]!) : '', hovered && elements.channels(hovered)[0] ? 'Hovered: ' + channelLabel(elements.channels(hovered)[0]!) : ''].filter(Boolean).join('. '));
   const localChannel = $derived(elements.channel(hit?.row ?? null));
   const hoveredChannel = $derived(localChannel && sameReference(localChannel.element, hovered) ? localChannel : elements.channels(hovered)[0]);
   const group = $derived(elements.group(hit?.row ?? null));
   const sample = $derived(hit && (group || elements.channel(hit.row) === hoveredChannel) ? hit.sample : undefined);
   const numbers = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 6 });
-  $effect(() => ondetail(group || hoveredChannel ? { label: group ? group.label + (hit?.mark === 'mean' ? ' (mean)' : ' (maximum)') : label(hoveredChannel!), value: sample ? numbers.format(sample.value) + (unit ? ' ' + unit : '' ) : '', at: sample ? sample.at.toFixed(3) + ' s' : '' } : null));
+  $effect(() => ondetail(group || hoveredChannel ? { label: group ? group.label + (hit?.mark?.split('/')[0] === 'mean' ? ' (mean)' : ' (maximum)') : channelLabel(hoveredChannel!), value: sample ? numbers.format(sample.value) + (unit ? ' ' + unit : '' ) : '', at: sample ? sample.at.toFixed(3) + ' s' : '' } : null));
   const palette = $derived.by(() => {
     void preferences.theme; void preferences.contrast;
     return themeColors({ background: '--color-surface-1', grid: '--color-graph-grid', text: '--color-text-1', ticks: '--color-text-3',
@@ -75,17 +76,24 @@
   // Input and highlights follow the settings the network follows; pressing or dragging across the plot moves the time shown.
   const controls = $derived(controlsOf(preferences.value, preferences.motion));
   const marks = $derived.by<Lines[]>(() => {
-    const grouped = !!plot.groups;
-    const table = grouped ? 'Group' : 'Trace', field = grouped ? 'mean' : 'value';
-    const ramp = monitor.palette ?? (monitor.colorBy === 'value' ? 'viridis' : {
-      kind: 'categorical' as const, colors: [palette.trace, '#0072b2', '#009e73', '#d55e00', '#cc79a7', '#56b4e9', '#e69f00', '#6c6c6c'],
-    });
-    const trace: Lines = { lines: [plotDataset, table], trace: field, interpolation: monitor.interpolation,
-      width: preferences.contrast === 'high' ? Math.max(2.5, monitor.width) : monitor.width,
-      color: { colormap: ramp, value: monitor.colorBy === 'series' ? '$series' : '$' + field,
-        ...monitor.colorBy === 'value' && { domain: 'all' } }, ...monitor.glow && { glow: monitor.glow } };
-    return grouped ? [{ ...trace, name: 'band', trace: 'greatest', fill: 'least' }, { ...trace, name: 'mean' }]
-      : [{ ...trace, ...monitor.fill === 'baseline' && { fill: monitor.baseline } }];
+    // A group's band is a field of its table for the measure shown. A series is one field of its table, as the run records it,
+    // which the scene measures from the series' value at the reference; its color reads the value drawn.
+    const source = traceColorSource(monitor.colorBy, null, quantity, null, plot.basis);
+    const ramp = traceColormap(monitor, palette.trace, source);
+    const scale = source && monitor.colorScales?.[source.key];
+    const marksFor = (step?: number): Lines[] => {
+      const name = (key: string) => step === undefined ? key : timeField(key, step, plot.timeColors!.interpolation);
+      const band = (part: Parameters<typeof bandField>[0]) => name(bandField(part, plot.basis, plot.reference));
+      const drawn = plot.groups ? field(band('mean')) : measured(field(name(seriesField)), field(fromField).from([plotReferenceDataset, table]), plot.basis);
+      const timeline = plot.timeColors?.timeline;
+      const color = timeline && step !== undefined ? { colormap: ramp, value: timeline[1] * step / (timeSteps - 1), ...colorDomain(scale ?? undefined, timeline) }
+        : monitor.colorBy === 'value' ? { colormap: ramp, value: drawn, ...colorDomain(scale ?? undefined) } : { colormap: ramp, value: '$series' };
+      const trace: Lines = { lines: [plotDataset, table], trace: drawn, interpolation: monitor.interpolation, color,
+        width: preferences.contrast === 'high' ? Math.max(2.5, monitor.width) : monitor.width, ...monitor.glow && { glow: monitor.glow } };
+      return plot.groups ? [{ ...trace, name: name('band'), trace: band('greatest'), fill: band('least') }, { ...trace, name: name('mean') }]
+        : [{ ...trace, ...monitor.fill === 'baseline' && { fill: monitor.baseline } }];
+    };
+    return plot.timeColors ? Array.from({ length: timeSteps }, (_, i) => marksFor(i)).flat() : marksFor();
   });
   const theme = $derived.by(() => {
     const minimum = preferences.contrast === 'high' ? 7 : 4.5;
@@ -121,15 +129,16 @@
         const gpu = await latkit(signal);
         signal.throwIfAborted();
         const initial = opening, command = camera;
-        live = await View.create(canvas, scene, { gpu, signal, sources: [source], camera: nativeCamera(initial) });
+        live = await View.create(canvas, scene, { gpu, signal, sources, camera: nativeCamera(initial) });
         if (signal.aborted) { live.destroy(); live = undefined; signal.throwIfAborted(); return; }
         following = !!initial.follow;
         if (disposed) { live.destroy(); return; }
         appliedView = live; appliedCamera = command;
-        listeners.push(live.on('at', at => onseek(at)), live.on('hovered', event => { hit = event.hit; onhover(elements.channel(hit?.row ?? null)?.element ?? null); }),
+        listeners.push(attachTraceMenu(live, canvas, row => elements.channel(row)?.element,
+          () => elements.channels(selected).length ? selected : null, onmenu), live.on('at', at => onseek(at)), live.on('hovered', event => { hit = event.hit; onhover(elements.channel(hit?.row ?? null)?.element ?? null); }),
           live.on('selection', ({ rows, trigger }) => {
             if (!trigger || plot.groups) return;
-            const row = rows.find(row => row.data === source.name && row.table === 'Trace' && row.ids.length);
+            const row = rows.find(row => row.data === plotDataset && row.table === table && row.ids.length);
             onselect(elements.channel(row ? { data: row.data, table: row.table, id: row.ids[0]! } : null)?.element ?? null);
           }),
           // A resize or wider value labels move where marks draw; a pan or a zoom moves the times.
@@ -140,14 +149,14 @@
             report(live!);
             onviewport({ x: [...camera.x], y: camera.y ? [...camera.y] : null, follow: camera.follow ?? null });
           }),
-          // Tiles keep refining while valid frames are on screen: the plot is ready once one is drawn.
+          // The recording keeps refining while valid frames are on screen: the plot is ready once one is drawn.
           live.on('waiting', () => { ready ||= live!.stats.frames > 0; }),
-          // A file of the run's results that could not be read is listed under the tiles' name until it is.
+          // A file of the recording that could not be read is listed under its name until it is.
           live.on('failures', failures => {
             const reads: string[] = [], settings: string[] = [];
             for (const failure of failures) {
               const root = failure.steps?.[0];
-              const sourceError = root === source.name || failure.path === source.name || failure.code === 'io';
+              const sourceError = root === plotDataset || failure.path === plotDataset || failure.code === 'io';
               if (sourceError) reads.push(failure.reason);
               else settings.push(failure.message);
             }
@@ -160,10 +169,10 @@
     return () => { disposed = true; abort.abort(); onhover(null); ondetail(null); observer.disconnect(); listeners.forEach(off => off()); live?.destroy(); };
   });
   $effect(() => { if (view) view.scene = scene; });
-  // A new set swaps what the view draws: the canvas, its camera, and its axes stay.
-  $effect(() => { if (view && view.sources[0] !== source) view.sources = [source]; });
+  // Every choice reads the run's one recording and the reference beside it, so only a recording opened again swaps what the view draws.
+  $effect(() => { if (view && sources.some((source, index) => view!.sources[index] !== source)) view.sources = sources; });
   $effect(() => { if (view) view.selection = elements.rows(selected); });
-  $effect(() => { if (view && !plot.groups) view.hovered = hoveredChannel ? { data: source.name, table: 'Trace', id: hoveredChannel.column } : null; });
+  $effect(() => { if (view && !plot.groups) view.hovered = hoveredChannel ? { data: plotDataset, table, id: hoveredChannel.column } : null; });
   $effect(() => { if (view) return playhead.attach(view); });
   // Only a command moves the camera: Fit, a new measure, or a new run.
   $effect(() => {
@@ -172,6 +181,8 @@
     current.camera = nativeCamera(commanded);
     following = !!commanded.follow;
     appliedView = current; appliedCamera = commanded;
+    // A command raises no camera event: the scrubber reads the times it put in view here.
+    report(current);
   });
   // Following changes the effective x range without a camera event. Read it after the native frame.
   $effect(() => {

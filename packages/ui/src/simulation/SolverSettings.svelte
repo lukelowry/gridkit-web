@@ -1,29 +1,21 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
-  import { stateIssues, type CaseDocument, type State } from '@gridkit/library';
+  import type { CaseDocument } from '@gridkit/library';
   import { errorMessage } from '../ui/errors.js';
-  import { notify, watchNotice } from '../ui/toasts.svelte.js';
-  import { save } from '../ui/files.js';
+  import { announce, clearNotice, notify, watchNotice } from '../ui/toasts.svelte.js';
   import { entryOf } from '../domain/entries.js';
   import { entryChoices } from '../table/rows.js';
   import {
-    actionTime, defaultStudy, eventFor, parseSolverFile, studyDownload, studyIssues, studyTargets, withEvent, type EventType, type StateFile, type Study,
+    actionTime, defaultStudy, eventFor, parseSolverFile, studyIssues, studyTargets, withEvent, type EventType, type Study,
   } from '@gridkit/library/gridkit';
   import { eventActions, integrationDefaults, initialization, issueLabel, solverFields } from './solver-fields.js';
   import Icon from '../ui/Icon.svelte';
   import EntryPicker from '../table/EntryPicker.svelte';
-  let { document: model, value = $bindable(), caseFile, states, from, values, stateError, onstate, onstatefiles, disabled = false, oninvalid }: {
+  let { document: model, value = $bindable(), disabled = false, oninvalid }: {
     document: CaseDocument; value: Study;
-    /** The open case's file name, and the states its runs may start from: the one they do, and what it holds once read. */
-    caseFile: string; states: readonly StateFile[]; from: StateFile | null; values: State | null; stateError: string;
-    onstate: (state: StateFile | null) => void; onstatefiles: (files: readonly File[]) => void;
     disabled?: boolean; oninvalid: (invalid: boolean) => void;
   } = $props();
   const id = $props.id();
-  /** What the state says of where this case starts, once read: nothing where it fits. */
-  const start = $derived(stateError ? [stateError] : !from ? ['Every bus starts at 1.0∠0.'] : !values ? ['Reading the state…']
-    : stateIssues(model, values).map(issue => issue.message));
-  let statePicker: HTMLInputElement;
   const defaults = $derived(integrationDefaults(value));
   const targets = $derived(studyTargets(model));
   const busChoices = $derived(entryChoices([...targets.buses.values()].map(row => entryOf(model, row))));
@@ -80,20 +72,13 @@
   async function importFile(file: File) {
     try {
       if (file.size > 1 << 20) throw new Error('Solver settings must be smaller than 1 MiB.');
-      replace(await file.text()); notify('Solver settings imported.', { key: 'solver-settings', tone: 'info' });
+      replace(await file.text()); clearNotice('solver-settings'); void announce('Solver settings imported.');
     } catch (cause) { notify(errorMessage(cause), { key: 'solver-settings' }); }
-  }
-  /** Downloads the study as a solver file naming the case and state files by their own names, to keep beside them. */
-  export async function download() {
-    if (issues.length || jsonError) return;
-    const { file, text } = studyDownload($state.snapshot(value), { case: caseFile, state: from?.reference });
-    try { await save(file, text); }
-    catch (cause) { notify(errorMessage(cause, 'Could not download the solver settings.'), { key: 'solver-settings' }); }
   }
   export function importSettings() { picker.click(); }
   export function reset() {
     value = defaultStudy(); jsonText = null; jsonError = '';
-    notify('Solver settings reset.', { key: 'solver-settings', tone: 'info' });
+    clearNotice('solver-settings'); void announce('Solver settings reset.');
   }
   async function focusField(key: string) {
     if (key === 'json') jsonOpen = true;
@@ -134,26 +119,10 @@
 <section class="solver-settings" aria-label="Solver settings">
   <input type="file" hidden accept=".json" aria-label="Import solver file" bind:this={picker}
     onchange={event => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; if (file) void importFile(file); }} />
-  <input type="file" hidden multiple accept=".json" aria-label="Choose state files" bind:this={statePicker}
-    onchange={event => { const files = [...event.currentTarget.files ?? []]; event.currentTarget.value = ''; if (files.length) onstatefiles(files); }} />
   <fieldset class="solver-columns" {disabled}>
     <legend class="sr-only">Simulation settings</legend>
     <div class="solver-fields">
     <h3>Simulation</h3>
-    <div class="property-row">
-      <label for={controlId('state')}>Starts from</label>
-      <div class="property-control property-field">
-        <div class="state-choice">
-          <select id={controlId('state')} aria-describedby={controlId('state-start')} value={from ? states.indexOf(from) : -1}
-            onchange={event => { const index = Number(event.currentTarget.value); onstate(index < 0 ? null : states[index] ?? null); }}>
-            {#each states as item, index (item.reference)}<option value={index}>{item.stem}</option>{/each}
-            <option value={-1}>No state</option>
-          </select>
-          <button type="button" class="c-icon-btn" aria-label="Open state files…" title="Open state files…" onclick={() => statePicker.click()}><Icon name="open" /></button>
-        </div>
-        <p class="state-start" id={controlId('state-start')} role="status">{start.join(' ')}</p>
-      </div>
-    </div>
     {#each basicFields as field (field.key)}{@render numberField(field)}{/each}
 
     <div class="events-heading"><h3>Events</h3><div class="actions">
@@ -204,7 +173,7 @@
               {@const key = eventKey(index, field)}
               <div class="event-field">
                 <label for={controlId(key)}>{field}<span class="field-unit">p.u.</span></label>
-                <input id={controlId(key)} aria-label={`Event ${index + 1} ${field === 'R' ? 'resistance' : 'reactance'} (p.u.)`} type="number" step="any"
+                <input id={controlId(key)} aria-label={`${field} p.u., event ${index + 1} ${field === 'R' ? 'resistance' : 'reactance'}`} type="number" step="any"
                   bind:value={event[field as 'R' | 'X']} aria-invalid={errors.has(key) || errors.has(prefix + 'impedance') || undefined}
                   aria-describedby={[description(key), description(prefix + 'impedance')].filter(Boolean).join(' ') || undefined} />
                 {@render errorFor(key)}
@@ -245,7 +214,7 @@
   .actions, .events-heading { display: flex; align-items: center; gap: var(--spacing-xs); }
   .events-heading { justify-content: space-between; flex-wrap: wrap; margin-top: 8px; }
   .events-heading h3 { margin: 0; white-space: nowrap; }
-  .event { padding: 8px 0 12px; border-bottom: 1px solid var(--color-divider); container: event / inline-size; }
+  .event { padding: var(--spacing-sm) 0 var(--spacing-md); border-bottom: 1px solid var(--color-divider); container: event / inline-size; }
   .event-row {
     display: grid;
     grid-template-columns: 6rem 9rem minmax(0, 14rem) var(--control-height);
@@ -270,7 +239,7 @@
   .event-row > .event-field > select,
   .event-row > .event-field > :global(.popover-anchor) { grid-row: 2; }
   .event-remove { grid-column: 4; grid-row: 2; align-self: start; margin: 0; }
-  .impedance { display: grid; grid-template-columns: repeat(2, 6rem); gap: 8px; margin-top: 8px; }
+  .impedance { display: grid; grid-template-columns: repeat(2, 6rem); gap: var(--spacing-sm); margin-top: 8px; }
   @container event (max-width: 520px) {
     .event-row { grid-template-columns: 6rem minmax(0, 1fr) var(--control-height); }
     .event-row > .event-target { grid-column: 1 / 3; grid-row: 3 / span 2; }
@@ -285,10 +254,7 @@
     .impedance { grid-template-columns: repeat(2, minmax(0, 6rem)); }
   }
   .property-empty { margin: 4px 0; }
-  .state-choice { display: flex; align-items: center; gap: var(--spacing-xs); min-width: 0; }
-  .state-choice select { flex: 1; min-width: 0; }
-  .state-start { margin: var(--spacing-2xs) 0 0; color: var(--color-text-3); font: var(--type-caption); overflow-wrap: anywhere; }
-  .state-start:empty { display: none; }
+  /* Chosen in State, whose picker it opens, and shown as the header there shows it. */
   .solver-section { margin-top: 12px; }
   .solver-json { width: 100%; font-family: var(--font-mono); margin-top: 8px; min-height: 18rem; }
   .initialization select { text-overflow: ellipsis; }
@@ -298,10 +264,10 @@
   .json-title { display: none; }
   .json-content { display: none; }
   .json-content.open { display: block; }
-  .json-toggle { display: flex; align-items: center; gap: 8px; padding-inline: 0; }
+  .json-toggle { display: flex; align-items: center; gap: var(--spacing-sm); padding-inline: 0; }
   .solver-json-panel { margin-top: 12px; min-width: 0; }
   @container property-sheet (min-width: 832px) {
-    .solver-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: stretch; }
+    .solver-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--spacing-xl); align-items: stretch; }
     .solver-json-panel { display: flex; flex-direction: column; margin-top: 0; }
     .json-title { display: block; }
     .json-toggle { display: none; }

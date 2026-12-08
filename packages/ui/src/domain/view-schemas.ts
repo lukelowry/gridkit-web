@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { colormaps } from 'latkit';
+import { traceColors } from '../simulation/plot.js';
 import { readMark } from './views.js';
 
 const object = z.record(z.string(), z.json());
@@ -36,8 +37,9 @@ export const monitorSchema = z.strictObject({
   windowSeconds: z.number().positive(), ahead: z.boolean(),
   width: z.number().nonnegative().max(64), interpolation: z.enum(['linear', 'stepBefore', 'stepAfter']),
   fill: z.enum(['none', 'baseline', 'band']), baseline: z.number(), fillOpacity: z.number().min(0).max(1),
-  groupBy: z.enum(['all', 'class']), colorBy: z.enum(['series', 'value']),
-  palette, x: axis, y: axis, valueRange: range.nullable(), timeRange: range.nullable(), title,
+  groupBy: z.enum(['all', 'class']), colorBy: z.enum(Object.keys(traceColors) as (keyof typeof traceColors)[]),
+  colorScales: z.record(z.string(), z.strictObject({ range: range.optional(), palette: palette.optional(), centerZero: z.boolean().optional() })),
+  palette, x: axis, y: axis, yRange: z.record(z.string(), range).nullable(), xRange: z.record(z.string(), range).nullable(), title,
   controls, theme: object, glow: z.strictObject({ radius: z.number().min(0).max(64),
     opacity: z.json().optional(), color: z.string().nullable().optional() }).nullable(),
 }).partial();
@@ -48,7 +50,7 @@ export const networkSchema = z.strictObject({
     z.strictObject({ stress: z.strictObject({ gap: z.number().positive().optional() }) }),
     z.strictObject({ layered: z.strictObject({ direction: z.enum(['right', 'left', 'up', 'down']),
       gap: z.number().nonnegative(), rankGap: z.number().nonnegative() }).partial() })]),
-  camera: z.strictObject({ center: z.union([z.tuple([z.number(), z.number()]), z.tuple([z.number(), z.number(), z.number()])]),
+  camera: z.strictObject({ center: z.tuple([z.number(), z.number()]),
     pitch: z.number().min(0).max(75), bearing: z.number(), zoom: z.number() }).partial(),
   theme: object, controls, ease: z.number().nonnegative(), title,
   marks: z.array(object.refine(mark => !!readMark(mark), 'Invalid network mark.')),

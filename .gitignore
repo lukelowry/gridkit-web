@@ -6,3 +6,7 @@ test-results/
 library/*/
 !library/IEEE39/
 !library/WECC240/
+AGENTS.md
+CLAUDE.md
+services/solver/solver
+services/solver/solver.exe

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"math"
 	"slices"
 	"strings"
@@ -45,16 +46,18 @@ func TestReadsNumbersAsGridKitWritesThem(t *testing.T) {
 	}
 }
 
+// A recording cut short is told apart from one that is wrong: where GridKit failed, the failure is GridKit's.
 func TestRefusesARecordingItCannotTrust(t *testing.T) {
 	begin, commit := func([]string) error { return nil }, func([]float64) error { return nil }
-	for _, recording := range [][]byte{
-		append(recordingOf("t,a", 0, 1), 0, 0, 0), // ends partway through a value
-		recordingOf("t,a", 0, 1, 2),               // ends partway through a row
-		recordingOf("a,b", 0, 1),                  // has no time column
-		[]byte("t,a"),                             // its header never ends
+	for recording, short := range map[string]bool{
+		string(append(recordingOf("t,a", 0, 1), 0, 0, 0)): true,  // ends partway through a value
+		string(recordingOf("t,a", 0, 1, 2)):               true,  // ends partway through a row
+		"t,a":                                             true,  // its header never ends
+		string(recordingOf("a,b", 0, 1)):                  false, // has no time column
 	} {
-		if err := readRecording(bytes.NewReader(recording), begin, commit); err == nil {
-			t.Errorf("%q was accepted", recording)
+		err := readRecording(strings.NewReader(recording), begin, commit)
+		if err == nil || errors.As(err, new(cutShort)) != short {
+			t.Errorf("%q: %v", recording, err)
 		}
 	}
 }

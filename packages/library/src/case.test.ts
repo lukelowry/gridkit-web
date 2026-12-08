@@ -17,28 +17,20 @@ describe('case files', () => {
     expect(restored).toEqual(original);
   });
 
-  it('writes real parameters as floating-point literals without changing native IDs or unknown data', () => {
-    const value = parseCase(JSON.stringify({ ...fixture, devices: [
-      { class: 'LoadZ', id: 'load', ports: { bus: 1 }, params: { R: 1, X: 0, extra: 2 } },
-      { class: 'Unknown', id: 'unknown', ports: {}, params: { R: 1 } },
-    ] }));
-    const text = serializeCase(value);
-    expect(text).toContain('"R": 1.0');
-    expect(text).toContain('"X": 0.0');
-    expect(text).toContain('"bus": 1\n');
-    expect(text).toContain('"extra": 2');
-    expect(text).toContain('"R": 1\n');
-    expect(JSON.parse(text)).toEqual(value);
+  it('preserves the native tokens in imported parameters for every class', () => {
+    const params = '{"negative":-1.0,"integer":1,"exponent":1e0,"large":4294967297.0,"zero":-0.0,"nested":[{"text":"-1.0"}]}';
+    const source = JSON.stringify({ ...fixture, devices: [
+      { class: 'NewModel', id: 'd', params: 'PARAMS', ports: {} },
+    ] }).replace('"PARAMS"', params);
+    const value = parseCase(source);
+    expect(serializeCase(value)).toContain(params);
+    expect(JSON.parse(serializeCase(value))).toEqual(JSON.parse(source));
   });
 
-  it('writes whole reals the same in any runtime, however large, and leaves text that looks like one alone', () => {
-    const value = parseCase(JSON.stringify({ ...fixture, header: { ...fixture.header, case_comments: '\u00011.0' }, devices: [
-      { class: 'LoadZ', id: 'load', ports: { bus: 1 }, params: { R: 1e21, X: -3 } },
-    ] }));
-    const text = serializeCase(value);
-    expect(text).toContain('"R": 1e+21');
-    expect(text).toContain('"X": -3.0');
-    expect(JSON.parse(text)).toEqual(value);
+  it('rejects retired locations for bus and Branch state', () => {
+    expect(() => parseCase(JSON.stringify({ ...fixture, buses: [{ ...fixture.buses[0], init: {} }] }))).toThrow('state file');
+    for (const key of ['tap', 'phase']) expect(() => parseCase(JSON.stringify({ ...fixture,
+      devices: [{ ...fixture.devices[0], params: { [key]: 1 } }] }))).toThrow('state file');
   });
 
   it.each(['{', '{}', 'null', '[]'])('rejects an unreadable case: %s', text => {

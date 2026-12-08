@@ -1,3 +1,5 @@
+export const columnWidth = { min: 60, max: 600 } as const;
+
 export interface TableSort {
   readonly column: number | null;
   readonly dir: 'asc' | 'desc';
@@ -11,6 +13,8 @@ export interface TableColumn {
   readonly numeric?: boolean;
   /** Significant digits for display only; cells retain exact values. */
   readonly precision?: number;
+  /** Whether the column has a menu of its own, which its header opens. */
+  readonly menu?: boolean;
 }
 
 export interface TableRow {

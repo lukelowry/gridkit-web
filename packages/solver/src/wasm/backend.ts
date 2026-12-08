@@ -1,17 +1,17 @@
 import { namedFiles } from '../files.js';
-import { SolverError, type Engine, type RunId } from '../index.js';
+import { SolverError, type RunId } from '../index.js';
 import type { Backend, Report } from '../serve.js';
 import { settingsOf } from './engine.js';
 import { Host, type HostDeps } from './host.js';
 
 /** What the in-page solver runs on: somewhere to keep each recording, GridKit, and its versions. */
-export type Side = Omit<HostDeps, 'status'> & { readonly engine: Engine };
+export type Side = Omit<HostDeps, 'status'> & { readonly info: unknown };
 
 /**
  * GridKit in this page as a solver's backend: one run at a time, its rows kept in `side`'s files and read back as the solver
  * service reads them. Its log is a link the browser downloads; its recording is written as CSV only when asked.
  */
-export function wasmBackend({ engine, ...side }: Side, report: Report): Backend {
+export function wasmBackend({ info, ...side }: Side, report: Report): Backend {
   /** Each run held: its log once it ends, and the links made of it, released with the run. */
   const held = new Map<RunId, { log?: string; links: string[] }>();
   /** The files solver files name, by name, kept while the last run names them: a file is asked for only where it is not held. */
@@ -33,7 +33,7 @@ export function wasmBackend({ engine, ...side }: Side, report: Report): Backend 
     return href;
   };
   return {
-    engine,
+    info,
     async start(run, solver, file, signal) {
       const staged = new Map<string, Blob>();
       try {
@@ -52,8 +52,7 @@ export function wasmBackend({ engine, ...side }: Side, report: Report): Backend 
       for (const other of held.keys()) if (other !== run) release(other);
     },
     cancel: run => host.cancel(run),
-    rows: (run, query) => host.rows(run, query),
-    entries: (run, query) => host.entries(run, query),
+    rows: (run, query, signal) => host.rows(run, query, signal),
     async artifact(run, name) {
       return name === 'results' ? { header: {}, parts: host.csv(run) } : { header: { href: logLink(run) }, parts: [] };
     },

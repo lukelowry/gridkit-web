@@ -1,3 +1,4 @@
+import { sampledName } from './signals.js';
 import { record } from '@gridkit/library';
 
 function array(items: unknown[], transform: (item: unknown, index: number) => unknown): unknown[] {
@@ -42,16 +43,16 @@ const children: Readonly<Record<string, readonly string[]>> = {
   glow: ['opacity'],
   label: ['text', 'place', 'offset', 'color'],
   strokeMarker: ['marker', 'at', 'offset', 'size', 'color', 'visible'],
-  marker: ['symbol', 'icon', 'gauge', 'pie', 'wgsl'],
-  symbol: ['index'], icon: ['index'], gauge: ['fill'], pie: ['slices'], wgsl: ['inputs'], shade: ['inputs'],
+  marker: ['symbol', 'icon', 'gauge', 'pie'],
+  symbol: ['index'], icon: ['index'], gauge: ['fill'], pie: ['slices'],
 };
-const sequences = new Set(['markers', 'offset', 'position', 'size', 'blend', 'slices', 'inputs']);
+const sequences = new Set(['markers', 'offset', 'position', 'size', 'blend', 'slices']);
 const literalOptions = new Set(['legend', 'route', 'meet', 'geometry', 'bends', 'poles']);
-export function mapOptionExpressions(value: unknown, property: string, visit: (expr: unknown, slot: string, nested: boolean) => unknown): unknown {
-  function walk(node: unknown, key: string, nested: boolean): unknown {
+export function mapOptionExpressions(value: unknown, property: string, visit: (expr: unknown, slot: string, nested: boolean, inherited: unknown) => unknown, inherited?: unknown): unknown {
+  function walk(node: unknown, key: string, nested: boolean, base: unknown): unknown {
     if (literalOptions.has(key)) return node;
     if (Array.isArray(node) && sequences.has(key))
-      return array(node, item => walk(item, key === 'markers' ? 'strokeMarker' : 'component', true));
+      return array(node, (item, i) => walk(item, key === 'markers' ? 'strokeMarker' : 'component', true, Array.isArray(base) ? base[i] : undefined));
     const object = record(node);
     if (object) {
       const keys = 'units' in object ? ['units'] : Object.hasOwn(children, key) && (key !== 'label' || 'text' in object) ? children[key] : undefined;
@@ -59,16 +60,16 @@ export function mapOptionExpressions(value: unknown, property: string, visit: (e
         let next: Record<string, unknown> | undefined;
         for (const child of keys) {
           if (!Object.hasOwn(object, child)) continue;
-          const result = walk(object[child], child, true);
+          const result = walk(object[child], child, true, record(base)?.[child]);
           if (result !== object[child]) (next ??= { ...object })[child] = result;
         }
         return next ?? node;
       }
     }
     if (key === 'marker' || key === 'strokeMarker') return node;
-    return visit(node, key, nested);
+    return visit(node, key, nested, base);
   }
-  return walk(value, property, false);
+  return walk(value, property, false, inherited);
 }
 
 export function optionReads(property: string, value: unknown) {
@@ -76,9 +77,9 @@ export function optionReads(property: string, value: unknown) {
   let issue: string | undefined, sampledRoot = false;
   mapOptionExpressions(value, property, (expr, _, nested) => mapFieldReads(expr, (name, original) => {
     fields.add(name);
-    if (!nested && name.startsWith('simulation.')) sampledRoot = true;
+    if (!nested && sampledName(name) !== null) sampledRoot = true;
     const node = record(original);
-    if (node?.of != null && typeof node.field === 'string' && node.field.startsWith('simulation.'))
+    if (node?.of != null && typeof node.field === 'string' && sampledName(node.field) !== null)
       issue = 'Map simulation fields on their own elements; simulation joins cannot also read through a reference.';
     return original;
   }));

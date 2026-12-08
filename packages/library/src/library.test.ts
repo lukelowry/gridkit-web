@@ -16,22 +16,22 @@ describe('named', () => {
 });
 
 describe('folderOf', () => {
-  it('gives each case the states and solver files written for it, its own first, then in natural order', () => {
+  it('gives each case the states written for it, its own first, then in natural order', () => {
     const read = folderOf('Synthetic/', [file('ACTIVSg2000.case.json', 3), file('ACTIVSg2000.winter.state.json'), file('ACTIVSg2000.state.json'),
       file('ACTIVSg2000.summer.state.json'), file('ACTIVSg2000.fault.solver.json'), file('ACTIVSg200.case.json'), file('notes.txt'),
       file('ACTIVSg200.state.json'), folder('Archive'), folder('.git'), folder('ACTIVSg10k')]);
     expect(read.folders).toEqual(['Synthetic/ACTIVSg10k/', 'Synthetic/Archive/']);
-    expect(read.cases.map(entry => [entry.stem, entry.path, entry.size, entry.states.map(state => state.stem), entry.solvers.map(solver => solver.path)])).toEqual([
-      ['ACTIVSg200', 'Synthetic/ACTIVSg200.case.json', 1, ['ACTIVSg200'], []],
-      ['ACTIVSg2000', 'Synthetic/ACTIVSg2000.case.json', 3, ['ACTIVSg2000', 'ACTIVSg2000.summer', 'ACTIVSg2000.winter'], ['Synthetic/ACTIVSg2000.fault.solver.json']],
+    expect(read.cases.map(entry => [entry.stem, entry.path, entry.size, entry.states.map(state => state.stem)])).toEqual([
+      ['ACTIVSg200', 'Synthetic/ACTIVSg200.case.json', 1, ['ACTIVSg200']],
+      ['ACTIVSg2000', 'Synthetic/ACTIVSg2000.case.json', 3, ['ACTIVSg2000', 'ACTIVSg2000.summer', 'ACTIVSg2000.winter']],
     ]);
   });
   it('gives a file to the case with the longest stem it extends, and to none where none is its own', () => {
     const read = folderOf('', [file('WECC240.case.json'), file('WECC240.SimpleDynamics.case.json'), file('WECC240.SimpleDynamics.state.json'),
       file('WECC240.SimpleDynamics.peak.state.json'), file('WECC240.state.json'), file('WECC2400.state.json'), file('Other.solver.json')]);
-    expect(read.cases.map(entry => [entry.stem, entry.states.map(state => state.stem), entry.solvers.length])).toEqual([
-      ['WECC240', ['WECC240'], 0],
-      ['WECC240.SimpleDynamics', ['WECC240.SimpleDynamics', 'WECC240.SimpleDynamics.peak'], 0],
+    expect(read.cases.map(entry => [entry.stem, entry.states.map(state => state.stem)])).toEqual([
+      ['WECC240', ['WECC240']],
+      ['WECC240.SimpleDynamics', ['WECC240.SimpleDynamics', 'WECC240.SimpleDynamics.peak']],
     ]);
   });
   it('shows a case in its parent where its folder is named for it, as GridKit keeps its cases', () => {
@@ -124,16 +124,16 @@ describe('favoritesOf', () => {
     list: async () => [],
     read: async () => { if (text === null) throw new LibraryError('missing', 'The library has no such file.'); return new File([text], 'library.json'); },
   });
-  it('reads the cases and solver files library.json names, once each, and none where there is no such file', async () => {
+  it('reads the cases library.json names, once each, and none where there is no such file', async () => {
     expect(await favoritesOf(holding(JSON.stringify({ favorites: ['IEEE/IEEE39/IEEE39.case.json', 'TwoArea.case.json',
-      'IEEE/IEEE39/IEEE39.bus16-fault.solver.json', 'TwoArea.case.json'] })))).toEqual([
-      'IEEE/IEEE39/IEEE39.case.json', 'TwoArea.case.json', 'IEEE/IEEE39/IEEE39.bus16-fault.solver.json']);
+      'TwoArea.case.json'] })))).toEqual([
+      'IEEE/IEEE39/IEEE39.case.json', 'TwoArea.case.json']);
     expect(await favoritesOf(holding('{}'))).toEqual([]);
     expect(await favoritesOf(holding(null))).toEqual([]);
   });
   it.each(['{', 'null', '[]', '{"favorites":"IEEE39.case.json"}', '{"favorites":[42]}', ...['', '/a.case.json', '../a.case.json',
     'IEEE/../a.case.json', 'IEEE/./a.case.json', 'IEEE//a.case.json', 'IEEE\\a.case.json', '.hidden/a.case.json', 'a.json',
-    'a.state.json', 'folder/', 'https://example.test/a.case.json'].map(path => JSON.stringify({ favorites: [path] }))])('refuses %s', async text => {
+    'a.solver.json', 'a.state.json', 'folder/', 'https://example.test/a.case.json'].map(path => JSON.stringify({ favorites: [path] }))])('refuses %s', async text => {
     await expect(favoritesOf(holding(text))).rejects.toEqual(new LibraryError('protocol', 'Favorites could not be read from library.json.'));
   });
   it('says why it could not read them', async () => {

@@ -1,9 +1,9 @@
 <script lang="ts">
   import Icon from '../ui/Icon.svelte';
   import leaf from '../assets/leaf.svg';
-  import type { MenuItem } from '../ui/menu.js';
+  import type { Command } from '../ui/menu.js';
 
-  let { actions }: { actions: readonly MenuItem[] } = $props();
+  let { actions }: { actions: readonly Command[] } = $props();
   let commands: HTMLDivElement;
 
   export function focus() {
@@ -19,7 +19,7 @@
     </div>
     <div class="welcome__commands" role="group" aria-label="Get started" bind:this={commands}>
       {#each actions as action, index (action.label)}
-        <button class={['c-action welcome__command', { primary: index === 0 }]} disabled={action.disabled}
+        <button class={['welcome__command', { primary: index === 0 }]} disabled={action.disabled}
           aria-busy={action.busy || undefined} aria-haspopup={action.popup} onclick={action.run}>
           {#if action.icon}<Icon name={action.icon} />{/if}<span>{action.label}</span>
         </button>
@@ -29,16 +29,16 @@
 </section>
 
 <style>
-  .welcome { display: flex; height: 100%; padding: calc(2 * var(--spacing-lg)) calc(2 * var(--spacing-md)); }
+  .welcome { display: flex; height: 100%; padding: calc(2 * var(--spacing-lg)) var(--spacing-xl); }
   /* Auto margins center spare space and yield when the content needs to scroll. */
   .welcome__start { width: 18rem; max-width: 100%; min-width: 0; flex: none; margin: auto; }
-  .welcome__identity { display: flex; align-items: center; gap: var(--spacing-md); margin: 0 0 calc(2 * var(--spacing-md)) var(--spacing-lg); }
+  .welcome__identity { display: flex; align-items: center; gap: var(--spacing-md); margin: 0 0 var(--spacing-xl) var(--spacing-lg); }
   .welcome__leaf { flex: none; width: 40px; height: 40px; }
   :global(:root[data-theme="dark"]) .welcome__leaf { filter: brightness(0) invert(0.92); }
   @media (forced-colors: active) { .welcome__leaf { forced-color-adjust: none; } }
-  h1 { margin: 0; font: var(--type-title); font-size: 1.25rem; color: var(--color-text-1); }
+  h1 { margin: 0; font: var(--type-display); color: var(--color-text-1); }
   .welcome__commands { display: grid; gap: var(--spacing-2xs); }
-  .welcome__command { gap: var(--spacing-md); min-height: max(40px, var(--control-height)); padding: var(--spacing-sm) var(--spacing-lg); font: var(--type-body); }
+  .welcome__command { display: flex; align-items: center; text-align: left; gap: var(--spacing-md); min-height: max(40px, var(--control-height)); padding: var(--spacing-sm) var(--spacing-lg); font: var(--type-body); }
   .welcome__command:not(.primary) { color: var(--color-text-2); }
   @media (max-width: 767px) {
     .welcome { padding-inline: var(--spacing-lg); }

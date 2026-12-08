@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest';
 import { siteSettings } from './config.js';
 
 const url = new URL('https://example.test/config.json');
-const defaults = { solver: { kind: 'service', base: 'api/solver/' }, library: 'api/library/' };
+const defaults = { solver: { kind: 'service' }, library: 'api/library/' };
 
 it('shares one request and caches its successful result', async () => {
   const fetch = vi.fn().mockResolvedValue(Response.json({ library: 'cases/' }));
@@ -17,6 +17,7 @@ it('shares one request and caches its successful result', async () => {
 it.each([
   ['HTTP 503', new Response(null, { status: 503 }), '503'],
   ['non-JSON content', new Response('<html>'), 'invalid format'],
+  ['external solver address', Response.json({ solver: { kind: 'service', base: 'https://solver.test/' } }), 'invalid format'],
   ['unknown solver kind', Response.json({ solver: { kind: 'unknown' } }), 'invalid format'],
 ] as const)('retries after %s', async (_reason, response, error) => {
   const settings = siteSettings(url, vi.fn().mockResolvedValueOnce(response).mockResolvedValueOnce(Response.json({})));

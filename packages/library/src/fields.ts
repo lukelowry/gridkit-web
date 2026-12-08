@@ -1,7 +1,6 @@
-import * as z from 'zod';
 import { freeze, type Collection } from './case.js';
-import type { ElementRecord } from './document.js';
-import { elementCatalog } from './catalog.js';
+import type { CaseDocument, ElementRecord } from './document.js';
+import { busClasses } from './bus.js';
 
 export interface ElementTarget { readonly collection: Collection; readonly class?: string }
 /** What a field holds: a number, a flag, text, or a connection to another element. */
@@ -11,7 +10,7 @@ export interface FieldInfo {
   readonly label: string;
   readonly kind: FieldKind | null;
   readonly unit?: string;
-  readonly choices?: readonly string[];
+  readonly categories?: readonly string[];
   readonly semantic?: 'longitude' | 'latitude';
   readonly presence: { readonly present: number; readonly total: number };
 }
@@ -30,13 +29,6 @@ export const record = (value: unknown): Record<string, unknown> | undefined =>
 /** Whether two JSON values are the same. */
 export const equal = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
 
-export function fieldGroup(id: string) {
-  if (id.startsWith('simulation.')) return 'Simulation';
-  if (id.startsWith('params.')) return 'Parameters';
-  if (id.startsWith('placement.') || id.startsWith('ports.') || id === 'uuid') return null;
-  return 'Identity';
-}
-
 /** A bus's name and number, as titles, tags, and announcements name it; a bus named only by its number reads as one. */
 export function busName(row: ElementRecord): string {
   const name = typeof row.value.name === 'string' ? row.value.name.trim() : '';
@@ -44,18 +36,18 @@ export function busName(row: ElementRecord): string {
 }
 
 export function busDisplayLabel(row: ElementRecord): string {
-  const model = elementCatalog.get(String(row.value.class))?.label;
+  const model = busClasses.get(String(row.value.class));
   return `${busName(row)}${model && row.value.class !== 'Bus' ? `\n${model}` : ''}`;
 }
 
 /** Canonical field paths. Reading values is separate from discovering metadata. */
 export function elementFields(row: ElementRecord): Record<string, unknown> {
-  const result: Record<string, unknown> = { uuid: row.ref.id, ...Object.fromEntries(
-    ['number', 'id', 'signal_id', 'class', 'name'].filter(key => row.value[key] !== undefined).map(key => [key, row.value[key]])),
-  };
+  const result: Record<string, unknown> = { uuid: row.ref.id }, value: Record<string, unknown> = row.value;
+  for (const key of ['number', 'id', 'signal_id', 'class', 'name']) if (value[key] !== undefined) result[key] = value[key];
   if (row.ref.collection === 'buses') result.displayLabel = busDisplayLabel(row);
   for (const group of ['ports', 'params']) {
-    for (const [key, value] of Object.entries(record(row.value[group]) ?? {})) result[`${group}.${key}`] = value;
+    const fields = record(value[group]);
+    if (fields) for (const key in fields) result[`${group}.${key}`] = fields[key];
   }
   for (const [space, point] of Object.entries(row.placement)) if (point) {
     const axes = space === 'geographic' ? ['longitude', 'latitude'] : ['x', 'y'];
@@ -63,12 +55,11 @@ export function elementFields(row: ElementRecord): Record<string, unknown> {
   }
   return result;
 }
-const valueKind = (id: string, value: unknown): FieldKind | null => id.startsWith('ports.') ? 'reference'
+export const valueKind = (id: string, value: unknown): FieldKind | null => id.startsWith('ports.') ? 'reference'
   : typeof value === 'number' && Number.isFinite(value) ? 'number'
   : typeof value === 'string' ? 'text' : typeof value === 'boolean' ? 'bool' : null;
 type Metadata = Omit<FieldInfo, 'presence'>;
-function declared(target: ElementTarget): Metadata[] {
-  const definition = elementCatalog.get(target.class ?? '');
+function declared(document: CaseDocument, target: ElementTarget): Metadata[] {
   const result: Metadata[] = [
     { id: 'uuid', label: 'Identity', kind: 'text' }, { id: 'name', label: 'Name', kind: 'text' },
     { id: 'class', label: 'Class', kind: 'text' },
@@ -82,36 +73,39 @@ function declared(target: ElementTarget): Metadata[] {
         ...(axis === 'longitude' || axis === 'latitude' ? { semantic: axis, unit: '°' } : {}) });
     }
   }
-  if (definition?.collection === target.collection) {
-    for (const [key, port] of Object.entries(definition.ports)) result.push({ id: `ports.${key}`, label: port.label, kind: 'reference' });
-    for (const [key, field] of Object.entries(definition.params.shape) as [string, z.ZodType][]) {
-      const meta = field.meta();
-      const schema = z.toJSONSchema(field, { unrepresentable: 'any' });
-      result.push({ id: `params.${key}`, label: meta?.title ?? key,
-        kind: schema.type === 'number' || schema.type === 'integer' ? 'number' : schema.type === 'string' ? 'text' : schema.type === 'boolean' ? 'bool' : null,
-        ...(typeof meta?.unit === 'string' ? { unit: meta.unit } : {}),
-        ...(Array.isArray(meta?.choices) ? { choices: meta.choices as string[] } : {}) });
-    }
+  for (const [name, port] of Object.entries(document.ports(target)))
+    result.push({ id: `ports.${name}`, label: port.label, kind: 'reference' });
+  if (target.collection === 'buses') result.push({ id: 'params.kv', label: 'Nominal voltage', kind: 'number', unit: 'kV' });
+  if (target.collection === 'devices' && target.class) {
+    for (const field of document.models?.get(target.class)?.parameters ?? [])
+      result.push({ id: `params.${field.name}`, label: field.description, kind: null, unit: field.units });
   }
   return result;
 }
-interface Counts { target: ElementTarget; total: number; fields: Map<string, Map<FieldKind | null, number>>; cache?: readonly FieldInfo[] }
+interface Counts { target: ElementTarget; total: number; fields: Map<string, Map<FieldKind | null, number>>; categories: Map<string, Set<string>>; cache?: readonly FieldInfo[] }
 /** Field presence and kinds indexed once from the imported case. */
 export class FieldIndex {
   #groups = new Map<string, Counts>();
   #collections = new Map<Collection, readonly FieldInfo[]>();
   #targets: readonly ElementTarget[] | undefined;
 
-  constructor(rows: Iterable<ElementRecord>) {
+  constructor(rows: Iterable<ElementRecord>, private readonly document: CaseDocument) {
     for (const row of rows) {
       const target = targetOf(row), key = targetKey(target);
       let group = this.#groups.get(key);
-      if (!group) { group = { target, total: 0, fields: new Map() }; this.#groups.set(key, group); }
+      if (!group) { group = { target, total: 0, fields: new Map(), categories: new Map() }; this.#groups.set(key, group); }
       group.total++;
-      for (const [id, value] of Object.entries(elementFields(row))) {
-        const kind = valueKind(id, value), counts = group.fields.get(id) ?? new Map();
+      const fields = elementFields(row);
+      for (const id in fields) {
+        const value = fields[id], kind = valueKind(id, value);
+        let counts = group.fields.get(id);
+        if (!counts) group.fields.set(id, counts = new Map());
         counts.set(kind, (counts.get(kind) ?? 0) + 1);
-        group.fields.set(id, counts);
+        if (id.startsWith('params.') && typeof value === 'string') {
+          let categories = group.categories.get(id);
+          if (!categories) group.categories.set(id, categories = new Set());
+          categories.add(value);
+        }
       }
     }
   }
@@ -123,14 +117,20 @@ export class FieldIndex {
       const groups = [...this.#groups.values()].filter(group => group.target.collection === target.collection && group.total);
       const total = groups.reduce((sum, group) => sum + group.total, 0);
       if (!groups.length) {
-        const fields = freeze(declared({ ...target, class: target.collection === 'buses' ? 'Bus' : 'Signal' }).map(field => ({ ...field, presence: { present: 0, total: 0 } })));
+        const fields = freeze(declared(this.document, target).map(field => ({ ...field, presence: { present: 0, total: 0 } })));
         this.#collections.set(target.collection, fields);
         return fields;
       }
       const merged = new Map<string, FieldInfo>();
       for (const group of groups) for (const field of this.fields(group.target)) {
         const previous = merged.get(field.id);
-        merged.set(field.id, { ...field, kind: previous && previous.kind !== field.kind ? null : field.kind,
+        const { categories, unit, ...metadata } = field;
+        const sharedUnit = previous && previous.unit !== unit ? undefined : unit;
+        const kind = previous && previous.presence.present && field.presence.present && previous.kind !== field.kind
+          ? null : previous?.presence.present && !field.presence.present ? previous.kind : field.kind;
+        const values = kind === 'text' && (previous?.categories || categories)
+          ? [...new Set([...(previous?.categories ?? []), ...(categories ?? [])])] : undefined;
+        merged.set(field.id, { ...metadata, kind, ...(sharedUnit ? { unit: sharedUnit } : {}), ...(values ? { categories: values } : {}),
           presence: { present: (previous?.presence.present ?? 0) + field.presence.present, total } });
       }
       const fields = freeze([...merged.values()]);
@@ -139,13 +139,15 @@ export class FieldIndex {
     }
     const group = this.#groups.get(targetKey(target));
     if (group?.cache) return group.cache;
-    const metadata = new Map(declared(target).map(field => [field.id, field]));
+    const metadata = new Map(declared(this.document, target).map(field => [field.id, field]));
     for (const id of group?.fields.keys() ?? []) if (!metadata.has(id)) metadata.set(id, { id, label: id.slice(id.indexOf('.') + 1), kind: null });
     const fields = [...metadata.values()].map(field => {
       const counts = group?.fields.get(field.id);
       const present = [...counts?.values() ?? []].reduce((sum, count) => sum + count, 0);
       const kinds = [...counts?.keys() ?? []];
-      return { ...field, kind: kinds.length > 1 ? null : kinds.length === 1 ? kinds[0]! : field.kind,
+      const kind = kinds.length > 1 ? null : kinds.length === 1 ? kinds[0]! : field.kind;
+      const categories = kind === 'text' && group?.categories.get(field.id);
+      return { ...field, kind, ...(categories ? { categories: [...categories] } : {}),
         presence: { present, total: group?.total ?? 0 } };
     });
     if (group) group.cache = freeze(fields);

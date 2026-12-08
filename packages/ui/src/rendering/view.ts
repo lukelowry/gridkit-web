@@ -1,4 +1,4 @@
-import { Data, Patch, View, type Camera, type Gpu, type Source } from 'latkit';
+import { Data, View, type Camera, type Gpu, type Source } from 'latkit';
 import type { CaseDocument } from '@gridkit/library';
 import type { Diagnostic } from '../domain/views.js';
 import { dataset, tableColumns, tables, writeRows } from './data.js';
@@ -32,11 +32,7 @@ export class CaseView {
       const columns = tableColumns(document, table);
       for (let offset = 0; offset < Math.max(1, rows.length); offset += 1024) {
         await pace.ready(signal);
-        pace.spend(() => {
-          const patch = new Patch();
-          writeRows(patch, table, columns, rows.slice(offset, offset + 1024), offset ? 'set' : 'replace');
-          this.data.apply(patch);
-        });
+        pace.spend(() => writeRows(this.data, table, columns, rows.slice(offset, offset + 1024), offset ? 'set' : 'replace'));
       }
     }
     this.#document = undefined;

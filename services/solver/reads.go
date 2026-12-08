@@ -7,21 +7,20 @@ import (
 	"net/http"
 )
 
-// RowsQuery asks for exact rows of some columns: from a row, or the last at or before a time.
+// RowsQuery asks for rows of some columns: from a row, or the last at or before a time.
 type RowsQuery struct {
 	Columns []string `json:"columns"`
 	From    int      `json:"from"`
 	At      *float64 `json:"at"`
-	// Every Nth row from there, when the whole run would not fit the reader.
-	Every int `json:"every"`
+	// At most this many rows; without it, as many as maxBytes holds.
 	Count int `json:"count"`
 	// Hold until the recording passes `from`, or the run ends.
 	Wait     bool `json:"wait"`
 	MaxBytes int  `json:"maxBytes"`
 }
 
-// PlanesHeader describes `count` rows or entries from `first`, then their planes.
-type PlanesHeader struct {
+// RowsHeader describes `count` rows from `first`, whose times then time-major values follow it.
+type RowsHeader struct {
 	Rows  int         `json:"rows"`
 	State string      `json:"state"`
 	Range *[2]float64 `json:"range"`
@@ -29,8 +28,8 @@ type PlanesHeader struct {
 	Count int         `json:"count"`
 }
 
-// writePlanes answers a read as one transaction: a length-prefixed JSON header, then the FP64 planes it describes.
-func writePlanes(w http.ResponseWriter, header PlanesHeader, values []float64) error {
+// writeRows answers a read as one transaction: a length-prefixed JSON header, then the FP64 times and values it describes.
+func writeRows(w http.ResponseWriter, header RowsHeader, values []float64) error {
 	meta, err := json.Marshal(header)
 	if err != nil {
 		return err
@@ -57,10 +56,7 @@ func (s *Service) rows(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if query.Every == 0 {
-		query.Every = 1
-	}
-	if len(columns) == 0 || query.From < 0 || query.Every < 0 || query.Count < 0 || query.MaxBytes <= 0 || query.MaxBytes > maxReadBytes {
+	if len(columns) == 0 || query.From < 0 || query.Count < 0 || query.MaxBytes <= 0 || query.MaxBytes > maxReadBytes {
 		return invalid("Invalid read.")
 	}
 	capacity := query.MaxBytes / (8 * (1 + len(columns)))
@@ -80,62 +76,16 @@ func (s *Service) rows(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	view := store.extent.Load()
-	header := PlanesHeader{Rows: view.rows, State: state, Range: view.timeRange(), First: query.From}
+	header := RowsHeader{Rows: view.rows, State: state, Range: view.timeRange(), First: query.From}
 	if query.At != nil {
 		if header.First, err = store.rowAt(view, *query.At); err != nil {
 			return err
 		}
 	}
-	var values []float64
-	if header.First < view.rows {
-		header.Count = min(capacity, 1+(view.rows-1-header.First)/query.Every)
-		if values, err = store.sampled(view, header.First, header.Count, query.Every, columns); err != nil {
-			return err
-		}
-	}
-	return writePlanes(w, header, values)
-}
-
-// EntriesQuery asks for `count` entries of one level from entry `first`: rows at level 0, and above it buckets of 8^level rows,
-// each the least and greatest of its rows. Above level 0, whole buckets only: latkit reads the rows past a level's last whole
-// bucket from the levels below.
-type EntriesQuery struct {
-	Columns  []string `json:"columns"`
-	Level    int      `json:"level"`
-	First    int      `json:"first"`
-	Count    int      `json:"count"`
-	MaxBytes int      `json:"maxBytes"`
-}
-
-func (s *Service) entries(w http.ResponseWriter, r *http.Request) error {
-	run, store, err := s.recording(r)
+	header.Count = max(0, min(capacity, view.rows-header.First))
+	values, err := store.read(header.First, header.Count, columns)
 	if err != nil {
 		return err
 	}
-	var query EntriesQuery
-	if err := readQuery(w, r, &query); err != nil {
-		return err
-	}
-	columns, err := store.selection(query.Columns)
-	if err != nil {
-		return err
-	}
-	view, planes := store.extent.Load(), 1+min(query.Level, 1)
-	if len(columns) == 0 || query.Level < 0 || query.Level >= len(view.files) || query.First < 0 || query.Count <= 0 ||
-		query.MaxBytes > maxReadBytes || 8*planes*query.Count*(1+len(columns)) > query.MaxBytes {
-		return invalid("Invalid read.")
-	}
-	state, err := run.current()
-	if err != nil {
-		return err
-	}
-	header := PlanesHeader{Rows: view.rows, State: state, Range: view.timeRange(), First: query.First}
-	header.Count = max(0, min(query.Count, view.entries(query.Level)-query.First))
-	var values []float64
-	if header.Count > 0 {
-		if values, err = store.planes(view, query.Level, query.First, header.Count, columns); err != nil {
-			return err
-		}
-	}
-	return writePlanes(w, header, values)
+	return writeRows(w, header, values)
 }

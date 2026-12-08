@@ -1,12 +1,12 @@
-import { defaultResultPolicy } from '../simulation/result-policy.js';
+import { columnWidth } from '../ui/table.js';
+import { rampNames } from '../ui/ramps.js';
 import * as z from 'zod';
 
 export const categories = [
   { id: 'appearance', label: 'Appearance', icon: 'theme' },
   { id: 'network', label: 'Network', icon: 'network' },
-  { id: 'performance', label: 'Performance', icon: 'info' },
   { id: 'interaction', label: 'Interaction', icon: 'info' },
-  { id: 'table', label: 'Table', icon: 'table' },
+  { id: 'table', label: 'Tables', icon: 'columns' },
   { id: 'export', label: 'Export', icon: 'export' },
 ] as const;
 type Category = (typeof categories)[number]['id'];
@@ -25,6 +25,9 @@ const choice = <const T extends readonly [string, ...string[]]>(category: Catego
     groups: groups as Partial<Record<string, string>>, schema: z.enum(options).default(value) });
 const color = (category: Category, group: string, label: string) =>
   ({ category, group, label, kind: 'color' as const, schema: z.string().regex(/^(|#[\da-f]{6}([\da-f]{2})?)$/i).default('') });
+/** A palette mapped colors of a kind take: one of latkit's ramps by name, or 2 to 9 colors from low to high. */
+const palette = (label: string, value: (typeof rampNames)[number]) => ({ category: 'network' as const, group: 'Colors', label, kind: 'palette' as const,
+  schema: z.union([z.enum(rampNames), z.array(z.string().regex(/^#[\da-f]{6}$/i)).min(2).max(9)]).default(value) });
 const font = (category: Category) => ({ category, group: 'Labels', label: 'Font', kind: 'text' as const, schema: z.string().max(200).default('') });
 const url = (category: Category, group: string, label: string) =>
   ({ category, group, label, kind: 'url' as const, schema: z.union([z.literal(''), z.url({ protocol: /^https?$/ })]).default('') });
@@ -64,15 +67,6 @@ export const pictureSizes = {
 const sized = Object.keys(pictureSizes) as (keyof typeof pictureSizes)[];
 
 export const preferenceFields = {
-  gpuBytes: num('performance', 'GPU', 'Data memory (0 = automatic)', 0, 0, Number.MAX_SAFE_INTEGER, 1, 'B'),
-  uploadPerFrame: num('performance', 'GPU', 'Upload per frame (0 = automatic)', 0, 0, Number.MAX_SAFE_INTEGER, 1, 'B'),
-  tileBytes: num('performance', 'GPU', 'Tile cache (0 = automatic)', 0, 0, Number.MAX_SAFE_INTEGER, 1, 'B'),
-  drawPerFrame: num('performance', 'GPU', 'Trace segments per frame (0 = automatic)', 0, 0, Number.MAX_SAFE_INTEGER),
-  deadlineMs: num('performance', 'Runtime', 'Initialization deadline', 30000, 1, 2147483647, 1, 'ms'),
-  retentionBytes: num('performance', 'Results', 'Recording retention', defaultResultPolicy.retentionBytes, 1, Number.MAX_SAFE_INTEGER, 1, 'B'),
-  packetBytes: num('performance', 'Results', 'Transfer packet', defaultResultPolicy.packetBytes, 32, 8 << 20, 1, 'B'),
-  targetTileBytes: num('performance', 'Results', 'Target tile size', defaultResultPolicy.targetTileBytes, 16, 16 << 20, 1, 'B'),
-  recentTileSets: num('performance', 'Results', 'Cached selections', defaultResultPolicy.recentTileSets, 1, 1024),
   theme: choice('appearance', '', 'Theme', ['system', 'light', 'dark'], 'system'),
   contrast: choice('appearance', '', 'Contrast', ['system', 'high'], 'system'),
   motion: choice('appearance', '', 'Motion', ['system', 'reduce'], 'system'),
@@ -80,12 +74,13 @@ export const preferenceFields = {
   // that changes draws on the next frame.
   frameRate: choice('appearance', '', 'Animation frame rate', ['15', '30', '60'], '30', { 15: '15 fps', 30: '30 fps', 60: '60 fps' }),
   resultsDock: choice('appearance', '', 'Results panel', ['bottom', 'right'], 'bottom'),
+  resultsPinned: bool('appearance', '', 'Pin results panel', false),
   networkGrid: bool('network', 'Layers', 'Grid', true),
   networkGridSpacing: num('network', 'Layers', 'Minimum grid spacing', 24, 4, 200, 1, 'px'),
   networkPoles: bool('network', 'Layers', 'Height poles', false),
   networkAtmosphere: bool('network', 'Layers', 'Atmosphere', false),
   geography: choice('network', 'Layers', 'Geography', ['none', ...mapped, 'custom'], 'states', {
-    countries: 'Countries', detailed: 'Detailed countries', states: 'States and provinces', coastlines: 'Coastlines', water: 'Rivers and lakes',
+    none: 'None', countries: 'Countries', detailed: 'Detailed countries', states: 'States and provinces', coastlines: 'Coastlines', water: 'Rivers and lakes',
     custom: 'Custom GeoJSON',
   }),
   geographyUrl: only(url('network', 'Layers', 'GeoJSON URL'), 'geography', ['custom']),
@@ -105,14 +100,28 @@ export const preferenceFields = {
   flowSpacing: length('Flow', 'Comet spacing', 64, 8, 400),
   flowLength: length('Flow', 'Comet length', 24, 2, 200),
   flowWidth: length('Flow', 'Comet width', 4, 1, 16),
+  // While results play, a row whose every mapped change stays within this share of its band draws at rest, under those that
+  // changed, without glow or comets: a tenth, as the plot's least range is of the same band.
+  leastChange: num('network', 'Glow', 'Glow threshold', 10, 0, 100, 1, '%'),
   networkFont: font('network'),
   networkFontSize: num('network', 'Labels', 'Text size', 12, 6, 32, 1, 'px'),
   networkLabelHalo: length('Labels', 'Label halo', 2, 0, 8),
   networkBackground: color('network', 'Colors', 'Background'),
+  networkLandColor: color('network', 'Colors', 'Land'),
+  networkMapColor: color('network', 'Colors', 'Map lines'),
   networkTextColor: color('network', 'Colors', 'Labels'),
   networkGridColor: color('network', 'Colors', 'Grid'),
   networkOceanColor: only(color('network', 'Colors', 'Ocean'), 'networkOcean', ['true']),
   flowColor: color('network', 'Colors', 'Comets'),
+  outOfServiceColor: color('network', 'Colors', 'Out of service'),
+  // What a mapping reads through unless it chooses its own: a value low to high, a deviation or a voltage either way from its middle.
+  sequentialPalette: palette('Sequential palette', 'viridis'),
+  divergingPalette: palette('Diverging palette', 'rdbu'),
+  // How a change mapped to a color reads, once mapped: either way from none in the diverging palette, or how far it went alone,
+  // from none up the sequential palette. Scales sets each mapping's own.
+  changeColor: choice('network', 'Colors', 'Change color', ['signed', 'magnitude'], 'signed', { signed: 'Signed', magnitude: 'Magnitude' }),
+  // The least contrast each mapped color keeps with the ground it draws on; high contrast keeps at least 7.
+  networkContrast: num('network', 'Colors', 'Least contrast', 4.5, 1, 7, .5),
   defaultProjection: choice('network', 'Camera', 'Initial projection', ['flat', 'tilt', 'globe'], 'flat'),
   hoverScale: num('network', 'Highlight', 'Bus hover scale', 1.1, 1, 3, .1),
   wheel: choice('interaction', 'Navigation', 'Wheel zoom', ['wheel', 'modifier'], 'wheel', { wheel: 'Always', modifier: 'With Ctrl or Cmd' }),
@@ -124,8 +133,6 @@ export const preferenceFields = {
   hoverColor: color('interaction', 'Highlight', 'Hover color'),
   selectionColor: color('interaction', 'Highlight', 'Selection color'),
   hoverWidth: num('interaction', 'Highlight', 'Glow width', 3, 0, 16, .5, 'px'),
-  // A selection glows; what is not selected keeps its opacity unless this asks for less.
-  unselectedAlpha: num('interaction', 'Highlight', 'Other elements opacity', 1, 0, 1, .05),
   tableDensity: choice('table', '', 'Row density', ['compact', 'comfortable'], 'compact'),
   exportFormat: choice('export', 'Image', 'Format', ['png', 'jpeg', 'webp'], 'png', { png: 'PNG', jpeg: 'JPEG', webp: 'WebP' }),
   exportQuality: only(num('export', 'Image', 'JPEG quality', 90, 1, 100), 'exportFormat', ['jpeg']),
@@ -180,8 +187,13 @@ export function geographyOf(v: Preferences): readonly GeographyLayer[] {
     ...lines.map(url => ({ url, kind: 'lines' as const }))];
 }
 
+/** The tables of the case's elements, each the view of a file: Model, the case's; State, the state's and a run's. */
+export const tableNames = ['model', 'state'] as const;
+export type TableName = (typeof tableNames)[number];
 export const tableSchema = z.object({
-  columns: z.array(z.object({ key: z.string(), width: z.number().min(60).max(600), visible: z.boolean() })).default([]),
-  sort: z.object({ key: z.string(), dir: z.enum(['asc', 'desc']) }).nullable().default(null),
+  columns: z.array(z.strictObject({ key: z.string(), visible: z.boolean() })),
+  widths: z.record(z.string(), z.number().int().min(columnWidth.min).max(columnWidth.max)),
+  sort: z.object({ key: z.string(), dir: z.enum(['asc', 'desc']) }).nullable(),
 });
 export type TablePreferences = z.infer<typeof tableSchema>;
+export const defaultTable: TablePreferences = { columns: [], widths: {}, sort: null };

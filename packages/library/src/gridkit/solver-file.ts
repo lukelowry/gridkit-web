@@ -1,13 +1,12 @@
-import { fileOf, folderOf, LibraryError, parentOf, resolve, type Library, type LibraryCase, type LibraryFile } from '../library.js';
+import { fileOf, folderOf, LibraryError, resolve, type Item, type LibraryCase, type LibraryFile } from '../library.js';
 import { runDefaults, studyIssues, studySchema, type Study } from './study.js';
 
 /**
- * `study` as a solver file to keep beside its case, naming `files` as they are named there: GridKit runs it as it is, and the
- * library opens it again.
+ * `study` as a solver file to keep beside its case, naming `files` as they are named there: GridKit runs it as it is.
  */
 export function studyDownload(study: Study, files: { readonly case: string; readonly state?: string | undefined }) {
   const stem = files.case.replace(/\.case\.json$/, '');
-  return { file: `${stem}.solver.json` as const, text: JSON.stringify({ system_model_file: files.case,
+  return { file: `${stem}.solver.json` as const, write: JSON.stringify({ system_model_file: files.case,
     ...files.state !== undefined && { state_file: files.state }, output_file: `${stem}.results.csv`, ...study }, null, 2) };
 }
 
@@ -36,21 +35,19 @@ export function parseSolverFile(text: string): { readonly study: Study; readonly
   return { study: studySchema.parse(settings), files };
 }
 
-/** What the solver file `file` runs, found beside it in `library`: the case it names, the state it starts from, and its study. */
-export async function openSolverFile(library: Library, file: LibraryFile, signal?: AbortSignal):
-  Promise<{ readonly case: LibraryCase; readonly state: LibraryFile | null; readonly study: Study }> {
-  const { study, files: { system_model_file: model, state_file: state, ...others } } = parseSolverFile(await (await library.read(file.path, { signal })).text());
+/** Opens an uploaded solver file against the files selected with it. */
+export async function openSolverFile(file: File, items: readonly Item[]):
+  Promise<{ readonly entry: LibraryCase; readonly state: LibraryFile | null; readonly study: Study }> {
+  const { study, files: { system_model_file: model, state_file: state, ...others } } = parseSolverFile(await file.text());
   const unknown = Object.keys(others);
-  if (unknown.length) throw new Error(`${file.stem} names files the UI does not run: ${unknown.join(', ')}.`);
-  if (model === undefined) throw new Error(`${file.stem} names no case.`);
-  const casePath = resolve(file.path, model), folder = parentOf(casePath), items = await library.list(folder, signal);
-  const entry = folderOf(folder, items).cases.find(entry => entry.path === casePath);
-  if (!entry) throw new LibraryError('missing', `${file.stem} names ${model}, which is not a case beside it.`);
-  if (state === undefined) return { case: entry, state: null, study };
-  const statePath = resolve(file.path, state), at = parentOf(statePath);
-  const found = (at === folder ? items : await library.list(at, signal))
-    .map(item => fileOf(at, item)).find(item => item?.path === statePath && item.kind === 'state');
-  if (!found) throw new LibraryError('missing', `${file.stem} names ${state}, which is not a state beside it.`);
-  const { path, stem, size, modified } = found;
-  return { case: entry, state: { path, stem, size, modified }, study };
+  if (unknown.length) throw new Error(`${file.name} names files the UI does not run: ${unknown.join(', ')}.`);
+  if (model === undefined) throw new Error(`${file.name} names no case.`);
+  const casePath = resolve(file.name, model);
+  const entry = folderOf('', items).cases.find(entry => entry.path === casePath);
+  if (!entry) throw new LibraryError('missing', `${model} was not opened with ${file.name}.`);
+  if (state === undefined) return { entry, state: null, study };
+  const statePath = resolve(file.name, state), item = items.find(item => item.name === statePath);
+  const found = item && fileOf('', item);
+  if (found?.kind !== 'state') throw new LibraryError('missing', `${state} is not a state file opened with ${file.name}.`);
+  return { entry, state: found, study };
 }

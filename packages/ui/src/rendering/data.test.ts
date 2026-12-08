@@ -1,19 +1,19 @@
-import { readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
-import { expect, it } from 'vitest';
-import { Data, field, load, Patch } from 'latkit';
+import { testModels } from '../../../library/test/models.js';
+import { loadTestLatkit } from '../../test/latkit.js';
+import { beforeAll, expect, it } from 'vitest';
+import { Data, field } from 'latkit';
 import input from '../../../library/test/small.case.json';
-import { busName, CaseDocument, elementFields, parseCase } from '@gridkit/library';
-import { dataset, refOf, rowsOf, tableColumns, tables, writeRows } from './data.js';
+import { busName, CaseDocument, elementFields, parseCase, parseState } from '@gridkit/library';
+import { dataset, refOf, rowsOf, stateData, tableColumns, tables, writeRows } from './data.js';
 import { entriesOf } from '../domain/entries.js';
 import { columns, tableSource } from '../table/rows.js';
 
 const fixture = parseCase(JSON.stringify(input));
-await load({ wasm: await WebAssembly.compile(readFileSync(createRequire(import.meta.url).resolve('latkit/wasm'))) });
+beforeAll(loadTestLatkit);
 function project(document: CaseDocument) {
-  const patch = new Patch();
-  for (const [table, rows] of tables(document)) writeRows(patch, table, tableColumns(document, table), rows);
-  return new Data(dataset).apply(patch);
+  const data = new Data(dataset);
+  for (const [table, rows] of tables(document)) writeRows(data, table, tableColumns(document, table), rows);
+  return data;
 }
 
 it('derives bus identity labels without changing imported case data', () => {
@@ -29,7 +29,7 @@ it('derives bus identity labels without changing imported case data', () => {
 it('keys rows by element identity and leaves unresolved connections unwired', () => {
   const document = new CaseDocument(fixture), data = project(document);
   const [north, south] = document.rows('buses'), [line] = document.rows('devices'), [signal] = document.rows('signals');
-  expect(data.describe().tables.map(table => table.name)).toEqual(['Branch', 'Bus', 'Signal']);
+  expect(data.describe().tables.map(table => table.name)).toEqual(['Branch', 'Bus', 'FutureDevice', 'Signal']);
   expect(data.query({ of: 'Bus', select: {} }).ids).toEqual([north!.ref.id, south!.ref.id]);
   expect(data.get('Branch', line!.ref.id, 'ports.bus1')).toBe(north!.ref.id);
   expect(data.get('Bus', north!.ref.id, 'params.kv')).toBe(230);
@@ -40,7 +40,8 @@ it('keys rows by element identity and leaves unresolved connections unwired', ()
   expect(fields).not.toContain('uuid'); expect(fields).not.toContain('$bus');
   expect(refOf({ table: 'Branch', id: line!.ref.id })).toEqual(line!.ref);
   expect(refOf({ table: 'Signal', id: signal!.ref.id })).toEqual(signal!.ref);
-  expect(rowsOf(document, document.rows('devices')[1]!.ref)).toEqual([]);
+  const future = document.rows('devices')[1]!.ref;
+  expect(rowsOf(document, future)).toEqual([{ data: 'case', table: 'FutureDevice', ids: [future.id] }]);
   const ambiguous = new CaseDocument({ ...fixture, buses: [fixture.buses[0]!, ...fixture.buses] }), unresolved = project(ambiguous);
   expect(unresolved.get('Branch', ambiguous.rows('devices')[0]!.ref.id, 'ports.bus1')).toBeNull();
   data.destroy(); unresolved.destroy();
@@ -65,7 +66,7 @@ it('initializes signal identities and resolves device signal ports', () => {
   const document = new CaseDocument(parseCase(JSON.stringify({ ...input, devices: [
     { class: 'Ieeet1', id: 'exciter', ports: { bus: 1, efd: 0 }, params: {} },
     { class: 'Genrou', id: 'machine', ports: { bus: 1, efd: 0 }, params: {} },
-  ], signals: [{ signal_id: 0, name: 'Control' }] })));
+  ], signals: [{ signal_id: 0, name: 'Control' }] })), testModels);
   const data = project(document), signal = document.rows('signals')[0]!.ref;
   expect(data.query({ of: 'Signal', select: {} }).ids).toEqual([signal.id]);
   for (const device of document.rows('devices')) expect(data.get(String(device.value.class), device.ref.id, 'ports.efd')).toBe(signal.id);
@@ -95,4 +96,18 @@ it('keeps table identity through filtering and sorting while showing native bus 
   expect(source.locate!(rows[0]!.id, 'Bus', sort)).toBe(1);
   expect(rows[0]).toMatchObject({ label: '99' });
   expect(rows[2]!.fields['ports.bus1']).toBe(99);
+});
+
+it('joins the selected state by element identity and replaces missing values on a state change', () => {
+  const document = new CaseDocument(fixture);
+  const [north, south] = document.rows('buses');
+  for (const [number, value, present, absent] of [[1, 0.95, north!, south!], [2, 1.05, south!, north!]] as const) {
+    const state = parseState(JSON.stringify({ header: {}, buses: { [number]: { Vr: value } } }));
+    const data = stateData(document, state);
+    try {
+      expect(data.name).toBe('state');
+      expect(data.get('Bus', present.ref.id, 'state.Vr')).toBe(value);
+      expect(Number.isFinite(data.get('Bus', absent.ref.id, 'state.Vr'))).toBe(false);
+    } finally { data.destroy(); }
+  }
 });

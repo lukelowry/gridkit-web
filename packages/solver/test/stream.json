@@ -1,51 +1,29 @@
 {
-  "columns": [
-    "v"
-  ],
-  "rows": [
-    [
-      0,
-      1.1
-    ],
-    [
-      1,
-      0.7
-    ],
-    [
-      2,
-      1.3
-    ],
-    [
-      3,
-      0.9
-    ],
-    [
-      4,
-      1.0
-    ],
-    [
-      5,
-      1.2
-    ],
-    [
-      6,
-      0.8
-    ],
-    [
-      7,
-      1.05
-    ],
-    [
-      8,
-      0.6
-    ],
-    [
-      9,
-      1.4
-    ]
-  ],
-  "replies": {
-    "rows": "QgAAAHsicm93cyI6MTAsInN0YXRlIjoiY29tcGxldGVkIiwicmFuZ2UiOlswLDldLCJmaXJzdCI6MCwiY291bnQiOjEwfQAAAAAAAAAAAAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEAAAAAAAAAUQAAAAAAAABhAAAAAAAAAHEAAAAAAAAAgQAAAAAAAACJAmpmZmZmZ8T9mZmZmZmbmP83MzMzMzPQ/zczMzMzM7D8AAAAAAADwPzMzMzMzM/M/mpmZmZmZ6T/NzMzMzMzwPzMzMzMzM+M/ZmZmZmZm9j8=",
-    "entries": "QQAAAHsicm93cyI6MTAsInN0YXRlIjoiY29tcGxldGVkIiwicmFuZ2UiOlswLDldLCJmaXJzdCI6MCwiY291bnQiOjF9AAAAAAAAAAAAAAAAAAAcQGZmZmZmZuY/zczMzMzM9D8="
-  }
+  "columns": ["v"],
+  "rows": [[0, 1.1], [1, 0.7], [2, 1.3], [3, 0.9], [4, 1.0], [5, 1.2], [6, 0.8], [7, 1.05], [8, 0.6], [9, 1.4]],
+  "reply": "QgAAAHsicm93cyI6MTAsInN0YXRlIjoiY29tcGxldGVkIiwicmFuZ2UiOlswLDldLCJmaXJzdCI6MCwiY291bnQiOjEwfQAAAAAAAAAAAAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEAAAAAAAAAUQAAAAAAAABhAAAAAAAAAHEAAAAAAAAAgQAAAAAAAACJAmpmZmZmZ8T9mZmZmZmbmP83MzMzMzPQ/zczMzMzM7D8AAAAAAADwPzMzMzMzM/M/mpmZmZmZ6T/NzMzMzMzwPzMzMzMzM+M/ZmZmZmZm9j8=",
+  "reads": [
+    { "query": { "columns": ["v"], "maxBytes": 4096 }, "first": 0, "count": 10 },
+    { "query": { "columns": ["v"], "from": 8, "maxBytes": 4096 }, "first": 8, "count": 2 },
+    { "query": { "columns": ["v"], "from": 12, "wait": true, "maxBytes": 4096 }, "first": 12, "count": 0 },
+    { "query": { "columns": ["v"], "at": 4.5, "count": 2, "maxBytes": 4096 }, "first": 4, "count": 2 },
+    { "query": { "columns": ["v"], "at": 7, "maxBytes": 4096 }, "first": 7, "count": 3 },
+    { "query": { "columns": ["v"], "at": -1, "count": 1, "maxBytes": 4096 }, "first": 0, "count": 1 },
+    { "query": { "columns": ["v"], "from": 2, "at": 100, "maxBytes": 4096 }, "first": 9, "count": 1 },
+    { "query": { "columns": ["v"], "maxBytes": 48 }, "first": 0, "count": 3 },
+    { "query": { "columns": ["v"], "from": 2, "count": 4, "maxBytes": 47 }, "first": 2, "count": 2 },
+    { "query": { "columns": ["v"], "from": 9, "maxBytes": 16777216 }, "first": 9, "count": 1 },
+    { "query": { "columns": [], "maxBytes": 4096 }, "code": "invalid" },
+    { "query": { "columns": ["w"], "maxBytes": 4096 }, "code": "invalid" },
+    { "query": { "columns": ["v", "v"], "maxBytes": 4096 }, "code": "invalid" },
+    { "query": { "columns": ["v"], "from": -1, "maxBytes": 4096 }, "code": "invalid" },
+    { "query": { "columns": ["v"], "from": 1.5, "maxBytes": 4096 }, "code": "invalid" },
+    { "query": { "columns": ["v"], "count": -1, "maxBytes": 4096 }, "code": "invalid" },
+    { "query": { "columns": ["v"], "count": 0.5, "maxBytes": 4096 }, "code": "invalid" },
+    { "query": { "columns": ["v"], "maxBytes": 0 }, "code": "invalid" },
+    { "query": { "columns": ["v"], "maxBytes": 15 }, "code": "invalid" },
+    { "query": { "columns": ["v"], "maxBytes": 64.5 }, "code": "invalid" },
+    { "query": { "columns": ["v"], "maxBytes": 16777217 }, "code": "invalid" },
+    { "query": { "columns": ["v"] }, "code": "invalid" }
+  ]
 }

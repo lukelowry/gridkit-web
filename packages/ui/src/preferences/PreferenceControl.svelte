@@ -1,13 +1,17 @@
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte';
+  import { colormaps, type ColormapName, type Length } from 'latkit';
   import { watchNotice } from '../ui/toasts.svelte.js';
+  import Icon from '../ui/Icon.svelte';
   import LengthInput from '../ui/LengthInput.svelte';
-  import type { Length } from 'latkit';
+  import { paletteColors, paletteCss, rampNames, type PaletteSetting } from '../ui/ramps.js';
   import type { PreferenceField } from './definitions.js';
   let { preference, value, label, id, disabled = false, onchange, oninvalid }: {
-    preference: PreferenceField; value: string | Length | boolean; label: string; id: string; disabled?: boolean; oninvalid?: (invalid: boolean) => void;
+    preference: PreferenceField; value: string | Length | boolean | readonly string[]; label: string; id: string; disabled?: boolean; oninvalid?: (invalid: boolean) => void;
     onchange: (value: unknown) => void;
   } = $props();
+  /** latkit's ramps by kind, as a palette chooses among them. */
+  const ramps = ['sequential', 'diverging', 'cyclic'].map(kind => [kind, colormaps().filter(map => map.kind === kind && rampNames.includes(map.name))] as const);
   let error = $state('');
   $effect(() => { void value; void disabled; error = ''; });
   watchNotice(() => error ? `${label}: ${error}` : '');
@@ -54,12 +58,39 @@
     <input {disabled} type="color" aria-label={`${label} picker`} value={String(value).slice(0, 7) || '#808080'}
       oninput={event => onchange(event.currentTarget.value)} />
     <input {disabled} {id} aria-label={label} aria-invalid={!!error || undefined} aria-describedby={error ? id + '-error' : undefined} placeholder="Theme" value={String(value)} spellcheck="false"
-      pattern="(|#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?)" maxlength="9"
+      maxlength="9"
       onchange={event => {
-        const input = event.currentTarget;
-        error = input.checkValidity() ? '' : 'Use a six- or eight-digit hex color.';
-        if (!error) onchange(input.value);
+        const result = preference.schema.safeParse(event.currentTarget.value.trim());
+        error = result.success ? '' : 'Use a six- or eight-digit hex color.';
+        if (result.success) onchange(result.data);
       }} />
+  </div>
+{:else if preference.kind === 'palette'}
+  {@const colors = Array.isArray(value) ? value as readonly string[] : null}
+  <div class="c-palette-field">
+    <i class="c-ramp" style:background={paletteCss(value as PaletteSetting)}></i>
+    <!-- Custom starts from the ramp chosen, five of its colors to change. -->
+    <select {disabled} {id} aria-label={label} value={colors ? '' : String(value)}
+      onchange={event => onchange(event.currentTarget.value || paletteColors(value as ColormapName))}>
+      <option value="">Custom</option>
+      {#each ramps as [kind, maps] (kind)}
+        <optgroup label={title(kind)}>{#each maps as map (map.name)}<option value={map.name}>{map.label}</option>{/each}</optgroup>
+      {/each}
+    </select>
+    {#if colors}
+      <div class="stops">
+        {#each colors as color, index (index)}
+          <input {disabled} type="color" aria-label={`${label} color ${index + 1}`} value={color}
+            onchange={event => onchange(colors.with(index, event.currentTarget.value))} />
+        {/each}
+        <span class="ends">
+          <button type="button" class="c-icon-btn" aria-label={`Add a color to ${label}`} title="Add a color" disabled={disabled || colors.length >= 9}
+            onclick={() => onchange([...colors, colors.at(-1)])}><Icon name="add" /></button>
+          <button type="button" class="c-icon-btn" aria-label={`Remove the last color from ${label}`} title="Remove the last color" disabled={disabled || colors.length <= 2}
+            onclick={() => onchange(colors.slice(0, -1))}><Icon name="remove" /></button>
+        </span>
+      </div>
+    {/if}
   </div>
 {:else if preference.kind === 'url'}
   <input {disabled} {id} type="url" aria-invalid={!!error || undefined} aria-describedby={error ? id + '-error' : undefined} aria-label={label} placeholder="https://" value={String(value)} spellcheck="false"
@@ -76,3 +107,10 @@
 {/if}
 
 <span class="sr-only" id={id + '-error'}>{error}</span>
+
+<style>
+  .c-palette-field { display: grid; gap: var(--spacing-compact); min-width: 0; }
+  .stops { display: flex; flex-wrap: wrap; align-items: center; gap: var(--spacing-compact); }
+  .stops input { inline-size: 28px; padding: 0; }
+  .ends { display: flex; gap: var(--spacing-compact); }
+</style>

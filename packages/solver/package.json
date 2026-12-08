@@ -6,9 +6,11 @@
     ".": "./src/index.ts",
     "./settings": "./src/settings.ts",
     "./http": "./src/http/index.ts",
-    "./wasm": "./src/wasm/index.ts"
+    "./wasm": "./src/wasm/index.ts",
+    "./store": "./src/store.ts"
   },
   "dependencies": {
+    "@gridkit/library": "workspace:*",
     "zod": "^4.0.0"
   },
   "scripts": {

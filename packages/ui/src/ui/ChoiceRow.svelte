@@ -1,15 +1,14 @@
 <script lang="ts">
-  let { label, detail, selected, disabled = false, title, ariaLabel, onselect }: {
-    label: string; detail?: string | undefined; selected: boolean; disabled?: boolean; title?: string; ariaLabel?: string; onselect: () => void;
+  import Icon from './Icon.svelte';
+  import type { IconName } from './icons.js';
+  // A choice drawn by its own icon shows it always; any other shows a check once chosen. One that cannot be chosen stays
+  // focusable, so its title can say why.
+  let { label, detail, icon, selected, disabled = false, title, ariaLabel, onselect }: {
+    label: string; detail?: string | undefined; icon?: IconName; selected: boolean; disabled?: boolean; title?: string | undefined; ariaLabel?: string;
+    onselect: () => void;
   } = $props();
 </script>
-<button type="button" class="c-choice" data-picker-choice aria-label={ariaLabel} aria-pressed={selected} {disabled} {title} onclick={onselect}>
-  <span>{label}</span>{#if detail}<small>{detail}</small>{/if}
+<button type="button" class="c-action" data-picker-choice data-icon={icon ? '' : undefined} aria-label={ariaLabel} aria-pressed={selected}
+  aria-disabled={disabled || undefined} {title} onclick={() => { if (!disabled) onselect(); }}>
+  <Icon name={icon ?? 'check'} /><span class="c-action__label">{label}</span>{#if detail}<small class="c-action__detail">{detail}</small>{/if}
 </button>
-<style>
-  .c-choice { display: flex; align-items: center; gap: var(--spacing-sm); width: 100%; min-height: var(--control-height); padding: var(--spacing-xs) var(--spacing-sm); text-align: left; font: var(--type-control); }
-  span { min-width: 0; overflow-wrap: anywhere; }
-  small { margin-inline-start: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--type-caption); color: var(--color-text-3); font-variant-numeric: tabular-nums; }
-  [aria-pressed="true"] { background: var(--color-selected); color: var(--color-primary-text); border-color: var(--color-selection-border); font-weight: 500; }
-  [aria-pressed="true"] small { color: inherit; }
-</style>

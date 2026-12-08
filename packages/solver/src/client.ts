@@ -1,3 +1,4 @@
+import { Models, solverInfoSchema } from '@gridkit/library/models';
 import { artifactFiles, isTerminal, SolverError, type Artifact, type ArtifactName, type NamedFile, type Run, type RunId, type Solver, type SolverFile } from './index.js';
 import type { ArtifactHeader, Command, Event } from './protocol.js';
 import { Asker } from './reply.js';
@@ -11,9 +12,12 @@ export async function client<Options>(worker: Worker | MessagePort, options: Opt
   const link = new Link(worker);
   try {
     signal?.throwIfAborted();
-    const { engine } = await link.command({ op: 'open', options }, [], signal);
-    if (!engine) { link.close(); return null; }
-    return { engine, start: (solver, files) => link.start(solver, files), close: () => link.close() };
+    const answer = await link.command({ op: 'open', options }, [], signal);
+    if (!('info' in answer)) { link.close(); return null; }
+    const info = solverInfoSchema.safeParse(answer.info);
+    if (!info.success) throw new SolverError('protocol', 'The solver returned invalid GridKit model metadata.');
+    return { engine: info.data.engine, models: new Models(info.data.models),
+      start: (solver, files) => link.start(solver, files), close: () => link.close() };
   } catch (cause) { link.close(); throw cause; }
 }
 

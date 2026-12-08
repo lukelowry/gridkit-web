@@ -1,13 +1,16 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { openReader, type Solver } from '../index.js';
 import { connect } from './index.js';
+import { testDigest, testInfo } from '../../../library/test/models.js';
+
+const root = () => Response.json(testInfo, { headers: { 'GridKit-Manifest': testDigest } });
 
 /** A study of one case: its solver file names it, and its bytes are made only if the service asks for them. */
 const study = { tmax: 1, dt_monitor: .1, system_model_file: 'a.case.json' };
 const files = () => [{ name: 'a.case.json', open: vi.fn(() => new Blob(['{"buses":[]}'])) }];
 const missing = () => Response.json({ code: 'missing', message: 'The solver does not hold a file this run names.', files: ['a.case.json'] }, { status: 409 });
 const completed = { sequence: 2, state: 'completed', rows: 10, range: [0, 1] };
-/** A service's reply: its length-prefixed header, then its planes. */
+/** A service's reply: its length-prefixed header, then its times and values. */
 function frame(header: unknown, values = new Float64Array()) {
   const json = new TextEncoder().encode(JSON.stringify(header)), bytes = new Uint8Array(4 + json.length + values.byteLength);
   new DataView(bytes.buffer).setUint32(0, json.length, true);
@@ -18,7 +21,7 @@ function frame(header: unknown, values = new Float64Array()) {
 function solver(answer: (path: string, init?: RequestInit) => unknown) {
   const fetch = vi.fn(async (url: string, init?: RequestInit) => {
     const { pathname } = new URL(url, 'http://local');
-    const value = pathname === '/api/solver/' ? Response.json({}) : await answer(pathname, init);
+    const value = pathname === '/api/solver/' ? root() : await answer(pathname, init);
     return value instanceof Response ? value : Response.json(value);
   });
   vi.stubGlobal('fetch', fetch);
@@ -68,6 +71,7 @@ it('sends a solver file alone, and a file it names only where the service says i
   solver(async (path, init) => {
     if (path === '/api/solver/files/a.case.json') { put.push(`${init!.method} ${await (init!.body as Blob).text()}`); return new Response(null, { status: 204 }); }
     if (path !== '/api/solver/runs') return completed;
+    expect(new Headers(init!.headers).get('GridKit-Manifest')).toBe(testDigest);
     posted.push(JSON.parse(init!.body as string));
     return put.length ? { id: 'run' } : missing();
   });
@@ -126,15 +130,38 @@ it('tells what the service itself answers at once, and never sends a solver file
   expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/api/solver/', '/api/solver/runs']);
 });
 
-it('says what engine the service runs', async () => {
-  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ GridKit: 'develop @ 9ca89d8' })));
-  expect((await connected())!.engine).toEqual({ GridKit: 'develop @ 9ca89d8' });
+it('discovers the engine and indexes its model metadata with a single request', async () => {
+  const fetch = vi.fn(async () => root());
+  vi.stubGlobal('fetch', fetch);
+  const solver = (await connected())!;
+  expect(solver.engine).toEqual(testInfo.engine);
+  expect([...solver.models]).toEqual(testInfo.models);
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+it('rejects missing digest and malformed metadata at discovery', async () => {
+  for (const response of [
+    Response.json(testInfo),
+    Response.json({ engine: testInfo.engine, models: [{}] }, { headers: { 'GridKit-Manifest': testDigest } }),
+  ]) {
+    vi.stubGlobal('fetch', vi.fn(async () => response));
+    await expect(connected()).rejects.toMatchObject({ code: 'protocol' });
+  }
+});
+
+it('reports a manifest change before uploading files or retrying the run', async () => {
+  const fetch = solver(() => Response.json({ code: 'schema_changed', message: 'Reconnect to the solver.' }, { status: 409 }));
+  const service = (await connected())!, given = files(), run = service.start(study, given);
+  const observe = async () => { for await (const _update of run.updates()) { /* Until rejected. */ } };
+  await expect(observe()).rejects.toMatchObject({ code: 'schema_changed' });
+  expect(given[0]!.open).not.toHaveBeenCalled();
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/api/solver/', '/api/solver/runs']);
 });
 
 it('abandons a run the service has not taken, leaving nothing to stop: its solver file, or a file still going up', async () => {
   for (const [lacking, asked] of [[false, ['/api/solver/', '/api/solver/runs']], [true, ['/api/solver/', '/api/solver/runs', '/api/solver/files/a.case.json']]] as const) {
     const fetch = vi.fn(async (url: string, init?: RequestInit) => {
-      if (url === '/api/solver/') return Response.json({});
+      if (url === '/api/solver/') return root();
       if (lacking && url === '/api/solver/runs') return missing();
       return new Promise<Response>((_, reject) => init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason)));
     });
@@ -168,23 +195,24 @@ it('stops a run through its address once it is accepted', async () => {
   expect(last).toEqual({ state: 'cancelled', progress: { rows: 4, range: [0, 1] } });
 });
 
-it('reads beneath the run\'s address what it was asked, and says what the service says of a failure', async () => {
-  let asked: unknown;
+it('reads beneath the run\'s address what it was asked, refuses there what the service would, and says what it says of a failure', async () => {
+  const asked: unknown[] = [];
   solver((path, init) => {
     if (path === '/api/solver/runs') return { id: 'run' };
-    if (path === '/api/solver/runs/run/rows') {
-      asked = JSON.parse(init!.body as string);
-      return new Response(frame({ rows: 7, state: 'completed', range: [0, 1], first: 5, count: 2 }, Float64Array.of(0, 1, 10, 11)));
-    }
-    if (path === '/api/solver/runs/run/entries') return Response.json({ code: 'expired', message: 'This simulation has expired.' }, { status: 410 });
-    return completed;
+    if (path !== '/api/solver/runs/run/rows') return completed;
+    asked.push(JSON.parse(init!.body as string));
+    return asked.length === 1 ? new Response(frame({ rows: 7, state: 'completed', range: [0, 1], first: 5, count: 2 }, Float64Array.of(0, 1, 10, 11)))
+      : Response.json({ code: 'expired', message: 'This simulation has expired.' }, { status: 410 });
   });
   const run = (await connected())!.start(study, files());
   for await (const _update of run.updates()) { /* Until it completes. */ }
   const reader = openReader(await run.results());
-  const { samples } = await reader.rows({ columns: ['v'], from: 5, every: 2, wait: true, maxBytes: 64 });
-  expect(asked).toEqual({ columns: ['v'], from: 5, every: 2, wait: true, maxBytes: 64 });
+  const { samples } = await reader.rows({ columns: ['v'], from: 5, count: 2, wait: true, maxBytes: 64 });
+  expect(asked).toEqual([{ columns: ['v'], from: 5, count: 2, wait: true, maxBytes: 64 }]);
   expect({ first: samples.first, times: [...samples.times], values: [...samples.values] }).toEqual({ first: 5, times: [0, 1], values: [10, 11] });
-  await expect(reader.entries({ columns: ['v'], level: 0, first: 0, count: 1, maxBytes: 4096 })).rejects.toMatchObject({ code: 'expired', message: 'This simulation has expired.' });
+  // JSON would send a time it cannot hold as null, which the service reads as none.
+  for (const at of [NaN, Infinity]) await expect(reader.rows({ columns: ['v'], at, maxBytes: 64 })).rejects.toMatchObject({ code: 'invalid' });
+  expect(asked).toHaveLength(1);
+  await expect(reader.rows({ columns: ['v'], at: 0.5, maxBytes: 64 })).rejects.toMatchObject({ code: 'expired', message: 'This simulation has expired.' });
   reader.close();
 });

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { affine, defaultBand, fieldOf, flowReach, leastSpan, measureOf, measureUnit, percentable, referenceField, type Basis } from './measure.js';
+import { affine, defaultBand, deviates, fieldOf, flowReach, flowSign, leastSpan, measureOf, measureUnit, outputMeasure, percentable, referenced, referenceField, type Basis } from './measure.js';
 
 it('names one sampled field for each measure, and reads it back', () => {
   for (const basis of ['value', 'change', 'percent'] as Basis[]) expect(measureOf(fieldOf({ output: 'Vm', basis }))).toEqual({ output: 'Vm', basis });
@@ -17,19 +17,28 @@ it('takes every basis as an offset and a positive scale, so a summary keeps its 
   expect(at('percent', -2, -1)).toBe(50);
   expect(affine('percent', -2).scale).toBeGreaterThan(0);
   expect(at('percent', 0, 3)).toBeNaN();
+  expect((['value', 'change', 'percent'] as Basis[]).filter(referenced)).toEqual(['change', 'percent']);
 });
 
-it('keeps a change in its unit and a percent in its own, and an angle has no percent', () => {
+it('keeps a change in its unit and a percent in its own; an angle and an output resting at zero have no percent', () => {
   expect(measureUnit('p.u.', 'change')).toBe('p.u.');
   expect(measureUnit('p.u.', 'percent')).toBe('%');
-  expect(percentable('rad')).toBe(false);
-  expect(percentable('p.u.')).toBe(true);
+  expect(percentable('Va', 'rad')).toBe(false);
+  expect(percentable('Vm', 'p.u.')).toBe(true);
+  expect(percentable('omega', 'p.u.')).toBe(false);
+  expect(percentable('frequencyDeviation', 'Hz')).toBe(false);
+  expect(percentable('busFrequency', 'Hz')).toBe(true);
 });
 
 it('gives every deviation a band, from the output where it has its own', () => {
   expect(defaultBand({ output: 'Vm', basis: 'change' })).toBe(0.1);
   expect(defaultBand({ output: 'omega', basis: 'percent' })).toBe(5);
   expect(defaultBand({ output: 'omega', basis: 'change' })).toBe(1);
+  // An output that rests at zero reads as a change does.
+  expect(defaultBand({ output: 'frequencyDeviation', basis: 'value' })).toBe(0.2);
+  expect(deviates({ output: 'frequencyDeviation', basis: 'value' })).toBe(true);
+  expect(deviates({ output: 'busFrequency', basis: 'value' })).toBe(false);
+  expect(deviates({ output: 'Vm', basis: 'change' })).toBe(true);
 });
 
 it('plots at least a tenth of the band the network colors across, and fits an output of unknown scale as closely as it lies', () => {
@@ -38,12 +47,23 @@ it('plots at least a tenth of the band the network colors across, and fits an ou
   expect(leastSpan({ output: 'Vm', basis: 'value' })).toBe(leastSpan({ output: 'Vm', basis: 'change' }));
   expect(leastSpan({ output: 'Vm', basis: 'percent' })).toBe(1);
   expect(leastSpan({ output: 'omega', basis: 'value' })).toBeNull();
+  expect(leastSpan({ output: 'busFrequency', basis: 'value' })).toBeCloseTo(0.02);
   expect(leastSpan({ output: 'Va', basis: 'percent' })).toBeNull();
 });
 
-it('moves comets at full speed from a branch power its own, and from any deviation its band', () => {
+it('moves comets at full speed from a branch power its own, from any deviation its band, and from nothing else', () => {
   expect(flowReach({ output: 'p1', basis: 'value' })).toBe(flowReach({ output: 'p2', basis: 'value' }));
   expect(flowReach({ output: 'p1', basis: 'value' })).toBeGreaterThan(0);
-  expect(flowReach({ output: 'omega', basis: 'value' })).toBe(1);
+  expect(flowReach({ output: 'omega', basis: 'value' })).toBeUndefined();
   expect(flowReach({ output: 'Vm', basis: 'change' })).toBe(defaultBand({ output: 'Vm', basis: 'change' }));
+});
+
+it('runs comets against what an output into a branch\'s from bus measures', () => {
+  expect(['p1', 'q1', 'ir1', 'ii1', 'p2', 'q2', 'im1'].map(flowSign)).toEqual([-1, -1, -1, -1, 1, 1, 1]);
+});
+
+it('reads the same GridKit output of a state and of a run', () => {
+  expect(outputMeasure('state.Vm')).toEqual({ output: 'Vm', basis: 'value' });
+  expect(outputMeasure('mon.Vm~change')).toEqual({ output: 'Vm', basis: 'change' });
+  expect(outputMeasure('params.kv')).toEqual({ output: 'params.kv', basis: 'value' });
 });

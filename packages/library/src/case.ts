@@ -1,5 +1,5 @@
 import * as z from 'zod';
-import { elementCatalog } from './catalog.js';
+import { visit } from 'jsonc-parser';
 
 // Check row structure here; freezeJson checks opaque values without cloning them.
 const jsonObject = z.record(z.string(), z.unknown());
@@ -19,6 +19,7 @@ const paramsSchema = z.object({
 }).catchall(z.unknown());
 
 const busSchema = z.object({
+  init: z.never({ error: 'Move bus initial values to the state file.' }).optional(),
   number: identifier,
   class: z.string(),
   name: z.string(),
@@ -30,7 +31,10 @@ const deviceSchema = z.object({
   id: z.string(),
   ports: z.record(z.string(), identifier),
   params: jsonObject,
-}).catchall(z.unknown());
+}).catchall(z.unknown()).superRefine((row, context) => {
+  if (row.class === 'Branch') for (const key of ['tap', 'phase']) if (Object.hasOwn(row.params, key))
+    context.addIssue({ code: 'custom', path: ['params', key], message: 'Move this branch value to the state file.' });
+});
 
 const signalSchema = z.object({
   signal_id: identifier,
@@ -109,7 +113,9 @@ export function parseCase(text: string): Case {
     throw new Error(messages.join('\n'));
   }
 
-  return freezeJson(result.data);
+  const value = freezeJson(result.data);
+  rememberParams(text, value);
+  return value;
 }
 
 const frozenJson = new WeakSet<object>();
@@ -154,33 +160,44 @@ export function freeze<T>(value: T): T {
   return value;
 }
 
-/**
- * GridKit reads 1.0 and 1 differently, but JSON writes whole reals as 1: they pass as marked strings, unquoted after. The
- * mark is random per load.
- */
-const real = `\u0001${Math.random().toString(36).slice(2)}:`;
-const marked = new RegExp(`"\\\\u0001${real.slice(1)}([^"]*)"`, 'g');
-
-function realLiterals(rows: Iterable<Bus | Device>) {
-  const fields = new WeakMap<object, ReadonlySet<string>>();
-  for (const row of rows) {
-    const model = elementCatalog.get(row.class)?.model;
-    if (model && row.params && typeof row.params === 'object')
-      fields.set(row.params, new Set(model.params.filter(field => field.type === 'real').map(field => field.id)));
-  }
-  return function (this: object, key: string, value: unknown) {
-    // GridKit's native parameter variants distinguish 1.0 from 1.
-    return typeof value === 'number' && Number.isInteger(value) && fields.get(this)?.has(key)
-      ? real + value.toFixed(1) : value;
-  };
+// A case parameter's spelling selects its native numeric type. Keep the imported object text against the immutable params
+// shared by the document, its download, and its compiled rows. Only JSON.parse and the case schema judge the input.
+const sourceParams = new WeakMap<JsonObject, string>();
+function rememberParams(text: string, value: Case) {
+  let depth = 0;
+  let current: { params: JsonObject; depth: number; start: number } | undefined;
+  visit(text, {
+    onObjectBegin(start, _length, _line, _column, path) {
+      // A row's params open three objects deep: the case, the row, its params.
+      if (++depth !== 3 || current) return;
+      const parts = path();
+      const [collection, index, key] = parts;
+      if (parts.length !== 3 || (collection !== 'buses' && collection !== 'devices') || typeof index !== 'number' || key !== 'params') return;
+      const row = value[collection][index];
+      if (row) current = { params: row.params, depth, start };
+    },
+    onObjectEnd(offset, length) {
+      if (current && current.depth === depth) {
+        sourceParams.set(current.params, text.slice(current.start, offset + length));
+        current = undefined;
+      }
+      depth--;
+    },
+  });
 }
 
-/** Serialize a single native row without losing the parser's real/integer distinction. */
-export function serializeCaseRow(value: Bus | Device): string {
-  return JSON.stringify(value, realLiterals([value])).replace(marked, '$1');
+/** Compile and download use the same writer. Programmatically constructed rows carry ordinary JSON values. */
+export function serializeCaseRow(row: Bus | Device): string {
+  const { params, ...rest } = row;
+  return JSON.stringify(rest).slice(0, -1) + ',"params":' + (sourceParams.get(params) ?? JSON.stringify(params)) + '}';
 }
 
 export function serializeCase(value: Case): string {
-  function* rows() { yield* value.buses; yield* value.devices; }
-  return `${JSON.stringify(value, realLiterals(rows()), 2).replace(marked, '$1')}\n`;
+  const properties = Object.entries(value).map(([key, entry]) => {
+    const json = (key === 'buses' || key === 'devices') && value[key].length
+      ? '[\n' + value[key].map(row => '    ' + serializeCaseRow(row)).join(',\n') + '\n  ]'
+      : JSON.stringify(entry, null, 2).replaceAll('\n', '\n  ');
+    return '  ' + JSON.stringify(key) + ': ' + json;
+  });
+  return '{\n' + properties.join(',\n') + '\n}\n';
 }

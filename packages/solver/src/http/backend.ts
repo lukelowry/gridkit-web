@@ -1,7 +1,7 @@
-import { isTerminal, runStates, SolverError, type Engine, type RunId } from '../index.js';
-import type { RunStatus } from '../protocol.js';
+import { isTerminal, runStates, SolverError, type RunId } from '../index.js';
+import { checkRows, type RunStatus } from '../protocol.js';
 import type { Backend, Report } from '../serve.js';
-import { planesReply } from './frames.js';
+import { rowsReply } from './frames.js';
 import type { Options } from './index.js';
 
 const text = (value: unknown) => typeof value === 'string';
@@ -69,7 +69,9 @@ export async function open({ base }: Options, report: Report): Promise<Backend |
   const root = await fetch(base, { cache: 'no-store' });
   if (!root.ok && root.status !== 404) throw await failureOf(root);
   if (root.status === 404 || root.headers.get('content-type')?.startsWith('text/html')) { void root.body?.cancel(); return null; }
-  const engine = await root.json() as Engine;
+  const digest = root.headers.get('GridKit-Manifest');
+  if (!digest || !/^[a-f0-9]{64}$/.test(digest)) throw new SolverError('protocol', 'Invalid GridKit manifest digest.');
+  const info: unknown = await root.json().catch(() => { throw new SolverError('protocol', 'Invalid GridKit model metadata.'); });
 
   const life = new AbortController();
   /** Each run this page started that the service may hold: its address, once the service accepts it. */
@@ -92,13 +94,14 @@ export async function open({ base }: Options, report: Report): Promise<Backend |
     } catch (cause) { if (!life.signal.aborted) report.lost(run, cause); }
   };
   return {
-    engine,
+    info,
     async start(run, solver, file, signal) {
       // Held from here, so its reader hears that nothing is recorded yet, not that it expired.
       runs.set(run, null);
       const starting = AbortSignal.any([signal, life.signal]);
       // The solver file goes up alone. It is never sent again over a dropped connection: the service may have taken it.
-      const begin = () => call(`${base}runs`, post(solver, starting));
+      const begin = () => call(`${base}runs`, { ...post(solver, starting),
+        headers: { 'Content-Type': 'application/json', 'GridKit-Manifest': digest } });
       try {
         const response = await begin().catch(async (cause: unknown) => {
           if (!(cause instanceof Missing)) throw cause;
@@ -120,8 +123,11 @@ export async function open({ base }: Options, report: Report): Promise<Backend |
       const at = runs.get(run);
       if (at) await call(`${at}/cancel`, { method: 'POST', signal: life.signal }, true);
     },
-    rows: async (run, query, signal) => planesReply(await call(`${address(run)}/rows`, post(query, signal), true), query),
-    entries: async (run, query, signal) => planesReply(await call(`${address(run)}/entries`, post(query, signal), true), query),
+    // A query the service would refuse is refused here, where JSON has not yet turned a number it cannot hold into null.
+    rows: async (run, query, signal) => {
+      checkRows(query);
+      return rowsReply(await call(`${address(run)}/rows`, post(query, signal), true), query);
+    },
     // The service writes each file; the browser downloads it from there, and the page holds none of it.
     artifact: async (run, name) => ({ header: { href: `${address(run)}/${name}` }, parts: [] }),
     close() { life.abort(); runs.clear(); },

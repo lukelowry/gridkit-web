@@ -48,12 +48,11 @@ export class NetworkHost {
 
   constructor(private source: NetworkSource) {}
 
-  #insets(): [number, number, number, number] {
-    const dock = this.#fittedDock;
+  #insets(dock = this.#fittedDock): [number, number, number, number] {
     return [20, dock.right + 12, Math.max(20, dock.bottom + 12), 12];
   }
-  applyInsets() {
-    if (!this.stopped && this.opened) this.opened.view.insets = this.#insets();
+  applyInsets(pinned: boolean) {
+    if (!this.stopped && this.opened) this.opened.view.insets = this.#insets(pinned ? undocked : this.#fittedDock);
   }
   /** Fit case marks, never the geography underneath them. */
   framed() {
@@ -93,13 +92,14 @@ export class NetworkHost {
     this.ready = false;
     if ((error as LatkitError)?.code === 'stopped') {
       this.stopped = true;
-      this.fault = 'The graphics runtime stopped. Reload the page to draw again.';
+      // latkit's own words, which name the internal error it stopped on.
+      this.fault = reasons(error);
       return;
     }
     this.#failed = true;
     const waiting = this.opened?.view.waiting.join(', ');
     this.fault = (error as LatkitError)?.code === 'timeout'
-      ? `The graphics view did not finish drawing: ${reasons(error)}${waiting ? ` while waiting on ${waiting}` : ''}. Try again, or open Table to inspect the case.`
+      ? `The graphics view did not finish drawing: ${reasons(error)}${waiting ? ` while waiting on ${waiting}` : ''}. Try again, or open Model to inspect the case.`
       : error instanceof Error ? reasons(error) : errorMessage(error, 'Rendering is unavailable.');
   }
   activate(active: boolean) { this.#active = active; }
@@ -131,7 +131,7 @@ export class NetworkHost {
       const signal = renderSignal(abort.signal);
       const gpu = await latkit(signal).catch((error: LatkitError) => {
         throw error?.code === 'unsupported'
-          ? new Error('This browser has no WebGL2. Turn on hardware acceleration in its settings, or use Table.') : error;
+          ? new Error('This browser has no WebGL2. Turn on hardware acceleration in its settings, or open Model.') : error;
       });
       if (!current()) return;
       opened = new CaseView(this.source.document());

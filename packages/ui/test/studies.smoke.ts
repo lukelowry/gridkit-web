@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { CaseDocument, createCase, models, parseCase } from '@gridkit/library';
+import { CaseDocument, createCase, parseCase } from '@gridkit/library';
 import { compile, solverFile, type Study } from '@gridkit/library/gridkit';
 import { openReader, type RunUpdate, type Solver } from '@gridkit/solver';
 import { connect } from '@gridkit/solver/http';
@@ -11,7 +11,6 @@ import { connect } from '@gridkit/solver/http';
  */
 const base = new URL('/api/solver/', process.env.GRIDKIT_SMOKE_ORIGIN ?? 'http://127.0.0.1:8080').href;
 const at = (name: string, kind: 'case' | 'state') => new URL(`../../../library/${name}/${name}.${kind}.json`, import.meta.url);
-const open = async (name: string) => new CaseDocument(parseCase(await readFile(at(name, 'case'), 'utf8')));
 /** A case's own state as a solver is given it, sent as it is kept, counting each time it is sent. */
 async function stateOf(name: string) {
   const bytes = await readFile(at(name, 'state'));
@@ -27,6 +26,7 @@ async function finish(updates: AsyncIterable<RunUpdate>, each: (update: RunUpdat
 
 describe('studies GridKit runs', { timeout: 300_000 }, () => {
   let solver: Solver;
+  const open = async (name: string) => new CaseDocument(parseCase(await readFile(at(name, 'case'), 'utf8')), solver.models);
   beforeAll(async () => { solver = (await connect({ base }))!; expect(solver).not.toBeNull(); });
   afterAll(() => solver?.close());
 
@@ -59,20 +59,12 @@ describe('studies GridKit runs', { timeout: 300_000 }, () => {
     expect(powers).toHaveLength(document.rows('devices').filter(row => row.value.class === 'Branch').length);
     const { samples: flows } = await reader.rows({ columns: powers, at: 0, count: 1, maxBytes: 8 * (1 + powers.length) });
     expect(Math.max(...[...flows.values].map(Math.abs)), 'The branches carry power.').toBeGreaterThan(0.01);
-    // The coarsest level the run holds keeps the native recording's minimum exactly: its whole buckets in a few entries, and the rows
-    // past them, as latkit reads them, from level 0.
-    const recorded = final.progress!.rows;
-    let level = 0;
-    while (8 ** (level + 1) <= recorded) level++;
-    expect(level, 'The run reaches a coarse level.').toBeGreaterThan(0);
-    const count = Math.floor(recorded / 8 ** level), past = recorded - count * 8 ** level;
-    const { block } = await reader.entries({ columns: ids, level, first: 0, count, maxBytes: 16 * count * (1 + ids.length) });
-    if (block.kind !== 'envelope') throw new Error('A coarse level reads as an envelope.');
+    // Every row reads back as GridKit wrote it: each bus's least voltage, read a packet at a time, is its results file's.
     const least = new Float64Array(ids.length).fill(Infinity);
-    for (const [index, value] of block.minimum.entries()) least[index % ids.length] = Math.min(least[index % ids.length]!, value);
-    if (past) {
-      const { samples: tail } = await reader.rows({ columns: ids, from: count * 8 ** level, count: past, maxBytes: 8 * past * (1 + ids.length) });
-      for (const [index, value] of tail.values.entries()) least[index % ids.length] = Math.min(least[index % ids.length]!, value);
+    for (let from = 0; from < final.progress!.rows;) {
+      const { samples } = await reader.rows({ columns: ids, from, maxBytes: 4*1024*1024 });
+      for (const [index, value] of samples.values.entries()) least[index % ids.length] = Math.min(least[index % ids.length]!, value);
+      from += samples.times.length;
     }
     const { samples: initial } = await reader.rows({ columns: ids, at: 0, count: 1, maxBytes: 1024*1024 });
     const column = voltages.findIndex(channel => channel.label === String(faulted));
@@ -86,7 +78,7 @@ describe('studies GridKit runs', { timeout: 300_000 }, () => {
     reader.close();
   });
 
-  it.runIf(models.some(model => model.id === 'FunctionSignalSource'))('simulates exported function sources and signal buses', async () => {
+  it('simulates exported function sources and signal buses', async () => {
     const document = new CaseDocument(parseCase(JSON.stringify({ ...createCase(),
       buses: [
         { number: 1, class: 'BusInfinite', name: 'Infinite', params: { kv: 230 } },
@@ -103,7 +95,7 @@ describe('studies GridKit runs', { timeout: 300_000 }, () => {
         { signal_id: 0, name: 'Voltage real' }, { signal_id: 1, name: 'Voltage imaginary' },
         { signal_id: 2, name: 'Current real' }, { signal_id: 3, name: 'Current imaginary' },
       ],
-    })));
+    })), solver.models);
     const { file } = compile(document, []);
     const final = await finish(solver.start(solverFile({ tmax: 0.1, dt_monitor: 0.01 }, { case: file.name }), [file]).updates());
     expect(final.state, final.state === 'failed' ? final.error.message : '').toBe('completed');

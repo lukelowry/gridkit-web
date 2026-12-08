@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { access, writeFile } from 'node:fs/promises';
 
 // GridKit's WASM build. Bump with services/solver/Dockerfile.
-const image = 'ghcr.io/birchfieldresearchgroup/gridkit-wasm:develop-perf-20261202T000821106355Z-9ca89d8@sha256:daa86e91925d734b2037b20443c964c7ef812d9733a9b786f949309ac9ba7a92';
+const image = 'ghcr.io/birchfieldresearchgroup/gridkit-wasm:develop-perf-20261204T003610744615Z-4d069a4@sha256:0fdeca139dc8fa2d844fb9be02a017b2716321c2738bc03c5324951953b77bdd';
 // Named by its digest, so a browser never runs an engine cached from another release.
 const engine = `engines/gridkit/${image.split('@sha256:')[1]}`;
 const dist = new URL('dist/', import.meta.url);
@@ -15,7 +15,8 @@ execFileSync('docker', [
   input: `FROM ${image}\n`,
   stdio: ['pipe', 'inherit', 'inherit'],
 });
-for (const file of ['DynamicSimulation.mjs', 'DynamicSimulation.wasm']) await access(new URL(`${engine}/${file}`, dist));
+for (const file of ['DynamicSimulation.mjs', 'DynamicSimulation.wasm', 'versions.json', 'component-manifest.json'])
+  await access(new URL(`${engine}/${file}`, dist));
 
 const config = {
   solver: { kind: 'gridkit-wasm', module: `${engine}/DynamicSimulation.mjs` },

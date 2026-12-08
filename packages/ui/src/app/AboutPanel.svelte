@@ -1,4 +1,5 @@
 <script lang="ts">
+  import SettingsHeading from '../preferences/SettingsHeading.svelte';
   import type { Engine } from '@gridkit/solver';
   import { version as svelte } from 'svelte/package.json';
   import { dependencies } from '../../package.json';
@@ -12,33 +13,15 @@
 </script>
 
 <section aria-label="About">
-  <div class="property-heading"><h3>About</h3></div>
-  <p class="description">Software specifications</p>
+  <SettingsHeading label="About" />
   {#each sections as section (section.label)}
-    <table>
-      <caption>{section.label}</caption>
-      <thead><tr><th scope="col">Component</th><th scope="col">Version</th></tr></thead>
-      <tbody>
-        {#each Object.entries(section.versions) as [name, version] (name)}
-          <tr><th scope="row">{name}</th><td>{version}</td></tr>
-        {:else}
-          <tr><td class="untracked" colspan="2">Untracked</td></tr>
-        {/each}
-      </tbody>
-    </table>
+    <h4>{section.label}</h4>
+    <dl class="settings-values">
+      {#each Object.entries(section.versions) as [name, version] (name)}
+        <div class="settings-row"><dt>{name}</dt><dd>{version}</dd></div>
+      {:else}
+        <div class="settings-row"><dt>{section.label}</dt><dd>Untracked</dd></div>
+      {/each}
+    </dl>
   {/each}
 </section>
-
-<style>
-  .description { margin: 4px 0 16px; color: var(--color-text-2); }
-  table { width: 100%; table-layout: fixed; border-collapse: collapse; }
-  table + table { margin-top: 20px; }
-  caption { padding-bottom: 8px; text-align: left; font: var(--type-title); }
-  th, td { padding: 8px 0; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
-  thead th { padding-block: 6px; border-bottom: 1px solid var(--color-border); color: var(--color-text-3); font: var(--type-caption); }
-  th:first-child { width: 55%; padding-right: 16px; }
-  tbody th { font-weight: 400; }
-  tbody tr + tr { border-top: 1px solid var(--color-divider); }
-  td:not(.untracked), thead th:last-child { text-align: right; font-variant-numeric: tabular-nums; }
-  .untracked { color: var(--color-text-3); }
-</style>

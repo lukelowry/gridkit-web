@@ -1,12 +1,9 @@
-/**
- * Makes the library on Cloudflare hold exactly library/: every file there, and nothing else. It reads what the bucket holds as
- * the UI does, through the Worker, so it removes whatever anyone could be shown: `pnpm deploy:library`.
- */
 import type { ListingEntry } from '@gridkit/library/http';
 import { execFileSync } from 'node:child_process';
-import { readdir } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { dirname, join, relative, sep } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const bucket = 'gridkit-library', base = 'https://gridkit-library.lukel.workers.dev/';
@@ -23,10 +20,48 @@ async function served(folder = ''): Promise<string[]> {
   return (await Promise.all(items.map(item => item.is_dir ? served(folder + item.name) : [folder + item.name]))).flat();
 }
 
-const local = (await readdir(root, { recursive: true, withFileTypes: true }))
-  .filter(entry => entry.isFile() && entry.name.endsWith('.json') && !entry.name.startsWith('.'))
-  .map(entry => relative(root, join(entry.parentPath, entry.name)).split(sep).join('/'));
-for (const path of await served()) if (!local.includes(path)) r2('delete', `${bucket}/${path}`);
-for (const path of local) r2('put', `${bucket}/${path}`, '--file', join(root, path), '--content-type', 'application/json');
-if ((await served()).sort().join('\n') !== local.sort().join('\n')) throw new Error('The library on Cloudflare still differs from library/.');
-console.log(`The library on Cloudflare is library/: ${local.length} files.`);
+// The public inventory includes large local files that are deliberately outside Git.
+const cases = ['ACTIVSg200', 'ACTIVSg500', 'ACTIVSg2000', 'ACTIVSg10k', 'ACTIVSg70k', 'Hawaii', 'IEEE39', 'TwoArea', 'WECC240'];
+const files = [...cases.flatMap(name => ['state', 'case'].map(kind => name + '/' + name + '.' + kind + '.json')), 'library.json'];
+const retired = ['IEEE39/IEEE39.bus16-fault.solver.json'];
+const plan = process.argv[2] === '--plan';
+if (process.argv.slice(2).some(arg => arg !== '--plan')) throw new Error('Use --plan to preview the library update.');
+
+// Read every input before the first write. A clean checkout lacks the full public inventory.
+const digests = new Map<string, string>();
+for (const path of files) {
+  const bytes = await readFile(join(root, path));
+  digests.set(path, createHash('md5').update(bytes).digest('hex'));
+}
+async function matches(path: string) {
+  const url = new URL(path, base);
+  const head = await fetch(url, { method: 'HEAD', cache: 'no-store' });
+  if (head.status === 404) return false;
+  if (!head.ok) throw new Error(path + ' returned HTTP ' + head.status);
+  const tag = head.headers.get('ETag')?.replaceAll('"', '');
+  if (tag && /^[a-f0-9]{32}$/i.test(tag)) return tag === digests.get(path);
+  // Multipart ETags do not describe the complete file.
+  const answer = await fetch(url, { cache: 'no-store' });
+  if (!answer.ok || !answer.body) throw new Error('Could not verify ' + path);
+  const hash = createHash('md5');
+  const reader = answer.body.getReader();
+  for (;;) { const part = await reader.read(); if (part.done) break; hash.update(part.value); }
+  return hash.digest('hex') === digests.get(path);
+}
+const remote = await served();
+const unexpected = remote.filter(path => !files.includes(path) && !retired.includes(path));
+if (unexpected.length) throw new Error('Review unexpected public files before publishing: ' + unexpected.join(', '));
+for (const path of files) {
+  if (await matches(path)) continue;
+  console.log('Upload ' + path);
+  if (plan) continue;
+  r2('put', bucket + '/' + path, '--file', join(root, path), '--content-type', 'application/json');
+  if (!await matches(path)) throw new Error('Uploaded file could not be verified: ' + path);
+}
+// Publish the favorites before removing the retired file they used to reference.
+for (const path of retired.filter(path => remote.includes(path))) {
+  console.log('Remove ' + path);
+  if (!plan) r2('delete', bucket + '/' + path);
+}
+if (!plan && (await served()).sort().join('\n') !== [...files].sort().join('\n')) throw new Error('Public library inventory differs after sync.');
+console.log((plan ? 'Planned ' : 'Verified ') + cases.length + ' cases and their default states.');

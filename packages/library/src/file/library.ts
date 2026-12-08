@@ -27,7 +27,8 @@ export async function library({ directory }: Options, signal?: AbortSignal): Pro
         signal?.throwIfAborted();
         if (handle.kind === 'directory') { items.push({ name: handle.name, folder: true, size: 0, modified: null }); continue; }
         // A file the library does not show is never read.
-        if (!named(handle.name)) continue;
+        const fileName = named(handle.name);
+        if (!fileName || fileName.kind === 'solver') continue;
         const file = await (handle as FileSystemFileHandle).getFile();
         items.push({ name: handle.name, folder: false, size: file.size, modified: new Date(file.lastModified) });
       }

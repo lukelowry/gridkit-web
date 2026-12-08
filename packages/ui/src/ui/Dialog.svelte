@@ -106,27 +106,23 @@
   dialog[open] { display: flex; flex-direction: column; }
   dialog.compact { inline-size: min(28rem, var(--dialog-width)); block-size: fit-content; max-block-size: var(--dialog-height); }
   dialog::backdrop { background: rgb(0 0 0 / 0.55); }
-  header { display: flex; flex-wrap: wrap; align-items: center; flex-shrink: 0; min-height: var(--control-height); padding-inline-start: 12px; border-bottom: 1px solid var(--color-border); }
+  header { display: flex; flex-wrap: wrap; align-items: center; flex-shrink: 0; min-height: var(--control-height); padding-inline-start: var(--spacing-md); border-bottom: 1px solid var(--color-border); }
   h2 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .fill { flex: 1; }
-  header > .dialog-back { margin-inline: -8px var(--spacing-xs); }
+  header > .dialog-back { margin-inline: calc(-1 * var(--spacing-sm)) var(--spacing-xs); }
   .tabs { display: flex; flex: 1; align-items: center; min-width: 0; margin-left: var(--spacing-md); }
-  footer { position: relative; display: flex; flex-wrap: wrap; flex-shrink: 0; align-items: center; justify-content: flex-end; gap: 6px; padding: 8px 12px; border-top: 1px solid var(--color-border); background: var(--color-surface-2); }
-  footer :global(button) { min-height: var(--control-height); padding: 3px 12px; }
+  footer { position: relative; display: flex; flex-wrap: wrap; flex-shrink: 0; align-items: center; justify-content: flex-end; gap: var(--spacing-sm); padding: var(--spacing-sm) var(--spacing-md); border-top: 1px solid var(--color-border); background: var(--color-surface-2); }
   footer :global(button:not(.c-icon-btn):not(.primary)) { border-color: var(--color-border); background: var(--color-surface-1); }
   footer :global(button:not(.c-icon-btn):not(.primary):hover:not(:disabled)) { background: var(--color-row-hover); }
   footer :global(.primary) { min-width: 64px; }
-  footer :global(.c-icon-btn) { padding: 0; }
-  .footer-leading { min-width: 0; max-width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-inline-end: auto; }
+  .footer-leading { min-width: 0; max-width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: var(--spacing-sm); margin-inline-end: auto; }
   .dialog-content { position: relative; display: flex; flex: 1 1 auto; min-width: 0; min-height: 0; }
   .dialog-body { display: flex; flex: 1 1 auto; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; flex-direction: column; }
   .dialog-body :global(.dialog-form) { display: flex; flex: 1; min-height: 0; max-width: none; }
   @media (max-width: 767px) {
     dialog:not(.compact) { inline-size: var(--dialog-viewport-width, 100vw); block-size: var(--dialog-viewport-height, 100dvh); margin: 0; padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left); border: 0; border-radius: 0; }
-    header { min-height: 44px; }
     header > button { margin-inline-start: auto; }
     .tabs { overflow-x: auto; }
-    footer { gap: var(--spacing-sm); }
   }
   @media (forced-colors: active) { dialog { border: 2px solid CanvasText; } }
 </style>

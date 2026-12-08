@@ -1,8 +1,7 @@
+import { targetKey } from '@gridkit/library';
 import type { Channel } from '@gridkit/library/gridkit';
-import type { ElementRef } from '@gridkit/library';
 
-/** How many elements a plot keeps pinned for comparison. */
-export const pinnedSeriesLimit = 64;
+import { derivedColumn, derivedInput, derivedOutputs } from './derived.js';
 
 /** What a plot shows: the channels of one output of one scope, in one unit. */
 export interface Quantity {
@@ -15,52 +14,46 @@ export interface Quantity {
   readonly channels: readonly Channel[];
 }
 
-const indexed = new WeakMap<Quantity, ReadonlyMap<string, readonly Channel[]>>();
-/** Selection changes look up their channels without scanning a large quantity again. */
-export function channelsOf(quantity: Quantity, elements: readonly ElementRef[]): readonly Channel[] {
-  let index = indexed.get(quantity);
-  if (!index) {
-    const built = new Map<string, Channel[]>();
-    for (const channel of quantity.channels) {
-      let group = built.get(channel.element.id);
-      if (!group) built.set(channel.element.id, group = []);
-      group.push(channel);
-    }
-    indexed.set(quantity, index = built);
-  }
-  const ids = new Set<string>();
-  return elements.flatMap(element => {
-    if (ids.has(element.id)) return [];
-    ids.add(element.id);
-    return (index.get(element.id) ?? []).filter(channel => channel.element.collection === element.collection);
-  });
+/** `recorded`, and each derived output of every bus it records the angle of, its column named after that angle's. */
+export function derivedChannels(recorded: readonly Channel[]): Channel[] {
+  const channels = [...recorded];
+  for (const channel of recorded) if (channel.element.collection === 'buses' && channel.output === derivedInput)
+    for (const { output, unit, label } of derivedOutputs)
+      channels.push({ ...channel, output, unit, description: label, column: derivedColumn(output, channel.column) });
+  return channels;
 }
 
-/**
- * What an output measures. A branch's power and current are what it delivers into the bus at its from end (1) or its to end (2),
- * so its power into the to bus is positive while power flows from its from bus to its to bus.
- */
-const outputNames: Readonly<Record<string, string>> = {
-  Vm: 'Voltage magnitude', Va: 'Voltage angle', Vr: 'Real voltage', Vi: 'Imaginary voltage',
-  omega: 'Speed', p: 'Real power', q: 'Reactive power', delta: 'Rotor angle',
-  p1: 'Real power into from bus', q1: 'Reactive power into from bus', im1: 'Current magnitude at from bus',
-  ir1: 'Real current into from bus', ii1: 'Imaginary current into from bus',
-  p2: 'Real power into to bus', q2: 'Reactive power into to bus', im2: 'Current magnitude at to bus',
-  ir2: 'Real current into to bus', ii2: 'Imaginary current into to bus',
-};
-export const outputLabel = (output: string) => outputNames[output] ?? output;
+export function channelLabel(channel: Channel) {
+  return (channel.class ?? (channel.element.collection === 'buses' ? 'Bus' : 'Device')) + ' ' + channel.label;
+}
 
 /** A quantity never combines different units or bus/device scopes. */
 export function quantitiesOf(channels: readonly Channel[]): Quantity[] {
-  const quantities = new Map<string, Omit<Quantity, 'key' | 'channels'> & { channels: Channel[] }>();
+  const quantities = new Map<string, Omit<Quantity, 'key' | 'channels' | 'label'> & { label: string; channels: Channel[] }>();
   for (const channel of channels) {
     const { output, unit, element } = channel, key = JSON.stringify([element.collection, output, unit]);
     let quantity = quantities.get(key);
     if (!quantity) {
-      quantity = { label: outputLabel(output), scope: element.collection === 'buses' ? 'Buses' : 'Devices', output, unit, channels: [] };
+      quantity = { label: channel.description || output, scope: element.collection === 'buses' ? 'Buses' : 'Devices', output, unit, channels: [] };
       quantities.set(key, quantity);
     }
+    if (quantity.label !== (channel.description || output)) quantity.label = output;
     quantity.channels.push(channel);
   }
   return [...quantities].map(([key, quantity]) => ({ key, ...quantity }));
+}
+
+/** Recorded output names by collection and model class, including derived channels. */
+export function outputsByTarget(channels: readonly Channel[]): ReadonlyMap<string, ReadonlySet<string>> {
+  const byTarget = new Map<string, Set<string>>();
+  const add = (key: string, output: string) => {
+    let fields = byTarget.get(key);
+    if (!fields) byTarget.set(key, fields = new Set());
+    fields.add(output);
+  };
+  for (const { element, class: kind, output } of channels) {
+    add(targetKey({ collection: element.collection }), output);
+    if (kind) add(targetKey({ collection: element.collection, class: kind }), output);
+  }
+  return byTarget;
 }

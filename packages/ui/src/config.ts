@@ -3,7 +3,7 @@ import { rendererSchema } from './preferences/renderer.js';
 import { z } from 'zod';
 
 const services = z.object({
-  solver: solverSettings.default({ kind: 'service', base: 'api/solver/' }),
+  solver: solverSettings.default({ kind: 'service' }),
   library: z.string().min(1).default('api/library/'),
 });
 export const configSchema = services.extend({ renderer: rendererSchema.optional() });

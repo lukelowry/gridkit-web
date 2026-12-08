@@ -1,0 +1,92 @@
+<script lang="ts">
+  import AxisBounds from './AxisBounds.svelte';
+  import type { Colormap } from 'latkit';
+  import type { PreferencesState } from '../preferences/state.svelte.js';
+  import { referenced } from '../domain/measure.js';
+  import MappingSection from '../mappings/MappingSection.svelte';
+  import ScaleRow from '../mappings/ScaleRow.svelte';
+  import MeasureChoices from '../mappings/MeasureChoices.svelte';
+  import Icon from '../ui/Icon.svelte';
+  import type { RunSession } from './run.svelte.js';
+  import { themeColors } from '../ui/color.js';
+  import { paletteCss } from '../ui/ramps.js';
+  import PaletteChoices from '../mappings/PaletteChoices.svelte';
+  import { traceScaleKey, traceColormap, traceColorSource, type TraceColorScale, type MonitorOptions } from './plot.js';
+
+  let { monitor, preferences, run, previous, onclose }: {
+    monitor: MonitorOptions; preferences: PreferencesState; run: RunSession; previous: boolean; onclose: () => void;
+  } = $props();
+  const quantity = $derived(run.axes.y);
+  const source = $derived(traceColorSource(monitor.colorBy, run.axes.x, quantity, run.colorQuantity, run.basis));
+  const scale = $derived(source ? monitor.colorScales?.[source.key] : undefined);
+  function setScale(change: { range?: TraceColorScale['range']; palette?: TraceColorScale['palette']; centerZero?: boolean }) {
+    if (!source) return;
+    const scales = { ...monitor.colorScales };
+    const { range, centerZero, palette } = { ...scale, ...change };
+    const next: TraceColorScale = {};
+    if (range) next.range = range;
+    if (palette) next.palette = palette;
+    if (centerZero && (!range || range[0] < 0 && range[1] > 0)) next.centerZero = true;
+    if (Object.keys(next).length) scales[source.key] = next; else delete scales[source.key];
+    preferences.setPlot({ ...preferences.plot, colorScales: scales });
+  }
+  const selectedPalette = $derived(source ? scale?.palette : preferences.plot?.palette ? monitor.palette : undefined);
+  const id = $props.id();
+  const map = $derived.by(() => {
+    void preferences.theme; void preferences.contrast;
+    return traceColormap(monitor, themeColors({ trace: '--color-primary-text' }).trace, source);
+  });
+  function paint(palette?: Colormap) {
+    if (source) { setScale({ palette }); return; }
+    const next = { ...preferences.plot };
+    if (palette === undefined) delete next.palette; else next.palette = palette;
+    preferences.setPlot(next);
+  }
+</script>
+
+<MappingSection title="Trace Scales">
+  {#each ['x', 'y'] as const as axis (axis)}
+    {@const key = axis === 'x' ? 'xRange' : 'yRange'}
+    {@const signal = traceScaleKey(run.axes[axis], axis === 'y' ? run.basis : 'value')}
+    {@const fixed = monitor[key]?.[signal]}
+    <ScaleRow name={axis.toUpperCase()} label={'Trace ' + axis.toUpperCase() + ' scale'} detail={fixed?.join(' to ') ?? 'Auto'}>
+      {#if axis === 'y' && quantity}
+        <fieldset class="c-options" disabled={previous}>
+          <legend>Display</legend>
+          <MeasureChoices output={quantity.output} unit={quantity.unit} value={run.basis} onchange={basis => run.measure(basis)} />
+        </fieldset>
+      {/if}
+      <AxisBounds range={fixed} onchange={range => {
+        const ranges = { ...monitor[key] };
+        if (range) ranges[signal] = range; else delete ranges[signal];
+        preferences.setPlot({ ...preferences.plot, [key]: ranges });
+      }} />
+      {#if axis === 'y' && referenced(run.basis)}
+        <fieldset class="c-options" disabled={previous}>
+          <legend>Reference at {(run.reference ?? run.range[0]).toFixed(2)} s</legend>
+          <button class="c-action" type="button" disabled={run.reference === null} onclick={() => { onclose(); run.measure(run.basis, null); }}><Icon name="reference" />From start</button>
+          <button class="c-action" type="button" disabled={!run.recorded} onclick={() => { onclose(); run.measure(run.basis, run.playhead.time); }}><Icon name="reference" />From current time</button>
+        </fieldset>
+      {/if}
+    </ScaleRow>
+  {/each}
+  <ScaleRow name="Color" label="Trace color scale" swatch={paletteCss(map)}>
+    {#if source}
+      {#key source.key}
+        <AxisBounds range={scale?.range} autoLabel="Whole run" label={[source.name, source.unit && '(' + source.unit + ')'].filter(Boolean).join(' ')}
+          onchange={range => setScale(range ? { range } : { range: undefined })} />
+        {#if !source.time}
+          <label class="c-action"><input type="checkbox" checked={!!scale?.centerZero} disabled={!!scale?.range && (scale.range[0] >= 0 || scale.range[1] <= 0)}
+            onchange={e => setScale({ centerZero: e.currentTarget.checked })} />Center at zero</label>
+        {/if}
+      {/key}
+    {/if}
+    <div class="c-options">
+      <label class="c-action"><input type="radio" name={id} checked={!selectedPalette} onchange={() => paint()} />Default</label>
+      {#if typeof selectedPalette === 'object'}
+        <label class="c-action"><input type="radio" name={id} checked />Custom palette</label>
+      {/if}
+    </div>
+    <PaletteChoices name={id} categorical={!source} diverging={!!scale?.centerZero} selected={selectedPalette} onchange={paint} />
+  </ScaleRow>
+</MappingSection>

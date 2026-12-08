@@ -1,3 +1,4 @@
+import { testInfo, testDigest } from '../../../library/test/models.js';
 import type { Page } from '@playwright/test';
 
 /**
@@ -6,6 +7,7 @@ import type { Page } from '@playwright/test';
  */
 export async function completedRun(page: Page) {
   const taken: Record<string, unknown>[] = [], held = new Set<string>();
+  const initial = new Map([['Bus_1_Vm', 1], ['Bus_2_Vm', 1.1], ['Bus_1_Va', 1.2], ['Bus_2_Va', 1.3]]);
   let sent = 0;
   await page.route('**/api/solver/**', route => {
     const request = route.request(), path = new URL(request.url()).pathname;
@@ -22,20 +24,26 @@ export async function completedRun(page: Page) {
       return route.fulfill({ json: { id: 'harden-test' } });
     }
     if (path.endsWith('/runs/harden-test')) return route.fulfill({ json: { sequence: 1, state: 'completed', rows: 2, range: [0, 1] } });
-    // Rows, or entries of level 0: two rows hold no coarser level.
-    if (path.endsWith('/rows') || path.endsWith('/entries')) {
-      const query = request.postDataJSON(), count = Math.min(query.count || 2, 2);
-      const header = Buffer.from(JSON.stringify({ rows: 2, state: 'completed', range: [0, 1], first: 0, count }));
+    // Two rows, at times 0 and 1: from a row, or the last at or before a time.
+    if (path.endsWith('/rows')) {
+      const query = request.postDataJSON(), first = query.at === undefined ? query.from ?? 0 : query.at >= 1 ? 1 : 0;
+      const count = query.at < 0 ? 0 : Math.max(0, Math.min(query.count || 2, 2 - first));
+      const header = Buffer.from(JSON.stringify({ rows: 2, state: 'completed', range: [0, 1], first, count }));
       const size = Buffer.alloc(4); size.writeUInt32LE(header.length);
       const data = Buffer.alloc(8 * count * (1 + query.columns.length));
+      const start = query.columns.map((column: string) => {
+        const value = initial.get(column) ?? 1 + initial.size * 0.1;
+        initial.set(column, value);
+        return value;
+      });
       for (let row = 0; row < count; row++) {
-        data.writeDoubleLE(row, row * 8);
+        data.writeDoubleLE(first + row, row * 8);
         for (let column = 0; column < query.columns.length; column++)
-          data.writeDoubleLE(1 + column * 0.1 - row * 0.3, (count + row * query.columns.length + column) * 8);
+          data.writeDoubleLE(start[column] - (first + row) * 0.3, (count + row * query.columns.length + column) * 8);
       }
       return route.fulfill({ contentType: 'application/octet-stream', body: Buffer.concat([size, header, data]) });
     }
-    return route.fulfill({ json: {} });
+    return route.fulfill({ json: testInfo, headers: { 'GridKit-Manifest': testDigest } });
   });
   return { taken, submitted: () => taken.length, sent: () => sent };
 }

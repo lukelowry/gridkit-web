@@ -1,9 +1,8 @@
 import type { CaseDocument, ElementRecord } from './document.js';
-import { elementCatalog, parameterIssues } from './catalog.js';
-import { record } from './fields.js';
+import { busClasses } from './bus.js';
+import { targetOf } from './fields.js';
 import { collections, type ElementRef, type JsonObject } from './case.js';
-import { required } from './manifest.js';
-import { signalOutputs, portsOf } from './connections.js';
+import { portsOf } from './connections.js';
 
 export interface ReadinessIssue { readonly field: string; readonly message: string }
 export interface CaseIssue extends ReadinessIssue { readonly ref: ElementRef | null }
@@ -14,25 +13,25 @@ export function baseIssues(value: { freq_base?: number | undefined; va_base?: nu
 }
 export function elementIssues(document: CaseDocument, row: ElementRecord): ReadinessIssue[] {
   if (row.ref.collection === 'signals') return [];
-  const kind = String(row.value.class), definition = elementCatalog.get(kind);
-  if (!definition) return [{ field: 'class', message: `Unknown model: ${kind}.` }];
-  const model = definition.model;
+  const kind = String(row.value.class), isBus = row.ref.collection === 'buses';
+  if (isBus ? !busClasses.has(kind) : document.models && !document.models.get(kind))
+    return [{ field: 'class', message: `Unknown model: ${kind}.` }];
   const issues: ReadinessIssue[] = [];
-  const params = (record(row.value.params) ?? {}) as JsonObject;
-  for (const field of model.params) if (required(field.required, params, model) && params[field.id] === undefined)
-    issues.push({ field: `params.${field.id}`, message: `Set ${field.label ?? field.id}.` });
-  for (const issue of parameterIssues(definition.params, params))
-    issues.push({ field: `params.${String(issue.path[0])}`, message: issue.message });
-  const ports = portsOf(row);
-  for (const [name, port] of Object.entries(definition.ports)) {
+  const params = row.value.params as JsonObject, definitions = document.ports(targetOf(row)), ports = portsOf(row);
+  if (!isBus && kind === 'Branch' && (params.R ?? 0) === 0 && (params.X ?? 0) === 0) {
+    for (const key of ['R', 'X']) issues.push({ field: `params.${key}`, message: 'Resistance and reactance cannot both be zero.' });
+  }
+  for (const name of Object.keys(ports)) if (!isBus && document.models && !definitions[name])
+    issues.push({ field: `ports.${name}`, message: `Unknown port: ${kind}.${name}.` });
+  for (const [name, port] of Object.entries(definitions)) {
     const connection = ports[name];
-    if (connection === undefined && !required(port.required, row.value.params as JsonObject, model)) continue;
-    const ref = record(connection);
-    const target = ref && document.get({ collection: port.target, id: String(ref.id) });
-    if (!target) issues.push({ field: `ports.${name}`, message: `Connect ${port.label}.` });
-    else if (port.target === 'signals' && signalOutputs([
-      ...document.dependents(target.ref).filter(ref => ref.id !== row.ref.id).map(ref => document.get(ref)!), row,
-    ], target.ref).length !== 1)
+    const required = isBus ? port.direction === 'in' : kind === 'Branch' && (name === 'bus1' || name === 'bus2');
+    if (connection === undefined && !required) continue;
+    if (typeof connection !== 'object' || connection.collection !== port.target || !document.get(connection)) {
+      issues.push({ field: `ports.${name}`, message: `Connect ${port.label}.` });
+      continue;
+    }
+    if (port.target === 'signals' && document.models && document.signalOutputCount(connection) !== 1)
       issues.push({ field: `ports.${name}`, message: `${port.label} needs a signal with one output.` });
   }
   return issues;

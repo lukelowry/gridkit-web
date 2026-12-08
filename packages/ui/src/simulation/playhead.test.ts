@@ -1,19 +1,16 @@
-import { readFile } from 'node:fs/promises';
-import { load, Playhead as NativePlayhead, type View } from 'latkit';
+import { loadTestLatkit } from '../../test/latkit.js';
+import { Playhead as NativePlayhead, type View } from 'latkit';
 import { beforeAll, expect, it, vi } from 'vitest';
 import { Playhead } from './playhead.svelte.js';
 
-beforeAll(async () => {
-  const wasm = await WebAssembly.compile(new Uint8Array(await readFile(new URL(import.meta.resolve('latkit/wasm')))));
-  await load({ wasm });
-});
+beforeAll(loadTestLatkit);
 
 const view = () => ({ playhead: null }) as unknown as View;
 
-it('binds every view to the same native clock, including views attached before loading', () => {
+it('attaches every view to the same native clock, including views attached before loading', () => {
   const moved = vi.fn(), head = new Playhead(moved), network = view(), plot = view();
   const detach = head.attach(network);
-  head.extent([0, 10], false, false);
+  head.extent([0, 10], false);
   head.show(3);
   head.initialize();
   head.attach(plot);
@@ -31,7 +28,7 @@ it('binds every view to the same native clock, including views attached before l
 
 it('updates native playback speed, constrains seeks and listens only while owned', () => {
   const head = new Playhead(vi.fn()), network = view();
-  head.extent([1, 10], false, false);
+  head.extent([1, 10], false);
   head.initialize(); head.attach(network);
   const clock = network.playhead!;
   head.show(-5); expect(clock.at).toBe(1);
@@ -43,19 +40,39 @@ it('updates native playback speed, constrains seeks and listens only while owned
   head.close(); head.initialize(); expect(network.playhead).toBeNull();
 });
 
-it('extends a native live span, keeps hidden playback paused and shows the final committed time', () => {
+it('follows a run as it records, and stops at its end once it has ended', () => {
   const head = new Playhead(vi.fn()), plot = view();
-  head.extent([0, 2], true, true); head.initialize(); head.attach(plot);
+  head.extent([0, 2], true); head.follow(); head.initialize(); head.attach(plot);
   const clock = plot.playhead!;
   expect(clock.live).toBe(true);
-  head.extent([0, 3], true, true);
+  expect(clock.atEnd).toBe('wait');
+  head.extent([0, 3], true);
   expect(clock.span).toEqual([0, 3]);
-  head.visible(false, true); head.extent([0, 4], true, true);
-  expect(clock.live).toBe(false);
-  head.visible(true, true);
   expect(clock.live).toBe(true);
-  head.extent([0, 5], false, true);
-  expect(clock.live).toBe(false);
-  expect(head.time).toBe(5);
+  head.extent([0, 5], false);
+  expect(clock.atEnd).toBe('stop');
+  expect([head.time, clock.at]).toEqual([5, 5]);
+  // A recording that catches up after the run has ended moves its end along.
+  head.extent([0, 6], false);
+  expect([head.time, clock.at]).toEqual([6, 6]);
+  head.show(1);
+  head.extent([0, 7], false);
+  expect(head.time).toBe(1);
+  head.follow();
+  expect(head.time).toBe(7);
+  head.close();
+});
+
+it('plays along a run still recording, waiting at its end, until the run has ended', () => {
+  const head = new Playhead(vi.fn()), network = view();
+  head.extent([0, 2], true); head.initialize(); head.attach(network);
+  const clock = network.playhead!;
+  head.play();
+  expect(head.playing).toBe(true);
+  // Resting at the end of what is recorded, it waits for more.
+  clock.pause();
+  expect(head.playing).toBe(true);
+  head.extent([0, 4], false);
+  expect(head.playing).toBe(false);
   head.close();
 });

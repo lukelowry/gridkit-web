@@ -20,62 +20,49 @@ func names(count int) []string {
 
 func newTestStore(t *testing.T, columns []string) *Store {
 	t.Helper()
-	store := newStore(t.TempDir(), columns)
+	store, err := newStore(t.TempDir(), columns)
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(store.retire)
 	return store
 }
 
-// Every level's whole entries are what folding their rows gives, however the rows arrive. A gap stays a gap at every level: a
-// bucket holding one is NaN.
-func TestEveryLevelFoldsItsRows(t *testing.T) {
+// rowsOf is rows of [i/rate, value(i, c)...] from `first` to `last`.
+func rowsOf(first, last, columns int, rate float64, value func(i, c int) float64) []float64 {
+	rows := make([]float64, 0, (last-first)*(columns+1))
+	for i := first; i < last; i++ {
+		rows = append(rows, float64(i)/rate)
+		for c := range columns {
+			rows = append(rows, value(i, c))
+		}
+	}
+	return rows
+}
+
+// Whole rows are read a batch at a time, and only the columns asked for are kept, in the order asked, however wide the rows.
+func TestReadsPickColumnsFromWholeRowsAcrossBatches(t *testing.T) {
 	const width = 200
-	store, columns, previous := newTestStore(t, names(width)), []int{width - 1, 3, 0}, 0
-	value := func(i, c int) float64 {
-		if i == 77 && c == 3 {
-			return math.NaN()
-		}
-		return math.Sin(float64(i*(c+1)) / 50)
+	store, columns := newTestStore(t, names(width)), []int{width - 1, 3, 0}
+	value := func(i, c int) float64 { return float64(i*1000 + c) }
+	if err := store.Append(rowsOf(0, 1001, width, 100, value)); err != nil {
+		t.Fatal(err)
 	}
-	// fold is the least and greatest of rows first..last of `column`, or NaN where one has a gap.
-	fold := func(first, last, column int) (float64, float64) {
-		low, high := math.Inf(1), math.Inf(-1)
-		for i := first; i <= last; i++ {
-			v := value(i, column)
-			if math.IsNaN(v) {
-				return v, v
+	// A batch holds 652 rows of 201 values: the second read spans two.
+	for _, read := range []struct{ first, count int }{{0, 1}, {1, 1000}, {1001, 0}} {
+		var times, values []float64
+		for i := read.first; i < read.first+read.count; i++ {
+			times = append(times, float64(i)/100)
+			for _, column := range columns {
+				values = append(values, value(i, column))
 			}
-			low, high = min(low, v), max(high, v)
 		}
-		return low, high
-	}
-	for _, count := range []int{1, 7, 8, 9, 63, 64, 65, 600, 1001} {
-		if err := store.Append(rowsOf(previous, count, width, 100, value)); err != nil {
+		got, err := store.read(read.first, read.count, columns)
+		if err != nil {
 			t.Fatal(err)
 		}
-		previous = count
-		view := store.extent.Load()
-		for level := range len(view.files) {
-			span, n := 1<<(3*level), view.entries(level)
-			var starts, ends, lows, highs []float64
-			for index := range n {
-				first, last := index*span, (index+1)*span-1
-				starts, ends = append(starts, float64(first)/100), append(ends, float64(last)/100)
-				for _, column := range columns {
-					low, high := fold(first, last, column)
-					lows, highs = append(lows, low), append(highs, high)
-				}
-			}
-			want := slices.Concat(starts, lows)
-			if level > 0 {
-				want = slices.Concat(starts, ends, lows, highs)
-			}
-			got, err := store.planes(view, level, 0, n, columns)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !slices.EqualFunc(got, want, func(a, b float64) bool { return a == b || math.IsNaN(a) && math.IsNaN(b) }) {
-				t.Fatalf("%d rows, level %d:\n%v\nwant %v", count, level, got, want)
-			}
+		if want := slices.Concat(times, values); !slices.Equal(got, want) {
+			t.Fatalf("%+v:\n%v\nwant %v", read, got, want)
 		}
 	}
 }
@@ -90,7 +77,7 @@ func TestReadsAroundATimeKeepEqualTimesAndGaps(t *testing.T) {
 	if err != nil || first != 2 {
 		t.Fatalf("%d %v", first, err)
 	}
-	values, err := store.planes(view, 0, first, 2, []int{0})
+	values, err := store.read(first, 2, []int{0})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,13 +142,15 @@ func TestWritesTheRecordingAsGridKitWritesItsCSV(t *testing.T) {
 }
 
 func TestARetiredStoreRefusesReads(t *testing.T) {
-	store := newStore(t.TempDir(), []string{"a"})
+	store, err := newStore(t.TempDir(), []string{"a"})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := store.Append([]float64{0, 1}); err != nil {
 		t.Fatal(err)
 	}
-	view := store.extent.Load()
 	store.retire()
-	if _, err := store.planes(view, 0, 0, 1, []int{0}); !errors.Is(err, errExpired) {
+	if _, err := store.read(0, 1, []int{0}); !errors.Is(err, errExpired) {
 		t.Errorf("%v", err)
 	}
 }

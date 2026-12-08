@@ -26,12 +26,18 @@ importers:
 
   packages/library:
     dependencies:
+      jsonc-parser:
+        specifier: ^3.3.1
+        version: 3.3.1
       zod:
         specifier: ^4.0.0
         version: 4.6.7
 
   packages/solver:
     dependencies:
+      '@gridkit/library':
+        specifier: workspace:*
+        version: link:../library
       zod:
         specifier: ^4.0.0
         version: 4.6.7
@@ -48,8 +54,8 @@ importers:
         specifier: ^3.13.47
         version: 3.13.47(svelte@5.57.2)
       latkit:
-        specifier: 0.14.0
-        version: 0.14.0
+        specifier: 0.18.0
+        version: 0.18.0
       svelte:
         specifier: ^5.57.1
         version: 5.57.2
@@ -892,12 +898,15 @@ packages:
   is-reference@3.0.3:
     resolution: {integrity: sha512-ixkJoqQvAP88E6wLydLGGqCJsrFUnqoH6HnaczB8XmDH1oaWU+xxdptvikTgaEhtZ53Ky6YXiBuUI2WXLMCwjw==}
 
+  jsonc-parser@3.3.1:
+    resolution: {integrity: sha512-HUgH65KyejrUFPvHFPbqOY0rsFip3Bo5wb4ngvdi1EpCYWUQDC5V+Y7mZws+DLkr4M//zQJoanu1SP+87Dv1oQ==}
+
   kleur@4.1.5:
     resolution: {integrity: sha512-o+NO+8WrRiQEE4/7nwRJhN1HWpVmJm511pBHUxPLtp0BUISzlBplORYSmTclCnJvQq2tKu/sgl3xVpkc7ZWuQQ==}
     engines: {node: '>=6'}
 
-  latkit@0.14.0:
-    resolution: {integrity: sha512-PmbE7rRO8FYyxsaKmdX9ZZHRUflUj4Y00QjBZh3w/kKN1VS9qToSOao2FDuY2UGGAdTjCFNoodadzlmyuLt3GQ==}
+  latkit@0.18.0:
+    resolution: {integrity: sha512-5F609pWW3SqJNTd6a+/CcLNbuKOrJUZ1m1aJIUanm04VZlWzYlPzTctL8UIZ3CZdHxwdcrrOaduvk9dSomhBaA==}
 
   lightningcss-android-arm64@1.33.0:
     resolution: {integrity: sha512-gEpRTalKdosp4Bb8qWtc2iOgE5SeIHlpS1up9bFq2wAyYhl1UdTObYiHe98zEM9SQvSoqQZ1IQD0JNpg3Ml5pg==}
@@ -1927,9 +1936,11 @@ snapshots:
     dependencies:
       '@types/estree': 1.0.9
 
+  jsonc-parser@3.3.1: {}
+
   kleur@4.1.5: {}
 
-  latkit@0.14.0: {}
+  latkit@0.18.0: {}
 
   lightningcss-android-arm64@1.33.0:
     optional: true
