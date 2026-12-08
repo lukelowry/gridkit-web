@@ -381,6 +381,11 @@ test('Bus frequency uses the case base in State and the plot with frequency devi
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
   await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
   const dock = page.getByRole('region', { name: 'Simulation', exact: true });
+  const title = dock.getByRole('button', { name: /^Plot signal:/ });
+  await title.click();
+  const signals = dock.getByRole('menu', { name: 'Plot signal', exact: true });
+  await expect(signals.getByRole('group', { name: 'Derived' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
   const values = await traceAxisMenu(page);
   const derived = values.getByRole('group', { name: 'Derived', exact: true });
   await expect(derived).toHaveCount(0);
@@ -393,8 +398,11 @@ test('Bus frequency uses the case base in State and the plot with frequency devi
   const frequency = derived.getByRole('menuitemradio', { name: 'busFrequency', exact: true });
   await expect(frequency).toHaveAttribute('title', 'Bus frequency');
   await expect(derived.getByRole('menuitemradio', { name: 'frequencyDeviation', exact: true })).toBeVisible();
-  await frequency.press('Enter');
   await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await title.click();
+  await signals.getByRole('group', { name: 'Derived' }).getByRole('menuitemradio', { name: 'busFrequency' }).click();
+  await expect(title).toHaveText('busFrequency');
   await mapBusColor(page, 'Derived', 'frequencyDeviation');
   await expect(dock.locator('canvas')).toHaveAttribute('aria-busy', 'false');
   await expect(dock.locator('.results-toolbar')).not.toContainText('Hz');

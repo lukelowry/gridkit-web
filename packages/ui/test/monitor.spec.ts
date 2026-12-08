@@ -100,6 +100,24 @@ for (const edge of [false, true]) test('monitor and network mirror hover and cli
   await expect(plot).toHaveAccessibleDescription(new RegExp('Selected: ' + identity));
   await page.mouse.move(10, 10);
   await expect(readout).toHaveText('');
+  if (edge) {
+    const x = await traceAxisMenu(page, 'X');
+    await x.getByRole('menuitemradio', { name: 'p1', exact: true }).click();
+    await page.keyboard.press('Escape');
+    const title = panel.getByRole('button', { name: 'Plot signal: p1 vs p1', exact: true });
+    await title.press('ArrowDown');
+    const signals = panel.getByRole('menu', { name: 'Plot signal', exact: true });
+    await expect(signals.getByRole('menuitemradio', { name: 'Time', exact: true })).toHaveCount(0);
+    await signals.getByRole('menuitemradio', { name: 'Vm', exact: true }).press('Enter');
+    await expect(panel.getByRole('button', { name: 'Plot signal: Vm', exact: true })).toBeFocused();
+    await expect(plot).toHaveAccessibleName(/time in seconds/);
+    await expect((await traceAxisMenu(page, 'X')).getByRole('menuitemradio', { name: 'Time', exact: true })).toBeChecked();
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await expect((await traceAxisMenu(page)).getByRole('menuitemradio', { name: 'Vm', exact: true })).toBeChecked();
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+  }
   await panel.getByRole('button', { name: 'Monitor options' }).click();
   await panel.getByRole('menuitem', { name: 'Close monitor' }).click();
   await expect(panel).toBeHidden();

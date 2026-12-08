@@ -23,6 +23,7 @@ import { ValuesAt, type RunValues } from './values.svelte.js';
 /** What one run's viewer carries into the next, so runs compare as they replace each other. */
 export interface RunPreferences { readonly basis: Basis; readonly speed: number }
 type Axis = 'x' | 'y';
+type Axes = Record<Axis, Quantity | null>;
 type PlotSelection = Record<Axis | 'color', string | null>;
 
 /**
@@ -66,7 +67,7 @@ export class RunSession {
   /** Whether the time shown follows the run as it records. */
   live = $state(true);
   /** A null axis reads solver time. */
-  axes = $state.raw<Record<Axis, Quantity | null>>({ x: null, y: null });
+  axes = $state.raw<Axes>({ x: null, y: null });
   colorQuantity = $state.raw<Quantity | null>(null);
   coordinates = $state.raw<Coordinates>();
   /** How the plot measures its quantity. */
@@ -193,7 +194,7 @@ export class RunSession {
         const restore = (key?: string | null) => this.quantities.find(q => q.key === key);
         const x = restore(selection?.x) ?? null;
         const y = selection?.y === null && x ? null : restore(selection?.y) ?? voltage ?? this.quantities[0] ?? null;
-        this.axes = { x: x && (!y || overlap(x, y)) ? x : null, y };
+        this.axes = this.#resolveAxes({ x, y }) ?? { x: null, y };
         const color = restore(selection?.color);
         this.colorQuantity = color && this.canColor(color) ? color : null;
         this.#measurable();
@@ -317,9 +318,11 @@ export class RunSession {
     } else if (y) this.#plotFeed.show(y, this.basis, this.reference, this.#monitor.fill === 'band' ? this.#monitor.groupBy : undefined);
   }
 
+  get supportsSignalColor() { return !!this.axes.x || this.#monitor.fill === 'none' && this.#monitor.interpolation === 'linear'; }
+
   canColor(quantity: Quantity) {
     const { x, y } = this.axes;
-    return (!!x || this.#monitor.fill === 'none' && this.#monitor.interpolation === 'linear') && canColorChannels(x, y, quantity);
+    return this.supportsSignalColor && canColorChannels(x, y, quantity);
   }
   selectColor(quantity: Quantity | null) {
     if (this.#frozen || this.colorQuantity === quantity || quantity && (!this.quantities.includes(quantity) || !this.canColor(quantity))) return;
@@ -327,19 +330,23 @@ export class RunSession {
     this.#showPlot();
   }
 
-  canMap(axis: Axis, quantity: Quantity) {
-    const other = this.axes[axis === 'x' ? 'y' : 'x'];
-    return !other || overlap(quantity, other);
+  #resolveAxes(change: Partial<Axes>): Axes | null {
+    const next = { ...this.axes, ...change };
+    if (!next.x && !next.y) {
+      // Moving Time onto the signal axis swaps the existing signal onto the other axis.
+      if ('x' in change && !('y' in change)) next.y = this.axes.x;
+      if ('y' in change && !('x' in change)) next.x = this.axes.y;
+    }
+    if (!next.x && !next.y || Object.values(change).some(q => q && !this.quantities.includes(q))) return null;
+    return next.x && next.y && !overlap(next.x, next.y) ? null : next;
   }
-  select(axis: Axis, key: string | null) {
+
+  canMap(change: Partial<Axes>) { return !!this.#resolveAxes(change); }
+
+  selectAxes(change: Partial<Axes>) {
     if (this.#frozen) return;
-    const quantity = key === null ? null : this.quantities.find(q => q.key === key);
-    if (quantity === undefined || quantity === this.axes[axis] ||
-        quantity && !this.canMap(axis, quantity)) return;
-    const other = axis === 'x' ? 'y' : 'x';
-    const next = { ...this.axes, [axis]: quantity };
-    // Moving Time to the other axis swaps the signal across so there is still a curve.
-    if (!quantity && !next[other]) next[other] = this.axes[axis];
+    const next = this.#resolveAxes(change);
+    if (!next || next.x === this.axes.x && next.y === this.axes.y) return;
     this.axes = next;
     if (this.colorQuantity && !this.canColor(this.colorQuantity)) this.colorQuantity = null;
     this.#measurable();

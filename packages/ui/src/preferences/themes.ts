@@ -9,7 +9,7 @@ export const networkThemes = {
   Default: { preferences: {}, styles: {} },
   // A dark ground under a dim web of branches alone, each circuit one hairline: what holds still sinks into it, and a change
   // glows amber to white by how far it went, pulsing with the ground's comets. A value either side of its middle runs cold one
-  // way and hot the other. An opened line goes cold between its open breakers.
+  // way and hot the other. An opened line goes cold.
   Lightning: {
     preferences: {
       networkGrid: false, networkOcean: false, parallelBranches: 'overlap',

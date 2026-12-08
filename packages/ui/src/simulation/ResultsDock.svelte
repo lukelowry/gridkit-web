@@ -17,6 +17,8 @@
   import OptionsMenu from '../ui/OptionsMenu.svelte';
   import type { Command, MenuGroups } from '../ui/menu.js';
   import MappingPopover from '../mappings/MappingPopover.svelte';
+  import Menu from '../ui/Menu.svelte';
+  import { traceChoices } from './trace-choices.js';
   import TraceMappings from './TraceMappings.svelte';
   import TraceScale from './TraceScale.svelte';
   import LoadingBar from '../ui/LoadingBar.svelte';
@@ -57,6 +59,8 @@
   const plot = $derived(run.plot);
   const time = $derived(run.playhead.time);
   const previous = $derived(run !== latest);
+  const title = $derived(run.axes.x ? (run.axes.y?.output ?? 'Time') + ' vs ' + run.axes.x.output : run.axes.y?.output ?? 'Results');
+  const signals = $derived(traceChoices(run, 'timeSeries'));
   const viewerReady = $derived(!run.openingError && !run.openingResults);
   const canPlay = $derived(!previous && run.recorded && viewerReady);
   // State can still read individual samples when the browser cannot open a plot recording.
@@ -97,6 +101,16 @@
     <button type="button" class="c-icon-btn results-pin" aria-label="Pin results panel" aria-pressed={preferences.value.resultsPinned}
       title={preferences.value.resultsPinned ? 'Unpin results panel' : 'Pin results panel'}
       onclick={() => preferences.set('resultsPinned', !preferences.value.resultsPinned)}><Icon name="pin" /></button>
+    <div class="signal-picker">
+      <Menu label="Plot signal" groups={signals}>
+        {#snippet trigger(id, expanded)}
+          <h2><button type="button" aria-label={'Plot signal: ' + title} title={title} aria-haspopup="menu" aria-expanded={expanded}
+            aria-controls={id} popovertarget={id} disabled={previous || !run.quantities.length}>
+            <span>{title}</span><Icon name="chevron" />
+          </button></h2>
+        {/snippet}
+      </Menu>
+    </div>
     <div class="results-panel-actions">
       <span class="run-source" role="status" title={from || undefined}>{#if source}<Icon name="state" /><span class="run-source-name" aria-hidden="true">{source.state}</span>{#if source.settings}<Icon name="solver" />{/if}<span class="sr-only">{from}</span>{/if}</span>
       <MappingPopover kind="Scales" label="Trace scales">
@@ -184,6 +198,10 @@
     container: results / inline-size; border-top: 1px solid var(--color-border); background: var(--color-surface-1); font: var(--type-compact); }
   .results-dock.right { border-top: 0; border-left: 1px solid var(--color-border); }
   .results-toolbar { display: flex; align-items: center; flex: none; gap: var(--spacing-xs); padding: var(--spacing-2xs) var(--spacing-xs); }
+  .signal-picker, .signal-picker h2 { min-width: 0; }
+  .signal-picker button { display: flex; align-items: center; gap: var(--spacing-xs); max-width: 100%; padding-inline: var(--spacing-xs); font: var(--type-title); }
+  .signal-picker button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .signal-picker button :global(svg) { flex: none; width: var(--option-icon-size); color: var(--color-text-3); }
   .results-pin[aria-pressed="true"] :global(svg) { fill: currentColor; }
   /* At the side the results reach the top: their toolbar stands as tall as the header beside it, one line beneath both. */
   .right .results-toolbar { min-block-size: calc(var(--spacing-touch-h) + 2 * var(--spacing-xs)); }

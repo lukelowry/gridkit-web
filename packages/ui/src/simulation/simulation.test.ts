@@ -304,7 +304,7 @@ it('keeps the previous recordings after a replacement fails, and releases them a
   const { simulation, advance, start, rows } = await setup(ieee39);
   const previous = simulation.run!;
   const angle = previous.quantities.find(quantity => quantity.output === 'Va')!;
-  previous.select('y', angle.key);
+  previous.selectAxes({ y: angle });
   await vi.waitFor(() => expect(previous.plot?.quantity).toBe(angle));
   advance(200, 2, 1, 'completed');
   await vi.waitFor(() => expect(previous.playhead.time).toBe(2));
@@ -422,7 +422,7 @@ for (const fixture of [ieee39, wecc240]) {
     expect(run.plotOpening).toEqual({ x: [1, 2], y: [0.8, 1.2] });
 
     const angle = run.quantities.find(quantity => quantity.output === 'Va')!;
-    run.select('y', angle.key);
+    run.selectAxes({ y: angle });
     await vi.waitFor(() => expect(run.plot!.quantity).toBe(angle));
     // A quantity is a table of the run's one plot recording: the view goes on drawing the same source.
     expect(run.plot!.source).toBe(tiles);
@@ -437,9 +437,9 @@ for (const fixture of [ieee39, wecc240]) {
     run.measure('percent', 1);
     await vi.waitFor(() => expect(run.plot).toMatchObject({ basis: 'percent', reference: 1 }));
     expect(run.plot!.camera).toMatchObject({ x: [0, 20], y: null });
-    run.select('y', run.quantities.find(quantity => quantity.output === 'Vm')!.key);
+    run.selectAxes({ y: run.quantities.find(quantity => quantity.output === 'Vm')! });
     expect(run.basis).toBe('percent');
-    run.select('y', angle.key);
+    run.selectAxes({ y: angle });
     expect(run.basis).toBe('change');
     await vi.waitFor(() => expect(run.plot).toMatchObject({ quantity: angle, basis: 'change' }));
     // What the network's scene reads installs each output it names, once its field of the run's one recording reaches the time
@@ -647,7 +647,7 @@ it('publishes derived frequencies only after an explicit successful computation 
   expect(run.axes.y).toBe(voltage);
   expect(run.plot!.quantity).toBe(voltage);
   const frequency = run.quantities.find(q => q.output === 'busFrequency')!, first = frequency.channels[0]!;
-  run.select('y', frequency.key);
+  run.selectAxes({ y: frequency });
   await vi.waitFor(() => expect(run.values?.outputs).toContain(frequency.output));
   expect(run.values!.value(first.element.id, run.values!.outputs.indexOf(frequency.output))).toBeCloseTo(expected, 10);
   await vi.waitFor(() => {

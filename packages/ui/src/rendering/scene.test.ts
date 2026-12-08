@@ -36,9 +36,10 @@ const mark = (result: NetworkScene, id: string) =>
 const level = { colormap: voltagePalette(false), value: '$params.kv', domain: [60, 800] };
 
 
-it('draws branches out of service muted between open breakers in their own mark, under a mapped visibility', () => {
+it('draws branches out of service muted in their own mark, under a mapped visibility', () => {
   const document = new CaseDocument(fixture());
-  const preferences = mapped({ marks: defaultMarks().map(mark => mark.id === 'branches' ? { ...mark, options: { visible: field('params.R').gt(0) } } : mark) });
+  const markers = [0.2, 0.4, 0.6, 0.8].map(at => ({ at, marker: 'rectangle' as const }));
+  const preferences = mapped({ marks: defaultMarks().map(mark => mark.id === 'branches' ? { ...mark, options: { markers, visible: field('params.R').gt(0) } } : mark) });
   const input = networkScene({ document, preferences, geographic: true, simulation: true });
   expect(input.scene.marks!.filter(mark => mark.name?.startsWith('branches'))).toHaveLength(1);
   const drawn = mark(input, 'branches')!, color = JSON.stringify(drawn.color);
@@ -47,11 +48,8 @@ it('draws branches out of service muted between open breakers in their own mark,
   expect(color).toMatch(/,0\.7\)/);
   // In service, a branch has no color of its own and keeps blending its ends' colors.
   expect(color).toContain('"otherwise":null');
-  // Its breakers draw open where it leaves each end, in its color.
-  const markers = drawn.markers as Record<string, unknown>[];
-  expect(markers.map(marker => marker.at)).toEqual([0, 1]);
-  for (const marker of markers) expect(JSON.stringify(marker)).toContain('BranchState');
-  expect(markers[0]).toMatchObject({ marker: { symbol: { stroke: 1.5 } }, color: color.match(/rgba\([^)]*\)/)![0] });
+  expect(drawn.markers).toHaveLength(markers.length);
+  expect(drawn.markers).toEqual(mark(scene(document, preferences), 'branches')!.markers);
   expect(JSON.stringify(drawn.visible)).not.toContain('BranchState');
   expect(JSON.stringify(drawn.visible)).toContain('params.R');
   expect(JSON.stringify(mark(scene(document, preferences), 'branches'))).not.toContain('BranchState');

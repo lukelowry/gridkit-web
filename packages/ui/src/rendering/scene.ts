@@ -29,8 +29,6 @@ export interface NetworkScene {
 const markOf = (kind: 'vertices' | 'edges', table: string, options: Record<string, unknown>): Mark => kind === 'vertices'
   ? { vertices: [dataset, table], ...options } : { edges: [dataset, table], ...options };
 
-/** An open breaker, as a one-line diagram draws one: a hollow square on the line. */
-const breakerPath = 'M-.8-.8H.8V.8H-.8Z';
 
 /**
  * A size a mapping scales across pixels, fitted as the network's own are (`fittedSizes`): each row draws its own pixels where the
@@ -112,16 +110,13 @@ export function networkScene(resolved: NetworkPlan, { globe, recorded = [], geog
       const emphasis = changed(mark.options, available, table, v.leastChange / 100);
       if (emphasis) base.glow = { ...glow, opacity: when(emphasis).then((opacity ?? 0.25) as number).otherwise(0) };
     }
-    // While results play, a branch out of service keeps its mark, so its hover and selection stay: in the color chosen, else muted,
-    // with neither comets nor glow, and its breakers drawn open where it leaves each end. In service it keeps no color of its own, so
-    // it blends its ends' colors as it does without results.
+    // Keep open lines selectable, muted and without flow or glow.
     const open = simulation && table === 'Branch' && mark.kind === 'edges' ? field('inService').from([branchStateDataset, branchStateTable]).step().gt(0).not() : null;
     if (open) {
-      const glow = record(base.glow), breaker = (at: number) => ({ marker: { symbol: { paths: [breakerPath], stroke: 1.5 } }, at, color: outOfService, visible: open.toJSON() });
+      const glow = record(base.glow);
       Object.assign(base, { color: when(open).then(outOfService).otherwise((base.color ?? null) as ExprInput),
         ...base.flow !== undefined && { flow: when(open).then(0).otherwise(base.flow as ExprInput) },
-        ...glow && { glow: { ...glow, opacity: when(open).then(0).otherwise((glow.opacity ?? 0.25) as ExprInput) } },
-        markers: [...(base.markers as unknown[] | undefined) ?? [], breaker(0), breaker(1)].slice(-4) });
+        ...glow && { glow: { ...glow, opacity: when(open).then(0).otherwise((glow.opacity ?? 0.25) as ExprInput) } } });
     }
     marks.push(markOf(mark.kind, table, base));
     entries.push({ mark, path });
