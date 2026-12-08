@@ -14,7 +14,7 @@
   import Notice from '../ui/Notice.svelte';
   import { errorMessage } from '../ui/errors.js';
   import type NetworkView from '../rendering/NetworkView.svelte';
-  import ProjectionPicker from '../rendering/ProjectionPicker.svelte';
+  import NetworkOptions from '../rendering/NetworkOptions.svelte';
   import MappingList from '../mappings/MappingList.svelte';
   import ScaleList from '../mappings/ScaleList.svelte';
   import Icon from '../ui/Icon.svelte';
@@ -155,7 +155,7 @@
             <ScaleList mappings={caseSession.mappings} {plan} run={workspace.run} ready={network.ready} scale={network.scale} />
             <MappingList mappings={caseSession.mappings} {plan} run={workspace.run} />
           {/key}
-          <ProjectionPicker projection={network.projection} earth={network.earth} ready={network.ready} onproject={networkView.project} />
+          <NetworkOptions {preferences} projection={network.projection} earth={network.earth} ready={network.ready} onproject={networkView.project} />
         </div>
       {/if}
     </div>

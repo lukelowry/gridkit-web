@@ -11,19 +11,26 @@
 
   let { monitor, preferences, run, previous }: { monitor: MonitorOptions; preferences: PreferencesState;
     run: RunSession; previous: boolean } = $props();
-  function choice(axis: 'x' | 'y', quantity: Quantity): Omit<Command, 'label'> {
-    const choice = { description: quantity.label,
+  function choice(axis: 'x' | 'y' | 'color', quantity: Quantity): Omit<Command, 'label'> {
+    const restricted = axis === 'color' && !run.axes.x && (monitor.fill !== 'none' || monitor.interpolation !== 'linear');
+    const choice = { description: restricted ? 'Available for unfilled, linear traces' : quantity.label,
       ...(run.quantities.some(other => other !== quantity && other.output === quantity.output) && { detail: [quantity.scope, quantity.unit].filter(Boolean).join(', ') }),
-      disabled: !run.canMap(axis, quantity), checked: quantity.key === run.axes[axis]?.key, run: () => run.select(axis, quantity.key) };
+      disabled: axis === 'color' ? !run.canColor(quantity) : !run.canMap(axis, quantity),
+      checked: quantity.key === (axis === 'color' ? run.colorQuantity : run.axes[axis])?.key,
+      run: () => axis === 'color' ? run.selectColor(quantity) : run.select(axis, quantity.key) };
     if (!run.needsDerivation(quantity)) return choice;
     const busy = run.derivation === 'deriving';
     return { ...choice, icon: 'refresh', disabled: choice.disabled || run.busy, busy,
-      description: busy ? 'Computing' : run.busy ? 'Computed once the run ends' : 'Compute' };
+      description: restricted ? choice.description : busy ? 'Computing' : run.busy ? 'Computed once the run ends' : 'Compute' };
   }
   function groups(axis: 'x' | 'y') {
     const time = { label: 'Time', checked: !run.axes[axis], run: () => run.select(axis, null) };
     return [[time], ...signalChoices(run.quantities, q => sampledField(q.output), q => choice(axis, q))];
   }
+  const colors = $derived([Object.entries(traceColors).map(([key, label]) => ({
+    label, checked: !run.colorQuantity && monitor.colorBy === key,
+    run: () => { preferences.setPlot({ ...preferences.plot, colorBy: key }); run.selectColor(null); },
+  })), ...signalChoices(run.quantities, q => sampledField(q.output), q => choice('color', q))]);
 </script>
 
 <MappingSection title="Trace Mappings">
@@ -32,9 +39,7 @@
       <span class="c-action__label">{axis.toUpperCase()}</span><small class="c-action__detail">{run.axes[axis]?.output ?? 'Time'}</small>
     </SubmenuRow>
   {/each}
-  <SubmenuRow label="Trace color" data-picker-choice groups={[Object.entries(traceColors).map(([key, label]) => ({
-    label, checked: monitor.colorBy === key, run: () => preferences.setPlot({ ...preferences.plot, colorBy: key }),
-  }))]}>
-    <span class="c-action__label">Color</span><small class="c-action__detail">{traceColors[monitor.colorBy]}</small>
+  <SubmenuRow label="Trace color" data-picker-choice disabled={previous} groups={colors}>
+    <span class="c-action__label">Color</span><small class="c-action__detail">{run.colorQuantity?.output ?? traceColors[monitor.colorBy]}</small>
   </SubmenuRow>
 </MappingSection>

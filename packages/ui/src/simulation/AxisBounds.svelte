@@ -2,7 +2,7 @@
   import { untrack } from 'svelte';
   import type { TimeRange } from '@gridkit/solver';
 
-  let { range, onchange }: { range: TimeRange | null | undefined; onchange: (range: TimeRange | null) => void } = $props();
+  let { range, onchange, label = 'Bounds', autoLabel = 'Auto' }: { label?: string; autoLabel?: string; range: TimeRange | null | undefined; onchange: (range: TimeRange | null) => void } = $props();
   const id = $props.id();
   let fixing = $state(false);
   const fixed = $derived(fixing || !!range);
@@ -18,10 +18,10 @@
 </script>
 
 <fieldset class="c-options">
-  <legend>Bounds</legend>
+  <legend>{label}</legend>
   <label class="c-action"><input type="radio" name={id + '-bounds'} checked={!fixed} onchange={() => {
     fixing = false; low = high = undefined; onchange(null);
-  }} />Auto</label>
+  }} />{autoLabel}</label>
   <label class="c-action"><input type="radio" name={id + '-bounds'} checked={fixed} onchange={() => { fixing = true; }} />Fixed</label>
   {#if fixed}
     <div class="scale-range">

@@ -95,7 +95,9 @@ for (const edge of [false, true]) test('monitor and network mirror hover and cli
   await expect(plot).toHaveAccessibleDescription(new RegExp('Selected: ' + identity));
   await page.mouse.move(10, 10);
   await expect(readout).toHaveText('');
-  await panel.getByRole('button', { name: 'Discard results' }).click();
+  await panel.getByRole('button', { name: 'Monitor options' }).click();
+  await panel.getByRole('menuitem', { name: 'Close monitor' }).click();
+  await expect(panel).toBeHidden();
   await expect(network).not.toHaveAccessibleDescription(/Hovered:/);
 });
 
@@ -138,19 +140,45 @@ test('X and Y pair bus samples and Time can move between axes', async ({ page })
   await expect(dock.getByLabel('Time (s) against Va (rad)', { exact: true })).toHaveAttribute('aria-busy', 'false');
   await choose('X', 'Time');
   await expect(dock.locator('canvas')).toHaveAccessibleName(/Voltage angle plot.*time in seconds/);
+  await dock.getByRole('button', { name: 'Trace mappings' }).click();
+  await page.getByRole('button', { name: /^Color Series/ }).press('ArrowRight');
+  await page.getByRole('menu', { name: 'Trace color' }).getByRole('menuitemradio', { name: 'Vm', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await expect(dock.getByLabel('Va (rad) against Time (s)', { exact: true })).toHaveAttribute('aria-busy', 'false');
+  await dock.getByRole('button', { name: 'Trace scales', exact: true }).click();
+  await scales.getByRole('button', { name: 'Color', exact: true }).press('ArrowRight');
+  const color = scales.getByRole('dialog', { name: 'Trace color scale' });
+  await expect(color.getByRole('group', { name: 'Vm (p.u.)' })).toBeVisible();
+  await color.getByRole('radio', { name: 'Fixed' }).check();
+  await color.getByRole('spinbutton', { name: 'Minimum' }).fill('0.9');
+  await color.getByRole('spinbutton', { name: 'Maximum' }).fill('1.1');
+  await color.getByRole('spinbutton', { name: 'Maximum' }).press('Tab');
+  await page.keyboard.press('Escape');
+  await expect(scales.getByRole('button', { name: 'X 0 to 2', exact: true })).toBeVisible();
+  await expect(scales.getByRole('button', { name: 'Y Auto', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await choose('X', 'Va');
+  await expect(dock.getByLabel('Va (rad) against Va (rad)', { exact: true })).toHaveAttribute('aria-busy', 'false');
+  await dock.getByRole('button', { name: 'Trace scales', exact: true }).click();
+  await scales.getByRole('button', { name: 'Color', exact: true }).press('ArrowRight');
+  await expect(color.getByRole('spinbutton', { name: 'Minimum' })).toHaveValue('0.9');
+  await expect(page.getByRole('alert')).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
-for (const fill of ['none', 'band'] as const) test('time colors the recorded path with ' + fill + ' fill and persisted touch bindings', async ({ page }) => {
+for (const [mode, fill] of [['Time', 'none'], ['Time', 'band'], ['X', 'none']] as const) test(mode + ' colors the recorded path with ' + fill + ' fill and persisted touch bindings', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const dock = await openResults(page, false, {
     controls: { gestures: { twist: 'pan', 'shift+twist': 'pan', slide: 'tilt' } },
-    palette: { kind: 'sequential', colors: [[0, '#e00000'], [.09, '#0040ff'], [1, '#0040ff']] },
+    palette: { kind: 'sequential', colors: mode === 'X'
+      ? [[0, '#e00000'], [.3, '#e00000'], [.7, '#0040ff'], [1, '#0040ff']]
+      : [[0, '#e00000'], [.09, '#0040ff'], [1, '#0040ff']] },
+    ...mode === 'X' && { colorScales: { time: { range: [0, 1] } } },
     width: 4, fill, xRange: [0, 1],
   });
   await dock.getByRole('button', { name: 'Trace mappings' }).click();
   await page.getByRole('button', { name: /^Color Series/ }).press('ArrowRight');
-  await page.getByRole('menu', { name: 'Trace color' }).getByRole('menuitemradio', { name: 'Time' }).click();
+  await page.getByRole('menu', { name: 'Trace color' }).getByRole('menuitemradio', { name: mode, exact: true }).click();
   await page.keyboard.press('Escape');
   // Both fixture buses change throughout [0, 1]. A row colored only at the playhead would have one hue throughout.
   const colors = (reverse: boolean) => dock.locator('canvas').evaluate((canvas: HTMLCanvasElement, reverse) => {
@@ -179,7 +207,7 @@ for (const fill of ['none', 'band'] as const) test('time colors the recorded pat
   await scales.getByRole('radio', { name: 'Auto', exact: true }).check();
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
-  await expect.poll(() => colors(true)).toBe(true);
+  await expect.poll(() => colors(mode === 'Time')).toBe(true);
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
@@ -233,11 +261,21 @@ test('pinning results reserves their space on the right and at the bottom', asyn
   await pin.press('Space');
   await expect(pin).toHaveAttribute('aria-pressed', 'true');
   await expect.poll(async () => (await box(canvas)).width).toBe(dock.x - network.x);
+  const options = panel.getByRole('button', { name: 'Monitor options' });
+  await options.press('ArrowDown');
+  await panel.getByRole('menuitem', { name: 'Dock bottom' }).press('Enter');
+  await expect(panel).toHaveClass(/bottom/);
+  await expect(options).toBeFocused();
+  await options.click();
+  await panel.getByRole('menuitem', { name: 'Dock right' }).click();
+  await expect(panel).toHaveClass(/right/);
   await page.setViewportSize({ width: 390, height: 844 });
   const bottom = async (item: Locator) => { const rect = await box(item); return rect.y + rect.height; };
   await expect.poll(async () => (await box(panel)).y - await bottom(canvas)).toBe(0);
-  await panel.getByRole('button', { name: 'Trace scales' }).click();
-  await page.getByRole('button', { name: 'Collapse results' }).click();
+  await options.click();
+  await expect(panel.getByRole('menuitem', { name: 'Dock right' })).toHaveCount(0);
+  await panel.getByRole('menuitem', { name: 'Collapse monitor' }).click();
+  await expect(panel.locator('canvas')).toBeHidden();
   await expect.poll(async () => (await box(panel)).y - await bottom(canvas)).toBe(0);
   await pin.click();
   await expect(pin).toHaveAttribute('aria-pressed', 'false');

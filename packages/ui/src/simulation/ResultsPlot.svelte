@@ -6,7 +6,7 @@
   import { sameReference } from '../domain/entries.js';
   import { PlotElements } from './inspection.js';
   import { field, View, type Camera, type Lines, type Scene, type Hit } from 'latkit';
-  import { timeColor, timeField, timeSteps, traceColormap, bandField, fromField, plotDataset, plotReferenceDataset, seriesField, type MonitorOptions, type PlotAxis, type PlotData, type PlotViewport } from './plot.js';
+  import { colorDomain, traceColorSource, timeField, timeSteps, traceColormap, bandField, fromField, plotDataset, plotReferenceDataset, seriesField, type MonitorOptions, type PlotAxis, type PlotData, type PlotViewport } from './plot.js';
   import { measured } from './sampled.js';
   import type { Playhead } from './playhead.svelte.js';
   import { leastSpan, measureUnit } from '../domain/measure.js';
@@ -77,14 +77,16 @@
   const marks = $derived.by<Lines[]>(() => {
     // A group's band is a field of its table for the measure shown. A series is one field of its table, as the run records it,
     // which the scene measures from the series' value at the reference; its color reads the value drawn.
-    const ramp = traceColormap(monitor, palette.trace);
+    const source = traceColorSource(monitor.colorBy, null, quantity, null, plot.basis);
+    const ramp = traceColormap(monitor, palette.trace, source);
+    const scale = source && monitor.colorScales?.[source.key];
     const marksFor = (step?: number): Lines[] => {
       const name = (key: string) => step === undefined ? key : timeField(key, step, plot.timeColors!.interpolation);
       const band = (part: Parameters<typeof bandField>[0]) => name(bandField(part, plot.basis, plot.reference));
       const drawn = plot.groups ? field(band('mean')) : measured(field(name(seriesField)), field(fromField).from([plotReferenceDataset, table]), plot.basis);
       const timeline = plot.timeColors?.timeline;
-      const color = timeline && step !== undefined ? timeColor(ramp, timeline[1] * step / (timeSteps - 1), timeline)
-        : monitor.colorBy === 'value' ? { colormap: ramp, value: drawn, domain: 'all' as const } : { colormap: ramp, value: '$series' };
+      const color = timeline && step !== undefined ? { colormap: ramp, value: timeline[1] * step / (timeSteps - 1), ...colorDomain(scale ?? undefined, timeline) }
+        : monitor.colorBy === 'value' ? { colormap: ramp, value: drawn, ...colorDomain(scale ?? undefined) } : { colormap: ramp, value: '$series' };
       const trace: Lines = { lines: [plotDataset, table], trace: drawn, interpolation: monitor.interpolation, color,
         width: preferences.contrast === 'high' ? Math.max(2.5, monitor.width) : monitor.width, ...monitor.glow && { glow: monitor.glow } };
       return plot.groups ? [{ ...trace, name: name('band'), trace: band('greatest'), fill: band('least') }, { ...trace, name: name('mean') }]

@@ -13,6 +13,8 @@
   import ResultsPlot from './ResultsPlot.svelte';
   import Icon from '../ui/Icon.svelte';
   import IconButton from '../ui/IconButton.svelte';
+  import OptionsMenu from '../ui/OptionsMenu.svelte';
+  import type { Command, MenuGroups } from '../ui/menu.js';
   import MappingPopover from '../mappings/MappingPopover.svelte';
   import TraceMappings from './TraceMappings.svelte';
   import TraceScale from './TraceScale.svelte';
@@ -32,11 +34,17 @@
     /** Closes the results, discarding them. */
     onclose: () => void;
   } = $props();
-  /** Where the dock button moves the results from each side, drawn as the layout it makes. */
-  const docks = {
-    bottom: { to: 'right', label: 'Move results to the right', icon: 'dock-right' },
-    right: { to: 'bottom', label: 'Move results to the bottom', icon: 'dock-bottom' },
-  } as const;
+  const menu = $derived.by<MenuGroups>(() => {
+    const layout: Command[] = [];
+    if (ondock) {
+      const right = side === 'bottom', move = ondock;
+      layout.push({ label: right ? 'Dock right' : 'Dock bottom', icon: right ? 'dock-right' : 'dock-bottom',
+        run: () => move(right ? 'right' : 'bottom') });
+    }
+    if (side === 'bottom') layout.push({ label: collapsed ? 'Expand monitor' : 'Collapse monitor', icon: collapsed ? 'up' : 'chevron',
+      run: () => { collapsed = !collapsed; } });
+    return [layout, [{ label: 'Close monitor', icon: 'close', description: 'Discard results', run: onclose }]];
+  });
   const run = $derived(shown ?? latest);
   const from = $derived(source ? `Results from ${source.state}${source.settings ? ' with earlier solver settings' : ''}.` : '');
   const preparing = $derived(shown !== latest && !latest.error && !latest.cancelled && (latest.busy || latest.recorded));
@@ -59,7 +67,6 @@
   const seconds = (at: number) => at.toFixed(2);
   const deviating = $derived(referenced(run.basis));
   const measuredFrom = $derived(run.reference ?? run.range[0]);
-  const contentId = $props.id();
   let plotAttempt = $state(0);
   let plotView = $state<{ focus(): void }>();
   /** A plot that cannot draw starts again in a new view; results it could not read it reads again itself. */
@@ -92,24 +99,16 @@
           <div class="plot-actions" role="group" aria-label="Plot controls">
             <IconButton label="Follow live" icon="play" disabled={!run.busy || run.live} onclick={() => { close(); run.follow(); }} />
             <IconButton label="Fit plot" icon="fit" disabled={!plot && !run.coordinates} onclick={() => { close(); run.fit(); }} />
-            {#if side === 'bottom'}
-              <IconButton label={collapsed ? 'Expand results' : 'Collapse results'} icon={collapsed ? 'up' : 'chevron'}
-                aria-expanded={!collapsed} aria-controls={contentId} onclick={() => { close(); collapsed = !collapsed; }} />
-            {/if}
           </div>
         {/snippet}
       </MappingPopover>
       <MappingPopover kind="Mappings" label="Trace mappings">
         <TraceMappings {monitor} {preferences} {run} {previous} />
       </MappingPopover>
-      {#if ondock}
-        {@const move = docks[side]}
-        <IconButton label={move.label} icon={move.icon} onclick={() => ondock?.(move.to)} />
-      {/if}
-      <IconButton label="Discard results" icon="close" onclick={onclose} />
+      <OptionsMenu label="Monitor options" groups={menu} />
     </div>
   </div>
-  <div id={contentId} class="results-content" hidden={collapsed && side === 'bottom'}>
+  <div class="results-content" hidden={collapsed && side === 'bottom'}>
     <!-- Controls stay visible while the plot uses the remaining height. -->
     <div class="results-body">
       <LoadingBar busy={run.derivation === 'deriving'} label="Computing frequencies" />

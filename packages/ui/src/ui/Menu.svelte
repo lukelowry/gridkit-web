@@ -3,6 +3,7 @@
   import type { Command, MenuGroups, MenuItem } from './menu.js';
   import { trackFloating } from './floating.js';
   import Icon from './Icon.svelte';
+  import Flyout from './Flyout.svelte';
   import SubmenuRow from './SubmenuRow.svelte';
   /** Where a menu opens. */
   type Anchor =
@@ -62,7 +63,7 @@
     focusItem(initial === 'last');
   }
   function keydown(event: KeyboardEvent) {
-    if ((event.target as Element).closest('[role="menu"]') !== popup) return;
+    if ((event.target as Element).closest('[role="menu"], [role="dialog"]') !== popup) return;
     if ('parent' in anchor && event.key === 'ArrowLeft') {
       event.preventDefault(); event.stopPropagation(); close(true); return;
     }
@@ -119,7 +120,10 @@
     <div class="c-options" role="group" aria-label={group.label}>
       {#if group.label}<span class="c-options__label">{group.label}</span>{/if}
       {#each group.items as item, i (i)}
-        {#if 'groups' in item}
+        {#if 'panel' in item}
+          <Flyout label={item.label} width={item.width} panel={item.panel} disabled={item.disabled} title={item.description}
+            role="menuitem" tabindex={-1} onpointermove={hover}>{@render content(item)}</Flyout>
+        {:else if 'groups' in item}
           <SubmenuRow label={item.label} groups={item.groups} disabled={item.disabled} title={item.description} role="menuitem" tabindex={-1}
             aria-busy={item.busy || undefined} onpointermove={hover} onleave={() => { close(true); leave(); }}>{@render content(item)}</SubmenuRow>
         {:else}

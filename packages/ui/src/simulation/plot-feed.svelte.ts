@@ -2,7 +2,7 @@ import type { TimeRange } from '@gridkit/solver';
 import { Data, Patch } from 'latkit';
 import type { Quantity } from './channels.js';
 import { referenced, type Basis } from '../domain/measure.js';
-import { bandField, defaultMonitorOptions, fromField, groupings, groupsOf, plotDataset, plotReferenceDataset, plotTable, seriesField, type Grouping, type MonitorOptions, type PlotData, type PlotGroup, type PlotViewport } from './plot.js';
+import { timeOnX, bandField, defaultMonitorOptions, fromField, groupings, groupsOf, plotDataset, plotReferenceDataset, plotTable, seriesField, type Grouping, type MonitorOptions, type PlotData, type PlotGroup, type PlotViewport } from './plot.js';
 import { Recording, type RecordingOptions } from './recording.js';
 import type { Plan } from './results.worker.js';
 
@@ -98,7 +98,7 @@ export class PlotFeed {
    */
   show(quantity: Quantity, basis: Basis, selectedReference: number | null, by?: Grouping) {
     const reference = referenced(basis) ? selectedReference : null, shown = this.#shown, opening = this.#recording;
-    const timeColors = this.#settings.colorBy === 'time' ? this.#settings.interpolation : null;
+    const timeColors = timeOnX(this.#settings.colorBy) ? this.#settings.interpolation : null;
     if (!opening || (shown && shown.timeColors === timeColors && shown.quantity === quantity && shown.by === by && shown.basis === basis && shown.reference === reference)) return;
     const asked = this.#shown = { quantity, by, basis, reference, timeColors };
     this.ready = false;

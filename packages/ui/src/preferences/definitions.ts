@@ -80,7 +80,7 @@ export const preferenceFields = {
   networkPoles: bool('network', 'Layers', 'Height poles', false),
   networkAtmosphere: bool('network', 'Layers', 'Atmosphere', false),
   geography: choice('network', 'Layers', 'Geography', ['none', ...mapped, 'custom'], 'states', {
-    countries: 'Countries', detailed: 'Detailed countries', states: 'States and provinces', coastlines: 'Coastlines', water: 'Rivers and lakes',
+    none: 'None', countries: 'Countries', detailed: 'Detailed countries', states: 'States and provinces', coastlines: 'Coastlines', water: 'Rivers and lakes',
     custom: 'Custom GeoJSON',
   }),
   geographyUrl: only(url('network', 'Layers', 'GeoJSON URL'), 'geography', ['custom']),

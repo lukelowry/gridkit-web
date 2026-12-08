@@ -10,9 +10,9 @@ import { derivedInput, derivedOutput } from './derived.js';
 import { switching } from './branches.js';
 import { compile, solverFile, studyDownload, switchable, type Channel, type SimulationEvent, type StateFile, type Study, type WantedOutput } from '@gridkit/library/gridkit';
 import type { RecordedOutput, SampledField } from './sampled.js';
-import { Coordinates, overlap } from './coordinates.svelte.js';
+import { Coordinates, canColorChannels, overlap } from './coordinates.svelte.js';
 import { PlotFeed } from './plot-feed.svelte.js';
-import { defaultMonitorOptions, type MonitorOptions, type PlotViewport } from './plot.js';
+import { defaultMonitorOptions, timeOnX, type MonitorOptions, type PlotViewport } from './plot.js';
 import type { ResultPolicy } from './result-policy.js';
 import { Playhead } from './playhead.svelte.js';
 import { NetworkFeed } from './network-feed.svelte.js';
@@ -23,7 +23,7 @@ import { ValuesAt, type RunValues } from './values.svelte.js';
 /** What one run's viewer carries into the next, so runs compare as they replace each other. */
 export interface RunPreferences { readonly basis: Basis; readonly speed: number }
 type Axis = 'x' | 'y';
-type PlotSelection = Record<Axis, string | null>;
+type PlotSelection = Record<Axis | 'color', string | null>;
 
 /**
  * One submitted run and everything shown of it: created as it starts and thrown away whole, so a late callback can only reach
@@ -65,6 +65,7 @@ export class RunSession {
   live = $state(true);
   /** A null axis reads solver time. */
   axes = $state.raw<Record<Axis, Quantity | null>>({ x: null, y: null });
+  colorQuantity = $state.raw<Quantity | null>(null);
   coordinates = $state.raw<Coordinates>();
   /** How the plot measures its quantity. */
   basis = $state<Basis>('value');
@@ -84,7 +85,7 @@ export class RunSession {
   #frozen = false;
 
   get selection(): PlotSelection {
-    return { x: this.axes.x?.key ?? null, y: this.axes.y?.key ?? null };
+    return { x: this.axes.x?.key ?? null, y: this.axes.y?.key ?? null, color: this.colorQuantity?.key ?? null };
   }
   /** Whether the time shown is moving with a run still recording. */
   get following() { return this.live && this.busy; }
@@ -106,7 +107,7 @@ export class RunSession {
   #switching: Data | undefined;
   #observer = new Feed();
   #viewer = new Feed();
-  #monitor = defaultMonitorOptions;
+  #monitor = $state.raw(defaultMonitorOptions);
 
   /** Runs `study` of `document` from `state`, or from what the case itself holds, recording what the views read of it (`wanted`). */
   constructor(client: Solver, readonly document: CaseDocument, caseFile: string, readonly state: StateFile | null, study: Study, wanted: readonly WantedOutput[], carried: RunPreferences, policy: ResultPolicy,
@@ -192,6 +193,8 @@ export class RunSession {
         const x = restore(selection?.x) ?? null;
         const y = selection?.y === null && x ? null : restore(selection?.y) ?? voltage ?? this.quantities[0] ?? null;
         this.axes = { x: x && (!y || overlap(x, y)) ? x : null, y };
+        const color = restore(selection?.color);
+        this.colorQuantity = color && this.canColor(color) ? color : null;
         this.#measurable();
         this.#network?.start(this.#readable(), this.reference);
         this.#plotFeed?.start(this.quantities);
@@ -290,6 +293,7 @@ export class RunSession {
       const { x, y } = this.axes;
       this.axes = { x: x && this.needsDerivation(x) ? this.coordinates?.x ?? null : x,
         y: y && this.needsDerivation(y) ? this.coordinates?.y ?? this.plot?.quantity ?? this.quantities[0] ?? null : y };
+      if (this.colorQuantity && this.needsDerivation(this.colorQuantity)) this.colorQuantity = null;
       this.#showPlot();
       this.#viewerError = errorMessage(cause);
       return;
@@ -305,20 +309,33 @@ export class RunSession {
     const previous = this.#monitor;
     this.#monitor = monitor;
     this.#plotFeed?.configure(monitor);
-    if (!this.axes.x && ((previous.fill === 'band') !== (monitor.fill === 'band') || previous.groupBy !== monitor.groupBy ||
-      (previous.colorBy === 'time') !== (monitor.colorBy === 'time') || (monitor.colorBy === 'time' && previous.interpolation !== monitor.interpolation))) this.#showPlot();
+    if (this.#frozen) return;
+    if (this.colorQuantity && (previous.colorBy !== monitor.colorBy || !this.canColor(this.colorQuantity))) { this.selectColor(null); return; }
+    if (!this.axes.x && !this.colorQuantity && ((previous.fill === 'band') !== (monitor.fill === 'band') || previous.groupBy !== monitor.groupBy ||
+      timeOnX(previous.colorBy) !== timeOnX(monitor.colorBy) || (timeOnX(monitor.colorBy) && previous.interpolation !== monitor.interpolation))) this.#showPlot();
   }
 
   #showPlot() {
     const { x, y } = this.axes;
-    if (!this.#plotFeed || !this.#results || (x && this.needsDerivation(x)) || (y && this.needsDerivation(y))) return;
+    if (!this.#plotFeed || !this.#results || (this.colorQuantity && this.needsDerivation(this.colorQuantity)) || (x && this.needsDerivation(x)) || (y && this.needsDerivation(y))) return;
     this.coordinates?.close();
     this.coordinates = undefined;
-    if (x) {
+    if (x || this.colorQuantity) {
       this.#plotFeed.suspend();
       this.coordinates = new Coordinates(x, y, this.#results, this.basis, this.reference, () => this.playhead.time,
-        () => this.#advance(), cause => { this.openingError = errorMessage(cause); this.#advance(); });
+        () => this.#advance(), cause => { this.openingError = errorMessage(cause); this.#advance(); }, this.colorQuantity);
     } else if (y) this.#plotFeed.show(y, this.basis, this.reference, this.#monitor.fill === 'band' ? this.#monitor.groupBy : undefined);
+  }
+
+  canColor(quantity: Quantity) {
+    const { x, y } = this.axes;
+    return (!!x || this.#monitor.fill === 'none' && this.#monitor.interpolation === 'linear') && canColorChannels(x, y, quantity);
+  }
+  selectColor(quantity: Quantity | null) {
+    if (this.#frozen || this.colorQuantity === quantity || quantity && (!this.canColor(quantity) || this.busy && this.needsDerivation(quantity))) return;
+    this.colorQuantity = quantity;
+    if (quantity && this.needsDerivation(quantity)) void this.#derive();
+    else this.#showPlot();
   }
 
   canMap(axis: Axis, quantity: Quantity) {
@@ -335,6 +352,7 @@ export class RunSession {
     // Moving Time to the other axis swaps the signal across so there is still a curve.
     if (!quantity && !next[other]) next[other] = this.axes[axis];
     this.axes = next;
+    if (this.colorQuantity && !this.canColor(this.colorQuantity)) this.colorQuantity = null;
     this.#measurable();
     if (quantity && this.needsDerivation(quantity)) void this.#derive();
     else this.#showPlot();

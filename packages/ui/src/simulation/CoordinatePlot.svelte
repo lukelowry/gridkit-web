@@ -3,10 +3,10 @@
   import { View, field, type Axis, type Hit, type Scene, type Camera } from 'latkit';
   import type { ElementRef } from '@gridkit/library';
   import type { TimeRange } from '@gridkit/solver';
-  import { type Coordinates, coordinatesDataset } from './coordinates.svelte.js';
+  import { between, type Coordinates, coordinatesDataset } from './coordinates.svelte.js';
   import type { RunSession } from './run.svelte.js';
   import { channelLabel } from './channels.js';
-  import { timeColor, traceColormap, type MonitorOptions } from './plot.js';
+  import { colorDomain, traceColorSource, traceColormap, type MonitorOptions } from './plot.js';
   import type { PreferencesState } from '../preferences/state.svelte.js';
   import { leastSpan, measureUnit } from '../domain/measure.js';
   import { sameReference } from '../domain/entries.js';
@@ -32,11 +32,11 @@
     const [a, b] = extent, pad = Math.max((b - a) * .05, ((minimum ?? 0) - (b - a)) / 2, Math.max(1, Math.abs(a)) * 1e-9);
     return [a - pad, b + pad];
   }
-  const x = $derived(range(monitor.xRange, data.extent?.x, monitor.x?.minSpan ?? leastSpan({ output: data.x.output, basis: 'value' })));
+  const x = $derived(range(monitor.xRange, data.extent?.x, monitor.x?.minSpan ?? (data.x ? leastSpan({ output: data.x.output, basis: 'value' }) : 0)));
   const y = $derived(range(monitor.yRange, data.extent?.y, monitor.y?.minSpan ?? (data.y ? leastSpan({ output: data.y.output, basis: run.basis }) : 0)));
-  const xUnit = $derived(data.x.unit), yUnit = $derived(data.y ? measureUnit(data.y.unit, run.basis) : 's');
+  const xUnit = $derived(data.x?.unit ?? 's'), yUnit = $derived(data.y ? measureUnit(data.y.unit, run.basis) : 's');
   const title = (name: string, unit: string) => unit ? name + ' (' + unit + ')' : name;
-  const xLabel = $derived(monitor.x?.label ?? title(data.x.output, xUnit));
+  const xLabel = $derived(monitor.x?.label ?? title(data.x?.output ?? 'Time', xUnit));
   const yLabel = $derived(monitor.y?.label ?? title(data.y?.output ?? 'Time', yUnit));
   const sx = $derived(width / (x[1] - x[0])), sy = $derived(height / (y[1] - y[0]));
   const cx = $derived((x[0] + x[1]) / 2), cy = $derived((y[0] + y[1]) / 2);
@@ -47,34 +47,33 @@
   const seriesOf = (ref: ElementRef | null) => data.channels.findIndex(channel => sameReference(channel.element, ref));
   const scene = $derived.by<Scene>(() => {
     const position = [field('x').sub(cx).mul(sx), field('y').sub(cy).mul(sy)] as [ReturnType<typeof field>, ReturnType<typeof field>];
-    const map = traceColormap(monitor, palette.trace);
-    const byTime = monitor.colorBy === 'time';
-    const color = (value: string) => monitor.colorBy === 'series' ? { colormap: map, value: '$series' }
-      : byTime ? timeColor(map, '$time', run.timeline) : { colormap: map, value, domain: [...y] as [number, number] };
+    const source = traceColorSource(monitor.colorBy, data.x, data.y, data.color, run.basis);
+    const map = traceColormap(monitor, palette.trace, source);
+    const channel = data.color ? 'color' : source?.time ? 'time' : monitor.colorBy === 'x' ? 'x' : 'y';
+    const extent = channel === 'time' ? run.timeline : data.extent?.[channel];
+    const color = source ? { colormap: map, value: '$' + channel, ...colorDomain(monitor.colorScales?.[source.key], extent) }
+      : { colormap: map, value: '$series' };
     const emphasis = field('series').eq(seriesOf(selected)).or(field('series').eq(seriesOf(hovered)));
     const controls = resolveControls(controlsOf(preferences.value, preferences.motion), monitor.controls, preferences.motion === 'reduce', true);
     const width = preferences.contrast === 'high' ? Math.max(2.5, monitor.width) : monitor.width;
     return { space: { plane: { grid: 'off' } }, ease: 0, ...monitor.title !== undefined && { title: monitor.title },
       theme: { ...monitor.theme, background: palette.background, focus: focusOf(preferences.value, palette),
-        ...byTime && { edge: { ...monitor.theme?.edge, color: null } } },
+        ...source && { edge: { ...monitor.theme?.edge, color: null } } },
       controls,
       marks: [
-        { vertices: [coordinatesDataset, 'samples'], position, marker: 'none', pick: false, ...byTime && { color: color('$y') } },
-        { edges: [coordinatesDataset, 'segments'], ends: ['a', 'b'], ...!byTime && { color: color('$value') }, width: emphasis.mul(2).add(width),
+        { vertices: [coordinatesDataset, 'samples'], position, marker: 'none', pick: false, ...source && { color } },
+        { edges: [coordinatesDataset, 'segments'], ends: ['a', 'b'], ...!source && { color }, width: emphasis.mul(2).add(width),
           ...monitor.glow && { glow: monitor.glow } },
-        { vertices: [coordinatesDataset, 'cursor'], position, color: color('$y'), radius: emphasis.mul(2).add(3.5) },
+        { vertices: [coordinatesDataset, 'cursor'], position, color, radius: emphasis.mul(2).add(3.5) },
       ] };
   });
   const indexOf = (h: Hit) => Number(h.row.id) % data.channels.length;
   function sample(h: Hit) {
-    if (h.row.table === 'cursor') {
-      const at = run.playhead.time;
-      return { x: Number(data.source.get('cursor', h.row.id, 'x', { at })), y: Number(data.source.get('cursor', h.row.id, 'y', { at })), t: at };
-    }
+    if (h.row.table === 'cursor') return data.at(Number(h.row.id), run.playhead.time);
     const id = Number(h.row.id), a = data.point(id - data.channels.length), b = data.point(id);
     const dx = (b.x - a.x) * sx, dy = (b.y - a.y) * sy;
     const fraction = Math.min(1, Math.max(0, ((h.position[0] - (a.x - cx) * sx) * dx + (h.position[1] - (a.y - cy) * sy) * dy) / (dx * dx + dy * dy || 1)));
-    return { x: a.x + fraction * (b.x - a.x), y: a.y + fraction * (b.y - a.y), t: a.t + fraction * (b.t - a.t) };
+    return between(a, b, fraction);
   }
   const labelOf = (i: number) => {
     const c = data.channels[i];
@@ -83,8 +82,15 @@
   $effect(() => {
     const i = seriesOf(hovered);
     const point = hit && indexOf(hit) === i ? sample(hit) : null;
-    ondetail(i < 0 ? null : { label: labelOf(i), value: point ? [title(data.x.output, xUnit) + ' ' + format(point.x),
-      title(data.y?.output ?? 'Time', yUnit) + ' ' + format(point.y)].join(', ') : '', at: point ? point.t.toFixed(3) + ' s' : '' });
+    const values: string[] = [];
+    if (point) {
+      values.push(title(data.x?.output ?? 'Time', xUnit) + ' ' + format(point.x), title(data.y?.output ?? 'Time', yUnit) + ' ' + format(point.y));
+      if (data.color && data.color !== data.x && (data.color !== data.y || run.basis !== 'value')) {
+        const value = point.c !== undefined && Number.isFinite(point.c) ? format(point.c) : '—';
+        values.push(title(data.color.output, data.color.unit) + ' ' + value);
+      }
+    }
+    ondetail(i < 0 ? null : { label: labelOf(i), value: values.join(', '), at: point ? point.t.toFixed(3) + ' s' : '' });
   });
   onMount(() => {
     const abort = new AbortController(), signal = renderSignal(abort.signal);
@@ -102,7 +108,8 @@
         if (!trigger) return;
         const id = rows.find(row => row.ids.length)?.ids[0];
         onselect(id === undefined ? null : data.channels[Number(id) % data.channels.length]!.element);
-        if (hit && hit.row.id === id && hit.row.table !== 'cursor') run.seek(sample(hit).t);
+        const point = hit && hit.row.id === id && hit.row.table !== 'cursor' ? sample(hit) : null;
+        if (point) run.seek(point.t);
       });
       view.on('error', failure => { error = failure.message; });
       view.on('failures', failures => { error = failures.map(f => f.message).join('. '); });
