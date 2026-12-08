@@ -12,7 +12,7 @@ export interface ExportRequest {
   readonly tables?: readonly TableInput[] | undefined;
   readonly at?: number;
   readonly run?: Pick<RunSession, 'playhead' | 'range'> | undefined;
-  readonly plot?: { readonly view: View; readonly dock: Dock } | undefined;
+  readonly plot?: { readonly view: View; readonly dock: Dock; readonly pinned: boolean } | undefined;
 }
 export interface PictureSize { readonly layout: readonly [width: number, height: number]; readonly ratio: number }
 export interface Drawing {
@@ -28,26 +28,33 @@ export function videoSize(size: PictureSize): PictureSize {
   const [width, height] = pixelsOf(size);
   return { layout: [Math.max(4, width - width % 4) / size.ratio, Math.max(2, height - height % 2) / size.ratio], ratio: size.ratio };
 }
-export const heightFor = (request: ExportRequest, width: number) => width * request.canvas[1] / request.canvas[0];
+export function layoutOf({ canvas, plot }: ExportRequest): PictureSize['layout'] {
+  return plot?.pinned ? [canvas[0] + plot.dock.right, canvas[1] + plot.dock.bottom] : canvas;
+}
+export function heightFor(request: ExportRequest, width: number) {
+  const [w, h] = layoutOf(request);
+  return width * h / w;
+}
 
 /** One composition for images, video previews, and video. Preserve the dock side and its share. */
 export function composition(request: ExportRequest, drawing: Drawing) {
-  const [width, height] = pixelsOf(drawing.size), [sourceWidth, sourceHeight] = request.canvas;
+  const [width, height] = pixelsOf(drawing.size), [sourceWidth, sourceHeight] = layoutOf(request);
   const scale = drawing.framing === 'shown' ? Math.min(width / sourceWidth, height / sourceHeight) : drawing.size.ratio;
   const shown = drawing.framing === 'shown';
   const w = shown ? sourceWidth * scale / width : 1, h = shown ? sourceHeight * scale / height : 1;
   const x = (1 - w) / 2, y = (1 - h) / 2;
   let main: Rect = [x, y, w, h];
   const dock = request.plot?.dock;
+  const split = !shown || request.plot?.pinned;
   let plot: Rect | undefined;
   if (dock?.right) {
     const share = Math.min(.95, dock.right / sourceWidth);
     plot = [x + w * (1 - share), y, w * share, h];
-    if (!shown) main = [x, y, w * (1 - share), h];
+    if (split) main = [x, y, w * (1 - share), h];
   } else if (dock?.bottom) {
     const share = Math.min(.95, dock.bottom / sourceHeight);
     plot = [x, y + h * (1 - share), w, h * share];
-    if (!shown) main = [x, y, w, h * (1 - share)];
+    if (split) main = [x, y, w, h * (1 - share)];
   }
   return { scale, main, plot };
 }

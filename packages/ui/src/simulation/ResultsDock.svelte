@@ -86,6 +86,9 @@
 
 <section class={['results-dock', side]} aria-label="Simulation">
   <div class="results-toolbar">
+    <button type="button" class="c-icon-btn" aria-label="Pin results panel" aria-pressed={preferences.value.resultsPinned}
+      title={preferences.value.resultsPinned ? 'Unpin results panel' : 'Pin results panel'}
+      onclick={() => preferences.set('resultsPinned', !preferences.value.resultsPinned)}><Icon name="pin" /></button>
     <div class="results-measure">
       <select class="results-quantity" aria-label="Plot quantity" title={run.quantity?.label}
         disabled={previous || !run.quantities.length} value={run.quantity?.key ?? ''}

@@ -14,7 +14,7 @@
   import Icon from '../ui/Icon.svelte';
   import LoadingBar from '../ui/LoadingBar.svelte';
   import { announce, watchNotice } from '../ui/toasts.svelte.js';
-  import { heightFor, picture, pixelsOf, video, videoSize, type Drawing, type ExportFrame, type ExportRequest, type PictureSize } from './export.js';
+  import { heightFor, layoutOf, picture, pixelsOf, video, videoSize, type Drawing, type ExportFrame, type ExportRequest, type PictureSize } from './export.js';
 
   let { request, name, preferences, onclose }: {
     request: ExportRequest; name: string; preferences: PreferencesState; onclose: () => void;
@@ -52,7 +52,7 @@
   const shown = $derived<ExportRequest>({ ...request, at: shownTime, plot: settings.exportPlot ? request.plot : undefined });
   const requestedSize = $derived.by<PictureSize>(() => {
     const scale = Number(settings.exportScale);
-    if (settings.exportSize === 'view') return { layout: request.canvas, ratio: scale };
+    if (settings.exportSize === 'view') return { layout: layoutOf(shown), ratio: scale };
     if (settings.exportSize === 'custom') return { layout: [settings.exportWidth / scale, settings.exportHeight / scale], ratio: scale };
     return paper ? { layout: [paper.width, heightFor(shown, paper.width)], ratio: paper.ratio } : preset as PictureSize;
   });

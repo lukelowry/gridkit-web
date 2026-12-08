@@ -193,8 +193,6 @@
     <button class="preferences-trigger" aria-label="Settings" title="Settings" aria-haspopup="dialog"
       aria-expanded={showing('preferences')} onclick={() => openPreferences()}><Icon name="settings" /><span class="mobile-action-label">Settings</span></button>
 {/snippet}
-<!-- The results lie over the views' foot, or at their side from the top, beside the header: a canvas keeps its size and nothing on
-     it moves, and the table makes room. -->
 {#snippet appDock()}
   {#if run}
     <div id={resultsId} class={['app-dock', side]} bind:offsetWidth={dockWidth} bind:offsetHeight={dockHeight}
@@ -220,7 +218,7 @@
 <AppShell header={appHeader} navigation={appNavigation} dock={run ? appDock : undefined} {busy}>
     <div class="view-area" bind:clientWidth={areaWidth} bind:clientHeight={areaHeight} style:--dock-height="{dock.bottom}px" style:--dock-width="{dock.right}px">
         {#key current}
-          <div class="view-pane" hidden={view !== 'network'}>
+          <div class="view-pane" class:behind-results={!preferences.value.resultsPinned} hidden={view !== 'network'}>
             <!-- Rendering that fails stays in its views: the tables, dialogs, and files keep working. -->
             <svelte:boundary>
               <Lazy load={() => import('../rendering/NetworkView.svelte')}>
@@ -234,13 +232,13 @@
               {/snippet}
             </svelte:boundary>
           </div>
-          <div class="view-pane content-pane table-pane" hidden={!isTable(view)}>
+          <div class="view-pane table-pane" hidden={!isTable(view)}>
             <ElementTable document={current} bind:this={table} settings={tableName === 'state' ? caseSession.stateTable : preferences.modelTable} name={tableName} label={labels[tableName]} {entries} target={workspace.tableTarget}
               columns={workspace.columns[tableName]} active={isTable(view)} selected={lookup(selected) ?? null} {preferences}
               query={workspace.query} onresults={total => { tableMatches = total; }} onselect={choose} onopen={openElement}
               onmenu={(entry, at) => openMenu(entry, at, tableName)} />
           </div>
-          <div class="view-pane content-pane" hidden={view !== 'solver'}>
+          <div class="view-pane" hidden={view !== 'solver'}>
             {#if workspace.solverVisited}
             <SolverView bind:this={solver} document={current} bind:study={() => caseSession.study, next => caseSession.updateStudy(next)}
               canRun={workspace.canRun} busy={simulation.busy}
@@ -285,8 +283,11 @@
 {/if}
 
 <style>
-  .view-area { container: workspace / size; }
-  .content-pane { width: calc(100% - var(--dock-width, 0px)); height: calc(100% - var(--dock-height, 0px)); }
+  /* Measure the full workspace for dock limits. Its first grid cell is the space beside or above results. */
+  .view-area { container: workspace / size; display: grid;
+    grid-template-columns: minmax(0, 1fr) var(--dock-width); grid-template-rows: minmax(0, 1fr) var(--dock-height); }
+  .view-pane { grid-area: 1 / 1; min-width: 0; min-height: 0; }
+  .behind-results { grid-area: 1 / 1 / -1 / -1; }
   .table-pane { display: flex; flex-direction: column; }
   .identity { display: flex; align-items: center; gap: var(--spacing-xs); min-inline-size: 0; }
   .case-button {

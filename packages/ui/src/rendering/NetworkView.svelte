@@ -103,8 +103,9 @@
   const stateSource = $derived(values && plan.usesState ? stateData(document, values) : null);
   $effect(() => { const data = stateSource; return () => data?.destroy(); });
   const extra = (): Source[] => [...stateSource ? [stateSource] : [], ...geography.map(layer => layer.data), ...run?.sources ?? []];
+  const pinned = $derived(preferences.value.resultsPinned);
   const host = new NetworkHost({
-    document: () => document, scene: () => scene, rows: () => rows, extra, dock: () => dock,
+    document: () => document, scene: () => scene, rows: () => rows, extra, dock: () => pinned ? undocked : dock,
     pitch: () => preferences.value.defaultProjection === 'tilt' ? tilt : 0,
     listen,
   });
@@ -119,7 +120,7 @@
     const played = simulationActive && run ? run : undefined;
     const plot = played && [...played.playhead.views].find(view => spaceOf(view.scene) === 'plot');
     onexport({ view: opened.view, canvas: [canvas.clientWidth, canvas.clientHeight], tables: host.framed(), ...played && { run: played },
-      ...plot && { plot: { view: plot, dock } } }, 'network');
+      ...plot && { plot: { view: plot, dock, pinned } } }, 'network');
   }
   function listen(opened: CaseView) {
     const view = opened.view;
@@ -178,7 +179,7 @@
     scene; rows; extra();
     if (opened) untrack(() => host.update());
   });
-  $effect(() => { if (active) host.applyInsets(); });
+  $effect(() => { if (active) host.applyInsets(pinned); });
   $effect(() => {
     const opened = host.opened;
     if (!active || host.stopped || !opened) return;

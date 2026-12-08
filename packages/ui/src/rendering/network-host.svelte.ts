@@ -48,12 +48,11 @@ export class NetworkHost {
 
   constructor(private source: NetworkSource) {}
 
-  #insets(): [number, number, number, number] {
-    const dock = this.#fittedDock;
+  #insets(dock = this.#fittedDock): [number, number, number, number] {
     return [20, dock.right + 12, Math.max(20, dock.bottom + 12), 12];
   }
-  applyInsets() {
-    if (!this.stopped && this.opened) this.opened.view.insets = this.#insets();
+  applyInsets(pinned: boolean) {
+    if (!this.stopped && this.opened) this.opened.view.insets = this.#insets(pinned ? undocked : this.#fittedDock);
   }
   /** Fit case marks, never the geography underneath them. */
   framed() {

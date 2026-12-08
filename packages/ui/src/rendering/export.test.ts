@@ -67,7 +67,7 @@ it('fits a separate view without changing the live camera or layout', async () =
   expect(view).toEqual(before);
 });
 it('preserves aspect, dock side and share at any pixel density', () => {
-  const request: ExportRequest = { view: live(network, {}), canvas: [800, 600], plot: { view: live(plot, {}), dock: { right: 200, bottom: 0 } } };
+  const request: ExportRequest = { view: live(network, {}), canvas: [800, 600], plot: { view: live(plot, {}), dock: { right: 200, bottom: 0 }, pinned: false } };
   expect(composition(request, shownAs([800, 600], 2))).toEqual({ scale: 2, main: [0, 0, 1, 1], plot: [.75, 0, .25, 1] });
   const wide = composition(request, shownAs([1200, 600], 2));
   expect(wide.scale).toBe(2);
@@ -75,6 +75,8 @@ it('preserves aspect, dock side and share at any pixel density', () => {
   expect(composition({ ...request, plot: { ...request.plot!, dock: { right: 0, bottom: 150 } } }, shownAs([800, 600])))
     .toEqual({ scale: 1, main: [0, 0, 1, 1], plot: [0, .75, 1, .25] });
   expect(heightFor(request, 336)).toBe(252);
+  expect(composition({ ...request, canvas: [600, 600], plot: { ...request.plot!, pinned: true } }, shownAs([800, 600])))
+    .toEqual({ scale: 1, main: [0, 0, .75, 1], plot: [.75, 0, .25, 1] });
 });
 it('uses encoder dimensions for both preview and video', () => {
   expect(pixelsOf(videoSize({ layout: [401, 301], ratio: 1 }))).toEqual([400, 300]);
@@ -82,7 +84,7 @@ it('uses encoder dimensions for both preview and video', () => {
 it('previews and records the same plot bounds, colors and arrangement, restoring playback afterward', async () => {
   const { run, playhead, shown } = running(.5);
   playhead.play();
-  const request: ExportRequest & { run: typeof run } = { view: shown.network, canvas: [800, 600], run, plot: { view: shown.plot, dock: { right: 200, bottom: 0 } } };
+  const request: ExportRequest & { run: typeof run } = { view: shown.network, canvas: [800, 600], run, plot: { view: shown.plot, dock: { right: 200, bottom: 0 }, pinned: false } };
   const options = shownAs([800, 600]);
   await picture(request, new WritableStream(), { ...options, format: 'png', frame: { at: 1, turn: 0, span: [1, 2] } });
   const preview = mocks.shots[0]!;

@@ -61,6 +61,7 @@ export const glyphs = {
   // The workspace with a panel docked along one side.
   'dock-bottom': ['M2.5 2.5h11v11h-11zM2.5 9.5h11M5.5 11.5h5'],
   'dock-right': ['M2.5 2.5h11v11h-11zM9.5 2.5v11M11.5 5.5v5'],
+  pin: ['M6 2h4L9.5 7l2.5 2v1H4V9l2.5-2zM8 10v4'],
   settings: ['M6.5 1.5h3l.4 1.8 1.2.7 1.8-.5 1.5 2.6-1.4 1.3v1.2l1.4 1.3-1.5 2.6-1.8-.5-1.2.7-.4 1.8h-3l-.4-1.8-1.2-.7-1.8.5-1.5-2.6L3 8.6V7.4L1.6 6.1l1.5-2.6 1.8.5 1.2-.7z', [8, 8, 2.25]],
   theme: [[8, 8, 5.5], 'M8 2.5v11M8 5h4.6M8 8h5.5M8 11h4.6'],
   // Two links of a chain: a column mapped to what a network mark draws.

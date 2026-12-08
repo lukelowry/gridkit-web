@@ -4,7 +4,7 @@ import { completedRun } from './fixtures/completed-run.js';
 import { json, openFiles } from './app.js';
 import type { MonitorOptions } from '../src/simulation/plot.js';
 
-async function openResults(page: Page, edge = false, plot: Partial<MonitorOptions> = {}) {
+async function startRun(page: Page, edge = false, plot: Partial<MonitorOptions> = {}) {
   await page.addInitScript(plot => {
     localStorage.setItem('gridkit.preferences', JSON.stringify({ theme: 'light', resultsDock: 'right' }));
     localStorage.setItem('gridkit.renderer', JSON.stringify({ geography: 'none', plot }));
@@ -17,6 +17,12 @@ async function openResults(page: Page, edge = false, plot: Partial<MonitorOption
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
   await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
   const panel = page.getByRole('region', { name: 'Simulation', exact: true });
+  await expect(panel).toBeVisible();
+  return panel;
+}
+
+async function openResults(page: Page, edge = false, plot: Partial<MonitorOptions> = {}) {
+  const panel = await startRun(page, edge, plot);
   await expect(panel.locator('canvas')).toHaveAttribute('aria-busy', 'false');
   if (edge) await panel.getByRole('combobox', { name: 'Plot quantity' }).selectOption({ label: 'Active power into bus 1' });
   await page.getByRole('button', { name: 'Network', exact: true }).click();
@@ -118,14 +124,31 @@ test('a Network rerun keeps the mapped values, clock and plot canvas until its r
   await plot!.dispose();
 });
 
-test('results docked at the side reach the top, the header ending beside them over the view running on beneath', async ({ page }) => {
+test('pinning results reserves their space on the right and at the bottom', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  const panel = await openResults(page);
+  const panel = await startRun(page);
+  await page.getByRole('button', { name: 'Network', exact: true }).click();
   const box = async (item: Locator) => (await item.boundingBox())!;
   const header = await box(page.getByRole('banner')), dock = await box(panel), network = await box(page.getByLabel('Network view', { exact: true }));
   expect([dock.y, dock.y + dock.height]).toEqual([0, 900]);
   expect(header.x + header.width).toBe(dock.x);
   expect(network.x + network.width).toBe(1440);
+  const canvas = page.getByLabel('Network view', { exact: true });
+  const pin = panel.getByRole('button', { name: 'Pin results panel' });
+  await expect(pin).toHaveAttribute('aria-pressed', 'false');
+  await pin.focus();
+  await pin.press('Space');
+  await expect(pin).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(async () => (await box(canvas)).width).toBe(dock.x - network.x);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const bottom = async (item: Locator) => { const rect = await box(item); return rect.y + rect.height; };
+  await expect.poll(async () => (await box(panel)).y - await bottom(canvas)).toBe(0);
+  await panel.getByRole('button', { name: 'Plot options' }).click();
+  await page.getByRole('button', { name: 'Collapse results' }).click();
+  await expect.poll(async () => (await box(panel)).y - await bottom(canvas)).toBe(0);
+  await pin.click();
+  await expect(pin).toHaveAttribute('aria-pressed', 'false');
+  await expect.poll(() => bottom(canvas)).toBe(await bottom(panel));
 });
 
 test('the plot records the run from its first row, and playback speed opens once the run has ended', async ({ page }) => {
