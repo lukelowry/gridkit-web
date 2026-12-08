@@ -93,8 +93,9 @@
   });
   const numbers = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 6 });
   const reading = (name: string, value: number, unit: string) => [name, numbers.format(value), unit].filter(Boolean).join(' ');
-  const value = $derived(!sample ? '' : [
-    plot.x && sample.across !== undefined ? reading(plot.x.output, sample.across, plot.x.unit) : '',
+  // On a plot of `[x, y]`, where the hit lies across the plot is the x the line draws there.
+  const value = $derived(!hit || !sample ? '' : [
+    plot.x ? reading(plot.x.output, hit.position[0], plot.x.unit) : '',
     reading(plot.x ? quantity.output : '', sample.value, unit),
     extra && colorValue !== null ? reading(extra.output, colorValue, extra.unit) : '',
   ].filter(Boolean).join(', '));
