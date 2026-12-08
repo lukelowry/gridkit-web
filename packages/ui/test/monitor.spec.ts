@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import fixture from '../../library/test/small.case.json' with { type: 'json' };
 import { completedRun } from './fixtures/completed-run.js';
-import { json, openFiles } from './app.js';
+import { json, openFiles, traceValueMenu } from './app.js';
 import type { MonitorOptions } from '../src/simulation/plot.js';
 
 async function startRun(page: Page, edge = false, plot: Partial<MonitorOptions> = {}) {
@@ -24,7 +24,11 @@ async function startRun(page: Page, edge = false, plot: Partial<MonitorOptions> 
 async function openResults(page: Page, edge = false, plot: Partial<MonitorOptions> = {}) {
   const panel = await startRun(page, edge, plot);
   await expect(panel.locator('canvas')).toHaveAttribute('aria-busy', 'false');
-  if (edge) await panel.getByRole('combobox', { name: 'Plot quantity' }).selectOption({ label: 'Active power into bus 1' });
+  if (edge) {
+    const values = await traceValueMenu(page);
+    await values.getByRole('menuitemradio', { name: 'Active power into bus 1', exact: true }).click();
+    await page.keyboard.press('Escape');
+  }
   await page.getByRole('button', { name: 'Network', exact: true }).click();
   await expect(page.getByLabel('Network view', { exact: true })).toHaveAttribute('data-ready', 'true');
   return panel;
@@ -118,7 +122,10 @@ test('a Network rerun keeps the mapped values, clock and plot canvas until its r
     await drawnPoint(network, 'south', right);
   } finally { release(); }
   await expect(dock.getByText('Preparing results. Showing previous run.')).toHaveCount(0);
-  await expect(dock.getByRole('combobox', { name: 'Plot quantity' })).toBeEnabled();
+  const values = await traceValueMenu(page);
+  await expect(values.getByRole('menuitemradio', { checked: true })).toBeEnabled();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
   expect(await plot!.evaluate(canvas => canvas.isConnected)).toBe(true);
   await drawnPoint(network, 'south', right);
   await plot!.dispose();
@@ -171,7 +178,10 @@ test('the plot measures each series from its value at the reference, reading one
   const options = page.getByRole('dialog', { name: 'Trace scales', exact: true });
   const choose = async (role: 'radio' | 'button', name: string) => {
     if (!await options.isVisible()) await panel.getByRole('button', { name: 'Trace scales', exact: true }).click();
-    await options.getByRole(role, { name, exact: true }).click();
+    await options.getByRole('button', { name: /^Value/ }).press('ArrowRight');
+    const value = page.getByRole('dialog', { name: 'Trace value scale', exact: true });
+    await value.getByRole(role, { name, exact: true }).click();
+    if (await value.isVisible()) await page.keyboard.press('Escape');
     if (await options.isVisible()) await page.keyboard.press('Escape');
   };
   /** Waits until the plot reads out of Bus 2's trace, where it is drawn, the value `measure` gives of the time there, in `unit`. */

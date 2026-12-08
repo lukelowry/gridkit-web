@@ -15,6 +15,7 @@
   function focusContents() {
     const visible = (selector: string) => [...popup.querySelectorAll<HTMLElement>(selector)].find(element => element.checkVisibility());
     const target = visible('button[aria-pressed="true"]:not(:disabled), input[type="radio"]:checked:not(:disabled), [role="grid"]')
+      ?? visible('button[data-picker-choice]:not(:disabled, [aria-disabled="true"])')
       ?? visible('button:not(:disabled), select:not(:disabled), input[type="checkbox"]:not(:disabled), input[type="radio"]:not(:disabled)') ?? popup;
     target.focus({ preventScroll: true });
     if (target !== popup) target.scrollIntoView({ block: 'nearest', inline: 'nearest' });

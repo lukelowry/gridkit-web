@@ -29,11 +29,22 @@ export async function mappingMenu(page: Page, mark: string, property: string) {
     if (!await mappings.isVisible()) await page.getByRole('button', { name: 'Network', exact: true }).click();
     await mappings.click();
   }
-  await list.getByRole('group', { name: mark, exact: true }).getByRole('button', { name: new RegExp('^' + property) }).click();
+  await list.getByRole('group', { name: mark + ' Mappings', exact: true }).getByRole('button', { name: new RegExp('^' + property) }).click();
   const menu = page.getByRole('menu', { name: `${mark} ${property.toLowerCase()}`, exact: true });
   await expect(menu).toBeVisible();
   return menu;
 }
+export async function traceValueMenu(page: Page) {
+  const panel = page.getByRole('dialog', { name: 'Trace mappings', exact: true });
+  if (!await panel.isVisible()) await page.getByRole('button', { name: 'Trace mappings', exact: true }).click();
+  const value = panel.getByRole('button', { name: /^Value\b/ });
+  await expect(value).toBeEnabled();
+  await value.press('ArrowRight');
+  const menu = page.getByRole('menu', { name: 'Trace value', exact: true });
+  await expect(menu).toBeVisible();
+  return menu;
+}
+
 /** The panel Scales opens of `mark`'s `property`, from the network header. */
 export async function scalePanel(page: Page, mark: string, property: string) {
   const scales = page.getByRole('button', { name: 'Scales', exact: true }), list = page.getByRole('dialog', { name: 'Scales', exact: true });
@@ -41,7 +52,7 @@ export async function scalePanel(page: Page, mark: string, property: string) {
     if (!await scales.isVisible()) await page.getByRole('button', { name: 'Network', exact: true }).click();
     await scales.click();
   }
-  await list.getByRole('group', { name: mark, exact: true }).getByRole('button', { name: new RegExp('^' + property) }).click();
+  await list.getByRole('group', { name: mark + ' Scales', exact: true }).getByRole('button', { name: new RegExp('^' + property) }).click();
   const panel = page.getByRole('dialog', { name: `${mark} ${property.toLowerCase()}`, exact: true });
   await expect(panel).toBeVisible();
   return panel;

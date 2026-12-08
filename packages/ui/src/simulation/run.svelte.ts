@@ -265,7 +265,7 @@ export class RunSession {
   /** What the run's results read: what it records, and its frequencies once derived. */
   #readable() { return this.derivation === 'ready' ? this.channels! : this.#recorded; }
   /** Whether `quantity` is a frequency the run has yet to derive. */
-  #pending(quantity: Quantity) { return this.derivation !== 'ready' && !!derivedOutput(quantity.output); }
+  needsDerivation(quantity: Quantity) { return this.derivation !== 'ready' && !!derivedOutput(quantity.output); }
 
   /**
    * Derives the frequency of every bus the run records the angle of, in one pass of the ended run, kept beside its results: then
@@ -280,7 +280,7 @@ export class RunSession {
     } catch (cause) {
       if (this.#frozen) return;
       this.derivation = 'idle';
-      if (this.quantity && this.#pending(this.quantity)) this.quantity = this.plot?.quantity ?? this.quantity;
+      if (this.quantity && this.needsDerivation(this.quantity)) this.quantity = this.plot?.quantity ?? this.quantity;
       this.#viewerError = errorMessage(cause);
       return;
     }
@@ -300,17 +300,17 @@ export class RunSession {
 
   #showPlot() {
     const quantity = this.quantity;
-    if (!quantity || this.#pending(quantity)) return;
+    if (!quantity || this.needsDerivation(quantity)) return;
     this.#plotFeed?.show(quantity, this.basis, this.reference, this.#monitor.fill === 'band' ? this.#monitor.groupBy : undefined);
   }
 
   /** Plots the selected quantity: a frequency once the run has derived them, which the first one asked for of an ended run does. */
   select(key: string) {
     const quantity = this.quantities.find(quantity => quantity.key === key);
-    if (!quantity || quantity === this.quantity || this.#pending(quantity) && this.busy) return;
+    if (!quantity || quantity === this.quantity || this.needsDerivation(quantity) && this.busy) return;
     this.quantity = quantity;
     this.#measurable();
-    if (this.#pending(quantity)) void this.#derive();
+    if (this.needsDerivation(quantity)) void this.#derive();
     else this.#showPlot();
   }
   /** Keeps a basis the quantity has: an angle's or a deviation's percent reads as its change. */

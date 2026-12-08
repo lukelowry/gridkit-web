@@ -16,7 +16,6 @@
   {/snippet}
   {#snippet children(close)}
     <PickerPanel {label} search={false} maxHeight={560} {footer}>
-      {#snippet header()}<h2>{kind}</h2>{/snippet}
       {@render content(close)}
     </PickerPanel>
   {/snippet}

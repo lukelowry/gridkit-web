@@ -112,7 +112,7 @@
 </script>
 
 {#snippet ends(range: 'bounds' | 'output', pair: readonly [number, number] | null, suffix: string, make: (pair: [number, number]) => Encoding)}
-  <div class="range">
+  <div class="scale-range">
     {#each [0, 1] as const as end (end)}
       <span class="c-field">
         <input type="number" step="any" aria-label={end ? 'Maximum' : 'Minimum'} min={range === 'output' && constraint ? 0 : undefined}
@@ -201,8 +201,6 @@
 </div>
 
 <style>
-  .range { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--spacing-xs); padding: var(--spacing-2xs) var(--spacing-sm) var(--spacing-xs); }
-  .range input { min-width: 0; }
   .center { display: flex; align-items: center; gap: var(--spacing-sm); padding: var(--spacing-2xs) var(--spacing-sm) var(--spacing-xs); }
   .center .c-field { flex: 1; min-width: 0; }
   .center input { min-width: 0; }

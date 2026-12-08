@@ -6,6 +6,8 @@
   import type { RunSession } from '../simulation/run.svelte.js';
   import Icon from '../ui/Icon.svelte';
   import type { Command, MenuGroups } from '../ui/menu.js';
+  import IconButton from '../ui/IconButton.svelte';
+  import MappingSection from './MappingSection.svelte';
   import MappingPopover from './MappingPopover.svelte';
   import SubmenuRow from '../ui/SubmenuRow.svelte';
   import { magnitudeOf, reading } from './defaults.js';
@@ -62,9 +64,11 @@
 {/snippet}
 
 <MappingPopover kind="Mappings" disabled={!plan.marks.length}>
-  {#each groups as group (group.mark.id)}
-    <div class="c-choice-group" role="group" aria-label={group.name}>
-      <p class="c-choice-label">{group.name}</p>
+  {#each groups as group, i (group.mark.id)}
+    <MappingSection title={group.name + ' Mappings'}>
+      {#snippet actions()}
+        {#if i === 0}<IconButton label="Reset case mappings" icon="undo" disabled={!customized} onclick={() => mappings.reset()} />{/if}
+      {/snippet}
       {#each group.rows as row (row.key)}{@render property(group.mark, row)}{/each}
       {#if group.more.length}
         <details class="c-details">
@@ -72,11 +76,8 @@
           {#each group.more as row (row.key)}{@render property(group.mark, row)}{/each}
         </details>
       {/if}
-    </div>
+    </MappingSection>
   {/each}
-  {#snippet footer()}
-    <button type="button" class="c-action" disabled={!customized} onclick={() => mappings.reset()}><Icon name="undo" />Reset case mappings</button>
-  {/snippet}
 </MappingPopover>
 
 <style>

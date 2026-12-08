@@ -270,10 +270,10 @@ test('renderer selection and view switching', async ({ page }) => {
   // Every property a signal maps to on each mark drawn, what is mapped beside what it reads.
   await page.getByRole('button', { name: 'Mappings', exact: true }).click();
   const mappings = page.getByRole('dialog', { name: 'Mappings', exact: true });
-  const buses = mappings.getByRole('group', { name: 'Bus', exact: true });
+  const buses = mappings.getByRole('group', { name: 'Bus Mappings', exact: true });
   await expect(buses.locator('.c-action__label')).toHaveText(['Color', 'Radius', 'Bearing', 'Elevation', 'Label', 'Visibility']);
   await expect(buses.getByRole('button', { name: 'Color params.kv', exact: true })).toBeVisible();
-  await expect(buses.getByRole('button').first()).toBeFocused();
+  await expect(buses.getByRole('button', { name: 'Color params.kv', exact: true })).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(mappings).toBeHidden();
   await navigate(page, 'Model');
@@ -696,7 +696,8 @@ test('mappings apply, scale and restore only from the network header', async ({ 
   const mappings = page.getByRole('button', { name: 'Mappings', exact: true });
   await mappings.click();
   const list = page.getByRole('dialog', { name: 'Mappings', exact: true });
-  const radius = list.getByRole('group', { name: 'Bus', exact: true }).getByRole('button', { name: /^Radius/ });
+  await expect(list.getByRole('heading')).toHaveText(['Bus Mappings', 'Branch Mappings']);
+  const radius = list.getByRole('group', { name: 'Bus Mappings', exact: true }).getByRole('button', { name: /^Radius/ });
   const restore = list.getByRole('button', { name: 'Reset case mappings', exact: true });
   await expect(radius.locator('.c-action__detail')).toHaveCount(0);
   await expect(restore).toBeDisabled();
@@ -738,13 +739,13 @@ test('mappings apply, scale and restore only from the network header', async ({ 
   await expect(color.getByRole('menuitemradio', { name: 'None', exact: true })).toHaveCount(0);
   await color.getByRole('menuitemradio', { name: 'params.kv', exact: true }).click();
   await expect(restore).toBeEnabled();
-  await expect(list.getByRole('group', { name: 'Bus', exact: true }).getByRole('button', { name: /^Color/ }).locator('.c-action__detail')).toHaveCount(0);
+  await expect(list.getByRole('group', { name: 'Bus Mappings', exact: true }).getByRole('button', { name: /^Color/ }).locator('.c-action__detail')).toHaveCount(0);
   // Choosing what the default reads keeps nothing of its own.
   await (await mappingMenu(page, 'Bus', 'Color')).getByRole('menuitemradio', { name: 'params.kv', exact: true }).click();
   await expect(restore).toBeDisabled();
   // Every mapping restores at once.
   await (await mappingMenu(page, 'Bus', 'Label')).getByRole('menuitemradio', { name: 'name', exact: true }).click();
-  await expect(list.getByRole('group', { name: 'Bus', exact: true }).getByRole('button', { name: /^Label/ }).locator('.c-action__detail')).toHaveText('name');
+  await expect(list.getByRole('group', { name: 'Bus Mappings', exact: true }).getByRole('button', { name: /^Label/ }).locator('.c-action__detail')).toHaveText('name');
   await expect(restore).toBeEnabled();
   await restore.click();
   expect(await savedRenderer()).not.toHaveProperty('mappings');

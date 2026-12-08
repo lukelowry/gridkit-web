@@ -8,13 +8,10 @@
   import type { RunSession } from './run.svelte.js';
   import { eventActions } from './solver-fields.js';
   import { speeds } from './playhead.svelte.js';
-  import { bases, measureUnit, referenced } from '../domain/measure.js';
-  import type { Quantity } from './channels.js';
-  import { derivedOutput } from './derived.js';
+  import { referenced } from '../domain/measure.js';
   import ResultsPlot from './ResultsPlot.svelte';
   import Icon from '../ui/Icon.svelte';
   import IconButton from '../ui/IconButton.svelte';
-  import MeasureChoices from '../mappings/MeasureChoices.svelte';
   import MappingPopover from '../mappings/MappingPopover.svelte';
   import TraceMappings from './TraceMappings.svelte';
   import TraceScale from './TraceScale.svelte';
@@ -61,11 +58,6 @@
   const seconds = (at: number) => at.toFixed(2);
   const deviating = $derived(referenced(run.basis));
   const measuredFrom = $derived(run.reference ?? run.range[0]);
-  const quantity = $derived(plot?.quantity ?? run.quantity), unit = $derived(quantity?.unit);
-  const displayUnit = $derived(run.quantity ? measureUnit(unit, run.basis) : '');
-  /** Each basis the plot reads, and why a quantity has none of it. */
-  const scopes = $derived([...new Set(run.quantities.map(quantity => quantity.scope))]);
-  const pendingQuantity = (q: Quantity) => run.derivation !== 'ready' && !!derivedOutput(q.output);
   const contentId = $props.id();
   let plotAttempt = $state(0);
   let plotView = $state<ResultsPlot>();
@@ -91,58 +83,23 @@
     <button type="button" class="c-icon-btn results-pin" aria-label="Pin results panel" aria-pressed={preferences.value.resultsPinned}
       title={preferences.value.resultsPinned ? 'Unpin results panel' : 'Pin results panel'}
       onclick={() => preferences.set('resultsPinned', !preferences.value.resultsPinned)}><Icon name="pin" /></button>
-    <div class="results-measure">
-      <select class="results-quantity" aria-label="Plot quantity" title={run.quantity?.label}
-        disabled={previous || !run.quantities.length} value={run.quantity?.key ?? ''}
-        onchange={event => run.select(event.currentTarget.value)}>
-        <button type="button"><selectedcontent></selectedcontent></button>
-        {#if !run.quantities.length}<option value="">{preparing ? 'Preparing results…' : 'No quantities'}</option>{/if}
-        {#each scopes as scope (scope)}
-          <optgroup label={scope}>
-            {#each run.quantities.filter(quantity => quantity.scope === scope) as quantity (quantity.key)}
-              <!-- A frequency the run derives once it has ended, when it is first chosen. -->
-              {@const pending = pendingQuantity(quantity)}
-              <option value={quantity.key} disabled={pending && run.busy}
-                title={pending ? run.busy ? 'Computed once the run ends' : 'Compute' : undefined}>{quantity.label}{#if pending}<span
-                  class={['compute', run.derivation === 'deriving' && 'computing']}><Icon name="refresh" /></span>{/if}</option>
-            {/each}
-          </optgroup>
-        {/each}
-      </select>
-      {#if displayUnit}<span class="field-unit" aria-label={run.basis === 'value' ? displayUnit : `${bases[run.basis].label}, ${displayUnit}`}>
-        {run.basis === 'percent' ? '% change' : `${run.basis === 'change' ? 'Δ ' : ''}${displayUnit}`}
-      </span>{/if}
-    </div>
     <div class="results-panel-actions">
       <span class="run-source" role="status" title={from || undefined}>{#if source}<Icon name="state" /><span class="run-source-name" aria-hidden="true">{source.state}</span>{#if source.settings}<Icon name="solver" />{/if}<span class="sr-only">{from}</span>{/if}</span>
       <MappingPopover kind="Scales" label="Trace scales">
         {#snippet children(close)}
-          <TraceScale {preferences} {monitor} />
-          <fieldset class="c-options" disabled={previous || !run.quantity}>
-            <legend>Display</legend>
-            <MeasureChoices output={quantity?.output ?? ''} {unit} value={run.basis} onchange={basis => run.measure(basis)} />
-          </fieldset>
-          {#if deviating}
-            <div class="c-options" role="group" aria-label="Reference">
-              <span class="c-options__label">Reference at {seconds(measuredFrom)} s</span>
-              <button class="c-action" type="button" disabled={previous || run.reference === null} onclick={() => { close(); run.measure(run.basis, null); }}><Icon name="reference" />From start</button>
-              <button class="c-action" type="button" disabled={previous || !run.recorded} onclick={() => { close(); run.measure(run.basis, run.playhead.time); }}><Icon name="reference" />From current time</button>
-            </div>
-          {/if}
-          <div class="c-options">
-            <button class="c-action" type="button" disabled={!run.busy || run.live} onclick={() => { close(); run.follow(); }}><Icon name="play" />Follow live</button>
-            <button class="c-action" type="button" disabled={!plot} onclick={() => { close(); run.fit(); }}><Icon name="fit" />Fit plot</button>
+          <TraceScale {preferences} {monitor} {run} {previous} onclose={close} />
+          <div class="plot-actions" role="group" aria-label="Plot controls">
+            <IconButton label="Follow live" icon="play" disabled={!run.busy || run.live} onclick={() => { close(); run.follow(); }} />
+            <IconButton label="Fit plot" icon="fit" disabled={!plot} onclick={() => { close(); run.fit(); }} />
+            {#if side === 'bottom'}
+              <IconButton label={collapsed ? 'Expand results' : 'Collapse results'} icon={collapsed ? 'up' : 'chevron'}
+                aria-expanded={!collapsed} aria-controls={contentId} onclick={() => { close(); collapsed = !collapsed; }} />
+            {/if}
           </div>
-          {#if side === 'bottom'}
-            <div class="c-options">
-              <button class="c-action" type="button" aria-label={collapsed ? 'Expand results' : 'Collapse results'} aria-expanded={!collapsed} aria-controls={contentId}
-                onclick={() => { close(); collapsed = !collapsed; }}><Icon name={collapsed ? 'up' : 'chevron'} />{collapsed ? 'Expand' : 'Collapse'}</button>
-            </div>
-          {/if}
         {/snippet}
       </MappingPopover>
       <MappingPopover kind="Mappings" label="Trace mappings">
-        <TraceMappings {monitor} {preferences} {run} {scopes} {previous} pending={pendingQuantity} />
+        <TraceMappings {monitor} {preferences} {run} {previous} />
       </MappingPopover>
       {#if ondock}
         {@const move = docks[side]}
@@ -225,17 +182,7 @@
   .run-source :global(svg) { flex: none; }
   .run-source-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   @container results (max-width: 25rem) { .run-source-name { display: none; } }
-  .results-measure { flex: 1; display: flex; align-items: center; gap: var(--spacing-xs); min-width: 0; }
-  .results-quantity { flex: 1; width: 0; max-width: 18rem; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
-  /* Beside a frequency to derive, at the end of its choice; the label alone once chosen. */
-  .compute { display: inline-flex; flex: none; margin-inline-start: auto; color: var(--color-text-3); }
-  .compute :global(svg) { width: var(--option-icon-size); height: var(--option-icon-size); }
-  .computing :global(svg) { animation: computing 1s linear infinite; }
-  .results-quantity :global(selectedcontent .compute) { display: none; }
-  @keyframes computing { to { rotate: 1turn; } }
-  :global(:root[data-motion="reduce"]) .computing :global(svg) { animation: none; }
-  @media (prefers-reduced-motion: reduce) { .computing :global(svg) { animation: none; } }
-  .results-measure > .field-unit { flex: none; margin: 0; white-space: nowrap; }
+  .plot-actions { display: flex; justify-content: flex-end; gap: var(--spacing-xs); padding-top: var(--spacing-xs); border-top: 1px solid var(--color-divider); }
   .results-content { display: flex; flex: 1; flex-direction: column; min-height: 0; overflow: hidden; border-top: 1px solid var(--color-divider); }
   .results-body { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; }
   .results-body :global(.plot-canvas) { flex: 1; }

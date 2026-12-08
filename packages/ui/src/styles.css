@@ -231,6 +231,8 @@ label.c-action > input { margin: 0; }
 .c-field { display: flex; align-items: center; gap: var(--spacing-sm); padding: 0 var(--spacing-sm); min-height: var(--control-height); min-width: 0; border: 1px solid var(--color-control-border); border-radius: var(--radius-md); background: var(--color-surface-1); color: var(--color-text-1); }
 .c-field:focus-within { outline: var(--focus-ring); outline-offset: calc(-1 * var(--focus-width)); }
 .c-field input { flex: 1; min-height: calc(var(--control-height) - 2px); margin: 0; border: 0; background: transparent; padding: var(--spacing-xs) 0; outline: none; }
+.scale-range { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--spacing-xs); padding: var(--spacing-2xs) var(--spacing-sm) var(--spacing-xs); }
+.scale-range input { min-width: 0; }
 .c-field > svg, .c-field__suffix { color: var(--color-text-3); flex: none; }
 .c-field__suffix { font: var(--type-caption); }
 input::placeholder, textarea::placeholder { color: var(--color-text-3); opacity: 1; }

@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import fixture from '../../../library/IEEE39/IEEE39.case.json' with { type: 'json' };
 import small from '../../library/test/small.case.json' with { type: 'json' };
 import { completedRun, runningRun } from './fixtures/completed-run.js';
-import { caseCommand, json, mappingMenu, openFiles, scalePanel, stateMenu } from './app.js';
+import { caseCommand, json, mappingMenu, openFiles, scalePanel, stateMenu, traceValueMenu } from './app.js';
 
 async function openCase(page: Page, value: unknown = fixture) {
   await page.goto('/');
@@ -379,15 +379,23 @@ test('Bus frequency uses the case base in State and the plot with frequency devi
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
   await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
   // A frequency derives once the run has ended, when the plot first asks for one.
-  const quantity = page.getByRole('combobox', { name: 'Plot quantity' });
-  const frequency = quantity.getByRole('option', { name: 'Bus frequency', exact: true });
+  const values = await traceValueMenu(page);
+  const frequency = values.getByRole('menuitemradio', { name: 'Bus frequency', exact: true });
+  const deviation = values.getByRole('menuitemradio', { name: 'Frequency deviation', exact: true });
   await expect(frequency).toBeEnabled();
   await expect(frequency).toHaveAttribute('title', 'Compute');
-  await quantity.selectOption({ label: 'Bus frequency' });
+  await expect(deviation).toHaveAttribute('title', 'Compute');
+  await expect(frequency.locator('svg').last()).toBeVisible();
+  await frequency.press('Enter');
+  await traceValueMenu(page);
+  await expect(frequency).toBeChecked();
   await expect(frequency).not.toHaveAttribute('title');
+  await expect(deviation).not.toHaveAttribute('title');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
   const dock = page.getByRole('region', { name: 'Simulation', exact: true });
   await expect(dock.locator('canvas')).toHaveAttribute('aria-busy', 'false');
-  await expect(dock.getByText('Hz', { exact: true })).toBeVisible();
+  await expect(dock.locator('.results-toolbar')).not.toContainText('Hz');
   await page.getByRole('button', { name: 'State', exact: true }).click();
   await expect(page.getByRole('row').filter({ hasText: 'North' })).toContainText('49.9523');
   await page.getByRole('button', { name: 'Network', exact: true }).click();

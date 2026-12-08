@@ -6,7 +6,8 @@
   import { sampledName } from '../simulation/sampled.js';
   import { scaleTicks, type ColorScale } from '../ui/ramps.js';
   import { isDark, rgbOf } from '../ui/color.js';
-  import Flyout from '../ui/Flyout.svelte';
+  import ScaleRow from './ScaleRow.svelte';
+  import MappingSection from './MappingSection.svelte';
   import MappingPopover from './MappingPopover.svelte';
   import { drawnColormap } from './defaults.js';
   import { propertyGroups, scaled, type PropertyRow } from './mappings.js';
@@ -41,21 +42,17 @@
 <MappingPopover kind="Scales" disabled={!ready || !groups.length}>
   {#if ready}
     {#each groups as group (group.mark.id)}
-      <div class="c-choice-group" role="group" aria-label={group.name}>
-        <p class="c-choice-label">{group.name}</p>
+      <MappingSection title={group.name + ' Scales'}>
         {#each group.rows as scaledRow (scaledRow.row.key)}
           {@const { row, encoding } = scaledRow}
           {@const shown = summary(scaledRow)}
-          <Flyout label={row.label} width={280} data-picker-choice title={shown.title}>
-            <span class="c-action__label">{row.name}</span>
-            {#if shown.map}<i class="c-ramp swatch" style:background={colormapCss(shown.map, fit)}></i>{:else}<small class="c-action__detail">{shown.span}</small>{/if}
-            {#snippet panel()}
-              <ScalePanel {row} {encoding} {settings} {fit} {dark} onchange={node => mappings.set(group.mark.id, row.path, node)}
-                samples={() => categoryExamples(plan.document, group.mark.target, measureOf(encoding.field).output, plan.state)} />
-            {/snippet}
-          </Flyout>
+          <ScaleRow name={row.name} label={row.label} title={shown.title} detail={shown.span}
+            swatch={shown.map ? colormapCss(shown.map, fit) : undefined}>
+            <ScalePanel {row} {encoding} {settings} {fit} {dark} onchange={node => mappings.set(group.mark.id, row.path, node)}
+              samples={() => categoryExamples(plan.document, group.mark.target, measureOf(encoding.field).output, plan.state)} />
+          </ScaleRow>
         {/each}
-      </div>
+      </MappingSection>
     {/each}
   {/if}
   {#snippet footer()}
@@ -74,5 +71,4 @@
   .ticks { position: relative; height: 1.1rem; color: var(--color-text-3); font: var(--type-caption); font-variant-numeric: tabular-nums; }
   /* Each value centers under its place, the ends held inside the ramp. */
   .ticks span { position: absolute; left: calc(var(--at) * 100%); transform: translateX(calc(var(--at) * -100%)); white-space: nowrap; }
-  .swatch { flex: none; width: 56px; }
 </style>

@@ -82,7 +82,11 @@
 </script>
 
 {#snippet content(item: MenuItem)}
-  {#if item.icon}<Icon name={item.icon} />{:else if !('groups' in item) && item.checked !== undefined}<Icon name="check" />{/if}<span class="c-action__label">{item.label}</span>{#if item.detail}<small class="c-action__detail">{item.detail}</small>{/if}
+  {@const choice = 'checked' in item && item.checked !== undefined}
+  {#if choice}<Icon name="check" />{:else if item.icon}<Icon name={item.icon} />{/if}
+  <span class="c-action__label">{item.label}</span>
+  {#if item.detail}<small class="c-action__detail">{item.detail}</small>{/if}
+  {#if choice && item.icon}<span class="choice-icon"><Icon name={item.icon} /></span>{/if}
 {/snippet}
 
 {#if 'trigger' in anchor}
@@ -129,3 +133,12 @@
     </div>
   {/each}
 </div>
+
+<style>
+  .choice-icon { display: inline-flex; flex: none; margin-inline-start: auto; }
+  .choice-icon :global(svg) { width: var(--option-icon-size); height: var(--option-icon-size); }
+  @media (prefers-reduced-motion: no-preference) {
+    :global(:root:not([data-motion="reduce"])) [aria-busy="true"] .choice-icon { animation: computing 1s linear infinite; }
+  }
+  @keyframes computing { to { rotate: 1turn; } }
+</style>
