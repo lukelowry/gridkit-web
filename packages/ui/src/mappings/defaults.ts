@@ -1,3 +1,4 @@
+import { sampledName } from '../domain/signals.js';
 import { field, type CustomColormap, type Size, type Theme } from 'latkit';
 import { portsOf, record, type CaseDocument, type ElementTarget, type FieldInfo, type Position, type Space } from '@gridkit/library';
 import type { Preferences } from '../preferences/definitions.js';
@@ -61,7 +62,7 @@ function domainOf(property: string, field: string, magnitude: boolean): Domain {
   const reach = property === 'flow' ? flowReach(measure) : undefined;
   if (reach !== undefined) return [-reach, reach];
   const known = readings[measure.output];
-  return (property === 'elevation' ? known?.height : known?.domain) ?? (field.startsWith('mon.') ? 'all' : 'shown');
+  return (property === 'elevation' ? known?.height : known?.domain) ?? (sampledName(field) !== null ? 'all' : 'shown');
 }
 
 /**

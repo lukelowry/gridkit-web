@@ -3,7 +3,7 @@
   import type { CaseMappings } from '../app/session.svelte.js';
   import { bases, measureOf, measureUnit } from '../domain/measure.js';
   import type { RunSession } from '../simulation/run.svelte.js';
-  import { sampledName } from '../simulation/sampled.js';
+  import { sampledName, signalName } from '../domain/signals.js';
   import { scaleTicks, type ColorScale } from '../ui/ramps.js';
   import { isDark, rgbOf } from '../ui/color.js';
   import ScaleRow from './ScaleRow.svelte';
@@ -34,7 +34,7 @@
     const span = encoding.kind === 'field' ? '' : spanName(encoding.domain, sampledName(output) !== null, unit);
     const map = encoding.kind === 'colormap' ? drawnColormap(encoding.colormap, settings, dark) as Colormap : null;
     return { map, span: encoding.kind === 'scale' ? span : encoding.kind === 'field' ? bases[basis].label : '',
-      title: [output, basis !== 'value' && bases[basis].label, encoding.kind !== 'field' && encoding.magnitude && 'Absolute value',
+      title: [signalName(output), basis !== 'value' && bases[basis].label, encoding.kind !== 'field' && encoding.magnitude && 'Absolute value',
         map && typeof map === 'object' && map.kind === 'categorical' ? 'Distinct values' : span].filter(Boolean).join(', ') };
   }
 </script>

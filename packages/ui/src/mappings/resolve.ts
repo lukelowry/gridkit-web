@@ -1,3 +1,4 @@
+import { sampledName } from '../domain/signals.js';
 import type { Scene, Theme } from 'latkit';
 import { record, type ElementTarget, type FieldInfo } from '@gridkit/library';
 import { optionValue, optionIssue, mergeControls, mergeSpace, mergeTheme, readMark, sameMark, type MarkDefinition, type Diagnostic, type ViewConfig } from '../domain/views.js';
@@ -129,7 +130,7 @@ export function resolveMappings(defaults: readonly MarkDefinition[], layers: Net
       if (path.startsWith('marker.symbol.') && !record(options.marker)?.symbol) continue;
       if (path.startsWith('glow.') && !record(options.glow)) continue;
       const own = optionReads(path === property ? property : '', node);
-      if ((!simulation && [...own.fields].some(id => id.startsWith('mon.'))) ||
+      if ((!simulation && [...own.fields].some(id => sampledName(id) !== null)) ||
         [...own.fields].some(id => !available.has(measureOf(id).output))) continue;
       const issue = optionIssue(property) ?? own.issue ?? numericIssue(node, numericConstraint(property));
       if (issue) diagnostics.push({ path: layer + '.' + mark.id + '.' + path, message: issue, code: 'invalid' });

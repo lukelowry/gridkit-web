@@ -5,7 +5,9 @@
   import type { NetworkPlan } from './plan.js';
   import type { RunSession } from '../simulation/run.svelte.js';
   import Icon from '../ui/Icon.svelte';
-  import type { Command, MenuGroups } from '../ui/menu.js';
+  import { signalChoices } from './signal-choices.js';
+  import { signalName } from '../domain/signals.js';
+  import type { MenuGroups } from '../ui/menu.js';
   import IconButton from '../ui/IconButton.svelte';
   import MappingSection from './MappingSection.svelte';
   import MappingPopover from './MappingPopover.svelte';
@@ -35,19 +37,17 @@
   /** The signals `row` can read, the case's, then the state's, then a run's, with any it reads that none has. */
   function choices(mark: MarkDefinition, row: PropertyRow): MenuGroups {
     const current = row.reads.map(read => read.output);
-    const pick = (id: string): Command => ({ label: id, checked: current.includes(id), description: row.signals.find(field => field.id === id)?.label, run: () => choose(mark, row, id) });
     const ids = [...new Set([...row.signals.map(field => field.id), ...current])];
-    const source = (id: string) => id.startsWith('mon.') ? 'Monitor' : id.startsWith('state.') ? 'State'
-      : id.startsWith('params.') ? 'Parameters' : 'Case';
-    return ['Case', 'Parameters', 'State', 'Monitor'].map(label => ({ label, items: ids.filter(id => source(id) === label).map(pick) }));
+    return signalChoices(ids, id => id, id => ({ checked: current.includes(id),
+      description: row.signals.find(field => field.id === id)?.label, run: () => choose(mark, row, id) }));
   }
   const unavailable = (row: PropertyRow) => !row.signals.length && !row.reads.length;
 </script>
 
 {#snippet detail(reads: readonly Measure[])}
   {#if reads.length}
-    <small class="c-action__detail" title={reads.map(read => read.output).join(', ')}>
-      {#each reads as read, index (index)}{#if index}, {/if}{read.output}{#if read.basis !== 'value'}<Icon name={basisIcons[read.basis]} /><span class="sr-only">{basisNames[read.basis]}</span>{/if}{/each}
+    <small class="c-action__detail" title={reads.map(read => signalName(read.output)).join(', ')}>
+      {#each reads as read, index (index)}{#if index}, {/if}{signalName(read.output)}{#if read.basis !== 'value'}<Icon name={basisIcons[read.basis]} /><span class="sr-only">{basisNames[read.basis]}</span>{/if}{/each}
     </small>
   {/if}
 {/snippet}

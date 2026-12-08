@@ -1,3 +1,4 @@
+import { sampledName } from '../domain/signals.js';
 import { networkPlan } from '../mappings/plan.js';
 import type { NetworkLayers } from '../mappings/resolve.js';
 import { createPreferences } from '../preferences/state.svelte.js';
@@ -8,16 +9,16 @@ import { Data } from 'latkit';
 import fixture from '../../../../library/IEEE39/IEEE39.case.json';
 import { CaseDocument, parseCase } from '@gridkit/library';
 import { affine, fieldOf, referenceField } from '../domain/measure.js';
-import { changed, referenceDataset, runDataset, sampledExpression, sampledName, monitorFields, networkOption } from './sampled.js';
+import { changed, referenceDataset, runDataset, sampledExpression, monitorFields, networkOption } from './sampled.js';
 
 beforeAll(loadTestLatkit);
 
 it('offers every output a run can record before any run, and a safe fallback without results', () => {
   const document = new CaseDocument(parseCase(JSON.stringify(fixture)), testModels), fields = monitorFields(document);
-  const sampled = (target: Parameters<typeof fields>[0]) => fields(target).filter(field => field.id.startsWith('mon.'));
+  const sampled = (target: Parameters<typeof fields>[0]) => fields(target).filter(field => sampledName(field.id) !== null);
   expect(sampled({ collection: 'buses' }).map(field => [field.id, field.label, field.unit])).toEqual([
     ['mon.Vr', 'Real voltage', 'p.u.'], ['mon.Vi', 'Imaginary voltage', 'p.u.'], ['mon.Vm', 'Voltage magnitude', 'p.u.'], ['mon.Va', 'Voltage angle', 'rad'],
-    ['mon.busFrequency', 'Bus frequency', 'Hz'], ['mon.frequencyDeviation', 'Frequency deviation', 'Hz']]);
+    ['derived.busFrequency', 'Bus frequency', 'Hz'], ['derived.frequencyDeviation', 'Frequency deviation', 'Hz']]);
   expect(sampled({ collection: 'buses' })[2]!.presence).toEqual({ present: fixture.buses.length, total: fixture.buses.length });
   // A branch's power, which no case monitors, is there to map: a run records what its mappings read.
   const branches = fixture.devices.filter(row => row.class === 'Branch').length;
@@ -25,7 +26,7 @@ it('offers every output a run can record before any run, and a safe fallback wit
     .toMatchObject({ label: 'Active power into bus 1', presence: { present: branches } });
   // The frequencies the app derives of a bus's angle are there to map on every bus, and nothing else.
   expect(sampled({ collection: 'buses' }).at(-1)!.presence).toEqual({ present: fixture.buses.length, total: fixture.buses.length });
-  expect(sampled({ collection: 'devices', class: 'GENROU' }).map(field => field.id)).not.toContain('mon.busFrequency');
+  expect(sampled({ collection: 'devices', class: 'GENROU' }).map(field => field.id)).not.toContain('derived.busFrequency');
   expect(sampled({ collection: 'signals' })).toEqual([]);
   // Every view shares the immutable document's one lookup and its answers.
   expect(monitorFields(document)).toBe(fields);
@@ -53,7 +54,7 @@ it('asks a run to record each output the mappings read, once, of the elements th
     { collection: 'devices', class: 'Branch', output: 'p1' }, { collection: 'buses', output: 'Vr' }]);
   // The effective run default reads bus voltage.
   expect(wanted({})).toEqual([{ collection: 'buses', output: 'Vm' }]);
-  expect(wanted({ mappings: { buses: { radius: '$mon.busFrequency', elevation: '$mon.frequencyDeviation' } } }))
+  expect(wanted({ mappings: { buses: { radius: '$derived.busFrequency', elevation: '$derived.frequencyDeviation' } } }))
     .toEqual([{ collection: 'buses', output: 'Va' }, { collection: 'buses', output: 'Vm' }]);
 });
 
@@ -86,12 +87,12 @@ it('reads every measure of an output as the plot reads it, from its recording an
 });
 
 it('reads a frequency deviation as recorded, and as a deviation from none across its band', () => {
-  const deviation = JSON.stringify(networkOption('$mon.frequencyDeviation', new Set(['frequencyDeviation']), 'Bus', 0));
+  const deviation = JSON.stringify(networkOption('$derived.frequencyDeviation', new Set(['frequencyDeviation']), 'Bus', 0));
   expect(deviation).toContain(JSON.stringify({ field: 'frequencyDeviation', from: [runDataset, 'Bus'] }));
   expect(deviation).not.toContain(referenceDataset);
   // Until the run derives it, its mapping draws the fallback.
-  expect(networkOption('$mon.frequencyDeviation', new Set(['Va']), 'Bus', 0)).toBe(0);
-  const options = { color: { colormap: 'rdbu', value: '$mon.frequencyDeviation' }, radius: { scale: [1, 6], value: { abs: ['$mon.frequencyDeviation'] }, domain: [0, 4] } };
+  expect(networkOption('$derived.frequencyDeviation', new Set(['Va']), 'Bus', 0)).toBe(0);
+  const options = { color: { colormap: 'rdbu', value: '$derived.frequencyDeviation' }, radius: { scale: [1, 6], value: { abs: ['$derived.frequencyDeviation'] }, domain: [0, 4] } };
   const lit = JSON.stringify(changed(options, new Set(['frequencyDeviation']), 'Bus', 0.1));
   expect(lit).toContain(',0.020000000000000004]}');
   expect(lit).toContain(',0.4]}');
@@ -148,7 +149,7 @@ it('maps compound marker and label leaves while preserving literal match keys an
 it('spans what a mapping says, and the values shown where it says nothing', () => {
   const available = new Set(['Vm', 'busFrequency']);
   const scale = (value: unknown, domain?: unknown) => networkOption({ scale: [0, 1], value, ...domain !== undefined && { domain } }, available, 'Bus', 0, 'elevation');
-  expect(scale({ field: 'mon.busFrequency', step: true }, 'all')).toMatchObject({ fallback: [{ domain: 'all', value: { step: true } }, 0] });
+  expect(scale({ field: 'derived.busFrequency', step: true }, 'all')).toMatchObject({ fallback: [{ domain: 'all', value: { step: true } }, 0] });
   expect(scale('$mon.Vm', [0.95, 1.05])).toMatchObject({ fallback: [{ domain: [0.95, 1.05] }, 0] });
   expect(JSON.stringify(scale('$mon.Vm'))).not.toContain('"domain"');
 });

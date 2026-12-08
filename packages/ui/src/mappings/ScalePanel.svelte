@@ -12,7 +12,7 @@
   import { colormapCss, type Colormap, type ColormapCssOptions } from 'latkit';
   import { deviates, fieldOf, measureOf, measureUnit, outputMeasure } from '../domain/measure.js';
   import type { Preferences } from '../preferences/definitions.js';
-  import { sampledName } from '../simulation/sampled.js';
+  import { sampledName } from '../domain/signals.js';
   import { errorMessage } from '../ui/errors.js';
   import Flyout from '../ui/Flyout.svelte';
   import Icon from '../ui/Icon.svelte';

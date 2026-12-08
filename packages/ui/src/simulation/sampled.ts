@@ -1,3 +1,4 @@
+import { sampledField, sampledName } from '../domain/signals.js';
 import { field, type Expr, type ExprInput } from 'latkit';
 import { record, stateFields, targetKey, type State, type CaseDocument, type ElementTarget, type FieldInfo } from '@gridkit/library';
 import type { MarkDefinition } from '../domain/views.js';
@@ -14,9 +15,6 @@ export interface RecordedOutput { readonly table: string; readonly output: strin
 export const runDataset = 'simulation';
 /** The dataset that holds each recorded output's value at the reference, beside it by name (`Vm~from`), on its table's rows. */
 export const referenceDataset = 'simulation:reference';
-/** The sampled field `id` names, without its `mon.`, or `null` for any other field. */
-export const sampledName = (id: string) => id.startsWith('mon.') ? id.slice('mon.'.length) : null;
-
 type FieldLookup = (target: ElementTarget) => readonly FieldInfo[];
 const fieldLookups = new WeakMap<CaseDocument, FieldLookup>();
 
@@ -50,10 +48,10 @@ export function monitorFields(document: CaseDocument): FieldLookup {
       }
     }
     for (const [name, { label, unit, present }] of outputs)
-      fields.push({ id: 'mon.' + name, label, kind: 'number', ...(unit && { unit }), presence: { present, total } });
+      fields.push({ id: sampledField(name), label, kind: 'number', ...(unit && { unit }), presence: { present, total } });
     const angle = target.collection === 'buses' ? outputs.get(derivedInput) : undefined;
     if (angle) for (const { output, label, unit } of derivedOutputs)
-      fields.push({ id: 'mon.' + output, label, kind: 'number', unit, presence: { present: angle.present, total } });
+      fields.push({ id: sampledField(output), label, kind: 'number', unit, presence: { present: angle.present, total } });
     known.set(key, fields);
     return fields;
   };

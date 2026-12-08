@@ -26,7 +26,7 @@ const rendererField = (key: string) => ['styles', 'network', 'plot'].includes(ke
 function discardOldFields(settings: Record<string, unknown>) {
   let discarded = false;
   for (const key of ['styles', 'network', 'tables']) {
-    if (settings[key] && /"\$?sim\./.test(JSON.stringify(settings[key]))) {
+    if (settings[key] && /"\$?(?:sim\.|mon\.(?:busFrequency|frequencyDeviation)(?=["~]))/.test(JSON.stringify(settings[key]))) {
       delete settings[key];
       discarded = true;
     }

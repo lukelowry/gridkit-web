@@ -1,3 +1,4 @@
+import { sampledName } from './signals.js';
 import { record } from '@gridkit/library';
 
 function array(items: unknown[], transform: (item: unknown, index: number) => unknown): unknown[] {
@@ -76,9 +77,9 @@ export function optionReads(property: string, value: unknown) {
   let issue: string | undefined, sampledRoot = false;
   mapOptionExpressions(value, property, (expr, _, nested) => mapFieldReads(expr, (name, original) => {
     fields.add(name);
-    if (!nested && name.startsWith('mon.')) sampledRoot = true;
+    if (!nested && sampledName(name) !== null) sampledRoot = true;
     const node = record(original);
-    if (node?.of != null && typeof node.field === 'string' && node.field.startsWith('mon.'))
+    if (node?.of != null && typeof node.field === 'string' && sampledName(node.field) !== null)
       issue = 'Map simulation fields on their own elements; simulation joins cannot also read through a reference.';
     return original;
   }));

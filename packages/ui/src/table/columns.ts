@@ -1,3 +1,4 @@
+import { sampledName, signalName, signalSource } from '../domain/signals.js';
 import { stateFields, stateOf, targetKey, type CaseDocument, type ElementTarget, type FieldInfo, type State } from '@gridkit/library';
 import { derivedOutput } from '../simulation/derived.js';
 import { monitorFields } from '../simulation/sampled.js';
@@ -7,7 +8,7 @@ import type { Columns, ElementColumn } from './rows.js';
 
 /** A field's column, headed by its own name: numbers at six significant digits, connections by number. */
 const fieldColumn = (field: FieldInfo, group: string, read: (entry: Entry) => unknown): ElementColumn => ({
-  field, key: field.id, label: field.id.slice(field.id.indexOf('.') + 1), group, width: 136, read,
+  field, key: field.id, label: signalName(field.id), group, width: 136, read,
   numeric: field.kind === 'number' || field.kind === 'reference', ...field.kind === 'number' && { precision: 6 },
 });
 
@@ -40,14 +41,14 @@ export const stateColumns = (document: CaseDocument, state: State | null): Colum
 /** Recordable outputs are available in Columns before a run; recorded outputs appear by default. */
 export function monitorColumns(document: CaseDocument, values: RunValues | null, target: ElementTarget): readonly ElementColumn[] {
   const recorded = values && targetKey(values.target) === targetKey(target) ? values : null;
-  const fields = monitorFields(document)(target).filter(field => field.id.startsWith('mon.'));
-  const byName = new Map(fields.map(field => [field.id.slice('mon.'.length), field]));
+  const fields = monitorFields(document)(target).filter(field => sampledName(field.id) !== null);
+  const byName = new Map(fields.map(field => [signalName(field.id), field]));
   const outputs = new Set([...(recorded?.outputs ?? []), ...byName.keys()]);
   return [...outputs].flatMap((output, index) => {
     const field = byName.get(output);
     if (!field) return [];
     const derived = derivedOutput(output), recordedHere = index < (recorded?.outputs.length ?? 0);
-    const column = fieldColumn(field, derived ? 'Derived' : 'Monitor', entry => recordedHere ? recorded?.value(entry.id, index) : undefined);
+    const column = fieldColumn(field, signalSource(field.id), entry => recordedHere ? recorded?.value(entry.id, index) : undefined);
     return [{ ...column, ...derived && { label: derived.label }, availableOnly: !!derived || !recordedHere }];
   });
 }

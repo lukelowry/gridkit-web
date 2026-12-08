@@ -19,7 +19,7 @@ export async function busPositions(canvas: HTMLCanvasElement) {
     .append('Bus', times, { frequencyDeviation: Float32Array.of(0, 0.01, 0.03, 0.01), Vm: Float32Array.of(1, 1, 1, 1.04) });
   const sources = [base, run, new Data(referenceDataset).replace('Bus', [id], { 'Vm~from': [1] })];
   const preferences = createPreferences('{}');
-  const mappings = { buses: { elevation: { scale: [0, 1], value: '$mon.frequencyDeviation', domain: [-0.2, 0.2] },
+  const mappings = { buses: { elevation: { scale: [0, 1], value: '$derived.frequencyDeviation', domain: [-0.2, 0.2] },
     color: { colormap: 'rdbu', value: '$mon.Vm~change', domain: [-0.1, 0.1] } } };
   const plan = networkPlan({ document, preferences, palette: themeColors(paletteTokens), layers: { mappings }, simulation: true, geographic: false });
   const { scene } = networkScene(plan, { recorded: ['frequencyDeviation', 'Vm'].map(output => ({ table: 'Bus', output })) });

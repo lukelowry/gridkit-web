@@ -1,0 +1,17 @@
+import { derivedOutput } from '../simulation/derived.js';
+
+const sources = { params: 'Parameters', state: 'State', mon: 'Monitor', derived: 'Derived' } as const;
+export const signalSources = ['Case', ...Object.values(sources)] as const;
+export const signalName = (id: string) => id.slice(id.indexOf('.') + 1);
+export function signalSource(id: string) {
+  const dot = id.indexOf('.');
+  if (dot < 0) return 'Case';
+  const prefix = id.slice(0, dot);
+  return Object.hasOwn(sources, prefix) ? sources[prefix as keyof typeof sources] : 'Case';
+}
+export const sampledField = (output: string) => (derivedOutput(output) ? 'derived.' : 'mon.') + output;
+/** The sampled output and any measure suffix, as read from a recording. */
+export function sampledName(id: string) {
+  const source = signalSource(id);
+  return source === 'Monitor' || source === 'Derived' ? signalName(id) : null;
+}

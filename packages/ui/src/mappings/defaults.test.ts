@@ -49,9 +49,9 @@ it('moves comets along the power a branch carries, as fast as it reaches, from e
 });
 
 it('reads an output that rests at zero as a deviation: across its band, through the diverging palette', () => {
-  expect(read(buses, 'color', 'mon.frequencyDeviation')).toEqual({ colormap: { kind: 'diverging' }, value: '$mon.frequencyDeviation', domain: [-0.2, 0.2] });
-  expect(read(buses, 'radius', 'mon.frequencyDeviation')).toEqual({ scale: [3, 12], value: { abs: ['$mon.frequencyDeviation'] }, domain: [0, 0.2] });
-  expect(read(buses, 'color', 'mon.busFrequency')).toEqual({ colormap: { kind: 'sequential' }, value: '$mon.busFrequency', domain: 'all' });
+  expect(read(buses, 'color', 'derived.frequencyDeviation')).toEqual({ colormap: { kind: 'diverging' }, value: '$derived.frequencyDeviation', domain: [-0.2, 0.2] });
+  expect(read(buses, 'radius', 'derived.frequencyDeviation')).toEqual({ scale: [3, 12], value: { abs: ['$derived.frequencyDeviation'] }, domain: [0, 0.2] });
+  expect(read(buses, 'color', 'derived.busFrequency')).toEqual({ colormap: { kind: 'sequential' }, value: '$derived.busFrequency', domain: 'all' });
 });
 
 it('colors a change either way from none, or by how far it went where changes color by magnitude', () => {

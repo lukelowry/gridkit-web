@@ -82,7 +82,7 @@ it('applies the threshold only to automatic glow while mapped geometry, labels a
 
 it('draws raised buses and their branch endpoints from the same vertex mark across the display threshold', () => {
   const preferences = createPreferences('{}');
-  const mappings = { buses: { elevation: { scale: [-1, 1], value: '$mon.frequencyDeviation', domain: [-0.2, 0.2] } } };
+  const mappings = { buses: { elevation: { scale: [-1, 1], value: '$derived.frequencyDeviation', domain: [-0.2, 0.2] } } };
   const network = networkScene({ document: new CaseDocument(fixture(), testModels), preferences, mappings, geographic: true,
     simulation: true, recorded: [{ table: 'Bus', output: 'frequencyDeviation' }] });
   const vertices = network.scene.marks!.filter(mark => 'vertices' in mark);

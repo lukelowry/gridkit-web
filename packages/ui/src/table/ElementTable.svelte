@@ -6,7 +6,7 @@
   import type { TableSettings } from './settings.svelte.js';
   import type { PreferencesState } from '../preferences/state.svelte.js';
   import { derivedOutput, type Derived } from '../simulation/derived.js';
-  import { sampledName } from '../simulation/sampled.js';
+  import { sampledName } from '../domain/signals.js';
   import type { TableSort } from '../ui/table.js';
   import VirtualTable from '../ui/VirtualTable.svelte';
   import ColumnMenu from './ColumnMenu.svelte';

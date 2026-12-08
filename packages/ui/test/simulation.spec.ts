@@ -21,8 +21,8 @@ async function contextMenu(cell: Locator) {
   await cell.press('Shift+F10');
 }
 /** Colors the buses by `signal`, from the network's Mappings. */
-async function mapBusColor(page: Page, signal: string) {
-  await (await mappingMenu(page, 'Bus', 'Color')).getByRole('menuitemradio', { name: signal, exact: true }).click();
+async function mapBusColor(page: Page, group: 'Monitor' | 'Derived', signal: string) {
+  await (await mappingMenu(page, 'Bus', 'Color')).getByRole('group', { name: group, exact: true }).getByRole('menuitemradio', { name: signal, exact: true }).click();
   await page.keyboard.press('Escape');
 }
 
@@ -319,7 +319,7 @@ test('a mapping of a recordable output waits for a run and the recording supplie
   await page.getByRole('button', { name: 'Columns', exact: true }).click();
   await page.getByRole('button', { name: 'Show Monitor Vr', exact: true }).click();
   await page.keyboard.press('Escape');
-  await mapBusColor(page, 'mon.Vr');
+  await mapBusColor(page, 'Monitor', 'Vr');
   expect(run.submitted()).toBe(0);
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
   await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
@@ -333,7 +333,7 @@ test('a mapping of a recordable output waits for a run and the recording supplie
   }).toMatch(/^-?\d/);
   await page.getByRole('button', { name: 'Network', exact: true }).click();
   await expect(page.getByLabel('Network view', { exact: true })).toHaveAttribute('data-ready', 'true');
-  await mapBusColor(page, 'mon.Vi');
+  await mapBusColor(page, 'Monitor', 'Vi');
   await page.getByRole('button', { name: 'Mappings', exact: true }).click();
   const pending = page.getByRole('dialog', { name: 'Mappings' }).getByTitle('Available on next run', { exact: true });
   await expect(pending).toBeVisible();
@@ -344,7 +344,7 @@ test('a mapping of a recordable output waits for a run and the recording supplie
   await expect((await bounds()).getByRole('radio', { name: 'Whole simulation', exact: true })).toBeChecked();
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
-  await mapBusColor(page, 'mon.frequencyDeviation');
+  await mapBusColor(page, 'Derived', 'frequencyDeviation');
   await page.getByRole('button', { name: 'Mappings', exact: true }).click();
   await expect(pending).toHaveCount(0);
   await page.keyboard.press('Escape');
@@ -375,13 +375,14 @@ test('Bus frequency uses the case base in State and the plot with frequency devi
   await expect(details).toContainText('50 Hz');
   await expect(details).toContainText('τ = 20 ms');
   await details.getByRole('button', { name: 'Close', exact: true }).click();
-  await mapBusColor(page, 'mon.frequencyDeviation');
+  await mapBusColor(page, 'Derived', 'frequencyDeviation');
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
   await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
   // A frequency derives once the run has ended, when the plot first asks for one.
   const values = await traceValueMenu(page);
-  const frequency = values.getByRole('menuitemradio', { name: 'Bus frequency', exact: true });
-  const deviation = values.getByRole('menuitemradio', { name: 'Frequency deviation', exact: true });
+  const derived = values.getByRole('group', { name: 'Derived', exact: true });
+  const frequency = derived.getByRole('menuitemradio', { name: 'busFrequency', exact: true });
+  const deviation = derived.getByRole('menuitemradio', { name: 'frequencyDeviation', exact: true });
   await expect(frequency).toBeEnabled();
   await expect(frequency).toHaveAttribute('title', 'Compute');
   await expect(deviation).toHaveAttribute('title', 'Compute');
@@ -389,8 +390,9 @@ test('Bus frequency uses the case base in State and the plot with frequency devi
   await frequency.press('Enter');
   await traceValueMenu(page);
   await expect(frequency).toBeChecked();
-  await expect(frequency).not.toHaveAttribute('title');
-  await expect(deviation).not.toHaveAttribute('title');
+  await expect(frequency).toHaveAttribute('title', 'Bus frequency');
+  await expect(deviation).toHaveAttribute('title', 'Frequency deviation');
+  await expect(derived.locator('.choice-icon')).toHaveCount(0);
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
   const dock = page.getByRole('region', { name: 'Simulation', exact: true });

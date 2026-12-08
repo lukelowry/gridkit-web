@@ -52,7 +52,7 @@ it('discards saved renderer bindings and State layout while keeping Model column
 it('discards retired monitor field settings while preserving unrelated preferences', () => {
   const network = { ease: 2 }, plot = { colorBy: 'value' };
   const stored = new Map([
-    ['gridkit.renderer', JSON.stringify({ network, plot, styles: { Bus: { color: '$sim.Vr' } } })],
+    ['gridkit.renderer', JSON.stringify({ network, plot, styles: { Bus: { color: '$mon.frequencyDeviation~change' } } })],
     ['gridkit.preferences', JSON.stringify({ theme: 'dark', tables: { model: { Bus: { columns: ['sim.Vr'] } } } })],
   ]);
   vi.stubGlobal('localStorage', { getItem: (key: string) => stored.get(key),

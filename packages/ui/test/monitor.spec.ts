@@ -26,7 +26,7 @@ async function openResults(page: Page, edge = false, plot: Partial<MonitorOption
   await expect(panel.locator('canvas')).toHaveAttribute('aria-busy', 'false');
   if (edge) {
     const values = await traceValueMenu(page);
-    await values.getByRole('menuitemradio', { name: 'Active power into bus 1', exact: true }).click();
+    await values.getByRole('group', { name: 'Monitor', exact: true }).getByRole('menuitemradio', { name: 'p1', exact: true }).click();
     await page.keyboard.press('Escape');
   }
   await page.getByRole('button', { name: 'Network', exact: true }).click();

@@ -164,7 +164,7 @@ it('keeps mapping and State edits until a case change succeeds, even when reopen
   await session.open(file, { states });
   const { mappings, stateTable } = session;
   mappings.set('buses', 'color', null);
-  stateTable.set('Bus', { columns: [{ key: 'mon.busFrequency', visible: true }], widths: { name: 220 }, sort: { key: 'name', dir: 'asc' } });
+  stateTable.set('Bus', { columns: [{ key: 'derived.busFrequency', visible: true }], widths: { name: 220 }, sort: { key: 'name', dir: 'asc' } });
   session.chooseState(states[1]!);
   confirmClose.mockReturnValueOnce(false);
   expect(await session.close()).toBe(false);
@@ -174,7 +174,7 @@ it('keeps mapping and State edits until a case change succeeds, even when reopen
   expect(session.mappings).toBe(mappings);
   expect(session.stateTable).toBe(stateTable);
   expect(mappings.options).toEqual({ buses: { color: null } });
-  expect(stateTable.get('Bus').columns[0]?.key).toBe('mon.busFrequency');
+  expect(stateTable.get('Bus').columns[0]?.key).toBe('derived.busFrequency');
 
   expect(await session.open(file, { states })).toBe(true);
   expect(session.mappings.options).toEqual({});

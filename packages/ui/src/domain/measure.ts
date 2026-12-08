@@ -1,5 +1,6 @@
 // Only types and data: the results worker reads this, and carries neither zod nor the manifest.
 import type { ColormapName } from 'latkit';
+import { sampledName } from './signals.js';
 import { derivedOutput } from '../simulation/derived.js';
 
 /** What a measure shows of an output: as recorded, its difference from the run's reference, or that difference in percent of it. */
@@ -23,7 +24,7 @@ export function measureOf(field: string): Measure {
   return { output: output!, basis: basis as Basis };
 }
 /** The GridKit output and measure `id` reads, whether a state holds it or a run records it: `Vm` of `state.Vm` and `mon.Vm~change`. */
-export const outputMeasure = (id: string) => measureOf(id.replace(/^(state|mon)\./, ''));
+export const outputMeasure = (id: string) => measureOf(sampledName(id) ?? id.replace(/^state\./, ''));
 /** Whether `basis` reads from the run's reference, as a change does. */
 export const referenced = (basis: Basis) => basis !== 'value';
 /** A zero reference has no percent. */

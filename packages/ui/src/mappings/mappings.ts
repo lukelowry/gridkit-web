@@ -3,7 +3,7 @@ import { record, targetKey, type ElementTarget, type FieldInfo } from '@gridkit/
 import type { MarkDefinition } from '../domain/views.js';
 import { optionReads } from '../domain/expressions.js';
 import { flowReach, measureOf, outputMeasure, type Basis, type Measure } from '../domain/measure.js';
-import { sampledName } from '../simulation/sampled.js';
+import { sampledName } from '../domain/signals.js';
 import type { IconName } from '../ui/icons.js';
 import { encodingOf, type Encoding, type OptionControl } from './encoding.js';
 import type { MarkOptions } from './resolve.js';
@@ -73,7 +73,7 @@ export function propertiesOf(mark: MarkDefinition): MappedProperty[] {
 /** What `property` of `mark` is called beside its mark's: Bus color. */
 export const propertyLabel = (mark: MarkDefinition, property: Pick<MappedProperty, 'title'>) => markName(mark) + ' ' + property.title;
 /** A signal is what a table shows of an element: its ID and name, its parameters, its state, and what a run records. */
-const signal = (id: string) => ['number', 'id', 'signal_id', 'name'].includes(id) || /^(params|state|mon)\./.test(id);
+const signal = (id: string) => ['number', 'id', 'signal_id', 'name'].includes(id) || (id.startsWith('params.') || id.startsWith('state.') || sampledName(id) !== null);
 /** The signals of `fields` that `property` can read: those it takes that any element has. */
 export function signalsFor(property: MappedProperty, fields: readonly FieldInfo[]): FieldInfo[] {
   return fields.filter(field => signal(field.id) && field.presence.present > 0 && property.takes(field));

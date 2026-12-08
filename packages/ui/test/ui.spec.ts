@@ -272,8 +272,8 @@ test('renderer selection and view switching', async ({ page }) => {
   const mappings = page.getByRole('dialog', { name: 'Mappings', exact: true });
   const buses = mappings.getByRole('group', { name: 'Bus Mappings', exact: true });
   await expect(buses.locator('.c-action__label')).toHaveText(['Color', 'Radius', 'Bearing', 'Elevation', 'Label', 'Visibility']);
-  await expect(buses.getByRole('button', { name: 'Color params.kv', exact: true })).toBeVisible();
-  await expect(buses.getByRole('button', { name: 'Color params.kv', exact: true })).toBeFocused();
+  await expect(buses.getByRole('button', { name: 'Color kv', exact: true })).toBeVisible();
+  await expect(buses.getByRole('button', { name: 'Color kv', exact: true })).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(mappings).toBeHidden();
   await navigate(page, 'Model');
@@ -669,7 +669,7 @@ test('a case opened while latkit still loads draws once it has', async ({ page }
 test('state mappings survive changes of state and a flat start', async ({ page }) => {
   const snapshot = (Vr: number) => ({ header: {}, buses: { 1: { Vr, Vi: 0 }, 2: { Vr, Vi: 0 } } });
   await openFiles(page, json('example.case.json', fixture), json('example.state.json', snapshot(1.02)), json('example.peak.state.json', snapshot(0.94)));
-  await (await mappingMenu(page, 'Bus', 'Color')).getByRole('menuitemradio', { name: 'state.Vr', exact: true }).click();
+  await (await mappingMenu(page, 'Bus', 'Color')).getByRole('group', { name: 'State', exact: true }).getByRole('menuitemradio', { name: 'Vr', exact: true }).click();
   await page.keyboard.press('Escape');
   for (const choice of ['peak', 'Flat start', 'example']) {
     await (await stateMenu(page)).getByRole('menuitemradio', { name: choice, exact: true }).click();
@@ -681,7 +681,7 @@ test('state mappings survive changes of state and a flat start', async ({ page }
     await expect(cells).toHaveCount(choice === 'Flat start' ? 0 : 2);
   }
   const color = await mappingMenu(page, 'Bus', 'Color');
-  await expect(color.getByRole('menuitemradio', { name: 'state.Vr', exact: true })).toHaveAttribute('aria-checked', 'true');
+  await expect(color.getByRole('group', { name: 'State', exact: true }).getByRole('menuitemradio', { name: 'Vr', exact: true })).toHaveAttribute('aria-checked', 'true');
   await expect((await scalePanel(page, 'Bus', 'Color')).getByRole('radio', { name: 'Whole case', exact: true })).toBeChecked();
 });
 
@@ -735,13 +735,13 @@ test('mappings apply, scale and restore only from the network header', async ({ 
   await page.keyboard.press('ArrowLeft');
   await expect(restore).toBeDisabled();
   const color = await mappingMenu(page, 'Bus', 'Color');
-  await expect(color.getByRole('menuitemradio', { name: 'params.kv', exact: true })).toHaveAttribute('aria-checked', 'true');
+  await expect(color.getByRole('group', { name: 'Parameters', exact: true }).getByRole('menuitemradio', { name: 'kv', exact: true })).toHaveAttribute('aria-checked', 'true');
   await expect(color.getByRole('menuitemradio', { name: 'None', exact: true })).toHaveCount(0);
-  await color.getByRole('menuitemradio', { name: 'params.kv', exact: true }).click();
+  await color.getByRole('group', { name: 'Parameters', exact: true }).getByRole('menuitemradio', { name: 'kv', exact: true }).click();
   await expect(restore).toBeEnabled();
   await expect(list.getByRole('group', { name: 'Bus Mappings', exact: true }).getByRole('button', { name: /^Color/ }).locator('.c-action__detail')).toHaveCount(0);
   // Choosing what the default reads keeps nothing of its own.
-  await (await mappingMenu(page, 'Bus', 'Color')).getByRole('menuitemradio', { name: 'params.kv', exact: true }).click();
+  await (await mappingMenu(page, 'Bus', 'Color')).getByRole('group', { name: 'Parameters', exact: true }).getByRole('menuitemradio', { name: 'kv', exact: true }).click();
   await expect(restore).toBeDisabled();
   // Every mapping restores at once.
   await (await mappingMenu(page, 'Bus', 'Label')).getByRole('menuitemradio', { name: 'name', exact: true }).click();
