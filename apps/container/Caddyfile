@@ -16,22 +16,16 @@
 		respond 204
 	}
 
-	# Each service is mounted at /api/<name>/ and sees the rest as its own root: only this UI's own pages reach it, browser
-	# credentials never do, and the solver's token is added where one is set. The library is the container beside this one.
-	# `pnpm smoke` checks each rule, runs studies, and opens library cases through it.
+	# Mount the bundled services under the UI origin.
 	@api path /api /api/*
 	handle @api {
 		route {
 			@foreign expression `{http.request.header.Origin} != "" && !{http.request.header.Origin}.endsWith("//" + {http.request.hostport})`
 			header @foreign Content-Type application/json
 			respond @foreign `{"code":"forbidden","message":"Use this UI's own page."}` 403
+			request_header -Authorization
 			handle_path /api/solver/* {
-				@solvertoken expression `"{$GRIDKIT_SOLVER_TOKEN}" != ""`
-				route {
-					request_header -Authorization
-					request_header @solvertoken Authorization "Bearer {$GRIDKIT_SOLVER_TOKEN}"
-				}
-				reverse_proxy {$GRIDKIT_SOLVER_URL} {
+				reverse_proxy solver:8080 {
 					header_up Host {upstream_hostport}
 					header_up -Origin
 					header_up -Cookie
@@ -42,7 +36,6 @@
 				}
 			}
 			handle_path /api/library/* {
-				request_header -Authorization
 				reverse_proxy library:8080 {
 					header_up Host {upstream_hostport}
 					header_up -Origin

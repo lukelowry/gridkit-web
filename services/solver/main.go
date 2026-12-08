@@ -25,7 +25,7 @@ func main() {
 	}
 	stopping, release := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer release()
-	service, err := newService("/data", os.Getenv("GRIDKIT_SOLVER_TOKEN"), engineDir)
+	service, err := newService("/data", engineDir)
 	if err != nil {
 		log.Fatal(err)
 	}

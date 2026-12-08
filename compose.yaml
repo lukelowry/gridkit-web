@@ -12,9 +12,6 @@ services:
     <<: *hardened
     build: { context: ., dockerfile: apps/container/Dockerfile }
     ports: ["127.0.0.1:8080:8080"]
-    environment:
-      GRIDKIT_SOLVER_URL: ${GRIDKIT_SOLVER_URL:-http://solver:8080}
-      GRIDKIT_SOLVER_TOKEN:
 
   solver:
     <<: *hardened

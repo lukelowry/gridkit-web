@@ -29,10 +29,7 @@ const (
 
 var testDigest = fmt.Sprintf("%x", sha256.Sum256([]byte(testModels)))
 
-func testService(t *testing.T) *httptest.Server { return tokenService(t, "") }
-
-// tokenService answers on loopback, requiring `token` when it is set.
-func tokenService(t *testing.T, token string) *httptest.Server {
+func testService(t *testing.T) *httptest.Server {
 	t.Helper()
 	metadata := t.TempDir()
 	for name, content := range map[string]string{"versions.json": `{"GridKit":"test"}`, "component-manifest.json": testModels} {
@@ -40,7 +37,7 @@ func tokenService(t *testing.T, token string) *httptest.Server {
 			t.Fatal(err)
 		}
 	}
-	service, err := newService(t.TempDir(), token, metadata)
+	service, err := newService(t.TempDir(), metadata)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -251,43 +248,33 @@ func TestRoutesOwnTheirMethodsAndNothingElse(t *testing.T) {
 	}
 }
 
-func TestTheGateGuardsTheAPIButNotHealth(t *testing.T) {
-	server := tokenService(t, "secret")
-	request := func(path string, headers map[string]string, host string) *http.Response {
-		r, _ := http.NewRequest(http.MethodGet, server.URL+path, nil)
-		for name, value := range headers {
-			r.Header.Set(name, value)
-		}
-		if host != "" {
-			r.Host = host
-		}
-		response, err := http.DefaultClient.Do(r)
+func TestAPIRequiresMatchingOrigin(t *testing.T) {
+	server := testService(t)
+	for _, check := range []struct {
+		path, host, origin string
+		status             int
+	}{
+		{"/", "localhost", "", http.StatusOK},
+		{"/", "[::1]:8080", "http://[::1]:8080", http.StatusOK},
+		{"/", "localhost:8080", "http://localhost:8080", http.StatusOK},
+		{"/", "localhost:8080", "https://other.test", http.StatusForbidden},
+		{"/runs/none", "localhost:8080", "http://localhost:9", http.StatusForbidden},
+		{"/health", "localhost:8080", "https://other.test", http.StatusNoContent},
+	} {
+		req, err := http.NewRequest(http.MethodGet, server.URL+check.path, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() { response.Body.Close() })
-		return response
-	}
-	token := map[string]string{"Authorization": "Bearer secret"}
-	refused := request("/", nil, "localhost")
-	if refused.StatusCode != http.StatusUnauthorized || refused.Header.Get("WWW-Authenticate") != "Bearer" || codeOf(t, refused) != "authentication" {
-		t.Errorf("%+v", refused)
-	}
-	for _, check := range []struct {
-		path    string
-		headers map[string]string
-		host    string
-		status  int
-	}{
-		{"/health", nil, "anywhere.test", http.StatusNoContent},
-		{"/", map[string]string{"Authorization": "Bearer no"}, "localhost", http.StatusUnauthorized},
-		{"/", token, "localhost", http.StatusOK},
-		{"/", token, "[::1]:8080", http.StatusOK},
-		{"/", map[string]string{"Authorization": "Bearer secret", "Origin": "http://localhost:8080"}, "localhost:8080", http.StatusOK},
-		{"/", map[string]string{"Authorization": "Bearer secret", "Origin": "https://evil.test"}, "localhost:8080", http.StatusForbidden},
-		{"/runs/none", map[string]string{"Authorization": "Bearer secret", "Origin": "http://localhost:9"}, "localhost:8080", http.StatusForbidden},
-	} {
-		if response := request(check.path, check.headers, check.host); response.StatusCode != check.status {
+		req.Host = check.host
+		if check.origin != "" {
+			req.Header.Set("Origin", check.origin)
+		}
+		response, err := server.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		response.Body.Close()
+		if response.StatusCode != check.status {
 			t.Errorf("%+v: %d", check, response.StatusCode)
 		}
 	}

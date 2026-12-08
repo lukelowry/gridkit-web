@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
-	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -68,18 +67,17 @@ func fail(w http.ResponseWriter, err error) {
 // Service owns the one run it retains, and the files that run names. It reads neither models nor settings: GridKit judges
 // those.
 type Service struct {
-	data, token string
-	info        []byte
-	manifest    string
-	files       *Files
+	data     string
+	info     []byte
+	manifest string
+	files    *Files
 
 	mu       sync.Mutex
 	current  *Run
 	starting bool
 }
 
-// newService requires `token` of every API request when it is set.
-func newService(data, token, metadata string) (*Service, error) {
+func newService(data, metadata string) (*Service, error) {
 	versions, err := os.ReadFile(filepath.Join(metadata, "versions.json"))
 	if err != nil {
 		return nil, err
@@ -120,7 +118,7 @@ func newService(data, token, metadata string) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Service{data: data, token: token, info: info, manifest: fmt.Sprintf("%x", sha256.Sum256(manifest)), files: files}, nil
+	return &Service{data: data, info: info, manifest: fmt.Sprintf("%x", sha256.Sum256(manifest)), files: files}, nil
 }
 
 // stop ends a run still going, as the service shuts down.
@@ -133,7 +131,7 @@ func (s *Service) stop() {
 	}
 }
 
-// routes serves the API at this service's root, where a UI host mounts it as api/solver/. Only /health is open.
+// routes serves the API at this service's root, where a UI host mounts it as api/solver/.
 func (s *Service) routes() http.Handler {
 	api := http.NewServeMux()
 	route := func(pattern string, handler func(http.ResponseWriter, *http.Request) error) {
@@ -159,18 +157,12 @@ func (s *Service) routes() http.Handler {
 	route("GET /runs/{id}/solver", s.file("solver.json", "application/json"))
 	root := http.NewServeMux()
 	root.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
-	root.Handle("/", s.gate(api))
+	root.Handle("/", sameOrigin(api))
 	return root
 }
 
-// gate admits requests that carry its token and come from its own origin.
-func (s *Service) gate(next http.Handler) http.Handler {
+func sameOrigin(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if s.token != "" && subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+s.token)) != 1 {
-			w.Header().Set("WWW-Authenticate", "Bearer")
-			fail(w, failure("authentication", "Solver authentication required.", http.StatusUnauthorized))
-			return
-		}
 		if origin := r.Header.Get("Origin"); origin != "" {
 			if parsed, err := url.Parse(origin); err != nil || parsed.Host != r.Host {
 				fail(w, failure("origin", "Use the UI's origin for simulation requests.", http.StatusForbidden))
