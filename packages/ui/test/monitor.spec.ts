@@ -140,6 +140,39 @@ test('the plot records the run from its first row, and playback speed opens once
   await expect(speed).toHaveValue('2');
 });
 
+test('the plot measures each series from its value at the reference, reading one row of the run for each measure', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const reads: { from?: number; count?: number }[] = [];
+  page.on('request', request => { if (request.url().endsWith('/rows')) reads.push(request.postDataJSON()); });
+  const panel = await openResults(page), plot = panel.locator('canvas'), readout = panel.getByLabel('Hovered series', { exact: true });
+  const options = page.getByRole('dialog', { name: 'Plot options', exact: true });
+  const choose = async (role: 'radio' | 'button', name: string) => {
+    if (!await options.isVisible()) await panel.getByRole('button', { name: 'Plot options', exact: true }).click();
+    await options.getByRole(role, { name, exact: true }).click();
+    if (await options.isVisible()) await page.keyboard.press('Escape');
+  };
+  /** Waits until the plot reads out of Bus 2's trace, where it is drawn, the value `measure` gives of the time there, in `unit`. */
+  const readsOut = async (unit: string, measure: (at: number) => number) => expect(async () => {
+    await page.mouse.move(10, 10);
+    await page.mouse.move(...await drawnPoint(plot, 'blue'));
+    const shown = /(-?[\d.]+) (\S+) ([\d.]+) s$/;
+    await expect(readout).toHaveText(shown, { timeout: 2000 });
+    const [, value, drawn, at] = shown.exec((await readout.textContent())!.trim())!;
+    expect(drawn).toBe(unit);
+    expect(Number(value)).toBeCloseTo(measure(Number(at)), 3);
+  }).toPass({ timeout: 10_000 });
+  // Bus 2 records 1.1 at the first row and 0.8 a second on, where the run ends and the time shown rests.
+  const asked = reads.length;
+  await choose('radio', 'Percent change');
+  await readsOut('%', at => -0.3 / 1.1 * 100 * at);
+  await choose('button', 'From current time');
+  await readsOut('%', at => 0.3 / 0.8 * 100 * (1 - at));
+  await choose('radio', 'Change');
+  await readsOut('p.u.', at => 0.3 * (1 - at));
+  // Each measure read one row of the run, at its reference: nothing of it was read again.
+  expect(reads.slice(asked).filter(read => read.count !== 1 && read.from !== 2)).toEqual([]);
+});
+
 test('a grouped monitor follows the native clock and reports the drawn time window to its scrubber', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const panel = await openResults(page, false, { fill: 'band', groupBy: 'class', follow: 'trail', windowSeconds: 1, ahead: false });

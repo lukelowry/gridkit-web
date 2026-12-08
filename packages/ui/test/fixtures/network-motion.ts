@@ -24,7 +24,7 @@ export async function busPositions(canvas: HTMLCanvasElement) {
   const plan = networkPlan({ document, preferences, palette: themeColors(paletteTokens), layers: { mappings }, simulation: true, geographic: false });
   const { scene } = networkScene(plan, { recorded: ['frequencyDeviation', 'Vm'].map(output => ({ table: 'Bus', output })) });
   const playhead = new Playhead({ span: [0, 3], at: 0 });
-  const camera = { center: [0, 0, 0] as [number, number, number], zoom: 2, pitch: 55, bearing: 0 };
+  const camera = { center: [0, 0] as [number, number], zoom: 2, pitch: 55, bearing: 0 };
   const view = await View.create(canvas, scene, { sources, playhead, camera, signal: AbortSignal.timeout(10000) });
   try {
     const y = [];

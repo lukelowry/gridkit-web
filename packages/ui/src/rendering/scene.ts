@@ -128,8 +128,8 @@ export function networkScene(resolved: NetworkPlan, { globe, recorded = [], geog
   }
   const missing = legible([String(resolved.theme.missing)], grounds, floor)[0]!;
   const controls = controlsOf(v, motion), custom = resolved.controls;
-  // A map goes as far as the earth does: out to the whole world, and anywhere on it. A drawing has no edge, so it keeps a wide
-  // margin about the case, where it cannot be lost. A view's own reach replaces either.
+  // A map goes as far as the earth does: out until the world spans a third of the view, and anywhere on it. A drawing has no
+  // edge, so it keeps a wide margin about the case, where it cannot be lost. A view's own reach replaces either.
   const reach: Reach = earthSpace(resolved.space) ? 'space' : { zoomOut: 4, pan: 4 };
   const earth = typeof resolved.space === 'object' && 'earth' in resolved.space ? resolved.space.earth : {};
   const scene: Scene = {

@@ -101,7 +101,7 @@ export class NetworkFeed {
       const name = nameOf(output);
       if (this.#recorded.has(name)) continue;
       const columns = this.#tables.get(output.table)!.outputs.get(output.output)!;
-      this.#recorded.set(name, { kind: 'value', table: output.table, field: output.output, columns, basis: 'value', reference: null });
+      this.#recorded.set(name, { kind: 'value', table: output.table, field: output.output, columns });
     }
     if (this.#following && this.#recorded.size === before) return this.#following;
     const following = this.#following = recording.follow(this.#recorded);

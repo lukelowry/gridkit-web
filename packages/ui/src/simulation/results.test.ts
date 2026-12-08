@@ -137,8 +137,10 @@ it('aggregates derived values after angle wrapping', async () => {
     expect(data.get('Group', 'buses', 'mean', { at: 0.1 })).toBeCloseTo(60 + (rate(2 * Math.PI - 6.2) + rate(-0.1)) / 2, 4);
   } finally { data.destroy(); results.close(); }
 });
-const trace = (columns: readonly (string | null)[], measure: Pick<Plan, 'basis' | 'reference'> = { basis: 'value', reference: null }): Plan =>
-  ({ kind: 'value', table: 'Trace', field: 'value', columns, ...measure });
+const trace = (columns: readonly (string | null)[]): Plan => ({ kind: 'value', table: 'Trace', field: 'value', columns });
+/** Each of `columns` a group of its own, whose mean, named `value`, is the column as `measure` reads it. */
+const band = (columns: readonly string[], measure: Pick<Extract<Plan, { kind: 'band' }>, 'basis' | 'reference'>): Plan =>
+  ({ kind: 'band', table: 'Trace', fields: { least: 'least', greatest: 'greatest', mean: 'value' }, groups: columns.map(column => [column]), ...measure });
 /** `plan`, followed alone from the run's first row. */
 const following = (plan: Plan): Followed[] => [{ name: 'plot', plan, from: 0 }];
 
@@ -158,7 +160,7 @@ it('derives only once the run has ended, keeping nothing of a pass that fails, a
   const first = (1 - retained) * 0.1 / (2 * Math.PI);
   const last = retained * first + (1 - retained) * 0.3 / (2 * Math.PI);
   expect((await valuesAt(results, [hz], 0.1, 32, signal()))[0]).toBe(50);
-  const change = drawn('Trace', ['bus'], await drain(batches(results, following(trace([hz], { basis: 'change', reference: null })), 32, signal())));
+  const change = drawn('Trace', ['bus'], await drain(batches(results, following(band([hz], { basis: 'change', reference: null })), 32, signal())));
   try {
     expect([0, 0.1].map(at => change.get('Trace', 'bus', 'value', { at }))).toEqual([0, 0]);
     expect(change.get('Trace', 'bus', 'value', { at: 0.2 })).toBeCloseTo(first, 6);
@@ -216,7 +218,7 @@ it('draws both frequencies from the first time of a run on, holding each through
 
 it('reads the fields it follows together, catching up one that joins late before reading them all as one batch', async () => {
   const { results, queries } = run([0, 1, 2, 3], (row, column) => row * 10 + Number(column));
-  const value = (field: string, columns: string[]): Plan => ({ kind: 'value', table: 'Bus', field, columns, basis: 'value', reference: null });
+  const value = (field: string, columns: string[]): Plan => ({ kind: 'value', table: 'Bus', field, columns });
   const followed: Followed[] = [
     { name: 'Bus:Vm', plan: value('Vm', ['0', '1']), from: 2 },
     { name: 'Bus:Va', plan: value('Va', ['1', '2']), from: 0 },
@@ -248,25 +250,26 @@ it('reads a run too wide for one packet a shard at a time, each the same rows, w
   } finally { data.destroy(); }
 });
 
-it('measures a trace from its reference in full precision, reading the reference once', async () => {
+it('records a value as the run does, and measures a band from its reference in full precision, reading the reference once', async () => {
   const pressure = 4885576.181472959, offsets = [-5, 0.25];
   const read = (plan: Plan) => {
     const recorded = run([0, 1, 2], (row, column) => row ? pressure + offsets[row - 1]! : pressure + Number(column));
     return { recorded, done: drain(batches(recorded.results, following(plan), 4096, signal())) };
   };
   // Float32 keeps only whole pascals here: as recorded, the quarter pascal is gone.
-  const value = read(trace(['0'])), change = read(trace(['0'], { basis: 'change', reference: 0.5 }));
+  const value = read(trace(['0'])), change = read(band(['0'], { basis: 'change', reference: 0.5 }));
   for (const [{ done }, expected] of [[value, offsets.map(offset => Math.fround(pressure + offset))], [change, offsets]] as const) {
     const data = drawn('Trace', ['0'], await done);
     try { expect([1, 2].map(at => data.get('Trace', '0', 'value', { at }))).toEqual(expected); } finally { data.destroy(); }
   }
+  expect(value.recorded.queries.filter(query => query.at !== undefined)).toEqual([]);
   expect(change.recorded.queries.filter(query => query.at !== undefined)).toEqual([expect.objectContaining({ columns: ['0'], at: 0.5, count: 1 })]);
 });
 
 it('takes each column\'s percent of its own reference, a negative one too, and reads none of a zero one', async () => {
   const references: Record<string, number> = { v: -2, w: 100, z: 0 }, values: Record<string, number> = { v: -3, w: 120, z: 1 };
   const { results } = run([0, 1], (row, column) => (row ? values : references)[column]!);
-  const plan = trace(['v', 'w', 'z'], { basis: 'percent', reference: 0 });
+  const plan = band(['v', 'w', 'z'], { basis: 'percent', reference: 0 });
   const data = drawn('Trace', ['v', 'w', 'z'], await drain(batches(results, following(plan), 4096, signal())));
   try {
     expect(['v', 'w', 'z'].map(id => data.get('Trace', id, 'value', { at: 1 }))).toEqual([-50, 20, null]);
@@ -275,7 +278,7 @@ it('takes each column\'s percent of its own reference, a negative one too, and r
 
 it('measures from the run\'s first row without a reference, waiting for it', async () => {
   const live = run([3, 4], (row, column) => row + Number(column), 0, 'running');
-  const read = batches(live.results, following(trace(['1'], { basis: 'change', reference: null })), 4096, signal());
+  const read = batches(live.results, following(band(['1'], { basis: 'change', reference: null })), 4096, signal());
   const first = read.next();
   await flush();
   expect(live.queries).toEqual([expect.objectContaining({ from: 0, wait: true, count: 1 })]);

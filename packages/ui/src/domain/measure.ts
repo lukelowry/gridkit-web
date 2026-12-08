@@ -6,10 +6,11 @@ import { derivedOutput } from '../simulation/derived.js';
 export type Basis = 'value' | 'change' | 'percent';
 export interface Measure { readonly output: string; readonly basis: Basis }
 /**
- * `(value - offset) * scale`, with `scale` above 0: a summary's minimum and maximum keep their order. The plot's recording
- * applies it in full precision, before latkit's Float32, so a small change on a large value keeps its detail. The network reads
- * the same measure as a latkit expression of each output's recording and its value at the reference (`sampledExpression`), in
- * Float32: finer than a color or height shows of the per-unit and radian outputs GridKit records.
+ * `(value - offset) * scale`, with `scale` above 0: a summary's minimum and maximum keep their order. A group's band applies it
+ * to each of its series in full precision, before latkit's Float32, and then takes their least, greatest and mean. A series on
+ * the plot and an output on the network read the same measure as a latkit expression of what the run records and its value at
+ * the reference (`measured`), in Float32: finer than a trace, a color or a height shows of the per-unit and radian outputs
+ * GridKit records.
  */
 export interface Affine { readonly offset: number; readonly scale: number }
 

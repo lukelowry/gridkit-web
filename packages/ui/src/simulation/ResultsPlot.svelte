@@ -5,8 +5,9 @@
   import type { Channel } from '@gridkit/library/gridkit';
   import { sameReference } from '../domain/entries.js';
   import { PlotElements } from './inspection.js';
-  import { View, type Camera, type Lines, type Scene, type Hit } from 'latkit';
-  import { plotDataset, plotField, type MonitorOptions, type PlotAxis, type PlotData, type PlotViewport } from './plot.js';
+  import { field, View, type Camera, type Lines, type Scene, type Hit } from 'latkit';
+  import { bandField, fromField, plotDataset, plotReferenceDataset, seriesField, type MonitorOptions, type PlotAxis, type PlotData, type PlotViewport } from './plot.js';
+  import { measured } from './sampled.js';
   import type { Playhead } from './playhead.svelte.js';
   import { leastSpan, measureUnit } from '../domain/measure.js';
   import type { PreferencesState } from '../preferences/state.svelte.js';
@@ -55,7 +56,7 @@
   let appliedCamera: PlotViewport | undefined;
   export function focus() { canvas.focus({ preventScroll: true }); }
   // Each changes only when what is drawn does, so a new camera re-derives nothing.
-  const source = $derived(plot.source), table = $derived(plot.table), quantity = $derived(plot.quantity), camera = $derived(plot.camera);
+  const sources = $derived([plot.source, plot.from]), table = $derived(plot.table), quantity = $derived(plot.quantity), camera = $derived(plot.camera);
   const unit = $derived(measureUnit(quantity.unit, plot.basis));
   const elements = $derived(new PlotElements(table, plot.groups ? [] : quantity.channels, plot.groups));
   const label = (channel: Channel) => (channel.class ?? (channel.element.collection === 'buses' ? 'Bus' : 'Device')) + ' ' + channel.label;
@@ -75,17 +76,18 @@
   // Input and highlights follow the settings the network follows; pressing or dragging across the plot moves the time shown.
   const controls = $derived(controlsOf(preferences.value, preferences.motion));
   const marks = $derived.by<Lines[]>(() => {
-    // The choice drawn is a field of its table of the run's plot recording.
-    const grouped = !!plot.groups, named = (part: Parameters<typeof plotField>[0]) => plotField(part, plot.basis, plot.reference);
-    const field = named(grouped ? 'mean' : 'value');
+    // A group's band is a field of its table for the measure shown. A series is one field of its table, as the run records it,
+    // which the scene measures from the series' value at the reference; its color reads the value drawn.
+    const grouped = !!plot.groups, band = (part: Parameters<typeof bandField>[0]) => bandField(part, plot.basis, plot.reference);
+    const drawn = grouped ? field(band('mean')) : measured(field(seriesField), field(fromField).from([plotReferenceDataset, table]), plot.basis);
     const ramp = monitor.palette ?? (monitor.colorBy === 'value' ? 'viridis' : {
       kind: 'categorical' as const, colors: [palette.trace, '#0072b2', '#009e73', '#d55e00', '#cc79a7', '#56b4e9', '#e69f00', '#6c6c6c'],
     });
-    const trace: Lines = { lines: [plotDataset, table], trace: field, interpolation: monitor.interpolation,
+    const trace: Lines = { lines: [plotDataset, table], trace: drawn, interpolation: monitor.interpolation,
       width: preferences.contrast === 'high' ? Math.max(2.5, monitor.width) : monitor.width,
-      color: { colormap: ramp, value: monitor.colorBy === 'series' ? '$series' : '$' + field,
+      color: { colormap: ramp, value: monitor.colorBy === 'series' ? '$series' : drawn,
         ...monitor.colorBy === 'value' && { domain: 'all' } }, ...monitor.glow && { glow: monitor.glow } };
-    return grouped ? [{ ...trace, name: 'band', trace: named('greatest'), fill: named('least') }, { ...trace, name: 'mean' }]
+    return grouped ? [{ ...trace, name: 'band', trace: band('greatest'), fill: band('least') }, { ...trace, name: 'mean' }]
       : [{ ...trace, ...monitor.fill === 'baseline' && { fill: monitor.baseline } }];
   });
   const theme = $derived.by(() => {
@@ -122,7 +124,7 @@
         const gpu = await latkit(signal);
         signal.throwIfAborted();
         const initial = opening, command = camera;
-        live = await View.create(canvas, scene, { gpu, signal, sources: [source], camera: nativeCamera(initial) });
+        live = await View.create(canvas, scene, { gpu, signal, sources, camera: nativeCamera(initial) });
         if (signal.aborted) { live.destroy(); live = undefined; signal.throwIfAborted(); return; }
         following = !!initial.follow;
         if (disposed) { live.destroy(); return; }
@@ -161,8 +163,8 @@
     return () => { disposed = true; abort.abort(); onhover(null); ondetail(null); observer.disconnect(); listeners.forEach(off => off()); live?.destroy(); };
   });
   $effect(() => { if (view) view.scene = scene; });
-  // Every choice is a field of the run's one recording, so only a recording opened again swaps what the view draws.
-  $effect(() => { if (view && view.sources[0] !== source) view.sources = [source]; });
+  // Every choice reads the run's one recording and the reference beside it, so only a recording opened again swaps what the view draws.
+  $effect(() => { if (view && sources.some((source, index) => view!.sources[index] !== source)) view.sources = sources; });
   $effect(() => { if (view) view.selection = elements.rows(selected); });
   $effect(() => { if (view && !plot.groups) view.hovered = hoveredChannel ? { data: plotDataset, table, id: hoveredChannel.column } : null; });
   $effect(() => { if (view) return playhead.attach(view); });

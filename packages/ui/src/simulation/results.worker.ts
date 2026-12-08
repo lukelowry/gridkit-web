@@ -7,13 +7,13 @@ import { DerivedReader } from './derived-reader.js';
 import type { bandFields } from './plot.js';
 
 /**
- * What a recording reads of the run, and how it writes each row of `table`: one column's value as `field`, or nothing where the
- * row records none; or a group's columns as their least, greatest and mean, each the field `fields` names. Each column reads as
- * `basis`: as it is, or a change from its value at `reference` or its starting reference.
+ * What a recording reads of the run, and how it writes each row of `table`: one column's value as `field`, as the run records
+ * it, or nothing where the row records none; or a group's columns as their least, greatest and mean, each the field `fields`
+ * names. Each of a group's columns reads as `basis`: as it is, or a change from its value at `reference` or its starting
+ * reference. A view measures a value's change itself, from the value it holds at the reference.
  */
 export type Plan =
-  | { readonly kind: 'value'; readonly table: string; readonly field: string; readonly columns: readonly (string | null)[];
-      readonly basis: Basis; readonly reference: number | null }
+  | { readonly kind: 'value'; readonly table: string; readonly field: string; readonly columns: readonly (string | null)[] }
   | { readonly kind: 'band'; readonly table: string; readonly fields: Readonly<Record<typeof bandFields[number], string>>;
       readonly groups: readonly (readonly string[])[]; readonly basis: Basis; readonly reference: number | null };
 
@@ -55,9 +55,10 @@ interface Field {
 }
 
 /**
- * `followed` as the worker writes it, or null where it reads no column. Each column reads as the plan's basis: as it is, or a
- * change from its value at the reference or the run's first row, measured in full precision before stored as Float32. A value
- * plan writes nothing where a row records none; a band plan each group's least, greatest and mean, its gaps left out.
+ * `followed` as the worker writes it, or null where it reads no column. A value plan writes each column as the run records it,
+ * and nothing where a row records none. A band plan reads each column as its basis, as it is, or a change from its value at the
+ * reference or the run's first row, measured in full precision before stored as Float32; and writes each group's least, greatest
+ * and mean, its gaps left out.
  */
 async function fieldOf(reader: DerivedReader, { name, plan, from }: Followed, maxBytes: number, signal: AbortSignal): Promise<Field | null> {
   const columns: string[] = [], targets: number[] = [];
@@ -66,6 +67,12 @@ async function fieldOf(reader: DerivedReader, { name, plan, from }: Followed, ma
   else plan.groups.forEach((group, index) => { for (const column of group) read(column, index); });
   if (!columns.length) return null;
   const target = Int32Array.from(targets), across = columns.length, size = plan.kind === 'value' ? plan.columns.length : plan.groups.length;
+  if (plan.kind === 'value') return { name, table: plan.table, columns, from, write(raw, count, stride, index) {
+    const values = new Float32Array(count * size);
+    if (across < size) values.fill(NaN);
+    for (let t = 0; t < count; t++) for (let c = 0; c < across; c++) values[t * size + target[c]!] = raw[t * stride + index[c]!]!;
+    return { [plan.field]: values };
+  } };
   const offset = new Float64Array(across), scale = new Float64Array(across).fill(1), { basis } = plan;
   if (basis !== 'value') {
     const references = await valuesAt(reader, columns, plan.reference, maxBytes, signal);
@@ -73,12 +80,6 @@ async function fieldOf(reader: DerivedReader, { name, plan, from }: Followed, ma
   }
   const measured = (raw: Float64Array, t: number, stride: number, index: Int32Array, c: number) =>
     (raw[t * stride + index[c]!]! - offset[c]!) * scale[c]!;
-  if (plan.kind === 'value') return { name, table: plan.table, columns, from, write(raw, count, stride, index) {
-    const values = new Float32Array(count * size);
-    if (across < size) values.fill(NaN);
-    for (let t = 0; t < count; t++) for (let c = 0; c < across; c++) values[t * size + target[c]!] = measured(raw, t, stride, index, c);
-    return { [plan.field]: values };
-  } };
   return { name, table: plan.table, columns, from, write(raw, count, stride, index) {
     // Rounding to Float32 keeps order, so the least of the rounded values is the rounded least.
     const cells = count * size, least = new Float32Array(cells).fill(Infinity), greatest = new Float32Array(cells).fill(-Infinity);

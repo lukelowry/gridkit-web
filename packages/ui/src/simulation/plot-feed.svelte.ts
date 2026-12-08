@@ -1,8 +1,8 @@
 import type { TimeRange } from '@gridkit/solver';
-import { Patch } from 'latkit';
+import { Data, Patch } from 'latkit';
 import type { Quantity } from './channels.js';
 import { referenced, type Basis } from '../domain/measure.js';
-import { defaultMonitorOptions, groupings, groupsOf, plotDataset, plotField, plotTable, type Grouping, type MonitorOptions, type PlotData, type PlotGroup, type PlotViewport } from './plot.js';
+import { bandField, defaultMonitorOptions, fromField, groupings, groupsOf, plotDataset, plotReferenceDataset, plotTable, seriesField, type Grouping, type MonitorOptions, type PlotData, type PlotGroup, type PlotViewport } from './plot.js';
 import { Recording, type RecordingOptions } from './recording.js';
 import type { Plan } from './results.worker.js';
 
@@ -26,14 +26,20 @@ const same = (a: readonly unknown[] | undefined, b: readonly unknown[] | undefin
   a === b || (!!a && !!b && a.length === b.length && a.every((value, index) => value === b[index]));
 
 /**
- * What the plot draws: one recording of the run, and the camera over it. The recording holds a table of each quantity's series
- * and of its groups by each grouping. Each choice of quantity, grouping and measure is a field of its table, recorded from the
- * run's first row when first shown, and kept: only the choice shown records on, and one shown again goes on from the row it
- * held. A choice takes over the plot once it can draw; latkit fits the values in view unless a vertical gesture pinned them. Only
- * Fit and a new measure command the camera. A gesture's camera is remembered for a plot drawn again, and changes nothing drawn.
+ * What the plot draws: one recording of the run, each series' value at the reference beside it, and the camera over them. The
+ * recording holds a table of each quantity's series and of its groups by each grouping. A quantity's series are one field of
+ * their table, as the run records them, whose change the plot's scene measures from their values at the reference: a new basis
+ * or reference records nothing, and reads one row. A grouping's bands are a field for each measure, measured as they are
+ * recorded. A field is recorded from the run's first row when first shown, and kept: only the one shown records on, and one
+ * shown again goes on from the row it held. A choice takes over the plot once it can draw; latkit fits the values in view unless
+ * a vertical gesture pinned them. Only Fit and a new measure command the camera. A gesture's camera is remembered for a plot
+ * drawn again, and changes nothing drawn.
  */
 export class PlotFeed {
   plot = $state.raw<PlotData>();
+  /** Each series' value at the reference its change is measured from, on its quantity's table. */
+  #from = new Data(plotReferenceDataset);
+  #life = new AbortController();
   #shown: Shown | undefined;
   #recording: Promise<Recording> | undefined;
   #opened: Recording | undefined;
@@ -94,15 +100,19 @@ export class PlotFeed {
     if (!opening || (shown && shown.quantity === quantity && shown.by === by && shown.basis === basis && shown.reference === reference)) return;
     const asked = this.#shown = { quantity, by, basis, reference };
     this.ready = false;
-    const table = plotTable(quantity, by), groups = by && this.#groups.get(table);
+    const table = plotTable(quantity, by), groups = by && this.#groups.get(table), columns = quantity.channels.map(channel => channel.column);
     const plan: Plan = groups
       ? { kind: 'band', table, groups: groups.map(group => group.columns), basis, reference,
-          fields: { least: plotField('least', basis, reference), greatest: plotField('greatest', basis, reference), mean: plotField('mean', basis, reference) } }
-      : { kind: 'value', table, field: plotField('value', basis, reference), columns: quantity.channels.map(channel => channel.column), basis, reference };
+          fields: { least: bandField('least', basis, reference), greatest: bandField('greatest', basis, reference), mean: bandField('mean', basis, reference) } }
+      : { kind: 'value', table, field: seriesField, columns };
     const name = `${table}:${plan.kind === 'band' ? plan.fields.mean : plan.field}`;
     void opening.then(async recording => {
-      await recording.follow(new Map([[name, plan]]));
+      // Series it holds already record on from the row they were at: a new measure of them reads only their values at the reference.
+      const [from] = await Promise.all([
+        groups || !referenced(basis) ? null : this.options.results.valuesAt(columns, reference, this.#life.signal),
+        recording.follow(new Map([[name, plan]]))]);
       if (asked !== this.#shown) return;
+      if (from) this.#from.replace(table, columns, { [fromField]: from });
       this.ready = true;
       if (recording.through(name) === null) {
         // The run recorded nothing of it: asked again, it reads again.
@@ -112,7 +122,7 @@ export class PlotFeed {
       } else {
         this.#drawn = name;
         if (this.#viewport) this.#viewport = { ...this.#viewport, y: this.#settings.valueRange ?? null };
-        this.plot = { source: recording.source, table, quantity, basis, reference, camera: this.#viewport ?? this.#camera(), ...groups && { groups } };
+        this.plot = { source: recording.source, from: this.#from, table, quantity, basis, reference, camera: this.#viewport ?? this.#camera(), ...groups && { groups } };
       }
       this.options.updated();
     }).catch((cause: unknown) => {
@@ -132,6 +142,8 @@ export class PlotFeed {
   /** Stops recording, and removes the recording's files. */
   close() {
     this.#shown = undefined;
+    this.#life.abort();
     void this.#recording?.then(recording => recording.close(), () => {});
+    this.#from.destroy();
   }
 }

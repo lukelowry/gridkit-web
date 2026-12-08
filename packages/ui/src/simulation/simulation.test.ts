@@ -16,7 +16,7 @@ import { Simulation } from './simulation.svelte.js';
 import { defaultStudy, stateFile, switchable, type SimulationEvent } from '@gridkit/library/gridkit';
 import { picked } from '@gridkit/library/file';
 import * as gridkit from '@gridkit/library/gridkit';
-import { defaultMonitorOptions, plotDataset, plotTable } from './plot.js';
+import { defaultMonitorOptions, fromField, plotDataset, plotTable, seriesField } from './plot.js';
 import { defaultResultPolicy } from './result-policy.js';
 import { openRecordingFolder, Recording } from './recording.js';
 import { referenceDataset, runDataset } from './sampled.js';
@@ -432,7 +432,8 @@ for (const fixture of [ieee39, wecc240]) {
     run.fit();
     expect(run.plot!.camera.x).toEqual([0, 20]);
 
-    // A measure is another field of the quantity's table, and refits its values, keeping its times; an angle has no percent.
+    // A measure of a quantity's series reads their values at the reference, and refits its values, keeping its times; an angle
+    // has no percent.
     run.measure('percent', 1);
     await vi.waitFor(() => expect(run.plot).toMatchObject({ basis: 'percent', reference: 1 }));
     expect(run.plot!.camera).toMatchObject({ x: [0, 20], y: null });
@@ -453,13 +454,13 @@ for (const fixture of [ieee39, wecc240]) {
     run.sample([{ collection: 'buses', field: 'Vm' }]);
     await vi.waitFor(() => expect(run.outputs).toEqual([{ table: 'Bus', output: 'Vm' }]));
     expect([recordings('Bus:Vm'), recordings('Bus:Va'), network.removals]).toEqual([1, 1, 0]);
-    // A choice no longer shown is kept, and records no more: shown again, it draws at once and goes on from the row after the
-    // last it held, so nothing of the run is read twice.
+    // Every measure of the series reads the one field they record: as recorded again, it goes on from the row after the last it
+    // held, so nothing of the run is read twice.
     const asked = rows.mock.calls.length;
     run.measure('value', null);
     await vi.waitFor(() => expect(run.plot).toMatchObject({ quantity: angle, basis: 'value', source: tiles }));
     await vi.waitFor(() => expect(rows.mock.calls.slice(asked).map(([query]) => query.from)).toEqual([5]));
-    // The network's recording, and the plot's: every choice was a field of the one.
+    // The network's recording, and the plot's: every choice read the one.
     expect(memory.directories).toHaveLength(2);
 
     // The submitted output interval sets what is held, even after settings are edited.
@@ -468,17 +469,26 @@ for (const fixture of [ieee39, wecc240]) {
   });
 }
 
-it('keeps the plot and its camera when only the reference of a plain value moves, and records a measure from it as a field of its own', async () => {
-  const { simulation } = await setup(ieee39);
+it('keeps the plot and its camera when only the reference of a plain value moves, and measures a change of its series from one row of the run', async () => {
+  const { simulation, rows } = await setup(ieee39);
   const run = simulation.run!, plot = run.plot!;
   const before = follows.mock.calls.length;
   run.measure('value', 1);
   expect(run.reference).toBe(1);
   expect(follows.mock.calls.length).toBe(before);
   expect(run.plot).toBe(plot);
+  // The network has read what its scene does from the new reference, and its recording the run's first rows.
+  await vi.waitFor(() => expect(run.networkReady).toBe(true));
+  const asked = rows.mock.calls.length;
   run.measure('change', 1);
-  await vi.waitFor(() => expect(run.plot).toMatchObject({ basis: 'change', reference: 1, source: plot.source, table: plot.table }));
-  expect([...follows.mock.calls.at(-1)![0].keys()]).toEqual([`${plot.table}:value~change@1`]);
+  await vi.waitFor(() => expect(run.plot).toMatchObject({ basis: 'change', reference: 1, source: plot.source, from: plot.from, table: plot.table }));
+  // The series are the field they were, as the run records them, and none of its rows is read again: only their values at the
+  // reference, which the plot's scene measures them from.
+  expect([...follows.mock.calls.at(-1)![0].keys()]).toEqual([`${plot.table}:${seriesField}`]);
+  const queries = rows.mock.calls.slice(asked).map(([query]) => query);
+  expect(queries).toContainEqual(expect.objectContaining({ at: 1, count: 1 }));
+  expect(queries.map(query => query.from)).not.toContain(0);
+  expect(plot.from.get(plot.table, plot.quantity.channels[0]!.column, fromField)).toBe(1);
 });
 
 it('records a run in an environment without a GPU', async () => {

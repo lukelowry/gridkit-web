@@ -1,4 +1,4 @@
-import type { Axis, Colormap, Controls, Follow, Glow, Interpolation, Scene, Theme, Tiles } from 'latkit';
+import type { Axis, Colormap, Controls, Data, Follow, Glow, Interpolation, Scene, Theme, Tiles } from 'latkit';
 import type { Quantity } from './channels.js';
 import type { Basis } from '../domain/measure.js';
 import type { TimeRange } from '@gridkit/solver';
@@ -13,11 +13,17 @@ export type Grouping = typeof groupings[number];
 
 /** The table of the plot's recording that holds `quantity`'s series, or its groups by `by`. */
 export const plotTable = (quantity: Quantity, by?: Grouping) => by ? `${quantity.key}/${by}` : quantity.key;
+/** The dataset beside the plot's recording that holds each series' value at the reference, on its quantity's table. */
+export const plotReferenceDataset = 'simulation:plot:reference';
+/** The field of a quantity's table its series record, each as the run records it: the plot's scene measures it. */
+export const seriesField = 'value';
+/** The field of the reference dataset that holds each series' value at the reference. */
+export const fromField = 'from';
 /**
- * The field of a plot table that holds `part` of its rows as `basis` reads it from `reference`: a series' `value`, or a group's
- * `least`, `greatest` and `mean`; of a change `value~change`, and from a time `value~change@2.5`.
+ * The field of a group's table that holds `part` of its series as `basis` reads them from `reference`: `least`, `greatest` and
+ * `mean`; of a change `mean~change`, and from a time `mean~change@2.5`.
  */
-export const plotField = (part: 'value' | typeof bandFields[number], basis: Basis, reference: number | null) =>
+export const bandField = (part: typeof bandFields[number], basis: Basis, reference: number | null) =>
   basis === 'value' ? part : `${part}~${basis}${reference === null ? '' : `@${reference}`}`;
 /** `quantity`'s series grouped by `by`. */
 export function groupsOf(quantity: Quantity, by: Grouping): PlotGroup[] {
@@ -81,6 +87,8 @@ export interface PlotAxis {
 export interface PlotData {
   /** The run's plot recording: latkit fetches the detail the plot window shows. */
   readonly source: Tiles;
+  /** Each series' value at the reference, which the scene measures its change from. */
+  readonly from: Data;
   /** The table of it drawn: the quantity's series, or its groups. */
   readonly table: string;
   readonly quantity: Quantity;

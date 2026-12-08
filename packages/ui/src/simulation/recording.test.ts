@@ -116,7 +116,7 @@ it('rejects a refused recording lock and can open the next session', async () =>
 
 const base = () => new Patch('simulation').axis('Time', 's').replace('Bus', ['a', 'b'], { label: ['A', 'B'] });
 const plan = (field: string, columns: readonly (string | null)[] = ['a', 'b']): Plan =>
-  ({ kind: 'value', table: 'Bus', field, columns, basis: 'value', reference: null });
+  ({ kind: 'value', table: 'Bus', field, columns });
 /** A batch of `fields` of rows a and b, frame by frame, at `times`, after which they hold every row before `next`. */
 const batch = (fields: Record<string, number[]>, times: number[], next: number): ResultBatch => {
   const values = Object.fromEntries(Object.entries(fields).map(([field, values]) => [field, Float32Array.from(values)]));

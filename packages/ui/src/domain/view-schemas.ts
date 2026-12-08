@@ -48,7 +48,7 @@ export const networkSchema = z.strictObject({
     z.strictObject({ stress: z.strictObject({ gap: z.number().positive().optional() }) }),
     z.strictObject({ layered: z.strictObject({ direction: z.enum(['right', 'left', 'up', 'down']),
       gap: z.number().nonnegative(), rankGap: z.number().nonnegative() }).partial() })]),
-  camera: z.strictObject({ center: z.union([z.tuple([z.number(), z.number()]), z.tuple([z.number(), z.number(), z.number()])]),
+  camera: z.strictObject({ center: z.tuple([z.number(), z.number()]),
     pitch: z.number().min(0).max(75), bearing: z.number(), zoom: z.number() }).partial(),
   theme: object, controls, ease: z.number().nonnegative(), title,
   marks: z.array(object.refine(mark => !!readMark(mark), 'Invalid network mark.')),

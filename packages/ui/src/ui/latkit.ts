@@ -45,7 +45,8 @@ export function preload() { latkit().catch(() => {}); }
 /**
  * What the pointer, wheel, and fingers do, over latkit's defaults (a drag pans, Shift or the secondary button turns, the wheel
  * and a pinch zoom): two fingers twist to turn and slide to tilt, which a plot takes as panning. With zoom on Ctrl
- * or Cmd, the wheel scrolls the view instead, as a trackpad does.
+ * or Cmd, the wheel scrolls the view instead. Either way a trackpad's pinch, which a browser sends as the wheel with Ctrl,
+ * zooms as far as the fingers spread.
  */
 const gesturesOf = (wheel: Preferences['wheel']): Gestures => ({
   twist: 'turn', slide: 'tilt',

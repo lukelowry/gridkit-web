@@ -4,7 +4,7 @@ import type { MarkDefinition } from '../domain/views.js';
 import { mapFieldReads, mapOptionExpressions, optionReads } from '../domain/expressions.js';
 import { derivedInput, derivedOutput, derivedOutputs } from './derived.js';
 import { recordableOutputs, type WantedOutput } from '@gridkit/library/gridkit';
-import { defaultBand, deviates, measureOf, referenceField } from '../domain/measure.js';
+import { defaultBand, deviates, measureOf, referenceField, type Basis } from '../domain/measure.js';
 
 /** A sampled field the network reads, of the elements `target` names: `Vm` or `Vm~change`. */
 export interface SampledField extends ElementTarget { readonly field: string }
@@ -100,14 +100,19 @@ export function wantedOutputs(fields: readonly SampledField[]): WantedOutput[] {
 }
 
 /**
- * What sampled field `name` reads of `table`'s rows: an output as recorded, or its deviation from its value at the
- * reference, as `affine` reads it for the plot. A zero reference has no percent: dividing by 0 is missing.
+ * What `basis` reads of `value` from `from`, each row's value at the reference: as recorded, its change, or that change in
+ * percent of it, as `affine` reads a group's band. A zero reference has no percent: dividing by 0 is missing.
  */
-export function sampledExpression(name: string, table: string): Expr {
-  const { output, basis } = measureOf(name), value = field(output).from([runDataset, table]);
+export function measured(value: Expr, from: Expr, basis: Basis): Expr {
   if (basis === 'value') return value;
-  const from = field(referenceField(output)).from([referenceDataset, table]), change = value.sub(from);
+  const change = value.sub(from);
   return basis === 'change' ? change : change.mul(100).div(from.abs());
+}
+
+/** What sampled field `name` reads of `table`'s rows: an output as recorded, or its deviation from its value at the reference. */
+export function sampledExpression(name: string, table: string): Expr {
+  const { output, basis } = measureOf(name);
+  return measured(field(output).from([runDataset, table]), field(referenceField(output)).from([referenceDataset, table]), basis);
 }
 
 /** The deviation a mark's option reads, of an output `available` holds: its sampled field's name. */
