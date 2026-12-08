@@ -10,12 +10,19 @@
   import { networkThemes, type NetworkThemeName } from './themes.js';
 
   let { marks, preferences, onissue }: { marks: readonly MarkDefinition[]; preferences: PreferencesState; onissue: InputIssue } = $props();
+  /** What latkit draws of an option a mark leaves unset, as the controls show it. */
+  const unset: Readonly<Record<string, unknown>> = { visible: true, marker: 'ellipse', route: 'straight', dash: false, glow: null, meet: 'center' };
+  /** The value at `path` of a mark's own options: `glow.radius`, `markers.0.at`. */
+  const valueAt = (options: unknown, path: string) =>
+    path.split('.').reduce<unknown>((node, key) => Array.isArray(node) ? node[Number(key)] : record(node)?.[key], options);
   const space = $derived(preferences.network?.space ?? preferences.site.network?.space);
   function setSpace(value: unknown) { preferences.setNetwork({ ...preferences.network, space: value }); }
   function editor(mark: MarkDefinition) {
     let options: Record<string, unknown> = { ...mark.options };
     for (const [key, value] of orderedOptions(preferences.styles[mark.id] ?? {})) options = withOption(options, key, value);
-    const set = (path: string, value: unknown) => preferences.setStyle(mark.id, path, value);
+    // Set back to the mark's own, a style is dropped: the browser keeps only what differs.
+    const set = (path: string, value: unknown) => preferences.setStyle(mark.id, path,
+      JSON.stringify(value) === JSON.stringify(valueAt(mark.options, path) ?? unset[path]) ? undefined : value);
     // Stable slots let a browser add/remove a marker without storing its siblings' field expressions.
     const markers = Array.isArray(options.markers) ? options.markers : [];
     const slots = markers.flatMap((item, index) => item == null ? [] : [index]);

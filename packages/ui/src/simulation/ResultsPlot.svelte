@@ -149,12 +149,11 @@
     return { ...merged, contrast: Math.max(minimum, merged.contrast ?? minimum) };
   });
   const scene = $derived<Scene>({
-    ease: 0, theme, ...monitor.title !== undefined && { title: monitor.title },
+    ease: 0, theme,
+    // The dock names what the plot shows; latkit draws no title of its own.
     space: { plot: { ahead: monitor.ahead,
-      x: { ...plot.x && { minSpan: leastSpan({ output: plot.x.output, basis: 'value' }) }, ...monitor.x,
-        label: monitor.axisTitles ? xTitle : null, grid: monitor.grid },
-      y: { minSpan: leastSpan({ output: quantity.output, basis: plot.basis }), ...monitor.y,
-        label: monitor.axisTitles ? yTitle : null, grid: monitor.grid } } },
+      x: { ...plot.x && { minSpan: leastSpan({ output: plot.x.output, basis: 'value' }) }, ...monitor.x, label: null, grid: monitor.grid },
+      y: { minSpan: leastSpan({ output: quantity.output, basis: plot.basis }), ...monitor.y, label: null, grid: monitor.grid } } },
     marks,
     // Across time a drag scrubs; across a plot of `[x, y]` latkit pans instead.
     controls: resolveControls({ ...controls, gestures: { ...controls.gestures, primary: 'scrub' } }, monitor.controls, preferences.motion === 'reduce'),

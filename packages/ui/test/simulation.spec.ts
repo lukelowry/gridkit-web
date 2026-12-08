@@ -308,7 +308,13 @@ test('a mapping of a recordable output waits for a run and the recording supplie
   await page.getByRole('button', { name: 'Columns', exact: true }).click();
   await page.getByRole('button', { name: 'Show Monitor Vr', exact: true }).click();
   await page.keyboard.press('Escape');
-  await mapBusColor(page, 'Monitor', 'Vr');
+  // An output with no values yet, which the case does not monitor, reads grayed and can still be chosen.
+  const monitor = async () => (await mappingMenu(page, 'Bus', 'Color')).getByRole('group', { name: 'Monitor', exact: true });
+  let outputs = await monitor();
+  await expect(outputs.getByRole('menuitemradio', { name: 'Vm', exact: true })).not.toHaveAttribute('data-muted');
+  await expect(outputs.getByRole('menuitemradio', { name: 'Vr', exact: true })).toHaveAttribute('data-muted', 'true');
+  await outputs.getByRole('menuitemradio', { name: 'Vr', exact: true }).click();
+  await page.keyboard.press('Escape');
   expect(run.submitted()).toBe(0);
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
   await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
@@ -324,9 +330,13 @@ test('a mapping of a recordable output waits for a run and the recording supplie
   await expect(page.getByLabel('Network view', { exact: true })).toHaveAttribute('data-ready', 'true');
   await mapBusColor(page, 'Monitor', 'Vi');
   await page.getByRole('button', { name: 'Mappings', exact: true }).click();
-  const pending = page.getByRole('dialog', { name: 'Mappings' }).getByTitle('Available on next run', { exact: true });
+  const pending = page.getByRole('dialog', { name: 'Mappings' }).getByTitle('Vi monitored from the next run', { exact: true });
   await expect(pending).toBeVisible();
-  await expect(pending).toHaveAccessibleDescription('Available on next run.');
+  await expect(pending).toHaveAccessibleDescription('Vi monitored from the next run.');
+  outputs = await monitor();
+  await expect(outputs.getByRole('menuitemradio', { name: 'Vr', exact: true })).not.toHaveAttribute('data-muted');
+  await expect(outputs.getByRole('menuitemradio', { name: 'Vi', exact: true })).toHaveAttribute('data-muted', 'true');
+  await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
   // An output with no range of its own spans every value the run records; a deviation its band.
   const bounds = async () => (await scalePanel(page, 'Bus', 'Color')).getByRole('group', { name: 'Bounds', exact: true });

@@ -1,5 +1,4 @@
 <script lang="ts">
-  import type { Measure } from '../domain/measure.js';
   import type { MarkDefinition } from '../domain/views.js';
   import type { CaseMappings } from '../app/session.svelte.js';
   import type { NetworkPlan } from './plan.js';
@@ -34,33 +33,36 @@
     else if (row.inherits.includes(id)) set(undefined);
     else set(reading(row, row.signals.find(field => field.id === id)!, magnitudeOf(row, id, plan.settings.changeColor)));
   }
+  /** What the next run monitors of `outputs`, which the run has not recorded: `Vi monitored from the next run`. */
+  const monitoredNext = (outputs: readonly string[]) => outputs.map(signalName).join(', ') + ' monitored from the next run';
   /** The signals `row` can read, the case's, then the state's, then a run's, with any it reads that none has. */
-  function choices(mark: MarkDefinition, row: PropertyRow): MenuGroups {
+  function choices(mark: MarkDefinition, row: PropertyRow, later: (id: string) => boolean): MenuGroups {
     const current = row.reads.map(read => read.output);
     const ids = [...new Set([...row.signals.map(field => field.id), ...current])];
-    return signalChoices(ids, id => id, id => ({ checked: current.includes(id),
-      description: row.signals.find(field => field.id === id)?.label, run: () => choose(mark, row, id) }));
+    return signalChoices(ids, id => id, id => ({ checked: current.includes(id), muted: later(id),
+      description: [row.signals.find(field => field.id === id)?.label, later(id) && monitoredNext([id])].filter(Boolean).join('\n') || undefined,
+      run: () => choose(mark, row, id) }));
   }
   const unavailable = (row: PropertyRow) => !row.signals.length && !row.reads.length;
 </script>
 
-{#snippet detail(reads: readonly Measure[])}
-  {#if reads.length}
-    <small class="c-action__detail" title={reads.map(read => signalName(read.output)).join(', ')}>
-      {#each reads as read, index (index)}{#if index}, {/if}{signalName(read.output)}{#if read.basis !== 'value'}<Icon name={basisIcons[read.basis]} /><span class="sr-only">{basisNames[read.basis]}</span>{/if}{/each}
+<!-- An output the run has not recorded reads dimmed until the next run monitors it. -->
+{#snippet detail(row: PropertyRow)}
+  {#if row.reads.length}
+    <small class="c-action__detail" title={row.reads.map(read => signalName(read.output)).join(', ')}>
+      {#each row.reads as read, index (index)}{#if index}, {/if}<span class={{ later: row.nextRun.includes(read.output) }}>{signalName(read.output)}{#if read.basis !== 'value'}<Icon name={basisIcons[read.basis]} /><span class="sr-only">{basisNames[read.basis]}</span>{/if}</span>{/each}
     </small>
   {/if}
 {/snippet}
 
-{#snippet property(mark: MarkDefinition, row: PropertyRow)}
+{#snippet property(mark: MarkDefinition, row: PropertyRow, later: (id: string) => boolean)}
   {@const blocked = unavailable(row)}
-  <SubmenuRow label={row.label} groups={choices(mark, row)} disabled={blocked} data-picker-choice
-    aria-describedby={row.nextRun ? id + row.key : undefined} title={blocked ? 'No signals to map' : row.nextRun ? 'Available on next run' : undefined}>
-    <span class="c-action__label">{row.name}</span>{@render detail(row.reads)}{#if row.nextRun}<span class="next-run"><Icon name="play" /></span>{/if}
+  {@const next = row.nextRun.length ? monitoredNext(row.nextRun) : ''}
+  <SubmenuRow label={row.label} groups={choices(mark, row, later)} disabled={blocked} data-picker-choice
+    aria-describedby={next ? id + row.key : undefined} title={blocked ? 'No signals to map' : next || undefined}>
+    <span class="c-action__label">{row.name}</span>{@render detail(row)}
   </SubmenuRow>
-  {#if row.nextRun}
-    <span id={id + row.key} class="sr-only">Available on next run.</span>
-  {/if}
+  {#if next}<span id={id + row.key} class="sr-only">{next}.</span>{/if}
 {/snippet}
 
 <MappingPopover kind="Mappings" disabled={!plan.marks.length}>
@@ -69,11 +71,11 @@
       {#snippet actions()}
         {#if i === 0}<IconButton label="Reset case mappings" icon="undo" disabled={!customized} onclick={() => mappings.reset()} />{/if}
       {/snippet}
-      {#each group.rows as row (row.key)}{@render property(group.mark, row)}{/each}
+      {#each group.rows as row (row.key)}{@render property(group.mark, row, group.later)}{/each}
       {#if group.more.length}
         <details class="c-details">
           <summary><Icon name="chevron" />More properties</summary>
-          {#each group.more as row (row.key)}{@render property(group.mark, row)}{/each}
+          {#each group.more as row (row.key)}{@render property(group.mark, row, group.later)}{/each}
         </details>
       {/if}
     </MappingSection>
@@ -81,7 +83,6 @@
 </MappingPopover>
 
 <style>
-  .next-run { display: inline-flex; flex: none; color: var(--color-text-3); }
-  .next-run :global(svg) { width: 12px; height: 12px; }
+  .later { opacity: var(--opacity-disabled); }
   .c-action__detail :global(svg) { width: 12px; height: 12px; margin-inline-start: 1px; vertical-align: -2px; }
 </style>

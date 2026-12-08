@@ -196,6 +196,7 @@ select > button { display: none; }
 label.c-action { cursor: pointer; }
 .c-action[aria-disabled="true"], label.c-action:has(input:disabled), :where(select:open) option:disabled { opacity: var(--opacity-disabled); cursor: default; }
 label.c-action > input:disabled { opacity: 1; }
+.c-action[data-muted] > :is(.c-action__label, .c-action__detail) { opacity: var(--opacity-disabled); }
 label.c-action > input { margin: 0; }
 /* The OS may supply its own picker surface on browsers with classic selects. */
 @supports not (appearance: base-select) {

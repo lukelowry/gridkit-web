@@ -18,6 +18,8 @@ export interface Command extends Item {
   readonly checked?: boolean;
   /** Turns `checked` on and off by itself, apart from the others of its group. */
   readonly toggles?: boolean;
+  /** Drawn grayed, though it still runs: what it names has no values yet. */
+  readonly muted?: boolean;
   readonly keys?: { readonly shown: string; readonly aria: string } | undefined;
   readonly run: () => void;
 }

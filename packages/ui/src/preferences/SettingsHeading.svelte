@@ -10,6 +10,6 @@
 <div class="settings-heading">
   <h3 {id} tabindex="-1" bind:this={heading}>{label}</h3>
   {#if resetLabel && onreset}
-    <IconButton label={resetLabel} icon="undo" {disabled} onclick={() => onreset?.(heading)} />
+    <IconButton class="reset" label={resetLabel} icon="undo" {disabled} onclick={() => onreset?.(heading)} />
   {/if}
 </div>

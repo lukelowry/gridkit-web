@@ -113,8 +113,7 @@
                 {@const control = `${id}-${key}`}
                 {@const label = category.id === 'appearance' ? preference.label : `${category.label} ${preference.group} ${preference.label}`.replace(/  /g, ' ')}
                 {#if preference.group && (index === 0 || preferenceFields[category.keys[index - 1]!].group !== preference.group)}<h4>{preference.group}</h4>{/if}
-                <div class="settings-row preference" data-modified={modified || undefined}
-                  role="group" aria-label={label} tabindex="-1">
+                <div class="settings-row preference" role="group" aria-label={label} tabindex="-1">
                   <div class="preference-name"><label for={control}>{preference.label}</label>
                     <button disabled={!modified && !invalidFields[key]} class="c-icon-btn reset" aria-label={`Reset ${label}`} title="Reset to default"
                       onclick={event => reset(key, label, event.currentTarget.closest<HTMLElement>('.preference')!)}><Icon name="undo" /></button>

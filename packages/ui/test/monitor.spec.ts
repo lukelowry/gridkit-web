@@ -322,13 +322,14 @@ test('the monitor options set how the plot draws over the deployment defaults, a
   await follow.getByRole('menuitemradio', { name: 'Page', exact: true }).click();
   await expect(follow).toBeHidden();
   expect(await saved()).toEqual({ follow: 'page' });
-  let axes = await open('Axes');
-  await expect(axes.getByRole('menuitemcheckbox', { name: 'Grid lines', exact: true })).toBeChecked();
-  await axes.getByRole('menuitemcheckbox', { name: 'Titles', exact: true }).click();
-  expect(await saved()).toEqual({ follow: 'page', axisTitles: false });
-  axes = await open('Axes');
-  await expect(axes.getByRole('menuitemcheckbox', { name: 'Titles', exact: true })).not.toBeChecked();
-  await page.keyboard.press('Escape');
+  const grid = page.getByRole('menuitemcheckbox', { name: 'Grid lines', exact: true });
+  await options.click();
+  await expect(grid).toBeChecked();
+  await grid.click();
+  await expect(grid).toBeHidden();
+  expect(await saved()).toEqual({ follow: 'page', grid: false });
+  await options.click();
+  await expect(grid).not.toBeChecked();
   await page.keyboard.press('Escape');
   // Mappings come first: across another quantity, the series draw as lines and no band can.
   const x = await traceAxisMenu(page, 'X');

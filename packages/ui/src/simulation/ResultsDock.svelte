@@ -58,13 +58,12 @@
   // How the plot draws: each choice applies at once, over the site's defaults, until reset.
   const style = $derived.by<MenuItem[]>(() => {
     const set = (change: Partial<MonitorOptions>) => preferences.setPlot({ ...preferences.plot, ...change });
-    const toggle = (label: string, key: 'axisTitles' | 'grid' | 'ahead'): Command =>
+    const toggle = (label: string, key: 'grid' | 'ahead'): Command =>
       ({ label, checked: monitor[key], toggles: true, run: () => set({ [key]: !monitor[key] }) });
     const choose = <K extends 'interpolation' | 'fill' | 'groupBy'>(key: K, labels: Record<MonitorOptions[K], string>, disabled = (_: MonitorOptions[K]) => false): Command[] =>
       (Object.entries(labels) as [MonitorOptions[K], string][]).map(([value, label]) =>
         ({ label, checked: monitor[key] === value, disabled: disabled(value), run: () => set({ [key]: value }) }));
     return [
-      { label: 'Axes', icon: 'scale', groups: [[toggle('Titles', 'axisTitles'), toggle('Grid lines', 'grid')]] },
       { label: 'Trace', icon: 'theme', groups: [
         { label: 'Width', items: presets([1, 1.5, 2, 3], monitor.width).map(width =>
           ({ label: `${width} px`, checked: monitor.width === width, run: () => set({ width }) })) },
@@ -79,6 +78,7 @@
           ({ label: `${windowSeconds} s`, checked: monitor.windowSeconds === windowSeconds, disabled: !monitor.follow, run: () => set({ windowSeconds }) })) },
         [toggle('Draw ahead of playhead', 'ahead')],
       ] },
+      toggle('Grid lines', 'grid'),
       { label: 'Reset monitor settings', icon: 'undo', disabled: !preferences.plot, run: () => preferences.setPlot(undefined) },
     ];
   });

@@ -169,8 +169,15 @@ it('restores deployment defaults on reset and merges only matching native struct
   const browser = createPreferences('{}', site);
   browser.set('pickRadius', 12);
   expect(browser.value.pickRadius).toBe(12);
+  expect(browser.modified('pickRadius')).toBe(true);
   browser.reset('pickRadius');
   expect(browser.value.pickRadius).toBe(9);
+  // A setting set back to its default, or stored at it, is nothing to reset.
+  browser.set('pickRadius', 12);
+  browser.set('pickRadius', 9);
+  expect(browser.modified('pickRadius')).toBe(false);
+  expect(JSON.parse(browser.serialize())).not.toHaveProperty('pickRadius');
+  expect(createPreferences(JSON.stringify({ pickRadius: 9 }), site).modified('pickRadius')).toBe(false);
   expect(resultPolicy(site)).toEqual({ ...defaultResultPolicy, packetBytes: 64 });
   browser.setNetwork({ space: { earth: { grid: 'dots' } }, camera: { zoom: 2 },
     controls: { gestures: { slide: 'tilt' } } });

@@ -49,9 +49,9 @@
 .settings-row input[type="checkbox"] { justify-self: start; }
 .settings-row .preference-name { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-xs); }
 .settings-row .preference-name label { display: flex; flex: 1; align-items: center; min-height: var(--control-height); font: inherit; }
-.settings-sheet .reset { flex: none; }
+/* A reset shows only while there is something other than the default to reset. */
+.settings-sheet .reset { flex: none; color: var(--color-primary-text); }
 .settings-sheet .reset:disabled { visibility: hidden; }
-:is(.settings-row[data-modified], .settings-group) .reset { color: var(--color-primary-text); }
 .settings-values dd { font-variant-numeric: tabular-nums; }
 @media (max-width: 767px) {
   .settings-sheet { flex: 1; }

@@ -84,7 +84,8 @@ export function createPreferences(snapshot?: string, deployment: RendererSetting
   let site = $state.raw(deployment), siteIssue = $state('');
   const initial = parse(text);
   let overrides = $state.raw(initial.value);
-  const value = $derived({ ...defaults, ...sitePreferences(site), ...overrides } as Preferences);
+  const fallback = $derived({ ...defaults, ...sitePreferences(site) } as Preferences);
+  const value = $derived({ ...fallback, ...overrides } as Preferences);
   let styles = $state.raw<MarkOptions>(initial.styles);
   let network = $state.raw(initial.network), plot = $state.raw(initial.plot);
   const modelTable = new TableSettings(initial.model, () => save());
@@ -128,9 +129,13 @@ export function createPreferences(snapshot?: string, deployment: RendererSetting
     get motion() { return value.motion === 'reduce' || reduce.current ? 'reduce' as const : 'full' as const; },
     get contrast() { return value.contrast === 'high' || contrast.current || forced.current ? 'high' : 'normal'; },
     get(key: PreferenceKey) { return value[key]; },
-    modified(key: PreferenceKey) { return Object.hasOwn(overrides, key); },
+    /** Whether `key` holds anything but its default. */
+    modified(key: PreferenceKey) { return Object.hasOwn(overrides, key) && !same(overrides[key], fallback[key]); },
+    /** Sets `key` to `next`; set back to its default, the browser holds none of its own. */
     set(key: PreferenceKey, next: unknown) {
-      overrides = { ...overrides, [key]: preferenceFields[key].schema.parse(next) };
+      const parsed = preferenceFields[key].schema.parse(next), rest = { ...overrides };
+      delete rest[key];
+      overrides = same(parsed, fallback[key]) ? rest : { ...rest, [key]: parsed };
       save();
     },
     reset(keys: PreferenceKey | readonly PreferenceKey[]) {
@@ -145,7 +150,7 @@ export function createPreferences(snapshot?: string, deployment: RendererSetting
     get networkTheme() {
       return (Object.keys(themes) as NetworkThemeName[]).find(name => {
         const theme = themes[name]!, own = theme.preferences as Record<string, unknown>;
-        return [...themed].every(key => same(overrides[key as PreferenceKey], own[key]))
+        return [...themed].every(key => same(value[key as PreferenceKey], Object.hasOwn(own, key) ? own[key] : fallback[key as PreferenceKey]))
           && themedStyles.every(([mark, path]) => same(styles[mark]?.[path], theme.styles[mark]?.[path])
             && !Object.keys(styles[mark] ?? {}).some(key => key.startsWith(path + '.')));
       });

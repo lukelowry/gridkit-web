@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { testModels } from '../../test/models.js';
 import { createCase, parseCase } from '../case.js';
 import { CaseDocument } from '../document.js';
-import { compile } from './index.js';
+import { compile, monitoredOutputs } from './index.js';
 import { Models, solverInfoSchema } from '../models.js';
 import { parseState, stateFields } from '../state.js';
 
@@ -38,6 +38,13 @@ it('names each recorded output as GridKit names its column, under Bus for every 
   expect(channels.map(channel => channel.column)).toEqual(['Bus_1_Va', 'Bus_1_Vm', 'Bus_2_Va', 'Bus_2_Vm']);
   const buses = JSON.parse(await file.open().text()).buses;
   expect(buses.map((bus: { name: string; mon: string[] }) => [bus.name, bus.mon])).toEqual([['1', ['Va', 'Vm']], ['2', ['Va', 'Vm']]]);
+});
+
+it('tells what a case itself monitors of a class: every bus its voltage, any other element what its mon names', () => {
+  const document = new CaseDocument({ ...createCase(), buses: [{ class: 'Bus', number: 1, name: '', params: {}, mon: ['vr'] }],
+    devices: [ieee39.devices.find(row => row.class === 'Branch')!] }, testModels);
+  expect([...monitoredOutputs(document, { collection: 'buses' })].sort()).toEqual(['Va', 'Vm', 'Vr']);
+  expect(monitoredOutputs(document, { collection: 'devices', class: 'Branch' }).size).toBe(0);
 });
 
 it('records what the views read of the elements they name, and only outputs their models have', async () => {

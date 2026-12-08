@@ -1,5 +1,5 @@
 import { colormaps } from 'latkit';
-import type { Axis, Colormap, Controls, Data, Follow, Glow, Interpolation, Scene, Theme, Tiles } from 'latkit';
+import type { Axis, Colormap, Controls, Data, Follow, Glow, Interpolation, Theme, Tiles } from 'latkit';
 import type { Quantity } from './channels.js';
 import { measureUnit, type Basis } from '../domain/measure.js';
 import type { TimeRange } from '@gridkit/solver';
@@ -32,7 +32,7 @@ export function groupsOf(quantity: Quantity, by: Grouping): PlotGroup[] {
 
 export const traceColors = { series: 'Series', x: 'X', value: 'Y', time: 'Time' } as const;
 
-/** How the monitor draws. A site may set the rest of each axis; its title and grid lines follow `axisTitles` and `grid`. */
+/** How the monitor draws. A site may set the rest of each axis; its grid lines follow `grid`, and it has no title. */
 export interface MonitorOptions {
   follow: Follow | null;
   windowSeconds: number;
@@ -43,8 +43,6 @@ export interface MonitorOptions {
   fill: 'none' | 'baseline' | 'band';
   groupBy: Grouping;
   colorBy: keyof typeof traceColors;
-  /** Whether each axis is titled with what it shows. */
-  axisTitles: boolean;
   grid: boolean;
   colorScales?: Record<string, TraceColorScale>;
   palette?: Colormap;
@@ -52,7 +50,6 @@ export interface MonitorOptions {
   y?: SiteAxis;
   xRange?: Record<string, TimeRange> | null;
   yRange?: Record<string, TimeRange> | null;
-  title?: Scene['title'];
   theme?: Exclude<Theme, string>;
   controls?: Controls;
   glow?: Glow | null;
@@ -60,7 +57,7 @@ export interface MonitorOptions {
 type SiteAxis = Omit<Axis, 'label' | 'grid'>;
 export const defaultMonitorOptions: MonitorOptions = {
   follow: null, windowSeconds: 20, ahead: true, width: 1.5, interpolation: 'linear', fill: 'none',
-  groupBy: 'all', colorBy: 'series', axisTitles: true, grid: true,
+  groupBy: 'all', colorBy: 'series', grid: true,
 };
 
 const categoricalMaps = new Set(colormaps().filter(map => map.kind === 'categorical').map(map => map.name));
