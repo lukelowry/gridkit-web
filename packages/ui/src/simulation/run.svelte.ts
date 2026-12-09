@@ -321,9 +321,9 @@ export class RunSession {
     const { x, y } = this.axes;
     return !!y && canColorChannels(x, y, quantity);
   }
-  /** The color quantity's value of `ref` in `frame` of the recording, which holds a frame per row of the run; null where it records none. */
-  async colorAt(ref: ElementRef, frame: number, signal: AbortSignal): Promise<number | null> {
-    const channel = this.colorQuantity?.channels.find(channel => sameReference(channel.element, ref));
+  /** `quantity`'s value of `ref` in `frame` of the recording, which holds a frame per row of the run; null where it records none. */
+  async colorAt(quantity: Quantity, ref: ElementRef, frame: number, signal: AbortSignal): Promise<number | null> {
+    const channel = quantity.channels.find(channel => sameReference(channel.element, ref));
     if (!channel || !this.#results) return null;
     const [value] = await this.#results.valuesAt([channel.column], { row: frame }, signal);
     return value !== undefined && Number.isFinite(value) ? value : null;

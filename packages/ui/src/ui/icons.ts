@@ -9,14 +9,6 @@ export const glyphs = {
   percent: ['M12.5 3.5l-9 9', [5, 5, 1.5], [11, 11, 1.5]],
   // Bars either side of a value: how far it goes either way.
   absolute: ['M3.5 2.5v11M12.5 2.5v11M6 5.5l4 5M10 5.5l-4 5'],
-  // A mark's shapes and its strokes, drawn as what they choose.
-  'shape-ellipse': [[8, 8, 5]],
-  'shape-rectangle': ['M2.5 4.5h11v7h-11z'],
-  'shape-rounded': ['M5 4.5h6a2.5 2.5 0 0 1 2.5 2.5v2a2.5 2.5 0 0 1-2.5 2.5H5A2.5 2.5 0 0 1 2.5 9V7A2.5 2.5 0 0 1 5 4.5z'],
-  'shape-diamond': ['M8 2.5 13.5 8 8 13.5 2.5 8z'],
-  'shape-block': ['M4 3.5h8v9H4zM1.5 8H4M12 8h2.5'],
-  'route-straight': ['M3 13 13 3'],
-  'route-geodesic': ['M2.5 12.5C4 5 12 5 13.5 12.5'],
   'line-open': [[3, 10, 1.5], [13, 10, 1.5], 'M4.5 10 11 4M1 10h.5M14.5 10h.5'],
   'line-close': [[3, 10, 1.5], [13, 10, 1.5], 'M4.5 10h7M1 10h.5M14.5 10h.5'],
   check: ['m3 8 3.5 3.5L13 4'],
@@ -43,9 +35,7 @@ export const glyphs = {
   remove: ['M3 8h10'],
   more: [[3, 8, 0.5], [8, 8, 0.5], [13, 8, 0.5]],
   file: ['M3.5 1.75h6l3 3v9.5h-9zM9.5 1.75v3h3'],
-  star: ['m8 1.5 2 4.1 4.5.7-3.25 3.2.75 4.5-4-2.1-4 2.1.75-4.5L1.5 6.3 6 5.6z'],
   library: ['M2.5 2.5v11M6 2.5v11M9.5 3l2.5-.5 2 10.5-2.5.5z'],
-  folder: ['M2 3.5h4l1.5 2H14v7.5H2z'],
   chevron: ['m5 6.5 3 3 3-3'],
   up: ['m5 9.5 3-3 3 3'],
   previous: ['m9.5 5-3 3 3 3'],
@@ -57,7 +47,7 @@ export const glyphs = {
   // A video frame: the same export glyph in navigation and preferences.
   export: ['M2 3.5h8.5v9H2zM10.5 6 14 4v8l-3.5-2'],
   undo: ['M5.5 4 2.5 7l3 3', 'M2.5 7h7a3.5 3.5 0 0 1 0 7H8'],
-  // An arrow coming round again: what a run computes of itself once asked.
+  // Corners around a box: fit the view to what it draws.
   fit: ['M2.5 5.5v-3h3M10.5 2.5h3v3M13.5 10.5v3h-3M5.5 13.5h-3v-3M6 6h4v4H6z'],
   // The workspace with a panel docked along one side.
   'dock-bottom': ['M2.5 2.5h11v11h-11zM2.5 9.5h11M5.5 11.5h5'],

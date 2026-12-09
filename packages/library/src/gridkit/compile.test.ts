@@ -42,9 +42,9 @@ it('names each recorded output as GridKit names its column, under Bus for every 
 
 it('tells what a case itself monitors of a class: every bus its voltage, any other element what its mon names', () => {
   const document = new CaseDocument({ ...createCase(), buses: [{ class: 'Bus', number: 1, name: '', params: {}, mon: ['vr'] }],
-    devices: [ieee39.devices.find(row => row.class === 'Branch')!] }, testModels);
+    devices: [{ ...ieee39.devices.find(row => row.class === 'Branch')!, mon: ['p1'] }] }, testModels);
   expect([...monitoredOutputs(document, { collection: 'buses' })].sort()).toEqual(['Va', 'Vm', 'Vr']);
-  expect(monitoredOutputs(document, { collection: 'devices', class: 'Branch' }).size).toBe(0);
+  expect([...monitoredOutputs(document, { collection: 'devices', class: 'Branch' })]).toEqual(['p1']);
 });
 
 it('records what the views read of the elements they name, and only outputs their models have', async () => {

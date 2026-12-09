@@ -46,11 +46,10 @@
   const unavailable = (row: PropertyRow) => !row.signals.length && !row.reads.length;
 </script>
 
-<!-- An output the run has not recorded reads dimmed until the next run monitors it. -->
 {#snippet detail(row: PropertyRow)}
   {#if row.reads.length}
     <small class="c-action__detail" title={row.reads.map(read => signalName(read.output)).join(', ')}>
-      {#each row.reads as read, index (index)}{#if index}, {/if}<span class={{ later: row.nextRun.includes(read.output) }}>{signalName(read.output)}{#if read.basis !== 'value'}<Icon name={basisIcons[read.basis]} /><span class="sr-only">{basisNames[read.basis]}</span>{/if}</span>{/each}
+      {#each row.reads as read, index (index)}{#if index}, {/if}{signalName(read.output)}{#if read.basis !== 'value'}<Icon name={basisIcons[read.basis]} /><span class="sr-only">{basisNames[read.basis]}</span>{/if}{/each}
     </small>
   {/if}
 {/snippet}
@@ -83,6 +82,5 @@
 </MappingPopover>
 
 <style>
-  .later { opacity: var(--opacity-disabled); }
   .c-action__detail :global(svg) { width: 12px; height: 12px; margin-inline-start: 1px; vertical-align: -2px; }
 </style>

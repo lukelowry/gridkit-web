@@ -127,7 +127,8 @@ for (const edge of [false, true]) test('monitor and network mirror hover and cli
 test('X and Y pair bus samples, and Time runs only across', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const errors: string[] = [];
-  page.on('pageerror', e => errors.push(e.message));  const dock = await openResults(page);
+  page.on('pageerror', e => errors.push(e.message));
+  const dock = await openResults(page);
   const choose = async (axis: 'X' | 'Y', signal: string) => {
     const menu = await traceAxisMenu(page, axis);
     await menu.getByRole('menuitemradio', { name: signal, exact: true }).click();
@@ -197,7 +198,7 @@ test('X and Y pair bus samples, and Time runs only across', async ({ page }) => 
   expect(errors).toEqual([]);
 });
 
-for (const [mode, fill] of [['Time', 'none'], ['Time', 'band'], ['X', 'none']] as const) test(mode + ' colors the recorded path with ' + fill + ' fill and persisted touch bindings', async ({ page }) => {
+for (const [mode, fill] of [['Time', 'none'], ['Time', 'band'], ['X', 'none']] as const) test(mode + ' colors the recorded path with ' + fill + ' fill and persisted touch gestures', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const dock = await openResults(page, false, {
     controls: { gestures: { twist: 'pan', 'shift+twist': 'pan', slide: 'tilt' } },

@@ -68,7 +68,8 @@
         { label: 'Width', items: presets([1, 1.5, 2, 3], monitor.width).map(width =>
           ({ label: `${width} px`, checked: monitor.width === width, run: () => set({ width }) })) },
         { label: 'Interpolation', items: choose('interpolation', { linear: 'Linear', stepBefore: 'Step before', stepAfter: 'Step after' }) },
-        { label: 'Fill', items: choose('fill', { none: 'None', baseline: 'Baseline', band: 'Band' }, fill => fill === 'band' && !run.canBand) },
+        { label: 'Fill', items: choose('fill', { none: 'None', baseline: 'Baseline', band: 'Band' },
+          fill => fill === 'band' ? !run.canBand : fill === 'baseline' && run.basis !== 'value') },
         { label: 'Band grouping', items: choose('groupBy', { all: 'All', class: 'Class' }, () => monitor.fill !== 'band' || !run.canBand) },
       ] },
       { label: 'Follow', icon: 'next', detail: follows[monitor.follow ?? ''], groups: [
@@ -174,7 +175,7 @@
         {#key plotAttempt}
           <ResultsPlot bind:this={plotView} {selected} {hovered} {onselect} {onmenu} {onhover} ondetail={next => { detail = next; }} {plot} opening={run.plotOpening}
             playhead={run.playhead} {preferences} {monitor} onretry={retryPlot} onseek={at => run.seek(at)} onviewport={viewport => run.viewport(viewport)} onaxis={next => { measured = next; }}
-            oncolors={ends => { colorEnds = ends; }} colorAt={(ref, frame, signal) => run.colorAt(ref, frame, signal)} />
+            oncolors={ends => { colorEnds = ends; }} colorAt={(quantity, ref, frame, signal) => run.colorAt(quantity, ref, frame, signal)} />
         {/key}
       {:else if !latest.openingError}
         <p class="results-empty" role="status">{preparing || latest.openingResults ? 'Preparing results…' : 'No simulation results.'}</p>

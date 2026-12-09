@@ -8,6 +8,7 @@ import { record } from '@gridkit/library';
 import { TableSettings } from '../table/settings.svelte.js';
 import { changedStyle, type MarkOptions } from '../mappings/resolve.js';
 
+import { monitorSchema } from '../domain/view-schemas.js';
 import { sitePreferences, type RendererSettings } from './renderer.js';
 import { networkThemes, type NetworkTheme, type NetworkThemeName } from './themes.js';
 
@@ -22,42 +23,12 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 const uiKey = 'gridkit.preferences', rendererKey = 'gridkit.renderer';
 const rendererField = (key: string) => ['styles', 'network', 'plot'].includes(key) || key === 'frameRate' ||
   ['network', 'interaction'].includes(preferenceFields[key as PreferenceKey]?.category);
-/** Drop obsolete field-bearing settings as a unit, including when settings are imported. */
-function discardOldFields(settings: Record<string, unknown>) {
-  const plot = record(settings.plot);
-  let discarded = !!plot && ('timeRange' in plot || 'valueRange' in plot || Array.isArray(plot.xRange) || Array.isArray(plot.yRange));
-  if (discarded) delete settings.plot;
-  for (const key of ['styles', 'network', 'tables']) {
-    if (settings[key] && /"\$?(?:sim\.|mon\.(?:busFrequency|frequencyDeviation)(?=["~]))/.test(JSON.stringify(settings[key]))) {
-      delete settings[key];
-      discarded = true;
-    }
-  }
-  return discarded;
-}
 function stored(key: string) {
-  try {
-    const value = record(JSON.parse(localStorage.getItem(key) ?? '{}')) ?? {};
-    if (key === rendererKey && Object.hasOwn(value, 'mappings')) {
-      localStorage.removeItem(key);
-      return {};
-    }
-    let discarded = discardOldFields(value);
-    const tables = record(value.tables);
-    if (key === uiKey && tables && Object.hasOwn(tables, 'state')) {
-      delete tables.state;
-      discarded = true;
-    }
-    if (discarded) {
-      try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* The discarded settings stay inactive. */ }
-    }
-    return value;
-  } catch { return {}; }
+  try { return record(JSON.parse(localStorage.getItem(key) ?? '{}')) ?? {}; } catch { return {}; }
 }
 function parse(text: string) {
   let stored: Record<string, unknown> = {};
   try { stored = record(JSON.parse(text)) ?? {}; } catch { /* Use defaults. */ }
-  discardOldFields(stored);
   const value = Object.fromEntries(preferenceKeys.flatMap(key => {
     if (!Object.hasOwn(stored, key)) return [];
     const read = preferenceFields[key].schema.safeParse(stored[key]);
@@ -71,7 +42,9 @@ function parse(text: string) {
     }));
   }
   const styles = records(z.record(z.string(), z.json()), stored.styles);
-  const network = record(stored.network), plot = record(stored.plot);
+  // Network options report what they cannot read as the network resolves them; a plot its schema cannot read is dropped whole, as
+  // it was saved or not at all.
+  const network = record(stored.network), plot = monitorSchema.safeParse(stored.plot).success ? record(stored.plot) : undefined;
   const model = records(tableSchema, record(stored.tables)?.model);
   return { value, styles, network, plot, model };
 }
@@ -94,7 +67,9 @@ export function createPreferences(snapshot?: string, deployment: RendererSetting
   const reduce = new MediaQuery('(prefers-reduced-motion: reduce)');
   const contrast = new MediaQuery('(prefers-contrast: more)'), forced = new MediaQuery('(forced-colors: active)');
   const appearance = $derived({ site: site.network, browser: network, styles });
-  const serialize = () => JSON.stringify({ ...overrides, styles, network, plot });
+  // In the settings' own order, so the same settings set in another order read the same.
+  const serialize = () => JSON.stringify({ ...Object.fromEntries(preferenceKeys.flatMap(key => Object.hasOwn(overrides, key) ? [[key, overrides[key]]] : [])),
+    styles, network, plot });
   const partition = () => {
     const values = Object.entries(overrides);
     return {

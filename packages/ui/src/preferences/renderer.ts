@@ -4,9 +4,7 @@ import { mergeControls, mergeTheme } from '../domain/views.js';
 import { defaultMonitorOptions, type MonitorOptions } from '../simulation/plot.js';
 import { defaultResultPolicy, type ResultPolicy } from '../simulation/result-policy.js';
 import { preferenceFields, type Preferences } from './definitions.js';
-
 import { networkSchema, monitorSchema } from '../domain/view-schemas.js';
-export { networkSchema, monitorSchema } from '../domain/view-schemas.js';
 
 /** What the deployment sets: the GPU's limits, how long the renderer may take to start, how results move, and defaults under the browser's. */
 export const rendererSchema = z.strictObject({
@@ -22,20 +20,12 @@ export type RendererSettings = z.infer<typeof rendererSchema>;
 export const sitePreferences = (site: RendererSettings) => (site.preferences ?? {}) as Partial<Preferences>;
 export function resultPolicy(site: RendererSettings): ResultPolicy { return { ...defaultResultPolicy, ...site.results }; }
 
-export function monitorIssue(layer: unknown): string {
-  if (layer === undefined) return '';
-  const result = monitorSchema.safeParse(layer);
-  return result.success ? '' : result.error.issues.map(issue => ['plot', ...issue.path].join('.') + ' ' + issue.message).join('. ');
-}
-
+/** How the monitor draws: `layers`, each read by its schema, over the defaults; the site's, then the browser's. */
 export function monitorOptions(...layers: unknown[]): MonitorOptions {
   let options = { ...defaultMonitorOptions };
   for (const layer of layers) {
-    const own = record(layer);
-    if (!own) continue;
-    const result = monitorSchema.safeParse(own);
-    const next = (result.success ? result.data : Object.fromEntries(Object.entries(own).filter(([key, value]) =>
-      monitorSchema.safeParse({ [key]: value }).success))) as Partial<MonitorOptions>;
+    if (!record(layer)) continue;
+    const next = layer as Partial<MonitorOptions>;
     options = { ...options, ...next,
       ...next.x && { x: { ...options.x, ...next.x } }, ...next.y && { y: { ...options.y, ...next.y } },
       ...next.theme && { theme: mergeTheme(options.theme ?? {}, next.theme) },

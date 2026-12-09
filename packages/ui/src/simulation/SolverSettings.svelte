@@ -71,8 +71,8 @@
   }
   async function importFile(file: File) {
     try {
-      if (file.size > 1 << 20) throw new Error('Solver settings must be smaller than 1 MiB.');
-      replace(await file.text()); clearNotice('solver-settings'); void announce('Solver settings imported.');
+      if (file.size > 1 << 20) throw new Error('A solver file must be smaller than 1 MiB.');
+      replace(await file.text()); clearNotice('solver-settings'); void announce('Solver file imported.');
     } catch (cause) { notify(errorMessage(cause), { key: 'solver-settings' }); }
   }
   export function importSettings() { picker.click(); }

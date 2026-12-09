@@ -28,11 +28,11 @@ case, with its `.case.json` and the `.state.json` it starts from.
 ## Author
 
 [Luke Lowery](https://lukelowry.github.io/), PhD student in the
-[Birchfield Research Group](https://birchfield.engr.tamu.edu/) at Texas A&M University ·
-[Google Scholar](https://scholar.google.com/citations?user=CTynuRMAAAAJ&hl=en) ·
-[ORCID](https://orcid.org/0009-0000-0029-3403)
+[Birchfield Research Group](https://birchfield.engr.tamu.edu/) at Texas A&M University:
+[Google Scholar](https://scholar.google.com/citations?user=CTynuRMAAAAJ&hl=en),
+[ORCID](https://orcid.org/0009-0000-0029-3403).
 
-Also by the author: [gridkit-studio](https://github.com/lukelowry/gridkit-studio), GridKit in VS Code ·
+Also by the author: [gridkit-studio](https://github.com/lukelowry/gridkit-studio), GridKit in VS Code, and
 [latkit](https://latkit.readthedocs.io), GPU visualization of large networks.
 
 ## License

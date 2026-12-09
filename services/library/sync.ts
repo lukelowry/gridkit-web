@@ -23,7 +23,6 @@ async function served(folder = ''): Promise<string[]> {
 // The public inventory includes large local files that are deliberately outside Git.
 const cases = ['ACTIVSg200', 'ACTIVSg500', 'ACTIVSg2000', 'ACTIVSg10k', 'ACTIVSg70k', 'Hawaii', 'IEEE39', 'TwoArea', 'WECC240'];
 const files = [...cases.flatMap(name => ['state', 'case'].map(kind => name + '/' + name + '.' + kind + '.json')), 'library.json'];
-const retired = ['IEEE39/IEEE39.bus16-fault.solver.json'];
 const plan = process.argv[2] === '--plan';
 if (process.argv.slice(2).some(arg => arg !== '--plan')) throw new Error('Use --plan to preview the library update.');
 
@@ -49,7 +48,7 @@ async function matches(path: string) {
   return hash.digest('hex') === digests.get(path);
 }
 const remote = await served();
-const unexpected = remote.filter(path => !files.includes(path) && !retired.includes(path));
+const unexpected = remote.filter(path => !files.includes(path));
 if (unexpected.length) throw new Error('Review unexpected public files before publishing: ' + unexpected.join(', '));
 for (const path of files) {
   if (await matches(path)) continue;
@@ -57,11 +56,6 @@ for (const path of files) {
   if (plan) continue;
   r2('put', bucket + '/' + path, '--file', join(root, path), '--content-type', 'application/json');
   if (!await matches(path)) throw new Error('Uploaded file could not be verified: ' + path);
-}
-// Publish the favorites before removing the retired file they used to reference.
-for (const path of retired.filter(path => remote.includes(path))) {
-  console.log('Remove ' + path);
-  if (!plan) r2('delete', bucket + '/' + path);
 }
 if (!plan && (await served()).sort().join('\n') !== [...files].sort().join('\n')) throw new Error('Public library inventory differs after sync.');
 console.log((plan ? 'Planned ' : 'Verified ') + cases.length + ' cases and their default states.');

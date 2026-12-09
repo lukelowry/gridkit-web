@@ -72,7 +72,7 @@ it('indexes native identifiers, storage order and incoming connections without a
   expect(document.export().devices[0]!.ports).toEqual({ bus1: 1, bus2: 2 });
 });
 
-it('does not bind ambiguous imports or invent meanings for unknown device ports', () => {
+it('does not connect ambiguous imports or invent meanings for unknown device ports', () => {
   const value = input();
   const document = new CaseDocument({ ...value, buses: [value.buses[0]!, ...value.buses] });
   expect(document.find('buses', 1)).toBeUndefined();
@@ -127,7 +127,7 @@ it('indexes mixed field types and presence once and keeps metadata immutable', (
   expect(new CaseDocument(createCase()).fields({ collection: 'buses' }).find(field => field.id === 'params.kv')?.presence).toEqual({ present: 0, total: 0 });
 });
 
-it('rebinds native ports to a solver catalog while preserving row identities', () => {
+it('reconnects native ports to a solver catalog while preserving row identities', () => {
   const offline = new CaseDocument(input()), device = offline.find('devices', 'future-1')!, signal = offline.find('signals', 0)!;
   expect(offline.get(device)!.value.ports.input).toBe(0);
   const connected = new CaseDocument(offline.export(), testModels);

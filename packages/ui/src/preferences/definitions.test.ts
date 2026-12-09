@@ -6,7 +6,7 @@ import { modelColumns } from '../table/columns.js';
 import { tables } from '../rendering/data.js';
 import { resolveMappings } from '../mappings/resolve.js';
 import { createPreferences } from './state.svelte.js';
-import { monitorIssue, monitorOptions, rendererSchema, resultPolicy } from './renderer.js';
+import { monitorOptions, rendererSchema, resultPolicy } from './renderer.js';
 import { defaultResultPolicy } from '../simulation/result-policy.js';
 import { defaults, geographyOf, preferenceFields, type PreferenceKey } from './definitions.js';
 import { networkThemes } from './themes.js';
@@ -32,46 +32,15 @@ it('keeps preference drafts local until Apply and saves appearance on Apply', ()
   } finally { vi.unstubAllGlobals(); }
 });
 
-it('discards saved renderer bindings and State layout while keeping Model columns and theme', () => {
-  const model = { Bus: { columns: [], widths: { id: 165 }, sort: null } };
-  const stored = new Map([
-    ['gridkit.renderer', JSON.stringify({ mappings: { buses: { radius: '$number' } }, network: { ease: 2 } })],
-    ['gridkit.preferences', JSON.stringify({ theme: 'dark', tables: { model, state: model } })],
-  ]);
-  vi.stubGlobal('localStorage', { getItem: (key: string) => stored.get(key), removeItem: (key: string) => stored.delete(key),
-    setItem: (key: string, value: string) => stored.set(key, value) });
-  try {
-    const preferences = createPreferences();
-    expect(stored.has('gridkit.renderer')).toBe(false);
-    expect(preferences.value.theme).toBe('dark');
-    expect(preferences.modelTable.get('Bus').widths.id).toBe(165);
-    expect(JSON.parse(stored.get('gridkit.preferences')!)).toEqual({ theme: 'dark', tables: { model } });
-  } finally { vi.unstubAllGlobals(); }
-});
-
-it('discards retired monitor field settings while preserving unrelated preferences', () => {
-  const network = { ease: 2 }, plot = { colorBy: 'value' };
-  const stored = new Map([
-    ['gridkit.renderer', JSON.stringify({ network, plot, styles: { Bus: { color: '$mon.frequencyDeviation~change' } } })],
-    ['gridkit.preferences', JSON.stringify({ theme: 'dark', tables: { model: { Bus: { columns: ['sim.Vr'] } } } })],
-  ]);
-  vi.stubGlobal('localStorage', { getItem: (key: string) => stored.get(key),
-    setItem: (key: string, value: string) => stored.set(key, value) });
-  try {
-    const preferences = createPreferences();
-    expect(preferences.styles).toEqual({});
-    expect(JSON.parse(stored.get('gridkit.renderer')!)).toEqual({ network, plot });
-    expect(JSON.parse(stored.get('gridkit.preferences')!)).toEqual({ theme: 'dark' });
-  } finally { vi.unstubAllGlobals(); }
-});
-
-it('drops stored plot settings with unqualified axis bounds', () => {
-  for (const axis of ['xRange', 'yRange']) {
-    const stored = { theme: 'dark', plot: { [axis]: [1, 2] } };
-    const preferences = createPreferences(JSON.stringify(stored));
+it('drops a saved plot its schema cannot read, keeps one it can as saved, and keeps the rest', () => {
+  for (const plot of [{ yRange: [1, 2] }, { axisTitles: false }, { follow: 'orbit', width: 3 }]) {
+    const preferences = createPreferences(JSON.stringify({ theme: 'dark', network: { ease: 2 }, plot }));
     expect(preferences.plot).toBeUndefined();
+    expect(preferences.network).toEqual({ ease: 2 });
     expect(preferences.value.theme).toBe('dark');
   }
+  const plot = { width: 2, follow: 'page' };
+  expect(createPreferences(JSON.stringify({ plot })).plot).toEqual(plot);
 });
 
 it('keeps valid preferences and drops the rest', () => {
@@ -186,8 +155,5 @@ it('restores deployment defaults on reset and merges only matching native struct
     controls: { gestures: { wheel: 'pan', slide: 'tilt' } } });
   const effective = monitorOptions(site.plot, browser.plot);
   expect(effective).toMatchObject({ follow: 'trail', x: { precision: 3, unit: ' s' }, yRange: null, width: 4 });
-  const invalid = { follow: 'orbit', width: 3 };
-  expect(monitorOptions(site.plot, invalid)).toMatchObject({ follow: 'trail', width: 3 });
-  expect(monitorIssue(invalid)).toContain('plot.follow');
   expect(rendererSchema.safeParse({ results: { packetBytes: 16 } }).success).toBe(false);
 });

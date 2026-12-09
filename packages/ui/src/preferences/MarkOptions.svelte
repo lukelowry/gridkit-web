@@ -6,6 +6,7 @@
 </script>
 
 <script lang="ts">
+  import { tick } from 'svelte';
   import { symbol, type ExprInput, type Label, type Marker, type Place, type StrokeMarker } from 'latkit';
   import { record } from '@gridkit/library';
   import type { Properties } from '../domain/views.js';
@@ -24,6 +25,9 @@
     removeMarker(index: number): void;
   };
   let { editor, labelSize, onissue }: { editor: Editor; labelSize: number; onissue: InputIssue } = $props();
+  const id = $props.id(), radiusIssue = id + '-glow-radius', tintIssue = id + '-glow-tint';
+  /** Clears the issue `key` names once its input goes, as AppearanceValue's do. */
+  const clears = (key: string) => () => () => onissue(key);
   type MarkerEntry = Exclude<StrokeMarker, string>;
   const markerOptions = (entry: StrokeMarker): MarkerEntry => typeof entry === 'string' ? { marker: entry } : entry;
   const busShapes = { ellipse: 'Ellipse', rectangle: 'Rectangle', rounded: 'Rounded', diamond: 'Diamond', block: 'Block', none: 'Label only', symbol: 'SVG path' };
@@ -63,15 +67,15 @@
 
 {#snippet glowRows()}
   <label class="settings-row">Glow <input type="checkbox" checked={!!editor.options.glow}
-    onchange={event => { onissue('Glow radius'); onissue('Glow tint'); onissue('Glow opacity'); editor.set('glow', event.currentTarget.checked ? { radius: 8 } : null); }} /></label>
+    onchange={event => editor.set('glow', event.currentTarget.checked ? { radius: 8 } : null)} /></label>
   {#if editor.options.glow}
     {@const glow = editor.options.glow}
-    <label class="settings-row">Glow radius <span class="c-field"><input aria-label="Glow radius" type="number" min="0" max="64" step="any" value={glow.radius}
-      onchange={({ currentTarget }) => { const valid = currentTarget.validity.valid && Number.isFinite(currentTarget.valueAsNumber); onissue('Glow radius', valid ? undefined : 'Use a radius from 0 to 64 pixels.'); if (valid) editor.set('glow.radius', currentTarget.valueAsNumber); }} /><span class="c-field__suffix">px</span></span></label>
+    <label class="settings-row">Glow radius <span class="c-field"><input aria-label="Glow radius" type="number" min="0" max="64" step="any" value={glow.radius} {@attach clears(radiusIssue)}
+      onchange={({ currentTarget }) => { const valid = currentTarget.validity.valid && Number.isFinite(currentTarget.valueAsNumber); onissue(radiusIssue, valid ? undefined : 'Use a radius from 0 to 64 pixels.'); if (valid) editor.set('glow.radius', currentTarget.valueAsNumber); }} /><span class="c-field__suffix">px</span></span></label>
     <div class="settings-row"><span>Glow opacity</span><AppearanceValue {onissue} label="Glow opacity" kind="fraction" placeholder="0.25" value={glow.opacity}
       onchange={opacity => editor.set('glow.opacity', opacity)} /></div>
-    <label class="settings-row">Glow tint <input placeholder="Row color" value={glow.color ?? ''}
-      onchange={({ currentTarget }) => { const color = currentTarget.value.trim(); if (!color || CSS.supports('color', color)) { onissue('Glow tint'); editor.set('glow.color', color || null); } else onissue('Glow tint', 'Enter a CSS color.'); }} /></label>
+    <label class="settings-row">Glow tint <input placeholder="Row color" value={glow.color ?? ''} {@attach clears(tintIssue)}
+      onchange={({ currentTarget }) => { const color = currentTarget.value.trim(); if (!color || CSS.supports('color', color)) { onissue(tintIssue); editor.set('glow.color', color || null); } else onissue(tintIssue, 'Enter a CSS color.'); }} /></label>
   {/if}
 {/snippet}
 
@@ -135,7 +139,7 @@
     {@const name = 'Marker ' + (i + 1)}
     <div class="settings-group">
       <h5>{name}</h5>
-      <IconButton label={'Remove ' + name.toLowerCase()} icon="remove" onclick={() => { current.removeMarker(i); adder?.focus(); }} />
+      <IconButton label={'Remove ' + name.toLowerCase()} icon="remove" onclick={async () => { current.removeMarker(i); await tick(); adder?.focus(); }} />
     </div>
     <label class="settings-row">Shape <select aria-label={name + ' shape'} value={typeof item.marker === 'string' ? item.marker : JSON.stringify(item.marker) === JSON.stringify(transformer) ? 'transformer' : 'path'}
       onchange={({ currentTarget }) => current.set(path + '.marker', shape(currentTarget.value))}>

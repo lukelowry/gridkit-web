@@ -40,7 +40,7 @@ export class CaseSession {
   busy = $state(false);
 
   constructor(private options: SessionOptions) {}
-  // Rebinding restores the same case identities and leaves the active state and study alone.
+  // Reading the case against a new catalog keeps its identities and leaves the active state and study alone.
   readonly document = $derived.by(() => {
     const current = this.#document, models = this.options.models();
     return current.models === models ? current : new CaseDocument(current.export(), models);

@@ -512,7 +512,7 @@ it('draws a quantity against another of the same elements from the one recording
   await vi.waitFor(() => expect(run.plot!.color).toBe(voltage));
   // A hover reads the color of the frame it lies nearest: the run's row of its place.
   const read = rows.mock.calls.length;
-  expect(await run.colorAt(voltage.channels[0]!.element, 1, new AbortController().signal)).toBe(1);
+  expect(await run.colorAt(voltage, voltage.channels[0]!.element, 1, new AbortController().signal)).toBe(1);
   expect(rows.mock.calls.slice(read).map(([query]) => query)).toEqual([expect.objectContaining({ from: 1, count: 1 })]);
   // Back across time, the quantity across goes, and its color stays.
   run.selectAxes({ x: null });

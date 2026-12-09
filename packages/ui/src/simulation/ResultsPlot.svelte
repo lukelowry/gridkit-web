@@ -35,7 +35,8 @@
     /** The ends the traces' colors map through, as the view reports them. */
     oncolors: (ends: [number, number] | null) => void;
     /** The color quantity's value of an element in a frame of the recording, as the run recorded it. */
-    colorAt: (ref: ElementRef, frame: number, signal: AbortSignal) => Promise<number | null>;
+    /** `quantity`'s value of `ref` in `frame` of the run. */
+    colorAt: (quantity: Quantity, ref: ElementRef, frame: number, signal: AbortSignal) => Promise<number | null>;
   } = $props();
   let canvas: HTMLCanvasElement;
   let view = $state.raw<View>();
@@ -86,11 +87,11 @@
   const extra = $derived(plot.color && plot.color !== plot.x && (plot.color !== quantity || plot.basis !== 'value') ? plot.color : null);
   const frame = $derived(sample && Number(sample.frame));
   $effect(() => {
-    const ref = hoveredChannel?.element, nearest = frame;
+    const ref = hoveredChannel?.element, nearest = frame, drawn = extra;
     colorValue = null;
-    if (!extra || !ref || nearest === undefined) return;
+    if (!drawn || !ref || nearest === undefined) return;
     const abort = new AbortController();
-    colorAt(ref, nearest, abort.signal).then(value => { colorValue = value; }, () => {});
+    colorAt(drawn, ref, nearest, abort.signal).then(value => { if (!abort.signal.aborted) colorValue = value; }, () => {});
     return () => abort.abort();
   });
   const numbers = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 6 });
@@ -120,10 +121,13 @@
     const stroke = { width: preferences.contrast === 'high' ? Math.max(2.5, monitor.width) : monitor.width, ...monitor.glow && { glow: monitor.glow } };
     if (plot.groups) {
       // A group's band is a field of its table for the measure shown, as the run's results worker measured it.
-      const band = (part: Parameters<typeof bandField>[0]) => bandField(part, basis, reference), mean = field(band('mean'));
-      const lines: Lines = { lines: [runDataset, plot.tables[0]!], trace: mean, interpolation: monitor.interpolation,
-        color: colorOf(source?.time ? coordinate() : mean), ...stroke };
-      return [{ ...lines, name: 'band', trace: band('greatest'), fill: band('least') }, { ...lines, name: 'mean' }];
+      const band = (part: Parameters<typeof bandField>[0]) => bandField(part, basis, reference);
+      const mean = field(band('mean')), greatest = field(band('greatest'));
+      // Each line is colored by the field it traces: latkit draws a line colored by another in its missing color once a pixel
+      // column holds more than one frame.
+      const lines = (trace: Expr): Lines => ({ lines: [runDataset, plot.tables[0]!], trace, interpolation: monitor.interpolation,
+        color: colorOf(source?.time ? coordinate() : trace), ...stroke });
+      return [{ ...lines(greatest), name: 'band', fill: band('least') }, { ...lines(mean), name: 'mean' }];
     }
     // Each element is a row of its case table: its output as recorded, measured from its value at the reference beside it.
     const colored = signal && tablesOf(signal);
@@ -133,9 +137,10 @@
       // A table that records none of the color quantity draws its lines in the theme's color.
       const color = colorOf(signal ? colored!.includes(table) ? read(signal, 'value') : null
         : source?.time ? coordinate() : across && monitor.colorBy === 'x' ? across : y);
-      // A baseline fill reaches zero of the measure shown: of a change or a percent, the reference.
+      // A baseline fill reaches zero of a value. latkit draws a fill at its trace's offset, so a change or a percent, measured from
+      // each row's own reference, has none.
       if (!across) return [{ lines: [runDataset, table], trace: y, interpolation: monitor.interpolation, color, ...stroke,
-        ...monitor.fill === 'baseline' && { fill: 0 } } satisfies Lines];
+        ...monitor.fill === 'baseline' && basis === 'value' && { fill: 0 } } satisfies Lines];
       // A line of `[x, y]` runs straight through every sample; a vertex marks where each element is at the time shown.
       return [{ lines: [runDataset, table], trace: [across, y], color, ...stroke } satisfies Lines,
         { vertices: [runDataset, table], position: [across, y], color, radius: 3.5 }];
