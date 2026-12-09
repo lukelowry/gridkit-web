@@ -18,7 +18,7 @@ export type Study = z.infer<typeof studySchema>;
 export type SimulationEvent = z.infer<typeof eventSchema>;
 export type EventType = SimulationEvent['type'];
 /** What a run leaves blank takes: tolerances a browser run needs, and no limit on IDA's steps. */
-export const runDefaults = { rel_tol: 1e-5, abs_tol: 1e-5, max_steps: -1 } as const;
+export const runDefaults = { rel_tol: 1e-3, abs_tol: 1e-5, max_steps: -1 } as const;
 export const defaultStudy = (): Study => ({ tmax: 10, dt_monitor: 0.01, events: [] });
 /** When a scheduled action happens: at 1 s, or two steps in where steps are longer, and never past half the run. */
 export const actionTime = (study: Study) => Math.min(Math.max(1, 2 * (study.dt_fixed || study.dt_monitor)), study.tmax / 2);

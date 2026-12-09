@@ -31,10 +31,10 @@ describe('solverFile', () => {
   });
   it('lets IDA take as many steps as it needs unless the study sets a limit', () => {
     const files = { case: 'a.case.json' };
-    expect(solverFile(defaultStudy(), files)).toMatchObject({ max_steps: -1, rel_tol: 1e-5, abs_tol: 1e-5 });
-    expect(solverFile({ ...defaultStudy(), max_steps: 5, rel_tol: 1e-3 }, files)).toMatchObject({ max_steps: 5, rel_tol: 1e-3 });
+    expect(solverFile(defaultStudy(), files)).toMatchObject({ max_steps: -1, rel_tol: 1e-3, abs_tol: 1e-5 });
+    expect(solverFile({ ...defaultStudy(), max_steps: 5, rel_tol: 1e-6 }, files)).toMatchObject({ max_steps: 5, rel_tol: 1e-6 });
     expect(solverFile({ ...defaultStudy(), rel_tol: undefined, abs_tol: undefined, max_steps: undefined }, files))
-      .toMatchObject({ max_steps: -1, rel_tol: 1e-5, abs_tol: 1e-5 });
+      .toMatchObject({ max_steps: -1, rel_tol: 1e-3, abs_tol: 1e-5 });
     expect(solverFile({ ...defaultStudy(), max_steps: 0 }, files).max_steps).toBe(0);
   });
 });
