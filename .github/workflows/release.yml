@@ -18,9 +18,20 @@ jobs:
       - run: pnpm check && pnpm test
       - run: pnpm build:web
         env: { BUILD_REVISION: '${{ github.sha }}' }
-      - run: cd apps/static/dist && zip -qr "$GITHUB_WORKSPACE/gridkit-web-$GITHUB_REF_NAME.zip" .
+      - run: cd apps/static/dist/portable && zip -qr "$GITHUB_WORKSPACE/gridkit-web-$GITHUB_REF_NAME.zip" .
+      - name: Deploy gridkit-web
+        run: pnpm deploy:web
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      - name: Verify Cloudflare deployment
+        run: |
+          for attempt in 1 2 3 4; do
+            node apps/static/test/deployment.ts https://gridkit-web.lukel.workers.dev "$GITHUB_SHA" && exit 0
+            if [ "$attempt" -lt 4 ]; then sleep 5; fi
+          done
+          exit 1
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
-        with: { path: apps/static/dist }
+        with: { path: .github/pages }
       - run: gh release create "$GITHUB_REF_NAME" "gridkit-web-$GITHUB_REF_NAME.zip" --verify-tag --generate-notes
         env: { GH_TOKEN: '${{ github.token }}' }
 

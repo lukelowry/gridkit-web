@@ -2,9 +2,9 @@
   "npm.packageManager": "pnpm",
   "VsCodeTaskButtons.tasks": [
     {
-      "label": "$(browser) Preview Pages",
-      "task": "npm: preview:pages",
-      "tooltip": "Build the Pages site and open it locally"
+      "label": "$(browser) Preview Static Site",
+      "task": "npm: preview:static",
+      "tooltip": "Build the portable site and open it locally"
     }
   ]
 }
