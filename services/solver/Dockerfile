@@ -1,4 +1,4 @@
-FROM golang:1.26.11-alpine AS build
+FROM golang:1.27.0-alpine AS build
 WORKDIR /solver
 COPY . .
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /usr/local/bin/solver .
