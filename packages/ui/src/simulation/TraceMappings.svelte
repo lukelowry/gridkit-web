@@ -17,7 +17,7 @@
 <MappingSection title="Trace Mappings">
   {#each ['y', 'x'] as const as axis (axis)}
     <SubmenuRow label={'Trace ' + axis.toUpperCase()} data-picker-choice disabled={previous || !run.quantities.length} groups={traceChoices(run, axis)}>
-      <span class="c-action__label">{axis.toUpperCase()}</span><small class="c-action__detail">{run.axes[axis]?.output ?? 'Time'}</small>
+      <span class="c-action__label">{axis.toUpperCase()}</span><small class="c-action__detail">{run.axes[axis]?.output ?? (axis === 'x' ? 'Time' : '')}</small>
     </SubmenuRow>
   {/each}
   <SubmenuRow label="Trace color" data-picker-choice disabled={previous} groups={colors}>

@@ -3,7 +3,7 @@
  * inspected as an immutable document of elements; a state is where a case starts. A library lists folders and reads files; each
  * case it keeps brings the states written for it, found by their names. Each folder beside this file adds a way:
  *   ./http     a library service: the library image's Caddy over a folder, or the R2 Worker over a bucket
- *   ./file     files on this computer: a folder the user picks, or files picked together
+ *   ./file     files the user picked or dropped together
  *   ./gridkit  a case as GridKit's DynamicSimulation runs it: its study, its solver, case and state files, and what it records
  */
 

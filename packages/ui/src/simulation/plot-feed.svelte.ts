@@ -1,162 +1,116 @@
 import type { TimeRange } from '@gridkit/solver';
-import { Data, Patch } from 'latkit';
-import type { Quantity } from './channels.js';
-import { referenced, type Basis } from '../domain/measure.js';
-import { traceScaleKey, timeOnX, bandField, defaultMonitorOptions, fromField, groupings, groupsOf, plotDataset, plotReferenceDataset, plotTable, seriesField, type Grouping, type MonitorOptions, type PlotData, type PlotGroup, type PlotViewport } from './plot.js';
-import { Recording, type RecordingOptions } from './recording.js';
-import type { Plan } from './results.worker.js';
+import { fieldOf, referenced, type Basis } from '../domain/measure.js';
+import { targetOfTable } from '../rendering/data.js';
+import { tablesOf, type Quantity } from './channels.js';
+import { bandField, defaultMonitorOptions, groupsOf, groupTable, traceScaleKey, type Grouping, type MonitorOptions, type PlotData, type PlotGroup, type PlotViewport } from './plot.js';
+import { referenceRow } from './results.js';
+import type { RunFeed } from './run-feed.svelte.js';
 
-export interface PlotFeedOptions extends RecordingOptions {
-  /** The submitted duration, which the plot shows until zoomed. */
-  timeline: TimeRange;
-}
-
-/** What the plot was last asked to show. */
-interface Shown {
-  readonly timeColors: MonitorOptions['interpolation'] | null;
-  readonly quantity: Quantity;
-  readonly by: Grouping | undefined;
+/** What the plot is asked to show: `y` against time, or against `x` of the same elements, colored by `color`; or `y`'s groups by `by`. */
+export interface PlotChoice {
+  readonly x: Quantity | null;
+  readonly y: Quantity;
+  readonly color: Quantity | null;
   readonly basis: Basis;
   readonly reference: number | null;
+  readonly by?: Grouping;
 }
+/** A choice as the run's recording holds it: the tables it draws, and the fields of them it reads. */
+interface Asked { readonly choice: PlotChoice; readonly tables: readonly string[]; readonly names: readonly string[]; readonly groups?: readonly PlotGroup[] }
 
-/** Each row's place among its table's, which colors it. */
-const series = (count: number) => Float32Array.from({ length: count }, (_, index) => index);
-
-const same = (a: readonly unknown[] | undefined, b: readonly unknown[] | undefined) =>
+const sameChoice = (a: PlotChoice | undefined, b: PlotChoice) => !!a && a.x === b.x && a.y === b.y && a.color === b.color &&
+  a.basis === b.basis && a.reference === b.reference && a.by === b.by;
+const same = (a: readonly unknown[] | null | undefined, b: readonly unknown[] | null | undefined) =>
   a === b || (!!a && !!b && a.length === b.length && a.every((value, index) => value === b[index]));
 
 /**
- * What the plot draws: one recording of the run, each series' value at the reference beside it, and the camera over them. The
- * recording holds a table of each quantity's series and of its groups by each grouping. A quantity's series are one field of
- * their table, as the run records them, whose change the plot's scene measures from their values at the reference: a new basis
- * or reference records nothing, and reads one row. A grouping's bands are a field for each measure, measured as they are
- * recorded. A field is recorded from the run's first row when first shown, and kept: only the one shown records on, and one
- * shown again goes on from the row it held. A choice takes over the plot once it can draw; latkit fits the values in view unless
- * a vertical gesture pinned them. Only Fit and a new measure command the camera. A gesture's camera is remembered for a plot
- * drawn again, and changes nothing drawn.
+ * What the plot draws of the run's recording, and the camera over it. A choice asks the run's feed for the fields it reads, and
+ * takes over the plot once they are recorded; latkit fits the values in view unless a vertical gesture pinned them. Only Fit and a
+ * new measure command the camera. A gesture's camera is remembered for a plot drawn again, and changes nothing drawn.
  */
 export class PlotFeed {
   plot = $state.raw<PlotData>();
-  /** Each series' value at the reference its change is measured from, on its quantity's table. */
-  #from = new Data(plotReferenceDataset);
-  #life = new AbortController();
-  #shown: Shown | undefined;
-  #recording: Promise<Recording> | undefined;
-  #opened: Recording | undefined;
-  /** Each table of groups' groups. */
-  #groups = new Map<string, readonly PlotGroup[]>();
-  /** The recording's name of the choice the plot draws. */
-  #drawn: string | undefined;
+  #asked: Asked | undefined;
+  #drawn: Asked | undefined;
   #viewport: PlotViewport | null = null;
   #settings = defaultMonitorOptions;
 
-  constructor(private options: PlotFeedOptions) {}
+  constructor(private feed: RunFeed, private options: { readonly timeline: TimeRange; time(): number }) {}
 
-  ready = true;
-  get through() { return this.#drawn === undefined ? Infinity : this.#opened?.through(this.#drawn) ?? Infinity; }
-
+  /** Whether the plot draws what it was last asked to. */
+  get ready() { return !this.#asked; }
+  get through() { return this.#drawn ? this.feed.through(this.#drawn.names) : Infinity; }
   /** Where a plot drawn again opens: where gestures last left its camera, else where it was last told to be. */
-  get opening(): PlotViewport { return this.#viewport ?? this.plot?.camera ?? this.#camera(); }
+  get opening(): PlotViewport { return this.#viewport ?? this.plot?.camera ?? { x: this.options.timeline, y: null }; }
 
-  #yRange(settings: MonitorOptions) {
-    return this.#shown && settings.yRange?.[traceScaleKey(this.#shown.quantity, this.#shown.basis)];
-  }
-
-  #camera(): PlotViewport {
-    const { windowSeconds: width, follow, xRange } = this.#settings;
+  #xKey(choice: PlotChoice | undefined) { return choice?.x ? traceScaleKey(choice.x, 'value') : 'time'; }
+  #yRange(settings: MonitorOptions, choice = this.#drawn?.choice) { return choice && settings.yRange?.[traceScaleKey(choice.y, choice.basis)]; }
+  #camera(choice: PlotChoice): PlotViewport {
+    const { windowSeconds: width, follow, xRange } = this.#settings, y = this.#yRange(this.#settings, choice) ?? null;
+    // A plot of `[x, y]` frames the values it draws, and follows no time.
+    if (choice.x) return { x: xRange?.[this.#xKey(choice)] ?? null, y };
     const at = this.options.time(), low = this.options.timeline[0];
-    let x = this.options.timeline;
+    let x: TimeRange = this.options.timeline;
     if (follow === 'trail') x = [at - width, at];
     else if (follow === 'center') x = [at - width / 2, at + width / 2];
     else if (follow) x = [low, low + width];
-    return { x: xRange?.time ?? x, y: this.#yRange(this.#settings) ?? null, ...follow && { follow } };
+    return { x: xRange?.time ?? x, y, ...follow && { follow } };
   }
 
   configure(next: MonitorOptions) {
-    const previous = this.#settings;
+    const previous = this.#settings, key = this.#xKey(this.#drawn?.choice);
     this.#settings = next;
     if (previous.follow !== next.follow || previous.windowSeconds !== next.windowSeconds ||
-        !same(previous.xRange?.time, next.xRange?.time) ||
-        !same(this.#yRange(previous), this.#yRange(next))) this.fit();
-  }
-
-  /** Starts on `quantities`, what the run offers to plot, once it has recorded some: opens its plot recording, a table for each. */
-  start(quantities: readonly Quantity[]) {
-    const base = new Patch(plotDataset).axis('Time', 's');
-    for (const quantity of quantities) {
-      base.replace(plotTable(quantity), quantity.channels.map(channel => channel.column), { series: series(quantity.channels.length) });
-      for (const by of groupings) {
-        const table = plotTable(quantity, by), groups = groupsOf(quantity, by);
-        this.#groups.set(table, groups);
-        base.replace(table, groups.map(group => group.id), { series: series(groups.length) });
-      }
-    }
-    const recording = this.#recording = Recording.open(base, this.options);
-    recording.then(opened => { this.#opened = opened; }, () => {});
+        !same(previous.xRange?.[key], next.xRange?.[key]) || !same(this.#yRange(previous), this.#yRange(next))) this.fit();
   }
 
   /**
-   * Plots `quantity` as `basis` from `reference`, each series in the color of its place; or, grouped by `by`, each group as the
-   * least, mean and greatest of its series. Its values fit anew, and the times shown stay.
+   * Plots `choice`: each element a line, in the color of its place or of the value it takes; or each group of `y`'s series as
+   * their least, mean and greatest. What was drawn stays until the run's recording holds every field it reads.
    */
-  show(quantity: Quantity, basis: Basis, selectedReference: number | null, by?: Grouping) {
-    const reference = referenced(basis) ? selectedReference : null, shown = this.#shown, opening = this.#recording;
-    const timeColors = timeOnX(this.#settings.colorBy) ? this.#settings.interpolation : null;
-    if (!opening || (shown && shown.timeColors === timeColors && shown.quantity === quantity && shown.by === by && shown.basis === basis && shown.reference === reference)) return;
-    const asked = this.#shown = { quantity, by, basis, reference, timeColors };
-    this.ready = false;
-    const table = plotTable(quantity, by), groups = by && this.#groups.get(table), columns = quantity.channels.map(channel => channel.column);
-    const plan: Plan = groups
-      ? { kind: 'band', table, groups: groups.map(group => group.columns), basis, reference,
-          fields: { least: bandField('least', basis, reference), greatest: bandField('greatest', basis, reference), mean: bandField('mean', basis, reference) } }
-      : { kind: 'value', table, field: seriesField, columns };
-    if (timeColors) plan.timeColors = { duration: this.options.timeline[1], interpolation: timeColors };
-    const name = `${table}:${plan.kind === 'band' ? plan.fields.mean : plan.field}${timeColors ? '/time/' + timeColors : ''}`;
-    void opening.then(async recording => {
-      if (asked !== this.#shown) return;
-      // Series it holds already record on from the row they were at: a new measure of them reads only their values at the reference.
-      const [from] = await Promise.all([
-        groups || !referenced(basis) ? null : this.options.results.valuesAt(columns, reference, this.#life.signal),
-        recording.follow(new Map([[name, plan]]))]);
-      if (asked !== this.#shown) return;
-      if (from) this.#from.replace(table, columns, { [fromField]: from });
-      this.ready = true;
-      if (recording.through(name) === null) {
-        // The run recorded nothing of it: asked again, it reads again.
-        this.#shown = undefined;
-        this.#drawn = undefined;
-        this.plot = undefined;
-      } else {
-        this.#drawn = name;
-        if (this.#viewport) this.#viewport = { ...this.#viewport, y: this.#yRange(this.#settings) ?? null };
-        this.plot = { source: recording.source, from: this.#from, table, quantity, basis, reference, ...timeColors && { timeColors: { timeline: this.options.timeline, interpolation: timeColors } }, camera: this.#viewport ?? this.#camera(), ...groups && { groups } };
-      }
-      this.options.updated();
-    }).catch((cause: unknown) => {
-      if (asked !== this.#shown) return;
-      // Asked again, the same choice records on.
-      this.#shown = undefined;
-      this.options.failed(cause);
-    });
+  show(choice: PlotChoice) {
+    const asked: PlotChoice = { ...choice, reference: referenced(choice.basis) ? choice.reference : null };
+    if (!this.#asked && sameChoice(this.#drawn?.choice, asked)) return;
+    const { x, y, color, basis, reference, by } = asked;
+    let next: Asked;
+    if (by) {
+      const groups = groupsOf(y, by), table = groupTable(y, by);
+      const fields = { least: bandField('least', basis, reference), greatest: bandField('greatest', basis, reference), mean: bandField('mean', basis, reference) };
+      next = { choice: asked, tables: [table], groups, names: this.feed.plot([], { name: `${table}:${fields.mean}`,
+        plan: { kind: 'band', table, groups: groups.map(group => group.columns), basis, reference: referenceRow(reference), fields } }) };
+    } else {
+      // Each line runs through the case tables that hold every quantity it draws, and reads a color where its table records one.
+      const tables = tablesOf(y).filter(table => !x || tablesOf(x).includes(table));
+      const reads = [{ quantity: y, basis }, ...x ? [{ quantity: x, basis: 'value' as const }] : [], ...color ? [{ quantity: color, basis: 'value' as const }] : []];
+      const fields = tables.flatMap(table => reads.filter(read => tablesOf(read.quantity).includes(table))
+        .map(read => ({ ...targetOfTable(table), field: fieldOf({ output: read.quantity.output, basis: read.basis }) })));
+      next = { choice: asked, tables, names: this.feed.plot(fields, null) };
+    }
+    if (!next.names.length) { this.#asked = this.#drawn = undefined; this.plot = undefined; return; }
+    this.#asked = next;
+    this.update();
   }
-  suspend() {
-    this.#shown = undefined;
-    this.#drawn = undefined;
-    this.#opened?.stop();
+
+  /** Draws what was asked once the run's recording holds every field it reads. */
+  update() {
+    const asked = this.#asked;
+    if (!asked || !this.feed.source || !this.feed.holds(asked.names)) return;
+    // Another quantity across starts where its own values lie; the same one keeps its range, and the values refit.
+    if (this.#drawn?.choice.x !== asked.choice.x) this.#viewport = null;
+    else if (this.#viewport) this.#viewport = { ...this.#viewport, y: this.#yRange(this.#settings, asked.choice) ?? null };
+    this.#asked = undefined;
+    this.#drawn = asked;
+    const { x, y, color, basis, reference } = asked.choice;
+    this.plot = { source: this.feed.source, from: this.feed.reference, tables: asked.tables, quantity: y, x, color, basis, reference,
+      timeline: this.options.timeline, camera: this.#viewport ?? this.#camera(asked.choice), ...asked.groups && { groups: asked.groups } };
   }
-  /** Remembers where a gesture left the camera: it commands nothing, and what is shown is fetched without asking. */
-  viewport(viewport: PlotViewport) { this.#viewport = { ...viewport, x: [...viewport.x], y: viewport.y ? [...viewport.y] : null }; }
+  /** Remembers where a gesture left the camera: it commands nothing. */
+  viewport(viewport: PlotViewport) {
+    this.#viewport = { ...viewport, x: viewport.x && [...viewport.x], y: viewport.y && [...viewport.y] };
+  }
   fit() {
-    if (!this.plot) return;
+    if (!this.plot || !this.#drawn) return;
     this.#viewport = null;
-    this.plot = { ...this.plot, camera: this.#camera() };
-  }
-  /** Stops recording, and removes the recording's files. */
-  close() {
-    this.#shown = undefined;
-    this.#life.abort();
-    void this.#recording?.then(recording => recording.close(), () => {});
-    this.#from.destroy();
+    this.plot = { ...this.plot, camera: this.#camera(this.#drawn.choice) };
   }
 }

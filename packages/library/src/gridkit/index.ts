@@ -10,7 +10,7 @@ export { actionTime, defaultStudy, runDefaults, eventFor, faultable, studyIssues
 export type { EventType, SimulationEvent, Study, StudyIssue, StudyTargets } from './study.js';
 
 // What a run records of each element.
-export { recordableOutputs } from './recording.js';
+export { monitoredOutputs, recordableOutputs } from './recording.js';
 export type { Channel, WantedOutput } from './recording.js';
 
 // What GridKit reads: the solver file, which names the case file, written only when a solver asks for it, and the state file.

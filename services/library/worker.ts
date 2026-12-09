@@ -13,7 +13,7 @@ interface LibraryObject {
   readonly body?: ReadableStream;
 }
 
-/** What this Worker uses of its R2 binding. */
+/** What this Worker uses of its R2 bucket. */
 export interface Bucket {
   list(options: { prefix: string; delimiter: string; cursor?: string }): Promise<{
     readonly objects: readonly { readonly key: string; readonly size: number; readonly uploaded: Date }[];

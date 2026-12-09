@@ -72,7 +72,7 @@ test('header command menus share arrow navigation, typeahead, disabled actions a
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
   const options = page.getByRole('button', { name: 'Downloads', exact: true });
   await options.press('ArrowDown');
-  const settings = page.getByRole('menuitem', { name: 'Download solver settings', exact: true });
+  const settings = page.getByRole('menuitem', { name: 'Download solver file', exact: true });
   await expect(settings).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(options).toBeFocused();

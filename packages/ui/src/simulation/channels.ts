@@ -1,6 +1,7 @@
 import { targetKey } from '@gridkit/library';
 import type { Channel } from '@gridkit/library/gridkit';
 
+import { tableOf } from '../rendering/data.js';
 import { derivedColumn, derivedInput, derivedOutputs } from './derived.js';
 
 /** What a plot shows: the channels of one output of one scope, in one unit. */
@@ -12,6 +13,32 @@ export interface Quantity {
   readonly output: string;
   readonly unit: string;
   readonly channels: readonly Channel[];
+}
+
+/** The case table that holds `channel`'s element: a table of the run's recording too. */
+export const tableOfChannel = ({ element, class: type }: Channel) =>
+  tableOf({ collection: element.collection, ...type && { class: type } });
+/** The case tables `quantity`'s elements lie in. */
+export const tablesOf = (quantity: Quantity) => [...new Set(quantity.channels.flatMap(channel => tableOfChannel(channel) ?? []))];
+
+// Each quantity covers one collection and identifies one channel per element in it.
+const indices = new WeakMap<Quantity, Map<string, Channel>>();
+function byElement(quantity: Quantity) {
+  let index = indices.get(quantity);
+  if (!index) indices.set(quantity, index = new Map(quantity.channels.map(channel => [channel.element.id, channel])));
+  return index;
+}
+/** Whether `x` and `y` share an element, so a plot can draw one against the other. */
+export function overlap(x: Quantity, y: Quantity) {
+  return x.channels[0]?.element.collection === y.channels[0]?.element.collection &&
+    x.channels.some(channel => byElement(y).has(channel.element.id));
+}
+/** Whether `color` records an element the plot of `y`, against time or `x`, draws. */
+export function canColorChannels(x: Quantity | null, y: Quantity, color: Quantity) {
+  const primary = x ?? y;
+  if (primary.scope !== color.scope) return false;
+  const colors = byElement(color);
+  return primary.channels.some(({ element }) => colors.has(element.id) && (!x || byElement(y).has(element.id)));
 }
 
 /** `recorded`, and each derived output of every bus it records the angle of, its column named after that angle's. */

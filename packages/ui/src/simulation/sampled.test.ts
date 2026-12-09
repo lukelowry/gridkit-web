@@ -8,8 +8,8 @@ import { beforeAll, expect, it } from 'vitest';
 import { Data } from 'latkit';
 import fixture from '../../../../library/IEEE39/IEEE39.case.json';
 import { CaseDocument, parseCase } from '@gridkit/library';
-import { affine, fieldOf, referenceField } from '../domain/measure.js';
-import { changed, referenceDataset, runDataset, sampledExpression, monitorFields, networkOption } from './sampled.js';
+import { affine, referenceField } from '../domain/measure.js';
+import { changed, measuredOutput, referenceDataset, runDataset, monitorFields, networkOption } from './sampled.js';
 
 beforeAll(loadTestLatkit);
 
@@ -70,15 +70,15 @@ it('names a sampled field by its own name, and reads a deviation from the refere
   expect(JSON.stringify(networkOption({ field: 'mon.Vm~change', step: true }, new Set(['Vm']), 'Bus', 0))).toContain('step');
 });
 
-it('reads every measure of an output as the plot reads it, from its recording and its value at the reference', () => {
+it('reads every measure of an output, joined to the case as the network does or of its own rows as the plot does, from its recording and its value at the reference', () => {
   const data = new Data(runDataset).axis('Time', 's'), ids = ['a', 'b', 'c'], references = [1, 2, 0], values = [1.5, 1.25, 0.5];
   try {
     data.replace('Bus', ids, {});
     data.append('Bus', [0, 1], { Vm: Float32Array.of(...references, ...values) }, { ids });
     data.set('Bus', ids, { [referenceField('Vm')]: references });
-    for (const basis of ['value', 'change', 'percent'] as const) {
+    for (const own of [false, true]) for (const basis of ['value', 'change', 'percent'] as const) {
       // A view joins the reference's rows to the recording's; a query reads one dataset, so it holds both here.
-      const read = data.query({ of: 'Bus', at: 1, select: { v: JSON.parse(JSON.stringify(sampledExpression(fieldOf({ output: 'Vm', basis }), 'Bus'))
+      const read = data.query({ of: 'Bus', at: 1, select: { v: JSON.parse(JSON.stringify(measuredOutput({ output: 'Vm', basis }, 'Bus', own))
         .replaceAll(JSON.stringify(referenceDataset), JSON.stringify(runDataset))) } });
       // The plot's affine, where a zero reference has no percent.
       expect([...read.fields.v as Float64Array]).toEqual(values.map((value, i) => { const { offset, scale } = affine(basis, references[i]!); return (value - offset) * scale; }));

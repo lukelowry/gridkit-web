@@ -127,8 +127,8 @@
           <SubmenuRow label={item.label} groups={item.groups} disabled={item.disabled} title={item.description} role="menuitem" tabindex={-1}
             onpointermove={hover} onleave={() => { close(true); leave(); }}>{@render content(item)}</SubmenuRow>
         {:else}
-          <button class="c-action" type="button" role={item.checked === undefined ? 'menuitem' : 'menuitemradio'} aria-checked={item.checked} tabindex="-1"
-            title={item.description} aria-disabled={item.disabled || undefined} aria-keyshortcuts={item.keys?.aria} aria-haspopup={item.popup}
+          <button class="c-action" type="button" role={item.checked === undefined ? 'menuitem' : item.toggles ? 'menuitemcheckbox' : 'menuitemradio'} aria-checked={item.checked} tabindex="-1"
+            title={item.description} aria-disabled={item.disabled || undefined} data-muted={item.muted || undefined} aria-keyshortcuts={item.keys?.aria} aria-haspopup={item.popup}
             aria-busy={item.busy || undefined} onpointermove={hover} onclick={() => run(item)}>
             {@render content(item)}{#if item.keys}<small class="c-action__detail" aria-hidden="true">{item.keys.shown}</small>{/if}
           </button>

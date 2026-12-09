@@ -76,7 +76,7 @@ export class ValuesAt {
         this.#asked = false;
         const layout = this.#layout, at = this.time(), started = performance.now();
         try {
-          const values = await this.results.valuesAt(layout.columns, at, this.#life.signal);
+          const values = await this.results.valuesAt(layout.columns, { at }, this.#life.signal);
           if (layout !== this.#layout) continue;
           this.current = valuesOf(layout, at, values);
           this.updated();

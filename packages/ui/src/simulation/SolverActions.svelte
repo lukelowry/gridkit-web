@@ -18,7 +18,7 @@
     return [
       ...run.artifacts.map((artifact): Command => ({ label: `Download ${labels[artifact.name].toLowerCase()}`, icon: 'download',
         run: () => { void download(artifact, labels[artifact.name]); } })),
-      { label: "Download run's solver settings", icon: 'download', run: () => { void download(settings, 'Solver settings'); } },
+      { label: "Download run's solver file", icon: 'download', run: () => { void download(settings, 'Solver file'); } },
     ];
   });
 </script>
@@ -28,9 +28,9 @@
     onclick={() => { if (state.busy) state.stop(); else state.run(); }} />
   <span class="sr-only" id={description} role="status">{state.invalid ? 'Check solver settings.' : state.availability}</span>
   {#if state.invalid}<IconButton label="Check settings" icon="warning" onclick={state.review} />{/if}
-  <IconButton label="Import solver settings" icon="open" onclick={state.importSettings} />
+  <IconButton label="Import solver file" icon="open" onclick={state.importSettings} />
   <Menu label="Downloads" align="end" groups={[
-    [{ label: 'Download solver settings', icon: 'download', disabled: state.invalid, run: () => { void download(solverDownload(session), 'Solver settings'); } }],
+    [{ label: 'Download solver file', icon: 'download', disabled: state.invalid, run: () => { void download(solverDownload(session), 'Solver file'); } }],
     downloads,
   ]}>
     {#snippet trigger(popup, expanded)}<IconButton label="Downloads" icon="download" aria-haspopup="menu" aria-expanded={expanded} popovertarget={popup} />{/snippet}

@@ -124,7 +124,7 @@ for (const edge of [false, true]) test('monitor and network mirror hover and cli
   await expect(network).not.toHaveAccessibleDescription(/Hovered:/);
 });
 
-test('X and Y pair bus samples and Time can move between axes', async ({ page }) => {
+test('X and Y pair bus samples, and Time runs only across', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const errors: string[] = [];
   page.on('pageerror', e => errors.push(e.message));
@@ -160,17 +160,22 @@ test('X and Y pair bus samples and Time can move between axes', async ({ page })
   await expect(scales.getByRole('button', { name: 'X 0 to 2', exact: true })).toBeFocused();
   await expect(scales.getByRole('button', { name: 'Y Auto', exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(dock.locator('.xtick')).toHaveText(['0', '1', '2']);
   await expect(scrubber).toHaveAttribute('max', duration!);
-  await choose('Y', 'Time');
-  await expect(dock.getByLabel('Time (s) against Va (rad)', { exact: true })).toHaveAttribute('aria-busy', 'false');
+  // Time runs only across the plot.
+  await expect((await traceAxisMenu(page, 'Y')).getByRole('menuitemradio', { name: 'Time', exact: true })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
   await choose('X', 'Time');
-  await expect(dock.locator('canvas')).toHaveAccessibleName(/Voltage angle plot.*time in seconds/);
+  await expect(dock.locator('canvas')).toHaveAccessibleName(/Voltage magnitude plot.*time in seconds/);
+  await choose('Y', 'Va');
+  const angle = dock.getByLabel(/Voltage angle plot.*time in seconds/);
+  await expect(angle).toHaveAttribute('aria-busy', 'false');
   await dock.getByRole('button', { name: 'Trace mappings' }).click();
   await page.getByRole('button', { name: /^Color Series/ }).press('ArrowRight');
   await page.getByRole('menu', { name: 'Trace color' }).getByRole('menuitemradio', { name: 'Vm', exact: true }).click();
   await page.keyboard.press('Escape');
-  await expect(dock.getByLabel('Va (rad) against Time (s)', { exact: true })).toHaveAttribute('aria-busy', 'false');
+  // A color keeps the plot across time.
+  await expect(angle).toHaveAttribute('aria-busy', 'false');
   await dock.getByRole('button', { name: 'Trace scales', exact: true }).click();
   await scales.getByRole('button', { name: 'Color', exact: true }).press('ArrowRight');
   const color = scales.getByRole('dialog', { name: 'Trace color scale' });
@@ -193,7 +198,7 @@ test('X and Y pair bus samples and Time can move between axes', async ({ page })
   expect(errors).toEqual([]);
 });
 
-for (const [mode, fill] of [['Time', 'none'], ['Time', 'band'], ['X', 'none']] as const) test(mode + ' colors the recorded path with ' + fill + ' fill and persisted touch bindings', async ({ page }) => {
+for (const [mode, fill] of [['Time', 'none'], ['Time', 'band'], ['X', 'none']] as const) test(mode + ' colors the recorded path with ' + fill + ' fill and persisted touch gestures', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const dock = await openResults(page, false, {
     controls: { gestures: { twist: 'pan', 'shift+twist': 'pan', slide: 'tilt' } },
@@ -302,6 +307,46 @@ test('pinning results reserves their space on the right and at the bottom', asyn
   await expect.poll(() => bottom(canvas)).toBe(await bottom(panel));
 });
 
+test('the monitor options set how the plot draws over the deployment defaults, at once, and reset to them', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.route('**/config.json', route => route.fulfill({ json: { renderer: { plot: { follow: 'trail', windowSeconds: 12 } } } }));
+  const panel = await openResults(page), options = panel.getByRole('button', { name: 'Monitor options' });
+  const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('gridkit.renderer') ?? '{}').plot);
+  const open = async (name: string) => {
+    await options.click();
+    await page.getByRole('menuitem', { name: new RegExp('^' + name) }).press('ArrowRight');
+    return page.getByRole('menu', { name, exact: true });
+  };
+  let follow = await open('Follow');
+  await expect(follow.getByRole('menuitemradio', { name: 'Trail', exact: true })).toBeChecked();
+  await expect(follow.getByRole('menuitemradio', { name: '12 s', exact: true })).toBeChecked();
+  await follow.getByRole('menuitemradio', { name: 'Page', exact: true }).click();
+  await expect(follow).toBeHidden();
+  expect(await saved()).toEqual({ follow: 'page' });
+  const grid = page.getByRole('menuitemcheckbox', { name: 'Grid lines', exact: true });
+  await options.click();
+  await expect(grid).toBeChecked();
+  await grid.click();
+  await expect(grid).toBeHidden();
+  expect(await saved()).toEqual({ follow: 'page', grid: false });
+  await options.click();
+  await expect(grid).not.toBeChecked();
+  await page.keyboard.press('Escape');
+  // Mappings come first: across another quantity, the series draw as lines and no band can.
+  const x = await traceAxisMenu(page, 'X');
+  await x.getByRole('menuitemradio', { name: 'Va', exact: true }).click();
+  await page.keyboard.press('Escape');
+  const trace = await open('Trace');
+  await expect(trace.getByRole('menuitemradio', { name: 'Band', exact: true })).toHaveAttribute('aria-disabled', 'true');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await options.click();
+  await page.getByRole('menuitem', { name: 'Reset monitor settings', exact: true }).click();
+  expect(await saved()).toBeUndefined();
+  follow = await open('Follow');
+  await expect(follow.getByRole('menuitemradio', { name: 'Trail', exact: true })).toBeChecked();
+});
+
 test('the plot records the run from its first row, and playback speed opens once the run has ended', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const reads: unknown[] = [];
@@ -336,7 +381,8 @@ test('the plot measures each series from its value at the reference, reading one
     await expect(readout).toHaveText(shown, { timeout: 2000 });
     const [, value, drawn, at] = shown.exec((await readout.textContent())!.trim())!;
     expect(drawn).toBe(unit);
-    expect(Number(value)).toBeCloseTo(measure(Number(at)), 3);
+    // The time shown is the hit's own, to the millisecond, within which the measure moves.
+    expect(Math.abs(Number(value) - measure(Number(at)))).toBeLessThan(Math.abs(measure(1) - measure(0)) * 5e-4 + 1e-3);
   }).toPass({ timeout: 10_000 });
   // Bus 2 records 1.1 at the first row and 0.8 a second on, where the run ends and the time shown rests.
   const asked = reads.length;

@@ -1,37 +1,37 @@
-import { Patch, type Interpolation } from 'latkit';
+import { Patch } from 'latkit';
 import { isTerminal, openReader, type ResultReader, type RowsQuery } from '@gridkit/solver';
 import { rowFiles, type RowFile } from '@gridkit/solver/store';
 import { affine, type Basis } from '../domain/measure.js';
-import type { ResultsCommand, ResultsMessage, ResultsReply } from './results.js';
+import type { ResultsCommand, ResultsMessage, ResultsReply, RowOf } from './results.js';
 import { DerivedReader } from './derived-reader.js';
-import { timeField, timeStep, timeSteps, type bandFields } from './plot.js';
+import type { bandFields } from './plot.js';
 
 /**
  * What a recording reads of the run, and how it writes each row of `table`: one column's value as `field`, as the run records
  * it, or nothing where the row records none; or a group's columns as their least, greatest and mean, each the field `fields`
- * names. Each of a group's columns reads as `basis`: as it is, or a change from its value at `reference` or its starting
- * reference. A view measures a value's change itself, from the value it holds at the reference.
+ * names. Each of a group's columns reads as `basis`: as it is, or a change from its value in the `reference` row. A view
+ * measures a value's change itself, from the value it holds at the reference.
  */
-export type Plan = { timeColors?: { duration: number; interpolation: Interpolation } } & (
+export type Plan =
   | { readonly kind: 'value'; readonly table: string; readonly field: string; readonly columns: readonly (string | null)[] }
   | { readonly kind: 'band'; readonly table: string; readonly fields: Readonly<Record<typeof bandFields[number], string>>;
-      readonly groups: readonly (readonly string[])[]; readonly basis: Basis; readonly reference: number | null });
+      readonly groups: readonly (readonly string[])[]; readonly basis: Basis; readonly reference: RowOf };
 
 /** Columns a read of one row holds beside its time, under `maxBytes`. */
 const widthOf = (maxBytes: number) => Math.floor(maxBytes / 8) - 1;
 const shardsOf = <T>(items: readonly T[], width: number) =>
   Array.from({ length: Math.ceil(items.length / width) }, (_, index) => items.slice(index * width, (index + 1) * width));
 
-/** Each column's value at `at`, or at the run's first row; none for a null column, or before the run has a row. */
-export async function valuesAt(reader: DerivedReader, columns: readonly (string | null)[], at: number | null, maxBytes: number,
+/** Each column's value in `row`; none for a null column, or where the run has no such row. */
+export async function valuesAt(reader: DerivedReader, columns: readonly (string | null)[], row: RowOf, maxBytes: number,
   signal: AbortSignal): Promise<Float64Array> {
   const values = new Float64Array(columns.length).fill(NaN);
   const read = columns.flatMap((column, index) => column === null ? [] : [index]);
   for (const shard of shardsOf(read, widthOf(maxBytes))) {
     const query: RowsQuery = { columns: shard.map(index => columns[index]!), count: 1, maxBytes: 8 * (1 + shard.length),
-      ...at === null ? { from: 0, wait: true } : { at } };
+      ...'at' in row ? { at: row.at } : { from: row.row, wait: true } };
     let { samples, state } = await reader.rows(query, signal);
-    while (at === null && !samples.times.length && !isTerminal(state)) ({ samples, state } = await reader.rows(query, signal));
+    while ('row' in row && !samples.times.length && !isTerminal(state)) ({ samples, state } = await reader.rows(query, signal));
     if (samples.times.length) for (let i = 0; i < shard.length; i++) values[shard[i]!] = samples.values[i]!;
   }
   return values;
@@ -51,7 +51,6 @@ interface Field {
   readonly table: string;
   readonly columns: readonly string[];
   from: number;
-  timeColors?: { options: NonNullable<Plan['timeColors']>; resumed: boolean; previous?: Boundary };
   write(raw: Float64Array, count: number, stride: number, index: Int32Array): Record<string, Float32Array>;
 }
 
@@ -68,9 +67,7 @@ async function fieldOf(reader: DerivedReader, { name, plan, from }: Followed, ma
   else plan.groups.forEach((group, index) => { for (const column of group) read(column, index); });
   if (!columns.length) return null;
   const target = Int32Array.from(targets), across = columns.length, size = plan.kind === 'value' ? plan.columns.length : plan.groups.length;
-  // Resume a colored trace with one prior row to interpolate its first interval across the read boundary.
-  const field = { name, table: plan.table, columns, from: plan.timeColors ? Math.max(0, from - 1) : from,
-    ...plan.timeColors && { timeColors: { options: plan.timeColors, resumed: from > 0 } } };
+  const field = { name, table: plan.table, columns, from };
   if (plan.kind === 'value') return { ...field, write(raw, count, stride, index) {
     const values = new Float32Array(count * size);
     if (across < size) values.fill(NaN);
@@ -121,59 +118,6 @@ async function rowsOf(reader: DerivedReader, columns: readonly string[], from: n
   return { ...reply, values };
 }
 
-export interface CoordinateBatch { times: Float64Array; values: Float64Array }
-
-/** Both axis columns come from the same solver rows, including across packet boundaries. */
-async function* coordinates(reader: DerivedReader, columns: readonly string[], maxBytes: number, signal: AbortSignal) {
-  let from = 0;
-  while (true) {
-    const { samples: { times }, values, rows, state } = await rowsOf(reader, columns, from, Infinity, maxBytes, signal);
-    if (times.length) { from += times.length; yield { times, values }; }
-    if (from >= rows && isTerminal(state)) return;
-  }
-}
-
-type Samples = Record<string, Float32Array>;
-interface Boundary { at: number; values: Samples }
-
-/** Clip native trace fields at palette stops. Only the two adjoining intervals share a boundary sample. */
-function appendTimeFields(patch: Patch, table: string, { duration, interpolation }: NonNullable<Plan['timeColors']>,
-    times: Float64Array, fields: Samples, previous: Boundary | undefined, resumed: boolean): Boundary {
-  const slice = (start: number, end: number): Samples => Object.fromEntries(Object.entries(fields).map(([key, values]) => {
-    const width = values.length / times.length;
-    return [key, values.subarray(start * width, end * width)];
-  }));
-  const append = (step: number, at: number | Float64Array, values: Samples) =>
-    patch.append(table, at, Object.fromEntries(Object.entries(values).map(([key, value]) => [timeField(key, step, interpolation), value])));
-  let start = resumed ? 1 : 0;
-  if (resumed) previous = { at: times[0]!, values: slice(0, 1) };
-  let step = timeStep(previous?.at ?? times[0]!, duration);
-  for (let i = start; i < times.length; i++) {
-    const at = times[i]!, next = timeStep(at, duration);
-    if (next === step) continue;
-    if (i > start) append(step, times.subarray(start, i), slice(start, i));
-    const left = i ? { at: times[i - 1]!, values: slice(i - 1, i) } : previous!;
-    const right = slice(i, i + 1);
-    while (step < next) {
-      const boundary = duration * (step + 1) / timeSteps;
-      const ratio = (boundary - left.at) / (at - left.at);
-      const values = boundary === at ? right : Object.fromEntries(Object.entries(right).map(([key, row]) =>
-        [key, row.map((b, j) => {
-          const a = left.values[key]![j]!;
-          if (!Number.isFinite(a) || !Number.isFinite(b)) return NaN;
-          return interpolation === 'stepAfter' ? a : interpolation === 'stepBefore' ? b : a + ratio * (b - a);
-        })]));
-      append(step++, boundary, values);
-      if (boundary < at) append(step, boundary, values);
-    }
-    start = i;
-  }
-  if (start < times.length) append(step, times.subarray(start), slice(start, times.length));
-  // Keep only one frame between packets, including when a packet contains just the resumed sample.
-  return { at: times[times.length - 1]!, values: Object.fromEntries(Object.entries(slice(times.length - 1, times.length))
-    .map(([key, row]) => [key, row.slice()])) };
-}
-
 /**
  * The rows of every field `followed` as latkit appends them, each field from its own row: one read of the columns of the fields
  * furthest behind, until they reach the next. Once all have caught up, each read waits for the rows the run records next, until
@@ -189,17 +133,14 @@ export async function* batches(reader: DerivedReader, followed: readonly Followe
     const { rows, state, samples: { times }, values } = await rowsOf(reader, columns, from, ahead - from, maxBytes, signal);
     const count = times.length;
     if (count) {
-      const patch = new Patch();
+      // Each table's fields go in one append: the network's outputs and the plot's, of the same rows.
       const tables = new Map<string, Record<string, Float32Array>>();
       for (const field of due) {
         const written = field.write(values, count, columns.length, Int32Array.from(field.columns, column => place.get(column)!));
-        const series = field.timeColors;
-        if (series) {
-          series.previous = appendTimeFields(patch, field.table, series.options, times, written, series.previous, series.resumed);
-          series.resumed = false;
-        } else tables.set(field.table, { ...tables.get(field.table), ...written });
+        tables.set(field.table, { ...tables.get(field.table), ...written });
         field.from += count;
       }
+      const patch = new Patch();
       for (const [table, written] of tables) patch.append(table, times, written);
       yield { bytes: patch.toBytes(), names: due.map(field => field.name), next: from + count, through: times[count - 1]! };
     }
@@ -215,13 +156,13 @@ export class ResultHost {
   #reader: DerivedReader | undefined;
   #maxBytes = 0;
   #life = new AbortController();
-  #feeds = new Map<number, { batches: AsyncGenerator<ResultBatch | CoordinateBatch>; abort: AbortController }>();
+  #feeds = new Map<number, { batches: AsyncGenerator<ResultBatch>; abort: AbortController }>();
   constructor(private open: (port: MessagePort) => ResultReader, private files: () => Promise<RowFile>) {}
   #read() {
     if (!this.#reader) throw new Error('No results to read.');
     return this.#reader;
   }
-  async handle(command: ResultsCommand): Promise<ResultBatch | CoordinateBatch | Float64Array | null> {
+  async handle(command: ResultsCommand): Promise<ResultBatch | Float64Array | null> {
     switch (command.kind) {
       case 'open':
         this.close();
@@ -229,13 +170,10 @@ export class ResultHost {
         this.#maxBytes = command.packetBytes;
         this.#life = new AbortController();
         return null;
-      case 'coordinates':
       case 'follow': {
         this.#stop(command.feed);
-        const reader = this.#read(), abort = new AbortController();
-        const stream = command.kind === 'coordinates' ? coordinates(reader, command.columns, this.#maxBytes, abort.signal)
-          : batches(reader, command.followed, this.#maxBytes, abort.signal);
-        this.#feeds.set(command.feed, { abort, batches: stream });
+        const abort = new AbortController();
+        this.#feeds.set(command.feed, { abort, batches: batches(this.#read(), command.followed, this.#maxBytes, abort.signal) });
         return null;
       }
       case 'next': {
@@ -248,7 +186,7 @@ export class ResultHost {
         this.#stop(command.feed);
         return null;
       case 'values':
-        return valuesAt(this.#read(), command.columns, command.at, this.#maxBytes, this.#life.signal);
+        return valuesAt(this.#read(), command.columns, command.row, this.#maxBytes, this.#life.signal);
       case 'derive':
         await this.#read().derive(command.angles, this.#life.signal);
         return null;
@@ -270,10 +208,9 @@ export class ResultHost {
   }
 }
 /** The buffer a reply gives up, moved to the main thread rather than copied. */
-export function transferOf(value: ResultBatch | CoordinateBatch | Float64Array | null) {
-  if (!value) return [];
-  const buffers = 'times' in value ? [value.times.buffer, value.values.buffer] : ['bytes' in value ? value.bytes.buffer : value.buffer];
-  return [...new Set(buffers)].filter((buffer): buffer is ArrayBuffer => buffer instanceof ArrayBuffer);
+export function transferOf(value: ResultBatch | Float64Array | null) {
+  const buffer = value && ('bytes' in value ? value.bytes : value).buffer;
+  return buffer instanceof ArrayBuffer ? [buffer] : [];
 }
 
 // Inside the worker: commands in order, each answered once; closing lets the run's port go before the worker ends.

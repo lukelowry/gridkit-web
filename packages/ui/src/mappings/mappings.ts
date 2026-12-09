@@ -1,5 +1,6 @@
 import type { CustomColormap } from 'latkit';
-import { record, targetKey, type ElementTarget, type FieldInfo } from '@gridkit/library';
+import { record, targetKey, type CaseDocument, type ElementTarget, type FieldInfo } from '@gridkit/library';
+import { monitoredOutputs } from '@gridkit/library/gridkit';
 import type { MarkDefinition } from '../domain/views.js';
 import { optionReads } from '../domain/expressions.js';
 import { flowReach, measureOf, outputMeasure, type Basis, type Measure } from '../domain/measure.js';
@@ -97,30 +98,33 @@ export interface PropertyRow extends MappedProperty {
   /** The outputs it reads without a mapping of its own. */
   inherits: string[];
   signals: FieldInfo[];
-  /** Whether it reads an output the run has not recorded, which the next run records. */
-  nextRun: boolean;
+  /** The outputs it reads that have no values yet, neither recorded nor monitored by the case: the next run monitors them. */
+  nextRun: string[];
 }
 type Drawn = MarkDefinition & { mappingColor?: unknown };
 /**
  * The properties of each mark drawn, the one on top first: `own`, the case's mappings, over the layers beneath, `inherited`, and
  * the outputs a run has `recorded` of each target.
  */
-export function propertyGroups({ marks, inherited, fields }: {
-  marks: readonly Drawn[]; inherited: readonly MarkDefinition[]; fields(target: ElementTarget): readonly FieldInfo[];
+export function propertyGroups({ document, marks, inherited, fields }: {
+  document: CaseDocument; marks: readonly Drawn[]; inherited: readonly MarkDefinition[]; fields(target: ElementTarget): readonly FieldInfo[];
 }, own: MarkOptions, recorded: ReadonlyMap<string, ReadonlySet<string>> | null) {
   return marks.toReversed().map(mark => {
     const mine = own[mark.id], outputs = recorded?.get(targetKey(mark.target));
     const signals = fields(mark.target).filter(field => signalAvailable(field.id, outputs));
     const base = inherited.find(each => each.id === mark.id) ?? mark;
+    // What has values: what the run recorded, else, before one, what the case itself monitors.
+    const monitored = recorded ? outputs : monitoredOutputs(document, mark.target);
+    /** Whether the output `id` names has no values yet: the next run monitors it. */
+    const later = (id: string) => { const name = sampledName(id); return name !== null && !monitored?.has(name); };
     const rows = propertiesOf(mark).map((property): PropertyRow => {
       const value = mine && Object.hasOwn(mine, property.path) ? mine[property.path] : property.path === 'color' ? mark.mappingColor : optionAt(mark, property.path);
       const reads = readsAt(property.path, value).filter(read => signalAvailable(read.output, outputs));
-      const nextRun = recorded !== null && reads.some(({ output }) => { const name = sampledName(output); return name !== null && !outputs?.has(name); });
       return { ...property, key: mark.id + '/' + property.path, name: property.title[0]!.toUpperCase() + property.title.slice(1),
-        label: propertyLabel(mark, property), value, reads, nextRun,
+        label: propertyLabel(mark, property), value, reads, nextRun: reads.map(read => read.output).filter(later),
         inherits: readsAt(property.path, optionAt(base, property.path)).map(read => read.output), signals: signalsFor(property, signals) };
     });
-    return { mark, name: markName(mark), rows };
+    return { mark, name: markName(mark), rows, later };
   });
 }
 

@@ -1,21 +1,23 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { View, symbol, type Marker, type Scene } from 'latkit';
+  import { themeColors } from '../ui/color.js';
   import { latkit, renderSignal } from '../ui/latkit.js';
   import LengthInput from '../ui/LengthInput.svelte';
-
-  import AppearanceValue from '../preferences/AppearanceValue.svelte';
-  import type { InputIssue } from '../preferences/appearance-value.js';
+  import AppearanceValue from './AppearanceValue.svelte';
+  import type { InputIssue } from './appearance-value.js';
 
   type SymbolOptions = Extract<Marker, { symbol: unknown }>['symbol'];
   let { spec, name, onchange, onissue }: { spec: SymbolOptions; name: string; onissue: InputIssue; onchange: <K extends keyof SymbolOptions>(key: K, value: SymbolOptions[K]) => void } = $props();
   let canvas: HTMLCanvasElement;
   let view = $state.raw<View>();
   let fault = $state('');
+  const ground = themeColors({ ground: '--color-surface-1' }).ground;
   const preview = $derived.by((): Scene => {
     // Use each path once. Field-driven indices on the case do not apply to this local table.
     const indices = spec.paths.map((_, index) => index);
-    return { space: 'plane', ease: 0, controls: 'none',
+    // The symbols alone, on the ground the fields beside them have.
+    return { space: { plane: { grid: 'off' } }, ease: 0, controls: 'none', theme: { background: ground },
       tables: { Symbols: { fields: { x: indices, index: indices } } },
       marks: [{ vertices: 'Symbols', position: ['$x', 0], radius: 10, color: '#377da6',
         marker: symbol(spec.paths, { index: '$index', ...spec.stroke != null && { stroke: spec.stroke } }) }],
@@ -46,7 +48,7 @@
   });
 </script>
 
-<canvas bind:this={canvas} aria-label={name + ' preview'}></canvas>
+<div class="settings-row"><span>Preview</span><canvas bind:this={canvas} aria-label={name + ' preview'}></canvas></div>
 {#if fault}<span role="status">{fault}</span>{/if}
 <label class="settings-row">SVG paths <textarea aria-label={name + ' SVG paths, one per line'} value={spec.paths.join('\n')}
   onchange={({ currentTarget }) => {
@@ -62,5 +64,5 @@
 {/if}
 
 <style>
-  canvas { width: 100%; height: 3rem; }
+  canvas { width: 100%; height: 3rem; border: 1px solid var(--color-control-border); border-radius: var(--radius-md); }
 </style>

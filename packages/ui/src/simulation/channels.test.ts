@@ -3,7 +3,7 @@ import { expect, it } from 'vitest';
 import ieee39 from '../../../../library/IEEE39/IEEE39.case.json';
 import wecc240 from '../../../../library/WECC240/WECC240.case.json';
 import { CaseDocument, parseCase } from '@gridkit/library';
-import { derivedChannels, quantitiesOf } from './channels.js';
+import { canColorChannels, derivedChannels, overlap, quantitiesOf, tablesOf } from './channels.js';
 import { compile, recordableOutputs, type Channel } from '@gridkit/library/gridkit';
 
 for (const fixture of [ieee39, wecc240]) it(`${fixture.header.case_name}: groups channel metadata without native column names`, () => {
@@ -35,4 +35,21 @@ it('derives both frequencies of every bus whose angle a run records, each column
   expect(derived.find(channel => channel.element.id === bus.ref.id && channel.output === 'busFrequency'))
     .toEqual({ ...angle, output: 'busFrequency', unit: 'Hz', description: 'Bus frequency', column: `@busFrequency:${angle.column}` });
   expect(derived.filter(channel => channel.element.collection === 'devices')).toEqual(channels.filter(channel => channel.element.collection === 'devices'));
+});
+
+it('pairs quantities by element, and colors a plot by a quantity of the elements it draws', () => {
+  const bus = (id: string, output: string): Channel => ({ element: { collection: 'buses', id }, column: id + output, output, unit: 'p.u.', label: id, description: output });
+  const device = (id: string, type: string, output: string): Channel => ({ ...bus(id, output), element: { collection: 'devices', id }, class: type });
+  const [x, y, color, spare] = quantitiesOf([bus('a', 'Vr'), bus('b', 'Vr'), bus('c', 'Vr'), bus('b', 'Vi'), bus('a', 'Vi'),
+    bus('c', 'Vm'), bus('b', 'Vm'), bus('c', 'P')]);
+  const [power] = quantitiesOf([device('a', 'GENROU', 'Pe'), device('b', 'GENCLS', 'Pe')]);
+  expect(overlap(x!, y!)).toBe(true);
+  expect(overlap(x!, power!)).toBe(false);
+  // The color reads an element both axes draw: c has no Vi.
+  expect(canColorChannels(x!, y!, spare!)).toBe(false);
+  expect(canColorChannels(x!, y!, color!)).toBe(true);
+  expect(canColorChannels(null, x!, spare!)).toBe(true);
+  expect(canColorChannels(null, x!, power!)).toBe(false);
+  expect(tablesOf(x!)).toEqual(['Bus']);
+  expect(tablesOf(power!)).toEqual(['GENROU', 'GENCLS']);
 });

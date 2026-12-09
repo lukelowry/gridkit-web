@@ -5,13 +5,16 @@ import type { MarkDefinition } from '../domain/views.js';
 import { mapFieldReads, mapOptionExpressions, optionReads } from '../domain/expressions.js';
 import { derivedInput, derivedOutput, derivedOutputs } from './derived.js';
 import { recordableOutputs, type WantedOutput } from '@gridkit/library/gridkit';
-import { defaultBand, deviates, measureOf, referenceField, type Basis } from '../domain/measure.js';
+import { defaultBand, deviates, measureOf, referenceField, type Basis, type Measure } from '../domain/measure.js';
 
 /** A sampled field the network reads, of the elements `target` names: `Vm` or `Vm~change`. */
 export interface SampledField extends ElementTarget { readonly field: string }
 /** What the network records of every row of a case table: an output, which each of its measures reads. */
 export interface RecordedOutput { readonly table: string; readonly output: string }
-/** The run's recording the network draws: every case table's rows it reads, and each output it records of them as a field. */
+/**
+ * The run's recording every view draws: each case table's rows, each output recorded of them as a field, and the groups a plot
+ * draws as bands.
+ */
 export const runDataset = 'simulation';
 /** The dataset that holds each recorded output's value at the reference, beside it by name (`Vm~from`), on its table's rows. */
 export const referenceDataset = 'simulation:reference';
@@ -107,10 +110,13 @@ export function measured(value: Expr, from: Expr, basis: Basis): Expr {
   return basis === 'change' ? change : change.mul(100).div(from.abs());
 }
 
-/** What sampled field `name` reads of `table`'s rows: an output as recorded, or its deviation from its value at the reference. */
-export function sampledExpression(name: string, table: string): Expr {
-  const { output, basis } = measureOf(name);
-  return measured(field(output).from([runDataset, table]), field(referenceField(output)).from([referenceDataset, table]), basis);
+/**
+ * `measure` of `table`'s rows: its output as the run's recording holds it, as recorded or as its deviation from each row's value
+ * at the reference. A plot draws the recording's own rows (`own`); the network joins them to the case's.
+ */
+export function measuredOutput({ output, basis }: Measure, table: string, own = false): Expr {
+  const value = own ? field(output) : field(output).from([runDataset, table]);
+  return measured(value, field(referenceField(output)).from([referenceDataset, table]), basis);
 }
 
 /** The deviation a mark's option reads, of an output `available` holds: its sampled field's name. */
@@ -133,7 +139,7 @@ export function changed(options: Readonly<Record<string, unknown>>, available: R
       const name = deviation(id, original, available);
       if (!name) return original;
       const band = Array.isArray(domain) ? Math.max(...domain.map(end => Math.abs(Number(end)))) : defaultBand(measureOf(name));
-      past.set(`${name} ${band}`, sampledExpression(name, table).abs().ge(share * band));
+      past.set(`${name} ${band}`, measuredOutput(measureOf(name), table).abs().ge(share * band));
       return original;
     });
     return expr;
@@ -159,7 +165,7 @@ export function networkOption(value: unknown, available: ReadonlySet<string>, ta
       sampled = true;
       if (!available.has(measureOf(name).output)) missing = true;
       if (missing) return original;
-      const read = sampledExpression(name, table);
+      const read = measuredOutput(measureOf(name), table);
       const sample = record(original)?.step === true ? read.step() : read;
       return sample.toJSON();
     });

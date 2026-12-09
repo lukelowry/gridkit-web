@@ -24,7 +24,7 @@
   import { clearNotice, notify, watchNotice } from '../ui/toasts.svelte.js';
   import AppShell from '../ui/AppShell.svelte';
   import leaf from '../assets/leaf.svg';
-  import { monitorIssue, monitorOptions, resultPolicy } from '../preferences/renderer.js';
+  import { monitorOptions, resultPolicy } from '../preferences/renderer.js';
   import { defaultMarks } from '../domain/views.js';
   import { resolveMappings } from '../mappings/resolve.js';
   import { configureRenderer, rendererStartup } from '../ui/latkit.js';
@@ -89,7 +89,6 @@
   const hovered = $derived(workspace.hovered);
   const entries = $derived(workspace.entries);
   const issues = $derived(workspace.issues);
-  watchNotice(() => monitorIssue(preferences.plot));
   watchNotice(() => caseSession.stateError);
   watchNotice(() => simulation.preparationError);
   const monitor = $derived(monitorOptions(preferences.site.plot, preferences.plot));

@@ -9,13 +9,12 @@
   import { eventActions } from './solver-fields.js';
   import { speeds } from './playhead.svelte.js';
   import { referenced } from '../domain/measure.js';
-  import CoordinatePlot from './CoordinatePlot.svelte';
   import type { TraceMenu } from './inspection.js';
   import ResultsPlot from './ResultsPlot.svelte';
   import Icon from '../ui/Icon.svelte';
   import IconButton from '../ui/IconButton.svelte';
   import OptionsMenu from '../ui/OptionsMenu.svelte';
-  import type { Command, MenuGroups } from '../ui/menu.js';
+  import type { Command, MenuGroups, MenuItem } from '../ui/menu.js';
   import MappingPopover from '../mappings/MappingPopover.svelte';
   import Menu from '../ui/Menu.svelte';
   import { traceChoices } from './trace-choices.js';
@@ -51,7 +50,38 @@
       label: 'Compute derived signals', icon: 'solver', busy: run.derivation === 'deriving', disabled: run.busy || run.derivation === 'deriving',
       description: run.busy ? 'Available when the run ends' : undefined, run: () => { void run.computeDerivedSignals(); },
     }] : [];
-    return [layout, compute, [{ label: 'Close monitor', icon: 'close', description: 'Discard results', run: onclose }]];
+    return [layout, style, compute, [{ label: 'Close monitor', icon: 'close', description: 'Discard results', run: onclose }]];
+  });
+  const follows = { '': 'Fixed', trail: 'Trail', grow: 'Grow', page: 'Page', center: 'Center' } as const;
+  /** A few common values and the one drawn with, as a site may set any. */
+  const presets = (values: readonly number[], current: number) => [...new Set([...values, current])].sort((a, b) => a - b);
+  // How the plot draws: each choice applies at once, over the site's defaults, until reset.
+  const style = $derived.by<MenuItem[]>(() => {
+    const set = (change: Partial<MonitorOptions>) => preferences.setPlot({ ...preferences.plot, ...change });
+    const toggle = (label: string, key: 'grid' | 'ahead'): Command =>
+      ({ label, checked: monitor[key], toggles: true, run: () => set({ [key]: !monitor[key] }) });
+    const choose = <K extends 'interpolation' | 'fill' | 'groupBy'>(key: K, labels: Record<MonitorOptions[K], string>, disabled = (_: MonitorOptions[K]) => false): Command[] =>
+      (Object.entries(labels) as [MonitorOptions[K], string][]).map(([value, label]) =>
+        ({ label, checked: monitor[key] === value, disabled: disabled(value), run: () => set({ [key]: value }) }));
+    return [
+      { label: 'Trace', icon: 'theme', groups: [
+        { label: 'Width', items: presets([1, 1.5, 2, 3], monitor.width).map(width =>
+          ({ label: `${width} px`, checked: monitor.width === width, run: () => set({ width }) })) },
+        { label: 'Interpolation', items: choose('interpolation', { linear: 'Linear', stepBefore: 'Step before', stepAfter: 'Step after' }) },
+        { label: 'Fill', items: choose('fill', { none: 'None', baseline: 'Baseline', band: 'Band' },
+          fill => fill === 'band' ? !run.canBand : fill === 'baseline' && run.basis !== 'value') },
+        { label: 'Band grouping', items: choose('groupBy', { all: 'All', class: 'Class' }, () => monitor.fill !== 'band' || !run.canBand) },
+      ] },
+      { label: 'Follow', icon: 'next', detail: follows[monitor.follow ?? ''], groups: [
+        Object.entries(follows).map(([follow, label]) =>
+          ({ label, checked: (monitor.follow ?? '') === follow, run: () => set({ follow: (follow || null) as MonitorOptions['follow'] }) })),
+        { label: 'Window', items: presets([5, 10, 20, 60], monitor.windowSeconds).map(windowSeconds =>
+          ({ label: `${windowSeconds} s`, checked: monitor.windowSeconds === windowSeconds, disabled: !monitor.follow, run: () => set({ windowSeconds }) })) },
+        [toggle('Draw ahead of playhead', 'ahead')],
+      ] },
+      toggle('Grid lines', 'grid'),
+      { label: 'Reset monitor settings', icon: 'undo', disabled: !preferences.plot, run: () => preferences.setPlot(undefined) },
+    ];
   });
   const run = $derived(shown ?? latest);
   const from = $derived(source ? `Results from ${source.state}${source.settings ? ' with earlier solver settings' : ''}.` : '');
@@ -59,7 +89,7 @@
   const plot = $derived(run.plot);
   const time = $derived(run.playhead.time);
   const previous = $derived(run !== latest);
-  const title = $derived(run.axes.x ? (run.axes.y?.output ?? 'Time') + ' vs ' + run.axes.x.output : run.axes.y?.output ?? 'Results');
+  const title = $derived(run.axes.y ? run.axes.x ? run.axes.y.output + ' vs ' + run.axes.x.output : run.axes.y.output : 'Results');
   const signals = $derived(traceChoices(run, 'timeSeries'));
   const viewerReady = $derived(!run.openingError && !run.openingResults);
   const canPlay = $derived(!previous && run.recorded && viewerReady);
@@ -67,9 +97,11 @@
   const canSeek = $derived(!previous && run.recorded && (viewerReady || !!run.values));
   let detail = $state<{ label: string; value: string; at: string } | null>(null);
   let measured = $state.raw<PlotAxis | null>(null);
+  /** The ends the plot's colors map through. */
+  let colorEnds = $state.raw<[number, number] | null>(null);
   // The scrubber spans the plot's time axis and the times it shows, so each moment sits under the same moment on the plot. Where the
   // axis was last drawn holds while no plot is shown and across runs, so the rail stays put; its times are then the run's.
-  const domain = $derived<TimeRange>(!run.coordinates && plot && measured ? [measured.from, measured.to] : run.timeline);
+  const domain = $derived<TimeRange>(plot && !plot.x && measured ? [measured.from, measured.to] : run.timeline);
   const span = $derived(Math.max(domain[1] - domain[0], Number.EPSILON));
   const fraction = (at: number) => Math.min(1, Math.max(0, (at - domain[0]) / span));
   const percent = (at: number) => `${fraction(at) * 100}%`;
@@ -115,10 +147,10 @@
       <span class="run-source" role="status" title={from || undefined}>{#if source}<Icon name="state" /><span class="run-source-name" aria-hidden="true">{source.state}</span>{#if source.settings}<Icon name="solver" />{/if}<span class="sr-only">{from}</span>{/if}</span>
       <MappingPopover kind="Scales" label="Trace scales">
         {#snippet children(close)}
-          <TraceScale {preferences} {monitor} {run} {previous} onclose={close} />
+          <TraceScale {preferences} {monitor} {run} {previous} ends={colorEnds} onclose={close} />
           <div class="plot-actions" role="group" aria-label="Plot controls">
             <IconButton label="Follow live" icon="play" disabled={!run.busy || run.live} onclick={() => { close(); run.follow(); }} />
-            <IconButton label="Fit plot" icon="fit" disabled={!plot && !run.coordinates} onclick={() => { close(); run.fit(); }} />
+            <IconButton label="Fit plot" icon="fit" disabled={!plot} onclick={() => { close(); run.fit(); }} />
           </div>
         {/snippet}
       </MappingPopover>
@@ -138,20 +170,12 @@
           <button type="button" onclick={() => latest.retryOpening()}>Retry opening results</button>
         </div>
       {/if}
-      {#if run.coordinates?.tooLarge}
-        <p class="results-empty" role="status">This mapping exceeds one million points. Choose a smaller signal set or increase the output interval.</p>
-      {:else if run.coordinates}
-        {#key run.coordinates}
-          {#key plotAttempt}
-            <CoordinatePlot bind:this={plotView} data={run.coordinates} {run} {monitor} {preferences} {selected} {hovered} {onselect} {onmenu} {onhover}
-              ondetail={next => { detail = next; }} onretry={retryPlot} />
-          {/key}
-        {/key}
-      {:else if plot}
+      {#if plot}
         <!-- One view for the run: a new quantity, measure, or set of series changes what it draws, never the canvas. -->
         {#key plotAttempt}
           <ResultsPlot bind:this={plotView} {selected} {hovered} {onselect} {onmenu} {onhover} ondetail={next => { detail = next; }} {plot} opening={run.plotOpening}
-            playhead={run.playhead} {preferences} {monitor} onretry={retryPlot} onseek={at => run.seek(at)} onviewport={viewport => run.viewport(viewport)} onaxis={next => { measured = next; }} />
+            playhead={run.playhead} {preferences} {monitor} onretry={retryPlot} onseek={at => run.seek(at)} onviewport={viewport => run.viewport(viewport)} onaxis={next => { measured = next; }}
+            oncolors={ends => { colorEnds = ends; }} colorAt={(quantity, ref, frame, signal) => run.colorAt(quantity, ref, frame, signal)} />
         {/key}
       {:else if !latest.openingError}
         <p class="results-empty" role="status">{preparing || latest.openingResults ? 'Preparing results…' : 'No simulation results.'}</p>
@@ -159,7 +183,7 @@
     </div>
     <!-- The measured plot axis owns the rail; controls never shorten or offset its domain. -->
     <div class="timeline">
-      <div class="scrubber" style:left={`${run.coordinates ? 8 : measured?.left ?? 8}px`} style:right={`${run.coordinates ? 8 : measured?.right ?? 8}px`}>
+      <div class="scrubber" style:left={`${plot?.x ? 8 : measured?.left ?? 8}px`} style:right={`${plot?.x ? 8 : measured?.right ?? 8}px`}>
         <div class="scrubber__track" aria-hidden="true">
           <i class="scrubber__recorded" style:transform={`scaleX(${fraction(run.range[1])})`}></i>
           <i class="scrubber__played" style:transform={`scaleX(${fraction(time)})`}></i>

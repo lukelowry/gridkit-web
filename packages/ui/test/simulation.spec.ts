@@ -76,7 +76,7 @@ test('solver fields and JSON take effect immediately, persist across navigation 
   await editor.fill(JSON.stringify({ ...current, tmax: 15 }));
   await expect(page.getByLabel('Duration', { exact: true })).toHaveValue('15');
   const download = page.waitForEvent('download');
-  await options(page, 'Download solver settings');
+  await options(page, 'Download solver file');
   const saved = JSON.parse(await readFile((await (await download).path())!, 'utf8'));
   expect(saved).toMatchObject({ tmax: 15, rel_tol: 1e-7 });
   expect(saved.events[0]).toMatchObject({ time: 3, type: 'fault_on' });
@@ -87,7 +87,7 @@ test('solver fields and JSON take effect immediately, persist across navigation 
   await editor.fill(JSON.stringify(saved));
   await expect(editor).not.toHaveAttribute('aria-invalid', 'true');
   await expect(page.getByRole('button', { name: /Apply JSON|Discard JSON/ })).toHaveCount(0);
-  await page.getByLabel('Import solver file').setInputFiles(json('settings.json', { tmax: 7, dt_monitor: 0.01 }));
+  await page.locator('input[type="file"][aria-label="Import solver file"]').setInputFiles(json('settings.json', { tmax: 7, dt_monitor: 0.01 }));
   await expect(page.getByLabel('Duration', { exact: true })).toHaveValue('7');
   await page.getByRole('button', { name: 'Reset solver settings' }).click();
   await expect(page.getByLabel('Duration', { exact: true })).toHaveValue('10');
@@ -113,7 +113,7 @@ test('context simulations use current settings without confirmations, preserve t
   expect(studies[0]).toMatchObject({ tmax: 4 });
   await expect(page.getByRole('status').filter({ hasText: 'Results from case initialization with earlier solver settings.' })).toBeVisible();
   const submittedFile = page.waitForEvent('download');
-  await options(page, "Download run's solver settings");
+  await options(page, "Download run's solver file");
   const saved = await submittedFile;
   expect(saved.suggestedFilename()).toBe('example.solver.json');
   const original = await readFile((await saved.path())!);
@@ -123,10 +123,10 @@ test('context simulations use current settings without confirmations, preserve t
   await options(page, 'Download log');
   expect((await log).suggestedFilename()).toBe('run.log');
   const editorFile = page.waitForEvent('download');
-  await options(page, 'Download solver settings');
+  await options(page, 'Download solver file');
   const edited = await readFile((await (await editorFile).path())!);
   expect(JSON.parse(edited.toString())).toMatchObject({ tmax: 5, system_model_file: 'example.case.json' });
-  const importer = page.getByLabel('Import solver file');
+  const importer = page.locator('input[type="file"][aria-label="Import solver file"]');
   await importer.setInputFiles({ name: saved.suggestedFilename(), mimeType: 'application/json', buffer: original });
   await expect(page.getByLabel('Duration', { exact: true })).toHaveValue('4');
   await importer.setInputFiles({ name: saved.suggestedFilename(), mimeType: 'application/json', buffer: edited });
@@ -308,7 +308,13 @@ test('a mapping of a recordable output waits for a run and the recording supplie
   await page.getByRole('button', { name: 'Columns', exact: true }).click();
   await page.getByRole('button', { name: 'Show Monitor Vr', exact: true }).click();
   await page.keyboard.press('Escape');
-  await mapBusColor(page, 'Monitor', 'Vr');
+  // An output with no values yet, which the case does not monitor, reads grayed and can still be chosen.
+  const monitor = async () => (await mappingMenu(page, 'Bus', 'Color')).getByRole('group', { name: 'Monitor', exact: true });
+  let outputs = await monitor();
+  await expect(outputs.getByRole('menuitemradio', { name: 'Vm', exact: true })).not.toHaveAttribute('data-muted');
+  await expect(outputs.getByRole('menuitemradio', { name: 'Vr', exact: true })).toHaveAttribute('data-muted', 'true');
+  await outputs.getByRole('menuitemradio', { name: 'Vr', exact: true }).click();
+  await page.keyboard.press('Escape');
   expect(run.submitted()).toBe(0);
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
   await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
@@ -324,9 +330,13 @@ test('a mapping of a recordable output waits for a run and the recording supplie
   await expect(page.getByLabel('Network view', { exact: true })).toHaveAttribute('data-ready', 'true');
   await mapBusColor(page, 'Monitor', 'Vi');
   await page.getByRole('button', { name: 'Mappings', exact: true }).click();
-  const pending = page.getByRole('dialog', { name: 'Mappings' }).getByTitle('Available on next run', { exact: true });
+  const pending = page.getByRole('dialog', { name: 'Mappings' }).getByTitle('Vi monitored from the next run', { exact: true });
   await expect(pending).toBeVisible();
-  await expect(pending).toHaveAccessibleDescription('Available on next run.');
+  await expect(pending).toHaveAccessibleDescription('Vi monitored from the next run.');
+  outputs = await monitor();
+  await expect(outputs.getByRole('menuitemradio', { name: 'Vr', exact: true })).not.toHaveAttribute('data-muted');
+  await expect(outputs.getByRole('menuitemradio', { name: 'Vi', exact: true })).toHaveAttribute('data-muted', 'true');
+  await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
   // An output with no range of its own spans every value the run records; a deviation its band.
   const bounds = async () => (await scalePanel(page, 'Bus', 'Color')).getByRole('group', { name: 'Bounds', exact: true });
@@ -365,8 +375,8 @@ test('Bus frequency uses the case base in State and the plot with frequency devi
   await expect(details).toContainText('50 Hz');
   await expect(details).toContainText('τ = 20 ms');
   await details.getByRole('button', { name: 'Close', exact: true }).click();
-  const bindings = await mappingMenu(page, 'Bus', 'Color');
-  await expect(bindings.getByRole('group', { name: 'Derived' })).toHaveCount(0);
+  const busColor = await mappingMenu(page, 'Bus', 'Color');
+  await expect(busColor.getByRole('group', { name: 'Derived' })).toHaveCount(0);
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
@@ -409,16 +419,16 @@ test('Bus frequency uses the case base in State and the plot with frequency devi
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
   await mappingMenu(page, 'Bus', 'Color');
-  await expect(bindings.getByRole('group', { name: 'Derived' })).toHaveCount(0);
+  await expect(busColor.getByRole('group', { name: 'Derived' })).toHaveCount(0);
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
   const scales = page.getByRole('button', { name: 'Scales', exact: true });
-  // The saved frequency binding is the only scale in this case.
+  // The saved frequency mapping is the only scale in this case.
   await expect(scales).toBeDisabled();
   await computeDerivedSignals(page);
   await expect(scales).toBeEnabled();
   await mappingMenu(page, 'Bus', 'Color');
-  await expect(bindings.getByRole('menuitemradio', { name: 'frequencyDeviation' })).toBeChecked();
+  await expect(busColor.getByRole('menuitemradio', { name: 'frequencyDeviation' })).toBeChecked();
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
   await caseCommand(page, 'Close case');

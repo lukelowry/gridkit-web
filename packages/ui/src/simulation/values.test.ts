@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import type { Channel } from '@gridkit/library/gridkit';
-import type { RunResults } from './results.js';
+import type { RowOf, RunResults } from './results.js';
 import { ValuesAt } from './values.svelte.js';
 
 const channel = (id: string, output: string, column: string): Channel =>
@@ -10,9 +10,9 @@ const bus = { collection: 'buses', class: 'Bus' } as const;
 
 /** Results that answer each read only when told to. */
 function reader() {
-  const asked: { columns: readonly (string | null)[]; at: number | null; answer(values: Float64Array): void; reject(cause: Error): void }[] = [];
-  const results = { valuesAt: (columns: readonly (string | null)[], at: number | null) =>
-    new Promise<Float64Array>((answer, reject) => asked.push({ columns, at, answer, reject })) } as unknown as RunResults;
+  const asked: { columns: readonly (string | null)[]; row: RowOf; answer(values: Float64Array): void; reject(cause: Error): void }[] = [];
+  const results = { valuesAt: (columns: readonly (string | null)[], row: RowOf) =>
+    new Promise<Float64Array>((answer, reject) => asked.push({ columns, row, answer, reject })) } as unknown as RunResults;
   return { asked, results };
 }
 
@@ -21,14 +21,14 @@ it('reads the class shown by element and output, one read at a time, at the newe
   let time = 1;
   const values = new ValuesAt(results, () => time, () => {}, () => {});
   values.show(bus, channels);
-  expect(asked.map(read => [read.columns, read.at])).toEqual([[['Bus_1_Vm', 'Bus_1_Va', 'Bus_2_Vm', null], 1]]);
+  expect(asked.map(read => [read.columns, read.row])).toEqual([[['Bus_1_Vm', 'Bus_1_Va', 'Bus_2_Vm', null], { at: 1 }]]);
   time = 2; values.moved(); time = 3; values.moved();
   expect(asked).toHaveLength(1);
   asked[0]!.answer(Float64Array.of(0.98, -4, 1.01, NaN));
   await vi.waitFor(() => expect(values.current?.at).toBe(1));
   expect([values.current!.value('a', 1), values.current!.value('b', 0), values.current!.value('b', 1)]).toEqual([-4, 1.01, undefined]);
   await vi.waitFor(() => expect(asked).toHaveLength(2));
-  expect(asked[1]!.at).toBe(3);
+  expect(asked[1]!.row).toEqual({ at: 3 });
   values.close();
 });
 

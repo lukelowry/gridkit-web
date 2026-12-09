@@ -1,7 +1,7 @@
 import { busClasses, busMonitors } from '../bus.js';
 import type { ElementRef } from '../case.js';
 import type { CaseDocument, ElementRecord } from '../document.js';
-import { targetOf, type ElementTarget } from '../fields.js';
+import { targetKey, targetOf, type ElementTarget } from '../fields.js';
 
 /** An output of the elements `target` names that a view reads: a run records it beside what it always records. */
 export interface WantedOutput extends ElementTarget { readonly output: string }
@@ -38,6 +38,20 @@ function recordedOutputs(document: CaseDocument, row: ElementRecord, wanted: rea
   if (Array.isArray(row.value.mon)) for (const name of row.value.mon) if (typeof name === 'string') add(name);
   for (const want of wanted) if (want.collection === target.collection && (!want.class || want.class === target.class)) add(want.output);
   return recordableOutputs(document, target).filter(field => requested.has(bus ? field.name.toLowerCase() : field.name));
+}
+
+const monitoredByCase = new WeakMap<CaseDocument, Map<string, ReadonlySet<string>>>();
+/** The outputs a case itself monitors of any of the elements `target` names: what a run records of them before a view asks for more. */
+export function monitoredOutputs(document: CaseDocument, target: ElementTarget): ReadonlySet<string> {
+  const known = monitoredByCase.get(document) ?? new Map<string, ReadonlySet<string>>(), key = targetKey(target);
+  monitoredByCase.set(document, known);
+  let names = known.get(key);
+  if (names) return names;
+  const found = new Set<string>();
+  for (const row of document.rows(target.collection)) if (!target.class || targetOf(row).class === target.class)
+    for (const output of recordedOutputs(document, row, [])) found.add(output.name);
+  known.set(key, names = found);
+  return names;
 }
 
 /** What GridKit records of `document` for views that read `wanted`. Refuses a case whose columns it could not tell apart. */

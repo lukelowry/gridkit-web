@@ -1,4 +1,4 @@
-/* Settings pages share one control column, including inside expanded mark editors. */
+/* Settings pages share one label column and one control column, groups and their marks' options alike. */
 .settings-sheet {
   container-type: inline-size;
   min-width: 0;
@@ -15,11 +15,21 @@
   border-bottom: 1px solid var(--color-border);
 }
 .settings-heading h3, .settings-values, .settings-values dd { margin: 0; }
-.settings-sheet h4 {
+.settings-sheet :is(h4, h5) {
   margin: var(--spacing-md) 0 var(--spacing-2xs);
   color: var(--color-text-2);
   font: var(--type-label);
 }
+/* A group heading with an action at the end, as tall as a plain one. */
+.settings-group {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-xs);
+  margin: var(--spacing-md) 0 var(--spacing-2xs);
+}
+.settings-sheet .settings-group :is(h4, h5) { margin: 0; }
+.settings-group .c-icon-btn { margin-block: calc((1lh - var(--control-height)) / 2); }
 .settings-row {
   position: relative;
   display: grid;
@@ -39,13 +49,10 @@
 .settings-row input[type="checkbox"] { justify-self: start; }
 .settings-row .preference-name { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-xs); }
 .settings-row .preference-name label { display: flex; flex: 1; align-items: center; min-height: var(--control-height); font: inherit; }
-.settings-row .reset { flex: none; }
-.settings-row .reset:disabled { visibility: hidden; }
-.settings-row[data-modified] .reset { color: var(--color-primary-text); }
+/* A reset shows only while there is something other than the default to reset. */
+.settings-sheet .reset { flex: none; color: var(--color-primary-text); }
+.settings-sheet .reset:disabled { visibility: hidden; }
 .settings-values dd { font-variant-numeric: tabular-nums; }
-.settings-sheet .c-details { margin-block: var(--spacing-xs); }
-.settings-sheet .c-details fieldset { min-width: 0; margin: var(--spacing-sm) 0; padding: 0; border: 0; }
-.settings-sheet .c-details legend { font: var(--type-label); }
 @media (max-width: 767px) {
   .settings-sheet { flex: 1; }
 }
