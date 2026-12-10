@@ -20,13 +20,12 @@ export function compileRun(document: CaseDocument, wanted: readonly WantedOutput
   return { channels, file, branches, tables };
 }
 
-export type ReadInput = (reference: string) => Promise<NamedFile>;
+export type ReadInput = (path: string) => Promise<NamedFile>;
 
-/** Resolve other inputs beside this case. Their content names and bytes are shared by repeat runs. */
-export function caseInputs(library: Library, casePath: string): ReadInput {
+/** Cache library files by resolved path across runs of the same case. */
+export function caseInputs(library: Library): ReadInput {
   const inputs = new Map<string, Promise<NamedFile>>();
-  return reference => {
-    const path = resolve(casePath, reference);
+  return path => {
     let input = inputs.get(path);
     if (!input) {
       input = library.read(path).then(async file => ({ name: `${await fileTag(file)}.json`, open: () => file }));
@@ -37,21 +36,19 @@ export function caseInputs(library: Library, casePath: string): ReadInput {
   };
 }
 
-/**
- * Where a run of the case `caseName` finds each file its solver file names: `file`, the case as compiled for the run; the state
- * chosen; and any other input beside the case.
- */
-export function runFiles(caseName: string, file: NamedFile, state: StateFile | null, readInput?: ReadInput) {
+/** Resolve solver inputs beside the open case. Use its compiled bytes and the selected state's bytes. */
+export function runFiles(casePath: string, file: NamedFile, state: StateFile | null, readInput?: ReadInput) {
   return async (key: string, reference: string): Promise<NamedFile> => {
+    const path = resolve(casePath, reference);
     if (key === 'system_model_file') {
-      if (resolve('', reference) !== caseName) throw new Error(`Open the case named by system_model_file: ${reference}.`);
+      if (path !== casePath) throw new Error(`Open the case named by system_model_file: ${reference}.`);
       return file;
     }
     if (key === 'state_file' && state) {
-      if (resolve('', reference) !== resolve('', state.reference)) throw new Error(`The selected state does not match ${reference}.`);
+      if (path !== resolve(casePath, state.reference)) throw new Error(`The selected state does not match ${reference}.`);
       return { name: await state.name(), open: state.open };
     }
     if (!readInput) throw new Error(`Open ${reference} with the solver file.`);
-    return readInput(reference);
+    return readInput(path);
   };
 }

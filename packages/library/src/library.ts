@@ -34,6 +34,9 @@ const order = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' 
 /** The folder holding `path`: '' at the root, else ending in a slash. */
 const parentOf = (path: string) => path.slice(0, path.lastIndexOf('/') + 1);
 
+/** The filename within its library folder. */
+export const basename = (path: string) => path.slice(path.lastIndexOf('/') + 1);
+
 /** A GridKit file in a library. */
 export interface LibraryFile {
   /** Where it is beneath the library's root. */

@@ -84,4 +84,3 @@ export async function openCase(file: File, models: Models | null, signal: AbortS
     return opened(view.document, summary, 0);
   } catch (error) { close(error); throw error; }
 }
-

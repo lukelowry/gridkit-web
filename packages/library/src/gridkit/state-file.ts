@@ -1,4 +1,4 @@
-import { relative, type Library } from '../library.js';
+import { basename, relative, type Library } from '../library.js';
 import { fileTag } from './solver-file.js';
 
 /** A state file runs start from: a file a solver is given, read once, and only when something asks. */
@@ -17,7 +17,7 @@ export interface StateFile {
 
 /** `file`, a state in `library`, as runs of the case at `casePath` start from it. */
 export function stateFile(library: Library, path: string, casePath = ''): StateFile {
-  const stem = path.slice(path.lastIndexOf('/') + 1).replace(/\.state\.json$/, '');
+  const stem = basename(path).replace(/\.state\.json$/, '');
   const plain = stem.replace(/[^A-Za-z0-9._-]/g, '-').replace(/^[^A-Za-z0-9]+/, '').slice(0, 96) || 'state';
   const open = once(() => library.read(path));
   return {

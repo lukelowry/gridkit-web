@@ -41,7 +41,6 @@ async function run(model: Case, from?: unknown, study: SolverFile = { ...default
   return result;
 }
 
-// The release checkout also contains the large cases published to R2.
 const library = new URL('../../../library/', import.meta.url);
 const cases = (await readdir(library, { recursive: true })).filter(path => path.endsWith('.case.json'));
 it.each(cases)('starts %s from its default state with the packaged engine', async path => {

@@ -8,7 +8,8 @@ import { stateDownload } from '../downloads.js';
 import type { Command } from '../menu.js';
 import { Notices } from '../notices.svelte.js';
 import { picked } from '@gridkit/library/file';
-import { compile, defaultStudy } from '@gridkit/library/gridkit';
+import { compile, defaultStudy, openSolverFile, stateFile } from '@gridkit/library/gridkit';
+import { caseInputs, runFiles } from '../simulation/compile.js';
 import fixture from '../../../library/test/small.case.json';
 
 it('preserves native export formatting after a file opens', async () => {
@@ -213,6 +214,57 @@ it('follows a state named by the editor and restores the imported references on 
   expect(session.study).toEqual(study);
   expect(session.state?.path).toBe(initial.name);
   session.destroy();
+});
+
+it('selects, runs and downloads a library study using the full paths of its inputs', async () => {
+  const session = caseSession(), model = file(), initial = own();
+  const casePath = 'region/' + model.name, statePath = 'region/states/' + initial.name;
+  const auxPath = 'region/partitions/one.json';
+  const files = new Map([[casePath, model], [statePath, initial], [auxPath, new File(['{}'], 'one.json')]]);
+  const library = { list: async () => [], read: vi.fn(async (path: string) => {
+    const file = files.get(path);
+    if (!file) throw new Error(path);
+    return file;
+  }) };
+  const state = stateFile(library, statePath, casePath);
+  try {
+    await session.open(model, { library, path: casePath, states: [state] });
+    const study = { system_model_file: '/' + casePath, state_file: '../' + statePath, partition_file: 'partitions/one.json', future: null };
+    session.updateStudy(study);
+    await session.readState();
+    expect(session.state).toBe(state);
+    const compiled = { name: 'compiled.case.json', open: () => model };
+    const input = runFiles(casePath, compiled, session.state, caseInputs(library));
+    expect(await input('system_model_file', study.system_model_file)).toBe(compiled);
+    expect(await (await input('state_file', study.state_file)).open()).toBe(initial);
+    expect(await input('partition_file', '/' + auxPath)).toBe(await input('partition_file', study.partition_file));
+    expect(library.read.mock.calls.filter(([path]) => path === auxPath)).toHaveLength(1);
+    await expect(input('system_model_file', '../' + model.name)).rejects.toThrow('Open the case');
+    await expect(input('state_file', '/states/' + initial.name)).rejects.toThrow('selected state');
+
+    const download = session.solverDownload;
+    if (!('write' in download) || typeof download.write !== 'string') throw new Error('Expected solver JSON');
+    const solver = new File([download.write], download.file);
+    const items = await picked([model, initial, solver]).list('');
+    const reopened = await openSolverFile(solver, items);
+    expect(reopened.study).toEqual({ ...study, system_model_file: session.caseDownload.file, state_file: stateDownload(state).file });
+    expect(reopened.state).toBe(initial.name);
+    expect(session.study).toEqual(study);
+  } finally { session.destroy(); }
+});
+
+it('keeps imported nulls and zeroes until a form control explicitly clears its field', async () => {
+  const session = caseSession();
+  try {
+    await session.open(file(), { study: { rel_tol: null, events: [{ time: 1, X: null }], future: null } });
+    session.setStudyField('rel_tol', 0);
+    expect(session.study.rel_tol).toBe(0);
+    session.setStudyField('time', null, 0);
+    session.setStudyField('rel_tol', undefined);
+    expect(session.study).toEqual({ events: [{ X: null }], future: null });
+    session.resetStudy();
+    expect(session.study).toEqual({ rel_tol: null, events: [{ time: 1, X: null }], future: null });
+  } finally { session.destroy(); }
 });
 
 it('reads a solver file into Solver, and keeps JSON that does not read until the study changes', async () => {

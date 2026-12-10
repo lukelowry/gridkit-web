@@ -1,4 +1,4 @@
-import { LibraryError, type Library } from '../library.js';
+import { basename, LibraryError, type Library } from '../library.js';
 import { listingSchema } from './listing.js';
 
 export interface Options { readonly base: string }
@@ -57,8 +57,7 @@ export async function connect({ base }: Options, signal?: AbortSignal): Promise<
         void found.body?.cancel();
         throw new LibraryError('protocol', `The library did not serve the requested byte range for ${path}.`);
       }
-      const name = path.slice(path.lastIndexOf('/') + 1), type = found.headers.get('Content-Type') ?? '';
-      return new File(await bytesOf(found, progress), name, { type });
+      return new File(await bytesOf(found, progress), basename(path), { type: found.headers.get('Content-Type') ?? '' });
     },
   };
 }

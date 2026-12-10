@@ -1,5 +1,5 @@
 import { isTerminal, SolverError, type Artifact, type Run, type Solver, type TimeRange } from '@gridkit/solver';
-import type { CaseDocument, ElementRef, ElementTarget } from '@gridkit/library';
+import { basename, type CaseDocument, type ElementRef, type ElementTarget } from '@gridkit/library';
 import { load, type Data, type Source } from 'latkit';
 import type { Basis } from '../domain/measure.js';
 import { errorMessage } from '../errors.js';
@@ -30,8 +30,8 @@ export interface RunPreferences { readonly basis: Basis; readonly speed: number;
 /** A run of the open case's `study`, from `initial` or what the case itself holds, recording what the views read of it (`wanted`). */
 export interface RunRequest {
   readonly opened: OpenCase;
-  /** The case's file name, as its solver file names it. */
-  readonly caseFile: string;
+  /** The open case's full path within its library. */
+  readonly casePath: string;
   readonly initial: InitialState | null;
   readonly study: SolverFile;
   readonly wanted: readonly WantedOutput[];
@@ -134,12 +134,12 @@ export class RunSession {
 
   /** Runs `request` on `client`, its viewer starting as `carried` left the last. */
   constructor(client: Solver, request: RunRequest, carried: RunPreferences, policy: ResultPolicy, hooks: RunHooks = {}) {
-    const { opened, caseFile, initial, wanted, readInput } = request, { submitted, schemaChanged } = hooks;
+    const { opened, casePath, initial, wanted, readInput } = request, { submitted, schemaChanged } = hooks;
     this.#present = hooks.present;
     // The study as it is now: later settings never change what runs.
     const document = this.document = opened.document, state = this.state = initial?.file ?? null;
     const study: SolverFile = this.study = $state.snapshot(request.study);
-    this.solverDownload = studyDownload(study, caseFile, state);
+    this.solverDownload = studyDownload(study, casePath, state);
     // Compiled now, so a case GridKit cannot take fails the run, not the click that asked for it.
     const compiled = (async () => {
       if (document.models !== client.models) throw new Error('This case belongs to a different solver connection.');
@@ -160,7 +160,7 @@ export class RunSession {
     this.#observer.start(async signal => {
       const { channels, file, branches, tables } = await compiled;
       // A solver file that names no case runs the open one.
-      const { settings, files } = await placeFiles({ system_model_file: caseFile, ...study }, runFiles(caseFile, file, state, readInput));
+      const { settings, files } = await placeFiles({ system_model_file: basename(casePath), ...study }, runFiles(casePath, file, state, readInput));
       signal.throwIfAborted();
       const run = this.#execution = client.start(settings, files);
       this.channels = channels;

@@ -1,4 +1,4 @@
-import { pickedCases, LibraryError, resolve, type Item, type LibraryCase } from '../library.js';
+import { basename, pickedCases, LibraryError, resolve, type Item, type LibraryCase } from '../library.js';
 import type { StateFile } from './state-file.js';
 import { record } from '../fields.js';
 /** The portable JSON document. GridKit defines its settings. */
@@ -37,11 +37,17 @@ export async function placeFiles(study: SolverFile, read: (key: string, referenc
 }
 
 /** Save the solver beside the separately downloaded case and state, which have plain filenames. */
-export function studyDownload(study: SolverFile, caseFile: string, state?: StateFile | null) {
-  const stem = caseFile.replace(/\.case\.json$/, '');
-  const reference = study.state_file;
-  const saved = state && typeof reference === 'string' && resolve('', reference) === resolve('', state.reference)
-    && state.reference.includes('/') ? { ...study, state_file: state.path.slice(state.path.lastIndexOf('/') + 1) } : study;
+export function studyDownload(study: SolverFile, casePath: string, state?: StateFile | null) {
+  const stem = basename(casePath).replace(/\.case\.json$/, '');
+  const saved = { ...study };
+  function beside(key: string, path: string) {
+    const reference = study[key], name = basename(path);
+    // Keep the spelling of a reference already portable with files picked together.
+    if (typeof reference !== 'string' || !reference || reference === name || reference === `./${name}`) return;
+    if (resolve(casePath, reference) === path) saved[key] = name;
+  }
+  beside('system_model_file', casePath);
+  if (state) beside('state_file', resolve(casePath, state.reference));
   return { file: `${stem}.solver.json` as const, write: JSON.stringify(saved, null, 2) };
 }
 

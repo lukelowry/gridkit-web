@@ -70,7 +70,7 @@ async function openIeee39(value: unknown = ieee39) {
 }
 /** IEEE39's `study`, from `initial` or what the case holds, as `opened` or a case opened for it. */
 const ieee39Run = async (study: SolverFile = defaultStudy(), initial: InitialState | null = null, opened?: OpenCase): Promise<RunRequest> =>
-  ({ opened: opened ?? await openIeee39(), caseFile: 'IEEE39.case.json', initial, study, wanted: [] });
+  ({ opened: opened ?? await openIeee39(), casePath: 'IEEE39.case.json', initial, study, wanted: [] });
 afterEach(async () => {
   await cleanup?.(); cleanup = undefined; vi.restoreAllMocks(); vi.unstubAllGlobals();
   for (const opened of cases.splice(0)) opened.close();
@@ -220,7 +220,7 @@ async function setup(fixture: unknown, events: SimulationEvent[] = []) {
     times.splice(0, times.length, ...samples);
     values.splice(0, values.length, ...samples.map(() => level));
     progress = { rows: times.length, range: [times[0]!, times.at(-1)!] };
-    return simulation.start({ opened, caseFile: 'IEEE39.case.json', initial: null, study, wanted: [] })!;
+    return simulation.start({ opened, casePath: 'IEEE39.case.json', initial: null, study, wanted: [] })!;
   };
   start();
   cleanup = async () => { simulation.close(); };

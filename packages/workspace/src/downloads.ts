@@ -1,3 +1,4 @@
+import { basename } from '@gridkit/library';
 import type { StateFile } from '@gridkit/library/gridkit';
 
 /** Makes a file into `output` and closes it; on failure, whoever gave `output` aborts it. */
@@ -7,7 +8,7 @@ export type Download = { readonly file: string } & ({ readonly write: string | M
 
 /** A state, byte for byte. */
 export const stateDownload = (state: StateFile): Download =>
-  ({ file: state.path.slice(state.path.lastIndexOf('/') + 1), write: async output => { await (await state.open()).stream().pipeTo(output); } });
+  ({ file: basename(state.path), write: async output => { await (await state.open()).stream().pipeTo(output); } });
 
 /** `name` as any file system takes it. */
 export const fileName = (name: string) => (name.trim() || 'untitled').replace(/[<>:"/\\|?*\u0000-\u001F]/g, '_');

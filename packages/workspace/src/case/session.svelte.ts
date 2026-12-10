@@ -1,5 +1,5 @@
 import { untrack } from 'svelte';
-import { CaseDocument, caseReadiness, createCase, equal, named, record, resolve, type ElementRecord, type Library } from '@gridkit/library';
+import { basename, CaseDocument, caseReadiness, createCase, equal, named, record, resolve, type ElementRecord, type Library } from '@gridkit/library';
 import type { Models } from '@gridkit/library/models';
 import {
   actionTime, defaultStudy, editableEvent, eventFor, withEvent, faultable, parseSolverFile, stateFile, studyDownload, switchable, withOnlyEvent,
@@ -72,8 +72,7 @@ const closed = new CaseDocument(createCase()), closedSummary = summaryOf(closed)
  */
 export class CaseSession {
   #case = $state.raw<OpenCase | null>(null);
-  #file = $state('');
-  #path = '';
+  #path = $state('');
   #library: Library | undefined;
   #source = $state.raw<File | null>(null);
   #states = $state.raw<readonly StateFile[]>([]);
@@ -166,7 +165,7 @@ export class CaseSession {
   get caseDownload(): Download {
     const source = this.#source;
     if (!source) throw new Error('No case is open.');
-    return { file: this.#file, write: output => source.stream().pipeTo(output) };
+    return { file: this.file, write: output => source.stream().pipeTo(output) };
   }
 
   async #useModels(models: Models | null) {
@@ -194,9 +193,9 @@ export class CaseSession {
     this.#case?.close();
   }
   /** The open case's file name, as a solver file beside it names it. */
-  get file() { return this.#file; }
+  get file() { return basename(this.#path); }
   /** That name without its kind: what the names of its states and solver files begin with. */
-  readonly stem = $derived(named(this.#file)?.stem ?? '');
+  readonly stem = $derived(named(this.file)?.stem ?? '');
   /** The states its runs may start from: those kept beside it, and any given since. */
   get states() { return this.#states; }
   /** The state its runs start from; null starts them flat. */
@@ -261,21 +260,21 @@ export class CaseSession {
   /** The study Solver edits, which a run takes as it starts. */
   get study() { return this.#study; }
   /** The study as Solver holds it, as a solver file to keep beside its case. */
-  get solverDownload(): Download { return studyDownload(this.#study, this.#file, this.#state); }
+  get solverDownload(): Download { return studyDownload(this.#study, this.#path, this.#state); }
   updateStudy(study: SolverFile) {
     this.#study = study;
     const reference = study.state_file;
     const path = typeof reference === 'string' && reference ? resolve(this.#path, reference) : undefined;
-    if (path && this.#state?.path === path) return;
+    if (this.#state && resolve(this.#path, this.#state.reference) === path) return;
     let next = path ? this.#states.find(file => resolve(this.#path, file.reference) === path) ?? null : null;
     if (path && !next && this.#library) next = stateFile(this.#library, path, this.#path);
     if (next !== this.#state) { this.#selectState(next); void this.readState(); }
   }
-  setStudyField(key: string, value: number | string | undefined, eventIndex?: number) {
+  setStudyField(key: string, value: number | string | null | undefined, eventIndex?: number) {
     const events = this.#study.events;
     const target = eventIndex === undefined ? this.#study : Array.isArray(events) && record(events[eventIndex]);
     if (!target) return;
-    if (value === undefined || value === '') delete target[key];
+    if (value == null || value === '') delete target[key];
     else target[key] = value;
   }
   addEvent(type: EventType) {
@@ -431,7 +430,7 @@ export class CaseSession {
     if (!opened || !this.canRun) return false;
     if (next) this.updateStudy(next);
     const state = this.#state, inspected = this.#inspected;
-    this.simulation.start({ opened, caseFile: this.#file, initial: state && inspected ? { file: state, offline: inspected.offline } : null,
+    this.simulation.start({ opened, casePath: this.#path, initial: state && inspected ? { file: state, offline: inspected.offline } : null,
       study: this.#study, wanted: this.runNetwork.wanted, readInput: this.#readInput });
     return true;
   }
@@ -456,13 +455,12 @@ export class CaseSession {
       this.mappings = new CaseMappings();
       this.stateTable = new TableSettings();
       this.#source = file ?? null;
-      this.#file = next ? file?.name || `${fileName(next.document.info.header.case_name)}.case.json` : '';
-      this.#path = path ?? this.#file;
+      this.#path = next ? path ?? (file?.name || `${fileName(next.document.info.header.case_name)}.case.json`) : '';
       this.#states = states;
       this.#selectState(state);
       this.#library = library;
-      this.#readInput = library ? caseInputs(library, this.#path) : undefined;
-      this.#original = study ? structuredClone($state.snapshot(study)) : defaultStudy(this.#file, state?.reference);
+      this.#readInput = library ? caseInputs(library) : undefined;
+      this.#original = study ? structuredClone($state.snapshot(study)) : defaultStudy(this.file, state?.reference);
       this.#typed = null;
       this.#study = structuredClone(this.#original);
       return true;

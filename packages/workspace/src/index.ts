@@ -12,12 +12,11 @@ export { errorMessage } from './errors.js';
 // The case. Its session loads with the first case, so only its types are exported.
 export type { CaseSession } from './case/session.svelte.js';
 export type { OpenCase } from './case/open-case.js';
-export { batchSize, type InspectedState, type StudyCheck } from './case/protocol.js';
+export { batchSize, type InspectedState } from './case/protocol.js';
 
 // Runs
 export type { Simulation } from './simulation/simulation.svelte.js';
 export type { RunSession } from './simulation/run.svelte.js';
-export type { RunValues } from './simulation/values.svelte.js';
 export type { Trace } from './simulation/trace.svelte.js';
 export { Playhead, speeds } from './simulation/playhead.svelte.js';
 export { channelLabel, tablesOf, type Quantity } from './simulation/channels.js';
@@ -45,7 +44,7 @@ export { signalChoices } from './mappings/signal-choices.js';
 // Preferences
 export { createPreferences, type PreferencesState } from './preferences/state.svelte.js';
 export {
-  applies, categories, defaults, pictureSizes, preferenceFields, preferenceKeys,
+  applies, categories, pictureSizes, preferenceFields, preferenceKeys,
   type PreferenceField, type PreferenceKey, type Preferences, type TableName,
 } from './preferences/definitions.js';
 export { renderSignal, type RendererSettings } from './preferences/renderer.js';
