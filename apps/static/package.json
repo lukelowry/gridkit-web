@@ -5,7 +5,7 @@
   "scripts": {
     "check": "tsc --noEmit",
     "build": "pnpm -F @gridkit/ui run build --outDir ../../apps/static/dist/portable --emptyOutDir && node package-site.ts",
-    "serve": "pnpm -F @gridkit/ui exec vite preview ../../apps/static --outDir dist/portable --base /gridkit-web/ --host 127.0.0.1 --port 4174 --strictPort",
+    "serve": "pnpm -F @gridkit/ui exec vite preview ../../apps/static --outDir dist/portable --base /preview/ --host 127.0.0.1 --port 4174 --strictPort",
     "dev": "wrangler dev -c wrangler.jsonc -c ../../services/library/wrangler.jsonc"
   },
   "devDependencies": {
