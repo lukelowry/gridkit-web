@@ -1,21 +1,24 @@
 import { readFile, readdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { Worker } from 'node:worker_threads';
 import { expect, it } from 'vitest';
 import { parseCase, type Case } from '@gridkit/library';
 import { defaultStudy, type SolverFile } from '@gridkit/library/gridkit';
 import { Models, solverInfoSchema } from '@gridkit/library/models';
+import { solverSettings } from '../src/settings.js';
 import { settingsOf } from '../src/wasm/engine.js';
 import type { EngineInput, EngineResult } from './wasm-run.ts';
 import { compiled, initialPower, libraryCase, libraryState, wholeReals } from './studies.js';
 
-// The packaged engine, run as its worker runs it. WASM_MODULE points to DynamicSimulation.mjs: vitest --mode wasm.
+const configUrl = new URL('../../../apps/static/dist/portable/config.json', import.meta.url);
+const config = JSON.parse(await readFile(configUrl, 'utf8'));
+const solver = solverSettings.parse(config.solver);
+if (solver.kind !== 'gridkit-wasm') throw new Error('The portable site must use GridKit WASM.');
+const url = new URL(solver.module, configUrl);
 
 /** A compiled case for a tenth of a second with its initial state, if given. */
 async function run(model: Case, from?: unknown, study: SolverFile = { ...defaultStudy(), tmax: 0.1 }) {
-  if (!process.env.WASM_MODULE) throw new Error('Set WASM_MODULE to the engine module path.');
-  const url = pathToFileURL(resolve(process.env.WASM_MODULE));
   const read = async (file: string) => JSON.parse(await readFile(new URL(file, url), 'utf8')) as unknown;
   const [engine, models] = await Promise.all([read('versions.json'), read('component-manifest.json')]);
   const { file, channels } = compiled(model, new Models(solverInfoSchema.parse({ engine, models }).models));

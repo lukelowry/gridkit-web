@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 
 const site = new URL('/', process.argv[2]);
 const read = (path: string, init?: RequestInit) => fetch(new URL(path, site), init);
@@ -16,6 +17,11 @@ assert.equal(settings.status, 200, 'settings');
 const config = await settings.json();
 assert.equal(config.library, 'api/library/');
 assert.equal(config.solver.kind, 'gridkit-wasm');
+assert.match(config.solver.module, /^engines\/gridkit\/[0-9a-f]{64}\/DynamicSimulation\.mjs$/);
+if (revision) {
+  const built = JSON.parse(await readFile(new URL('../dist/web/config.json', import.meta.url), 'utf8'));
+  assert.deepEqual(config.solver, built.solver, 'deployed GridKit engine matches this build');
+}
 const moduleUrl = new URL(config.solver.module, site);
 const engine = await fetch(moduleUrl, { method: 'HEAD' });
 assert.equal(engine.status, 200, 'GridKit engine loader');

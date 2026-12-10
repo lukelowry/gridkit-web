@@ -19,7 +19,7 @@ playback.
 **[Open it in your browser](https://gridkit-web.lukel.workers.dev/)**, or run it locally:
 
 ```sh
-docker compose up
+docker compose up --build
 ```
 
 Then open [gridkit.localhost:8080](http://gridkit.localhost:8080). Its library is the `library/` folder: add a folder per

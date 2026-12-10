@@ -22,6 +22,8 @@ jobs:
       - run: pnpm check && pnpm test
       - run: pnpm build:web
         env: { BUILD_REVISION: '${{ github.sha }}' }
+      - name: Test the packaged GridKit WASM engine
+        run: pnpm smoke:wasm
       - run: cd apps/static/dist/portable && zip -qr "$GITHUB_WORKSPACE/gridkit-web-$GITHUB_REF_NAME.zip" .
       - name: Deploy gridkit-web
         run: |
