@@ -1,5 +1,5 @@
 # The UI image: Caddy serving the built UI and mounting its services, the solver and the library, at api/<name>/.
-FROM node:24.23.0-bookworm-slim AS build
+FROM node:26.14.0-bookworm-slim AS build
 WORKDIR /build
 RUN corepack enable
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
