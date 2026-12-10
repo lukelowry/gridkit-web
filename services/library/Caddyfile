@@ -15,6 +15,7 @@
 		X-Content-Type-Options nosniff
 	}
 	@write not method GET HEAD
+	@tiles path /geography/*.pmtiles
 
 	route {
 		respond /health 204
@@ -24,6 +25,7 @@
 		}
 		respond @write `{"code":"read-only","message":"The library is read-only."}` 405
 		request_header Accept application/json
+		header @tiles Content-Type application/vnd.pmtiles
 		encode gzip
 		file_server browse {
 			hide .*

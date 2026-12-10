@@ -1,7 +1,9 @@
 import { listingSchema } from '@gridkit/library/http/listing';
+import { geographyFilename, geographyFolder, naturalEarth } from '@gridkit/library/geography';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import { readdir } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -23,22 +25,26 @@ async function served(folder = ''): Promise<string[]> {
 
 // The public inventory includes large local files that are deliberately outside Git.
 const cases = ['ACTIVSg200', 'ACTIVSg500', 'ACTIVSg2000', 'ACTIVSg10k', 'ACTIVSg70k', 'Hawaii', 'IEEE39', 'TwoArea', 'WECC240'];
-// The geography is built by `pnpm build:geography`.
-const files = [...cases.flatMap(name => ['state', 'case'].map(kind => name + '/' + name + '.' + kind + '.json')), 'library.json', 'natural-earth.pmtiles'];
+const archives = (await readdir(join(root, geographyFolder), { withFileTypes: true }))
+  .filter(entry => entry.isFile() && geographyFilename.test(entry.name)).map(entry => geographyFolder + entry.name).sort();
+if (!archives.includes(naturalEarth.path)) throw new Error('Build the library geography with pnpm build:geography.');
+const files = [...cases.flatMap(name => ['state', 'case'].map(kind => name + '/' + name + '.' + kind + '.json')), 'library.json', ...archives];
 const plan = process.argv[2] === '--plan';
 if (process.argv.slice(2).some(arg => arg !== '--plan')) throw new Error('Use --plan to preview the library update.');
 
 // Read every input before the first write. A clean checkout lacks the full public inventory.
 const digests = new Map<string, string>();
 for (const path of files) {
-  const bytes = await readFile(join(root, path));
-  digests.set(path, createHash('md5').update(bytes).digest('hex'));
+  const hash = createHash('md5');
+  for await (const chunk of createReadStream(join(root, path))) hash.update(chunk);
+  digests.set(path, hash.digest('hex'));
 }
 async function matches(path: string) {
-  const url = new URL(path, base);
+  const url = new URL(path.split('/').map(encodeURIComponent).join('/'), base);
   const head = await fetch(url, { method: 'HEAD', cache: 'no-store' });
   if (head.status === 404) return false;
   if (!head.ok) throw new Error(path + ' returned HTTP ' + head.status);
+  if (path.endsWith('.pmtiles') && head.headers.get('Content-Type') !== 'application/vnd.pmtiles') return false;
   const tag = head.headers.get('ETag')?.replaceAll('"', '');
   if (tag && /^[a-f0-9]{32}$/i.test(tag)) return tag === digests.get(path);
   // Multipart ETags do not describe the complete file.

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { verifyGeography } from '../../../services/library/test/geography.ts';
 
 const site = new URL('/', process.argv[2]);
 const read = (path: string, init?: RequestInit) => fetch(new URL(path, site), init);
@@ -34,6 +35,7 @@ assert.ok(WebAssembly.validate(await wasm.arrayBuffer()), 'invalid GridKit WASM'
 const listing = await read(config.library);
 assert.equal(listing.status, 200, 'library service binding');
 assert.ok(Array.isArray(await listing.json()), 'expected a library listing');
+await verifyGeography(new URL(config.library, site));
 const file = 'api/library/IEEE39/IEEE39.case.json';
 const head = await read(file, { method: 'HEAD' });
 assert.equal(head.status, 200, file);

@@ -59,7 +59,7 @@ export { columnWidth, displayCell, type TableColumn, type TableSort, type TableS
 
 // The library
 export type { LibraryCases } from './library/cases.svelte.js';
-export { favoritesIn, grouped, matches, sizeOf, stateName, wordsOf } from './library/choices.js';
+export { favoritesIn, geographyFiles, grouped, matches, sizeOf, stateName, wordsOf } from './library/choices.js';
 
 // Elements, measures, colors
 export { fieldsOf, type FieldValue } from './elements/fields.js';

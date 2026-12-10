@@ -25,6 +25,8 @@ function bucket(files: Record<string, string>, size = 2): Bucket {
       const range = from ? { offset: Number(from), ...to && { length: Number(to) - Number(from) + 1 } } : { suffix: Number(to) };
       if ('offset' in range && range.offset >= text.length) throw new Error('get: The requested range is not satisfiable (10039)');
       const start = 'offset' in range ? range.offset : text.length - range.suffix;
+      // workerd exposes the suffix accessor even on an offset/length range.
+      if ('offset' in range) Object.defineProperty(range, 'suffix', { get: () => undefined });
       return { ...file, range, body: new Response(text.slice(start, 'length' in range ? start + range.length : undefined)).body! };
     },
     async head(key) { return key in files ? { size: files[key]!.length } : null; },
@@ -103,22 +105,22 @@ it('serves shared favorites through the same conditional file route', async () =
 });
 
 it('serves the bytes a range names, as PMTiles readers ask for them', async () => {
-  const source = bucket({ 'natural-earth.pmtiles': '0123456789' });
-  const read = (range: string, headers?: Record<string, string>) => ask('/natural-earth.pmtiles', { Range: range, ...headers }, source);
+  const source = bucket({ 'geography/regions.pmtiles': '0123456789' });
+  const read = (range: string, headers?: Record<string, string>) => ask('/geography/regions.pmtiles', { Range: range, ...headers }, source);
   const part = await read('bytes=2-5');
   expect(part.status).toBe(206);
   expect(await part.text()).toBe('2345');
   expect(part.headers.get('content-range')).toBe('bytes 2-5/10');
   expect(part.headers.get('content-length')).toBe('4');
   expect(part.headers.get('accept-ranges')).toBe('bytes');
-  expect(part.headers.get('content-type')).toBe('application/octet-stream');
+  expect(part.headers.get('content-type')).toBe('application/vnd.pmtiles');
   expect(await (await read('bytes=7-')).text()).toBe('789');
   expect((await read('bytes=-3')).headers.get('content-range')).toBe('bytes 7-9/10');
-  // Past the end, a range clamps to the file; a range covering it all is the whole file.
+  // A valid range can span the whole archive, including when the reader asks beyond its end.
   expect((await read('bytes=8-20')).headers.get('content-range')).toBe('bytes 8-9/10');
-  expect((await read('bytes=0-')).status).toBe(200);
+  expect((await read('bytes=0-')).headers.get('content-range')).toBe('bytes 0-9/10');
   // A conditional range read takes the whole file, and a range past the end is unsatisfiable.
-  const whole = await read('bytes=2-5', { 'If-Range': '"natural-earth.pmtiles"' });
+  const whole = await read('bytes=2-5', { 'If-Range': '"geography/regions.pmtiles"' });
   expect([whole.status, await whole.text()]).toEqual([200, '0123456789']);
   const past = await read('bytes=10-');
   expect([past.status, past.headers.get('content-range')]).toEqual([416, 'bytes */10']);

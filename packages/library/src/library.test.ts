@@ -70,7 +70,7 @@ function library(tree: Record<string, readonly Item[]>) {
 
 describe('walk', () => {
   it('reads every folder, a few at a time, each as soon as it is read', async () => {
-    const synthetic: Item[] = [], tree: Record<string, Item[]> = { '': [folder('IEEE'), folder('Synthetic'), file('TwoArea.case.json')],
+    const synthetic: Item[] = [], tree: Record<string, Item[]> = { '': [folder('IEEE'), folder('Synthetic'), folder('geography'), file('TwoArea.case.json')],
       'IEEE/': [folder('IEEE39')], 'IEEE/IEEE39/': [file('IEEE39.case.json'), file('IEEE39.state.json')], 'Synthetic/': synthetic };
     for (let index = 0; index < 8; index++) {
       synthetic.push(folder(`ACTIVSg${index}`));

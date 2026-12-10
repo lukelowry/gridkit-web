@@ -1,4 +1,5 @@
 import { columnWidth } from '../table/source.js';
+import { geographyFilename, type NaturalEarthLayer } from '@gridkit/library/geography';
 import { rampNames } from '../ramps.js';
 import * as z from 'zod';
 
@@ -29,8 +30,6 @@ const color = (category: Category, group: string, label: string) =>
 const palette = (label: string, value: (typeof rampNames)[number]) => ({ category: 'network' as const, group: 'Colors', label, kind: 'palette' as const,
   schema: z.union([z.enum(rampNames), z.array(z.string().regex(/^#[\da-f]{6}$/i)).min(2).max(9)]).default(value) });
 const font = (category: Category) => ({ category, group: 'Labels', label: 'Font', kind: 'text' as const, schema: z.string().max(200).default('') });
-const url = (category: Category, group: string, label: string) =>
-  ({ category, group, label, kind: 'url' as const, schema: z.union([z.literal(''), z.url({ protocol: /^https?$/ })]).default('') });
 /** `field`, shown only while the preference `key` holds one of `values`. */
 const only = <F extends object>(field: F, key: string, values: readonly string[]) => ({ ...field, when: { key, values } });
 /**
@@ -38,11 +37,11 @@ const only = <F extends object>(field: F, key: string, values: readonly string[]
  * Earth's themes at 1:50m, its land borders and coasts drawn once each. Its land and lakes fill under them over the ocean.
  */
 export const geographies = {
-  countries: ['coastline', 'borders'],
-  states: ['coastline', 'borders', 'states'],
+  countries: ['coastline', 'country_boundaries'],
+  states: ['coastline', 'country_boundaries', 'state_province_boundaries'],
   coastlines: ['coastline'],
-  water: ['coastline', 'rivers', 'shores'],
-} as const;
+  water: ['coastline', 'rivers', 'lake_shores'],
+} as const satisfies Record<string, readonly NaturalEarthLayer[]>;
 const mapped = Object.keys(geographies) as (keyof typeof geographies)[];
 /**
  * Picture sizes as the screens and pages they are for show them: laid out in CSS pixels and drawn at that device's pixels per
@@ -75,7 +74,8 @@ export const preferenceFields = {
   geography: choice('network', 'Layers', 'Geography', ['none', ...mapped, 'custom'], 'states', {
     none: 'None', countries: 'Countries', states: 'States and provinces', coastlines: 'Coastlines', water: 'Rivers and lakes', custom: 'Custom tiles',
   }),
-  geographyUrl: only(url('network', 'Layers', 'Tiles URL'), 'geography', ['custom']),
+  geographyFile: only({ category: 'network', group: 'Layers', label: 'Tiles file', kind: 'archive',
+    schema: z.union([z.literal(''), z.string().regex(geographyFilename)]).default('') } as const, 'geography', ['custom']),
   networkOcean: only(bool('network', 'Layers', 'Ocean', true), 'geography', [...mapped, 'custom']),
   networkMinRadius: num('network', 'Geometry', 'Minimum bus radius', .5, 0, 10, .5, 'px'),
   edgeHalo: length('Geometry', 'Branch crossing halo', 0, 0, 32),

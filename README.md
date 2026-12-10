@@ -23,7 +23,8 @@ docker compose up --build
 ```
 
 Then open [gridkit.localhost:8080](http://gridkit.localhost:8080). Its library is the `library/` folder: add a folder per
-case, with its `.case.json` and the `.state.json` it starts from.
+case, with its `.case.json` and the `.state.json` it starts from. Put additional vector PMTiles in
+`library/geography/` to make them available under **Network options → Geography → Custom tiles**.
 
 ## Author
 

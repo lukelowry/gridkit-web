@@ -1,4 +1,5 @@
-import type { LibraryCase } from '@gridkit/library';
+import type { Library, LibraryCase } from '@gridkit/library';
+import { geographyFilename, geographyFolder, naturalEarth } from '@gridkit/library/geography';
 
 const order = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 const lower = (text: string) => text.toLocaleLowerCase();
@@ -37,4 +38,11 @@ export function sizeOf(bytes: number) {
   const units = ['B', 'KB', 'MB', 'GB'], step = Math.min(units.length - 1, Math.floor(Math.log(Math.max(bytes, 1)) / Math.log(1000)));
   const value = bytes / 1000 ** step;
   return `${value < 10 && step ? value.toFixed(1) : Math.round(value)} ${units[step]}`;
+}
+
+/** Additional PMTiles files selectable from the connected library. */
+export async function geographyFiles(library: Library, signal: AbortSignal): Promise<string[]> {
+  const entries = await library.list(geographyFolder, signal);
+  return entries.filter(item => !item.folder && geographyFilename.test(item.name) && geographyFolder + item.name !== naturalEarth.path)
+    .map(item => item.name).sort(order.compare);
 }

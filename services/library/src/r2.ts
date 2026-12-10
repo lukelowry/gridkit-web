@@ -6,7 +6,7 @@ interface LibraryObject {
   readonly size: number;
   readonly httpMetadata?: { readonly contentType?: string };
   /** The bytes a ranged read asked for, as R2 parsed the Range header. */
-  readonly range?: { readonly offset?: number; readonly length?: number } | { readonly suffix: number };
+  readonly range?: { readonly offset?: number; readonly length?: number; readonly suffix?: number };
   readonly body?: ReadableStream;
 }
 
@@ -57,24 +57,25 @@ export async function readLibrary(pathname: string, requestHeaders: Headers, buc
   }
   if (!file) return failure('missing', 'The library has no such file.', 404);
   const answer = { ...files, ETag: file.httpEtag, 'Last-Modified': file.uploaded.toUTCString(),
-    'Content-Type': file.httpMetadata?.contentType ?? (key.endsWith('.json') ? 'application/json' : 'application/octet-stream') };
+    'Content-Type': file.httpMetadata?.contentType ?? (key.endsWith('.json') ? 'application/json'
+      : key.endsWith('.pmtiles') ? 'application/vnd.pmtiles' : 'application/octet-stream') };
   const status = readStatus(requestHeaders, file);
   if (status !== 200) {
     await file.body?.cancel();
     return new Response(null, { status, headers: answer });
   }
-  const part = partOf(file);
+  const part = requestHeaders.has('Range') && !requestHeaders.has('If-Range') && partOf(file);
   if (part) return new Response(file.body, { status: 206, headers: { ...answer, 'Content-Length': String(part.length),
     'Content-Range': `bytes ${part.start}-${part.start + part.length - 1}/${file.size}` } });
   return new Response(file.body, { headers: { ...answer, 'Content-Length': String(file.size) } });
 }
 
-/** The bytes a ranged read returned, where they are less than the whole file. */
+/** The bytes R2 served for a range, clipped at the end of the object. */
 function partOf({ range, size }: LibraryObject) {
   if (!range) return;
-  const start = 'suffix' in range ? Math.max(size - range.suffix, 0) : range.offset ?? 0;
-  const length = Math.min('suffix' in range ? size - start : range.length ?? size - start, size - start);
-  return length < size ? { start, length } : undefined;
+  const start = range.suffix === undefined ? range.offset ?? 0 : Math.max(size - range.suffix, 0);
+  const length = Math.min(range.length ?? size - start, size - start);
+  return length > 0 ? { start, length } : undefined;
 }
 
 /** R2 omitted the body if an ETag failed. Evaluate all applicable preconditions in HTTP order. */

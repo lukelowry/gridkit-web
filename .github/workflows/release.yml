@@ -25,6 +25,8 @@ jobs:
       - name: Test the packaged GridKit WASM engine
         run: pnpm smoke:wasm
       - run: cd apps/static/dist/portable && zip -qr "$GITHUB_WORKSPACE/gridkit-web-$GITHUB_REF_NAME.zip" .
+      - name: Verify the production library and map archive
+        run: pnpm verify:library
       - name: Deploy gridkit-web
         run: |
           pnpm -F @gridkit/static exec wrangler deployments status

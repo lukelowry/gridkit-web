@@ -33,12 +33,22 @@ export async function connect({ base }: Options, signal?: AbortSignal): Promise<
     },
     async read(path, { signal, progress, range } = {}) {
       const found = await get(path, signal, range && { Range: `bytes=${range[0]}-${range[1] - 1}` });
+      if (range && !servesRange(found, ...range)) {
+        void found.body?.cancel();
+        throw new LibraryError('protocol', `The library did not serve the requested byte range for ${path}.`);
+      }
       const name = path.slice(path.lastIndexOf('/') + 1), type = found.headers.get('Content-Type') ?? '';
-      const file = new File(await bytesOf(found, progress), name, { type });
-      // A service that reads files whole answers a range with the whole file.
-      return range && found.status !== 206 ? new File([file.slice(...range)], name, { type }) : file;
+      return new File(await bytesOf(found, progress), name, { type });
     },
   };
+}
+
+/** The requested half-open interval may end beyond the file. */
+function servesRange(response: Response, start: number, end: number) {
+  const part = /^bytes (\d+)-(\d+)\/(\d+|\*)$/.exec(response.headers.get('Content-Range') ?? '');
+  if (response.status !== 206 || !part) return false;
+  const limit = part[3] === '*' ? end : Math.min(end, Number(part[3]));
+  return start < limit && Number(part[1]) === start && Number(part[2]) === limit - 1;
 }
 
 async function listingOf(response: Response) {

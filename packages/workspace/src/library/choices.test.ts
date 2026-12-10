@@ -1,6 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import type { LibraryCase, LibraryFile } from '@gridkit/library';
-import { favoritesIn, grouped, matches, sizeOf, sorted, stateName, wordsOf } from './choices.js';
+import { favoritesIn, geographyFiles, grouped, matches, sizeOf, sorted, stateName, wordsOf } from './choices.js';
+
+it('offers additional library archives in natural order', async () => {
+  const names = ['district10.pmtiles', 'natural-earth-50m.pmtiles', 'district2.pmtiles', '.scratch.pmtiles', 'notes.txt'];
+  const files = await geographyFiles({
+    async list(folder) {
+      expect(folder).toBe('geography/');
+      return [...names.map(name => ({ name, folder: false, size: 100 })), { name: 'nested.pmtiles', folder: true, size: 0 }];
+    },
+    async read() { throw new Error('Listing maps must not download their contents'); },
+  }, new AbortController().signal);
+  expect(files).toEqual(['district2.pmtiles', 'district10.pmtiles']);
+});
 
 const file = (path: string): LibraryFile => ({ path, stem: path.slice(path.lastIndexOf('/') + 1).replace(/\.(case|state)\.json$/, ''), size: 1 });
 function entry(folder: string, stem: string, states: readonly string[] = []): LibraryCase {

@@ -11,9 +11,10 @@
     "smoke:wasm": "pnpm -F @gridkit/solver exec vitest run --mode wasm",
     "build:web": "pnpm -F @gridkit/static build",
     "preview:static": "pnpm build:web && pnpm -F @gridkit/static run serve --open",
-    "deploy:web": "pnpm build:web && pnpm smoke:wasm && pnpm -F @gridkit/static exec wrangler deploy",
-    "deploy:library-worker": "pnpm -F @gridkit/library-service exec wrangler deploy && node services/library/test/deployment.ts https://gridkit-library.lukel.workers.dev",
-    "build:geography": "node services/library/geography.ts",
+    "deploy:web": "pnpm build:web && pnpm smoke:wasm && pnpm verify:library && pnpm -F @gridkit/static exec wrangler deploy && node apps/static/test/deployment.ts https://gridkit-web.lukel.workers.dev",
+    "verify:library": "node services/library/test/deployment.ts https://gridkit-library.lukel.workers.dev",
+    "deploy:library-worker": "pnpm -F @gridkit/library-service exec wrangler deploy && pnpm verify:library",
+    "build:geography": "node services/library/build-geography.ts",
     "plan:library": "node services/library/sync.ts --plan",
     "deploy:library": "node services/library/sync.ts"
   },

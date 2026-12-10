@@ -243,8 +243,8 @@ it('hands latkit mappings it cannot read, names each by its mapping where latkit
 it('tells a geography\'s tiles that fail to fetch from the drawing\'s own failures', () => {
   const network = scene(new CaseDocument(fixture()), createPreferences('{}'));
   const failure = (reason: string) => Object.assign(new Error('io: ' + reason), { code: 'io' as const, reason });
-  expect(failuresOf(network, [failure('geography: natural-earth.pmtiles was not found'), failure('custom-geography: offline'),
-    failure('run: offline')])).toEqual([{ path: 'geography', code: 'io', message: 'natural-earth.pmtiles was not found' },
+  expect(failuresOf(network, [failure('geography: map file missing'), failure('custom-geography: offline'),
+    failure('run: offline')])).toEqual([{ path: 'geography', code: 'io', message: 'map file missing' },
     { path: 'geography', code: 'io', message: 'offline' }, { path: 'network', code: 'io', message: 'run: offline' }]);
 });
 

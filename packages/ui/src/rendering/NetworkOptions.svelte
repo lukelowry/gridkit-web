@@ -25,10 +25,10 @@
   </fieldset>
   {#if applies('networkOcean', preferences.value)}
     <div class="c-options">
-      {#if applies('geographyUrl', preferences.value)}
-        <label class="url-field" for={id + '-url'}>{preferenceFields.geographyUrl.label}
-          <PreferenceControl id={id + '-url'} label={preferenceFields.geographyUrl.label} preference={preferenceFields.geographyUrl}
-            value={preferences.value.geographyUrl} onchange={url => preferences.set('geographyUrl', url)} />
+      {#if applies('geographyFile', preferences.value)}
+        <label class="archive-field" for={id + '-archive'}>{preferenceFields.geographyFile.label}
+          <PreferenceControl id={id + '-archive'} label={preferenceFields.geographyFile.label} preference={preferenceFields.geographyFile}
+            value={preferences.value.geographyFile} onchange={file => preferences.set('geographyFile', file)} />
         </label>
       {/if}
       <label class="c-action"><input type="checkbox" checked={preferences.value.networkOcean}
@@ -47,5 +47,5 @@
 ]]} />
 
 <style>
-  .url-field { display: grid; gap: var(--spacing-xs); padding: var(--spacing-xs) var(--spacing-sm); font: var(--type-caption); }
+  .archive-field { display: grid; gap: var(--spacing-xs); padding: var(--spacing-xs) var(--spacing-sm); font: var(--type-caption); }
 </style>

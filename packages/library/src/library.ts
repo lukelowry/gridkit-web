@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { geographyFolder } from './geography.js';
 
 /** What went wrong, as a library says it: missing, read-only, authentication, unavailable, protocol, or a service's own. */
 export class LibraryError extends Error {
@@ -75,7 +76,11 @@ export function fileOf(folder: string, item: Item): (LibraryFile & Named) | null
 export function folderOf(path: string, items: Iterable<Item>): Folder {
   const folders: string[] = [], files: (LibraryFile & Named)[] = [];
   for (const item of items) {
-    if (item.folder) { if (visible.test(item.name)) folders.push(`${path}${item.name}/`); continue; }
+    if (item.folder) {
+      const child = path + item.name + '/';
+      if (visible.test(item.name) && child !== geographyFolder) folders.push(child);
+      continue;
+    }
     const file = fileOf(path, item);
     if (file && file.kind !== 'solver') files.push(file);
   }

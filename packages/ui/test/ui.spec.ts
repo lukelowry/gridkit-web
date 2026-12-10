@@ -68,7 +68,7 @@ test.beforeEach(async ({ page }) => {
   // A library holding only its geography.
   await page.route('**/api/library/', route => route.fulfill({ json: [] }));
   await page.route('**/api/library/library.json', route => route.fulfill({ status: 404 }));
-  await page.route('**/api/library/natural-earth.pmtiles', ranged(await geographyFixture()));
+  await page.route('**/api/library/geography/natural-earth-50m.pmtiles', ranged(await geographyFixture()));
   await page.goto('./');
 });
 
@@ -243,7 +243,7 @@ function busSpan(network: Locator) {
 test('a map shows its case while geography loads and reports a missing archive', async ({ page }) => {
   let release!: () => void;
   const held = new Promise<void>(resolve => { release = resolve; });
-  await page.route('**/api/library/natural-earth.pmtiles', async route => {
+  await page.route('**/api/library/geography/natural-earth-50m.pmtiles', async route => {
     await held;
     await route.fulfill({ status: 404, json: { code: 'missing', message: 'The library has no such file.' } });
   });
@@ -287,7 +287,10 @@ test('renderer selection and view switching', async ({ page }) => {
   await projection.click();
   await projections.getByRole('menuitemradio', { name: 'Flat', exact: true }).click();
 
-  const url = 'https://example.test/borders.pmtiles';
+  const url = '**/api/library/geography/borders.pmtiles';
+  await page.route('**/api/library/geography/', route => route.fulfill({ json: [
+    { name: 'borders.pmtiles', is_dir: false, size: 2500 }, { name: 'natural-earth-50m.pmtiles', is_dir: false, size: 1009336 },
+  ] }));
   await page.route(url, ranged(await geographyFixture()));
   await options.click();
   const geography = menu.getByRole('menuitem', { name: /^Geography/ });
@@ -297,11 +300,10 @@ test('renderer selection and view switching', async ({ page }) => {
   await layers.getByRole('radio', { name: 'None' }).check();
   await expect(layers.getByRole('checkbox', { name: 'Ocean' })).toHaveCount(0);
   await layers.getByRole('radio', { name: 'Custom tiles' }).check();
-  const field = layers.getByRole('textbox', { name: 'Tiles URL' });
-  await field.fill(url);
+  const field = layers.getByRole('combobox', { name: 'Tiles file' });
   const loaded = page.waitForRequest(url);
-  await field.press('Tab');
-  await loaded;
+  await field.selectOption('borders.pmtiles');
+  expect((await loaded).headers().range).toMatch(/^bytes=/);
   await layers.getByRole('checkbox', { name: 'Ocean' }).uncheck();
   await page.keyboard.press('Escape');
   await expect(geography).toBeFocused();
