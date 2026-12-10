@@ -3,9 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "check": "tsc --noEmit",
-    "plan:library": "node sync.ts --plan",
-    "deploy:library": "vitest run && node sync.ts --plan && wrangler deploy && node sync.ts"
+    "check": "tsc --noEmit"
   },
   "devDependencies": {
     "@gridkit/library": "workspace:*",

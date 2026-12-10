@@ -3,8 +3,12 @@ on:
   push:
     tags: ['v*']
 permissions: {}
+concurrency:
+  group: gridkit-web-production
+  queue: max
 jobs:
-  build:
+  release:
+    environment: production
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -18,19 +22,19 @@ jobs:
       - run: pnpm check && pnpm test
       - run: pnpm build:web
         env: { BUILD_REVISION: '${{ github.sha }}' }
-      - run: cd apps/static/dist && zip -qr "$GITHUB_WORKSPACE/gridkit-web-$GITHUB_REF_NAME.zip" .
-      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
-        with: { path: apps/static/dist }
+      - run: cd apps/static/dist/portable && zip -qr "$GITHUB_WORKSPACE/gridkit-web-$GITHUB_REF_NAME.zip" .
+      - name: Deploy gridkit-web
+        run: |
+          pnpm -F @gridkit/static exec wrangler deployments status
+          pnpm -F @gridkit/static exec wrangler deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      - name: Verify Cloudflare deployment
+        run: |
+          for attempt in 1 2 3 4; do
+            node apps/static/test/deployment.ts https://gridkit-web.lukel.workers.dev "$GITHUB_SHA" && exit 0
+            if [ "$attempt" -lt 4 ]; then sleep 5; fi
+          done
+          exit 1
       - run: gh release create "$GITHUB_REF_NAME" "gridkit-web-$GITHUB_REF_NAME.zip" --verify-tag --generate-notes
         env: { GH_TOKEN: '${{ github.token }}' }
-
-  pages:
-    needs: build
-    runs-on: ubuntu-24.04
-    permissions:
-      pages: write
-      id-token: write
-    environment: { name: github-pages, url: '${{ steps.pages.outputs.page_url }}' }
-    steps:
-      - id: pages
-        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

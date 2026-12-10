@@ -6,7 +6,7 @@ import { folderOf, named, type Item } from '@gridkit/library';
 
 // The published state shares its case's stem. Other local files may be imported separately.
 it('keeps every case in library/ with the state it starts from', async () => {
-  const root = fileURLToPath(new URL('../../library/', import.meta.url)), folders = new Map<string, Item[]>();
+  const root = fileURLToPath(new URL('../../../library/', import.meta.url)), folders = new Map<string, Item[]>();
   for (const entry of await readdir(root, { recursive: true, withFileTypes: true })) {
     const folder = relative(root, entry.parentPath).split(sep).filter(Boolean).map(name => `${name}/`).join('');
     if (entry.isFile() && entry.name.endsWith('.json') && !(folder === '' && entry.name === 'library.json'))

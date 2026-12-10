@@ -9,7 +9,7 @@ COPY packages/solver/package.json packages/solver/
 # Only the UI and what it uses; nothing it uses needs an install script.
 RUN --mount=type=cache,target=/root/.local/share/pnpm/store pnpm install --frozen-lockfile --filter @gridkit/ui... --ignore-scripts
 COPY packages packages
-COPY apps/container apps/container
+COPY apps/container/headers.ts apps/container/
 RUN pnpm -F @gridkit/ui build && node apps/container/headers.ts > headers.caddy
 
 FROM caddy:2.11.9-alpine

@@ -17,7 +17,6 @@ export interface ViewConfig extends Pick<Scene, 'controls' | 'layout' | 'ease' |
   readonly theme?: Exclude<Theme, string>;
   readonly marks?: readonly MarkDefinition[];
 }
-export type MappingOptions = Properties<'vertices'> & Properties<'edges'>;
 export interface Diagnostic { readonly path: string; readonly message: string; readonly code: LatkitError['code'] | 'missing-field'; readonly steps?: readonly (string | number)[] }
 
 /** The catalog owns each mark's table, ends, and ports; latkit validates everything else when a view shows it. */

@@ -10,7 +10,8 @@ const bucket = 'gridkit-library', base = 'https://gridkit-library.lukel.workers.
 const root = fileURLToPath(new URL('../../library/', import.meta.url));
 // Wrangler's own script, run by this Node: its command shim is not a program Node can start everywhere.
 const wrangler = join(dirname(createRequire(import.meta.url).resolve('wrangler/package.json')), 'bin', 'wrangler.js');
-const r2 = (...args: string[]) => execFileSync(process.execPath, [wrangler, 'r2', 'object', ...args, '--remote'], { stdio: 'inherit' });
+const config = fileURLToPath(new URL('wrangler.jsonc', import.meta.url));
+const r2 = (...args: string[]) => execFileSync(process.execPath, [wrangler, 'r2', 'object', ...args, '--config', config, '--remote'], { stdio: 'inherit' });
 
 /** Every file the Worker serves beneath `folder`, by path. */
 async function served(folder = ''): Promise<string[]> {
