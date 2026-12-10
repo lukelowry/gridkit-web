@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { defaultStudy, openSolverFile, parseSolverFile, studyDownload } from './index.js';
+import { defaultStudy, openSolverFile, parseSolverFile, placeFiles, studyDownload, type NamedFile } from './index.js';
 
 const model = 'IEEE39.case.json';
 const study = {
@@ -33,4 +33,20 @@ it('writes explicit run settings when creating a new study', () => {
   expect(defaultStudy(model, 'peak.state.json')).toEqual({ system_model_file: model, state_file: 'peak.state.json',
     output_file: 'IEEE39.results.csv', output_format: 'csv', tmax: 10, dt_monitor: 0.01, events: [],
     rel_tol: 1e-3, abs_tol: 1e-5, dt_fixed: 0, max_steps: -1, max_order: 5, consistent_ic_type: 'ya_ydp' });
+});
+
+it('gives a solver each file its solver file names, by the name of the file given for it, and leaves the output its own', async () => {
+  const asked: [string, string][] = [];
+  const read = async (key: string, reference: string): Promise<NamedFile> => {
+    asked.push([key, reference]);
+    return { name: `${key}.json`, open: () => new Blob([reference]) };
+  };
+  const { settings, files } = await placeFiles(study, read);
+  expect(asked).toEqual([['system_model_file', `./${model}`], ['state_file', 'peak.state.json'], ['partition_file', 'p.json']]);
+  expect(settings).toEqual({ ...study, system_model_file: 'system_model_file.json', state_file: 'state_file.json',
+    partition_file: 'partition_file.json' });
+  expect(files.map(file => file.name)).toEqual(['system_model_file.json', 'state_file.json', 'partition_file.json']);
+  expect(study.system_model_file).toBe(`./${model}`);
+  for (const reference of ['', 3, null]) await expect(placeFiles({ ...study, partition_file: reference }, read))
+    .rejects.toThrow('partition_file must name an input file.');
 });

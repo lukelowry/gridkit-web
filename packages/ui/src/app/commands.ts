@@ -10,29 +10,25 @@ import type { CaseSession } from './session.svelte.js';
 import { matchesShortcut, shortcutHint } from './shortcuts.js';
 import { isTable, viewLabels, elementViews, type ElementViewName, type Workspace } from './workspace.svelte.js';
 
-/** Add this action to the schedule and open it in the editor. */
+/** Open the editor on this action alone, in place of whatever was scheduled. */
 function scheduleEvent(workspace: Workspace, ref: ElementRef, type: EventType) {
   const row = workspace.document.get(ref);
   if (!row) return;
   workspace.openSolver(workspace.actionStudy(type, row));
 }
-/** Adds `type` at `ref` and runs the resulting study, so Solver shows what ran. */
+/** Runs `type` at `ref` alone, in place of whatever was scheduled, so Solver shows what ran. */
 function simulateNow(workspace: Workspace, ref: ElementRef, type: EventType) {
   const row = workspace.document.get(ref);
   if (!row) return;
   const study = workspace.actionStudy(type, row);
   if (workspace.runStudy(study)) void announce('Simulation started.');
 }
-/** Run the edited schedule immediately or open it for further edits. */
-const simulationCommands = (workspace: Workspace, ref: ElementRef, type: 'fault_on' | 'out_of_service'): Command[] => {
-  const events = workspace.caseSession.study.events;
-  const canAdd = events === undefined || Array.isArray(events);
-  return [
-    { label: type === 'fault_on' ? 'Simulate fault' : 'Simulate line opening', icon: eventActions[type].icon,
-      disabled: !canAdd || !workspace.canRun || workspace.solverInvalid, run: () => simulateNow(workspace, ref, type) },
-    { label: 'More…', icon: 'solver', disabled: !canAdd, run: () => scheduleEvent(workspace, ref, type) },
-  ];
-};
+/** Run the action immediately or open it for further edits. */
+const simulationCommands = (workspace: Workspace, ref: ElementRef, type: 'fault_on' | 'out_of_service'): Command[] => [
+  { label: type === 'fault_on' ? 'Simulate fault' : 'Simulate line opening', icon: eventActions[type].icon,
+    disabled: !workspace.canRun || workspace.solverInvalid, run: () => simulateNow(workspace, ref, type) },
+  { label: 'More…', icon: 'solver', run: () => scheduleEvent(workspace, ref, type) },
+];
 
 type MenuOrigin = ElementViewName | 'monitor';
 

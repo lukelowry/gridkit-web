@@ -14,7 +14,7 @@ const ieee39 = loadCase('IEEE39');
 for (const fixture of [ieee39, loadCase('WECC240')]) it(`${fixture.header.case_name}: a compiled case keeps its native connections and values`, async () => {
   const document = new CaseDocument(fixture, testModels);
   const { channels, file } = compile(document, []);
-  const text = await file.open().text(), captured = parseCase(text);
+  const text = await (await file.open()).text(), captured = parseCase(text);
   for (const collection of ['buses', 'devices', 'signals'] as const) {
     const native = (rows: readonly unknown[]) => rows.map(row => {
       // GridKit is told what to record and what to call it; geographic placement is presentation data.
@@ -37,7 +37,7 @@ it('names each recorded output as GridKit names its column, under Bus for every 
   ] }, testModels);
   const { channels, file } = compile(document, []);
   expect(channels.map(channel => channel.column)).toEqual(['Bus_1_Va', 'Bus_1_Vm', 'Bus_2_Va', 'Bus_2_Vm']);
-  const buses = JSON.parse(await file.open().text()).buses;
+  const buses = JSON.parse(await (await file.open()).text()).buses;
   expect(buses.map((bus: { name: string; mon: string[] }) => [bus.name, bus.mon])).toEqual([['1', ['Va', 'Vm']], ['2', ['Va', 'Vm']]]);
 });
 
@@ -61,7 +61,7 @@ it('records what the views read of the elements they name, and only outputs thei
   expect(channels.filter(channel => channel.output === 'p1')).toHaveLength(branches.length);
   expect(channels.some(channel => channel.output === 'nothing')).toBe(false);
   // A machine reads no branch's output.
-  const devices = JSON.parse(await file.open().text()).devices as { class: string; mon: string[] }[];
+  const devices = JSON.parse(await (await file.open()).text()).devices as { class: string; mon: string[] }[];
   expect(devices.filter(row => row.class === 'Genrou').every(row => !row.mon.includes('p1'))).toBe(true);
 });
 

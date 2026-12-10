@@ -3,12 +3,13 @@ import { writePorts } from '../connections.js';
 import type { CaseDocument } from '../document.js';
 import { targetOf } from '../fields.js';
 import { recordingOf, type Channel, type Recording, type WantedOutput } from './recording.js';
+import type { NamedFile } from './solver-file.js';
 
-/** The case file of a run: named for one case and one recording of it, and written only when a solver asks for it. */
-export interface CaseFile { readonly name: string; open(): Blob }
-
-/** A case as GridKit runs it: the element each recorded column belongs to, and the case file that records them. */
-export interface Compiled { readonly channels: readonly Channel[]; readonly file: CaseFile }
+/**
+ * A case as GridKit runs it: the element each recorded column belongs to, and the case file that records them, named for one case
+ * and one recording of it, and written only when a solver asks for it.
+ */
+export interface Compiled { readonly channels: readonly Channel[]; readonly file: NamedFile }
 
 /**
  * `document` as GridKit reads it. GridKit reads what to record from the case itself, each element's `mon`, and labels a bus's

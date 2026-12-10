@@ -1,17 +1,17 @@
 import { isTerminal, SolverError, type Artifact, type Run, type Solver, type TimeRange } from '@gridkit/solver';
 import type { CaseDocument, ElementRef, ElementTarget, State } from '@gridkit/library';
 import { load, type Data, type Source } from 'latkit';
-import { percentable, type Basis } from '../domain/measure.js';
+import type { Basis } from '../domain/measure.js';
 import { errorMessage } from '../ui/errors.js';
 import type { Download } from '../ui/files.js';
 import { renderSignal } from '../ui/latkit.js';
-import { canColorChannels, derivedChannels, outputsByTarget, overlap, quantitiesOf, type Quantity } from './channels.js';
+import { derivedChannels, outputsByTarget, quantitiesOf, type Quantity } from './channels.js';
 import { sameReference } from '../domain/entries.js';
 import { derivedInput, derivedOutput } from './derived.js';
 import { switching } from './branches.js';
-import { prepareStudy, type ReadInput } from './compile.js';
+import { runFiles, type ReadInput } from './compile.js';
 import type { OpenCase } from '../case/open-case.js';
-import { editableEvent, studyDownload, type Channel, type SimulationEvent, type StateFile, type SolverFile, type WantedOutput } from '@gridkit/library/gridkit';
+import { editableEvent, placeFiles, studyDownload, type Channel, type SimulationEvent, type StateFile, type SolverFile, type WantedOutput } from '@gridkit/library/gridkit';
 import type { RecordedOutput, SampledField } from './sampled.js';
 import { PlotFeed } from './plot-feed.svelte.js';
 import { defaultMonitorOptions, type MonitorOptions, type PlotViewport } from './plot.js';
@@ -21,19 +21,38 @@ import { RunFeed } from './run-feed.svelte.js';
 import { openRecordingFolder, type RecordingFolder } from './recording.js';
 import { Feed, RunResults } from './results.js';
 import { ValuesAt, type RunValues } from './values.svelte.js';
+import { Trace, type TraceSelection } from './trace.svelte.js';
 
-/** What one run's viewer carries into the next, so runs compare as they replace each other. */
+/** The state a run starts from: its file, which the solver is given, and its values, which the views read. */
 export interface InitialState { readonly file: StateFile; readonly values: State }
-export interface RunPreferences { readonly basis: Basis; readonly speed: number }
-type Axis = 'x' | 'y';
-type Axes = Record<Axis, Quantity | null>;
-type PlotSelection = Record<Axis | 'color', string | null>;
+/** What one run's viewer carries into the next, so runs compare as they replace each other. */
+export interface RunPreferences { readonly basis: Basis; readonly speed: number; readonly selection?: TraceSelection | undefined }
+/** A run of the open case's `study`, from `initial` or what the case itself holds, recording what the views read of it (`wanted`). */
+export interface RunRequest {
+  readonly opened: OpenCase;
+  /** The case's file name, as its solver file names it. */
+  readonly caseFile: string;
+  readonly initial: InitialState | null;
+  readonly study: SolverFile;
+  readonly wanted: readonly WantedOutput[];
+  /** Where it reads the inputs beside its case, when it was opened from a library. */
+  readonly readInput?: ReadInput | undefined;
+}
+/** What a run tells whoever started it. */
+export interface RunHooks {
+  /** The solver has taken it. */
+  submitted?(): void;
+  /** What it recorded is first ready to show. */
+  present?(run: RunSession): void;
+  /** The solver's models changed: it reconnects, and the run can be tried again. */
+  schemaChanged?(): void;
+}
 
 /**
  * One submitted run and everything shown of it: created as it starts and thrown away whole, so a late callback can only reach
  * an object nothing shows any more. It wires what owns each part: the `playhead` the time, the run's feed what every view
- * draws, one recording of the run in the session's folder, the plot feed what the plot shows of it, and its values what the State
- * table shows.
+ * draws, one recording of the run in the session's folder, the `trace` what the plot shows of it, the plot feed how it reads
+ * that, and its values what the State table shows.
  */
 export class RunSession {
   /** Submitted time span, or the recorded extent when the file leaves duration to GridKit. */
@@ -70,13 +89,8 @@ export class RunSession {
   range = $state.raw<TimeRange>([0, 0]);
   /** Whether the time shown follows the run as it records. */
   live = $state(true);
-  /** A null x reads solver time across; nothing but a quantity runs up the plot. */
-  axes = $state.raw<Axes>({ x: null, y: null });
-  colorQuantity = $state.raw<Quantity | null>(null);
-  /** How the plot measures its quantity. */
-  basis = $state<Basis>('value');
-  /** The time deviations are measured from, or the first sample without one. */
-  reference = $state<number | null>(null);
+  /** What the plot traces of it. */
+  readonly trace: Trace;
   #feed = $state.raw<RunFeed>();
   #plotFeed = $state.raw<PlotFeed>();
   #values = $state.raw<ValuesAt>();
@@ -90,9 +104,6 @@ export class RunSession {
   #drawPlot = true;
   #frozen = false;
 
-  get selection(): PlotSelection {
-    return { x: this.axes.x?.key ?? null, y: this.axes.y?.key ?? null, color: this.colorQuantity?.key ?? null };
-  }
   /** Whether the time shown is moving with a run still recording. */
   get following() { return this.live && this.busy; }
   get playing() { return this.following || this.playhead.playing; }
@@ -118,13 +129,15 @@ export class RunSession {
   /** The case it runs, as the run opened it. */
   readonly document: CaseDocument;
 
-  /** Runs `study` of the case `opened` from `state`, or from what the case itself holds, recording what the views read of it (`wanted`). */
-  constructor(client: Solver, opened: OpenCase, caseFile: string, initial: InitialState | null, study: SolverFile, wanted: readonly WantedOutput[], carried: RunPreferences, policy: ResultPolicy,
-    selection?: PlotSelection, private present?: (run: RunSession) => void, schemaChanged?: () => void, submitted?: () => void,
-    readInput?: ReadInput) {
+  #present: RunHooks['present'];
+
+  /** Runs `request` on `client`, its viewer starting as `carried` left the last. */
+  constructor(client: Solver, request: RunRequest, carried: RunPreferences, policy: ResultPolicy, hooks: RunHooks = {}) {
+    const { opened, caseFile, initial, wanted, readInput } = request, { submitted, schemaChanged } = hooks;
+    this.#present = hooks.present;
     // The study as it is now: later settings never change what runs.
     const document = this.document = opened.document, state = this.state = initial?.file ?? null;
-    this.study = study = $state.snapshot(study);
+    const study: SolverFile = this.study = $state.snapshot(request.study);
     this.solverDownload = studyDownload(study, caseFile);
     // Compiled now, so a case GridKit cannot take fails the run, not the click that asked for it.
     const compiled = (async () => {
@@ -136,13 +149,17 @@ export class RunSession {
     const duration = typeof study.tmax === 'number' && study.tmax > 0 ? study.tmax : undefined;
     if (duration !== undefined) this.timeline = [0, duration];
     this.events = events;
-    this.basis = carried.basis;
+    this.trace = new Trace(carried.basis, { quantities: () => this.quantities, frozen: () => this.#frozen, changed: moved => {
+      if (moved) this.#feed?.measureFrom(this.trace.reference);
+      this.#showPlot();
+    } });
     this.playhead = new Playhead(() => this.#values?.moved());
     this.playhead.speed = carried.speed;
     this.playhead.follow();
     this.#observer.start(async signal => {
       const { channels, file, branches, tables } = await compiled;
-      const { settings, files } = await prepareStudy(study, caseFile, file, state, readInput);
+      // A solver file that names no case runs the open one.
+      const { settings, files } = await placeFiles({ system_model_file: caseFile, ...study }, runFiles(caseFile, file, state, readInput));
       signal.throwIfAborted();
       const run = this.#execution = client.start(settings, files);
       this.channels = channels;
@@ -180,7 +197,7 @@ export class RunSession {
         this.#switching ??= switching(branches, events,
           new Set([...branches].filter(([id]) => initial?.values.devices[id]?.in_service === false).map(([, ref]) => ref)));
         if (this.recorded) {
-          this.#feed.start(this.channels ?? [], this.#plotQuantities, this.reference);
+          this.#feed.start(this.channels ?? [], this.#plotQuantities, this.trace.reference);
           this.#showPlot();
         }
         this.openingResults = false;
@@ -201,15 +218,8 @@ export class RunSession {
         if (this.recorded || !update.progress?.rows) { this.#advance(); continue; }
         this.recorded = true;
         this.#plotQuantities = quantitiesOf(derivedChannels(channels));
-        const voltage = this.quantities.find(quantity => quantity.output === 'Vm' && quantity.channels[0]?.element.collection === 'buses');
-        const restore = (key?: string | null) => this.quantities.find(q => q.key === key);
-        const x = restore(selection?.x) ?? null;
-        const y = restore(selection?.y) ?? voltage ?? this.quantities[0] ?? null;
-        this.axes = this.#resolveAxes({ x, y }) ?? { x: null, y };
-        const color = restore(selection?.color);
-        this.colorQuantity = color && this.canColor(color) ? color : null;
-        this.#measurable();
-        this.#feed?.start(this.channels ?? [], this.#plotQuantities, this.reference);
+        this.trace.restore(carried.selection);
+        this.#feed?.start(this.channels ?? [], this.#plotQuantities, this.trace.reference);
         this.#values?.show(this.#valuesOf, this.channels ?? []);
         this.#showPlot();
         this.#advance();
@@ -253,9 +263,9 @@ export class RunSession {
       this.#clockBusy = this.busy;
       this.playhead.extent(this.range, this.busy);
     }
-    if (ready && !this.openingResults && !this.openingError && this.present && (!this.#valuesOf || this.#values?.ready)) {
-      const present = this.present;
-      this.present = undefined;
+    if (ready && !this.openingResults && !this.openingError && this.#present && (!this.#valuesOf || this.#values?.ready)) {
+      const present = this.#present;
+      this.#present = undefined;
       present(this);
     }
   }
@@ -312,77 +322,23 @@ export class RunSession {
     this.#monitor = monitor;
     this.#plotFeed?.configure(monitor);
     if (this.#frozen) return;
-    if (this.colorQuantity && (previous.colorBy !== monitor.colorBy || !this.canColor(this.colorQuantity))) { this.selectColor(null); return; }
+    const color = this.trace.color;
+    if (color && (previous.colorBy !== monitor.colorBy || !this.trace.canColor(color))) { this.trace.selectColor(null); return; }
     // Only bands record anything of their own: colors and steps are the scene's.
     if ((previous.fill === 'band') !== (monitor.fill === 'band') || previous.groupBy !== monitor.groupBy) this.#showPlot();
   }
 
   #showPlot() {
-    const { x, y } = this.axes, color = this.colorQuantity;
-    if (!y) return;
-    const by = this.canBand && this.#monitor.fill === 'band' ? this.#monitor.groupBy : undefined;
-    this.#plotFeed?.show({ x, y, color, basis: this.basis, reference: this.reference, ...by && { by } });
+    const choice = this.trace.choice(this.#monitor);
+    if (choice) this.#plotFeed?.show(choice);
   }
 
-  /**
-   * Whether a band fill can draw: groups lie only across time, and have no element of their own to color. Mappings come first, so
-   * an `x` or a color quantity draws each element instead.
-   */
-  get canBand() { return !this.axes.x && !this.colorQuantity; }
-
-  canColor(quantity: Quantity) {
-    const { x, y } = this.axes;
-    return !!y && canColorChannels(x, y, quantity);
-  }
   /** `quantity`'s value of `ref` in `frame` of the recording, which holds a frame per row of the run; null where it records none. */
   async colorAt(quantity: Quantity, ref: ElementRef, frame: number, signal: AbortSignal): Promise<number | null> {
     const channel = quantity.channels.find(channel => sameReference(channel.element, ref));
     if (!channel || !this.#results) return null;
     const [value] = await this.#results.valuesAt([channel.column], { row: frame }, signal);
     return value !== undefined && Number.isFinite(value) ? value : null;
-  }
-  selectColor(quantity: Quantity | null) {
-    if (this.#frozen || this.colorQuantity === quantity || quantity && (!this.quantities.includes(quantity) || !this.canColor(quantity))) return;
-    this.colorQuantity = quantity;
-    this.#showPlot();
-  }
-
-  #resolveAxes(change: Partial<Axes>): Axes | null {
-    const next = { ...this.axes, ...change };
-    // Time runs only across the plot.
-    if (!next.y || Object.values(change).some(q => q && !this.quantities.includes(q))) return null;
-    return next.x && !overlap(next.x, next.y) ? null : next;
-  }
-
-  canMap(change: Partial<Axes>) { return !!this.#resolveAxes(change); }
-
-  selectAxes(change: Partial<Axes>) {
-    if (this.#frozen) return;
-    const next = this.#resolveAxes(change);
-    if (!next || next.x === this.axes.x && next.y === this.axes.y) return;
-    this.axes = next;
-    if (this.colorQuantity && !this.canColor(this.colorQuantity)) this.colorQuantity = null;
-    this.#measurable();
-    this.#showPlot();
-  }
-  /** Keeps a basis the quantity has: an angle's or a deviation's percent reads as its change. */
-  #measurable() {
-    const y = this.axes.y;
-    if (!y) this.basis = 'value';
-    else if (this.basis === 'percent' && !percentable(y.output, y.unit)) this.basis = 'change';
-  }
-
-  /**
-   * Shows `basis` from `reference`, in the plot and the network; the values refit, the times stay. The network reads either from
-   * what it recorded: a new basis through what its scene then reads, a new reference as each element's value there. A reference
-   * is a time the run has recorded, so what it reads there never changes.
-   */
-  measure(basis = this.basis, reference = this.reference) {
-    const moved = reference !== this.reference;
-    if (basis === this.basis && !moved) return;
-    this.basis = basis; this.reference = reference;
-    if (moved) this.#feed?.measureFrom(reference);
-    this.#showPlot();
   }
 
   viewport(viewport: PlotViewport) { this.#plotFeed?.viewport(viewport); }

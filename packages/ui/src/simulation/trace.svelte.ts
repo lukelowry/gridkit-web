@@ -1,0 +1,115 @@
+import { percentable, type Basis } from '../domain/measure.js';
+import { canColorChannels, overlap, type Quantity } from './channels.js';
+import type { PlotChoice } from './plot-feed.svelte.js';
+import type { MonitorOptions } from './plot.js';
+
+type Axis = 'x' | 'y';
+export type Axes = Record<Axis, Quantity | null>;
+/** A trace by its quantities' keys: what the next run restores of it. */
+export type TraceSelection = Record<Axis | 'color', string | null>;
+
+/** What a trace reads of its run, and tells it. */
+interface TraceOf {
+  /** The quantities the run records, which the trace reads. */
+  quantities(): readonly Quantity[];
+  /** Whether the run is frozen, its trace with it. */
+  frozen(): boolean;
+  /** The trace changed; `moved` when its reference time did. */
+  changed(moved: boolean): void;
+}
+
+/**
+ * What the plot traces of a run: `y` against time, or against `x` of the same elements, colored by `color`, measured as `basis`
+ * from `reference`. Its quantities are kept as they are: a large case's hold thousands of channels each.
+ */
+export class Trace {
+  /** A null x reads solver time across; nothing but a quantity runs up the plot. */
+  axes = $state.raw<Axes>({ x: null, y: null });
+  color = $state.raw<Quantity | null>(null);
+  /** How the plot measures its quantity. */
+  basis = $state<Basis>('value');
+  /** The time deviations are measured from, or the first sample without one. */
+  reference = $state<number | null>(null);
+
+  constructor(basis: Basis, private run: TraceOf) { this.basis = basis; }
+
+  get selection(): TraceSelection {
+    return { x: this.axes.x?.key ?? null, y: this.axes.y?.key ?? null, color: this.color?.key ?? null };
+  }
+
+  /** What the plot is asked to show, in groups `by` the monitor's where it fills bands; none without a quantity up it. */
+  choice(monitor: MonitorOptions): PlotChoice | null {
+    const { x, y } = this.axes;
+    if (!y) return null;
+    const by = this.canBand && monitor.fill === 'band' ? monitor.groupBy : undefined;
+    return { x, y, color: this.color, basis: this.basis, reference: this.reference, ...by && { by } };
+  }
+
+  /**
+   * On the run's first rows: what `previous` traced where this run records it, else bus voltage magnitude, else the first quantity.
+   * The run draws it as it starts its feeds.
+   */
+  restore(previous: TraceSelection | undefined) {
+    const quantities = this.run.quantities(), restore = (key?: string | null) => quantities.find(q => q.key === key);
+    const voltage = quantities.find(quantity => quantity.output === 'Vm' && quantity.channels[0]?.element.collection === 'buses');
+    const x = restore(previous?.x) ?? null;
+    const y = restore(previous?.y) ?? voltage ?? quantities[0] ?? null;
+    this.axes = this.#resolveAxes({ x, y }) ?? { x: null, y };
+    const color = restore(previous?.color);
+    this.color = color && this.canColor(color) ? color : null;
+    this.#measurable();
+  }
+
+  /**
+   * Whether a band fill can draw: groups lie only across time, and have no element of their own to color. Mappings come first, so
+   * an `x` or a color quantity draws each element instead.
+   */
+  get canBand() { return !this.axes.x && !this.color; }
+
+  canColor(quantity: Quantity) {
+    const { x, y } = this.axes;
+    return !!y && canColorChannels(x, y, quantity);
+  }
+  selectColor(quantity: Quantity | null) {
+    if (this.run.frozen() || this.color === quantity || quantity && (!this.run.quantities().includes(quantity) || !this.canColor(quantity))) return;
+    this.color = quantity;
+    this.run.changed(false);
+  }
+
+  #resolveAxes(change: Partial<Axes>): Axes | null {
+    const next = { ...this.axes, ...change }, quantities = this.run.quantities();
+    // Time runs only across the plot.
+    if (!next.y || Object.values(change).some(q => q && !quantities.includes(q))) return null;
+    return next.x && !overlap(next.x, next.y) ? null : next;
+  }
+
+  canMap(change: Partial<Axes>) { return !!this.#resolveAxes(change); }
+
+  selectAxes(change: Partial<Axes>) {
+    if (this.run.frozen()) return;
+    const next = this.#resolveAxes(change);
+    if (!next || next.x === this.axes.x && next.y === this.axes.y) return;
+    this.axes = next;
+    if (this.color && !this.canColor(this.color)) this.color = null;
+    this.#measurable();
+    this.run.changed(false);
+  }
+  /** Keeps a basis the quantity has: an angle's or a deviation's percent reads as its change. */
+  #measurable() {
+    const y = this.axes.y;
+    if (!y) this.basis = 'value';
+    else if (this.basis === 'percent' && !percentable(y.output, y.unit)) this.basis = 'change';
+  }
+
+  /**
+   * Shows `basis` from `reference`, in the plot and the network; the values refit, the times stay. The network reads either from
+   * what it recorded: a new basis through what its scene then reads, a new reference as each element's value there. A reference
+   * is a time the run has recorded, so what it reads there never changes.
+   */
+  measure(basis = this.basis, reference = this.reference) {
+    const moved = reference !== this.reference;
+    if (basis === this.basis && !moved) return;
+    this.basis = basis; this.reference = reference;
+    this.run.changed(moved);
+  }
+}

@@ -3,7 +3,7 @@ import { CaseDocument } from '../document.js';
 import { parseCase } from '../case.js';
 import ieee39 from '../../../../library/IEEE39/IEEE39.case.json';
 import wecc240 from '../../../../library/WECC240/WECC240.case.json';
-import { actionTime, defaultStudy, editableEvent, faultable, studyIssues, studyTargets, switchable, withEvent } from './index.js';
+import { actionTime, defaultStudy, editableEvent, faultable, studyIssues, studyTargets, switchable, withEvent, withOnlyEvent } from './index.js';
 
 it('schedules an action at 1 s, or two steps in where steps are longer, never past half the run', () => {
   expect(actionTime(defaultStudy())).toBe(1);
@@ -57,4 +57,18 @@ it('preserves unknown settings and existing event order when scheduling a fault'
   expect(original.events).toHaveLength(2);
   expect(studyIssues(original)).toEqual([]);
   expect(next).toMatchObject({ future: original.future });
+});
+it('replaces every scheduled event, known or not, with one action and keeps the other settings', () => {
+  const document = new CaseDocument(parseCase(JSON.stringify(ieee39)));
+  const [first, second] = document.rows('buses').filter(faultable), branch = document.rows('devices').find(switchable)!;
+  const original = { tmax: 10, future: { flags: [0] }, events: [null, { type: 'custom', time: 2, state: { v: 1 } }] };
+  const fault = withOnlyEvent(original, 'fault_on', first!);
+  expect(fault).toEqual({ tmax: 10, future: original.future, events: [
+    { type: 'fault_on', time: 1, bus: first!.value.number, R: 0, X: 0.01 }, { type: 'fault_off', time: 1.15, bus: first!.value.number }] });
+  expect(original.events).toHaveLength(2);
+  // A second fault replaces the first rather than joining it.
+  expect(withOnlyEvent(fault, 'fault_on', second!).events).toEqual([expect.objectContaining({ type: 'fault_on', bus: second!.value.number }),
+    expect.objectContaining({ type: 'fault_off', bus: second!.value.number })]);
+  expect(withOnlyEvent(fault, 'out_of_service', branch).events).toEqual([{ type: 'out_of_service', time: 1, device: branch.value.id }]);
+  expect(withOnlyEvent({ events: 'edited by hand' }, 'out_of_service', branch).events).toHaveLength(1);
 });

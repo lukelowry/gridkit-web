@@ -1,6 +1,5 @@
-import { inputReferences, type NamedFile } from '@gridkit/solver';
 import { resolve, type CaseDocument, type Library } from '@gridkit/library';
-import { compile, fileTag, switchable, type SolverFile, type StateFile, type WantedOutput } from '@gridkit/library/gridkit';
+import { compile, fileTag, switchable, type NamedFile, type StateFile, type WantedOutput } from '@gridkit/library/gridkit';
 import { tableCounts, tableRows, targetOfTable } from '../rendering/data.js';
 import { tableOfChannel } from './channels.js';
 
@@ -38,27 +37,21 @@ export function caseInputs(library: Library, casePath: string): ReadInput {
   };
 }
 
-/** Replace portable references on an execution copy. The solver owns the recording destination. */
-export async function prepareStudy(study: SolverFile, caseName: string, file: NamedFile,
-  state: StateFile | null, readInput?: ReadInput) {
-  const model = study.system_model_file;
-  if (model !== undefined && (typeof model !== 'string' || resolve('', model) !== caseName))
-    throw new Error(`Open the case named by system_model_file: ${String(model)}.`);
-  const settings: SolverFile = { ...study, system_model_file: file.name };
-  const files: NamedFile[] = [file];
-  for (const [key, reference] of inputReferences(study)) {
-    if (key === 'system_model_file') continue;
-    if (typeof reference !== 'string' || !reference) throw new Error(`${key} must name an input file.`);
-    let input: NamedFile;
+/**
+ * Where a run of the case `caseName` finds each file its solver file names: `file`, the case as compiled for the run; the state
+ * chosen; and any other input beside the case.
+ */
+export function runFiles(caseName: string, file: NamedFile, state: StateFile | null, readInput?: ReadInput) {
+  return async (key: string, reference: string): Promise<NamedFile> => {
+    if (key === 'system_model_file') {
+      if (resolve('', reference) !== caseName) throw new Error(`Open the case named by system_model_file: ${reference}.`);
+      return file;
+    }
     if (key === 'state_file' && state) {
       if (resolve('', reference) !== resolve('', state.reference)) throw new Error(`The selected state does not match ${reference}.`);
-      input = { name: await state.name(), open: state.open };
-    } else {
-      if (!readInput) throw new Error(`Open ${reference} with the solver file.`);
-      input = await readInput(reference);
+      return { name: await state.name(), open: state.open };
     }
-    settings[key] = input.name;
-    files.push(input);
-  }
-  return { settings, files };
+    if (!readInput) throw new Error(`Open ${reference} with the solver file.`);
+    return readInput(reference);
+  };
 }

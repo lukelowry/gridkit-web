@@ -1,4 +1,4 @@
-import type { SolverFile } from '@gridkit/library/gridkit';
+import type { NamedFile, SolverFile } from '@gridkit/library/gridkit';
 /**
  * @gridkit/solver: runs GridKit's solver files, wherever GridKit runs. A run is a solver file: it names the files it runs, its case
  * and the state it starts from, rather than holding them. A solver keeps the files its last run named and asks for a file only
@@ -14,17 +14,6 @@ import { reader } from './reader.js';
 export type TimeRange = readonly [number, number];
 /** A run's name, which the page gives it. */
 export type RunId = string;
-
-/** Input references as written in a portable solver document, before placement in a runtime. */
-export function inputReferences(study: SolverFile) {
-  return Object.entries(study).filter(([key]) => key.endsWith('_file') && key !== 'output_file');
-}
-
-/** A file a solver file names. Its name is unique to its content; its bytes are made only when a solver asks for them. */
-export interface NamedFile {
-  readonly name: string;
-  open(): Blob | Promise<Blob>;
-}
 
 /** Versions of the solver's GridKit build, by component. */
 export type Engine = Readonly<Record<string, string>>;

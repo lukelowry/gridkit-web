@@ -2,7 +2,7 @@ import type { RunValues } from '../simulation/values.svelte.js';
 import { collections, parseState, stateFields, stateIssues, targetKey, targetOf, type CaseDocument, type State } from '@gridkit/library';
 import { catalogOf, indexFile } from '@gridkit/library/case-file';
 import { compileRun } from '../simulation/compile.js';
-import { editableEvent, monitoredOutputs, studyIssues, studyTargets, type CaseFile } from '@gridkit/library/gridkit';
+import { editableEvent, monitoredOutputs, studyIssues, studyTargets, type NamedFile } from '@gridkit/library/gridkit';
 import { Models } from '@gridkit/library/models';
 import { drawingOf } from '../mappings/defaults.js';
 import { fieldsOf, isGeographic, stateColumns as renderStateColumns, tableColumns, tableCounts, tableOf, tableRows, targetOfTable } from '../rendering/data.js';
@@ -37,7 +37,7 @@ export function serveCase(scope: Endpoint) {
   let revision = 0;
   let state: InspectedState | undefined;
   let frame: RunValues | null = null;
-  let file: CaseFile | undefined;
+  let file: NamedFile | undefined;
   let targets: ReturnType<typeof studyTargets> | undefined;
   const groups = new Map<string, readonly Entry[]>();
   const eventTables = new Map<'buses' | 'branches', ReturnType<typeof tableSource>>();

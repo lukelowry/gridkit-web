@@ -146,8 +146,9 @@ test('context simulations use current settings without confirmations, preserve t
   await contextMenu(page.getByRole('gridcell', { name: 'North', exact: true }));
   await page.getByRole('menuitem', { name: 'Simulate fault', exact: true }).click();
   await expect.poll(submitted).toBe(1);
+  // The fault runs alone, in place of the event the solver file scheduled.
   expect(studies[0]).toMatchObject({ tmax: 4, future: portable.future, aux_file: expect.stringMatching(/^[a-f0-9]+\.json$/),
-    events: [priorEvent, expect.objectContaining({ type: 'fault_on' }), expect.objectContaining({ type: 'fault_off' })] });
+    events: [expect.objectContaining({ type: 'fault_on' }), expect.objectContaining({ type: 'fault_off' })] });
   expect(studies[0]).not.toHaveProperty('rel_tol');
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
   await expect(page.getByLabel('Duration', { exact: true })).toHaveValue('4');

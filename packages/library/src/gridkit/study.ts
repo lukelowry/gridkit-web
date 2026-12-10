@@ -74,18 +74,28 @@ export function eventFor(type: EventType, time: number, row?: ElementRecord): Si
 }
 
 
+/** The events of `type` at `row`, at the study's action time: a fault clears 0.15 s later, or as the run ends. */
+function actionEvents(study: SolverFile, type: EventType, row: ElementRecord): SimulationEvent[] {
+  const time = actionTime(study), events = [eventFor(type, time, row)];
+  if (type === 'fault_on') events.push(eventFor('fault_off', Math.min(typeof study.tmax === 'number' ? study.tmax : Infinity, time + 0.15), row));
+  return events;
+}
+
 /** Insert the new actions without moving or rewriting existing events. */
 export function withEvent(study: SolverFile, type: EventType, row: ElementRecord) {
   if (study.events !== undefined && !Array.isArray(study.events)) throw new Error('Edit this event schedule in Solver JSON.');
-  const events: unknown[] = [...study.events ?? []], time = actionTime(study);
-  function insert(event: SimulationEvent) {
+  const events: unknown[] = [...study.events ?? []];
+  for (const event of actionEvents(study, type, row)) {
     const index = events.findIndex(value => {
       const at = record(value)?.time;
       return typeof at === 'number' && at > event.time;
     });
     events.splice(index < 0 ? events.length : index, 0, event);
   }
-  insert(eventFor(type, time, row));
-  if (type === 'fault_on') insert(eventFor('fault_off', Math.min(typeof study.tmax === 'number' ? study.tmax : Infinity, time + 0.15), row));
   return { ...study, events };
+}
+
+/** `study` with `type` at `row` as its only events: whatever it scheduled before is dropped, so actions never pile up. */
+export function withOnlyEvent(study: SolverFile, type: EventType, row: ElementRecord) {
+  return { ...study, events: actionEvents(study, type, row) };
 }

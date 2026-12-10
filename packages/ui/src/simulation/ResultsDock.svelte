@@ -69,8 +69,8 @@
           ({ label: `${width} px`, checked: monitor.width === width, run: () => set({ width }) })) },
         { label: 'Interpolation', items: choose('interpolation', { linear: 'Linear', stepBefore: 'Step before', stepAfter: 'Step after' }) },
         { label: 'Fill', items: choose('fill', { none: 'None', baseline: 'Baseline', band: 'Band' },
-          fill => fill === 'band' ? !run.canBand : fill === 'baseline' && run.basis !== 'value') },
-        { label: 'Band grouping', items: choose('groupBy', { all: 'All', class: 'Class' }, () => monitor.fill !== 'band' || !run.canBand) },
+          fill => fill === 'band' ? !run.trace.canBand : fill === 'baseline' && run.trace.basis !== 'value') },
+        { label: 'Band grouping', items: choose('groupBy', { all: 'All', class: 'Class' }, () => monitor.fill !== 'band' || !run.trace.canBand) },
       ] },
       { label: 'Follow', icon: 'next', detail: follows[monitor.follow ?? ''], groups: [
         Object.entries(follows).map(([follow, label]) =>
@@ -89,7 +89,7 @@
   const plot = $derived(run.plot);
   const time = $derived(run.playhead.time);
   const previous = $derived(run !== latest);
-  const title = $derived(run.axes.y ? run.axes.x ? run.axes.y.output + ' vs ' + run.axes.x.output : run.axes.y.output : 'Results');
+  const title = $derived(run.trace.axes.y ? run.trace.axes.x ? run.trace.axes.y.output + ' vs ' + run.trace.axes.x.output : run.trace.axes.y.output : 'Results');
   const signals = $derived(traceChoices(run, 'timeSeries'));
   const viewerReady = $derived(!run.openingError && !run.openingResults);
   const canPlay = $derived(!previous && run.recorded && viewerReady);
@@ -107,8 +107,8 @@
   const percent = (at: number) => `${fraction(at) * 100}%`;
   const marks = $derived(run.events.filter(event => event.time >= domain[0] && event.time <= domain[1]));
   const seconds = (at: number) => at.toFixed(2);
-  const deviating = $derived(referenced(run.basis));
-  const measuredFrom = $derived(run.reference ?? run.range[0]);
+  const deviating = $derived(referenced(run.trace.basis));
+  const measuredFrom = $derived(run.trace.reference ?? run.range[0]);
   let plotAttempt = $state(0);
   let plotView = $state<{ focus(): void }>();
   /** A plot that cannot draw starts again in a new view; results it could not read it reads again itself. */

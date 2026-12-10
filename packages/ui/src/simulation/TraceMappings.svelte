@@ -9,18 +9,18 @@
   let { monitor, preferences, run, previous }: { monitor: MonitorOptions; preferences: PreferencesState;
     run: RunSession; previous: boolean } = $props();
   const colors = $derived([Object.entries(traceColors).map(([key, label]) => ({
-    label, checked: !run.colorQuantity && monitor.colorBy === key,
-    run: () => { preferences.setPlot({ ...preferences.plot, colorBy: key }); run.selectColor(null); },
+    label, checked: !run.trace.color && monitor.colorBy === key,
+    run: () => { preferences.setPlot({ ...preferences.plot, colorBy: key }); run.trace.selectColor(null); },
   })), ...traceChoices(run, 'color')]);
 </script>
 
 <MappingSection title="Trace Mappings">
   {#each ['y', 'x'] as const as axis (axis)}
     <SubmenuRow label={'Trace ' + axis.toUpperCase()} data-picker-choice disabled={previous || !run.quantities.length} groups={traceChoices(run, axis)}>
-      <span class="c-action__label">{axis.toUpperCase()}</span><small class="c-action__detail">{run.axes[axis]?.output ?? (axis === 'x' ? 'Time' : '')}</small>
+      <span class="c-action__label">{axis.toUpperCase()}</span><small class="c-action__detail">{run.trace.axes[axis]?.output ?? (axis === 'x' ? 'Time' : '')}</small>
     </SubmenuRow>
   {/each}
   <SubmenuRow label="Trace color" data-picker-choice disabled={previous} groups={colors}>
-    <span class="c-action__label">Color</span><small class="c-action__detail">{run.colorQuantity?.output ?? traceColors[monitor.colorBy]}</small>
+    <span class="c-action__label">Color</span><small class="c-action__detail">{run.trace.color?.output ?? traceColors[monitor.colorBy]}</small>
   </SubmenuRow>
 </MappingSection>

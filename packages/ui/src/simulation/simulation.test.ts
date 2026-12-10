@@ -21,7 +21,7 @@ import { defaultMonitorOptions, groupTable } from './plot.js';
 import { defaultResultPolicy } from './result-policy.js';
 import { openRecordingFolder, Recording } from './recording.js';
 import { referenceDataset, runDataset } from './sampled.js';
-import { RunSession } from './run.svelte.js';
+import { RunSession, type InitialState, type RunRequest } from './run.svelte.js';
 import type { OpenCase } from '../case/open-case.js';
 import { openTestCase } from '../../test/cases.js';
 
@@ -68,6 +68,9 @@ async function openIeee39(value: unknown = ieee39) {
   cases.push(opened);
   return opened;
 }
+/** IEEE39's `study`, from `initial` or what the case holds, as `opened` or a case opened for it. */
+const ieee39Run = async (study: SolverFile = defaultStudy(), initial: InitialState | null = null, opened?: OpenCase): Promise<RunRequest> =>
+  ({ opened: opened ?? await openIeee39(), caseFile: 'IEEE39.case.json', initial, study, wanted: [] });
 afterEach(async () => {
   await cleanup?.(); cleanup = undefined; vi.restoreAllMocks(); vi.unstubAllGlobals();
   for (const opened of cases.splice(0)) opened.close();
@@ -79,8 +82,7 @@ const referenceOf = (run: { sources: readonly Source[] }) => run.sources.find(so
 it('reports compilation failures before starting the solver or renderer', async () => {
   vi.spyOn(gridkit, 'compile').mockImplementationOnce(() => { throw new Error('Case cannot be compiled'); });
   const start = vi.fn(() => { throw new Error('Unexpected solver start'); });
-  const run = new RunSession({ engine: {}, models: testModels, start, close() {} }, await openIeee39(), 'IEEE39.case.json',
-    null, defaultStudy(), [], carried, defaultResultPolicy);
+  const run = new RunSession({ engine: {}, models: testModels, start, close() {} }, await ieee39Run(), carried, defaultResultPolicy);
   try {
     await vi.waitFor(() => expect(run.error).toBe('Case cannot be compiled'));
     expect(run.failed).toBe(true);
@@ -91,8 +93,7 @@ it('reports compilation failures before starting the solver or renderer', async 
 
 it('skips solver submission when the run closes during compilation', async () => {
   const start = vi.fn(() => { throw new Error('Unexpected solver start'); });
-  const run = new RunSession({ engine: {}, models: testModels, start, close() {} }, await openIeee39(), 'IEEE39.case.json',
-    null, defaultStudy(), [], carried, defaultResultPolicy);
+  const run = new RunSession({ engine: {}, models: testModels, start, close() {} }, await ieee39Run(), carried, defaultResultPolicy);
   run.close();
   await new Promise(resolve => setTimeout(resolve, 0));
   expect(run.error).toBe('');
@@ -105,7 +106,7 @@ it('asks a run it can no longer hear to stop, so it does not hold the solver', a
   const cancel = vi.fn(async () => {});
   const client: Solver = { engine: {}, models: testModels, close() {}, start: () => ({ cancel, results: async () => new MessageChannel().port1, artifacts: Promise.resolve([]),
     async *updates() { yield { state: 'running', progress: null }; throw new Error('Failed to fetch'); } }) };
-  const run = new RunSession(client, await openIeee39(), 'IEEE39.case.json', null, defaultStudy(), [], carried, defaultResultPolicy);
+  const run = new RunSession(client, await ieee39Run(), carried, defaultResultPolicy);
   try {
     await vi.waitFor(() => expect(run.failed).toBe(true));
     expect(run.error).toBe('Failed to fetch');
@@ -127,7 +128,7 @@ it('refreshes the solver metadata after a schema change and leaves the rejected 
   await connection.connect();
   const simulation = new Simulation(connection, () => defaultResultPolicy);
   try {
-    simulation.start(await openIeee39(), 'IEEE39.case.json', null, defaultStudy(), []);
+    simulation.start(await ieee39Run());
     await vi.waitFor(() => expect(connection.value).toBe(fresh));
     expect(simulation.run?.failed).toBe(true);
     expect(simulation.run?.error).toBe('The solver manifest changed.');
@@ -140,8 +141,9 @@ it('refreshes the solver metadata after a schema change and leaves the rejected 
 it('runs a solver file that names its case and the state it starts from, and offers its solver both', async () => {
   const state = stateFile(picked([new File(['{"header":{}}'], 'a.state.json')]), 'a.state.json');
   const start = vi.fn<Solver['start']>(() => { throw new Error('Nothing runs here.'); });
-  const run = new RunSession({ engine: {}, models: testModels, start, close() {} }, await openIeee39(), 'IEEE39.case.json',
-    { file: state, values: parseState('{"header":{}}') }, { ...defaultStudy('IEEE39.case.json', state.reference), tmax: 3 }, [], carried, defaultResultPolicy);
+  const run = new RunSession({ engine: {}, models: testModels, start, close() {} },
+    await ieee39Run({ ...defaultStudy('IEEE39.case.json', state.reference), tmax: 3 }, { file: state, values: parseState('{"header":{}}') }),
+    carried, defaultResultPolicy);
   try {
     await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
     const [solver, files] = start.mock.calls[0]!, name = await state.name();
@@ -218,7 +220,7 @@ async function setup(fixture: unknown, events: SimulationEvent[] = []) {
     times.splice(0, times.length, ...samples);
     values.splice(0, values.length, ...samples.map(() => level));
     progress = { rows: times.length, range: [times[0]!, times.at(-1)!] };
-    return simulation.start(opened, 'IEEE39.case.json', null, study, [])!;
+    return simulation.start({ opened, caseFile: 'IEEE39.case.json', initial: null, study, wanted: [] })!;
   };
   start();
   cleanup = async () => { simulation.close(); };
@@ -248,7 +250,7 @@ it('keeps playback and downloads on the submitted run if the next state cannot b
   advance(200, 2, 1, 'completed');
   await vi.waitFor(() => expect(previous.playhead.time).toBe(2));
   const broken = stateFile(picked([]), 'missing.state.json');
-  simulation.start(opened, 'IEEE39.case.json', { file: broken, values: { header: {}, buses: {}, devices: {} } }, { ...study, state_file: broken.reference }, []);
+  simulation.start(await ieee39Run({ ...study, state_file: broken.reference }, { file: broken, values: { header: {}, buses: {}, devices: {} } }, opened));
   await vi.waitFor(() => expect(simulation.preparationError).toBeTruthy());
   expect(simulation.busy).toBe(false);
   expect(simulation.run).toBe(previous);
@@ -317,7 +319,7 @@ it('keeps the previous recordings after a replacement fails, and releases them a
   const { simulation, advance, start, rows } = await setup(ieee39);
   const previous = simulation.run!;
   const angle = previous.quantities.find(quantity => quantity.output === 'Va')!;
-  previous.selectAxes({ y: angle });
+  previous.trace.selectAxes({ y: angle });
   await vi.waitFor(() => expect(previous.plot?.quantity).toBe(angle));
   advance(200, 2, 1, 'completed');
   await vi.waitFor(() => expect(previous.playhead.time).toBe(2));
@@ -399,11 +401,11 @@ for (const fixture of [ieee39, wecc240]) {
     run.sample([{ collection: 'buses', field: 'Vm~change' }]);
     expect(run.outputs).toBe(installed);
     expect(recordings('Bus:Vm')).toBe(1);
-    run.measure('change', 2);
+    run.trace.measure('change', 2);
     await vi.waitFor(() => expect(referenceOf(run).get('Bus', id, from)).toBe(3));
     expect(run.outputs).toBe(installed);
     expect(rows.mock.calls.map(([query]) => query)).toContainEqual(expect.objectContaining({ at: 2, count: 1 }));
-    run.measure('change', null);
+    run.trace.measure('change', null);
     await vi.waitFor(() => expect(referenceOf(run).get('Bus', id, from)).toBe(1));
     expect(recordings('Bus:Vm')).toBe(1);
   });
@@ -435,7 +437,7 @@ for (const fixture of [ieee39, wecc240]) {
     expect(run.plotOpening).toEqual({ x: [1, 2], y: [0.8, 1.2] });
 
     const angle = run.quantities.find(quantity => quantity.output === 'Va')!;
-    run.selectAxes({ y: angle });
+    run.trace.selectAxes({ y: angle });
     await vi.waitFor(() => expect(run.plot!.quantity).toBe(angle));
     // A quantity is a field of the case table of the run's one recording: the view goes on drawing the same source.
     expect(run.plot!.source).toBe(tiles);
@@ -448,13 +450,13 @@ for (const fixture of [ieee39, wecc240]) {
 
     // A measure of a quantity's series reads their values at the reference, and refits its values, keeping its times; an angle
     // has no percent.
-    run.measure('percent', 1);
+    run.trace.measure('percent', 1);
     await vi.waitFor(() => expect(run.plot).toMatchObject({ basis: 'percent', reference: 1 }));
     expect(run.plot!.camera).toMatchObject({ x: [0, 20], y: null });
-    run.selectAxes({ y: run.quantities.find(quantity => quantity.output === 'Vm')! });
-    expect(run.basis).toBe('percent');
-    run.selectAxes({ y: angle });
-    expect(run.basis).toBe('change');
+    run.trace.selectAxes({ y: run.quantities.find(quantity => quantity.output === 'Vm')! });
+    expect(run.trace.basis).toBe('percent');
+    run.trace.selectAxes({ y: angle });
+    expect(run.trace.basis).toBe('change');
     await vi.waitFor(() => expect(run.plot).toMatchObject({ quantity: angle, basis: 'change' }));
     // What the network's scene reads installs each output it names, once its field of the run's one recording reaches the time
     // shown and its reference is read; every measure of it reads that. An output no longer read keeps recording, so read again it
@@ -471,7 +473,7 @@ for (const fixture of [ieee39, wecc240]) {
     // Every measure of the series reads the one field they record, and the network's reference: nothing of the run is read again
     // but each output's value at the reference.
     const asked = rows.mock.calls.length;
-    run.measure('value', null);
+    run.trace.measure('value', null);
     await vi.waitFor(() => expect(run.plot).toMatchObject({ quantity: angle, basis: 'value', source: tiles }));
     expect(rows.mock.calls.slice(asked).every(([query]) => query.count === 1)).toBe(true);
     // The network and the plot draw one recording.
@@ -487,14 +489,14 @@ it('keeps the plot and its camera when only the reference of a plain value moves
   const { simulation, rows } = await setup(ieee39);
   const run = simulation.run!, plot = run.plot!, id = simulationRow(run);
   const before = follows.mock.calls.length;
-  run.measure('value', 1);
-  expect(run.reference).toBe(1);
+  run.trace.measure('value', 1);
+  expect(run.trace.reference).toBe(1);
   expect(run.plot).toBe(plot);
   // The network reads what its scene does at the new reference: one row of the run.
   await vi.waitFor(() => expect(run.networkReady).toBe(true));
   expect(rows.mock.calls.map(([query]) => query)).toContainEqual(expect.objectContaining({ at: 1, count: 1 }));
   const asked = rows.mock.calls.length;
-  run.measure('change', 1);
+  run.trace.measure('change', 1);
   await vi.waitFor(() => expect(run.plot).toMatchObject({ basis: 'change', reference: 1, source: plot.source, from: plot.from, tables: plot.tables }));
   // The series are the field the network reads, as the run records them, measured from the reference it read: nothing of the
   // run is read again, and the recording follows what it did.
@@ -504,28 +506,28 @@ it('keeps the plot and its camera when only the reference of a plain value moves
 });
 
 it('draws a quantity against another of the same elements from the one recording, colored by a third, and runs time only across', async () => {
-  const { simulation, rows } = await setup(ieee39), run = simulation.run!, tiles = run.plot!.source, voltage = run.axes.y!;
+  const { simulation, rows } = await setup(ieee39), run = simulation.run!, tiles = run.plot!.source, voltage = run.trace.axes.y!;
   const angle = run.quantities.find(quantity => quantity.output === 'Va')!;
-  expect(run.canMap({ y: null })).toBe(false);
-  run.selectAxes({ x: angle });
+  expect(run.trace.canMap({ y: null })).toBe(false);
+  run.trace.selectAxes({ x: angle });
   await vi.waitFor(() => expect(run.plot).toMatchObject({ x: angle, quantity: voltage, tables: ['Bus'], source: tiles }));
   // A plot of `[x, y]` frames the values it draws, and follows no time.
   expect(run.plot!.camera).toEqual({ x: null, y: null });
   expect(recordings('Bus:Va')).toBe(1);
   // A viewport left by a gesture stays with the quantity across.
   run.viewport({ x: [-1, 1], y: null });
-  run.selectAxes({ y: angle });
+  run.trace.selectAxes({ y: angle });
   await vi.waitFor(() => expect(run.plot!.quantity).toBe(angle));
   expect(run.plot!.camera).toEqual({ x: [-1, 1], y: null });
-  expect(run.canColor(voltage)).toBe(true);
-  run.selectColor(voltage);
+  expect(run.trace.canColor(voltage)).toBe(true);
+  run.trace.selectColor(voltage);
   await vi.waitFor(() => expect(run.plot!.color).toBe(voltage));
   // A hover reads the color of the frame it lies nearest: the run's row of its place.
   const read = rows.mock.calls.length;
   expect(await run.colorAt(voltage, voltage.channels[0]!.element, 1, new AbortController().signal)).toBe(1);
   expect(rows.mock.calls.slice(read).map(([query]) => query)).toEqual([expect.objectContaining({ from: 1, count: 1 })]);
   // Back across time, the quantity across goes, and its color stays.
-  run.selectAxes({ x: null });
+  run.trace.selectAxes({ x: null });
   await vi.waitFor(() => expect(run.plot).toMatchObject({ x: null, color: voltage, camera: { x: [0, 20], y: null } }));
   expect(memory.directories).toHaveLength(1);
 });
@@ -581,7 +583,7 @@ it('keeps solver progress, terminal status and its results when the renderer can
   const artifacts = [{ name: 'log', file: 'run.log', href: '/runs/test/run.log' }] as const;
   const client: Solver = { engine: {}, models: testModels, close() {}, start: () => ({ results, cancel, artifacts: Promise.resolve(artifacts),
     async *updates() { yield { state: 'completed', progress: { rows: 2, range: [0, 1] } }; } }) };
-  const run = new RunSession(client, await openIeee39(), 'IEEE39.case.json', null, defaultStudy(), [], carried, defaultResultPolicy);
+  const run = new RunSession(client, await ieee39Run(), carried, defaultResultPolicy);
   try {
     await vi.waitFor(() => expect(run.error).toBe('Renderer unavailable'));
     expect(run.range).toEqual([0, 1]);
@@ -610,25 +612,25 @@ it('switches a branch at its event time, for whatever time each view shows, whil
 
 it('shares a grouped overview and applies native follow only on a camera change', async () => {
   const { simulation } = await setup(ieee39), run = simulation.run!;
-  run.configureMonitor({ ...defaultMonitorOptions, fill: 'band', groupBy: 'class', follow: 'trail', windowSeconds: 5, yRange: { ['value:' + run.axes.y!.key]: [0, 2] } });
-  await vi.waitFor(() => expect(run.plot!.groups).toEqual([{ id: JSON.stringify(['class', 'Bus']), label: 'Bus', columns: run.axes.y!.channels.map(c => c.column) }]));
+  run.configureMonitor({ ...defaultMonitorOptions, fill: 'band', groupBy: 'class', follow: 'trail', windowSeconds: 5, yRange: { ['value:' + run.trace.axes.y!.key]: [0, 2] } });
+  await vi.waitFor(() => expect(run.plot!.groups).toEqual([{ id: JSON.stringify(['class', 'Bus']), label: 'Bus', columns: run.trace.axes.y!.channels.map(c => c.column) }]));
   const overview = run.plot!, [from, to] = overview.camera.x!;
   expect(overview.camera).toMatchObject({ follow: 'trail', y: [0, 2] });
   expect(to - from).toBe(5);
-  run.configureMonitor({ ...defaultMonitorOptions, fill: 'band', groupBy: 'class', follow: 'trail', windowSeconds: 5, yRange: { ['value:' + run.axes.y!.key]: [0, 2] }, width: 4 });
+  run.configureMonitor({ ...defaultMonitorOptions, fill: 'band', groupBy: 'class', follow: 'trail', windowSeconds: 5, yRange: { ['value:' + run.trace.axes.y!.key]: [0, 2] }, width: 4 });
   expect(run.plot).toBe(overview);
   // Mappings come first: a color quantity draws each element as its own line, and the bands return once it goes.
   const angle = run.quantities.find(quantity => quantity.output === 'Va')!;
-  expect(run.canColor(angle)).toBe(true);
-  run.selectColor(angle);
+  expect(run.trace.canColor(angle)).toBe(true);
+  run.trace.selectColor(angle);
   await vi.waitFor(() => expect(run.plot).toMatchObject({ color: angle, tables: ['Bus'] }));
-  expect([run.canBand, run.plot!.groups]).toEqual([false, undefined]);
-  run.selectColor(null);
+  expect([run.trace.canBand, run.plot!.groups]).toEqual([false, undefined]);
+  run.trace.selectColor(null);
   await vi.waitFor(() => expect(run.plot!.groups).toHaveLength(1));
   run.configureMonitor({ ...defaultMonitorOptions, xRange: { time: [1, 4] } });
   await vi.waitFor(() => expect(run.plot!.groups).toBeUndefined());
   // The groups and the series are two tables of the one recording.
-  expect([overview.tables, run.plot!.tables]).toEqual([[groupTable(run.axes.y!, 'class')], ['Bus']]);
+  expect([overview.tables, run.plot!.tables]).toEqual([[groupTable(run.trace.axes.y!, 'class')], ['Bus']]);
   expect(run.plot!.source).toBe(overview.source);
   run.viewport({ x: [2, 3], y: null });
   expect(run.plotOpening.x).toEqual([2, 3]);
@@ -637,23 +639,23 @@ it('shares a grouped overview and applies native follow only on a camera change'
 });
 
 it('records the series shown anew when asked for again after their recording failed', async () => {
-  const { simulation } = await setup(ieee39), run = simulation.run!, voltage = run.axes.y!;
+  const { simulation } = await setup(ieee39), run = simulation.run!, voltage = run.trace.axes.y!;
   const angle = run.quantities.find(quantity => quantity.output === 'Va')!;
   await vi.waitFor(() => expect(run.outputs).toEqual([{ table: 'Bus', output: 'Vm' }]));
   follows.mockRejectedValueOnce(new Error('Disk full.'));
-  run.selectAxes({ y: angle });
+  run.trace.selectAxes({ y: angle });
   await vi.waitFor(() => expect(run.error).toBe('Disk full.'));
   expect(run.plot!.quantity).toBe(voltage);
   // Asked for again, it records.
-  run.selectAxes({ y: voltage });
-  run.selectAxes({ y: angle });
+  run.trace.selectAxes({ y: voltage });
+  run.trace.selectAxes({ y: angle });
   await vi.waitFor(() => expect(run.plot!.quantity).toBe(angle));
 });
 
 it('plots every series of a large quantity and keeps network playback independent', async () => {
   const value = { ...ieee39, buses: [...ieee39.buses, ...Array.from({ length: 513 - ieee39.buses.length }, (_, i) => ({ ...ieee39.buses[0]!, number: 10_000 + i }))] };
   const { simulation } = await setup(value), run = simulation.run!;
-  const first = run.axes.y!.channels[0]!;
+  const first = run.trace.axes.y!.channels[0]!;
   expect(run.plot!.quantity.channels).toHaveLength(513);
   const base = await (await memory.named(runDataset)).base();
   try { expect([...base.query({ of: 'Bus', select: { series: '$series' } }).fields.series as Float64Array]).toEqual(Array.from({ length: 513 }, (_, index) => index)); }
@@ -665,7 +667,7 @@ it('plots every series of a large quantity and keeps network playback independen
 
 it('publishes derived frequencies only after an explicit successful computation for this run', async () => {
   const { simulation, advance, rows } = await setup(ieee39), run = simulation.run!;
-  const voltage = run.axes.y!, firstBus = voltage.channels[0]!, target = { collection: 'buses', class: firstBus.class! } as const;
+  const voltage = run.trace.axes.y!, firstBus = voltage.channels[0]!, target = { collection: 'buses', class: firstBus.class! } as const;
   const derive = vi.spyOn(RunResults.prototype, 'derive');
   const offered = () => run.quantities.some(q => q.output === 'busFrequency');
   run.sample([{ collection: 'buses', field: 'busFrequency' }]);
@@ -693,10 +695,10 @@ it('publishes derived frequencies only after an explicit successful computation 
   derive.mockRestore();
   expect(run.error).toBe('');
   expect(run.derivation).toBe('ready');
-  expect(run.axes.y).toBe(voltage);
+  expect(run.trace.axes.y).toBe(voltage);
   expect(run.plot!.quantity).toBe(voltage);
   const frequency = run.quantities.find(q => q.output === 'busFrequency')!, first = frequency.channels[0]!;
-  run.selectAxes({ y: frequency });
+  run.trace.selectAxes({ y: frequency });
   await vi.waitFor(() => expect(run.values?.outputs).toContain(frequency.output));
   expect(recordedValue(run.values!, first.element.id, run.values!.outputs.indexOf(frequency.output))).toBeCloseTo(expected, 10);
   await vi.waitFor(() => {

@@ -1,5 +1,5 @@
-import type { SolverFile } from '@gridkit/library/gridkit';
-import { inputReferences, SolverError } from './index.js';
+import { inputReferences, type SolverFile } from '@gridkit/library/gridkit';
+import { SolverError } from './index.js';
 
 /** A file's name as a solver keeps it: a plain name, never a path. */
 const plain = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;

@@ -21,7 +21,7 @@ async function run(model: Case, from?: unknown, study: SolverFile = { ...default
   const { file, channels } = compiled(model, new Models(solverInfoSchema.parse({ engine, models }).models));
   const input: EngineInput = {
     module: url.href,
-    files: { 'a.case.json': await file.open().text(), ...from ? { 'a.state.json': JSON.stringify(from) } : {} },
+    files: { 'a.case.json': await (await file.open()).text(), ...from ? { 'a.state.json': JSON.stringify(from) } : {} },
     solver: JSON.stringify(settingsOf({ ...study, system_model_file: 'a.case.json', ...(from ? { state_file: 'a.state.json' } : {}) })),
   };
   const result = await new Promise<EngineResult>((resolve, reject) => {

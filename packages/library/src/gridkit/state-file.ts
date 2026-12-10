@@ -1,4 +1,5 @@
 import { relative, type Library } from '../library.js';
+import { fileTag } from './solver-file.js';
 
 /** A state file runs start from: a file a solver is given, read once, and only when something asks. */
 export interface StateFile {
@@ -31,10 +32,4 @@ export function stateFile(library: Library, path: string, casePath = ''): StateF
 function once<T>(make: () => Promise<T>): () => Promise<T> {
   let kept: Promise<T> | undefined;
   return () => kept ??= make().catch((cause: unknown) => { kept = undefined; throw cause; });
-}
-
-/** The first 64 bits of the bytes' SHA-256: a name, not a checksum. */
-export async function fileTag(bytes: Blob) {
-  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', await bytes.arrayBuffer()));
-  return Array.from(hash.subarray(0, 8), byte => byte.toString(16).padStart(2, '0')).join('');
 }

@@ -16,7 +16,7 @@ import { networkPlan } from '../mappings/plan.js';
 import { paletteTokens } from '../mappings/defaults.js';
 import { themeColors } from '../ui/color.js';
 import type { PreferencesState } from '../preferences/state.svelte.js';
-import { openSolverFile, stateFile, withEvent, type EventType, type SolverFile } from '@gridkit/library/gridkit';
+import { openSolverFile, stateFile, withOnlyEvent, type EventType, type SolverFile } from '@gridkit/library/gridkit';
 import type { MenuGroups } from '../ui/menu.js';
 import { announce, notify } from '../ui/toasts.svelte.js';
 import { tableNames, type TableName } from '../preferences/definitions.js';
@@ -124,14 +124,16 @@ export class Workspace {
     this.open({ kind: 'export', request, name: `${this.caseName} ${subject}` });
   /** One element's entry, read from the document: interaction lookups never build the whole table. */
   lookup = (ref: ElementRef | null) => { const row = ref && this.document.get(ref); return row ? entryOf(this.document, row) : undefined; };
-  actionStudy(type: EventType, row: ElementRecord) { return withEvent($state.snapshot(this.caseSession.study), type, row); }
+  /** The study as Solver holds it, running `type` at `row` alone. */
+  actionStudy(type: EventType, row: ElementRecord) { return withOnlyEvent($state.snapshot(this.caseSession.study), type, row); }
   /** Runs the study as Solver holds it, from the session's state, recording what the network's mappings read. */
   runStudy = (next?: SolverFile) => {
     const opened = this.caseSession.case;
     if (!opened || !this.canRun || this.solverInvalid) return false;
     if (next) this.caseSession.updateStudy(next);
-    const { file, state, inspected, study } = this.caseSession;
-    this.simulation.start(opened, file, state && inspected ? { file: state, values: inspected.values } : null, study, this.runNetwork.wanted, this.caseSession.readInput);
+    const { file, state, inspected, study, readInput } = this.caseSession;
+    this.simulation.start({ opened, caseFile: file, initial: state && inspected ? { file: state, values: inspected.values } : null, study,
+      wanted: this.runNetwork.wanted, readInput });
     return true;
   };
 
