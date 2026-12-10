@@ -317,7 +317,7 @@ test('the monitor options set how the plot draws over the deployment defaults, a
     await page.getByRole('menuitem', { name: new RegExp('^' + name) }).press('ArrowRight');
     return page.getByRole('menu', { name, exact: true });
   };
-  let follow = await open('Follow');
+  let follow = await open('Time range');
   await expect(follow.getByRole('menuitemradio', { name: 'Trail', exact: true })).toBeChecked();
   await expect(follow.getByRole('menuitemradio', { name: '12 s', exact: true })).toBeChecked();
   await follow.getByRole('menuitemradio', { name: 'Page', exact: true }).click();
@@ -343,7 +343,7 @@ test('the monitor options set how the plot draws over the deployment defaults, a
   await options.click();
   await page.getByRole('menuitem', { name: 'Reset monitor settings', exact: true }).click();
   expect(await saved()).toBeUndefined();
-  follow = await open('Follow');
+  follow = await open('Time range');
   await expect(follow.getByRole('menuitemradio', { name: 'Trail', exact: true })).toBeChecked();
 });
 

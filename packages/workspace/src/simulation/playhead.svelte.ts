@@ -4,8 +4,9 @@ import type { TimeRange } from '@gridkit/solver';
 export const speeds = [0.25, 0.5, 1, 2, 4] as const;
 
 /**
- * The run's one clock, which latkit moves every view attached to in the same frame. Played along a run still recording, it rests
- * at the end until there is more, and plays on.
+ * The run's one clock, which latkit moves every view attached to in the same frame. Followed, it shows the newest time recorded
+ * as soon as it is recorded, so nothing recorded lies past it. Played along a run still recording, it rests at the end until
+ * there is more, and plays on.
  */
 export class Playhead {
   time = $state(0);
@@ -28,8 +29,7 @@ export class Playhead {
     clock.on('at', time => this.#show(time));
     clock.on('playing', playing => { if (!playing && !this.#running) this.playing = false; });
     for (const view of this.#views) view.playhead = clock;
-    if (this.#live && this.#running) clock.live = true;
-    else if (this.playing) clock.play(this.#speed);
+    if (this.playing) clock.play(this.#speed);
   }
 
   get views(): ReadonlySet<View> { return this.#views; }
@@ -67,13 +67,10 @@ export class Playhead {
       clock.atEnd = running ? 'wait' : 'stop';
       if (!running && !clock.playing) this.playing = false;
     }
-    if (!this.#live) return;
-    // Followed, a run still recording shows its newest time, which latkit plays along once loaded.
-    if (!running) this.#settle();
-    else if (!clock) this.#show(span[1]);
+    if (this.#live) this.#newest();
   }
-  /** Shows the last time of a run that has ended, and stays followed as its recording catches up. */
-  #settle() {
+  /** Shows the newest time recorded. */
+  #newest() {
     const end = this.#span[1];
     if (this.#native) this.#native.at = end;
     this.#show(end);
@@ -90,13 +87,12 @@ export class Playhead {
     if (this.#native) this.#native.at = at;
     this.#show(at);
   }
-  /** Plays along the end of the run as it records, or shows the end of one that has ended. */
+  /** Shows the newest time recorded, and each newer one as it is recorded, until a seek, play, or pause. */
   follow() {
     this.#live = true;
     this.playing = false;
-    if (!this.#running) this.#settle();
-    else if (this.#native) this.#native.live = true;
-    else this.#show(this.#span[1]);
+    this.#native?.pause();
+    this.#newest();
   }
   play() {
     this.#live = false;

@@ -159,8 +159,9 @@
       x: { ...plot.x && { minSpan: leastSpan({ output: plot.x.output, basis: 'value' }) }, ...monitor.x, label: null, grid: monitor.grid },
       y: { minSpan: leastSpan({ output: quantity.output, basis: plot.basis }), ...monitor.y, label: null, grid: monitor.grid } } },
     marks,
-    // Across time a drag scrubs; across a plot of `[x, y]` latkit pans instead.
-    controls: resolveControls({ ...controls, gestures: { ...controls.gestures, primary: 'scrub' } }, monitor.controls, preferences.motion === 'reduce'),
+    // Across time a drag scrubs; across a plot of `[x, y]` latkit pans instead. A drag with Shift zooms to the box it draws.
+    controls: resolveControls({ ...controls, gestures: { ...controls.gestures, primary: 'scrub', 'shift+primary': 'zoomBox' } },
+      monitor.controls, preferences.motion === 'reduce'),
   });
 
   onMount(() => {

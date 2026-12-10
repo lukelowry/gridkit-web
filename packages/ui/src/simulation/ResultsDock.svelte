@@ -67,7 +67,7 @@
           fill => fill === 'band' ? !run.trace.canBand : fill === 'baseline' && run.trace.basis !== 'value') },
         { label: 'Band grouping', items: choose('groupBy', { all: 'All', class: 'Class' }, () => monitor.fill !== 'band' || !run.trace.canBand) },
       ] },
-      { label: 'Follow', icon: 'next', detail: follows[monitor.follow ?? ''], groups: [
+      { label: 'Time range', icon: 'next', detail: follows[monitor.follow ?? ''], groups: [
         Object.entries(follows).map(([follow, label]) =>
           ({ label, checked: (monitor.follow ?? '') === follow, run: () => set({ follow: (follow || null) as MonitorOptions['follow'] }) })),
         { label: 'Window', items: presets([5, 10, 20, 60], monitor.windowSeconds).map(windowSeconds =>
