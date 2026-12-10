@@ -1,4 +1,4 @@
-import { folderOf } from '@gridkit/library';
+import { folderOf, type Library } from '@gridkit/library';
 import { picked } from '@gridkit/library/file';
 import { stateFile } from '@gridkit/library/gridkit';
 import type { Models } from '@gridkit/library/models';
@@ -34,7 +34,7 @@ export function solverWith(models: Models) {
 
 /** A session with no solver, opening its cases in this thread; `options` replaces any of what it works with. */
 export const caseSession = (options: Partial<SessionOptions> = {}) => new CaseSession({
-  solver: new Connection<Solver>(async () => null), preferences: createPreferences('{}'), notices: new Notices(),
+  solver: new Connection<Solver>(async () => null), library: new Connection<Library>(async () => null), preferences: createPreferences('{}'), notices: new Notices(),
   colors: tokens => Object.fromEntries(Object.keys(tokens).map(role => [role, '#808080'])) as never,
   download: async () => {}, read: (file, models, signal) => openCase(file, models, signal, caseWorker()), ...options,
 });

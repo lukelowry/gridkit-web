@@ -3,10 +3,10 @@ import { record, type CaseDocument } from '@gridkit/library';
 import { earthSpace, fittedSizes, oceanOf } from '../mappings/defaults.js';
 import type { Diagnostic, MarkDefinition } from '../domain/views.js';
 import type { NetworkPlan } from '../mappings/plan.js';
-import type { GeographyLayer } from '../preferences/definitions.js';
 import { legible, rgbOf } from '../color.js';
 import { controlsOf, resolveControls } from './controls.js';
 import { dataset, targetOfTable } from './data.js';
+import { geographyNames, type GeographyLayer } from './geography.svelte.js';
 import { branchStateDataset, branchStateTable } from '../simulation/branches.js';
 import { changed, networkOption, type RecordedOutput } from '../simulation/sampled.js';
 
@@ -47,12 +47,21 @@ interface SceneOptions {
   globe?: boolean | undefined;
   /** The outputs a run has installed, which marks read of their tables. */
   recorded?: readonly RecordedOutput[];
-  /** The geography's tables, `[data, table]`, which draw under the case: its land and water filled over the ocean, or lines. */
-  geography?: readonly { readonly table: readonly [data: string, table: string]; readonly kind: GeographyLayer['kind'] }[];
+  /** The geography a map draws under the case: its land and water filled over the ocean, or lines. */
+  geography?: readonly GeographyLayer[];
 }
 
-export function networkScene(resolved: NetworkPlan, { globe, recorded = [], geography = [] }: SceneOptions = {}): NetworkScene {
+/**
+ * The land about the South Pole, past the tiles' reach at 85.05°S, as a band to the pole. Its edges follow the parallels, so it
+ * keeps points every 5° to bend with them on a globe.
+ */
+const southPole = { fields: { geometry: [[[...Array.from({ length: 73 }, (_, i) => [-180 + i * 5, -85]),
+  ...Array.from({ length: 73 }, (_, i) => [180 - i * 5, -90]), [-180, -85]]]] } };
+
+export function networkScene(resolved: NetworkPlan, { globe, recorded = [], geography: layers = [] }: SceneOptions = {}): NetworkScene {
   const { settings: v, highContrast, motion, palette, simulation, drawing } = resolved;
+  // Geography draws only on a map.
+  const geography = earthSpace(resolved.space) ? layers : [], pole = geography.some(layer => layer.kind === 'land');
   // Where a map fills its land, the earth's ground is the ocean, and the land takes the ground's color. Everything the case draws
   // reads on each, and on the view's background.
   const land = resolved.theme.earth?.ground, ocean = geography.some(layer => layer.kind !== 'lines') ? oceanOf(v, palette) : undefined;
@@ -64,8 +73,12 @@ export function networkScene(resolved: NetworkPlan, { globe, recorded = [], geog
   const marks: Mark[] = [], entries: (SceneMark | null)[] = [];
   // A map's land comes first, in the theme's area color, then its lakes in the ocean's, so both fill under the map's lines. A
   // selection never dims the map.
+  const theme = { focus: { dim: 1 } };
+  if (pole) {
+    marks.push({ areas: 'south-pole', pick: false, theme });
+    entries.push(null);
+  }
   for (const { table: [data, table], kind } of geography) {
-    const theme = { focus: { dim: 1 } };
     marks.push(kind === 'lines' ? { lines: [data, table], width: 1, pick: false, theme }
       : { areas: [data, table], pick: false, theme, ...kind === 'water' && ocean && { color: ocean } });
     entries.push(null);
@@ -131,6 +144,7 @@ export function networkScene(resolved: NetworkPlan, { globe, recorded = [], geog
   const scene: Scene = {
     space: earthSpace(resolved.space) ? { earth: { grid: v.networkGrid ? 'lines' : 'off', atmosphere: v.networkAtmosphere, ...earth, projection: globe === undefined ? earth.projection ?? (v.defaultProjection === 'globe' ? 'globe' : 'mercator') : globe ? 'globe' : 'mercator' } }
       : { plane: { grid: v.networkGrid ? { lines: { step: 10 } } : 'off', ...typeof resolved.space === 'object' && 'plane' in resolved.space && resolved.space.plane } },
+    ...pole && { tables: { 'south-pole': southPole } },
     marks, theme: { ...resolved.theme, ...ocean && { earth: { ...resolved.theme.earth, ground: ocean }, area: { ...resolved.theme.area, ...land && { color: land } } },
       missing, contrast: floor },
     // A network lays out only the buses its case does not place.
@@ -212,9 +226,12 @@ export function sceneFields(input: NetworkScene, document: CaseDocument) {
   return { case: ordered, state };
 }
 
-/** Keep native steps intact, including names that contain a dot or look like an index. */
+/** Keep native steps intact, including names that contain a dot or look like an index. A geography's failed tiles are its own. */
 export function failuresOf(input: NetworkScene, failures: readonly LatkitError[]): Diagnostic[] {
   return failures.map(({ steps, path, code, reason }) => {
+    // Tiles that fail to fetch name their dataset first.
+    const tiles = Object.values(geographyNames).find(name => code === 'io' && reason.startsWith(name + ': '));
+    if (tiles) return { path: 'geography', code, message: reason.slice(tiles.length + 2) };
     const [root, index, option, ...children] = steps ?? [];
     const entry = root === 'marks' && typeof index === 'number' && input.entries[index];
     if (entry && typeof option === 'string' && Object.hasOwn(entry.mark.options, option)) {

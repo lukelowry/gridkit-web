@@ -12,6 +12,7 @@
     "preview:static": "pnpm build:web && pnpm -F @gridkit/static run serve --open",
     "deploy:web": "pnpm build:web && pnpm -F @gridkit/static exec wrangler deploy",
     "deploy:library-worker": "pnpm -F @gridkit/library-service exec wrangler deploy && node services/library/test/deployment.ts https://gridkit-library.lukel.workers.dev",
+    "build:geography": "node services/library/geography.ts",
     "plan:library": "node services/library/sync.ts --plan",
     "deploy:library": "node services/library/sync.ts"
   },

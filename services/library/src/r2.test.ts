@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { readLibrary, type Bucket } from './r2.ts';
 
 const uploaded = new Date('2026-11-01T00:00:00Z');
-/** An R2 bucket holding `files`, answering as R2 does: a page at a time, and no body where a precondition fails. */
+/** An R2 bucket holding `files`, answering as R2 does: a page at a time, no body where a precondition fails, and a range's bytes. */
 function bucket(files: Record<string, string>, size = 2): Bucket {
   const etag = (key: string) => `"${key}"`;
   return {
@@ -16,11 +16,18 @@ function bucket(files: Record<string, string>, size = 2): Bucket {
       return { objects: page.filter(item => item in files).map(key => ({ key, size: files[key]!.length, uploaded })),
         delimitedPrefixes: page.filter(item => !(item in files)), truncated: more, ...more && { cursor: String(start + size) } };
     },
-    async get(key, { onlyIf }) {
+    async get(key, { onlyIf, range: headers }) {
       if (!(key in files)) return null;
-      const file = { httpEtag: etag(key), uploaded, size: files[key]!.length };
-      return onlyIf.get('if-none-match') === file.httpEtag ? file : { ...file, body: new Response(files[key]).body! };
+      const text = files[key]!, file = { httpEtag: etag(key), uploaded, size: text.length };
+      if (onlyIf.get('if-none-match') === file.httpEtag) return file;
+      const [, from, to] = /^bytes=(\d*)-(\d*)$/.exec(headers?.get('range') ?? '') ?? [];
+      if (from === undefined) return { ...file, body: new Response(text).body! };
+      const range = from ? { offset: Number(from), ...to && { length: Number(to) - Number(from) + 1 } } : { suffix: Number(to) };
+      if ('offset' in range && range.offset >= text.length) throw new Error('get: The requested range is not satisfiable (10039)');
+      const start = 'offset' in range ? range.offset : text.length - range.suffix;
+      return { ...file, range, body: new Response(text.slice(start, 'length' in range ? start + range.length : undefined)).body! };
     },
+    async head(key) { return key in files ? { size: files[key]!.length } : null; },
   };
 }
 const library = bucket({ 'IEEE39/IEEE39.case.json': '{"a":1}', 'IEEE39/IEEE39.state.json': '{}', 'WECC240/WECC240.case.json': '{}', '.hidden': 'x' });
@@ -93,6 +100,28 @@ it('serves shared favorites through the same conditional file route', async () =
   expect(response.headers.get('content-type')).toBe('application/json');
   const unchanged = await ask('/library.json', { 'If-None-Match': response.headers.get('etag')! }, source);
   expect(unchanged.status).toBe(304);
+});
+
+it('serves the bytes a range names, as PMTiles readers ask for them', async () => {
+  const source = bucket({ 'natural-earth.pmtiles': '0123456789' });
+  const read = (range: string, headers?: Record<string, string>) => ask('/natural-earth.pmtiles', { Range: range, ...headers }, source);
+  const part = await read('bytes=2-5');
+  expect(part.status).toBe(206);
+  expect(await part.text()).toBe('2345');
+  expect(part.headers.get('content-range')).toBe('bytes 2-5/10');
+  expect(part.headers.get('content-length')).toBe('4');
+  expect(part.headers.get('accept-ranges')).toBe('bytes');
+  expect(part.headers.get('content-type')).toBe('application/octet-stream');
+  expect(await (await read('bytes=7-')).text()).toBe('789');
+  expect((await read('bytes=-3')).headers.get('content-range')).toBe('bytes 7-9/10');
+  // Past the end, a range clamps to the file; a range covering it all is the whole file.
+  expect((await read('bytes=8-20')).headers.get('content-range')).toBe('bytes 8-9/10');
+  expect((await read('bytes=0-')).status).toBe(200);
+  // A conditional range read takes the whole file, and a range past the end is unsatisfiable.
+  const whole = await read('bytes=2-5', { 'If-Range': '"natural-earth.pmtiles"' });
+  expect([whole.status, await whole.text()]).toEqual([200, '0123456789']);
+  const past = await read('bytes=10-');
+  expect([past.status, past.headers.get('content-range')]).toEqual([416, 'bytes */10']);
 });
 
 it('rejects malformed URL escapes', async () => {

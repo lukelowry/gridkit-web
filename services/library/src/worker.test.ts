@@ -10,6 +10,7 @@ function environment() {
         const file = { httpEtag: '"tag"', size: 2, uploaded: new Date(0) };
         return onlyIf.get('If-None-Match') === file.httpEtag ? file : { ...file, body: new Response('{}').body! };
       }),
+      head: vi.fn(async () => null),
     },
   };
 }
@@ -48,18 +49,19 @@ it('serves conditional reads and HEAD', async () => {
 it('permits public preflights and exposes validators and errors to portable builds', async () => {
   const env = environment();
   const preflight = await worker.fetch(request('/IEEE39/', { method: 'OPTIONS', headers: {
-    Origin: 'https://portable.test', 'Access-Control-Request-Method': 'GET', 'Access-Control-Request-Headers': 'If-None-Match',
+    Origin: 'https://portable.test', 'Access-Control-Request-Method': 'GET', 'Access-Control-Request-Headers': 'If-None-Match, Range',
   } }), env);
   expect(preflight.status).toBe(204);
   expect(preflight.headers.get('Access-Control-Allow-Methods')).toBe('GET, HEAD, OPTIONS');
   expect(preflight.headers.get('Access-Control-Allow-Headers')).toContain('If-None-Match');
+  expect(preflight.headers.get('Access-Control-Allow-Headers')).toContain('Range');
   const write = await worker.fetch(request('/IEEE39/', { method: 'PUT', body: '{}' }), env);
   expect(write.status).toBe(405);
   expect(write.headers.get('Allow')).toBe('GET, HEAD, OPTIONS');
   expect(env.LIBRARY.list).not.toHaveBeenCalled();
   expect(env.LIBRARY.get).not.toHaveBeenCalled();
   const file = await worker.fetch(request('/IEEE39/case%20file.json'), env);
-  expect(file.headers.get('Access-Control-Expose-Headers')).toBe('ETag');
+  expect(file.headers.get('Access-Control-Expose-Headers')).toBe('ETag, Content-Range');
   const missing = await worker.fetch(request('/missing'), env);
   for (const response of [preflight, file, write, missing]) expect(response.headers.get('Access-Control-Allow-Origin')).toBe('*');
 });

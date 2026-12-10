@@ -16,8 +16,8 @@ export async function connect({ base }: Options, signal?: AbortSignal): Promise<
   let first: Awaited<ReturnType<typeof listingOf>> | undefined = await listingOf(root);
 
   // Each read asks again; one unchanged since is answered from the browser's cache.
-  const get = async (path: string, signal?: AbortSignal) => {
-    const found = await fetch(base + path.split('/').map(encodeURIComponent).join('/'), { cache: 'no-cache', ...signal && { signal } });
+  const get = async (path: string, signal?: AbortSignal, headers?: HeadersInit) => {
+    const found = await fetch(base + path.split('/').map(encodeURIComponent).join('/'), { cache: 'no-cache', ...signal && { signal }, ...headers && { headers } });
     if (!found.ok) throw await failureOf(found);
     return found;
   };
@@ -31,9 +31,12 @@ export async function connect({ base }: Options, signal?: AbortSignal): Promise<
       }
       return listingOf(await get(folder, signal));
     },
-    async read(path, { signal, progress } = {}) {
-      const found = await get(path, signal);
-      return new File(await bytesOf(found, progress), path.slice(path.lastIndexOf('/') + 1), { type: 'application/json' });
+    async read(path, { signal, progress, range } = {}) {
+      const found = await get(path, signal, range && { Range: `bytes=${range[0]}-${range[1] - 1}` });
+      const name = path.slice(path.lastIndexOf('/') + 1), type = found.headers.get('Content-Type') ?? '';
+      const file = new File(await bytesOf(found, progress), name, { type });
+      // A service that reads files whole answers a range with the whole file.
+      return range && found.status !== 206 ? new File([file.slice(...range)], name, { type }) : file;
     },
   };
 }

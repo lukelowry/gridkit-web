@@ -4,6 +4,7 @@ test-results/
 .wrangler/
 .env
 library/*/
+library/natural-earth.pmtiles
 !library/IEEE39/
 !library/WECC240/
 AGENTS.md

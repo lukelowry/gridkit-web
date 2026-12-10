@@ -45,8 +45,8 @@ export { signalChoices } from './mappings/signal-choices.js';
 // Preferences
 export { createPreferences, type PreferencesState } from './preferences/state.svelte.js';
 export {
-  applies, categories, defaults, geographyOf, pictureSizes, preferenceFields, preferenceKeys,
-  type GeographyLayer, type PreferenceField, type PreferenceKey, type Preferences, type TableName,
+  applies, categories, defaults, pictureSizes, preferenceFields, preferenceKeys,
+  type PreferenceField, type PreferenceKey, type Preferences, type TableName,
 } from './preferences/definitions.js';
 export { renderSignal, type RendererSettings } from './preferences/renderer.js';
 export { networkThemes, type NetworkThemeName } from './preferences/themes.js';

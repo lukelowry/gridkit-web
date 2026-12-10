@@ -10,6 +10,8 @@ it('takes files picked together as a library of one folder', async () => {
   const read = folderOf('', await library.list(''));
   expect(read.cases.map(entry => [entry.path, entry.states.map(item => item.path)])).toEqual([['IEEE39.case.json', ['IEEE39.state.json']]]);
   expect(await library.read('IEEE39.state.json')).toBe(state);
+  const part = await library.read('IEEE39.case.json', { range: [1, 9] });
+  expect([part.name, await part.text()]).toEqual(['IEEE39.case.json', '"header"']);
   await expect(library.read('IEEE39.peak.state.json')).rejects.toMatchObject({ code: 'missing' });
   await expect(library.list('IEEE39/')).rejects.toMatchObject({ code: 'missing' });
 });

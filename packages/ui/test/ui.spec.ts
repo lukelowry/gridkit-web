@@ -1,10 +1,8 @@
 import { readFile } from 'node:fs/promises';
-import { fileURLToPath } from 'node:url';
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import fixture from '../../library/test/small.case.json' with { type: 'json' };
 import emptyFixture from './fixtures/empty.case.json' with { type: 'json' };
-import { defaults, geographyOf } from '@gridkit/workspace';
-import { caseCommand, json, mappingMenu, openFiles, scalePanel, stateMenu } from './app.js';
+import { caseCommand, geographyFixture, json, mappingMenu, openFiles, ranged, scalePanel, stateMenu } from './app.js';
 
 async function openCase(page: Page, value: { readonly header: { readonly case_name: string }; readonly [key: string]: unknown } = fixture) {
   await openFiles(page, json('example.case.json', value));
@@ -67,8 +65,10 @@ test.beforeEach(async ({ page }) => {
   page.on('dialog', dialog => dialog.accept());
   // A test cannot answer the browser's save picker, so saves take the download path.
   await page.addInitScript(() => Object.defineProperty(window, 'showSaveFilePicker', { value: undefined }));
-  for (const { url } of geographyOf(defaults))
-    await page.route(url, route => route.fulfill({ path: fileURLToPath(new URL('fixtures/borders.geojson', import.meta.url)), contentType: 'application/geo+json' }));
+  // A library holding only its geography.
+  await page.route('**/api/library/', route => route.fulfill({ json: [] }));
+  await page.route('**/api/library/library.json', route => route.fulfill({ status: 404 }));
+  await page.route('**/api/library/natural-earth.pmtiles', ranged(await geographyFixture()));
   await page.goto('./');
 });
 
@@ -227,6 +227,14 @@ test('the event picker resizes its pinned ID locally', async ({ page }) => {
   await expect(handle).toHaveAttribute('aria-valuenow', '96');
 });
 
+test('a map says when the library lacks its geography, and draws its case', async ({ page }) => {
+  await page.route('**/api/library/natural-earth.pmtiles', route => route.fulfill({ status: 404, json: { code: 'missing', message: 'The library has no such file.' } }));
+  await openCase(page);
+  await navigate(page, 'Network');
+  await expect(page.getByLabel('Network view')).toHaveAttribute('data-ready', 'true');
+  await expect(page.getByRole('alert').filter({ hasText: 'Geography unavailable.' })).toContainText('The library has no such file.');
+});
+
 test('renderer selection and view switching', async ({ page }) => {
   const failures: string[] = [];
   page.on('pageerror', error => failures.push(error.message));
@@ -261,8 +269,8 @@ test('renderer selection and view switching', async ({ page }) => {
   await projection.click();
   await projections.getByRole('menuitemradio', { name: 'Flat', exact: true }).click();
 
-  const url = 'https://example.test/borders.geojson';
-  await page.route(url, route => route.fulfill({ path: fileURLToPath(new URL('fixtures/borders.geojson', import.meta.url)), contentType: 'application/geo+json' }));
+  const url = 'https://example.test/borders.pmtiles';
+  await page.route(url, ranged(await geographyFixture()));
   await options.click();
   const geography = menu.getByRole('menuitem', { name: /^Geography/ });
   await geography.press('ArrowRight');
@@ -270,8 +278,8 @@ test('renderer selection and view switching', async ({ page }) => {
   await expect(layers.getByRole('radio', { name: 'States and provinces' })).toBeFocused();
   await layers.getByRole('radio', { name: 'None' }).check();
   await expect(layers.getByRole('checkbox', { name: 'Ocean' })).toHaveCount(0);
-  await layers.getByRole('radio', { name: 'Custom GeoJSON' }).check();
-  const field = layers.getByRole('textbox', { name: 'GeoJSON URL' });
+  await layers.getByRole('radio', { name: 'Custom tiles' }).check();
+  const field = layers.getByRole('textbox', { name: 'Tiles URL' });
   await field.fill(url);
   const loaded = page.waitForRequest(url);
   await field.press('Tab');
@@ -279,7 +287,7 @@ test('renderer selection and view switching', async ({ page }) => {
   await layers.getByRole('checkbox', { name: 'Ocean' }).uncheck();
   await page.keyboard.press('Escape');
   await expect(geography).toBeFocused();
-  await expect(geography).toContainText('Custom GeoJSON');
+  await expect(geography).toContainText('Custom tiles');
   await page.keyboard.press('Escape');
   await expect(options).toBeFocused();
   // Every property a signal maps to on each mark drawn, what is mapped beside what it reads.
@@ -609,7 +617,7 @@ test('edited settings never prompt on reload or case close', async ({ page }) =>
   await page.getByLabel('Duration', { exact: true }).fill('3');
   await caseCommand(page, 'Close case');
   await expect(page.getByRole('region', { name: 'Welcome' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Open files…' })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Open from library…' })).toBeFocused();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   expect(prompts).toEqual([]);
   expect(await page.evaluate(() => {

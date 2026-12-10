@@ -1,12 +1,11 @@
 <script lang="ts">
   import {
-    categoryNames, colorScaleOf, dataset, deviates, earthSpace, entryOf, errorMessage, geographyOf, measureOf,
-    measureUnit, networkScene, outputMeasure, refOf, renderSignal, rowsOf, sameReference, sceneTables,
-    signalAvailable, themeOf, type ColorScale, type Dock, type GeographyLayer,
+    categoryNames, colorScaleOf, dataset, deviates, earthSpace, entryOf, measureOf, measureUnit, networkScene,
+    outputMeasure, refOf, rowsOf, sameReference, sceneTables, signalAvailable, themeOf, type ColorScale, type Dock,
   } from '@gridkit/workspace';
   import LoadingBar from '../ui/LoadingBar.svelte';
   import { onDestroy, untrack } from 'svelte';
-  import { Data, type Source } from 'latkit';
+  import type { Source } from 'latkit';
   import { targetKey, type ElementRef } from '@gridkit/library';
   import { getSession, getWorkspace } from '../context.js';
   import { focusable } from '../page.js';
@@ -26,25 +25,18 @@
   // A stopped runtime draws again only in a new page; anything else is worth another try in this one.
   notices.watch(() => active && fault ? 'Rendering is unavailable. ' + fault : '',
     () => ({ action: host.stopped ? reload : { label: 'Try rendering again', run: () => host.retry(canvas) } }));
-  notices.watch(() => active && !fault ? geographyNotice : '');
-  notices.watch(() => active && issues.length ? issues.map(issue => issue.path + ': ' + issue.message).join('\n') : '');
+  // Tiles a map draws its geography from that fail to fetch are fetched again on their own.
+  notices.watch(() => !fault && geographyIssue ? 'Geography unavailable. ' + geographyIssue.message : '');
+  notices.watch(() => caseIssues.length ? caseIssues.map(issue => issue.path + ': ' + issue.message).join('\n') : '');
   const tilt = 45;
   let canvas = $state<HTMLCanvasElement>();
   let projectionOverride = $state<boolean>();
   let pitch = $state(0);
-  // The geography under a map, a dataset for each of its files, and their tables, which the network fills, as its land and water
-  // over its ocean, or draws as lines.
-  let geography = $state.raw<readonly { readonly data: Data; readonly kind: GeographyLayer['kind'] }[]>([]);
-  const geographyTables = $derived(geography.flatMap(({ data, kind }) => data.describe().tables.map(table => ({ table: [data.name, table.name] as const, kind }))));
-  // Its files, which change only when the choice of them does.
-  const geographyFiles = $derived(JSON.stringify(geographyOf(preferences.value)));
-  let geographyNotice = $state('');
-  let geographyPending = $state(false);
   let picked: ElementRef | null | undefined;
 
   const simulationActive = $derived(!!run);
   const plan = $derived(session.drawnPlan);
-  const scene = $derived(networkScene(plan, { globe: projectionOverride, recorded: run?.outputs ?? [], geography: geographyTables }));
+  const scene = $derived(networkScene(plan, { globe: projectionOverride, recorded: run?.outputs ?? [], geography: session.geography.layers }));
   // The buses' mark, whose colors tell the results.
   const colored = $derived(scene.entries.find(entry => entry?.mark.target.collection === 'buses')?.mark);
   // What the buses' colors mean while results play; latkit fits a colormap to the view's background.
@@ -77,7 +69,7 @@
     if (!mark || mark.options.legend === null || !map || typeof map !== 'object' || map.kind !== 'categorical' || !Array.isArray(map.colors)) return [];
     return [mark.id + ': ' + categoryNames(map).join(', ')];
   }).join('. '));
-  const extra = (): Source[] => [...geography.map(layer => layer.data), ...run?.sources ?? []];
+  const extra = (): Source[] => [...earth ? session.geography.sources : [], ...run?.sources ?? []];
   const pinned = $derived(preferences.value.resultsPinned);
   const host = new NetworkHost({
     case: () => opened, scene: () => scene, extra, dock: () => pinned ? undocked : dock,
@@ -86,10 +78,12 @@
   });
   const fault = $derived(active ? host.fault : '');
   const issues = $derived(active && host.opened ? [...scene.diagnostics, ...host.diagnostics] : []);
+  const geographyIssue = $derived(issues.find(issue => issue.path === 'geography'));
+  const caseIssues = $derived(issues.filter(issue => issue.path !== 'geography'));
   const revealed = $derived(host.presented);
   $effect(() => { if (revealed || fault || plan.usesState) void session.readState(); });
   /** Drawn complete and shown: what anything waiting on the network waits for. */
-  const drawn = $derived(host.drawn && revealed && !geographyPending);
+  const drawn = $derived(host.drawn && revealed);
   const fittable = $derived(active && !host.stopped && !fault && drawn && !empty);
   $effect(() => { exportable = fittable; });
   export function exportShown() {
@@ -181,47 +175,8 @@
         void view.fit({ reveal: { data: dataset, table: row.table, id: row.ids[0]! } }).catch(() => {});
     });
   });
-  const geographyRequested = $derived(active || !!host.opened);
-  $effect(() => {
-    const files = JSON.parse(geographyFiles) as GeographyLayer[];
-    geographyNotice = ''; geographyPending = false;
-    if (!geographyRequested || host.stopped || !earth || !files.length) return;
-    const abort = new AbortController(), loaded: Data[] = [];
-    geographyPending = true;
-    const signal = renderSignal(abort.signal);
-    void (async () => {
-      try {
-        const read = await Promise.all(files.map(async ({ url, kind }, index) => {
-          const data = await Data.read(url, { name: `geography-${index}`, signal });
-          // A file read after the choice changed is freed at once.
-          if (abort.signal.aborted) { data.destroy(); throw abort.signal.reason; }
-          loaded.push(data);
-          return { data, kind };
-        }));
-        // The network view takes them, then the scene drawing them, once shown.
-        geography = read;
-        geographyNotice = '';
-      } catch (error) {
-        if (!abort.signal.aborted) {
-          geographyNotice = 'Geography unavailable. ' + errorMessage(error);
-          geographyPending = false; abort.abort();
-          for (const data of loaded.splice(0)) data.destroy();
-        }
-      } finally { if (!abort.signal.aborted) geographyPending = false; }
-    })();
-    return () => {
-      abort.abort(); geographyPending = false;
-      // The view keeps the versions it holds until the scene without geography marks replaces it.
-      geography = [];
-      for (const data of loaded) data.destroy();
-    };
-  });
-
   focusable('network', () => canvas?.focus({ preventScroll: true }));
-  onDestroy(() => {
-    onhover(null); host.destroy();
-    for (const { data } of geography) data.destroy();
-  });
+  onDestroy(() => { onhover(null); host.destroy(); });
 </script>
 
 <div class="network-view">

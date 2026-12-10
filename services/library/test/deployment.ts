@@ -20,4 +20,8 @@ assert.ok(tag, 'missing public library validator');
 const cached = await fetch(file, { headers: { Origin: origin, 'If-None-Match': tag } });
 assert.equal(cached.status, 304, 'public conditional read');
 assert.equal(cached.headers.get('Access-Control-Allow-Origin'), '*');
+const part = await fetch(file, { headers: { Origin: origin, Range: 'bytes=0-0' } });
+assert.equal(part.status, 206, 'public range read');
+assert.match(part.headers.get('Content-Range') ?? '', /^bytes 0-0\/\d+$/);
+assert.match(part.headers.get('Access-Control-Expose-Headers') ?? '', /\bContent-Range\b/i);
 console.log(`Verified public library reads at ${file.origin}`);

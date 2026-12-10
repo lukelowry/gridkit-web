@@ -23,7 +23,7 @@ docker compose up
 ```
 
 Then open [gridkit.localhost:8080](http://gridkit.localhost:8080). Its library is the `library/` folder: add a folder per
-case, with its `.case.json` and the `.state.json` it starts from.
+case, with its `.case.json` and the `.state.json` it starts from. `pnpm build:geography` adds the geography maps draw on.
 
 ## Author
 

@@ -23,7 +23,8 @@ async function served(folder = ''): Promise<string[]> {
 
 // The public inventory includes large local files that are deliberately outside Git.
 const cases = ['ACTIVSg200', 'ACTIVSg500', 'ACTIVSg2000', 'ACTIVSg10k', 'ACTIVSg70k', 'Hawaii', 'IEEE39', 'TwoArea', 'WECC240'];
-const files = [...cases.flatMap(name => ['state', 'case'].map(kind => name + '/' + name + '.' + kind + '.json')), 'library.json'];
+// The geography is built by `pnpm build:geography`.
+const files = [...cases.flatMap(name => ['state', 'case'].map(kind => name + '/' + name + '.' + kind + '.json')), 'library.json', 'natural-earth.pmtiles'];
 const plan = process.argv[2] === '--plan';
 if (process.argv.slice(2).some(arg => arg !== '--plan')) throw new Error('Use --plan to preview the library update.');
 
@@ -55,8 +56,8 @@ for (const path of files) {
   if (await matches(path)) continue;
   console.log('Upload ' + path);
   if (plan) continue;
-  r2('put', bucket + '/' + path, '--file', join(root, path), '--content-type', 'application/json');
+  r2('put', bucket + '/' + path, '--file', join(root, path), '--content-type', path.endsWith('.pmtiles') ? 'application/vnd.pmtiles' : 'application/json');
   if (!await matches(path)) throw new Error('Uploaded file could not be verified: ' + path);
 }
 if (!plan && (await served()).sort().join('\n') !== [...files].sort().join('\n')) throw new Error('Public library inventory differs after sync.');
-console.log((plan ? 'Planned ' : 'Verified ') + cases.length + ' cases and their default states.');
+console.log((plan ? 'Planned ' : 'Verified ') + cases.length + ' cases, their default states and the geography.');

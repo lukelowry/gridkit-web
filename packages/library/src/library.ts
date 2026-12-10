@@ -8,8 +8,12 @@ export class LibraryError extends Error {
 /** One item of a folder, as a library lists it: a folder's name without its slash. */
 export interface Item { readonly name: string; readonly folder: boolean; readonly size: number }
 
-/** How a file is read: given up with `signal`, its bytes counted as they arrive. */
-export interface Reading { readonly signal?: AbortSignal | undefined; readonly progress?: ((received: number) => void) | undefined }
+/** How a file is read: given up with `signal`, its bytes counted as they arrive, and only bytes `[start, end)` where `range` names them. */
+export interface Reading {
+  readonly signal?: AbortSignal | undefined;
+  readonly progress?: ((received: number) => void) | undefined;
+  readonly range?: readonly [start: number, end: number] | undefined;
+}
 
 /** Where cases are kept: a library service, or files on this computer. */
 export interface Library {

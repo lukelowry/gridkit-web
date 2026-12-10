@@ -141,7 +141,7 @@ export class Workspace {
     return this.#loading ??= this.#sessionCode().then(({ CaseSession }) => {
       if (this.#disposed) throw new Error('The workspace was closed.');
       return this.#session = new CaseSession({
-        solver: this.solver, preferences: this.preferences, notices: this.notices, colors: tokens => this.#host.colors(tokens),
+        solver: this.solver, library: this.library, preferences: this.preferences, notices: this.notices, colors: tokens => this.#host.colors(tokens),
         download: (item, what) => this.download(item, what),
       });
     }, (cause: unknown) => { this.#loading = undefined; throw cause; });

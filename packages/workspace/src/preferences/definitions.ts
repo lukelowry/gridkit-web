@@ -33,22 +33,15 @@ const url = (category: Category, group: string, label: string) =>
   ({ category, group, label, kind: 'url' as const, schema: z.union([z.literal(''), z.url({ protocol: /^https?$/ })]).default('') });
 /** `field`, shown only while the preference `key` holds one of `values`. */
 const only = <F extends object>(field: F, key: string, values: readonly string[]) => ({ ...field, when: { key, values } });
-/** Natural Earth's GeoJSON, at the release this pins. */
-const naturalEarth = (name: string) => `https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geojson/ne_${name}.geojson`;
-/** The land and its lakes at 1:50m, over the ocean under a detailed map's coasts or the user's own GeoJSON. */
-const detailed = { land: naturalEarth('50m_land'), lakes: naturalEarth('50m_lakes') };
 /**
- * The geography a map draws under its network, each choice its land and lakes, which fill over the ocean at the scale of its
- * coasts, and the GeoJSON files that draw it as lines: countries at 1:110m, and the rest at 1:50m, its land borders and coasts
- * drawn once each.
+ * The geography a map draws under its network, each choice the layers of the library's geography it draws as lines: Natural
+ * Earth's themes at 1:50m, its land borders and coasts drawn once each. Its land and lakes fill under them over the ocean.
  */
 export const geographies = {
-  countries: { land: naturalEarth('110m_land'), lakes: naturalEarth('110m_lakes'), lines: [naturalEarth('110m_admin_0_countries')] },
-  detailed: { ...detailed, lines: [naturalEarth('50m_coastline'), naturalEarth('50m_admin_0_boundary_lines_land')] },
-  states: { ...detailed,
-    lines: [naturalEarth('50m_coastline'), naturalEarth('50m_admin_0_boundary_lines_land'), naturalEarth('50m_admin_1_states_provinces_lines')] },
-  coastlines: { ...detailed, lines: [naturalEarth('50m_coastline')] },
-  water: { ...detailed, lines: [naturalEarth('50m_coastline'), naturalEarth('50m_rivers_lake_centerlines'), naturalEarth('50m_lakes')] },
+  countries: ['coastline', 'borders'],
+  states: ['coastline', 'borders', 'states'],
+  coastlines: ['coastline'],
+  water: ['coastline', 'rivers', 'shores'],
 } as const;
 const mapped = Object.keys(geographies) as (keyof typeof geographies)[];
 /**
@@ -80,10 +73,9 @@ export const preferenceFields = {
   networkPoles: bool('network', 'Layers', 'Height poles', false),
   networkAtmosphere: bool('network', 'Layers', 'Atmosphere', false),
   geography: choice('network', 'Layers', 'Geography', ['none', ...mapped, 'custom'], 'states', {
-    none: 'None', countries: 'Countries', detailed: 'Detailed countries', states: 'States and provinces', coastlines: 'Coastlines', water: 'Rivers and lakes',
-    custom: 'Custom GeoJSON',
+    none: 'None', countries: 'Countries', states: 'States and provinces', coastlines: 'Coastlines', water: 'Rivers and lakes', custom: 'Custom tiles',
   }),
-  geographyUrl: only(url('network', 'Layers', 'GeoJSON URL'), 'geography', ['custom']),
+  geographyUrl: only(url('network', 'Layers', 'Tiles URL'), 'geography', ['custom']),
   networkOcean: only(bool('network', 'Layers', 'Ocean', true), 'geography', [...mapped, 'custom']),
   networkMinRadius: num('network', 'Geometry', 'Minimum bus radius', 1, 0, 10, .5, 'px'),
   edgeHalo: length('Geometry', 'Branch crossing halo', 0, 0, 32),
@@ -171,22 +163,6 @@ export function applies(key: PreferenceKey, v: Preferences): boolean {
   const field: PreferenceField = preferenceFields[key];
   return !('when' in field) || field.when.values.includes(String(v[field.when.key as PreferenceKey]));
 }
-/**
- * A GeoJSON file of the geography under a map: the land it fills over its ocean, the water it fills in the ocean's color over that
- * land, or lines it draws.
- */
-export interface GeographyLayer { readonly url: string; readonly kind: 'land' | 'water' | 'lines' }
-/**
- * The geography a map draws under its network as `v` chooses, a geography's or the user's own, with its land and lakes filled over
- * the ocean where shown, or none. Natural Earth's land holds its lakes, so they fill again over it.
- */
-export function geographyOf(v: Preferences): readonly GeographyLayer[] {
-  if (v.geography === 'none') return [];
-  const { land, lakes, lines } = v.geography === 'custom' ? { ...detailed, lines: v.geographyUrl ? [v.geographyUrl] : [] } : geographies[v.geography];
-  return [...v.networkOcean ? [{ url: land, kind: 'land' as const }, { url: lakes, kind: 'water' as const }] : [],
-    ...lines.map(url => ({ url, kind: 'lines' as const }))];
-}
-
 /** The tables of the case's elements, each the view of a file: Model, the case's; State, the state's and a run's. */
 export const tableNames = ['model', 'state'] as const;
 export type TableName = (typeof tableNames)[number];

@@ -99,7 +99,7 @@
     onchange={event => {
       const input = event.currentTarget;
       const result = preference.schema.safeParse(input.value.trim());
-      error = result.success ? '' : 'Enter an HTTP or HTTPS GeoJSON URL.';
+      error = result.success ? '' : 'Enter an HTTP or HTTPS PMTiles or TileJSON URL.';
       if (result.success) onchange(result.data);
     }} />
 {:else}

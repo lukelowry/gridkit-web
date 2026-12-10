@@ -8,7 +8,7 @@ import { resolveMappings } from '../mappings/resolve.js';
 import { createPreferences } from './state.svelte.js';
 import { monitorOptions, rendererSchema, resultPolicy } from './renderer.js';
 import { defaultResultPolicy } from '../simulation/result-policy.js';
-import { defaults, geographyOf, preferenceFields, type PreferenceKey } from './definitions.js';
+import { defaults, preferenceFields, type PreferenceKey } from './definitions.js';
 import { networkThemes } from './themes.js';
 import fixture from '../../../library/test/small.case.json';
 
@@ -81,19 +81,6 @@ it('writes a theme\'s settings and styles over another\'s, each its own setting,
   expect(preferences.ownsAppearance).toBe(false);
   expect(preferences.networkTheme).toBe('Default');
   expect(preferences.network).toBeUndefined();
-});
-
-it('fills a map\'s land and lakes over the ocean at the scale of its coasts, unless the ocean is turned off or no map is drawn', () => {
-  const layers = (stored: object) => geographyOf({ ...defaults, ...stored });
-  // States and provinces at 1:50m by default: grids are regional, and their own lines are what a map is read against.
-  expect(layers({}).map(layer => [layer.kind, layer.url.slice(layer.url.lastIndexOf('/') + 1)])).toEqual([
-    ['land', 'ne_50m_land.geojson'], ['water', 'ne_50m_lakes.geojson'], ['lines', 'ne_50m_coastline.geojson'],
-    ['lines', 'ne_50m_admin_0_boundary_lines_land.geojson'], ['lines', 'ne_50m_admin_1_states_provinces_lines.geojson']]);
-  expect(layers({ geography: 'countries' }).slice(0, 2)).toEqual([{ url: expect.stringMatching(/ne_110m_land\.geojson$/), kind: 'land' },
-    { url: expect.stringMatching(/ne_110m_lakes\.geojson$/), kind: 'water' }]);
-  expect(layers({ networkOcean: false }).every(layer => layer.kind === 'lines')).toBe(true);
-  expect(layers({ geography: 'none' })).toEqual([]);
-  expect(layers({ geography: 'custom', geographyUrl: 'https://example.test/lines.geojson' }).map(layer => layer.kind)).toEqual(['land', 'water', 'lines']);
 });
 
 it('draws every bus class in one table and leaves device references native', () => {

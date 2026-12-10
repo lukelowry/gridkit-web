@@ -18,6 +18,7 @@ import type { Notices } from '../notices.svelte.js';
 import type { TableName } from '../preferences/definitions.js';
 import { monitorOptions, resultPolicy } from '../preferences/renderer.js';
 import type { PreferencesState } from '../preferences/state.svelte.js';
+import { Geography } from '../rendering/geography.svelte.js';
 import { caseInputs, type ReadInput } from '../simulation/compile.js';
 import { eventActions } from '../simulation/solver-fields.js';
 import type { RunSession } from '../simulation/run.svelte.js';
@@ -40,6 +41,8 @@ export class CaseMappings {
 /** What a session works with besides its case. */
 export interface SessionOptions {
   readonly solver: Connection<Solver>;
+  /** The library, whose geography a map draws on. */
+  readonly library: Connection<Library>;
   readonly preferences: PreferencesState;
   readonly notices: Notices;
   /** The theme's colors, which the network draws with. */
@@ -87,6 +90,8 @@ export class CaseSession {
   busy = $state(false);
   /** The runs of the case's studies. */
   readonly simulation: Simulation;
+  /** The geography a map of the case draws on. */
+  readonly geography: Geography;
   readonly #options: SessionOptions;
   readonly #stop: () => void;
   #asking = 0;
@@ -96,8 +101,9 @@ export class CaseSession {
 
   constructor(options: SessionOptions) {
     this.#options = options;
-    const { solver, preferences, notices } = options;
+    const { solver, library, preferences, notices } = options;
     this.simulation = new Simulation(solver, () => resultPolicy(preferences.site));
+    this.geography = new Geography(library, preferences);
     this.#stop = $effect.root(() => {
       // The case follows the solver's models as it connects and reconnects.
       $effect(() => {
@@ -132,6 +138,7 @@ export class CaseSession {
       });
       notices.watch(() => this.#stateError);
       notices.watch(() => this.simulation.preparationError);
+      notices.watch(() => this.geography.failure && 'Geography unavailable. ' + this.geography.failure);
       // A failed run offers its log. Its log comes after its failure, so the notice takes the link when it does. A run that recorded
       // nothing leaves nothing to show, so its results close then, its log still offered here.
       $effect(() => {
@@ -182,6 +189,7 @@ export class CaseSession {
 
   destroy() {
     this.#stop();
+    this.geography.dispose();
     this.#request.abort();
     this.#importing?.abort();
     this.simulation.close();

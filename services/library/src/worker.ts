@@ -6,7 +6,7 @@ export default {
   async fetch(request: Request, env: { LIBRARY: Bucket }): Promise<Response> {
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: {
       Allow: methods, 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': methods,
-      'Access-Control-Allow-Headers': 'If-Match, If-None-Match, If-Modified-Since, If-Unmodified-Since, Cache-Control, Pragma',
+      'Access-Control-Allow-Headers': 'Range, If-Match, If-None-Match, If-Modified-Since, If-Unmodified-Since, Cache-Control, Pragma',
       'Access-Control-Max-Age': '86400',
     } });
     let response: Response;
@@ -22,7 +22,7 @@ export default {
       response.headers.set('Allow', methods);
     }
     response.headers.set('Access-Control-Allow-Origin', '*');
-    response.headers.set('Access-Control-Expose-Headers', 'ETag');
+    response.headers.set('Access-Control-Expose-Headers', 'ETag, Content-Range');
     if (request.method === 'HEAD' && response.body) {
       await response.body.cancel();
       return new Response(null, response);

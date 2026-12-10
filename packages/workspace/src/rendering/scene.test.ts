@@ -239,6 +239,14 @@ it('hands latkit mappings it cannot read, names each by its mapping where latkit
   expect(preferences.site.network).toEqual(own);
 });
 
+it('tells a geography\'s tiles that fail to fetch from the drawing\'s own failures', () => {
+  const network = scene(new CaseDocument(fixture()), createPreferences('{}'));
+  const failure = (reason: string) => Object.assign(new Error('io: ' + reason), { code: 'io' as const, reason });
+  expect(failuresOf(network, [failure('geography: natural-earth.pmtiles was not found'), failure('custom-geography: offline'),
+    failure('run: offline')])).toEqual([{ path: 'geography', code: 'io', message: 'natural-earth.pmtiles was not found' },
+    { path: 'geography', code: 'io', message: 'offline' }, { path: 'network', code: 'io', message: 'run: offline' }]);
+});
+
 it('rejects unsafe radii in favor of inherited values and accepts a valid scale', () => {
   const document = new CaseDocument(fixture());
   expect(scene(document, mapped({ marks: [busMark({ radius: -1 })] })).diagnostics)
@@ -285,31 +293,36 @@ it('keeps a plane network fittable when its elevation mapping reads an unpopulat
 
 it('draws geography under the case and applies the globe, grid, and pole choices', () => {
   const document = new CaseDocument(fixture()), preferences = createPreferences(JSON.stringify({ networkGrid: false, networkPoles: true }));
-  const geography = [{ table: ['geography-0', 'land'], kind: 'land' }, { table: ['geography-1', 'lakes'], kind: 'water' },
-    { table: ['geography-2', 'lines'], kind: 'lines' }] as const;
+  const geography = [{ table: ['geography', 'land'], kind: 'land' }, { table: ['geography', 'lakes'], kind: 'water' },
+    { table: ['geography', 'coastline'], kind: 'lines' }] as const;
   const network = networkScene({ document, preferences, geographic: true, globe: true, geography });
   expect(network.scene.space).toEqual({ earth: { projection: 'globe', grid: 'off', atmosphere: false } });
-  // The land fills under the map's lines, in the ground's color, over the ocean the earth's ground becomes; its lakes fill over the
-  // land in the ocean's color. However a selection dims other elements, the map keeps its opacity.
+  // The land fills under the map's lines, in the ground's color, over the ocean the earth's ground becomes, from the band about
+  // the South Pole past the tiles' reach; its lakes fill over the land in the ocean's color. However a selection dims other
+  // elements, the map keeps its opacity.
   const theme = { focus: { dim: 1 } };
-  expect(network.scene.marks!.slice(0, 3)).toEqual([{ areas: ['geography-0', 'land'], pick: false, theme },
-    { areas: ['geography-1', 'lakes'], pick: false, theme, color: 'var(--color-graph-water)' }, { lines: ['geography-2', 'lines'], width: 1, pick: false, theme }]);
+  expect(network.scene.marks!.slice(0, 4)).toEqual([{ areas: 'south-pole', pick: false, theme }, { areas: ['geography', 'land'], pick: false, theme },
+    { areas: ['geography', 'lakes'], pick: false, theme, color: 'var(--color-graph-water)' }, { lines: ['geography', 'coastline'], width: 1, pick: false, theme }]);
+  const [ring] = (network.scene.tables!['south-pole']!.fields!.geometry as number[][][][])[0]!;
+  expect([ring!.at(0), ring!.at(72), ring!.at(73), ring!.at(-1), Math.max(...ring!.map(point => point[1]!))]).toEqual([[-180, -85], [180, -85], [180, -90], [-180, -85], -85]);
   expect(network.scene.theme).toMatchObject({ line: { color: 'var(--color-graph-line)' },
     earth: { ground: 'var(--color-graph-water)' }, area: { color: 'var(--color-surface-2)' } });
   // A selection glows, and leaves everything else, its land and lakes too, as opaque as it was.
   expect(network.scene.theme).toMatchObject({ focus: { dim: 1 } });
   const chosen = createPreferences(JSON.stringify({ networkOceanColor: '#103050' }));
   expect(networkScene({ document, preferences: chosen, geographic: true, geography }).scene.theme).toMatchObject({ earth: { ground: '#103050' } });
-  // Without its land, a map keeps the land's ground.
-  expect(networkScene({ document, preferences, geographic: true, geography: [geography[2]] }).scene.theme)
-    .toMatchObject({ earth: { ground: 'var(--color-surface-2)' } });
+  // Without its land, a map keeps the land's ground, and no band at the pole.
+  const lines = networkScene({ document, preferences, geographic: true, geography: [geography[2]] }).scene;
+  expect(lines.theme).toMatchObject({ earth: { ground: 'var(--color-surface-2)' } });
+  expect([lines.tables, lines.marks![0]]).toEqual([undefined, { lines: ['geography', 'coastline'], width: 1, pick: false, theme }]);
   // Poles rise from the ground under the case's marks.
-  expect(network.entries.slice(0, 4)).toEqual([null, null, null, null]);
-  expect(network.scene.marks![3]).toMatchObject({ edges: ['case', 'Bus'], poles: true, pick: false });
+  expect(network.entries.slice(0, 5)).toEqual([null, null, null, null, null]);
+  expect(network.scene.marks![4]).toMatchObject({ edges: ['case', 'Bus'], poles: true, pick: false });
   // Poles draw however the network is seen; looking straight down, latkit shrinks each to a point under its bus.
-  const flat = networkScene({ document, preferences, geographic: false });
+  // A drawing has no geography.
+  const flat = networkScene({ document, preferences, geographic: false, geography });
   expect(flat.scene.space).toEqual({ plane: { grid: 'off' } });
-  expect(flat.scene.marks!.some(mark => 'edges' in mark && mark.poles)).toBe(true);
+  expect(flat.scene.marks![0]).toMatchObject({ edges: ['case', 'Bus'], poles: true });
 });
 
 it('draws from the ground up, buses over the branches and poles that meet them', () => {
@@ -375,7 +388,7 @@ it('keeps the color of a missing value at the floor every colormap keeps', () =>
     const preferences = createPreferences(JSON.stringify({ theme, contrast: floor === 7 ? 'high' : 'system' }));
     // A map's ocean, under its land, is a ground too.
     const network = networkScene({ document: new CaseDocument(fixture()), preferences, palette, geographic: true,
-      geography: [{ table: ['geography-0', 'land'], kind: 'land' }] });
+      geography: [{ table: ['geography', 'land'], kind: 'land' }] });
     const missing = rgbOf(String(network.scene.theme && typeof network.scene.theme === 'object' ? network.scene.theme.missing : ''))!;
     for (const ground of [palette.background, palette.surface, palette.water]) expect(contrast(missing, rgbOf(ground)!)).toBeGreaterThanOrEqual(floor);
   }

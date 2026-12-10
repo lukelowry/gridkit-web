@@ -1,4 +1,5 @@
-import { expect, type Page } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+import { expect, type Page, type Route } from '@playwright/test';
 
 /** `value` as the JSON file `name`, as a file picker gives it. */
 export const json = (name: string, value: unknown) => ({ name, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(value)) });
@@ -6,6 +7,20 @@ export const json = (name: string, value: unknown) => ({ name, mimeType: 'applic
 /** Picks `files` to open: a case, and the states and solver files beside it. */
 export const openFiles = (page: Page, ...files: ReturnType<typeof json>[]) =>
   page.getByLabel('Open case files', { exact: true }).setInputFiles(files);
+
+/** A small PMTiles archive about the small case, with every layer of the library's geography. */
+export const geographyFixture = () => readFile(new URL('fixtures/geography.pmtiles', import.meta.url));
+
+/** Answers a read of `bytes`, as tiles are read: the range it names, from any origin. */
+export function ranged(bytes: Buffer) {
+  return (route: Route) => {
+    const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': 'Content-Range', 'Content-Type': 'application/vnd.pmtiles' };
+    const [, from, to] = /^bytes=(\d+)-(\d*)$/.exec(route.request().headers().range ?? '') ?? [];
+    if (from === undefined) return route.fulfill({ headers, body: bytes });
+    const end = Math.min(to ? Number(to) + 1 : bytes.length, bytes.length);
+    return route.fulfill({ status: 206, body: bytes.subarray(Number(from), end), headers: { ...headers, 'Content-Range': `bytes ${from}-${end - 1}/${bytes.length}` } });
+  };
+}
 
 /** Runs the Case menu's command `name`. */
 export async function caseCommand(page: Page, name: string) {
