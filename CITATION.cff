@@ -1,0 +1,29 @@
+cff-version: 1.2.0
+message: "If you use GridKit Web in your research, please cite the GridKit paper below."
+type: software
+title: GridKit Web
+authors:
+  - family-names: Lowery
+    given-names: Luke
+    orcid: "https://orcid.org/0009-0000-0029-3403"
+repository-code: "https://github.com/lukelowry/gridkit-web"
+url: "https://gridkit-web.lukel.workers.dev/"
+license: BSD-3-Clause
+preferred-citation:
+  type: article
+  status: preprint
+  journal: arXiv
+  notes: "To appear in the proceedings of the 60th Hawaii International Conference on System Sciences (HICSS-60), 2027."
+  title: "GridKit: Practical Modeling of Large Power Systems for Adaptive Time Step Integration"
+  authors:
+    - { family-names: Lowery, given-names: Luke, orcid: "https://orcid.org/0009-0000-0029-3403" }
+    - { family-names: Szymanowski, given-names: Bart }
+    - { family-names: Baek, given-names: Jongoh }
+    - { family-names: Koukpaizan, given-names: Nicholson }
+    - { family-names: Brunhoeber, given-names: Kaleb }
+    - { family-names: Fackler, given-names: Philip }
+    - { family-names: Birchfield, given-names: Adam }
+    - { family-names: Peles, given-names: Slaven }
+  year: 2026
+  doi: "10.48550/arXiv.2612.04603"
+  url: "https://arxiv.org/abs/2612.04603"

@@ -28,6 +28,24 @@ case. Put `Hawaii.case.json` in `library/Hawaii/`, its default `Hawaii.state.jso
 The library lists these files for each case and reads their original bytes by path. Put additional vector PMTiles in
 `library/geography/` to make them available under **Network options → Geography → Custom tiles**.
 
+## Citation
+
+If you use GridKit Web in your research, please cite the [GridKit paper](https://arxiv.org/abs/2612.04603).
+
+```bibtex
+@article{lowery2026gridkit,
+  author  = {Lowery, Luke and Szymanowski, Bart and Baek, Jongoh and Koukpaizan, Nicholson
+             and Brunhoeber, Kaleb and Fackler, Philip and Birchfield, Adam and Peles, Slaven},
+  title   = {{GridKit}: Practical Modeling of Large Power Systems for Adaptive Time Step Integration},
+  journal = {arXiv},
+  year    = {2026},
+  doi     = {10.48550/arXiv.2612.04603},
+  url     = {https://arxiv.org/abs/2612.04603},
+  note    = {To appear in the proceedings of the 60th Hawaii International Conference
+             on System Sciences (HICSS-60), 2027.}
+}
+```
+
 ## Author
 
 [Luke Lowery](https://lukelowry.github.io/), PhD student in the
