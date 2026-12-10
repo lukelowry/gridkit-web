@@ -1,10 +1,7 @@
 import { equal } from '@gridkit/library';
-import { defaultStudy, runDefaults } from '@gridkit/library/gridkit';
+import { studySettings } from '@gridkit/library/gridkit';
 import type { EventType, Study, StudyIssue } from '@gridkit/library/gridkit';
 import type { IconName } from '../ui/icons.js';
-
-// GridKit AnalysisUtilities defaults to adaptive stepping and order 5; IDA caps fixed stepping at 2.
-export const integrationDefaults = (study: Study) => ({ ...runDefaults, dt_fixed: 0, max_order: study.dt_fixed ? 2 : 5 });
 
 export const solverFields = [
   { key: 'tmax', label: 'Duration', unit: 's', group: '', min: 0, step: 'any' },
@@ -15,12 +12,10 @@ export const solverFields = [
   { key: 'max_steps', label: 'Maximum steps', unit: '', group: 'Integration', min: -1, step: '1' },
   { key: 'max_order', label: 'Maximum order', unit: '', group: 'Integration', min: 1, step: '1' },
 ] as const satisfies readonly { key: keyof Study; label: string; unit: string; group: string; min: number; step: string }[];
-export const initialization = { key: 'consistent_ic_type', label: 'Initialization', group: 'Integration', default: 'ya_ydp' } as const;
+export const initialization = { key: 'consistent_ic_type', label: 'Initialization' } as const;
 /** Whether `study` differs from `from`, the study its case opened with, in anything Solver shows. */
-export function hasSolverChanges(study: Study, from: Study = defaultStudy()): boolean {
-  return !equal(study.events ?? [], from.events ?? [])
-    || (study.consistent_ic_type ?? initialization.default) !== (from.consistent_ic_type ?? initialization.default)
-    || solverFields.some(({ key }) => study[key] !== from[key]);
+export function hasSolverChanges(study: Study, from: Study): boolean {
+  return !equal(studySettings(study), studySettings(from));
 }
 export const eventActions = {
   fault_on: { label: 'Fault bus', icon: 'fault' },

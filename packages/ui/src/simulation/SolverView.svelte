@@ -9,11 +9,11 @@
     canRun: boolean; busy: boolean; unavailableReason: string; connectionError: string;
     onretry?: (() => void) | undefined; onrun: () => void; onstop: () => void;
   } = $props();
-  let invalid = $state(false), form = $state<SolverSettings>(), region: HTMLElement;
+  let valid = $state<boolean | null>(null), form = $state<SolverSettings>(), region: HTMLElement;
   watchNotice(() => connectionError, () => ({ action: { label: 'Retry connection', run: () => onretry?.() } }));
   export function focus() { region?.focus({ preventScroll: true }); }
   export function controls() {
-    return { invalid, canRun: canRun && !!form, busy,
+    return { valid, canRun: canRun && !!form, busy,
       availability: !canRun && !busy ? unavailableReason || 'Simulation unavailable.' : '',
       review: () => form?.focusIssue(), run: onrun, stop: onstop,
       importSettings: () => form?.importSettings(),
@@ -24,7 +24,7 @@
   <div class="solver-body property-list c-scroll-region"><div class="solver-form">
     <Lazy load={() => import('./SolverSettings.svelte')}>
       {#snippet children({ default: SolverSettings })}<SolverSettings bind:this={form} {document} bind:value={study}
-        oninvalid={next => { invalid = next; }} />{/snippet}
+        onvalid={next => { valid = next; }} />{/snippet}
     </Lazy>
   </div></div>
 </section>

@@ -361,8 +361,9 @@ it('opens the packaged solver from its image sidecars and reports an unavailable
 });
 
 it('points a solver file at where the engine keeps its files and its recording, and refuses a name that is a path', () => {
-  expect(settingsOf({ tmax: 1, system_model_file: 'a.case.json', state_file: 'b.state.json', output_file: 'anywhere' }))
-    .toEqual({ tmax: 1, system_model_file: '/files/a.case.json', state_file: '/files/b.state.json', output_file: '/run/rows', output_format: 'binary' });
+  const integration = { tmax: 1, dt_monitor: 0.01, dt_fixed: 0.005, rel_tol: 1e-7, abs_tol: 1e-10, max_steps: 0, max_order: 1, consistent_ic_type: 'y' };
+  expect(settingsOf({ ...integration, system_model_file: 'a.case.json', state_file: 'b.state.json', output_file: 'anywhere' }))
+    .toEqual({ ...integration, system_model_file: '/files/a.case.json', state_file: '/files/b.state.json', output_file: '/run/rows', output_format: 'binary' });
   for (const name of ['../a.case.json', '/etc/passwd', 'a/b.json', '.hidden', '', 7])
     expect(() => settingsOf({ system_model_file: name }), String(name)).toThrow('names no plain file');
 });

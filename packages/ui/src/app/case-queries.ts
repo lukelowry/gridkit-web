@@ -4,14 +4,15 @@ import type { RunValues } from '../simulation/values.svelte.js';
 import { stateFields, type CaseDocument, type State, type FieldInfo, type ElementTarget, targetKey } from '@gridkit/library';
 import type { Catalog, FileIndex } from '@gridkit/library/case-file';
 import type { Model } from '@gridkit/library/models';
-import type { Channel, WantedOutput } from '@gridkit/library/gridkit';
+import type { Channel, Study, StudyIssue, WantedOutput } from '@gridkit/library/gridkit';
 import type { Fields } from 'latkit';
 import type { Drawing } from '../mappings/defaults.js';
-import type { TableSort, TableWindow } from '../ui/table.js';
+import type { TableSort, TableSource, TableWindow } from '../ui/table.js';
 
 export interface CaseSummary {
   readonly classes: ReturnType<typeof classesOf>;
   readonly geographic: boolean;
+  readonly monitored: ReadonlyMap<string, ReadonlySet<string>>;
   readonly drawing: { network: Drawing; geographic: Drawing };
   readonly counts: ReadonlyMap<string, number>;
 }
@@ -23,12 +24,27 @@ export interface CaseRequests {
   compile: { args: { wanted: readonly WantedOutput[] }; result: { name: string; channels: readonly Channel[]; branches: Map<string, string>; tables: RecordingTables } };
   file: { args: { name: string }; result: Blob };
   state: { args: { file: File; id: number }; result: { state: State; fields: ReadonlyMap<string, readonly FieldInfo[]>; issues: string[] } };
+  study: { args: { study: Study }; result: { issues: StudyIssue[]; selected: (string | undefined)[]; bus?: string | undefined; branch?: string | undefined } };
   frame: { args: { frame: RunValues | null }; result: void };
   window: { args: TableRead & { offset: number; limit: number }; result: TableWindow };
   locate: { args: TableRead & { id: string }; result: number | null };
 }
-export interface TableRead {
-  name: 'model' | 'state'; state: number | null; target: ElementTarget | null; keys: readonly string[]; query: string; sort: TableSort | null;
+type TableSelection =
+  | { name: 'model' | 'state'; state: number | null; target: ElementTarget | null; keys: readonly string[] }
+  | { name: 'events'; group: 'buses' | 'branches' };
+export type TableRead = TableSelection & { query: string; sort: TableSort | null };
+
+export function caseTable(client: CaseQueries, selection: TableSelection, ready?: Promise<void>): TableSource {
+  return {
+    async window(query, sort, offset, limit, signal) {
+      await ready;
+      return client.ask('window', { ...selection, query, sort, offset, limit }, signal);
+    },
+    async locate(id, query, sort, signal) {
+      await ready;
+      return client.ask('locate', { ...selection, query, sort, id }, signal);
+    },
+  };
 }
 export type Request = { [K in keyof CaseRequests]: { kind: K; args: CaseRequests[K]['args'] } }[keyof CaseRequests];
 export type Answer = { value: unknown } | { error: string };

@@ -25,7 +25,7 @@ it('derives bus identity labels without changing imported case data', () => {
     const document = new CaseDocument(parseCase(JSON.stringify({ ...input, buses: [{ ...input.buses[0], name, class: model }] })));
     const bus = document.rows('buses')[0]!;
     expect(elementFields(bus).displayLabel).toBe(label);
-    expect(document.export().buses[0]).not.toHaveProperty('displayLabel');
+    expect(document.rows('buses')[0]!.value).not.toHaveProperty('displayLabel');
     expect(busName(bus)).toBe(name.trim() ? 'North (1)' : 'Bus 1');
   }
 });

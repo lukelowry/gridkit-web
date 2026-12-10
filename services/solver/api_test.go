@@ -290,7 +290,7 @@ func TestARunRecordsAndServesWhatGridKitWrites(t *testing.T) {
 	}
 
 	var rows SampleWindow
-	values := answer(t, postJSON(t, address+"/rows", RowsQuery{Columns: []string{"Bus_1_Va"}, MaxBytes: 4096}), &rows)
+	values := answer(t, postJSON(t, address+"/rows", map[string]any{"columns": []string{"Bus_1_Va"}, "maxBytes": 4096}), &rows)
 	if rows.State != "completed" || rows.Rows != 2 || rows.Count != 2 || len(values) != 4 || values[3] != 4 {
 		t.Fatalf("%+v %v", rows, values)
 	}
@@ -559,7 +559,7 @@ func TestCancellingKeepsAReadablePartialResult(t *testing.T) {
 		t.Errorf("%+v", status)
 	}
 	var header SampleWindow
-	answer(t, postJSON(t, address+"/rows", RowsQuery{Columns: []string{"a"}, MaxBytes: 4096}), &header)
+	answer(t, postJSON(t, address+"/rows", map[string]any{"columns": []string{"a"}, "maxBytes": 4096}), &header)
 	if header.State != "cancelled" || header.Count != 2 {
 		t.Errorf("%+v", header)
 	}
@@ -594,13 +594,13 @@ func TestAWaitingReadWakesOnNewRowsAndStopsWithItsReader(t *testing.T) {
 	}
 	began := time.Now()
 	var rows SampleWindow
-	values := answer(t, postJSON(t, address+"/rows", RowsQuery{Columns: []string{"a"}, From: new(1), Wait: new(true), MaxBytes: 4096}), &rows)
+	values := answer(t, postJSON(t, address+"/rows", map[string]any{"columns": []string{"a"}, "from": 1, "wait": true, "maxBytes": 4096}), &rows)
 	if rows.First != 1 || rows.Count != 1 || values[1] != 2 || time.Since(began) > 5*time.Second {
 		t.Fatalf("%+v %v after %v", rows, values, time.Since(began))
 	}
 	// Nothing past this comes, so this reader waits until it leaves.
 	ctx, leave := context.WithCancel(context.Background())
-	text, _ := json.Marshal(RowsQuery{Columns: []string{"a"}, From: new(2), Wait: new(true), MaxBytes: 4096})
+	text, _ := json.Marshal(map[string]any{"columns": []string{"a"}, "from": 2, "wait": true, "maxBytes": 4096})
 	request, _ := http.NewRequestWithContext(ctx, http.MethodPost, address+"/rows", bytes.NewReader(text))
 	left := make(chan error)
 	go func() {

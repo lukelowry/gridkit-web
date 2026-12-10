@@ -7,8 +7,8 @@
   import type { PreferencesState } from '../preferences/state.svelte.js';
   import { derivedOutput, type Derived } from '../simulation/derived.js';
   import { sampledName } from '../domain/signals.js';
-  import type { TableSource, TableSort } from '../ui/table.js';
-  import { inspectedStates, queries } from '../app/case-queries.js';
+  import type { TableSort } from '../ui/table.js';
+  import { caseTable, inspectedStates, queries } from '../app/case-queries.js';
   import type { RunValues } from '../simulation/values.svelte.js';
   import VirtualTable from '../ui/VirtualTable.svelte';
   import ColumnMenu from './ColumnMenu.svelte';
@@ -54,20 +54,8 @@
   const visible = $derived([...available.filter(column => column.key === 'class'), ...ordered.filter(column => column.visible)]
     .map(column => calculation(column) ? { ...column, menu: true } : column));
   const installed = $derived(name === 'state' ? owner.ask('frame', { frame }) : undefined);
-  const source = $derived.by<TableSource>(() => {
-    const read = { name, target, keys: visible.map(column => column.key), state: initial ? inspectedStates.get(initial)?.id ?? null : null };
-    const ready = installed, client = owner;
-    return {
-      async window(query, sort, offset, limit, signal) {
-        await ready;
-        return client.ask('window', { ...read, query, sort, offset, limit }, signal);
-      },
-      async locate(id, query, sort, signal) {
-        await ready;
-        return client.ask('locate', { ...read, query, sort, id }, signal);
-      },
-    };
-  });
+  const source = $derived(caseTable(owner, { name, target, keys: visible.map(column => column.key),
+    state: initial ? inspectedStates.get(initial)?.id ?? null : null }, installed));
   function lookup(id: string) {
     const row = document.get(id);
     return row && entryOf(document, row);

@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { testModels } from '../../test/models.js';
 import { createCase, parseCase } from '../case.js';
 import { CaseDocument } from '../document.js';
+import { targetKey } from '../fields.js';
 import { compile, monitoredOutputs } from './index.js';
 import { Models, solverInfoSchema } from '../models.js';
 import { parseState, stateFields } from '../state.js';
@@ -12,7 +13,7 @@ const ieee39 = loadCase('IEEE39');
 
 for (const fixture of [ieee39, loadCase('WECC240')]) it(`${fixture.header.case_name}: a compiled case keeps its native connections and values`, async () => {
   const document = new CaseDocument(fixture, testModels);
-  const original = document.export(), { channels, file } = compile(document, []);
+  const { channels, file } = compile(document, []);
   const text = await file.open().text(), captured = parseCase(text);
   for (const collection of ['buses', 'devices', 'signals'] as const) {
     const native = (rows: readonly unknown[]) => rows.map(row => {
@@ -20,7 +21,7 @@ for (const fixture of [ieee39, loadCase('WECC240')]) it(`${fixture.header.case_n
       const { $ui, extension, mon, name, ...value } = row as Record<string, unknown>;
       return value;
     });
-    expect(native(captured[collection]!)).toEqual(native(original[collection]!));
+    expect(native(captured[collection]!)).toEqual(native(fixture[collection]!));
   }
   expect(text).not.toContain('$ui');
   // GridKit's real and integer fields stay what its parser expects.
@@ -43,8 +44,11 @@ it('names each recorded output as GridKit names its column, under Bus for every 
 it('tells what a case itself monitors of a class: every bus its voltage, any other element what its mon names', () => {
   const document = new CaseDocument({ ...createCase(), buses: [{ class: 'Bus', number: 1, name: '', params: {}, mon: ['vr'] }],
     devices: [{ ...ieee39.devices.find(row => row.class === 'Branch')!, mon: ['p1'] }] }, testModels);
-  expect([...monitoredOutputs(document, { collection: 'buses' })].sort()).toEqual(['Va', 'Vm', 'Vr']);
-  expect([...monitoredOutputs(document, { collection: 'devices', class: 'Branch' })]).toEqual(['p1']);
+  const outputs = monitoredOutputs(document);
+  expect(outputs.get(targetKey({ collection: 'buses' }))).toEqual(new Set(['Va', 'Vm', 'Vr']));
+  expect(outputs.get(targetKey({ collection: 'buses', class: 'Bus' }))).toEqual(new Set(['Va', 'Vm', 'Vr']));
+  expect(outputs.get(targetKey({ collection: 'devices' }))).toEqual(new Set(['p1']));
+  expect(outputs.get(targetKey({ collection: 'devices', class: 'Branch' }))).toEqual(new Set(['p1']));
 });
 
 it('records what the views read of the elements they name, and only outputs their models have', async () => {

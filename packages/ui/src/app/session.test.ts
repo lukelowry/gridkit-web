@@ -4,16 +4,20 @@ import ieee39 from '../../../../library/IEEE39/IEEE39.case.json';
 import { networkPlan } from '../mappings/plan.js';
 import { createPreferences } from '../preferences/state.svelte.js';
 import { caseSession, opening, smallCase as file } from '../../test/cases.js';
-import { serializeCase } from '@gridkit/library';
+import { held } from '../ui/files.js';
+import { caseDownload } from './downloads.js';
 import { compile, defaultStudy } from '@gridkit/library/gridkit';
 import fixture from '../../../library/test/small.case.json';
 
 it('preserves native export formatting after a file opens', async () => {
   const session = caseSession();
-  await session.open(new File([JSON.stringify({ ...fixture, devices: [
+  const original = JSON.stringify({ ...fixture, devices: [
     { class: 'LoadZ', id: 'load', ports: { bus: 1 }, params: { R: 1, X: 0 } },
-  ] }).replace('"R":1', '"R":-1.0')], 'example.case.json'));
-  expect(serializeCase(session.document.export())).toContain('"R":-1.0');
+  ] }).replace('"R":1', '"R":-1.0');
+  await session.open(new File([original], 'example.case.json'));
+  const { output, file } = held('application/json');
+  await caseDownload(session).write(output);
+  expect(await (await file).text()).toBe(original);
 });
 
 it('keeps the previous case and study when a replacement is invalid', async () => {

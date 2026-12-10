@@ -44,9 +44,9 @@ it('takes settings in range, and fixed stepping only at the orders it supports',
   const value = {...defaultStudy(),rel_tol:1e-7,abs_tol:1e-9,dt_fixed:0,max_steps:0,max_order:5,consistent_ic_type:'ya_ydp' as const};
   expect(studyIssues(value)).toEqual([]);
   expect(studyIssues({...value,rel_tol:0})).not.toEqual([]);
-  expect(studyIssues({...value,dt_fixed:0.001})).toContainEqual({ path: ['max_order'], message: 'Fixed stepping supports a maximum order of 2. Clear the order to use the solver default.' });
+  expect(studyIssues({...value,dt_fixed:0.001})).toContainEqual({ path: ['max_order'], message: 'Fixed stepping supports a maximum order of 2. Clear the order to use the fixed-step default.' });
 });
-it('leaves a blank optional setting to the solver and asks for a blank required one', () => {
+it('accepts an omitted integration setting and asks for a missing required value', () => {
   expect(studyIssues({...defaultStudy(),max_steps:undefined})).toEqual([]);
   expect(studyIssues({...defaultStudy(),tmax:null})).toEqual([{ path: ['tmax'], message: 'Enter a value.' }]);
 });

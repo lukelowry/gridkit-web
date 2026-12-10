@@ -18,7 +18,7 @@ export class CaseView {
   #installed = new Map<string, Set<string>>();
 
   get view(): View { return this.#view!; }
-  /** The scene last asked for. */
+  /** The scene last installed. */
   get input() { return this.#input; }
   /** The mappings latkit draws as if unset, until it can read them and their data fits. */
   get issues(): Diagnostic[] { return this.#input ? failuresOf(this.#input, this.view.failures) : []; }
@@ -85,14 +85,14 @@ export class CaseView {
 
   /** Draws `extra` datasets besides the case's, such as borders and samples, from the frame after they change. */
   draw(extra: readonly Source[]) {
-    if (extra.length === this.#extra.length && extra.every((source, index) => source === this.#extra[index])) return;
+    if (extra.length === this.#extra.length && extra.every((source, index) => source === this.#extra[index])) return false;
     this.#extra = extra;
     this.view.sources = [this.data, this.#state, ...extra];
+    return true;
   }
 
   /** Shows `input`: latkit changes nothing for a scene it already has. */
   async show(input: NetworkScene, signal: AbortSignal) {
-    if (input === this.#input) return;
     await this.#prepare(input, signal);
     signal.throwIfAborted();
     this.view.scene = input.scene;

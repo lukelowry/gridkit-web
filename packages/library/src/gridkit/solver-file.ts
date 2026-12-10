@@ -1,24 +1,22 @@
 import { fileOf, folderOf, LibraryError, resolve, type Item, type LibraryCase, type LibraryFile } from '../library.js';
-import { runDefaults, studyIssues, studySchema, type Study } from './study.js';
+import { studyIssues, studySchema, studySettings, type Study } from './study.js';
+
+type InputFiles = { readonly case: string; readonly state?: string | undefined };
 
 /**
  * `study` as a solver file to keep beside its case, naming `files` as they are named there: GridKit runs it as it is.
  */
-export function studyDownload(study: Study, files: { readonly case: string; readonly state?: string | undefined }) {
+export function studyDownload(study: Study, files: InputFiles) {
   const stem = files.case.replace(/\.case\.json$/, '');
-  return { file: `${stem}.solver.json` as const, write: JSON.stringify({ system_model_file: files.case,
-    ...files.state !== undefined && { state_file: files.state }, output_file: `${stem}.results.csv`, ...study }, null, 2) };
+  const settings = { ...solverFile(study, files), output_file: `${stem}.results.csv`, output_format: 'csv' };
+  return { file: `${stem}.solver.json` as const, write: JSON.stringify(settings, null, 2) };
 }
 
 /**
- * `study` as the solver file of a run of `files`, each by name: its case, and the state it starts from where it has one. GridKit's
- * own defaults stand where the study leaves them blank.
+ * `study` as the solver file of a run of `files`, using the same defaults for execution and download.
  */
-export function solverFile(study: Study, files: { readonly case: string; readonly state?: string | undefined }) {
-  // IDA's own limit is 500 steps between outputs; unless the study sets one, it takes what it needs.
-  return { events: [], ...structuredClone(study),
-    rel_tol: study.rel_tol ?? runDefaults.rel_tol, abs_tol: study.abs_tol ?? runDefaults.abs_tol, max_steps: study.max_steps ?? runDefaults.max_steps,
-    system_model_file: files.case, ...files.state !== undefined && { state_file: files.state } };
+export function solverFile(study: Study, files: InputFiles) {
+  return { ...studySettings(study), system_model_file: files.case, ...files.state !== undefined && { state_file: files.state } };
 }
 
 /** A solver file as the UI takes it: the study it edits, and the files it names, by key. Output location and format belong to the engine. */

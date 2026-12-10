@@ -9,7 +9,8 @@ describe('parseSolverFile', () => {
       partition_file: 'IEEE39.partition.json', output_file: 'result.csv', output_format: 'binary', ...study }));
     expect(parsed.study).toEqual(study);
     expect(parsed.files).toEqual({ system_model_file: 'IEEE39.case.json', state_file: 'IEEE39.state.json', partition_file: 'IEEE39.partition.json' });
-    expect(parseSolverFile(JSON.stringify(defaultStudy())).study).not.toHaveProperty('rel_tol');
+    const imported = parseSolverFile(JSON.stringify({ tmax: 5, dt_monitor: 0.1 }));
+    expect(solverFile(imported.study, { case: 'a.case.json' }).rel_tol).toBe(1e-3);
     // GridKit's own word for no step limit.
     expect(parseSolverFile(JSON.stringify({ ...defaultStudy(), max_steps: -1 })).study.max_steps).toBe(-1);
   });
@@ -29,13 +30,17 @@ describe('solverFile', () => {
     expect(solver).not.toHaveProperty('state_file');
     expect(solverFile(study, { case: 'a.case.json', state: 'a.state.json' })).toMatchObject({ system_model_file: 'a.case.json', state_file: 'a.state.json' });
   });
-  it('lets IDA take as many steps as it needs unless the study sets a limit', () => {
+  it('writes every integration setting for a minimal study and preserves explicit overrides', () => {
     const files = { case: 'a.case.json' };
-    expect(solverFile(defaultStudy(), files)).toMatchObject({ max_steps: -1, rel_tol: 1e-3, abs_tol: 1e-5 });
-    expect(solverFile({ ...defaultStudy(), max_steps: 5, rel_tol: 1e-6 }, files)).toMatchObject({ max_steps: 5, rel_tol: 1e-6 });
-    expect(solverFile({ ...defaultStudy(), rel_tol: undefined, abs_tol: undefined, max_steps: undefined }, files))
-      .toMatchObject({ max_steps: -1, rel_tol: 1e-3, abs_tol: 1e-5 });
-    expect(solverFile({ ...defaultStudy(), max_steps: 0 }, files).max_steps).toBe(0);
+    const study = { tmax: 2, dt_monitor: 0.01 };
+    const expected = { ...study, events: [], rel_tol: 1e-3, abs_tol: 1e-5,
+      dt_fixed: 0, max_steps: -1, max_order: 5, consistent_ic_type: 'ya_ydp', system_model_file: files.case };
+    expect(solverFile(study, files)).toEqual(expected);
+    expect(solverFile({ ...study, rel_tol: undefined, max_order: undefined }, files)).toEqual(expected);
+    expect(solverFile({ ...study, dt_fixed: 0.005 }, files)).toEqual({ ...expected, dt_fixed: 0.005, max_order: 2 });
+
+    const overrides = { rel_tol: 1e-7, abs_tol: 1e-10, dt_fixed: 0.005, max_steps: 0, max_order: 1, consistent_ic_type: 'y' as const };
+    expect(solverFile({ ...study, ...overrides }, files)).toEqual({ ...expected, ...overrides });
   });
 });
 
@@ -57,7 +62,8 @@ describe('openSolverFile', () => {
       const reopened = await openSolverFile(new File([download.write], download.file), items);
       expect(reopened.entry.path).toBe('IEEE39.case.json');
       expect(reopened.state?.path).toBe(state);
-      expect(reopened.study).toEqual(study);
+      expect(reopened.study).toEqual({ ...study, rel_tol: 1e-3, abs_tol: 1e-5, dt_fixed: 0, max_steps: -1, max_order: 5, consistent_ic_type: 'ya_ydp' });
+      expect(JSON.parse(download.write)).toEqual({ ...solverFile(study, { case: 'IEEE39.case.json', state }), output_file: 'IEEE39.results.csv', output_format: 'csv' });
     }
   });
   it('reports missing inputs and unsupported file references', async () => {

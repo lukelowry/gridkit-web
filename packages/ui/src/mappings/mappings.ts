@@ -1,6 +1,6 @@
 import type { CustomColormap } from 'latkit';
 import { record, targetKey, type CaseDocument, type ElementTarget, type FieldInfo } from '@gridkit/library';
-import { monitoredOutputs } from '@gridkit/library/gridkit';
+import { queries } from '../app/case-queries.js';
 import type { MarkDefinition } from '../domain/views.js';
 import { optionReads } from '../domain/expressions.js';
 import { flowReach, measureOf, outputMeasure, type Basis, type Measure } from '../domain/measure.js';
@@ -109,14 +109,15 @@ type Drawn = MarkDefinition & { mappingColor?: unknown };
 export function propertyGroups({ document, marks, inherited, fields }: {
   document: CaseDocument; marks: readonly Drawn[]; inherited: readonly MarkDefinition[]; fields(target: ElementTarget): readonly FieldInfo[];
 }, own: MarkOptions, recorded: ReadonlyMap<string, ReadonlySet<string>> | null) {
+  const monitored = recorded ?? queries.get(document)?.summary.monitored;
   return marks.toReversed().map(mark => {
     const mine = own[mark.id], outputs = recorded?.get(targetKey(mark.target));
     const signals = fields(mark.target).filter(field => signalAvailable(field.id, outputs));
     const base = inherited.find(each => each.id === mark.id) ?? mark;
     // What has values: what the run recorded, else, before one, what the case itself monitors.
-    const monitored = recorded ? outputs : monitoredOutputs(document, mark.target);
+    const available = monitored?.get(targetKey(mark.target));
     /** Whether the output `id` names has no values yet: the next run monitors it. */
-    const later = (id: string) => { const name = sampledName(id); return name !== null && !monitored?.has(name); };
+    const later = (id: string) => { const name = sampledName(id); return name !== null && !available?.has(name); };
     const rows = propertiesOf(mark).map((property): PropertyRow => {
       const value = mine && Object.hasOwn(mine, property.path) ? mine[property.path] : property.path === 'color' ? mark.mappingColor : optionAt(mark, property.path);
       const reads = readsAt(property.path, value).filter(read => signalAvailable(read.output, outputs));

@@ -32,19 +32,23 @@ export class NetworkHost {
    * the move from it to the fit, are never seen.
    */
   presented = $state(false);
+  /** Controls remain available after the first completed frame. */
   ready = $state(false);
+  #drawn = $state.raw<NetworkScene>();
+  /** Export requires the most recently requested scene to have finished drawing. */
+  get drawn() { return this.ready && this.#drawn === this.source.scene(); }
   fault = $state('');
   diagnostics = $state.raw<readonly Diagnostic[]>([]);
   stopped = $state(false);
   // Dock changes move no content until the user asks to fit around them.
   #fittedDock = $state.raw<Dock>(undocked);
   #starting = false;
-  #settling: CaseView | undefined;
+  #settling: AbortController | undefined;
   #failed = false;
   #active = false;
   #disposed = false;
   #generation = 0;
-  #updating: AbortController | undefined;
+  #updating: { document: CaseDocument; scene: NetworkScene; controller: AbortController } | undefined;
   #opening: AbortController | undefined;
 
   constructor(private source: NetworkSource) {}
@@ -80,20 +84,41 @@ export class NetworkHost {
   async update() {
     const opened = this.opened;
     if (!opened || this.#failed || this.stopped || this.#disposed) return;
-    const input = this.source.scene(), before = opened.input;
-    this.#updating?.abort();
-    const update = this.#updating = new AbortController();
+    const document = this.source.document(), input = this.source.scene(), before = opened.input;
+    let changedSources: boolean;
     try {
-      opened.bind(this.source.document());
-      opened.draw(this.source.extra());
-      await opened.show(input, update.signal);
-      if (update.signal.aborted) return;
+      opened.bind(document);
+      changedSources = opened.draw(this.source.extra());
+    } catch (error) { this.#fail(error); return; }
+    if (this.#updating?.document === document && this.#updating.scene === input) return;
+    const load = !!this.#updating || opened.input !== input;
+    if (!load && !changedSources) return;
+
+    this.#updating?.controller.abort();
+    this.#settling?.abort();
+    this.#settling = undefined;
+    this.#drawn = undefined;
+    const abort = new AbortController();
+    this.#updating = { document, scene: input, controller: abort };
+    try {
+      if (load) await opened.show(input, abort.signal);
+      if (abort.signal.aborted) return;
       if (input.camera && JSON.stringify(before?.camera) !== JSON.stringify(input.camera)) opened.view.camera = input.camera;
       else if (before && spaceOf(before.scene) !== spaceOf(input.scene)) this.fit();
       this.fault = '';
-    } catch (error) { if (!update.signal.aborted) this.fault = errorMessage(error, 'Rendering is unavailable.'); }
+    } catch (error) {
+      if (!abort.signal.aborted) this.fault = errorMessage(error, 'Rendering is unavailable.');
+    } finally {
+      if (!abort.signal.aborted) {
+        this.#updating = undefined;
+        if (!this.fault) this.#settle();
+      }
+    }
   }
+
   #fail(error: unknown) {
+    this.#updating?.controller.abort();
+    this.#updating = undefined;
     this.ready = false;
     if ((error as LatkitError)?.code === 'stopped') {
       this.stopped = true;
@@ -112,7 +137,9 @@ export class NetworkHost {
   retry(canvas: HTMLCanvasElement | undefined) {
     if (this.stopped || this.#disposed || !canvas) return;
     this.#generation++;
-    this.#updating?.abort();
+    this.#updating?.controller.abort();
+    this.#updating = undefined;
+    this.#settling?.abort();
     this.#opening?.abort();
     this.#starting = false;
     this.#settling = undefined;
@@ -160,7 +187,7 @@ export class NetworkHost {
       else this.presented = true;
       this.fault = '';
       this.#report();
-      this.#settle(signal);
+      this.#settle();
     } catch (error) {
       opened?.destroy();
       if (current() && document && document !== this.source.document()) {
@@ -171,15 +198,18 @@ export class NetworkHost {
       if (generation === this.#generation) this.#starting = false;
     }
   }
-  #settle(signal = renderSignal(this.#opening?.signal)) {
+  #settle() {
     const opened = this.opened;
-    if (!opened || this.#disposed || this.stopped || this.#failed || this.ready || this.#settling) return;
-    this.#settling = opened;
-    const current = () => !this.#disposed && this.opened === opened && this.#settling === opened;
-    opened.view.done({ signal }).then(() => {
+    if (!opened || this.#disposed || this.stopped || this.#failed || this.drawn || this.#settling || this.#updating || this.fault) return;
+    const settle = this.#settling = new AbortController();
+    const current = () => !this.#disposed && this.opened === opened && !settle.signal.aborted && !this.#failed && !this.stopped;
+    opened.view.done({ signal: renderSignal(settle.signal) }).then(() => {
       if (!current()) return;
       this.#settling = undefined;
-      if (!this.fault) this.ready = true;
+      if (!this.fault) {
+        this.#drawn = opened.input;
+        this.ready = true;
+      }
     }, (error: LatkitError) => {
       if (!current()) return;
       this.#settling = undefined;
@@ -196,7 +226,9 @@ export class NetworkHost {
   }
   destroy() {
     this.#disposed = true;
-    this.#updating?.abort();
+    this.#updating?.controller.abort();
+    this.#updating = undefined;
+    this.#settling?.abort();
     this.#opening?.abort();
     this.opened?.destroy();
   }

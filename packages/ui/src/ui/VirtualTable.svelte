@@ -340,10 +340,12 @@
                 <button type="button" class="vt__menu c-icon-btn" aria-label={name + ' column options'} aria-haspopup="menu"
                   onclick={event => columnMenu(event, head)}><Icon name="more" /></button>
               {/if}
-              <ResizeHandle edge="right" inline value={sizes[index]!} min={columnWidth.min} max={index === 0 ? idMax : columnWidth.max}
-                controls={`${id}-surface`} label={`Resize ${name} column`}
-                onpreview={width => { preview = width === null ? null : { key: head.key, width }; }}
-                oncommit={width => commitWidth(head, width)} onreset={() => commitWidth(head, head.width)} />
+              {#if index !== 0 || viewportWidth > 0}
+                <ResizeHandle edge="right" inline value={sizes[index]!} min={columnWidth.min} max={index === 0 ? idMax : columnWidth.max}
+                  controls={`${id}-surface`} label={`Resize ${name} column`}
+                  onpreview={width => { preview = width === null ? null : { key: head.key, width }; }}
+                  oncommit={width => commitWidth(head, width)} onreset={() => commitWidth(head, head.width)} />
+              {/if}
           </div>
         {/each}
       </div>

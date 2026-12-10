@@ -53,7 +53,7 @@ func fixtureRun(t *testing.T) (sharedFixture, string) {
 
 func TestSharedWireFixture(t *testing.T) {
 	fixture, address := fixtureRun(t)
-	body, _ := io.ReadAll(postJSON(t, address, RowsQuery{Columns: fixture.Columns, MaxBytes: 4096}).Body)
+	body, _ := io.ReadAll(postJSON(t, address, map[string]any{"columns": fixture.Columns, "maxBytes": 4096}).Body)
 	if encoded := base64.StdEncoding.EncodeToString(body); encoded != fixture.Reply {
 		t.Errorf("the reply changed; the solver package's tests read this fixture too:\n%s", encoded)
 	}

@@ -4,7 +4,7 @@ import type { NetworkScene } from './scene.js';
 import { undocked, NetworkHost } from './network-host.svelte.js';
 
 const mocks = vi.hoisted(() => ({
-  load: vi.fn(), done: vi.fn(), fit: vi.fn(), open: vi.fn(), destroy: vi.fn(), created: vi.fn(),
+  load: vi.fn(), done: vi.fn(), fit: vi.fn(), show: vi.fn(), open: vi.fn(), destroy: vi.fn(), created: vi.fn(),
 }));
 vi.mock('../ui/latkit.js', () => ({ latkit: mocks.load, renderSignal: (signal: AbortSignal) => signal }));
 vi.mock('./data.js', () => ({ dataset: 'case' }));
@@ -12,19 +12,24 @@ vi.mock('./scene.js', () => ({ spaceOf: () => 'plane', tablesOf: () => new Set([
 vi.mock('./view.js', () => ({ CaseView: class {
   constructor() { mocks.created(); }
   issues = [];
-  input = undefined;
+  input: NetworkScene | undefined;
   view = { done: mocks.done, fit: mocks.fit, on: vi.fn(), insets: [0, 0, 0, 0], waiting: ['compiling'] };
-  open(...args: unknown[]) { return mocks.open(...args); }
+  open(canvas: unknown, input: NetworkScene, options: unknown) { this.input = input; return mocks.open(canvas, input, options); }
   bind() {}
-  show() {}
+  async show(input: NetworkScene, signal: AbortSignal) {
+    await mocks.show(input, signal);
+    signal.throwIfAborted();
+    this.input = input;
+  }
   draw() {}
   destroy() { mocks.destroy(); }
 } }));
 
 const canvas = {} as HTMLCanvasElement;
 const timeout = Object.assign(new Error('drawing timed out'), { code: 'timeout' });
-const makeHost = (scene = {} as NetworkScene) => new NetworkHost({
-  document: () => ({} as CaseDocument), scene: () => scene,
+const document = {} as CaseDocument;
+const makeHost = (scene = {} as NetworkScene, readScene = () => scene) => new NetworkHost({
+  document: () => document, scene: readScene,
   counts: () => new Map(), extra: () => [], dock: () => undocked,
   pitch: () => 0, listen: () => {},
 });
@@ -32,6 +37,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.load.mockReset().mockResolvedValue({});
   mocks.open.mockReset().mockResolvedValue(undefined);
+  mocks.show.mockReset().mockResolvedValue(undefined);
   mocks.fit.mockReset().mockResolvedValue({});
   mocks.done.mockReset().mockResolvedValue(undefined);
 });
@@ -167,4 +173,56 @@ it('ignores a late frame failure after the case is closed', async () => {
   reject(timeout);
   await Promise.resolve();
   expect(host.fault).toBe('');
+});
+
+it('keeps the framed view visible and waits for the latest mapping and its frame before export', async () => {
+  let scene = {} as NetworkScene;
+  const host = makeHost(scene, () => scene);
+  host.activate(true);
+  await host.show(canvas);
+  expect(host.ready).toBe(true);
+
+  let finishFirst!: () => void, finishSecond!: () => void, drawFrame!: () => void;
+  mocks.show.mockReturnValueOnce(new Promise<void>(resolve => { finishFirst = resolve; }))
+    .mockReturnValueOnce(new Promise<void>(resolve => { finishSecond = resolve; }));
+  mocks.done.mockReturnValueOnce(new Promise<void>(resolve => { drawFrame = resolve; }));
+  scene = { ...scene };
+  expect(host.drawn).toBe(false);
+  const stale = host.update();
+  expect(host.presented).toBe(true);
+  expect(host.ready).toBe(true);
+  expect(host.drawn).toBe(false);
+  scene = { ...scene };
+  const latest = host.update();
+  await host.update();
+  expect(mocks.show).toHaveBeenCalledTimes(2);
+  finishFirst();
+  await stale;
+  expect(host.drawn).toBe(false);
+  finishSecond();
+  await latest;
+  expect(host.drawn).toBe(false);
+  drawFrame();
+  await vi.waitFor(() => expect(host.drawn).toBe(true));
+  host.destroy();
+});
+
+it('ignores a completed frame from a mapping superseded while drawing', async () => {
+  let scene = {} as NetworkScene;
+  const host = makeHost(scene, () => scene);
+  host.activate(true);
+  await host.show(canvas);
+  let drawOld!: () => void, drawLatest!: () => void;
+  mocks.done.mockReturnValueOnce(new Promise<void>(resolve => { drawOld = resolve; }))
+    .mockReturnValueOnce(new Promise<void>(resolve => { drawLatest = resolve; }));
+  scene = { ...scene };
+  await host.update();
+  scene = { ...scene };
+  await host.update();
+  drawOld();
+  await Promise.resolve();
+  expect(host.drawn).toBe(false);
+  drawLatest();
+  await vi.waitFor(() => expect(host.drawn).toBe(true));
+  host.destroy();
 });

@@ -23,7 +23,6 @@ export function indexFile(text: string, models: Models | null) {
 /** A synchronous view of the worker's index over the same immutable file. Rows decode only when inspected. */
 export function indexedDocument(text: string, index: FileIndex, models: Models | null) {
   freeze(index.info);
-  freeze(index.extra);
   freeze(index.targets);
   for (const fields of index.fields.values()) freeze(fields);
   const rows = new CaseRows(index, (collection, i) => readRow(text, index.offsets[collection], i));

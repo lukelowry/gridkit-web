@@ -6,7 +6,7 @@
  */
 
 // The study: GridKit's solver settings and the events it plays.
-export { actionTime, defaultStudy, runDefaults, eventFor, faultable, studyIssues, studySchema, studyTargets, switchable, withEvent } from './study.js';
+export { actionTime, defaultStudy, studySettings, eventFor, faultable, studyIssues, studySchema, studyTargets, switchable, withEvent } from './study.js';
 export type { EventType, SimulationEvent, Study, StudyIssue, StudyTargets } from './study.js';
 
 // What a run records of each element.

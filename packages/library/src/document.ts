@@ -1,7 +1,7 @@
 import * as z from 'zod';
-import { collections, freeze, freezeJson, type Bus, type Case, type CaseValue, type Collection, type ElementRef, type Signal, type JsonObject } from './case.js';
+import { collections, freeze, freezeJson, type Bus, type Case, type Collection, type ElementRef, type Signal, type JsonObject } from './case.js';
 import type { Models } from './models.js';
-import { declaredPorts, portsOf, readPorts, writePorts, type Ports } from './connections.js';
+import { declaredPorts, portsOf, readPorts, type Ports } from './connections.js';
 import { FieldIndex, record, targetKey, targetOf, type ElementTarget, type FieldInfo } from './fields.js';
 
 export type Connection = ElementRef | number;
@@ -24,7 +24,7 @@ export interface ElementRecord<C extends Collection = Collection> {
 }
 export type CaseInfo = Pick<Case, 'header' | 'params'>;
 const referenceSchema = z.object({ collection: z.enum(['buses', 'devices', 'signals']), id: z.string().min(1) });
-// Persist only supported UI coordinates.
+// Read the network position supplied by the case.
 const placementSchema = z.object({ network: z.tuple([z.number(), z.number()]).optional() });
 // Read only what the UI uses; fields a later UI adds pass through unread.
 const metadataSchema = z.object({
@@ -40,8 +40,6 @@ type NativeRow = Bus | Case['devices'][number] | Signal;
 interface RowKey { readonly id: string; readonly identifier: string | number }
 export interface CaseKeys {
   readonly info: CaseInfo;
-  readonly extra: Readonly<Record<string, unknown>>;
-  readonly hasSignals: boolean;
   readonly keys: Record<Collection, readonly RowKey[]>;
 }
 export interface Catalog {
@@ -65,12 +63,12 @@ export class CaseRows {
   }
   static from(input: Case) {
     const value = freezeJson(input);
-    const { header, params, buses, devices, signals, ...extra } = value;
+    const { header, params } = value;
     const keys = (collection: Collection) => (value[collection] ?? []).map(row => ({
       id: row.$ui === undefined ? crypto.randomUUID() : metadataSchema.parse(row.$ui).id,
       identifier: nativeId(collection, row as Elements[Collection]),
     }));
-    return new CaseRows({ info: { header, params }, extra, hasSignals: signals !== undefined,
+    return new CaseRows({ info: { header, params },
       keys: { buses: keys('buses'), devices: keys('devices'), signals: keys('signals') } },
       (collection, index) => value[collection]![index]!);
   }
@@ -209,35 +207,6 @@ export class IndexedCase {
     if (typeof number !== 'number') throw new Error('Connections must target a bus or signal.');
     return number;
   }
-  export(): Case {
-    const rows = <C extends Collection>(collection: C) => this.rows(collection).map(row => {
-      const ports = portsOf(row);
-      const references = Object.fromEntries(Object.entries(ports).filter(([, value]) => typeof value !== 'number'));
-      const extension = record(row.value.extension);
-      const { geographic, ...placement } = row.placement;
-      // This validated row keeps its collection when UI references become native port numbers.
-      const native = writePorts(row, connection => this.number(connection), this.ports(targetOf(row))) as NonNullable<CaseValue[C]>[number];
-      const value = {
-        ...native,
-        $ui: {
-          id: row.ref.id,
-          ...(Object.keys(placement).length ? { placement } : {}),
-          ...(Object.keys(references).length ? { ports: references } : {}),
-        },
-      };
-      // Geographic placement is the case's own data, unlike network placement.
-      if (geographic) Object.assign(value, { extension: { ...extension,
-        longitude: geographic[0], latitude: geographic[1],
-      } });
-      return value;
-    });
-    const value: CaseValue = { ...this.#source.data.extra, ...this.info, buses: rows('buses'), devices: rows('devices'),
-      ...(this.#source.data.hasSignals || this.rows('signals').length ? { signals: rows('signals') } : {}),
-    };
-    // Rows and metadata were validated on import; exporting only restores their native representation.
-    return freeze(value) as Case;
-  }
-
   #indexConnections(row: ElementRecord): void {
     const definitions = this.ports(targetOf(row));
     for (const [name, port] of Object.entries(portsOf(row))) {

@@ -1,34 +1,52 @@
 <script lang="ts">
-  import { tick, untrack } from 'svelte';
+  import { onDestroy, tick, untrack } from 'svelte';
   import type { CaseDocument } from '@gridkit/library';
   import { errorMessage } from '../ui/errors.js';
   import { announce, clearNotice, notify, watchNotice } from '../ui/toasts.svelte.js';
-  import { entryOf } from '../domain/entries.js';
-  import { entryChoices } from '../table/rows.js';
+  import { labelOf } from '../domain/entries.js';
+  import { caseTable, queries, type CaseRequests } from '../app/case-queries.js';
   import {
-    actionTime, defaultStudy, eventFor, parseSolverFile, studyIssues, studyTargets, withEvent, type EventType, type Study,
+    actionTime, defaultStudy, eventFor, parseSolverFile, studySettings, withEvent, type EventType, type Study,
   } from '@gridkit/library/gridkit';
-  import { eventActions, integrationDefaults, initialization, issueLabel, solverFields } from './solver-fields.js';
+  import { eventActions, initialization, issueLabel, solverFields } from './solver-fields.js';
   import Icon from '../ui/Icon.svelte';
   import EntryPicker from '../table/EntryPicker.svelte';
-  let { document: model, value = $bindable(), disabled = false, oninvalid }: {
+  let { document: model, value = $bindable(), disabled = false, onvalid }: {
     document: CaseDocument; value: Study;
-    disabled?: boolean; oninvalid: (invalid: boolean) => void;
+    disabled?: boolean; onvalid: (valid: boolean | null) => void;
   } = $props();
   const id = $props.id();
-  const defaults = $derived(integrationDefaults(value));
-  const targets = $derived(studyTargets(model));
-  const busChoices = $derived(entryChoices([...targets.buses.values()].map(row => entryOf(model, row))));
-  const branchChoices = $derived(entryChoices([...targets.branches.values()].map(row => entryOf(model, row))));
-  const issues = $derived(studyIssues(value, targets));
+  const settings = $derived(studySettings(value));
+  const owner = $derived(queries.get(model)!);
+  const busChoices = $derived(caseTable(owner, { name: 'events', group: 'buses' }));
+  const branchChoices = $derived(caseTable(owner, { name: 'events', group: 'branches' }));
+  const request = $derived({ owner, study: $state.snapshot(value) });
+  let checked = $state.raw<{ request: typeof request; result: CaseRequests['study']['result'] }>();
+  const result = $derived(checked?.request === request ? checked.result : undefined);
+  const issues = $derived(result?.issues ?? []);
+  $effect(() => {
+    const current = request, abort = new AbortController();
+    async function validate() {
+      try {
+        const result = await current.owner.ask('study', { study: current.study }, abort.signal);
+        if (!abort.signal.aborted) checked = { request: current, result };
+      } catch (error) {
+        if (!abort.signal.aborted) checked = { request: current, result: { selected: [], issues: [
+          { path: [], message: errorMessage(error, 'Could not validate solver settings.') },
+        ] } };
+      }
+    }
+    void validate();
+    return () => abort.abort();
+  });
   const errors = $derived(new Map(issues.map(issue => [issue.path.join('.'), issue.message])));
   let jsonText = $state<string | null>(null);
   let jsonError = $state('');
   let jsonValue = JSON.stringify(untrack(() => value));
-  const json = $derived(jsonText ?? JSON.stringify(value, null, 2));
+  const json = $derived(jsonText ?? JSON.stringify(settings, null, 2));
   let jsonOpen = $state(false);
   let picker: HTMLInputElement;
-  $effect(() => oninvalid(issues.length > 0 || !!jsonError));
+  $effect(() => onvalid(jsonError ? false : result ? issues.length === 0 : null));
   watchNotice(() => jsonError || issues.map(issueLabel).join('\n'), () => ({ action: { label: 'Show field', run: () => { void focusIssue(); } } }));
   $effect(() => {
     const next = JSON.stringify(value);
@@ -37,14 +55,17 @@
   const basicFields = solverFields.filter(field => !field.group);
   const integrationFields = solverFields.filter(field => field.group);
   const controlId = (key: string) => `${id}-${key}`;
-  /** A blank optional setting is left to the solver; a blank required one stays blank, for validation to ask for. */
+  // Keep an emptied numeric input editable until blur while its effective default applies immediately.
+  let cleared = $state<string | null>(null);
   function setNumber(key: (typeof solverFields)[number]['key'], optional: boolean, next: number | null | undefined) {
+    cleared = optional && next == null ? key : null;
     (value as Record<string, unknown>)[key] = optional ? next ?? undefined : next;
   }
   const description = (key: string) => errors.has(key) ? `${controlId(key)}-error` : undefined;
   const eventKey = (index: number, field: string) => `events.${index}.${field}`;
   async function add(type: EventType) {
-    const row = (type.startsWith('fault') ? targets.buses : targets.branches).values().next().value;
+    const key = type.startsWith('fault') ? result?.bus : result?.branch;
+    const row = key ? model.get(key) : undefined;
     if (!row) return;
     const time = actionTime(value), next = withEvent($state.snapshot(value), type, row);
     const index = next.events!.findLastIndex(event => event.type === type && event.time === time);
@@ -58,25 +79,29 @@
   }
   function changeType(index: number, type: EventType) {
     const previous = value.events![index]!;
-    const row = type.startsWith('fault')
-      ? ('bus' in previous ? targets.buses.get(previous.bus) : undefined) ?? targets.buses.values().next().value
-      : ('device' in previous ? targets.branches.get(previous.device) : undefined) ?? targets.branches.values().next().value;
-    value.events![index] = eventFor(type, previous.time, row);
+    const fault = type.startsWith('fault');
+    const key = (fault === ('bus' in previous) ? result?.selected[index] : undefined) ?? (fault ? result?.bus : result?.branch);
+    value.events![index] = eventFor(type, previous.time, key ? model.get(key) : undefined);
   }
+  let importing: AbortController | undefined;
+  onDestroy(() => importing?.abort());
   /** Takes the study a solver file holds; the case and state it names stay as they are. */
-  function replace(text: string) {
-    const next = parseSolverFile(text).study, problems = studyIssues(next, targets);
-    if (problems.length) throw new Error(problems.map(issueLabel).join('\n'));
-    value = next; jsonText = null; jsonError = ''; jsonValue = JSON.stringify(next);
-  }
   async function importFile(file: File) {
+    importing?.abort();
+    const pending = importing = new AbortController(), client = owner;
     try {
       if (file.size > 1 << 20) throw new Error('A solver file must be smaller than 1 MiB.');
-      replace(await file.text()); clearNotice('solver-settings'); void announce('Solver file imported.');
-    } catch (cause) { notify(errorMessage(cause), { key: 'solver-settings' }); }
+      const next = parseSolverFile(await file.text()).study;
+      const { issues } = await client.ask('study', { study: next }, pending.signal);
+      if (pending.signal.aborted || client !== owner) return;
+      if (issues.length) throw new Error(issues.map(issueLabel).join('\n'));
+      value = next; jsonText = null; jsonError = ''; jsonValue = JSON.stringify(next);
+      clearNotice('solver-settings'); void announce('Solver file imported.');
+    } catch (cause) { if (!pending.signal.aborted && client === owner) notify(errorMessage(cause), { key: 'solver-settings' }); }
   }
   export function importSettings() { picker.click(); }
   export function reset() {
+    importing?.abort();
     value = defaultStudy(); jsonText = null; jsonError = '';
     clearNotice('solver-settings'); void announce('Solver settings reset.');
   }
@@ -107,8 +132,8 @@
     <div class="property-control property-field">
       <input id={controlId(field.key)} aria-label={field.label} type="number" step={field.step} min={field.min}
         max={field.key === 'max_order' ? 5 : undefined} required={!field.group}
-        placeholder={field.key in defaults ? String(defaults[field.key as keyof typeof defaults]) : undefined}
-        bind:value={() => value[field.key], next => setNumber(field.key, !!field.group, next)}
+        onblur={() => { cleared = null; }}
+        bind:value={() => cleared === field.key ? value[field.key] : settings[field.key], next => setNumber(field.key, !!field.group, next)}
         aria-invalid={errors.has(field.key) || undefined}
         aria-describedby={[field.unit ? `${controlId(field.key)}-unit` : undefined, description(field.key)].filter(Boolean).join(' ') || undefined} />
       {@render errorFor(field.key)}
@@ -126,15 +151,17 @@
     {#each basicFields as field (field.key)}{@render numberField(field)}{/each}
 
     <div class="events-heading"><h3>Events</h3><div class="actions">
-      <button id={controlId('events')} type="button" class="c-icon-btn" aria-label="Add bus fault" title="Add bus fault" disabled={!targets.buses.size} onclick={() => add('fault_on')}><Icon name="fault" /></button>
-      <button type="button" class="c-icon-btn" aria-label="Add line opening" title="Add line opening" disabled={!targets.branches.size} onclick={() => add('out_of_service')}><Icon name="line-open" /></button>
-      <button type="button" class="c-icon-btn" aria-label="Add line closing" title="Add line closing" disabled={!targets.branches.size} onclick={() => add('in_service')}><Icon name="line-close" /></button>
+      <button id={controlId('events')} type="button" class="c-icon-btn" aria-label="Add bus fault" title="Add bus fault" disabled={!result?.bus} onclick={() => add('fault_on')}><Icon name="fault" /></button>
+      <button type="button" class="c-icon-btn" aria-label="Add line opening" title="Add line opening" disabled={!result?.branch} onclick={() => add('out_of_service')}><Icon name="line-open" /></button>
+      <button type="button" class="c-icon-btn" aria-label="Add line closing" title="Add line closing" disabled={!result?.branch} onclick={() => add('in_service')}><Icon name="line-close" /></button>
       <button type="button" class="c-icon-btn" aria-label="Order events by time" title="Order events by time" disabled={!value.events?.length} onclick={() => { value.events?.sort((a,b) => a.time-b.time); }}><Icon name="sort" /></button>
     </div></div>
     {#if !value.events?.length}<p class="property-empty">No scheduled events.</p>{/if}
     {#each value.events ?? [] as event, index (index)}
       {@const prefix = `events.${index}.`}
-      {@const target = 'bus' in event ? targets.buses.get(event.bus) : targets.branches.get(event.device)}
+      {@const key = result?.selected[index]}
+      {@const row = key ? model.get(key) : undefined}
+      {@const selected = row ? labelOf(row) : undefined}
       <fieldset class="event" aria-label={`Event ${index + 1}`}>
         <legend class="sr-only">Event {index + 1}</legend>
         <div class="event-row">
@@ -146,20 +173,20 @@
           </div>
           <div class="event-field event-action">
             <label for={controlId(prefix + 'action')}>Action</label>
-            <select id={controlId(prefix + 'action')} aria-label={`Event ${index + 1} action`} value={event.type} onchange={e => changeType(index, e.currentTarget.value as EventType)}>
+            <select id={controlId(prefix + 'action')} aria-label={`Event ${index + 1} action`} disabled={!result} value={event.type} onchange={e => changeType(index, e.currentTarget.value as EventType)}>
               {#each Object.entries(eventActions) as [type, action] (type)}<option value={type}>{action.label}</option>{/each}
             </select>
           </div>
           <div class="event-field event-target">
             <label for={controlId(prefix + ('bus' in event ? 'bus' : 'device'))}>{'bus' in event ? 'Bus' : 'Line'}</label>
             {#if 'bus' in event}
-              <EntryPicker choices={busChoices} id={controlId(prefix + 'bus')} label={`Event ${index + 1} bus`} collectionLabel="Buses" unresolved={String(event.bus)}
-                bind:value={() => target?.ref.id ?? '', key => { const entry = busChoices.byId.get(key); if (entry) event.bus = Number(model.get(entry)!.value.number); }}
+              <EntryPicker {selected} source={busChoices} id={controlId(prefix + 'bus')} label={`Event ${index + 1} bus`} collectionLabel="Buses" unresolved={String(event.bus)}
+                onselect={key => { event.bus = Number(model.get(key)!.value.number); }}
                 invalid={errors.has(prefix + 'bus')} describedby={description(prefix + 'bus')} />
               {@render errorFor(prefix + 'bus')}
             {:else}
-              <EntryPicker choices={branchChoices} id={controlId(prefix + 'device')} label={`Event ${index + 1} line`} collectionLabel="Lines" unresolved={event.device}
-                bind:value={() => target?.ref.id ?? '', key => { const entry = branchChoices.byId.get(key); if (entry) event.device = String(model.get(entry)!.value.id); }}
+              <EntryPicker {selected} source={branchChoices} id={controlId(prefix + 'device')} label={`Event ${index + 1} line`} collectionLabel="Lines" unresolved={event.device}
+                onselect={key => { event.device = String(model.get(key)!.value.id); }}
                 invalid={errors.has(prefix + 'device')} describedby={description(prefix + 'device')} />
               {@render errorFor(prefix + 'device')}
             {/if}
@@ -189,8 +216,8 @@
       <h3>Integration</h3>
       {#each integrationFields as field (field.key)}{@render numberField(field)}{/each}
       <div class="property-row initialization"><label for={controlId(initialization.key)}>{initialization.label}</label><div class="property-control property-field">
-        <select id={controlId(initialization.key)} bind:value={() => value.consistent_ic_type ?? initialization.default, next => { value.consistent_ic_type = next; }}>
-          <option value={initialization.default}>{initialization.default}</option><option value="y">y</option>
+        <select id={controlId(initialization.key)} bind:value={() => settings.consistent_ic_type, next => { value.consistent_ic_type = next; }}>
+          <option value="ya_ydp">ya_ydp</option><option value="y">y</option>
         </select>
       </div></div>
     </section>
@@ -202,7 +229,7 @@
       <label class="sr-only" for={controlId('json')}>Solver JSON</label>
       <textarea class="solver-json" id={controlId('json')} rows="12" maxlength={1 << 20} spellcheck="false" value={json}
         aria-invalid={!!jsonError || undefined} aria-describedby={jsonError ? controlId('json-error') : undefined}
-        oninput={event => readJson(event.currentTarget.value)}></textarea>
+        oninput={event => readJson(event.currentTarget.value)} onblur={() => { if (!jsonError) jsonText = null; }}></textarea>
       <span class="sr-only" id={controlId('json-error')}>{jsonError}</span>
       </div>
     </section>

@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import fixture from '../test/small.case.json';
-import { createCase, parseCase, serializeCase } from './case.js';
+import { createCase, parseCase, serializeCaseRow } from './case.js';
 
 
 describe('case files', () => {
   it('preserves native data', () => {
-    const restored = JSON.parse(serializeCase(parseCase(JSON.stringify(fixture))));
+    const restored = parseCase(JSON.stringify(fixture));
     expect(restored).toEqual(fixture);
   });
 
@@ -13,7 +13,7 @@ describe('case files', () => {
     const { signals: _signals, header, ...rest } = createCase();
     const { format_version: _version, format_revision: _revision, ...unversionedHeader } = header;
     const original = { ...rest, header: unversionedHeader };
-    const restored = JSON.parse(serializeCase(parseCase(JSON.stringify(original))));
+    const restored = parseCase(JSON.stringify(original));
     expect(restored).toEqual(original);
   });
 
@@ -23,8 +23,8 @@ describe('case files', () => {
       { class: 'NewModel', id: 'd', params: 'PARAMS', ports: {} },
     ] }).replace('"PARAMS"', params);
     const value = parseCase(source);
-    expect(serializeCase(value)).toContain(params);
-    expect(JSON.parse(serializeCase(value))).toEqual(JSON.parse(source));
+    expect(serializeCaseRow(value.devices[0]!)).toContain(params);
+    expect(value).toEqual(JSON.parse(source));
   });
 
   it('rejects retired locations for bus and Branch state', () => {

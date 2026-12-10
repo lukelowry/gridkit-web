@@ -4,6 +4,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Worker } from 'node:worker_threads';
 import { expect, it } from 'vitest';
 import { parseCase, type Case } from '@gridkit/library';
+import { solverFile } from '@gridkit/library/gridkit';
 import { Models, solverInfoSchema } from '@gridkit/library/models';
 import { settingsOf } from '../src/wasm/engine.js';
 import type { EngineInput, EngineResult } from './wasm-run.ts';
@@ -21,8 +22,8 @@ async function run(model: Case, from?: unknown) {
   const input: EngineInput = {
     module: url.href,
     files: { 'a.case.json': await file.open().text(), ...from ? { 'a.state.json': JSON.stringify(from) } : {} },
-    solver: JSON.stringify(settingsOf({ tmax: 0.1, dt_monitor: 0.01, events: [],
-      system_model_file: 'a.case.json', ...from ? { state_file: 'a.state.json' } : {} })),
+    solver: JSON.stringify(settingsOf(solverFile({ tmax: 0.1, dt_monitor: 0.01 },
+      { case: 'a.case.json', state: from ? 'a.state.json' : undefined }))),
   };
   const result = await new Promise<EngineResult>((resolve, reject) => {
     const worker = new Worker(new URL('./wasm-run.ts', import.meta.url), { workerData: input });

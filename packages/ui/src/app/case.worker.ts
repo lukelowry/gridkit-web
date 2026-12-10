@@ -2,11 +2,11 @@ import type { RunValues } from '../simulation/values.svelte.js';
 import { collections, parseState, stateFields, stateIssues, targetOf, type State, type CaseDocument, targetKey } from '@gridkit/library';
 import { catalogOf, indexFile } from '@gridkit/library/case-file';
 import { compileRun } from '../simulation/compile.js';
-import type { CaseFile } from '@gridkit/library/gridkit';
+import { monitoredOutputs, studyIssues, studyTargets, type CaseFile } from '@gridkit/library/gridkit';
 import { Models } from '@gridkit/library/models';
 import { drawingOf } from '../mappings/defaults.js';
 import { fieldsOf, isGeographic, stateColumns as renderStateColumns, tableColumns, tableCounts, tableOf, tableRows } from '../rendering/data.js';
-import { entriesOf, entryOf, type Entry } from '../domain/entries.js';
+import { entriesOf, entryOf, labelOf, type Entry } from '../domain/entries.js';
 import { classesOf, columns, entryColumns, tableSource } from '../table/rows.js';
 import { modelColumns, stateColumns, monitorColumns } from '../table/columns.js';
 import { batchSize, type Request, type CaseSummary, type TableRead } from './case-queries.js';
@@ -24,11 +24,24 @@ let lastTable: { key: string; source: ReturnType<typeof tableSource> } | undefin
 let lastColumns: { key: string; columns: ReturnType<typeof tableColumns> } | undefined;
 let file: CaseFile | undefined;
 
+let targets: ReturnType<typeof studyTargets> | undefined;
+const eventTables = new Map<'buses' | 'branches', ReturnType<typeof tableSource>>();
+
 function summary(): CaseSummary {
-  return { classes: classesOf(members()), counts: tableCounts(document), geographic: isGeographic(document),
+  return { classes: classesOf(members()), monitored: monitoredOutputs(document), counts: tableCounts(document), geographic: isGeographic(document),
     drawing: { network: drawingOf(document, 'network'), geographic: drawingOf(document, 'geographic') } };
 }
 function table(read: TableRead) {
+  if (read.name === 'events') {
+    let source = eventTables.get(read.group);
+    if (!source) {
+      targets ??= studyTargets(document);
+      const entries = [...targets[read.group].values()].map(labelOf);
+      source = tableSource(entries, entryColumns);
+      eventTables.set(read.group, source);
+    }
+    return source;
+  }
   const key = JSON.stringify([read.name, read.target, read.keys, read.state]);
   if (lastTable?.key !== key) {
     const target = read.target, group = target ? targetKey(target) : '';
@@ -64,6 +77,7 @@ async function answer(request: Request, version: number, transfer: Transferable[
   if (request.kind === 'models') {
     const models = request.args.models;
     document = document.withModels(models ? new Models(models) : null);
+    targets = undefined; eventTables.clear();
     groups.clear(); lastTable = undefined; lastColumns = undefined;
     revision = version;
     return { catalog: catalogOf(document), summary: summary() };
@@ -84,6 +98,15 @@ async function answer(request: Request, version: number, transfer: Transferable[
       const fields = fieldsOf(lastColumns.columns, rows);
       for (const values of Object.values(fields)) if (ArrayBuffer.isView(values)) transfer.push(values.buffer as ArrayBuffer);
       return { ids: rows.map(row => row.ref.id), fields };
+    }
+    case 'study': {
+      const { study } = request.args;
+      const { buses, branches } = targets ??= studyTargets(document);
+      return { issues: studyIssues(study, targets),
+        bus: buses.values().next().value?.ref.id,
+        branch: branches.values().next().value?.ref.id,
+        selected: (study.events ?? []).map(event => ('bus' in event ? buses.get(event.bus) : branches.get(event.device))?.ref.id),
+      };
     }
     case 'compile': {
       const compiled = compileRun(document, request.args.wanted);

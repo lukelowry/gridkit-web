@@ -54,6 +54,7 @@ test('reopens results after a storage error without submitting another study', a
 });
 
 test('solver fields and JSON take effect immediately, persist across navigation and export unchanged case data', async ({ page }) => {
+  const run = await completedRun(page);
   const errors: string[] = [], prompts: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   page.on('dialog', async dialog => { prompts.push(dialog.message()); await dialog.dismiss(); });
@@ -62,7 +63,16 @@ test('solver fields and JSON take effect immediately, persist across navigation 
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
   const form = page.getByRole('region', { name: 'Solver', exact: true });
   await page.getByLabel('Duration', { exact: true }).fill('12');
-  await page.getByLabel('Relative tolerance', { exact: true }).fill('0.0000001');
+  const tolerance = page.getByLabel('Relative tolerance', { exact: true });
+  await expect(tolerance).toHaveValue('0.001');
+  await tolerance.fill('0.0000001');
+  await tolerance.fill('');
+  await tolerance.blur();
+  await expect(tolerance).toHaveValue('0.001');
+  await tolerance.fill('0.0000001');
+  await page.getByLabel('Integration step', { exact: true }).fill('0.005');
+  await expect(page.getByLabel('Maximum order', { exact: true })).toHaveValue('2');
+  await page.getByLabel('Maximum steps', { exact: true }).fill('0');
   await page.getByRole('button', { name: 'Add bus fault', exact: true }).click();
   await page.getByLabel('Event 1 time (s)', { exact: true }).fill('3');
   await page.getByLabel('Event 2 time (s)', { exact: true }).fill('4');
@@ -78,7 +88,13 @@ test('solver fields and JSON take effect immediately, persist across navigation 
   const download = page.waitForEvent('download');
   await options(page, 'Download solver file');
   const saved = JSON.parse(await readFile((await (await download).path())!, 'utf8'));
-  expect(saved).toMatchObject({ tmax: 15, rel_tol: 1e-7 });
+  const settings = JSON.parse(await editor.inputValue());
+  expect(settings).toEqual({ tmax: 15, dt_monitor: 0.01, rel_tol: 1e-7, abs_tol: 1e-5, dt_fixed: 0.005,
+    max_steps: 0, max_order: 2, consistent_ic_type: 'ya_ydp', events: current.events });
+  expect(saved).toEqual({ ...settings, system_model_file: 'example.case.json', output_file: 'example.results.csv', output_format: 'csv' });
+  await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
+  await expect.poll(run.submitted).toBe(1);
+  expect(run.taken[0]).toEqual({ ...settings, system_model_file: expect.any(String) });
   expect(saved.events[0]).toMatchObject({ time: 3, type: 'fault_on' });
   await editor.fill('{ invalid');
   await expect(editor).toHaveAttribute('aria-invalid', 'true');
@@ -89,6 +105,9 @@ test('solver fields and JSON take effect immediately, persist across navigation 
   await expect(page.getByRole('button', { name: /Apply JSON|Discard JSON/ })).toHaveCount(0);
   await page.locator('input[type="file"][aria-label="Import solver file"]').setInputFiles(json('settings.json', { tmax: 7, dt_monitor: 0.01 }));
   await expect(page.getByLabel('Duration', { exact: true })).toHaveValue('7');
+  await expect.poll(async () => JSON.parse(await editor.inputValue())).toEqual({
+    tmax: 7, dt_monitor: 0.01, rel_tol: 1e-3, abs_tol: 1e-5, dt_fixed: 0, max_steps: -1, max_order: 5, consistent_ic_type: 'ya_ydp', events: [],
+  });
   await page.getByRole('button', { name: 'Reset solver settings' }).click();
   await expect(page.getByLabel('Duration', { exact: true })).toHaveValue('10');
   expect(prompts).toEqual([]);
@@ -106,7 +125,8 @@ test('context simulations use current settings without confirmations, preserve t
   await contextMenu(page.getByRole('gridcell', { name: 'North', exact: true }));
   await page.getByRole('menuitem', { name: 'Simulate fault', exact: true }).click();
   await expect.poll(submitted).toBe(1);
-  expect(studies[0]).toMatchObject({ tmax: 4 });
+  expect(studies[0]).toMatchObject({ tmax: 4, rel_tol: 1e-3, abs_tol: 1e-5, dt_fixed: 0,
+    max_steps: -1, max_order: 5, consistent_ic_type: 'ya_ydp' });
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
   await expect(page.getByLabel('Duration', { exact: true })).toHaveValue('4');
   await page.getByLabel('Duration', { exact: true }).fill('5');
@@ -129,6 +149,7 @@ test('context simulations use current settings without confirmations, preserve t
   const importer = page.locator('input[type="file"][aria-label="Import solver file"]');
   await importer.setInputFiles({ name: saved.suggestedFilename(), mimeType: 'application/json', buffer: original });
   await expect(page.getByLabel('Duration', { exact: true })).toHaveValue('4');
+  await expect(page.getByRole('status').filter({ hasText: 'earlier solver settings' })).toHaveCount(0);
   await importer.setInputFiles({ name: saved.suggestedFilename(), mimeType: 'application/json', buffer: edited });
   await expect(page.getByLabel('Duration', { exact: true })).toHaveValue('5');
   await expect(page.getByRole('button', { name: 'Run simulation', exact: true })).toBeEnabled();

@@ -17,19 +17,33 @@ export const studySchema = z.strictObject({
 export type Study = z.infer<typeof studySchema>;
 export type SimulationEvent = z.infer<typeof eventSchema>;
 export type EventType = SimulationEvent['type'];
-/** What a run leaves blank takes: tolerances a browser run needs, and no limit on IDA's steps. */
-export const runDefaults = { rel_tol: 1e-3, abs_tol: 1e-5, max_steps: -1 } as const;
 export const defaultStudy = (): Study => ({ tmax: 10, dt_monitor: 0.01, events: [] });
+
+/** The settings shown in the editor and written to GridKit for this study. */
+export function studySettings(study: Study) {
+  const step = study.dt_fixed ?? 0;
+  return {
+    tmax: study.tmax,
+    dt_monitor: study.dt_monitor,
+    rel_tol: study.rel_tol ?? 1e-3,
+    abs_tol: study.abs_tol ?? 1e-5,
+    dt_fixed: step,
+    max_steps: study.max_steps ?? -1,
+    max_order: study.max_order ?? (step > 0 ? 2 : 5),
+    consistent_ic_type: study.consistent_ic_type ?? 'ya_ydp',
+    events: (study.events ?? []).map(event => ({ ...event })),
+  } satisfies Required<Study>;
+}
 /** When a scheduled action happens: at 1 s, or two steps in where steps are longer, and never past half the run. */
 export const actionTime = (study: Study) => Math.min(Math.max(1, 2 * (study.dt_fixed || study.dt_monitor)), study.tmax / 2);
 export const faultable = (row: ElementRecord) => row.ref.collection === 'buses' && row.value.class === 'Bus';
 export const switchable = (row: ElementRecord) => row.ref.collection === 'devices' && row.value.class === 'Branch';
 export interface StudyIssue { readonly path: readonly (string | number)[]; readonly message: string }
 export function studyTargets(document: CaseDocument) {
-  return {
-    buses: new Map(document.rows('buses').filter(faultable).map(row => [Number(row.value.number), row])),
-    branches: new Map(document.rows('devices').filter(switchable).map(row => [String(row.value.id), row])),
-  };
+  const buses = new Map<number, ElementRecord<'buses'>>(), branches = new Map<string, ElementRecord<'devices'>>();
+  for (const row of document.rows('buses')) if (faultable(row)) buses.set(row.value.number, row);
+  for (const row of document.rows('devices')) if (switchable(row)) branches.set(row.value.id, row);
+  return { buses, branches };
 }
 export type StudyTargets = ReturnType<typeof studyTargets>;
 
@@ -52,7 +66,7 @@ export function studyIssues(value: unknown, targets?: StudyTargets): StudyIssue[
     previous = event.time;
   }
   if (study.dt_fixed && study.max_order !== undefined && study.max_order > 2)
-    issues.push({ path: ['max_order'], message: 'Fixed stepping supports a maximum order of 2. Clear the order to use the solver default.' });
+    issues.push({ path: ['max_order'], message: 'Fixed stepping supports a maximum order of 2. Clear the order to use the fixed-step default.' });
   return issues;
 }
 

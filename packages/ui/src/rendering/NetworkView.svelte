@@ -114,13 +114,12 @@
   const revealed = $derived(host.presented);
   $effect(() => { if (revealed || fault || plan.usesState) onpresent(); });
   /** Drawn complete and shown: what anything waiting on the network waits for. */
-  const drawn = $derived(host.ready && revealed && !geographyPending);
+  const drawn = $derived(host.drawn && revealed && !geographyPending);
   const fittable = $derived(active && !host.stopped && !fault && drawn && !empty);
   $effect(() => { exportable = fittable; });
-  export function exportShown() { if (fittable) exportView(); }
-  function exportView() {
+  export function exportShown() {
     const opened = host.opened;
-    if (!opened || !canvas) return;
+    if (!fittable || !opened || !canvas) return;
     const played = simulationActive && run ? run : undefined;
     const plot = played && [...played.playhead.views].find(view => view !== opened.view);
     onexport({ view: opened.view, canvas: [canvas.clientWidth, canvas.clientHeight], tables: host.framed(), ...played && { run: played },
@@ -154,7 +153,7 @@
           host.fit();
           queueMicrotask(() => canvas?.focus({ preventScroll: true }));
         } },
-        { label: 'Export…', icon: 'export', disabled: !fittable, run: exportView },
+        { label: 'Export…', icon: 'export', disabled: !fittable, run: exportShown },
       ]);
     });
     view.on('camera', camera => { if ('pitch' in camera) pitch = camera.pitch; });
@@ -180,7 +179,7 @@
   $effect(() => {
     const opened = host.opened;
     if (!active || host.stopped) return;
-    scene; extra();
+    document; scene; extra();
     if (opened) untrack(() => host.update());
   });
   $effect(() => { if (active) host.applyInsets(pinned); });

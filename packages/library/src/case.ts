@@ -52,8 +52,7 @@ const caseSchema = caseShape.brand<'Case'>();
 
 type Immutable<T> = T extends object ? { readonly [K in keyof T]: Immutable<T[K]> } : T;
 
-export type CaseValue = Immutable<z.infer<typeof caseShape>>;
-export type Case = CaseValue & z.$brand<'Case'>;
+export type Case = Immutable<z.infer<typeof caseShape>> & z.$brand<'Case'>;
 export type Bus = Immutable<z.infer<typeof busSchema>>;
 export type JsonObject = Bus['params'];
 export type Device = Immutable<z.infer<typeof deviceSchema>>;
@@ -169,7 +168,7 @@ export function freeze<T>(value: T): T {
 }
 
 // A case parameter's spelling selects its native numeric type. Keep the imported object text against the immutable params
-// shared by the document, its download, and its compiled rows. Only JSON.parse and the case schema judge the input.
+// shared by the document and its compiled rows. Only JSON.parse and the case schema judge the input.
 const sourceParams = new WeakMap<JsonObject, string>();
 export function readRow(text: string, offsets: Uint32Array, index: number): Bus | Device | Signal {
   const i = index * 4;
@@ -218,18 +217,8 @@ function rememberParams(text: string, value: Case, offsets?: RowOffsets) {
   });
 }
 
-/** Compile and download use the same writer. Programmatically constructed rows carry ordinary JSON values. */
+/** Preserve native parameter tokens when compiling a row for GridKit. */
 export function serializeCaseRow(row: Bus | Device): string {
   const { params, ...rest } = row;
   return JSON.stringify(rest).slice(0, -1) + ',"params":' + (sourceParams.get(params) ?? JSON.stringify(params)) + '}';
-}
-
-export function serializeCase(value: Case): string {
-  const properties = Object.entries(value).map(([key, entry]) => {
-    const json = (key === 'buses' || key === 'devices') && value[key].length
-      ? '[\n' + value[key].map(row => '    ' + serializeCaseRow(row)).join(',\n') + '\n  ]'
-      : JSON.stringify(entry, null, 2).replaceAll('\n', '\n  ');
-    return '  ' + JSON.stringify(key) + ': ' + json;
-  });
-  return '{\n' + properties.join(',\n') + '\n}\n';
 }

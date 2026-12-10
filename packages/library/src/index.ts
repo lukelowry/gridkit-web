@@ -8,7 +8,7 @@
  */
 
 // The case: GridKit's format, read and written exactly, its values deeply frozen.
-export { collections, createCase, detailsOf, freezeJson, parseCase, serializeCase, serializeCaseRow } from './case.js';
+export { collections, createCase, detailsOf, freezeJson, parseCase } from './case.js';
 export type { Bus, Case, Collection, Details, Device, ElementRef, JsonObject, Signal } from './case.js';
 
 // The immutable case document: indexed elements, stable identities and native connections.

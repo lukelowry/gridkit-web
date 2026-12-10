@@ -5,10 +5,10 @@ import { announce, notify } from '../ui/toasts.svelte.js';
 import type { CaseSession } from './session.svelte.js';
 
 /** The open case, unchanged. */
-export function caseDownload(session: CaseSession): Download {
+export function caseDownload(session: CaseSession) {
   const source = session.source;
   if (!source) throw new Error('No case is open.');
-  return { file: session.file as FileName, write: output => source.stream().pipeTo(output) };
+  return { file: session.file as FileName, write: output => source.stream().pipeTo(output) } satisfies Download;
 }
 
 /** A state, byte for byte. */

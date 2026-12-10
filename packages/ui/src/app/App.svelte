@@ -66,7 +66,7 @@
     focusTable: () => table?.focus(),
     focusSolver: () => solver?.focus(),
     focusWelcome: () => focusWelcome(),
-    solverInvalid: () => solver?.controls().invalid ?? false,
+    solverInvalid: () => solver ? solver.controls().valid !== true : false,
   }, untrack(() => stack));
   const { caseSession, open, openPreferences, openExport, lookup, runStudy, choose, chooseOnCanvas, openElement, changeView,
     downloadCase } = workspace;

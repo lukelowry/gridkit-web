@@ -102,7 +102,7 @@ it('draws every bus class in one table and leaves device references native', () 
   expect(tableRows(document, 'Bus').map(row => row.ref)).toEqual(document.rows('buses').map(row => row.ref));
   expect(tableRows(document, 'Branch').map(row => row.ref)).toEqual([document.rows('devices')[0]!.ref]);
   expect(document.fields({ collection: 'buses', class: 'PQBus' }).map(field => field.id)).toContain('params.kv');
-  expect(document.export().devices[0]!.ports).toEqual({ bus1: 1, bus2: 2 });
+  expect(Object.fromEntries(Object.entries(document.rows('devices')[0]!.value.ports).map(([key, port]) => [key, document.number(port)]))).toEqual({ bus1: 1, bus2: 2 });
 });
 
 it('filters classes without collisions and sorts native parameter columns numerically', () => {
