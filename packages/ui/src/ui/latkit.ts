@@ -1,4 +1,4 @@
-import { Gpu, type Budget } from 'latkit';
+import { Gpu, load, type Budget } from 'latkit';
 import { renderSignal } from '@gridkit/workspace';
 
 let budget: Budget = {};
@@ -31,5 +31,11 @@ export async function latkit(life?: AbortSignal): Promise<Gpu> {
   return active = await Gpu.shared({ budget, signal });
 }
 
-/** Starts loading the GPU before a view asks for it, as when a case is chosen. A failure shows where a view asks. */
-export function preload() { latkit().catch(() => {}); }
+/**
+ * Starts loading the GPU, and beside it the jobs module its views hand their work to, before a view asks for them. A failure
+ * shows where a view asks.
+ */
+export function preload() {
+  load({ rendering: false }).catch(() => {});
+  latkit().catch(() => {});
+}

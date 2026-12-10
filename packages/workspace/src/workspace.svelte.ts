@@ -67,6 +67,7 @@ export class Workspace {
   /** The deployment's settings, once read; undefined where it has none. */
   readonly configured: Promise<void> | undefined;
   #session = $state.raw<CaseSession | null>(null);
+  #code: Promise<typeof import('./case/session.svelte.js')> | undefined;
   #loading: Promise<CaseSession> | undefined;
   #opening = $state(false);
   view = $state<ViewName>('model');
@@ -130,12 +131,20 @@ export class Workspace {
   get cases() { const library = this.library.value; return library ? casesOf(library) : null; }
   /** The case session, from the first case opened on; null until then. */
   get session() { return this.#session; }
-  // The session loads with the first case, beside its file.
+  /** Loads the case session's code before any case is chosen, so opening the first waits only for its file. */
+  prepare() { void this.#sessionCode().catch(() => {}); }
+  #sessionCode() {
+    return this.#code ??= import('./case/session.svelte.js').catch((cause: unknown) => { this.#code = undefined; throw cause; });
+  }
+  // The session is made with the first case, beside its file; a workspace disposed meanwhile makes none.
   #load() {
-    return this.#loading ??= import('./case/session.svelte.js').then(({ CaseSession }) => this.#session = new CaseSession({
-      solver: this.solver, preferences: this.preferences, notices: this.notices, colors: tokens => this.#host.colors(tokens),
-      download: (item, what) => this.download(item, what),
-    }), (cause: unknown) => { this.#loading = undefined; throw cause; });
+    return this.#loading ??= this.#sessionCode().then(({ CaseSession }) => {
+      if (this.#disposed) throw new Error('The workspace was closed.');
+      return this.#session = new CaseSession({
+        solver: this.solver, preferences: this.preferences, notices: this.notices, colors: tokens => this.#host.colors(tokens),
+        download: (item, what) => this.download(item, what),
+      });
+    }, (cause: unknown) => { this.#loading = undefined; throw cause; });
   }
   /** Whether a case is being opened. */
   get opening() { return this.#opening; }

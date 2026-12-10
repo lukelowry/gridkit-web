@@ -1,18 +1,17 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { elementIssues, portsOf, stateOf, targetKey, type CaseDocument, type ElementRef } from '@gridkit/library';
-  import { fieldsOf, type IconName, type InspectedState } from '@gridkit/workspace';
+  import { elementIssues, portsOf, stateOf, targetKey, type ElementRef } from '@gridkit/library';
+  import { fieldsOf, type IconName } from '@gridkit/workspace';
+  import { getSession } from '../context.js';
   import Dialog from '../ui/Dialog.svelte';
   import FieldValues from './FieldValues.svelte';
   import Icon from '../ui/Icon.svelte';
   import PropertySections from '../ui/PropertySections.svelte';
 
-  let { document, ref, state = null, onclose }: {
-    document: CaseDocument; ref: ElementRef;
-    /** The state runs start from, once read: what it gives this element. */
-    state?: InspectedState | null;
-    onclose: () => void;
-  } = $props();
+  let { ref, onclose }: { ref: ElementRef; onclose: () => void } = $props();
+  // The case as the dialog opened on it; the state runs start from, once read, gives this element its starting values.
+  const session = getSession(), document = session.document;
+  const state = $derived(session.inspected);
   const row = untrack(() => document.get(ref)!);
   const { collection } = row.ref, value = row.value;
   const kind = collection === 'signals' ? 'Signal' : String(value.class);

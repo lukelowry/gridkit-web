@@ -1,16 +1,14 @@
 <script lang="ts">
-  import type { CaseIssue, ElementRef } from '@gridkit/library';
-  import type { Entry } from '@gridkit/workspace';
+  import type { ElementRef } from '@gridkit/library';
+  import { getSession, getWorkspace } from '../context.js';
   import Dialog from '../ui/Dialog.svelte';
 
-  let { issues, lookup, onopen, onclose, ondownload }: {
-    issues: readonly CaseIssue[]; lookup: (ref: ElementRef) => Entry | undefined;
-    onopen: (ref: ElementRef | null) => void; onclose: () => void; ondownload: () => void;
-  } = $props();
+  let { onclose }: { onclose: () => void } = $props();
+  const workspace = getWorkspace(), session = getSession();
   const elements = $derived.by(() => {
     const groups = new Map<string, { ref: ElementRef | null; label: string; messages: Set<string> }>();
-    for (const issue of issues) {
-      const entry = issue.ref ? lookup(issue.ref) : undefined;
+    for (const issue of session.issues) {
+      const entry = issue.ref ? workspace.lookup(issue.ref) : undefined;
       const key = issue.ref?.id ?? 'case';
       let group = groups.get(key);
       if (!group) {
@@ -21,13 +19,21 @@
     }
     return [...groups.values()];
   });
+  function open(ref: ElementRef | null) {
+    onclose();
+    if (ref) workspace.openElement(ref); else workspace.open({ kind: 'case' });
+  }
+  function download() {
+    onclose();
+    void workspace.download(session.caseDownload, 'Case');
+  }
 </script>
 
 <Dialog label="Needs attention" closeLabel="Close case issues" {onclose}>
   <div class="issues">
     <ul>
       {#each elements as element (element.ref?.id ?? 'case')}
-        <li><button type="button" onclick={() => onopen(element.ref)} aria-label={`View ${element.label}`}>
+        <li><button type="button" onclick={() => open(element.ref)} aria-label={`View ${element.label}`}>
           <strong>{element.label}</strong>
           {#each [...element.messages] as message (message)}<span>{message}</span>{/each}
         </button></li>
@@ -36,7 +42,7 @@
   </div>
   {#snippet footer()}
     <button type="button" onclick={onclose}>Close</button>
-    <button type="button" onclick={ondownload}>Download unfinished case</button>
+    <button type="button" onclick={download}>Download unfinished case</button>
   {/snippet}
 </Dialog>
 

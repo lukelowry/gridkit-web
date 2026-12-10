@@ -23,15 +23,24 @@
     items.push({ label: 'Open files…', icon: 'open', disabled: busy, run: () => picker.click() });
     return items;
   });
-  // The views that show a case, and the GPU, load while a case is read; the GPU waits for the deployment's settings.
   let loading: Promise<void> | undefined;
+  const views = () => loading ??= import('./App.svelte').then(module => { CaseApp = module.default; }, (cause: unknown) => {
+    loading = undefined;
+    throw cause;
+  });
+  // The GPU waits for the deployment's settings.
+  const gpu = () => import('../ui/latkit.js').then(({ preload, rendererStartup }) => { rendererStartup(workspace.configured); preload(); });
+  // What a case opens into loads once the deployment's settings are read, before any case is chosen: its views, its session and
+  // the GPU. A case chosen sooner, or after a load failed, loads them as it opens.
+  void Promise.resolve(workspace.configured).then(() => {
+    workspace.prepare();
+    views().catch(() => {});
+    gpu().catch(() => {});
+  });
   $effect(() => {
     if (!workspace.opening) return;
-    void import('../ui/latkit.js').then(({ preload, rendererStartup }) => { rendererStartup(workspace.configured); preload(); });
-    loading ??= import('./App.svelte').then(module => { CaseApp = module.default; }, (cause: unknown) => {
-      loading = undefined;
-      notices.notify(errorMessage(cause, 'Could not open the case.'), { key: 'open' });
-    });
+    gpu().catch(() => {});
+    views().catch((cause: unknown) => notices.notify(errorMessage(cause, 'Could not open the case.'), { key: 'open' }));
   });
   function files(selected: readonly File[]) { void workspace.openFiles(selected); }
   $effect.pre(() => {

@@ -1,3 +1,9 @@
+<script module lang="ts">
+  // The network view loads with the views around it, before a case opens into them.
+  const networkModule = () => import('../rendering/NetworkView.svelte');
+  networkModule().catch(() => {});
+</script>
+
 <script lang="ts">
   import { untrack } from 'svelte';
   import { errorMessage, isTable, viewLabels as labels, views, type Command, type Dock, type TableName } from '@gridkit/workspace';
@@ -103,9 +109,9 @@
     </div>
     {#if isTable(view)}
       <div class="header-table">
-        {#if table}<TableActions {table} choices={table.classes()} bind:selectedClass={workspace.tableClass} />{/if}
+        {#if table}<TableActions {table} />{/if}
         <div class="header-search">
-          {#key current}<Search bind:query={workspace.query} matchCount={tableMatches} onnavigate={() => table?.focus()} />{/key}
+          {#key current}<Search matchCount={tableMatches} onnavigate={() => table?.focus()} />{/key}
         </div>
       </div>
     {:else if view === 'solver' && solver}
@@ -154,7 +160,7 @@
           <div class="view-pane" class:behind-results={!preferences.value.resultsPinned} hidden={view !== 'network'}>
             <!-- Rendering that fails stays in its views: the tables, dialogs, and files keep working. -->
             <svelte:boundary>
-              <Lazy load={() => import('../rendering/NetworkView.svelte')}>
+              <Lazy load={networkModule}>
                 {#snippet children({ default: NetworkView })}<NetworkView bind:this={networkView} bind:exportable active={view === 'network'} {dock} />{/snippet}
               </Lazy>
               {#snippet failed(error)}
@@ -164,10 +170,7 @@
           </div>
           {#if isTable(view)}
           <div class="view-pane table-pane">
-            <ElementTable bind:this={table} settings={tableName === 'state' ? session.stateTable : preferences.modelTable} name={tableName} label={labels[tableName]} state={session.inspected} frame={run?.values ?? null} target={workspace.tableTarget}
-              columns={session.columns[tableName]} selected={workspace.lookup(workspace.selected) ?? null}
-              query={workspace.query} onresults={total => { tableMatches = total; }} onselect={workspace.choose} onopen={workspace.openElement}
-              onmenu={(entry, at) => workspace.openMenu(entry, at, tableName)} />
+            <ElementTable bind:this={table} name={tableName} onresults={total => { tableMatches = total; }} />
           </div>
           {/if}
           <div class="view-pane" hidden={view !== 'solver'}>
@@ -184,17 +187,15 @@
       {#snippet children({ default: PreferencesDialog })}<PreferencesDialog onclose={() => dialogs.close('preferences')} />{/snippet}
     </Lazy>
   {:else if dialog.kind === 'case' && opened}
-    <CaseDetails value={current.info} disabled={busy} onclose={() => dialogs.close('case')} ondownload={workspace.downloadCase} />
+    <CaseDetails onclose={() => dialogs.close('case')} />
   {:else if dialog.kind === 'element'}
-    {#key current}<ElementDialog document={current} ref={dialog.ref} state={session.inspected} onclose={() => dialogs.close('element')} />{/key}
+    {#key current}<ElementDialog ref={dialog.ref} onclose={() => dialogs.close('element')} />{/key}
   {:else if dialog.kind === 'export'}
     <Lazy load={() => import('../rendering/ExportDialog.svelte')} dialog={{ label: 'Export', onclose: () => dialogs.close('export') }}>
       {#snippet children({ default: ExportDialog })}<ExportDialog request={dialog.request} name={dialog.name} onclose={() => dialogs.close('export')} />{/snippet}
     </Lazy>
   {:else if dialog.kind === 'issues'}
-    <CaseIssues issues={session.issues} lookup={workspace.lookup} onclose={() => dialogs.close('issues')}
-      onopen={ref => { dialogs.close('issues'); if (ref) workspace.openElement(ref); else workspace.open({ kind: 'case' }); }}
-      ondownload={() => { dialogs.close('issues'); void workspace.download(session.caseDownload, 'Case'); }} />
+    <CaseIssues onclose={() => dialogs.close('issues')} />
   {/if}
 {/each}
 

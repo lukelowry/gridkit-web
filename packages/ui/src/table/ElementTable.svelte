@@ -1,37 +1,31 @@
 <script lang="ts">
-  import { targetKey, type ElementTarget } from '@gridkit/library';
+  import { targetKey } from '@gridkit/library';
   import {
-    columnsOf, derivedOutput, entryOf, sampledName, type Columns, type Derived, type ElementColumn, type Entry,
-    type InspectedState, type RunValues, type TableName, type TableSettings, type TableSort,
+    columnsOf, derivedOutput, entryOf, sampledName, viewLabels, type Derived, type ElementColumn, type TableName, type TableSort,
   } from '@gridkit/workspace';
   import { getSession, getWorkspace } from '../context.js';
   import { focusable } from '../page.js';
   import VirtualTable from '../ui/VirtualTable.svelte';
   import ColumnMenu from './ColumnMenu.svelte';
 
-  let { name, label, state: initial, frame, target, columns: of, selected, settings, query = '', onresults, onselect, onopen, onmenu }: {
-    /** The table shown, whose column choices it keeps, and its name to assistive technology. */
-    name: TableName; label: string;
-    state: InspectedState | null; frame: RunValues | null;
-    /** The class it shows, or null for every class. */
-    target: ElementTarget | null;
-    /** What it shows of one class. */
-    columns: Columns;
-    selected: Entry | null; settings: TableSettings; query?: string;
+  let { name, onresults }: {
+    /** The table shown, whose column choices it keeps. */
+    name: TableName;
     onresults: (total: number) => void;
-    onselect: (entry: Entry | null) => void;
-    onopen: (entry: Entry) => void;
-    onmenu: (entry: Entry, at: { readonly x: number; readonly y: number }) => void;
   } = $props();
-  const { preferences } = getWorkspace(), session = getSession();
+  const workspace = getWorkspace(), session = getSession(), { preferences } = workspace;
+  const label = $derived(viewLabels[name]);
+  const settings = $derived(name === 'state' ? session.stateTable : preferences.modelTable);
+  const selected = $derived(workspace.lookup(workspace.selected) ?? null);
   // The tables show only while a case is open.
   const opened = $derived(session.case!);
   let table = $state<VirtualTable>();
   const document = $derived(opened.document);
   export function classes() { return opened.summary.classes; }
+  const target = $derived(workspace.tableTarget), query = $derived(workspace.query);
   const key = $derived(target ? targetKey(target) : '');
   const group = $derived(opened.summary.classes.find(item => item.key === key));
-  const available = $derived(columnsOf(!!group?.named, target, of));
+  const available = $derived(columnsOf(!!group?.named, target, session.columns[name]));
   const saved = $derived(settings.get(key));
   const choices = $derived(saved.columns);
   const savedSort = $derived(saved.sort);
@@ -51,9 +45,9 @@
   const calculation = (column: ElementColumn) => derivedOutput(sampledName(column.field?.id ?? column.key) ?? '');
   const visible = $derived([...available.filter(column => column.key === 'class'), ...ordered.filter(column => column.visible)]
     .map(column => calculation(column) ? { ...column, menu: true } : column));
-  const installed = $derived(name === 'state' ? opened.ask('frame', { frame }) : undefined);
+  const installed = $derived(name === 'state' ? opened.ask('frame', { frame: session.simulation.run?.values ?? null }) : undefined);
   const source = $derived(opened.table({ name, target, keys: visible.map(column => column.key),
-    state: initial?.id ?? null }, installed));
+    state: session.inspected?.id ?? null }, installed));
   function lookup(id: string) {
     const row = document.get(id);
     return row && entryOf(document, row);
@@ -89,12 +83,12 @@
     bind:widths={() => saved.widths, widths => settings.set(key, { widths })}
     emptyText={query.trim() ? 'No matching elements.' : 'No elements in this class.'}
     {onresults} oncolumnmenu={columnMenu}
-    onopen={id => { const entry = lookup(id); if (entry) onopen(entry); }}
-    onmenu={(id, at) => { const entry = lookup(id); if (entry) onmenu(entry, at); }}
+    onopen={id => { const entry = lookup(id); if (entry) workspace.openElement(entry); }}
+    onmenu={(id, at) => { const entry = lookup(id); if (entry) workspace.openMenu(entry, at, name); }}
     bind:sort={() => sort, next => settings.set(key, {
       sort: next ? { key: next.column === null ? 'id' : visible[next.column]!.key, dir: next.dir } : null,
     })}
-    bind:selected={() => selected?.id ?? null, id => onselect((id === null ? undefined : lookup(id)) ?? null)} />
+    bind:selected={() => selected?.id ?? null, id => workspace.choose((id === null ? undefined : lookup(id)) ?? null)} />
   {#if menu}
     {@const shown = menu}
     {#key shown}<ColumnMenu {document} {...shown} onclose={() => { if (menu === shown) menu = null; }} />{/key}
