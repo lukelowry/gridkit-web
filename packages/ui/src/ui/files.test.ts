@@ -1,15 +1,10 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { copy, fileName, save, write } from './files.js';
+import { copy, save, write } from './files.js';
 
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 const picking = (output: WritableStream<Uint8Array>) => vi.fn(async () => ({ createWritable: async () => output }));
 const text = (chunks: Uint8Array[]) => chunks.map(chunk => new TextDecoder().decode(chunk)).join('');
-
-it('names files as any file system takes them', () => {
-  expect(fileName(' North: 230/115 kV ')).toBe('North_ 230_115 kV');
-  expect(fileName('  ')).toBe('untitled');
-});
 
 it('writes into the file the user chooses, typed by its name, as the file is made', async () => {
   const chunks: Uint8Array[] = [], picker = picking(new WritableStream({ write: chunk => { chunks.push(chunk); } }));

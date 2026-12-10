@@ -1,27 +1,21 @@
 <script lang="ts">
-  import { watchNotice } from '../ui/toasts.svelte.js';
+  import {
+    bandField, channelLabel, colorDomain, controlsOf, errorMessage, focusOf, leastSpan, measuredOutput,
+    measureUnit, mergeTheme, PlotElements, renderSignal, resolveControls, runDataset, sameReference, tablesOf,
+    traceColormap, traceColorSource, type Basis, type Playhead, type PlotAxis,
+    type PlotData, type PlotViewport, type Quantity,
+  } from '@gridkit/workspace';
   import { onMount } from 'svelte';
   import type { ElementRef } from '@gridkit/library';
-  import { channelLabel, tablesOf, type Quantity } from './channels.js';
-  import { sameReference } from '../domain/entries.js';
-  import { attachTraceMenu, PlotElements, type TraceMenu } from './inspection.js';
+  import { attachTraceMenu } from './trace-menu.js';
+  import { getSession, getWorkspace } from '../context.js';
   import { coordinate, field, View, type Camera, type Expr, type Hit, type Lines, type Mark, type Scene } from 'latkit';
-  import { bandField, colorDomain, traceColorSource, traceColormap, type MonitorOptions, type PlotAxis, type PlotData, type PlotViewport } from './plot.js';
-  import { measuredOutput, runDataset } from './sampled.js';
-  import type { Playhead } from './playhead.svelte.js';
-  import { leastSpan, measureUnit, type Basis } from '../domain/measure.js';
-  import type { PreferencesState } from '../preferences/state.svelte.js';
-  import { controlsOf, focusOf, latkit, renderSignal, resolveControls } from '../ui/latkit.js';
-  import { themeColors } from '../ui/color.js';
-  import { mergeTheme } from '../domain/views.js';
-  import { errorMessage } from '../ui/errors.js';
+  import { latkit } from '../ui/latkit.js';
+  import { themeColors } from '../ui/theme.js';
 
-  let { plot, opening, playhead, preferences, monitor, onseek, onviewport, onaxis, oncolors, colorAt, onretry, selected, hovered, onselect, onmenu, onhover, ondetail }: {
-    selected: ElementRef | null; hovered: ElementRef | null;
-    onmenu: TraceMenu;
-    onselect: (ref: ElementRef | null) => void; onhover: (ref: ElementRef | null) => void;
+  let { plot, opening, playhead, onseek, onviewport, onaxis, oncolors, colorAt, onretry, ondetail }: {
     ondetail: (detail: { label: string; value: string; at: string } | null) => void;
-    plot: PlotData; playhead: Playhead; preferences: PreferencesState; monitor: MonitorOptions;
+    plot: PlotData; playhead: Playhead;
     /** Where the view opens: where gestures last left the camera. */
     opening: PlotViewport;
     /** Draws the plot again in a new view, once this one cannot draw. */
@@ -38,13 +32,17 @@
     /** `quantity`'s value of `ref` in `frame` of the run. */
     colorAt: (quantity: Quantity, ref: ElementRef, frame: number, signal: AbortSignal) => Promise<number | null>;
   } = $props();
+  const workspace = getWorkspace(), session = getSession(), { notices, preferences } = workspace;
+  const monitor = $derived(session.monitor);
+  const selected = $derived(workspace.selected), hovered = $derived(workspace.hovered);
+  const onhover = (ref: ElementRef | null) => workspace.hover('plot', ref);
   let canvas: HTMLCanvasElement;
   let view = $state.raw<View>();
   let error = $state('');
   /** Why results the plot draws are missing, until they are read: latkit reads them again on its own, after a wait. */
   let missing = $state('');
   let invalid = $state('');
-  let ready = $state(false);
+  let ready = $state(false), framingAxes = $state(false);
   let typography = $state.raw<{ font: string; size: number }>();
   let hit = $state.raw<Hit | null>(null);
   let following = $state(false);
@@ -53,10 +51,11 @@
   const nativeCamera = ({ x, y, follow }: PlotViewport): Camera | undefined =>
     x ? { x: [...x], y: y ? [...y] : null, follow: follow ?? null } : undefined;
   /** Moves the camera as commanded: a plot of `[x, y]` without an x range frames what it draws, and keeps a y range set. */
-  async function command(live: View, target: PlotViewport) {
+  async function command(live: View, target: PlotViewport, signal: AbortSignal) {
     const camera = nativeCamera(target);
     if (camera) { live.camera = camera; return; }
-    const framed = await live.fit();
+    const framed = await live.fit(undefined, { signal });
+    signal.throwIfAborted();
     if (target.y && framed && 'x' in framed) live.camera = { x: framed.x, y: [...target.y], follow: null };
   }
   function report(live: View) {
@@ -160,8 +159,9 @@
       x: { ...plot.x && { minSpan: leastSpan({ output: plot.x.output, basis: 'value' }) }, ...monitor.x, label: null, grid: monitor.grid },
       y: { minSpan: leastSpan({ output: quantity.output, basis: plot.basis }), ...monitor.y, label: null, grid: monitor.grid } } },
     marks,
-    // Across time a drag scrubs; across a plot of `[x, y]` latkit pans instead.
-    controls: resolveControls({ ...controls, gestures: { ...controls.gestures, primary: 'scrub' } }, monitor.controls, preferences.motion === 'reduce'),
+    // Across time a drag scrubs; across a plot of `[x, y]` latkit pans instead. A drag with Shift zooms to the box it draws.
+    controls: resolveControls({ ...controls, gestures: { ...controls.gestures, primary: 'scrub', 'shift+primary': 'zoomBox' } },
+      monitor.controls, preferences.motion === 'reduce'),
   });
 
   onMount(() => {
@@ -188,16 +188,18 @@
         if (signal.aborted) { live.destroy(); live = undefined; signal.throwIfAborted(); return; }
         following = !!initial.follow;
         if (disposed) { live.destroy(); return; }
-        if (!framing && initial.y) void command(live, initial);
+        if (!framing && initial.y) await command(live, initial, signal);
+        if (disposed) return;
         appliedView = live; appliedCamera = commanded;
-        listeners.push(attachTraceMenu(live, canvas, row => elements.channel(row)?.element, () => elements.of(selected) ? selected : null, onmenu),
+        listeners.push(attachTraceMenu(live, canvas, row => elements.channel(row)?.element, () => elements.of(selected) ? selected : null,
+          (ref, at) => workspace.openMenu(ref, at, 'monitor')),
           live.on('at', at => onseek(at)),
           live.on('hovered', event => { hit = event.hit; onhover(elements.channel(hit?.row ?? null)?.element ?? null); }),
           live.on('selection', ({ rows, trigger }) => {
             if (!trigger || plot.groups) return;
             const row = rows.find(row => row.data === runDataset && plot.tables.includes(row.table) && row.ids.length);
             const picked = row ? { data: row.data, table: row.table, id: row.ids[0]! } : null;
-            onselect(elements.channel(picked)?.element ?? null);
+            workspace.chooseOnCanvas(elements.channel(picked)?.element ?? null);
             // A point picked on a line of `[x, y]` shows its time.
             if (plot.x && picked && hit?.sample && hit.row.table === picked.table && String(hit.row.id) === String(picked.id)) onseek(hit.sample.at);
           }),
@@ -239,11 +241,16 @@
   $effect(() => {
     const current = view, commanded = camera;
     if (!current || (current === appliedView && commanded === appliedCamera)) return;
-    void command(current, commanded);
+    const abort = new AbortController(), signal = renderSignal(abort.signal);
+    framingAxes = true;
     following = !!commanded.follow;
     appliedView = current; appliedCamera = commanded;
-    // A command raises no camera event: the scrubber reads the times it put in view here.
-    report(current);
+    void command(current, commanded, signal)
+      .then(() => current.done({ signal }))
+      .then(() => { if (!abort.signal.aborted) report(current); })
+      .catch(cause => { if (!abort.signal.aborted) error = errorMessage(cause); })
+      .finally(() => { if (!abort.signal.aborted) framingAxes = false; });
+    return () => abort.abort();
   });
   // Following changes the effective x range without a camera event. Read it after the native frame.
   $effect(() => {
@@ -252,16 +259,16 @@
     void playhead.time;
     report(live);
   });
-  watchNotice(() => error ? 'The plot could not be drawn. ' + error : '', () => ({ action: { label: 'Retry plot', run: onretry } }));
-  watchNotice(() => invalid ? 'The plot reported a rendering problem. ' + invalid : '');
+  notices.watch(() => error ? 'The plot could not be drawn. ' + error : '', () => ({ action: { label: 'Retry plot', run: onretry } }));
+  notices.watch(() => invalid ? 'The plot reported a rendering problem. ' + invalid : '');
   // It clears once they are read; Retry reads them at once rather than after latkit's wait, up to a minute.
-  watchNotice(() => !error && missing ? 'Some of the plot\'s results could not be read. ' + missing : '',
+  notices.watch(() => !error && missing ? 'Some of the plot\'s results could not be read. ' + missing : '',
     () => ({ action: { label: 'Retry', run: () => plot.source.refresh() } }));
 </script>
 
 <div class="plot-canvas">
   <span class="sr-only" id={inspectionId}>{inspection}</span>
-  <canvas bind:this={canvas} tabindex={error ? -1 : 0} aria-busy={!ready && !error} aria-describedby={inspectionId}
+  <canvas bind:this={canvas} tabindex={error ? -1 : 0} aria-busy={(!ready || framingAxes) && !error} aria-describedby={inspectionId}
     aria-label={plot.x ? `${yTitle} against ${xTitle}` : `${quantity.label} plot${unit ? ` (${unit})` : ''}, time in seconds`}></canvas>
 </div>
 

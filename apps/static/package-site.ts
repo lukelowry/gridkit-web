@@ -1,20 +1,28 @@
-import type { Config } from '@gridkit/ui/config';
+import type { Config } from '@gridkit/workspace/config';
 import { execFileSync } from 'node:child_process';
 import { access, cp, rm, writeFile } from 'node:fs/promises';
 import headers from '../../packages/ui/headers.json' with { type: 'json' };
 
-// GridKit's WASM build. Bump with services/solver/Dockerfile.
-const image = 'ghcr.io/birchfieldresearchgroup/gridkit-wasm:develop-perf-20261204T003610744615Z-4d069a4@sha256:0fdeca139dc8fa2d844fb9be02a017b2716321c2738bc03c5324951953b77bdd';
-// Named by its digest, so a browser never runs an engine cached from another release.
-const engine = `engines/gridkit/${image.split('@sha256:')[1]}`;
+const repository = 'ghcr.io/birchfieldresearchgroup/gridkit-wasm';
+const tag = `${repository}:develop`;
 const portable = new URL('dist/portable/', import.meta.url);
 const web = new URL('dist/web/', import.meta.url);
+
+// Resolve the tag once: the exported files and their immutable URL must identify the same image.
+const manifest = execFileSync('docker', [
+  'buildx', 'imagetools', 'inspect', '--format', '{{json .Manifest}}', tag,
+], { encoding: 'utf8' });
+const digest: unknown = JSON.parse(manifest).digest;
+if (typeof digest !== 'string' || !/^sha256:[0-9a-f]{64}$/.test(digest)) {
+  throw new Error(`GHCR did not return a SHA-256 digest for ${tag}.`);
+}
+const engine = `engines/gridkit/${digest.slice('sha256:'.length)}`;
 
 execFileSync('docker', [
   'buildx', 'build', '--platform', 'linux/amd64', '--output', `type=local,dest=${engine}`, '-',
 ], {
   cwd: portable,
-  input: `FROM ${image}\n`,
+  input: `FROM ${repository}@${digest}\n`,
   stdio: ['pipe', 'inherit', 'inherit'],
 });
 for (const file of ['DynamicSimulation.mjs', 'DynamicSimulation.wasm', 'versions.json', 'component-manifest.json'])

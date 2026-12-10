@@ -19,11 +19,14 @@ playback.
 **[Open it in your browser](https://gridkit-web.lukel.workers.dev/)**, or run it locally:
 
 ```sh
-docker compose up
+docker compose up --build
 ```
 
 Then open [gridkit.localhost:8080](http://gridkit.localhost:8080). Its library is the `library/` folder: add a folder per
-case, with its `.case.json` and the `.state.json` it starts from.
+case. Put `Hawaii.case.json` in `library/Hawaii/`, its default `Hawaii.state.json` and any additional
+`.state.json` files in `states/`, and its GridKit `.partition.json` files in `partitions/`.
+The library lists these files for each case and reads their original bytes by path. Put additional vector PMTiles in
+`library/geography/` to make them available under **Network options → Geography → Custom tiles**.
 
 ## Author
 

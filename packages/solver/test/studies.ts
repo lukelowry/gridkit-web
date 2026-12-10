@@ -8,7 +8,7 @@ export async function libraryCase(name: string) {
   return parseCase(await readFile(new URL(`${name}/${name}.case.json`, at), 'utf8'));
 }
 export async function libraryState(name: string) {
-  return JSON.parse(await readFile(new URL(`${name}/${name}.state.json`, at), 'utf8')) as { buses: Record<string, { Vr: number; Vi: number }> };
+  return JSON.parse(await readFile(new URL(`${name}/states/${name}.state.json`, at), 'utf8')) as { buses: Record<string, { Vr: number; Vi: number }> };
 }
 
 /** Compile the study exactly as the UI does, asking for every advertised device monitor in this case. */

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
-  import { parseAppearanceValue, type InputIssue, type InputKind } from './appearance-value.js';
+  import { parseAppearanceValue, type InputIssue, type InputKind } from '@gridkit/workspace';
   let { label, value, kind, placeholder, onissue, onchange }: {
     label: string; value: unknown; kind: InputKind; placeholder: string; onissue: InputIssue;
     onchange: (value: string | number | boolean | undefined) => void;

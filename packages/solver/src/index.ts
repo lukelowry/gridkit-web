@@ -1,3 +1,4 @@
+import type { NamedFile, SolverFile } from '@gridkit/library/gridkit';
 /**
  * @gridkit/solver: runs GridKit's solver files, wherever GridKit runs. A run is a solver file: it names the files it runs, its case
  * and the state it starts from, rather than holding them. A solver keeps the files its last run named and asks for a file only
@@ -13,18 +14,6 @@ import { reader } from './reader.js';
 export type TimeRange = readonly [number, number];
 /** A run's name, which the page gives it. */
 export type RunId = string;
-
-/**
- * A solver file, as GridKit reads one: a study's settings, and the files it runs, each by name under a key ending in `_file`
- * (`system_model_file`, `state_file`). `output_file` is the solver's own: a solver chooses where every file goes.
- */
-export type SolverFile = Readonly<Record<string, unknown>>;
-
-/** A file a solver file names. Its name is unique to its content; its bytes are made only when a solver asks for them. */
-export interface NamedFile {
-  readonly name: string;
-  open(): Blob | Promise<Blob>;
-}
 
 /** Versions of the solver's GridKit build, by component. */
 export type Engine = Readonly<Record<string, string>>;
@@ -96,18 +85,14 @@ export interface ResultReader {
   close(): void;
 }
 
-export interface RowsQuery {
+export type RowsQuery = {
   readonly columns: readonly string[];
-  /** The first row, or `at`: the last at or before a time. */
-  readonly from?: number;
-  readonly at?: number;
-  /** At most this many rows; without it, as many as `maxBytes` holds. */
   readonly count?: number;
-  /** Hold until the recording passes `from`, or the run ends. */
-  readonly wait?: boolean;
-  /** The largest numeric payload of the reply, at most `maxReadBytes`. */
   readonly maxBytes: number;
-}
+} & (
+  | { readonly from?: number; readonly at?: never; readonly wait?: boolean }
+  | { readonly at: number; readonly from?: never; readonly wait?: never }
+);
 export { maxReadBytes } from './protocol.js';
 export interface Samples {
   /** Absolute recorded row index, including distinct rows at duplicate times. */

@@ -55,7 +55,7 @@ func newStore(dir string, columns []string) (*Store, error) {
 	return store, nil
 }
 
-// raw is the bytes of values, which are little-endian on the only platform GridKit's runtime supports.
+// raw exposes the native float64 bytes. GridKit's Linux amd64 and arm64 images are little-endian.
 func raw(values []float64) []byte {
 	return unsafe.Slice((*byte)(unsafe.Pointer(unsafe.SliceData(values))), len(values)*8)
 }

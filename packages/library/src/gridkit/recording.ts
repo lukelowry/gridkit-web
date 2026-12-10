@@ -40,18 +40,25 @@ function recordedOutputs(document: CaseDocument, row: ElementRecord, wanted: rea
   return recordableOutputs(document, target).filter(field => requested.has(bus ? field.name.toLowerCase() : field.name));
 }
 
-const monitoredByCase = new WeakMap<CaseDocument, Map<string, ReadonlySet<string>>>();
-/** The outputs a case itself monitors of any of the elements `target` names: what a run records of them before a view asks for more. */
-export function monitoredOutputs(document: CaseDocument, target: ElementTarget): ReadonlySet<string> {
-  const known = monitoredByCase.get(document) ?? new Map<string, ReadonlySet<string>>(), key = targetKey(target);
-  monitoredByCase.set(document, known);
-  let names = known.get(key);
-  if (names) return names;
-  const found = new Set<string>();
-  for (const row of document.rows(target.collection)) if (!target.class || targetOf(row).class === target.class)
-    for (const output of recordedOutputs(document, row, [])) found.add(output.name);
-  known.set(key, names = found);
-  return names;
+/** Output names the case already monitors, by class and by collection. */
+export function monitoredOutputs(document: CaseDocument): ReadonlyMap<string, ReadonlySet<string>> {
+  const targets = new Map<string, Set<string>>();
+  for (const collection of ['buses', 'devices'] as const) {
+    const all = new Set<string>();
+    targets.set(targetKey({ collection }), all);
+    for (const row of document.rows(collection)) {
+      const key = targetKey(targetOf(row));
+      let names = targets.get(key);
+      // Rows of the same class share their default outputs. Only an explicit mon can add to them.
+      if (names && !(Array.isArray(row.value.mon) && row.value.mon.length)) continue;
+      if (!names) targets.set(key, names = new Set());
+      for (const { name } of recordedOutputs(document, row, [])) {
+        names.add(name);
+        all.add(name);
+      }
+    }
+  }
+  return targets;
 }
 
 /** What GridKit records of `document` for views that read `wanted`. Refuses a case whose columns it could not tell apart. */

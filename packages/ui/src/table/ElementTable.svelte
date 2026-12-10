@@ -1,38 +1,32 @@
 <script lang="ts">
-  import type { CaseDocument } from '@gridkit/library';
-  import { targetKey, type ElementTarget } from '@gridkit/library';
-  import type { Entry } from '../domain/entries.js';
-  import type { TableName } from '../preferences/definitions.js';
-  import type { TableSettings } from './settings.svelte.js';
-  import type { PreferencesState } from '../preferences/state.svelte.js';
-  import { derivedOutput, type Derived } from '../simulation/derived.js';
-  import { sampledName } from '../domain/signals.js';
-  import type { TableSort } from '../ui/table.js';
+  import { untrack } from 'svelte';
+  import { targetKey } from '@gridkit/library';
+  import {
+    columnsOf, derivedOutput, entryOf, sampledName, viewLabels, type Derived, type ElementColumn, type TableName, type TableSort,
+  } from '@gridkit/workspace';
+  import { getSession, getWorkspace } from '../context.js';
+  import { focusable } from '../page.js';
   import VirtualTable from '../ui/VirtualTable.svelte';
   import ColumnMenu from './ColumnMenu.svelte';
-  import { classesOf, columnsOf, tableSource, type Columns, type ElementColumn } from './rows.js';
 
-  let { document, name, label, entries, target, columns: of, selected, preferences, settings, active, query = '', onresults, onselect, onopen, onmenu }: {
-    /** The table shown, whose column choices it keeps, and its name to assistive technology. */
-    document: CaseDocument; name: TableName; label: string;
-    entries: readonly Entry[];
-    /** The class it shows, or null for every class. */
-    target: ElementTarget | null;
-    /** What it shows of one class. */
-    columns: Columns;
-    selected: Entry | null; settings: TableSettings; preferences: PreferencesState; active: boolean; query?: string;
+  let { name, onresults }: {
+    /** The table shown, whose column choices it keeps. */
+    name: TableName;
     onresults: (total: number) => void;
-    onselect: (entry: Entry | null) => void;
-    onopen: (entry: Entry) => void;
-    onmenu: (entry: Entry, at: { readonly x: number; readonly y: number }) => void;
   } = $props();
+  const workspace = getWorkspace(), session = getSession(), { preferences } = workspace;
+  const label = $derived(viewLabels[name]);
+  const settings = $derived(name === 'state' ? session.stateTable : preferences.modelTable);
+  const selected = $derived(workspace.lookup(workspace.selected) ?? null);
+  // The tables show only while a case is open.
+  const opened = $derived(session.case!);
   let table = $state<VirtualTable>();
-  // A hidden table keeps the entries it last showed, so edits elsewhere cost it nothing, and catches up once shown.
-  let last: readonly Entry[] = [];
-  const shown = $derived.by(() => active ? (last = entries) : last);
+  const document = $derived(opened.document);
+  export function classes() { return opened.summary.classes; }
+  const target = $derived(workspace.tableTarget), query = $derived(workspace.query);
   const key = $derived(target ? targetKey(target) : '');
-  const matching = $derived(key ? shown.filter(entry => targetKey(entry) === key) : shown);
-  const available = $derived(columnsOf(matching, target, of));
+  const group = $derived(opened.summary.classes.find(item => item.key === key));
+  const available = $derived(columnsOf(!!group?.named, target, session.columns[name]));
   const saved = $derived(settings.get(key));
   const choices = $derived(saved.columns);
   const savedSort = $derived(saved.sort);
@@ -52,12 +46,32 @@
   const calculation = (column: ElementColumn) => derivedOutput(sampledName(column.field?.id ?? column.key) ?? '');
   const visible = $derived([...available.filter(column => column.key === 'class'), ...ordered.filter(column => column.visible)]
     .map(column => calculation(column) ? { ...column, menu: true } : column));
-  const source = $derived(tableSource(matching, visible));
-  const byId = $derived(new Map(shown.map(entry => [entry.id, entry])));
-  const caption = $derived(classesOf(shown).find(item => item.key === key)?.display ?? 'All classes');
+  const installed = $derived(name === 'state' ? opened.frame(session.run?.values ?? null) : undefined);
+  const source = $derived(opened.table({ name, target, keys: visible.map(column => column.key),
+    state: session.inspected?.id ?? null }, installed));
+  function lookup(id: string) {
+    const row = document.get(id);
+    return row && entryOf(document, row);
+  }
+  const caption = $derived(group?.display ?? 'All classes');
   const sort = $derived<TableSort | null>(savedSort && (savedSort.key === 'id' || visible.some(column => column.key === savedSort.key))
     ? { column: savedSort.key === 'id' ? null : visible.findIndex(column => column.key === savedSort.key), dir: savedSort.dir } : null);
 
+  let rows = $state.raw<readonly string[]>([]);
+  function windowChanged(ids: readonly string[]) {
+    untrack(() => {
+      if (rows.length !== ids.length || ids.some((id, i) => id !== rows[i])) rows = ids;
+    });
+  }
+  const fullSort = $derived(sort?.column != null && !!sampledName(visible[sort.column]?.key ?? ''));
+  $effect(() => {
+    const run = session.simulation.run, shown = name === 'state' ? target : null, ids = fullSort ? null : rows;
+    untrack(() => run?.showValues(shown, ids));
+  });
+  $effect(() => {
+    const run = session.simulation.run;
+    return () => { untrack(() => run?.showValues(null)); };
+  });
   let menu = $state.raw<{ label: string; output: Derived; at: { x: number; y: number } } | null>(null);
   function columnMenu(key: string, at: { x: number; y: number }) {
     const column = visible.find(item => item.key === key), output = column && calculation(column);
@@ -65,6 +79,7 @@
   }
   export function controls() { return { columns: ordered, show, move, reset: () => settings.set(key, { columns: [], widths: {} }) }; }
   export function focus() { table?.focus(); }
+  focusable('table', focus);
   function show(column: string, visible: boolean) {
     settings.set(key, { columns: ordered.map(item => ({ key: item.key, visible: item.key === column ? visible : item.visible })) });
   }
@@ -80,17 +95,17 @@
 
 <section class="element-table" aria-label={label} style:--table-row-height={preferences.value.tableDensity === 'comfortable' ? '40px' : '32px'}>
   <VirtualTable id="case-elements" bind:this={table} {source} columns={visible} identity={{ label: 'ID', width: 96 }} label={caption} {query}
-    resetKey={name + key} retainSelection={!active}
+    resetKey={name + key}
     bind:widths={() => saved.widths, widths => settings.set(key, { widths })}
     emptyText={query.trim() ? 'No matching elements.' : 'No elements in this class.'}
-    {onresults} oncolumnmenu={columnMenu}
-    onopen={id => { const entry = byId.get(id); if (entry) onopen(entry); }}
-    onmenu={(id, at) => { const entry = byId.get(id); if (entry) onmenu(entry, at); }}
+    {onresults} onwindow={name === 'state' ? windowChanged : undefined} oncolumnmenu={columnMenu}
+    onopen={id => { const entry = lookup(id); if (entry) workspace.openElement(entry); }}
+    onmenu={(id, at) => { const entry = lookup(id); if (entry) workspace.openMenu(entry, at, name); }}
     bind:sort={() => sort, next => settings.set(key, {
       sort: next ? { key: next.column === null ? 'id' : visible[next.column]!.key, dir: next.dir } : null,
     })}
-    bind:selected={() => selected?.id ?? null, id => onselect((id === null ? undefined : byId.get(id)) ?? null)} />
-  {#if menu && active}
+    bind:selected={() => selected?.id ?? null, id => workspace.choose((id === null ? undefined : lookup(id)) ?? null)} />
+  {#if menu}
     {@const shown = menu}
     {#key shown}<ColumnMenu {document} {...shown} onclose={() => { if (menu === shown) menu = null; }} />{/key}
   {/if}

@@ -1,15 +1,15 @@
 <script lang="ts">
   import { record } from '@gridkit/library';
-  import type { MarkDefinition } from '../domain/views.js';
-  import { orderedOptions, withOption } from '../mappings/resolve.js';
-  import { announce } from '../ui/toasts.svelte.js';
+  import {
+    networkThemes, orderedOptions, withOption, type InputIssue, type MarkDefinition,
+    type NetworkThemeName, type PreferencesState,
+  } from '@gridkit/workspace';
+  import { getWorkspace } from '../context.js';
   import IconButton from '../ui/IconButton.svelte';
   import MarkOptions from './MarkOptions.svelte';
-  import type { InputIssue } from './appearance-value.js';
-  import type { PreferencesState } from './state.svelte.js';
-  import { networkThemes, type NetworkThemeName } from './themes.js';
 
   let { marks, preferences, onissue }: { marks: readonly MarkDefinition[]; preferences: PreferencesState; onissue: InputIssue } = $props();
+  const { notices } = getWorkspace();
   const id = $props.id();
   /** What latkit draws of an option a mark leaves unset, as the controls show it. */
   const unset: Readonly<Record<string, unknown>> = { visible: true, marker: 'ellipse', route: 'straight', dash: false, glow: null, meet: 'center' };
@@ -46,7 +46,7 @@
   function reset(mark: MarkDefinition, name: string, heading: HTMLElement) {
     for (const path of Object.keys(preferences.styles[mark.id] ?? {})) preferences.setStyle(mark.id, path, undefined);
     heading.focus({ preventScroll: true });
-    void announce(`${name} reset to default.`);
+    void notices.announce(`${name} reset to default.`);
   }
 </script>
 

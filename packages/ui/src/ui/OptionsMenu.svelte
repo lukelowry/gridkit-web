@@ -1,7 +1,7 @@
 <script lang="ts">
   import IconButton from './IconButton.svelte';
   import Menu from './Menu.svelte';
-  import type { MenuGroups } from './menu.js';
+  import type { MenuGroups } from '@gridkit/workspace';
 
   let { label, groups, disabled = false }: { label: string; groups: MenuGroups; disabled?: boolean } = $props();
 </script>

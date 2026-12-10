@@ -1,14 +1,15 @@
 <script lang="ts">
-  import { watchNotice } from './toasts.svelte.js';
+  import {
+    columnWidth, displayCell, errorMessage, type TableColumn, type TableSort, type TableSource,
+    type TableWindow,
+  } from '@gridkit/workspace';
+  import { getWorkspace } from '../context.js';
   import { getAbortSignal, untrack } from 'svelte';
   import { createVirtualizer } from '@tanstack/svelte-virtual';
   import type { HTMLAttributes } from 'svelte/elements';
-  import { errorMessage } from './errors.js';
   import Icon from './Icon.svelte';
   import ResizeHandle from './ResizeHandle.svelte';
-  import { columnWidth, displayCell } from './table.js';
 
-  import type { TableColumn, TableSort, TableSource, TableWindow } from './table.js';
 
   let {
     source,
@@ -22,6 +23,7 @@
     scrollTop = $bindable(0),
     emptyText = 'No rows match.',
     onresults,
+    onwindow,
     resetKey = '',
     retainSelection = true,
     onopen,
@@ -40,6 +42,7 @@
     selected?: string | null;
     scrollTop?: number;
     readonly emptyText?: string;
+    onwindow?: ((ids: readonly string[]) => void) | undefined;
     onresults?: (total: number) => void;
     resetKey?: string;
     retainSelection?: boolean;
@@ -70,7 +73,7 @@
   let view = $state.raw<TableWindow & { readonly offset: number }>({ rows: [], total: 0, offset: 0 });
   let loading = $state(false);
   let failure = $state<string | null>(null);
-  watchNotice(() => failure);
+  getWorkspace().notices.watch(() => failure);
   let rowHeight = $state(32);
   let headerHeight = $state(36);
   const virtualizer = createVirtualizer<HTMLElement, HTMLElement>({
@@ -81,6 +84,7 @@
   const count = $derived(items.length || 1);
   const total = $derived(view.total);
   $effect(() => { onresults?.(total); });
+  $effect(() => { onwindow?.(view.rows.map(row => row.key)); });
 
   let cursor = $state(0);
   const active = $derived(Math.min(cursor, view.total - 1));
@@ -104,15 +108,18 @@
 
   const rowId = (position: number): string => `${id}-row-${position}`;
   $effect(() => {
-    if (!probe || !header) return;
-    const row = probe, head = header;
+    if (!probe || !header || !grid) return;
+    const row = probe, head = header, element = grid;
     const measure = () => {
       // CSS remains the authority for density and touch-target sizes.
+      viewportWidth = element.clientWidth;
+      viewportHeight = element.clientHeight;
       if (row.offsetHeight) rowHeight = row.offsetHeight;
       if (head.offsetHeight) headerHeight = head.offsetHeight;
     };
     measure();
     const observer = new ResizeObserver(measure);
+    observer.observe(element);
     observer.observe(row);
     observer.observe(head);
     return () => observer.disconnect();
@@ -172,6 +179,7 @@
       scrollTop = 0;
     });
   });
+  let navigation = 0;
   let restored = false;
   $effect(() => {
     if (restored || !grid || view.total === 0) return;
@@ -179,15 +187,14 @@
     untrack(() => $virtualizer.scrollToOffset(scrollTop));
   });
 
-
   $effect(() => {
     const key = selected;
-    const lookup = source;
+    const lookup = source, requested = navigation;
     const retain = retainSelection;
     const signal = getAbortSignal();
     if (key === null || !lookup.locate) return;
     void Promise.resolve(lookup.locate(key, query, sort, signal)).then(position => {
-      if (signal.aborted || selected !== key) return;
+      if (signal.aborted || selected !== key || requested !== navigation) return;
       if (position !== null) untrack(() => activate(position));
       else if (!retain) selected = null;
     }, () => {});
@@ -195,13 +202,14 @@
 
   function activate(position: number): void {
     if (view.total === 0) return;
+    navigation++;
     cursor = Math.min(Math.max(position, 0), view.total - 1);
     $virtualizer.scrollToIndex(cursor, { align: 'auto' });
   }
 
   function selectActive(open: boolean): void {
     if (view.total === 0) return;
-    const asked = source, askedQuery = query, askedSort = sort;
+    const asked = source, askedQuery = query, askedSort = sort, requested = ++navigation;
     let answer: TableWindow | Promise<TableWindow>;
     try {
       answer = source.window(query, sort, active, 1);
@@ -211,7 +219,7 @@
     }
     Promise.resolve(answer).then(
       (rows) => {
-        if (rows.rows[0] && source === asked && query === askedQuery && sort === askedSort) {
+        if (requested === navigation && rows.rows[0] && source === asked && query === askedQuery && sort === askedSort) {
           selected = rows.rows[0].key;
           if (open) onopen?.(selected);
         }
@@ -232,6 +240,7 @@
     const row = rowAt(event.target);
     if (!row) return;
     focus();
+    navigation++;
     cursor = row.position;
     selected = row.key;
   }
@@ -242,6 +251,7 @@
     if (!row || !onmenu) return;
     event.preventDefault();
     focus();
+    navigation++;
     cursor = row.position;
     onmenu(row.key, { x: event.clientX, y: event.clientY });
   }
@@ -309,8 +319,6 @@
     style:--vt-cols={template}
     style:--vt-guide-height={`${viewportHeight}px`}
     bind:this={grid}
-    bind:clientWidth={viewportWidth}
-    bind:clientHeight={viewportHeight}
     onscroll={(event) => (scrollTop = event.currentTarget.scrollTop)}
     onkeydown={keydown}
   >
@@ -336,10 +344,12 @@
                 <button type="button" class="vt__menu c-icon-btn" aria-label={name + ' column options'} aria-haspopup="menu"
                   onclick={event => columnMenu(event, head)}><Icon name="more" /></button>
               {/if}
-              <ResizeHandle edge="right" inline value={sizes[index]!} min={columnWidth.min} max={index === 0 ? idMax : columnWidth.max}
-                controls={`${id}-surface`} label={`Resize ${name} column`}
-                onpreview={width => { preview = width === null ? null : { key: head.key, width }; }}
-                oncommit={width => commitWidth(head, width)} onreset={() => commitWidth(head, head.width)} />
+              {#if index !== 0 || viewportWidth > 0}
+                <ResizeHandle edge="right" inline value={sizes[index]!} min={columnWidth.min} max={index === 0 ? idMax : columnWidth.max}
+                  controls={`${id}-surface`} label={`Resize ${name} column`}
+                  onpreview={width => { preview = width === null ? null : { key: head.key, width }; }}
+                  oncommit={width => commitWidth(head, width)} onreset={() => commitWidth(head, head.width)} />
+              {/if}
           </div>
         {/each}
       </div>

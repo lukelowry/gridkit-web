@@ -1,12 +1,13 @@
 <script lang="ts">
-  import type { Entry } from '../domain/entries.js';
+  import { getWorkspace } from '../context.js';
   import type ElementTable from './ElementTable.svelte';
   import ClassPicker from './ClassPicker.svelte';
   import TableColumns from './TableColumns.svelte';
-  let { table, entries, selectedClass = $bindable() }: { table: ElementTable; entries: readonly Entry[]; selectedClass: string } = $props();
+  let { table }: { table: ElementTable } = $props();
+  const workspace = getWorkspace();
   const state = $derived(table.controls());
 </script>
 <div class="c-toolbar__group" role="group" aria-label="Table controls">
-  <ClassPicker {entries} bind:value={selectedClass} />
+  <ClassPicker choices={table.classes()} bind:value={workspace.tableClass} />
   <TableColumns columns={state.columns} onshow={state.show} onmove={state.move} onreset={state.reset} />
 </div>

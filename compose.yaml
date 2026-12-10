@@ -15,8 +15,9 @@ services:
 
   solver:
     <<: *hardened
-    build: ./services/solver
-    platform: linux/amd64  # GridKit's runtime is amd64 only
+    build:
+      context: ./services/solver
+      pull: true
     volumes: [runs:/data]
 
   library:

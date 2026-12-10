@@ -1,7 +1,9 @@
+import type { Make } from '@gridkit/workspace';
+
 declare global {
   interface Window {
     /** Chromium's save picker, through which a page writes the file the user chooses. */
-    showSaveFilePicker?(options: { suggestedName: string; types: { accept: Record<string, string[]> }[] }): Promise<FileSystemFileHandle>;
+    showSaveFilePicker?(options: { suggestedName: string; types?: { accept: Record<string, string[]> }[] }): Promise<FileSystemFileHandle>;
   }
 }
 
@@ -9,13 +11,6 @@ declare global {
 const types = { json: 'application/json', csv: 'text/csv', log: 'text/plain', png: 'image/png', jpeg: 'image/jpeg', webp: 'image/webp', mp4: 'video/mp4' } as const;
 /** A file's name, ending in an extension the UI makes. */
 export type FileName = `${string}.${keyof typeof types}`;
-/** Makes a file into `output` and closes it; on failure, whoever gave `output` aborts it. */
-export type Make = (output: WritableStream<Uint8Array>) => Promise<void>;
-/** A file to download, as a run's artifacts are: written as it is saved, or served at `href`. */
-export type Download = { readonly file: FileName } & ({ readonly write: string | Make } | { readonly href: string });
-
-/** `name` as any file system takes it. */
-export const fileName = (name: string) => (name.trim() || 'untitled').replace(/[<>:"/\\|?*\u0000-\u001F]/g, '_');
 
 /** Writes `bytes` to `output` as the whole file. */
 export async function write(output: WritableStream<Uint8Array>, bytes: Uint8Array) {
@@ -28,7 +23,7 @@ export async function write(output: WritableStream<Uint8Array>, bytes: Uint8Arra
  * streams to disk as it is made; elsewhere as a download once whole. Call it from the click that asks, before any other await:
  * the picker needs that click. Answers whether it saved; nothing is made until the user has chosen, and a failure leaves no file.
  */
-export async function save(name: FileName, content: string | Make): Promise<boolean> {
+export async function save(name: string, content: string | Make): Promise<boolean> {
   const output = await destination(name);
   if (!output) return false;
   try { await (typeof content === 'string' ? write(output, new TextEncoder().encode(content)) : content(output)); }
@@ -57,18 +52,19 @@ export async function copy(make: Make): Promise<void> {
 }
 
 /** Where a save writes: the file the user chooses, else a download once the file is whole; `null` once they cancel. */
-async function destination(name: FileName): Promise<WritableStream<Uint8Array> | null> {
-  const extension = name.slice(name.lastIndexOf('.') + 1) as keyof typeof types, type = types[extension];
+async function destination(name: string): Promise<WritableStream<Uint8Array> | null> {
+  const extension = name.split('.').at(-1)!.toLowerCase();
+  const type = Object.hasOwn(types, extension) ? types[extension as keyof typeof types] : undefined;
   if (window.showSaveFilePicker) {
     try {
-      const file = await window.showSaveFilePicker({ suggestedName: name, types: [{ accept: { [type]: [`.${extension}`] } }] });
+      const file = await window.showSaveFilePicker({ suggestedName: name, ...(type && { types: [{ accept: { [type]: [`.${extension}`] } }] }) });
       return await file.createWritable();
     } catch (cause) {
       if (cause instanceof DOMException && cause.name === 'AbortError') return null;
       throw cause;
     }
   }
-  const { output, file } = held(type);
+  const { output, file } = held(type ?? 'application/octet-stream');
   void file.then(blob => {
     const url = URL.createObjectURL(blob);
     saveLink(url, name);

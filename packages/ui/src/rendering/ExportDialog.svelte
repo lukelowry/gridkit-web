@@ -4,21 +4,20 @@
 
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
-  import { errorMessage } from '../ui/errors.js';
-  import { canCopyPng, copy, fileName, held, save, type FileName } from '../ui/files.js';
-  import { applies, pictureSizes, preferenceFields, type PreferenceKey, type Preferences } from '../preferences/definitions.js';
+  import {
+    applies, errorMessage, fileName, pictureSizes, preferenceFields, speeds, type ExportRequest, type PreferenceKey,
+    type Preferences,
+  } from '@gridkit/workspace';
+  import { getWorkspace } from '../context.js';
+  import { canCopyPng, copy, held, save, type FileName } from '../ui/files.js';
   import PreferenceControl from '../preferences/PreferenceControl.svelte';
-  import type { PreferencesState } from '../preferences/state.svelte.js';
-  import { speeds } from '../simulation/playhead.svelte.js';
   import Dialog from '../ui/Dialog.svelte';
   import Icon from '../ui/Icon.svelte';
   import LoadingBar from '../ui/LoadingBar.svelte';
-  import { announce, watchNotice } from '../ui/toasts.svelte.js';
-  import { heightFor, layoutOf, picture, pixelsOf, video, videoSize, type Drawing, type ExportFrame, type ExportRequest, type PictureSize } from './export.js';
+  import { heightFor, layoutOf, picture, pixelsOf, video, videoSize, type Drawing, type ExportFrame, type PictureSize } from './export.js';
 
-  let { request, name, preferences, onclose }: {
-    request: ExportRequest; name: string; preferences: PreferencesState; onclose: () => void;
-  } = $props();
+  let { request, name, onclose }: { request: ExportRequest; name: string; onclose: () => void } = $props();
+  const { notices, preferences } = getWorkspace();
   const id = $props.id();
   const kinds = [{ id: 'image', label: 'Image' }, { id: 'video', label: 'Video' }] as const;
   const bits = { standard: 0.15, high: 0.3, best: 0.6 } as const satisfies Record<Preferences['exportVideoQuality'], number>;
@@ -68,8 +67,8 @@
   const frame = $derived<ExportFrame | undefined>(kind === 'video' && timed ? {
     at: previewTime, turn: (previewTime - start) / speed * Number(settings.exportOrbit), span: [start, end],
   } : undefined);
-  watchNotice(() => error || previewError);
-  watchNotice(() => kind === 'video' ? noVideo || (paper ? 'Choose a screen or custom size for video.' : !timed ? 'End must be after start.' : '') : '');
+  notices.watch(() => error || previewError);
+  notices.watch(() => kind === 'video' ? noVideo || (paper ? 'Choose a screen or custom size for video.' : !timed ? 'End must be after start.' : '') : '');
 
   // Both kinds preview the same composition and frame that the encoder uses.
   $effect(() => {
@@ -108,7 +107,7 @@
         ...settings.exportFormat === 'jpeg' && { quality: settings.exportQuality } });
     error = '';
     void save(file, output => { signal.throwIfAborted(); progress = 0; return write(output); }).then(made => {
-      if (made && !signal.aborted) { onclose(); void announce(`${file} saved.`); }
+      if (made && !signal.aborted) { onclose(); void notices.announce(`${file} saved.`); }
     }, (cause: unknown) => { if (!signal.aborted) error = errorMessage(cause, 'Could not export.'); })
       .finally(() => { if (working === abort) { working = undefined; progress = null; } });
   }

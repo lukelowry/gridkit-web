@@ -1,27 +1,28 @@
 <script lang="ts">
   import AxisBounds from './AxisBounds.svelte';
   import type { Colormap } from 'latkit';
-  import type { PreferencesState } from '../preferences/state.svelte.js';
-  import { referenced } from '../domain/measure.js';
+  import {
+    paletteCss, referenced, traceColormap, traceColorSource, traceScaleKey, type RunSession, type TraceColorScale,
+  } from '@gridkit/workspace';
+  import { getSession, getWorkspace } from '../context.js';
   import MappingSection from '../mappings/MappingSection.svelte';
   import ScaleRow from '../mappings/ScaleRow.svelte';
   import MeasureChoices from '../mappings/MeasureChoices.svelte';
   import Icon from '../ui/Icon.svelte';
-  import type { RunSession } from './run.svelte.js';
-  import { themeColors } from '../ui/color.js';
-  import { paletteCss } from '../ui/ramps.js';
+  import { themeColors } from '../ui/theme.js';
   import PaletteChoices from '../mappings/PaletteChoices.svelte';
-  import { traceScaleKey, traceColormap, traceColorSource, type TraceColorScale, type MonitorOptions } from './plot.js';
 
-  let { monitor, preferences, run, previous, ends, onclose }: {
-    monitor: MonitorOptions; preferences: PreferencesState; run: RunSession; previous: boolean;
+  let { run, previous, ends, onclose }: {
+    run: RunSession; previous: boolean;
     /** The ends the plot's colors map through, as its view reports them. */
     ends: [number, number] | null;
     onclose: () => void;
   } = $props();
+  const { preferences } = getWorkspace(), session = getSession();
+  const monitor = $derived(session.monitor);
   const format = (n: number) => Number(n.toPrecision(4)).toString();
-  const quantity = $derived(run.axes.y);
-  const source = $derived(traceColorSource(monitor.colorBy, run.axes.x, quantity, run.colorQuantity, run.basis));
+  const quantity = $derived(run.trace.axes.y);
+  const source = $derived(traceColorSource(monitor.colorBy, run.trace.axes.x, quantity, run.trace.color, run.trace.basis));
   const scale = $derived(source ? monitor.colorScales?.[source.key] : undefined);
   function setScale(change: { range?: TraceColorScale['range']; palette?: TraceColorScale['palette']; centerZero?: boolean }) {
     if (!source) return;
@@ -51,13 +52,13 @@
 <MappingSection title="Trace Scales">
   {#each ['x', 'y'] as const as axis (axis)}
     {@const key = axis === 'x' ? 'xRange' : 'yRange'}
-    {@const signal = traceScaleKey(run.axes[axis], axis === 'y' ? run.basis : 'value')}
+    {@const signal = traceScaleKey(run.trace.axes[axis], axis === 'y' ? run.trace.basis : 'value')}
     {@const fixed = monitor[key]?.[signal]}
     <ScaleRow name={axis.toUpperCase()} label={'Trace ' + axis.toUpperCase() + ' scale'} detail={fixed?.join(' to ') ?? 'Auto'}>
       {#if axis === 'y' && quantity}
         <fieldset class="c-options" disabled={previous}>
           <legend>Display</legend>
-          <MeasureChoices output={quantity.output} unit={quantity.unit} value={run.basis} onchange={basis => run.measure(basis)} />
+          <MeasureChoices output={quantity.output} unit={quantity.unit} value={run.trace.basis} onchange={basis => run.trace.measure(basis)} />
         </fieldset>
       {/if}
       <AxisBounds range={fixed} onchange={range => {
@@ -65,11 +66,11 @@
         if (range) ranges[signal] = range; else delete ranges[signal];
         preferences.setPlot({ ...preferences.plot, [key]: ranges });
       }} />
-      {#if axis === 'y' && referenced(run.basis)}
+      {#if axis === 'y' && referenced(run.trace.basis)}
         <fieldset class="c-options" disabled={previous}>
-          <legend>Reference at {(run.reference ?? run.range[0]).toFixed(2)} s</legend>
-          <button class="c-action" type="button" disabled={run.reference === null} onclick={() => { onclose(); run.measure(run.basis, null); }}><Icon name="reference" />From start</button>
-          <button class="c-action" type="button" disabled={!run.recorded} onclick={() => { onclose(); run.measure(run.basis, run.playhead.time); }}><Icon name="reference" />From current time</button>
+          <legend>Reference at {(run.trace.reference ?? run.range[0]).toFixed(2)} s</legend>
+          <button class="c-action" type="button" disabled={run.trace.reference === null} onclick={() => { onclose(); run.trace.measure(run.trace.basis, null); }}><Icon name="reference" />From start</button>
+          <button class="c-action" type="button" disabled={!run.recorded} onclick={() => { onclose(); run.trace.measure(run.trace.basis, run.playhead.time); }}><Icon name="reference" />From current time</button>
         </fieldset>
       {/if}
     </ScaleRow>

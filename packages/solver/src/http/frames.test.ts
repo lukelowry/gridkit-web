@@ -45,3 +45,11 @@ it('refuses a truncated reply, an unreadable header, and more than it asked for,
   await expect(read(broken)).rejects.toMatchObject({ code: 'protocol' });
   await expect(read(whole.slice(0, 2))).rejects.toMatchObject({ code: 'protocol' });
 });
+
+it('rejects contradictory sample windows and surplus bytes', async () => {
+  const query = { columns: ['voltage'], from: 0, count: 1, maxBytes: 4096 };
+  for (const header of [{ state: 'unknown' }, { range: [1, 0] }, { range: null }, { count: -1 }, { first: 1 }, { count: 2 }]) {
+    await expect(rowsReply(answer(reply({ ...revision, first: 0, count: 1, ...header })), query)).rejects.toMatchObject({ code: 'protocol' });
+  }
+  await expect(rowsReply(answer(reply({ ...revision, first: 0, count: 0 }, Float64Array.of(9)), 1), query)).rejects.toMatchObject({ code: 'protocol' });
+});

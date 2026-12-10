@@ -54,6 +54,7 @@ test('reopens results after a storage error without submitting another study', a
 });
 
 test('solver fields and JSON take effect immediately, persist across navigation and export unchanged case data', async ({ page }) => {
+  const run = await completedRun(page);
   const errors: string[] = [], prompts: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   page.on('dialog', async dialog => { prompts.push(dialog.message()); await dialog.dismiss(); });
@@ -62,7 +63,17 @@ test('solver fields and JSON take effect immediately, persist across navigation 
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
   const form = page.getByRole('region', { name: 'Solver', exact: true });
   await page.getByLabel('Duration', { exact: true }).fill('12');
-  await page.getByLabel('Relative tolerance', { exact: true }).fill('0.0000001');
+  const tolerance = page.getByLabel('Relative tolerance', { exact: true });
+  await expect(tolerance).toHaveValue('0.001');
+  await tolerance.fill('0.0000001');
+  await tolerance.fill('');
+  await tolerance.blur();
+  await expect(tolerance).toHaveValue('');
+  await tolerance.fill('0.0000001');
+  await page.getByLabel('Integration step', { exact: true }).fill('0.005');
+  await expect(page.getByLabel('Maximum order', { exact: true })).toHaveValue('5');
+  await page.getByLabel('Maximum order', { exact: true }).fill('2');
+  await page.getByLabel('Maximum steps', { exact: true }).fill('0');
   await page.getByRole('button', { name: 'Add bus fault', exact: true }).click();
   await page.getByLabel('Event 1 time (s)', { exact: true }).fill('3');
   await page.getByLabel('Event 2 time (s)', { exact: true }).fill('4');
@@ -78,7 +89,13 @@ test('solver fields and JSON take effect immediately, persist across navigation 
   const download = page.waitForEvent('download');
   await options(page, 'Download solver file');
   const saved = JSON.parse(await readFile((await (await download).path())!, 'utf8'));
-  expect(saved).toMatchObject({ tmax: 15, rel_tol: 1e-7 });
+  const settings = JSON.parse(await editor.inputValue());
+  expect(settings).toEqual({ system_model_file: 'example.case.json', output_file: 'example.results.csv', output_format: 'csv', tmax: 15, dt_monitor: 0.01, rel_tol: 1e-7, abs_tol: 1e-5, dt_fixed: 0.005,
+    max_steps: 0, max_order: 2, consistent_ic_type: 'ya_ydp', events: current.events });
+  expect(saved).toEqual(settings);
+  await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
+  await expect.poll(run.submitted).toBe(1);
+  expect(run.taken[0]).toEqual({ ...settings, system_model_file: expect.any(String) });
   expect(saved.events[0]).toMatchObject({ time: 3, type: 'fault_on' });
   await editor.fill('{ invalid');
   await expect(editor).toHaveAttribute('aria-invalid', 'true');
@@ -87,10 +104,29 @@ test('solver fields and JSON take effect immediately, persist across navigation 
   await editor.fill(JSON.stringify(saved));
   await expect(editor).not.toHaveAttribute('aria-invalid', 'true');
   await expect(page.getByRole('button', { name: /Apply JSON|Discard JSON/ })).toHaveCount(0);
-  await page.locator('input[type="file"][aria-label="Import solver file"]').setInputFiles(json('settings.json', { tmax: 7, dt_monitor: 0.01 }));
+  const imported = { tmax: 7, dt_monitor: 0.01, max_steps: 0, future: { nested: [null, false] },
+    events: [{ type: 'fault_off', bus: 1, time: 1, extra: { value: 0 } }, { type: 'future', time: 3, args: [1, 2] }] };
+  await page.locator('input[type="file"][aria-label="Import solver file"]').setInputFiles(json('settings.json', imported));
+  await expect(tolerance).toHaveAttribute('placeholder', 'Unspecified');
   await expect(page.getByLabel('Duration', { exact: true })).toHaveValue('7');
+  await page.getByLabel('Output interval', { exact: true }).fill('0.02');
+  const changed = { ...imported, dt_monitor: 0.02 };
+  await expect.poll(async () => JSON.parse(await editor.inputValue())).toEqual(changed);
+  const exported = page.waitForEvent('download');
+  await options(page, 'Download solver file');
+  expect(JSON.parse(await readFile((await (await exported).path())!, 'utf8'))).toEqual(changed);
+  await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
+  await expect.poll(run.submitted).toBe(2);
+  expect(run.taken[1]).toEqual({ ...changed, system_model_file: expect.any(String) });
+  const eventTime = page.getByLabel('Event 1 time (s)', { exact: true });
+  await eventTime.fill('');
+  await expect.poll(async () => 'time' in JSON.parse(await editor.inputValue()).events[0]).toBe(false);
+  await eventTime.fill('2');
+  await expect.poll(async () => JSON.parse(await editor.inputValue()).events).toEqual([
+    { ...imported.events[0], time: 2 }, imported.events[1],
+  ]);
   await page.getByRole('button', { name: 'Reset solver settings' }).click();
-  await expect(page.getByLabel('Duration', { exact: true })).toHaveValue('10');
+  await expect.poll(async () => JSON.parse(await editor.inputValue())).toEqual(imported);
   expect(prompts).toEqual([]);
   expect(errors).toEqual([]);
 });
@@ -99,14 +135,21 @@ test('context simulations use current settings without confirmations, preserve t
   const { taken: studies, submitted, sent } = await completedRun(page), prompts: string[] = [];
   await page.addInitScript(() => Object.defineProperty(window, 'showSaveFilePicker', { value: undefined }));
   page.on('dialog', async dialog => { prompts.push(dialog.message()); await dialog.dismiss(); });
-  await openCase(page, small);
+  const priorEvent = { type: 'custom', time: 0.5, payload: [false, 0] };
+  const portable = { tmax: 10, dt_monitor: 0.01, system_model_file: './example.case.json', aux_file: './aux.json',
+    output_file: 'named.csv', output_format: 'csv', future: { known: false, values: [0, 1] }, events: [priorEvent] };
+  await page.goto('/');
+  await openFiles(page, json('example.case.json', small), json('aux.json', { value: 0 }), json('test.solver.json', portable));
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
   await page.getByLabel('Duration', { exact: true }).fill('4');
   await page.getByRole('button', { name: 'Model', exact: true }).click();
   await contextMenu(page.getByRole('gridcell', { name: 'North', exact: true }));
   await page.getByRole('menuitem', { name: 'Simulate fault', exact: true }).click();
   await expect.poll(submitted).toBe(1);
-  expect(studies[0]).toMatchObject({ tmax: 4 });
+  // The fault runs alone, in place of the event the solver file scheduled.
+  expect(studies[0]).toMatchObject({ tmax: 4, future: portable.future, aux_file: expect.stringMatching(/^[a-f0-9]+\.json$/),
+    events: [expect.objectContaining({ type: 'fault_on' }), expect.objectContaining({ type: 'fault_off' })] });
+  expect(studies[0]).not.toHaveProperty('rel_tol');
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
   await expect(page.getByLabel('Duration', { exact: true })).toHaveValue('4');
   await page.getByLabel('Duration', { exact: true }).fill('5');
@@ -117,7 +160,7 @@ test('context simulations use current settings without confirmations, preserve t
   const saved = await submittedFile;
   expect(saved.suggestedFilename()).toBe('example.solver.json');
   const original = await readFile((await saved.path())!);
-  expect(JSON.parse(original.toString())).toMatchObject({ tmax: 4, system_model_file: 'example.case.json' });
+  expect(JSON.parse(original.toString())).toMatchObject({ ...portable, tmax: 4, events: studies[0]!.events });
   // What the run made downloads beside what it was given.
   const log = page.waitForEvent('download');
   await options(page, 'Download log');
@@ -125,19 +168,25 @@ test('context simulations use current settings without confirmations, preserve t
   const editorFile = page.waitForEvent('download');
   await options(page, 'Download solver file');
   const edited = await readFile((await (await editorFile).path())!);
-  expect(JSON.parse(edited.toString())).toMatchObject({ tmax: 5, system_model_file: 'example.case.json' });
+  expect(JSON.parse(edited.toString())).toMatchObject({ ...portable, tmax: 5, events: studies[0]!.events });
   const importer = page.locator('input[type="file"][aria-label="Import solver file"]');
   await importer.setInputFiles({ name: saved.suggestedFilename(), mimeType: 'application/json', buffer: original });
   await expect(page.getByLabel('Duration', { exact: true })).toHaveValue('4');
+  await expect(page.getByRole('status').filter({ hasText: 'earlier solver settings' })).toHaveCount(0);
+  const submittedStudy = JSON.parse(original.toString());
+  await importer.setInputFiles(json('reordered.solver.json', { ...submittedStudy, future: { values: [0, 1], known: false } }));
+  await expect(page.getByRole('status').filter({ hasText: 'earlier solver settings' })).toHaveCount(0);
+  await importer.setInputFiles(json('edited.solver.json', { ...submittedStudy, future: { known: true, values: [0, 1] } }));
+  await expect(page.getByRole('status').filter({ hasText: 'earlier solver settings' })).toBeVisible();
   await importer.setInputFiles({ name: saved.suggestedFilename(), mimeType: 'application/json', buffer: edited });
   await expect(page.getByLabel('Duration', { exact: true })).toHaveValue('5');
   await expect(page.getByRole('button', { name: 'Run simulation', exact: true })).toBeEnabled();
   await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
   await expect.poll(submitted).toBe(2);
   expect(studies[1]).toMatchObject({ tmax: 5 });
-  // Both runs name the one case file, which went up for the first alone: the second sent its solver file and nothing else.
+  // The compiled case and its auxiliary input are each sent once across both runs.
   expect(studies[1]!.system_model_file).toBe(studies[0]!.system_model_file);
-  expect(sent()).toBe(1);
+  expect(sent()).toBe(2);
   expect(prompts).toEqual([]);
 });
 
@@ -236,7 +285,7 @@ test('solver connection recovery retries from its notice and keeps Run in place'
 test('a failed run offers its log, and a new run clears the failure even when started from the header', async ({ page }) => {
   await completedRun(page);
   let failed = false;
-  await page.route('**/api/solver/runs/harden-test?*', route => {
+  await page.route('**/api/solver/runs/*?*', route => {
     if (failed) return route.fallback();
     failed = true;
     return route.fulfill({ json: { sequence: 1, state: 'failed', rows: 0, range: null, error: { code: 'simulation', message: 'Test run failed.' } } });
@@ -246,7 +295,7 @@ test('a failed run offers its log, and a new run clears the failure even when st
   await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('Test run failed.');
   // The log comes after the failure; a run that recorded nothing closes once it has been offered.
-  await expect(page.getByRole('alert').getByRole('link', { name: 'Download log', exact: true })).toHaveAttribute('href', /\/runs\/harden-test\/log$/);
+  await expect(page.getByRole('alert').getByRole('link', { name: 'Download log', exact: true })).toHaveAttribute('href', /\/runs\/[^/]+\/log$/);
   await expect(page.getByRole('region', { name: 'Simulation', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
   await expect(page.getByRole('alert')).toHaveCount(0);

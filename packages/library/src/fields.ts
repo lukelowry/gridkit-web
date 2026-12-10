@@ -27,7 +27,14 @@ export const targetOf = (row: ElementRecord): ElementTarget => ({ collection: ro
 export const record = (value: unknown): Record<string, unknown> | undefined =>
   value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 /** Whether two JSON values are the same. */
-export const equal = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
+export function equal(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (Array.isArray(a) || Array.isArray(b))
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((item, index) => equal(item, b[index]));
+  const left = record(a), right = record(b);
+  return !!left && !!right && Object.keys(left).length === Object.keys(right).length
+    && Object.keys(left).every(key => Object.hasOwn(right, key) && equal(left[key], right[key]));
+}
 
 /** A bus's name and number, as titles, tags, and announcements name it; a bus named only by its number reads as one. */
 export function busName(row: ElementRecord): string {
@@ -89,7 +96,12 @@ export class FieldIndex {
   #collections = new Map<Collection, readonly FieldInfo[]>();
   #targets: readonly ElementTarget[] | undefined;
 
-  constructor(rows: Iterable<ElementRecord>, private readonly document: CaseDocument) {
+  constructor(rows: Iterable<ElementRecord> | FieldIndex, private readonly document: CaseDocument) {
+    if (rows instanceof FieldIndex) {
+      for (const [key, { cache, ...counts }] of rows.#groups) this.#groups.set(key, counts);
+      this.#targets = rows.#targets;
+      return;
+    }
     for (const row of rows) {
       const target = targetOf(row), key = targetKey(target);
       let group = this.#groups.get(key);

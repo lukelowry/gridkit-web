@@ -1,19 +1,28 @@
 import { readdir } from 'node:fs/promises';
-import { relative, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
-import { folderOf, named, type Item } from '@gridkit/library';
+import { walk, type Library } from '@gridkit/library';
+import { caseFolders, named } from '@gridkit/library/layout';
 
-// The published state shares its case's stem. Other local files may be imported separately.
-it('keeps every case in library/ with the state it starts from', async () => {
-  const root = fileURLToPath(new URL('../../../library/', import.meta.url)), folders = new Map<string, Item[]>();
-  for (const entry of await readdir(root, { recursive: true, withFileTypes: true })) {
-    const folder = relative(root, entry.parentPath).split(sep).filter(Boolean).map(name => `${name}/`).join('');
-    if (entry.isFile() && entry.name.endsWith('.json') && !(folder === '' && entry.name === 'library.json'))
-      expect(['case', 'state'], folder + entry.name).toContain(named(entry.name)?.kind);
-    folders.set(folder, [...folders.get(folder) ?? [], { name: entry.name, folder: entry.isDirectory(), size: 0, modified: null }]);
+it('discovers every published state and partition in its case directory', async () => {
+  const root = new URL('../../../library/', import.meta.url);
+  const library: Library = {
+    list: async path => (await readdir(new URL(path, root), { withFileTypes: true }))
+      .map(entry => ({ name: entry.name, folder: entry.isDirectory(), size: 0 })),
+    read: async () => { throw new Error('Discovery should only list files.'); },
+  };
+  const found = [];
+  for await (const folder of walk(library)) found.push(...folder.cases);
+  expect(found.length).toBeGreaterThan(0);
+  for (const entry of found) {
+    const path = entry.stem + '/';
+    expect(entry.path).toBe(path + entry.stem + '.case.json');
+    expect(entry.states[0]?.stem).toBe(entry.stem);
+    expect((await library.list(path)).filter(item => ['state', 'partition'].includes(named(item.name)?.kind ?? ''))).toEqual([]);
+    for (const [folder, kind] of Object.entries(caseFolders)) {
+      const files = (await library.list(path + folder + '/')).filter(item => !item.name.startsWith('.'));
+      for (const item of files) expect(named(item.name)?.kind).toBe(kind);
+      expect(entry[folder as keyof typeof caseFolders].map(file => file.path).sort())
+        .toEqual(files.map(item => path + folder + '/' + item.name).sort());
+    }
   }
-  const cases = [...folders].flatMap(([folder, items]) => folderOf(folder, items).cases);
-  expect(cases.length).toBeGreaterThan(0);
-  expect(cases.filter(entry => !entry.states.some(state => state.stem === entry.stem)).map(entry => entry.path)).toEqual([]);
 });

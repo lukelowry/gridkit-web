@@ -3,7 +3,7 @@
   import type { HTMLButtonAttributes } from 'svelte/elements';
   import Icon from './Icon.svelte';
   import Menu from './Menu.svelte';
-  import type { MenuGroups } from './menu.js';
+  import type { MenuGroups } from '@gridkit/workspace';
   // A row, of a menu or a panel, that opens a menu beside it: a click or ArrowRight opens it, and its ArrowLeft returns here. The
   // browser keeps one such menu open at a time.
   let { label, groups, disabled = false, onleave, children, ...button }: Omit<HTMLButtonAttributes, 'children' | 'disabled' | 'onclick' | 'onkeydown'> & {

@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/json"
@@ -91,7 +92,10 @@ func begin(t *testing.T, server *httptest.Server, solver string) *http.Response 
 
 func beginWithDigest(t *testing.T, server *httptest.Server, solver, digest string) *http.Response {
 	t.Helper()
-	request, _ := http.NewRequest(http.MethodPost, server.URL+"/runs", strings.NewReader(solver))
+	var id [16]byte
+	rand.Read(id[:])
+	address := fmt.Sprintf("%s/runs/%x-%x-%x-%x-%x", server.URL, id[:4], id[4:6], id[6:8], id[8:10], id[10:])
+	request, _ := http.NewRequest(http.MethodPut, address, strings.NewReader(solver))
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("GridKit-Manifest", digest)
 	response, err := http.DefaultClient.Do(request)
@@ -127,13 +131,7 @@ func started(t *testing.T, server *httptest.Server) string {
 		text, _ := io.ReadAll(response.Body)
 		t.Fatalf("%d %s", response.StatusCode, text)
 	}
-	var created struct {
-		ID string `json:"id"`
-	}
-	if err := json.NewDecoder(response.Body).Decode(&created); err != nil {
-		t.Fatal(err)
-	}
-	return server.URL + "/runs/" + created.ID
+	return response.Request.URL.String()
 }
 
 func statusOf(t *testing.T, address string) Status {
@@ -229,7 +227,7 @@ func TestRoutesOwnTheirMethodsAndNothingElse(t *testing.T) {
 		"/":                  http.StatusOK,
 		"/missing":           http.StatusNotFound,
 		"/api/runs":          http.StatusNotFound,
-		"/runs":              http.StatusMethodNotAllowed,
+		"/runs":              http.StatusNotFound,
 		"/files/a.case.json": http.StatusMethodNotAllowed,
 		"/files":             http.StatusNotFound,
 		"/runs/none/cancel":  http.StatusMethodNotAllowed,
@@ -289,8 +287,8 @@ func TestARunRecordsAndServesWhatGridKitWrites(t *testing.T) {
 		t.Fatalf("%+v", status)
 	}
 
-	var rows RowsHeader
-	values := answer(t, postJSON(t, address+"/rows", RowsQuery{Columns: []string{"Bus_1_Va"}, MaxBytes: 4096}), &rows)
+	var rows SampleWindow
+	values := answer(t, postJSON(t, address+"/rows", map[string]any{"columns": []string{"Bus_1_Va"}, "maxBytes": 4096}), &rows)
 	if rows.State != "completed" || rows.Rows != 2 || rows.Count != 2 || len(values) != 4 || values[3] != 4 {
 		t.Fatalf("%+v %v", rows, values)
 	}
@@ -314,9 +312,7 @@ func TestARunRecordsAndServesWhatGridKitWrites(t *testing.T) {
 	if log := download("log"); !strings.Contains(log, recordingPath) || !strings.Contains(log, `files/a.case.json"`) {
 		t.Errorf("%s", log)
 	}
-	if solver := download("solver"); !strings.Contains(solver, `"tmax":1`) || !strings.Contains(solver, `"output_format":"binary"`) {
-		t.Errorf("%s", solver)
-	}
+
 }
 
 func TestStatusWakesOnPublication(t *testing.T) {
@@ -457,28 +453,12 @@ func TestTheServiceKeepsTheFilesItsLastRunNamesAndForgetsTheRest(t *testing.T) {
 			text, _ := io.ReadAll(response.Body)
 			t.Fatalf("%d %s", response.StatusCode, text)
 		}
-		var created struct {
-			ID string `json:"id"`
-		}
-		json.NewDecoder(response.Body).Decode(&created)
-		address := server.URL + "/runs/" + created.ID
+		address := response.Request.URL.String()
 		finished(t, address)
 		return address
 	}
 	// A run names its case and the state it starts from; GridKit is pointed at where the service keeps each.
-	first := run(`{"tmax":1,"system_model_file":"a.case.json","state_file":"a.state.json"}`)
-	response, err := http.Get(first + "/solver")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer response.Body.Close()
-	var settings map[string]string
-	json.NewDecoder(response.Body).Decode(&settings)
-	for key, name := range map[string]string{"system_model_file": "a.case.json", "state_file": "a.state.json"} {
-		if filepath.Base(settings[key]) != name || !filepath.IsAbs(settings[key]) {
-			t.Errorf("%s: %q", key, settings[key])
-		}
-	}
+	run(`{"tmax":1,"system_model_file":"a.case.json","state_file":"a.state.json"}`)
 	// Another study of the same case sends nothing but its solver file: the service holds what the last run named.
 	run(`{"tmax":2,"system_model_file":"a.case.json"}`)
 	// What neither run named is forgotten, and so is the state the last run did not name.
@@ -572,8 +552,8 @@ func TestCancellingKeepsAReadablePartialResult(t *testing.T) {
 	if status.State != "cancelled" || status.Rows != 2 {
 		t.Errorf("%+v", status)
 	}
-	var header RowsHeader
-	answer(t, postJSON(t, address+"/rows", RowsQuery{Columns: []string{"a"}, MaxBytes: 4096}), &header)
+	var header SampleWindow
+	answer(t, postJSON(t, address+"/rows", map[string]any{"columns": []string{"a"}, "maxBytes": 4096}), &header)
 	if header.State != "cancelled" || header.Count != 2 {
 		t.Errorf("%+v", header)
 	}
@@ -607,14 +587,14 @@ func TestAWaitingReadWakesOnNewRowsAndStopsWithItsReader(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	began := time.Now()
-	var rows RowsHeader
-	values := answer(t, postJSON(t, address+"/rows", RowsQuery{Columns: []string{"a"}, From: 1, Wait: true, MaxBytes: 4096}), &rows)
+	var rows SampleWindow
+	values := answer(t, postJSON(t, address+"/rows", map[string]any{"columns": []string{"a"}, "from": 1, "wait": true, "maxBytes": 4096}), &rows)
 	if rows.First != 1 || rows.Count != 1 || values[1] != 2 || time.Since(began) > 5*time.Second {
 		t.Fatalf("%+v %v after %v", rows, values, time.Since(began))
 	}
 	// Nothing past this comes, so this reader waits until it leaves.
 	ctx, leave := context.WithCancel(context.Background())
-	text, _ := json.Marshal(RowsQuery{Columns: []string{"a"}, From: 2, Wait: true, MaxBytes: 4096})
+	text, _ := json.Marshal(map[string]any{"columns": []string{"a"}, "from": 2, "wait": true, "maxBytes": 4096})
 	request, _ := http.NewRequestWithContext(ctx, http.MethodPost, address+"/rows", bytes.NewReader(text))
 	left := make(chan error)
 	go func() {
@@ -634,5 +614,65 @@ func TestAWaitingReadWakesOnNewRowsAndStopsWithItsReader(t *testing.T) {
 	case <-closed:
 	case <-time.After(5 * time.Second):
 		t.Fatal("the feed outlived its reader")
+	}
+}
+
+func TestStudyCanStageMoreThanEightInputs(t *testing.T) {
+	server := testService(t)
+	settings := map[string]string{}
+	for i := range maxFiles + 2 {
+		settings[fmt.Sprintf("input%d_file", i)] = fmt.Sprintf("input%d.json", i)
+	}
+	study, _ := json.Marshal(settings)
+	names := missing(t, begin(t, server, string(study)))
+	if len(names) != len(settings) {
+		t.Fatal(names)
+	}
+	for _, name := range names {
+		if response := put(t, server, name, aModel); response.StatusCode != http.StatusNoContent {
+			t.Fatal(response.Status)
+		}
+	}
+	if response := begin(t, server, string(study)); response.StatusCode != http.StatusCreated {
+		t.Fatal(response.Status)
+	}
+}
+
+func TestCancelWaitsForAStartWhoseBodyIsStillArriving(t *testing.T) {
+	handler := testService(t).Config.Handler
+	address := "/runs/7bf14e6f-fcad-4fb3-85ee-ea8f91ce210c"
+	send := func(method, path string, body io.Reader) int {
+		request := httptest.NewRequest(method, path, body)
+		request.Header.Set("GridKit-Manifest", testDigest)
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		return response.Code
+	}
+	body, writer := io.Pipe()
+	defer writer.Close()
+	started, stopped := make(chan int, 1), make(chan int, 1)
+	go func() { started <- send(http.MethodPut, address, body) }()
+	// Writing to this pipe completes only when begin has reserved the ID and reads the body.
+	if _, err := io.WriteString(writer, "{"); err != nil {
+		t.Fatal(err)
+	}
+	go func() { stopped <- send(http.MethodPost, address+"/cancel", nil) }()
+	select {
+	case code := <-stopped:
+		t.Fatalf("cancel answered before acceptance: %d", code)
+	case <-time.After(25 * time.Millisecond):
+	}
+	if _, err := io.WriteString(writer, "}"); err != nil {
+		t.Fatal(err)
+	}
+	writer.Close()
+	if code := <-started; code != http.StatusCreated {
+		t.Fatal(code)
+	}
+	if code := <-stopped; code != http.StatusNoContent {
+		t.Fatal(code)
+	}
+	if code := send(http.MethodPut, address, strings.NewReader("{}")); code != http.StatusNoContent {
+		t.Fatal(code)
 	}
 }

@@ -1,13 +1,13 @@
 <script lang="ts">
-  import { detailsOf, type Case } from '@gridkit/library';
+  import { detailsOf } from '@gridkit/library';
+  import { getSession, getWorkspace } from '../context.js';
   import Dialog from '../ui/Dialog.svelte';
   import Icon from '../ui/Icon.svelte';
   import PropertySections from '../ui/PropertySections.svelte';
-  let { value, disabled = false, onclose, ondownload }: {
-    value: Pick<Case, 'header' | 'params'>; disabled?: boolean; onclose: () => void; ondownload: () => void;
-  } = $props();
+  let { onclose }: { onclose: () => void } = $props();
+  const workspace = getWorkspace(), session = getSession();
   const id = $props.id();
-  const details = $derived(detailsOf(value));
+  const details = $derived(detailsOf(session.document.info));
   const sections = [
     { id: 'details', label: 'Details', icon: 'info' },
     { id: 'bases', label: 'Base values', icon: 'settings' },
@@ -18,7 +18,7 @@
 <Dialog label="Case information" closeLabel="Close case information" {onclose}>
   <div class="dialog-form">
     <PropertySections label="Case sections" {sections}>
-      <fieldset {disabled}>
+      <fieldset disabled={workspace.busy}>
         <legend class="sr-only">Case details</legend>
         <section data-section="details" aria-labelledby={`${id}-details`}>
           <h3 id={`${id}-details`}>Details</h3>
@@ -55,7 +55,7 @@
     </PropertySections>
   </div>
   {#snippet leading()}
-    <button type="button" class="c-icon-btn" aria-label="Download case" title="Download case" {disabled} onclick={ondownload}><Icon name="download" /></button>
+    <button type="button" class="c-icon-btn" aria-label="Download case" title="Download case" disabled={workspace.busy} onclick={workspace.downloadCase}><Icon name="download" /></button>
   {/snippet}
   {#snippet footer()}
     <button type="button" onclick={onclose}>Close</button>

@@ -1,5 +1,5 @@
+import { client } from '../client.js';
 import type { Solver } from '../index.js';
-import { solver } from './solver.js';
 
 export interface Options {
   /** GridKit's module, DynamicSimulation.mjs, with its .wasm beside it. */
@@ -7,4 +7,6 @@ export interface Options {
 }
 
 /** GridKit in this page: a worker of its own runs each study, and keeps each run in the origin's private files until the next. */
-export const connect: (options: Options, signal?: AbortSignal) => Promise<Solver | null> = solver;
+export function connect(options: Options, signal?: AbortSignal): Promise<Solver | null> {
+  return client(new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' }), options, signal);
+}

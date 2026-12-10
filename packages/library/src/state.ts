@@ -75,31 +75,57 @@ export function stateIssues(document: CaseDocument, state: State): StateIssue[] 
   return issues;
 }
 
-const kept = new WeakMap<CaseDocument, WeakMap<State, Map<string, readonly FieldInfo[]>>>();
-/** The state of `target`'s elements as fields: each its model's state lists, and any other `state` gives, with how many have it. */
+type Counts = { fields?: readonly FieldInfo[]; total: number; observed: Map<string, { present: number; kind: FieldInfo['kind'] }> };
+const kept = new WeakMap<CaseDocument, WeakMap<State, Map<string, Counts>>>();
+
+/** Index the class and collection together while visiting each element once. */
+function countsOf(document: CaseDocument, state: State) {
+  const byState = kept.get(document) ?? new WeakMap<State, Map<string, Counts>>();
+  kept.set(document, byState);
+  const indexed = byState.get(state);
+  if (indexed) return indexed;
+  const counts = new Map<string, Counts>();
+  function group(target: ElementTarget): Counts {
+    const key = targetKey(target), known = counts.get(key);
+    if (known) return known;
+    const count: Counts = { total: 0, observed: new Map() };
+    counts.set(key, count);
+    return count;
+  }
+  for (const collection of ['buses', 'devices'] as const) {
+    const all = group({ collection });
+    for (const row of document.rows(collection)) {
+      const own = group({ collection, class: String(row.value.class) });
+      own.total++; all.total++;
+      const values = stateOf(state, row);
+      for (const id in values) {
+        const kind = valueKind(id, values[id]);
+        for (const count of [own, all]) {
+          const prior = count.observed.get(id);
+          if (prior) { prior.present++; if (prior.kind !== kind) prior.kind = null; }
+          else count.observed.set(id, { present: 1, kind });
+        }
+      }
+    }
+  }
+  byState.set(state, counts);
+  return counts;
+}
+
 export function stateFields(document: CaseDocument, state: State, target: ElementTarget): readonly FieldInfo[] {
   if (target.collection === 'signals') return [];
-  let byState = kept.get(document);
-  if (!byState) kept.set(document, byState = new WeakMap());
-  let byTarget = byState.get(state);
-  if (!byTarget) byState.set(state, byTarget = new Map());
-  const key = targetKey(target), found = byTarget.get(key);
-  if (found) return found;
+  const counts = countsOf(document, state), key = targetKey(target);
+  let count = counts.get(key);
+  if (!count) counts.set(key, count = { total: 0, observed: new Map() });
+  if (count.fields) return count.fields;
   const targets = target.class === undefined ? document.targets.filter(item => item.collection === target.collection) : [target];
   const declared = target.collection === 'buses' ? busState : targets.flatMap(item => document.models?.get(item.class!)?.initial_values ?? []);
-  const rows = document.rows(target.collection).filter(row => target.class === undefined || String(row.value.class) === target.class);
-  const observed = new Map<string, { present: number; kind: FieldInfo['kind'] }>();
-  for (const row of rows) for (const [id, value] of Object.entries(stateOf(state, row) ?? {})) {
-    const prior = observed.get(id), kind = valueKind(id, value);
-    observed.set(id, { present: (prior?.present ?? 0) + 1, kind: prior && prior.kind !== kind ? null : kind });
-  }
+  const { total, observed } = count;
   const definitions = new Map(declared.map(field => [field.name, field]));
-  const fields = freeze([...new Set([...definitions.keys(), ...observed.keys()])].map((id): FieldInfo => {
+  return count.fields = freeze([...new Set([...definitions.keys(), ...observed.keys()])].map((id): FieldInfo => {
     const field = definitions.get(id), actual = observed.get(id);
     return { id: `state.${id}`, label: field?.description ?? id,
       kind: actual ? actual.kind : field && target.collection === 'buses' ? 'number' : null,
-      ...(field?.units ? { unit: field.units } : {}), presence: { present: actual?.present ?? 0, total: rows.length } };
+      ...(field?.units ? { unit: field.units } : {}), presence: { present: actual?.present ?? 0, total } };
   }));
-  byTarget.set(key, fields);
-  return fields;
 }

@@ -1,53 +1,74 @@
-import { fileOf, folderOf, LibraryError, resolve, type Item, type LibraryCase, type LibraryFile } from '../library.js';
-import { runDefaults, studyIssues, studySchema, type Study } from './study.js';
+import { basename, pickedCases, LibraryError, resolve, type Item, type LibraryCase } from '../library.js';
+import type { StateFile } from './state-file.js';
+import { record } from '../fields.js';
+/** The portable JSON document. GridKit defines its settings. */
+export type SolverFile = Record<string, unknown>;
 
-/**
- * `study` as a solver file to keep beside its case, naming `files` as they are named there: GridKit runs it as it is.
- */
-export function studyDownload(study: Study, files: { readonly case: string; readonly state?: string | undefined }) {
-  const stem = files.case.replace(/\.case\.json$/, '');
-  return { file: `${stem}.solver.json` as const, write: JSON.stringify({ system_model_file: files.case,
-    ...files.state !== undefined && { state_file: files.state }, output_file: `${stem}.results.csv`, ...study }, null, 2) };
+/** A file a solver file names. Its name is unique to its content; its bytes are made only when a solver asks for them. */
+export interface NamedFile {
+  readonly name: string;
+  open(): Blob | Promise<Blob>;
+}
+
+/** The first 64 bits of the bytes' SHA-256: a name, not a checksum. */
+export async function fileTag(bytes: Blob) {
+  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', await bytes.arrayBuffer()));
+  return Array.from(hash.subarray(0, 8), byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+/** The files a solver file names, by the key naming each: every key ending in `_file` but `output_file`, which is the solver's own. */
+export function inputReferences(study: SolverFile) {
+  return Object.entries(study).filter(([key]) => key.endsWith('_file') && key !== 'output_file');
 }
 
 /**
- * `study` as the solver file of a run of `files`, each by name: its case, and the state it starts from where it has one. GridKit's
- * own defaults stand where the study leaves them blank.
+ * `study` as a solver runs it: each file it names replaced by the name of the file `read` gives for it, and those files, in the
+ * order it names them. A key naming no file fails here, before anything is sent.
  */
-export function solverFile(study: Study, files: { readonly case: string; readonly state?: string | undefined }) {
-  // IDA's own limit is 500 steps between outputs; unless the study sets one, it takes what it needs.
-  return { events: [], ...structuredClone(study),
-    rel_tol: study.rel_tol ?? runDefaults.rel_tol, abs_tol: study.abs_tol ?? runDefaults.abs_tol, max_steps: study.max_steps ?? runDefaults.max_steps,
-    system_model_file: files.case, ...files.state !== undefined && { state_file: files.state } };
-}
-
-/** A solver file as the UI takes it: the study it edits, and the files it names, by key. Output location and format belong to the engine. */
-export function parseSolverFile(text: string): { readonly study: Study; readonly files: Readonly<Record<string, string>> } {
-  const value: unknown = JSON.parse(text);
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Expected a solver file object.');
-  const files: Record<string, string> = {}, settings: Record<string, unknown> = {};
-  for (const [key, item] of Object.entries(value)) {
-    if (key === 'output_file' || key === 'output_format') continue;
-    if (key.endsWith('_file') && typeof item === 'string') files[key] = item; else settings[key] = item;
+export async function placeFiles(study: SolverFile, read: (key: string, reference: string) => Promise<NamedFile>) {
+  const settings: SolverFile = { ...study }, files: NamedFile[] = [];
+  for (const [key, reference] of inputReferences(study)) {
+    if (typeof reference !== 'string' || !reference) throw new Error(`${key} must name an input file.`);
+    const file = await read(key, reference);
+    settings[key] = file.name;
+    files.push(file);
   }
-  const issues = studyIssues(settings);
-  if (issues.length) throw new Error(issues.map(issue => `${issue.path.join('.') || 'solver file'}: ${issue.message}`).join('\n'));
-  return { study: studySchema.parse(settings), files };
+  return { settings, files };
+}
+
+/** Save the solver beside the separately downloaded case and state, which have plain filenames. */
+export function studyDownload(study: SolverFile, casePath: string, state?: StateFile | null) {
+  const stem = basename(casePath).replace(/\.case\.json$/, '');
+  const saved = { ...study };
+  function beside(key: string, path: string) {
+    const reference = study[key], name = basename(path);
+    // Keep the spelling of a reference already portable with files picked together.
+    if (typeof reference !== 'string' || !reference || reference === name || reference === `./${name}`) return;
+    if (resolve(casePath, reference) === path) saved[key] = name;
+  }
+  beside('system_model_file', casePath);
+  if (state) beside('state_file', resolve(casePath, state.reference));
+  return { file: `${stem}.solver.json` as const, write: JSON.stringify(saved, null, 2) };
+}
+
+export function parseSolverFile(text: string): SolverFile {
+  const study = record(JSON.parse(text));
+  if (!study) throw new Error('Expected a solver file object.');
+  return study;
 }
 
 /** Opens an uploaded solver file against the files selected with it. */
 export async function openSolverFile(file: File, items: readonly Item[]):
-  Promise<{ readonly entry: LibraryCase; readonly state: LibraryFile | null; readonly study: Study }> {
-  const { study, files: { system_model_file: model, state_file: state, ...others } } = parseSolverFile(await file.text());
-  const unknown = Object.keys(others);
-  if (unknown.length) throw new Error(`${file.name} names files the UI does not run: ${unknown.join(', ')}.`);
-  if (model === undefined) throw new Error(`${file.name} names no case.`);
+  Promise<{ readonly entry: LibraryCase; readonly state: string | null; readonly study: SolverFile }> {
+  const study = parseSolverFile(await file.text());
+  const { system_model_file: model, state_file: state } = study;
+  if (typeof model !== 'string') throw new Error(`${file.name} names no case.`);
   const casePath = resolve(file.name, model);
-  const entry = folderOf('', items).cases.find(entry => entry.path === casePath);
+  const entry = pickedCases(items).find(entry => entry.path === casePath);
   if (!entry) throw new LibraryError('missing', `${model} was not opened with ${file.name}.`);
   if (state === undefined) return { entry, state: null, study };
+  if (typeof state !== 'string') throw new Error('The state_file must name a file.');
   const statePath = resolve(file.name, state), item = items.find(item => item.name === statePath);
-  const found = item && fileOf('', item);
-  if (found?.kind !== 'state') throw new LibraryError('missing', `${state} is not a state file opened with ${file.name}.`);
-  return { entry, state: found, study };
+  if (!item || item.folder) throw new LibraryError('missing', `${state} was not opened with ${file.name}.`);
+  return { entry, state: statePath, study };
 }

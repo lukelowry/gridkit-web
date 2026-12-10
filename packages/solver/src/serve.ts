@@ -1,5 +1,6 @@
-import { SolverError, type ArtifactName, type RowsQuery, type RunId, type SolverFile } from './index.js';
-import type { ArtifactHeader, Command, Event, Reply, RowsHeader, RunStatus } from './protocol.js';
+import type { SolverFile } from '@gridkit/library/gridkit';
+import { SolverError, type ArtifactName, type RowsQuery, type RunId } from './index.js';
+import type { ArtifactHeader, Command, Event, Reply, SampleWindow, RunStatus } from './protocol.js';
 import { answer } from './reply.js';
 
 /** What an implementation does in its worker. serve() does the rest: the page, each reader, aborts, and moving every part. */
@@ -12,7 +13,7 @@ export interface Backend {
    */
   start(run: RunId, solver: SolverFile, file: (name: string) => Promise<Blob>, signal: AbortSignal): Promise<void>;
   cancel(run: RunId): Promise<void>;
-  rows(run: RunId, query: RowsQuery, signal: AbortSignal): Promise<Reply<RowsHeader>>;
+  rows(run: RunId, query: RowsQuery, signal: AbortSignal): Promise<Reply<SampleWindow>>;
   artifact(run: RunId, name: ArtifactName, signal: AbortSignal): Promise<Reply<ArtifactHeader>>;
   close(): void;
 }
@@ -38,7 +39,7 @@ export function serve<Options>(open: Open<Options>, scope = self as unknown as E
     lost: (run, cause) => send({ kind: 'lost', run, error: SolverError.of(cause) }),
   };
   /** Each run still starting: aborted where its page abandons it before its backend takes it. */
-  const starting = new Map<RunId, AbortController>();
+  const starting = new Map<RunId, { abandoned: AbortController; done: Promise<void> }>();
   /** Each file a starting run waits for its page to give, by run and name. */
   const awaited = new Map<string, { resolve(file: Blob): void; reject(cause: unknown): void }>();
   /** Asks the page for a file `run` names; abandoning the run stops the wait. */
@@ -64,16 +65,13 @@ export function serve<Options>(open: Open<Options>, scope = self as unknown as E
       switch (data.op) {
         case 'start': {
           const { run } = data, abandoned = new AbortController();
-          starting.set(run, abandoned);
-          try {
-            await opened.start(run, data.solver, name => need(run, name, abandoned.signal), abandoned.signal);
-            // Abandoned as its backend took it: stopped there instead.
-            if (abandoned.signal.aborted) await opened.cancel(run);
-          } catch (cause) {
-            if (!abandoned.signal.aborted) throw cause;
-            // Abandoned before its backend took it: nothing is left to stop.
-            report.status(run, { sequence: 0, state: 'cancelled', rows: 0, range: null });
-          } finally { starting.delete(run); }
+          const done = opened.start(run, data.solver, name => need(run, name, abandoned.signal), abandoned.signal)
+            .then(async () => { if (abandoned.signal.aborted) await opened.cancel(run); }, (cause: unknown) => {
+              if (!abandoned.signal.aborted || !(cause instanceof Error && cause.name === 'AbortError')) throw cause;
+              report.status(run, { sequence: 0, state: 'cancelled', rows: 0, range: null });
+            });
+          starting.set(run, { abandoned, done });
+          try { await done; } finally { starting.delete(run); }
           break;
         }
         case 'give': {
@@ -82,8 +80,8 @@ export function serve<Options>(open: Open<Options>, scope = self as unknown as E
           break;
         }
         case 'cancel': {
-          const abandoned = starting.get(data.run);
-          if (abandoned) abandoned.abort(); else await opened.cancel(data.run);
+          const pending = starting.get(data.run);
+          if (pending) { pending.abandoned.abort(); await pending.done; } else await opened.cancel(data.run);
           break;
         }
         case 'results': answer(data.port, (question, signal) => question.op === 'rows'

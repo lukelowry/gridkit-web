@@ -4,8 +4,8 @@
   import Icon from '../ui/Icon.svelte';
 
   let { groups, opening, onchoose }: {
-    groups: { label: string; heading: boolean; cases: readonly LibraryCase[] }[];
-    opening: string; onchoose: (entry: LibraryCase) => void;
+    groups: { label: string; heading: boolean; cases: readonly LibraryCase<'states'>[] }[];
+    opening: string; onchoose: (entry: LibraryCase<'states'>) => void;
   } = $props();
   let viewport: HTMLDivElement;
   let height = $state(0), rowHeight = $state(32), offset = $state(0);

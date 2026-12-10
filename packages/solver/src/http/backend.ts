@@ -52,13 +52,6 @@ function statusOf(value: unknown): RunStatus {
   if (!valid) throw new SolverError('protocol', 'Invalid solver status.');
   return value as RunStatus;
 }
-/** The name the service gave the run it accepted. */
-async function accepted(response: Response) {
-  const { id } = (await response.json().catch(() => null) ?? {}) as { id?: unknown };
-  if (typeof id !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(id)) throw new SolverError('protocol', 'Invalid solver run.');
-  return id;
-}
-
 /**
  * The solver service at `base`, or null where nothing answers there: a host without one answers 404, or its own page. The service
  * keeps one run, its rows read back beneath its address, and offers its files there for the browser to download. It keeps the
@@ -99,23 +92,40 @@ export async function open({ base }: Options, report: Report): Promise<Backend |
       // Held from here, so its reader hears that nothing is recorded yet, not that it expired.
       runs.set(run, null);
       const starting = AbortSignal.any([signal, life.signal]);
-      // The solver file goes up alone. It is never sent again over a dropped connection: the service may have taken it.
-      const begin = () => call(`${base}runs`, { ...post(solver, starting),
-        headers: { 'Content-Type': 'application/json', 'GridKit-Manifest': digest } });
+      const at = `${base}runs/${run}`;
+      // Once dispatched, finish the start even if the page asks to cancel.
+      // The worker waits for acceptance before sending cancellation to this same address.
+      const begin = async () => {
+        starting.throwIfAborted();
+        const receipt = AbortSignal.any([life.signal, AbortSignal.timeout(patience)]);
+        try {
+          const response = await fetch(at, { ...post(solver, receipt), method: 'PUT', cache: 'no-store',
+            headers: { 'Content-Type': 'application/json', 'GridKit-Manifest': digest } });
+          if (response.status === 201 || response.status === 204) return;
+          if (!response.ok && response.status < 500) throw await failureOf(response);
+          throw new Error('The solver did not confirm the run.');
+        } catch (cause) {
+          if (cause instanceof SolverError || life.signal.aborted) throw cause;
+          // A lost receipt can hide an accepted start. Keep its address until cancellation is confirmed.
+          runs.set(run, at);
+          try { await call(`${at}/cancel`, { method: 'POST', signal: life.signal }, true); }
+          catch (cancel) { if (!(cancel instanceof SolverError && cancel.code === 'expired')) throw cancel; }
+          runs.delete(run);
+          throw cause;
+        }
+      };
       try {
-        const response = await begin().catch(async (cause: unknown) => {
+        await begin().catch(async (cause: unknown) => {
           if (!(cause instanceof Missing)) throw cause;
-          // Only what the service lacks is sent, read from the page as it goes up; a file is safe to send again.
           for (const name of cause.files) await call(`${base}files/${encodeURIComponent(name)}`, { method: 'PUT', body: await file(name), signal: starting }, true);
           return begin();
         });
-        const at = `${base}runs/${await accepted(response)}`;
         runs.set(run, at);
         // Accepting a run retires the one before it.
         for (const other of runs.keys()) if (other !== run) runs.delete(other);
         void follow(run, at);
       } catch (cause) {
-        runs.delete(run);
+        if (!runs.get(run)) runs.delete(run);
         throw cause;
       }
     },

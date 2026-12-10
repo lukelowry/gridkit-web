@@ -30,7 +30,7 @@ describe('the UI container', () => {
     // The smallest, so the check stays quick whatever the library holds.
     const smallest = cases.reduce((least, entry) => entry.size < least.size ? entry : least);
     expect(parseCase(await (await library.read(smallest.path)).text()).header).toBeDefined();
-    expect(smallest.states.length, 'Each case keeps the state it starts from beside it.').toBeGreaterThan(0);
+    expect(smallest.states.length, 'Each case lists the state it starts from.').toBeGreaterThan(0);
     const url = mounted('library') + smallest.path.split('/').map(encodeURIComponent).join('/');
     const file = await fetch(url);
     expect(file.headers.get('cache-control')).toBe('no-cache');

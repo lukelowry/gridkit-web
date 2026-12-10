@@ -1,3 +1,5 @@
+import type { IconName } from '@gridkit/workspace';
+
 type Shape = string | readonly [number, number, number];
 
 export const glyphs = {
@@ -62,6 +64,4 @@ export const glyphs = {
   'projection-flat': ['M2 4l4-1.5 4 1.5 4-1.5V12l-4 1.5L6 12l-4 1.5zM6 2.5V12M10 4v9.5'],
   'projection-tilt': ['M5 4h6l3 8H2zM8 4v8M3.5 8h9'],
   'projection-globe': [[8, 8, 5.5], 'M2.75 8h10.5M8 2.5c1.65 1.45 2.5 3.25 2.5 5.5S9.65 12.05 8 13.5', 'M8 2.5C6.35 3.95 5.5 5.75 5.5 8s.85 4.05 2.5 5.5'],
-} as const satisfies Record<string, readonly Shape[]>;
-
-export type IconName = keyof typeof glyphs;
+} as const satisfies Record<IconName, readonly Shape[]>;

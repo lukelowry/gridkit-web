@@ -6,6 +6,7 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
 COPY packages/ui/package.json packages/ui/
 COPY packages/library/package.json packages/library/
 COPY packages/solver/package.json packages/solver/
+COPY packages/workspace/package.json packages/workspace/
 # Only the UI and what it uses; nothing it uses needs an install script.
 RUN --mount=type=cache,target=/root/.local/share/pnpm/store pnpm install --frozen-lockfile --filter @gridkit/ui... --ignore-scripts
 COPY packages packages

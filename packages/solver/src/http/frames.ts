@@ -1,8 +1,14 @@
-import { SolverError, type RowsQuery } from '../index.js';
-import type { Reply, RowsHeader } from '../protocol.js';
+import * as z from 'zod';
+import { runStates, SolverError, type RowsQuery } from '../index.js';
+import { checkRows, type Reply, type SampleWindow } from '../protocol.js';
 
 // The service's replies: a length-prefixed JSON header, then its rows' times and values. Each is refused before it is held if it
 // is more than was asked for.
+
+const index = z.int().nonnegative();
+const windowSchema = z.strictObject({
+  rows: index, first: index, count: index, state: z.enum(runStates), range: z.tuple([z.number(), z.number()]).nullable(),
+});
 
 const invalid = () => new SolverError('protocol', 'Invalid solver reply.');
 
@@ -31,11 +37,19 @@ class Body {
     }
     return bytes.buffer;
   }
-  async header<T>(): Promise<T> {
+  async header(): Promise<unknown> {
     const size = new DataView(await this.take(4)).getUint32(0, true);
-    if (!size || size > 16 * 1024 * 1024) throw invalid();
-    try { return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(await this.take(size))) as T; }
+    if (!size || size > 1024) throw invalid();
+    try { return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(await this.take(size))); }
     catch (cause) { throw (cause as { name?: string }).name === 'AbortError' ? cause : invalid(); }
+  }
+  async end() {
+    if (this.#offset !== this.#chunk.length) throw invalid();
+    for (;;) {
+      const next = await this.#reader.read();
+      if (next.done) return;
+      if (next.value.byteLength) throw invalid();
+    }
   }
   async close() {
     if (this.#closed) return;
@@ -46,11 +60,17 @@ class Body {
 }
 
 /** Rows: their header, then one part, their times and values. */
-export async function rowsReply(response: Response, query: RowsQuery): Promise<Reply<RowsHeader>> {
+export async function rowsReply(response: Response, query: RowsQuery): Promise<Reply<SampleWindow>> {
   const body = new Body(response.body);
   try {
-    const header = await body.header<RowsHeader>(), size = 8 * header.count * (1 + query.columns.length);
-    if (size > query.maxBytes) throw invalid();
-    return { header, parts: [await body.take(size)] };
+    const { capacity, at, from } = checkRows(query);
+    const parsed = windowSchema.safeParse(await body.header());
+    if (!parsed.success) throw invalid();
+    const header = parsed.data, { rows, first, count, range } = header;
+    if ((rows === 0) !== (range === null) || (range && range[0] > range[1]) ||
+        (at === undefined ? first !== from : first >= Math.max(1, rows)) || count > capacity || (count && count > rows - first)) throw invalid();
+    const part = await body.take(8 * count * (1 + query.columns.length));
+    await body.end();
+    return { header, parts: [part] };
   } finally { await body.close(); }
 }

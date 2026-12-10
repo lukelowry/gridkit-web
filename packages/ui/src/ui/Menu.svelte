@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import type { Command, MenuGroups, MenuItem } from './menu.js';
+  import type { Command, MenuGroups, MenuItem } from '@gridkit/workspace';
   import { trackFloating } from './floating.js';
   import Icon from './Icon.svelte';
   import Flyout from './Flyout.svelte';

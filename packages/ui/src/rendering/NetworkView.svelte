@@ -1,73 +1,44 @@
 <script lang="ts">
-  import { signalAvailable } from '../domain/signals.js';
+  import {
+    categoryNames, colorScaleOf, dataset, deviates, earthSpace, entryOf, measureOf, measureUnit, networkScene,
+    outputMeasure, refOf, rowsOf, sameReference, sceneTables, signalAvailable, themeOf, type ColorScale, type Dock,
+  } from '@gridkit/workspace';
   import LoadingBar from '../ui/LoadingBar.svelte';
-  import { watchNotice } from '../ui/toasts.svelte.js';
-  import { onDestroy, onMount, untrack } from 'svelte';
-  import { Data, type Source } from 'latkit';
-  import { targetKey, type CaseDocument, type State, type ElementRef } from '@gridkit/library';
-  import { geographyOf, type GeographyLayer } from '../preferences/definitions.js';
-  import type { NetworkPlan } from '../mappings/plan.js';
-  import type { PreferencesState } from '../preferences/state.svelte.js';
-  import { earthSpace } from '../mappings/defaults.js';
-  import { categoryNames, type ColorScale } from '../ui/ramps.js';
-  import type { RunSession } from '../simulation/run.svelte.js';
-  import { deviates, measureOf, measureUnit, outputMeasure } from '../domain/measure.js';
-  import { colorScaleOf } from '../mappings/encoding.js';
-  import { sameReference, entryOf } from '../domain/entries.js';
-  import { renderSignal } from '../ui/latkit.js';
-  import { errorMessage, reload } from '../ui/errors.js';
-  import type { Command } from '../ui/menu.js';
-  import { dataset, refOf, rowsOf, stateData, tables } from './data.js';
-  import { networkScene, tablesOf, themeOf } from './scene.js';
-  import type { ExportRequest } from './export.js';
+  import { getAbortSignal, onDestroy, untrack } from 'svelte';
+  import type { Source } from 'latkit';
+  import { targetKey, type ElementRef } from '@gridkit/library';
+  import { getSession, getWorkspace } from '../context.js';
+  import { focusable } from '../page.js';
+  import { reload } from '../ui/errors.js';
   import type { CaseView } from './view.js';
-  import { undocked, NetworkHost, type Dock } from './network-host.svelte.js';
+  import { undocked, NetworkHost } from './network-host.svelte.js';
 
-  let { base, runPlan, document, values, active, selected, hovered, onhover, preferences, run, submitted, dock = undocked, onselect, onopen, onmenu, onexport, exportable = $bindable(false) }: {
-    document: CaseDocument; values: State | null;
-    active: boolean;
-    selected: ElementRef | null; hovered: ElementRef | null; onhover: (ref: ElementRef | null) => void;
-    base: NetworkPlan; runPlan: NetworkPlan; preferences: PreferencesState;
-    run: RunSession | null; submitted: RunSession | null;
-    dock?: Dock;
-    onselect: (ref: ElementRef | null) => void;
-    onopen: (ref: ElementRef) => void;
-    onmenu: (ref: ElementRef | null, at: { x: number; y: number }, local: readonly Command[]) => void;
-    onexport: (request: ExportRequest, subject: string) => void;
-    exportable?: boolean;
-  } = $props();
+  let { active, dock = undocked }: { active: boolean; dock?: Dock } = $props();
+  const workspace = getWorkspace(), session = getSession(), { notices, preferences } = workspace;
+  const selected = $derived(workspace.selected), hovered = $derived(workspace.hovered);
+  const onhover = (ref: ElementRef | null) => workspace.hover('network', ref);
+  // The network shows only while a case is open.
+  const opened = $derived(session.case!);
+  // The run whose results are shown.
+  const run = $derived(session.shown);
 
   // A stopped runtime draws again only in a new page; anything else is worth another try in this one.
-  watchNotice(() => active && fault ? 'Rendering is unavailable. ' + fault : '',
+  notices.watch(() => active && fault ? 'Rendering is unavailable. ' + fault : '',
     () => ({ action: host.stopped ? reload : { label: 'Try rendering again', run: () => host.retry(canvas) } }));
-  watchNotice(() => active && !fault ? geographyNotice : '');
-  watchNotice(() => active && issues.length ? issues.map(issue => issue.path + ': ' + issue.message).join('\n') : '');
+  // Tiles a map draws its geography from that fail to fetch are fetched again on their own.
+  notices.watch(() => !fault && geographyIssue ? 'Geography unavailable. ' + geographyIssue.message : '');
+  notices.watch(() => caseIssues.length ? caseIssues.map(issue => issue.path + ': ' + issue.message).join('\n') : '');
   const tilt = 45;
   let canvas = $state<HTMLCanvasElement>();
   let projectionOverride = $state<boolean>();
   let pitch = $state(0);
-  // The geography under a map, a dataset for each of its files, and their tables, which the network fills, as its land and water
-  // over its ocean, or draws as lines.
-  let geography = $state.raw<readonly { readonly data: Data; readonly kind: GeographyLayer['kind'] }[]>([]);
-  const geographyTables = $derived(geography.flatMap(({ data, kind }) => data.describe().tables.map(table => ({ table: [data.name, table.name] as const, kind }))));
-  // Its files, which change only when the choice of them does.
-  const geographyFiles = $derived(JSON.stringify(geographyOf(preferences.value)));
-  let geographyNotice = $state('');
-  let geographyPending = $state(false);
   let picked: ElementRef | null | undefined;
 
   const simulationActive = $derived(!!run);
-  // Publish the marks with their recordings. Changing quantity or basis can open new sources within the same run.
-  let installed = $state.raw<{ session: RunSession; plan: NetworkPlan }>();
-  $effect.pre(() => {
-    const session = submitted;
-    if (!session) { installed = undefined; return; }
-    const requested = runPlan, fields = requested.sampled;
-    untrack(() => session.sample(fields));
-    if (session === run && session.networkReady) installed = { session, plan: requested };
-  });
-  const plan = $derived(run && installed?.session === run ? installed.plan : base);
-  const scene = $derived(networkScene(plan, { globe: projectionOverride, recorded: run?.outputs ?? [], geography: geographyTables }));
+  const plan = $derived(session.drawnPlan);
+  // Show the case at its fitted camera, then ask for the geography under that camera.
+  const revealed = $derived.by((): boolean => host.presented && host.ready);
+  const scene = $derived(networkScene(plan, { globe: projectionOverride, recorded: run?.outputs ?? [], geography: revealed ? session.geography.layers : [] }));
   // The buses' mark, whose colors tell the results.
   const colored = $derived(scene.entries.find(entry => entry?.mark.target.collection === 'buses')?.mark);
   // What the buses' colors mean while results play; latkit fits a colormap to the view's background.
@@ -85,6 +56,7 @@
   const space = $derived(scene.scene.space);
   const earth = $derived(earthSpace(space));
   const globe = $derived(typeof space === 'object' && 'earth' in space && space.earth.projection === 'globe');
+  const document = $derived(opened.document);
   const empty = $derived(document.size === 0);
   const inspectionId = $props.id();
   const inspection = $derived.by(() => [[selected, 'Selected'], [hovered, 'Hovered']].flatMap(([ref, verb]) => {
@@ -99,31 +71,35 @@
     if (!mark || mark.options.legend === null || !map || typeof map !== 'object' || map.kind !== 'categorical' || !Array.isArray(map.colors)) return [];
     return [mark.id + ': ' + categoryNames(map).join(', ')];
   }).join('. '));
-  const rows = $derived(tables(document));
-  const stateSource = $derived(values && plan.usesState ? stateData(document, values) : null);
-  $effect(() => { const data = stateSource; return () => data?.destroy(); });
-  const extra = (): Source[] => [...stateSource ? [stateSource] : [], ...geography.map(layer => layer.data), ...run?.sources ?? []];
+  const extra = (): Source[] => [...earth && revealed ? session.geography.sources : [], ...run?.sources ?? []];
   const pinned = $derived(preferences.value.resultsPinned);
   const host = new NetworkHost({
-    document: () => document, scene: () => scene, rows: () => rows, extra, dock: () => pinned ? undocked : dock,
+    case: () => opened, scene: () => scene, extra, dock: () => pinned ? undocked : dock,
     pitch: () => preferences.value.defaultProjection === 'tilt' ? tilt : 0,
     listen,
   });
   const fault = $derived(active ? host.fault : '');
   const issues = $derived(active && host.opened ? [...scene.diagnostics, ...host.diagnostics] : []);
-  const fittable = $derived(active && !host.stopped && !fault && host.ready && !empty);
-  $effect(() => { exportable = fittable; });
-  export function exportShown() { if (fittable) exportView(); }
-  function exportView() {
-    const opened = host.opened;
-    if (!opened || !canvas) return;
+  const mapVisible = $derived(active && earth && revealed);
+  $effect(() => { if (mapVisible) session.geography.describe(getAbortSignal()); });
+  notices.watch(() => mapVisible && session.geography.failure ? 'Geography unavailable. ' + session.geography.failure : '',
+    () => ({ action: { label: 'Try map again', run: () => session.geography.retry() } }));
+  const geographyIssue = $derived(issues.find(issue => issue.path === 'geography'));
+  const caseIssues = $derived(issues.filter(issue => issue.path !== 'geography'));
+  $effect(() => { if (revealed || fault || plan.usesState) void session.readState(); });
+  const drawn = $derived(host.drawn && revealed);
+  const fittable = $derived(active && !host.stopped && !fault && revealed && !empty);
+  const exportable = $derived(fittable && host.drawn);
+  export function exportShown() {
+    const view = host.opened?.view;
+    if (!exportable || !view || !canvas) return;
     const played = simulationActive && run ? run : undefined;
-    const plot = played && [...played.playhead.views].find(view => view !== opened.view);
-    onexport({ view: opened.view, canvas: [canvas.clientWidth, canvas.clientHeight], tables: host.framed(), ...played && { run: played },
+    const plot = played && [...played.playhead.views].find(each => each !== view);
+    workspace.openExport({ view, canvas: [canvas.clientWidth, canvas.clientHeight], tables: host.framed(), ...played && { run: played },
       ...plot && { plot: { view: plot, dock, pinned } } }, 'network');
   }
-  function listen(opened: CaseView) {
-    const view = opened.view;
+  function listen(shown: CaseView) {
+    const view = shown.view;
     view.on('hovered', ({ hit }) => {
       const ref = hit?.row.data === dataset ? refOf(hit.row) : null;
       onhover(active && ref && document.get(ref) ? ref : null);
@@ -132,12 +108,12 @@
       if (!trigger) return;
       const row = rows.find(row => row.data === dataset && row.ids.length), ref = row ? refOf({ table: row.table, id: row.ids[0]! }) : null;
       picked = ref;
-      onselect(ref && document.get(ref) ? ref : null);
+      workspace.chooseOnCanvas(ref && document.get(ref) ? ref : null);
     });
     view.on('open', ({ hit }) => {
       if (hit.row.data !== dataset) return;
       const ref = refOf(hit.row);
-      if (document.get(ref)) onopen(ref);
+      if (document.get(ref)) workspace.openElement(ref);
     });
     view.on('menu', ({ hits, trigger }) => {
       if (!canvas) return;
@@ -145,27 +121,27 @@
       const ref = hit ? refOf(hit.row) : trigger.device === 'keyboard' ? selected : null, box = canvas.getBoundingClientRect();
       picked = ref;
       canvas.focus({ preventScroll: true });
-      onmenu(ref, { x: box.left + trigger.point[0], y: box.top + trigger.point[1] }, [
+      workspace.openMenu(ref, { x: box.left + trigger.point[0], y: box.top + trigger.point[1] }, 'network', [
         { label: 'Fit view', icon: 'fit', disabled: !fittable, run: () => {
           host.fit();
           queueMicrotask(() => canvas?.focus({ preventScroll: true }));
         } },
-        { label: 'Export…', icon: 'export', disabled: !fittable, run: exportView },
+        { label: 'Export…', icon: 'export', disabled: !exportable, run: exportShown },
       ]);
     });
     view.on('camera', camera => { if ('pitch' in camera) pitch = camera.pitch; });
   }
   const projection = $derived<'flat' | 'tilt' | 'globe'>(globe ? 'globe' : pitch >= 1 ? 'tilt' : 'flat');
   // The marks drawn, as their mappings resolve: what the header lists as mapped.
-  export function controls() { return { projection, earth, scale, ready: host.ready }; }
+  export function controls() { return { projection, earth, scale, ready: revealed, exportable }; }
   export function project(next: 'flat' | 'tilt' | 'globe') {
-    if (!host.ready || (next === 'globe' && !earth) || next === projection) return;
+    if (!revealed || (next === 'globe' && !earth) || next === projection) return;
     projectionOverride = next === 'globe';
     host.opened?.view.fly({ pitch: next === 'tilt' ? tilt : 0 });
   }
   $effect(() => {
-    const opened = host.opened;
-    if (opened && active && run) return run.playhead.attach(opened.view);
+    const view = host.opened?.view;
+    if (view && active && run) return run.playhead.attach(view);
   });
 
   $effect(() => {
@@ -174,94 +150,43 @@
   });
   // Hidden networks catch up with data and scene changes when shown.
   $effect(() => {
-    const opened = host.opened;
+    const shown = host.opened;
     if (!active || host.stopped) return;
-    scene; rows; extra();
-    if (opened) untrack(() => host.update());
+    opened; scene; extra();
+    if (shown) untrack(() => host.update());
   });
   $effect(() => { if (active) host.applyInsets(pinned); });
   $effect(() => {
-    const opened = host.opened;
-    if (!active || host.stopped || !opened) return;
+    const view = host.opened?.view;
+    if (!active || host.stopped || !view) return;
     const rows = rowsOf(document, selected);
-    untrack(() => { opened.view.selection = rows; });
+    untrack(() => { view.selection = rows; });
   });
   $effect(() => {
-    const opened = host.opened;
+    const view = host.opened?.view;
     if (!active) { untrack(() => onhover(null)); return; }
-    if (!opened || host.stopped) return;
+    if (!view || host.stopped) return;
     const row = rowsOf(document, hovered)[0];
-    untrack(() => { opened.view.hovered = row ? { data: row.data, table: row.table, id: row.ids[0]! } : null; });
+    untrack(() => { view.hovered = row ? { data: row.data, table: row.table, id: row.ids[0]! } : null; });
   });
   // Pointer selection stays in place; selections from another control are revealed.
   $effect(() => {
-    const ref = selected, opened = host.opened;
-    if (!active || host.stopped || !opened || !ref || sameReference(picked ?? null, ref)) return;
+    const ref = selected, view = host.opened?.view;
+    if (!active || host.stopped || !view || !ref || sameReference(picked ?? null, ref)) return;
     untrack(() => {
       const row = rowsOf(document, ref)[0];
-      if (row && tablesOf(scene).has(row.table))
-        void opened.view.fit({ reveal: { data: dataset, table: row.table, id: row.ids[0]! } }).catch(() => {});
+      if (row && sceneTables(scene).has(row.table))
+        void view.fit({ reveal: { data: dataset, table: row.table, id: row.ids[0]! } }).catch(() => {});
     });
   });
-  // The canvas fades in once its case is framed, with the geography it draws over, so land never appears under a drawn
-  // network; a geography still arriving is waited for a moment only.
-  let revealed = $state(false);
-  $effect(() => {
-    if (!host.presented) { revealed = false; return; }
-    if (!geographyPending) { revealed = true; return; }
-    const late = setTimeout(() => { revealed = true; }, 800);
-    return () => clearTimeout(late);
-  });
-  /** Drawn complete and shown: what anything waiting on the network waits for. */
-  const drawn = $derived(host.ready && revealed);
-  const geographyRequested = $derived(active || !!host.opened);
-  $effect(() => {
-    const files = JSON.parse(geographyFiles) as GeographyLayer[];
-    geographyNotice = ''; geographyPending = false;
-    if (!geographyRequested || host.stopped || !earth || !files.length) return;
-    const abort = new AbortController(), loaded: Data[] = [];
-    geographyPending = true;
-    const signal = renderSignal(abort.signal);
-    void (async () => {
-      try {
-        const read = await Promise.all(files.map(async ({ url, kind }, index) => {
-          const data = await Data.read(url, { name: `geography-${index}`, signal });
-          // A file read after the choice changed is freed at once.
-          if (abort.signal.aborted) { data.destroy(); throw abort.signal.reason; }
-          loaded.push(data);
-          return { data, kind };
-        }));
-        // The network view takes them, then the scene drawing them, once shown.
-        geography = read;
-        geographyNotice = '';
-      } catch (error) {
-        if (!abort.signal.aborted) {
-          geographyNotice = 'Geography unavailable. ' + errorMessage(error);
-          geographyPending = false; abort.abort();
-          for (const data of loaded.splice(0)) data.destroy();
-        }
-      } finally { if (!abort.signal.aborted) geographyPending = false; }
-    })();
-    return () => {
-      abort.abort(); geographyPending = false;
-      // The view keeps the versions it holds until the scene without geography marks replaces it.
-      geography = [];
-      for (const data of loaded) data.destroy();
-    };
-  });
-
-  // A case opens into this view after what had focus is gone, and the view loads after the case opens.
-  onMount(() => { if (active && window.document.activeElement === window.document.body) canvas?.focus({ preventScroll: true }); });
-  onDestroy(() => {
-    onhover(null); host.destroy();
-    for (const { data } of geography) data.destroy();
-  });
+  focusable('network', () => canvas?.focus({ preventScroll: true }));
+  onDestroy(() => { onhover(null); host.destroy(); });
 </script>
 
 <div class="network-view">
   <span class="sr-only" id={inspectionId}>{inspection} {categoryLabels}</span>
-  <canvas bind:this={canvas} hidden={!active} class:revealed aria-busy={active && !fault && (!drawn || geographyPending)} aria-label="Network view" aria-describedby={inspectionId} data-ready={drawn} tabindex="0"></canvas>
-  <LoadingBar busy={active && !fault && !empty && (!drawn || geographyPending)} label="Loading network" />
+  <canvas bind:this={canvas} hidden={!active} class:revealed aria-busy={active && !fault && !revealed} aria-label="Network view" aria-describedby={inspectionId} data-ready={drawn} tabindex="0"></canvas>
+  <LoadingBar busy={active && !fault && !empty && !revealed} label="Loading network" />
   {#if active && empty}
     <div class="view-message empty-message">
       <p>No network elements.</p>

@@ -1,74 +1,60 @@
 <script lang="ts">
-  import { tick } from 'svelte';
-  import type { Library } from '@gridkit/library';
-  import type { Solver } from '@gridkit/solver';
-  import type { Connection } from '../services/connection.svelte.js';
-  import type { PreferencesState } from '../preferences/state.svelte.js';
-  import type { Workspace } from './workspace.svelte.js';
+  import { untrack } from 'svelte';
+  import { errorMessage, type Command, type Workspace } from '@gridkit/workspace';
   import type App from './App.svelte';
+  import { setWorkspace } from '../context.js';
   import LibraryDialog from '../library/LibraryDialog.svelte';
   import AppShell from '../ui/AppShell.svelte';
   import Toasts from '../ui/Toasts.svelte';
-  import { errorMessage, reload, replaced } from '../ui/errors.js';
-  import type { Command } from '../ui/menu.js';
-  import { announce, clearNotice, notify, toasts, watchNotice } from '../ui/toasts.svelte.js';
-  import { Dialogs } from './dialogs.svelte.js';
+  import { reload, replaced } from '../ui/errors.js';
   import Welcome from './Welcome.svelte';
 
-  let { client, library, preferences, settings }: {
-    client: Connection<Solver>; library: Connection<Library>; preferences: PreferencesState; settings: Promise<void> | undefined;
-  } = $props();
-  const stack = new Dialogs();
+  let props: { workspace: Workspace } = $props();
+  const workspace = setWorkspace(untrack(() => props.workspace)), { dialogs, library, notices, preferences } = workspace;
   let picker: HTMLInputElement;
-  let welcome = $state<Welcome>();
   let CaseApp = $state.raw<typeof App>();
-  let app = $state<App>();
-  let opening = $state(false);
-  const busy = $derived(opening || !!app?.workspace.busy);
   const actions = $derived.by(() => {
-    const items: Command[] = [];
+    const items: Command[] = [], busy = workspace.busy;
     if (library.status !== 'absent') {
       const connecting = library.status === 'connecting';
       items.push({ label: 'Open from library…', icon: 'library', popup: 'dialog', busy: connecting,
-        disabled: busy || connecting, run: () => stack.open({ kind: 'library' }) });
+        disabled: busy || connecting, run: () => dialogs.open({ kind: 'library' }) });
     }
     items.push({ label: 'Open files…', icon: 'open', disabled: busy, run: () => picker.click() });
     return items;
   });
-
-  // Keep the picker and library usable before loading the views that work with a case. Each try says only why it failed.
-  async function open(read: (workspace: Workspace) => Promise<boolean>) {
-    if (busy) return false;
-    opening = true;
-    clearNotice('open');
-    void announce('Opening case…');
-    try {
-      if (!CaseApp) {
-        CaseApp = (await import('./App.svelte')).default;
-        await tick();
-      }
-      return app ? await read(app.workspace) : false;
-    } catch (cause) {
-      notify(errorMessage(cause, 'Could not open the case.'), { key: 'open' });
-      return false;
-    } finally { opening = false; }
-  }
-  function files(selected: readonly File[]) {
-    if (selected.length) void open(workspace => workspace.openFiles(selected));
-  }
+  let loading: Promise<void> | undefined;
+  const views = () => loading ??= import('./App.svelte').then(module => { CaseApp = module.default; }, (cause: unknown) => {
+    loading = undefined;
+    throw cause;
+  });
+  // The GPU waits for the deployment's settings.
+  const gpu = () => import('../ui/latkit.js').then(({ preload, rendererStartup }) => { rendererStartup(workspace.configured); preload(); });
+  // What a case opens into loads once the deployment's settings are read, before any case is chosen: its views, its session and
+  // the GPU. A case chosen sooner, or after a load failed, loads them as it opens.
+  void Promise.resolve(workspace.configured).then(() => {
+    workspace.prepare();
+    views().catch(() => {});
+    gpu().catch(() => {});
+  });
+  $effect(() => {
+    if (!workspace.opening) return;
+    gpu().catch(() => {});
+    views().catch((cause: unknown) => notices.notify(errorMessage(cause, 'Could not open the case.'), { key: 'open' }));
+  });
+  function files(selected: readonly File[]) { void workspace.openFiles(selected); }
   $effect.pre(() => {
     document.documentElement.dataset.theme = preferences.theme;
     document.documentElement.dataset.motion = preferences.motion;
     document.documentElement.dataset.contrast = preferences.contrast;
   });
-  watchNotice(() => preferences.issue);
   let outdated = false;
   $effect(() => {
-    if (outdated || !toasts.length) return;
+    if (outdated || !notices.list.length) return;
     void replaced().then(yes => {
       if (!yes || outdated) return;
       outdated = true;
-      notify('GridKit Web was updated since this page opened.', { key: 'replaced', action: reload });
+      notices.notify('GridKit Web was updated since this page opened.', { key: 'replaced', action: reload });
     });
   });
 </script>
@@ -85,16 +71,15 @@
     event.currentTarget.value = '';
     files(selected);
   }} />
-{#if !app?.workspace.caseSession.opened}
-  <AppShell {busy}>
-    <div class="view-area"><Welcome bind:this={welcome} {actions} /><Toasts /></div>
+<!-- The welcome page stays until the case's views can show it. -->
+{#if !(CaseApp && workspace.session?.case)}
+  <AppShell busy={workspace.busy}>
+    <div class="view-area"><Welcome {actions} /><Toasts /></div>
   </AppShell>
 {/if}
-{#if CaseApp}
-  <CaseApp bind:this={app} {preferences} {client} {settings} {stack} openActions={actions} focusWelcome={() => welcome?.focus()} />
+{#if CaseApp && workspace.session}
+  <CaseApp openActions={actions} />
 {/if}
-{#if stack.showing('library')}
-  <LibraryDialog {library} label="Library" onclose={() => { if (!app?.workspace.caseSession.busy) stack.close('library'); }}
-    oncase={(source, entry, state, reading) => open(workspace => reading.signal?.aborted
-      ? Promise.resolve(false) : workspace.openCase(source, entry, state, reading))} />
+{#if dialogs.showing('library')}
+  <LibraryDialog />
 {/if}

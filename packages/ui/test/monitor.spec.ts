@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import fixture from '../../library/test/small.case.json' with { type: 'json' };
 import { completedRun } from './fixtures/completed-run.js';
 import { json, openFiles, traceAxisMenu } from './app.js';
-import type { MonitorOptions } from '../src/simulation/plot.js';
+import type { MonitorOptions } from '@gridkit/workspace';
 
 async function startRun(page: Page, edge = false, plot: Partial<MonitorOptions> = {}) {
   await page.addInitScript(plot => {
@@ -317,7 +317,7 @@ test('the monitor options set how the plot draws over the deployment defaults, a
     await page.getByRole('menuitem', { name: new RegExp('^' + name) }).press('ArrowRight');
     return page.getByRole('menu', { name, exact: true });
   };
-  let follow = await open('Follow');
+  let follow = await open('Time range');
   await expect(follow.getByRole('menuitemradio', { name: 'Trail', exact: true })).toBeChecked();
   await expect(follow.getByRole('menuitemradio', { name: '12 s', exact: true })).toBeChecked();
   await follow.getByRole('menuitemradio', { name: 'Page', exact: true }).click();
@@ -343,7 +343,7 @@ test('the monitor options set how the plot draws over the deployment defaults, a
   await options.click();
   await page.getByRole('menuitem', { name: 'Reset monitor settings', exact: true }).click();
   expect(await saved()).toBeUndefined();
-  follow = await open('Follow');
+  follow = await open('Time range');
   await expect(follow.getByRole('menuitemradio', { name: 'Trail', exact: true })).toBeChecked();
 });
 

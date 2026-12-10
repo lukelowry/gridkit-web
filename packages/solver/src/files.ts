@@ -1,4 +1,5 @@
-import { SolverError, type SolverFile } from './index.js';
+import { inputReferences, type SolverFile } from '@gridkit/library/gridkit';
+import { SolverError } from './index.js';
 
 /** A file's name as a solver keeps it: a plain name, never a path. */
 const plain = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
@@ -9,8 +10,7 @@ const plain = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
  */
 export function namedFiles(solver: SolverFile): Map<string, string> {
   const named = new Map<string, string>();
-  for (const [key, name] of Object.entries(solver)) {
-    if (!key.endsWith('_file') || key === 'output_file') continue;
+  for (const [key, name] of inputReferences(solver)) {
     if (typeof name !== 'string' || !plain.test(name)) throw new SolverError('invalid', `The solver file names no plain file as its ${key}.`);
     named.set(key, name);
   }

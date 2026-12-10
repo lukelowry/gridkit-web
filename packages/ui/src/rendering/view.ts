@@ -1,8 +1,7 @@
 import { Data, View, type Camera, type Gpu, type Source } from 'latkit';
-import type { CaseDocument } from '@gridkit/library';
-import type { Diagnostic } from '../domain/views.js';
-import { dataset, tableColumns, tables, writeRows } from './data.js';
-import { failuresOf, type NetworkScene } from './scene.js';
+import {
+  batchSize, dataset, failuresOf, sceneFields, targetOfTable, type Diagnostic, type NetworkScene, type OpenCase,
+} from '@gridkit/workspace';
 import { Pace } from '../ui/pace.js';
 
 /** One immutable case dataset and its independently configurable view. */
@@ -11,58 +10,97 @@ export class CaseView {
   #view: View | undefined;
   #extra: readonly Source[] = [];
   #input: NetworkScene | undefined;
-  #document: CaseDocument | undefined;
+  #state = new Data('state');
+  #stateId: number | undefined;
+  #stateInstalled = new Map<string, Set<string>>();
+  #installed = new Map<string, Set<string>>();
 
   get view(): View { return this.#view!; }
-  /** The scene last asked for. */
+  /** The scene last installed. */
   get input() { return this.#input; }
   /** The mappings latkit draws as if unset, until it can read them and their data fits. */
   get issues(): Diagnostic[] { return this.#input ? failuresOf(this.#input, this.view.failures) : []; }
 
-  constructor(document: CaseDocument) {
-    this.#document = document;
+  constructor(private opened: OpenCase) {
     this.data = new Data(dataset);
   }
 
-  async #prepare(signal: AbortSignal) {
-    const document = this.#document;
-    if (!document) return;
-    const pace = new Pace();
-    for (const [table, rows] of tables(document)) {
-      const columns = tableColumns(document, table);
-      for (let offset = 0; offset < Math.max(1, rows.length); offset += 1024) {
-        await pace.ready(signal);
-        pace.spend(() => writeRows(this.data, table, columns, rows.slice(offset, offset + 1024), offset ? 'set' : 'replace'));
-      }
+  bind(opened: OpenCase) {
+    if (opened === this.opened) return;
+    for (const [table, names] of this.#installed) {
+      const target = targetOfTable(table);
+      const before = this.opened.document.ports(target), after = opened.document.ports(target);
+      if ([...names].some(name => name.startsWith('ports.') && before[name.slice(6)]?.target !== after[name.slice(6)]?.target))
+        this.#installed.delete(table);
     }
-    this.#document = undefined;
+    this.opened = opened;
+    this.#input = undefined;
+  }
+
+  async #prepare(input: NetworkScene, signal: AbortSignal) {
+    const wanted = sceneFields(input, this.opened.document);
+    if (this.#stateId !== input.stateId) {
+      const previous = this.#state;
+      this.#state = new Data('state');
+      this.#stateId = input.stateId;
+      this.#stateInstalled.clear();
+      if (this.#view) this.#view.sources = [this.data, this.#state, ...this.#extra];
+      previous.destroy();
+    }
+    await this.#write(wanted.case, this.data, this.#installed, signal);
+    if (input.stateId !== undefined) await this.#write(wanted.state, this.#state, this.#stateInstalled, signal, input.stateId);
+  }
+
+  async #write(tables: Map<string, Set<string>>, data: Data, written: Map<string, Set<string>>, signal: AbortSignal, state?: number) {
+    const pace = new Pace();
+    for (const [table, names] of tables) {
+      const installed = written.get(table);
+      if (installed) for (const name of installed) names.delete(name);
+      if (installed && !names.size) continue;
+      const count = this.opened.summary.counts.get(table);
+      if (count === undefined) continue;
+      const fields = [...names];
+      for (let offset = 0; offset < Math.max(1, count); offset += batchSize) {
+        // Let the worker prepare the next batch while the page yields its frame.
+        const read = this.opened.ask('columns', { table, names: fields, offset, ...state !== undefined && { state } }, signal);
+        const [batch] = await Promise.all([read, pace.ready(signal)]);
+        signal.throwIfAborted();
+        pace.spend(() => {
+          if (!installed && !offset) data.replace(table, batch.ids, batch.fields);
+          else data.set(table, batch.ids, batch.fields);
+        });
+      }
+      written.set(table, new Set([...installed ?? [], ...names]));
+    }
   }
 
   /** Opens the view on `canvas` with `input`, which it compiles against the case data and `extra` datasets. */
   async open(canvas: HTMLCanvasElement | null, input: NetworkScene, { camera, extra = [], signal, gpu }: { camera?: Partial<Camera>; extra?: readonly Source[]; signal?: AbortSignal; gpu?: Gpu } = {}) {
-    await this.#prepare(signal ?? new AbortController().signal);
+    await this.#prepare(input, signal ?? new AbortController().signal);
     signal?.throwIfAborted();
-    this.#view = await View.create(canvas, input.scene, { sources: [this.data, ...extra], ...camera && { camera }, ...signal && { signal }, ...gpu && { gpu } });
+    this.#view = await View.create(canvas, input.scene, { sources: [this.data, this.#state, ...extra], ...camera && { camera }, ...signal && { signal }, ...gpu && { gpu } });
     this.#extra = extra; this.#input = input;
   }
 
   /** Draws `extra` datasets besides the case's, such as borders and samples, from the frame after they change. */
   draw(extra: readonly Source[]) {
-    if (extra.length === this.#extra.length && extra.every((source, index) => source === this.#extra[index])) return;
+    if (extra.length === this.#extra.length && extra.every((source, index) => source === this.#extra[index])) return false;
     this.#extra = extra;
-    this.view.sources = [this.data, ...extra];
+    this.view.sources = [this.data, this.#state, ...extra];
+    return true;
   }
 
   /** Shows `input`: latkit changes nothing for a scene it already has. */
-  show(input: NetworkScene) {
-    if (input === this.#input) return;
+  async show(input: NetworkScene, signal: AbortSignal) {
+    await this.#prepare(input, signal);
+    signal.throwIfAborted();
     this.view.scene = input.scene;
     this.#input = input;
   }
 
   destroy() {
     this.#view?.destroy();
-    this.#document = undefined;
+    this.#state.destroy();
     this.data.destroy();
   }
 }

@@ -1,5 +1,6 @@
+import type { NamedFile, SolverFile } from '@gridkit/library/gridkit';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { openReader, type NamedFile, type ResultReader, type RunUpdate, type Solver, type SolverFile } from '../src/index.js';
+import { openReader, type ResultReader, type RunUpdate, type Solver } from '../src/index.js';
 
 /** A study for the solver under test: its solver file, the files it names, and some columns it records. */
 export interface Study { readonly solver: SolverFile; readonly files: readonly NamedFile[]; readonly columns: readonly string[] }

@@ -1,13 +1,13 @@
 <script lang="ts">
   import type { ArtifactName } from '@gridkit/solver';
   import type SolverView from './SolverView.svelte';
-  import type { RunSession } from './run.svelte.js';
-  import type { CaseSession } from '../app/session.svelte.js';
-  import { download, solverDownload } from '../app/downloads.js';
-  import type { Command } from '../ui/menu.js';
+  import type { Command } from '@gridkit/workspace';
+  import { getSession, getWorkspace } from '../context.js';
   import IconButton from '../ui/IconButton.svelte';
   import Menu from '../ui/Menu.svelte';
-  let { solver, session, run }: { solver: SolverView; session: CaseSession; run: RunSession | null } = $props();
+  let { solver }: { solver: SolverView } = $props();
+  const workspace = getWorkspace(), session = getSession();
+  const run = $derived(session.simulation.run);
   const state = $derived(solver.controls());
   const description = $props.id();
   const labels: Record<ArtifactName, string> = { results: 'Results', log: 'Log' };
@@ -17,20 +17,20 @@
     const settings = run.solverDownload;
     return [
       ...run.artifacts.map((artifact): Command => ({ label: `Download ${labels[artifact.name].toLowerCase()}`, icon: 'download',
-        run: () => { void download(artifact, labels[artifact.name]); } })),
-      { label: "Download run's solver file", icon: 'download', run: () => { void download(settings, 'Solver file'); } },
+        run: () => { void workspace.download(artifact, labels[artifact.name]); } })),
+      { label: "Download run's solver file", icon: 'download', run: () => { void workspace.download(settings, 'Solver file'); } },
     ];
   });
 </script>
 <div class="c-toolbar__group solver-actions">
   <IconButton label={state.busy ? 'Stop simulation' : 'Run simulation'} icon={state.busy ? 'stop' : 'play'}
-    disabled={!state.busy && (!state.canRun || state.invalid)} aria-describedby={state.invalid || state.availability ? description : undefined}
+    disabled={!state.busy && (!state.canRun || !state.valid)} aria-describedby={state.valid === false || state.availability ? description : undefined}
     onclick={() => { if (state.busy) state.stop(); else state.run(); }} />
-  <span class="sr-only" id={description} role="status">{state.invalid ? 'Check solver settings.' : state.availability}</span>
-  {#if state.invalid}<IconButton label="Check settings" icon="warning" onclick={state.review} />{/if}
+  <span class="sr-only" id={description} role="status">{state.valid === false ? 'Check solver settings.' : state.availability}</span>
+  {#if state.valid === false}<IconButton label="Check settings" icon="warning" onclick={state.review} />{/if}
   <IconButton label="Import solver file" icon="open" onclick={state.importSettings} />
   <Menu label="Downloads" align="end" groups={[
-    [{ label: 'Download solver file', icon: 'download', disabled: state.invalid, run: () => { void download(solverDownload(session), 'Solver file'); } }],
+    [{ label: 'Download solver file', icon: 'download', disabled: !state.valid, run: () => { void workspace.download(session.solverDownload, 'Solver file'); } }],
     downloads,
   ]}>
     {#snippet trigger(popup, expanded)}<IconButton label="Downloads" icon="download" aria-haspopup="menu" aria-expanded={expanded} popovertarget={popup} />{/snippet}

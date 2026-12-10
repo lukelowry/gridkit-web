@@ -23,9 +23,10 @@ jobs:
       - run: pnpm check
       - run: pnpm test
       - run: pnpm build:web
+      - name: Test the packaged GridKit WASM engine
+        run: pnpm smoke:wasm
       - run: pnpm -F @gridkit/static exec wrangler deploy --dry-run
       - run: pnpm -F @gridkit/library-service exec wrangler deploy --dry-run
-      - run: WASM_MODULE="$(realpath apps/static/dist/portable/engines/gridkit/*/DynamicSimulation.mjs)" pnpm -F @gridkit/solver exec vitest run --mode wasm
       - run: go -C services/solver vet ./... && go -C services/solver test -race ./...
       - run: docker compose up --build -d --wait
       - run: pnpm smoke

@@ -1,0 +1,28 @@
+{
+  "name": "@gridkit/workspace",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts",
+    "./config": "./src/config.ts"
+  },
+  "scripts": {
+    "check": "svelte-check --tsconfig ./tsconfig.json"
+  },
+  "dependencies": {
+    "@gridkit/library": "workspace:*",
+    "@gridkit/solver": "workspace:*",
+    "latkit": "0.19.0",
+    "zod": "^4.0.0"
+  },
+  "peerDependencies": {
+    "svelte": "^5.57.1"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^7.3.2",
+    "svelte": "^5.57.1",
+    "svelte-check": "^4.3.6",
+    "vite": "^8.4.0"
+  }
+}

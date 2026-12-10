@@ -9,9 +9,8 @@
   import { tick } from 'svelte';
   import { symbol, type ExprInput, type Label, type Marker, type Place, type StrokeMarker } from 'latkit';
   import { record } from '@gridkit/library';
-  import type { Properties } from '../domain/views.js';
+  import type { InputIssue, Properties } from '@gridkit/workspace';
   import AppearanceValue from './AppearanceValue.svelte';
-  import type { InputIssue } from './appearance-value.js';
   import MarkValue from './MarkValue.svelte';
   import SymbolEditor from './SymbolEditor.svelte';
   import Icon from '../ui/Icon.svelte';

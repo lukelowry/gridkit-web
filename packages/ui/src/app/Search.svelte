@@ -1,11 +1,11 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
+  import { getWorkspace } from '../context.js';
   import Icon from '../ui/Icon.svelte';
   import SearchField from '../ui/SearchField.svelte';
-  let { query = $bindable(''), matchCount = null, onnavigate }: {
-    query?: string; matchCount?: number | null; onnavigate: () => void;
-  } = $props();
+  let { matchCount = null, onnavigate }: { matchCount?: number | null; onnavigate: () => void } = $props();
+  const workspace = getWorkspace();
   const id = $props.id();
   const mobile = new MediaQuery('(max-width: 767px)');
   let mobileOpen = $state(false), trigger: HTMLButtonElement, root: HTMLDivElement;
@@ -17,19 +17,19 @@
     if (event.isComposing || !root?.contains(event.target as Node)) return;
     if (mobile.current && mobileOpen && event.key === 'Escape') { event.preventDefault(); closeMobile(); return; }
     if (event.target !== input) return;
-    if (event.key === 'Escape') { event.preventDefault(); query = ''; }
+    if (event.key === 'Escape') { event.preventDefault(); workspace.query = ''; }
     if (event.key === 'ArrowDown' || event.key === 'Enter') { event.preventDefault(); mobileOpen = false; onnavigate(); }
   }
 </script>
 <svelte:document onpointerdown={outside} onfocusin={outside} onkeydown={keydown} />
 <div class="search" bind:this={root}>
-  <button type="button" class={['mobile-search c-icon-btn', { filtered: !!query.trim() }]} aria-label={query.trim() ? 'Search elements (filter active)' : 'Search elements'}
+  <button type="button" class={['mobile-search c-icon-btn', { filtered: !!workspace.query.trim() }]} aria-label={workspace.query.trim() ? 'Search elements (filter active)' : 'Search elements'}
     title="Search elements" aria-expanded={mobileOpen} aria-controls={id + '-panel'} bind:this={trigger} onclick={toggleMobile}><Icon name="search" /></button>
   <div id={id + '-panel'} class={['search-panel', { 'mobile-open': mobileOpen }]}>
     <div class="search-input">
-      <SearchField label="Search elements" aria-controls="case-elements" bind:input bind:value={query}>
+      <SearchField label="Search elements" aria-controls="case-elements" bind:input bind:value={workspace.query}>
         {#snippet trailing()}
-          {#if query.trim() && matchCount !== null}<output class="match-count">{matchCount.toLocaleString()} {matchCount === 1 ? 'match' : 'matches'}</output>{/if}
+          {#if workspace.query.trim() && matchCount !== null}<output class="match-count">{matchCount.toLocaleString()} {matchCount === 1 ? 'match' : 'matches'}</output>{/if}
         {/snippet}
       </SearchField>
       <button type="button" class="mobile-search c-icon-btn" aria-label="Close search" title="Close search" onclick={closeMobile}><Icon name="close" /></button>

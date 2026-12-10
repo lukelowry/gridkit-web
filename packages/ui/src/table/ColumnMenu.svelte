@@ -2,7 +2,7 @@
   import type { CaseDocument } from '@gridkit/library';
   import Dialog from '../ui/Dialog.svelte';
   import Menu from '../ui/Menu.svelte';
-  import { derivedInput, type Derived } from '../simulation/derived.js';
+  import { derivedInput, type Derived } from '@gridkit/workspace';
 
   // A derived column's menu: how it is calculated.
   let { document, output, at, label, onclose }: {

@@ -1,7 +1,7 @@
 import { tick } from 'svelte';
 import { connect as library } from '@gridkit/library/http';
 import { connect as solver } from '@gridkit/solver/settings';
-import { siteSettings } from './config.js';
+import { siteSettings } from '@gridkit/workspace/config';
 import { mountUi } from './mount.js';
 
 const base = document.baseURI;

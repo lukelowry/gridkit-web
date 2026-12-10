@@ -1,5 +1,6 @@
+import type { NamedFile, SolverFile } from '@gridkit/library/gridkit';
 import { Models, solverInfoSchema } from '@gridkit/library/models';
-import { artifactFiles, isTerminal, SolverError, type Artifact, type ArtifactName, type NamedFile, type Run, type RunId, type Solver, type SolverFile } from './index.js';
+import { artifactFiles, isTerminal, SolverError, type Artifact, type ArtifactName, type Run, type RunId, type Solver } from './index.js';
 import type { ArtifactHeader, Command, Event } from './protocol.js';
 import { Asker } from './reply.js';
 import { RunUpdates, updateOf } from './updates.js';

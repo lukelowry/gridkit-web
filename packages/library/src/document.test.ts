@@ -1,21 +1,18 @@
+import { indexFile, indexedDocument } from './case-file.js';
 import { expect, it } from 'vitest';
 import fixture from '../test/small.case.json';
-import { createCase, parseCase, serializeCase } from './case.js';
+import { createCase, parseCase, serializeCaseRow } from './case.js';
 import { CaseDocument } from './document.js';
 import { testModels } from '../test/models.js';
 
 const input = () => parseCase(JSON.stringify(fixture));
 
-it('shares deeply immutable imported parameters and extras through export', () => {
+it('shares deeply immutable imported parameters', () => {
   const value = input(), document = new CaseDocument(value);
   const bus = document.find('buses', 1)!;
   expect(document.info.header).toBe(value.header);
   expect(document.info.params).toBe(value.params);
   expect(document.get(bus)!.value.params).toBe(value.buses[0]!.params);
-  const saved = document.export();
-  expect(saved.buses[0]!.params).toBe(value.buses[0]!.params);
-  expect(saved.devices[0]!.params).toBe(value.devices[0]!.params);
-  expect(saved.extension).toBe(value.extension);
   expect(Object.isFrozen(document.get(bus))).toBe(true);
   expect(Object.isFrozen(document.get(bus)!.value.params)).toBe(true);
   expect(() => Object.assign(document.get(bus)!.value.params, { kv: 1 })).toThrow();
@@ -30,28 +27,15 @@ it('freezes nested imported data even when its parent was already shallowly froz
   expect(Object.isFrozen(nested.child)).toBe(true);
 });
 
-it('round trips metadata, native fields, opaque data, unresolved ports, and absent collections', () => {
+it('reads supplied identities, network coordinates, and native geographic placement', () => {
   const value = input(), placement = { network: [20, 40], unknown: [1, 2] };
-  const document = new CaseDocument({ ...value, buses: [{ ...value.buses[0]!, $ui: { stamp: 1, id: 'north', placement } }, value.buses[1]!] });
-  const bus = document.find('buses', 1)!;
-  // Placement the UI does not use is dropped.
-  expect(document.get(bus)!.placement).toEqual({ network: [20, 40], geographic: [-90.1, 35.1] });
-  const saved = document.export();
-  // Metadata the UI does not read is not written.
-  expect(saved.buses[0]!.$ui).toEqual({ id: 'north', placement: { network: [20, 40] } });
-  const restored = new CaseDocument(parseCase(serializeCase(saved)));
-  expect(restored.find('buses', 1)).toEqual(bus);
-  expect(restored.export()).toEqual(saved);
-  const reordered = new CaseDocument({ ...saved, buses: [...saved.buses].reverse() });
-  expect(reordered.find('buses', 1)).toEqual(bus);
-  expect(reordered.get(bus)!.placement.network).toEqual([20, 40]);
-  expect(saved.extension).toEqual(fixture.extension);
-  expect(saved.devices[1]!.ports).toEqual({ input: 0 });
-  expect(saved.devices[1]!.extension).toEqual(fixture.devices[1]!.extension);
-  const { signals: _signals, ...withoutSignals } = createCase();
-  expect(new CaseDocument(withoutSignals).export()).not.toHaveProperty('signals');
-  const opaque = input();
-  expect(new CaseDocument({ ...opaque, buses: [{ ...opaque.buses[0]!, extension: ['opaque'] }] }).export().buses[0]!.extension).toEqual(['opaque']);
+  const north = { ...value.buses[0]!, $ui: { stamp: 1, id: 'north', placement } };
+  const document = new CaseDocument({ ...value, buses: [value.buses[1]!, north] });
+  expect(document.find('buses', 1)).toEqual({ collection: 'buses', id: 'north' });
+  expect(document.get('north')!.placement).toEqual({ network: [20, 40], geographic: [-90.1, 35.1] });
+  expect(document.rows('devices')[1]!.value.extension).toEqual(fixture.devices[1]!.extension);
+  const opaque = new CaseDocument({ ...value, buses: [{ ...north, extension: ['opaque'] }] });
+  expect(opaque.get('north')!.value.extension).toEqual(['opaque']);
 });
 
 it('indexes native identifiers, storage order and incoming connections without altering them', () => {
@@ -69,7 +53,6 @@ it('indexes native identifiers, storage order and incoming connections without a
   expect(() => document.number({ collection: 'buses', id: 'missing' })).toThrow('missing');
   expect(document.identifierTaken('buses', 1, north)).toBe(false);
   expect(document.identifierTaken('buses', 1)).toBe(true);
-  expect(document.export().devices[0]!.ports).toEqual({ bus1: 1, bus2: 2 });
 });
 
 it('does not connect ambiguous imports or invent meanings for unknown device ports', () => {
@@ -82,8 +65,8 @@ it('does not connect ambiguous imports or invent meanings for unknown device por
 });
 
 it('reads past metadata it does not know, and rejects duplicate stable IDs', () => {
-  const saved = new CaseDocument(input()).export();
-  expect(() => new CaseDocument({ ...saved, buses: [...saved.buses, saved.buses[0]!] })).toThrow('Duplicate identity');
+  const saved = input(), bus = { ...saved.buses[0]!, $ui: { id: 'north' } };
+  expect(() => new CaseDocument({ ...saved, buses: [bus, bus] })).toThrow('Duplicate identity');
   const later = new CaseDocument({ ...saved, buses: [{ ...saved.buses[0]!, $ui: { version: 2, id: 'future', layers: [] } }] });
   expect(later.rows('buses')[0]!.ref.id).toBe('future');
 });
@@ -97,17 +80,17 @@ it('preserves explicit signal references on custom devices and arbitrary native 
       { class: 'constructor', id: 'custom', ports: { toString: 42 }, params: {} },
     ],
   });
-  const saved = document.export(), restored = new CaseDocument(saved);
-  expect(restored.get(restored.find('devices', 'controller')!)!.value.ports.input).toEqual({ collection: 'signals', id: 'control' });
-  expect(restored.get(restored.find('devices', 'custom')!)!.value.ports.toString).toBe(42);
-  expect(restored.export()).toEqual(saved);
+  expect(document.get(document.find('devices', 'controller')!)!.value.ports.input).toEqual({ collection: 'signals', id: 'control' });
+  expect(document.get(document.find('devices', 'custom')!)!.value.ports.toString).toBe(42);
 });
 
 it('rejects stale saved port references after external renumbering', () => {
-  const saved = new CaseDocument(input()).export();
-  const changed = new CaseDocument({ ...saved, buses: [{ ...saved.buses[0]!, number: 77 }, saved.buses[1]!] });
+  const saved = input();
+  const changed = new CaseDocument({ ...saved,
+    buses: [{ ...saved.buses[0]!, number: 77, $ui: { id: 'north' } }, saved.buses[1]!],
+    devices: [{ ...saved.devices[0]!, $ui: { id: 'line', ports: { bus1: { collection: 'buses', id: 'north' } } } }],
+  });
   expect(changed.rows('devices')[0]!.value.ports.bus1).toBe(1);
-  expect(changed.export().devices[0]!.ports.bus1).toBe(1);
   expect(changed.dependents(changed.find('buses', 77)!)).toEqual([]);
 });
 
@@ -130,13 +113,12 @@ it('indexes mixed field types and presence once and keeps metadata immutable', (
 it('reconnects native ports to a solver catalog while preserving row identities', () => {
   const offline = new CaseDocument(input()), device = offline.find('devices', 'future-1')!, signal = offline.find('signals', 0)!;
   expect(offline.get(device)!.value.ports.input).toBe(0);
-  const connected = new CaseDocument(offline.export(), testModels);
+  const connected = offline.withModels(testModels);
   expect(connected.get(device)!.value.ports.input).toEqual(signal);
   expect(connected.dependents(signal)).toEqual([device]);
-  expect(connected.export().devices[1]!.ports.input).toBe(0);
 });
 
-it('round trips a bus’s split native signal ports and counts its outgoing references', () => {
+it('reads a bus’s split native signal ports and counts its outgoing references', () => {
   const value = input(), document = new CaseDocument({ ...value, buses: [
     { ...value.buses[0]!, class: 'SignalVoltageIn', ports_in: { vr: 0, vi: 1 }, ports_out: { ir: 2, ii: 3 } },
     { ...value.buses[1]!, class: 'SignalVoltageOut' },
@@ -146,7 +128,6 @@ it('round trips a bus’s split native signal ports and counts its outgoing refe
   expect(row.value.ports.ir).toEqual(document.find('signals', 2));
   expect(document.signalOutputCount(document.find('signals', 2)!)).toBe(1);
   expect(document.ports({ collection: 'buses' }).vr).toMatchObject({ target: 'signals', direction: 'both' });
-  expect(document.export().buses[0]).toMatchObject({ ports_in: { vr: 0, vi: 1 }, ports_out: { ir: 2, ii: 3 } });
 });
 
 it('indexes observed string parameter categories across classes', () => {
@@ -158,4 +139,19 @@ it('indexes observed string parameter categories across classes', () => {
   const fields = document.fields({ collection: 'devices' });
   expect(fields.find(field => field.id === 'params.mode')).toMatchObject({ kind: 'text', categories: ['A', 'B'] });
   expect(fields.find(field => field.id === 'id')?.categories).toBeUndefined();
+});
+
+it('inspects indexed file slices with the same identities, connections and exact parameters as the worker', () => {
+  const text = JSON.stringify(fixture).replace('North', 'North \u26a1').replace(/"kv":230/, '"kv":230.00');
+  const { index, document } = indexFile(text, null);
+  const { document: page } = indexedDocument(text, structuredClone(index, { transfer: Object.values(index.offsets).map(value => value.buffer) }), null);
+  const branch = document.rows('devices')[0]!, bus = document.find('buses', 1)!;
+  expect(page.get(branch.ref)).toEqual(branch);
+  expect(page.get(bus.id)).toEqual(document.get(bus));
+  expect(page.dependents(bus)).toEqual(document.dependents(bus));
+  expect(serializeCaseRow(page.get(bus)!.value)).toContain('"kv":230.00');
+  expect(Object.isFrozen(page.info.header)).toBe(true);
+  const rebound = document.withModels(testModels);
+  expect(rebound.get(bus)).toBe(document.get(bus));
+  expect(rebound.rows('devices').map(row => row.ref)).toEqual(document.rows('devices').map(row => row.ref));
 });

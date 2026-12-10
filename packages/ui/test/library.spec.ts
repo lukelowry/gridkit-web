@@ -12,14 +12,14 @@ const state = (vr: number) => ({ header: { format_version: 0.2 }, buses: { 1: { 
   devices: { 'line-1': { tap: 1, phase: 0 } } });
 const fault = { system_model_file: 'IEEE39.case.json', state_file: 'IEEE39.state.json', tmax: 4, dt_monitor: 0.01,
   events: [{ time: 1, type: 'fault_on', bus: 1, R: 0, X: 0.01 }, { time: 1.15, type: 'fault_off', bus: 1 }] };
-/** A library as GridKit keeps its cases: a folder for each, its states beside it. */
+/** A library as GridKit keeps its cases: a folder for each case, with its states under states/. */
 const kept = {
   'TwoArea/TwoArea.case.json': { ...small, header: { ...small.header, case_name: 'TwoArea' } },
-  'TwoArea/TwoArea.state.json': state(1),
+  'TwoArea/states/TwoArea.state.json': state(1),
   'IEEE/IEEE39/IEEE39.case.json': ieee39,
-  'IEEE/IEEE39/IEEE39.state.json': state(1.02),
-  'IEEE/IEEE39/IEEE39.peak.state.json': state(0.97),
-  'IEEE/IEEE39/IEEE39.fault.solver.json': fault,
+  'IEEE/IEEE39/states/IEEE39.state.json': state(1.02),
+  'IEEE/IEEE39/states/IEEE39.peak.state.json': state(0.97),
+  'IEEE/IEEE39/IEEE39.fault.solver.json': { ...fault, state_file: 'states/IEEE39.state.json' },
   'IEEE/IEEE39/README.md': 'Notes',
 };
 
@@ -71,7 +71,7 @@ test('lists every case of the library by folder, finds one by what it starts fro
   const detail = page.getByRole('dialog', { name: 'IEEE39', exact: true });
   await expect(detail.getByRole('button', { name: 'Back to library' })).toBeFocused();
   const states = detail.getByRole('region', { name: 'State', exact: true });
-  await expect(states.getByRole('button')).toHaveText(['Default State']);
+  await expect(states.getByRole('button')).toHaveText(['Default State', 'peak']);
   await detail.press('Escape');
   await expect(search).toHaveValue('IEEE39');
   await expect(rows.first()).toBeFocused();
@@ -95,14 +95,14 @@ test('lists every case of the library by folder, finds one by what it starts fro
   await expect.poll(run.submitted).toBe(1);
   expect(run.taken[0]).toMatchObject({ tmax: 10, state_file: expect.stringMatching(/^IEEE39\.[0-9a-f]{16}\.state\.json$/) });
   expect(run.sent()).toBe(2);
-  expect(reads).not.toContain('IEEE/IEEE39/IEEE39.peak.state.json');
-  expect(reads).toContain('IEEE/IEEE39/IEEE39.state.json');
+  expect(reads).not.toContain('IEEE/IEEE39/states/IEEE39.peak.state.json');
+  expect(reads).toContain('IEEE/IEEE39/states/IEEE39.state.json');
   expect(reads).not.toContain('IEEE/IEEE39/IEEE39.fault.solver.json');
 });
 
 test('downloaded case, state and solver files reopen together under their original names', async ({ page }) => {
   await page.addInitScript(() => Object.defineProperty(window, 'showSaveFilePicker', { value: undefined }));
-  await library(page, { 'regional.case.json': ieee39, 'regional.state.json': state(0.97) });
+  await library(page, { 'regional/regional.case.json': ieee39, 'regional/states/regional.state.json': state(0.97) });
   const dialog = await openLibrary(page);
   await dialog.getByRole('button', { name: 'regional', exact: true }).click();
   await page.getByRole('dialog', { name: 'regional', exact: true }).getByRole('button', { name: 'Default State', exact: true }).click();
@@ -123,6 +123,7 @@ test('downloaded case, state and solver files reopen together under their origin
   const solver = await download('Download solver file');
   expect([model.name, from.name, solver.name]).toEqual(['regional.case.json', 'regional.state.json', 'regional.solver.json']);
   expect(JSON.parse(from.buffer.toString())).toEqual(state(0.97));
+  expect(JSON.parse(solver.buffer.toString()).state_file).toBe(from.name);
   const picker = page.getByLabel('Open case files', { exact: true });
   await picker.setInputFiles([model, from, solver, { ...solver, name: 'another.solver.json' }]);
   await expect(page.getByRole('alert')).toContainText('Choose one solver file');
@@ -144,7 +145,7 @@ test('favorite cases open with their default state', async ({ page }) => {
   await detail.getByRole('button', { name: 'Default State', exact: true }).click();
   await expect(detail).not.toBeVisible();
   const states = await stateMenu(page);
-  await expect(states.getByRole('menuitemradio')).toHaveText(['Default State']);
+  await expect(states.getByRole('menuitemradio')).toHaveText(['Default State', 'peak']);
   await expect(states.getByRole('menuitemradio', { checked: true })).toHaveText('Default State');
   await expect(states.getByRole('menuitem')).toHaveText(['Download state']);
   await page.keyboard.press('Escape');

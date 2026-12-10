@@ -1,23 +1,20 @@
 import type { LatkitError, Source } from 'latkit';
-import type { CaseDocument, ElementRecord } from '@gridkit/library';
-import type { Diagnostic } from '../domain/views.js';
-import { errorMessage } from '../ui/errors.js';
-import { latkit, renderSignal } from '../ui/latkit.js';
-import { dataset } from './data.js';
-import { spaceOf, tablesOf, type NetworkScene } from './scene.js';
+import {
+  dataset, errorMessage, renderSignal, sceneTables, spaceOf, type Diagnostic, type Dock, type NetworkScene,
+  type OpenCase,
+} from '@gridkit/workspace';
+import { latkit } from '../ui/latkit.js';
 import { CaseView } from './view.js';
 
 /** Results covering the network's right and bottom edges, in CSS pixels. */
-export interface Dock { readonly right: number; readonly bottom: number }
 export const undocked: Dock = { right: 0, bottom: 0 };
 
 const reasons = (error: unknown): string => error instanceof Error
   ? error.cause === undefined ? error.message : `${error.message}: ${reasons(error.cause)}` : String(error);
 
 export interface NetworkSource {
-  document(): CaseDocument;
+  case(): OpenCase;
   scene(): NetworkScene;
-  rows(): ReadonlyMap<string, readonly ElementRecord[]>;
   extra(): Source[];
   dock(): Dock;
   pitch(): number;
@@ -32,18 +29,23 @@ export class NetworkHost {
    * the move from it to the fit, are never seen.
    */
   presented = $state(false);
+  /** Controls remain available after the first completed frame. */
   ready = $state(false);
+  #drawn = $state.raw<NetworkScene>();
+  /** Export requires the most recently requested scene to have finished drawing. */
+  get drawn() { return this.ready && this.#drawn === this.source.scene(); }
   fault = $state('');
   diagnostics = $state.raw<readonly Diagnostic[]>([]);
   stopped = $state(false);
   // Dock changes move no content until the user asks to fit around them.
   #fittedDock = $state.raw<Dock>(undocked);
   #starting = false;
-  #settling: CaseView | undefined;
+  #settling: AbortController | undefined;
   #failed = false;
   #active = false;
   #disposed = false;
   #generation = 0;
+  #updating: { case: OpenCase; scene: NetworkScene; controller: AbortController } | undefined;
   #opening: AbortController | undefined;
 
   constructor(private source: NetworkSource) {}
@@ -56,8 +58,8 @@ export class NetworkHost {
   }
   /** Fit case marks, never the geography underneath them. */
   framed() {
-    const drawn = tablesOf(this.source.scene());
-    return [...this.source.rows()].flatMap(([table, rows]) => drawn.has(table) && rows.length ? [[dataset, table] as const] : []);
+    const drawn = sceneTables(this.source.scene());
+    return [...this.source.case().summary.counts].flatMap(([table, count]) => drawn.has(table) && count ? [[dataset, table] as const] : []);
   }
   /** Frames the case marks; settles once the fit applies, is replaced, or fails. Null where there is nothing to frame. */
   fit(): Promise<void> | null {
@@ -76,19 +78,44 @@ export class NetworkHost {
     if (JSON.stringify(next) !== JSON.stringify(this.diagnostics)) this.diagnostics = next;
   }
   /** Update visual choices and supplemental data; the case dataset stays fixed. */
-  update() {
+  async update() {
     const opened = this.opened;
     if (!opened || this.#failed || this.stopped || this.#disposed) return;
-    const input = this.source.scene(), before = opened.input;
-    opened.draw(this.source.extra());
+    const shown = this.source.case(), input = this.source.scene(), before = opened.input;
+    let changedSources: boolean;
     try {
-      opened.show(input);
+      opened.bind(shown);
+      changedSources = opened.draw(this.source.extra());
+    } catch (error) { this.#fail(error); return; }
+    if (this.#updating?.case === shown && this.#updating.scene === input) return;
+    const load = !!this.#updating || opened.input !== input;
+    if (!load && !changedSources) return;
+
+    this.#updating?.controller.abort();
+    this.#settling?.abort();
+    this.#settling = undefined;
+    this.#drawn = undefined;
+    const abort = new AbortController();
+    this.#updating = { case: shown, scene: input, controller: abort };
+    try {
+      if (load) await opened.show(input, abort.signal);
+      if (abort.signal.aborted) return;
       if (input.camera && JSON.stringify(before?.camera) !== JSON.stringify(input.camera)) opened.view.camera = input.camera;
       else if (before && spaceOf(before.scene) !== spaceOf(input.scene)) this.fit();
       this.fault = '';
-    } catch (error) { this.fault = errorMessage(error, 'Rendering is unavailable.'); }
+    } catch (error) {
+      if (!abort.signal.aborted) this.fault = errorMessage(error, 'Rendering is unavailable.');
+    } finally {
+      if (!abort.signal.aborted) {
+        this.#updating = undefined;
+        if (!this.fault) this.#settle();
+      }
+    }
   }
+
   #fail(error: unknown) {
+    this.#updating?.controller.abort();
+    this.#updating = undefined;
     this.ready = false;
     if ((error as LatkitError)?.code === 'stopped') {
       this.stopped = true;
@@ -107,6 +134,9 @@ export class NetworkHost {
   retry(canvas: HTMLCanvasElement | undefined) {
     if (this.stopped || this.#disposed || !canvas) return;
     this.#generation++;
+    this.#updating?.controller.abort();
+    this.#updating = undefined;
+    this.#settling?.abort();
     this.#opening?.abort();
     this.#starting = false;
     this.#settling = undefined;
@@ -127,6 +157,7 @@ export class NetworkHost {
     const generation = this.#generation;
     const current = () => !this.#disposed && !this.stopped && generation === this.#generation;
     let opened: CaseView | undefined;
+    let shown: OpenCase | undefined;
     try {
       const signal = renderSignal(abort.signal);
       const gpu = await latkit(signal).catch((error: LatkitError) => {
@@ -134,7 +165,8 @@ export class NetworkHost {
           ? new Error('This browser has no WebGL2. Turn on hardware acceleration in its settings, or open Model.') : error;
       });
       if (!current()) return;
-      opened = new CaseView(this.source.document());
+      shown = this.source.case();
+      opened = new CaseView(shown);
       const pitch = this.source.pitch();
       const input = this.source.scene();
       // Given no camera, latkit draws only the background until the first fit applies; an empty one would draw its default.
@@ -148,27 +180,33 @@ export class NetworkHost {
       // A camera the view's settings place is already where it should be; otherwise it shows once its case is framed.
       const placed = !!input.camera && ('zoom' in input.camera || 'center' in input.camera);
       const framing = placed ? null : this.fit();
-      if (framing) void framing.then(() => { if (this.opened === opened) this.presented = true; });
+      if (framing) void framing.then(() => { if (this.opened === opened && !this.#failed && !this.stopped) this.presented = true; });
       else this.presented = true;
       this.fault = '';
       this.#report();
-      this.#settle(signal);
+      this.#settle();
     } catch (error) {
       opened?.destroy();
-      if (current()) this.#fail(error);
+      if (current() && shown && shown !== this.source.case()) {
+        this.#starting = false;
+        this.retry(canvas);
+      } else if (current()) this.#fail(error);
     } finally {
       if (generation === this.#generation) this.#starting = false;
     }
   }
-  #settle(signal = renderSignal(this.#opening?.signal)) {
+  #settle() {
     const opened = this.opened;
-    if (!opened || this.#disposed || this.stopped || this.#failed || this.ready || this.#settling) return;
-    this.#settling = opened;
-    const current = () => !this.#disposed && this.opened === opened && this.#settling === opened;
-    opened.view.done({ signal }).then(() => {
+    if (!opened || this.#disposed || this.stopped || this.#failed || this.drawn || this.#settling || this.#updating || this.fault) return;
+    const settle = this.#settling = new AbortController();
+    const current = () => !this.#disposed && this.opened === opened && !settle.signal.aborted && !this.#failed && !this.stopped;
+    opened.view.done({ signal: renderSignal(settle.signal) }).then(() => {
       if (!current()) return;
       this.#settling = undefined;
-      if (!this.fault) this.ready = true;
+      if (!this.fault) {
+        this.#drawn = opened.input;
+        this.ready = true;
+      }
     }, (error: LatkitError) => {
       if (!current()) return;
       this.#settling = undefined;
@@ -185,6 +223,9 @@ export class NetworkHost {
   }
   destroy() {
     this.#disposed = true;
+    this.#updating?.controller.abort();
+    this.#updating = undefined;
+    this.#settling?.abort();
     this.#opening?.abort();
     this.opened?.destroy();
   }

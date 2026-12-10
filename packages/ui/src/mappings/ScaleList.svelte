@@ -1,24 +1,21 @@
 <script lang="ts">
   import { colormapCss, type Colormap } from 'latkit';
-  import type { CaseMappings } from '../app/session.svelte.js';
-  import { bases, measureOf, measureUnit } from '../domain/measure.js';
-  import type { RunSession } from '../simulation/run.svelte.js';
-  import { sampledName, signalName } from '../domain/signals.js';
-  import { scaleTicks, type ColorScale } from '../ui/ramps.js';
-  import { isDark, rgbOf } from '../ui/color.js';
+  import {
+    bases, drawnColormap, isDark, measureOf, measureUnit, propertyGroups, rgbOf, sampledName,
+    scaled, scaleTicks, signalName, type ColorScale, type PropertyRow,
+  } from '@gridkit/workspace';
+  import { getSession } from '../context.js';
   import ScaleRow from './ScaleRow.svelte';
   import MappingSection from './MappingSection.svelte';
   import MappingPopover from './MappingPopover.svelte';
-  import { drawnColormap } from './defaults.js';
-  import { propertyGroups, scaled, type PropertyRow } from './mappings.js';
-  import { categoryExamples } from './numeric.js';
-  import type { NetworkPlan } from './plan.js';
   import ScalePanel, { spanName } from './ScalePanel.svelte';
 
   // How the network's mappings span what they read. Each mark drawn, the one on top first, lists the properties that read a
   // column through a scale or a colormap, or a run's output as it is; each opens what can be set of it beside it. Its ramps are
   // latkit's, drawn once the network view is `ready`.
-  let { plan, run, mappings, ready, scale }: { plan: NetworkPlan; run: RunSession | null; mappings: CaseMappings; ready: boolean; scale: ColorScale | null } = $props();
+  let { ready, scale }: { ready: boolean; scale: ColorScale | null } = $props();
+  const session = getSession(), { mappings } = session;
+  const plan = $derived(session.plan), run = $derived(session.run);
   const { settings } = $derived(plan);
   const groups = $derived(propertyGroups(plan, mappings.options, run?.outputsByTarget ?? null).flatMap(group => {
     const rows = group.rows.flatMap(row => { const encoding = row.reads.length && scaled(row, row.value); return encoding ? [{ row, encoding }] : []; });
@@ -49,7 +46,7 @@
           <ScaleRow name={row.name} label={row.label} title={shown.title} detail={shown.span}
             swatch={shown.map ? colormapCss(shown.map, fit) : undefined}>
             <ScalePanel {row} {encoding} {settings} {fit} {dark} onchange={node => mappings.set(group.mark.id, row.path, node)}
-              samples={() => categoryExamples(plan.document, group.mark.target, measureOf(encoding.field).output, plan.state)} />
+              samples={() => session.case!.ask('categories', { target: group.mark.target, field: measureOf(encoding.field).output, state: plan.state?.id ?? null })} />
           </ScaleRow>
         {/each}
       </MappingSection>

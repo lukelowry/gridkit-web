@@ -1,85 +1,43 @@
 <script lang="ts">
-  import { tick, untrack } from 'svelte';
-  import type { CaseDocument } from '@gridkit/library';
-  import { errorMessage } from '../ui/errors.js';
-  import { announce, clearNotice, notify, watchNotice } from '../ui/toasts.svelte.js';
-  import { entryOf } from '../domain/entries.js';
-  import { entryChoices } from '../table/rows.js';
-  import {
-    actionTime, defaultStudy, eventFor, parseSolverFile, studyIssues, studyTargets, withEvent, type EventType, type Study,
-  } from '@gridkit/library/gridkit';
-  import { eventActions, integrationDefaults, initialization, issueLabel, solverFields } from './solver-fields.js';
+  import { tick } from 'svelte';
+  import { record } from '@gridkit/library';
+  import { eventActions, initialization, issueLabel, labelOf, solverFields } from '@gridkit/workspace';
+  import { editableEvent, type EventType } from '@gridkit/library/gridkit';
+  import { getSession, getWorkspace } from '../context.js';
   import Icon from '../ui/Icon.svelte';
   import EntryPicker from '../table/EntryPicker.svelte';
-  let { document: model, value = $bindable(), disabled = false, oninvalid }: {
-    document: CaseDocument; value: Study;
-    disabled?: boolean; oninvalid: (invalid: boolean) => void;
-  } = $props();
+  const session = getSession();
   const id = $props.id();
-  const defaults = $derived(integrationDefaults(value));
-  const targets = $derived(studyTargets(model));
-  const busChoices = $derived(entryChoices([...targets.buses.values()].map(row => entryOf(model, row))));
-  const branchChoices = $derived(entryChoices([...targets.branches.values()].map(row => entryOf(model, row))));
-  const issues = $derived(studyIssues(value, targets));
+  // Solver shows only while a case is open.
+  const opened = $derived(session.case!);
+  const model = $derived(opened.document), value = $derived(session.study);
+  const events: unknown[] = $derived(Array.isArray(value.events) ? value.events : []);
+  const canAdd = $derived(value.events === undefined || Array.isArray(value.events));
+  const busChoices = $derived(opened.table({ name: 'events', group: 'buses' }));
+  const branchChoices = $derived(opened.table({ name: 'events', group: 'branches' }));
+  const result = $derived(session.studyCheck);
+  const issues = $derived(result?.issues ?? []);
   const errors = $derived(new Map(issues.map(issue => [issue.path.join('.'), issue.message])));
-  let jsonText = $state<string | null>(null);
-  let jsonError = $state('');
-  let jsonValue = JSON.stringify(untrack(() => value));
-  const json = $derived(jsonText ?? JSON.stringify(value, null, 2));
   let jsonOpen = $state(false);
   let picker: HTMLInputElement;
-  $effect(() => oninvalid(issues.length > 0 || !!jsonError));
-  watchNotice(() => jsonError || issues.map(issueLabel).join('\n'), () => ({ action: { label: 'Show field', run: () => { void focusIssue(); } } }));
-  $effect(() => {
-    const next = JSON.stringify(value);
-    untrack(() => { if (next !== jsonValue) { jsonText = null; jsonError = ''; jsonValue = next; } });
-  });
+  getWorkspace().notices.watch(() => session.studyJsonError || issues.map(issueLabel).join('\n'),
+    () => ({ action: { label: 'Show field', run: () => { void focusIssue(); } } }));
   const basicFields = solverFields.filter(field => !field.group);
   const integrationFields = solverFields.filter(field => field.group);
   const controlId = (key: string) => `${id}-${key}`;
-  /** A blank optional setting is left to the solver; a blank required one stays blank, for validation to ask for. */
-  function setNumber(key: (typeof solverFields)[number]['key'], optional: boolean, next: number | null | undefined) {
-    (value as Record<string, unknown>)[key] = optional ? next ?? undefined : next;
-  }
+  function numberOf(value: unknown) { return typeof value === 'number' ? value : undefined; }
   const description = (key: string) => errors.has(key) ? `${controlId(key)}-error` : undefined;
   const eventKey = (index: number, field: string) => `events.${index}.${field}`;
   async function add(type: EventType) {
-    const row = (type.startsWith('fault') ? targets.buses : targets.branches).values().next().value;
-    if (!row) return;
-    const time = actionTime(value), next = withEvent($state.snapshot(value), type, row);
-    const index = next.events!.findLastIndex(event => event.type === type && event.time === time);
-    value = next;
-    await focusField(eventKey(index, 'time'));
+    const index = session.addEvent(type);
+    if (index !== undefined) await focusField(eventKey(index, 'time'));
   }
   async function remove(index: number) {
-    value.events?.splice(index, 1);
-    const remaining = value.events?.length ?? 0;
+    session.removeEvent(index);
+    const remaining = events.length;
     await focusField(remaining ? eventKey(Math.min(index, remaining - 1), 'time') : 'events');
   }
-  function changeType(index: number, type: EventType) {
-    const previous = value.events![index]!;
-    const row = type.startsWith('fault')
-      ? ('bus' in previous ? targets.buses.get(previous.bus) : undefined) ?? targets.buses.values().next().value
-      : ('device' in previous ? targets.branches.get(previous.device) : undefined) ?? targets.branches.values().next().value;
-    value.events![index] = eventFor(type, previous.time, row);
-  }
-  /** Takes the study a solver file holds; the case and state it names stay as they are. */
-  function replace(text: string) {
-    const next = parseSolverFile(text).study, problems = studyIssues(next, targets);
-    if (problems.length) throw new Error(problems.map(issueLabel).join('\n'));
-    value = next; jsonText = null; jsonError = ''; jsonValue = JSON.stringify(next);
-  }
-  async function importFile(file: File) {
-    try {
-      if (file.size > 1 << 20) throw new Error('A solver file must be smaller than 1 MiB.');
-      replace(await file.text()); clearNotice('solver-settings'); void announce('Solver file imported.');
-    } catch (cause) { notify(errorMessage(cause), { key: 'solver-settings' }); }
-  }
   export function importSettings() { picker.click(); }
-  export function reset() {
-    value = defaultStudy(); jsonText = null; jsonError = '';
-    clearNotice('solver-settings'); void announce('Solver settings reset.');
-  }
   async function focusField(key: string) {
     if (key === 'json') jsonOpen = true;
     await tick();
@@ -88,12 +46,12 @@
     target?.scrollIntoView({ block: 'nearest' });
   }
   export function focusIssue() {
-    return focusField(jsonError ? 'json' : issues[0]?.path.join('.') ?? 'tmax');
+    return focusField(session.studyJsonError ? 'json' : issues[0]?.path.join('.') ?? 'tmax');
   }
-  function readJson(text: string) {
-    jsonText = text;
-    try { const next = parseSolverFile(text).study; value = next; jsonValue = JSON.stringify(next); jsonError = ''; }
-    catch (cause) { jsonError = cause instanceof SyntaxError ? 'Enter valid JSON. Check quotes, commas, and braces.' : errorMessage(cause); }
+  /** Shows JSON that reads as the study does, once typing leaves it. */
+  function settleJson() {
+    const shown = JSON.stringify(session.study, null, 2);
+    if (!session.studyJsonError && session.studyJson !== shown) session.studyJson = shown;
   }
 </script>
 
@@ -106,9 +64,9 @@
     <label for={controlId(field.key)}>{field.label}{#if field.unit}<span class="field-unit" id={`${controlId(field.key)}-unit`}>{field.unit}</span>{/if}</label>
     <div class="property-control property-field">
       <input id={controlId(field.key)} aria-label={field.label} type="number" step={field.step} min={field.min}
-        max={field.key === 'max_order' ? 5 : undefined} required={!field.group}
-        placeholder={field.key in defaults ? String(defaults[field.key as keyof typeof defaults]) : undefined}
-        bind:value={() => value[field.key], next => setNumber(field.key, !!field.group, next)}
+        max={field.key === 'max_order' ? 5 : undefined}
+        placeholder={field.key in value ? 'See JSON' : 'Unspecified'}
+        bind:value={() => numberOf(value[field.key]), next => session.setStudyField(field.key, next)}
         aria-invalid={errors.has(field.key) || undefined}
         aria-describedby={[field.unit ? `${controlId(field.key)}-unit` : undefined, description(field.key)].filter(Boolean).join(' ') || undefined} />
       {@render errorFor(field.key)}
@@ -118,48 +76,55 @@
 
 <section class="solver-settings" aria-label="Solver settings">
   <input type="file" hidden accept=".json" aria-label="Import solver file" bind:this={picker}
-    onchange={event => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; if (file) void importFile(file); }} />
-  <fieldset class="solver-columns" {disabled}>
+    onchange={event => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; if (file) void session.importStudy(file); }} />
+  <fieldset class="solver-columns">
     <legend class="sr-only">Simulation settings</legend>
     <div class="solver-fields">
     <h3>Simulation</h3>
     {#each basicFields as field (field.key)}{@render numberField(field)}{/each}
 
     <div class="events-heading"><h3>Events</h3><div class="actions">
-      <button id={controlId('events')} type="button" class="c-icon-btn" aria-label="Add bus fault" title="Add bus fault" disabled={!targets.buses.size} onclick={() => add('fault_on')}><Icon name="fault" /></button>
-      <button type="button" class="c-icon-btn" aria-label="Add line opening" title="Add line opening" disabled={!targets.branches.size} onclick={() => add('out_of_service')}><Icon name="line-open" /></button>
-      <button type="button" class="c-icon-btn" aria-label="Add line closing" title="Add line closing" disabled={!targets.branches.size} onclick={() => add('in_service')}><Icon name="line-close" /></button>
-      <button type="button" class="c-icon-btn" aria-label="Order events by time" title="Order events by time" disabled={!value.events?.length} onclick={() => { value.events?.sort((a,b) => a.time-b.time); }}><Icon name="sort" /></button>
+      <button id={controlId('events')} type="button" class="c-icon-btn" aria-label="Add bus fault" title="Add bus fault" disabled={!result?.bus || !canAdd} onclick={() => add('fault_on')}><Icon name="fault" /></button>
+      <button type="button" class="c-icon-btn" aria-label="Add line opening" title="Add line opening" disabled={!result?.branch || !canAdd} onclick={() => add('out_of_service')}><Icon name="line-open" /></button>
+      <button type="button" class="c-icon-btn" aria-label="Add line closing" title="Add line closing" disabled={!result?.branch || !canAdd} onclick={() => add('in_service')}><Icon name="line-close" /></button>
+      <button type="button" class="c-icon-btn" aria-label="Order events by time" title="Order events by time" disabled={!events.length || !events.every(editableEvent)} onclick={() => session.sortEvents()}><Icon name="sort" /></button>
     </div></div>
-    {#if !value.events?.length}<p class="property-empty">No scheduled events.</p>{/if}
-    {#each value.events ?? [] as event, index (index)}
+    {#if !canAdd}<p class="property-empty">Edit this event schedule in Solver JSON.</p>
+    {:else if !events.length}<p class="property-empty">No scheduled events.</p>{/if}
+    {#each events as item, index (index)}
+      {@const event = record(item)}
+      {@const type = event && typeof event.type === 'string' && Object.hasOwn(eventActions, event.type) ? event.type as EventType : null}
+      {@const fault = type === 'fault_on' || type === 'fault_off'}
       {@const prefix = `events.${index}.`}
-      {@const target = 'bus' in event ? targets.buses.get(event.bus) : targets.branches.get(event.device)}
+      {@const key = result?.selected[index]}
+      {@const row = key ? model.get(key) : undefined}
+      {@const selected = row ? labelOf(row) : undefined}
+      {#if event && type}
       <fieldset class="event" aria-label={`Event ${index + 1}`}>
         <legend class="sr-only">Event {index + 1}</legend>
         <div class="event-row">
           <div class="event-field event-time">
             <label for={controlId(prefix + 'time')}>Time<span class="field-unit">s</span></label>
-            <input id={controlId(prefix + 'time')} aria-label={`Event ${index + 1} time (s)`} type="number" step="any" min="0" max={value.tmax} bind:value={event.time}
+            <input id={controlId(prefix + 'time')} aria-label={`Event ${index + 1} time (s)`} type="number" step="any" min="0" max={typeof value.tmax === 'number' ? value.tmax : undefined} placeholder={'time' in event ? 'See JSON' : 'Unspecified'} bind:value={() => numberOf(event.time), next => session.setStudyField('time', next, index)}
               aria-invalid={errors.has(prefix + 'time') || undefined} aria-describedby={description(prefix + 'time')} />
             {@render errorFor(prefix + 'time')}
           </div>
           <div class="event-field event-action">
             <label for={controlId(prefix + 'action')}>Action</label>
-            <select id={controlId(prefix + 'action')} aria-label={`Event ${index + 1} action`} value={event.type} onchange={e => changeType(index, e.currentTarget.value as EventType)}>
+            <select id={controlId(prefix + 'action')} aria-label={`Event ${index + 1} action`} disabled={!result} value={event.type} onchange={e => session.changeEventType(index, type, e.currentTarget.value as EventType)}>
               {#each Object.entries(eventActions) as [type, action] (type)}<option value={type}>{action.label}</option>{/each}
             </select>
           </div>
           <div class="event-field event-target">
-            <label for={controlId(prefix + ('bus' in event ? 'bus' : 'device'))}>{'bus' in event ? 'Bus' : 'Line'}</label>
-            {#if 'bus' in event}
-              <EntryPicker choices={busChoices} id={controlId(prefix + 'bus')} label={`Event ${index + 1} bus`} collectionLabel="Buses" unresolved={String(event.bus)}
-                bind:value={() => target?.ref.id ?? '', key => { const entry = busChoices.byId.get(key); if (entry) event.bus = Number(model.get(entry)!.value.number); }}
+            <label for={controlId(prefix + (fault ? 'bus' : 'device'))}>{fault ? 'Bus' : 'Line'}</label>
+            {#if fault}
+              <EntryPicker {selected} source={busChoices} id={controlId(prefix + 'bus')} label={`Event ${index + 1} bus`} collectionLabel="Buses" unresolved={String(event.bus ?? 'Unspecified')}
+                onselect={key => { session.chooseEventElement(index, key); }}
                 invalid={errors.has(prefix + 'bus')} describedby={description(prefix + 'bus')} />
               {@render errorFor(prefix + 'bus')}
             {:else}
-              <EntryPicker choices={branchChoices} id={controlId(prefix + 'device')} label={`Event ${index + 1} line`} collectionLabel="Lines" unresolved={event.device}
-                bind:value={() => target?.ref.id ?? '', key => { const entry = branchChoices.byId.get(key); if (entry) event.device = String(model.get(entry)!.value.id); }}
+              <EntryPicker {selected} source={branchChoices} id={controlId(prefix + 'device')} label={`Event ${index + 1} line`} collectionLabel="Lines" unresolved={String(event.device ?? 'Unspecified')}
+                onselect={key => { session.chooseEventElement(index, key); }}
                 invalid={errors.has(prefix + 'device')} describedby={description(prefix + 'device')} />
               {@render errorFor(prefix + 'device')}
             {/if}
@@ -174,7 +139,7 @@
               <div class="event-field">
                 <label for={controlId(key)}>{field}<span class="field-unit">p.u.</span></label>
                 <input id={controlId(key)} aria-label={`${field} p.u., event ${index + 1} ${field === 'R' ? 'resistance' : 'reactance'}`} type="number" step="any"
-                  bind:value={event[field as 'R' | 'X']} aria-invalid={errors.has(key) || errors.has(prefix + 'impedance') || undefined}
+                  placeholder={field in event ? 'See JSON' : 'Unspecified'} bind:value={() => numberOf(event[field]), next => session.setStudyField(field, next, index)} aria-invalid={errors.has(key) || errors.has(prefix + 'impedance') || undefined}
                   aria-describedby={[description(key), description(prefix + 'impedance')].filter(Boolean).join(' ') || undefined} />
                 {@render errorFor(key)}
               </div>
@@ -183,14 +148,21 @@
           {@render errorFor(prefix + 'impedance')}
         {/if}
       </fieldset>
+      {:else}
+        <p>Event {index + 1}{typeof event?.type === 'string' ? ` (${event.type})` : ''} is editable in Solver JSON.</p>
+      {/if}
     {/each}
 
     <section class="solver-section" aria-label="Integration">
       <h3>Integration</h3>
       {#each integrationFields as field (field.key)}{@render numberField(field)}{/each}
       <div class="property-row initialization"><label for={controlId(initialization.key)}>{initialization.label}</label><div class="property-control property-field">
-        <select id={controlId(initialization.key)} bind:value={() => value.consistent_ic_type ?? initialization.default, next => { value.consistent_ic_type = next; }}>
-          <option value={initialization.default}>{initialization.default}</option><option value="y">y</option>
+        <select id={controlId(initialization.key)} value={typeof value.consistent_ic_type === 'string' ? value.consistent_ic_type : ''} onchange={e => session.setStudyField(initialization.key, e.currentTarget.value)}>
+          <option value="">{initialization.key in value && typeof value.consistent_ic_type !== 'string' ? 'See JSON' : 'Unspecified'}</option>
+          {#if typeof value.consistent_ic_type === 'string' && !['y', 'ya_ydp', ''].includes(value.consistent_ic_type)}
+            <option value={value.consistent_ic_type}>{value.consistent_ic_type}</option>
+          {/if}
+          <option value="ya_ydp">ya_ydp</option><option value="y">y</option>
         </select>
       </div></div>
     </section>
@@ -200,10 +172,10 @@
       <button type="button" class="json-toggle" aria-expanded={jsonOpen} aria-controls={controlId('json-content')} onclick={() => { jsonOpen = !jsonOpen; }}><Icon name={jsonOpen ? 'chevron' : 'next'} />JSON</button>
       <div class="json-content" class:open={jsonOpen} id={controlId('json-content')}>
       <label class="sr-only" for={controlId('json')}>Solver JSON</label>
-      <textarea class="solver-json" id={controlId('json')} rows="12" maxlength={1 << 20} spellcheck="false" value={json}
-        aria-invalid={!!jsonError || undefined} aria-describedby={jsonError ? controlId('json-error') : undefined}
-        oninput={event => readJson(event.currentTarget.value)}></textarea>
-      <span class="sr-only" id={controlId('json-error')}>{jsonError}</span>
+      <textarea class="solver-json" id={controlId('json')} rows="12" maxlength={1 << 20} spellcheck="false" value={session.studyJson}
+        aria-invalid={!!session.studyJsonError || undefined} aria-describedby={session.studyJsonError ? controlId('json-error') : undefined}
+        oninput={event => { session.studyJson = event.currentTarget.value; }} onblur={settleJson}></textarea>
+      <span class="sr-only" id={controlId('json-error')}>{session.studyJsonError}</span>
       </div>
     </section>
   </fieldset>

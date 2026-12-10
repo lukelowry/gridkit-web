@@ -2,24 +2,22 @@
   import '../preferences/settings.css';
   import SettingsHeading from '../preferences/SettingsHeading.svelte';
   import { tick, untrack } from 'svelte';
-  import { applies, categories, preferenceFields, preferenceKeys } from '../preferences/definitions.js';
-  import { createPreferences, type PreferencesState } from '../preferences/state.svelte.js';
-  import type { Engine } from '@gridkit/solver';
-  import { announce, watchNotice } from '../ui/toasts.svelte.js';
-  import { errorMessage } from '../ui/errors.js';
+  import {
+    applies, categories, createPreferences, defaultMarks, errorMessage, preferenceFields, preferenceKeys, resolveMappings,
+  } from '@gridkit/workspace';
+  import { getSession, getWorkspace } from '../context.js';
   import Dialog from '../ui/Dialog.svelte';
   import SearchField from '../ui/SearchField.svelte';
   import PreferenceControl from '../preferences/PreferenceControl.svelte';
   import Icon from '../ui/Icon.svelte';
-  import type { MarkDefinition } from '../domain/views.js';
   import NetworkAppearance from '../preferences/NetworkAppearance.svelte';
   import AboutPanel from './AboutPanel.svelte';
 
-  let { preferences, marks, engine, onclose }: {
-    preferences: PreferencesState; marks: readonly MarkDefinition[];
-    engine: Engine;
-    onclose: () => void;
-  } = $props();
+  let { onclose }: { onclose: () => void } = $props();
+  const { notices, preferences, solver } = getWorkspace(), session = getSession();
+  // The marks the network draws of the open case, as the site sets them.
+  const marks = $derived(resolveMappings(defaultMarks(), { site: preferences.site.network }, target => session.document.fields(target)).marks);
+  const engine = $derived(solver.value?.engine ?? {});
   const baseline = untrack(() => preferences.serialize());
   const draft = untrack(() => createPreferences(baseline, preferences.site));
   const dirty = $derived(draft.serialize() !== baseline);
@@ -27,7 +25,7 @@
   let controlRevision = $state<Record<string, number>>({});
   const invalid = $derived(Object.values(invalidFields).some(Boolean));
   let error = $state('');
-  watchNotice(() => error);
+  notices.watch(() => error);
   function apply() {
     error = '';
     try {
@@ -65,7 +63,7 @@
     for (const key of typeof keys === 'string' ? [keys] : keys) controlRevision[key] = (controlRevision[key] ?? 0) + 1;
     await tick();
     target.focus({ preventScroll: true });
-    void announce(`${label} reset to default.`);
+    void notices.announce(`${label} reset to default.`);
   }
 </script>
 

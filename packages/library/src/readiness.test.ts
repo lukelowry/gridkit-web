@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import fixture from '../test/small.case.json';
-import { parseCase, serializeCase } from './case.js';
+import { parseCase } from './case.js';
 import { CaseDocument } from './document.js';
 import { testModels } from '../test/models.js';
 import { baseIssues, caseReadiness } from './readiness.js';
@@ -8,10 +8,10 @@ import { baseIssues, caseReadiness } from './readiness.js';
 it('accepts the supported fields in a valid fixture without changing it', () => {
   const value = parseCase(JSON.stringify(fixture));
   expect(baseIssues(value.params)).toEqual([]);
-  expect(JSON.parse(serializeCase(value))).toEqual(fixture);
+  expect(value).toEqual(fixture);
 });
 
-it('reports case bases and imported identifiers while preserving unfinished exports', () => {
+it('reports case bases and imported identifiers while preserving the imported case', () => {
   const original = {
     ...fixture,
     header: { ...fixture.header, case_name: '  ' },
@@ -36,7 +36,7 @@ it('reports case bases and imported identifiers while preserving unfinished expo
   const corrected = new CaseDocument({ ...value, params: { ...value.params, freq_base: 60, va_base: 100_000_000 } });
   expect(caseReadiness(corrected).filter(issue => issue.ref === null)).toEqual([]);
   expect(caseReadiness(document).filter(issue => issue.ref === null)).toHaveLength(2);
-  expect(JSON.parse(serializeCase(value))).toEqual(original);
+  expect(value).toEqual(original);
 });
 
 it('checks connected signal producers without assuming every declared input is required', () => {

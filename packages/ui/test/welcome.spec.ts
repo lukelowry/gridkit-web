@@ -67,7 +67,7 @@ test('file commands work without storage or site settings and an invalid file pr
   await expect(current).toBeEnabled();
 });
 
-test('welcome loads shared styles and defers graphics, results workers and optional panels', async ({ page }) => {
+test('welcome loads shared styles and what a case opens into, and defers results workers and optional panels', async ({ page }) => {
   const requests: string[] = [];
   page.on('request', request => requests.push(new URL(request.url()).pathname));
   await page.route('**/config.json', route => route.fulfill({ json: {} }));
@@ -75,7 +75,9 @@ test('welcome loads shared styles and defers graphics, results workers and optio
   await page.goto('/');
   await page.waitForFunction(() => performance.getEntriesByName('gridkit:services').length > 0);
   await expect(page.getByRole('region', { name: 'Welcome', exact: true })).toBeVisible();
-  expect(requests.filter(path => /\.wasm$|\.bin$|results\.worker|\/App-|PreferencesDialog-|ExportDialog-|SolverSettings-|ResultsDock-|NetworkView-/.test(path))).toEqual([]);
+  const prepared = [/\/App-[\w-]+\.js$/, /\/NetworkView-[\w-]+\.js$/, /\/session\.svelte-[\w-]+\.js$/, /\/latkit_bg-[\w-]+\.wasm$/, /\/latkit_jobs_bg-[\w-]+\.wasm$/];
+  await expect.poll(() => prepared.filter(pattern => !requests.some(path => pattern.test(path))).map(String)).toEqual([]);
+  expect(requests.filter(path => /\.bin$|results\.worker|PreferencesDialog-|ExportDialog-|SolverSettings-|ResultsDock-/.test(path))).toEqual([]);
   const stylesAtStartup = requests.filter(path => path.endsWith('.css'));
   expect(stylesAtStartup).toHaveLength(1);
   await page.route(url => url.pathname.endsWith('.css'), route => route.abort('failed'));

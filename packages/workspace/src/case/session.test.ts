@@ -1,0 +1,309 @@
+import { expect, it, vi } from 'vitest';
+import { testModels } from '../../../library/test/models.js';
+import ieee39 from '../../../../library/IEEE39/IEEE39.case.json';
+import { networkPlan } from '../mappings/plan.js';
+import { createPreferences } from '../preferences/state.svelte.js';
+import { caseSession, opening, smallCase as file, solverWith } from '../../test/cases.js';
+import { stateDownload } from '../downloads.js';
+import type { Command } from '../menu.js';
+import { Notices } from '../notices.svelte.js';
+import { picked } from '@gridkit/library/file';
+import { compile, defaultStudy, openSolverFile, stateFile } from '@gridkit/library/gridkit';
+import { caseInputs, runFiles } from '../simulation/compile.js';
+import fixture from '../../../library/test/small.case.json';
+
+it('preserves native export formatting after a file opens', async () => {
+  const session = caseSession();
+  const original = JSON.stringify({ ...fixture, devices: [
+    { class: 'LoadZ', id: 'load', ports: { bus: 1 }, params: { R: 1, X: 0 } },
+  ] }).replace('"R":1', '"R":-1.0');
+  await session.open(new File([original], 'example.case.json'));
+  const chunks: Uint8Array<ArrayBuffer>[] = [];
+  const download = session.caseDownload;
+  if (!('write' in download) || typeof download.write === 'string') throw new Error('Expected a stream');
+  await download.write(new WritableStream({ write: chunk => { chunks.push(chunk as Uint8Array<ArrayBuffer>); } }));
+  expect(await new Blob(chunks).text()).toBe(original);
+});
+
+it('keeps the previous case and study when a replacement is invalid', async () => {
+  const session = caseSession(), close = vi.spyOn(session.simulation, 'close');
+  await session.open(file());
+  session.updateStudy({ ...session.study, tmax: 15 });
+  const current = session.document, study = session.study;
+  await expect(session.open(new File(['{'], 'invalid.json'))).rejects.toThrow();
+  expect(close).not.toHaveBeenCalled();
+  expect(session.document).toBe(current);
+  expect(session.study).toBe(study);
+  expect(session.busy).toBe(false);
+});
+
+it('keeps current solver values separate from the opened case', async () => {
+  const session = caseSession();
+  await session.open(file());
+  session.updateStudy({ ...session.study, tmax: 15 });
+  expect(session.document.info.header.case_name).toBe(fixture.header.case_name);
+  expect(session.study.tmax).toBe(15);
+});
+
+it('replaces an edited case and closes its run once', async () => {
+  const session = caseSession(), close = vi.spyOn(session.simulation, 'close');
+  await session.open(file());
+  session.updateStudy({ ...session.study, tmax: 15 });
+  const current = session.document;
+  expect(await session.open(file())).toBe(true);
+  expect(session.document).not.toBe(current);
+  expect(close).toHaveBeenCalledOnce();
+});
+
+async function firstBus(session: ReturnType<typeof caseSession>) {
+  if (!session.inspected) return;
+  return session.case!.ask('elementState', { state: session.inspected.id, id: session.document.rows('buses')[0]!.ref.id });
+}
+const own = () => new File(['{"header":{},"buses":{"1":{"Vr":1.02,"Vi":-0.1}}}'], 'example.state.json');
+const peak = () => new File(['{"header":{},"buses":{"1":{"Vr":0.98,"Vi":-0.2}}}'], 'example.peak.state.json');
+
+it('replaces a state with matching metadata and gives the solver the bytes the view reads', async () => {
+  const session = caseSession();
+  const opened = (voltage: string) => opening(new File([
+    `{"header":{},"buses":{"1":{"Vr":${voltage},"Vi":0}}}`,
+  ], 'example.state.json', { lastModified: 1000 }));
+  const first = await opened('1.00'), second = await opened('0.95');
+  await session.open(first.file, { states: first.states });
+  for (const [state, voltage] of [[first.states[0]!, 1], [second.states[0]!, 0.95]] as const) {
+    session.offerStates([state]);
+    expect(session.states).toEqual([state]);
+    await vi.waitFor(async () => expect((await firstBus(session))?.Vr).toBe(voltage));
+    const given = await session.state!.open();
+    expect(JSON.parse(await given.text()).buses['1'].Vr).toBe(voltage);
+  }
+  expect(await first.states[0]!.name()).not.toBe(await second.states[0]!.name());
+});
+
+it('starts runs from the state it opens with, its own by default, reading its values behind it', async () => {
+  const session = caseSession();
+  const { file: opened, states } = await opening(peak(), own());
+  await session.open(opened, { states });
+  expect(session.file).toBe('example.case.json');
+  expect(session.stem).toBe('example');
+  expect(session.states.map(state => state.stem)).toEqual(['example', 'example.peak']);
+  expect(session.state).toBe(states[0]);
+  expect(session.inspected).toBeNull();
+  await session.readState();
+  await vi.waitFor(async () => expect(await firstBus(session)).toEqual({ Vr: 1.02, Vi: -0.1 }));
+  // Each state gives only the first of the case's two buses.
+  expect(session.stateIssues).toEqual(['1 bus has no state.']);
+  session.chooseState(states[1]!);
+  expect(session.inspected).toBeNull();
+  expect(session.stateIssues).toEqual([]);
+  await vi.waitFor(async () => expect(await firstBus(session)).toEqual({ Vr: 0.98, Vi: -0.2 }));
+  session.chooseState(null);
+  expect(session.state).toBeNull();
+  expect(session.stateIssues).toEqual([]);
+  session.chooseState(states[0]!);
+  // Opened from no state, it starts flat until one is chosen.
+  await session.open(opened, { states, state: null });
+  expect(session.state).toBeNull();
+  await session.close();
+  expect(session.states).toEqual([]);
+  expect(session.state).toBeNull();
+});
+
+it('says why a state cannot be read, and offers states given since, starting from the first', async () => {
+  const session = caseSession();
+  const broken = await opening(new File(['[]'], 'example.state.json'));
+  await session.open(broken.file, { states: broken.states });
+  await session.readState();
+  await vi.waitFor(() => expect(session.stateError).toBe('state: Expected an object.'));
+  expect(session.stateIssues).toEqual(['state: Expected an object.']);
+  const given = (await opening(peak())).states;
+  session.offerStates(given);
+  expect(session.states.map(state => state.stem)).toEqual(['example', 'example.peak']);
+  expect(session.state).toBe(given[0]);
+  expect(session.stateError).toBe('');
+  // The same file given again is offered once.
+  session.offerStates(given);
+  expect(session.states).toHaveLength(2);
+});
+
+it('opens with the study a solver file holds, and isolates its edits', async () => {
+  const session = caseSession();
+  const study = { ...defaultStudy(), tmax: 3, events: [{ type: 'fault_on' as const, time: 1, bus: 1, R: 0, X: 0.01 }] };
+  await session.open(file(), { study });
+  expect(session.study).toEqual(study);
+  if (!Array.isArray(session.study.events)) throw new Error('Missing events');
+  session.study.events[0].time = 2;
+  session.resetStudy();
+  expect(session.study).toEqual(study);
+  expect(study.events[0]!.time).toBe(1);
+});
+
+it('closing an edited case closes its run once', async () => {
+  const session = caseSession(), close = vi.spyOn(session.simulation, 'close');
+  await session.open(file());
+  session.study.tmax = 20;
+  expect(close).not.toHaveBeenCalled();
+  expect(session.study.tmax).toBe(20);
+  expect(await session.close()).toBe(true);
+  expect(close).toHaveBeenCalledOnce();
+  expect(session.case).toBeNull();
+  expect(session.document.size).toBe(0);
+  expect(session.study.tmax).toBe(10);
+});
+
+it('keeps mapping and State edits until a case change succeeds, even when reopening the same file', async () => {
+  const session = caseSession({ solver: solverWith(testModels) });
+  const { file, states } = await opening(own(), peak());
+  await session.open(file, { states });
+  const { mappings, stateTable } = session;
+  mappings.set('buses', 'color', null);
+  stateTable.set('Bus', { columns: [{ key: 'derived.busFrequency', visible: true }], widths: { name: 220 }, sort: { key: 'name', dir: 'asc' } });
+  session.chooseState(states[1]!);
+  await expect(session.open(new File(['{'], 'invalid.case.json'))).rejects.toThrow();
+  expect(session.mappings).toBe(mappings);
+  expect(session.stateTable).toBe(stateTable);
+  expect(mappings.options).toEqual({ buses: { color: null } });
+  expect(stateTable.get('Bus').columns[0]?.key).toBe('derived.busFrequency');
+
+  expect(await session.open(file, { states })).toBe(true);
+  expect(session.mappings.options).toEqual({});
+  expect(session.stateTable.classes).toEqual({});
+  // An editor from the previous case can only write into its former owner.
+  mappings.set('buses', 'radius', 8);
+  expect(session.mappings.options).toEqual({});
+  session.mappings.set('buses', 'elevation', 1);
+  session.stateTable.set('Bus', { widths: { id: 140 } });
+  await session.close();
+  expect(session.mappings.options).toEqual({});
+  expect(session.stateTable.classes).toEqual({});
+  await session.open(file);
+  expect(session.mappings.options).toEqual({});
+  expect(session.stateTable.classes).toEqual({});
+});
+
+it('records branch power only for the IEEE39 case that requested it', async () => {
+  const session = caseSession({ solver: solverWith(testModels) });
+  const file = new File([JSON.stringify(ieee39)], 'IEEE39.case.json');
+  await session.open(file);
+  const preferences = createPreferences('{}');
+  const compiled = () => compile(session.document, networkPlan({ document: session.document, layers: { mappings: session.mappings.options },
+    summary: session.summary, preferences, simulation: true }).wanted);
+  const baseline = compiled();
+  expect(baseline.channels).toHaveLength(88);
+  session.mappings.set('branches', 'color', { colormap: 'viridis', value: '$mon.p1' });
+  const mapped = compiled();
+  expect(mapped.channels).toHaveLength(134);
+  expect(mapped.channels.filter(channel => channel.output === 'p1')).toHaveLength(46);
+  expect(compiled()).toBe(mapped);
+  await session.open(file);
+  expect(compiled().channels.map(channel => channel.column)).toEqual(baseline.channels.map(channel => channel.column));
+});
+
+it('follows a state named by the editor and restores the imported references on reset', async () => {
+  const session = caseSession(), model = file(), initial = new File(['{"header":{}}'], 'initial.json');
+  const library = picked([model, initial]);
+  await session.open(model, { library, path: model.name });
+  const study = { state_file: './initial.json', future: { mode: 'A' } };
+  await session.importStudy(new File([JSON.stringify(study)], 'example.solver.json'));
+  await session.readState();
+  expect(session.state?.path).toBe(initial.name);
+  expect(stateDownload(session.state!).file).toBe(initial.name);
+  expect(session.inspected).not.toBeNull();
+  session.chooseState(null);
+  expect(session.study).toEqual({ future: { mode: 'A' } });
+  session.resetStudy();
+  expect(session.study).toEqual(study);
+  expect(session.state?.path).toBe(initial.name);
+  session.destroy();
+});
+
+it('selects, runs and downloads a library study using the full paths of its inputs', async () => {
+  const session = caseSession(), model = file(), initial = own();
+  const casePath = 'region/' + model.name, statePath = 'region/states/' + initial.name;
+  const auxPath = 'region/partitions/one.json';
+  const files = new Map([[casePath, model], [statePath, initial], [auxPath, new File(['{}'], 'one.json')]]);
+  const library = { list: async () => [], read: vi.fn(async (path: string) => {
+    const file = files.get(path);
+    if (!file) throw new Error(path);
+    return file;
+  }) };
+  const state = stateFile(library, statePath, casePath);
+  try {
+    await session.open(model, { library, path: casePath, states: [state] });
+    const study = { system_model_file: '/' + casePath, state_file: '../' + statePath, partition_file: 'partitions/one.json', future: null };
+    session.updateStudy(study);
+    await session.readState();
+    expect(session.state).toBe(state);
+    const compiled = { name: 'compiled.case.json', open: () => model };
+    const input = runFiles(casePath, compiled, session.state, caseInputs(library));
+    expect(await input('system_model_file', study.system_model_file)).toBe(compiled);
+    expect(await (await input('state_file', study.state_file)).open()).toBe(initial);
+    expect(await input('partition_file', '/' + auxPath)).toBe(await input('partition_file', study.partition_file));
+    expect(library.read.mock.calls.filter(([path]) => path === auxPath)).toHaveLength(1);
+    await expect(input('system_model_file', '../' + model.name)).rejects.toThrow('Open the case');
+    await expect(input('state_file', '/states/' + initial.name)).rejects.toThrow('selected state');
+
+    const download = session.solverDownload;
+    if (!('write' in download) || typeof download.write !== 'string') throw new Error('Expected solver JSON');
+    const solver = new File([download.write], download.file);
+    const items = await picked([model, initial, solver]).list('');
+    const reopened = await openSolverFile(solver, items);
+    expect(reopened.study).toEqual({ ...study, system_model_file: session.caseDownload.file, state_file: stateDownload(state).file });
+    expect(reopened.state).toBe(initial.name);
+    expect(session.study).toEqual(study);
+  } finally { session.destroy(); }
+});
+
+it('keeps imported nulls and zeroes until a form control explicitly clears its field', async () => {
+  const session = caseSession();
+  try {
+    await session.open(file(), { study: { rel_tol: null, events: [{ time: 1, X: null }], future: null } });
+    session.setStudyField('rel_tol', 0);
+    expect(session.study.rel_tol).toBe(0);
+    session.setStudyField('time', null, 0);
+    session.setStudyField('rel_tol', undefined);
+    expect(session.study).toEqual({ events: [{ X: null }], future: null });
+    session.resetStudy();
+    expect(session.study).toEqual({ rel_tol: null, events: [{ time: 1, X: null }], future: null });
+  } finally { session.destroy(); }
+});
+
+it('reads a solver file into Solver, and keeps JSON that does not read until the study changes', async () => {
+  const notices = new Notices(), session = caseSession({ notices });
+  await session.open(file());
+  await session.importStudy(new File(['{'], 'broken.solver.json'));
+  expect(notices.list.map(notice => [notice.key, notice.text])).toEqual([['solver-settings', expect.any(String)]]);
+  await session.importStudy(new File([JSON.stringify({ tmax: 4 })], 'example.solver.json'));
+  expect(session.study).toEqual({ tmax: 4 });
+  expect(notices.list).toEqual([]);
+  session.studyJson = '{"tmax": ';
+  expect(session.studyJson).toBe('{"tmax": ');
+  expect(session.studyJsonError).toBe('Enter valid JSON. Check quotes, commas, and braces.');
+  expect(session.canRun).toBe(false);
+  session.studyJson = '{"tmax": 6}';
+  expect(session.study).toEqual({ tmax: 6 });
+  expect(session.studyJson).toBe('{"tmax": 6}');
+  expect(session.studyJsonError).toBe('');
+  session.resetStudy();
+  expect(session.study).toEqual({ tmax: 4 });
+  expect(session.studyJson).toBe(JSON.stringify({ tmax: 4 }, null, 2));
+});
+
+it('chooses the state runs start from: the case\'s saved states', async () => {
+  const session = caseSession();
+  const { file, states } = await opening(
+    new File(['{"header":{},"buses":{"1":{"Vr":1,"Vi":0},"2":{"Vr":1,"Vi":0}}}'], 'example.state.json'),
+    new File(['{"header":{},"buses":{"1":{"Vr":1,"Vi":0}}}'], 'example.peak.state.json'));
+  await session.open(file, { states });
+  const choices = () => session.stateCommands().groups as Command[][];
+  const checked = () => choices()[0]!.map(item => [item.label, item.checked]);
+
+  expect(session.stateCommands()).toMatchObject({ label: 'State', icon: 'state', detail: 'Default State' });
+  expect(session.stateCommands().description).toBeUndefined();
+  expect(checked()).toEqual([['Default State', true], ['peak', false]]);
+  expect(choices()[1]!.map(item => [item.label, !!item.disabled])).toEqual([['Download state', false]]);
+
+  // A state that leaves a bus flat warns on its row, and says why in its tooltip.
+  choices()[0]![1]!.run();
+  expect(session.stateCommands().detail).toBe('peak');
+  await vi.waitFor(() => expect(session.stateCommands()).toMatchObject({ icon: 'warning', description: '1 bus has no state.' }));
+});

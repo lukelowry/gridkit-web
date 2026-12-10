@@ -1,12 +1,12 @@
 import type { ResultReader, RowsReply } from './index.js';
-import type { RowsHeader } from './protocol.js';
+import type { SampleWindow } from './protocol.js';
 import { Asker } from './reply.js';
 
 export function reader(port: MessagePort): ResultReader {
   const asker = new Asker(port);
   return {
     async rows(query, signal): Promise<RowsReply> {
-      const { header: { first, count, ...revision }, parts } = await asker.ask<RowsHeader>({ op: 'rows', query }, signal);
+      const { header: { first, count, ...revision }, parts } = await asker.ask<SampleWindow>({ op: 'rows', query }, signal);
       let buffer = new ArrayBuffer(0);
       for await (const part of parts) buffer = part;
       // Views of the part the rows arrive in: read where they lie, never copied out.

@@ -1,19 +1,8 @@
 import { readFile } from 'node:fs/promises';
-import { fileURLToPath } from 'node:url';
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import fixture from '../../library/test/small.case.json' with { type: 'json' };
 import emptyFixture from './fixtures/empty.case.json' with { type: 'json' };
-import { defaults, geographyOf } from '../src/preferences/definitions.js';
-import { caseCommand, json, mappingMenu, openFiles, scalePanel, stateMenu } from './app.js';
-
-// Compare the native case separately from the UI's persisted identity/layout metadata.
-function nativeCase(value: typeof fixture) {
-  const native = (row: Record<string, unknown>) => {
-    const { $ui: _metadata, ...fields } = row;
-    return fields;
-  };
-  return { ...value, buses: value.buses.map(native), devices: value.devices.map(native), signals: value.signals.map(native) };
-}
+import { caseCommand, geographyFixture, json, mappingMenu, openFiles, ranged, scalePanel, stateMenu } from './app.js';
 
 async function openCase(page: Page, value: { readonly header: { readonly case_name: string }; readonly [key: string]: unknown } = fixture) {
   await openFiles(page, json('example.case.json', value));
@@ -76,8 +65,10 @@ test.beforeEach(async ({ page }) => {
   page.on('dialog', dialog => dialog.accept());
   // A test cannot answer the browser's save picker, so saves take the download path.
   await page.addInitScript(() => Object.defineProperty(window, 'showSaveFilePicker', { value: undefined }));
-  for (const { url } of geographyOf(defaults))
-    await page.route(url, route => route.fulfill({ path: fileURLToPath(new URL('fixtures/borders.geojson', import.meta.url)), contentType: 'application/geo+json' }));
+  // A library holding only its geography.
+  await page.route('**/api/library/', route => route.fulfill({ json: [] }));
+  await page.route('**/api/library/library.json', route => route.fulfill({ status: 404 }));
+  await page.route('**/api/library/geography/natural-earth-50m.pmtiles', ranged(await geographyFixture()));
   await page.goto('./');
 });
 
@@ -103,8 +94,7 @@ test('case details and keyboard commands preserve the downloaded case', async ({
   await expect(grid.getByRole('gridcell', { name: 'North', exact: true })).toBeVisible();
   const downloading = page.waitForEvent('download');
   await fileAction(page, 'Download case');
-  const saved = JSON.parse(await readFile((await (await downloading).path())!, 'utf8'));
-  expect(nativeCase(saved)).toEqual(fixture);
+  expect(await readFile((await (await downloading).path())!, 'utf8')).toBe(JSON.stringify(fixture));
   expect(await page.evaluate(() => { const event = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(event); return event.defaultPrevented; })).toBe(false);
 });
 
@@ -237,15 +227,9 @@ test('the event picker resizes its pinned ID locally', async ({ page }) => {
   await expect(handle).toHaveAttribute('aria-valuenow', '96');
 });
 
-test('renderer selection and view switching', async ({ page }) => {
-  const failures: string[] = [];
-  page.on('pageerror', error => failures.push(error.message));
-  await openCase(page);
-  await navigate(page, 'Network');
-  await expect(page.getByLabel('Network view')).toHaveAttribute('data-ready', 'true');
-  // A pixel-clamped unit radius must not inflate the first geographic fit to several degrees.
-  const span = await page.getByLabel('Network view').evaluate((canvas: HTMLCanvasElement) => {
-    // latkit copies each frame into the canvas's 2D context.
+// The vertical span of the fixture's colored buses in the rendered frame.
+function busSpan(network: Locator) {
+  return network.evaluate((canvas: HTMLCanvasElement) => {
     const { width, height } = canvas, rgba = canvas.getContext('2d')!.getImageData(0, 0, width, height).data;
     let first = height, last = 0;
     for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
@@ -254,7 +238,66 @@ test('renderer selection and view switching', async ({ page }) => {
     }
     return (last - first) / height;
   });
-  expect(span).toBeGreaterThan(0.4);
+}
+
+test('a map shows its case while geography loads and reports a missing archive', async ({ page }) => {
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/api/library/geography/natural-earth-50m.pmtiles', async route => {
+    await held;
+    await route.fulfill({ status: 404, json: { code: 'missing', message: 'The library has no such file.' } });
+  });
+  const network = page.getByLabel('Network view'), exportButton = page.getByRole('button', { name: 'Export', exact: true });
+  try {
+    await openCase(page);
+    await navigate(page, 'Network');
+    await expect(network).toHaveCSS('opacity', '1');
+    expect(await busSpan(network)).toBeGreaterThan(0.4);
+    await expect(network).toHaveAttribute('aria-busy', 'false');
+    await expect(page.getByRole('button', { name: 'Network options' })).toBeEnabled();
+    await expect(network).toHaveAttribute('data-ready', 'false');
+    await expect(exportButton).toBeDisabled();
+  } finally { release(); }
+  await expect(network).toHaveAttribute('data-ready', 'true');
+  await expect(exportButton).toBeEnabled();
+  await expect(page.getByRole('alert').filter({ hasText: 'Geography unavailable.' })).toContainText('The library has no such file.');
+});
+
+test('loads custom geography on a visible map, retries and reopens a replaced archive', async ({ page }) => {
+  const path = '**/api/library/geography/borders.pmtiles', bytes = await geographyFixture();
+  await page.evaluate(() => localStorage.setItem('gridkit.renderer', JSON.stringify({ geography: 'custom', geographyFile: 'borders.pmtiles' })));
+  await page.reload();
+  let online = false, replaced = false;
+  const requests: (string | undefined)[] = [];
+  await page.route(path, route => {
+    const match = route.request().headers()['if-match'];
+    requests.push(match);
+    if (!online) return route.fulfill({ status: 503, json: { code: 'unavailable', message: 'Map offline.' } });
+    if (match === '"before"') { replaced = true; return route.fulfill({ status: 412 }); }
+    return ranged(bytes, replaced ? '"after"' : '"before"')(route);
+  });
+  await openCase(page, emptyFixture);
+  await navigate(page, 'Network');
+  await expect(page.getByLabel('Network view')).toHaveAttribute('aria-busy', 'false');
+  expect(requests).toEqual([]);
+  await openCase(page);
+  await navigate(page, 'Network');
+  const retry = page.getByRole('button', { name: 'Try map again' });
+  await expect(retry).toBeVisible();
+  online = true;
+  await retry.click();
+  await expect.poll(() => requests.includes('"after"')).toBe(true);
+  await expect(retry).toBeHidden();
+});
+
+test('renderer selection and view switching', async ({ page }) => {
+  const failures: string[] = [];
+  page.on('pageerror', error => failures.push(error.message));
+  await openCase(page);
+  await navigate(page, 'Network');
+  await expect(page.getByLabel('Network view')).toHaveAttribute('data-ready', 'true');
+  // A pixel-clamped unit radius must not inflate the first geographic fit to several degrees.
+  expect(await busSpan(page.getByLabel('Network view'))).toBeGreaterThan(0.4);
   const options = page.getByRole('button', { name: 'Network options' });
   const menu = page.getByRole('menu', { name: 'Network options' });
   const projection = menu.getByRole('menuitem', { name: /^Projection/ });
@@ -271,8 +314,11 @@ test('renderer selection and view switching', async ({ page }) => {
   await projection.click();
   await projections.getByRole('menuitemradio', { name: 'Flat', exact: true }).click();
 
-  const url = 'https://example.test/borders.geojson';
-  await page.route(url, route => route.fulfill({ path: fileURLToPath(new URL('fixtures/borders.geojson', import.meta.url)), contentType: 'application/geo+json' }));
+  const url = '**/api/library/geography/borders.pmtiles';
+  await page.route('**/api/library/geography/', route => route.fulfill({ json: [
+    { name: 'borders.pmtiles', is_dir: false, size: 2500 }, { name: 'natural-earth-50m.pmtiles', is_dir: false, size: 1009336 },
+  ] }));
+  await page.route(url, ranged(await geographyFixture()));
   await options.click();
   const geography = menu.getByRole('menuitem', { name: /^Geography/ });
   await geography.press('ArrowRight');
@@ -280,16 +326,15 @@ test('renderer selection and view switching', async ({ page }) => {
   await expect(layers.getByRole('radio', { name: 'States and provinces' })).toBeFocused();
   await layers.getByRole('radio', { name: 'None' }).check();
   await expect(layers.getByRole('checkbox', { name: 'Ocean' })).toHaveCount(0);
-  await layers.getByRole('radio', { name: 'Custom GeoJSON' }).check();
-  const field = layers.getByRole('textbox', { name: 'GeoJSON URL' });
-  await field.fill(url);
+  await layers.getByRole('radio', { name: 'Custom tiles' }).check();
+  const field = layers.getByRole('combobox', { name: 'Tiles file' });
   const loaded = page.waitForRequest(url);
-  await field.press('Tab');
-  await loaded;
+  await field.selectOption('borders.pmtiles');
+  expect((await loaded).headers().range).toMatch(/^bytes=/);
   await layers.getByRole('checkbox', { name: 'Ocean' }).uncheck();
   await page.keyboard.press('Escape');
   await expect(geography).toBeFocused();
-  await expect(geography).toContainText('Custom GeoJSON');
+  await expect(geography).toContainText('Custom tiles');
   await page.keyboard.press('Escape');
   await expect(options).toBeFocused();
   // Every property a signal maps to on each mark drawn, what is mapped beside what it reads.
@@ -619,7 +664,7 @@ test('edited settings never prompt on reload or case close', async ({ page }) =>
   await page.getByLabel('Duration', { exact: true }).fill('3');
   await caseCommand(page, 'Close case');
   await expect(page.getByRole('region', { name: 'Welcome' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Open files…' })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Open from library…' })).toBeFocused();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   expect(prompts).toEqual([]);
   expect(await page.evaluate(() => {
@@ -676,7 +721,7 @@ test('case issues open read-only properties and preserve unfinished downloads', 
   const downloading = page.waitForEvent('download');
   await fileAction(page, 'Download case');
   const saved = JSON.parse(await readFile((await (await downloading).path())!, 'utf8'));
-  expect(nativeCase(saved)).toEqual(incomplete);
+  expect(saved).toEqual(incomplete);
 });
 
 test('a case opened while latkit still loads draws once it has', async ({ page }) => {

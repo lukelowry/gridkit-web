@@ -1,14 +1,16 @@
 <script lang="ts">
   import Icon from '../ui/Icon.svelte';
   import leaf from '../assets/leaf.svg';
-  import type { Command } from '../ui/menu.js';
+  import type { Command } from '@gridkit/workspace';
+  import { focusable } from '../page.js';
 
   let { actions }: { actions: readonly Command[] } = $props();
   let commands: HTMLDivElement;
 
-  export function focus() {
+  function focus() {
     commands.querySelector<HTMLButtonElement>('button:enabled')?.focus();
   }
+  focusable('welcome', focus);
 </script>
 
 <section class="welcome c-scroll-region" aria-label="Welcome">

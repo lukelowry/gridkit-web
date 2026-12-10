@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { favoritesOf, folderOf, LibraryError } from '../index.js';
+import { favoritesOf, LibraryError } from '../index.js';
 import { connect } from './index.js';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -30,28 +30,32 @@ it('says why a library it was pointed at does not answer, in its own words', asy
   await expect(connect({ base: '/api/library/' })).rejects.toEqual(new LibraryError('unavailable', 'The library answered 500.'));
 });
 
-it('lists a folder as its items, folders only where listed as folders, revalidated each time', async () => {
+it('reads Caddy and R2 listing entries and revalidates the folder each time', async () => {
   const fetch = service(() => [
     { name: 'IEEE39.case.json', size: 3, mod_time: '2026-11-01T00:00:00Z', is_dir: false },
-    { name: 'IEEE39.state.json', size: 1, is_dir: false },
+    { name: 'states/', size: 0, is_dir: true },
     { name: 'WECC/', size: 0, is_dir: true },
-    // A folder must be listed as one.
-    { name: 'Odd/', size: 0, is_dir: false },
   ]);
   const library = (await connect({ base: '/api/library' }))!;
   const items = await library.list('IEEE/IEEE 39/');
   expect(items).toEqual([
-    { name: 'IEEE39.case.json', folder: false, size: 3, modified: new Date('2026-11-01T00:00:00Z') },
-    { name: 'IEEE39.state.json', folder: false, size: 1, modified: null },
-    { name: 'WECC', folder: true, size: 0, modified: null },
+    { name: 'IEEE39.case.json', folder: false, size: 3 },
+    { name: 'states', folder: true, size: 0 },
+    { name: 'WECC', folder: true, size: 0 },
   ]);
   expect(fetch.mock.calls.at(-1)![0]).toBe('/api/library/IEEE/IEEE%2039/');
   expect(fetch.mock.calls.at(-1)![1]).toMatchObject({ cache: 'no-cache' });
-  expect(folderOf('IEEE/IEEE 39/', items).cases[0]!.states.map(state => state.path)).toEqual(['IEEE/IEEE 39/IEEE39.state.json']);
 });
 
-it('refuses a listing it cannot read', async () => {
-  service(path => path === '/api/library/' ? [] : [{ name: 'IEEE14.case.json', size: -1, is_dir: false }]);
+it.each([
+  { name: 'IEEE14.case.json', size: -1, is_dir: false },
+  { name: 'IEEE14.case.json', size: 1, mod_time: 0, is_dir: false },
+  { name: 'Odd/', size: 0, is_dir: false },
+  { name: 'Odd', size: 0, is_dir: true },
+  { name: 'nested/child/', size: 0, is_dir: true },
+  { name: '../', size: 0, is_dir: true },
+])('rejects the entire listing when an entry is invalid: %o', async invalid => {
+  service(path => path === '/api/library/' ? [] : [{ name: 'valid/', size: 0, is_dir: true }, invalid]);
   await expect((await connect({ base: '/api/library/' }))!.list('IEEE/')).rejects.toMatchObject({ code: 'protocol' });
 });
 
@@ -67,6 +71,24 @@ it('reads a file beneath a folder, counting its bytes as they arrive, and says w
   await expect(library.read('missing.case.json')).rejects.toEqual(new LibraryError('missing', 'The library has no such file.'));
 });
 
+it('reads only the requested bytes and rejects a service that ignores the range', async () => {
+  const bytes = '0123456789';
+  const fetch = vi.fn(async (url: string, init?: RequestInit) => {
+    if (new URL(url, 'http://local').pathname === '/api/library/') return Response.json([]);
+    const [, from, to] = /^bytes=(\d+)-(\d+)$/.exec(new Headers(init?.headers).get('Range') ?? '')!;
+    return url.includes('whole') ? new Response(bytes) : new Response(bytes.slice(Number(from), Number(to) + 1), { status: 206,
+      headers: { 'Content-Type': 'application/vnd.pmtiles', 'Content-Range': `bytes ${url.includes('wrong') ? 0 : from}-${Math.min(Number(to), bytes.length - 1)}/${bytes.length}` } });
+  });
+  vi.stubGlobal('fetch', fetch);
+  const library = (await connect({ base: '/api/library/' }))!;
+  const part = await library.read('geography/regions.pmtiles', { range: [2, 6] });
+  expect(new Headers(fetch.mock.calls.at(-1)![1]!.headers).get('Range')).toBe('bytes=2-5');
+  expect([part.type, await part.text()]).toEqual(['application/vnd.pmtiles', '2345']);
+  await expect(library.read('whole.pmtiles', { range: [2, 6] })).rejects.toMatchObject({ code: 'protocol' });
+  await expect(library.read('wrong.pmtiles', { range: [2, 6] })).rejects.toMatchObject({ code: 'protocol' });
+  expect(await (await library.read('short.pmtiles', { range: [8, 16] })).text()).toBe('89');
+});
+
 it('reads favorites from library.json alone, and none where the service has no such file', async () => {
   let info: Response = Response.json({ favorites: ['IEEE/IEEE39/IEEE39.case.json'] });
   const fetch = service(path => path === '/api/library/library.json' ? info : []);
@@ -77,4 +99,34 @@ it('reads favorites from library.json alone, and none where the service has no s
   expect(await favoritesOf(library)).toEqual([]);
   info = Response.json({ code: 'authentication', message: 'Library authentication required.' }, { status: 401 });
   await expect(favoritesOf(library)).rejects.toMatchObject({ code: 'authentication' });
+});
+
+it('validates the root on connect and serves it once before revalidating', async () => {
+  const fetch = service(() => []);
+  const library = (await connect({ base: '/api/library/' }))!;
+  await library.list('');
+  expect(fetch).toHaveBeenCalledTimes(1);
+  await library.list('');
+  expect(fetch).toHaveBeenCalledTimes(2);
+  service(() => [{ name: '../', size: 1, is_dir: true }]);
+  await expect(connect({ base: '/api/library/' })).rejects.toMatchObject({ code: 'protocol' });
+});
+
+it('pins range reads to one revision and rejects changed or unvalidated bytes', async () => {
+  let tag = '"first"', status = 206;
+  const fetch = service(path => path.endsWith('/') ? [] : new Response('x', {
+    status, headers: { ETag: tag, 'Content-Range': 'bytes 0-0/10' },
+  }));
+  const library = (await connect({ base: '/api/library/' }))!;
+  const revision = {}, read = () => library.read('geography/map.pmtiles', { revision, range: [0, 1] });
+  expect(await (await read()).text()).toBe('x');
+  expect(revision).toEqual({ etag: tag });
+  status = 412;
+  await expect(read()).rejects.toMatchObject({ code: 'changed' });
+  expect(new Headers(fetch.mock.calls.at(-1)![1]?.headers).get('If-Match')).toBe('"first"');
+  status = 206;
+  tag = '"second"';
+  await expect(read()).rejects.toMatchObject({ code: 'changed' });
+  tag = 'W/"second"';
+  await expect(read()).rejects.toMatchObject({ code: 'protocol' });
 });

@@ -1,5 +1,10 @@
 <script lang="ts" module>
-  import type { Domain } from './encoding.js';
+  import {
+    categoryMap, deviates, drawnColormap, encodingOf, errorMessage, fieldOf, isVoltage, magnitudeOf, measureOf,
+    measureUnit, nodeOf, numericConstraint, outputMeasure, paletteLabel, reading, sampledName, themeKind,
+    voltageDomain, voltagePalette, type Domain, type Encoding, type Preferences, type PropertyRow,
+    type ThemeColormap,
+  } from '@gridkit/workspace';
   const rounded = (value: number) => String(Number(value.toPrecision(3)));
   /** What a scale spans, as Bounds names it: `0.8 – 1.2 p.u.` for a fixed range. */
   export function spanName(domain: Domain, recorded: boolean, unit: string) {
@@ -10,20 +15,11 @@
 
 <script lang="ts">
   import { colormapCss, type Colormap, type ColormapCssOptions } from 'latkit';
-  import { deviates, fieldOf, measureOf, measureUnit, outputMeasure } from '../domain/measure.js';
-  import type { Preferences } from '../preferences/definitions.js';
-  import { sampledName } from '../domain/signals.js';
-  import { errorMessage } from '../ui/errors.js';
   import Flyout from '../ui/Flyout.svelte';
   import Icon from '../ui/Icon.svelte';
-  import { paletteLabel, themeKind, type ThemeColormap } from '../ui/ramps.js';
   import MeasureChoices from './MeasureChoices.svelte';
   import PaletteChoices from './PaletteChoices.svelte';
   import CategoryColors from './CategoryColors.svelte';
-  import { drawnColormap, isVoltage, magnitudeOf, reading, voltageDomain, voltagePalette } from './defaults.js';
-  import { encodingOf, nodeOf, type Encoding } from './encoding.js';
-  import { categoryMap, type PropertyRow } from './mappings.js';
-  import { numericConstraint } from './numeric.js';
 
   type Scaled = Extract<Encoding, { kind: 'field' | 'scale' | 'colormap' }>;
   // How one property spans what it reads; every choice applies at once.
@@ -32,7 +28,7 @@
     /** The ground and contrast the network draws its colors at, and whether that ground is dark. */
     fit: ColormapCssOptions; dark: boolean;
     /** Values the column holds, for categories of them. */
-    samples: () => (string | number)[];
+    samples: () => Promise<(string | number)[]>;
     onchange: (node: unknown) => void;
   } = $props();
   const id = $props.id();
@@ -47,7 +43,7 @@
   const constraint = $derived(numericConstraint(row.path));
   const signal = $derived({ kind: info?.kind ?? 'number', ...info?.categories && { categories: info.categories } });
 
-  const examples = () => { const values = samples(); return values.length ? values : [text ? 'Category 1' : 1]; };
+  const examples = async () => { const values = await samples(); return categoryMap(values.length ? values : [text ? 'Category 1' : 1]); };
   /** Reads `field` afresh, as Mappings does. */
   function read(field: string, magnitude: boolean) { onchange(reading(row, { ...signal, id: field }, magnitude)); }
   /** What Reset reads: this column as Mappings reads it. */
@@ -180,7 +176,13 @@
               {@render choice('Voltage levels', voltagePalette(false), isVoltage(colormap.colormap))}
             {/if}
             <!-- A case's column holds the values to tell apart; a run's output has none before it plays. -->
-            {#if !recorded}{@render choice('Distinct values', categories ?? categoryMap(examples()), !!categories)}{/if}
+            {#if !recorded}
+              {#await categories ?? examples() then palette}
+                {@render choice('Distinct values', palette, !!categories)}
+              {:catch}
+                <span>Distinct values unavailable</span>
+              {/await}
+            {/if}
             {#if custom}{@render choice(paletteLabel(custom), custom, true)}{/if}
           </div>
           <PaletteChoices diverging={ownKind === 'diverging'} selected={colormap.colormap} {css} onchange={paint} name={id + '-colormap'} />

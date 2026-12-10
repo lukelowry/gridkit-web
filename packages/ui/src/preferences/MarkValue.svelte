@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Size } from 'latkit';
   import AppearanceValue from './AppearanceValue.svelte';
-  import type { InputIssue } from './appearance-value.js';
+  import type { InputIssue } from '@gridkit/workspace';
   type Props = { label: string; value: Size | undefined; kind: 'size' | 'offset';
     placeholder?: string; onissue: InputIssue; onchange: (value: Size | undefined) => void };
   let { label, value, kind, placeholder = '', onchange, onissue }: Props = $props();

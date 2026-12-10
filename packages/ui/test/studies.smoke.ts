@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { CaseDocument, createCase, parseCase } from '@gridkit/library';
-import { compile, solverFile, type Study } from '@gridkit/library/gridkit';
+import { compile, defaultStudy } from '@gridkit/library/gridkit';
 import { openReader, type RunUpdate, type Solver } from '@gridkit/solver';
 import { connect } from '@gridkit/solver/http';
 
@@ -10,10 +10,10 @@ import { connect } from '@gridkit/solver/http';
  * retained run. The solver package holds the service to the solver contract; these hold the UI's case and solver files to GridKit.
  */
 const base = new URL('/api/solver/', process.env.GRIDKIT_SMOKE_ORIGIN ?? 'http://127.0.0.1:8080').href;
-const at = (name: string, kind: 'case' | 'state') => new URL(`../../../library/${name}/${name}.${kind}.json`, import.meta.url);
+const library = new URL('../../../library/', import.meta.url);
 /** A case's own state as a solver is given it, sent as it is kept, counting each time it is sent. */
 async function stateOf(name: string) {
-  const bytes = await readFile(at(name, 'state'));
+  const bytes = await readFile(new URL(`${name}/states/${name}.state.json`, library));
   const state = { sent: 0, name: `${name}.${crypto.randomUUID()}.state.json`,
     open: () => { state.sent++; return new Blob([bytes], { type: 'application/json' }); } };
   return state;
@@ -26,17 +26,17 @@ async function finish(updates: AsyncIterable<RunUpdate>, each: (update: RunUpdat
 
 describe('studies GridKit runs', { timeout: 300_000 }, () => {
   let solver: Solver;
-  const open = async (name: string) => new CaseDocument(parseCase(await readFile(at(name, 'case'), 'utf8')), solver.models);
+  const open = async (name: string) => new CaseDocument(parseCase(await readFile(new URL(`${name}/${name}.case.json`, library), 'utf8')), solver.models);
   beforeAll(async () => { solver = (await connect({ base }))!; expect(solver).not.toBeNull(); });
   afterAll(() => solver?.close());
 
   for (const [name, faulted] of [['IEEE39', 16], ['WECC240', 4005]] as const) it(`${name}: a fault runs, streams, and reads back exactly`, async () => {
     const document = await open(name), state = await stateOf(name), duration = 2;
-    const study: Study = { tmax: duration, dt_monitor: 0.002, events: [
+    const study = { tmax: duration, dt_monitor: 0.002, events: [
       { type: 'fault_on', time: 0.5, bus: faulted, R: 0.001, X: 0.02 }, { type: 'fault_off', time: 0.65, bus: faulted }] };
     // The branches' real power, as a flow mapped to it asks every run to record.
     const { channels, file } = compile(document, [{ collection: 'devices', class: 'Branch', output: 'p1' }]);
-    const run = solver.start(solverFile(study, { case: file.name, state: state.name }), [file, state]);
+    const run = solver.start({ ...defaultStudy(file.name, state.name), ...study }, [file, state]);
     const voltages = channels.filter(channel => channel.output === 'Vm'), ids = voltages.map(channel => channel.column);
     for await (const update of run.updates()) if (update.progress) break;
     // Rows wait for what is still to come, and end with the run.
@@ -97,14 +97,14 @@ describe('studies GridKit runs', { timeout: 300_000 }, () => {
       ],
     })), solver.models);
     const { file } = compile(document, []);
-    const final = await finish(solver.start(solverFile({ tmax: 0.1, dt_monitor: 0.01 }, { case: file.name }), [file]).updates());
+    const final = await finish(solver.start({ ...defaultStudy(file.name), tmax: 0.1 }, [file]).updates());
     expect(final.state, final.state === 'failed' ? final.error.message : '').toBe('completed');
   });
 
   it('IEEE39: runs from the state file its solver file names, and sends neither file again', async () => {
     const document = await open('IEEE39'), { file } = compile(document, []), state = await stateOf('IEEE39');
     for (const tmax of [0.1, 0.2]) {
-      const run = solver.start(solverFile({ tmax, dt_monitor: 0.01 }, { case: file.name, state: state.name }), [file, state]);
+      const run = solver.start({ ...defaultStudy(file.name, state.name), tmax }, [file, state]);
       const final = await finish(run.updates());
       expect(final.state, final.state === 'failed' ? final.error.message : '').toBe('completed');
     }
