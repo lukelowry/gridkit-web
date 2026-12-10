@@ -1,11 +1,12 @@
 import { readFile, readdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { Worker } from 'node:worker_threads';
 import { expect, it } from 'vitest';
 import { parseCase, type Case } from '@gridkit/library';
 import { Models, solverInfoSchema } from '@gridkit/library/models';
 import { settingsOf } from '../src/wasm/engine.js';
-import { paths } from '../src/wasm/paths.js';
+import type { EngineInput, EngineResult } from './wasm-run.ts';
 import { compiled, initialPower, libraryCase, libraryState, wholeReals } from './studies.js';
 
 // The packaged engine, run as its worker runs it. WASM_MODULE points to DynamicSimulation.mjs: vitest --mode wasm.
@@ -17,24 +18,24 @@ async function run(model: Case, from?: unknown) {
   const read = async (file: string) => JSON.parse(await readFile(new URL(file, url), 'utf8')) as unknown;
   const [engine, models] = await Promise.all([read('versions.json'), read('component-manifest.json')]);
   const { file, channels } = compiled(model, new Models(solverInfoSchema.parse({ engine, models }).models));
-  const { default: create } = await import(/* @vite-ignore */ url.href);
-  // GridKit runs once in each instance of its module.
-  const { FS, callMain } = await create({
-    wasmBinary: await readFile(new URL('DynamicSimulation.wasm', url)),
-    quit: (_status: number, cause: unknown) => { throw cause; },
+  const input: EngineInput = {
+    module: url.href,
+    files: { 'a.case.json': await file.open().text(), ...from ? { 'a.state.json': JSON.stringify(from) } : {} },
+    solver: JSON.stringify(settingsOf({ tmax: 0.1, dt_monitor: 0.01, events: [],
+      system_model_file: 'a.case.json', ...from ? { state_file: 'a.state.json' } : {} })),
+  };
+  const result = await new Promise<EngineResult>((resolve, reject) => {
+    const worker = new Worker(new URL('./wasm-run.ts', import.meta.url), { workerData: input });
+    let output: EngineResult | undefined;
+    worker.once('message', (message: EngineResult) => { output = message; });
+    worker.once('error', reject);
+    worker.once('exit', code => {
+      if (code === 0 && output) resolve(output);
+      else reject(new Error(`GridKit worker exited with code ${code} before completing its run.`));
+    });
   });
-  FS.mkdir('/run');
-  FS.mkdir(paths.files);
-  FS.writeFile(`${paths.files}/a.case.json`, await file.open().text());
-  if (from) FS.writeFile(`${paths.files}/a.state.json`, JSON.stringify(from));
-  FS.writeFile(paths.solver, JSON.stringify(settingsOf({ tmax: 0.1, dt_monitor: 0.01, events: [],
-    system_model_file: 'a.case.json', ...from ? { state_file: 'a.state.json' } : {} })));
-  expect(callMain([paths.solver])).toBe(0);
-  const bytes: Uint8Array = FS.readFile(paths.output), header = bytes.indexOf(10);
-  const columns = new TextDecoder().decode(bytes.subarray(0, header)).split(','), rows = new DataView(bytes.buffer, bytes.byteOffset + header + 1);
-  expect(columns.slice(1).sort()).toEqual(channels.map(channel => channel.column).sort());
-  const row = (at: number) => Object.fromEntries(columns.map((column, index) => [column, rows.getFloat64(at + 8 * index, true)]));
-  return { columns, first: row(0), last: row(rows.byteLength - 8 * columns.length) };
+  expect(result.columns.slice(1).sort()).toEqual(channels.map(channel => channel.column).sort());
+  return result;
 }
 
 // The release checkout also contains the large cases published to R2.

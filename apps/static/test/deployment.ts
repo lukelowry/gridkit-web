@@ -16,9 +16,14 @@ assert.equal(settings.status, 200, 'settings');
 const config = await settings.json();
 assert.equal(config.library, 'api/library/');
 assert.equal(config.solver.kind, 'gridkit-wasm');
-const engine = await read(config.solver.module, { method: 'HEAD' });
-assert.equal(engine.status, 200, 'GridKit engine');
+const moduleUrl = new URL(config.solver.module, site);
+const engine = await fetch(moduleUrl, { method: 'HEAD' });
+assert.equal(engine.status, 200, 'GridKit engine loader');
 assert.match(engine.headers.get('Cache-Control') ?? '', /immutable/);
+const wasm = await fetch(new URL('DynamicSimulation.wasm', moduleUrl));
+assert.equal(wasm.status, 200, 'GridKit WASM');
+assert.match(wasm.headers.get('Content-Type') ?? '', /^application\/wasm\b/);
+assert.ok(WebAssembly.validate(await wasm.arrayBuffer()), 'invalid GridKit WASM');
 
 const listing = await read(config.library);
 assert.equal(listing.status, 200, 'library service binding');

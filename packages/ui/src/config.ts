@@ -1,13 +1,12 @@
 import { solverSettings } from '@gridkit/solver/settings';
-import { rendererSchema } from './preferences/renderer.js';
+import { rendererSchema, type RendererSettings } from './preferences/renderer.js';
 import { z } from 'zod';
 
 const services = z.object({
   solver: solverSettings.default({ kind: 'service' }),
   library: z.string().min(1).default('api/library/'),
 });
-export const configSchema = services.extend({ renderer: rendererSchema.optional() });
-export type Config = z.infer<typeof configSchema> & { rendererIssue?: string };
+export type Config = z.infer<typeof services> & { renderer?: RendererSettings | undefined; rendererIssue?: string };
 
 export function siteSettings(url: URL, request = fetch, timeoutMs = 5_000): () => Promise<Config> {
   async function load() {
