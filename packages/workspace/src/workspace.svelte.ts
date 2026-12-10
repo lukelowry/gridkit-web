@@ -1,0 +1,329 @@
+import {
+  fileOf, folderOf, named, targetKey, targetOf,
+  type ElementRecord, type ElementRef, type Library, type LibraryCase, type LibraryFile, type Reading,
+} from '@gridkit/library';
+import { picked } from '@gridkit/library/file';
+import { openSolverFile, stateFile, type SolverFile } from '@gridkit/library/gridkit';
+import type { Solver } from '@gridkit/solver';
+import type { CaseSession } from './case/session.svelte.js';
+import { Connection } from './connection.svelte.js';
+import { Dialogs, type ExportRequest, type Shown } from './dialogs.svelte.js';
+import { entryOf, sameReference } from './domain/entries.js';
+import { representation } from './domain/views.js';
+import type { Download } from './downloads.js';
+import { errorMessage } from './errors.js';
+import { shortcutHint, type Command, type MenuGroups } from './menu.js';
+import { casesOf } from './library/cases.svelte.js';
+import { Notices } from './notices.svelte.js';
+import { tableNames, type TableName } from './preferences/definitions.js';
+import { setRenderDeadline, type RendererSettings } from './preferences/renderer.js';
+import { createPreferences } from './preferences/state.svelte.js';
+import { tableQuery } from './table/rows.js';
+
+export const elementViews = ['network', ...tableNames] as const;
+export type ElementViewName = (typeof elementViews)[number];
+export const views = [...elementViews, 'solver'] as const;
+export type ViewName = (typeof views)[number];
+export const viewLabels: Record<ViewName, string> = { network: 'Network', model: 'Model', state: 'State', solver: 'Solver' };
+/** Whether `view` is a table of the case's elements. */
+export const isTable = (view: ViewName): view is TableName => (tableNames as readonly ViewName[]).includes(view);
+/** Where a menu opens: a view of the case's elements, or the results' monitor. */
+export type MenuOrigin = ElementViewName | 'monitor';
+/** The class the tables show as a case opens, where it has plain buses. */
+const buses = targetKey({ collection: 'buses', class: 'Bus' });
+/** A case and starting state, with settings when the user opens a local solver file. */
+interface Opening { readonly entry: LibraryCase; readonly state: string | null; readonly study?: SolverFile | undefined }
+
+/** Connects to a service, or answers null where there is none. A failure is asked again, later and less often. */
+export type Connect<T> = (signal: AbortSignal) => Promise<T | null>;
+/** What the workspace works with besides the case it shows. It shows without waiting for any of them. */
+export interface Services {
+  /** What runs studies: GridKit in the page, or a service beside it. */
+  readonly solver: Connect<Solver>;
+  /** Cases to open. */
+  readonly library: Connect<Library>;
+  /** The deployment's renderer settings, under each browser's own. */
+  readonly renderer?: () => Promise<RendererSettings>;
+}
+/** What takes focus as the workspace moves it: a view, or the page shown with no case open. */
+export type Focus = ViewName | 'welcome';
+/** What the page the workspace shows in does for it. */
+export interface Host {
+  /** The theme's colors, as a canvas draws them, under the names `tokens` gives them. */
+  colors<Role extends string>(tokens: Readonly<Record<Role, string>>): Record<Role, string>;
+  /** Moves focus to `target` once it shows. */
+  focus(target: Focus): void;
+  /** Saves `item` where the user chooses; false once they cancel. */
+  save(item: Download): Promise<boolean>;
+}
+
+/** The workspace: the services it reaches, the case open in it, the view on that case, what is selected there, and what acts on them. */
+export class Workspace {
+  readonly preferences = createPreferences();
+  readonly notices = new Notices();
+  readonly dialogs = new Dialogs();
+  readonly solver: Connection<Solver>;
+  readonly library: Connection<Library>;
+  /** The deployment's settings, once read; undefined where it has none. */
+  readonly configured: Promise<void> | undefined;
+  #session = $state.raw<CaseSession | null>(null);
+  #loading: Promise<CaseSession> | undefined;
+  #opening = $state(false);
+  view = $state<ViewName>('model');
+  selected = $state<ElementRef | null>(null);
+  /** The class both tables show, by its key; '' shows every class. Selecting an element of another class turns them to its. */
+  tableClass = $state('');
+  hovered = $state.raw<ElementRef | null>(null);
+  query = $state('');
+  solverVisited = $state(false);
+  menu = $state.raw<{ at: { x: number; y: number }; label: string; groups: MenuGroups } | null>(null);
+  #hoverSource: 'network' | 'plot' | null = null;
+  #siteRead = false;
+  #disposed = false;
+  readonly #services: Services;
+  readonly #host: Host;
+  readonly #stop: () => void;
+
+  constructor(services: Services, host: Host) {
+    this.#services = services; this.#host = host;
+    this.solver = new Connection(services.solver, value => value.close());
+    this.library = new Connection(services.library);
+    this.configured = this.#configure();
+    this.#stop = $effect.root(() => { this.notices.watch(() => this.preferences.issue); });
+    // Each service's first verdict is marked, for what waits on the workspace to settle: its browser tests.
+    const connections = { solver: this.solver, library: this.library };
+    void Promise.all(Object.values(connections).map(service => service.connect())).then(() => {
+      if (this.#disposed) return;
+      performance.mark('gridkit:services', {
+        detail: Object.fromEntries(Object.entries(connections).map(([name, service]) => [name, { status: service.status, error: service.error }])),
+      });
+    });
+  }
+
+  // The deployment's settings never change while the page is open: they are taken once, and asked again only until they answer.
+  #configure() {
+    const { renderer } = this.#services;
+    if (this.#siteRead || !renderer) return;
+    return renderer().then(site => {
+      if (this.#disposed) return;
+      this.#siteRead = true;
+      this.preferences.configure(site);
+      setRenderDeadline(site.deadlineMs);
+    }).catch((cause: unknown) => { if (!this.#disposed) this.preferences.reportSiteIssue(errorMessage(cause)); });
+  }
+  /** Asks again whatever is not answering, as when the page is shown again or comes back online. */
+  recover() {
+    void this.#configure();
+    this.solver.recover();
+    this.library.recover();
+  }
+  dispose() {
+    if (this.#disposed) return;
+    this.#disposed = true;
+    this.#stop();
+    this.#session?.destroy();
+    this.solver.dispose();
+    this.library.dispose();
+  }
+
+  /** The library's cases, once it answers. */
+  get cases() { const library = this.library.value; return library ? casesOf(library) : null; }
+  /** The case session, from the first case opened on; null until then. */
+  get session() { return this.#session; }
+  // The session loads with the first case, beside its file.
+  #load() {
+    return this.#loading ??= import('./case/session.svelte.js').then(({ CaseSession }) => this.#session = new CaseSession({
+      solver: this.solver, preferences: this.preferences, notices: this.notices, colors: tokens => this.#host.colors(tokens),
+      download: (item, what) => this.download(item, what),
+    }), (cause: unknown) => { this.#loading = undefined; throw cause; });
+  }
+  /** Whether a case is being opened. */
+  get opening() { return this.#opening; }
+  get busy() { return this.#opening || !!this.#session?.busy; }
+  get interactive() { return !this.busy && !this.dialogs.shown.length; }
+  /** The class both tables show, or null for every class. */
+  readonly tableTarget = $derived(this.#session?.document.targets.find(target => targetKey(target) === this.tableClass) ?? null);
+
+  #row(ref: ElementRef | null) { return ref ? this.#session?.document.get(ref) : undefined; }
+  /** One element's entry, read from the document: interaction lookups never build the whole table. */
+  lookup = (ref: ElementRef | null) => { const row = this.#row(ref), session = this.#session; return row && session ? entryOf(session.document, row) : undefined; };
+  hover = (source: 'network' | 'plot', ref: ElementRef | null) => {
+    if (this.#row(ref)) { this.#hoverSource = source; if (!sameReference(this.hovered, ref)) this.hovered = ref; }
+    else if (this.#hoverSource === source) { this.#hoverSource = null; this.hovered = null; }
+  };
+  /** Selects `row`, or nothing; a table showing one class turns to the selected element's. */
+  #select(row: ElementRecord | null | undefined) {
+    this.selected = row ? row.ref : null;
+    if (row && this.tableClass) this.tableClass = targetKey(targetOf(row));
+  }
+  /** Selects an element, using Model when the network cannot draw it. */
+  choose = (ref: ElementRef | null) => {
+    const row = this.#row(ref);
+    this.#select(row);
+    if (row && this.view === 'network' && !representation(targetOf(row))) this.view = 'model';
+  };
+  /** The canvas shows its selection visually; the status announces it. */
+  chooseOnCanvas = (ref: ElementRef | null) => {
+    const entry = this.lookup(ref);
+    this.#select(this.#row(ref));
+    if (entry) void this.notices.announce(`${entry.class} ${entry.label} selected.`);
+  };
+  openElement = (ref: ElementRef) => {
+    this.choose(ref);
+    this.open({ kind: 'element', ref });
+  };
+  showInView = (next: ElementViewName, ref: ElementRef) => {
+    const entry = this.lookup(ref);
+    if (!entry) return;
+    if (isTable(next) && this.query && !tableQuery(this.query)(entry)) this.query = '';
+    this.choose(ref);
+    this.changeView(next);
+    this.focusView();
+  };
+  changeView = (next: ViewName) => {
+    this.view = next;
+    if (next === 'state' || next === 'solver') void this.#session?.readState();
+    if (next === 'solver') { this.solverVisited = true; this.focusView(); }
+  };
+  focusView = () => this.#host.focus(this.view);
+
+  open = (dialog: Shown) => { this.menu = null; this.dialogs.open(dialog); };
+  openPreferences = () => this.open({ kind: 'preferences' });
+  /** Opens Solver, on `seed` in place of the study it holds. */
+  openSolver = (seed?: SolverFile) => {
+    if (seed) this.#session?.updateStudy(seed);
+    this.menu = null; this.changeView('solver');
+  };
+  /** Opens Export on what a view shows, `subject` naming it, saved under the case's name. */
+  openExport = (request: ExportRequest, subject: string) =>
+    this.open({ kind: 'export', request, name: `${this.#session?.caseName ?? 'Untitled'} ${subject}` });
+
+  /** Selects what a menu is about, as a click would, and offers its commands; a menu about nothing offers the view's own. */
+  openMenu = (ref: ElementRef | null, at: { x: number; y: number }, from: MenuOrigin, local: readonly Command[] = []) => {
+    if (!this.interactive) return;
+    if (from !== 'monitor' && isTable(from)) this.choose(ref);
+    else this.chooseOnCanvas(ref);
+    const entry = this.lookup(this.selected), groups = entry ? this.#elementCommands(entry, from) : [local];
+    if (groups.some(group => group.length))
+      this.menu = { at, label: entry ? `${entry.class} ${entry.label}` : from === 'monitor' ? 'Monitor' : viewLabels[from], groups };
+  };
+  /** An element's commands: what it runs alone, the other views that show it, and its properties. */
+  #elementCommands(ref: ElementRef, from: MenuOrigin): readonly (readonly Command[])[] {
+    const row = this.#row(ref)!;
+    const draws: Record<ElementViewName, unknown> = { network: representation(targetOf(row)), model: true, state: row.ref.collection !== 'signals' };
+    return [
+      this.#session!.actionCommands(row, this.openSolver),
+      elementViews.filter(other => other !== from && draws[other]).map(other => ({ label: `Show in ${viewLabels[other]}`, icon: other, run: () => this.showInView(other, ref) })),
+      [{ label: 'Properties', icon: 'settings', keys: shortcutHint('open'), run: () => this.openElement(ref) }],
+    ];
+  }
+  /**
+   * The open case's menu: `opening` another, the case itself, the state its runs start from, and closing it. While a case is read or
+   * closed it offers none, its trigger still holding focus for what asks.
+   */
+  caseCommands(opening: readonly Command[]): MenuGroups {
+    const disabled = this.busy, session = this.#session;
+    return [
+      opening,
+      [
+        { label: 'Case information', icon: 'info', popup: 'dialog', disabled, run: () => this.open({ kind: 'case' }) },
+        { label: 'Download case', icon: 'download', disabled, run: this.downloadCase },
+        ...session ? [{ ...session.stateCommands(), disabled }] : [],
+      ],
+      [{ label: 'Close case', icon: 'close', disabled, run: this.closeCase }],
+    ];
+  }
+
+  #reset(next: ViewName) {
+    this.dialogs.clear();
+    this.selected = null; this.hovered = null; this.#hoverSource = null;
+    this.tableClass = this.#session?.document.targets.some(target => target.collection === 'buses' && target.class === 'Bus') ? buses : '';
+    this.solverVisited = false;
+    this.query = '';
+    this.view = next;
+  }
+  closeCase = async () => {
+    const session = this.#session;
+    if (this.busy || !session) return;
+    try {
+      if (!await session.close()) return;
+      this.#reset('model'); void this.notices.announce('Case closed.');
+      this.#host.focus('welcome');
+    } catch (cause) { this.notices.notify(errorMessage(cause)); }
+  };
+  openCase = (library: Library, entry: LibraryCase, state: LibraryFile | null = entry.states[0] ?? null, reading: Reading = {}) =>
+    this.#open(library, () => ({ entry, state: state?.path ?? null }), reading);
+  /**
+   * Opens files picked or dropped together, as a library of them: a solver file opens what it names among them, else a case
+   * opens with the states beside it; states alone are offered to the open case.
+   */
+  openFiles = async (files: readonly File[]) => {
+    if (this.busy || !files.length) return false;
+    this.notices.clear('open');
+    try {
+      const library = picked(files), items = await library.list('');
+      const solvers = files.filter(file => named(file.name)?.kind === 'solver');
+      if (solvers.length > 1) {
+        this.notices.notify('Choose one solver file.', { key: 'open' });
+        return false;
+      }
+      if (solvers.length === 1) return await this.#open(library, () => openSolverFile(solvers[0]!, items), {});
+      const { cases } = folderOf('', items);
+      if (cases.length === 1) return await this.openCase(library, cases[0]!);
+      const states = items.flatMap(item => { const file = fileOf('', item); return file?.kind === 'state' ? [stateFile(library, file.path)] : []; });
+      if (!cases.length && states.length && this.#session?.case) {
+        this.#session.offerStates(states);
+        void this.notices.announce(states.length === 1 ? 'State opened.' : 'States opened.');
+        return true;
+      }
+      this.notices.notify(cases.length ? 'Choose one case.' : 'Choose a .case.json file.', { key: 'open' });
+    } catch (cause) { this.notices.notify(errorMessage(cause, 'Could not open the case.'), { key: 'open' }); }
+    return false;
+  };
+  async #open(library: Library, choose: () => Opening | Promise<Opening>, { signal, progress }: Reading) {
+    if (this.busy) return false;
+    this.#opening = true;
+    this.notices.clear('open');
+    void this.notices.announce('Opening case…');
+    try {
+      // The session loads while the case is read.
+      const read = (async () => {
+        const opening = await choose();
+        return { ...opening, file: await library.read(opening.entry.path, { signal, progress }) };
+      })();
+      const [session, { entry, state, study, file }] = await Promise.all([this.#load(), read]);
+      signal?.throwIfAborted();
+      const states = entry.states.map(item => stateFile(library, item.path, entry.path));
+      // An uploaded solver file may name a state with a different stem.
+      const start = state === null ? null : states.find(item => item.path === state) ?? stateFile(library, state, entry.path);
+      if (!await session.open(file, { ...signal && { signal }, states: start && !states.includes(start) ? [...states, start] : states, state: start, study, path: entry.path, library })) return false;
+      this.#reset(session.document.size ? 'network' : 'model');
+      void this.notices.announce('Case opened.');
+      this.focusView();
+      return true;
+    } catch (cause) {
+      if (!signal?.aborted) this.notices.notify(errorMessage(cause, 'Could not open the case.'), { key: 'open' });
+      return false;
+    } finally { this.#opening = false; }
+  }
+
+  /**
+   * Downloads `item`, which `what` names: says so once it is saved, and why not when it fails. Call it from the click that asks,
+   * before any other await: the save picker needs that click.
+   */
+  async download(item: Download, what: string) {
+    try {
+      if (!await this.#host.save(item)) return;
+      void this.notices.announce(`${what} downloaded.`);
+    } catch (cause) {
+      this.notices.notify(errorMessage(cause, `Could not download the ${what.toLowerCase()}.`));
+    }
+  }
+  /** Downloads the case, unchanged, or first shows why it is unfinished. */
+  downloadCase = () => {
+    const session = this.#session;
+    if (!session?.case) return;
+    if (session.issues.length) { this.dialogs.close('case'); this.open({ kind: 'issues' }); }
+    else void this.download(session.caseDownload, 'Case');
+  };
+}

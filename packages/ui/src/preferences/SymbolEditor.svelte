@@ -1,11 +1,11 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { View, symbol, type Marker, type Scene } from 'latkit';
-  import { themeColors } from '../ui/color.js';
-  import { latkit, renderSignal } from '../ui/latkit.js';
+  import { themeColors } from '../ui/theme.js';
+  import { latkit } from '../ui/latkit.js';
+  import { renderSignal, type InputIssue } from '@gridkit/workspace';
   import LengthInput from '../ui/LengthInput.svelte';
   import AppearanceValue from './AppearanceValue.svelte';
-  import type { InputIssue } from './appearance-value.js';
 
   type SymbolOptions = Extract<Marker, { symbol: unknown }>['symbol'];
   let { spec, name, onchange, onissue }: { spec: SymbolOptions; name: string; onissue: InputIssue; onchange: <K extends keyof SymbolOptions>(key: K, value: SymbolOptions[K]) => void } = $props();

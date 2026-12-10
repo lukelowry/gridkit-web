@@ -1,0 +1,43 @@
+import type { Snippet } from 'svelte';
+import { type IconName } from './icons.js';
+
+interface Item {
+  readonly label: string;
+  readonly detail?: string;
+  /** More about it than its label and detail say, as its tooltip. */
+  readonly description?: string | undefined;
+  readonly icon?: IconName;
+  readonly disabled?: boolean;
+}
+
+/** Something to do, as a menu, a context menu or the welcome page offers it. */
+export interface Command extends Item {
+  readonly popup?: 'dialog';
+  readonly busy?: boolean;
+  /** One of a choice: checked once chosen, the others of its group unchecked. */
+  readonly checked?: boolean;
+  /** Turns `checked` on and off by itself, apart from the others of its group. */
+  readonly toggles?: boolean;
+  /** Drawn grayed, though it still runs: what it names has no values yet. */
+  readonly muted?: boolean;
+  readonly keys?: { readonly shown: string; readonly aria: string } | undefined;
+  readonly run: () => void;
+}
+
+/** A menu within a menu, opened beside its row. */
+export interface Submenu extends Item { readonly groups: MenuGroups }
+
+/** What a menu lists; presentation owns focus and dismissal. */
+export interface MenuPanel extends Item { readonly panel: Snippet; readonly width: number }
+
+export type MenuItem = Command | Submenu | MenuPanel;
+export type MenuGroups = readonly (readonly MenuItem[] | { readonly label: string; readonly items: readonly MenuItem[] })[];
+
+/** The keys that act on the workspace rather than on a control. */
+export const shortcuts = { cancel: 'Escape', open: 'Enter' } as const;
+export type ShortcutId = keyof typeof shortcuts;
+/** How a menu shows the key `id` names, and how assistive technology names it. */
+export function shortcutHint(id: ShortcutId): { shown: string; aria: string } {
+  const key = shortcuts[id];
+  return { shown: key === 'Escape' ? 'Esc' : key, aria: key };
+}

@@ -1,14 +1,15 @@
 <script lang="ts">
-  import { watchNotice } from './toasts.svelte.js';
+  import {
+    columnWidth, displayCell, errorMessage, type TableColumn, type TableSort, type TableSource,
+    type TableWindow,
+  } from '@gridkit/workspace';
+  import { getWorkspace } from '../context.js';
   import { getAbortSignal, untrack } from 'svelte';
   import { createVirtualizer } from '@tanstack/svelte-virtual';
   import type { HTMLAttributes } from 'svelte/elements';
-  import { errorMessage } from './errors.js';
   import Icon from './Icon.svelte';
   import ResizeHandle from './ResizeHandle.svelte';
-  import { columnWidth, displayCell } from './table.js';
 
-  import type { TableColumn, TableSort, TableSource, TableWindow } from './table.js';
 
   let {
     source,
@@ -70,7 +71,7 @@
   let view = $state.raw<TableWindow & { readonly offset: number }>({ rows: [], total: 0, offset: 0 });
   let loading = $state(false);
   let failure = $state<string | null>(null);
-  watchNotice(() => failure);
+  getWorkspace().notices.watch(() => failure);
   let rowHeight = $state(32);
   let headerHeight = $state(36);
   const virtualizer = createVirtualizer<HTMLElement, HTMLElement>({

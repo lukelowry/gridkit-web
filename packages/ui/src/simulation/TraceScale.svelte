@@ -1,24 +1,25 @@
 <script lang="ts">
   import AxisBounds from './AxisBounds.svelte';
   import type { Colormap } from 'latkit';
-  import type { PreferencesState } from '../preferences/state.svelte.js';
-  import { referenced } from '../domain/measure.js';
+  import {
+    paletteCss, referenced, traceColormap, traceColorSource, traceScaleKey, type RunSession, type TraceColorScale,
+  } from '@gridkit/workspace';
+  import { getSession, getWorkspace } from '../context.js';
   import MappingSection from '../mappings/MappingSection.svelte';
   import ScaleRow from '../mappings/ScaleRow.svelte';
   import MeasureChoices from '../mappings/MeasureChoices.svelte';
   import Icon from '../ui/Icon.svelte';
-  import type { RunSession } from './run.svelte.js';
-  import { themeColors } from '../ui/color.js';
-  import { paletteCss } from '../ui/ramps.js';
+  import { themeColors } from '../ui/theme.js';
   import PaletteChoices from '../mappings/PaletteChoices.svelte';
-  import { traceScaleKey, traceColormap, traceColorSource, type TraceColorScale, type MonitorOptions } from './plot.js';
 
-  let { monitor, preferences, run, previous, ends, onclose }: {
-    monitor: MonitorOptions; preferences: PreferencesState; run: RunSession; previous: boolean;
+  let { run, previous, ends, onclose }: {
+    run: RunSession; previous: boolean;
     /** The ends the plot's colors map through, as its view reports them. */
     ends: [number, number] | null;
     onclose: () => void;
   } = $props();
+  const { preferences } = getWorkspace(), session = getSession();
+  const monitor = $derived(session.monitor);
   const format = (n: number) => Number(n.toPrecision(4)).toString();
   const quantity = $derived(run.trace.axes.y);
   const source = $derived(traceColorSource(monitor.colorBy, run.trace.axes.x, quantity, run.trace.color, run.trace.basis));

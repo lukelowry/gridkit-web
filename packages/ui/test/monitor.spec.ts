@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import fixture from '../../library/test/small.case.json' with { type: 'json' };
 import { completedRun } from './fixtures/completed-run.js';
 import { json, openFiles, traceAxisMenu } from './app.js';
-import type { MonitorOptions } from '../src/simulation/plot.js';
+import type { MonitorOptions } from '@gridkit/workspace';
 
 async function startRun(page: Page, edge = false, plot: Partial<MonitorOptions> = {}) {
   await page.addInitScript(plot => {

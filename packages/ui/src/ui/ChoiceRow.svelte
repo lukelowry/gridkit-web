@@ -1,6 +1,6 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
-  import type { IconName } from './icons.js';
+  import type { IconName } from '@gridkit/workspace';
   // A choice drawn by its own icon shows it always; any other shows a check once chosen. One that cannot be chosen stays
   // focusable, so its title can say why.
   let { label, detail, icon, selected, disabled = false, title, ariaLabel, onselect }: {

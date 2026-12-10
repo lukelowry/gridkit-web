@@ -1,59 +1,27 @@
 <script lang="ts">
-  import { onDestroy, tick, untrack } from 'svelte';
+  import { tick } from 'svelte';
   import { record } from '@gridkit/library';
-  import type { CaseSession } from '../app/session.svelte.js';
-  import { errorMessage } from '../ui/errors.js';
-  import { announce, clearNotice, notify, watchNotice } from '../ui/toasts.svelte.js';
-  import { labelOf } from '../domain/entries.js';
-  import { caseTable, type OpenCase } from '../case/open-case.js';
-  import type { CaseRequests } from '../case/protocol.js';
-  import {
-    actionTime, editableEvent, eventFor, parseSolverFile, withEvent, type EventType,
-  } from '@gridkit/library/gridkit';
-  import { eventActions, initialization, issueLabel, solverFields } from './solver-fields.js';
+  import { eventActions, initialization, issueLabel, labelOf, solverFields } from '@gridkit/workspace';
+  import { actionTime, editableEvent, eventFor, withEvent, type EventType } from '@gridkit/library/gridkit';
+  import { getSession, getWorkspace } from '../context.js';
   import Icon from '../ui/Icon.svelte';
   import EntryPicker from '../table/EntryPicker.svelte';
-  let { session, opened, disabled = false, onvalid }: {
-    session: CaseSession; opened: OpenCase; disabled?: boolean; onvalid: (valid: boolean | null) => void;
-  } = $props();
+  const session = getSession();
   const id = $props.id();
+  // Solver shows only while a case is open.
+  const opened = $derived(session.case!);
   const model = $derived(opened.document), value = $derived(session.study);
   const events: unknown[] = $derived(Array.isArray(value.events) ? value.events : []);
   const canAdd = $derived(value.events === undefined || Array.isArray(value.events));
-  const busChoices = $derived(caseTable(opened, { name: 'events', group: 'buses' }));
-  const branchChoices = $derived(caseTable(opened, { name: 'events', group: 'branches' }));
-  const request = $derived({ opened, study: $state.snapshot(value) });
-  let checked = $state.raw<{ request: typeof request; result: CaseRequests['study']['result'] }>();
-  const result = $derived(checked?.request === request ? checked.result : undefined);
+  const busChoices = $derived(opened.table({ name: 'events', group: 'buses' }));
+  const branchChoices = $derived(opened.table({ name: 'events', group: 'branches' }));
+  const result = $derived(session.studyCheck);
   const issues = $derived(result?.issues ?? []);
-  $effect(() => {
-    const current = request, abort = new AbortController();
-    async function validate() {
-      try {
-        const result = await current.opened.ask('study', { study: current.study }, abort.signal);
-        if (!abort.signal.aborted) checked = { request: current, result };
-      } catch (error) {
-        if (!abort.signal.aborted) checked = { request: current, result: { selected: [], issues: [
-          { path: [], message: errorMessage(error, 'Could not validate solver settings.') },
-        ] } };
-      }
-    }
-    void validate();
-    return () => abort.abort();
-  });
   const errors = $derived(new Map(issues.map(issue => [issue.path.join('.'), issue.message])));
-  let jsonText = $state<string | null>(null);
-  let jsonError = $state('');
-  let jsonValue = JSON.stringify(untrack(() => value));
-  const json = $derived(jsonText ?? JSON.stringify(value, null, 2));
   let jsonOpen = $state(false);
   let picker: HTMLInputElement;
-  $effect(() => onvalid(!jsonError));
-  watchNotice(() => jsonError || issues.map(issueLabel).join('\n'), () => ({ action: { label: 'Show field', run: () => { void focusIssue(); } } }));
-  $effect(() => {
-    const next = JSON.stringify(value);
-    untrack(() => { if (next !== jsonValue) { jsonText = null; jsonError = ''; jsonValue = next; } });
-  });
+  getWorkspace().notices.watch(() => session.studyJsonError || issues.map(issueLabel).join('\n'),
+    () => ({ action: { label: 'Show field', run: () => { void focusIssue(); } } }));
   const basicFields = solverFields.filter(field => !field.group);
   const integrationFields = solverFields.filter(field => field.group);
   const controlId = (key: string) => `${id}-${key}`;
@@ -87,26 +55,7 @@
     for (const [field, val] of Object.entries(changed)) if (field !== 'time') next[field] = val;
     events[index] = next;
   }
-  let importing: AbortController | undefined;
-  onDestroy(() => importing?.abort());
-  /** A file import also establishes the document Reset restores. */
-  async function importFile(file: File) {
-    importing?.abort();
-    const pending = importing = new AbortController(), client = opened;
-    try {
-      if (file.size > 1 << 20) throw new Error('A solver file must be smaller than 1 MiB.');
-      const next = parseSolverFile(await file.text());
-      if (pending.signal.aborted || client !== opened) return;
-      session.importStudy(next); jsonText = null; jsonError = ''; jsonValue = JSON.stringify(next);
-      clearNotice('solver-settings'); void announce('Solver file imported.');
-    } catch (cause) { if (!pending.signal.aborted && client === opened) notify(errorMessage(cause), { key: 'solver-settings' }); }
-  }
   export function importSettings() { picker.click(); }
-  export function reset() {
-    importing?.abort();
-    session.resetStudy(); jsonText = null; jsonError = '';
-    clearNotice('solver-settings'); void announce('Solver settings reset.');
-  }
   async function focusField(key: string) {
     if (key === 'json') jsonOpen = true;
     await tick();
@@ -115,12 +64,12 @@
     target?.scrollIntoView({ block: 'nearest' });
   }
   export function focusIssue() {
-    return focusField(jsonError ? 'json' : issues[0]?.path.join('.') ?? 'tmax');
+    return focusField(session.studyJsonError ? 'json' : issues[0]?.path.join('.') ?? 'tmax');
   }
-  function readJson(text: string) {
-    jsonText = text;
-    try { const next = parseSolverFile(text); session.updateStudy(next); jsonValue = JSON.stringify(next); jsonError = ''; }
-    catch (cause) { jsonError = cause instanceof SyntaxError ? 'Enter valid JSON. Check quotes, commas, and braces.' : errorMessage(cause); }
+  /** Shows JSON that reads as the study does, once typing leaves it. */
+  function settleJson() {
+    const shown = JSON.stringify(session.study, null, 2);
+    if (!session.studyJsonError && session.studyJson !== shown) session.studyJson = shown;
   }
 </script>
 
@@ -145,8 +94,8 @@
 
 <section class="solver-settings" aria-label="Solver settings">
   <input type="file" hidden accept=".json" aria-label="Import solver file" bind:this={picker}
-    onchange={event => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; if (file) void importFile(file); }} />
-  <fieldset class="solver-columns" {disabled}>
+    onchange={event => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; if (file) void session.importStudy(file); }} />
+  <fieldset class="solver-columns">
     <legend class="sr-only">Simulation settings</legend>
     <div class="solver-fields">
     <h3>Simulation</h3>
@@ -241,10 +190,10 @@
       <button type="button" class="json-toggle" aria-expanded={jsonOpen} aria-controls={controlId('json-content')} onclick={() => { jsonOpen = !jsonOpen; }}><Icon name={jsonOpen ? 'chevron' : 'next'} />JSON</button>
       <div class="json-content" class:open={jsonOpen} id={controlId('json-content')}>
       <label class="sr-only" for={controlId('json')}>Solver JSON</label>
-      <textarea class="solver-json" id={controlId('json')} rows="12" maxlength={1 << 20} spellcheck="false" value={json}
-        aria-invalid={!!jsonError || undefined} aria-describedby={jsonError ? controlId('json-error') : undefined}
-        oninput={event => readJson(event.currentTarget.value)} onblur={() => { if (!jsonError) jsonText = null; }}></textarea>
-      <span class="sr-only" id={controlId('json-error')}>{jsonError}</span>
+      <textarea class="solver-json" id={controlId('json')} rows="12" maxlength={1 << 20} spellcheck="false" value={session.studyJson}
+        aria-invalid={!!session.studyJsonError || undefined} aria-describedby={session.studyJsonError ? controlId('json-error') : undefined}
+        oninput={event => { session.studyJson = event.currentTarget.value; }} onblur={settleJson}></textarea>
+      <span class="sr-only" id={controlId('json-error')}>{session.studyJsonError}</span>
       </div>
     </section>
   </fieldset>

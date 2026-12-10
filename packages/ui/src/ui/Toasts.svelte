@@ -2,13 +2,14 @@
   import { onMount } from 'svelte';
   import { observeViewport, viewportBounds } from './viewport.js';
   import Icon from './Icon.svelte';
-  import { announcement, dismiss, toasts, notificationHosts, registerNotifications } from './toasts.svelte.js';
+  import { getWorkspace } from '../context.js';
+  const { notices } = getWorkspace();
   const id = $props.id();
   let host: HTMLElement;
-  const active = $derived(notificationHosts.at(-1) === id);
-  onMount(() => registerNotifications(id));
+  const active = $derived(notices.hosts.at(-1) === id);
+  onMount(() => notices.register(id));
   $effect(() => {
-    const messages = toasts.map(toast => toast.id).join();
+    const messages = notices.list.map(notice => notice.id).join();
     if (!active || !messages) { host.hidePopover(); return; }
     function fit() {
       const visible = viewportBounds();
@@ -31,26 +32,26 @@
     const button = event.currentTarget as HTMLElement;
     const restore = button.closest('dialog')?.querySelector<HTMLElement>('header > button')
       ?? document.querySelector<HTMLElement>('[aria-current="page"]');
-    dismiss(toastId);
+    notices.dismiss(toastId);
     restore?.focus({ preventScroll: true });
   }
 </script>
 
 <!-- Present while hidden, so what is said here is heard. -->
-<p class="sr-only" role="status">{announcement.host === id ? announcement.text : ''}</p>
+<p class="sr-only" role="status">{notices.announcement.host === id ? notices.announcement.text : ''}</p>
 <!-- Over the workspace and above the results, newest last; a message arriving never moves the views under it. -->
 <section class="toasts" aria-label="Notifications" popover="manual" bind:this={host}>
-  {#each active ? toasts : [] as toast (toast.id)}
+  {#each active ? notices.list : [] as toast (toast.id)}
     <div class="toast" role="alert">
       <span class="toast__mark"><Icon name="warning" /></span>
       <div class="toast__body">
         <p dir="auto">{toast.text}</p>
         {#if toast.link || toast.action || toast.secondary}
           <div class="toast__actions">
-            {#if toast.link}<a class="toast__action" href={toast.link.href} download={toast.link.file} onclick={() => dismiss(toast.id)}>{toast.link.label}</a>{/if}
+            {#if toast.link}<a class="toast__action" href={toast.link.href} download={toast.link.file} onclick={() => notices.dismiss(toast.id)}>{toast.link.label}</a>{/if}
             {#each [toast.action, toast.secondary].filter(Boolean) as action (action)}
               {#if action}
-              <button type="button" class="toast__action" onclick={() => { dismiss(toast.id); action.run(); }}>{action.label}</button>
+              <button type="button" class="toast__action" onclick={() => { notices.dismiss(toast.id); action.run(); }}>{action.label}</button>
               {/if}
             {/each}
           </div>

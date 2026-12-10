@@ -1,5 +1,10 @@
 <script lang="ts" module>
-  import type { Domain } from './encoding.js';
+  import {
+    categoryMap, deviates, drawnColormap, encodingOf, errorMessage, fieldOf, isVoltage, magnitudeOf, measureOf,
+    measureUnit, nodeOf, numericConstraint, outputMeasure, paletteLabel, reading, sampledName, themeKind,
+    voltageDomain, voltagePalette, type Domain, type Encoding, type Preferences, type PropertyRow,
+    type ThemeColormap,
+  } from '@gridkit/workspace';
   const rounded = (value: number) => String(Number(value.toPrecision(3)));
   /** What a scale spans, as Bounds names it: `0.8 – 1.2 p.u.` for a fixed range. */
   export function spanName(domain: Domain, recorded: boolean, unit: string) {
@@ -10,20 +15,11 @@
 
 <script lang="ts">
   import { colormapCss, type Colormap, type ColormapCssOptions } from 'latkit';
-  import { deviates, fieldOf, measureOf, measureUnit, outputMeasure } from '../domain/measure.js';
-  import type { Preferences } from '../preferences/definitions.js';
-  import { sampledName } from '../domain/signals.js';
-  import { errorMessage } from '../ui/errors.js';
   import Flyout from '../ui/Flyout.svelte';
   import Icon from '../ui/Icon.svelte';
-  import { paletteLabel, themeKind, type ThemeColormap } from '../ui/ramps.js';
   import MeasureChoices from './MeasureChoices.svelte';
   import PaletteChoices from './PaletteChoices.svelte';
   import CategoryColors from './CategoryColors.svelte';
-  import { drawnColormap, isVoltage, magnitudeOf, reading, voltageDomain, voltagePalette } from './defaults.js';
-  import { encodingOf, nodeOf, type Encoding } from './encoding.js';
-  import { categoryMap, type PropertyRow } from './mappings.js';
-  import { numericConstraint } from './numeric.js';
 
   type Scaled = Extract<Encoding, { kind: 'field' | 'scale' | 'colormap' }>;
   // How one property spans what it reads; every choice applies at once.

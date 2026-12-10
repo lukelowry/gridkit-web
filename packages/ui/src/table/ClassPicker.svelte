@@ -1,7 +1,6 @@
 <script lang="ts">
   import { collections } from '@gridkit/library';
-  import { collectionLabel } from '../domain/entries.js';
-  import type { classesOf } from './rows.js';
+  import { collectionLabel, type classesOf } from '@gridkit/workspace';
   import Popover from '../ui/Popover.svelte';
   import PickerPanel from '../ui/PickerPanel.svelte';
   import ChoiceRow from '../ui/ChoiceRow.svelte';

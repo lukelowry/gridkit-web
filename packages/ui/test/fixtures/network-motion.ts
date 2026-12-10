@@ -2,13 +2,13 @@ import { Data, Playhead, View, load } from 'latkit';
 import { CaseDocument, parseCase } from '@gridkit/library';
 import small from '../../../library/test/small.case.json';
 import { testModels } from '../../../library/test/models.js';
-import { paletteTokens } from '../../src/mappings/defaults.js';
-import { themeColors } from '../../src/ui/color.js';
-import { networkPlan } from '../../src/mappings/plan.js';
-import { createPreferences } from '../../src/preferences/state.svelte.js';
-import { networkScene } from '../../src/rendering/scene.js';
-import { summaryOf } from '../../src/case/serve.js';
-import { referenceDataset, runDataset } from '../../src/simulation/sampled.js';
+import { createPreferences, networkScene, runDataset } from '@gridkit/workspace';
+import { themeColors } from '../../src/ui/theme.js';
+// The plan and the case summary are the workspace's own: this probe reads them from its sources.
+import { paletteTokens } from '../../../workspace/src/mappings/defaults.js';
+import { networkPlan } from '../../../workspace/src/mappings/plan.js';
+import { summaryOf } from '../../../workspace/src/case/serve.js';
+import { referenceDataset } from '../../../workspace/src/simulation/sampled.js';
 
 export async function busPositions(canvas: HTMLCanvasElement) {
   await load();

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { classesOf } from './rows.js';
+  import type { classesOf } from '@gridkit/workspace';
   import type ElementTable from './ElementTable.svelte';
   import ClassPicker from './ClassPicker.svelte';
   import TableColumns from './TableColumns.svelte';

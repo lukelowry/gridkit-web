@@ -1,14 +1,12 @@
 import type { LatkitError, Source } from 'latkit';
-import type { OpenCase } from '../case/open-case.js';
-import type { Diagnostic } from '../domain/views.js';
-import { errorMessage } from '../ui/errors.js';
-import { latkit, renderSignal } from '../ui/latkit.js';
-import { dataset } from './data.js';
-import { spaceOf, tablesOf, type NetworkScene } from './scene.js';
+import {
+  dataset, errorMessage, renderSignal, sceneTables, spaceOf, type Diagnostic, type Dock, type NetworkScene,
+  type OpenCase,
+} from '@gridkit/workspace';
+import { latkit } from '../ui/latkit.js';
 import { CaseView } from './view.js';
 
 /** Results covering the network's right and bottom edges, in CSS pixels. */
-export interface Dock { readonly right: number; readonly bottom: number }
 export const undocked: Dock = { right: 0, bottom: 0 };
 
 const reasons = (error: unknown): string => error instanceof Error
@@ -60,7 +58,7 @@ export class NetworkHost {
   }
   /** Fit case marks, never the geography underneath them. */
   framed() {
-    const drawn = tablesOf(this.source.scene());
+    const drawn = sceneTables(this.source.scene());
     return [...this.source.case().summary.counts].flatMap(([table, count]) => drawn.has(table) && count ? [[dataset, table] as const] : []);
   }
   /** Frames the case marks; settles once the fit applies, is replaced, or fails. Null where there is nothing to frame. */

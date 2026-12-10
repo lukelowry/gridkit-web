@@ -5,7 +5,7 @@
   import Popover from '../ui/Popover.svelte';
   import { filterChoices } from '../ui/filter.js';
   import { reorder } from '../ui/reorder.js';
-  import type { TableColumn } from '../ui/table.js';
+  import type { TableColumn } from '@gridkit/workspace';
 
   let { columns, onshow, onmove, onreset }: {
     columns: readonly (TableColumn & { visible: boolean })[];

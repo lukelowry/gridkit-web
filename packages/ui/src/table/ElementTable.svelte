@@ -1,33 +1,31 @@
 <script lang="ts">
   import { targetKey, type ElementTarget } from '@gridkit/library';
-  import { entryOf, type Entry } from '../domain/entries.js';
-  import type { TableName } from '../preferences/definitions.js';
-  import type { TableSettings } from './settings.svelte.js';
-  import type { PreferencesState } from '../preferences/state.svelte.js';
-  import { derivedOutput, type Derived } from '../simulation/derived.js';
-  import { sampledName } from '../domain/signals.js';
-  import type { TableSort } from '../ui/table.js';
-  import { caseTable, type OpenCase } from '../case/open-case.js';
-  import type { InspectedState } from '../case/protocol.js';
-  import type { RunValues } from '../simulation/values.svelte.js';
+  import {
+    columnsOf, derivedOutput, entryOf, sampledName, type Columns, type Derived, type ElementColumn, type Entry,
+    type InspectedState, type RunValues, type TableName, type TableSettings, type TableSort,
+  } from '@gridkit/workspace';
+  import { getSession, getWorkspace } from '../context.js';
+  import { focusable } from '../page.js';
   import VirtualTable from '../ui/VirtualTable.svelte';
   import ColumnMenu from './ColumnMenu.svelte';
-  import { columnsOf, type Columns, type ElementColumn } from './rows.js';
 
-  let { opened, name, label, state: initial, frame, target, columns: of, selected, preferences, settings, query = '', onresults, onselect, onopen, onmenu }: {
+  let { name, label, state: initial, frame, target, columns: of, selected, settings, query = '', onresults, onselect, onopen, onmenu }: {
     /** The table shown, whose column choices it keeps, and its name to assistive technology. */
-    opened: OpenCase; name: TableName; label: string;
+    name: TableName; label: string;
     state: InspectedState | null; frame: RunValues | null;
     /** The class it shows, or null for every class. */
     target: ElementTarget | null;
     /** What it shows of one class. */
     columns: Columns;
-    selected: Entry | null; settings: TableSettings; preferences: PreferencesState; query?: string;
+    selected: Entry | null; settings: TableSettings; query?: string;
     onresults: (total: number) => void;
     onselect: (entry: Entry | null) => void;
     onopen: (entry: Entry) => void;
     onmenu: (entry: Entry, at: { readonly x: number; readonly y: number }) => void;
   } = $props();
+  const { preferences } = getWorkspace(), session = getSession();
+  // The tables show only while a case is open.
+  const opened = $derived(session.case!);
   let table = $state<VirtualTable>();
   const document = $derived(opened.document);
   export function classes() { return opened.summary.classes; }
@@ -54,7 +52,7 @@
   const visible = $derived([...available.filter(column => column.key === 'class'), ...ordered.filter(column => column.visible)]
     .map(column => calculation(column) ? { ...column, menu: true } : column));
   const installed = $derived(name === 'state' ? opened.ask('frame', { frame }) : undefined);
-  const source = $derived(caseTable(opened, { name, target, keys: visible.map(column => column.key),
+  const source = $derived(opened.table({ name, target, keys: visible.map(column => column.key),
     state: initial?.id ?? null }, installed));
   function lookup(id: string) {
     const row = document.get(id);
@@ -71,6 +69,7 @@
   }
   export function controls() { return { columns: ordered, show, move, reset: () => settings.set(key, { columns: [], widths: {} }) }; }
   export function focus() { table?.focus(); }
+  focusable('table', focus);
   function show(column: string, visible: boolean) {
     settings.set(key, { columns: ordered.map(item => ({ key: item.key, visible: item.key === column ? visible : item.visible })) });
   }

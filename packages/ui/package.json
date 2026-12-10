@@ -3,9 +3,6 @@
   "version": "0.5.1",
   "private": true,
   "type": "module",
-  "exports": {
-    "./config": "./src/site-config.ts"
-  },
   "scripts": {
     "build": "vite build",
     "check": "svelte-check --tsconfig ./tsconfig.json",
@@ -15,6 +12,7 @@
   "dependencies": {
     "@gridkit/library": "workspace:*",
     "@gridkit/solver": "workspace:*",
+    "@gridkit/workspace": "workspace:*",
     "@tanstack/svelte-virtual": "^3.13.47",
     "latkit": "0.19.0",
     "svelte": "^5.57.1",

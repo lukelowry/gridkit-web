@@ -1,13 +1,11 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { elementIssues, portsOf, stateOf, targetKey, type CaseDocument, type ElementRef } from '@gridkit/library';
-  import type { InspectedState } from '../case/protocol.js';
-  import { fieldsOf } from './fields.js';
+  import { fieldsOf, type IconName, type InspectedState } from '@gridkit/workspace';
   import Dialog from '../ui/Dialog.svelte';
   import FieldValues from './FieldValues.svelte';
   import Icon from '../ui/Icon.svelte';
   import PropertySections from '../ui/PropertySections.svelte';
-  import type { IconName } from '../ui/icons.js';
 
   let { document, ref, state = null, onclose }: {
     document: CaseDocument; ref: ElementRef;

@@ -1,13 +1,13 @@
 <script lang="ts">
   import type { ArtifactName } from '@gridkit/solver';
   import type SolverView from './SolverView.svelte';
-  import type { RunSession } from './run.svelte.js';
-  import type { CaseSession } from '../app/session.svelte.js';
-  import { download, solverDownload } from '../app/downloads.js';
-  import type { Command } from '../ui/menu.js';
+  import type { Command } from '@gridkit/workspace';
+  import { getSession, getWorkspace } from '../context.js';
   import IconButton from '../ui/IconButton.svelte';
   import Menu from '../ui/Menu.svelte';
-  let { solver, session, run }: { solver: SolverView; session: CaseSession; run: RunSession | null } = $props();
+  let { solver }: { solver: SolverView } = $props();
+  const workspace = getWorkspace(), session = getSession();
+  const run = $derived(session.simulation.run);
   const state = $derived(solver.controls());
   const description = $props.id();
   const labels: Record<ArtifactName, string> = { results: 'Results', log: 'Log' };
@@ -17,8 +17,8 @@
     const settings = run.solverDownload;
     return [
       ...run.artifacts.map((artifact): Command => ({ label: `Download ${labels[artifact.name].toLowerCase()}`, icon: 'download',
-        run: () => { void download(artifact, labels[artifact.name]); } })),
-      { label: "Download run's solver file", icon: 'download', run: () => { void download(settings, 'Solver file'); } },
+        run: () => { void workspace.download(artifact, labels[artifact.name]); } })),
+      { label: "Download run's solver file", icon: 'download', run: () => { void workspace.download(settings, 'Solver file'); } },
     ];
   });
 </script>
@@ -30,7 +30,7 @@
   {#if state.valid === false}<IconButton label="Check settings" icon="warning" onclick={state.review} />{/if}
   <IconButton label="Import solver file" icon="open" onclick={state.importSettings} />
   <Menu label="Downloads" align="end" groups={[
-    [{ label: 'Download solver file', icon: 'download', disabled: !state.valid, run: () => { void download(solverDownload(session), 'Solver file'); } }],
+    [{ label: 'Download solver file', icon: 'download', disabled: !state.valid, run: () => { void workspace.download(session.solverDownload, 'Solver file'); } }],
     downloads,
   ]}>
     {#snippet trigger(popup, expanded)}<IconButton label="Downloads" icon="download" aria-haspopup="menu" aria-expanded={expanded} popovertarget={popup} />{/snippet}

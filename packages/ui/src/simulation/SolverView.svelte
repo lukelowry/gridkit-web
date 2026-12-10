@@ -1,30 +1,31 @@
 <script lang="ts">
-  import type { CaseSession } from '../app/session.svelte.js';
-  import type { OpenCase } from '../case/open-case.js';
   import Lazy from '../ui/Lazy.svelte';
-  import { watchNotice } from '../ui/toasts.svelte.js';
+  import { getSession, getWorkspace } from '../context.js';
+  import { focusable } from '../page.js';
   import type SolverSettings from './SolverSettings.svelte';
-  let { session, opened, canRun, busy, unavailableReason, connectionError, onretry, onrun, onstop }: {
-    session: CaseSession; opened: OpenCase;
-    canRun: boolean; busy: boolean; unavailableReason: string; connectionError: string;
-    onretry?: (() => void) | undefined; onrun: () => void; onstop: () => void;
-  } = $props();
-  let valid = $state<boolean | null>(null), form = $state<SolverSettings>(), region: HTMLElement;
-  watchNotice(() => connectionError, () => ({ action: { label: 'Retry connection', run: () => onretry?.() } }));
-  export function focus() { region?.focus({ preventScroll: true }); }
+  const workspace = getWorkspace(), session = getSession(), { solver } = workspace, { simulation } = session;
+  let form = $state<SolverSettings>(), region: HTMLElement;
+  /** Why a run cannot start, while none runs. */
+  const unavailable = $derived(session.stateError || (session.state && !session.inspected ? 'Reading the starting state…' : '')
+    || solver.error || (solver.status === 'connecting' ? 'Connecting to solver…' : ''));
+  workspace.notices.watch(() => solver.error, () => ({ action: { label: 'Retry connection', run: () => {
+    if (solver.status === 'unreachable' && !solver.pending) void solver.connect();
+  } } }));
+  function focus() { region?.focus({ preventScroll: true }); }
+  focusable('solver', focus);
   export function controls() {
-    return { valid, canRun: canRun && !!form, busy,
-      availability: !canRun && !busy ? unavailableReason || 'Simulation unavailable.' : '',
-      review: () => form?.focusIssue(), run: onrun, stop: onstop,
+    const canRun = session.canRun, busy = simulation.busy;
+    return { valid: form ? !session.studyJsonError : null, canRun: canRun && !!form, busy,
+      availability: !canRun && !busy ? unavailable || 'Simulation unavailable.' : '',
+      review: () => form?.focusIssue(), run: () => { session.runStudy(); }, stop: () => simulation.cancel(),
       importSettings: () => form?.importSettings(),
-      reset: () => { form?.reset(); focus(); } };
+      reset: () => { session.resetStudy(); focus(); } };
   }
 </script>
 <section class="solver-view" aria-label="Solver" tabindex="-1" bind:this={region}>
   <div class="solver-body property-list c-scroll-region"><div class="solver-form">
     <Lazy load={() => import('./SolverSettings.svelte')}>
-      {#snippet children({ default: SolverSettings })}<SolverSettings bind:this={form} {session} {opened}
-        onvalid={next => { valid = next; }} />{/snippet}
+      {#snippet children({ default: SolverSettings })}<SolverSettings bind:this={form} />{/snippet}
     </Lazy>
   </div></div>
 </section>

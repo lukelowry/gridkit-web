@@ -1,7 +1,7 @@
 import type { Scene, View } from 'latkit';
 import { beforeEach, expect, it, vi } from 'vitest';
-import { Playhead } from '../simulation/playhead.svelte.js';
-import { composition, heightFor, picture, video, videoSize, pixelsOf, type Drawing, type ExportRequest } from './export.js';
+import { Playhead, type ExportRequest } from '@gridkit/workspace';
+import { composition, heightFor, picture, video, videoSize, pixelsOf, type Drawing } from './export.js';
 
 const mocks = vi.hoisted(() => ({
   made: [] as View[],

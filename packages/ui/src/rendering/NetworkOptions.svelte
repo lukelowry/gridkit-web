@@ -1,13 +1,14 @@
 <script lang="ts">
   import OptionsMenu from '../ui/OptionsMenu.svelte';
   import PreferenceControl from '../preferences/PreferenceControl.svelte';
-  import { applies, preferenceFields } from '../preferences/definitions.js';
-  import type { PreferencesState } from '../preferences/state.svelte.js';
+  import { applies, preferenceFields } from '@gridkit/workspace';
+  import { getWorkspace } from '../context.js';
 
   type Projection = 'flat' | 'tilt' | 'globe';
-  let { projection, earth, ready, onproject, preferences }: {
-    projection: Projection; earth: boolean; ready: boolean; onproject: (projection: Projection) => void; preferences: PreferencesState;
+  let { projection, earth, ready, onproject }: {
+    projection: Projection; earth: boolean; ready: boolean; onproject: (projection: Projection) => void;
   } = $props();
+  const { preferences } = getWorkspace();
   const choices = { flat: 'Flat', tilt: 'Tilt', globe: 'Globe' } as const;
   const projections = Object.keys(choices) as Projection[];
   const geography = preferenceFields.geography;

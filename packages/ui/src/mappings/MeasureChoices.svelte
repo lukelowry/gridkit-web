@@ -1,6 +1,5 @@
 <script lang="ts">
-  import { bases, type Basis } from '../domain/measure.js';
-  import { basisIcons } from './mappings.js';
+  import { bases, basisIcons, type Basis } from '@gridkit/workspace';
   import Icon from '../ui/Icon.svelte';
 
   let { output, unit, value, onchange }: {

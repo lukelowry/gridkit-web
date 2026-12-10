@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { FieldValue } from './fields.js';
+  import type { FieldValue } from '@gridkit/workspace';
   let { fields, label }: { fields: readonly FieldValue[]; label: string } = $props();
   const id = $props.id();
 </script>

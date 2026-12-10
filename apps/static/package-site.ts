@@ -1,4 +1,4 @@
-import type { Config } from '@gridkit/ui/config';
+import type { Config } from '@gridkit/workspace/config';
 import { execFileSync } from 'node:child_process';
 import { access, cp, rm, writeFile } from 'node:fs/promises';
 import headers from '../../packages/ui/headers.json' with { type: 'json' };

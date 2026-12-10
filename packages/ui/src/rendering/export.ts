@@ -1,19 +1,7 @@
-import { Shot, View, type Camera, type ImageFormat, type Rect, type Scene, type TableInput } from 'latkit';
+import { Shot, View, type Camera, type ImageFormat, type Rect, type Scene } from 'latkit';
 import { write } from '../ui/files.js';
-import { renderSignal } from '../ui/latkit.js';
-import type { RunSession } from '../simulation/run.svelte.js';
-import { themeOf } from './scene.js';
-import type { Dock } from './network-host.svelte.js';
+import { renderSignal, themeOf, type ExportRequest } from '@gridkit/workspace';
 
-/** The canvases shown when Export opens. Page controls are omitted from the file. */
-export interface ExportRequest {
-  readonly view: View;
-  readonly canvas: readonly [width: number, height: number];
-  readonly tables?: readonly TableInput[] | undefined;
-  readonly at?: number;
-  readonly run?: Pick<RunSession, 'playhead' | 'range'> | undefined;
-  readonly plot?: { readonly view: View; readonly dock: Dock; readonly pinned: boolean } | undefined;
-}
 export interface PictureSize { readonly layout: readonly [width: number, height: number]; readonly ratio: number }
 export interface Drawing {
   readonly size: PictureSize;

@@ -10,6 +10,7 @@
   },
   "devDependencies": {
     "@gridkit/ui": "workspace:*",
+    "@gridkit/workspace": "workspace:*",
     "wrangler": "^4.169.1"
   }
 }

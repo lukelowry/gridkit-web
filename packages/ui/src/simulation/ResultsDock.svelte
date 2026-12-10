@@ -1,35 +1,24 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
-  import type { ElementRef } from '@gridkit/library';
-  import type { Preferences } from '../preferences/definitions.js';
-  import type { PreferencesState } from '../preferences/state.svelte.js';
-  import type { MonitorOptions, PlotAxis } from './plot.js';
+  import {
+    eventActions, referenced, speeds, type Command, type MenuGroups, type MenuItem, type MonitorOptions, type PlotAxis,
+    type Preferences,
+  } from '@gridkit/workspace';
   import type { TimeRange } from '@gridkit/solver';
-  import type { RunSession } from './run.svelte.js';
-  import { eventActions } from './solver-fields.js';
-  import { speeds } from './playhead.svelte.js';
-  import { referenced } from '../domain/measure.js';
-  import type { TraceMenu } from './inspection.js';
+  import { getSession, getWorkspace } from '../context.js';
   import ResultsPlot from './ResultsPlot.svelte';
   import Icon from '../ui/Icon.svelte';
   import IconButton from '../ui/IconButton.svelte';
   import OptionsMenu from '../ui/OptionsMenu.svelte';
-  import type { Command, MenuGroups, MenuItem } from '../ui/menu.js';
   import MappingPopover from '../mappings/MappingPopover.svelte';
   import Menu from '../ui/Menu.svelte';
-  import { traceChoices } from './trace-choices.js';
   import TraceMappings from './TraceMappings.svelte';
   import TraceScale from './TraceScale.svelte';
   import LoadingBar from '../ui/LoadingBar.svelte';
 
   type Side = Preferences['resultsDock'];
-  let { shown, latest, source, preferences, monitor, side, collapsed = $bindable(false), ondock, onclose, selected, hovered, onselect, onmenu, onhover }: {
-    /** Where the results shown ran from, while a run would now start elsewhere. */
-    source: { readonly state: string; readonly settings: boolean } | null;
-    selected: ElementRef | null; hovered: ElementRef | null;
-    onmenu: TraceMenu;
-    onselect: (ref: ElementRef | null) => void; onhover: (ref: ElementRef | null) => void;
-    shown: RunSession | null; latest: RunSession; preferences: PreferencesState; monitor: MonitorOptions; collapsed?: boolean;
+  let { side, collapsed = $bindable(false), ondock, onclose }: {
+    collapsed?: boolean;
     /** Where in the workspace the results lie. */
     side: Side;
     /** Moves the results to the other side; without it, they stay where they are. */
@@ -37,6 +26,12 @@
     /** Closes the results, discarding them. */
     onclose: () => void;
   } = $props();
+  const { preferences } = getWorkspace(), session = getSession(), { simulation } = session;
+  // The results show while a run does.
+  const shown = $derived(simulation.shown), latest = $derived(simulation.run!);
+  /** Where the results shown ran from, while a run would now start elsewhere. */
+  const source = $derived(session.runSource);
+  const monitor = $derived(session.monitor);
   const menu = $derived.by<MenuGroups>(() => {
     const layout: Command[] = [];
     if (ondock) {
@@ -90,7 +85,7 @@
   const time = $derived(run.playhead.time);
   const previous = $derived(run !== latest);
   const title = $derived(run.trace.axes.y ? run.trace.axes.x ? run.trace.axes.y.output + ' vs ' + run.trace.axes.x.output : run.trace.axes.y.output : 'Results');
-  const signals = $derived(traceChoices(run, 'timeSeries'));
+  const signals = $derived(run.trace.choices('timeSeries'));
   const viewerReady = $derived(!run.openingError && !run.openingResults);
   const canPlay = $derived(!previous && run.recorded && viewerReady);
   // State can still read individual samples when the browser cannot open a plot recording.
@@ -147,7 +142,7 @@
       <span class="run-source" role="status" title={from || undefined}>{#if source}<Icon name="state" /><span class="run-source-name" aria-hidden="true">{source.state}</span>{#if source.settings}<Icon name="solver" />{/if}<span class="sr-only">{from}</span>{/if}</span>
       <MappingPopover kind="Scales" label="Trace scales">
         {#snippet children(close)}
-          <TraceScale {preferences} {monitor} {run} {previous} ends={colorEnds} onclose={close} />
+          <TraceScale {run} {previous} ends={colorEnds} onclose={close} />
           <div class="plot-actions" role="group" aria-label="Plot controls">
             <IconButton label="Follow live" icon="play" disabled={!run.busy || run.live} onclick={() => { close(); run.follow(); }} />
             <IconButton label="Fit plot" icon="fit" disabled={!plot} onclick={() => { close(); run.fit(); }} />
@@ -155,7 +150,7 @@
         {/snippet}
       </MappingPopover>
       <MappingPopover kind="Mappings" label="Trace mappings">
-        <TraceMappings {monitor} {preferences} {run} {previous} />
+        <TraceMappings {run} {previous} />
       </MappingPopover>
       <OptionsMenu label="Monitor options" groups={menu} />
     </div>
@@ -173,8 +168,8 @@
       {#if plot}
         <!-- One view for the run: a new quantity, measure, or set of series changes what it draws, never the canvas. -->
         {#key plotAttempt}
-          <ResultsPlot bind:this={plotView} {selected} {hovered} {onselect} {onmenu} {onhover} ondetail={next => { detail = next; }} {plot} opening={run.plotOpening}
-            playhead={run.playhead} {preferences} {monitor} onretry={retryPlot} onseek={at => run.seek(at)} onviewport={viewport => run.viewport(viewport)} onaxis={next => { measured = next; }}
+          <ResultsPlot bind:this={plotView} ondetail={next => { detail = next; }} {plot} opening={run.plotOpening}
+            playhead={run.playhead} onretry={retryPlot} onseek={at => run.seek(at)} onviewport={viewport => run.viewport(viewport)} onaxis={next => { measured = next; }}
             oncolors={ends => { colorEnds = ends; }} colorAt={(quantity, ref, frame, signal) => run.colorAt(quantity, ref, frame, signal)} />
         {/key}
       {:else if !latest.openingError}

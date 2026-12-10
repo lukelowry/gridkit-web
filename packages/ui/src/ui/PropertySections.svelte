@@ -1,7 +1,7 @@
 ﻿<script lang="ts">
   import { tick, untrack, type Snippet } from 'svelte';
   import Icon from './Icon.svelte';
-  import type { IconName } from './icons.js';
+  import type { IconName } from '@gridkit/workspace';
 
   let { label, sections, active = $bindable(), children }: {
     label: string;

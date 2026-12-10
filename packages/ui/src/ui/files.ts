@@ -1,3 +1,5 @@
+import type { Make } from '@gridkit/workspace';
+
 declare global {
   interface Window {
     /** Chromium's save picker, through which a page writes the file the user chooses. */
@@ -9,13 +11,6 @@ declare global {
 const types = { json: 'application/json', csv: 'text/csv', log: 'text/plain', png: 'image/png', jpeg: 'image/jpeg', webp: 'image/webp', mp4: 'video/mp4' } as const;
 /** A file's name, ending in an extension the UI makes. */
 export type FileName = `${string}.${keyof typeof types}`;
-/** Makes a file into `output` and closes it; on failure, whoever gave `output` aborts it. */
-export type Make = (output: WritableStream<Uint8Array>) => Promise<void>;
-/** A file to download, as a run's artifacts are: written as it is saved, or served at `href`. */
-export type Download = { readonly file: string } & ({ readonly write: string | Make } | { readonly href: string });
-
-/** `name` as any file system takes it. */
-export const fileName = (name: string) => (name.trim() || 'untitled').replace(/[<>:"/\\|?*\u0000-\u001F]/g, '_');
 
 /** Writes `bytes` to `output` as the whole file. */
 export async function write(output: WritableStream<Uint8Array>, bytes: Uint8Array) {

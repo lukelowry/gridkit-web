@@ -1,9 +1,8 @@
 <script lang="ts">
-  import { onDestroy, untrack } from 'svelte';
-  import { caseCommands, openMenu as menuAt, shortcutKey } from './commands.js';
-  import { caseDownload, download } from './downloads.js';
-  import { isTable, views, viewLabels as labels, Workspace } from './workspace.svelte.js';
-  import type { TableName } from '../preferences/definitions.js';
+  import { untrack } from 'svelte';
+  import { errorMessage, isTable, viewLabels as labels, views, type Command, type Dock, type TableName } from '@gridkit/workspace';
+  import { getSession, getWorkspace } from '../context.js';
+  import { shortcutKey } from './shortcuts.js';
   import Lazy from '../ui/Lazy.svelte';
   import CaseIssues from './CaseIssues.svelte';
   import CaseDetails from './CaseDetails.svelte';
@@ -12,39 +11,23 @@
   import Search from './Search.svelte';
   import ElementDialog from '../elements/ElementDialog.svelte';
   import Notice from '../ui/Notice.svelte';
-  import { errorMessage } from '../ui/errors.js';
   import type NetworkView from '../rendering/NetworkView.svelte';
   import NetworkOptions from '../rendering/NetworkOptions.svelte';
   import MappingList from '../mappings/MappingList.svelte';
   import ScaleList from '../mappings/ScaleList.svelte';
   import Icon from '../ui/Icon.svelte';
   import Menu from '../ui/Menu.svelte';
-  import type { Command } from '../ui/menu.js';
   import Toasts from '../ui/Toasts.svelte';
-  import { clearNotice, notify, watchNotice } from '../ui/toasts.svelte.js';
   import AppShell from '../ui/AppShell.svelte';
   import leaf from '../assets/leaf.svg';
-  import { monitorOptions, resultPolicy } from '../preferences/renderer.js';
-  import { defaultMarks } from '../domain/views.js';
-  import { resolveMappings } from '../mappings/resolve.js';
-  import { configureRenderer, rendererStartup } from '../ui/latkit.js';
-  import type { PreferencesState } from '../preferences/state.svelte.js';
-  import { Simulation } from '../simulation/simulation.svelte.js';
+  import { configureRenderer } from '../ui/latkit.js';
   import SolverActions from '../simulation/SolverActions.svelte';
   import SolverView from '../simulation/SolverView.svelte';
-
   import ResizeHandle from '../ui/ResizeHandle.svelte';
-  import { undocked, type Dock } from '../rendering/network-host.svelte.js';
-  import type { Solver } from '@gridkit/solver';
-  import type { Dialogs } from './dialogs.svelte.js';
-  import type { Connection } from '../services/connection.svelte.js';
+  import { undocked } from '../rendering/network-host.svelte.js';
 
-  let { client, preferences, stack, openActions, focusWelcome, settings }: {
-    client: Connection<Solver>; preferences: PreferencesState; stack: Dialogs; openActions: readonly Command[];
-    focusWelcome: () => void; settings: Promise<void> | undefined;
-  } = $props();
-  const simulation = new Simulation(untrack(() => client), () => resultPolicy(preferences.site));
-  rendererStartup(untrack(() => settings));
+  let { openActions }: { openActions: readonly Command[] } = $props();
+  const workspace = getWorkspace(), session = getSession(), { preferences, dialogs } = workspace, { simulation } = session;
   /** The narrowest workspace with room for the results at its side: their least width, and a view's beside them. */
   const sideDockMin = 720;
   let table = $state<ElementTable>();
@@ -59,49 +42,24 @@
   let resultsCollapsed = $state(false);
   const resultsId = $props.id();
   // The GPU's limits, as the deployment sets them: applied here alone, whenever they change.
-  $effect(() => configureRenderer(preferences.site.budget ?? {}, preferences.site.deadlineMs));
-  export const workspace = new Workspace({
-    get simulation() { return simulation; },
-    get preferences() { return preferences; },
-    focusTable: () => table?.focus(),
-    focusSolver: () => solver?.focus(),
-    focusWelcome: () => focusWelcome(),
-    solverInvalid: () => solver ? solver.controls().valid !== true : false,
-  }, untrack(() => stack));
-  const { caseSession, open, openPreferences, openExport, lookup, runStudy, choose, chooseOnCanvas, openElement, changeView,
-    downloadCase } = workspace;
-  const { showing, close } = workspace.dialogs;
-  const openMenu = (ref: Parameters<typeof menuAt>[1], at: { x: number; y: number }, from: Parameters<typeof menuAt>[3], local?: readonly Command[]) => menuAt(workspace, ref, at, from, local);
+  $effect(() => configureRenderer(preferences.site.budget ?? {}));
   const run = $derived(simulation.run);
-  const shown = $derived(simulation.shown);
-  const current = $derived(caseSession.document);
-  const dialogs = $derived(stack.shown);
-  const menu = $derived(workspace.menu);
+  const current = $derived(session.document);
   const view = $derived(workspace.view);
   /** The table the pane shows: State's, or Model's while any other view is shown. */
   const tableName = $derived<TableName>(view === 'state' ? 'state' : 'model');
   // The State table reads what the run records of the class it shows, at the time shown, only while it is shown.
   $effect(() => {
-    const session = run, target = view === 'state' ? workspace.tableTarget : null;
-    untrack(() => session?.showValues(target));
+    const shown = run, target = view === 'state' ? workspace.tableTarget : null;
+    untrack(() => shown?.showValues(target));
   });
-  const selected = $derived(workspace.selected);
-  const hovered = $derived(workspace.hovered);
-  const issues = $derived(workspace.issues);
-  watchNotice(() => caseSession.stateError);
-  watchNotice(() => simulation.preparationError);
-  const monitor = $derived(monitorOptions(preferences.site.plot, preferences.plot));
-  const opened = $derived(caseSession.case);
+  const opened = $derived(session.case);
   const busy = $derived(workspace.busy);
   // The results dock where they were put, at the side only while a view keeps room beside them.
   const side = $derived(preferences.value.resultsDock === 'right' && areaWidth >= sideDockMin ? 'right' : 'bottom');
   $effect(() => {
-    const session = run, network = view === 'network', plot = side === 'right' || !resultsCollapsed;
-    untrack(() => session?.draw(network, plot));
-  });
-  $effect(() => {
-    const session = run, settings = monitor;
-    untrack(() => session?.configureMonitor(settings));
+    const shown = run, network = view === 'network', plot = side === 'right' || !resultsCollapsed;
+    untrack(() => shown?.draw(network, plot));
   });
   const maxDockWidth = $derived(Math.max(320, areaWidth - 240));
   // Forms and tables keep at least half the phone workspace while results are open.
@@ -112,38 +70,20 @@
     ? Math.min(maxDockWidth, Math.max(320, resultsWidth ?? Math.min(560, areaWidth * .32)))
     : Math.min(maxDockHeight, Math.max(minDockHeight, resultsHeight ?? 400))));
   const dock = $derived<Dock>(!opened || !run ? undocked : side === 'right' ? { right: dockWidth, bottom: 0 } : { right: 0, bottom: dockHeight });
-  $effect(() => {
-    const models = client.value?.models ?? null;
-    if (caseSession.source)
-      void untrack(() => caseSession.bindModels(models)).catch(error => notify(errorMessage(error)));
-  });
-  onDestroy(() => { caseSession.destroy(); simulation.close(); });
-  // A failed run offers its log. Its log comes after its failure, so the notice takes the link when it does. A run that recorded
-  // nothing leaves nothing to show, so its results close then, its log still offered here.
-  $effect(() => {
-    const current = run, message = current?.error;
-    if (current && (!message || message === current.openingError)) { untrack(() => clearNotice('simulation')); return; }
-    if (!current || !message) return;
-    const log = current.artifacts.find(artifact => artifact.name === 'log');
-    untrack(() => {
-      notify(message, { key: 'simulation', ...log && 'href' in log && { link: { label: 'Download log', href: log.href, file: log.file } } });
-      if (current.failed && !current.recorded && log && !simulation.shown && simulation.run === current) simulation.close();
-    });
-  });
 </script>
 
 <svelte:window onkeydowncapture={event => shortcutKey(workspace, event)} />
 
 {#snippet appHeader()}
     <div class="identity">
-      <Menu label="Case menu" groups={caseCommands(workspace, openActions)}>
+      <Menu label="Case menu" groups={workspace.caseCommands(openActions)}>
         {#snippet trigger(popup, expanded)}
-          {@const issues = caseSession.stateIssues}
-          <button type="button" class="case-button" aria-label={`Case menu, ${workspace.caseName}`} title={[workspace.caseName, ...issues].join('\n')}
+          {@const issues = session.stateIssues}
+          <button type="button" class="case-button" aria-label={`Case menu, ${session.caseName}`} title={[session.caseName, ...issues].join('\n')}
             aria-describedby={`${popup}-issues`} aria-haspopup="menu" aria-expanded={expanded} popovertarget={popup}>
             <img src={leaf} alt="" width="20" height="20" />
-            {#if issues.length}<span class={['state-warning', { error: !!caseSession.stateError }]}><Icon name="warning" /></span>{/if}
-            <span class="case-name">{workspace.caseName}</span><Icon name="chevron" />
+            {#if issues.length}<span class={['state-warning', { error: !!session.stateError }]}><Icon name="warning" /></span>{/if}
+            <span class="case-name">{session.caseName}</span><Icon name="chevron" />
           </button>
           <span class="sr-only" id={`${popup}-issues`} role="status">{issues.join(' ')}</span>
         {/snippet}
@@ -153,12 +93,11 @@
       {#if networkView}
         {@const network = networkView.controls()}
         <div class="c-toolbar__group" role="group" aria-label="Network controls">
-          {#key caseSession.mappings}
-            {@const plan = workspace.run ? workspace.runNetwork : workspace.caseNetwork}
-            <ScaleList mappings={caseSession.mappings} {plan} run={workspace.run} ready={network.ready} scale={network.scale} />
-            <MappingList mappings={caseSession.mappings} {plan} run={workspace.run} />
+          {#key session.mappings}
+            <ScaleList ready={network.ready} scale={network.scale} />
+            <MappingList />
           {/key}
-          <NetworkOptions {preferences} projection={network.projection} earth={network.earth} ready={network.ready} onproject={networkView.project} />
+          <NetworkOptions projection={network.projection} earth={network.earth} ready={network.ready} onproject={networkView.project} />
         </div>
       {/if}
     </div>
@@ -170,20 +109,20 @@
         </div>
       </div>
     {:else if view === 'solver' && solver}
-      <div class="header-solver" role="group" aria-label="Simulation controls"><SolverActions {solver} session={caseSession} {run} /></div>
+      <div class="header-solver" role="group" aria-label="Simulation controls"><SolverActions {solver} /></div>
     {/if}
 {/snippet}
 {#snippet appNavigation()}
     {#each views as item (item)}
       <button aria-label={labels[item]} title={labels[item]} aria-current={view === item ? 'page' : undefined}
-        disabled={busy} onclick={() => changeView(item)}>
+        disabled={busy} onclick={() => workspace.changeView(item)}>
         <Icon name={item} /><span>{labels[item]}</span>
       </button>
     {/each}
-    <button class="export-trigger" aria-label="Export" title="Export" aria-haspopup="dialog" aria-expanded={showing('export')}
+    <button class="export-trigger" aria-label="Export" title="Export" aria-haspopup="dialog" aria-expanded={dialogs.showing('export')}
       disabled={busy || !exportable} onclick={() => networkView?.exportShown()}><Icon name="export" /><span class="mobile-action-label">Export</span></button>
     <button class="preferences-trigger" aria-label="Settings" title="Settings" aria-haspopup="dialog"
-      aria-expanded={showing('preferences')} onclick={() => openPreferences()}><Icon name="settings" /><span class="mobile-action-label">Settings</span></button>
+      aria-expanded={dialogs.showing('preferences')} onclick={workspace.openPreferences}><Icon name="settings" /><span class="mobile-action-label">Settings</span></button>
 {/snippet}
 {#snippet appDock()}
   {#if run}
@@ -201,8 +140,8 @@
         {/key}
       {/if}
       <Lazy load={() => import('../simulation/ResultsDock.svelte')}>
-        {#snippet children({ default: ResultsDock })}<ResultsDock {shown} latest={run} source={workspace.runSource} {preferences} {monitor} {side} {selected} {hovered} onselect={chooseOnCanvas} onhover={ref => workspace.hover('plot', ref)} bind:collapsed={resultsCollapsed}
-        onmenu={(ref, at) => openMenu(ref, at, 'monitor')} onclose={() => { simulation.close(); void workspace.focusView(); }}
+        {#snippet children({ default: ResultsDock })}<ResultsDock {side} bind:collapsed={resultsCollapsed}
+        onclose={() => { simulation.close(); workspace.focusView(); }}
         ondock={areaWidth >= sideDockMin ? next => preferences.set('resultsDock', next) : undefined} />{/snippet}
       </Lazy>
     </div>
@@ -211,15 +150,12 @@
 {#if opened}
 <AppShell header={appHeader} navigation={appNavigation} dock={run ? appDock : undefined} {busy}>
     <div class="view-area" bind:clientWidth={areaWidth} bind:clientHeight={areaHeight} style:--dock-height="{dock.bottom}px" style:--dock-width="{dock.right}px">
-        {#key caseSession.mappings}
+        {#key session.mappings}
           <div class="view-pane" class:behind-results={!preferences.value.resultsPinned} hidden={view !== 'network'}>
             <!-- Rendering that fails stays in its views: the tables, dialogs, and files keep working. -->
             <svelte:boundary>
               <Lazy load={() => import('../rendering/NetworkView.svelte')}>
-                {#snippet children({ default: NetworkView })}<NetworkView bind:this={networkView} base={workspace.caseNetwork} runPlan={workspace.runNetwork} bind:exportable {opened} active={view === 'network'} {selected} {hovered} onhover={ref => workspace.hover('network', ref)} {preferences}
-                run={shown?.document === current ? shown : null} submitted={run?.document === current ? run : null} {dock}
-                onselect={chooseOnCanvas} onopen={openElement} onmenu={(ref, at, local) => openMenu(ref, at, 'network', local)}
-                onexport={openExport} onpresent={caseSession.readState} />{/snippet}
+                {#snippet children({ default: NetworkView })}<NetworkView bind:this={networkView} bind:exportable active={view === 'network'} {dock} />{/snippet}
               </Lazy>
               {#snippet failed(error)}
                 <Notice message={'Rendering is unavailable. ' + errorMessage(error)} />
@@ -228,49 +164,42 @@
           </div>
           {#if isTable(view)}
           <div class="view-pane table-pane">
-            <ElementTable {opened} bind:this={table} settings={tableName === 'state' ? caseSession.stateTable : preferences.modelTable} name={tableName} label={labels[tableName]} state={caseSession.inspected} frame={run?.values ?? null} target={workspace.tableTarget}
-              columns={workspace.columns[tableName]} selected={lookup(selected) ?? null} {preferences}
-              query={workspace.query} onresults={total => { tableMatches = total; }} onselect={choose} onopen={openElement}
-              onmenu={(entry, at) => openMenu(entry, at, tableName)} />
+            <ElementTable bind:this={table} settings={tableName === 'state' ? session.stateTable : preferences.modelTable} name={tableName} label={labels[tableName]} state={session.inspected} frame={run?.values ?? null} target={workspace.tableTarget}
+              columns={session.columns[tableName]} selected={workspace.lookup(workspace.selected) ?? null}
+              query={workspace.query} onresults={total => { tableMatches = total; }} onselect={workspace.choose} onopen={workspace.openElement}
+              onmenu={(entry, at) => workspace.openMenu(entry, at, tableName)} />
           </div>
           {/if}
           <div class="view-pane" hidden={view !== 'solver'}>
-            {#if workspace.solverVisited}
-            <SolverView bind:this={solver} session={caseSession} {opened}
-              canRun={workspace.canRun} busy={simulation.busy}
-              unavailableReason={caseSession.stateError || (caseSession.state && !caseSession.inspected ? 'Reading the starting state…' : '') || simulation.solver.error || (simulation.solver.status === 'connecting' ? 'Connecting to solver…' : '')}
-              connectionError={simulation.solver.error}
-              onretry={simulation.solver.status === 'unreachable' && !simulation.solver.pending ? () => { void simulation.solver.connect(); } : undefined}
-              onrun={() => { runStudy(); }} onstop={() => simulation.cancel()} />
-            {/if}
+            {#if workspace.solverVisited}<SolverView bind:this={solver} />{/if}
           </div>
         {/key}
       <Toasts />
     </div>
 </AppShell>
 {/if}
-{#each dialogs as dialog (dialog)}
+{#each dialogs.shown as dialog (dialog)}
   {#if dialog.kind === 'preferences'}
-    <Lazy load={() => import('./PreferencesDialog.svelte')} dialog={{ label: 'Settings', onclose: () => close('preferences') }}>
-      {#snippet children({ default: PreferencesDialog })}<PreferencesDialog {preferences} marks={resolveMappings(defaultMarks(), { site: preferences.site.network }, target => current.fields(target)).marks}
-      engine={simulation.solver.value?.engine ?? {}} onclose={() => close('preferences')} />{/snippet}
+    <Lazy load={() => import('./PreferencesDialog.svelte')} dialog={{ label: 'Settings', onclose: () => dialogs.close('preferences') }}>
+      {#snippet children({ default: PreferencesDialog })}<PreferencesDialog onclose={() => dialogs.close('preferences')} />{/snippet}
     </Lazy>
   {:else if dialog.kind === 'case' && opened}
-    <CaseDetails value={current.info} disabled={busy} onclose={() => close('case')} ondownload={downloadCase} />
+    <CaseDetails value={current.info} disabled={busy} onclose={() => dialogs.close('case')} ondownload={workspace.downloadCase} />
   {:else if dialog.kind === 'element'}
-    {#key current}<ElementDialog document={current} ref={dialog.ref} state={caseSession.inspected} onclose={() => close('element')} />{/key}
+    {#key current}<ElementDialog document={current} ref={dialog.ref} state={session.inspected} onclose={() => dialogs.close('element')} />{/key}
   {:else if dialog.kind === 'export'}
-    <Lazy load={() => import('../rendering/ExportDialog.svelte')} dialog={{ label: 'Export', onclose: () => close('export') }}>
-      {#snippet children({ default: ExportDialog })}<ExportDialog request={dialog.request} name={dialog.name} {preferences} onclose={() => close('export')} />{/snippet}
+    <Lazy load={() => import('../rendering/ExportDialog.svelte')} dialog={{ label: 'Export', onclose: () => dialogs.close('export') }}>
+      {#snippet children({ default: ExportDialog })}<ExportDialog request={dialog.request} name={dialog.name} onclose={() => dialogs.close('export')} />{/snippet}
     </Lazy>
   {:else if dialog.kind === 'issues'}
-    <CaseIssues {issues} {lookup} onclose={() => close('issues')}
-      onopen={ref => { close('issues'); if (ref) openElement(ref); else open({ kind: 'case' }); }} ondownload={() => { close('issues'); void download(caseDownload(caseSession), 'Case'); }} />
+    <CaseIssues issues={session.issues} lookup={workspace.lookup} onclose={() => dialogs.close('issues')}
+      onopen={ref => { dialogs.close('issues'); if (ref) workspace.openElement(ref); else workspace.open({ kind: 'case' }); }}
+      ondownload={() => { dialogs.close('issues'); void workspace.download(session.caseDownload, 'Case'); }} />
   {/if}
 {/each}
 
-{#if menu}
-  {@const shown = menu}
+{#if workspace.menu}
+  {@const shown = workspace.menu}
   {#key shown}<Menu label={shown.label} at={shown.at} groups={shown.groups} onclose={() => { if (workspace.menu === shown) workspace.menu = null; }} />{/key}
 {/if}
 

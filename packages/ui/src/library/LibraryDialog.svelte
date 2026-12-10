@@ -1,26 +1,21 @@
 <script lang="ts">
   import { onDestroy, tick, untrack } from 'svelte';
-  import type { Library, LibraryCase, LibraryFile, Reading } from '@gridkit/library';
-  import { watchNotice } from '../ui/toasts.svelte.js';
-  import type { Connection } from '../services/connection.svelte.js';
+  import type { LibraryCase, LibraryFile } from '@gridkit/library';
+  import { favoritesIn, grouped, matches, sizeOf, stateName, wordsOf } from '@gridkit/workspace';
+  import { getWorkspace } from '../context.js';
   import Dialog from '../ui/Dialog.svelte';
   import Icon from '../ui/Icon.svelte';
   import SearchField from '../ui/SearchField.svelte';
   import LibraryList from './LibraryList.svelte';
-  import { casesOf } from './cases.svelte.js';
-  import { favoritesIn, grouped, matches, sizeOf, stateName, wordsOf } from './choices.js';
 
-  let { library, label, oncase, onclose }: {
-    library: Connection<Library>;
-    label: string;
-    oncase: (library: Library, entry: LibraryCase, state: LibraryFile | null, reading: Reading) => Promise<boolean>;
-    onclose: () => void;
-  } = $props();
+  const workspace = getWorkspace(), { library, notices } = workspace, label = 'Library';
   const id = $props.id();
+  // A case being read keeps it open.
+  const onclose = () => { if (!workspace.session?.busy) workspace.dialogs.close('library'); };
   // Closed while a case downloads, the library opens nothing later.
   const request = new AbortController();
   onDestroy(() => request.abort());
-  const cases = $derived(library.value && casesOf(library.value));
+  const cases = $derived(workspace.cases);
   let query = $state('');
   const words = $derived(wordsOf(query));
   const shown = $derived(cases ? cases.cases.filter(entry => matches(entry, words)) : []);
@@ -41,8 +36,8 @@
   /** The row opening, and how much of its case has arrived. */
   let opening = $state(''), received = $state(0), total = $state(0);
 
-  watchNotice(() => library.status === 'unreachable' ? library.error : cases?.error ?? '', () => ({ action: { label: 'Try again', run: retry } }));
-  watchNotice(() => cases?.favoritesError ?? '');
+  notices.watch(() => library.status === 'unreachable' ? library.error : cases?.error ?? '', () => ({ action: { label: 'Try again', run: retry } }));
+  notices.watch(() => cases?.favoritesError ?? '');
   // Read again each time it is shown; what was read before shows meanwhile. Only the library showing reads it again.
   $effect(() => {
     const current = cases;
@@ -67,7 +62,7 @@
     if (opening || !library.value) return;
     const trigger = document.activeElement;
     opening = entry.path; received = 0; total = entry.size;
-    try { await oncase(library.value, entry, state, { signal: request.signal, progress: bytes => { received = bytes; } }); }
+    try { await workspace.openCase(library.value, entry, state, { signal: request.signal, progress: bytes => { received = bytes; } }); }
     finally {
       opening = '';
       await tick();

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { colormaps, type Colormap, type ColormapName } from 'latkit';
-  import { paletteCss, palettes, type ThemeColormap } from '../ui/ramps.js';
+  import { paletteCss, palettes, type ThemeColormap } from '@gridkit/workspace';
 
   let { selected, diverging = false, categorical = false, css = paletteCss, onchange, name }: {
     selected: Colormap | ThemeColormap | undefined; diverging?: boolean; categorical?: boolean;

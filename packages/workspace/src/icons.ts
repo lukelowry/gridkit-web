@@ -1,0 +1,7 @@
+/** The icons the UI draws, by name. The UI holds each one's glyph. */
+export type IconName = 'solver' | 'fault' | 'reference' | 'delta' | 'percent' | 'absolute' | 'line-open'
+  | 'line-close' | 'check' | 'play' | 'pause' | 'stop' | 'info' | 'pointer' | 'network' | 'columns' | 'filter'
+  | 'visible' | 'hidden' | 'grip' | 'model' | 'state' | 'warning' | 'search' | 'close' | 'add' | 'remove' | 'more'
+  | 'file' | 'library' | 'chevron' | 'up' | 'previous' | 'next' | 'sort' | 'bus' | 'open' | 'download' | 'export'
+  | 'undo' | 'fit' | 'dock-bottom' | 'dock-right' | 'pin' | 'settings' | 'theme' | 'mapping' | 'scale'
+  | 'projection-flat' | 'projection-tilt' | 'projection-globe';

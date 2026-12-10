@@ -1,9 +1,7 @@
 import { Data, View, type Camera, type Gpu, type Source } from 'latkit';
-import type { Diagnostic } from '../domain/views.js';
-import { dataset, targetOfTable } from './data.js';
-import { sceneFields, failuresOf, type NetworkScene } from './scene.js';
-import type { OpenCase } from '../case/open-case.js';
-import { batchSize } from '../case/protocol.js';
+import {
+  batchSize, dataset, failuresOf, sceneFields, targetOfTable, type Diagnostic, type NetworkScene, type OpenCase,
+} from '@gridkit/workspace';
 import { Pace } from '../ui/pace.js';
 
 /** One immutable case dataset and its independently configurable view. */

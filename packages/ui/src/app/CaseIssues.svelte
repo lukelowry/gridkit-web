@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { CaseIssue, ElementRef } from '@gridkit/library';
-  import type { Entry } from '../domain/entries.js';
+  import type { Entry } from '@gridkit/workspace';
   import Dialog from '../ui/Dialog.svelte';
 
   let { issues, lookup, onopen, onclose, ondownload }: {

@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { watchNotice, type Toast } from './toasts.svelte.js';
-  let { message, action }: { message: string; action?: Toast['action'] } = $props();
-  watchNotice(() => message, () => ({ action }));
+  import type { Notice } from '@gridkit/workspace';
+  import { getWorkspace } from '../context.js';
+  let { message, action }: { message: string; action?: Notice['action'] } = $props();
+  getWorkspace().notices.watch(() => message, () => ({ action }));
 </script>

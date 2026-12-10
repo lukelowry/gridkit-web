@@ -1,11 +1,12 @@
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte';
   import { colormaps, type ColormapName, type Length } from 'latkit';
-  import { watchNotice } from '../ui/toasts.svelte.js';
+  import {
+    paletteColors, paletteCss, rampNames, type PaletteSetting, type PreferenceField,
+  } from '@gridkit/workspace';
+  import { getWorkspace } from '../context.js';
   import Icon from '../ui/Icon.svelte';
   import LengthInput from '../ui/LengthInput.svelte';
-  import { paletteColors, paletteCss, rampNames, type PaletteSetting } from '../ui/ramps.js';
-  import type { PreferenceField } from './definitions.js';
   let { preference, value, label, id, disabled = false, onchange, oninvalid }: {
     preference: PreferenceField; value: string | Length | boolean | readonly string[]; label: string; id: string; disabled?: boolean; oninvalid?: (invalid: boolean) => void;
     onchange: (value: unknown) => void;
@@ -14,7 +15,7 @@
   const ramps = ['sequential', 'diverging', 'cyclic'].map(kind => [kind, colormaps().filter(map => map.kind === kind && rampNames.includes(map.name))] as const);
   let error = $state('');
   $effect(() => { void value; void disabled; error = ''; });
-  watchNotice(() => error ? `${label}: ${error}` : '');
+  getWorkspace().notices.watch(() => error ? `${label}: ${error}` : '');
   $effect(() => { const invalid = !!error; untrack(() => oninvalid?.(invalid)); });
   onDestroy(() => oninvalid?.(false));
   const title = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);

@@ -1,49 +1,33 @@
 <script lang="ts">
-  import { signalAvailable } from '../domain/signals.js';
+  import {
+    categoryNames, colorScaleOf, dataset, deviates, earthSpace, entryOf, errorMessage, geographyOf, measureOf,
+    measureUnit, networkScene, outputMeasure, refOf, renderSignal, rowsOf, sameReference, sceneTables,
+    signalAvailable, themeOf, type ColorScale, type Dock, type GeographyLayer,
+  } from '@gridkit/workspace';
   import LoadingBar from '../ui/LoadingBar.svelte';
-  import { watchNotice } from '../ui/toasts.svelte.js';
-  import { onDestroy, onMount, untrack } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import { Data, type Source } from 'latkit';
   import { targetKey, type ElementRef } from '@gridkit/library';
-  import type { OpenCase } from '../case/open-case.js';
-  import { geographyOf, type GeographyLayer } from '../preferences/definitions.js';
-  import type { NetworkPlan } from '../mappings/plan.js';
-  import type { PreferencesState } from '../preferences/state.svelte.js';
-  import { earthSpace } from '../mappings/defaults.js';
-  import { categoryNames, type ColorScale } from '../ui/ramps.js';
-  import type { RunSession } from '../simulation/run.svelte.js';
-  import { deviates, measureOf, measureUnit, outputMeasure } from '../domain/measure.js';
-  import { colorScaleOf } from '../mappings/encoding.js';
-  import { sameReference, entryOf } from '../domain/entries.js';
-  import { renderSignal } from '../ui/latkit.js';
-  import { errorMessage, reload } from '../ui/errors.js';
-  import type { Command } from '../ui/menu.js';
-  import { dataset, refOf, rowsOf } from './data.js';
-  import { networkScene, tablesOf, themeOf } from './scene.js';
-  import type { ExportRequest } from './export.js';
+  import { getSession, getWorkspace } from '../context.js';
+  import { focusable } from '../page.js';
+  import { reload } from '../ui/errors.js';
   import type { CaseView } from './view.js';
-  import { undocked, NetworkHost, type Dock } from './network-host.svelte.js';
+  import { undocked, NetworkHost } from './network-host.svelte.js';
 
-  let { base, runPlan, opened, active, selected, hovered, onhover, preferences, run, submitted, dock = undocked, onselect, onopen, onmenu, onexport, onpresent, exportable = $bindable(false) }: {
-    opened: OpenCase;
-    active: boolean;
-    selected: ElementRef | null; hovered: ElementRef | null; onhover: (ref: ElementRef | null) => void;
-    base: NetworkPlan; runPlan: NetworkPlan; preferences: PreferencesState;
-    run: RunSession | null; submitted: RunSession | null;
-    dock?: Dock;
-    onselect: (ref: ElementRef | null) => void;
-    onopen: (ref: ElementRef) => void;
-    onmenu: (ref: ElementRef | null, at: { x: number; y: number }, local: readonly Command[]) => void;
-    onexport: (request: ExportRequest, subject: string) => void;
-    onpresent: () => void;
-    exportable?: boolean;
-  } = $props();
+  let { active, dock = undocked, exportable = $bindable(false) }: { active: boolean; dock?: Dock; exportable?: boolean } = $props();
+  const workspace = getWorkspace(), session = getSession(), { notices, preferences } = workspace;
+  const selected = $derived(workspace.selected), hovered = $derived(workspace.hovered);
+  const onhover = (ref: ElementRef | null) => workspace.hover('network', ref);
+  // The network shows only while a case is open.
+  const opened = $derived(session.case!);
+  // The run whose results are shown.
+  const run = $derived(session.shown);
 
   // A stopped runtime draws again only in a new page; anything else is worth another try in this one.
-  watchNotice(() => active && fault ? 'Rendering is unavailable. ' + fault : '',
+  notices.watch(() => active && fault ? 'Rendering is unavailable. ' + fault : '',
     () => ({ action: host.stopped ? reload : { label: 'Try rendering again', run: () => host.retry(canvas) } }));
-  watchNotice(() => active && !fault ? geographyNotice : '');
-  watchNotice(() => active && issues.length ? issues.map(issue => issue.path + ': ' + issue.message).join('\n') : '');
+  notices.watch(() => active && !fault ? geographyNotice : '');
+  notices.watch(() => active && issues.length ? issues.map(issue => issue.path + ': ' + issue.message).join('\n') : '');
   const tilt = 45;
   let canvas = $state<HTMLCanvasElement>();
   let projectionOverride = $state<boolean>();
@@ -59,16 +43,7 @@
   let picked: ElementRef | null | undefined;
 
   const simulationActive = $derived(!!run);
-  // Publish the marks with their recordings. Changing quantity or basis can open new sources within the same run.
-  let installed = $state.raw<{ session: RunSession; plan: NetworkPlan }>();
-  $effect.pre(() => {
-    const session = submitted;
-    if (!session) { installed = undefined; return; }
-    const requested = runPlan, fields = requested.sampled;
-    untrack(() => session.sample(fields));
-    if (session === run && session.networkReady) installed = { session, plan: requested };
-  });
-  const plan = $derived(run && installed?.session === run ? installed.plan : base);
+  const plan = $derived(session.drawnPlan);
   const scene = $derived(networkScene(plan, { globe: projectionOverride, recorded: run?.outputs ?? [], geography: geographyTables }));
   // The buses' mark, whose colors tell the results.
   const colored = $derived(scene.entries.find(entry => entry?.mark.target.collection === 'buses')?.mark);
@@ -112,7 +87,7 @@
   const fault = $derived(active ? host.fault : '');
   const issues = $derived(active && host.opened ? [...scene.diagnostics, ...host.diagnostics] : []);
   const revealed = $derived(host.presented);
-  $effect(() => { if (revealed || fault || plan.usesState) onpresent(); });
+  $effect(() => { if (revealed || fault || plan.usesState) void session.readState(); });
   /** Drawn complete and shown: what anything waiting on the network waits for. */
   const drawn = $derived(host.drawn && revealed && !geographyPending);
   const fittable = $derived(active && !host.stopped && !fault && drawn && !empty);
@@ -122,7 +97,7 @@
     if (!fittable || !view || !canvas) return;
     const played = simulationActive && run ? run : undefined;
     const plot = played && [...played.playhead.views].find(each => each !== view);
-    onexport({ view, canvas: [canvas.clientWidth, canvas.clientHeight], tables: host.framed(), ...played && { run: played },
+    workspace.openExport({ view, canvas: [canvas.clientWidth, canvas.clientHeight], tables: host.framed(), ...played && { run: played },
       ...plot && { plot: { view: plot, dock, pinned } } }, 'network');
   }
   function listen(shown: CaseView) {
@@ -135,12 +110,12 @@
       if (!trigger) return;
       const row = rows.find(row => row.data === dataset && row.ids.length), ref = row ? refOf({ table: row.table, id: row.ids[0]! }) : null;
       picked = ref;
-      onselect(ref && document.get(ref) ? ref : null);
+      workspace.chooseOnCanvas(ref && document.get(ref) ? ref : null);
     });
     view.on('open', ({ hit }) => {
       if (hit.row.data !== dataset) return;
       const ref = refOf(hit.row);
-      if (document.get(ref)) onopen(ref);
+      if (document.get(ref)) workspace.openElement(ref);
     });
     view.on('menu', ({ hits, trigger }) => {
       if (!canvas) return;
@@ -148,7 +123,7 @@
       const ref = hit ? refOf(hit.row) : trigger.device === 'keyboard' ? selected : null, box = canvas.getBoundingClientRect();
       picked = ref;
       canvas.focus({ preventScroll: true });
-      onmenu(ref, { x: box.left + trigger.point[0], y: box.top + trigger.point[1] }, [
+      workspace.openMenu(ref, { x: box.left + trigger.point[0], y: box.top + trigger.point[1] }, 'network', [
         { label: 'Fit view', icon: 'fit', disabled: !fittable, run: () => {
           host.fit();
           queueMicrotask(() => canvas?.focus({ preventScroll: true }));
@@ -202,7 +177,7 @@
     if (!active || host.stopped || !view || !ref || sameReference(picked ?? null, ref)) return;
     untrack(() => {
       const row = rowsOf(document, ref)[0];
-      if (row && tablesOf(scene).has(row.table))
+      if (row && sceneTables(scene).has(row.table))
         void view.fit({ reveal: { data: dataset, table: row.table, id: row.ids[0]! } }).catch(() => {});
     });
   });
@@ -242,8 +217,7 @@
     };
   });
 
-  // A case opens into this view after what had focus is gone, and the view loads after the case opens.
-  onMount(() => { if (active && window.document.activeElement === window.document.body) canvas?.focus({ preventScroll: true }); });
+  focusable('network', () => canvas?.focus({ preventScroll: true }));
   onDestroy(() => {
     onhover(null); host.destroy();
     for (const { data } of geography) data.destroy();

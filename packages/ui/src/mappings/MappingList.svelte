@@ -1,23 +1,20 @@
 <script lang="ts">
-  import type { MarkDefinition } from '../domain/views.js';
-  import type { CaseMappings } from '../app/session.svelte.js';
-  import type { NetworkPlan } from './plan.js';
-  import type { RunSession } from '../simulation/run.svelte.js';
+  import {
+    basisIcons, magnitudeOf, propertyGroups, reading, signalChoices, signalName, type MarkDefinition, type MenuGroups,
+    type PropertyRow,
+  } from '@gridkit/workspace';
+  import { getSession } from '../context.js';
   import Icon from '../ui/Icon.svelte';
-  import { signalChoices } from './signal-choices.js';
-  import { signalName } from '../domain/signals.js';
-  import type { MenuGroups } from '../ui/menu.js';
   import IconButton from '../ui/IconButton.svelte';
   import MappingSection from './MappingSection.svelte';
   import MappingPopover from './MappingPopover.svelte';
   import SubmenuRow from '../ui/SubmenuRow.svelte';
-  import { magnitudeOf, reading } from './defaults.js';
-  import { basisIcons, propertyGroups, type PropertyRow } from './mappings.js';
 
   // The one place the network's mappings are set. Each mark drawn, the one on top first, lists the properties a signal can map to
   // and what each reads; choosing one lists the signals it can read. An advanced property is listed once mapped, until then under
   // More properties.
-  let { plan, run, mappings }: { plan: NetworkPlan; run: RunSession | null; mappings: CaseMappings } = $props();
+  const session = getSession(), { mappings } = session;
+  const plan = $derived(session.plan), run = $derived(session.run);
   const groups = $derived(propertyGroups(plan, mappings.options, run?.outputsByTarget ?? null).map(({ rows, ...group }) =>
     ({ ...group, rows: rows.filter(row => !row.advanced || row.reads.length), more: rows.filter(row => row.advanced && !row.reads.length) })));
   const id = $props.id();

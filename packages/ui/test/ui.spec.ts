@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import fixture from '../../library/test/small.case.json' with { type: 'json' };
 import emptyFixture from './fixtures/empty.case.json' with { type: 'json' };
-import { defaults, geographyOf } from '../src/preferences/definitions.js';
+import { defaults, geographyOf } from '@gridkit/workspace';
 import { caseCommand, json, mappingMenu, openFiles, scalePanel, stateMenu } from './app.js';
 
 async function openCase(page: Page, value: { readonly header: { readonly case_name: string }; readonly [key: string]: unknown } = fixture) {
