@@ -61,10 +61,10 @@ const southPole = { fields: { geometry: [[[...Array.from({ length: 73 }, (_, i) 
 export function networkScene(resolved: NetworkPlan, { globe, recorded = [], geography: layers = [] }: SceneOptions = {}): NetworkScene {
   const { settings: v, highContrast, motion, palette, simulation, drawing } = resolved;
   // Geography draws only on a map.
-  const geography = earthSpace(resolved.space) ? layers : [], pole = geography.some(layer => layer.kind === 'land');
+  const geography = earthSpace(resolved.space) ? layers : [], pole = geography.find(layer => layer.kind === 'land');
   // Where a map fills its land, the earth's ground is the ocean, and the land takes the ground's color. Everything the case draws
   // reads on each, and on the view's background.
-  const land = resolved.theme.earth?.ground, ocean = geography.some(layer => layer.kind !== 'lines') ? oceanOf(v, palette) : undefined;
+  const land = resolved.theme.earth?.ground, ocean = geography.some(layer => layer.kind !== 'lines' && layer.shown) ? oceanOf(v, palette) : undefined;
   const grounds = [resolved.theme.background, land, ocean].filter(color => typeof color === 'string');
   const floor = Math.max(highContrast ? 7 : 1, resolved.theme.contrast ?? v.networkContrast);
   const [r, g, b] = rgbOf(legible([palette?.line ?? '#808080'], grounds, floor)[0]!) ?? [128, 128, 128];
@@ -75,12 +75,13 @@ export function networkScene(resolved: NetworkPlan, { globe, recorded = [], geog
   // selection never dims the map.
   const theme = { focus: { dim: 1 } };
   if (pole) {
-    marks.push({ areas: 'south-pole', pick: false, theme });
+    marks.push({ areas: 'south-pole', pick: false, theme, ...!pole.shown && { visible: false } });
     entries.push(null);
   }
-  for (const { table: [data, table], kind } of geography) {
-    marks.push(kind === 'lines' ? { lines: [data, table], width: 1, pick: false, theme }
-      : { areas: [data, table], pick: false, theme, ...kind === 'water' && ocean && { color: ocean } });
+  for (const { table: [data, table], kind, shown } of geography) {
+    const hidden = !shown && { visible: false };
+    marks.push(kind === 'lines' ? { lines: [data, table], width: 1, pick: false, theme, ...hidden }
+      : { areas: [data, table], pick: false, theme, ...kind === 'water' && { color: oceanOf(v, palette) }, ...hidden });
     entries.push(null);
   }
   const sizes = fittedSizes(drawing, resolved.theme, v.networkMinRadius);

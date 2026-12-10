@@ -36,7 +36,10 @@
 
   const simulationActive = $derived(!!run);
   const plan = $derived(session.drawnPlan);
-  const scene = $derived(networkScene(plan, { globe: projectionOverride, recorded: run?.outputs ?? [], geography: session.geography.layers }));
+  // Geography joins the view once its case is framed: before its first fit, latkit frames everything drawn, and would fetch the
+  // tiles of the whole earth.
+  const framed = $derived.by((): boolean => host.presented);
+  const scene = $derived(networkScene(plan, { globe: projectionOverride, recorded: run?.outputs ?? [], geography: framed ? session.geography.layers : [] }));
   // The buses' mark, whose colors tell the results.
   const colored = $derived(scene.entries.find(entry => entry?.mark.target.collection === 'buses')?.mark);
   // What the buses' colors mean while results play; latkit fits a colormap to the view's background.
@@ -69,7 +72,7 @@
     if (!mark || mark.options.legend === null || !map || typeof map !== 'object' || map.kind !== 'categorical' || !Array.isArray(map.colors)) return [];
     return [mark.id + ': ' + categoryNames(map).join(', ')];
   }).join('. '));
-  const extra = (): Source[] => [...earth ? session.geography.sources : [], ...run?.sources ?? []];
+  const extra = (): Source[] => [...earth && framed ? session.geography.sources : [], ...run?.sources ?? []];
   const pinned = $derived(preferences.value.resultsPinned);
   const host = new NetworkHost({
     case: () => opened, scene: () => scene, extra, dock: () => pinned ? undocked : dock,
@@ -80,7 +83,9 @@
   const issues = $derived(active && host.opened ? [...scene.diagnostics, ...host.diagnostics] : []);
   const geographyIssue = $derived(issues.find(issue => issue.path === 'geography'));
   const caseIssues = $derived(issues.filter(issue => issue.path !== 'geography'));
-  const revealed = $derived(host.presented);
+  // The canvas fades in once its framed case has drawn complete, its geography too, so nothing draws in after it shows.
+  let revealed = $state(false);
+  $effect(() => { revealed = host.presented && (untrack(() => revealed) || host.drawn); });
   $effect(() => { if (revealed || fault || plan.usesState) void session.readState(); });
   /** Drawn complete and shown: what anything waiting on the network waits for. */
   const drawn = $derived(host.drawn && revealed);

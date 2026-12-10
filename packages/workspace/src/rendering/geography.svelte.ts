@@ -10,21 +10,32 @@ const archive = 'natural-earth.pmtiles';
 /** The datasets the geography draws as: the library's archive, and the user's own tiles. */
 export const geographyNames = { library: 'geography', custom: 'custom-geography' } as const;
 
-/** A table of the geography under a map: the land it fills over the ocean, the water it fills over that land, or lines it draws. */
-export interface GeographyLayer { readonly table: readonly [data: string, table: string]; readonly kind: 'land' | 'water' | 'lines' }
+/**
+ * A table of the geography under a map: the land it fills over the ocean, the water it fills over that land, or lines it draws;
+ * drawn where `shown`.
+ */
+export interface GeographyLayer {
+  readonly table: readonly [data: string, table: string];
+  readonly kind: 'land' | 'water' | 'lines';
+  readonly shown: boolean;
+}
+
+/** Every line layer of the library's archive. */
+const archiveLines = [...new Set(Object.values(geographies).flat())];
 
 /**
  * The geography a map draws under its network as `v` chooses: a choice's layers of the library's archive, or every layer of the
  * user's own tiles, drawn as lines; and under them, where the ocean shows, the archive's land and its lakes, which fill again over
- * the land that holds them. Without the archive, only the user's own tiles draw.
+ * the land that holds them. Without the archive, only the user's own tiles draw. Each of the archive's layers stays, hidden where
+ * not chosen, so choosing again draws from the tiles as they are, never decoding them anew.
  */
 export function geographyOf(v: Preferences, { archive, custom }: { readonly archive: boolean; readonly custom: readonly string[] }): readonly GeographyLayer[] {
   if (v.geography === 'none') return [];
-  const { library, custom: own } = geographyNames;
-  const lines = v.geography === 'custom' ? custom.map(layer => [own, layer + ':lines'] as const)
-    : archive ? geographies[v.geography].map(layer => [library, layer] as const) : [];
-  return [...archive && v.networkOcean ? [{ table: [library, 'land'], kind: 'land' } as const, { table: [library, 'lakes'], kind: 'water' } as const] : [],
-    ...lines.map(table => ({ table, kind: 'lines' as const }))];
+  const { library, custom: own } = geographyNames, chosen = v.geography;
+  const lines = chosen === 'custom' ? custom.map(layer => ({ table: [own, layer + ':lines'] as const, kind: 'lines' as const, shown: true }))
+    : archive ? archiveLines.map(layer => ({ table: [library, layer] as const, kind: 'lines' as const, shown: (geographies[chosen] as readonly string[]).includes(layer) })) : [];
+  return [...archive ? [{ table: [library, 'land'], kind: 'land', shown: v.networkOcean } as const,
+    { table: [library, 'lakes'], kind: 'water', shown: v.networkOcean } as const] : [], ...lines];
 }
 
 /**
