@@ -4,6 +4,7 @@ import { portsOf, record, type CaseDocument, type ElementTarget, type FieldInfo,
 import type { Preferences } from '../preferences/definitions.js';
 import { isDark, rgbOf } from '../color.js';
 import { focusOf } from '../rendering/controls.js';
+import { tableRows } from '../rendering/data.js';
 import { defaultMarks, mergeTheme, representation, type MarkDefinition } from '../domain/views.js';
 import { resolveMappings, type NetworkLayers } from './resolve.js';
 import { categoryMap, propertiesOf, type MappedProperty } from './mappings.js';
@@ -120,7 +121,7 @@ export function drawingOf(document: CaseDocument, space: 'network' | 'geographic
     return { extent, spacing: stepped(spacing), height: extent * 0.15, placed };
   };
   if (places.size < 2) return sized(stressGap * Math.sqrt(Math.max(buses.length, 1)), stressGap);
-  const branches = document.rows('devices').filter(row => row.value.class === 'Branch');
+  const branches = tableRows(document, 'Branch');
   const every = Math.max(1, Math.floor(branches.length / 512)), lengths: number[] = [];
   for (let index = 0; index < branches.length; index += every) {
     const row = branches[index]!, [a, b] = ['bus1', 'bus2'].map(port => {

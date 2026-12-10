@@ -40,8 +40,7 @@
   let solver = $state<SolverView>();
   let tableMatches = $state(0);
   let networkView = $state<NetworkView>();
-  /** Whether the view shown has drawn something the rail's Export can export. */
-  let exportable = $state(false);
+  const network = $derived(networkView?.controls());
   let areaWidth = $state(0), areaHeight = $state(0), dockWidth = $state(0), dockHeight = $state(0);
   let resultsWidth = $state<number | null>(null), resultsHeight = $state<number | null>(null);
   let dockPreview = $state<number | null>(null);
@@ -96,8 +95,7 @@
       </Menu>
     </div>
     <div class="header-network" hidden={view !== 'network'}>
-      {#if networkView}
-        {@const network = networkView.controls()}
+      {#if networkView && network}
         <div class="c-toolbar__group" role="group" aria-label="Network controls">
           {#key session.mappings}
             <ScaleList ready={network.ready} scale={network.scale} />
@@ -126,7 +124,7 @@
       </button>
     {/each}
     <button class="export-trigger" aria-label="Export" title="Export" aria-haspopup="dialog" aria-expanded={dialogs.showing('export')}
-      disabled={busy || !exportable} onclick={() => networkView?.exportShown()}><Icon name="export" /><span class="mobile-action-label">Export</span></button>
+      disabled={busy || !network?.exportable} onclick={() => networkView?.exportShown()}><Icon name="export" /><span class="mobile-action-label">Export</span></button>
     <button class="preferences-trigger" aria-label="Settings" title="Settings" aria-haspopup="dialog"
       aria-expanded={dialogs.showing('preferences')} onclick={workspace.openPreferences}><Icon name="settings" /><span class="mobile-action-label">Settings</span></button>
 {/snippet}
@@ -161,7 +159,7 @@
             <!-- Rendering that fails stays in its views: the tables, dialogs, and files keep working. -->
             <svelte:boundary>
               <Lazy load={networkModule}>
-                {#snippet children({ default: NetworkView })}<NetworkView bind:this={networkView} bind:exportable active={view === 'network'} {dock} />{/snippet}
+                {#snippet children({ default: NetworkView })}<NetworkView bind:this={networkView} active={view === 'network'} {dock} />{/snippet}
               </Lazy>
               {#snippet failed(error)}
                 <Notice message={'Rendering is unavailable. ' + errorMessage(error)} />

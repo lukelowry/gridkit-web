@@ -165,7 +165,7 @@ it('sizes the network in latkit\'s lengths, and orders overlapping buses by kV, 
   // Geographic position lengths and elevation are degrees of arc.
   const branch = Math.hypot(0.1, 0.1);
   expect(Math.abs(Math.log2(drawing.spacing / branch))).toBeLessThanOrEqual(0.125);
-  expect(buses).toMatchObject({ radius: { units: drawing.spacing / 4, atLeast: 1, atMost: 5 }, priority: '$params.kv' });
+  expect(buses).toMatchObject({ radius: { units: drawing.spacing / 4, atLeast: .5, atMost: 5 }, priority: '$params.kv' });
   expect(drawing.height).toBe(drawing.extent * 0.15);
   expect(network.scene.layout).toBe('none');
   // A bus the case does not place is laid out while the mark keeps its priority.
@@ -195,6 +195,7 @@ it('applies case mappings and interaction preferences to the Network', () => {
   preferences.setStyle('buses', 'marker', 'diamond');
   const mappings = { buses: { radius: field('params.kv').scale(3, 10).toJSON() } };
   preferences.set('pickRadius', 15);
+  preferences.set('networkMinRadius', 1);
   preferences.set('networkGridSpacing', 64);
   const network = scene(document, preferences, mappings), drawing = drawingOf(document, 'geographic');
   // A mapped size reads in pixels where the network's own sizes are fitted, and shrinks with them as the view zooms out.

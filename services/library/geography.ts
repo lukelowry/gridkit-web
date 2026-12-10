@@ -36,8 +36,8 @@ try {
       type: 'MultiLineString', coordinates: geometry.type === 'Polygon' ? geometry.coordinates : geometry.coordinates.flat(),
     } })),
   }));
-  // Zooms 0 to 5 hold 1:50m whole, and views draw past them from zoom 5. No tile drops features to fit a size.
-  const tile = `tippecanoe -q -f -o /library/natural-earth.pmtiles -Z0 -z5 -pk -pf `
+  // Use a 512-unit grid at overview zooms. Zoom 5 keeps full detail for views that zoom past the archive.
+  const tile = `tippecanoe -q -f -o /library/natural-earth.pmtiles -Z0 -z5 -D9 -pk -pf `
     + [...Object.keys(layers), 'shores'].map(layer => `-L ${layer}:${layer}.geojson`).join(' ');
   execFileSync('docker', ['run', '--rm', '-e', 'DEBIAN_FRONTEND=noninteractive', '-v', `${sources}:/sources:ro`, '-v', `${library}:/library`,
     '-w', '/sources', image, 'sh', '-c',

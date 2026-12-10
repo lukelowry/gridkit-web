@@ -37,10 +37,11 @@ const nativeId = (collection: Collection, value: Elements[Collection]): string |
   collection === 'buses' ? (value as Bus).number : collection === 'signals' ? (value as Signal).signal_id : (value as ConnectedDevice).id;
 
 type NativeRow = Bus | Case['devices'][number] | Signal;
-interface RowKey { readonly id: string; readonly identifier: string | number }
+/** Element identities and GridKit identifiers in file order, copied to the page as two columns. */
+interface RowKeys { readonly ids: readonly string[]; readonly nativeIds: readonly (string | number)[] }
 export interface CaseKeys {
   readonly info: CaseInfo;
-  readonly keys: Record<Collection, readonly RowKey[]>;
+  readonly keys: Record<Collection, RowKeys>;
 }
 export interface Catalog {
   readonly targets: readonly ElementTarget[];
@@ -54,7 +55,9 @@ export class CaseRows {
   constructor(readonly data: CaseKeys, readonly read: (collection: Collection, index: number) => NativeRow) {
     for (const collection of collections) {
       const identifiers = this.identifiers[collection];
-      data.keys[collection].forEach(({ id, identifier }, index) => {
+      const keys = data.keys[collection];
+      keys.ids.forEach((id, index) => {
+        const identifier = keys.nativeIds[index]!;
         if (this.byId.has(id)) throw new Error("Duplicate identity: " + id + ".");
         this.byId.set(id, { collection, index });
         identifiers.set(identifier, identifiers.has(identifier) ? -1 : index);
@@ -64,10 +67,14 @@ export class CaseRows {
   static from(input: Case) {
     const value = freezeJson(input);
     const { header, params } = value;
-    const keys = (collection: Collection) => (value[collection] ?? []).map(row => ({
-      id: row.$ui === undefined ? crypto.randomUUID() : metadataSchema.parse(row.$ui).id,
-      identifier: nativeId(collection, row as Elements[Collection]),
-    }));
+    const keys = (collection: Collection): RowKeys => {
+      const ids: string[] = [], nativeIds: (string | number)[] = [];
+      for (const row of value[collection] ?? []) {
+        ids.push(row.$ui === undefined ? crypto.randomUUID() : metadataSchema.parse(row.$ui).id);
+        nativeIds.push(nativeId(collection, row as Elements[Collection]));
+      }
+      return { ids, nativeIds };
+    };
     return new CaseRows({ info: { header, params },
       keys: { buses: keys('buses'), devices: keys('devices'), signals: keys('signals') } },
       (collection, index) => value[collection]![index]!);
@@ -145,8 +152,8 @@ export class IndexedCase {
     return this.#row(address.collection, address.index);
   }
   #row(collection: Collection, index: number): ElementRecord {
-    const key = this.#source.data.keys[collection][index]!;
-    const kept = this.#elements.get(key.id);
+    const id = this.#source.data.keys[collection].ids[index]!;
+    const kept = this.#elements.get(id);
     if (kept) return kept;
     const original = this.#source.read(collection, index);
     const { $ui, ...value } = original;
@@ -159,7 +166,7 @@ export class IndexedCase {
       const { longitude, latitude, ...rest } = extension!;
       Object.assign(value, { extension: rest });
     }
-    const ref = { collection, id: key.id };
+    const ref = { collection, id };
     let row: ElementRecord = { ref, placement, value: value as Elements[Collection] };
     if (collection !== 'signals') {
       const definition = this.ports(targetOf(row));
@@ -168,25 +175,25 @@ export class IndexedCase {
         const target = definition[name]?.target;
         const saved = meta?.ports?.[name], address = saved && this.#source.byId.get(saved.id);
         if (saved && address?.collection === saved.collection && (!target || saved.collection === target) &&
-            this.#source.data.keys[saved.collection][address.index]!.identifier === number) return [name, saved];
+            this.#source.data.keys[saved.collection].nativeIds[address.index] === number) return [name, saved];
         return [name, (target && this.find(target, number)) ?? number];
       }));
       row = { ref, placement, value: { ...payload, ports } as Elements[Collection] };
     }
-    this.#elements.set(key.id, freeze(row));
+    this.#elements.set(id, freeze(row));
     return row;
   }
   rows<C extends Collection>(collection: C): readonly ElementRecord<C>[] {
-    const rows = this.#rows[collection] ??= Object.freeze(this.#source.data.keys[collection].map((_, index) => this.#row(collection, index)));
+    const rows = this.#rows[collection] ??= Object.freeze(this.#source.data.keys[collection].ids.map((_, index) => this.#row(collection, index)));
     return rows as readonly ElementRecord<C>[];
   }
   find<C extends Collection>(collection: C, identifier: string | number): ElementRef<C> | undefined {
     const index = this.#source.identifiers[collection].get(identifier);
-    if (index !== undefined && index >= 0) return freeze({ collection, id: this.#source.data.keys[collection][index]!.id });
+    if (index !== undefined && index >= 0) return freeze({ collection, id: this.#source.data.keys[collection].ids[index]! });
   }
   identifierTaken(collection: Collection, identifier: string | number, except?: ElementRef): boolean {
     const index = this.#source.identifiers[collection].get(identifier);
-    return index !== undefined && (index < 0 || this.#source.data.keys[collection][index]!.id !== except?.id);
+    return index !== undefined && (index < 0 || this.#source.data.keys[collection].ids[index] !== except?.id);
   }
   #connections() {
     if (this.#incoming) return this.#incoming;
@@ -203,7 +210,7 @@ export class IndexedCase {
     if (typeof connection === 'number') return connection;
     const address = this.#source.byId.get(connection.id);
     if (address?.collection !== connection.collection) throw new Error('A connection targets a missing element.');
-    const number = this.#source.data.keys[address.collection][address.index]!.identifier;
+    const number = this.#source.data.keys[address.collection].nativeIds[address.index];
     if (typeof number !== 'number') throw new Error('Connections must target a bus or signal.');
     return number;
   }

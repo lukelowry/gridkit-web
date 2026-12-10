@@ -77,7 +77,7 @@ export const preferenceFields = {
   }),
   geographyUrl: only(url('network', 'Layers', 'Tiles URL'), 'geography', ['custom']),
   networkOcean: only(bool('network', 'Layers', 'Ocean', true), 'geography', [...mapped, 'custom']),
-  networkMinRadius: num('network', 'Geometry', 'Minimum bus radius', 1, 0, 10, .5, 'px'),
+  networkMinRadius: num('network', 'Geometry', 'Minimum bus radius', .5, 0, 10, .5, 'px'),
   edgeHalo: length('Geometry', 'Branch crossing halo', 0, 0, 32),
   lineHalo: length('Geometry', 'Line crossing halo', 0, 0, 32),
   blockCorner: length('Geometry', 'Block corner radius', 6, 0, 32),

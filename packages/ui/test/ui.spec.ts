@@ -227,11 +227,39 @@ test('the event picker resizes its pinned ID locally', async ({ page }) => {
   await expect(handle).toHaveAttribute('aria-valuenow', '96');
 });
 
-test('a map says when the library lacks its geography, and draws its case', async ({ page }) => {
-  await page.route('**/api/library/natural-earth.pmtiles', route => route.fulfill({ status: 404, json: { code: 'missing', message: 'The library has no such file.' } }));
-  await openCase(page);
-  await navigate(page, 'Network');
-  await expect(page.getByLabel('Network view')).toHaveAttribute('data-ready', 'true');
+// The vertical span of the fixture's colored buses in the rendered frame.
+function busSpan(network: Locator) {
+  return network.evaluate((canvas: HTMLCanvasElement) => {
+    const { width, height } = canvas, rgba = canvas.getContext('2d')!.getImageData(0, 0, width, height).data;
+    let first = height, last = 0;
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const offset = (y * width + x) * 4, r = rgba[offset]!, g = rgba[offset + 1]!, b = rgba[offset + 2]!;
+      if (g > r * 1.2 && b > r * 1.2 && Math.abs(g - b) < 30) { first = Math.min(first, y); last = Math.max(last, y); }
+    }
+    return (last - first) / height;
+  });
+}
+
+test('a map shows its case while geography loads and reports a missing archive', async ({ page }) => {
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/api/library/natural-earth.pmtiles', async route => {
+    await held;
+    await route.fulfill({ status: 404, json: { code: 'missing', message: 'The library has no such file.' } });
+  });
+  const network = page.getByLabel('Network view'), exportButton = page.getByRole('button', { name: 'Export', exact: true });
+  try {
+    await openCase(page);
+    await navigate(page, 'Network');
+    await expect(network).toHaveCSS('opacity', '1');
+    expect(await busSpan(network)).toBeGreaterThan(0.4);
+    await expect(network).toHaveAttribute('aria-busy', 'false');
+    await expect(page.getByRole('button', { name: 'Network options' })).toBeEnabled();
+    await expect(network).toHaveAttribute('data-ready', 'false');
+    await expect(exportButton).toBeDisabled();
+  } finally { release(); }
+  await expect(network).toHaveAttribute('data-ready', 'true');
+  await expect(exportButton).toBeEnabled();
   await expect(page.getByRole('alert').filter({ hasText: 'Geography unavailable.' })).toContainText('The library has no such file.');
 });
 
@@ -242,17 +270,7 @@ test('renderer selection and view switching', async ({ page }) => {
   await navigate(page, 'Network');
   await expect(page.getByLabel('Network view')).toHaveAttribute('data-ready', 'true');
   // A pixel-clamped unit radius must not inflate the first geographic fit to several degrees.
-  const span = await page.getByLabel('Network view').evaluate((canvas: HTMLCanvasElement) => {
-    // latkit copies each frame into the canvas's 2D context.
-    const { width, height } = canvas, rgba = canvas.getContext('2d')!.getImageData(0, 0, width, height).data;
-    let first = height, last = 0;
-    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
-      const offset = (y * width + x) * 4, r = rgba[offset]!, g = rgba[offset + 1]!, b = rgba[offset + 2]!;
-      if (g > r * 1.2 && b > r * 1.2 && Math.abs(g - b) < 30) { first = Math.min(first, y); last = Math.max(last, y); }
-    }
-    return (last - first) / height;
-  });
-  expect(span).toBeGreaterThan(0.4);
+  expect(await busSpan(page.getByLabel('Network view'))).toBeGreaterThan(0.4);
   const options = page.getByRole('button', { name: 'Network options' });
   const menu = page.getByRole('menu', { name: 'Network options' });
   const projection = menu.getByRole('menuitem', { name: /^Projection/ });

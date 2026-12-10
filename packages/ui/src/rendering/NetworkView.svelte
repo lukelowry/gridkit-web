@@ -13,7 +13,7 @@
   import type { CaseView } from './view.js';
   import { undocked, NetworkHost } from './network-host.svelte.js';
 
-  let { active, dock = undocked, exportable = $bindable(false) }: { active: boolean; dock?: Dock; exportable?: boolean } = $props();
+  let { active, dock = undocked }: { active: boolean; dock?: Dock } = $props();
   const workspace = getWorkspace(), session = getSession(), { notices, preferences } = workspace;
   const selected = $derived(workspace.selected), hovered = $derived(workspace.hovered);
   const onhover = (ref: ElementRef | null) => workspace.hover('network', ref);
@@ -36,10 +36,9 @@
 
   const simulationActive = $derived(!!run);
   const plan = $derived(session.drawnPlan);
-  // Geography joins the view once its case is framed: before its first fit, latkit frames everything drawn, and would fetch the
-  // tiles of the whole earth.
-  const framed = $derived.by((): boolean => host.presented);
-  const scene = $derived(networkScene(plan, { globe: projectionOverride, recorded: run?.outputs ?? [], geography: framed ? session.geography.layers : [] }));
+  // Show the case at its fitted camera, then ask for the geography under that camera.
+  const revealed = $derived.by((): boolean => host.presented && host.ready);
+  const scene = $derived(networkScene(plan, { globe: projectionOverride, recorded: run?.outputs ?? [], geography: revealed ? session.geography.layers : [] }));
   // The buses' mark, whose colors tell the results.
   const colored = $derived(scene.entries.find(entry => entry?.mark.target.collection === 'buses')?.mark);
   // What the buses' colors mean while results play; latkit fits a colormap to the view's background.
@@ -72,7 +71,7 @@
     if (!mark || mark.options.legend === null || !map || typeof map !== 'object' || map.kind !== 'categorical' || !Array.isArray(map.colors)) return [];
     return [mark.id + ': ' + categoryNames(map).join(', ')];
   }).join('. '));
-  const extra = (): Source[] => [...earth && framed ? session.geography.sources : [], ...run?.sources ?? []];
+  const extra = (): Source[] => [...earth && revealed ? session.geography.sources : [], ...run?.sources ?? []];
   const pinned = $derived(preferences.value.resultsPinned);
   const host = new NetworkHost({
     case: () => opened, scene: () => scene, extra, dock: () => pinned ? undocked : dock,
@@ -83,17 +82,13 @@
   const issues = $derived(active && host.opened ? [...scene.diagnostics, ...host.diagnostics] : []);
   const geographyIssue = $derived(issues.find(issue => issue.path === 'geography'));
   const caseIssues = $derived(issues.filter(issue => issue.path !== 'geography'));
-  // The canvas fades in once its framed case has drawn complete, its geography too, so nothing draws in after it shows.
-  let revealed = $state(false);
-  $effect(() => { revealed = host.presented && (untrack(() => revealed) || host.drawn); });
   $effect(() => { if (revealed || fault || plan.usesState) void session.readState(); });
-  /** Drawn complete and shown: what anything waiting on the network waits for. */
   const drawn = $derived(host.drawn && revealed);
-  const fittable = $derived(active && !host.stopped && !fault && drawn && !empty);
-  $effect(() => { exportable = fittable; });
+  const fittable = $derived(active && !host.stopped && !fault && revealed && !empty);
+  const exportable = $derived(fittable && host.drawn);
   export function exportShown() {
     const view = host.opened?.view;
-    if (!fittable || !view || !canvas) return;
+    if (!exportable || !view || !canvas) return;
     const played = simulationActive && run ? run : undefined;
     const plot = played && [...played.playhead.views].find(each => each !== view);
     workspace.openExport({ view, canvas: [canvas.clientWidth, canvas.clientHeight], tables: host.framed(), ...played && { run: played },
@@ -127,16 +122,16 @@
           host.fit();
           queueMicrotask(() => canvas?.focus({ preventScroll: true }));
         } },
-        { label: 'Export…', icon: 'export', disabled: !fittable, run: exportShown },
+        { label: 'Export…', icon: 'export', disabled: !exportable, run: exportShown },
       ]);
     });
     view.on('camera', camera => { if ('pitch' in camera) pitch = camera.pitch; });
   }
   const projection = $derived<'flat' | 'tilt' | 'globe'>(globe ? 'globe' : pitch >= 1 ? 'tilt' : 'flat');
   // The marks drawn, as their mappings resolve: what the header lists as mapped.
-  export function controls() { return { projection, earth, scale, ready: host.ready }; }
+  export function controls() { return { projection, earth, scale, ready: revealed, exportable }; }
   export function project(next: 'flat' | 'tilt' | 'globe') {
-    if (!host.ready || (next === 'globe' && !earth) || next === projection) return;
+    if (!revealed || (next === 'globe' && !earth) || next === projection) return;
     projectionOverride = next === 'globe';
     host.opened?.view.fly({ pitch: next === 'tilt' ? tilt : 0 });
   }
@@ -186,8 +181,8 @@
 
 <div class="network-view">
   <span class="sr-only" id={inspectionId}>{inspection} {categoryLabels}</span>
-  <canvas bind:this={canvas} hidden={!active} class:revealed aria-busy={active && !fault && !drawn} aria-label="Network view" aria-describedby={inspectionId} data-ready={drawn} tabindex="0"></canvas>
-  <LoadingBar busy={active && !fault && !empty && !drawn} label="Loading network" />
+  <canvas bind:this={canvas} hidden={!active} class:revealed aria-busy={active && !fault && !revealed} aria-label="Network view" aria-describedby={inspectionId} data-ready={drawn} tabindex="0"></canvas>
+  <LoadingBar busy={active && !fault && !empty && !revealed} label="Loading network" />
   {#if active && empty}
     <div class="view-message empty-message">
       <p>No network elements.</p>
