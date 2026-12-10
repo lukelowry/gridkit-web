@@ -1,14 +1,16 @@
 import { solverSettings } from '@gridkit/solver/settings';
-import { rendererSchema, type RendererSettings } from './preferences/renderer.js';
+import { rendererSchema } from './preferences/renderer.js';
+import type { Config } from './site-config.js';
 import { z } from 'zod';
 
-const services = z.object({
+const siteSchema = z.strictObject({
   solver: solverSettings.default({ kind: 'service' }),
   library: z.string().min(1).default('api/library/'),
+  renderer: z.unknown().optional(),
 });
-export type Config = z.infer<typeof services> & { renderer?: RendererSettings | undefined; rendererIssue?: string };
+type LoadedConfig = Config & { rendererIssue?: string };
 
-export function siteSettings(url: URL, request = fetch, timeoutMs = 5_000): () => Promise<Config> {
+export function siteSettings(url: URL, request = fetch, timeoutMs = 5_000): () => Promise<LoadedConfig> {
   async function load() {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -18,12 +20,13 @@ export function siteSettings(url: URL, request = fetch, timeoutMs = 5_000): () =
       });
       if (!response.ok) throw new Error(`This site's settings could not be read (${response.status}).`);
       const input = await response.json().catch(() => undefined);
-      const result = services.safeParse(input);
+      const result = siteSchema.safeParse(input);
       if (!result.success) throw new Error("This site's settings have an invalid format.");
-      if (input.renderer === undefined) return result.data;
-      const renderer = rendererSchema.safeParse(input.renderer);
-      if (renderer.success) return { ...result.data, renderer: renderer.data };
-      return { ...result.data, rendererIssue: renderer.error.issues.map(issue =>
+      const { renderer, ...services } = result.data;
+      if (renderer === undefined) return services;
+      const parsed = rendererSchema.safeParse(renderer);
+      if (parsed.success) return { ...services, renderer: parsed.data };
+      return { ...services, rendererIssue: parsed.error.issues.map(issue =>
         ['renderer', ...issue.path].join('.') + ' ' + issue.message).join('. ') };
     } catch (cause) {
       if (controller.signal.aborted) throw new Error("This site's settings request timed out.", { cause });
@@ -33,6 +36,6 @@ export function siteSettings(url: URL, request = fetch, timeoutMs = 5_000): () =
     }
   }
 
-  let pending: Promise<Config> | undefined;
+  let pending: Promise<LoadedConfig> | undefined;
   return () => pending ??= load().catch((cause: unknown) => { pending = undefined; throw cause; });
 }

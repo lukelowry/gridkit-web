@@ -1,4 +1,4 @@
-import type { ListingEntry } from '@gridkit/library/http';
+import type { ListingEntry } from '@gridkit/library/http/listing';
 
 interface LibraryObject {
   readonly httpEtag: string;

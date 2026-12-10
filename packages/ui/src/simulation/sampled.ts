@@ -1,6 +1,7 @@
+import { fieldsInState } from '../app/case-queries.js';
 import { sampledField, sampledName } from '../domain/signals.js';
 import { field, type Expr, type ExprInput } from 'latkit';
-import { record, stateFields, targetKey, type State, type CaseDocument, type ElementTarget, type FieldInfo } from '@gridkit/library';
+import { record, targetKey, type State, type CaseDocument, type ElementTarget, type FieldInfo } from '@gridkit/library';
 import type { MarkDefinition } from '../domain/views.js';
 import { mapFieldReads, mapOptionExpressions, optionReads } from '../domain/expressions.js';
 import { derivedInput, derivedOutput, derivedOutputs } from './derived.js';
@@ -70,7 +71,7 @@ export function networkFields(document: CaseDocument, state: State | null): Fiel
   return target => {
     const key = targetKey(target);
     let list = combined.get(key);
-    if (!list) combined.set(key, list = [...fields(target), ...stateFields(document, state, target)]);
+    if (!list) combined.set(key, list = [...fields(target), ...fieldsInState(document, state, target)]);
     return list;
   };
 }

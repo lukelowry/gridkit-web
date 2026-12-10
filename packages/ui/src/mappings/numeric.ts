@@ -1,5 +1,5 @@
 import { elementFields, stateOf, type State, type CaseDocument, type ElementTarget } from '@gridkit/library';
-import { tables, tableOf } from '../rendering/data.js';
+import { tableRows, tableOf } from '../rendering/data.js';
 import { recognize } from '../domain/views.js';
 
 export type NumericConstraint = 'nonnegative';
@@ -22,7 +22,7 @@ export function numericIssue(value: unknown, constraint?: NumericConstraint): st
 export function categoryExamples(document: CaseDocument, target: ElementTarget, field: string, state: State | null = null): (string | number)[] {
   const values = new Set<string | number>();
   const table = tableOf(target);
-  const rows = table ? tables(document).get(table) ?? [] : document.rows(target.collection);
+  const rows = table ? tableRows(document, table) : document.rows(target.collection);
   let inspected = 0;
   for (const row of rows) {
     if (target.class && row.value.class !== target.class) continue;

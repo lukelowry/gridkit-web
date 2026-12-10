@@ -1,5 +1,5 @@
 import { isTerminal, SolverError, type Failure, type RowsQuery, type RunState } from '../index.js';
-import { checkRows, type Reply, type RowsHeader, type RunStatus } from '../protocol.js';
+import { checkRows, type Reply, type SampleWindow, type RunStatus } from '../protocol.js';
 import type { EngineEvent, EngineRun, Launch } from './engine.js';
 import { expired, Store, timeRange, type RowFile } from '../store.js';
 /** What the solver needs of where it runs: somewhere to keep each run's recording, GridKit for each run, and the page to tell. */
@@ -187,7 +187,7 @@ export class Host {
   }
 
   /** Rows, as the solver service's rows answer them: one part, read for this reply alone. */
-  async rows(address: string, query: RowsQuery, signal: AbortSignal): Promise<Reply<RowsHeader>> {
+  async rows(address: string, query: RowsQuery, signal: AbortSignal): Promise<Reply<SampleWindow>> {
     const { from, at, capacity } = checkRows(query), run = this.#run(address), store = run.recording(), columns = store.selection(query.columns);
     if (query.wait) await run.hold(from, signal);
     const state = run.current(), view = store.extent, first = at === undefined ? from : store.rowAt(view, at);

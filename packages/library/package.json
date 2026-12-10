@@ -6,6 +6,8 @@
     ".": "./src/index.ts",
     "./models": "./src/models.ts",
     "./http": "./src/http/index.ts",
+    "./http/listing": "./src/http/listing.ts",
+    "./case-file": "./src/case-file.ts",
     "./file": "./src/file/index.ts",
     "./gridkit": "./src/gridkit/index.ts"
   },

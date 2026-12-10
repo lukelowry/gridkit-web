@@ -1,5 +1,5 @@
 import { SolverError, type ArtifactName, type RowsQuery, type RunId, type SolverFile } from './index.js';
-import type { ArtifactHeader, Command, Event, Reply, RowsHeader, RunStatus } from './protocol.js';
+import type { ArtifactHeader, Command, Event, Reply, SampleWindow, RunStatus } from './protocol.js';
 import { answer } from './reply.js';
 
 /** What an implementation does in its worker. serve() does the rest: the page, each reader, aborts, and moving every part. */
@@ -12,7 +12,7 @@ export interface Backend {
    */
   start(run: RunId, solver: SolverFile, file: (name: string) => Promise<Blob>, signal: AbortSignal): Promise<void>;
   cancel(run: RunId): Promise<void>;
-  rows(run: RunId, query: RowsQuery, signal: AbortSignal): Promise<Reply<RowsHeader>>;
+  rows(run: RunId, query: RowsQuery, signal: AbortSignal): Promise<Reply<SampleWindow>>;
   artifact(run: RunId, name: ArtifactName, signal: AbortSignal): Promise<Reply<ArtifactHeader>>;
   close(): void;
 }

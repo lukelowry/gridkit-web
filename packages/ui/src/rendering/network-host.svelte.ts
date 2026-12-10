@@ -1,5 +1,5 @@
 import type { LatkitError, Source } from 'latkit';
-import type { CaseDocument, ElementRecord } from '@gridkit/library';
+import type { CaseDocument } from '@gridkit/library';
 import type { Diagnostic } from '../domain/views.js';
 import { errorMessage } from '../ui/errors.js';
 import { latkit, renderSignal } from '../ui/latkit.js';
@@ -17,7 +17,7 @@ const reasons = (error: unknown): string => error instanceof Error
 export interface NetworkSource {
   document(): CaseDocument;
   scene(): NetworkScene;
-  rows(): ReadonlyMap<string, readonly ElementRecord[]>;
+  counts(): ReadonlyMap<string, number>;
   extra(): Source[];
   dock(): Dock;
   pitch(): number;
@@ -44,6 +44,7 @@ export class NetworkHost {
   #active = false;
   #disposed = false;
   #generation = 0;
+  #updating: AbortController | undefined;
   #opening: AbortController | undefined;
 
   constructor(private source: NetworkSource) {}
@@ -57,7 +58,7 @@ export class NetworkHost {
   /** Fit case marks, never the geography underneath them. */
   framed() {
     const drawn = tablesOf(this.source.scene());
-    return [...this.source.rows()].flatMap(([table, rows]) => drawn.has(table) && rows.length ? [[dataset, table] as const] : []);
+    return [...this.source.counts()].flatMap(([table, count]) => drawn.has(table) && count ? [[dataset, table] as const] : []);
   }
   /** Frames the case marks; settles once the fit applies, is replaced, or fails. Null where there is nothing to frame. */
   fit(): Promise<void> | null {
@@ -76,17 +77,21 @@ export class NetworkHost {
     if (JSON.stringify(next) !== JSON.stringify(this.diagnostics)) this.diagnostics = next;
   }
   /** Update visual choices and supplemental data; the case dataset stays fixed. */
-  update() {
+  async update() {
     const opened = this.opened;
     if (!opened || this.#failed || this.stopped || this.#disposed) return;
     const input = this.source.scene(), before = opened.input;
-    opened.draw(this.source.extra());
+    this.#updating?.abort();
+    const update = this.#updating = new AbortController();
     try {
-      opened.show(input);
+      opened.bind(this.source.document());
+      opened.draw(this.source.extra());
+      await opened.show(input, update.signal);
+      if (update.signal.aborted) return;
       if (input.camera && JSON.stringify(before?.camera) !== JSON.stringify(input.camera)) opened.view.camera = input.camera;
       else if (before && spaceOf(before.scene) !== spaceOf(input.scene)) this.fit();
       this.fault = '';
-    } catch (error) { this.fault = errorMessage(error, 'Rendering is unavailable.'); }
+    } catch (error) { if (!update.signal.aborted) this.fault = errorMessage(error, 'Rendering is unavailable.'); }
   }
   #fail(error: unknown) {
     this.ready = false;
@@ -107,6 +112,7 @@ export class NetworkHost {
   retry(canvas: HTMLCanvasElement | undefined) {
     if (this.stopped || this.#disposed || !canvas) return;
     this.#generation++;
+    this.#updating?.abort();
     this.#opening?.abort();
     this.#starting = false;
     this.#settling = undefined;
@@ -127,6 +133,7 @@ export class NetworkHost {
     const generation = this.#generation;
     const current = () => !this.#disposed && !this.stopped && generation === this.#generation;
     let opened: CaseView | undefined;
+    let document: CaseDocument | undefined;
     try {
       const signal = renderSignal(abort.signal);
       const gpu = await latkit(signal).catch((error: LatkitError) => {
@@ -134,7 +141,8 @@ export class NetworkHost {
           ? new Error('This browser has no WebGL2. Turn on hardware acceleration in its settings, or open Model.') : error;
       });
       if (!current()) return;
-      opened = new CaseView(this.source.document());
+      document = this.source.document();
+      opened = new CaseView(document);
       const pitch = this.source.pitch();
       const input = this.source.scene();
       // Given no camera, latkit draws only the background until the first fit applies; an empty one would draw its default.
@@ -148,14 +156,17 @@ export class NetworkHost {
       // A camera the view's settings place is already where it should be; otherwise it shows once its case is framed.
       const placed = !!input.camera && ('zoom' in input.camera || 'center' in input.camera);
       const framing = placed ? null : this.fit();
-      if (framing) void framing.then(() => { if (this.opened === opened) this.presented = true; });
+      if (framing) void framing.then(() => { if (this.opened === opened && !this.#failed && !this.stopped) this.presented = true; });
       else this.presented = true;
       this.fault = '';
       this.#report();
       this.#settle(signal);
     } catch (error) {
       opened?.destroy();
-      if (current()) this.#fail(error);
+      if (current() && document && document !== this.source.document()) {
+        this.#starting = false;
+        this.retry(canvas);
+      } else if (current()) this.#fail(error);
     } finally {
       if (generation === this.#generation) this.#starting = false;
     }
@@ -185,6 +196,7 @@ export class NetworkHost {
   }
   destroy() {
     this.#disposed = true;
+    this.#updating?.abort();
     this.#opening?.abort();
     this.opened?.destroy();
   }

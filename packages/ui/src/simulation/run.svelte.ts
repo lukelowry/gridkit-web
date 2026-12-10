@@ -1,5 +1,6 @@
+import { queries } from '../app/case-queries.js';
 import { isTerminal, SolverError, type Artifact, type Run, type Solver, type TimeRange } from '@gridkit/solver';
-import type { CaseDocument, ElementRef, ElementTarget } from '@gridkit/library';
+import type { CaseDocument, ElementRef, ElementTarget, State } from '@gridkit/library';
 import { load, type Data, type Source } from 'latkit';
 import { percentable, type Basis } from '../domain/measure.js';
 import { errorMessage } from '../ui/errors.js';
@@ -9,7 +10,8 @@ import { canColorChannels, derivedChannels, outputsByTarget, overlap, quantities
 import { sameReference } from '../domain/entries.js';
 import { derivedInput, derivedOutput } from './derived.js';
 import { switching } from './branches.js';
-import { compile, solverFile, studyDownload, switchable, type Channel, type SimulationEvent, type StateFile, type Study, type WantedOutput } from '@gridkit/library/gridkit';
+import { compileRun } from './compile.js';
+import { solverFile, studyDownload, type Channel, type SimulationEvent, type StateFile, type Study, type WantedOutput } from '@gridkit/library/gridkit';
 import type { RecordedOutput, SampledField } from './sampled.js';
 import { PlotFeed } from './plot-feed.svelte.js';
 import { defaultMonitorOptions, type MonitorOptions, type PlotViewport } from './plot.js';
@@ -21,6 +23,7 @@ import { Feed, RunResults } from './results.js';
 import { ValuesAt, type RunValues } from './values.svelte.js';
 
 /** What one run's viewer carries into the next, so runs compare as they replace each other. */
+export interface InitialState { readonly file: StateFile; readonly values: State }
 export interface RunPreferences { readonly basis: Basis; readonly speed: number }
 type Axis = 'x' | 'y';
 type Axes = Record<Axis, Quantity | null>;
@@ -37,6 +40,7 @@ export class RunSession {
   readonly timeline: TimeRange;
   /** The study it ran, as a solver file to keep beside its case. */
   readonly solverDownload: Download;
+  readonly state: StateFile | null;
   readonly study: Study;
   /** The submitted events, as the scrubber marks them. */
   readonly events: readonly SimulationEvent[];
@@ -112,18 +116,21 @@ export class RunSession {
   #monitor = $state.raw(defaultMonitorOptions);
 
   /** Runs `study` of `document` from `state`, or from what the case itself holds, recording what the views read of it (`wanted`). */
-  constructor(client: Solver, readonly document: CaseDocument, caseFile: string, readonly state: StateFile | null, study: Study, wanted: readonly WantedOutput[], carried: RunPreferences, policy: ResultPolicy,
+  constructor(client: Solver, readonly document: CaseDocument, caseFile: string, initial: InitialState | null, study: Study, wanted: readonly WantedOutput[], carried: RunPreferences, policy: ResultPolicy,
     selection?: PlotSelection, private present?: (run: RunSession) => void, schemaChanged?: () => void, submitted?: () => void) {
     // The study as it is now: later settings never change what runs.
+    const state = this.state = initial?.file ?? null;
     this.study = study = $state.snapshot(study);
     this.solverDownload = studyDownload(study, { case: caseFile, state: state?.reference });
     // Compiled now, so a case GridKit cannot take fails the run, not the click that asked for it.
     const compiled = (async () => {
       if (document.models !== client.models) throw new Error('This case belongs to a different solver connection.');
-      return compile(document, wanted);
+      const owner = queries.get(document);
+      if (!owner) return compileRun(document, wanted);
+      const { name, ...recording } = await owner.ask('compile', { wanted });
+      return { ...recording, file: { name, open: () => owner.ask('file', { name }) } };
     })();
     const { tmax, events = [] } = structuredClone(study);
-    const branches = new Map(document.rows('devices').filter(switchable).map(row => [String(row.value.id), row.ref.id]));
     this.timeline = [0, tmax];
     this.events = events;
     this.basis = carried.basis;
@@ -131,7 +138,7 @@ export class RunSession {
     this.playhead.speed = carried.speed;
     this.playhead.follow();
     this.#observer.start(async signal => {
-      const [{ channels, file }, values, named] = await Promise.all([compiled, state?.values() ?? null,
+      const [{ channels, file, branches, tables }, named] = await Promise.all([compiled,
         state && state.name().then(name => ({ name, open: state.open }))]);
       signal.throwIfAborted();
       const run = this.#execution = client.start(solverFile(study, { case: file.name, state: named?.name }), named ? [file, named] : [file]);
@@ -163,12 +170,12 @@ export class RunSession {
         this.playhead.initialize();
         const recording = { results, folder, pendingBytes: policy.pendingBytes, updated, time,
           failed: (cause: unknown) => { if (!life.aborted) recordingFailed(cause); } };
-        this.#feed = new RunFeed(document, recording);
+        this.#feed = new RunFeed(tables, recording);
         this.#plotFeed = new PlotFeed(this.#feed, { timeline: this.timeline, time });
         this.#plotFeed.configure(this.#monitor);
         if (this.#fields) this.#feed.want(this.#fields);
         this.#switching ??= switching(branches, events,
-          new Set([...branches].filter(([id]) => values?.devices[id]?.in_service === false).map(([, ref]) => ref)));
+          new Set([...branches].filter(([id]) => initial?.values.devices[id]?.in_service === false).map(([, ref]) => ref)));
         if (this.recorded) {
           this.#feed.start(this.channels ?? [], this.#plotQuantities, this.reference);
           this.#showPlot();

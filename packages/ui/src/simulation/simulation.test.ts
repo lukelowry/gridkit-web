@@ -1,3 +1,4 @@
+import { recordedValue } from './values.svelte.js';
 import { testModels } from '../../../library/test/models.js';
 import { MemoryRecordings } from '../../test/recordings.js';
 import { loadTestLatkit } from '../../test/latkit.js';
@@ -128,10 +129,10 @@ it('refreshes the solver metadata after a schema change and leaves the rejected 
 });
 
 it('runs a solver file that names its case and the state it starts from, and offers its solver both', async () => {
-  const state = stateFile(picked([new File(['{"header":{}}'], 'a.state.json')]), { path: 'a.state.json', stem: 'a', size: 13, modified: null });
+  const state = stateFile(picked([new File(['{"header":{}}'], 'a.state.json')]), { path: 'a.state.json', stem: 'a', size: 13 });
   const start = vi.fn<Solver['start']>(() => { throw new Error('Nothing runs here.'); });
   const run = new RunSession({ engine: {}, models: testModels, start, close() {} }, new CaseDocument(parseCase(JSON.stringify(ieee39)), testModels), 'IEEE39.case.json',
-    state, { ...defaultStudy(), tmax: 3 }, [], carried, defaultResultPolicy);
+    { file: state, values: await state.values() }, { ...defaultStudy(), tmax: 3 }, [], carried, defaultResultPolicy);
   try {
     await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
     const [solver, files] = start.mock.calls[0]!, name = await state.name();
@@ -237,8 +238,8 @@ it('keeps playback and downloads on the submitted run if the next state cannot b
   const previous = simulation.run!;
   advance(200, 2, 1, 'completed');
   await vi.waitFor(() => expect(previous.playhead.time).toBe(2));
-  const broken = stateFile(picked([new File(['{'], 'bad.state.json')]), { path: 'bad.state.json', stem: 'bad', modified: null, size: 1 });
-  simulation.start(previous.document, 'IEEE39.case.json', broken, study, []);
+  const broken = stateFile(picked([]), { path: 'missing.state.json', stem: 'missing', size: 0 });
+  simulation.start(previous.document, 'IEEE39.case.json', { file: broken, values: { header: {}, buses: {}, devices: {} } }, study, []);
   await vi.waitFor(() => expect(simulation.preparationError).toBeTruthy());
   expect(simulation.busy).toBe(false);
   expect(simulation.run).toBe(previous);
@@ -300,7 +301,7 @@ it('keeps displayed State values while the replacement reads the visible class',
   expect(simulation.shown?.values).toBe(before);
   release();
   await vi.waitFor(() => expect(simulation.shown).toBe(next));
-  expect(next.values?.value(simulationRow(next), 0)).toBe(0);
+  expect(recordedValue(next.values!, simulationRow(next), 0)).toBe(0);
 });
 
 it('keeps the previous recordings after a replacement fails, and releases them after a successful retry', async () => {
@@ -536,10 +537,10 @@ it('reads what the State table shows at the time shown, in full precision, only 
   run.showValues({ collection: 'buses', class: String(bus.value.class) });
   await vi.waitFor(() => expect(run.values?.at).toBe(2));
   const vm = run.values!.outputs.indexOf('Vm');
-  expect(run.values!.value(bus.ref.id, vm)).toBe(0.987654321);
+  expect(recordedValue(run.values!, bus.ref.id, vm)).toBe(0.987654321);
   run.seek(0);
   await vi.waitFor(() => expect(run.values?.at).toBe(0));
-  expect(run.values!.value(bus.ref.id, vm)).toBe(1);
+  expect(recordedValue(run.values!, bus.ref.id, vm)).toBe(1);
   run.showValues(null);
   expect(run.values).toBeNull();
   const asked = reads();
@@ -688,7 +689,7 @@ it('publishes derived frequencies only after an explicit successful computation 
   const frequency = run.quantities.find(q => q.output === 'busFrequency')!, first = frequency.channels[0]!;
   run.selectAxes({ y: frequency });
   await vi.waitFor(() => expect(run.values?.outputs).toContain(frequency.output));
-  expect(run.values!.value(first.element.id, run.values!.outputs.indexOf(frequency.output))).toBeCloseTo(expected, 10);
+  expect(recordedValue(run.values!, first.element.id, run.values!.outputs.indexOf(frequency.output))).toBeCloseTo(expected, 10);
   await vi.waitFor(() => {
     expect(run.outputs).toEqual([{ table: 'Bus', output: frequency.output }]);
     expect(run.plot!.quantity.output).toBe(frequency.output);

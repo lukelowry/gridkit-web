@@ -96,18 +96,14 @@ export interface ResultReader {
   close(): void;
 }
 
-export interface RowsQuery {
+export type RowsQuery = {
   readonly columns: readonly string[];
-  /** The first row, or `at`: the last at or before a time. */
-  readonly from?: number;
-  readonly at?: number;
-  /** At most this many rows; without it, as many as `maxBytes` holds. */
   readonly count?: number;
-  /** Hold until the recording passes `from`, or the run ends. */
-  readonly wait?: boolean;
-  /** The largest numeric payload of the reply, at most `maxReadBytes`. */
   readonly maxBytes: number;
-}
+} & (
+  | { readonly from?: number; readonly at?: never; readonly wait?: boolean }
+  | { readonly at: number; readonly from?: never; readonly wait?: never }
+);
 export { maxReadBytes } from './protocol.js';
 export interface Samples {
   /** Absolute recorded row index, including distinct rows at duplicate times. */

@@ -4,8 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./config": "./src/config.ts",
-    "./package.json": "./package.json"
+    "./config": "./src/site-config.ts"
   },
   "scripts": {
     "build": "vite build",

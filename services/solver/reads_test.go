@@ -73,7 +73,7 @@ func TestReadsAnswerAsTheSharedFixtureSays(t *testing.T) {
 			}
 			continue
 		}
-		var header RowsHeader
+		var header SampleWindow
 		values := answer(t, response, &header)
 		rows := fixture.Rows[min(read.First, len(fixture.Rows)):min(read.First+read.Count, len(fixture.Rows))]
 		var want []float64

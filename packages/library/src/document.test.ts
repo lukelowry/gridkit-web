@@ -1,3 +1,4 @@
+import { indexFile, indexedDocument } from './case-file.js';
 import { expect, it } from 'vitest';
 import fixture from '../test/small.case.json';
 import { createCase, parseCase, serializeCase } from './case.js';
@@ -158,4 +159,20 @@ it('indexes observed string parameter categories across classes', () => {
   const fields = document.fields({ collection: 'devices' });
   expect(fields.find(field => field.id === 'params.mode')).toMatchObject({ kind: 'text', categories: ['A', 'B'] });
   expect(fields.find(field => field.id === 'id')?.categories).toBeUndefined();
+});
+
+it('inspects indexed file slices with the same identities, connections and exact parameters as the worker', () => {
+  const text = JSON.stringify(fixture).replace('North', 'North \u26a1').replace(/"kv":230/, '"kv":230.00');
+  const { index, document } = indexFile(text, null);
+  const { document: page } = indexedDocument(text, structuredClone(index, { transfer: Object.values(index.offsets).map(value => value.buffer) }), null);
+  const branch = document.rows('devices')[0]!, bus = document.find('buses', 1)!;
+  expect(page.get(branch.ref)).toEqual(branch);
+  expect(page.get(bus.id)).toEqual(document.get(bus));
+  expect(page.dependents(bus)).toEqual(document.dependents(bus));
+  expect(page.export()).toEqual(document.export());
+  expect(serializeCase(page.export())).toBe(serializeCase(document.export()));
+  expect(Object.isFrozen(page.info.header)).toBe(true);
+  const rebound = document.withModels(testModels);
+  expect(rebound.get(bus)).toBe(document.get(bus));
+  expect(rebound.rows('devices').map(row => row.ref)).toEqual(document.rows('devices').map(row => row.ref));
 });

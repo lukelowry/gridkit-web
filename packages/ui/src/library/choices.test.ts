@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { LibraryCase, LibraryFile } from '@gridkit/library';
 import { favoritesIn, grouped, matches, sizeOf, sorted, stateName, wordsOf } from './choices.js';
 
-const file = (path: string): LibraryFile => ({ path, stem: path.slice(path.lastIndexOf('/') + 1).replace(/\.(case|state)\.json$/, ''), size: 1, modified: null });
+const file = (path: string): LibraryFile => ({ path, stem: path.slice(path.lastIndexOf('/') + 1).replace(/\.(case|state)\.json$/, ''), size: 1 });
 function entry(folder: string, stem: string, states: readonly string[] = []): LibraryCase {
   const at = `${folder}${stem}/`;
   return { ...file(`${at}${stem}.case.json`), folder, states: states.map(name => file(`${at}${name}.state.json`)) };

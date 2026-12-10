@@ -9,7 +9,7 @@ import type { RendererSettings } from '../preferences/renderer.js';
 import type { MarkOptions } from '../mappings/resolve.js';
 import { contrast, rgbOf } from '../ui/color.js';
 import { isGeographic } from './data.js';
-import { failuresOf, networkScene as resolveScene, tablesOf, type NetworkScene } from './scene.js';
+import { failuresOf, sceneFields, networkScene as resolveScene, tablesOf, type NetworkScene } from './scene.js';
 import { defaultMarks } from '../domain/views.js';
 import { runDataset, type RecordedOutput } from '../simulation/sampled.js';
 import { networkPlan as resolvePlan } from '../mappings/plan.js';
@@ -456,4 +456,20 @@ it('uses the state for a color and inherits the site color when a state or a row
     fallback: [{ colormap: 'viridis', value: { field: 'state.Vr', from: ['state', 'Bus'] } }, '#112233'],
   });
   expect(mark(networkScene({ ...options, state: null }), 'buses')?.color).toBe('#112233');
+});
+
+it('requests only drawn fields, referenced rows and explicit joins, in reference order', () => {
+  const document = new CaseDocument(fixture(), testModels);
+  const input: NetworkScene = { entries: [], diagnostics: [], scene: { space: 'plane', marks: [
+    { edges: ['case', 'Branch'], ends: ['ports.bus1', 'ports.bus2'],
+      color: { field: 'params.kv', of: 'ports.bus1' }, width: { field: 'state.tap', from: ['state', 'Branch'] } },
+    { vertices: ['case', 'Bus'], radius: { field: 'params.R', from: ['case', 'LoadZ'] },
+      elevation: { field: 'mon.Vm', from: ['run', 'Bus'] } },
+  ] } };
+  const fields = sceneFields(input, document);
+  expect([...fields.case.keys()]).toEqual(['Bus', 'Branch', 'LoadZ']);
+  expect(fields.case.get('Bus')).toEqual(new Set(['params.kv']));
+  expect(fields.case.get('Branch')).toEqual(new Set(['ports.bus1', 'ports.bus2']));
+  expect(fields.case.get('LoadZ')).toEqual(new Set(['params.R']));
+  expect(fields.state.get('Branch')).toEqual(new Set(['state.tap']));
 });

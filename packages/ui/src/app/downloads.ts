@@ -1,13 +1,15 @@
-import { serializeCase } from '@gridkit/library';
 import { studyDownload, type StateFile } from '@gridkit/library/gridkit';
 import { errorMessage } from '../ui/errors.js';
-import { save, saveLink, write, type Download, type FileName } from '../ui/files.js';
+import { save, saveLink, type Download, type FileName } from '../ui/files.js';
 import { announce, notify } from '../ui/toasts.svelte.js';
 import type { CaseSession } from './session.svelte.js';
 
 /** The open case, unchanged. */
-export const caseDownload = (session: CaseSession): Download =>
-  ({ file: session.file as FileName, write: output => write(output, new TextEncoder().encode(serializeCase(session.document.export()))) });
+export function caseDownload(session: CaseSession): Download {
+  const source = session.source;
+  if (!source) throw new Error('No case is open.');
+  return { file: session.file as FileName, write: output => source.stream().pipeTo(output) };
+}
 
 /** A state, byte for byte. */
 export const stateDownload = (state: StateFile): Download =>

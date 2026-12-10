@@ -4,7 +4,7 @@
   import { watchNotice } from '../ui/toasts.svelte.js';
   import { onDestroy, onMount, untrack } from 'svelte';
   import { Data, type Source } from 'latkit';
-  import { targetKey, type CaseDocument, type State, type ElementRef } from '@gridkit/library';
+  import { targetKey, type CaseDocument, type ElementRef } from '@gridkit/library';
   import { geographyOf, type GeographyLayer } from '../preferences/definitions.js';
   import type { NetworkPlan } from '../mappings/plan.js';
   import type { PreferencesState } from '../preferences/state.svelte.js';
@@ -17,14 +17,15 @@
   import { renderSignal } from '../ui/latkit.js';
   import { errorMessage, reload } from '../ui/errors.js';
   import type { Command } from '../ui/menu.js';
-  import { dataset, refOf, rowsOf, stateData, tables } from './data.js';
+  import { queries } from '../app/case-queries.js';
+  import { dataset, refOf, rowsOf } from './data.js';
   import { networkScene, tablesOf, themeOf } from './scene.js';
   import type { ExportRequest } from './export.js';
   import type { CaseView } from './view.js';
   import { undocked, NetworkHost, type Dock } from './network-host.svelte.js';
 
-  let { base, runPlan, document, values, active, selected, hovered, onhover, preferences, run, submitted, dock = undocked, onselect, onopen, onmenu, onexport, exportable = $bindable(false) }: {
-    document: CaseDocument; values: State | null;
+  let { base, runPlan, document, active, selected, hovered, onhover, preferences, run, submitted, dock = undocked, onselect, onopen, onmenu, onexport, onpresent, exportable = $bindable(false) }: {
+    document: CaseDocument;
     active: boolean;
     selected: ElementRef | null; hovered: ElementRef | null; onhover: (ref: ElementRef | null) => void;
     base: NetworkPlan; runPlan: NetworkPlan; preferences: PreferencesState;
@@ -34,6 +35,7 @@
     onopen: (ref: ElementRef) => void;
     onmenu: (ref: ElementRef | null, at: { x: number; y: number }, local: readonly Command[]) => void;
     onexport: (request: ExportRequest, subject: string) => void;
+    onpresent: () => void;
     exportable?: boolean;
   } = $props();
 
@@ -99,19 +101,21 @@
     if (!mark || mark.options.legend === null || !map || typeof map !== 'object' || map.kind !== 'categorical' || !Array.isArray(map.colors)) return [];
     return [mark.id + ': ' + categoryNames(map).join(', ')];
   }).join('. '));
-  const rows = $derived(tables(document));
-  const stateSource = $derived(values && plan.usesState ? stateData(document, values) : null);
-  $effect(() => { const data = stateSource; return () => data?.destroy(); });
-  const extra = (): Source[] => [...stateSource ? [stateSource] : [], ...geography.map(layer => layer.data), ...run?.sources ?? []];
+  const counts = $derived(queries.get(document)!.summary.counts);
+  const extra = (): Source[] => [...geography.map(layer => layer.data), ...run?.sources ?? []];
   const pinned = $derived(preferences.value.resultsPinned);
   const host = new NetworkHost({
-    document: () => document, scene: () => scene, rows: () => rows, extra, dock: () => pinned ? undocked : dock,
+    document: () => document, scene: () => scene, counts: () => counts, extra, dock: () => pinned ? undocked : dock,
     pitch: () => preferences.value.defaultProjection === 'tilt' ? tilt : 0,
     listen,
   });
   const fault = $derived(active ? host.fault : '');
   const issues = $derived(active && host.opened ? [...scene.diagnostics, ...host.diagnostics] : []);
-  const fittable = $derived(active && !host.stopped && !fault && host.ready && !empty);
+  const revealed = $derived(host.presented);
+  $effect(() => { if (revealed || fault || plan.usesState) onpresent(); });
+  /** Drawn complete and shown: what anything waiting on the network waits for. */
+  const drawn = $derived(host.ready && revealed && !geographyPending);
+  const fittable = $derived(active && !host.stopped && !fault && drawn && !empty);
   $effect(() => { exportable = fittable; });
   export function exportShown() { if (fittable) exportView(); }
   function exportView() {
@@ -176,7 +180,7 @@
   $effect(() => {
     const opened = host.opened;
     if (!active || host.stopped) return;
-    scene; rows; extra();
+    scene; extra();
     if (opened) untrack(() => host.update());
   });
   $effect(() => { if (active) host.applyInsets(pinned); });
@@ -203,17 +207,6 @@
         void opened.view.fit({ reveal: { data: dataset, table: row.table, id: row.ids[0]! } }).catch(() => {});
     });
   });
-  // The canvas fades in once its case is framed, with the geography it draws over, so land never appears under a drawn
-  // network; a geography still arriving is waited for a moment only.
-  let revealed = $state(false);
-  $effect(() => {
-    if (!host.presented) { revealed = false; return; }
-    if (!geographyPending) { revealed = true; return; }
-    const late = setTimeout(() => { revealed = true; }, 800);
-    return () => clearTimeout(late);
-  });
-  /** Drawn complete and shown: what anything waiting on the network waits for. */
-  const drawn = $derived(host.ready && revealed);
   const geographyRequested = $derived(active || !!host.opened);
   $effect(() => {
     const files = JSON.parse(geographyFiles) as GeographyLayer[];
@@ -260,8 +253,8 @@
 
 <div class="network-view">
   <span class="sr-only" id={inspectionId}>{inspection} {categoryLabels}</span>
-  <canvas bind:this={canvas} hidden={!active} class:revealed aria-busy={active && !fault && (!drawn || geographyPending)} aria-label="Network view" aria-describedby={inspectionId} data-ready={drawn} tabindex="0"></canvas>
-  <LoadingBar busy={active && !fault && !empty && (!drawn || geographyPending)} label="Loading network" />
+  <canvas bind:this={canvas} hidden={!active} class:revealed aria-busy={active && !fault && !drawn} aria-label="Network view" aria-describedby={inspectionId} data-ready={drawn} tabindex="0"></canvas>
+  <LoadingBar busy={active && !fault && !empty && !drawn} label="Loading network" />
   {#if active && empty}
     <div class="view-message empty-message">
       <p>No network elements.</p>

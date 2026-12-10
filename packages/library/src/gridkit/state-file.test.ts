@@ -2,8 +2,8 @@ import { expect, it, vi } from 'vitest';
 import { LibraryError, type Library, type LibraryFile } from '../library.js';
 import { stateFile } from './index.js';
 
-const file = (path: string, size = 10, modified: Date | null = new Date(Date.UTC(2026, 11, 1))): LibraryFile =>
-  ({ path, stem: path.slice(path.lastIndexOf('/') + 1).replace(/\.state\.json$/, ''), size, modified });
+const file = (path: string, size = 10): LibraryFile =>
+  ({ path, stem: path.slice(path.lastIndexOf('/') + 1).replace(/\.state\.json$/, ''), size });
 const holding = (text: string) => {
   const read = vi.fn<Library['read']>(async path => new File([text], path));
   return { library: { list: async () => [], read } satisfies Library, read };
@@ -18,8 +18,8 @@ it('names a state readably for a solver by its bytes, and as its case names it',
   const name = await state.name();
   expect(name).toMatch(/^IEEE39\.peak\.[0-9a-f]{16}\.state\.json$/);
   expect(read).toHaveBeenCalledOnce();
-  // The same bytes keep their name wherever they are kept; other bytes take another, whatever their place, size or time.
-  expect(await stateFile(holding('{}').library, file('elsewhere/IEEE39.peak.state.json', 99, null)).name()).toBe(name);
+  // A move or a different listed size leaves the content-based name intact.
+  expect(await stateFile(holding('{}').library, file('elsewhere/IEEE39.peak.state.json', 99)).name()).toBe(name);
   expect(await stateFile(holding('{ }').library, entry).name()).not.toBe(name);
   expect(await stateFile(holding('{}').library, file('My cases/IEEE 39 (summer).state.json')).name()).toMatch(plain);
 });

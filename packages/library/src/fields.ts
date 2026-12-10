@@ -89,7 +89,12 @@ export class FieldIndex {
   #collections = new Map<Collection, readonly FieldInfo[]>();
   #targets: readonly ElementTarget[] | undefined;
 
-  constructor(rows: Iterable<ElementRecord>, private readonly document: CaseDocument) {
+  constructor(rows: Iterable<ElementRecord> | FieldIndex, private readonly document: CaseDocument) {
+    if (rows instanceof FieldIndex) {
+      for (const [key, { cache, ...counts }] of rows.#groups) this.#groups.set(key, counts);
+      this.#targets = rows.#targets;
+      return;
+    }
     for (const row of rows) {
       const target = targetOf(row), key = targetKey(target);
       let group = this.#groups.get(key);

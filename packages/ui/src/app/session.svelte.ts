@@ -1,9 +1,11 @@
-import { CaseDocument, createCase, named, parseCase, stateIssues, type State } from '@gridkit/library';
+import { inspectedStates, queries } from './case-queries.js';
+import { CaseDocument, createCase, named, stateIssues, type State } from '@gridkit/library';
 import type { Models } from '@gridkit/library/models';
 import { defaultStudy, type StateFile, type Study } from '@gridkit/library/gridkit';
 import { fileName } from '../ui/files.js';
 import { errorMessage } from '../ui/errors.js';
 import { changedOption, type MarkOptions } from '../mappings/resolve.js';
+import { openCase, type OpenCase } from './open-case.js';
 import { TableSettings } from '../table/settings.svelte.js';
 
 /** The open case owns its mapping edits, including explicit null overrides. */
@@ -16,10 +18,12 @@ export class CaseMappings {
 interface SessionOptions {
   models(): Models | null;
   closeRun(): void;
+  read?: typeof openCase;
 }
 
 /** What a case opens with: the states its runs may start from, the one they start from (the first by default), and its study. */
 export interface Opening {
+  readonly signal?: AbortSignal;
   readonly states?: readonly StateFile[];
   readonly state?: StateFile | null;
   readonly study?: Study | undefined;
@@ -29,10 +33,14 @@ export interface Opening {
 export class CaseSession {
   #document = $state.raw(new CaseDocument(createCase()));
   #file = $state('');
+  #source = $state.raw<File | null>(null);
+  get source() { return this.#source; }
   #states = $state.raw<readonly StateFile[]>([]);
   #state = $state.raw<StateFile | null>(null);
   #values = $state.raw<State | null>(null);
   #stateError = $state('');
+  #loading: Promise<void> | undefined;
+  #stateId = 0;
   #study = $state<Study>(defaultStudy());
   mappings = $state.raw(new CaseMappings());
   stateTable = $state.raw(new TableSettings());
@@ -40,11 +48,30 @@ export class CaseSession {
   busy = $state(false);
 
   constructor(private options: SessionOptions) {}
-  // Reading the case against a new catalog keeps its identities and leaves the active state and study alone.
-  readonly document = $derived.by(() => {
-    const current = this.#document, models = this.options.models();
-    return current.models === models ? current : new CaseDocument(current.export(), models);
-  });
+  #owner: OpenCase | undefined;
+  #binding = 0;
+  #askedModels: Models | null = null;
+  #request = new AbortController();
+  get document() { return this.#document; }
+
+  async bindModels(models: Models | null) {
+    const owner = this.#owner;
+    if (!owner || this.#askedModels === models) return;
+    this.#askedModels = models;
+    const version = ++this.#binding;
+    let next: CaseDocument;
+    try { next = await owner.bind(models); }
+    catch (error) {
+      if (owner !== this.#owner || version !== this.#binding) return;
+      this.#askedModels = this.#document.models;
+      throw error;
+    }
+    if (owner !== this.#owner || version !== this.#binding) return;
+    this.#document = next;
+    if (this.#loading) { this.#selectState(this.#state); void this.readState(); }
+  }
+
+  destroy() { this.#request.abort(); this.#owner?.close(); }
   /** The open case's file name, as a solver file beside it names it. */
   get file() { return this.#file; }
   /** That name without its kind: what the names of its states and solver files begin with. */
@@ -59,16 +86,37 @@ export class CaseSession {
   get stateError() { return this.#stateError; }
   /** What is wrong with that state: why it could not be read, or where it would not start the case as it says. */
   readonly stateIssues = $derived(this.#stateError ? [this.#stateError]
-    : this.#values ? stateIssues(this.document, this.#values).map(issue => issue.message) : []);
+    : this.#values ? inspectedStates.get(this.#values)?.issues ?? stateIssues(this.document, this.#values).map(issue => issue.message) : []);
   get study() { return this.#study; }
 
   updateStudy(study: Study) { this.#study = study; }
   /** Chooses the state the open case's runs start from; null starts them flat. Its values are read behind it, for the views. */
   chooseState(state: StateFile | null) {
-    this.#state = state; this.#values = null; this.#stateError = '';
-    state?.values().then(values => { if (this.#state === state) this.#values = values; },
-      (cause: unknown) => { if (this.#state === state) this.#stateError = errorMessage(cause, 'The state could not be read.'); });
+    this.#selectState(state);
+    void this.readState();
   }
+  #selectState(state: StateFile | null) {
+    this.#stateId++;
+    this.#state = state;
+    this.#values = null;
+    this.#stateError = '';
+    this.#loading = undefined;
+  }
+  readState = () => {
+    const state = this.#state;
+    if (!state) return;
+    const id = this.#stateId, document = this.document, owner = queries.get(document);
+    return this.#loading ??= (async () => {
+      if (!owner) return state.values();
+      const result = await owner.ask('state', { file: await state.open(), id });
+      inspectedStates.set(result.state, { document, id, fields: result.fields, issues: result.issues });
+      return result.state;
+    })().then(values => {
+      if (this.#stateId === id) this.#values = values;
+    }, (cause: unknown) => {
+      if (this.#stateId === id) this.#stateError = errorMessage(cause, 'The state could not be read.');
+    });
+  };
   /** Offers `states` beside those already offered, and starts from the first. */
   offerStates(states: readonly StateFile[]) {
     const first = states[0];
@@ -82,22 +130,31 @@ export class CaseSession {
   open(file: File, opening: Opening = {}) { return this.#replace(file, opening); }
   close() { return this.#replace(); }
 
-  async #replace(file?: File, { states = [], state = states[0] ?? null, study = defaultStudy() }: Opening = {}) {
-    if (this.busy) return false;
+  async #replace(file?: File, { signal, states = [], state = states[0] ?? null, study = defaultStudy() }: Opening = {}) {
+    this.#request.abort();
+    const request = this.#request = new AbortController();
+    const active = signal ? AbortSignal.any([signal, request.signal]) : request.signal;
     this.busy = true;
     try {
-      const document = new CaseDocument(file ? parseCase(await file.text()) : createCase(), this.options.models());
+      const models = this.options.models();
+      const owner = file && await (this.options.read ?? openCase)(file, models, active);
+      if (active.aborted) { owner?.close(); active.throwIfAborted(); }
+      const document = owner?.document ?? new CaseDocument(createCase(), models);
       const activeStudy = structuredClone($state.snapshot(study));
       if (this.opened) this.options.closeRun();
+      this.#owner?.close();
+      this.#owner = owner;
+      this.#askedModels = models;
       this.#document = document;
       this.mappings = new CaseMappings();
       this.stateTable = new TableSettings();
+      this.#source = file ?? null;
       this.#file = file ? file.name || `${fileName(document.info.header.case_name)}.case.json` : '';
       this.#states = states;
-      this.chooseState(state);
+      this.#selectState(state);
       this.#study = activeStudy;
       this.opened = !!file;
       return true;
-    } finally { this.busy = false; }
+    } finally { if (request === this.#request) this.busy = false; }
   }
 }

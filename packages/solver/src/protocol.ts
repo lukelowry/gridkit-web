@@ -55,7 +55,7 @@ export type Answer =
 export interface Reply<H> { readonly header: H; readonly parts: readonly ArrayBuffer[] | AsyncIterable<ArrayBuffer> }
 
 /** `count` rows from `first`: one part, their times then their time-major values. */
-export interface RowsHeader extends Revision { readonly first: number; readonly count: number }
+export interface SampleWindow extends Revision { readonly first: number; readonly count: number }
 /** A file: a link the browser downloads itself, or its bytes as parts. */
 export interface ArtifactHeader { readonly href?: string }
 
@@ -65,8 +65,12 @@ export const maxReadBytes = 16 << 20;
  * A rows query, refused as the solver service refuses it, before any solver reads or sends it; its columns are judged by name where
  * the recording is. Says where it reads from, and how many rows its budget holds.
  */
-export function checkRows({ columns, from = 0, at, count = 0, maxBytes }: RowsQuery) {
-  if (!columns.length || !Number.isInteger(from) || from < 0 || (at !== undefined && !Number.isFinite(at)) || !Number.isInteger(count) || count < 0
+export function checkRows(query: RowsQuery) {
+  const { columns, from = 0, at, count = 0, maxBytes } = query;
+  if (at !== undefined && (query.from !== undefined || query.wait !== undefined))
+    throw new SolverError('invalid', 'A time read cannot also specify a row or wait.');
+  if (!Array.isArray(columns) || !columns.length || columns.some(name => typeof name !== 'string') ||
+      (query.wait !== undefined && typeof query.wait !== 'boolean') || !Number.isSafeInteger(from) || from < 0 || (at !== undefined && !Number.isFinite(at)) || !Number.isSafeInteger(count) || count < 0
     || !Number.isInteger(maxBytes) || maxBytes <= 0 || maxBytes > maxReadBytes) throw new SolverError('invalid', 'Invalid read.');
   const capacity = Math.min(Math.floor(maxBytes / (8 * (1 + columns.length))), count || Infinity);
   if (!capacity) throw new SolverError('invalid', 'The budget cannot fit a complete row.');

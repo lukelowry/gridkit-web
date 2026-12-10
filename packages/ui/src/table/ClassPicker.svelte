@@ -1,18 +1,17 @@
 <script lang="ts">
   import { collections } from '@gridkit/library';
-  import { collectionLabel, type Entry } from '../domain/entries.js';
-  import { classesOf } from './rows.js';
+  import { collectionLabel } from '../domain/entries.js';
+  import type { classesOf } from './rows.js';
   import Popover from '../ui/Popover.svelte';
   import PickerPanel from '../ui/PickerPanel.svelte';
   import ChoiceRow from '../ui/ChoiceRow.svelte';
   import Icon from '../ui/Icon.svelte';
   import { filterChoices } from '../ui/filter.js';
 
-  let { entries, value = $bindable('') }: {
-    entries: readonly Entry[]; value?: string;
+  let { choices, value = $bindable('') }: {
+    choices: ReturnType<typeof classesOf>; value?: string;
   } = $props();
   let query = $state('');
-  const choices = $derived(classesOf(entries));
   const selected = $derived(choices.find(choice => choice.key === value));
   const shown = $derived(filterChoices(choices, query, choice => choice.display));
 </script>
@@ -28,7 +27,7 @@
   {#snippet children(close)}
     <PickerPanel label="Find classes" search={choices.length > 6} bind:query empty={!shown.length && !!query.trim()} emptyText="No matching classes.">
       {#snippet header()}<h2>Filter by class</h2>{/snippet}
-      {#if !query.trim()}<ChoiceRow label="All classes" ariaLabel="All classes" detail={entries.length.toLocaleString()} selected={!value} onselect={() => { value = ''; close(); }} />{/if}
+      {#if !query.trim()}<ChoiceRow label="All classes" ariaLabel="All classes" detail={choices.reduce((sum, item) => sum + item.count, 0).toLocaleString()} selected={!value} onselect={() => { value = ''; close(); }} />{/if}
       {#each collections as collection (collection)}
         {@const items = shown.filter(choice => choice.collection === collection)}
         {#if items.length}

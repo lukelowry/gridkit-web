@@ -17,8 +17,8 @@ export const columns: readonly ElementColumn[] = [{ key: 'class', label: 'Class'
 export const entryColumns: readonly ElementColumn[] = [name];
 
 /** What a table shows of `entries`: of one class, their names where any has one, then what `of` reads; of every class, `columns`. */
-export const columnsOf = (entries: readonly Entry[], target: ElementTarget | null, of: Columns): readonly ElementColumn[] =>
-  target ? [...entries.some(entry => entry.name) ? [name] : [], ...of(target)] : columns;
+export const columnsOf = (named: boolean, target: ElementTarget | null, of: Columns): readonly ElementColumn[] =>
+  target ? [...named ? [name] : [], ...of(target)] : columns;
 
 export interface EntryChoices<T extends Entry = Entry> {
   readonly byId: ReadonlyMap<string, T>;
@@ -29,18 +29,19 @@ export function entryChoices<T extends Entry>(entries: readonly T[]): EntryChoic
   return { byId: new Map(entries.map(entry => [entry.id, entry])), source: tableSource(entries, entryColumns) };
 }
 
-export function classesOf(entries: readonly Entry[]) {
-  const groups = new Map<string, { entry: Entry; count: number }>();
+type ClassMember = Pick<Entry, 'collection' | 'class' | 'name'>;
+export function classesOf(entries: Iterable<ClassMember>) {
+  const groups = new Map<string, { entry: ClassMember; count: number; named: boolean }>();
   const names = new Map<string, number>();
   for (const entry of entries) {
     const key = targetKey(entry), group = groups.get(key);
-    if (group) group.count++;
+    if (group) { group.count++; group.named ||= !!entry.name; }
     else {
-      groups.set(key, { entry, count: 1 });
+      groups.set(key, { entry, count: 1, named: !!entry.name });
       names.set(entry.class, (names.get(entry.class) ?? 0) + 1);
     }
   }
-  return [...groups].map(([key, { entry, count }]) => ({ key, label: entry.class, count,
+  return [...groups].map(([key, { entry, count, named }]) => ({ key, label: entry.class, count, named,
     collection: entry.collection,
     display: names.get(entry.class)! > 1 ? `${entry.class} (${collectionLabel[entry.collection]})` : entry.class,
   })).sort((a, b) => a.label.localeCompare(b.label));

@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { folderOf } from '../index.js';
 import { picked } from './index.js';
 
-const text = (name: string, content: string) => new File([content], name, { lastModified: Date.UTC(2026, 10, 1) });
+const text = (name: string, content: string) => new File([content], name);
 const ieee39 = text('IEEE39.case.json', '{"header":{}}'), state = text('IEEE39.state.json', '{}'), notes = text('notes.txt', 'not a case');
 
 it('takes files picked together as a library of one folder', async () => {

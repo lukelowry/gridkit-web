@@ -1,4 +1,4 @@
-import type { ListingEntry } from '@gridkit/library/http';
+import { listingSchema } from '@gridkit/library/http/listing';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -17,7 +17,7 @@ const r2 = (...args: string[]) => execFileSync(process.execPath, [wrangler, 'r2'
 async function served(folder = ''): Promise<string[]> {
   const answer = await fetch(base + folder.split('/').map(encodeURIComponent).join('/'));
   if (!answer.ok) throw new Error(`The library answered ${answer.status} for ${folder || 'its root'}.`);
-  const items = await answer.json() as ListingEntry[];
+  const items = listingSchema.parse(await answer.json());
   return (await Promise.all(items.map(item => item.is_dir ? served(folder + item.name) : [folder + item.name]))).flat();
 }
 

@@ -9,7 +9,8 @@ export interface RunValues {
   /** The outputs it records of them, each once, in the order the run lists them. */
   readonly outputs: readonly string[];
   /** Element `id`'s value of `outputs[output]`; undefined where it records none, or none yet. */
-  value(id: string, output: number): number | undefined;
+  readonly rows: ReadonlyMap<string, number>;
+  readonly values: Float64Array;
 }
 
 /** Where a class's outputs lie among the columns read: each element a row of `outputs.length`, `null` where it records none. */
@@ -28,13 +29,12 @@ function layoutOf(target: ElementTarget, channels: readonly Channel[]): Layout |
   for (const { element, output, column } of own) columns[rows.get(element.id)! * outputs.length + outputs.indexOf(output)] = column;
   return { target, outputs, rows, columns };
 }
-const valuesOf = ({ target, outputs, rows }: Layout, at: number, values: Float64Array): RunValues => ({
-  target, at, outputs,
-  value(id, output) {
-    const row = rows.get(id), value = row === undefined ? NaN : values[row * outputs.length + output]!;
-    return Number.isNaN(value) ? undefined : value;
-  },
-});
+export function recordedValue(frame: RunValues, id: string, output: number) {
+  const row = frame.rows.get(id);
+  if (row === undefined) return;
+  const value = frame.values[row * frame.outputs.length + output];
+  return Number.isNaN(value) ? undefined : value;
+}
 
 /** The least time between reads while the time shown moves: four a second, as often as a table is read. */
 const interval = 250;
@@ -78,7 +78,7 @@ export class ValuesAt {
         try {
           const values = await this.results.valuesAt(layout.columns, { at }, this.#life.signal);
           if (layout !== this.#layout) continue;
-          this.current = valuesOf(layout, at, values);
+          this.current = { target: layout.target, outputs: layout.outputs, rows: layout.rows, at, values };
           this.updated();
         } catch (cause) {
           if (layout !== this.#layout) continue;

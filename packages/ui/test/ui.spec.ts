@@ -6,15 +6,6 @@ import emptyFixture from './fixtures/empty.case.json' with { type: 'json' };
 import { defaults, geographyOf } from '../src/preferences/definitions.js';
 import { caseCommand, json, mappingMenu, openFiles, scalePanel, stateMenu } from './app.js';
 
-// Compare the native case separately from the UI's persisted identity/layout metadata.
-function nativeCase(value: typeof fixture) {
-  const native = (row: Record<string, unknown>) => {
-    const { $ui: _metadata, ...fields } = row;
-    return fields;
-  };
-  return { ...value, buses: value.buses.map(native), devices: value.devices.map(native), signals: value.signals.map(native) };
-}
-
 async function openCase(page: Page, value: { readonly header: { readonly case_name: string }; readonly [key: string]: unknown } = fixture) {
   await openFiles(page, json('example.case.json', value));
   await expect(page.locator('main')).toHaveAttribute('aria-busy', 'false');
@@ -103,8 +94,7 @@ test('case details and keyboard commands preserve the downloaded case', async ({
   await expect(grid.getByRole('gridcell', { name: 'North', exact: true })).toBeVisible();
   const downloading = page.waitForEvent('download');
   await fileAction(page, 'Download case');
-  const saved = JSON.parse(await readFile((await (await downloading).path())!, 'utf8'));
-  expect(nativeCase(saved)).toEqual(fixture);
+  expect(await readFile((await (await downloading).path())!, 'utf8')).toBe(JSON.stringify(fixture));
   expect(await page.evaluate(() => { const event = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(event); return event.defaultPrevented; })).toBe(false);
 });
 
@@ -676,7 +666,7 @@ test('case issues open read-only properties and preserve unfinished downloads', 
   const downloading = page.waitForEvent('download');
   await fileAction(page, 'Download case');
   const saved = JSON.parse(await readFile((await (await downloading).path())!, 'utf8'));
-  expect(nativeCase(saved)).toEqual(incomplete);
+  expect(saved).toEqual(incomplete);
 });
 
 test('a case opened while latkit still loads draws once it has', async ({ page }) => {

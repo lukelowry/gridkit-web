@@ -15,6 +15,7 @@ vi.mock('./view.js', () => ({ CaseView: class {
   input = undefined;
   view = { done: mocks.done, fit: mocks.fit, on: vi.fn(), insets: [0, 0, 0, 0], waiting: ['compiling'] };
   open(...args: unknown[]) { return mocks.open(...args); }
+  bind() {}
   show() {}
   draw() {}
   destroy() { mocks.destroy(); }
@@ -24,7 +25,7 @@ const canvas = {} as HTMLCanvasElement;
 const timeout = Object.assign(new Error('drawing timed out'), { code: 'timeout' });
 const makeHost = (scene = {} as NetworkScene) => new NetworkHost({
   document: () => ({} as CaseDocument), scene: () => scene,
-  rows: () => new Map(), extra: () => [], dock: () => undocked,
+  counts: () => new Map(), extra: () => [], dock: () => undocked,
   pitch: () => 0, listen: () => {},
 });
 beforeEach(() => {

@@ -1,4 +1,4 @@
-import { folderOf } from '@gridkit/library';
+import { CaseDocument, parseCase, folderOf } from '@gridkit/library';
 import { picked } from '@gridkit/library/file';
 import { stateFile } from '@gridkit/library/gridkit';
 import fixture from '../../library/test/small.case.json';
@@ -9,7 +9,10 @@ export const smallCase = () => new File([JSON.stringify(fixture)], 'example.case
 
 /** A session without models that closes without asking and has no run to stop; `options` replaces any of these. */
 export const caseSession = (options: Partial<ConstructorParameters<typeof CaseSession>[0]> = {}) =>
-  new CaseSession({ models: () => null, closeRun: () => {}, ...options });
+  new CaseSession({ models: () => null, closeRun: () => {}, async read(file, models) {
+    const document = new CaseDocument(parseCase(await file.text()), models);
+    return { document, bind: async models => document.withModels(models), close() {} };
+  }, ...options });
 
 /** The small case and the states beside it, as files picked together give them. */
 export async function opening(...states: File[]) {

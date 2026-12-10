@@ -154,7 +154,6 @@ func (s *Service) routes() http.Handler {
 	route("POST /runs/{id}/cancel", s.cancel)
 	route("GET /runs/{id}/results", s.results)
 	route("GET /runs/{id}/log", s.file("run.log", "text/plain"))
-	route("GET /runs/{id}/solver", s.file("solver.json", "application/json"))
 	root := http.NewServeMux()
 	root.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	root.Handle("/", sameOrigin(api))

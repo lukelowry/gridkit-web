@@ -37,24 +37,22 @@
   });
 
   // Keep the picker and library usable before loading the views that work with a case. Each try says only why it failed.
-  async function open(read: (workspace: Workspace) => Promise<boolean>) {
+  async function open<T>(prepare: () => Promise<T>, read: (workspace: Workspace, value: T) => Promise<boolean>) {
     if (busy) return false;
     opening = true;
     clearNotice('open');
     void announce('Opening case…');
     try {
-      if (!CaseApp) {
-        CaseApp = (await import('./App.svelte')).default;
-        await tick();
-      }
-      return app ? await read(app.workspace) : false;
+      const [component, value] = await Promise.all([CaseApp ?? import('./App.svelte').then(module => module.default), prepare()]);
+      if (!CaseApp) { CaseApp = component; await tick(); }
+      return app ? await read(app.workspace, value) : false;
     } catch (cause) {
-      notify(errorMessage(cause, 'Could not open the case.'), { key: 'open' });
+      if (!(cause instanceof DOMException && cause.name === 'AbortError')) notify(errorMessage(cause, 'Could not open the case.'), { key: 'open' });
       return false;
     } finally { opening = false; }
   }
   function files(selected: readonly File[]) {
-    if (selected.length) void open(workspace => workspace.openFiles(selected));
+    if (selected.length) void open(() => Promise.resolve(selected), (workspace, files) => workspace.openFiles(files));
   }
   $effect.pre(() => {
     document.documentElement.dataset.theme = preferences.theme;
@@ -95,6 +93,6 @@
 {/if}
 {#if stack.showing('library')}
   <LibraryDialog {library} label="Library" onclose={() => { if (!app?.workspace.caseSession.busy) stack.close('library'); }}
-    oncase={(source, entry, state, reading) => open(workspace => reading.signal?.aborted
-      ? Promise.resolve(false) : workspace.openCase(source, entry, state, reading))} />
+    oncase={(source, entry, state, reading) => open(() => source.read(entry.path, reading), (workspace, file) => reading.signal?.aborted
+      ? Promise.resolve(false) : workspace.openCase(source, entry, state, reading, file))} />
 {/if}

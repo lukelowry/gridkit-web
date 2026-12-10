@@ -40,7 +40,7 @@ describe('solverFile', () => {
 });
 
 describe('openSolverFile', () => {
-  const item = (name: string): Item => ({ name, folder: false, size: name.length, modified: null });
+  const item = (name: string): Item => ({ name, folder: false, size: name.length });
   const study = defaultStudy();
   const items = ['IEEE39.case.json', 'IEEE39.state.json', 'peak.state.json'].map(item);
   const open = (value: unknown) => openSolverFile(new File([JSON.stringify(value)], 'local.solver.json'), items);

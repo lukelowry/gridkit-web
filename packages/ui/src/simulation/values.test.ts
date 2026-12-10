@@ -1,3 +1,4 @@
+import { recordedValue } from './values.svelte.js';
 import { expect, it, vi } from 'vitest';
 import type { Channel } from '@gridkit/library/gridkit';
 import type { RowOf, RunResults } from './results.js';
@@ -26,7 +27,7 @@ it('reads the class shown by element and output, one read at a time, at the newe
   expect(asked).toHaveLength(1);
   asked[0]!.answer(Float64Array.of(0.98, -4, 1.01, NaN));
   await vi.waitFor(() => expect(values.current?.at).toBe(1));
-  expect([values.current!.value('a', 1), values.current!.value('b', 0), values.current!.value('b', 1)]).toEqual([-4, 1.01, undefined]);
+  expect([recordedValue(values.current!, 'a', 1), recordedValue(values.current!, 'b', 0), recordedValue(values.current!, 'b', 1)]).toEqual([-4, 1.01, undefined]);
   await vi.waitFor(() => expect(asked).toHaveLength(2));
   expect(asked[1]!.row).toEqual({ at: 3 });
   values.close();
@@ -56,7 +57,7 @@ it('continues reading a replacement layout when the previous read rejects', asyn
   await vi.waitFor(() => expect(asked).toHaveLength(2));
   expect(asked[1]!.columns).toEqual(['Bus_1_Va']);
   asked[1]!.answer(Float64Array.of(0.25));
-  await vi.waitFor(() => expect(values.current?.value('a', 0)).toBe(0.25));
+  await vi.waitFor(() => expect(values.current && recordedValue(values.current, 'a', 0)).toBe(0.25));
   expect(failed).not.toHaveBeenCalled();
   values.close();
 });

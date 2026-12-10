@@ -104,15 +104,18 @@
 
   const rowId = (position: number): string => `${id}-row-${position}`;
   $effect(() => {
-    if (!probe || !header) return;
-    const row = probe, head = header;
+    if (!probe || !header || !grid) return;
+    const row = probe, head = header, element = grid;
     const measure = () => {
       // CSS remains the authority for density and touch-target sizes.
+      viewportWidth = element.clientWidth;
+      viewportHeight = element.clientHeight;
       if (row.offsetHeight) rowHeight = row.offsetHeight;
       if (head.offsetHeight) headerHeight = head.offsetHeight;
     };
     measure();
     const observer = new ResizeObserver(measure);
+    observer.observe(element);
     observer.observe(row);
     observer.observe(head);
     return () => observer.disconnect();
@@ -172,6 +175,7 @@
       scrollTop = 0;
     });
   });
+  let navigation = 0;
   let restored = false;
   $effect(() => {
     if (restored || !grid || view.total === 0) return;
@@ -179,15 +183,14 @@
     untrack(() => $virtualizer.scrollToOffset(scrollTop));
   });
 
-
   $effect(() => {
     const key = selected;
-    const lookup = source;
+    const lookup = source, requested = navigation;
     const retain = retainSelection;
     const signal = getAbortSignal();
     if (key === null || !lookup.locate) return;
     void Promise.resolve(lookup.locate(key, query, sort, signal)).then(position => {
-      if (signal.aborted || selected !== key) return;
+      if (signal.aborted || selected !== key || requested !== navigation) return;
       if (position !== null) untrack(() => activate(position));
       else if (!retain) selected = null;
     }, () => {});
@@ -195,13 +198,14 @@
 
   function activate(position: number): void {
     if (view.total === 0) return;
+    navigation++;
     cursor = Math.min(Math.max(position, 0), view.total - 1);
     $virtualizer.scrollToIndex(cursor, { align: 'auto' });
   }
 
   function selectActive(open: boolean): void {
     if (view.total === 0) return;
-    const asked = source, askedQuery = query, askedSort = sort;
+    const asked = source, askedQuery = query, askedSort = sort, requested = ++navigation;
     let answer: TableWindow | Promise<TableWindow>;
     try {
       answer = source.window(query, sort, active, 1);
@@ -211,7 +215,7 @@
     }
     Promise.resolve(answer).then(
       (rows) => {
-        if (rows.rows[0] && source === asked && query === askedQuery && sort === askedSort) {
+        if (requested === navigation && rows.rows[0] && source === asked && query === askedQuery && sort === askedSort) {
           selected = rows.rows[0].key;
           if (open) onopen?.(selected);
         }
@@ -232,6 +236,7 @@
     const row = rowAt(event.target);
     if (!row) return;
     focus();
+    navigation++;
     cursor = row.position;
     selected = row.key;
   }
@@ -242,6 +247,7 @@
     if (!row || !onmenu) return;
     event.preventDefault();
     focus();
+    navigation++;
     cursor = row.position;
     onmenu(row.key, { x: event.clientX, y: event.clientY });
   }
@@ -309,8 +315,6 @@
     style:--vt-cols={template}
     style:--vt-guide-height={`${viewportHeight}px`}
     bind:this={grid}
-    bind:clientWidth={viewportWidth}
-    bind:clientHeight={viewportHeight}
     onscroll={(event) => (scrollTop = event.currentTarget.scrollTop)}
     onkeydown={keydown}
   >

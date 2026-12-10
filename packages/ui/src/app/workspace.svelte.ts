@@ -5,7 +5,7 @@ import {
 } from '@gridkit/library';
 import { picked } from '@gridkit/library/file';
 import { tableQuery } from '../table/rows.js';
-import { entriesOf, entryOf, sameReference } from '../domain/entries.js';
+import { entryOf, sameReference } from '../domain/entries.js';
 import { representation } from '../domain/views.js';
 import { errorMessage } from '../ui/errors.js';
 import { preload } from '../ui/latkit.js';
@@ -87,13 +87,11 @@ export class Workspace {
   #reading = $state(false);
   get busy() { return this.#reading || this.caseSession.busy; }
   get canRun() {
-    return !this.busy && this.simulation.available && !this.simulation.busy && (!this.caseSession.state || !!this.caseSession.values);
+    return !this.busy && this.document.models === this.simulation.solver.value?.models && this.simulation.available && !this.simulation.busy && (!this.caseSession.state || !!this.caseSession.values);
   }
   get document() { return this.caseSession.document; }
   get caseName() { return this.document.info.header.case_name.trim() || 'Untitled'; }
   get interactive() { return !this.busy && !this.dialogs.shown.length; }
-  /** Each element as the views find it. */
-  readonly entries = $derived(entriesOf(this.document));
   /** The class both tables show, or null for every class. */
   readonly tableTarget = $derived(this.document.targets.find(target => targetKey(target) === this.tableClass) ?? null);
   /** The run of the open case, while its results are shown. */
@@ -139,8 +137,8 @@ export class Workspace {
     if (!this.canRun || this.solverInvalid) return false;
     if (next) this.caseSession.updateStudy(next);
     const document = this.document;
-    this.simulation.start(document, this.caseSession.file, this.caseSession.state, this.caseSession.study,
-      this.runNetwork.wanted);
+    const { file, state, values, study } = this.caseSession;
+    this.simulation.start(document, file, state && values ? { file: state, values } : null, study, this.runNetwork.wanted);
     return true;
   };
 
@@ -175,6 +173,7 @@ export class Workspace {
   };
   changeView = (next: ViewName) => {
     this.view = next;
+    if (next === 'state' || next === 'solver') void this.caseSession.readState();
     if (next === 'solver') { this.solverVisited = true; void this.focusView(); }
   };
   focusView = async () => {
@@ -187,7 +186,7 @@ export class Workspace {
   #reset(next: ViewName) {
     this.dialogs.clear();
     this.selected = null; this.hovered = null; this.#hoverSource = null;
-    this.tableClass = this.document.rows('buses').some(row => row.value.class === 'Bus') ? buses : '';
+    this.tableClass = this.document.targets.some(target => target.collection === 'buses' && target.class === 'Bus') ? buses : '';
     this.solverVisited = false;
     this.query = '';
     this.view = next;
@@ -200,8 +199,8 @@ export class Workspace {
       await tick(); this.#options.focusWelcome();
     } catch (cause) { notify(errorMessage(cause)); }
   };
-  openCase = (library: Library, entry: LibraryCase, state: LibraryFile | null = entry.states[0] ?? null, reading: Reading = {}) =>
-    this.#open(library, () => ({ entry, state }), reading);
+  openCase = (library: Library, entry: LibraryCase, state: LibraryFile | null = entry.states[0] ?? null, reading: Reading = {}, file?: File) =>
+    this.#open(library, () => ({ entry, state }), reading, file);
   /**
    * Opens files picked or dropped together, as a library of them: a solver file opens what it names among them, else a case
    * opens with the states beside it; states alone are offered to the open case.
@@ -226,19 +225,19 @@ export class Workspace {
     notify(cases.length ? 'Choose one case.' : 'Choose a .case.json file.', { key: 'open' });
     return false;
   };
-  async #open(library: Library, choose: () => Opening | Promise<Opening>, { signal, progress }: Reading) {
+  async #open(library: Library, choose: () => Opening | Promise<Opening>, { signal, progress }: Reading, prepared?: File) {
     if (this.busy) return false;
     this.#reading = true;
     // The network shows next: its GPU loads while the case is read.
     try {
       preload();
       const { entry, state, study } = await choose();
-      const file = await library.read(entry.path, { signal, progress });
+      const file = prepared ?? await library.read(entry.path, { signal, progress });
       signal?.throwIfAborted();
       const states = entry.states.map(item => stateFile(library, item, entry.path));
       // An uploaded solver file may name a state with a different stem.
       const start = state && (states.find(item => item.path === state.path) ?? stateFile(library, state, entry.path));
-      if (!await this.caseSession.open(file, { states: start && !states.includes(start) ? [...states, start] : states, state: start, study })) return false;
+      if (!await this.caseSession.open(file, { ...signal && { signal }, states: start && !states.includes(start) ? [...states, start] : states, state: start, study })) return false;
       this.#reset(this.document.size ? 'network' : 'model');
       void announce('Case opened.');
       void this.focusView();

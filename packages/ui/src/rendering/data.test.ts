@@ -4,7 +4,7 @@ import { beforeAll, expect, it } from 'vitest';
 import { Data, field } from 'latkit';
 import input from '../../../library/test/small.case.json';
 import { busName, CaseDocument, elementFields, parseCase, parseState } from '@gridkit/library';
-import { dataset, refOf, rowsOf, stateData, tableColumns, tables, writeRows } from './data.js';
+import { dataset, refOf, rowsOf, stateColumns, tableColumns, tableOf, tableRows, fieldsOf } from './data.js';
 import { entriesOf } from '../domain/entries.js';
 import { columns, tableSource } from '../table/rows.js';
 
@@ -12,7 +12,11 @@ const fixture = parseCase(JSON.stringify(input));
 beforeAll(loadTestLatkit);
 function project(document: CaseDocument) {
   const data = new Data(dataset);
-  for (const [table, rows] of tables(document)) writeRows(data, table, tableColumns(document, table), rows);
+  for (const table of new Set(['Signal', 'Bus', ...document.targets.map(tableOf)])) {
+    if (!table) continue;
+    const rows = tableRows(document, table);
+    data.replace(table, rows.map(row => row.ref.id), fieldsOf(tableColumns(document, table), rows));
+  }
   return data;
 }
 
@@ -103,7 +107,9 @@ it('joins the selected state by element identity and replaces missing values on 
   const [north, south] = document.rows('buses');
   for (const [number, value, present, absent] of [[1, 0.95, north!, south!], [2, 1.05, south!, north!]] as const) {
     const state = parseState(JSON.stringify({ header: {}, buses: { [number]: { Vr: value } } }));
-    const data = stateData(document, state);
+    const data = new Data('state');
+    const rows = document.rows('buses');
+    data.replace('Bus', rows.map(row => row.ref.id), fieldsOf(stateColumns(document, state, 'Bus', new Set(['state.Vr'])), rows));
     try {
       expect(data.name).toBe('state');
       expect(data.get('Bus', present.ref.id, 'state.Vr')).toBe(value);

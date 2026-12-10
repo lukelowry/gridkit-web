@@ -30,28 +30,33 @@ it('says why a library it was pointed at does not answer, in its own words', asy
   await expect(connect({ base: '/api/library/' })).rejects.toEqual(new LibraryError('unavailable', 'The library answered 500.'));
 });
 
-it('lists a folder as its items, folders only where listed as folders, revalidated each time', async () => {
+it('reads Caddy and R2 listing entries and revalidates the folder each time', async () => {
   const fetch = service(() => [
     { name: 'IEEE39.case.json', size: 3, mod_time: '2026-11-01T00:00:00Z', is_dir: false },
     { name: 'IEEE39.state.json', size: 1, is_dir: false },
     { name: 'WECC/', size: 0, is_dir: true },
-    // A folder must be listed as one.
-    { name: 'Odd/', size: 0, is_dir: false },
   ]);
   const library = (await connect({ base: '/api/library' }))!;
   const items = await library.list('IEEE/IEEE 39/');
   expect(items).toEqual([
-    { name: 'IEEE39.case.json', folder: false, size: 3, modified: new Date('2026-11-01T00:00:00Z') },
-    { name: 'IEEE39.state.json', folder: false, size: 1, modified: null },
-    { name: 'WECC', folder: true, size: 0, modified: null },
+    { name: 'IEEE39.case.json', folder: false, size: 3 },
+    { name: 'IEEE39.state.json', folder: false, size: 1 },
+    { name: 'WECC', folder: true, size: 0 },
   ]);
   expect(fetch.mock.calls.at(-1)![0]).toBe('/api/library/IEEE/IEEE%2039/');
   expect(fetch.mock.calls.at(-1)![1]).toMatchObject({ cache: 'no-cache' });
   expect(folderOf('IEEE/IEEE 39/', items).cases[0]!.states.map(state => state.path)).toEqual(['IEEE/IEEE 39/IEEE39.state.json']);
 });
 
-it('refuses a listing it cannot read', async () => {
-  service(path => path === '/api/library/' ? [] : [{ name: 'IEEE14.case.json', size: -1, is_dir: false }]);
+it.each([
+  { name: 'IEEE14.case.json', size: -1, is_dir: false },
+  { name: 'IEEE14.case.json', size: 1, mod_time: 0, is_dir: false },
+  { name: 'Odd/', size: 0, is_dir: false },
+  { name: 'Odd', size: 0, is_dir: true },
+  { name: 'nested/child/', size: 0, is_dir: true },
+  { name: '../', size: 0, is_dir: true },
+])('rejects the entire listing when an entry is invalid: %o', async invalid => {
+  service(path => path === '/api/library/' ? [] : [{ name: 'valid/', size: 0, is_dir: true }, invalid]);
   await expect((await connect({ base: '/api/library/' }))!.list('IEEE/')).rejects.toMatchObject({ code: 'protocol' });
 });
 
@@ -77,4 +82,15 @@ it('reads favorites from library.json alone, and none where the service has no s
   expect(await favoritesOf(library)).toEqual([]);
   info = Response.json({ code: 'authentication', message: 'Library authentication required.' }, { status: 401 });
   await expect(favoritesOf(library)).rejects.toMatchObject({ code: 'authentication' });
+});
+
+it('validates the root on connect and serves it once before revalidating', async () => {
+  const fetch = service(() => []);
+  const library = (await connect({ base: '/api/library/' }))!;
+  await library.list('');
+  expect(fetch).toHaveBeenCalledTimes(1);
+  await library.list('');
+  expect(fetch).toHaveBeenCalledTimes(2);
+  service(() => [{ name: '../', size: 1, is_dir: true }]);
+  await expect(connect({ base: '/api/library/' })).rejects.toMatchObject({ code: 'protocol' });
 });

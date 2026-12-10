@@ -1,12 +1,13 @@
+import { inspectedStates } from '../app/case-queries.js';
 import { field, when, type Camera, type ExprInput, type LatkitError, type Mark, type Reach, type Scene, type Size } from 'latkit';
-import { record } from '@gridkit/library';
+import { record, type CaseDocument } from '@gridkit/library';
 import { earthSpace, fittedSizes, oceanOf } from '../mappings/defaults.js';
 import type { Diagnostic, MarkDefinition } from '../domain/views.js';
 import type { NetworkPlan } from '../mappings/plan.js';
 import type { GeographyLayer } from '../preferences/definitions.js';
 import { legible, rgbOf } from '../ui/color.js';
 import { controlsOf, resolveControls } from '../ui/latkit.js';
-import { dataset } from './data.js';
+import { dataset, targetOfTable } from './data.js';
 import { branchStateDataset, branchStateTable } from '../simulation/branches.js';
 import { changed, networkOption, type RecordedOutput } from '../simulation/sampled.js';
 
@@ -19,6 +20,7 @@ export const themeOf = (scene: Scene) => typeof scene.theme === 'object' ? scene
 export interface SceneMark { readonly mark: MarkDefinition; readonly path: string }
 export interface NetworkScene {
   readonly scene: Scene;
+  readonly stateId?: number | undefined;
   readonly camera?: Partial<Camera>;
   /** One per scene mark, in order. */
   readonly entries: readonly (SceneMark | null)[];
@@ -138,7 +140,7 @@ export function networkScene(resolved: NetworkPlan, { globe, recorded = [], geog
     controls: resolveControls({ ...controls, reach }, custom, motion === 'reduce'),
     ease: simulation || motion === 'reduce' ? 0 : resolved.ease ?? v.animationMs / 1000,
   };
-  return { scene, entries, diagnostics, ...resolved.camera && { camera: resolved.camera } };
+  return { scene, entries, diagnostics, stateId: resolved.state ? inspectedStates.get(resolved.state)?.id : undefined, ...resolved.camera && { camera: resolved.camera } };
 }
 
 const drawn = new WeakMap<NetworkScene, ReadonlySet<string>>();
@@ -152,6 +154,63 @@ export function tablesOf(input: NetworkScene): ReadonlySet<string> {
     return data === dataset ? [table] : [];
   })));
   return tables;
+}
+
+/** Case columns required by the resolved marks, including the far side of a reference. */
+export function sceneFields(input: NetworkScene, document: CaseDocument) {
+  const fields = new Map<string, Set<string>>(), state = new Map<string, Set<string>>();
+  const need = (table: string, source = fields) => {
+    let names = source.get(table);
+    if (!names) source.set(table, names = new Set());
+    return names;
+  };
+  function read(table: string, value: unknown) {
+    if (typeof value === 'string' && value.startsWith('$')) { need(table).add(value.slice(1)); return; }
+    if (Array.isArray(value)) { for (const child of value) read(table, child); return; }
+    const node = record(value);
+    if (!node) return;
+    if (typeof node.toJSON === 'function') { read(table, node.toJSON()); return; }
+    if (typeof node.field === 'string') {
+      if (typeof node.of === 'string') {
+        need(table).add(node.of);
+        const port = node.of.startsWith('ports.') && document.ports(targetOfTable(table))[node.of.slice('ports.'.length)];
+        if (port && node.from == null) need(port.target === 'buses' ? 'Bus' : 'Signal').add(node.field);
+      }
+      if (Array.isArray(node.from) && node.from[0] === dataset) need(String(node.from[1])).add(node.field);
+      else if (Array.isArray(node.from) && node.from[0] === 'state') need(String(node.from[1]), state).add(node.field);
+      else if (node.from == null && node.of == null) need(table).add(node.field);
+      return;
+    }
+    for (const child of Object.values(node)) read(table, child);
+  }
+  for (const mark of input.scene.marks ?? []) {
+    const source = 'vertices' in mark ? mark.vertices : 'edges' in mark ? mark.edges : 'lines' in mark ? mark.lines : mark.areas;
+    if (typeof source === 'string') continue;
+    const [name, table] = 'toJSON' in source ? source.toJSON() : source;
+    if (name !== dataset) continue;
+    const names = need(table);
+    if ('edges' in mark) {
+      for (const end of mark.ends ?? []) names.add(end);
+      if (mark.bends) names.add(mark.bends);
+      if (mark.joins) need(mark.joins[0]).add(mark.joins[1]);
+    }
+    if ('geometry' in mark && typeof mark.geometry === 'string') names.add(mark.geometry);
+    read(table, mark);
+  }
+  // latkit resolves references when a column is installed. A referenced table must already exist.
+  for (const [table, names] of fields) {
+    const ports = document.ports(targetOfTable(table));
+    for (const name of names) {
+      const port = name.startsWith('ports.') && ports[name.slice(6)];
+      if (port) need(port.target === 'buses' ? 'Bus' : 'Signal');
+    }
+  }
+  const ordered = new Map<string, Set<string>>();
+  for (const table of ['Signal', 'Bus', ...fields.keys()]) {
+    const names = fields.get(table);
+    if (names) ordered.set(table, names);
+  }
+  return { case: ordered, state };
 }
 
 /** Keep native steps intact, including names that contain a dot or look like an index. */

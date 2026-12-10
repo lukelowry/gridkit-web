@@ -1,3 +1,4 @@
+import { queries } from '../app/case-queries.js';
 import { sampledName } from '../domain/signals.js';
 import { field, type CustomColormap, type Size, type Theme } from 'latkit';
 import { portsOf, record, type CaseDocument, type ElementTarget, type FieldInfo, type Position, type Space } from '@gridkit/library';
@@ -106,7 +107,7 @@ const drawings = new WeakMap<CaseDocument, Map<string, Drawing>>();
  * 512 of its branches, or without any the room a bus has. A case placing fewer than two is laid out by latkit.
  */
 export function drawingOf(document: CaseDocument, space: 'network' | 'geographic'): Drawing {
-  const kept = drawings.get(document)?.get(space);
+  const kept = queries.get(document)?.summary.drawing[space] ?? drawings.get(document)?.get(space);
   if (kept) return kept;
   // Read every row only once per document and space.
   const drawing = untrack(() => measure(document, space));

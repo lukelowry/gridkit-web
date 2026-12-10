@@ -27,7 +27,7 @@ it('tables the state by element, and nothing without one', () => {
 });
 
 it('tables what a run recorded of the class shown, and nothing of another', () => {
-  const values: RunValues = { target: bus, at: 1, outputs: ['Vm', 'Va'], value: (id, output) => id === north!.id ? [0.98, -4][output] : undefined };
+  const values: RunValues = { target: bus, at: 1, outputs: ['Vm', 'Va'], rows: new Map([[north!.id, 0]]), values: Float64Array.of(0.98, -4) };
   const columns = monitorColumns(document, values, bus).filter(column => !column.availableOnly);
   expect(columns.map(column => [column.key, column.group])).toEqual([['mon.Vm', 'Monitor'], ['mon.Va', 'Monitor']]);
   expect(columns.map(column => column.read(north!))).toEqual([0.98, -4]);

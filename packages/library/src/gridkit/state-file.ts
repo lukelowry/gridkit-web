@@ -16,10 +16,10 @@ export interface StateFile extends LibraryFile {
 
 /** `file`, a state in `library`, as runs of the case at `casePath` start from it. */
 export function stateFile(library: Library, file: LibraryFile, casePath = ''): StateFile {
-  const { path, stem, size, modified } = file;
+  const { path, stem, size } = file;
   const open = once(() => library.read(path));
   return {
-    path, stem, size, modified, open,
+    path, stem, size, open,
     // A solver keeps only plain names: letters and digits first, then those, dots, dashes and underscores.
     name: once(async () => `${stem.replace(/[^A-Za-z0-9._-]/g, '-').slice(0, 96)}.${await tag(await open())}.state.json`),
     reference: relative(casePath, path),

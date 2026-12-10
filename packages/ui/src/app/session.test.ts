@@ -76,6 +76,8 @@ it('starts runs from the state it opens with, its own by default, reading its va
   expect(session.stem).toBe('example');
   expect(session.states.map(state => state.stem)).toEqual(['example', 'example.peak']);
   expect(session.state).toBe(states[0]);
+  expect(session.values).toBeNull();
+  await session.readState();
   await vi.waitFor(() => expect(session.values?.buses['1']).toEqual({ Vr: 1.02, Vi: -0.1 }));
   // Each state gives only the first of the case's two buses.
   expect(session.stateIssues).toEqual(['1 bus has no state.']);
@@ -99,6 +101,7 @@ it('says why a state cannot be read, and offers states given since, starting fro
   const session = caseSession();
   const broken = await opening(new File(['[]'], 'example.state.json'));
   await session.open(broken.file, { states: broken.states });
+  await session.readState();
   await vi.waitFor(() => expect(session.stateError).toBe('state: Expected an object.'));
   expect(session.stateIssues).toEqual(['state: Expected an object.']);
   const given = (await opening(peak())).states;

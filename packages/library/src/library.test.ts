@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { favoritesOf, folderOf, LibraryError, named, relative, resolve, walk, type Item, type Library } from './library.js';
 
-const file = (name: string, size = 1): Item => ({ name, folder: false, size, modified: null });
-const folder = (name: string): Item => ({ name, folder: true, size: 0, modified: null });
+const file = (name: string, size = 1): Item => ({ name, folder: false, size });
+const folder = (name: string): Item => ({ name, folder: true, size: 0 });
 
 describe('named', () => {
   it('reads Base[.qualifier].kind.json', () => {

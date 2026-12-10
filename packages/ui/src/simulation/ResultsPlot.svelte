@@ -44,7 +44,7 @@
   /** Why results the plot draws are missing, until they are read: latkit reads them again on its own, after a wait. */
   let missing = $state('');
   let invalid = $state('');
-  let ready = $state(false);
+  let ready = $state(false), framingAxes = $state(false);
   let typography = $state.raw<{ font: string; size: number }>();
   let hit = $state.raw<Hit | null>(null);
   let following = $state(false);
@@ -53,10 +53,11 @@
   const nativeCamera = ({ x, y, follow }: PlotViewport): Camera | undefined =>
     x ? { x: [...x], y: y ? [...y] : null, follow: follow ?? null } : undefined;
   /** Moves the camera as commanded: a plot of `[x, y]` without an x range frames what it draws, and keeps a y range set. */
-  async function command(live: View, target: PlotViewport) {
+  async function command(live: View, target: PlotViewport, signal: AbortSignal) {
     const camera = nativeCamera(target);
     if (camera) { live.camera = camera; return; }
-    const framed = await live.fit();
+    const framed = await live.fit(undefined, { signal });
+    signal.throwIfAborted();
     if (target.y && framed && 'x' in framed) live.camera = { x: framed.x, y: [...target.y], follow: null };
   }
   function report(live: View) {
@@ -188,7 +189,8 @@
         if (signal.aborted) { live.destroy(); live = undefined; signal.throwIfAborted(); return; }
         following = !!initial.follow;
         if (disposed) { live.destroy(); return; }
-        if (!framing && initial.y) void command(live, initial);
+        if (!framing && initial.y) await command(live, initial, signal);
+        if (disposed) return;
         appliedView = live; appliedCamera = commanded;
         listeners.push(attachTraceMenu(live, canvas, row => elements.channel(row)?.element, () => elements.of(selected) ? selected : null, onmenu),
           live.on('at', at => onseek(at)),
@@ -239,11 +241,16 @@
   $effect(() => {
     const current = view, commanded = camera;
     if (!current || (current === appliedView && commanded === appliedCamera)) return;
-    void command(current, commanded);
+    const abort = new AbortController(), signal = renderSignal(abort.signal);
+    framingAxes = true;
     following = !!commanded.follow;
     appliedView = current; appliedCamera = commanded;
-    // A command raises no camera event: the scrubber reads the times it put in view here.
-    report(current);
+    void command(current, commanded, signal)
+      .then(() => current.done({ signal }))
+      .then(() => { if (!abort.signal.aborted) report(current); })
+      .catch(cause => { if (!abort.signal.aborted) error = errorMessage(cause); })
+      .finally(() => { if (!abort.signal.aborted) framingAxes = false; });
+    return () => abort.abort();
   });
   // Following changes the effective x range without a camera event. Read it after the native frame.
   $effect(() => {
@@ -261,7 +268,7 @@
 
 <div class="plot-canvas">
   <span class="sr-only" id={inspectionId}>{inspection}</span>
-  <canvas bind:this={canvas} tabindex={error ? -1 : 0} aria-busy={!ready && !error} aria-describedby={inspectionId}
+  <canvas bind:this={canvas} tabindex={error ? -1 : 0} aria-busy={(!ready || framingAxes) && !error} aria-describedby={inspectionId}
     aria-label={plot.x ? `${yTitle} against ${xTitle}` : `${quantity.label} plot${unit ? ` (${unit})` : ''}, time in seconds`}></canvas>
 </div>
 

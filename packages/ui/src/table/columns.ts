@@ -1,9 +1,10 @@
+import { fieldsInState } from '../app/case-queries.js';
 import { sampledName, signalName, signalSource } from '../domain/signals.js';
-import { stateFields, stateOf, targetKey, type CaseDocument, type ElementTarget, type FieldInfo, type State } from '@gridkit/library';
+import { stateOf, targetKey, type CaseDocument, type ElementTarget, type FieldInfo, type State } from '@gridkit/library';
 import { derivedOutput } from '../simulation/derived.js';
 import { monitorFields } from '../simulation/sampled.js';
 import type { Entry } from '../domain/entries.js';
-import type { RunValues } from '../simulation/values.svelte.js';
+import { recordedValue, type RunValues } from '../simulation/values.svelte.js';
 import type { Columns, ElementColumn } from './rows.js';
 
 /** A field's column, headed by its own name: numbers at six significant digits, connections by number. */
@@ -33,7 +34,7 @@ export const modelColumns = (document: CaseDocument): Columns => byClass(target 
 
 /** The State table's own columns: what `state` gives each element of a class, as its model lists it; none without a state. */
 export const stateColumns = (document: CaseDocument, state: State | null): Columns => byClass(target => !state ? [] :
-  stateFields(document, state, target).map(field => {
+  fieldsInState(document, state, target).map(field => {
     const key = field.id.slice('state.'.length);
     return fieldColumn(field, 'State', entry => { const row = document.get(entry); return row && stateOf(state, row)?.[key]; });
   }));
@@ -48,7 +49,7 @@ export function monitorColumns(document: CaseDocument, values: RunValues | null,
     const field = byName.get(output);
     if (!field) return [];
     const derived = derivedOutput(output), recordedHere = index < (recorded?.outputs.length ?? 0);
-    const column = fieldColumn(field, signalSource(field.id), entry => recordedHere ? recorded?.value(entry.id, index) : undefined);
+    const column = fieldColumn(field, signalSource(field.id), entry => recordedHere && recorded ? recordedValue(recorded, entry.id, index) : undefined);
     return [{ ...column, ...derived && { label: derived.label }, availableOnly: !!derived || !recordedHere }];
   });
 }

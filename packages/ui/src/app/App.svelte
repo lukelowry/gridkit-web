@@ -87,7 +87,6 @@
   });
   const selected = $derived(workspace.selected);
   const hovered = $derived(workspace.hovered);
-  const entries = $derived(workspace.entries);
   const issues = $derived(workspace.issues);
   watchNotice(() => caseSession.stateError);
   watchNotice(() => simulation.preparationError);
@@ -113,7 +112,12 @@
     ? Math.min(maxDockWidth, Math.max(320, resultsWidth ?? Math.min(560, areaWidth * .32)))
     : Math.min(maxDockHeight, Math.max(minDockHeight, resultsHeight ?? 400))));
   const dock = $derived<Dock>(!caseOpen || !run ? undocked : side === 'right' ? { right: dockWidth, bottom: 0 } : { right: 0, bottom: dockHeight });
-  onDestroy(() => simulation.close());
+  $effect(() => {
+    const models = client.value?.models ?? null;
+    if (caseSession.source)
+      void untrack(() => caseSession.bindModels(models)).catch(error => notify(errorMessage(error)));
+  });
+  onDestroy(() => { caseSession.destroy(); simulation.close(); });
   // A failed run offers its log. Its log comes after its failure, so the notice takes the link when it does. A run that recorded
   // nothing leaves nothing to show, so its results close then, its log still offered here.
   $effect(() => {
@@ -160,7 +164,7 @@
     </div>
     {#if isTable(view)}
       <div class="header-table">
-        {#if table}<TableActions {table} {entries} bind:selectedClass={workspace.tableClass} />{/if}
+        {#if table}<TableActions {table} choices={table.classes()} bind:selectedClass={workspace.tableClass} />{/if}
         <div class="header-search">
           {#key current}<Search bind:query={workspace.query} matchCount={tableMatches} onnavigate={() => table?.focus()} />{/key}
         </div>
@@ -207,27 +211,29 @@
 {#if caseOpen}
 <AppShell header={appHeader} navigation={appNavigation} dock={run ? appDock : undefined} {busy}>
     <div class="view-area" bind:clientWidth={areaWidth} bind:clientHeight={areaHeight} style:--dock-height="{dock.bottom}px" style:--dock-width="{dock.right}px">
-        {#key current}
+        {#key caseSession.mappings}
           <div class="view-pane" class:behind-results={!preferences.value.resultsPinned} hidden={view !== 'network'}>
             <!-- Rendering that fails stays in its views: the tables, dialogs, and files keep working. -->
             <svelte:boundary>
               <Lazy load={() => import('../rendering/NetworkView.svelte')}>
-                {#snippet children({ default: NetworkView })}<NetworkView bind:this={networkView} base={workspace.caseNetwork} runPlan={workspace.runNetwork} bind:exportable document={current} values={caseSession.values} active={view === 'network'} {selected} {hovered} onhover={ref => workspace.hover('network', ref)} {preferences}
+                {#snippet children({ default: NetworkView })}<NetworkView bind:this={networkView} base={workspace.caseNetwork} runPlan={workspace.runNetwork} bind:exportable document={current} active={view === 'network'} {selected} {hovered} onhover={ref => workspace.hover('network', ref)} {preferences}
                 run={shown?.document === current ? shown : null} submitted={run?.document === current ? run : null} {dock}
                 onselect={chooseOnCanvas} onopen={openElement} onmenu={(ref, at, local) => openMenu(ref, at, 'network', local)}
-                onexport={openExport} />{/snippet}
+                onexport={openExport} onpresent={caseSession.readState} />{/snippet}
               </Lazy>
               {#snippet failed(error)}
                 <Notice message={'Rendering is unavailable. ' + errorMessage(error)} />
               {/snippet}
             </svelte:boundary>
           </div>
-          <div class="view-pane table-pane" hidden={!isTable(view)}>
-            <ElementTable document={current} bind:this={table} settings={tableName === 'state' ? caseSession.stateTable : preferences.modelTable} name={tableName} label={labels[tableName]} {entries} target={workspace.tableTarget}
-              columns={workspace.columns[tableName]} active={isTable(view)} selected={lookup(selected) ?? null} {preferences}
+          {#if isTable(view)}
+          <div class="view-pane table-pane">
+            <ElementTable document={current} bind:this={table} settings={tableName === 'state' ? caseSession.stateTable : preferences.modelTable} name={tableName} label={labels[tableName]} state={caseSession.values} frame={run?.values ?? null} target={workspace.tableTarget}
+              columns={workspace.columns[tableName]} selected={lookup(selected) ?? null} {preferences}
               query={workspace.query} onresults={total => { tableMatches = total; }} onselect={choose} onopen={openElement}
               onmenu={(entry, at) => openMenu(entry, at, tableName)} />
           </div>
+          {/if}
           <div class="view-pane" hidden={view !== 'solver'}>
             {#if workspace.solverVisited}
             <SolverView bind:this={solver} document={current} bind:study={() => caseSession.study, next => caseSession.updateStudy(next)}

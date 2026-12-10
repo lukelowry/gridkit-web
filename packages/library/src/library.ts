@@ -6,7 +6,7 @@ export class LibraryError extends Error {
 }
 
 /** One item of a folder, as a library lists it: a folder's name without its slash. */
-export interface Item { readonly name: string; readonly folder: boolean; readonly size: number; readonly modified: Date | null }
+export interface Item { readonly name: string; readonly folder: boolean; readonly size: number }
 
 /** How a file is read: given up with `signal`, its bytes counted as they arrive. */
 export interface Reading { readonly signal?: AbortSignal | undefined; readonly progress?: ((received: number) => void) | undefined }
@@ -47,7 +47,6 @@ export interface LibraryFile {
   readonly path: string;
   readonly stem: string;
   readonly size: number;
-  readonly modified: Date | null;
 }
 /** A case in a library, and the files written for it beside it. */
 export interface LibraryCase extends LibraryFile {
@@ -62,7 +61,7 @@ export interface Folder { readonly path: string; readonly folders: readonly stri
 /** `item`, in `folder`, as a GridKit file; null where it is none. */
 export function fileOf(folder: string, item: Item): (LibraryFile & Named) | null {
   const what = !item.folder && named(item.name);
-  return what ? { ...what, path: folder + item.name, size: item.size, modified: item.modified } : null;
+  return what ? { ...what, path: folder + item.name, size: item.size } : null;
 }
 
 /**
@@ -76,7 +75,7 @@ export function folderOf(path: string, items: Iterable<Item>): Folder {
     const file = fileOf(path, item);
     if (file && file.kind !== 'solver') files.push(file);
   }
-  const plain = ({ path, stem, size, modified }: LibraryFile): LibraryFile => ({ path, stem, size, modified });
+  const plain = ({ path, stem, size }: LibraryFile): LibraryFile => ({ path, stem, size });
   const cases = files.filter(file => file.kind === 'case')
     .map(file => ({ ...plain(file), folder: shownIn(path, file.stem), states: [] as LibraryFile[] }));
   const byStem = new Map(cases.map(entry => [entry.stem, entry]));

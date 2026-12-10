@@ -10,17 +10,17 @@ import (
 // RowsQuery asks for rows of some columns: from a row, or the last at or before a time.
 type RowsQuery struct {
 	Columns []string `json:"columns"`
-	From    int      `json:"from"`
-	At      *float64 `json:"at"`
+	From    *int     `json:"from,omitempty"`
+	At      *float64 `json:"at,omitempty"`
 	// At most this many rows; without it, as many as maxBytes holds.
 	Count int `json:"count"`
 	// Hold until the recording passes `from`, or the run ends.
-	Wait     bool `json:"wait"`
-	MaxBytes int  `json:"maxBytes"`
+	Wait     *bool `json:"wait,omitempty"`
+	MaxBytes int   `json:"maxBytes"`
 }
 
-// RowsHeader describes `count` rows from `first`, whose times then time-major values follow it.
-type RowsHeader struct {
+// SampleWindow describes `count` rows from `first`, whose times then time-major values follow it.
+type SampleWindow struct {
 	Rows  int         `json:"rows"`
 	State string      `json:"state"`
 	Range *[2]float64 `json:"range"`
@@ -29,7 +29,7 @@ type RowsHeader struct {
 }
 
 // writeRows answers a read as one transaction: a length-prefixed JSON header, then the FP64 times and values it describes.
-func writeRows(w http.ResponseWriter, header RowsHeader, values []float64) error {
+func writeRows(w http.ResponseWriter, header SampleWindow, values []float64) error {
 	meta, err := json.Marshal(header)
 	if err != nil {
 		return err
@@ -52,11 +52,18 @@ func (s *Service) rows(w http.ResponseWriter, r *http.Request) error {
 	if err := readQuery(w, r, &query); err != nil {
 		return err
 	}
+	if query.At != nil && (query.From != nil || query.Wait != nil) {
+		return invalid("A time read cannot also specify a row or wait.")
+	}
+	from := 0
+	if query.From != nil {
+		from = *query.From
+	}
 	columns, err := store.selection(query.Columns)
 	if err != nil {
 		return err
 	}
-	if len(columns) == 0 || query.From < 0 || query.Count < 0 || query.MaxBytes <= 0 || query.MaxBytes > maxReadBytes {
+	if len(columns) == 0 || from < 0 || query.Count < 0 || query.MaxBytes <= 0 || query.MaxBytes > maxReadBytes {
 		return invalid("Invalid read.")
 	}
 	capacity := query.MaxBytes / (8 * (1 + len(columns)))
@@ -66,17 +73,17 @@ func (s *Service) rows(w http.ResponseWriter, r *http.Request) error {
 	if capacity == 0 {
 		return invalid("The budget cannot fit a complete row.")
 	}
-	if query.Wait {
+	if query.Wait != nil && *query.Wait {
 		ctx, cancel := context.WithTimeout(r.Context(), hold)
 		defer cancel()
-		run.waitForRows(ctx, query.From)
+		run.waitForRows(ctx, from)
 	}
 	state, err := run.current()
 	if err != nil {
 		return err
 	}
 	view := store.extent.Load()
-	header := RowsHeader{Rows: view.rows, State: state, Range: view.timeRange(), First: query.From}
+	header := SampleWindow{Rows: view.rows, State: state, Range: view.timeRange(), First: from}
 	if query.At != nil {
 		if header.First, err = store.rowAt(view, *query.At); err != nil {
 			return err

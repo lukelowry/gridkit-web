@@ -3,7 +3,7 @@ import { CaseDocument, parseCase } from '@gridkit/library';
 import { entriesOf } from '../domain/entries.js';
 import { classesOf, tableSource } from '../table/rows.js';
 import { modelColumns } from '../table/columns.js';
-import { tables } from '../rendering/data.js';
+import { tableRows } from '../rendering/data.js';
 import { resolveMappings } from '../mappings/resolve.js';
 import { createPreferences } from './state.svelte.js';
 import { monitorOptions, rendererSchema, resultPolicy } from './renderer.js';
@@ -98,10 +98,9 @@ it('fills a map\'s land and lakes over the ocean at the scale of its coasts, unl
 
 it('draws every bus class in one table and leaves device references native', () => {
   const value = parseCase(JSON.stringify({ ...fixture, buses: [fixture.buses[0], { ...fixture.buses[1], class: 'PQBus' }] }));
-  const document = new CaseDocument(value), drawn = tables(document);
-  expect(drawn.get('Bus')!.map(row => row.ref)).toEqual(document.rows('buses').map(row => row.ref));
-  expect(drawn.get('Branch')!.map(row => row.ref)).toEqual([document.rows('devices')[0]!.ref]);
-  expect([...drawn.keys()]).toEqual(['Bus', 'Signal', 'Branch', 'FutureDevice']);
+  const document = new CaseDocument(value);
+  expect(tableRows(document, 'Bus').map(row => row.ref)).toEqual(document.rows('buses').map(row => row.ref));
+  expect(tableRows(document, 'Branch').map(row => row.ref)).toEqual([document.rows('devices')[0]!.ref]);
   expect(document.fields({ collection: 'buses', class: 'PQBus' }).map(field => field.id)).toContain('params.kv');
   expect(document.export().devices[0]!.ports).toEqual({ bus1: 1, bus2: 2 });
 });

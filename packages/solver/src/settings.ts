@@ -3,7 +3,7 @@ import type { Solver } from './index.js';
 
 export const solverSettings = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('service') }),
-  z.object({ kind: z.literal('gridkit-wasm'), module: z.string().min(1) }),
+  z.strictObject({ kind: z.literal('gridkit-wasm'), module: z.string().min(1) }),
 ]);
 
 export type SolverSettings = z.infer<typeof solverSettings>;

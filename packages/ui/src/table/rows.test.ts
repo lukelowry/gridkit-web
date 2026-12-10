@@ -9,14 +9,14 @@ const field = (key: string): ElementColumn => ({ key, label: key, width: 136, re
 
 it('shows one class by what its columns read, and every class by class and name', () => {
   const of = () => [field('ports.bus1'), field('params.R')];
-  expect(columnsOf([entry], entry, of).map(column => column.key)).toEqual(['ports.bus1', 'params.R']);
-  expect(columnsOf([{ ...entry, name: 'North' }], entry, of).map(column => column.key)).toEqual(['name', 'ports.bus1', 'params.R']);
-  expect(columnsOf([entry], null, of).map(column => column.key)).toEqual(['class', 'name']);
+  expect(columnsOf(false, entry, of).map(column => column.key)).toEqual(['ports.bus1', 'params.R']);
+  expect(columnsOf(true, entry, of).map(column => column.key)).toEqual(['name', 'ports.bus1', 'params.R']);
+  expect(columnsOf(false, null, of).map(column => column.key)).toEqual(['class', 'name']);
   expect(tableSource([entry], of()).window('', null, 0, 10)).toMatchObject({ total: 1, rows: [{ cells: ['10001', '0.01'] }] });
 });
 
 it('distinguishes same-named classes in different collections', () => {
-  const choices = classesOf([entry, { ...entry, id: 'stable-2', collection: 'signals' }]);
+  const choices = classesOf([entry, { ...entry, collection: 'signals' }]);
   expect(choices.map(choice => choice.display)).toEqual(['Branch (Devices)', 'Branch (Signals)']);
 });
 

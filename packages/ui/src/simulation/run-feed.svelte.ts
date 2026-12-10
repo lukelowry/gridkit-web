@@ -1,8 +1,8 @@
-import type { CaseDocument } from '@gridkit/library';
+import type { RecordingTables } from './compile.js';
 import type { Channel } from '@gridkit/library/gridkit';
 import { Data, Patch, type Fields, type Source, type Tiles } from 'latkit';
 import { measureOf, referenced, referenceField } from '../domain/measure.js';
-import { tableOf, tables } from '../rendering/data.js';
+import { tableOf } from '../rendering/data.js';
 import { tableOfChannel, type Quantity } from './channels.js';
 import { groupings, groupsOf, groupTable } from './plot.js';
 import { Feed, referenceRow } from './results.js';
@@ -13,7 +13,7 @@ import { referenceDataset, runDataset, type RecordedOutput, type SampledField } 
 /** An output a view reads: whether a deviation of it reads its reference too, and whether the network reads it. */
 type Wanted = RecordedOutput & { readonly reference: boolean; readonly network: boolean };
 /** A case table as the run records it: its rows, and each output's column for each row, or `null` where it records none. */
-interface Recorded { readonly ids: readonly string[]; readonly outputs: Map<string, (string | null)[]> }
+interface Recorded { readonly places: ReadonlyMap<string, number>; readonly ids: readonly string[]; readonly outputs: Map<string, (string | null)[]> }
 /** A plot's groups as one measure: a field of their table for each of their least, greatest and mean. */
 export interface Band { readonly name: string; readonly plan: Extract<Plan, { kind: 'band' }> }
 
@@ -61,7 +61,7 @@ export class RunFeed {
   #installed: ReadonlyMap<string, boolean> = new Map();
   #feed = new Feed();
 
-  constructor(private document: CaseDocument, private options: RecordingOptions) {}
+  constructor(private tables: RecordingTables, private options: RecordingOptions) {}
 
   /** What the network draws: the run's recording, and the reference. */
   get sources(): readonly Source[] { return this.source ? [this.source, this.reference] : []; }
@@ -84,15 +84,9 @@ export class RunFeed {
   /** Starts on `channels`, the run's outputs, and the groups of `quantities`, measuring deviations from `reference`. */
   start(channels: readonly Channel[], quantities: readonly Quantity[], reference: number | null) {
     this.#place(channels);
-    const base = new Patch(runDataset).axis('Time', 's'), places = new Map<string, number>();
-    // Each element's place among its collection's colors its series, the same in every plot.
-    for (const [table, rows] of tables(this.document)) {
-      const collection = rows[0]?.ref.collection;
-      if (!collection) continue;
-      const first = places.get(collection) ?? 0, recorded = this.#tables.get(table);
-      places.set(collection, first + rows.length);
-      if (recorded) base.replace(table, recorded.ids, { series: Float32Array.from(recorded.ids, (_, index) => first + index) });
-    }
+    const base = new Patch(runDataset).axis('Time', 's');
+    for (const [table, { ids, first }] of this.tables)
+      base.replace(table, ids, { series: Float32Array.from(ids, (_, index) => first + index) });
     for (const quantity of quantities) for (const by of groupings) {
       const groups = groupsOf(quantity, by);
       base.replace(groupTable(quantity, by), groups.map(group => group.id), { series: Float32Array.from(groups, (_, index) => index) });
@@ -109,17 +103,21 @@ export class RunFeed {
   }
   /** Places each of `channels` on its element's row of its case table. */
   #place(channels: readonly Channel[]) {
-    const rows = tables(this.document), places = new Map<string, ReadonlyMap<string, number>>();
     for (const channel of channels) {
-      const table = tableOfChannel(channel), all = table ? rows.get(table) : undefined;
-      if (!table || !all) continue;
-      let place = places.get(table), recorded = this.#tables.get(table);
-      if (!place) places.set(table, place = new Map(all.map((row, index) => [row.ref.id, index])));
-      if (!recorded) this.#tables.set(table, recorded = { ids: all.map(row => row.ref.id), outputs: new Map() });
-      const index = place.get(channel.element.id);
+      const table = tableOfChannel(channel);
+      if (!table) continue;
+      let recorded = this.#tables.get(table);
+      if (!recorded) {
+        const rows = this.tables.get(table);
+        if (!rows) continue;
+        const { ids } = rows;
+        recorded = { ids, places: new Map(ids.map((id, index) => [id, index])), outputs: new Map() };
+        this.#tables.set(table, recorded);
+      }
+      const index = recorded.places.get(channel.element.id);
       if (index === undefined) continue;
       let columns = recorded.outputs.get(channel.output);
-      if (!columns) recorded.outputs.set(channel.output, columns = new Array<string | null>(all.length).fill(null));
+      if (!columns) recorded.outputs.set(channel.output, columns = new Array<string | null>(recorded.ids.length).fill(null));
       columns[index] = channel.column;
     }
   }

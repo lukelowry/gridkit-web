@@ -1,6 +1,7 @@
 <script lang="ts">
+  import { fieldsInState } from '../app/case-queries.js';
   import { untrack } from 'svelte';
-  import { elementIssues, portsOf, stateFields, stateOf, type CaseDocument, type ElementRef, type State } from '@gridkit/library';
+  import { elementIssues, portsOf, stateOf, type CaseDocument, type ElementRef, type State } from '@gridkit/library';
   import { fieldsOf } from './fields.js';
   import Dialog from '../ui/Dialog.svelte';
   import FieldValues from './FieldValues.svelte';
@@ -23,7 +24,7 @@
   const name = collection !== 'devices' || typeof value.name === 'string' ? String(value.name ?? '') : undefined;
   const params = collection !== 'signals' ? fieldsOf(value.params, metadata, 'params.') : undefined;
   const start = $derived(values && collection !== 'signals'
-    ? fieldsOf(stateOf(values, row), stateFields(document, values, { collection, class: kind }), 'state.') : []);
+    ? fieldsOf(stateOf(values, row), fieldsInState(document, values, { collection, class: kind }), 'state.') : []);
   const connections = portsOf(row);
   const ports = [...new Set([...Object.keys(definitions), ...Object.keys(connections)])].map(key => {
     const connection = connections[key];
