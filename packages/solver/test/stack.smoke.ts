@@ -1,4 +1,4 @@
-import { solverFile } from '@gridkit/library/gridkit';
+import { defaultStudy } from '@gridkit/library/gridkit';
 import { connect } from '../src/http/index.js';
 import { openReader, type Solver } from '../src/index.js';
 import { expect, it } from 'vitest';
@@ -12,7 +12,7 @@ const base = new URL('/api/solver/', process.env.GRIDKIT_SMOKE_ORIGIN ?? 'http:/
 const study = (tmax: number, dt_monitor: number) => async ({ models }: Solver) => {
   const { channels, file } = compiled(await libraryCase('IEEE39'), models);
   return {
-    solver: solverFile({ tmax, dt_monitor, rel_tol: 1e-5 }, { case: file.name }),
+    solver: { ...defaultStudy(file.name), tmax, dt_monitor, rel_tol: 1e-5 },
     files: [file],
     columns: channels.map(channel => channel.column),
   };
@@ -28,7 +28,7 @@ it('preserves signed and large whole real parameters in the native engine', asyn
   const solver = (await connect({ base }))!;
   try {
     const { file } = compiled(wholeReals, solver.models);
-    const run = solver.start(solverFile({ tmax: 0.1, dt_monitor: 0.01 }, { case: file.name }), [file]);
+    const run = solver.start({ ...defaultStudy(file.name), tmax: 0.1 }, [file]);
     for await (const update of run.updates()) if (update.state === 'failed') throw new Error(update.error.message);
     const reader = openReader(await run.results());
     try {

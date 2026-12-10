@@ -10,25 +10,29 @@ import type { CaseSession } from './session.svelte.js';
 import { matchesShortcut, shortcutHint } from './shortcuts.js';
 import { isTable, viewLabels, elementViews, type ElementViewName, type Workspace } from './workspace.svelte.js';
 
-/** Opens Solver with `type` at `ref` as the study's action, to set up more than its defaults. */
+/** Add this action to the schedule and open it in the editor. */
 function scheduleEvent(workspace: Workspace, ref: ElementRef, type: EventType) {
   const row = workspace.document.get(ref);
   if (!row) return;
   workspace.openSolver(workspace.actionStudy(type, row));
 }
-/** Runs `type` at `ref` alone, so Solver shows what ran. */
+/** Adds `type` at `ref` and runs the resulting study, so Solver shows what ran. */
 function simulateNow(workspace: Workspace, ref: ElementRef, type: EventType) {
   const row = workspace.document.get(ref);
   if (!row) return;
   const study = workspace.actionStudy(type, row);
   if (workspace.runStudy(study)) void announce('Simulation started.');
 }
-/** An element's simulation commands: its action at once, with Solver's defaults, or seeded in Solver for more. */
-const simulationCommands = (workspace: Workspace, ref: ElementRef, type: 'fault_on' | 'out_of_service'): Command[] => [
-  { label: type === 'fault_on' ? 'Simulate fault' : 'Simulate line opening', icon: eventActions[type].icon,
-    disabled: !workspace.canRun || workspace.solverInvalid, run: () => simulateNow(workspace, ref, type) },
-  { label: 'More…', icon: 'solver', run: () => scheduleEvent(workspace, ref, type) },
-];
+/** Run the edited schedule immediately or open it for further edits. */
+const simulationCommands = (workspace: Workspace, ref: ElementRef, type: 'fault_on' | 'out_of_service'): Command[] => {
+  const events = workspace.caseSession.study.events;
+  const canAdd = events === undefined || Array.isArray(events);
+  return [
+    { label: type === 'fault_on' ? 'Simulate fault' : 'Simulate line opening', icon: eventActions[type].icon,
+      disabled: !canAdd || !workspace.canRun || workspace.solverInvalid, run: () => simulateNow(workspace, ref, type) },
+    { label: 'More…', icon: 'solver', disabled: !canAdd, run: () => scheduleEvent(workspace, ref, type) },
+  ];
+};
 
 type MenuOrigin = ElementViewName | 'monitor';
 

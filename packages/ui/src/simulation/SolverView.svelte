@@ -1,11 +1,10 @@
 <script lang="ts">
-  import type { CaseDocument } from '@gridkit/library';
-  import type { Study } from '@gridkit/library/gridkit';
+  import type { CaseSession } from '../app/session.svelte.js';
   import Lazy from '../ui/Lazy.svelte';
   import { watchNotice } from '../ui/toasts.svelte.js';
   import type SolverSettings from './SolverSettings.svelte';
-  let { document, study = $bindable(), canRun, busy, unavailableReason, connectionError, onretry, onrun, onstop }: {
-    document: CaseDocument; study: Study;
+  let { session, canRun, busy, unavailableReason, connectionError, onretry, onrun, onstop }: {
+    session: CaseSession;
     canRun: boolean; busy: boolean; unavailableReason: string; connectionError: string;
     onretry?: (() => void) | undefined; onrun: () => void; onstop: () => void;
   } = $props();
@@ -23,7 +22,7 @@
 <section class="solver-view" aria-label="Solver" tabindex="-1" bind:this={region}>
   <div class="solver-body property-list c-scroll-region"><div class="solver-form">
     <Lazy load={() => import('./SolverSettings.svelte')}>
-      {#snippet children({ default: SolverSettings })}<SolverSettings bind:this={form} {document} bind:value={study}
+      {#snippet children({ default: SolverSettings })}<SolverSettings bind:this={form} {session}
         onvalid={next => { valid = next; }} />{/snippet}
     </Lazy>
   </div></div>

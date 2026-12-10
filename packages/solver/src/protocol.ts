@@ -1,4 +1,5 @@
-import { SolverError, type ArtifactName, type Failure, type Revision, type RowsQuery, type RunId, type RunState, type SolverFile, type TimeRange } from './index.js';
+import type { SolverFile } from '@gridkit/library/gridkit';
+import { SolverError, type ArtifactName, type Failure, type Revision, type RowsQuery, type RunId, type RunState, type TimeRange } from './index.js';
 
 // The one protocol every implementation speaks: the page commands its solver's worker, which says what each run does and asks for
 // the files it lacks; a reader asks through a port of its own, and hears a header, then the numbers or bytes it asked for, moved

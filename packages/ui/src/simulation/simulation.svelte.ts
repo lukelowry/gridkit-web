@@ -1,10 +1,11 @@
+import type { ReadInput } from './compile.js';
 import { tick } from 'svelte';
 import type { CaseDocument } from '@gridkit/library';
 import type { Connection } from '../services/connection.svelte.js';
 import type { Solver } from '@gridkit/solver';
 import type { ResultPolicy } from './result-policy.js';
 import { RunSession, type InitialState, type RunPreferences } from './run.svelte.js';
-import type { Study, WantedOutput } from '@gridkit/library/gridkit';
+import type { SolverFile, WantedOutput } from '@gridkit/library/gridkit';
 
 /** The latest solver submission and the run whose recordings the views are drawing. */
 export class Simulation {
@@ -21,7 +22,7 @@ export class Simulation {
   get busy() { return !!(this.#preparing?.busy || this.#submitted?.busy); }
   get preparationError() { return this.#submitted ? this.#preparing?.error ?? '' : ''; }
 
-  start(document: CaseDocument, caseFile: string, state: InitialState | null, study: Study, wanted: readonly WantedOutput[]) {
+  start(document: CaseDocument, caseFile: string, state: InitialState | null, study: SolverFile, wanted: readonly WantedOutput[], readInput?: ReadInput) {
     const client = this.solver.value;
     if (!client || this.busy) return;
     if (this.run && this.run.document !== document) this.close();
@@ -35,7 +36,7 @@ export class Simulation {
         previous?.freeze();
         this.#submitted = next;
         this.#preparing = null;
-      });
+      }, readInput);
     this.#preparing = next;
     return next;
   }

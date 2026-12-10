@@ -4,7 +4,7 @@ import type { RunValues } from '../simulation/values.svelte.js';
 import { stateFields, type CaseDocument, type State, type FieldInfo, type ElementTarget, targetKey } from '@gridkit/library';
 import type { Catalog, FileIndex } from '@gridkit/library/case-file';
 import type { Model } from '@gridkit/library/models';
-import type { Channel, Study, StudyIssue, WantedOutput } from '@gridkit/library/gridkit';
+import type { Channel, SolverFile, StudyIssue, WantedOutput } from '@gridkit/library/gridkit';
 import type { Fields } from 'latkit';
 import type { Drawing } from '../mappings/defaults.js';
 import type { TableSort, TableSource, TableWindow } from '../ui/table.js';
@@ -24,7 +24,7 @@ export interface CaseRequests {
   compile: { args: { wanted: readonly WantedOutput[] }; result: { name: string; channels: readonly Channel[]; branches: Map<string, string>; tables: RecordingTables } };
   file: { args: { name: string }; result: Blob };
   state: { args: { file: File; id: number }; result: { state: State; fields: ReadonlyMap<string, readonly FieldInfo[]>; issues: string[] } };
-  study: { args: { study: Study }; result: { issues: StudyIssue[]; selected: (string | undefined)[]; bus?: string | undefined; branch?: string | undefined } };
+  study: { args: { study: SolverFile }; result: { issues: StudyIssue[]; selected: (string | undefined)[]; bus?: string | undefined; branch?: string | undefined } };
   frame: { args: { frame: RunValues | null }; result: void };
   window: { args: TableRead & { offset: number; limit: number }; result: TableWindow };
   locate: { args: TableRead & { id: string }; result: number | null };

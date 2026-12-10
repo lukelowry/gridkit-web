@@ -18,7 +18,7 @@ export async function completedRun(page: Page) {
     }
     if (path.endsWith('/runs')) {
       const solver = request.postDataJSON() as Record<string, unknown>;
-      const missing = Object.entries(solver).filter(([key, name]) => key.endsWith('_file') && !held.has(String(name))).map(([, name]) => name);
+      const missing = Object.entries(solver).filter(([key, name]) => key.endsWith('_file') && key !== 'output_file' && !held.has(String(name))).map(([, name]) => name);
       if (missing.length) return route.fulfill({ status: 409, json: { code: 'missing', message: 'The solver does not hold a file this run names.', files: missing } });
       taken.push(solver);
       return route.fulfill({ json: { id: 'harden-test' } });

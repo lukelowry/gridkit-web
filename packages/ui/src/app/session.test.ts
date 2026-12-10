@@ -5,7 +5,8 @@ import { networkPlan } from '../mappings/plan.js';
 import { createPreferences } from '../preferences/state.svelte.js';
 import { caseSession, opening, smallCase as file } from '../../test/cases.js';
 import { held } from '../ui/files.js';
-import { caseDownload } from './downloads.js';
+import { caseDownload, stateDownload } from './downloads.js';
+import { picked } from '@gridkit/library/file';
 import { compile, defaultStudy } from '@gridkit/library/gridkit';
 import fixture from '../../../library/test/small.case.json';
 
@@ -123,7 +124,10 @@ it('opens with the study a solver file holds, and isolates its edits', async () 
   const study = { ...defaultStudy(), tmax: 3, events: [{ type: 'fault_on' as const, time: 1, bus: 1, R: 0, X: 0.01 }] };
   await session.open(file(), { study });
   expect(session.study).toEqual(study);
-  session.study.events![0]!.time = 2;
+  if (!Array.isArray(session.study.events)) throw new Error('Missing events');
+  session.study.events[0].time = 2;
+  session.resetStudy();
+  expect(session.study).toEqual(study);
   expect(study.events[0]!.time).toBe(1);
 });
 
@@ -188,4 +192,22 @@ it('records branch power only for the IEEE39 case that requested it', async () =
   expect(compiled()).toBe(mapped);
   await session.open(file);
   expect(compiled().channels.map(channel => channel.column)).toEqual(baseline.channels.map(channel => channel.column));
+});
+
+it('follows a state named by the editor and restores the imported references on reset', async () => {
+  const session = caseSession(), model = file(), initial = new File(['{"header":{}}'], 'initial.json');
+  const library = picked([model, initial]);
+  await session.open(model, { library, path: model.name });
+  const study = { state_file: './initial.json', future: { mode: 'A' } };
+  session.importStudy(study);
+  await session.readState();
+  expect(session.state?.path).toBe(initial.name);
+  expect(stateDownload(session.state!).file).toBe(initial.name);
+  expect(session.values).toBeDefined();
+  session.chooseState(null);
+  expect(session.study).toEqual({ future: { mode: 'A' } });
+  session.resetStudy();
+  expect(session.study).toEqual(study);
+  expect(session.state?.path).toBe(initial.name);
+  session.destroy();
 });

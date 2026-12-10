@@ -1,4 +1,5 @@
-import { SolverError, type ArtifactName, type RowsQuery, type RunId, type SolverFile } from './index.js';
+import type { SolverFile } from '@gridkit/library/gridkit';
+import { SolverError, type ArtifactName, type RowsQuery, type RunId } from './index.js';
 import type { ArtifactHeader, Command, Event, Reply, SampleWindow, RunStatus } from './protocol.js';
 import { answer } from './reply.js';
 

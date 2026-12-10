@@ -14,7 +14,7 @@ export function switching(branches: ReadonlyMap<string, string>, events: readonl
   const times = [0], frames = [ids.map(id => state.get(id)!)];
   // A stable sort keeps the submitted order of simultaneous events; the last frame at a time is the one shown there.
   for (const event of [...events].sort((a, b) => a.time - b.time)) {
-    const id = 'device' in event ? branches.get(event.device) : undefined;
+    const id = event.type === 'out_of_service' || event.type === 'in_service' ? branches.get(event.device) : undefined;
     if (id === undefined) continue;
     state.set(id, Number(event.type === 'in_service'));
     const frame = ids.map(id => state.get(id)!);

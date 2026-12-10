@@ -35,13 +35,13 @@ export class PlotFeed {
   #viewport: PlotViewport | null = null;
   #settings = defaultMonitorOptions;
 
-  constructor(private feed: RunFeed, private options: { readonly timeline: TimeRange; time(): number }) {}
+  constructor(private feed: RunFeed, private options: { timeline(): TimeRange; time(): number }) {}
 
   /** Whether the plot draws what it was last asked to. */
   get ready() { return !this.#asked; }
   get through() { return this.#drawn ? this.feed.through(this.#drawn.names) : Infinity; }
   /** Where a plot drawn again opens: where gestures last left its camera, else where it was last told to be. */
-  get opening(): PlotViewport { return this.#viewport ?? this.plot?.camera ?? { x: this.options.timeline, y: null }; }
+  get opening(): PlotViewport { return this.#viewport ?? this.plot?.camera ?? { x: this.options.timeline(), y: null }; }
 
   #xKey(choice: PlotChoice | undefined) { return choice?.x ? traceScaleKey(choice.x, 'value') : 'time'; }
   #yRange(settings: MonitorOptions, choice = this.#drawn?.choice) { return choice && settings.yRange?.[traceScaleKey(choice.y, choice.basis)]; }
@@ -49,8 +49,8 @@ export class PlotFeed {
     const { windowSeconds: width, follow, xRange } = this.#settings, y = this.#yRange(this.#settings, choice) ?? null;
     // A plot of `[x, y]` frames the values it draws, and follows no time.
     if (choice.x) return { x: xRange?.[this.#xKey(choice)] ?? null, y };
-    const at = this.options.time(), low = this.options.timeline[0];
-    let x: TimeRange = this.options.timeline;
+    const at = this.options.time(), low = this.options.timeline()[0];
+    let x: TimeRange = this.options.timeline();
     if (follow === 'trail') x = [at - width, at];
     else if (follow === 'center') x = [at - width / 2, at + width / 2];
     else if (follow) x = [low, low + width];
@@ -102,7 +102,7 @@ export class PlotFeed {
     this.#drawn = asked;
     const { x, y, color, basis, reference } = asked.choice;
     this.plot = { source: this.feed.source, from: this.feed.reference, tables: asked.tables, quantity: y, x, color, basis, reference,
-      timeline: this.options.timeline, camera: this.#viewport ?? this.#camera(asked.choice), ...asked.groups && { groups: asked.groups } };
+      timeline: this.options.timeline(), camera: this.#viewport ?? this.#camera(asked.choice), ...asked.groups && { groups: asked.groups } };
   }
   /** Remembers where a gesture left the camera: it commands nothing. */
   viewport(viewport: PlotViewport) {

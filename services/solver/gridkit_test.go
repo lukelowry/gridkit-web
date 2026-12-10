@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -80,7 +81,9 @@ func TestModelsPassThroughButCannotNameFiles(t *testing.T) {
 func TestFilesStayTheServicesChoice(t *testing.T) {
 	held := func(name string) (string, bool) { return "/kept/" + name, name != "absent.json" }
 	// A solver file names files; the service says where each is, and where the recording goes, whatever the page said.
-	text, named, missing, err := solverSettings(map[string]any{"tmax": 1, "future_setting": "kept", "output_file": "/data/x", "output_format": "csv",
+	future := map[string]any{"flags": []any{false, nil}}
+	events := []any{map[string]any{"type": "future_event", "payload": []any{"value"}}}
+	text, named, missing, err := solverSettings(map[string]any{"dt_monitor": 0.02, "max_steps": 0, "events": events, "future_setting": future, "output_file": "/data/x", "output_format": "csv",
 		"system_model_file": "a.case.json", "state_file": "a.state.json", "future_file": "a.future.json"}, held)
 	if err != nil || missing != nil || !slices.Equal(named, []string{"a.future.json", "a.state.json", "a.case.json"}) {
 		t.Fatalf("%v %v %v", named, missing, err)
@@ -89,11 +92,14 @@ func TestFilesStayTheServicesChoice(t *testing.T) {
 	if err := json.Unmarshal(text, &settings); err != nil {
 		t.Fatal(err)
 	}
-	for key, value := range map[string]any{"output_file": recordingPath, "output_format": "binary", "future_setting": "kept",
+	for key, value := range map[string]any{"output_file": recordingPath, "output_format": "binary", "future_setting": future, "events": events, "max_steps": float64(0), "dt_monitor": 0.02,
 		"system_model_file": "/kept/a.case.json", "state_file": "/kept/a.state.json", "future_file": "/kept/a.future.json"} {
-		if settings[key] != value {
+		if !reflect.DeepEqual(settings[key], value) {
 			t.Errorf("%s: %v", key, settings[key])
 		}
+	}
+	if _, ok := settings["abs_tol"]; ok {
+		t.Fatal("an omitted integration setting was supplied")
 	}
 	// Lacking a file it names, there are no settings to run: only which files those are.
 	text, named, missing, err = solverSettings(map[string]any{"system_model_file": "a.case.json", "state_file": "absent.json"}, held)

@@ -1,6 +1,6 @@
 import { tick } from 'svelte';
 import {
-  caseReadiness, fileOf, folderOf, named, targetKey, targetOf,
+  caseReadiness, equal, fileOf, folderOf, named, targetKey, targetOf,
   type ElementRecord, type ElementRef, type Library, type LibraryCase, type LibraryFile, type Reading,
 } from '@gridkit/library';
 import { picked } from '@gridkit/library/file';
@@ -12,13 +12,12 @@ import { preload } from '../ui/latkit.js';
 import { isGeographic } from '../rendering/data.js';
 import type { ExportRequest } from '../rendering/export.js';
 import type { Simulation } from '../simulation/simulation.svelte.js';
-import { hasSolverChanges } from '../simulation/solver-fields.js';
 import { stateName } from '../library/choices.js';
 import { networkPlan } from '../mappings/plan.js';
 import { paletteTokens } from '../mappings/defaults.js';
 import { themeColors } from '../ui/color.js';
 import type { PreferencesState } from '../preferences/state.svelte.js';
-import { openSolverFile, stateFile, withEvent, type EventType, type Study } from '@gridkit/library/gridkit';
+import { openSolverFile, stateFile, withEvent, type EventType, type SolverFile } from '@gridkit/library/gridkit';
 import type { MenuGroups } from '../ui/menu.js';
 import { announce, notify } from '../ui/toasts.svelte.js';
 import { tableNames, type TableName } from '../preferences/definitions.js';
@@ -38,7 +37,7 @@ export const isTable = (view: ViewName): view is TableName => (tableNames as rea
 /** The class the tables show as a case opens, where it has plain buses. */
 const buses = targetKey({ collection: 'buses', class: 'Bus' });
 /** A case and starting state, with settings when the user opens a local solver file. */
-interface Opening { readonly entry: LibraryCase; readonly state: LibraryFile | null; readonly study?: Study | undefined }
+interface Opening { readonly entry: LibraryCase; readonly state: string | null; readonly study?: SolverFile | undefined }
 
 export interface WorkspaceOptions {
   readonly simulation: Simulation;
@@ -100,7 +99,7 @@ export class Workspace {
   readonly runSource = $derived.by(() => {
     const run = this.run, session = this.caseSession;
     if (!run?.recorded) return null;
-    const settings = hasSolverChanges(session.study, run.study);
+    const settings = !equal(session.study, run.study);
     return run.state === session.state && !settings ? null : { state: run.state ? stateName(run.state, session.stem) : 'case initialization', settings };
   });
   readonly #model = $derived(modelColumns(this.document));
@@ -118,7 +117,7 @@ export class Workspace {
 
   open = (dialog: Shown) => { this.menu = null; this.dialogs.open(dialog); };
   openPreferences = () => this.open({ kind: 'preferences' });
-  openSolver = (seed?: Study) => {
+  openSolver = (seed?: SolverFile) => {
     if (seed) this.caseSession.updateStudy(seed);
     this.menu = null; this.changeView('solver');
   };
@@ -127,18 +126,14 @@ export class Workspace {
     this.open({ kind: 'export', request, name: `${this.caseName} ${subject}` });
   /** One element's entry, read from the document: interaction lookups never build the whole table. */
   lookup = (ref: ElementRef | null) => { const row = ref && this.document.get(ref); return row ? entryOf(this.document, row) : undefined; };
-  /**
-   * The study for `type` at `row` alone: it keeps the study's timing and integration, and its events become this action (a fault
-   * with its clearing), never adding to the events an earlier run used.
-   */
-  actionStudy(type: EventType, row: ElementRecord) { return withEvent({ ...$state.snapshot(this.caseSession.study), events: [] }, type, row); }
+  actionStudy(type: EventType, row: ElementRecord) { return withEvent($state.snapshot(this.caseSession.study), type, row); }
   /** Runs the study as Solver holds it, from the session's state, recording what the network's mappings read. */
-  runStudy = (next?: Study) => {
+  runStudy = (next?: SolverFile) => {
     if (!this.canRun || this.solverInvalid) return false;
     if (next) this.caseSession.updateStudy(next);
     const document = this.document;
     const { file, state, values, study } = this.caseSession;
-    this.simulation.start(document, file, state && values ? { file: state, values } : null, study, this.runNetwork.wanted);
+    this.simulation.start(document, file, state && values ? { file: state, values } : null, study, this.runNetwork.wanted, this.caseSession.readInput);
     return true;
   };
 
@@ -200,7 +195,7 @@ export class Workspace {
     } catch (cause) { notify(errorMessage(cause)); }
   };
   openCase = (library: Library, entry: LibraryCase, state: LibraryFile | null = entry.states[0] ?? null, reading: Reading = {}, file?: File) =>
-    this.#open(library, () => ({ entry, state }), reading, file);
+    this.#open(library, () => ({ entry, state: state?.path ?? null }), reading, file);
   /**
    * Opens files picked or dropped together, as a library of them: a solver file opens what it names among them, else a case
    * opens with the states beside it; states alone are offered to the open case.
@@ -216,7 +211,7 @@ export class Workspace {
     if (solvers.length === 1) return this.#open(library, () => openSolverFile(solvers[0]!, items), {});
     const { cases } = folderOf('', items);
     if (cases.length === 1) return this.openCase(library, cases[0]!);
-    const states = items.flatMap(item => { const file = fileOf('', item); return file?.kind === 'state' ? [stateFile(library, file)] : []; });
+    const states = items.flatMap(item => { const file = fileOf('', item); return file?.kind === 'state' ? [stateFile(library, file.path)] : []; });
     if (!cases.length && states.length && this.caseSession.opened) {
       this.caseSession.offerStates(states);
       void announce(states.length === 1 ? 'State opened.' : 'States opened.');
@@ -234,10 +229,10 @@ export class Workspace {
       const { entry, state, study } = await choose();
       const file = prepared ?? await library.read(entry.path, { signal, progress });
       signal?.throwIfAborted();
-      const states = entry.states.map(item => stateFile(library, item, entry.path));
+      const states = entry.states.map(item => stateFile(library, item.path, entry.path));
       // An uploaded solver file may name a state with a different stem.
-      const start = state && (states.find(item => item.path === state.path) ?? stateFile(library, state, entry.path));
-      if (!await this.caseSession.open(file, { ...signal && { signal }, states: start && !states.includes(start) ? [...states, start] : states, state: start, study })) return false;
+      const start = state === null ? null : states.find(item => item.path === state) ?? stateFile(library, state, entry.path);
+      if (!await this.caseSession.open(file, { ...signal && { signal }, states: start && !states.includes(start) ? [...states, start] : states, state: start, study, path: entry.path, library })) return false;
       this.#reset(this.document.size ? 'network' : 'model');
       void announce('Case opened.');
       void this.focusView();

@@ -236,7 +236,7 @@
           {/if}
           <div class="view-pane" hidden={view !== 'solver'}>
             {#if workspace.solverVisited}
-            <SolverView bind:this={solver} document={current} bind:study={() => caseSession.study, next => caseSession.updateStudy(next)}
+            <SolverView bind:this={solver} session={caseSession}
               canRun={workspace.canRun} busy={simulation.busy}
               unavailableReason={caseSession.stateError || (caseSession.state && !caseSession.values ? 'Reading the starting state…' : '') || simulation.solver.error || (simulation.solver.status === 'connecting' ? 'Connecting to solver…' : '')}
               connectionError={simulation.solver.error}

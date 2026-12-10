@@ -14,7 +14,7 @@ import { Connection } from '../services/connection.svelte.js';
 import { RunResults, type ResultsMessage, type ResultsReply } from './results.js';
 import { ResultHost, transferOf } from './results.worker.js';
 import { Simulation } from './simulation.svelte.js';
-import { defaultStudy, stateFile, switchable, type SimulationEvent } from '@gridkit/library/gridkit';
+import { defaultStudy, stateFile, switchable, type SimulationEvent, type SolverFile } from '@gridkit/library/gridkit';
 import { picked } from '@gridkit/library/file';
 import * as gridkit from '@gridkit/library/gridkit';
 import { defaultMonitorOptions, groupTable } from './plot.js';
@@ -129,10 +129,10 @@ it('refreshes the solver metadata after a schema change and leaves the rejected 
 });
 
 it('runs a solver file that names its case and the state it starts from, and offers its solver both', async () => {
-  const state = stateFile(picked([new File(['{"header":{}}'], 'a.state.json')]), { path: 'a.state.json', stem: 'a', size: 13 });
+  const state = stateFile(picked([new File(['{"header":{}}'], 'a.state.json')]), 'a.state.json');
   const start = vi.fn<Solver['start']>(() => { throw new Error('Nothing runs here.'); });
   const run = new RunSession({ engine: {}, models: testModels, start, close() {} }, new CaseDocument(parseCase(JSON.stringify(ieee39)), testModels), 'IEEE39.case.json',
-    { file: state, values: await state.values() }, { ...defaultStudy(), tmax: 3 }, [], carried, defaultResultPolicy);
+    { file: state, values: await state.values() }, { ...defaultStudy('IEEE39.case.json', state.reference), tmax: 3 }, [], carried, defaultResultPolicy);
   try {
     await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
     const [solver, files] = start.mock.calls[0]!, name = await state.name();
@@ -203,7 +203,7 @@ async function setup(fixture: unknown, events: SimulationEvent[] = []) {
   const solver = new Connection(async () => client);
   await solver.connect();
   const simulation = new Simulation(solver, () => defaultResultPolicy);
-  const study = { ...defaultStudy(), tmax: 20, events };
+  const study: SolverFile = { ...defaultStudy(), tmax: 20, events };
   const start = (samples = [0, 1], initial: 'running' | 'completed' = 'running', level = 1) => {
     state = initial; value = level;
     times.splice(0, times.length, ...samples);
@@ -238,8 +238,8 @@ it('keeps playback and downloads on the submitted run if the next state cannot b
   const previous = simulation.run!;
   advance(200, 2, 1, 'completed');
   await vi.waitFor(() => expect(previous.playhead.time).toBe(2));
-  const broken = stateFile(picked([]), { path: 'missing.state.json', stem: 'missing', size: 0 });
-  simulation.start(previous.document, 'IEEE39.case.json', { file: broken, values: { header: {}, buses: {}, devices: {} } }, study, []);
+  const broken = stateFile(picked([]), 'missing.state.json');
+  simulation.start(previous.document, 'IEEE39.case.json', { file: broken, values: { header: {}, buses: {}, devices: {} } }, { ...study, state_file: broken.reference }, []);
   await vi.waitFor(() => expect(simulation.preparationError).toBeTruthy());
   expect(simulation.busy).toBe(false);
   expect(simulation.run).toBe(previous);

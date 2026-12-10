@@ -1,7 +1,8 @@
+import { caseInputs, type ReadInput } from '../simulation/compile.js';
 import { inspectedStates, queries } from './case-queries.js';
-import { CaseDocument, createCase, named, stateIssues, type State } from '@gridkit/library';
+import { CaseDocument, createCase, named, resolve, stateIssues, type Library, type State } from '@gridkit/library';
 import type { Models } from '@gridkit/library/models';
-import { defaultStudy, type StateFile, type Study } from '@gridkit/library/gridkit';
+import { defaultStudy, stateFile, type StateFile, type SolverFile } from '@gridkit/library/gridkit';
 import { fileName } from '../ui/files.js';
 import { errorMessage } from '../ui/errors.js';
 import { changedOption, type MarkOptions } from '../mappings/resolve.js';
@@ -24,15 +25,19 @@ interface SessionOptions {
 /** What a case opens with: the states its runs may start from, the one they start from (the first by default), and its study. */
 export interface Opening {
   readonly signal?: AbortSignal;
+  readonly path?: string;
+  readonly library?: Library;
   readonly states?: readonly StateFile[];
   readonly state?: StateFile | null;
-  readonly study?: Study | undefined;
+  readonly study?: SolverFile | undefined;
 }
 
 /** Owns the open case, the states its runs may start from, and its study, in memory; files are saved only by explicit export. */
 export class CaseSession {
   #document = $state.raw(new CaseDocument(createCase()));
   #file = $state('');
+  #path = '';
+  #library: Library | undefined;
   #source = $state.raw<File | null>(null);
   get source() { return this.#source; }
   #states = $state.raw<readonly StateFile[]>([]);
@@ -41,7 +46,9 @@ export class CaseSession {
   #stateError = $state('');
   #loading: Promise<void> | undefined;
   #stateId = 0;
-  #study = $state<Study>(defaultStudy());
+  #original: SolverFile = defaultStudy();
+  readInput: ReadInput | undefined;
+  #study = $state<SolverFile>(defaultStudy());
   mappings = $state.raw(new CaseMappings());
   stateTable = $state.raw(new TableSettings());
   opened = $state(false);
@@ -89,9 +96,24 @@ export class CaseSession {
     : this.#values ? inspectedStates.get(this.#values)?.issues ?? stateIssues(this.document, this.#values).map(issue => issue.message) : []);
   get study() { return this.#study; }
 
-  updateStudy(study: Study) { this.#study = study; }
+  updateStudy(study: SolverFile) {
+    this.#study = study;
+    const reference = study.state_file;
+    const path = typeof reference === 'string' && reference ? resolve(this.#path, reference) : undefined;
+    if (path && this.#state?.path === path) return;
+    let next = path ? this.#states.find(file => resolve(this.#path, file.reference) === path) ?? null : null;
+    if (path && !next && this.#library) next = stateFile(this.#library, path, this.#path);
+    if (next !== this.#state) { this.#selectState(next); void this.readState(); }
+  }
+  importStudy = (study: SolverFile) => {
+    this.#original = structuredClone($state.snapshot(study));
+    this.resetStudy();
+  };
+  resetStudy = () => this.updateStudy(structuredClone(this.#original));
   /** Chooses the state the open case's runs start from; null starts them flat. Its values are read behind it, for the views. */
   chooseState(state: StateFile | null) {
+    if (state) this.#study.state_file = state.reference;
+    else delete this.#study.state_file;
     this.#selectState(state);
     void this.readState();
   }
@@ -112,7 +134,9 @@ export class CaseSession {
       inspectedStates.set(result.state, { document, id, fields: result.fields, issues: result.issues });
       return result.state;
     })().then(values => {
-      if (this.#stateId === id) this.#values = values;
+      if (this.#stateId !== id) return;
+      this.#values = values;
+      if (!this.#states.includes(state)) this.#states = [...this.#states, state];
     }, (cause: unknown) => {
       if (this.#stateId === id) this.#stateError = errorMessage(cause, 'The state could not be read.');
     });
@@ -130,7 +154,7 @@ export class CaseSession {
   open(file: File, opening: Opening = {}) { return this.#replace(file, opening); }
   close() { return this.#replace(); }
 
-  async #replace(file?: File, { signal, states = [], state = states[0] ?? null, study = defaultStudy() }: Opening = {}) {
+  async #replace(file?: File, { signal, path, states = [], state = states[0] ?? null, study, library }: Opening = {}) {
     this.#request.abort();
     const request = this.#request = new AbortController();
     const active = signal ? AbortSignal.any([signal, request.signal]) : request.signal;
@@ -140,7 +164,6 @@ export class CaseSession {
       const owner = file && await (this.options.read ?? openCase)(file, models, active);
       if (active.aborted) { owner?.close(); active.throwIfAborted(); }
       const document = owner?.document ?? new CaseDocument(createCase(), models);
-      const activeStudy = structuredClone($state.snapshot(study));
       if (this.opened) this.options.closeRun();
       this.#owner?.close();
       this.#owner = owner;
@@ -150,9 +173,13 @@ export class CaseSession {
       this.stateTable = new TableSettings();
       this.#source = file ?? null;
       this.#file = file ? file.name || `${fileName(document.info.header.case_name)}.case.json` : '';
+      this.#path = path ?? this.#file;
       this.#states = states;
       this.#selectState(state);
-      this.#study = activeStudy;
+      this.#library = library;
+      this.readInput = library ? caseInputs(library, this.#path) : undefined;
+      this.#original = study ? structuredClone($state.snapshot(study)) : defaultStudy(this.#file, state?.reference);
+      this.#study = structuredClone(this.#original);
       this.opened = !!file;
       return true;
     } finally { if (request === this.#request) this.busy = false; }

@@ -1,6 +1,6 @@
 import { studyDownload, type StateFile } from '@gridkit/library/gridkit';
 import { errorMessage } from '../ui/errors.js';
-import { save, saveLink, type Download, type FileName } from '../ui/files.js';
+import { save, saveLink, type Download } from '../ui/files.js';
 import { announce, notify } from '../ui/toasts.svelte.js';
 import type { CaseSession } from './session.svelte.js';
 
@@ -8,16 +8,16 @@ import type { CaseSession } from './session.svelte.js';
 export function caseDownload(session: CaseSession) {
   const source = session.source;
   if (!source) throw new Error('No case is open.');
-  return { file: session.file as FileName, write: output => source.stream().pipeTo(output) } satisfies Download;
+  return { file: session.file, write: output => source.stream().pipeTo(output) } satisfies Download;
 }
 
 /** A state, byte for byte. */
 export const stateDownload = (state: StateFile): Download =>
-  ({ file: `${state.stem}.state.json`, write: async output => { await (await state.open()).stream().pipeTo(output); } });
+  ({ file: state.path.slice(state.path.lastIndexOf('/') + 1), write: async output => { await (await state.open()).stream().pipeTo(output); } });
 
-/** The open case's study as a solver file naming its case and state by their own names, to keep beside them. */
+/** The current editor document, including its portable file references. */
 export const solverDownload = (session: CaseSession): Download =>
-  studyDownload(session.study, { case: session.file, state: session.state?.reference });
+  studyDownload(session.study, session.file);
 
 /**
  * Downloads `item`, which `what` names: says so once it is saved, and why not when it fails. Call it from the click that asks,

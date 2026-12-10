@@ -2,7 +2,7 @@ import type { RunValues } from '../simulation/values.svelte.js';
 import { collections, parseState, stateFields, stateIssues, targetOf, type State, type CaseDocument, targetKey } from '@gridkit/library';
 import { catalogOf, indexFile } from '@gridkit/library/case-file';
 import { compileRun } from '../simulation/compile.js';
-import { monitoredOutputs, studyIssues, studyTargets, type CaseFile } from '@gridkit/library/gridkit';
+import { editableEvent, monitoredOutputs, studyIssues, studyTargets, type CaseFile } from '@gridkit/library/gridkit';
 import { Models } from '@gridkit/library/models';
 import { drawingOf } from '../mappings/defaults.js';
 import { fieldsOf, isGeographic, stateColumns as renderStateColumns, tableColumns, tableCounts, tableOf, tableRows } from '../rendering/data.js';
@@ -105,7 +105,8 @@ async function answer(request: Request, version: number, transfer: Transferable[
       return { issues: studyIssues(study, targets),
         bus: buses.values().next().value?.ref.id,
         branch: branches.values().next().value?.ref.id,
-        selected: (study.events ?? []).map(event => ('bus' in event ? buses.get(event.bus) : branches.get(event.device))?.ref.id),
+        selected: (Array.isArray(study.events) ? study.events : []).map(event => editableEvent(event)
+          ? (event.type === 'fault_on' || event.type === 'fault_off' ? buses.get(event.bus) : branches.get(event.device))?.ref.id : undefined),
       };
     }
     case 'compile': {

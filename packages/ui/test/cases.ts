@@ -17,5 +17,5 @@ export const caseSession = (options: Partial<ConstructorParameters<typeof CaseSe
 /** The small case and the states beside it, as files picked together give them. */
 export async function opening(...states: File[]) {
   const library = picked([smallCase(), ...states]), { cases: [entry] } = folderOf('', await library.list(''));
-  return { file: await library.read(entry!.path), states: entry!.states.map(item => stateFile(library, item)) };
+  return { file: await library.read(entry!.path), states: entry!.states.map(item => stateFile(library, item.path)) };
 }
