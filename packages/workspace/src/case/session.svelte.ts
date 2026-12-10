@@ -32,7 +32,7 @@ import type { InspectedState, StudyCheck } from './protocol.js';
 import { summaryOf } from './serve.js';
 
 /** The open case owns its mapping edits, including explicit null overrides. */
-export class CaseMappings {
+class CaseMappings {
   options = $state.raw<MarkOptions>({});
   set(mark: string, path: string, value: unknown) { this.options = changedOption(this.options, mark, path, value); }
   reset() { this.options = {}; }
@@ -138,7 +138,6 @@ export class CaseSession {
       });
       notices.watch(() => this.#stateError);
       notices.watch(() => this.simulation.preparationError);
-      notices.watch(() => this.geography.failure && 'Geography unavailable. ' + this.geography.failure);
       // A failed run offers its log. Its log comes after its failure, so the notice takes the link when it does. A run that recorded
       // nothing leaves nothing to show, so its results close then, its log still offered here.
       $effect(() => {
@@ -189,7 +188,6 @@ export class CaseSession {
 
   destroy() {
     this.#stop();
-    this.geography.dispose();
     this.#request.abort();
     this.#importing?.abort();
     this.simulation.close();
@@ -263,7 +261,7 @@ export class CaseSession {
   /** The study Solver edits, which a run takes as it starts. */
   get study() { return this.#study; }
   /** The study as Solver holds it, as a solver file to keep beside its case. */
-  get solverDownload(): Download { return studyDownload(this.#study, this.#file); }
+  get solverDownload(): Download { return studyDownload(this.#study, this.#file, this.#state); }
   updateStudy(study: SolverFile) {
     this.#study = study;
     const reference = study.state_file;

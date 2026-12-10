@@ -138,7 +138,7 @@ export class RunSession {
     // The study as it is now: later settings never change what runs.
     const document = this.document = opened.document, state = this.state = initial?.file ?? null;
     const study: SolverFile = this.study = $state.snapshot(request.study);
-    this.solverDownload = studyDownload(study, caseFile);
+    this.solverDownload = studyDownload(study, caseFile, state);
     // Compiled now, so a case GridKit cannot take fails the run, not the click that asked for it.
     const compiled = (async () => {
       if (document.models !== client.models) throw new Error('This case belongs to a different solver connection.');

@@ -12,7 +12,7 @@ export interface Notice {
   readonly secondary?: Notice['action'];
 }
 /** What a notice offers, and the key that replaces an earlier one. */
-export interface NoticeOptions {
+interface NoticeOptions {
   readonly link?: Notice['link'];
   readonly action?: Notice['action'];
   readonly secondary?: Notice['action'];

@@ -32,7 +32,7 @@ function bucket(files: Record<string, string>, size = 2): Bucket {
     async head(key) { return key in files ? { size: files[key]!.length } : null; },
   };
 }
-const library = bucket({ 'IEEE39/IEEE39.case.json': '{"a":1}', 'IEEE39/IEEE39.state.json': '{}', 'WECC240/WECC240.case.json': '{}', '.hidden': 'x' });
+const library = bucket({ 'IEEE39/IEEE39.case.json': '{"a":1}', 'IEEE39/states/IEEE39.state.json': '{}', 'IEEE39/partitions/cut.partition.json': '{}', 'WECC240/WECC240.case.json': '{}', '.hidden': 'x' });
 const ask = (path: string, headers?: HeadersInit, source = library) => readLibrary(path, new Headers(headers), source);
 
 it("lists each folder as the library image's file server lists one, across pages", async () => {
@@ -40,10 +40,20 @@ it("lists each folder as the library image's file server lists one, across pages
     { name: 'IEEE39/', size: 0, is_dir: true },
     { name: 'WECC240/', size: 0, is_dir: true },
   ]);
-  expect(await (await ask('/IEEE39/')).json()).toEqual([
+  expect((await (await ask('/IEEE39/')).json() as { name: string }[]).sort((a, b) => a.name.localeCompare(b.name))).toEqual([
     { name: 'IEEE39.case.json', size: 7, mod_time: uploaded.toISOString(), is_dir: false },
+    { name: 'partitions/', size: 0, is_dir: true },
+    { name: 'states/', size: 0, is_dir: true },
+  ]);
+  expect(await (await ask('/IEEE39/partitions/')).json()).toEqual([
+    { name: 'cut.partition.json', size: 2, mod_time: uploaded.toISOString(), is_dir: false },
+  ]);
+  expect(await (await ask('/IEEE39/states/')).json()).toEqual([
     { name: 'IEEE39.state.json', size: 2, mod_time: uploaded.toISOString(), is_dir: false },
   ]);
+  expect(await (await ask('/WECC240/partitions/')).json()).toEqual([]);
+  expect(await (await ask('/WECC240/states/')).json()).toEqual([]);
+  expect((await ask('/missing/partitions/')).status).toBe(404);
   expect((await ask('/missing/')).status).toBe(404);
 });
 

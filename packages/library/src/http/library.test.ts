@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { favoritesOf, folderOf, LibraryError } from '../index.js';
+import { favoritesOf, LibraryError } from '../index.js';
 import { connect } from './index.js';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -33,19 +33,18 @@ it('says why a library it was pointed at does not answer, in its own words', asy
 it('reads Caddy and R2 listing entries and revalidates the folder each time', async () => {
   const fetch = service(() => [
     { name: 'IEEE39.case.json', size: 3, mod_time: '2026-11-01T00:00:00Z', is_dir: false },
-    { name: 'IEEE39.state.json', size: 1, is_dir: false },
+    { name: 'states/', size: 0, is_dir: true },
     { name: 'WECC/', size: 0, is_dir: true },
   ]);
   const library = (await connect({ base: '/api/library' }))!;
   const items = await library.list('IEEE/IEEE 39/');
   expect(items).toEqual([
     { name: 'IEEE39.case.json', folder: false, size: 3 },
-    { name: 'IEEE39.state.json', folder: false, size: 1 },
+    { name: 'states', folder: true, size: 0 },
     { name: 'WECC', folder: true, size: 0 },
   ]);
   expect(fetch.mock.calls.at(-1)![0]).toBe('/api/library/IEEE/IEEE%2039/');
   expect(fetch.mock.calls.at(-1)![1]).toMatchObject({ cache: 'no-cache' });
-  expect(folderOf('IEEE/IEEE 39/', items).cases[0]!.states.map(state => state.path)).toEqual(['IEEE/IEEE 39/IEEE39.state.json']);
 });
 
 it.each([
@@ -111,4 +110,23 @@ it('validates the root on connect and serves it once before revalidating', async
   expect(fetch).toHaveBeenCalledTimes(2);
   service(() => [{ name: '../', size: 1, is_dir: true }]);
   await expect(connect({ base: '/api/library/' })).rejects.toMatchObject({ code: 'protocol' });
+});
+
+it('pins range reads to one revision and rejects changed or unvalidated bytes', async () => {
+  let tag = '"first"', status = 206;
+  const fetch = service(path => path.endsWith('/') ? [] : new Response('x', {
+    status, headers: { ETag: tag, 'Content-Range': 'bytes 0-0/10' },
+  }));
+  const library = (await connect({ base: '/api/library/' }))!;
+  const revision = {}, read = () => library.read('geography/map.pmtiles', { revision, range: [0, 1] });
+  expect(await (await read()).text()).toBe('x');
+  expect(revision).toEqual({ etag: tag });
+  status = 412;
+  await expect(read()).rejects.toMatchObject({ code: 'changed' });
+  expect(new Headers(fetch.mock.calls.at(-1)![1]?.headers).get('If-Match')).toBe('"first"');
+  status = 206;
+  tag = '"second"';
+  await expect(read()).rejects.toMatchObject({ code: 'changed' });
+  tag = 'W/"second"';
+  await expect(read()).rejects.toMatchObject({ code: 'protocol' });
 });

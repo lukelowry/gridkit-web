@@ -10,10 +10,10 @@ import { connect } from '@gridkit/solver/http';
  * retained run. The solver package holds the service to the solver contract; these hold the UI's case and solver files to GridKit.
  */
 const base = new URL('/api/solver/', process.env.GRIDKIT_SMOKE_ORIGIN ?? 'http://127.0.0.1:8080').href;
-const at = (name: string, kind: 'case' | 'state') => new URL(`../../../library/${name}/${name}.${kind}.json`, import.meta.url);
+const library = new URL('../../../library/', import.meta.url);
 /** A case's own state as a solver is given it, sent as it is kept, counting each time it is sent. */
 async function stateOf(name: string) {
-  const bytes = await readFile(at(name, 'state'));
+  const bytes = await readFile(new URL(`${name}/states/${name}.state.json`, library));
   const state = { sent: 0, name: `${name}.${crypto.randomUUID()}.state.json`,
     open: () => { state.sent++; return new Blob([bytes], { type: 'application/json' }); } };
   return state;
@@ -26,7 +26,7 @@ async function finish(updates: AsyncIterable<RunUpdate>, each: (update: RunUpdat
 
 describe('studies GridKit runs', { timeout: 300_000 }, () => {
   let solver: Solver;
-  const open = async (name: string) => new CaseDocument(parseCase(await readFile(at(name, 'case'), 'utf8')), solver.models);
+  const open = async (name: string) => new CaseDocument(parseCase(await readFile(new URL(`${name}/${name}.case.json`, library), 'utf8')), solver.models);
   beforeAll(async () => { solver = (await connect({ base }))!; expect(solver).not.toBeNull(); });
   afterAll(() => solver?.close());
 

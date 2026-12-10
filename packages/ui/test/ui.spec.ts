@@ -263,6 +263,33 @@ test('a map shows its case while geography loads and reports a missing archive',
   await expect(page.getByRole('alert').filter({ hasText: 'Geography unavailable.' })).toContainText('The library has no such file.');
 });
 
+test('loads custom geography on a visible map, retries and reopens a replaced archive', async ({ page }) => {
+  const path = '**/api/library/geography/borders.pmtiles', bytes = await geographyFixture();
+  await page.evaluate(() => localStorage.setItem('gridkit.renderer', JSON.stringify({ geography: 'custom', geographyFile: 'borders.pmtiles' })));
+  await page.reload();
+  let online = false, replaced = false;
+  const requests: (string | undefined)[] = [];
+  await page.route(path, route => {
+    const match = route.request().headers()['if-match'];
+    requests.push(match);
+    if (!online) return route.fulfill({ status: 503, json: { code: 'unavailable', message: 'Map offline.' } });
+    if (match === '"before"') { replaced = true; return route.fulfill({ status: 412 }); }
+    return ranged(bytes, replaced ? '"after"' : '"before"')(route);
+  });
+  await openCase(page, emptyFixture);
+  await navigate(page, 'Network');
+  await expect(page.getByLabel('Network view')).toHaveAttribute('aria-busy', 'false');
+  expect(requests).toEqual([]);
+  await openCase(page);
+  await navigate(page, 'Network');
+  const retry = page.getByRole('button', { name: 'Try map again' });
+  await expect(retry).toBeVisible();
+  online = true;
+  await retry.click();
+  await expect.poll(() => requests.includes('"after"')).toBe(true);
+  await expect(retry).toBeHidden();
+});
+
 test('renderer selection and view switching', async ({ page }) => {
   const failures: string[] = [];
   page.on('pageerror', error => failures.push(error.message));

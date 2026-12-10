@@ -12,9 +12,9 @@ export const openFiles = (page: Page, ...files: ReturnType<typeof json>[]) =>
 export const geographyFixture = () => readFile(new URL('fixtures/geography.pmtiles', import.meta.url));
 
 /** Answers a read of `bytes`, as tiles are read: the range it names, from any origin. */
-export function ranged(bytes: Buffer) {
+export function ranged(bytes: Buffer, etag = '"fixture"') {
   return (route: Route) => {
-    const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': 'Content-Range', 'Content-Type': 'application/vnd.pmtiles' };
+    const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': 'Content-Range, ETag', ETag: etag, 'Content-Type': 'application/vnd.pmtiles' };
     const [, from, to] = /^bytes=(\d+)-(\d*)$/.exec(route.request().headers().range ?? '') ?? [];
     if (from === undefined) return route.fulfill({ headers, body: bytes });
     const end = Math.min(to ? Number(to) + 1 : bytes.length, bytes.length);

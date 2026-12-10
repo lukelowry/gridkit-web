@@ -1,7 +1,7 @@
 /**
  * @gridkit/library: GridKit's cases and states, and where they are kept. A case is GridKit's network of buses, devices and signals,
  * inspected as an immutable document of elements; a state is where a case starts. A library lists folders and reads files; each
- * case it keeps brings the states written for it, found by their names. Each folder beside this file adds a way:
+ * case it keeps lists its states and partitions in their respective directories. Each folder beside this file adds a way:
  *   ./http     a library service: the library image's Caddy over a folder, or the R2 Worker over a bucket
  *   ./file     files the user picked or dropped together
  *   ./gridkit  a case as GridKit's DynamicSimulation runs it: its study, its solver, case and state files, and what it records
@@ -31,6 +31,8 @@ export type { CaseIssue, ReadinessIssue } from './readiness.js';
 export { parseState, stateFields, stateIssues, stateOf } from './state.js';
 export type { State, StateIssue } from './state.js';
 
-// Where cases are kept: a library's folders, and each case with its states.
-export { favoritesOf, fileOf, folderOf, LibraryError, named, resolve, walk } from './library.js';
-export type { Folder, Item, Kind, Library, LibraryCase, LibraryFile, Named, Reading } from './library.js';
+// Where cases are kept: a library's folders and case files.
+export { favoritesOf, fileOf, pickedCases, LibraryError, resolve, walk } from './library.js';
+export type { Folder, Item, Library, LibraryCase, LibraryFile, Reading } from './library.js';
+export { named } from './layout.js';
+export type { Kind, Named } from './layout.js';

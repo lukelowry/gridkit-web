@@ -1,5 +1,5 @@
 import {
-  fileOf, folderOf, named, targetKey, targetOf,
+  fileOf, pickedCases, named, targetKey, targetOf,
   type ElementRecord, type ElementRef, type Library, type LibraryCase, type LibraryFile, type Reading,
 } from '@gridkit/library';
 import { picked } from '@gridkit/library/file';
@@ -277,7 +277,7 @@ export class Workspace {
         return false;
       }
       if (solvers.length === 1) return await this.#open(library, () => openSolverFile(solvers[0]!, items), {});
-      const { cases } = folderOf('', items);
+      const cases = pickedCases(items);
       if (cases.length === 1) return await this.openCase(library, cases[0]!);
       const states = items.flatMap(item => { const file = fileOf('', item); return file?.kind === 'state' ? [stateFile(library, file.path)] : []; });
       if (!cases.length && states.length && this.#session?.case) {

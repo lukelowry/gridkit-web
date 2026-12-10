@@ -5,6 +5,7 @@
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
+    "./layout": "./src/layout.ts",
     "./models": "./src/models.ts",
     "./geography": "./src/geography.ts",
     "./http": "./src/http/index.ts",

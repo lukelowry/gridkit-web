@@ -4,7 +4,7 @@
     outputMeasure, refOf, rowsOf, sameReference, sceneTables, signalAvailable, themeOf, type ColorScale, type Dock,
   } from '@gridkit/workspace';
   import LoadingBar from '../ui/LoadingBar.svelte';
-  import { onDestroy, untrack } from 'svelte';
+  import { getAbortSignal, onDestroy, untrack } from 'svelte';
   import type { Source } from 'latkit';
   import { targetKey, type ElementRef } from '@gridkit/library';
   import { getSession, getWorkspace } from '../context.js';
@@ -80,6 +80,10 @@
   });
   const fault = $derived(active ? host.fault : '');
   const issues = $derived(active && host.opened ? [...scene.diagnostics, ...host.diagnostics] : []);
+  const mapVisible = $derived(active && earth && revealed);
+  $effect(() => { if (mapVisible) session.geography.describe(getAbortSignal()); });
+  notices.watch(() => mapVisible && session.geography.failure ? 'Geography unavailable. ' + session.geography.failure : '',
+    () => ({ action: { label: 'Try map again', run: () => session.geography.retry() } }));
   const geographyIssue = $derived(issues.find(issue => issue.path === 'geography'));
   const caseIssues = $derived(issues.filter(issue => issue.path !== 'geography'));
   $effect(() => { if (revealed || fault || plan.usesState) void session.readState(); });

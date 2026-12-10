@@ -4,7 +4,7 @@ import { errorMessage } from './errors.js';
 const firstRetry = 2_000, lastRetry = 30_000;
 
 /** absent: there is none. connecting: being asked the first time. ready: answering. unreachable: named, not answering. */
-export type ConnectionStatus = 'absent' | 'connecting' | 'ready' | 'unreachable';
+type ConnectionStatus = 'absent' | 'connecting' | 'ready' | 'unreachable';
 
 /**
  * A service the UI may find beside it, which `open` connects to, answering null where there is none. A

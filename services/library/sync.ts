@@ -1,8 +1,8 @@
 import { listingSchema } from '@gridkit/library/http/listing';
 import { geographyFilename, geographyFolder, naturalEarth } from '@gridkit/library/geography';
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { createReadStream } from 'node:fs';
+import { fileDigest, matchesFile } from './digest.ts';
+import { caseFolders, named } from '@gridkit/library/layout';
 import { readdir } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
@@ -28,36 +28,36 @@ const cases = ['ACTIVSg200', 'ACTIVSg500', 'ACTIVSg2000', 'ACTIVSg10k', 'ACTIVSg
 const archives = (await readdir(join(root, geographyFolder), { withFileTypes: true }))
   .filter(entry => entry.isFile() && geographyFilename.test(entry.name)).map(entry => geographyFolder + entry.name).sort();
 if (!archives.includes(naturalEarth.path)) throw new Error('Build the library geography with pnpm build:geography.');
-const files = [...cases.flatMap(name => ['state', 'case'].map(kind => name + '/' + name + '.' + kind + '.json')), 'library.json', ...archives];
+const files = ['library.json', ...archives];
+for (const name of cases) {
+  files.push(name + '/' + name + '.case.json');
+  for (const [folder, kind] of Object.entries(caseFolders)) {
+    const path = name + '/' + folder + '/';
+    const entries = await readdir(join(root, path), { withFileTypes: true });
+    for (const entry of entries) {
+      if (entry.name.startsWith('.')) continue;
+      if (!entry.isFile() || named(entry.name)?.kind !== kind) throw new Error('Unexpected library entry: ' + path + entry.name);
+      files.push(path + entry.name);
+    }
+  }
+  if (!files.includes(name + '/states/' + name + '.state.json')) throw new Error('Missing default state for ' + name);
+}
 const plan = process.argv[2] === '--plan';
 if (process.argv.slice(2).some(arg => arg !== '--plan')) throw new Error('Use --plan to preview the library update.');
 
 // Read every input before the first write. A clean checkout lacks the full public inventory.
 const digests = new Map<string, string>();
-for (const path of files) {
-  const hash = createHash('md5');
-  for await (const chunk of createReadStream(join(root, path))) hash.update(chunk);
-  digests.set(path, hash.digest('hex'));
-}
-async function matches(path: string) {
+for (const path of files) digests.set(path, await fileDigest(join(root, path)));
+function matches(path: string) {
   const url = new URL(path.split('/').map(encodeURIComponent).join('/'), base);
-  const head = await fetch(url, { method: 'HEAD', cache: 'no-store' });
-  if (head.status === 404) return false;
-  if (!head.ok) throw new Error(path + ' returned HTTP ' + head.status);
-  if (path.endsWith('.pmtiles') && head.headers.get('Content-Type') !== 'application/vnd.pmtiles') return false;
-  const tag = head.headers.get('ETag')?.replaceAll('"', '');
-  if (tag && /^[a-f0-9]{32}$/i.test(tag)) return tag === digests.get(path);
-  // Multipart ETags do not describe the complete file.
-  const answer = await fetch(url, { cache: 'no-store' });
-  if (!answer.ok || !answer.body) throw new Error('Could not verify ' + path);
-  const hash = createHash('md5');
-  const reader = answer.body.getReader();
-  for (;;) { const part = await reader.read(); if (part.done) break; hash.update(part.value); }
-  return hash.digest('hex') === digests.get(path);
+  return matchesFile(url, digests.get(path)!, path.endsWith('.pmtiles') ? 'application/vnd.pmtiles' : 'application/json');
 }
 const remote = await served();
 const unexpected = remote.filter(path => !files.includes(path));
-if (unexpected.length) throw new Error('Review unexpected public files before publishing: ' + unexpected.join(', '));
+if (unexpected.length) {
+  console.log('Unexpected public files: ' + unexpected.join(', '));
+  if (!plan) throw new Error('Review unexpected public files before publishing.');
+}
 for (const path of files) {
   if (await matches(path)) continue;
   console.log('Upload ' + path);
@@ -66,4 +66,4 @@ for (const path of files) {
   if (!await matches(path)) throw new Error('Uploaded file could not be verified: ' + path);
 }
 if (!plan && (await served()).sort().join('\n') !== [...files].sort().join('\n')) throw new Error('Public library inventory differs after sync.');
-console.log((plan ? 'Planned ' : 'Verified ') + cases.length + ' cases, their default states and the geography.');
+console.log((plan ? 'Planned ' : 'Verified ') + cases.length + ' cases, their states, partitions and geography.');

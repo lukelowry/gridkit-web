@@ -38,7 +38,7 @@ export class LibraryCases {
       try {
         for await (const folder of walk(this.library, signal)) {
           if (!mine()) return;
-          for (const entry of folder.cases) found.push({ ...entry, states: entry.states.filter(file => file.stem === entry.stem) });
+          for (const entry of folder.cases) found.push(entry);
           if (streaming) this.cases = sorted(found);
         }
         // The cases and their favorites show together, so neither moves the other.

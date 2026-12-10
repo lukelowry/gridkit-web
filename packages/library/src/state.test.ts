@@ -1,8 +1,8 @@
 import { expect, it } from 'vitest';
 import ieee39 from '../../../library/IEEE39/IEEE39.case.json';
-import ieee39State from '../../../library/IEEE39/IEEE39.state.json';
+import ieee39State from '../../../library/IEEE39/states/IEEE39.state.json';
 import wecc240 from '../../../library/WECC240/WECC240.case.json';
-import wecc240State from '../../../library/WECC240/WECC240.state.json';
+import wecc240State from '../../../library/WECC240/states/WECC240.state.json';
 import { parseCase } from './case.js';
 import { testModels } from '../test/models.js';
 import { CaseDocument } from './document.js';

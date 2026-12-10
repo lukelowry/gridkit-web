@@ -47,14 +47,12 @@ it('draws a choice\'s layers of the library\'s archive over its land and lakes, 
 it('reads the archive from the library a range at a time, while the library is connected', async () => {
   const library = new Connection<Library>(async () => null), preferences = createPreferences('{}');
   const geography = new Geography(library, preferences);
-  try {
-    expect([geography.layers, geography.sources]).toEqual([[], []]);
-    const read = vi.fn(async () => new File(['bytes'], 'map.pmtiles'));
-    library.value = { list: async () => [], read };
-    const [archive] = geography.sources as unknown as [{ name: string; url: string; options: Required<TilesOptions> }];
-    expect([archive.name, archive.url]).toEqual(['geography', naturalEarth.path]);
-    await archive.options.fetch(naturalEarth.path, [0, 16384]);
-    expect(read).toHaveBeenCalledWith(naturalEarth.path, { range: [0, 16384] });
-    expect(geography.layers.filter(layer => layer.shown).map(layer => layer.table[1])).toEqual(['land', 'lakes', 'coastline', 'country_boundaries', 'state_province_boundaries']);
-  } finally { geography.dispose(); }
+  expect([geography.layers, geography.sources]).toEqual([[], []]);
+  const read = vi.fn(async () => new File(['bytes'], 'map.pmtiles'));
+  library.value = { list: async () => [], read };
+  const [archive] = geography.sources as unknown as [{ name: string; url: string; options: Required<TilesOptions> }];
+  expect([archive.name, archive.url]).toEqual(['geography', naturalEarth.path]);
+  await archive.options.fetch(naturalEarth.path, [0, 16384]);
+  expect(read).toHaveBeenCalledWith(naturalEarth.path, { range: [0, 16384], revision: {} });
+  expect(geography.layers.filter(layer => layer.shown).map(layer => layer.table[1])).toEqual(['land', 'lakes', 'coastline', 'country_boundaries', 'state_province_boundaries']);
 });

@@ -18,6 +18,10 @@ export async function connect({ base }: Options, signal?: AbortSignal): Promise<
   // Each read asks again; one unchanged since is answered from the browser's cache.
   const get = async (path: string, signal?: AbortSignal, headers?: HeadersInit) => {
     const found = await fetch(base + path.split('/').map(encodeURIComponent).join('/'), { cache: 'no-cache', ...signal && { signal }, ...headers && { headers } });
+    if (found.status === 412) {
+      void found.body?.cancel();
+      throw new LibraryError('changed', 'The library file changed during reading.');
+    }
     if (!found.ok) throw await failureOf(found);
     return found;
   };
@@ -31,8 +35,24 @@ export async function connect({ base }: Options, signal?: AbortSignal): Promise<
       }
       return listingOf(await get(folder, signal));
     },
-    async read(path, { signal, progress, range } = {}) {
-      const found = await get(path, signal, range && { Range: `bytes=${range[0]}-${range[1] - 1}` });
+    async read(path, { signal, progress, range, revision } = {}) {
+      const headers = new Headers();
+      if (range) headers.set('Range', `bytes=${range[0]}-${range[1] - 1}`);
+      if (revision?.etag) headers.set('If-Match', revision.etag);
+      const found = await get(path, signal, headers);
+      if (revision) {
+        const etag = found.headers.get('ETag');
+        if (!etag || !etag.startsWith('"') || !etag.endsWith('"')) {
+          void found.body?.cancel();
+          throw new LibraryError('protocol', 'The library did not supply a strong file validator.');
+        }
+        // Two initial reads may have been in flight before either received its validator.
+        if (revision.etag && revision.etag !== etag) {
+          void found.body?.cancel();
+          throw new LibraryError('changed', 'The library file changed during reading.');
+        }
+        revision.etag = etag;
+      }
       if (range && !servesRange(found, ...range)) {
         void found.body?.cancel();
         throw new LibraryError('protocol', `The library did not serve the requested byte range for ${path}.`);

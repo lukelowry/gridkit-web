@@ -2,15 +2,15 @@
 export { Workspace, isTable, viewLabels, views } from './workspace.svelte.js';
 export type { Connect, ElementViewName, Focus, Host, MenuOrigin, Services, ViewName } from './workspace.svelte.js';
 export type { Dialogs, Dock, ExportRequest, Shown } from './dialogs.svelte.js';
-export type { Notice, NoticeOptions, Notices } from './notices.svelte.js';
-export type { Connection, ConnectionStatus } from './connection.svelte.js';
+export type { Notice, Notices } from './notices.svelte.js';
+export type { Connection } from './connection.svelte.js';
 export { shortcuts, type Command, type MenuGroups, type MenuItem, type ShortcutId, type Submenu } from './menu.js';
 export type { IconName } from './icons.js';
 export { fileName, type Download, type Make } from './downloads.js';
 export { errorMessage } from './errors.js';
 
 // The case. Its session loads with the first case, so only its types are exported.
-export type { CaseMappings, CaseSession } from './case/session.svelte.js';
+export type { CaseSession } from './case/session.svelte.js';
 export type { OpenCase } from './case/open-case.js';
 export { batchSize, type InspectedState, type StudyCheck } from './case/protocol.js';
 

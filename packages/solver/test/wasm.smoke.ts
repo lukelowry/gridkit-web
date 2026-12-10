@@ -1,5 +1,5 @@
 import { readFile, readdir } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { basename, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Worker } from 'node:worker_threads';
 import { expect, it } from 'vitest';
@@ -46,7 +46,7 @@ const library = new URL('../../../library/', import.meta.url);
 const cases = (await readdir(library, { recursive: true })).filter(path => path.endsWith('.case.json'));
 it.each(cases)('starts %s from its default state with the packaged engine', async path => {
   const model = parseCase(await readFile(resolve(fileURLToPath(library), path), 'utf8'));
-  const state = JSON.parse(await readFile(resolve(fileURLToPath(library), path.replace(/\.case\.json$/, '.state.json')), 'utf8'));
+  const state = JSON.parse(await readFile(resolve(fileURLToPath(library), dirname(path), 'states', basename(path, '.case.json') + '.state.json'), 'utf8'));
   const { last } = await run(model, state);
   expect(last.t).toBeCloseTo(0.1);
 }, 120_000);

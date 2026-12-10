@@ -1,4 +1,5 @@
-import { folderOf, LibraryError, resolve, type Item, type LibraryCase } from '../library.js';
+import { pickedCases, LibraryError, resolve, type Item, type LibraryCase } from '../library.js';
+import type { StateFile } from './state-file.js';
 import { record } from '../fields.js';
 /** The portable JSON document. GridKit defines its settings. */
 export type SolverFile = Record<string, unknown>;
@@ -35,9 +36,13 @@ export async function placeFiles(study: SolverFile, read: (key: string, referenc
   return { settings, files };
 }
 
-export function studyDownload(study: SolverFile, caseFile: string) {
+/** Save the solver beside the separately downloaded case and state, which have plain filenames. */
+export function studyDownload(study: SolverFile, caseFile: string, state?: StateFile | null) {
   const stem = caseFile.replace(/\.case\.json$/, '');
-  return { file: `${stem}.solver.json` as const, write: JSON.stringify(study, null, 2) };
+  const reference = study.state_file;
+  const saved = state && typeof reference === 'string' && resolve('', reference) === resolve('', state.reference)
+    && state.reference.includes('/') ? { ...study, state_file: state.path.slice(state.path.lastIndexOf('/') + 1) } : study;
+  return { file: `${stem}.solver.json` as const, write: JSON.stringify(saved, null, 2) };
 }
 
 export function parseSolverFile(text: string): SolverFile {
@@ -53,7 +58,7 @@ export async function openSolverFile(file: File, items: readonly Item[]):
   const { system_model_file: model, state_file: state } = study;
   if (typeof model !== 'string') throw new Error(`${file.name} names no case.`);
   const casePath = resolve(file.name, model);
-  const entry = folderOf('', items).cases.find(entry => entry.path === casePath);
+  const entry = pickedCases(items).find(entry => entry.path === casePath);
   if (!entry) throw new LibraryError('missing', `${model} was not opened with ${file.name}.`);
   if (state === undefined) return { entry, state: null, study };
   if (typeof state !== 'string') throw new Error('The state_file must name a file.');
