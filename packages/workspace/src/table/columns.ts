@@ -1,5 +1,5 @@
 import { sampledName, signalName, signalSource } from '../domain/signals.js';
-import { stateOf, targetKey, type CaseDocument, type ElementTarget, type FieldInfo } from '@gridkit/library';
+import { type JsonObject, targetKey, type CaseDocument, type ElementTarget, type FieldInfo } from '@gridkit/library';
 import type { InspectedState } from '../case/protocol.js';
 import { derivedOutput } from '../simulation/derived.js';
 import { monitorFields } from '../simulation/sampled.js';
@@ -33,14 +33,14 @@ export const modelColumns = (document: CaseDocument): Columns => byClass(target 
   document.fields(target).filter(field => field.id.startsWith(prefix)).map(field => fieldColumn(field, group, entry => entry.fields[field.id]))));
 
 /** The State table's own columns: what `state` gives each element of a class, as its model lists it; none without a state. */
-export const stateColumns = (document: CaseDocument, state: InspectedState | null): Columns => byClass(target => !state ? [] :
+export const stateColumns = (state: InspectedState | null, values?: (entry: Entry) => JsonObject | undefined): Columns => byClass(target => !state ? [] :
   (state.fields.get(targetKey(target)) ?? []).map(field => {
     const key = field.id.slice('state.'.length);
-    return fieldColumn(field, 'State', entry => { const row = document.get(entry); return row && stateOf(state.values, row)?.[key]; });
+    return fieldColumn(field, 'State', entry => values?.(entry)?.[key]);
   }));
 
 /** Recordable outputs are available in Columns before a run; recorded outputs appear by default. */
-export function monitorColumns(document: CaseDocument, values: RunValues | null, target: ElementTarget): readonly ElementColumn[] {
+export function monitorColumns(document: CaseDocument, values: RunValues | null, target: ElementTarget, current = () => values): readonly ElementColumn[] {
   const recorded = values && targetKey(values.target) === targetKey(target) ? values : null;
   const fields = monitorFields(document)(target).filter(field => sampledName(field.id) !== null);
   const byName = new Map(fields.map(field => [signalName(field.id), field]));
@@ -49,7 +49,10 @@ export function monitorColumns(document: CaseDocument, values: RunValues | null,
     const field = byName.get(output);
     if (!field) return [];
     const derived = derivedOutput(output), recordedHere = index < (recorded?.outputs.length ?? 0);
-    const column = fieldColumn(field, signalSource(field.id), entry => recordedHere && recorded ? recordedValue(recorded, entry.id, index) : undefined);
+    const column = fieldColumn(field, signalSource(field.id), entry => {
+      const frame = current();
+      return recordedHere && frame ? recordedValue(frame, entry.id, index) : undefined;
+    });
     return [{ ...column, ...derived && { label: derived.label }, availableOnly: !!derived || !recordedHere }];
   });
 }

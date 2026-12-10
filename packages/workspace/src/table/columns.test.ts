@@ -1,3 +1,4 @@
+import { stateOf } from '@gridkit/library';
 import { expect, it } from 'vitest';
 import { CaseDocument, parseCase, parseState } from '@gridkit/library';
 import fixture from '../../../library/test/small.case.json';
@@ -20,11 +21,11 @@ it('tables the case: connections by number, then parameters, in the model order,
 
 it('tables the state by element, and nothing without one', () => {
   const state = parseState(JSON.stringify({ header: {}, buses: { 1: { Vr: 1.02, Vi: -0.01 } }, devices: {} }));
-  const columns = stateColumns(document, inspectState(document, state, 0))(bus);
+  const columns = stateColumns(inspectState(document, state, 0), entry => stateOf(state, document.get(entry)!))(bus);
   expect(columns.map(column => [column.key, column.group])).toEqual([['state.Vr', 'State'], ['state.Vi', 'State']]);
   expect(columns.map(column => column.read(north!))).toEqual([1.02, -0.01]);
   expect(columns.map(column => column.read(south!))).toEqual([undefined, undefined]);
-  expect(stateColumns(document, null)(bus)).toEqual([]);
+  expect(stateColumns(null)(bus)).toEqual([]);
 });
 
 it('tables what a run recorded of the class shown, and nothing of another', () => {

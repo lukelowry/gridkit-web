@@ -153,6 +153,7 @@ export async function* batches(reader: DerivedReader, followed: readonly Followe
  * frequencies it derives once the run has ended, in a row file `files` opens.
  */
 export class ResultHost {
+  #tableColumns: readonly (string | null)[] = [];
   #reader: DerivedReader | undefined;
   #maxBytes = 0;
   #life = new AbortController();
@@ -185,6 +186,9 @@ export class ResultHost {
       case 'stop':
         this.#stop(command.feed);
         return null;
+      case 'tableValues':
+        if (command.columns) this.#tableColumns = command.columns;
+        return valuesAt(this.#read(), this.#tableColumns, command.row, this.#maxBytes, this.#life.signal);
       case 'values':
         return valuesAt(this.#read(), command.columns, command.row, this.#maxBytes, this.#life.signal);
       case 'derive':
@@ -205,6 +209,7 @@ export class ResultHost {
     this.#life.abort();
     this.#reader?.close();
     this.#reader = undefined;
+    this.#tableColumns = [];
   }
 }
 /** The buffer a reply gives up, moved to the main thread rather than copied. */

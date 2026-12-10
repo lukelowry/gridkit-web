@@ -285,7 +285,7 @@ test('solver connection recovery retries from its notice and keeps Run in place'
 test('a failed run offers its log, and a new run clears the failure even when started from the header', async ({ page }) => {
   await completedRun(page);
   let failed = false;
-  await page.route('**/api/solver/runs/harden-test?*', route => {
+  await page.route('**/api/solver/runs/*?*', route => {
     if (failed) return route.fallback();
     failed = true;
     return route.fulfill({ json: { sequence: 1, state: 'failed', rows: 0, range: null, error: { code: 'simulation', message: 'Test run failed.' } } });
@@ -295,7 +295,7 @@ test('a failed run offers its log, and a new run clears the failure even when st
   await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('Test run failed.');
   // The log comes after the failure; a run that recorded nothing closes once it has been offered.
-  await expect(page.getByRole('alert').getByRole('link', { name: 'Download log', exact: true })).toHaveAttribute('href', /\/runs\/harden-test\/log$/);
+  await expect(page.getByRole('alert').getByRole('link', { name: 'Download log', exact: true })).toHaveAttribute('href', /\/runs\/[^/]+\/log$/);
   await expect(page.getByRole('region', { name: 'Simulation', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
   await expect(page.getByRole('alert')).toHaveCount(0);

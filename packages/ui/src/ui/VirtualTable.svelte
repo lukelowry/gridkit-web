@@ -23,6 +23,7 @@
     scrollTop = $bindable(0),
     emptyText = 'No rows match.',
     onresults,
+    onwindow,
     resetKey = '',
     retainSelection = true,
     onopen,
@@ -41,6 +42,7 @@
     selected?: string | null;
     scrollTop?: number;
     readonly emptyText?: string;
+    onwindow?: ((ids: readonly string[]) => void) | undefined;
     onresults?: (total: number) => void;
     resetKey?: string;
     retainSelection?: boolean;
@@ -82,6 +84,7 @@
   const count = $derived(items.length || 1);
   const total = $derived(view.total);
   $effect(() => { onresults?.(total); });
+  $effect(() => { onwindow?.(view.rows.map(row => row.key)); });
 
   let cursor = $state(0);
   const active = $derived(Math.min(cursor, view.total - 1));

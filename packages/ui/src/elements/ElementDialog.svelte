@@ -1,8 +1,8 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { elementIssues, portsOf, stateOf, targetKey, type ElementRef } from '@gridkit/library';
+  import { elementIssues, portsOf, type JsonObject, targetKey, type ElementRef } from '@gridkit/library';
   import { fieldsOf, type IconName } from '@gridkit/workspace';
-  import { getSession } from '../context.js';
+  import { getSession, getWorkspace } from '../context.js';
   import Dialog from '../ui/Dialog.svelte';
   import FieldValues from './FieldValues.svelte';
   import Icon from '../ui/Icon.svelte';
@@ -10,18 +10,27 @@
 
   let { ref, onclose }: { ref: ElementRef; onclose: () => void } = $props();
   // The case as the dialog opened on it; the state runs start from, once read, gives this element its starting values.
-  const session = getSession(), document = session.document;
-  const state = $derived(session.inspected);
+  const session = getSession(), { notices } = getWorkspace(), document = session.document;
+  const inspected = $derived(session.inspected);
   const row = untrack(() => document.get(ref)!);
   const { collection } = row.ref, value = row.value;
   const kind = collection === 'signals' ? 'Signal' : String(value.class);
+  let starting = $state.raw<JsonObject>();
+  $effect(() => {
+    const opened = session.case, abort = new AbortController();
+    starting = undefined;
+    if (opened && inspected) opened.ask('elementState', { state: inspected.id, id: row.ref.id }, abort.signal)
+      .then(values => { if (!abort.signal.aborted) starting = values; })
+      .catch(error => { if (!abort.signal.aborted && error.name !== 'AbortError') notices.notify(error.message); });
+    return () => abort.abort();
+  });
   const definitions = untrack(() => document.ports({ collection, class: kind }));
   const metadata = untrack(() => document.fields({ collection, class: kind }));
   const identifier = String(collection === 'buses' ? value.number : collection === 'signals' ? value.signal_id : value.id);
   const name = collection !== 'devices' || typeof value.name === 'string' ? String(value.name ?? '') : undefined;
   const params = collection !== 'signals' ? fieldsOf(value.params, metadata, 'params.') : undefined;
-  const start = $derived(state && collection !== 'signals'
-    ? fieldsOf(stateOf(state.values, row), state.fields.get(targetKey({ collection, class: kind })) ?? [], 'state.') : []);
+  const start = $derived(inspected && collection !== 'signals'
+    ? fieldsOf(starting, inspected.fields.get(targetKey({ collection, class: kind })) ?? [], 'state.') : []);
   const connections = portsOf(row);
   const ports = [...new Set([...Object.keys(definitions), ...Object.keys(connections)])].map(key => {
     const connection = connections[key];

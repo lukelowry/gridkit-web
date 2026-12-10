@@ -16,6 +16,7 @@ export type ResultsCommand =
   | { kind: 'follow'; feed: number; followed: readonly Followed[] }
   | { kind: 'next'; feed: number }
   | { kind: 'stop'; feed: number }
+  | { kind: 'tableValues'; columns?: readonly (string | null)[]; row: RowOf }
   | { kind: 'values'; columns: readonly (string | null)[]; row: RowOf };
 /** Each command, and the last word: the worker lets the run's port go, and ends. */
 export type ResultsMessage = (ResultsCommand & { id: number }) | { kind: 'close' };
@@ -114,6 +115,14 @@ export class RunResults {
   async valuesAt(columns: readonly (string | null)[], row: RowOf, signal: AbortSignal): Promise<Float64Array> {
     await this.#opened;
     return this.#request({ kind: 'values', columns, row }, signal);
+  }
+  #tableColumns: readonly (string | null)[] | undefined;
+  async tableValues(columns: readonly (string | null)[], row: RowOf, signal: AbortSignal): Promise<Float64Array> {
+    await this.#opened;
+    signal.throwIfAborted();
+    const changed = this.#tableColumns !== columns;
+    this.#tableColumns = columns;
+    return this.#request({ kind: 'tableValues', ...(changed && { columns }), row }, signal);
   }
   /** Ends every feed; the worker lets the run's port go, then ends itself. */
   close(error: Error = new DOMException('The result worker closed.', 'AbortError')) {

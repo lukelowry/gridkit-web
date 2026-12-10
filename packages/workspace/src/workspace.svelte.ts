@@ -32,7 +32,7 @@ export type MenuOrigin = ElementViewName | 'monitor';
 /** The class the tables show as a case opens, where it has plain buses. */
 const buses = targetKey({ collection: 'buses', class: 'Bus' });
 /** A case and starting state, with settings when the user opens a local solver file. */
-interface Opening { readonly entry: LibraryCase; readonly state: string | null; readonly study?: SolverFile | undefined }
+interface Opening { readonly entry: LibraryCase<'states'>; readonly state: string | null; readonly study?: SolverFile | undefined }
 
 /** Connects to a service, or answers null where there is none. A failure is asked again, later and less often. */
 export type Connect<T> = (signal: AbortSignal) => Promise<T | null>;
@@ -260,7 +260,7 @@ export class Workspace {
       this.#host.focus('welcome');
     } catch (cause) { this.notices.notify(errorMessage(cause)); }
   };
-  openCase = (library: Library, entry: LibraryCase, state: LibraryFile | null = entry.states[0] ?? null, reading: Reading = {}) =>
+  openCase = (library: Library, entry: LibraryCase<'states'>, state: LibraryFile | null = entry.states[0] ?? null, reading: Reading = {}) =>
     this.#open(library, () => ({ entry, state: state?.path ?? null }), reading);
   /**
    * Opens files picked or dropped together, as a library of them: a solver file opens what it names among them, else a case

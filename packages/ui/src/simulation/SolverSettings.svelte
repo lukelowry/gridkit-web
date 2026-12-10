@@ -2,7 +2,7 @@
   import { tick } from 'svelte';
   import { record } from '@gridkit/library';
   import { eventActions, initialization, issueLabel, labelOf, solverFields } from '@gridkit/workspace';
-  import { actionTime, editableEvent, eventFor, withEvent, type EventType } from '@gridkit/library/gridkit';
+  import { editableEvent, type EventType } from '@gridkit/library/gridkit';
   import { getSession, getWorkspace } from '../context.js';
   import Icon from '../ui/Icon.svelte';
   import EntryPicker from '../table/EntryPicker.svelte';
@@ -26,34 +26,16 @@
   const integrationFields = solverFields.filter(field => field.group);
   const controlId = (key: string) => `${id}-${key}`;
   function numberOf(value: unknown) { return typeof value === 'number' ? value : undefined; }
-  function setField(object: Record<string, unknown>, key: string, next: number | string | null | undefined) {
-    if (next == null || next === '') delete object[key];
-    else object[key] = next;
-  }
   const description = (key: string) => errors.has(key) ? `${controlId(key)}-error` : undefined;
   const eventKey = (index: number, field: string) => `events.${index}.${field}`;
   async function add(type: EventType) {
-    const key = type.startsWith('fault') ? result?.bus : result?.branch;
-    const row = key ? model.get(key) : undefined;
-    if (!row) return;
-    const time = actionTime(value), next = withEvent($state.snapshot(value), type, row);
-    const index = next.events.findLastIndex(event => editableEvent(event) && event.type === type && event.time === time);
-    session.updateStudy(next);
-    await focusField(eventKey(index, 'time'));
+    const index = session.addEvent(type);
+    if (index !== undefined) await focusField(eventKey(index, 'time'));
   }
   async function remove(index: number) {
-    events.splice(index, 1);
+    session.removeEvent(index);
     const remaining = events.length;
     await focusField(remaining ? eventKey(Math.min(index, remaining - 1), 'time') : 'events');
-  }
-  function changeType(index: number, previous: Record<string, unknown>, oldType: EventType, type: EventType) {
-    const fault = type.startsWith('fault');
-    const key = (fault === oldType.startsWith('fault') ? result?.selected[index] : undefined) ?? (fault ? result?.bus : result?.branch);
-    const changed = eventFor(type, 0, key ? model.get(key) : undefined);
-    const next = { ...previous };
-    for (const field of Object.keys(eventFor(oldType, 0))) if (!(field in changed)) delete next[field];
-    for (const [field, val] of Object.entries(changed)) if (field !== 'time') next[field] = val;
-    events[index] = next;
   }
   export function importSettings() { picker.click(); }
   async function focusField(key: string) {
@@ -84,7 +66,7 @@
       <input id={controlId(field.key)} aria-label={field.label} type="number" step={field.step} min={field.min}
         max={field.key === 'max_order' ? 5 : undefined}
         placeholder={field.key in value ? 'See JSON' : 'Unspecified'}
-        bind:value={() => numberOf(value[field.key]), next => setField(value, field.key, next)}
+        bind:value={() => numberOf(value[field.key]), next => session.setStudyField(field.key, next)}
         aria-invalid={errors.has(field.key) || undefined}
         aria-describedby={[field.unit ? `${controlId(field.key)}-unit` : undefined, description(field.key)].filter(Boolean).join(' ') || undefined} />
       {@render errorFor(field.key)}
@@ -105,7 +87,7 @@
       <button id={controlId('events')} type="button" class="c-icon-btn" aria-label="Add bus fault" title="Add bus fault" disabled={!result?.bus || !canAdd} onclick={() => add('fault_on')}><Icon name="fault" /></button>
       <button type="button" class="c-icon-btn" aria-label="Add line opening" title="Add line opening" disabled={!result?.branch || !canAdd} onclick={() => add('out_of_service')}><Icon name="line-open" /></button>
       <button type="button" class="c-icon-btn" aria-label="Add line closing" title="Add line closing" disabled={!result?.branch || !canAdd} onclick={() => add('in_service')}><Icon name="line-close" /></button>
-      <button type="button" class="c-icon-btn" aria-label="Order events by time" title="Order events by time" disabled={!events.length || !events.every(editableEvent)} onclick={() => { if (events.every(editableEvent)) events.sort((a, b) => a.time - b.time); }}><Icon name="sort" /></button>
+      <button type="button" class="c-icon-btn" aria-label="Order events by time" title="Order events by time" disabled={!events.length || !events.every(editableEvent)} onclick={() => session.sortEvents()}><Icon name="sort" /></button>
     </div></div>
     {#if !canAdd}<p class="property-empty">Edit this event schedule in Solver JSON.</p>
     {:else if !events.length}<p class="property-empty">No scheduled events.</p>{/if}
@@ -123,13 +105,13 @@
         <div class="event-row">
           <div class="event-field event-time">
             <label for={controlId(prefix + 'time')}>Time<span class="field-unit">s</span></label>
-            <input id={controlId(prefix + 'time')} aria-label={`Event ${index + 1} time (s)`} type="number" step="any" min="0" max={typeof value.tmax === 'number' ? value.tmax : undefined} placeholder={'time' in event ? 'See JSON' : 'Unspecified'} bind:value={() => numberOf(event.time), next => setField(event, 'time', next)}
+            <input id={controlId(prefix + 'time')} aria-label={`Event ${index + 1} time (s)`} type="number" step="any" min="0" max={typeof value.tmax === 'number' ? value.tmax : undefined} placeholder={'time' in event ? 'See JSON' : 'Unspecified'} bind:value={() => numberOf(event.time), next => session.setStudyField('time', next, index)}
               aria-invalid={errors.has(prefix + 'time') || undefined} aria-describedby={description(prefix + 'time')} />
             {@render errorFor(prefix + 'time')}
           </div>
           <div class="event-field event-action">
             <label for={controlId(prefix + 'action')}>Action</label>
-            <select id={controlId(prefix + 'action')} aria-label={`Event ${index + 1} action`} disabled={!result} value={event.type} onchange={e => changeType(index, event, type, e.currentTarget.value as EventType)}>
+            <select id={controlId(prefix + 'action')} aria-label={`Event ${index + 1} action`} disabled={!result} value={event.type} onchange={e => session.changeEventType(index, type, e.currentTarget.value as EventType)}>
               {#each Object.entries(eventActions) as [type, action] (type)}<option value={type}>{action.label}</option>{/each}
             </select>
           </div>
@@ -137,12 +119,12 @@
             <label for={controlId(prefix + (fault ? 'bus' : 'device'))}>{fault ? 'Bus' : 'Line'}</label>
             {#if fault}
               <EntryPicker {selected} source={busChoices} id={controlId(prefix + 'bus')} label={`Event ${index + 1} bus`} collectionLabel="Buses" unresolved={String(event.bus ?? 'Unspecified')}
-                onselect={key => { event.bus = Number(model.get(key)!.value.number); }}
+                onselect={key => { session.chooseEventElement(index, key); }}
                 invalid={errors.has(prefix + 'bus')} describedby={description(prefix + 'bus')} />
               {@render errorFor(prefix + 'bus')}
             {:else}
               <EntryPicker {selected} source={branchChoices} id={controlId(prefix + 'device')} label={`Event ${index + 1} line`} collectionLabel="Lines" unresolved={String(event.device ?? 'Unspecified')}
-                onselect={key => { event.device = String(model.get(key)!.value.id); }}
+                onselect={key => { session.chooseEventElement(index, key); }}
                 invalid={errors.has(prefix + 'device')} describedby={description(prefix + 'device')} />
               {@render errorFor(prefix + 'device')}
             {/if}
@@ -157,7 +139,7 @@
               <div class="event-field">
                 <label for={controlId(key)}>{field}<span class="field-unit">p.u.</span></label>
                 <input id={controlId(key)} aria-label={`${field} p.u., event ${index + 1} ${field === 'R' ? 'resistance' : 'reactance'}`} type="number" step="any"
-                  placeholder={field in event ? 'See JSON' : 'Unspecified'} bind:value={() => numberOf(event[field]), next => setField(event, field, next)} aria-invalid={errors.has(key) || errors.has(prefix + 'impedance') || undefined}
+                  placeholder={field in event ? 'See JSON' : 'Unspecified'} bind:value={() => numberOf(event[field]), next => session.setStudyField(field, next, index)} aria-invalid={errors.has(key) || errors.has(prefix + 'impedance') || undefined}
                   aria-describedby={[description(key), description(prefix + 'impedance')].filter(Boolean).join(' ') || undefined} />
                 {@render errorFor(key)}
               </div>
@@ -175,7 +157,7 @@
       <h3>Integration</h3>
       {#each integrationFields as field (field.key)}{@render numberField(field)}{/each}
       <div class="property-row initialization"><label for={controlId(initialization.key)}>{initialization.label}</label><div class="property-control property-field">
-        <select id={controlId(initialization.key)} value={typeof value.consistent_ic_type === 'string' ? value.consistent_ic_type : ''} onchange={e => setField(value, initialization.key, e.currentTarget.value)}>
+        <select id={controlId(initialization.key)} value={typeof value.consistent_ic_type === 'string' ? value.consistent_ic_type : ''} onchange={e => session.setStudyField(initialization.key, e.currentTarget.value)}>
           <option value="">{initialization.key in value && typeof value.consistent_ic_type !== 'string' ? 'See JSON' : 'Unspecified'}</option>
           {#if typeof value.consistent_ic_type === 'string' && !['y', 'ya_ydp', ''].includes(value.consistent_ic_type)}
             <option value={value.consistent_ic_type}>{value.consistent_ic_type}</option>

@@ -16,14 +16,14 @@ export async function completedRun(page: Page) {
       held.add(decodeURIComponent(path.slice(path.lastIndexOf('/') + 1)));
       return route.fulfill({ status: 204 });
     }
-    if (path.endsWith('/runs')) {
+    if (request.method() === 'PUT' && path.includes('/runs/')) {
       const solver = request.postDataJSON() as Record<string, unknown>;
       const missing = Object.entries(solver).filter(([key, name]) => key.endsWith('_file') && key !== 'output_file' && !held.has(String(name))).map(([, name]) => name);
       if (missing.length) return route.fulfill({ status: 409, json: { code: 'missing', message: 'The solver does not hold a file this run names.', files: missing } });
       taken.push(solver);
-      return route.fulfill({ json: { id: 'harden-test' } });
+      return route.fulfill({ status: 201 });
     }
-    if (path.endsWith('/runs/harden-test')) return route.fulfill({ json: { sequence: 1, state: 'completed', rows: 2, range: [0, 1] } });
+    if (/\/runs\/[^/]+$/.test(path)) return route.fulfill({ json: { sequence: 1, state: 'completed', rows: 2, range: [0, 1] } });
     // Two rows, at times 0 and 1: from a row, or the last at or before a time.
     if (path.endsWith('/rows')) {
       const query = request.postDataJSON(), first = query.at === undefined ? query.from ?? 0 : query.at >= 1 ? 1 : 0;
@@ -54,11 +54,11 @@ export async function runningRun(page: Page) {
   let cancellations = 0;
   let finish!: (state: 'completed' | 'cancelled') => void;
   const terminal = new Promise<'completed' | 'cancelled'>(resolve => { finish = resolve; });
-  await page.route('**/api/solver/runs/harden-test/cancel', route => {
+  await page.route('**/api/solver/runs/*/cancel', route => {
     cancellations++;
     return route.fulfill({ status: 204 });
   });
-  await page.route('**/api/solver/runs/harden-test?*', async route => {
+  await page.route('**/api/solver/runs/*?*', async route => {
     const first = new URL(route.request().url()).searchParams.get('after') === '-1';
     const state = first ? 'running' : await terminal;
     await route.fulfill({ json: { sequence: first ? 1 : 2, state,

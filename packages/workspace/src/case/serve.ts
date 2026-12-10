@@ -1,9 +1,11 @@
 import type { RunValues } from '../simulation/values.svelte.js';
-import { collections, parseState, stateFields, stateIssues, targetKey, targetOf, type CaseDocument, type State } from '@gridkit/library';
+import { collections, parseState, stateFields, stateIssues, stateOf, targetKey, targetOf, type CaseDocument, type State } from '@gridkit/library';
 import { catalogOf, indexFile } from '@gridkit/library/case-file';
 import { compileRun } from '../simulation/compile.js';
 import { editableEvent, monitoredOutputs, studyIssues, studyTargets, type NamedFile } from '@gridkit/library/gridkit';
 import { Models } from '@gridkit/library/models';
+import { sampledName } from '../domain/signals.js';
+import { categoryExamples } from '../mappings/numeric.js';
 import { drawingOf } from '../mappings/defaults.js';
 import { fieldsOf, isGeographic, stateColumns as renderStateColumns, tableColumns, tableCounts, tableOf, tableRows, targetOfTable } from '../rendering/data.js';
 import { entriesOf, entryOf, labelOf, type Entry } from '../domain/entries.js';
@@ -25,7 +27,9 @@ export function summaryOf(document: CaseDocument): CaseSummary {
 export function inspectState(document: CaseDocument, values: State, id: number): InspectedState {
   const fields = new Map([...document.targets, ...collections.map(collection => ({ collection }))]
     .map(target => [targetKey(target), stateFields(document, values, target)] as const));
-  return { id, values, fields, issues: stateIssues(document, values).map(issue => issue.message) };
+  const offline: string[] = [];
+  for (const name in values.devices) if (values.devices[name]?.in_service === false) offline.push(name);
+  return { id, offline, fields, issues: stateIssues(document, values).map(issue => issue.message) };
 }
 
 /** Where a case's worker hears its page: the worker's own scope, or a port to it in the page's thread. */
@@ -35,8 +39,9 @@ interface Endpoint { onmessage: ((event: MessageEvent<Message>) => unknown) | nu
 export function serveCase(scope: Endpoint) {
   let document: CaseDocument;
   let revision = 0;
-  let state: InspectedState | undefined;
+  let state: (InspectedState & { values: State }) | undefined;
   let frame: RunValues | null = null;
+  let sampleVersion = 0;
   let file: NamedFile | undefined;
   let targets: ReturnType<typeof studyTargets> | undefined;
   const groups = new Map<string, readonly Entry[]>();
@@ -55,7 +60,9 @@ export function serveCase(scope: Endpoint) {
       }
       return source;
     }
-    const key = JSON.stringify([read.name, read.target, read.keys, read.state]);
+    const sortKey = read.sort?.column != null ? read.keys[read.sort.column] : undefined;
+    const dynamic = read.name === 'state' && sortKey && sampledName(sortKey);
+    const key = JSON.stringify([read.name, read.target, read.keys, read.state, dynamic ? sampleVersion : null]);
     if (lastTable?.key !== key) {
       const target = read.target, group = target ? targetKey(target) : '';
       let rows = groups.get(group);
@@ -69,7 +76,9 @@ export function serveCase(scope: Endpoint) {
         groups.set(group, rows);
       }
       const available = !target ? columns : [...entryColumns, ...(read.name === 'model' ? modelColumns(document)(target)
-        : [...stateColumns(document, state?.id === read.state ? state : null)(target), ...monitorColumns(document, frame, target)])];
+        : [...stateColumns(state?.id === read.state ? state : null, entry => {
+          const row = document.get(entry); return state && row && stateOf(state.values, row);
+        })(target), ...monitorColumns(document, frame, target, () => frame)])];
       lastTable = { key, source: tableSource(rows, read.keys.map(key => {
         const column = available.find(column => column.key === key);
         if (!column) throw new Error('Unknown model column: ' + key);
@@ -129,13 +138,26 @@ export function serveCase(scope: Endpoint) {
       }
       case 'state': {
         const { id, file: given } = request.args;
-        const inspected = inspectState(document, parseState(await given.text()), id);
-        if (!state || state.id <= id) { state = inspected; lastTable = undefined; }
+        const values = parseState(await given.text()), inspected = inspectState(document, values, id);
+        if (!state || state.id <= id) { state = { ...inspected, values }; lastTable = undefined; }
         return inspected;
       }
+      case 'elementState': {
+        if (request.args.state !== state?.id) throw new DOMException('State changed.', 'AbortError');
+        const row = document.get(request.args.id);
+        return row && stateOf(state.values, row);
+      }
+      case 'categories': {
+        const { state: id, target, field } = request.args;
+        if (id !== null && id !== state?.id) throw new DOMException('State changed.', 'AbortError');
+        return categoryExamples(document, target, field, id === null ? null : state!.values);
+      }
       case 'frame': {
-        frame = request.args.frame;
-        lastTable = undefined;
+        if (request.args.layout || !request.args.sample) lastTable = undefined;
+        sampleVersion++;
+        const { layout = frame, sample } = request.args;
+        if (sample && !layout) throw new Error('Missing table layout.');
+        frame = layout && sample ? { target: layout.target, rows: layout.rows, outputs: layout.outputs, ...sample } : null;
         return;
       }
       case 'window': {

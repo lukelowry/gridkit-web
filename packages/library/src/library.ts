@@ -41,16 +41,12 @@ export interface LibraryFile {
   readonly stem: string;
   readonly size: number;
 }
-/** A case and the files its folder holds in states/ and partitions/. */
-export interface LibraryCase extends LibraryFile {
-  /** The folder it is shown in: its own, or that folder's parent where the folder is named for it. */
+type Resource = keyof typeof caseFolders;
+/** A case and the requested resource lists, with its default state first. */
+export type LibraryCase<R extends Resource = Resource> = LibraryFile & {
   readonly folder: string;
-  /** Its states: its own first, then those qualified from it, in natural order. */
-  readonly states: readonly LibraryFile[];
-  readonly partitions: readonly LibraryFile[];
-}
-/** A folder, read: the folders in it, and its cases. Every other file is left out. */
-export interface Folder { readonly path: string; readonly folders: readonly string[]; readonly cases: readonly LibraryCase[] }
+} & { readonly [K in R]: readonly LibraryFile[] };
+export interface Folder<R extends Resource = Resource> { readonly path: string; readonly folders: readonly string[]; readonly cases: readonly LibraryCase<R>[] }
 
 /** `item`, in `folder`, as a GridKit file; null where it is none. */
 export function fileOf(folder: string, item: Item): (LibraryFile & Named) | null {
@@ -90,7 +86,7 @@ export function pickedCases(items: readonly Item[]): LibraryCase[] {
 }
 
 /** List case resources without downloading them. Only their designated directories supply states and partitions. */
-async function readFolder(library: Library, path: string, signal?: AbortSignal): Promise<Folder> {
+async function readFolder<R extends Resource>(library: Library, path: string, resources: readonly R[], signal?: AbortSignal): Promise<Folder<R>> {
   const items = await library.list(path, signal), folders: string[] = [];
   const files = items.flatMap(item => {
     const file = fileOf(path, item);
@@ -100,14 +96,19 @@ async function readFolder(library: Library, path: string, signal?: AbortSignal):
     if (!item.folder || !visible.test(item.name)) continue;
     const child = path + item.name + '/';
     if (caseFolder(item.name)) {
-      if (!files.length) continue;
+      if (!files.length || !resources.some(kind => kind === item.name)) continue;
       for (const itemFile of await library.list(child, signal)) {
         const file = fileOf(child, itemFile);
         if (file?.kind === caseFolders[item.name]) files.push(file);
       }
     } else if (child !== geographyFolder) folders.push(child);
   }
-  return { path, folders: folders.sort(order.compare), cases: casesOfFiles(path, files, true) };
+  const cases = casesOfFiles(path, files, true).map(({ states, partitions, ...entry }) => {
+    const all = { states, partitions };
+    const selected = Object.fromEntries(resources.map(key => [key, all[key]])) as Pick<LibraryCase, R>;
+    return { ...entry, ...selected };
+  });
+  return { path, folders: folders.sort(order.compare), cases };
 }
 
 /** A folder named for its case, as in GridKit's cases folder, shows the case in its parent. */
@@ -116,13 +117,17 @@ function shownIn(path: string, stem: string) {
   return path.slice(parent.length, -1) === stem.split('.')[0] ? parent : path;
 }
 
-/** Every folder of `library`, each as soon as it is read, `width` at a time. A folder that cannot be read ends the walk. */
-export async function* walk(library: Library, signal?: AbortSignal, width = 6): AsyncGenerator<Folder> {
+interface WalkOptions { readonly signal?: AbortSignal; readonly width?: number }
+/** Walk case folders concurrently. The default includes both resource lists. */
+export function walk(library: Library, options?: WalkOptions): AsyncGenerator<Folder>;
+export function walk<R extends Resource>(library: Library, options: WalkOptions & { resources: readonly R[] }): AsyncGenerator<Folder<R>>;
+export async function* walk(library: Library, { signal, width = 6, resources = ['states', 'partitions'] }: WalkOptions & { resources?: readonly Resource[] } = {}) {
+  if (!Number.isInteger(width) || width < 1) throw new RangeError('Walk width must be a positive integer.');
   const waiting = [''], reading = new Map<string, Promise<Folder>>();
   while (waiting.length || reading.size) {
     while (waiting.length && reading.size < width) {
       const path = waiting.shift()!;
-      reading.set(path, readFolder(library, path, signal));
+      reading.set(path, readFolder(library, path, resources, signal));
     }
     const folder = await Promise.race(reading.values());
     reading.delete(folder.path);

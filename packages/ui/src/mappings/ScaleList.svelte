@@ -1,7 +1,7 @@
 <script lang="ts">
   import { colormapCss, type Colormap } from 'latkit';
   import {
-    bases, categoryExamples, drawnColormap, isDark, measureOf, measureUnit, propertyGroups, rgbOf, sampledName,
+    bases, drawnColormap, isDark, measureOf, measureUnit, propertyGroups, rgbOf, sampledName,
     scaled, scaleTicks, signalName, type ColorScale, type PropertyRow,
   } from '@gridkit/workspace';
   import { getSession } from '../context.js';
@@ -46,7 +46,7 @@
           <ScaleRow name={row.name} label={row.label} title={shown.title} detail={shown.span}
             swatch={shown.map ? colormapCss(shown.map, fit) : undefined}>
             <ScalePanel {row} {encoding} {settings} {fit} {dark} onchange={node => mappings.set(group.mark.id, row.path, node)}
-              samples={() => categoryExamples(plan.document, group.mark.target, measureOf(encoding.field).output, plan.state?.values)} />
+              samples={() => session.case!.ask('categories', { target: group.mark.target, field: measureOf(encoding.field).output, state: plan.state?.id ?? null })} />
           </ScaleRow>
         {/each}
       </MappingSection>

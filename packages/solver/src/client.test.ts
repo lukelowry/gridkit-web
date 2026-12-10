@@ -54,8 +54,9 @@ it('stops a run its backend took just as it was abandoned', async () => {
   const { solver, cancel } = await connected(() => new Promise<void>(resolve => { taken = resolve; }));
   const run = solver.start({}, []);
   await vi.waitFor(() => expect(taken).toBeDefined());
-  await run.cancel();
+  const cancelled = run.cancel();
   taken();
+  await cancelled;
   await vi.waitFor(() => expect(cancel).toHaveBeenCalledOnce());
   solver.close();
 });

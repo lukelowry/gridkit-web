@@ -23,8 +23,10 @@ var fileName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 // Files are the files solver files name. The service keeps the ones its last run named, so a page sends a case once however
 // many studies it runs of it, and hears which files a run names that are not here.
 type Files struct {
-	dir string
-	mu  sync.Mutex
+	dir     string
+	mu      sync.Mutex
+	active  map[string]bool
+	pending map[string]bool
 }
 
 // newFiles keeps nothing from before: a page is asked again for what it sent a service that has since restarted.
@@ -67,7 +69,9 @@ func (f *Files) put(name string, source io.Reader) error {
 	if err := os.Rename(incoming.Name(), filepath.Join(f.dir, name)); err != nil {
 		return err
 	}
-	f.bound(name)
+	if !f.pending[name] && !f.active[name] {
+		f.bound(name)
+	}
 	return nil
 }
 
@@ -86,12 +90,28 @@ func (f *Files) held() []string {
 	return names
 }
 
-// keep forgets every file but those named: a run has started that names only these.
-func (f *Files) keep(named []string) {
+// prepare checks and reserves the inputs together so an upload cannot evict a named file between them.
+func (f *Files) prepare(settings map[string]any) ([]byte, []string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	text, named, missing, err := solverSettings(settings, f.path)
+	if err == nil {
+		f.pending = make(map[string]bool, len(named))
+		for _, name := range named {
+			f.pending[name] = true
+		}
+		f.bound("")
+	}
+	return text, missing, err
+}
+
+// keep forgets every file but those named: a run has started that names only these.
+func (f *Files) keep() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.active, f.pending = f.pending, nil
 	for _, name := range f.held() {
-		if !slices.Contains(named, name) {
+		if !f.active[name] {
 			os.Remove(filepath.Join(f.dir, name))
 		}
 	}
@@ -99,10 +119,14 @@ func (f *Files) keep(named []string) {
 
 // bound forgets the oldest files past maxFiles, never the one just kept.
 func (f *Files) bound(kept string) {
-	names := f.held()
-	for _, name := range names[:max(0, len(names)-maxFiles)] {
-		if name != kept {
-			os.Remove(filepath.Join(f.dir, name))
+	names := slices.DeleteFunc(f.held(), func(name string) bool { return f.active[name] || f.pending[name] })
+	excess := len(names) - maxFiles
+	for _, name := range names {
+		if excess <= 0 {
+			break
+		}
+		if name != kept && os.Remove(filepath.Join(f.dir, name)) == nil {
+			excess--
 		}
 	}
 }

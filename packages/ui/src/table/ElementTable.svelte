@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { targetKey } from '@gridkit/library';
   import {
     columnsOf, derivedOutput, entryOf, sampledName, viewLabels, type Derived, type ElementColumn, type TableName, type TableSort,
@@ -45,7 +46,7 @@
   const calculation = (column: ElementColumn) => derivedOutput(sampledName(column.field?.id ?? column.key) ?? '');
   const visible = $derived([...available.filter(column => column.key === 'class'), ...ordered.filter(column => column.visible)]
     .map(column => calculation(column) ? { ...column, menu: true } : column));
-  const installed = $derived(name === 'state' ? opened.ask('frame', { frame: session.simulation.run?.values ?? null }) : undefined);
+  const installed = $derived(name === 'state' ? opened.frame(session.run?.values ?? null) : undefined);
   const source = $derived(opened.table({ name, target, keys: visible.map(column => column.key),
     state: session.inspected?.id ?? null }, installed));
   function lookup(id: string) {
@@ -56,6 +57,21 @@
   const sort = $derived<TableSort | null>(savedSort && (savedSort.key === 'id' || visible.some(column => column.key === savedSort.key))
     ? { column: savedSort.key === 'id' ? null : visible.findIndex(column => column.key === savedSort.key), dir: savedSort.dir } : null);
 
+  let rows = $state.raw<readonly string[]>([]);
+  function windowChanged(ids: readonly string[]) {
+    untrack(() => {
+      if (rows.length !== ids.length || ids.some((id, i) => id !== rows[i])) rows = ids;
+    });
+  }
+  const fullSort = $derived(sort?.column != null && !!sampledName(visible[sort.column]?.key ?? ''));
+  $effect(() => {
+    const run = session.simulation.run, shown = name === 'state' ? target : null, ids = fullSort ? null : rows;
+    untrack(() => run?.showValues(shown, ids));
+  });
+  $effect(() => {
+    const run = session.simulation.run;
+    return () => { untrack(() => run?.showValues(null)); };
+  });
   let menu = $state.raw<{ label: string; output: Derived; at: { x: number; y: number } } | null>(null);
   function columnMenu(key: string, at: { x: number; y: number }) {
     const column = visible.find(item => item.key === key), output = column && calculation(column);
@@ -82,7 +98,7 @@
     resetKey={name + key}
     bind:widths={() => saved.widths, widths => settings.set(key, { widths })}
     emptyText={query.trim() ? 'No matching elements.' : 'No elements in this class.'}
-    {onresults} oncolumnmenu={columnMenu}
+    {onresults} onwindow={name === 'state' ? windowChanged : undefined} oncolumnmenu={columnMenu}
     onopen={id => { const entry = lookup(id); if (entry) workspace.openElement(entry); }}
     onmenu={(id, at) => { const entry = lookup(id); if (entry) workspace.openMenu(entry, at, name); }}
     bind:sort={() => sort, next => settings.set(key, {

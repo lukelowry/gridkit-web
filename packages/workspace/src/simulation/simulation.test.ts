@@ -7,7 +7,7 @@ import { afterEach, beforeAll, beforeEach, expect, it, vi, type MockInstance } f
 import { load, type Data, type Source } from 'latkit';
 import ieee39 from '../../../../library/IEEE39/IEEE39.case.json';
 import wecc240 from '../../../../library/WECC240/WECC240.case.json';
-import { CaseDocument, parseCase, parseState } from '@gridkit/library';
+import { CaseDocument, parseCase } from '@gridkit/library';
 import { referenceField } from '../domain/measure.js';
 import { openReader, SolverError, type Progress, type ResultReader, type RowsQuery, type RunState, type RunUpdate, type Solver } from '@gridkit/solver';
 import { Connection } from '../connection.svelte.js';
@@ -142,7 +142,7 @@ it('runs a solver file that names its case and the state it starts from, and off
   const state = stateFile(picked([new File(['{"header":{}}'], 'a.state.json')]), 'a.state.json');
   const start = vi.fn<Solver['start']>(() => { throw new Error('Nothing runs here.'); });
   const run = new RunSession({ engine: {}, models: testModels, start, close() {} },
-    await ieee39Run({ ...defaultStudy('IEEE39.case.json', state.reference), tmax: 3 }, { file: state, values: parseState('{"header":{}}') }),
+    await ieee39Run({ ...defaultStudy('IEEE39.case.json', state.reference), tmax: 3 }, { file: state, offline: [] }),
     carried, defaultResultPolicy);
   try {
     await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
@@ -250,7 +250,7 @@ it('keeps playback and downloads on the submitted run if the next state cannot b
   advance(200, 2, 1, 'completed');
   await vi.waitFor(() => expect(previous.playhead.time).toBe(2));
   const broken = stateFile(picked([]), 'missing.state.json');
-  simulation.start(await ieee39Run({ ...study, state_file: broken.reference }, { file: broken, values: { header: {}, buses: {}, devices: {} } }, opened));
+  simulation.start(await ieee39Run({ ...study, state_file: broken.reference }, { file: broken, offline: [] }, opened));
   await vi.waitFor(() => expect(simulation.preparationError).toBeTruthy());
   expect(simulation.busy).toBe(false);
   expect(simulation.run).toBe(previous);

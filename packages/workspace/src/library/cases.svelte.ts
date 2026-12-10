@@ -11,7 +11,7 @@ const slowRead = 600;
  * only a first reading slower than a moment shows the cases it has found so far.
  */
 export class LibraryCases {
-  cases = $state.raw<readonly LibraryCase[]>([]);
+  cases = $state.raw<readonly LibraryCase<'states'>[]>([]);
   favorites = $state.raw<readonly string[]>([]);
   /** Whether it is being read. */
   reading = $state(false);
@@ -31,12 +31,12 @@ export class LibraryCases {
     this.reading = true; this.error = ''; this.favoritesError = '';
     const favorites = favoritesOf(this.library, signal).then(paths => ({ paths }), (cause: unknown) => ({ cause }));
     void (async () => {
-      const found: LibraryCase[] = [], first = !this.read;
+      const found: LibraryCase<'states'>[] = [], first = !this.read;
       // A library read within a moment shows whole, so nothing moves while it is read; a slower one shows what it has meanwhile.
       let streaming = false;
       const late = first ? setTimeout(() => { if (mine()) { streaming = true; this.cases = sorted(found); } }, slowRead) : undefined;
       try {
-        for await (const folder of walk(this.library, signal)) {
+        for await (const folder of walk(this.library, { signal, resources: ['states'] })) {
           if (!mine()) return;
           for (const entry of folder.cases) found.push(entry);
           if (streaming) this.cases = sorted(found);

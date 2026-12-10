@@ -1,7 +1,7 @@
 import type { classesOf } from '../table/rows.js';
 import type { RecordingTables } from '../simulation/compile.js';
 import type { RunValues } from '../simulation/values.svelte.js';
-import type { ElementTarget, FieldInfo, State } from '@gridkit/library';
+import type { ElementTarget, FieldInfo, JsonObject } from '@gridkit/library';
 import type { Catalog, FileIndex } from '@gridkit/library/case-file';
 import type { Model } from '@gridkit/library/models';
 import type { Channel, SolverFile, StudyIssue, WantedOutput } from '@gridkit/library/gridkit';
@@ -19,10 +19,10 @@ export interface CaseSummary {
   readonly drawing: { readonly network: Drawing; readonly geographic: Drawing };
   readonly counts: ReadonlyMap<string, number>;
 }
-/** A state as the case's worker read it: its values, each target's fields of them by target key, and where it would not start the case. */
+/** State metadata used by the page. The case worker owns the parsed values. */
 export interface InspectedState {
   readonly id: number;
-  readonly values: State;
+  readonly offline: readonly string[];
   readonly fields: ReadonlyMap<string, readonly FieldInfo[]>;
   readonly issues: readonly string[];
 }
@@ -41,8 +41,10 @@ export interface CaseRequests {
   compile: { args: { wanted: readonly WantedOutput[] }; result: { name: string; channels: readonly Channel[]; branches: Map<string, string>; tables: RecordingTables } };
   file: { args: { name: string }; result: Blob };
   state: { args: { file: File; id: number }; result: InspectedState };
+  elementState: { args: { state: number; id: string }; result: JsonObject | undefined };
+  categories: { args: { state: number | null; target: ElementTarget; field: string }; result: (number | string)[] };
   study: { args: { study: SolverFile }; result: StudyCheck };
-  frame: { args: { frame: RunValues | null }; result: void };
+  frame: { args: { layout?: Pick<RunValues, 'target' | 'rows' | 'outputs'>; sample: Pick<RunValues, 'at' | 'values'> | null }; result: void };
   window: { args: TableRead & { offset: number; limit: number }; result: TableWindow };
   locate: { args: TableRead & { id: string }; result: number | null };
 }

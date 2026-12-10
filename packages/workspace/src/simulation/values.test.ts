@@ -12,7 +12,7 @@ const bus = { collection: 'buses', class: 'Bus' } as const;
 /** Results that answer each read only when told to. */
 function reader() {
   const asked: { columns: readonly (string | null)[]; row: RowOf; answer(values: Float64Array): void; reject(cause: Error): void }[] = [];
-  const results = { valuesAt: (columns: readonly (string | null)[], row: RowOf) =>
+  const results = { tableValues: (columns: readonly (string | null)[], row: RowOf) =>
     new Promise<Float64Array>((answer, reject) => asked.push({ columns, row, answer, reject })) } as unknown as RunResults;
   return { asked, results };
 }
@@ -39,7 +39,7 @@ it('reads nothing of a class the run does not record, and stops once a read fail
   values.show({ collection: 'devices', class: 'Branch' }, channels);
   expect(asked).toHaveLength(0);
   expect(values.current).toBeNull();
-  const broken = { valuesAt: () => Promise.reject(new Error('gone')) } as unknown as RunResults;
+  const broken = { tableValues: () => Promise.reject(new Error('gone')) } as unknown as RunResults;
   const failing = new ValuesAt(broken, () => 0, () => {}, failed);
   failing.show(bus, channels);
   await vi.waitFor(() => expect(failed).toHaveBeenCalledOnce());
@@ -71,4 +71,16 @@ it('ignores a read rejected after the case closes', async () => {
   await Promise.resolve();
   expect(values.current).toBeNull();
   expect(failed).not.toHaveBeenCalled();
+});
+
+it('reads just the visible recorded rows and expands them for a full-class sort', async () => {
+  const { asked, results } = reader(), values = new ValuesAt(results, () => 1, () => {}, () => {});
+  values.show(bus, channels, ['b', 'unrecorded']);
+  expect(asked[0]?.columns).toEqual(['Bus_2_Vm', null]);
+  asked[0]!.answer(Float64Array.of(1.01, NaN));
+  await vi.waitFor(() => expect(values.current?.rows.size).toBe(1));
+  expect(recordedValue(values.current!, 'a', 0)).toBeUndefined();
+  values.show(bus, channels, null);
+  await vi.waitFor(() => expect(asked[1]?.columns).toEqual(['Bus_1_Vm', 'Bus_1_Va', 'Bus_2_Vm', null]));
+  values.close();
 });

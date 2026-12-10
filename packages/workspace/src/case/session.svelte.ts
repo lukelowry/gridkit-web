@@ -1,8 +1,8 @@
 import { untrack } from 'svelte';
-import { CaseDocument, caseReadiness, createCase, equal, named, resolve, type ElementRecord, type Library } from '@gridkit/library';
+import { CaseDocument, caseReadiness, createCase, equal, named, record, resolve, type ElementRecord, type Library } from '@gridkit/library';
 import type { Models } from '@gridkit/library/models';
 import {
-  defaultStudy, faultable, parseSolverFile, stateFile, studyDownload, switchable, withOnlyEvent,
+  actionTime, defaultStudy, editableEvent, eventFor, withEvent, faultable, parseSolverFile, stateFile, studyDownload, switchable, withOnlyEvent,
   type EventType, type SolverFile, type StateFile,
 } from '@gridkit/library/gridkit';
 import type { Solver } from '@gridkit/solver';
@@ -271,6 +271,45 @@ export class CaseSession {
     if (path && !next && this.#library) next = stateFile(this.#library, path, this.#path);
     if (next !== this.#state) { this.#selectState(next); void this.readState(); }
   }
+  setStudyField(key: string, value: number | string | undefined, eventIndex?: number) {
+    const events = this.#study.events;
+    const target = eventIndex === undefined ? this.#study : Array.isArray(events) && record(events[eventIndex]);
+    if (!target) return;
+    if (value === undefined || value === '') delete target[key];
+    else target[key] = value;
+  }
+  addEvent(type: EventType) {
+    const key = type.startsWith('fault') ? this.studyCheck?.bus : this.studyCheck?.branch;
+    const row = key && this.document.get(key);
+    if (!row) return;
+    const study = $state.snapshot(this.#study), time = actionTime(study), next = withEvent(study, type, row);
+    this.updateStudy(next);
+    return next.events.findLastIndex(event => editableEvent(event) && event.type === type && event.time === time);
+  }
+  removeEvent(index: number) {
+    if (Array.isArray(this.#study.events)) this.#study.events.splice(index, 1);
+  }
+  sortEvents() {
+    const events = this.#study.events;
+    if (Array.isArray(events) && events.every(editableEvent)) events.sort((a, b) => a.time - b.time);
+  }
+  chooseEventElement(index: number, id: string) {
+    const event = Array.isArray(this.#study.events) && record(this.#study.events[index]), row = this.document.get(id);
+    if (!event || !row) return;
+    if (row.ref.collection === 'buses') event.bus = Number(row.value.number);
+    else event.device = String(row.value.id);
+  }
+  changeEventType(index: number, oldType: EventType, type: EventType) {
+    const events = this.#study.events;
+    if (!Array.isArray(events)) return;
+    const result = this.studyCheck, fault = type.startsWith('fault');
+    const key = (fault === oldType.startsWith('fault') ? result?.selected[index] : undefined) ?? (fault ? result?.bus : result?.branch);
+    const changed = eventFor(type, 0, key ? this.document.get(key) : undefined), next = { ...record(events[index]) };
+    for (const field of Object.keys(eventFor(oldType, 0))) if (!(field in changed)) delete next[field];
+    for (const [field, value] of Object.entries(changed)) if (field !== 'time') next[field] = value;
+    events[index] = next;
+  }
+
   /** The study as Solver holds it, running `type` at `row` alone. */
   #actionStudy(type: EventType, row: ElementRecord) { return withOnlyEvent($state.snapshot(this.#study), type, row); }
   /**
@@ -358,7 +397,7 @@ export class CaseSession {
   readonly monitor = $derived.by(() => monitorOptions(this.#options.preferences.site.plot, this.#options.preferences.plot));
 
   readonly #model = $derived(modelColumns(this.document));
-  readonly #stateColumns = $derived(stateColumns(this.document, this.#inspected));
+  readonly #stateColumns = $derived(stateColumns(this.#inspected));
   /**
    * What each table shows of a class: Model, what the case gives it; State, what its state gives it, then what the run shown
    * records of it at the time shown.
@@ -392,7 +431,7 @@ export class CaseSession {
     if (!opened || !this.canRun) return false;
     if (next) this.updateStudy(next);
     const state = this.#state, inspected = this.#inspected;
-    this.simulation.start({ opened, caseFile: this.#file, initial: state && inspected ? { file: state, values: inspected.values } : null,
+    this.simulation.start({ opened, caseFile: this.#file, initial: state && inspected ? { file: state, offline: inspected.offline } : null,
       study: this.#study, wanted: this.runNetwork.wanted, readInput: this.#readInput });
     return true;
   }

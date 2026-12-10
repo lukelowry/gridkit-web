@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/json"
@@ -91,7 +92,10 @@ func begin(t *testing.T, server *httptest.Server, solver string) *http.Response 
 
 func beginWithDigest(t *testing.T, server *httptest.Server, solver, digest string) *http.Response {
 	t.Helper()
-	request, _ := http.NewRequest(http.MethodPost, server.URL+"/runs", strings.NewReader(solver))
+	var id [16]byte
+	rand.Read(id[:])
+	address := fmt.Sprintf("%s/runs/%x-%x-%x-%x-%x", server.URL, id[:4], id[4:6], id[6:8], id[8:10], id[10:])
+	request, _ := http.NewRequest(http.MethodPut, address, strings.NewReader(solver))
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("GridKit-Manifest", digest)
 	response, err := http.DefaultClient.Do(request)
@@ -127,13 +131,7 @@ func started(t *testing.T, server *httptest.Server) string {
 		text, _ := io.ReadAll(response.Body)
 		t.Fatalf("%d %s", response.StatusCode, text)
 	}
-	var created struct {
-		ID string `json:"id"`
-	}
-	if err := json.NewDecoder(response.Body).Decode(&created); err != nil {
-		t.Fatal(err)
-	}
-	return server.URL + "/runs/" + created.ID
+	return response.Request.URL.String()
 }
 
 func statusOf(t *testing.T, address string) Status {
@@ -229,7 +227,7 @@ func TestRoutesOwnTheirMethodsAndNothingElse(t *testing.T) {
 		"/":                  http.StatusOK,
 		"/missing":           http.StatusNotFound,
 		"/api/runs":          http.StatusNotFound,
-		"/runs":              http.StatusMethodNotAllowed,
+		"/runs":              http.StatusNotFound,
 		"/files/a.case.json": http.StatusMethodNotAllowed,
 		"/files":             http.StatusNotFound,
 		"/runs/none/cancel":  http.StatusMethodNotAllowed,
@@ -455,11 +453,7 @@ func TestTheServiceKeepsTheFilesItsLastRunNamesAndForgetsTheRest(t *testing.T) {
 			text, _ := io.ReadAll(response.Body)
 			t.Fatalf("%d %s", response.StatusCode, text)
 		}
-		var created struct {
-			ID string `json:"id"`
-		}
-		json.NewDecoder(response.Body).Decode(&created)
-		address := server.URL + "/runs/" + created.ID
+		address := response.Request.URL.String()
 		finished(t, address)
 		return address
 	}
@@ -620,5 +614,65 @@ func TestAWaitingReadWakesOnNewRowsAndStopsWithItsReader(t *testing.T) {
 	case <-closed:
 	case <-time.After(5 * time.Second):
 		t.Fatal("the feed outlived its reader")
+	}
+}
+
+func TestStudyCanStageMoreThanEightInputs(t *testing.T) {
+	server := testService(t)
+	settings := map[string]string{}
+	for i := range maxFiles + 2 {
+		settings[fmt.Sprintf("input%d_file", i)] = fmt.Sprintf("input%d.json", i)
+	}
+	study, _ := json.Marshal(settings)
+	names := missing(t, begin(t, server, string(study)))
+	if len(names) != len(settings) {
+		t.Fatal(names)
+	}
+	for _, name := range names {
+		if response := put(t, server, name, aModel); response.StatusCode != http.StatusNoContent {
+			t.Fatal(response.Status)
+		}
+	}
+	if response := begin(t, server, string(study)); response.StatusCode != http.StatusCreated {
+		t.Fatal(response.Status)
+	}
+}
+
+func TestCancelWaitsForAStartWhoseBodyIsStillArriving(t *testing.T) {
+	handler := testService(t).Config.Handler
+	address := "/runs/7bf14e6f-fcad-4fb3-85ee-ea8f91ce210c"
+	send := func(method, path string, body io.Reader) int {
+		request := httptest.NewRequest(method, path, body)
+		request.Header.Set("GridKit-Manifest", testDigest)
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		return response.Code
+	}
+	body, writer := io.Pipe()
+	defer writer.Close()
+	started, stopped := make(chan int, 1), make(chan int, 1)
+	go func() { started <- send(http.MethodPut, address, body) }()
+	// Writing to this pipe completes only when begin has reserved the ID and reads the body.
+	if _, err := io.WriteString(writer, "{"); err != nil {
+		t.Fatal(err)
+	}
+	go func() { stopped <- send(http.MethodPost, address+"/cancel", nil) }()
+	select {
+	case code := <-stopped:
+		t.Fatalf("cancel answered before acceptance: %d", code)
+	case <-time.After(25 * time.Millisecond):
+	}
+	if _, err := io.WriteString(writer, "}"); err != nil {
+		t.Fatal(err)
+	}
+	writer.Close()
+	if code := <-started; code != http.StatusCreated {
+		t.Fatal(code)
+	}
+	if code := <-stopped; code != http.StatusNoContent {
+		t.Fatal(code)
+	}
+	if code := send(http.MethodPut, address, strings.NewReader("{}")); code != http.StatusNoContent {
+		t.Fatal(code)
 	}
 }

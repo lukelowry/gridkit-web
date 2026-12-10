@@ -54,6 +54,10 @@ it('replaces an edited case and closes its run once', async () => {
   expect(close).toHaveBeenCalledOnce();
 });
 
+async function firstBus(session: ReturnType<typeof caseSession>) {
+  if (!session.inspected) return;
+  return session.case!.ask('elementState', { state: session.inspected.id, id: session.document.rows('buses')[0]!.ref.id });
+}
 const own = () => new File(['{"header":{},"buses":{"1":{"Vr":1.02,"Vi":-0.1}}}'], 'example.state.json');
 const peak = () => new File(['{"header":{},"buses":{"1":{"Vr":0.98,"Vi":-0.2}}}'], 'example.peak.state.json');
 
@@ -67,7 +71,7 @@ it('replaces a state with matching metadata and gives the solver the bytes the v
   for (const [state, voltage] of [[first.states[0]!, 1], [second.states[0]!, 0.95]] as const) {
     session.offerStates([state]);
     expect(session.states).toEqual([state]);
-    await vi.waitFor(() => expect(session.inspected?.values.buses['1']?.Vr).toBe(voltage));
+    await vi.waitFor(async () => expect((await firstBus(session))?.Vr).toBe(voltage));
     const given = await session.state!.open();
     expect(JSON.parse(await given.text()).buses['1'].Vr).toBe(voltage);
   }
@@ -84,13 +88,13 @@ it('starts runs from the state it opens with, its own by default, reading its va
   expect(session.state).toBe(states[0]);
   expect(session.inspected).toBeNull();
   await session.readState();
-  await vi.waitFor(() => expect(session.inspected?.values.buses['1']).toEqual({ Vr: 1.02, Vi: -0.1 }));
+  await vi.waitFor(async () => expect(await firstBus(session)).toEqual({ Vr: 1.02, Vi: -0.1 }));
   // Each state gives only the first of the case's two buses.
   expect(session.stateIssues).toEqual(['1 bus has no state.']);
   session.chooseState(states[1]!);
   expect(session.inspected).toBeNull();
   expect(session.stateIssues).toEqual([]);
-  await vi.waitFor(() => expect(session.inspected?.values.buses['1']).toEqual({ Vr: 0.98, Vi: -0.2 }));
+  await vi.waitFor(async () => expect(await firstBus(session)).toEqual({ Vr: 0.98, Vi: -0.2 }));
   session.chooseState(null);
   expect(session.state).toBeNull();
   expect(session.stateIssues).toEqual([]);

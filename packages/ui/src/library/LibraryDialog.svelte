@@ -28,7 +28,7 @@
       heading: !!(group.folder || favorites.length), cases: group.cases,
     })),
   ]);
-  let entry = $state.raw<LibraryCase | null>(null);
+  let entry = $state.raw<LibraryCase<'states'> | null>(null);
   let detail = $state(false);
   let search: SearchField;
   let list = $state<LibraryList>();
@@ -47,7 +47,7 @@
   });
   function retry() { if (library.status === 'unreachable') void library.connect(); else cases?.refresh(); }
 
-  function browseCase(next: LibraryCase) {
+  function browseCase(next: LibraryCase<'states'>) {
     if (!next.states.length) { void openEntry(next); return; }
     entry = next;
     optionsPage.scrollTop = 0;
@@ -58,7 +58,7 @@
     await tick();
     if (!entry || !await list?.focusCase(entry.path)) search.focus();
   }
-  async function openEntry(entry: LibraryCase, state = entry.states[0] ?? null) {
+  async function openEntry(entry: LibraryCase<'states'>, state = entry.states[0] ?? null) {
     if (opening || !library.value) return;
     const trigger = document.activeElement;
     opening = entry.path; received = 0; total = entry.size;
@@ -76,7 +76,7 @@
   <span class="library__progress" role="status">Opening… {sizeOf(received)} of {sizeOf(total)}</span>
 {/snippet}
 
-{#snippet stateRow(item: LibraryCase, state: LibraryFile)}
+{#snippet stateRow(item: LibraryCase<'states'>, state: LibraryFile)}
   <button type="button" class="c-action library__entry" disabled={!!opening}
     onclick={() => void openEntry(item, state)}>
     <Icon name="reference" /><span>{stateName(state, item.stem)}</span>

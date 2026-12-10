@@ -39,7 +39,7 @@ export { colorScaleOf, encodingOf, nodeOf, type Domain, type Encoding } from './
 export { drawnColormap, earthSpace, isVoltage, magnitudeOf, reading, voltageDomain, voltagePalette } from './mappings/defaults.js';
 export { orderedOptions, resolveMappings, withOption } from './mappings/resolve.js';
 export { basisIcons, categoryMap, propertyGroups, scaled, type PropertyRow } from './mappings/mappings.js';
-export { categoryExamples, numericConstraint } from './mappings/numeric.js';
+export { numericConstraint } from './mappings/numeric.js';
 export { signalChoices } from './mappings/signal-choices.js';
 
 // Preferences

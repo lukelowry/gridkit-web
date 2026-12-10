@@ -28,7 +28,7 @@
     /** The ground and contrast the network draws its colors at, and whether that ground is dark. */
     fit: ColormapCssOptions; dark: boolean;
     /** Values the column holds, for categories of them. */
-    samples: () => (string | number)[];
+    samples: () => Promise<(string | number)[]>;
     onchange: (node: unknown) => void;
   } = $props();
   const id = $props.id();
@@ -43,7 +43,7 @@
   const constraint = $derived(numericConstraint(row.path));
   const signal = $derived({ kind: info?.kind ?? 'number', ...info?.categories && { categories: info.categories } });
 
-  const examples = () => { const values = samples(); return values.length ? values : [text ? 'Category 1' : 1]; };
+  const examples = async () => { const values = await samples(); return categoryMap(values.length ? values : [text ? 'Category 1' : 1]); };
   /** Reads `field` afresh, as Mappings does. */
   function read(field: string, magnitude: boolean) { onchange(reading(row, { ...signal, id: field }, magnitude)); }
   /** What Reset reads: this column as Mappings reads it. */
@@ -176,7 +176,13 @@
               {@render choice('Voltage levels', voltagePalette(false), isVoltage(colormap.colormap))}
             {/if}
             <!-- A case's column holds the values to tell apart; a run's output has none before it plays. -->
-            {#if !recorded}{@render choice('Distinct values', categories ?? categoryMap(examples()), !!categories)}{/if}
+            {#if !recorded}
+              {#await categories ?? examples() then palette}
+                {@render choice('Distinct values', palette, !!categories)}
+              {:catch}
+                <span>Distinct values unavailable</span>
+              {/await}
+            {/if}
             {#if custom}{@render choice(paletteLabel(custom), custom, true)}{/if}
           </div>
           <PaletteChoices diverging={ownKind === 'diverging'} selected={colormap.colormap} {css} onchange={paint} name={id + '-colormap'} />

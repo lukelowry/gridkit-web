@@ -1,5 +1,5 @@
 import { isTerminal, SolverError, type Artifact, type Run, type Solver, type TimeRange } from '@gridkit/solver';
-import type { CaseDocument, ElementRef, ElementTarget, State } from '@gridkit/library';
+import type { CaseDocument, ElementRef, ElementTarget } from '@gridkit/library';
 import { load, type Data, type Source } from 'latkit';
 import type { Basis } from '../domain/measure.js';
 import { errorMessage } from '../errors.js';
@@ -24,7 +24,7 @@ import { ValuesAt, type RunValues } from './values.svelte.js';
 import { Trace, type TraceSelection } from './trace.svelte.js';
 
 /** The state a run starts from: its file, which the solver is given, and its values, which the views read. */
-export interface InitialState { readonly file: StateFile; readonly values: State }
+export interface InitialState { readonly file: StateFile; readonly offline: readonly string[] }
 /** What one run's viewer carries into the next, so runs compare as they replace each other. */
 export interface RunPreferences { readonly basis: Basis; readonly speed: number; readonly selection?: TraceSelection | undefined }
 /** A run of the open case's `study`, from `initial` or what the case itself holds, recording what the views read of it (`wanted`). */
@@ -95,6 +95,7 @@ export class RunSession {
   #plotFeed = $state.raw<PlotFeed>();
   #values = $state.raw<ValuesAt>();
   /** The class the State table shows, whose values the run reads. */
+  #valueRows: readonly string[] | null = null;
   #valuesOf: ElementTarget | null = null;
   #progress: TimeRange | null = null;
   #clockBusy: boolean | undefined;
@@ -195,7 +196,7 @@ export class RunSession {
         this.#plotFeed.configure(this.#monitor);
         if (this.#fields) this.#feed.want(this.#fields);
         this.#switching ??= switching(branches, events,
-          new Set([...branches].filter(([id]) => initial?.values.devices[id]?.in_service === false).map(([, ref]) => ref)));
+          new Set(initial?.offline.flatMap(id => branches.get(id) ?? [])));
         if (this.recorded) {
           this.#feed.start(this.channels ?? [], this.#plotQuantities, this.trace.reference);
           this.#showPlot();
@@ -220,7 +221,7 @@ export class RunSession {
         this.#plotQuantities = quantitiesOf(derivedChannels(channels));
         this.trace.restore(carried.selection);
         this.#feed?.start(this.channels ?? [], this.#plotQuantities, this.trace.reference);
-        this.#values?.show(this.#valuesOf, this.channels ?? []);
+        this.#values?.show(this.#valuesOf, this.channels ?? [], this.#valueRows);
         this.#showPlot();
         this.#advance();
       }
@@ -288,10 +289,11 @@ export class RunSession {
     this.#advance();
   }
   /** Reads what the run records of `target` at the time shown, for the State table; null reads nothing. */
-  showValues(target: ElementTarget | null) {
-    if (this.#frozen || this.#valuesOf === target) return;
+  showValues(target: ElementTarget | null, rows: readonly string[] | null = null) {
+    if (this.#frozen || (this.#valuesOf === target && this.#valueRows === rows)) return;
+    this.#valueRows = rows;
     this.#valuesOf = target;
-    if (this.recorded) this.#values?.show(target, this.channels ?? []);
+    if (this.recorded) this.#values?.show(target, this.channels ?? [], rows);
     this.#advance();
   }
 
@@ -314,7 +316,7 @@ export class RunSession {
     this.channels = [...this.channels!, ...added];
     this.derivation = 'ready';
     this.#feed?.add(added);
-    this.#values?.show(this.#valuesOf, this.channels);
+    this.#values?.show(this.#valuesOf, this.channels, this.#valueRows);
   }
 
   configureMonitor(monitor: MonitorOptions) {

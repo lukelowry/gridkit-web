@@ -2,9 +2,7 @@ package main
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"sync"
 	"time"
@@ -74,7 +73,8 @@ type Service struct {
 
 	mu       sync.Mutex
 	current  *Run
-	starting bool
+	starting string
+	started  chan struct{}
 }
 
 func newService(data, metadata string) (*Service, error) {
@@ -148,7 +148,7 @@ func (s *Service) routes() http.Handler {
 		w.Write(s.info)
 	})
 	route("PUT /files/{name}", s.put)
-	route("POST /runs", s.begin)
+	route("PUT /runs/{id}", s.begin)
 	route("GET /runs/{id}", s.status)
 	route("POST /runs/{id}/rows", s.rows)
 	route("POST /runs/{id}/cancel", s.cancel)
@@ -209,6 +209,8 @@ func (s *Service) put(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+var runID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
 // begin takes a solver file. It starts it only where the service holds every file it names: where it does not, it answers
 // which, and starts nothing. An unfinished run refuses a solver file only while its page still polls.
 func (s *Service) begin(w http.ResponseWriter, r *http.Request) error {
@@ -218,17 +220,28 @@ func (s *Service) begin(w http.ResponseWriter, r *http.Request) error {
 	if r.Header.Get("GridKit-Manifest") != s.manifest {
 		return failure("schema_changed", "GridKit model metadata has changed. Reconnect before starting a simulation.", http.StatusConflict)
 	}
+	id := r.PathValue("id")
+	if !runID.MatchString(id) {
+		return invalid("Expected a UUID for the run.")
+	}
 	s.mu.Lock()
 	previous := s.current
-	if s.starting || (previous != nil && !previous.ended() && previous.watched()) {
+	if previous != nil && previous.id == id {
+		s.mu.Unlock()
+		w.WriteHeader(http.StatusNoContent)
+		return nil
+	}
+	if s.starting != "" || (previous != nil && !previous.ended() && previous.watched()) {
 		s.mu.Unlock()
 		return failure("busy", "A simulation is already active.", http.StatusConflict)
 	}
-	s.starting = true
+	s.starting = id
+	s.started = make(chan struct{})
 	s.mu.Unlock()
 	defer func() {
 		s.mu.Lock()
-		s.starting = false
+		close(s.started)
+		s.starting = ""
 		s.mu.Unlock()
 	}()
 
@@ -238,7 +251,7 @@ func (s *Service) begin(w http.ResponseWriter, r *http.Request) error {
 	if err := decoder.Decode(&settings); err != nil || settings == nil {
 		return invalid("Expected a solver file.")
 	}
-	text, named, missing, err := solverSettings(settings, s.files.path)
+	text, missing, err := s.files.prepare(settings)
 	if err != nil {
 		return err
 	}
@@ -246,9 +259,7 @@ func (s *Service) begin(w http.ResponseWriter, r *http.Request) error {
 		return &Failure{Code: "missing", Message: "The solver does not hold a file this run names.", Files: missing, status: http.StatusConflict}
 	}
 
-	name := make([]byte, 16)
-	rand.Read(name)
-	dir := filepath.Join(s.data, hex.EncodeToString(name))
+	dir := filepath.Join(s.data, id)
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		return err
 	}
@@ -270,16 +281,15 @@ func (s *Service) begin(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 	run := newRun(dir)
-	s.mu.Lock()
-	s.current = run
-	s.mu.Unlock()
 	if previous != nil {
 		previous.retire()
 	}
-	// The files this run names are kept for the next; the rest are forgotten with the run that named them.
-	s.files.keep(named)
+	s.files.keep()
+	s.mu.Lock()
 	run.start(solver)
-	reply(w, http.StatusCreated, map[string]string{"id": run.id})
+	s.current = run
+	s.mu.Unlock()
+	w.WriteHeader(http.StatusCreated)
 	return nil
 }
 
@@ -307,6 +317,19 @@ func (s *Service) status(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Service) cancel(w http.ResponseWriter, r *http.Request) error {
+	s.mu.Lock()
+	var started chan struct{}
+	if s.starting == r.PathValue("id") {
+		started = s.started
+	}
+	s.mu.Unlock()
+	if started != nil {
+		select {
+		case <-started:
+		case <-r.Context().Done():
+			return r.Context().Err()
+		}
+	}
 	run, err := s.run(r)
 	if err != nil {
 		return err

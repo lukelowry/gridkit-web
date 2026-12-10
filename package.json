@@ -15,6 +15,7 @@
     "verify:library": "node services/library/test/deployment.ts https://gridkit-library.lukel.workers.dev",
     "deploy:library-worker": "pnpm -F @gridkit/library-service exec wrangler deploy && pnpm verify:library",
     "build:geography": "node services/library/build-geography.ts",
+    "prune:library": "node services/library/sync.ts --prune",
     "plan:library": "node services/library/sync.ts --plan",
     "deploy:library": "node services/library/sync.ts"
   },

@@ -58,7 +58,7 @@ describe('walk', () => {
       tree[`Synthetic/ACTIVSg${index}/`] = [file(`ACTIVSg${index}.case.json`)];
     }
     const source = library(tree), folders = [];
-    for await (const read of walk(source.value, undefined, 3)) folders.push(read);
+    for await (const read of walk(source.value, { width: 3 })) folders.push(read);
     expect(new Set(source.listed)).toEqual(new Set(Object.keys(tree)));
     expect(source.listed).toHaveLength(Object.keys(tree).length);
     expect(source.most()).toBe(3);
@@ -67,6 +67,14 @@ describe('walk', () => {
       'IEEE/IEEE39', ...Array.from({ length: 8 }, (_, index) => `Synthetic/ACTIVSg${index}`), 'TwoArea']);
     expect(cases.find(entry => entry.stem === 'IEEE39')!.states.map(state => state.path)).toEqual(['IEEE/IEEE39/states/IEEE39.state.json', 'IEEE/IEEE39/states/peak.state.json']);
     expect(cases.find(entry => entry.stem === 'IEEE39')!.partitions.map(file => file.path)).toEqual(['IEEE/IEEE39/partitions/west.partition.json']);
+  });
+  it('lists only the requested case resources', async () => {
+    const source = library({ '': [file('A.case.json'), folder('states'), folder('partitions')], 'states/': [file('A.state.json')] });
+    const entries = [];
+    for await (const folder of walk(source.value, { resources: ['states'] })) entries.push(...folder.cases);
+    expect(source.listed).toEqual(['', 'states/']);
+    expect(entries[0]?.states[0]?.stem).toBe('A');
+    expect(entries[0]).not.toHaveProperty('partitions');
   });
   it('ends with the failure of a folder it cannot read', async () => {
     const source = library({ '': [folder('Gone')] });

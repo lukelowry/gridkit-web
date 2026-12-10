@@ -1,3 +1,4 @@
+import type { RunValues } from '../simulation/values.svelte.js';
 import type { CaseDocument } from '@gridkit/library';
 import { indexedDocument } from '@gridkit/library/case-file';
 import type { Models } from '@gridkit/library/models';
@@ -9,6 +10,7 @@ export interface OpenCase {
   readonly document: CaseDocument;
   readonly summary: CaseSummary;
   ask<K extends keyof CaseRequests>(kind: K, args: CaseRequests[K]['args'], signal?: AbortSignal): Promise<CaseRequests[K]['result']>;
+  frame(value: RunValues | null): Promise<void>;
   /** The rows `selection` names, read only once `ready` settles. */
   table(selection: TableSelection, ready?: Promise<void>): TableSource;
   /** The same case under `models`, read by the same worker. */
@@ -54,9 +56,15 @@ export async function openCase(file: File, models: Models | null, signal: AbortS
     ]);
     signal.throwIfAborted();
     const view = indexedDocument(text, index, models);
+    let rows: RunValues['rows'] | undefined;
     const opened = (document: CaseDocument, summary: CaseSummary, version: number): OpenCase => ({
       document, summary, close,
       ask: (kind, args, cancel) => ask(version, kind, args, cancel),
+      frame(value) {
+        const layout = value && rows !== value.rows ? { rows: value.rows, target: value.target, outputs: value.outputs } : undefined;
+        rows = value?.rows;
+        return ask(version, 'frame', { ...(layout && { layout }), sample: value && { at: value.at, values: value.values } });
+      },
       table: (selection, ready) => ({
         async window(query, sort, offset, limit, cancel) {
           await ready;

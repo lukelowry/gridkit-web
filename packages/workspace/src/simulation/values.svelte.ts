@@ -29,6 +29,19 @@ function layoutOf(target: ElementTarget, channels: readonly Channel[]): Layout |
   for (const { element, output, column } of own) columns[rows.get(element.id)! * outputs.length + outputs.indexOf(output)] = column;
   return { target, outputs, rows, columns };
 }
+/** Project the class layout onto the virtual table. A recorded-column sort needs the entire class. */
+function windowOf(layout: Layout, ids: readonly string[] | null): Layout {
+  if (!ids) return layout;
+  const rows = new Map<string, number>(), columns: (string | null)[] = [];
+  for (const id of ids) {
+    const index = layout.rows.get(id);
+    if (index === undefined || rows.has(id)) continue;
+    rows.set(id, rows.size);
+    const start = index * layout.outputs.length;
+    for (let i = 0; i < layout.outputs.length; i++) columns.push(layout.columns[start + i]!);
+  }
+  return { ...layout, rows, columns };
+}
 export function recordedValue(frame: RunValues, id: string, output: number) {
   const row = frame.rows.get(id);
   if (row === undefined) return;
@@ -41,7 +54,7 @@ const interval = 250;
 const after = (ms: number) => new Promise(resolve => setTimeout(resolve, Math.max(0, ms)));
 
 /**
- * What a run records of the class the State table shows, at the time shown: read whole from the run's results in full precision,
+ * What a run records of the class the State table shows, at the time shown: read by viewport from the run's results in full precision,
  * one read at a time, at most four a second while the time moves, and always at the newest time. A read that fails stops reading
  * until another class is shown.
  */
@@ -49,18 +62,24 @@ export class ValuesAt {
   /** The last read of the class shown; null while none is shown. */
   current = $state.raw<RunValues | null>(null);
   #layout: Layout | null = null;
+  #all: Layout | null = null;
+  #channels: readonly Channel[] | null = null;
   #asked = false;
   #reading = false;
   #life = new AbortController();
 
-  get ready() { return !this.#layout || this.current?.target === this.#layout.target; }
+  get ready() { return !this.#layout || this.current?.rows === this.#layout.rows; }
 
   constructor(private results: RunResults, private time: () => number, private updated: () => void, private failed: (cause: unknown) => void) {}
 
   /** Reads what `channels` record of `target` from now on; null reads nothing. */
-  show(target: ElementTarget | null, channels: readonly Channel[]) {
-    this.#layout = target && layoutOf(target, channels);
-    this.current = null;
+  show(target: ElementTarget | null, channels: readonly Channel[], ids: readonly string[] | null = null) {
+    if (channels !== this.#channels || target !== this.#all?.target) {
+      this.#all = target && layoutOf(target, channels);
+      this.#channels = channels;
+    }
+    this.#layout = this.#all && windowOf(this.#all, ids);
+    if (this.current?.target !== target || !this.#layout) this.current = null;
     this.moved();
   }
   /** The time shown moved: reads there once the read before is in. */
@@ -76,7 +95,7 @@ export class ValuesAt {
         this.#asked = false;
         const layout = this.#layout, at = this.time(), started = performance.now();
         try {
-          const values = await this.results.valuesAt(layout.columns, { at }, this.#life.signal);
+          const values = await this.results.tableValues(layout.columns, { at }, this.#life.signal);
           if (layout !== this.#layout) continue;
           this.current = { target: layout.target, outputs: layout.outputs, rows: layout.rows, at, values };
           this.updated();

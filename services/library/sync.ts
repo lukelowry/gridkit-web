@@ -42,8 +42,10 @@ for (const name of cases) {
   }
   if (!files.includes(name + '/states/' + name + '.state.json')) throw new Error('Missing default state for ' + name);
 }
-const plan = process.argv[2] === '--plan';
-if (process.argv.slice(2).some(arg => arg !== '--plan')) throw new Error('Use --plan to preview the library update.');
+const [mode, ...keys] = process.argv.slice(2);
+const plan = mode === '--plan', prune = mode === '--prune';
+if ((mode && !plan && !prune) || (prune ? !keys.length : keys.length))
+  throw new Error('Use --plan, or --prune followed by the exact public keys to remove.');
 
 // Read every input before the first write. A clean checkout lacks the full public inventory.
 const digests = new Map<string, string>();
@@ -54,16 +56,23 @@ function matches(path: string) {
 }
 const remote = await served();
 const unexpected = remote.filter(path => !files.includes(path));
-if (unexpected.length) {
-  console.log('Unexpected public files: ' + unexpected.join(', '));
-  if (!plan) throw new Error('Review unexpected public files before publishing.');
-}
+if (unexpected.length) console.log('Public keys outside the local inventory:\n' + unexpected.join('\n'));
+if (prune && keys.some(key => !unexpected.includes(key))) throw new Error('Only listed keys outside the inventory may be pruned.');
 for (const path of files) {
   if (await matches(path)) continue;
+  if (prune) throw new Error('Publish and verify the current inventory before pruning: ' + path);
   console.log('Upload ' + path);
   if (plan) continue;
   r2('put', bucket + '/' + path, '--file', join(root, path), '--content-type', path.endsWith('.pmtiles') ? 'application/vnd.pmtiles' : 'application/json');
   if (!await matches(path)) throw new Error('Uploaded file could not be verified: ' + path);
 }
-if (!plan && (await served()).sort().join('\n') !== [...files].sort().join('\n')) throw new Error('Public library inventory differs after sync.');
+if (!plan) {
+  const listed = new Set(await served());
+  for (const path of files) if (!listed.has(path)) throw new Error('Published file is missing from the listing: ' + path);
+  if (prune) {
+    for (const key of new Set(keys)) r2('delete', bucket + '/' + key);
+    const remaining = new Set(await served());
+    for (const key of keys) if (remaining.has(key)) throw new Error('Public key still listed: ' + key);
+  }
+}
 console.log((plan ? 'Planned ' : 'Verified ') + cases.length + ' cases, their states, partitions and geography.');

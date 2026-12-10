@@ -53,11 +53,6 @@
   const view = $derived(workspace.view);
   /** The table the pane shows: State's, or Model's while any other view is shown. */
   const tableName = $derived<TableName>(view === 'state' ? 'state' : 'model');
-  // The State table reads what the run records of the class it shows, at the time shown, only while it is shown.
-  $effect(() => {
-    const shown = run, target = view === 'state' ? workspace.tableTarget : null;
-    untrack(() => shown?.showValues(target));
-  });
   const opened = $derived(session.case);
   const busy = $derived(workspace.busy);
   // The results dock where they were put, at the side only while a view keeps room beside them.
