@@ -2,7 +2,7 @@ import { testModels } from '../../../library/test/models.js';
 import { expect, it } from 'vitest';
 import { field, when } from 'latkit';
 import input from '../../../library/test/small.case.json';
-import { CaseDocument, parseCase, parseState, record } from '@gridkit/library';
+import { CaseDocument, parseCase, parseState, record, type State } from '@gridkit/library';
 import { drawingOf, positionOf, resolveNetwork, voltagePalette } from '../mappings/defaults.js';
 import { createPreferences, type PreferencesState } from '../preferences/state.svelte.js';
 import type { RendererSettings } from '../preferences/renderer.js';
@@ -13,12 +13,16 @@ import { failuresOf, sceneFields, networkScene as resolveScene, tablesOf, type N
 import { defaultMarks } from '../domain/views.js';
 import { runDataset, type RecordedOutput } from '../simulation/sampled.js';
 import { networkPlan as resolvePlan } from '../mappings/plan.js';
+import { inspectState, summaryOf } from '../case/serve.js';
 
 /** How a mark reads `output` of `table`'s rows from the run's recording. */
 const readOf = (table: string, output: string) => JSON.stringify({ field: output, from: [runDataset, table] }).slice(1, -1);
 
-type TestScene = Omit<Parameters<typeof resolvePlan>[0], 'layers'> & NonNullable<Parameters<typeof resolveScene>[1]> & { mappings?: MarkOptions };
-const optionsOf = ({ mappings = {}, ...options }: TestScene) => ({ ...options, layers: { ...options.preferences.appearance, mappings } });
+type TestScene = Omit<Parameters<typeof resolvePlan>[0], 'layers' | 'summary' | 'state'> & NonNullable<Parameters<typeof resolveScene>[1]>
+  & { mappings?: MarkOptions; geographic: boolean; state?: State | null };
+const optionsOf = ({ mappings = {}, geographic, state = null, ...options }: TestScene) => ({ ...options,
+  summary: { ...summaryOf(options.document), geographic }, state: state && inspectState(options.document, state, 0),
+  layers: { ...options.preferences.appearance, mappings } });
 const networkScene = (options: TestScene) => resolveScene(resolvePlan(optionsOf(options)), options);
 const networkPlan = (options: TestScene) => resolvePlan(optionsOf(options));
 
@@ -163,7 +167,6 @@ it('sizes the network in latkit\'s lengths, and orders overlapping buses by kV, 
   expect(Math.abs(Math.log2(drawing.spacing / branch))).toBeLessThanOrEqual(0.125);
   expect(buses).toMatchObject({ radius: { units: drawing.spacing / 4, atLeast: 1, atMost: 5 }, priority: '$params.kv' });
   expect(drawing.height).toBe(drawing.extent * 0.15);
-  expect(drawingOf(document, 'geographic')).toBe(drawing);
   expect(network.scene.layout).toBe('none');
   // A bus the case does not place is laid out while the mark keeps its priority.
   const value = fixture();
@@ -401,7 +404,7 @@ it('shares resolved native sizes and palette between defaults, marks, and poles'
   const document = new CaseDocument(fixture());
   const preferences = mapped({ theme: { background: '#060404', vertex: { radius: 9 }, edge: { width: 3 } } }, { networkPoles: true });
   const drawing = drawingOf(document, 'geographic');
-  const resolved = resolveNetwork({ source: { geographic: true, document, fields: target => document.fields(target) },
+  const resolved = resolveNetwork({ source: { geographic: true, drawing: summaryOf(document).drawing, fields: target => document.fields(target) },
     preferences: preferences.value, layers: preferences.appearance });
   const busMark = resolved.marks.find(mark => mark.id === 'buses')!;
   if (busMark.kind !== 'vertices') throw new Error('Buses must be vertices.');
@@ -419,7 +422,7 @@ it('keeps additional native marks independent of catalog defaults and preserves 
   const document = new CaseDocument(fixture());
   const preferences = mapped({ marks: [busMark({ radius: { units: 0.02, atLeast: 2 } }),
     { id: 'additional', target, kind: 'vertices', options: { visible: true } }] });
-  const resolved = resolveNetwork({ source: { geographic: true, document,
+  const resolved = resolveNetwork({ source: { geographic: true, drawing: summaryOf(document).drawing,
     fields: target => document.fields(target) }, preferences: preferences.value, layers: preferences.appearance });
   expect(resolved.marks.find(mark => mark.id === 'additional')!.options).toEqual({ visible: true });
   expect(mark(scene(document, preferences), 'buses')!.radius).toEqual({ units: 0.02, atLeast: 2 });

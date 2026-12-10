@@ -5,24 +5,24 @@
   import { errorMessage } from '../ui/errors.js';
   import { announce, clearNotice, notify, watchNotice } from '../ui/toasts.svelte.js';
   import { labelOf } from '../domain/entries.js';
-  import { caseTable, queries, type CaseRequests } from '../app/case-queries.js';
+  import { caseTable, type OpenCase } from '../case/open-case.js';
+  import type { CaseRequests } from '../case/protocol.js';
   import {
     actionTime, editableEvent, eventFor, parseSolverFile, withEvent, type EventType,
   } from '@gridkit/library/gridkit';
   import { eventActions, initialization, issueLabel, solverFields } from './solver-fields.js';
   import Icon from '../ui/Icon.svelte';
   import EntryPicker from '../table/EntryPicker.svelte';
-  let { session, disabled = false, onvalid }: {
-    session: CaseSession; disabled?: boolean; onvalid: (valid: boolean | null) => void;
+  let { session, opened, disabled = false, onvalid }: {
+    session: CaseSession; opened: OpenCase; disabled?: boolean; onvalid: (valid: boolean | null) => void;
   } = $props();
   const id = $props.id();
-  const model = $derived(session.document), value = $derived(session.study);
+  const model = $derived(opened.document), value = $derived(session.study);
   const events: unknown[] = $derived(Array.isArray(value.events) ? value.events : []);
   const canAdd = $derived(value.events === undefined || Array.isArray(value.events));
-  const owner = $derived(queries.get(model)!);
-  const busChoices = $derived(caseTable(owner, { name: 'events', group: 'buses' }));
-  const branchChoices = $derived(caseTable(owner, { name: 'events', group: 'branches' }));
-  const request = $derived({ owner, study: $state.snapshot(value) });
+  const busChoices = $derived(caseTable(opened, { name: 'events', group: 'buses' }));
+  const branchChoices = $derived(caseTable(opened, { name: 'events', group: 'branches' }));
+  const request = $derived({ opened, study: $state.snapshot(value) });
   let checked = $state.raw<{ request: typeof request; result: CaseRequests['study']['result'] }>();
   const result = $derived(checked?.request === request ? checked.result : undefined);
   const issues = $derived(result?.issues ?? []);
@@ -30,7 +30,7 @@
     const current = request, abort = new AbortController();
     async function validate() {
       try {
-        const result = await current.owner.ask('study', { study: current.study }, abort.signal);
+        const result = await current.opened.ask('study', { study: current.study }, abort.signal);
         if (!abort.signal.aborted) checked = { request: current, result };
       } catch (error) {
         if (!abort.signal.aborted) checked = { request: current, result: { selected: [], issues: [
@@ -92,14 +92,14 @@
   /** A file import also establishes the document Reset restores. */
   async function importFile(file: File) {
     importing?.abort();
-    const pending = importing = new AbortController(), client = owner;
+    const pending = importing = new AbortController(), client = opened;
     try {
       if (file.size > 1 << 20) throw new Error('A solver file must be smaller than 1 MiB.');
       const next = parseSolverFile(await file.text());
-      if (pending.signal.aborted || client !== owner) return;
+      if (pending.signal.aborted || client !== opened) return;
       session.importStudy(next); jsonText = null; jsonError = ''; jsonValue = JSON.stringify(next);
       clearNotice('solver-settings'); void announce('Solver file imported.');
-    } catch (cause) { if (!pending.signal.aborted && client === owner) notify(errorMessage(cause), { key: 'solver-settings' }); }
+    } catch (cause) { if (!pending.signal.aborted && client === opened) notify(errorMessage(cause), { key: 'solver-settings' }); }
   }
   export function importSettings() { picker.click(); }
   export function reset() {

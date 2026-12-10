@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { fieldsInState } from '../app/case-queries.js';
   import { untrack } from 'svelte';
-  import { elementIssues, portsOf, stateOf, type CaseDocument, type ElementRef, type State } from '@gridkit/library';
+  import { elementIssues, portsOf, stateOf, targetKey, type CaseDocument, type ElementRef } from '@gridkit/library';
+  import type { InspectedState } from '../case/protocol.js';
   import { fieldsOf } from './fields.js';
   import Dialog from '../ui/Dialog.svelte';
   import FieldValues from './FieldValues.svelte';
@@ -9,10 +9,10 @@
   import PropertySections from '../ui/PropertySections.svelte';
   import type { IconName } from '../ui/icons.js';
 
-  let { document, ref, values = null, onclose }: {
+  let { document, ref, state = null, onclose }: {
     document: CaseDocument; ref: ElementRef;
-    /** What the state runs start from gives this element, once read. */
-    values?: State | null;
+    /** The state runs start from, once read: what it gives this element. */
+    state?: InspectedState | null;
     onclose: () => void;
   } = $props();
   const row = untrack(() => document.get(ref)!);
@@ -23,8 +23,8 @@
   const identifier = String(collection === 'buses' ? value.number : collection === 'signals' ? value.signal_id : value.id);
   const name = collection !== 'devices' || typeof value.name === 'string' ? String(value.name ?? '') : undefined;
   const params = collection !== 'signals' ? fieldsOf(value.params, metadata, 'params.') : undefined;
-  const start = $derived(values && collection !== 'signals'
-    ? fieldsOf(stateOf(values, row), fieldsInState(document, values, { collection, class: kind }), 'state.') : []);
+  const start = $derived(state && collection !== 'signals'
+    ? fieldsOf(stateOf(state.values, row), state.fields.get(targetKey({ collection, class: kind })) ?? [], 'state.') : []);
   const connections = portsOf(row);
   const ports = [...new Set([...Object.keys(definitions), ...Object.keys(connections)])].map(key => {
     const connection = connections[key];

@@ -7,6 +7,7 @@ import { themeColors } from '../../src/ui/color.js';
 import { networkPlan } from '../../src/mappings/plan.js';
 import { createPreferences } from '../../src/preferences/state.svelte.js';
 import { networkScene } from '../../src/rendering/scene.js';
+import { summaryOf } from '../../src/case/serve.js';
 import { referenceDataset, runDataset } from '../../src/simulation/sampled.js';
 
 export async function busPositions(canvas: HTMLCanvasElement) {
@@ -21,7 +22,8 @@ export async function busPositions(canvas: HTMLCanvasElement) {
   const preferences = createPreferences('{}');
   const mappings = { buses: { elevation: { scale: [0, 1], value: '$derived.frequencyDeviation', domain: [-0.2, 0.2] },
     color: { colormap: 'rdbu', value: '$mon.Vm~change', domain: [-0.1, 0.1] } } };
-  const plan = networkPlan({ document, preferences, palette: themeColors(paletteTokens), layers: { mappings }, simulation: true, geographic: false });
+  const plan = networkPlan({ document, preferences, palette: themeColors(paletteTokens), layers: { mappings }, simulation: true,
+    summary: { ...summaryOf(document), geographic: false } });
   const { scene } = networkScene(plan, { recorded: ['frequencyDeviation', 'Vm'].map(output => ({ table: 'Bus', output })) });
   const playhead = new Playhead({ span: [0, 3], at: 0 });
   const camera = { center: [0, 0] as [number, number], zoom: 2, pitch: 55, bearing: 0 };

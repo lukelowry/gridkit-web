@@ -1,7 +1,7 @@
-import { fieldsInState } from '../app/case-queries.js';
 import { sampledField, sampledName } from '../domain/signals.js';
 import { field, type Expr, type ExprInput } from 'latkit';
-import { record, targetKey, type State, type CaseDocument, type ElementTarget, type FieldInfo } from '@gridkit/library';
+import { record, targetKey, type CaseDocument, type ElementTarget, type FieldInfo } from '@gridkit/library';
+import type { InspectedState } from '../case/protocol.js';
 import type { MarkDefinition } from '../domain/views.js';
 import { mapFieldReads, mapOptionExpressions, optionReads } from '../domain/expressions.js';
 import { derivedInput, derivedOutput, derivedOutputs } from './derived.js';
@@ -64,14 +64,14 @@ export function monitorFields(document: CaseDocument): FieldLookup {
 }
 
 /** Fields a mark can read from the case, selected state and a recording. */
-export function networkFields(document: CaseDocument, state: State | null): FieldLookup {
+export function networkFields(document: CaseDocument, state: InspectedState | null): FieldLookup {
   const fields = monitorFields(document);
   if (!state) return fields;
   const combined = new Map<string, readonly FieldInfo[]>();
   return target => {
     const key = targetKey(target);
     let list = combined.get(key);
-    if (!list) combined.set(key, list = [...fields(target), ...fieldsInState(document, state, target)]);
+    if (!list) combined.set(key, list = [...fields(target), ...state.fields.get(key) ?? []]);
     return list;
   };
 }

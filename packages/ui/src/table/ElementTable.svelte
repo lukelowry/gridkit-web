@@ -1,5 +1,4 @@
 <script lang="ts">
-  import type { CaseDocument, State } from '@gridkit/library';
   import { targetKey, type ElementTarget } from '@gridkit/library';
   import { entryOf, type Entry } from '../domain/entries.js';
   import type { TableName } from '../preferences/definitions.js';
@@ -8,16 +7,17 @@
   import { derivedOutput, type Derived } from '../simulation/derived.js';
   import { sampledName } from '../domain/signals.js';
   import type { TableSort } from '../ui/table.js';
-  import { caseTable, inspectedStates, queries } from '../app/case-queries.js';
+  import { caseTable, type OpenCase } from '../case/open-case.js';
+  import type { InspectedState } from '../case/protocol.js';
   import type { RunValues } from '../simulation/values.svelte.js';
   import VirtualTable from '../ui/VirtualTable.svelte';
   import ColumnMenu from './ColumnMenu.svelte';
   import { columnsOf, type Columns, type ElementColumn } from './rows.js';
 
-  let { document, name, label, state: initial, frame, target, columns: of, selected, preferences, settings, query = '', onresults, onselect, onopen, onmenu }: {
+  let { opened, name, label, state: initial, frame, target, columns: of, selected, preferences, settings, query = '', onresults, onselect, onopen, onmenu }: {
     /** The table shown, whose column choices it keeps, and its name to assistive technology. */
-    document: CaseDocument; name: TableName; label: string;
-    state: State | null; frame: RunValues | null;
+    opened: OpenCase; name: TableName; label: string;
+    state: InspectedState | null; frame: RunValues | null;
     /** The class it shows, or null for every class. */
     target: ElementTarget | null;
     /** What it shows of one class. */
@@ -29,10 +29,10 @@
     onmenu: (entry: Entry, at: { readonly x: number; readonly y: number }) => void;
   } = $props();
   let table = $state<VirtualTable>();
-  const owner = $derived(queries.get(document)!);
-  export function classes() { return owner.summary.classes; }
+  const document = $derived(opened.document);
+  export function classes() { return opened.summary.classes; }
   const key = $derived(target ? targetKey(target) : '');
-  const group = $derived(owner.summary.classes.find(item => item.key === key));
+  const group = $derived(opened.summary.classes.find(item => item.key === key));
   const available = $derived(columnsOf(!!group?.named, target, of));
   const saved = $derived(settings.get(key));
   const choices = $derived(saved.columns);
@@ -53,9 +53,9 @@
   const calculation = (column: ElementColumn) => derivedOutput(sampledName(column.field?.id ?? column.key) ?? '');
   const visible = $derived([...available.filter(column => column.key === 'class'), ...ordered.filter(column => column.visible)]
     .map(column => calculation(column) ? { ...column, menu: true } : column));
-  const installed = $derived(name === 'state' ? owner.ask('frame', { frame }) : undefined);
-  const source = $derived(caseTable(owner, { name, target, keys: visible.map(column => column.key),
-    state: initial ? inspectedStates.get(initial)?.id ?? null : null }, installed));
+  const installed = $derived(name === 'state' ? opened.ask('frame', { frame }) : undefined);
+  const source = $derived(caseTable(opened, { name, target, keys: visible.map(column => column.key),
+    state: initial?.id ?? null }, installed));
   function lookup(id: string) {
     const row = document.get(id);
     return row && entryOf(document, row);

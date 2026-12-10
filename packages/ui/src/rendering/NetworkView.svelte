@@ -4,7 +4,8 @@
   import { watchNotice } from '../ui/toasts.svelte.js';
   import { onDestroy, onMount, untrack } from 'svelte';
   import { Data, type Source } from 'latkit';
-  import { targetKey, type CaseDocument, type ElementRef } from '@gridkit/library';
+  import { targetKey, type ElementRef } from '@gridkit/library';
+  import type { OpenCase } from '../case/open-case.js';
   import { geographyOf, type GeographyLayer } from '../preferences/definitions.js';
   import type { NetworkPlan } from '../mappings/plan.js';
   import type { PreferencesState } from '../preferences/state.svelte.js';
@@ -17,15 +18,14 @@
   import { renderSignal } from '../ui/latkit.js';
   import { errorMessage, reload } from '../ui/errors.js';
   import type { Command } from '../ui/menu.js';
-  import { queries } from '../app/case-queries.js';
   import { dataset, refOf, rowsOf } from './data.js';
   import { networkScene, tablesOf, themeOf } from './scene.js';
   import type { ExportRequest } from './export.js';
   import type { CaseView } from './view.js';
   import { undocked, NetworkHost, type Dock } from './network-host.svelte.js';
 
-  let { base, runPlan, document, active, selected, hovered, onhover, preferences, run, submitted, dock = undocked, onselect, onopen, onmenu, onexport, onpresent, exportable = $bindable(false) }: {
-    document: CaseDocument;
+  let { base, runPlan, opened, active, selected, hovered, onhover, preferences, run, submitted, dock = undocked, onselect, onopen, onmenu, onexport, onpresent, exportable = $bindable(false) }: {
+    opened: OpenCase;
     active: boolean;
     selected: ElementRef | null; hovered: ElementRef | null; onhover: (ref: ElementRef | null) => void;
     base: NetworkPlan; runPlan: NetworkPlan; preferences: PreferencesState;
@@ -87,6 +87,7 @@
   const space = $derived(scene.scene.space);
   const earth = $derived(earthSpace(space));
   const globe = $derived(typeof space === 'object' && 'earth' in space && space.earth.projection === 'globe');
+  const document = $derived(opened.document);
   const empty = $derived(document.size === 0);
   const inspectionId = $props.id();
   const inspection = $derived.by(() => [[selected, 'Selected'], [hovered, 'Hovered']].flatMap(([ref, verb]) => {
@@ -101,11 +102,10 @@
     if (!mark || mark.options.legend === null || !map || typeof map !== 'object' || map.kind !== 'categorical' || !Array.isArray(map.colors)) return [];
     return [mark.id + ': ' + categoryNames(map).join(', ')];
   }).join('. '));
-  const counts = $derived(queries.get(document)!.summary.counts);
   const extra = (): Source[] => [...geography.map(layer => layer.data), ...run?.sources ?? []];
   const pinned = $derived(preferences.value.resultsPinned);
   const host = new NetworkHost({
-    document: () => document, scene: () => scene, counts: () => counts, extra, dock: () => pinned ? undocked : dock,
+    case: () => opened, scene: () => scene, extra, dock: () => pinned ? undocked : dock,
     pitch: () => preferences.value.defaultProjection === 'tilt' ? tilt : 0,
     listen,
   });
@@ -118,15 +118,15 @@
   const fittable = $derived(active && !host.stopped && !fault && drawn && !empty);
   $effect(() => { exportable = fittable; });
   export function exportShown() {
-    const opened = host.opened;
-    if (!fittable || !opened || !canvas) return;
+    const view = host.opened?.view;
+    if (!fittable || !view || !canvas) return;
     const played = simulationActive && run ? run : undefined;
-    const plot = played && [...played.playhead.views].find(view => view !== opened.view);
-    onexport({ view: opened.view, canvas: [canvas.clientWidth, canvas.clientHeight], tables: host.framed(), ...played && { run: played },
+    const plot = played && [...played.playhead.views].find(each => each !== view);
+    onexport({ view, canvas: [canvas.clientWidth, canvas.clientHeight], tables: host.framed(), ...played && { run: played },
       ...plot && { plot: { view: plot, dock, pinned } } }, 'network');
   }
-  function listen(opened: CaseView) {
-    const view = opened.view;
+  function listen(shown: CaseView) {
+    const view = shown.view;
     view.on('hovered', ({ hit }) => {
       const ref = hit?.row.data === dataset ? refOf(hit.row) : null;
       onhover(active && ref && document.get(ref) ? ref : null);
@@ -167,8 +167,8 @@
     host.opened?.view.fly({ pitch: next === 'tilt' ? tilt : 0 });
   }
   $effect(() => {
-    const opened = host.opened;
-    if (opened && active && run) return run.playhead.attach(opened.view);
+    const view = host.opened?.view;
+    if (view && active && run) return run.playhead.attach(view);
   });
 
   $effect(() => {
@@ -177,33 +177,33 @@
   });
   // Hidden networks catch up with data and scene changes when shown.
   $effect(() => {
-    const opened = host.opened;
+    const shown = host.opened;
     if (!active || host.stopped) return;
-    document; scene; extra();
-    if (opened) untrack(() => host.update());
+    opened; scene; extra();
+    if (shown) untrack(() => host.update());
   });
   $effect(() => { if (active) host.applyInsets(pinned); });
   $effect(() => {
-    const opened = host.opened;
-    if (!active || host.stopped || !opened) return;
+    const view = host.opened?.view;
+    if (!active || host.stopped || !view) return;
     const rows = rowsOf(document, selected);
-    untrack(() => { opened.view.selection = rows; });
+    untrack(() => { view.selection = rows; });
   });
   $effect(() => {
-    const opened = host.opened;
+    const view = host.opened?.view;
     if (!active) { untrack(() => onhover(null)); return; }
-    if (!opened || host.stopped) return;
+    if (!view || host.stopped) return;
     const row = rowsOf(document, hovered)[0];
-    untrack(() => { opened.view.hovered = row ? { data: row.data, table: row.table, id: row.ids[0]! } : null; });
+    untrack(() => { view.hovered = row ? { data: row.data, table: row.table, id: row.ids[0]! } : null; });
   });
   // Pointer selection stays in place; selections from another control are revealed.
   $effect(() => {
-    const ref = selected, opened = host.opened;
-    if (!active || host.stopped || !opened || !ref || sameReference(picked ?? null, ref)) return;
+    const ref = selected, view = host.opened?.view;
+    if (!active || host.stopped || !view || !ref || sameReference(picked ?? null, ref)) return;
     untrack(() => {
       const row = rowsOf(document, ref)[0];
       if (row && tablesOf(scene).has(row.table))
-        void opened.view.fit({ reveal: { data: dataset, table: row.table, id: row.ids[0]! } }).catch(() => {});
+        void view.fit({ reveal: { data: dataset, table: row.table, id: row.ids[0]! } }).catch(() => {});
     });
   });
   const geographyRequested = $derived(active || !!host.opened);

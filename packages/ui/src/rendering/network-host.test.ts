@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-import type { CaseDocument } from '@gridkit/library';
+import type { OpenCase } from '../case/open-case.js';
 import type { NetworkScene } from './scene.js';
 import { undocked, NetworkHost } from './network-host.svelte.js';
 
@@ -27,10 +27,9 @@ vi.mock('./view.js', () => ({ CaseView: class {
 
 const canvas = {} as HTMLCanvasElement;
 const timeout = Object.assign(new Error('drawing timed out'), { code: 'timeout' });
-const document = {} as CaseDocument;
+const opened = { summary: { counts: new Map() } } as unknown as OpenCase;
 const makeHost = (scene = {} as NetworkScene, readScene = () => scene) => new NetworkHost({
-  document: () => document, scene: readScene,
-  counts: () => new Map(), extra: () => [], dock: () => undocked,
+  case: () => opened, scene: readScene, extra: () => [], dock: () => undocked,
   pitch: () => 0, listen: () => {},
 });
 beforeEach(() => {

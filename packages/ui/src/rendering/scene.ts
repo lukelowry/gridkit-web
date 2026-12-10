@@ -1,4 +1,3 @@
-import { inspectedStates } from '../app/case-queries.js';
 import { field, when, type Camera, type ExprInput, type LatkitError, type Mark, type Reach, type Scene, type Size } from 'latkit';
 import { record, type CaseDocument } from '@gridkit/library';
 import { earthSpace, fittedSizes, oceanOf } from '../mappings/defaults.js';
@@ -140,7 +139,7 @@ export function networkScene(resolved: NetworkPlan, { globe, recorded = [], geog
     controls: resolveControls({ ...controls, reach }, custom, motion === 'reduce'),
     ease: simulation || motion === 'reduce' ? 0 : resolved.ease ?? v.animationMs / 1000,
   };
-  return { scene, entries, diagnostics, stateId: resolved.state ? inspectedStates.get(resolved.state)?.id : undefined, ...resolved.camera && { camera: resolved.camera } };
+  return { scene, entries, diagnostics, stateId: resolved.state?.id, ...resolved.camera && { camera: resolved.camera } };
 }
 
 const drawn = new WeakMap<NetworkScene, ReadonlySet<string>>();

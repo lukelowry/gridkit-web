@@ -1,6 +1,6 @@
 import type { ReadInput } from './compile.js';
 import { tick } from 'svelte';
-import type { CaseDocument } from '@gridkit/library';
+import type { OpenCase } from '../case/open-case.js';
 import type { Connection } from '../services/connection.svelte.js';
 import type { Solver } from '@gridkit/solver';
 import type { ResultPolicy } from './result-policy.js';
@@ -22,15 +22,15 @@ export class Simulation {
   get busy() { return !!(this.#preparing?.busy || this.#submitted?.busy); }
   get preparationError() { return this.#submitted ? this.#preparing?.error ?? '' : ''; }
 
-  start(document: CaseDocument, caseFile: string, state: InitialState | null, study: SolverFile, wanted: readonly WantedOutput[], readInput?: ReadInput) {
+  start(opened: OpenCase, caseFile: string, state: InitialState | null, study: SolverFile, wanted: readonly WantedOutput[], readInput?: ReadInput) {
     const client = this.solver.value;
     if (!client || this.busy) return;
-    if (this.run && this.run.document !== document) this.close();
+    if (this.run && this.run.document !== opened.document) this.close();
     const previous = this.shown;
     this.#preparing?.close();
     if (previous) this.#remember(previous);
     // The solver still holds the old run while the next one's inputs are read.
-    const next = new RunSession(client, document, caseFile, state, study, wanted, this.#carried, this.resultPolicy(),
+    const next = new RunSession(client, opened, caseFile, state, study, wanted, this.#carried, this.resultPolicy(),
       previous?.selection, run => this.#present(run), () => this.solver.reconnect(client), () => {
         if (this.#submitted !== previous) this.#submitted?.close();
         previous?.freeze();

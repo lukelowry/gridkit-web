@@ -66,7 +66,7 @@ it('replaces a state with matching metadata and gives the solver the bytes the v
   for (const [state, voltage] of [[first.states[0]!, 1], [second.states[0]!, 0.95]] as const) {
     session.offerStates([state]);
     expect(session.states).toEqual([state]);
-    await vi.waitFor(() => expect(session.values?.buses['1']?.Vr).toBe(voltage));
+    await vi.waitFor(() => expect(session.inspected?.values.buses['1']?.Vr).toBe(voltage));
     const given = await session.state!.open();
     expect(JSON.parse(await given.text()).buses['1'].Vr).toBe(voltage);
   }
@@ -81,15 +81,15 @@ it('starts runs from the state it opens with, its own by default, reading its va
   expect(session.stem).toBe('example');
   expect(session.states.map(state => state.stem)).toEqual(['example', 'example.peak']);
   expect(session.state).toBe(states[0]);
-  expect(session.values).toBeNull();
+  expect(session.inspected).toBeNull();
   await session.readState();
-  await vi.waitFor(() => expect(session.values?.buses['1']).toEqual({ Vr: 1.02, Vi: -0.1 }));
+  await vi.waitFor(() => expect(session.inspected?.values.buses['1']).toEqual({ Vr: 1.02, Vi: -0.1 }));
   // Each state gives only the first of the case's two buses.
   expect(session.stateIssues).toEqual(['1 bus has no state.']);
   session.chooseState(states[1]!);
-  expect(session.values).toBeNull();
+  expect(session.inspected).toBeNull();
   expect(session.stateIssues).toEqual([]);
-  await vi.waitFor(() => expect(session.values?.buses['1']).toEqual({ Vr: 0.98, Vi: -0.2 }));
+  await vi.waitFor(() => expect(session.inspected?.values.buses['1']).toEqual({ Vr: 0.98, Vi: -0.2 }));
   session.chooseState(null);
   expect(session.state).toBeNull();
   expect(session.stateIssues).toEqual([]);
@@ -140,7 +140,7 @@ it('closing an edited case closes its run once', async () => {
   expect(session.study.tmax).toBe(20);
   expect(await session.close()).toBe(true);
   expect(closeRun).toHaveBeenCalledOnce();
-  expect(session.opened).toBe(false);
+  expect(session.case).toBeNull();
   expect(session.document.size).toBe(0);
   expect(session.study.tmax).toBe(10);
 });
@@ -182,7 +182,7 @@ it('records branch power only for the IEEE39 case that requested it', async () =
   await session.open(file);
   const preferences = createPreferences('{}');
   const compiled = () => compile(session.document, networkPlan({ document: session.document, layers: { mappings: session.mappings.options },
-    preferences, geographic: false, simulation: true }).wanted);
+    summary: session.summary, preferences, simulation: true }).wanted);
   const baseline = compiled();
   expect(baseline.channels).toHaveLength(88);
   session.mappings.set('branches', 'color', { colormap: 'viridis', value: '$mon.p1' });
@@ -203,7 +203,7 @@ it('follows a state named by the editor and restores the imported references on 
   await session.readState();
   expect(session.state?.path).toBe(initial.name);
   expect(stateDownload(session.state!).file).toBe(initial.name);
-  expect(session.values).toBeDefined();
+  expect(session.inspected).not.toBeNull();
   session.chooseState(null);
   expect(session.study).toEqual({ future: { mode: 'A' } });
   session.resetStudy();

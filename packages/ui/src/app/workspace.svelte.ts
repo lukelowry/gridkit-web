@@ -9,7 +9,6 @@ import { entryOf, sameReference } from '../domain/entries.js';
 import { representation } from '../domain/views.js';
 import { errorMessage } from '../ui/errors.js';
 import { preload } from '../ui/latkit.js';
-import { isGeographic } from '../rendering/data.js';
 import type { ExportRequest } from '../rendering/export.js';
 import type { Simulation } from '../simulation/simulation.svelte.js';
 import { stateName } from '../library/choices.js';
@@ -76,8 +75,8 @@ export class Workspace {
     void this.#options.preferences.contrast;
     return themeColors(paletteTokens);
   });
-  readonly #network = $derived.by(() => ({ document: this.document, state: this.caseSession.values, preferences: this.#options.preferences,
-    palette: this.#palette, geographic: this.geographic, layers: { ...this.#options.preferences.appearance, mappings: this.caseSession.mappings.options } }));
+  readonly #network = $derived.by(() => ({ document: this.document, summary: this.caseSession.summary, state: this.caseSession.inspected,
+    preferences: this.#options.preferences, palette: this.#palette, layers: { ...this.#options.preferences.appearance, mappings: this.caseSession.mappings.options } }));
   readonly caseNetwork = $derived(networkPlan(this.#network));
   readonly runNetwork = $derived(networkPlan({ ...this.#network, simulation: true }));
 
@@ -86,7 +85,7 @@ export class Workspace {
   #reading = $state(false);
   get busy() { return this.#reading || this.caseSession.busy; }
   get canRun() {
-    return !this.busy && this.document.models === this.simulation.solver.value?.models && this.simulation.available && !this.simulation.busy && (!this.caseSession.state || !!this.caseSession.values);
+    return !this.busy && this.document.models === this.simulation.solver.value?.models && this.simulation.available && !this.simulation.busy && (!this.caseSession.state || !!this.caseSession.inspected);
   }
   get document() { return this.caseSession.document; }
   get caseName() { return this.document.info.header.case_name.trim() || 'Untitled'; }
@@ -103,7 +102,7 @@ export class Workspace {
     return run.state === session.state && !settings ? null : { state: run.state ? stateName(run.state, session.stem) : 'case initialization', settings };
   });
   readonly #model = $derived(modelColumns(this.document));
-  readonly #state = $derived(stateColumns(this.document, this.caseSession.values));
+  readonly #state = $derived(stateColumns(this.document, this.caseSession.inspected));
   /**
    * What each table shows of a class: Model, what the case gives it; State, what its state gives it, then what the run shown
    * records of it at the time shown.
@@ -113,7 +112,6 @@ export class Workspace {
     return { model: this.#model, state: target => [...state(target), ...monitorColumns(this.document, values, target)] };
   });
   readonly issues = $derived(caseReadiness(this.document));
-  readonly geographic = $derived(isGeographic(this.document));
 
   open = (dialog: Shown) => { this.menu = null; this.dialogs.open(dialog); };
   openPreferences = () => this.open({ kind: 'preferences' });
@@ -129,11 +127,11 @@ export class Workspace {
   actionStudy(type: EventType, row: ElementRecord) { return withEvent($state.snapshot(this.caseSession.study), type, row); }
   /** Runs the study as Solver holds it, from the session's state, recording what the network's mappings read. */
   runStudy = (next?: SolverFile) => {
-    if (!this.canRun || this.solverInvalid) return false;
+    const opened = this.caseSession.case;
+    if (!opened || !this.canRun || this.solverInvalid) return false;
     if (next) this.caseSession.updateStudy(next);
-    const document = this.document;
-    const { file, state, values, study } = this.caseSession;
-    this.simulation.start(document, file, state && values ? { file: state, values } : null, study, this.runNetwork.wanted, this.caseSession.readInput);
+    const { file, state, inspected, study } = this.caseSession;
+    this.simulation.start(opened, file, state && inspected ? { file: state, values: inspected.values } : null, study, this.runNetwork.wanted, this.caseSession.readInput);
     return true;
   };
 
@@ -212,7 +210,7 @@ export class Workspace {
     const { cases } = folderOf('', items);
     if (cases.length === 1) return this.openCase(library, cases[0]!);
     const states = items.flatMap(item => { const file = fileOf('', item); return file?.kind === 'state' ? [stateFile(library, file.path)] : []; });
-    if (!cases.length && states.length && this.caseSession.opened) {
+    if (!cases.length && states.length && this.caseSession.case) {
       this.caseSession.offerStates(states);
       void announce(states.length === 1 ? 'State opened.' : 'States opened.');
       return true;

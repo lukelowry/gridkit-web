@@ -1,7 +1,6 @@
 import { relative, type Library } from '../library.js';
-import { parseState, type State } from '../state.js';
 
-/** A state file runs start from: a file a solver is given, and its values. Each is read once, and only when something asks. */
+/** A state file runs start from: a file a solver is given, read once, and only when something asks. */
 export interface StateFile {
   readonly path: string;
   readonly stem: string;
@@ -13,7 +12,6 @@ export interface StateFile {
   /** How a solver file beside its case names it. */
   readonly reference: string;
   open(): Promise<File>;
-  values(): Promise<State>;
 }
 
 /** `file`, a state in `library`, as runs of the case at `casePath` start from it. */
@@ -26,7 +24,6 @@ export function stateFile(library: Library, path: string, casePath = ''): StateF
     // A solver keeps only plain names: letters and digits first, then those, dots, dashes and underscores.
     name: once(async () => `${plain}.${await fileTag(await open())}.state.json`),
     reference: relative(casePath, path),
-    values: once(async () => parseState(await (await open()).text())),
   };
 }
 

@@ -91,7 +91,7 @@ export function stateCommands(session: CaseSession): Submenu {
 /** Keys that act on the workspace rather than on a control. */
 export function shortcutKey(workspace: Workspace, event: KeyboardEvent) {
   if (workspace.view === 'solver') return;
-  if (!workspace.caseSession.opened || !workspace.interactive || event.defaultPrevented || event.isComposing || document.querySelector('[popover="auto"]:popover-open')) return;
+  if (!workspace.caseSession.case || !workspace.interactive || event.defaultPrevented || event.isComposing || document.querySelector('[popover="auto"]:popover-open')) return;
   const target = event.target;
   if (target instanceof Element && target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), dialog, [role="dialog"], [role="separator"]')) return;
   if (!(target instanceof Element) || !target.closest('.view-pane:not([hidden])') || event.repeat) return;

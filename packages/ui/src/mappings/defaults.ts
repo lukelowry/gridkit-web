@@ -1,4 +1,3 @@
-import { queries } from '../app/case-queries.js';
 import { sampledName } from '../domain/signals.js';
 import { field, type CustomColormap, type Size, type Theme } from 'latkit';
 import { portsOf, record, type CaseDocument, type ElementTarget, type FieldInfo, type Position, type Space } from '@gridkit/library';
@@ -8,7 +7,6 @@ import { focusOf } from '../ui/latkit.js';
 import { defaultMarks, mergeTheme, representation, type MarkDefinition } from '../domain/views.js';
 import { resolveMappings, type NetworkLayers } from './resolve.js';
 import { categoryMap, propertiesOf, type MappedProperty } from './mappings.js';
-import { untrack } from 'svelte';
 import { defaultBand, deviates, flowReach, flowSign, outputMeasure, readings } from '../domain/measure.js';
 import { nodeOf, type Domain } from './encoding.js';
 import { colormapOf, themeKind } from '../ui/ramps.js';
@@ -100,21 +98,12 @@ const stepped = (value: number) => 2 ** (Math.round(Math.log2(value) * 4) / 4);
 // Units between the buses latkit's stress layout places, which places those the case does not.
 const stressGap = 40;
 
-// Each imported document has fixed bus placement and connections.
-const drawings = new WeakMap<CaseDocument, Map<string, Drawing>>();
 /**
  * The network drawing of `document`'s buses where `space` places them: its larger side, and the median length of up to
- * 512 of its branches, or without any the room a bus has. A case placing fewer than two is laid out by latkit.
+ * 512 of its branches, or without any the room a bus has. A case placing fewer than two is laid out by latkit. It reads every
+ * bus, so the case's worker measures it once, into its summary.
  */
 export function drawingOf(document: CaseDocument, space: 'network' | 'geographic'): Drawing {
-  const kept = queries.get(document)?.summary.drawing[space] ?? drawings.get(document)?.get(space);
-  if (kept) return kept;
-  // Read every row only once per document and space.
-  const drawing = untrack(() => measure(document, space));
-  (drawings.get(document) ?? drawings.set(document, new Map()).get(document)!).set(space, drawing);
-  return drawing;
-}
-function measure(document: CaseDocument, space: 'network' | 'geographic'): Drawing {
   const places = new Map<string, Position>(), buses = document.rows('buses');
   let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
   for (const row of buses) {
@@ -197,8 +186,8 @@ export const positionOf = (space: Space): [string, string] => space === 'geograp
   ? ['$placement.geographic.longitude', '$placement.geographic.latitude'] : ['$placement.network.x', '$placement.network.y'];
 export interface MappingSource {
   readonly simulation?: boolean;
-  readonly document: CaseDocument;
   readonly geographic: boolean;
+  readonly drawing: Readonly<Record<'network' | 'geographic', Drawing>>;
   fields(target: ElementTarget): readonly FieldInfo[];
 }
 
@@ -208,7 +197,7 @@ export function resolveNetwork({ source, preferences: v, theme = networkTheme(v)
   const catalog = defaultMarks();
   const resolved = resolveMappings(catalog, layers, source.fields, !!source.simulation);
   const space = resolved.space ?? (source.geographic ? 'earth' : 'plane');
-  const drawing = drawingOf(source.document, earthSpace(space) ? 'geographic' : 'network');
+  const drawing = source.drawing[earthSpace(space) ? 'geographic' : 'network'];
   theme = mergeTheme(theme, resolved.theme);
   // Comets keep the ground a view's own theme sets, unless a comet color is chosen.
   if (!v.flowColor && record(resolved.theme.flow)?.color === undefined && theme.background !== undefined)

@@ -1,5 +1,6 @@
 import { sampledName } from '../domain/signals.js';
 import { networkPlan } from '../mappings/plan.js';
+import { summaryOf } from '../case/serve.js';
 import type { NetworkLayers } from '../mappings/resolve.js';
 import { createPreferences } from '../preferences/state.svelte.js';
 import { testModels } from '../../../library/test/models.js';
@@ -46,7 +47,7 @@ it('offers every output a run can record before any run, and a safe fallback wit
 it('asks a run to record each output the mappings read, once, of the elements they read it of', () => {
   const document = new CaseDocument(parseCase(JSON.stringify(fixture)), testModels);
   const preferences = createPreferences('{}');
-  const wanted = (layers: NetworkLayers) => networkPlan({ document, geographic: false, preferences, simulation: true, layers }).wanted;
+  const wanted = (layers: NetworkLayers) => networkPlan({ document, summary: summaryOf(document), preferences, simulation: true, layers }).wanted;
   const flow = { scale: [-60, 60], value: '$mon.p1', domain: [-2, 2] };
   const branches = { id: 'branches', target: { collection: 'devices', class: 'Branch' }, kind: 'edges', options: { flow, width: { scale: [1, 4], value: '$mon.p1~change' } } };
   const buses = { id: 'buses', target: { collection: 'buses' }, kind: 'vertices', options: { color: { colormap: 'rdbu', value: '$mon.Vr' }, radius: '$params.kv' } };

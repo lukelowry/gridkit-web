@@ -49,7 +49,7 @@
           <ScaleRow name={row.name} label={row.label} title={shown.title} detail={shown.span}
             swatch={shown.map ? colormapCss(shown.map, fit) : undefined}>
             <ScalePanel {row} {encoding} {settings} {fit} {dark} onchange={node => mappings.set(group.mark.id, row.path, node)}
-              samples={() => categoryExamples(plan.document, group.mark.target, measureOf(encoding.field).output, plan.state)} />
+              samples={() => categoryExamples(plan.document, group.mark.target, measureOf(encoding.field).output, plan.state?.values)} />
           </ScaleRow>
         {/each}
       </MappingSection>

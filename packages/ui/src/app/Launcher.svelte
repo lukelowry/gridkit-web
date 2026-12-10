@@ -83,7 +83,7 @@
     event.currentTarget.value = '';
     files(selected);
   }} />
-{#if !app?.workspace.caseSession.opened}
+{#if !app?.workspace.caseSession.case}
   <AppShell {busy}>
     <div class="view-area"><Welcome bind:this={welcome} {actions} /><Toasts /></div>
   </AppShell>

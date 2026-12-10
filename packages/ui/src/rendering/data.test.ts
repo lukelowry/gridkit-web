@@ -3,7 +3,7 @@ import { loadTestLatkit } from '../../test/latkit.js';
 import { beforeAll, expect, it } from 'vitest';
 import { Data, field } from 'latkit';
 import input from '../../../library/test/small.case.json';
-import { busName, CaseDocument, elementFields, parseCase, parseState } from '@gridkit/library';
+import { busName, CaseDocument, elementFields, parseCase, parseState, stateFields } from '@gridkit/library';
 import { dataset, refOf, rowsOf, stateColumns, tableColumns, tableOf, tableRows, fieldsOf } from './data.js';
 import { entriesOf } from '../domain/entries.js';
 import { columns, tableSource } from '../table/rows.js';
@@ -109,7 +109,7 @@ it('joins the selected state by element identity and replaces missing values on 
     const state = parseState(JSON.stringify({ header: {}, buses: { [number]: { Vr: value } } }));
     const data = new Data('state');
     const rows = document.rows('buses');
-    data.replace('Bus', rows.map(row => row.ref.id), fieldsOf(stateColumns(document, state, 'Bus', new Set(['state.Vr'])), rows));
+    data.replace('Bus', rows.map(row => row.ref.id), fieldsOf(stateColumns(state, stateFields(document, state, { collection: 'buses', class: 'Bus' }), new Set(['state.Vr'])), rows));
     try {
       expect(data.name).toBe('state');
       expect(data.get('Bus', present.ref.id, 'state.Vr')).toBe(value);

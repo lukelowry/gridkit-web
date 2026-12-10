@@ -1,4 +1,3 @@
-import { queries } from '../app/case-queries.js';
 import { isTerminal, SolverError, type Artifact, type Run, type Solver, type TimeRange } from '@gridkit/solver';
 import type { CaseDocument, ElementRef, ElementTarget, State } from '@gridkit/library';
 import { load, type Data, type Source } from 'latkit';
@@ -10,7 +9,8 @@ import { canColorChannels, derivedChannels, outputsByTarget, overlap, quantities
 import { sameReference } from '../domain/entries.js';
 import { derivedInput, derivedOutput } from './derived.js';
 import { switching } from './branches.js';
-import { compileRun, prepareStudy, type ReadInput } from './compile.js';
+import { prepareStudy, type ReadInput } from './compile.js';
+import type { OpenCase } from '../case/open-case.js';
 import { editableEvent, studyDownload, type Channel, type SimulationEvent, type StateFile, type SolverFile, type WantedOutput } from '@gridkit/library/gridkit';
 import type { RecordedOutput, SampledField } from './sampled.js';
 import { PlotFeed } from './plot-feed.svelte.js';
@@ -115,21 +115,22 @@ export class RunSession {
   #viewer = new Feed();
   #monitor = $state.raw(defaultMonitorOptions);
 
-  /** Runs `study` of `document` from `state`, or from what the case itself holds, recording what the views read of it (`wanted`). */
-  constructor(client: Solver, readonly document: CaseDocument, caseFile: string, initial: InitialState | null, study: SolverFile, wanted: readonly WantedOutput[], carried: RunPreferences, policy: ResultPolicy,
+  /** The case it runs, as the run opened it. */
+  readonly document: CaseDocument;
+
+  /** Runs `study` of the case `opened` from `state`, or from what the case itself holds, recording what the views read of it (`wanted`). */
+  constructor(client: Solver, opened: OpenCase, caseFile: string, initial: InitialState | null, study: SolverFile, wanted: readonly WantedOutput[], carried: RunPreferences, policy: ResultPolicy,
     selection?: PlotSelection, private present?: (run: RunSession) => void, schemaChanged?: () => void, submitted?: () => void,
     readInput?: ReadInput) {
     // The study as it is now: later settings never change what runs.
-    const state = this.state = initial?.file ?? null;
+    const document = this.document = opened.document, state = this.state = initial?.file ?? null;
     this.study = study = $state.snapshot(study);
     this.solverDownload = studyDownload(study, caseFile);
     // Compiled now, so a case GridKit cannot take fails the run, not the click that asked for it.
     const compiled = (async () => {
       if (document.models !== client.models) throw new Error('This case belongs to a different solver connection.');
-      const owner = queries.get(document);
-      if (!owner) return compileRun(document, wanted);
-      const { name, ...recording } = await owner.ask('compile', { wanted });
-      return { ...recording, file: { name, open: () => owner.ask('file', { name }) } };
+      const { name, ...recording } = await opened.ask('compile', { wanted });
+      return { ...recording, file: { name, open: () => opened.ask('file', { name }) } };
     })();
     const events = Array.isArray(study.events) ? study.events.filter(editableEvent) : [];
     const duration = typeof study.tmax === 'number' && study.tmax > 0 ? study.tmax : undefined;

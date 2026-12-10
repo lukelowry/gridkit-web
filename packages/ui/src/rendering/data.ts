@@ -1,6 +1,5 @@
-import { fieldsInState, queries } from '../app/case-queries.js';
 import { reference, type Fields, type Row, type Rows } from 'latkit';
-import { busDisplayLabel, portsOf, record, stateOf, type State, targetOf, type CaseDocument, type Connection, type ElementRecord, type ElementRef, type ElementTarget, type PortDefinition } from '@gridkit/library';
+import { busDisplayLabel, portsOf, record, stateOf, targetOf, type CaseDocument, type Connection, type ElementRecord, type ElementRef, type ElementTarget, type FieldInfo, type PortDefinition, type State } from '@gridkit/library';
 
 /** The dataset each view draws, a dataset of its own. Row ids are element identities, so a hit names its element directly. */
 export const dataset = 'case';
@@ -19,19 +18,11 @@ export function rowsOf(document: CaseDocument, ref: ElementRef | null): Rows[] {
   const row = ref && document.get(ref), table = row && tableOf(targetOf(row));
   return table ? [{ data: dataset, table, ids: [row.ref.id] }] : [];
 }
-// Geographic placement is fixed for the lifetime of an imported document.
-const geographies = new WeakMap<CaseDocument, boolean>();
-export function isGeographic(document: CaseDocument): boolean {
-  const kept = queries.get(document)?.summary.geographic ?? geographies.get(document);
-  if (kept !== undefined) return kept;
-  const geographic = document.rows('buses').some(row => row.placement.geographic);
-  geographies.set(document, geographic);
-  return geographic;
-}
+/** Whether the case places any bus on the earth. Its worker reads every bus once, into its summary. */
+export const isGeographic = (document: CaseDocument) => document.rows('buses').some(row => row.placement.geographic);
 
+/** How many rows each case table holds, as the case's worker counts them into its summary. */
 export function tableCounts(document: CaseDocument): ReadonlyMap<string, number> {
-  const known = queries.get(document)?.summary.counts;
-  if (known) return known;
   const counts = new Map([['Bus', 0], ['Signal', 0]]);
   for (const target of document.targets) {
     const table = tableOf(target);
@@ -96,10 +87,10 @@ export function tableColumns(document: CaseDocument, table: string, wanted?: Rea
 export function fieldsOf(columns: readonly Column[], rows: readonly ElementRecord[]): Record<string, Fields[string]> {
   return Object.fromEntries(columns.map(([name, write]) => [name, write(rows)]));
 }
-/** A selected state's requested columns, indexed by the same row identities as the case. */
-export function stateColumns(document: CaseDocument, state: State, table: string, wanted: ReadonlySet<string>): Column[] {
+/** The `wanted` columns of a selected state's `fields` of one table, indexed by the same row identities as the case. */
+export function stateColumns(state: State, fields: readonly FieldInfo[], wanted: ReadonlySet<string>): Column[] {
   const columns: Column[] = [];
-  for (const field of fieldsInState(document, state, targetOfTable(table))) {
+  for (const field of fields) {
     if (!wanted.has(field.id) || !field.presence.present) continue;
     const key = field.id.slice('state.'.length);
     columns.push(...scalarColumn(field.id, field.kind, row => stateOf(state, row)?.[key]));

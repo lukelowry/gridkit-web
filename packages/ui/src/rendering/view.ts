@@ -1,9 +1,9 @@
 import { Data, View, type Camera, type Gpu, type Source } from 'latkit';
-import type { CaseDocument } from '@gridkit/library';
 import type { Diagnostic } from '../domain/views.js';
 import { dataset, targetOfTable } from './data.js';
 import { sceneFields, failuresOf, type NetworkScene } from './scene.js';
-import { batchSize, queries } from '../app/case-queries.js';
+import type { OpenCase } from '../case/open-case.js';
+import { batchSize } from '../case/protocol.js';
 import { Pace } from '../ui/pace.js';
 
 /** One immutable case dataset and its independently configurable view. */
@@ -23,24 +23,24 @@ export class CaseView {
   /** The mappings latkit draws as if unset, until it can read them and their data fits. */
   get issues(): Diagnostic[] { return this.#input ? failuresOf(this.#input, this.view.failures) : []; }
 
-  constructor(private document: CaseDocument) {
+  constructor(private opened: OpenCase) {
     this.data = new Data(dataset);
   }
 
-  bind(document: CaseDocument) {
-    if (document === this.document) return;
+  bind(opened: OpenCase) {
+    if (opened === this.opened) return;
     for (const [table, names] of this.#installed) {
       const target = targetOfTable(table);
-      const before = this.document.ports(target), after = document.ports(target);
+      const before = this.opened.document.ports(target), after = opened.document.ports(target);
       if ([...names].some(name => name.startsWith('ports.') && before[name.slice(6)]?.target !== after[name.slice(6)]?.target))
         this.#installed.delete(table);
     }
-    this.document = document;
+    this.opened = opened;
     this.#input = undefined;
   }
 
   async #prepare(input: NetworkScene, signal: AbortSignal) {
-    const wanted = sceneFields(input, this.document);
+    const wanted = sceneFields(input, this.opened.document);
     if (this.#stateId !== input.stateId) {
       const previous = this.#state;
       this.#state = new Data('state');
@@ -54,17 +54,17 @@ export class CaseView {
   }
 
   async #write(tables: Map<string, Set<string>>, data: Data, written: Map<string, Set<string>>, signal: AbortSignal, state?: number) {
-    const source = queries.get(this.document)!, pace = new Pace();
+    const pace = new Pace();
     for (const [table, names] of tables) {
       const installed = written.get(table);
       if (installed) for (const name of installed) names.delete(name);
       if (installed && !names.size) continue;
-      const count = source.summary.counts.get(table);
+      const count = this.opened.summary.counts.get(table);
       if (count === undefined) continue;
       const fields = [...names];
       for (let offset = 0; offset < Math.max(1, count); offset += batchSize) {
         await pace.ready(signal);
-        const batch = await source.ask('columns', { table, names: fields, offset, ...state !== undefined && { state } }, signal);
+        const batch = await this.opened.ask('columns', { table, names: fields, offset, ...state !== undefined && { state } }, signal);
         signal.throwIfAborted();
         pace.spend(() => {
           if (!installed && !offset) data.replace(table, batch.ids, batch.fields);

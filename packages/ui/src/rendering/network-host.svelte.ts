@@ -1,5 +1,5 @@
 import type { LatkitError, Source } from 'latkit';
-import type { CaseDocument } from '@gridkit/library';
+import type { OpenCase } from '../case/open-case.js';
 import type { Diagnostic } from '../domain/views.js';
 import { errorMessage } from '../ui/errors.js';
 import { latkit, renderSignal } from '../ui/latkit.js';
@@ -15,9 +15,8 @@ const reasons = (error: unknown): string => error instanceof Error
   ? error.cause === undefined ? error.message : `${error.message}: ${reasons(error.cause)}` : String(error);
 
 export interface NetworkSource {
-  document(): CaseDocument;
+  case(): OpenCase;
   scene(): NetworkScene;
-  counts(): ReadonlyMap<string, number>;
   extra(): Source[];
   dock(): Dock;
   pitch(): number;
@@ -48,7 +47,7 @@ export class NetworkHost {
   #active = false;
   #disposed = false;
   #generation = 0;
-  #updating: { document: CaseDocument; scene: NetworkScene; controller: AbortController } | undefined;
+  #updating: { case: OpenCase; scene: NetworkScene; controller: AbortController } | undefined;
   #opening: AbortController | undefined;
 
   constructor(private source: NetworkSource) {}
@@ -62,7 +61,7 @@ export class NetworkHost {
   /** Fit case marks, never the geography underneath them. */
   framed() {
     const drawn = tablesOf(this.source.scene());
-    return [...this.source.counts()].flatMap(([table, count]) => drawn.has(table) && count ? [[dataset, table] as const] : []);
+    return [...this.source.case().summary.counts].flatMap(([table, count]) => drawn.has(table) && count ? [[dataset, table] as const] : []);
   }
   /** Frames the case marks; settles once the fit applies, is replaced, or fails. Null where there is nothing to frame. */
   fit(): Promise<void> | null {
@@ -84,13 +83,13 @@ export class NetworkHost {
   async update() {
     const opened = this.opened;
     if (!opened || this.#failed || this.stopped || this.#disposed) return;
-    const document = this.source.document(), input = this.source.scene(), before = opened.input;
+    const shown = this.source.case(), input = this.source.scene(), before = opened.input;
     let changedSources: boolean;
     try {
-      opened.bind(document);
+      opened.bind(shown);
       changedSources = opened.draw(this.source.extra());
     } catch (error) { this.#fail(error); return; }
-    if (this.#updating?.document === document && this.#updating.scene === input) return;
+    if (this.#updating?.case === shown && this.#updating.scene === input) return;
     const load = !!this.#updating || opened.input !== input;
     if (!load && !changedSources) return;
 
@@ -99,7 +98,7 @@ export class NetworkHost {
     this.#settling = undefined;
     this.#drawn = undefined;
     const abort = new AbortController();
-    this.#updating = { document, scene: input, controller: abort };
+    this.#updating = { case: shown, scene: input, controller: abort };
     try {
       if (load) await opened.show(input, abort.signal);
       if (abort.signal.aborted) return;
@@ -160,7 +159,7 @@ export class NetworkHost {
     const generation = this.#generation;
     const current = () => !this.#disposed && !this.stopped && generation === this.#generation;
     let opened: CaseView | undefined;
-    let document: CaseDocument | undefined;
+    let shown: OpenCase | undefined;
     try {
       const signal = renderSignal(abort.signal);
       const gpu = await latkit(signal).catch((error: LatkitError) => {
@@ -168,8 +167,8 @@ export class NetworkHost {
           ? new Error('This browser has no WebGL2. Turn on hardware acceleration in its settings, or open Model.') : error;
       });
       if (!current()) return;
-      document = this.source.document();
-      opened = new CaseView(document);
+      shown = this.source.case();
+      opened = new CaseView(shown);
       const pitch = this.source.pitch();
       const input = this.source.scene();
       // Given no camera, latkit draws only the background until the first fit applies; an empty one would draw its default.
@@ -190,7 +189,7 @@ export class NetworkHost {
       this.#settle();
     } catch (error) {
       opened?.destroy();
-      if (current() && document && document !== this.source.document()) {
+      if (current() && shown && shown !== this.source.case()) {
         this.#starting = false;
         this.retry(canvas);
       } else if (current()) this.#fail(error);

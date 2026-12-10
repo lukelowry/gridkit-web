@@ -1,12 +1,13 @@
 import { caseInputs, type ReadInput } from '../simulation/compile.js';
-import { inspectedStates, queries } from './case-queries.js';
-import { CaseDocument, createCase, named, resolve, stateIssues, type Library, type State } from '@gridkit/library';
+import { CaseDocument, createCase, named, resolve, type Library } from '@gridkit/library';
 import type { Models } from '@gridkit/library/models';
 import { defaultStudy, stateFile, type StateFile, type SolverFile } from '@gridkit/library/gridkit';
 import { fileName } from '../ui/files.js';
 import { errorMessage } from '../ui/errors.js';
 import { changedOption, type MarkOptions } from '../mappings/resolve.js';
-import { openCase, type OpenCase } from './open-case.js';
+import { openCase, type OpenCase } from '../case/open-case.js';
+import type { InspectedState } from '../case/protocol.js';
+import { summaryOf } from '../case/serve.js';
 import { TableSettings } from '../table/settings.svelte.js';
 
 /** The open case owns its mapping edits, including explicit null overrides. */
@@ -32,9 +33,12 @@ export interface Opening {
   readonly study?: SolverFile | undefined;
 }
 
+// What the views read while no case is open.
+const closed = new CaseDocument(createCase()), closedSummary = summaryOf(closed);
+
 /** Owns the open case, the states its runs may start from, and its study, in memory; files are saved only by explicit export. */
 export class CaseSession {
-  #document = $state.raw(new CaseDocument(createCase()));
+  #case = $state.raw<OpenCase | null>(null);
   #file = $state('');
   #path = '';
   #library: Library | undefined;
@@ -42,7 +46,7 @@ export class CaseSession {
   get source() { return this.#source; }
   #states = $state.raw<readonly StateFile[]>([]);
   #state = $state.raw<StateFile | null>(null);
-  #values = $state.raw<State | null>(null);
+  #inspected = $state.raw<InspectedState | null>(null);
   #stateError = $state('');
   #loading: Promise<void> | undefined;
   #stateId = 0;
@@ -51,34 +55,37 @@ export class CaseSession {
   #study = $state<SolverFile>(defaultStudy());
   mappings = $state.raw(new CaseMappings());
   stateTable = $state.raw(new TableSettings());
-  opened = $state(false);
   busy = $state(false);
 
   constructor(private options: SessionOptions) {}
-  #owner: OpenCase | undefined;
   #binding = 0;
   #askedModels: Models | null = null;
   #request = new AbortController();
-  get document() { return this.#document; }
+  /** The open case; null while none is. */
+  get case() { return this.#case; }
+  /** The open case's document; an empty one while none is open. */
+  get document() { return this.#case?.document ?? closed; }
+  /** What the open case's worker read of its every row; an empty case's while none is open. */
+  get summary() { return this.#case?.summary ?? closedSummary; }
 
   async bindModels(models: Models | null) {
-    const owner = this.#owner;
-    if (!owner || this.#askedModels === models) return;
+    const open = this.#case;
+    if (!open || this.#askedModels === models) return;
     this.#askedModels = models;
     const version = ++this.#binding;
-    let next: CaseDocument;
-    try { next = await owner.bind(models); }
+    let next: OpenCase;
+    try { next = await open.withModels(models); }
     catch (error) {
-      if (owner !== this.#owner || version !== this.#binding) return;
-      this.#askedModels = this.#document.models;
+      if (open !== this.#case || version !== this.#binding) return;
+      this.#askedModels = open.document.models;
       throw error;
     }
-    if (owner !== this.#owner || version !== this.#binding) return;
-    this.#document = next;
+    if (open !== this.#case || version !== this.#binding) return;
+    this.#case = next;
     if (this.#loading) { this.#selectState(this.#state); void this.readState(); }
   }
 
-  destroy() { this.#request.abort(); this.#owner?.close(); }
+  destroy() { this.#request.abort(); this.#case?.close(); }
   /** The open case's file name, as a solver file beside it names it. */
   get file() { return this.#file; }
   /** That name without its kind: what the names of its states and solver files begin with. */
@@ -87,13 +94,12 @@ export class CaseSession {
   get states() { return this.#states; }
   /** The state its runs start from; null starts them flat. */
   get state() { return this.#state; }
-  /** What that state holds, once read; null without one, and until it is read. */
-  get values() { return this.#values; }
+  /** That state as the case's worker read it; null without one, and until it is read. */
+  get inspected() { return this.#inspected; }
   /** Why that state could not be read. */
   get stateError() { return this.#stateError; }
   /** What is wrong with that state: why it could not be read, or where it would not start the case as it says. */
-  readonly stateIssues = $derived(this.#stateError ? [this.#stateError]
-    : this.#values ? inspectedStates.get(this.#values)?.issues ?? stateIssues(this.document, this.#values).map(issue => issue.message) : []);
+  readonly stateIssues = $derived(this.#stateError ? [this.#stateError] : this.#inspected?.issues ?? []);
   get study() { return this.#study; }
 
   updateStudy(study: SolverFile) {
@@ -120,22 +126,17 @@ export class CaseSession {
   #selectState(state: StateFile | null) {
     this.#stateId++;
     this.#state = state;
-    this.#values = null;
+    this.#inspected = null;
     this.#stateError = '';
     this.#loading = undefined;
   }
   readState = () => {
-    const state = this.#state;
-    if (!state) return;
-    const id = this.#stateId, document = this.document, owner = queries.get(document);
-    return this.#loading ??= (async () => {
-      if (!owner) return state.values();
-      const result = await owner.ask('state', { file: await state.open(), id });
-      inspectedStates.set(result.state, { document, id, fields: result.fields, issues: result.issues });
-      return result.state;
-    })().then(values => {
+    const state = this.#state, open = this.#case;
+    if (!state || !open) return;
+    const id = this.#stateId;
+    return this.#loading ??= (async () => open.ask('state', { file: await state.open(), id }))().then(inspected => {
       if (this.#stateId !== id) return;
-      this.#values = values;
+      this.#inspected = inspected;
       if (!this.#states.includes(state)) this.#states = [...this.#states, state];
     }, (cause: unknown) => {
       if (this.#stateId === id) this.#stateError = errorMessage(cause, 'The state could not be read.');
@@ -161,18 +162,16 @@ export class CaseSession {
     this.busy = true;
     try {
       const models = this.options.models();
-      const owner = file && await (this.options.read ?? openCase)(file, models, active);
-      if (active.aborted) { owner?.close(); active.throwIfAborted(); }
-      const document = owner?.document ?? new CaseDocument(createCase(), models);
-      if (this.opened) this.options.closeRun();
-      this.#owner?.close();
-      this.#owner = owner;
+      const next = file ? await (this.options.read ?? openCase)(file, models, active) : null;
+      if (active.aborted) { next?.close(); active.throwIfAborted(); }
+      if (this.#case) this.options.closeRun();
+      this.#case?.close();
+      this.#case = next;
       this.#askedModels = models;
-      this.#document = document;
       this.mappings = new CaseMappings();
       this.stateTable = new TableSettings();
       this.#source = file ?? null;
-      this.#file = file ? file.name || `${fileName(document.info.header.case_name)}.case.json` : '';
+      this.#file = next ? file?.name || `${fileName(next.document.info.header.case_name)}.case.json` : '';
       this.#path = path ?? this.#file;
       this.#states = states;
       this.#selectState(state);
@@ -180,7 +179,6 @@ export class CaseSession {
       this.readInput = library ? caseInputs(library, this.#path) : undefined;
       this.#original = study ? structuredClone($state.snapshot(study)) : defaultStudy(this.#file, state?.reference);
       this.#study = structuredClone(this.#original);
-      this.opened = !!file;
       return true;
     } finally { if (request === this.#request) this.busy = false; }
   }
