@@ -10,17 +10,28 @@ export const branchStateDataset = 'switching';
  * starts out of service.
  */
 export function switching(branches: ReadonlyMap<string, string>, events: readonly SimulationEvent[], out: ReadonlySet<string>): Data {
-  const ids = [...branches.values()], state = new Map(ids.map(id => [id, out.has(id) ? 0 : 1]));
-  const times = [0], frames = [ids.map(id => state.get(id)!)];
-  // A stable sort keeps the submitted order of simultaneous events; the last frame at a time is the one shown there.
-  for (const event of [...events].sort((a, b) => a.time - b.time)) {
-    const id = event.type === 'out_of_service' || event.type === 'in_service' ? branches.get(event.device) : undefined;
-    if (id === undefined) continue;
-    state.set(id, Number(event.type === 'in_service'));
-    const frame = ids.map(id => state.get(id)!);
-    if (times.at(-1) === event.time) frames[frames.length - 1] = frame;
-    else { times.push(event.time); frames.push(frame); }
+  const ids = [...branches.values()], index = new Map<string, number>();
+  ids.forEach((id, i) => index.set(id, i));
+  const changes = events.flatMap(event => {
+    if (event.type !== 'out_of_service' && event.type !== 'in_service') return [];
+    const id = branches.get(event.device);
+    return id === undefined ? [] : [{ time: event.time, row: index.get(id)!, value: Number(event.type === 'in_service') }];
+  }).sort((a, b) => a.time - b.time);
+  const times = Float64Array.from(new Set([0, ...changes.map(change => change.time)]));
+  const frames = new Float32Array(times.length * ids.length).fill(1);
+  for (const id of out) {
+    const row = index.get(id);
+    if (row !== undefined) frames[row] = 0;
+  }
+  // Copy each frame once, then apply simultaneous changes in submission order.
+  let frame = 0;
+  for (const { time, row, value } of changes) {
+    if (time !== times[frame]) {
+      frames.copyWithin((frame + 1) * ids.length, frame * ids.length, (frame + 1) * ids.length);
+      frame++;
+    }
+    frames[frame * ids.length + row] = value;
   }
   return new Data(branchStateDataset).axis('Time', 's').replace(branchStateTable, ids)
-    .append(branchStateTable, Float64Array.from(times), { inService: Float32Array.from(frames.flat()) });
+    .append(branchStateTable, times, { inService: frames });
 }

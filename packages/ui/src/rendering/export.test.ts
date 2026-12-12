@@ -67,7 +67,7 @@ it('fits a separate view without changing the live camera or layout', async () =
   expect(view).toEqual(before);
 });
 it('preserves aspect, dock side and share at any pixel density', () => {
-  const request: ExportRequest = { view: live(network, {}), canvas: [800, 600], plot: { view: live(plot, {}), dock: { right: 200, bottom: 0 }, pinned: false } };
+  const request: ExportRequest = { view: live(network, {}), canvas: [800, 600], plot: { view: live(plot, {}), dock: { right: 200, bottom: 0 }, pinned: false, time: 'x' as const } };
   expect(composition(request, shownAs([800, 600], 2))).toEqual({ scale: 2, main: [0, 0, 1, 1], plot: [.75, 0, .25, 1] });
   const wide = composition(request, shownAs([1200, 600], 2));
   expect(wide.scale).toBe(2);
@@ -84,7 +84,7 @@ it('uses encoder dimensions for both preview and video', () => {
 it('previews and records the same plot bounds, colors and arrangement, restoring playback afterward', async () => {
   const { run, playhead, shown } = running(.5);
   playhead.play();
-  const request: ExportRequest & { run: typeof run } = { view: shown.network, canvas: [800, 600], run, plot: { view: shown.plot, dock: { right: 200, bottom: 0 }, pinned: false } };
+  const request: ExportRequest & { run: typeof run } = { view: shown.network, canvas: [800, 600], run, plot: { view: shown.plot, dock: { right: 200, bottom: 0 }, pinned: false, time: 'x' as const } };
   const options = shownAs([800, 600]);
   await picture(request, new WritableStream(), { ...options, format: 'png', frame: { at: 1, turn: 0, span: [1, 2] } });
   const preview = mocks.shots[0]!;
@@ -101,6 +101,15 @@ it('previews and records the same plot bounds, colors and arrangement, restoring
   expect(shown.network.camera).toMatchObject({ bearing: 0 });
   for (const view of mocks.made) expect(view.destroy).toHaveBeenCalledOnce();
 });
+it.each(['y', null] as const)('keeps signal coordinates when fitting a video with time on %s', async time => {
+  const { run, shown } = running(.5);
+  shown.plot.camera = { x: [-.4, .4], y: [0, 10] };
+  const request = { view: shown.network, canvas: [800, 600] as const, run, plot: { view: shown.plot, dock: { right: 200, bottom: 0 }, pinned: false, time } };
+  await video(request, new WritableStream(), { ...shownAs([800, 600]), framing: 'fit', fps: 4, from: 1, to: 2, speed: 1 });
+  expect(mocks.shots[0]!.cameras[1]).toEqual({ x: [-.4, .4], y: time === 'y' ? [1, 2] : [0, 10] });
+  expect(shown.plot.camera).toEqual({ x: [-.4, .4], y: [0, 10] });
+});
+
 it('draws each frame at its own time without seeking or pausing the following run', async () => {
   const { run, playhead, shown } = running(10, true);
   await video({ view: shown.network, canvas: [800, 600], run }, new WritableStream(), { ...shownAs([800, 600]), fps: 2, from: 0, to: 1, speed: 1 });

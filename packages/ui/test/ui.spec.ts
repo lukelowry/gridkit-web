@@ -135,9 +135,9 @@ test('columns reorder by grip and keyboard and toggle visibility independently',
   const panel = page.getByRole('dialog', { name: 'Columns' });
   const order = panel.getByRole('button', { name: /^Reorder / });
   const first = panel.getByRole('button', { name: 'Reorder Name', exact: true });
-  const grip = (await first.locator('[data-grip]').boundingBox())!;
+  // Wait for the popover to settle before measuring the drop target.
+  await first.locator('[data-grip]').hover();
   const second = (await order.nth(1).boundingBox())!;
-  await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
   await page.mouse.down();
   await page.mouse.move(second.x + second.width / 2, second.y + second.height - 3);
   await page.mouse.up();

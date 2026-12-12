@@ -9,7 +9,7 @@ import type { RunFeed } from './run-feed.svelte.js';
 /** What the plot is asked to show: `y` against time, or against `x` of the same elements, colored by `color`; or `y`'s groups by `by`. */
 export interface PlotChoice {
   readonly x: Quantity | null;
-  readonly y: Quantity;
+  readonly y: Quantity | null;
   readonly color: Quantity | null;
   readonly basis: Basis;
   readonly reference: number | null;
@@ -44,7 +44,10 @@ export class PlotFeed {
   get opening(): PlotViewport { return this.#viewport ?? this.plot?.camera ?? { x: this.options.timeline(), y: null }; }
 
   #xKey(choice: PlotChoice | undefined) { return choice?.x ? traceScaleKey(choice.x, 'value') : 'time'; }
-  #yRange(settings: MonitorOptions, choice = this.#drawn?.choice) { return choice && settings.yRange?.[traceScaleKey(choice.y, choice.basis)]; }
+  #yRange(settings: MonitorOptions, choice = this.#drawn?.choice) {
+    if (!choice) return;
+    return settings.yRange?.[traceScaleKey(choice.y, choice.basis)] ?? (choice.y ? undefined : this.options.timeline());
+  }
   #camera(choice: PlotChoice): PlotViewport {
     const { windowSeconds: width, follow, xRange } = this.#settings, y = this.#yRange(this.#settings, choice) ?? null;
     // A plot of `[x, y]` frames the values it draws, and follows no time.
@@ -70,18 +73,18 @@ export class PlotFeed {
    */
   show(choice: PlotChoice) {
     const asked: PlotChoice = { ...choice, reference: referenced(choice.basis) ? choice.reference : null };
-    if (!this.#asked && sameChoice(this.#drawn?.choice, asked)) return;
+    if (sameChoice((this.#asked ?? this.#drawn)?.choice, asked)) return;
     const { x, y, color, basis, reference, by } = asked;
     let next: Asked;
-    if (by) {
-      const groups = groupsOf(y, by), table = groupTable(y, by);
+    if (by && y) {
+      const groups = groupsOf(y, by), table = groupTable(y.key, by);
       const fields = { least: bandField('least', basis, reference), greatest: bandField('greatest', basis, reference), mean: bandField('mean', basis, reference) };
       next = { choice: asked, tables: [table], groups, names: this.feed.plot([], { name: `${table}:${fields.mean}`,
         plan: { kind: 'band', table, groups: groups.map(group => group.columns), basis, reference: referenceRow(reference), fields } }) };
     } else {
       // Each line runs through the case tables that hold every quantity it draws, and reads a color where its table records one.
-      const tables = tablesOf(y).filter(table => !x || tablesOf(x).includes(table));
-      const reads = [{ quantity: y, basis }, ...x ? [{ quantity: x, basis: 'value' as const }] : [], ...color ? [{ quantity: color, basis: 'value' as const }] : []];
+      const tables = y ? tablesOf(y).filter(table => !x || tablesOf(x).includes(table)) : tablesOf(x!);
+      const reads = [...y ? [{ quantity: y, basis }] : [], ...x ? [{ quantity: x, basis: 'value' as const }] : [], ...color ? [{ quantity: color, basis: 'value' as const }] : []];
       const fields = tables.flatMap(table => reads.filter(read => tablesOf(read.quantity).includes(table))
         .map(read => ({ ...targetOfTable(table), field: fieldOf({ output: read.quantity.output, basis: read.basis }) })));
       next = { choice: asked, tables, names: this.feed.plot(fields, null) };
@@ -101,7 +104,7 @@ export class PlotFeed {
     this.#asked = undefined;
     this.#drawn = asked;
     const { x, y, color, basis, reference } = asked.choice;
-    this.plot = { source: this.feed.source, from: this.feed.reference, tables: asked.tables, quantity: y, x, color, basis, reference,
+    this.plot = { source: this.feed.source, from: this.feed.reference, tables: asked.tables, y, x, color, basis, reference,
       timeline: this.options.timeline(), camera: this.#viewport ?? this.#camera(asked.choice), ...asked.groups && { groups: asked.groups } };
   }
   /** Remembers where a gesture left the camera: it commands nothing. */

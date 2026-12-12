@@ -108,7 +108,12 @@ async function pictureViews(request: ExportRequest, drawing: Drawing, frame: Exp
     const placed: { view: View; region: Rect }[] = [{ view: main, region: layout.main }];
     if (request.plot && layout.plot) {
       const source = request.plot.view;
-      const camera: Camera = drawing.framing === 'fit' && frame && 'x' in source.camera ? { x: [...frame.span], y: null } : source.camera;
+      // A parametric plot can have time on Y or neither axis. Never apply seconds to a signal's range.
+      let camera: Camera = source.camera;
+      if (drawing.framing === 'fit' && frame && 'x' in camera) {
+        if (request.plot.time === 'x') camera = { x: [...frame.span], y: null };
+        if (request.plot.time === 'y') camera = { x: camera.x, y: [...frame.span] };
+      }
       opening.throwIfAborted();
       const traces = await View.create(null, pictureScene(source.scene, drawing.text), { gpu: source.gpu, sources: source.sources, camera, signal: opening });
       owned.push(traces); opening.throwIfAborted();
@@ -142,8 +147,8 @@ export function video(request: ExportRequest & { readonly run: NonNullable<Expor
     if (!(to > from) || !(speed > 0)) throw new RangeError('End must be after start and speed must be above zero.');
     const options = { ...drawing, size: videoSize(drawing.size) };
     const made = await pictureViews(request, options, { at: from, turn: 0, span: [from, to] }, signal);
-    const camera = made.main.camera, length = (to - from) / speed;
     try {
+      const camera = made.main.camera, length = (to - from) / speed;
       const recording = new Shot(pixelsOf(options.size), { scale: made.scale, views: made.placed })
         .video({ fps, output, ...bitrate === undefined ? {} : { bitrate }, ...signal && { signal } });
       await recording.record(time => {

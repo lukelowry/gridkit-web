@@ -3,6 +3,7 @@
 </script>
 
 <script lang="ts">
+  import { Video } from 'latkit';
   import { onMount, untrack } from 'svelte';
   import {
     applies, errorMessage, fileName, pictureSizes, preferenceFields, speeds, type ExportRequest, type PreferenceKey,
@@ -45,6 +46,7 @@
   const settings = $derived(preferences.value);
   const busy = $derived(!!working);
   const noVideo = $derived(!request.run ? 'Run a simulation to export a video.' : typeof VideoEncoder !== 'function' ? 'This browser cannot encode video.' : '');
+  $effect(() => { if (kind === 'video' && !noVideo) void Video.prepare(); });
   const locked = $derived(busy || (kind === 'video' && !!noVideo));
   const preset = $derived(settings.exportSize === 'view' || settings.exportSize === 'custom' ? null : pictureSizes[settings.exportSize]);
   const paper = $derived(preset && 'width' in preset ? preset : null);

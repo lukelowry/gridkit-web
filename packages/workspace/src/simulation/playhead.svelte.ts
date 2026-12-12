@@ -27,7 +27,7 @@ export class Playhead {
     if (this.#native || this.#closed) return;
     const clock = this.#native = new NativePlayhead({ at: this.time, span: this.#span, atEnd: this.#running ? 'wait' : 'stop' });
     clock.on('at', time => this.#show(time));
-    clock.on('playing', playing => { if (!playing && !this.#running) this.playing = false; });
+    clock.on('playing', playing => { this.playing = playing; });
     for (const view of this.#views) view.playhead = clock;
     if (this.playing) clock.play(this.#speed);
   }
@@ -65,7 +65,7 @@ export class Playhead {
     if (clock) {
       clock.span = span;
       clock.atEnd = running ? 'wait' : 'stop';
-      if (!running && !clock.playing) this.playing = false;
+      if (!running && clock.playing && clock.at >= span[1]) clock.pause();
     }
     if (this.#live) this.#newest();
   }

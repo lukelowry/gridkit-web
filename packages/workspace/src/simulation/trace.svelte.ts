@@ -25,7 +25,7 @@ interface TraceOf {
  * from `reference`. Its quantities are kept as they are: a large case's hold thousands of channels each.
  */
 export class Trace {
-  /** A null x reads solver time across; nothing but a quantity runs up the plot. */
+  /** A null axis reads solver time. At least one axis must carry a quantity. */
   axes = $state.raw<Axes>({ x: null, y: null });
   color = $state.raw<Quantity | null>(null);
   /** How the plot measures its quantity. */
@@ -50,8 +50,7 @@ export class Trace {
       disabled: target === 'color' ? !this.canColor(q) : !this.canMap(axisChange(q)),
       run: () => target === 'color' ? this.selectColor(q) : this.selectAxes(axisChange(q)),
     }));
-    // Time runs only across the plot.
-    if (target !== 'x') return groups;
+    if (target !== 'x' && target !== 'y') return groups;
     return [[{ label: 'Time', checked: !selected, run: () => this.selectAxes(axisChange(null)) }], ...groups];
   }
 
@@ -59,10 +58,10 @@ export class Trace {
     return { x: this.axes.x?.key ?? null, y: this.axes.y?.key ?? null, color: this.color?.key ?? null };
   }
 
-  /** What the plot is asked to show, in groups `by` the monitor's where it fills bands; none without a quantity up it. */
+  /** What the plot is asked to show, in groups `by` the monitor's where it fills bands; none without a quantity. */
   choice(monitor: MonitorOptions): PlotChoice | null {
     const { x, y } = this.axes;
-    if (!y) return null;
+    if (!y && !x) return null;
     const by = this.canBand && monitor.fill === 'band' ? monitor.groupBy : undefined;
     return { x, y, color: this.color, basis: this.basis, reference: this.reference, ...by && { by } };
   }
@@ -75,7 +74,7 @@ export class Trace {
     const quantities = this.run.quantities(), restore = (key?: string | null) => quantities.find(q => q.key === key);
     const voltage = quantities.find(quantity => quantity.output === 'Vm' && quantity.channels[0]?.element.collection === 'buses');
     const x = restore(previous?.x) ?? null;
-    const y = restore(previous?.y) ?? voltage ?? quantities[0] ?? null;
+    const y = x && previous?.y === null ? null : restore(previous?.y) ?? voltage ?? quantities[0] ?? null;
     this.axes = this.#resolveAxes({ x, y }) ?? { x: null, y };
     const color = restore(previous?.color);
     this.color = color && this.canColor(color) ? color : null;
@@ -90,7 +89,7 @@ export class Trace {
 
   canColor(quantity: Quantity) {
     const { x, y } = this.axes;
-    return !!y && canColorChannels(x, y, quantity);
+    return y ? canColorChannels(x, y, quantity) : !!x && canColorChannels(null, x, quantity);
   }
   selectColor(quantity: Quantity | null) {
     if (this.run.frozen() || this.color === quantity || quantity && (!this.run.quantities().includes(quantity) || !this.canColor(quantity))) return;
@@ -100,9 +99,14 @@ export class Trace {
 
   #resolveAxes(change: Partial<Axes>): Axes | null {
     const next = { ...this.axes, ...change }, quantities = this.run.quantities();
-    // Time runs only across the plot.
-    if (!next.y || Object.values(change).some(q => q && !quantities.includes(q))) return null;
-    return next.x && !overlap(next.x, next.y) ? null : next;
+    if (Object.values(change).some(q => q && !quantities.includes(q))) return null;
+    // Moving time to the other axis swaps a single signal with it.
+    if (!next.x && !next.y) {
+      if (change.y === null && change.x === undefined) next.x = this.axes.y;
+      if (change.x === null && change.y === undefined) next.y = this.axes.x;
+      return next.x || next.y ? next : null;
+    }
+    return next.x && next.y && !overlap(next.x, next.y) ? null : next;
   }
 
   canMap(change: Partial<Axes>) { return !!this.#resolveAxes(change); }

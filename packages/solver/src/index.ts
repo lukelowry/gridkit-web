@@ -9,6 +9,7 @@ import type { NamedFile, SolverFile } from '@gridkit/library/gridkit';
  *   ./wasm  GridKit in the page, its runs kept in the origin's private files
  */
 import type { Models } from '@gridkit/library/models';
+import type { RowsWindow } from './protocol.js';
 import { reader } from './reader.js';
 
 export type TimeRange = readonly [number, number];
@@ -85,14 +86,10 @@ export interface ResultReader {
   close(): void;
 }
 
-export type RowsQuery = {
+export type RowsQuery = RowsWindow & {
+  /** Reuse the immutable list across packets to send its names just once. */
   readonly columns: readonly string[];
-  readonly count?: number;
-  readonly maxBytes: number;
-} & (
-  | { readonly from?: number; readonly at?: never; readonly wait?: boolean }
-  | { readonly at: number; readonly from?: never; readonly wait?: never }
-);
+};
 export { maxReadBytes } from './protocol.js';
 export interface Samples {
   /** Absolute recorded row index, including distinct rows at duplicate times. */

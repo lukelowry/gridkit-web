@@ -24,9 +24,10 @@ function layoutOf(target: ElementTarget, channels: readonly Channel[]): Layout |
   const own = channels.filter(channel => channel.element.collection === target.collection && channel.class === target.class);
   if (!own.length) return null;
   const outputs = [...new Set(own.map(channel => channel.output))], rows = new Map<string, number>();
+  const places = new Map(outputs.map((output, i) => [output, i]));
   for (const { element } of own) if (!rows.has(element.id)) rows.set(element.id, rows.size);
   const columns = new Array<string | null>(rows.size * outputs.length).fill(null);
-  for (const { element, output, column } of own) columns[rows.get(element.id)! * outputs.length + outputs.indexOf(output)] = column;
+  for (const { element, output, column } of own) columns[rows.get(element.id)! * outputs.length + places.get(output)!] = column;
   return { target, outputs, rows, columns };
 }
 /** Project the class layout onto the virtual table. A recorded-column sort needs the entire class. */
@@ -46,7 +47,7 @@ export function recordedValue(frame: RunValues, id: string, output: number) {
   const row = frame.rows.get(id);
   if (row === undefined) return;
   const value = frame.values[row * frame.outputs.length + output];
-  return Number.isNaN(value) ? undefined : value;
+  return Number.isFinite(value) ? value : undefined;
 }
 
 /** The least time between reads while the time shown moves: four a second, as often as a table is read. */
@@ -79,7 +80,7 @@ export class ValuesAt {
       this.#channels = channels;
     }
     this.#layout = this.#all && windowOf(this.#all, ids);
-    if (this.current?.target !== target || !this.#layout) this.current = null;
+    if (this.current?.outputs !== this.#layout?.outputs) this.current = null;
     this.moved();
   }
   /** The time shown moved: reads there once the read before is in. */
@@ -110,5 +111,5 @@ export class ValuesAt {
       }
     } finally { this.#reading = false; }
   }
-  close() { this.#life.abort(); this.#layout = null; }
+  close() { this.#life.abort(); this.#layout = this.#all = this.#channels = null; }
 }

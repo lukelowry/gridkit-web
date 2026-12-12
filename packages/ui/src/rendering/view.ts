@@ -78,7 +78,7 @@ export class CaseView {
   async open(canvas: HTMLCanvasElement | null, input: NetworkScene, { camera, extra = [], signal, gpu }: { camera?: Partial<Camera>; extra?: readonly Source[]; signal?: AbortSignal; gpu?: Gpu } = {}) {
     await this.#prepare(input, signal ?? new AbortController().signal);
     signal?.throwIfAborted();
-    this.#view = await View.create(canvas, input.scene, { sources: [this.data, this.#state, ...extra], ...camera && { camera }, ...signal && { signal }, ...gpu && { gpu } });
+    this.#view = await View.create(canvas, input.scene, { interactivePixelRatio: 1.5, sources: [this.data, this.#state, ...extra], ...camera && { camera }, ...signal && { signal }, ...gpu && { gpu } });
     this.#extra = extra; this.#input = input;
   }
 

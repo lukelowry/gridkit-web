@@ -15,7 +15,7 @@ const axis = z.strictObject({
 const presets = z.enum(['none', 'inspect']);
 const reach = z.number().nonnegative().nullable().optional();
 const controls = z.union([presets, z.strictObject({
-  gestures: z.record(z.string(), z.enum(['pan', 'turn', 'tilt', 'zoom', 'box', 'zoomBox', 'scrub', 'connect', 'none'])),
+  gestures: z.record(z.string(), z.enum(['pan', 'turn', 'tilt', 'zoom', 'box', 'zoomBox', 'connect', 'none'])),
   keyboard: z.boolean(), hover: z.boolean(), pickRadius: z.number().nonnegative(), cycle: z.boolean(), press: z.number().nonnegative(), delete: z.boolean(),
   motion: z.enum(['system', 'full', 'reduced']), fps: z.number().positive(),
   reach: z.union([z.enum(['fit', 'space']), z.strictObject({ zoomOut: reach, zoomIn: reach, pan: reach })]),

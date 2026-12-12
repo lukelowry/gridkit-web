@@ -38,10 +38,17 @@ export function tableRows(document: CaseDocument, table: string): readonly Eleme
   const target = targetOfTable(table);
   if (target.collection !== 'devices') return document.rows(target.collection);
   let cache = devices.get(document);
-  if (!cache) devices.set(document, cache = new Map());
-  let rows = cache.get(table);
-  if (!rows) cache.set(table, rows = document.rows('devices').filter(row => row.value.class === table));
-  return rows;
+  if (!cache) {
+    const grouped = new Map<string, ElementRecord[]>();
+    for (const row of document.rows('devices')) {
+      const name = row.value.class;
+      let rows = grouped.get(name);
+      if (!rows) grouped.set(name, rows = []);
+      rows.push(row);
+    }
+    devices.set(document, cache = grouped);
+  }
+  return cache.get(table) ?? [];
 }
 
 const id = (connection: Connection | undefined) => connection !== undefined && typeof connection !== 'number' ? connection.id : null;

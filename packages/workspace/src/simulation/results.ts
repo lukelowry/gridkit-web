@@ -55,7 +55,11 @@ export class RunResults {
 
   /** Reads the run whose port `port` gives, once it does. */
   constructor(port: Promise<MessagePort>, packetBytes: number, derived: DerivedContext) {
-    this.#worker = new Worker(new URL('./results.worker.ts', import.meta.url), { type: 'module' });
+    try { this.#worker = new Worker(new URL('./results.worker.ts', import.meta.url), { type: 'module' }); }
+    catch (cause) {
+      void port.then(opened => opened.close(), () => {});
+      throw cause;
+    }
     this.#worker.onmessage = ({ data }: MessageEvent<ResultsReply>) => {
       const pending = this.#pending.get(data.id);
       this.#pending.delete(data.id);
@@ -70,7 +74,7 @@ export class RunResults {
       return this.#request({ kind: 'open', port: opened, packetBytes, derived }, undefined, [opened]);
     });
     // A feed hears why it could not open.
-    this.#opened.catch(() => {});
+    this.#opened.catch(error => this.close(error));
   }
   #request<T>(command: ResultsCommand, signal?: AbortSignal, transfer: Transferable[] = []): Promise<T> {
     if (this.#closed) return Promise.reject(this.#closed);
@@ -100,6 +104,7 @@ export class RunResults {
       await this.#request({ kind: 'follow', feed, followed }, signal);
       while (true) {
         const batch = await this.#request<ResultBatch | null>({ kind: 'next', feed }, signal);
+        signal.throwIfAborted();
         if (!batch) return;
         await apply(batch);
         signal.throwIfAborted();
@@ -128,6 +133,7 @@ export class RunResults {
   close(error: Error = new DOMException('The result worker closed.', 'AbortError')) {
     if (this.#closed) return;
     this.#closed = error;
+    this.#tableColumns = undefined;
     this.#worker.postMessage({ kind: 'close' } satisfies ResultsMessage);
     for (const pending of this.#pending.values()) pending.reject(error);
     this.#pending.clear();

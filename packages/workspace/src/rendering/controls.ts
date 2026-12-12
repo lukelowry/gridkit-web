@@ -32,7 +32,7 @@ function gesturesFor(base: Gestures, custom: Gestures): Gestures {
   }
   return gestures;
 }
-const drag: Action[] = ['pan', 'turn', 'tilt', 'box', 'zoomBox', 'scrub', 'connect'];
+const drag: Action[] = ['pan', 'turn', 'tilt', 'box', 'zoomBox', 'connect'];
 const actions: Record<string, Action[]> = { primary: drag, secondary: drag, middle: drag,
   wheel: ['zoom', 'pan', 'turn', 'tilt'], pinch: ['zoom'], twist: ['turn'], slide: ['pan', 'tilt'] };
 

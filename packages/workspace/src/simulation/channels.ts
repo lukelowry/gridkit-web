@@ -19,13 +19,28 @@ export interface Quantity {
 export const tableOfChannel = ({ element, class: type }: Channel) =>
   tableOf({ collection: element.collection, ...type && { class: type } });
 /** The case tables `quantity`'s elements lie in. */
-export const tablesOf = (quantity: Quantity) => [...new Set(quantity.channels.flatMap(channel => tableOfChannel(channel) ?? []))];
+const tables = new WeakMap<Quantity, string[]>();
+export function tablesOf(quantity: Quantity) {
+  let names = tables.get(quantity);
+  if (!names) {
+    const unique = new Set<string>();
+    for (const channel of quantity.channels) {
+      const table = tableOfChannel(channel);
+      if (table) unique.add(table);
+    }
+    tables.set(quantity, names = [...unique]);
+  }
+  return names;
+}
 
 // Each quantity covers one collection and identifies one channel per element in it.
 const indices = new WeakMap<Quantity, Map<string, Channel>>();
-function byElement(quantity: Quantity) {
+export function byElement(quantity: Quantity) {
   let index = indices.get(quantity);
-  if (!index) indices.set(quantity, index = new Map(quantity.channels.map(channel => [channel.element.id, channel])));
+  if (!index) {
+    indices.set(quantity, index = new Map());
+    for (const channel of quantity.channels) index.set(channel.element.id, channel);
+  }
   return index;
 }
 /** Whether `x` and `y` share an element, so a plot can draw one against the other. */
@@ -41,9 +56,9 @@ export function canColorChannels(x: Quantity | null, y: Quantity, color: Quantit
   return primary.channels.some(({ element }) => colors.has(element.id) && (!x || byElement(y).has(element.id)));
 }
 
-/** `recorded`, and each derived output of every bus it records the angle of, its column named after that angle's. */
+/** Create the optional columns only after their data is available. */
 export function derivedChannels(recorded: readonly Channel[]): Channel[] {
-  const channels = [...recorded];
+  const channels: Channel[] = [];
   for (const channel of recorded) if (channel.element.collection === 'buses' && channel.output === derivedInput)
     for (const { output, unit, label } of derivedOutputs)
       channels.push({ ...channel, output, unit, description: label, column: derivedColumn(output, channel.column) });
@@ -55,10 +70,12 @@ export function channelLabel(channel: Channel) {
 }
 
 /** A quantity never combines different units or bus/device scopes. */
+export const quantityKey = (collection: string, output: string, unit: string) => JSON.stringify([collection, output, unit]);
+
 export function quantitiesOf(channels: readonly Channel[]): Quantity[] {
   const quantities = new Map<string, Omit<Quantity, 'key' | 'channels' | 'label'> & { label: string; channels: Channel[] }>();
   for (const channel of channels) {
-    const { output, unit, element } = channel, key = JSON.stringify([element.collection, output, unit]);
+    const { output, unit, element } = channel, key = quantityKey(element.collection, output, unit);
     let quantity = quantities.get(key);
     if (!quantity) {
       quantity = { label: channel.description || output, scope: element.collection === 'buses' ? 'Buses' : 'Devices', output, unit, channels: [] };

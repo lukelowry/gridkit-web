@@ -124,7 +124,7 @@ for (const edge of [false, true]) test('monitor and network mirror hover and cli
   await expect(network).not.toHaveAccessibleDescription(/Hovered:/);
 });
 
-test('X and Y pair bus samples, and Time runs only across', async ({ page }) => {
+test('X and Y pair bus samples and can each show Time', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const errors: string[] = [];
   page.on('pageerror', e => errors.push(e.message));
@@ -161,10 +161,12 @@ test('X and Y pair bus samples, and Time runs only across', async ({ page }) => 
   await expect(scales.getByRole('button', { name: 'Y Auto', exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(scrubber).toHaveAttribute('max', duration!);
-  // Time runs only across the plot.
-  await expect((await traceAxisMenu(page, 'Y')).getByRole('menuitemradio', { name: 'Time', exact: true })).toHaveCount(0);
-  await page.keyboard.press('Escape');
-  await page.keyboard.press('Escape');
+  await choose('Y', 'Time');
+  const vertical = dock.getByLabel('Time (s) against Va (rad)', { exact: true });
+  await expect(vertical).toHaveAttribute('aria-busy', 'false');
+  await page.mouse.move(...await drawnPoint(vertical, 'blue'));
+  await expect(dock.getByLabel('Hovered series')).toHaveText(/Bus 2.*Va.*rad.* s/);
+  await choose('Y', 'Vm');
   await choose('X', 'Time');
   await expect(dock.locator('canvas')).toHaveAccessibleName(/Voltage magnitude plot.*time in seconds/);
   await choose('Y', 'Va');

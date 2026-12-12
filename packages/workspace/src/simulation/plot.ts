@@ -1,6 +1,7 @@
 import { colormaps } from 'latkit';
 import type { Axis, Colormap, Controls, Data, Follow, Glow, Interpolation, Theme, Tiles } from 'latkit';
-import type { Quantity } from './channels.js';
+import { quantityKey, type Quantity } from './channels.js';
+import { derivedInput, derivedOutputs } from './derived.js';
 import { measureUnit, type Basis } from '../domain/measure.js';
 import type { TimeRange } from '@gridkit/solver';
 
@@ -11,7 +12,26 @@ export const groupings = ['all', 'class'] as const;
 export type Grouping = typeof groupings[number];
 
 /** The table of the run's recording that holds `quantity`'s groups by `by`, a row each. */
-export const groupTable = (quantity: Quantity, by: Grouping) => `${quantity.key}/${by}`;
+export const groupTable = (key: string, by: Grouping) => `${key}/${by}`;
+
+const groupLabel = (quantity: Quantity, by: Grouping, type: string | undefined) => by === 'class' && type ? type : quantity.scope;
+const groupId = (by: Grouping, label: string) => JSON.stringify([by, label]);
+
+/** Latkit needs row IDs up front. Frequencies group just like their angles, without building their channel lists. */
+export function* groupTables(quantities: readonly Quantity[]) {
+  for (const q of quantities) {
+    if (q.channels[0]?.element.collection === 'buses' && derivedOutputs.some(d => d.output === q.output)) continue;
+    const keys = [q.key];
+    if (q.output === derivedInput && q.channels[0]?.element.collection === 'buses')
+      for (const d of derivedOutputs) keys.push(quantityKey('buses', d.output, d.unit));
+    const classes = new Set<string>();
+    for (const channel of q.channels) classes.add(groupLabel(q, 'class', channel.class));
+    for (const by of groupings) {
+      const ids = Array.from(by === 'all' ? [q.scope] : classes, label => groupId(by, label));
+      for (const key of keys) yield { table: groupTable(key, by), ids };
+    }
+  }
+}
 /**
  * The field of a group's table that holds `part` of its series as `basis` reads them from `reference`: `least`, `greatest` and
  * `mean`; of a change `mean~change`, and from a time `mean~change@2.5`.
@@ -22,9 +42,9 @@ export const bandField = (part: typeof bandFields[number], basis: Basis, referen
 export function groupsOf(quantity: Quantity, by: Grouping): PlotGroup[] {
   const groups = new Map<string, { id: string; label: string; columns: string[] }>();
   for (const channel of quantity.channels) {
-    const label = by === 'class' && channel.class ? channel.class : quantity.scope;
+    const label = groupLabel(quantity, by, channel.class);
     let group = groups.get(label);
-    if (!group) groups.set(label, group = { id: JSON.stringify([by, label]), label, columns: [] });
+    if (!group) groups.set(label, group = { id: groupId(by, label), label, columns: [] });
     group.columns.push(channel.column);
   }
   return [...groups.values()];
@@ -129,9 +149,8 @@ export interface PlotData {
   readonly from: Data;
   /** The tables it draws: each case table that holds the quantities its lines read, or the table of the groups. */
   readonly tables: readonly string[];
-  /** Up the plot. */
-  readonly quantity: Quantity;
-  /** Across the plot, of the same elements, as a line of `[x, y]`; null draws time across. */
+  /** A null axis draws the sample time. A pair of signals reads the same elements. */
+  readonly y: Quantity | null;
   readonly x: Quantity | null;
   /** The quantity that colors each sample, of the same elements. */
   readonly color: Quantity | null;

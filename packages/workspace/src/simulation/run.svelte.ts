@@ -1,13 +1,12 @@
-import { isTerminal, SolverError, type Artifact, type Run, type Solver, type TimeRange } from '@gridkit/solver';
-import { basename, type CaseDocument, type ElementRef, type ElementTarget } from '@gridkit/library';
+import { isTerminal, SolverError, type Artifact, type Progress, type Run, type Solver, type TimeRange } from '@gridkit/solver';
+import { basename, record, type CaseDocument, type ElementRef, type ElementTarget } from '@gridkit/library';
 import { load, type Data, type Source } from 'latkit';
 import type { Basis } from '../domain/measure.js';
 import { errorMessage } from '../errors.js';
 import { type Download } from '../downloads.js';
 import { renderSignal } from '../preferences/renderer.js';
-import { derivedChannels, outputsByTarget, quantitiesOf, type Quantity } from './channels.js';
-import { sameReference } from '../domain/entries.js';
-import { derivedInput, derivedOutput } from './derived.js';
+import { byElement, derivedChannels, outputsByTarget, quantitiesOf, type Quantity } from './channels.js';
+import { derivedInput } from './derived.js';
 import { switching } from './branches.js';
 import { runFiles, type ReadInput } from './compile.js';
 import type { OpenCase } from '../case/open-case.js';
@@ -75,13 +74,11 @@ export class RunSession {
   #openViewer: (() => void) | undefined;
   get error() { return this.#solverError || this.openingError || this.#viewerError || this.#derivationError; }
   busy = $state(true);
-  /** The recording needs its table layout up front, including empty tables for optional frequencies. */
-  #plotQuantities = $state.raw<Quantity[]>([]);
+  quantities = $state.raw<readonly Quantity[]>([]);
   derivation = $state<'idle' | 'deriving' | 'ready'>('idle');
-  readonly quantities = $derived(this.derivation === 'ready' ? this.#plotQuantities : this.#plotQuantities.filter(q => !derivedOutput(q.output)));
   /** Only channels whose samples the run can read. */
   channels = $state.raw<readonly Channel[] | null>(null);
-  #angles = $derived(this.channels?.filter(c => c.element.collection === 'buses' && c.output === derivedInput) ?? []);
+  #angles = $derived(this.quantities.find(q => q.output === derivedInput && q.channels[0]?.element.collection === 'buses')?.channels ?? []);
   get hasFrequencyInput() { return this.recorded && this.#angles.length > 0; }
   readonly outputsByTarget = $derived(this.channels && outputsByTarget(this.channels));
   /** What the run offers to download, once it has ended. */
@@ -97,7 +94,7 @@ export class RunSession {
   /** The class the State table shows, whose values the run reads. */
   #valueRows: readonly string[] | null = null;
   #valuesOf: ElementTarget | null = null;
-  #progress: TimeRange | null = null;
+  #progress: Progress | null = null;
   #clockBusy: boolean | undefined;
   recorded = $state(false);
   #fields: readonly SampledField[] | null = null;
@@ -146,7 +143,8 @@ export class RunSession {
       const { name, ...recording } = await opened.ask('compile', { wanted });
       return { ...recording, file: { name, open: () => opened.ask('file', { name }) } };
     })();
-    const events = Array.isArray(study.events) ? study.events.filter(editableEvent) : [];
+    const scheduled = Array.isArray(study.events) ? study.events : [];
+    const events = scheduled.filter(editableEvent);
     const duration = typeof study.tmax === 'number' && study.tmax > 0 ? study.tmax : undefined;
     if (duration !== undefined) this.timeline = [0, duration];
     this.events = events;
@@ -160,6 +158,7 @@ export class RunSession {
     this.#observer.start(async signal => {
       const { channels, file, branches, tables } = await compiled;
       // A solver file that names no case runs the open one.
+      signal.throwIfAborted();
       const { settings, files } = await placeFiles({ system_model_file: basename(casePath), ...study }, runFiles(casePath, file, state, readInput));
       signal.throwIfAborted();
       const run = this.#execution = client.start(settings, files);
@@ -172,7 +171,7 @@ export class RunSession {
         this.#advance();
       };
       // One worker reads the run's results for everything shown of it; the State table reads them without the views.
-      const results = this.#results = new RunResults(run.results(), policy.packetBytes, { baseHz: document.info.params.freq_base, events: events.map(event => event.time) });
+      const results = this.#results = new RunResults(run.results(), policy.packetBytes, { baseHz: document.info.params.freq_base, events: scheduled.map(event => record(event)?.time).filter(time => typeof time === 'number') });
       const updated = () => this.#advance(), time = () => this.playhead.time;
       this.#values = new ValuesAt(results, time, updated, report);
       const recordingFailed = (cause: unknown) => {
@@ -198,7 +197,7 @@ export class RunSession {
         this.#switching ??= switching(branches, events,
           new Set(initial?.offline.flatMap(id => branches.get(id) ?? [])));
         if (this.recorded) {
-          this.#feed.start(this.channels ?? [], this.#plotQuantities, this.trace.reference);
+          this.#feed.start(this.channels ?? [], this.quantities, this.trace.reference);
           this.#showPlot();
         }
         this.openingResults = false;
@@ -213,14 +212,18 @@ export class RunSession {
         this.busy = !isTerminal(update.state);
         if (update.state === 'failed') this.#solverError = update.error.message;
         if (update.progress) {
-          this.#progress = update.progress.range;
-          if (duration === undefined) this.timeline = this.#progress;
+          const previous = this.#progress;
+          this.#progress = update.progress;
+          if (duration === undefined) this.timeline = update.progress.range;
+          // A switch can append a second row at the same time without moving the clock.
+          if (previous && previous.rows < update.progress.rows && previous.range[1] === this.playhead.time &&
+              (!this.live || update.progress.range[1] === this.playhead.time)) this.#values?.moved();
         }
         if (this.recorded || !update.progress?.rows) { this.#advance(); continue; }
         this.recorded = true;
-        this.#plotQuantities = quantitiesOf(derivedChannels(channels));
+        this.quantities = quantitiesOf(channels);
         this.trace.restore(carried.selection);
-        this.#feed?.start(this.channels ?? [], this.#plotQuantities, this.trace.reference);
+        this.#feed?.start(this.channels ?? [], this.quantities, this.trace.reference);
         this.#values?.show(this.#valuesOf, this.channels ?? [], this.#valueRows);
         this.#showPlot();
         this.#advance();
@@ -256,7 +259,7 @@ export class RunSession {
     const network = this.#drawNetwork, plot = this.#drawPlot;
     const ready = (!network || (this.#fields !== null && this.#feed?.ready)) && (!plot || this.#plotFeed?.ready);
     if (!ready && !this.#viewerError && !this.openingError) return;
-    const [start, reported] = this.#progress;
+    const [start, reported] = this.#progress.range;
     const end = Math.min(reported, network ? this.#feed?.networkThrough ?? Infinity : Infinity, plot ? this.#plotFeed?.through ?? Infinity : Infinity);
     const moved = this.range[0] !== start || this.range[1] !== end;
     if (moved) this.range = [start, end];
@@ -275,6 +278,7 @@ export class RunSession {
   freeze() {
     if (this.#frozen) return;
     this.#frozen = true;
+    this.#viewer.stop();
     this.live = false;
     this.playhead.pause();
     this.#values?.close();
@@ -312,7 +316,8 @@ export class RunSession {
       return;
     }
     if (this.#frozen) return;
-    const added = this.#plotQuantities.filter(q => derivedOutput(q.output)).flatMap(q => q.channels);
+    const added = derivedChannels(this.#angles);
+    this.quantities = [...this.quantities, ...quantitiesOf(added)];
     this.channels = [...this.channels!, ...added];
     this.derivation = 'ready';
     this.#feed?.add(added);
@@ -337,8 +342,8 @@ export class RunSession {
 
   /** `quantity`'s value of `ref` in `frame` of the recording, which holds a frame per row of the run; null where it records none. */
   async colorAt(quantity: Quantity, ref: ElementRef, frame: number, signal: AbortSignal): Promise<number | null> {
-    const channel = quantity.channels.find(channel => sameReference(channel.element, ref));
-    if (!channel || !this.#results) return null;
+    const channel = byElement(quantity).get(ref.id);
+    if (!channel || channel.element.collection !== ref.collection || !this.#results) return null;
     const [value] = await this.#results.valuesAt([channel.column], { row: frame }, signal);
     return value !== undefined && Number.isFinite(value) ? value : null;
   }
@@ -381,10 +386,10 @@ export class RunSession {
   }
 
   #closeRecordings() {
-    this.#feed?.close();
+    const closed = this.#feed?.close(), folder = this.#folder;
     this.#feed = undefined;
     this.#plotFeed = undefined;
-    void this.#folder?.close();
+    void Promise.resolve(closed).finally(() => folder?.close()).catch(cause => console.error('Could not release the recording.', cause));
     this.#folder = undefined;
   }
 

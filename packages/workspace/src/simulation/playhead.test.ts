@@ -44,8 +44,8 @@ it('follows a run at the newest time recorded, as soon as it is recorded, and st
   const head = new Playhead(vi.fn()), plot = view();
   head.extent([0, 2], true); head.follow(); head.initialize(); head.attach(plot);
   const clock = plot.playhead!;
-  // Nothing recorded lies past it: it never trails the end as latkit's live playhead does.
-  expect([head.time, clock.at, clock.live]).toEqual([2, 2, false]);
+  // Following seeks immediately and leaves native playback paused.
+  expect([head.time, clock.at, clock.playing]).toEqual([2, 2, false]);
   expect(clock.atEnd).toBe('wait');
   head.extent([0, 3], true);
   expect(clock.span).toEqual([0, 3]);
@@ -73,12 +73,12 @@ it('plays along a run still recording, waiting at its end, until the run has end
   const head = new Playhead(vi.fn()), network = view();
   head.extent([0, 2], true); head.initialize(); head.attach(network);
   const clock = network.playhead!;
+  head.show(2);
   head.play();
-  expect(head.playing).toBe(true);
-  // Resting at the end of what is recorded, it waits for more.
-  clock.pause();
-  expect(head.playing).toBe(true);
+  expect([head.playing, clock.playing]).toEqual([true, true]);
+  head.extent([0, 4], true);
+  expect([head.time, clock.at, clock.playing]).toEqual([4, 4, true]);
   head.extent([0, 4], false);
-  expect(head.playing).toBe(false);
+  expect([head.playing, clock.playing]).toEqual([false, false]);
   head.close();
 });

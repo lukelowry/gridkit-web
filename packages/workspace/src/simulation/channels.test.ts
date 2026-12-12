@@ -29,12 +29,12 @@ it('derives both frequencies of every bus whose angle a run records, each column
   const document = new CaseDocument(parseCase(JSON.stringify(ieee39)), testModels);
   const { channels } = compile(document, []);
   const derived = derivedChannels(channels);
-  expect(derived.slice(0, channels.length)).toEqual(channels);
+  expect(derived).toHaveLength(2 * channels.filter(c => c.element.collection === 'buses' && c.output === 'Va').length);
   const bus = document.rows('buses')[0]!, angle = channels.find(channel => channel.element.id === bus.ref.id && channel.output === 'Va')!;
-  expect(derived.filter(channel => channel.element.id === bus.ref.id).map(channel => channel.output)).toEqual(['Va', 'Vm', 'busFrequency', 'frequencyDeviation']);
+  expect(derived.filter(channel => channel.element.id === bus.ref.id).map(channel => channel.output)).toEqual(['busFrequency', 'frequencyDeviation']);
   expect(derived.find(channel => channel.element.id === bus.ref.id && channel.output === 'busFrequency'))
     .toEqual({ ...angle, output: 'busFrequency', unit: 'Hz', description: 'Bus frequency', column: `@busFrequency:${angle.column}` });
-  expect(derived.filter(channel => channel.element.collection === 'devices')).toEqual(channels.filter(channel => channel.element.collection === 'devices'));
+  expect(derived.every(channel => channel.element.collection === 'buses')).toBe(true);
 });
 
 it('pairs quantities by element, and colors a plot by a quantity of the elements it draws', () => {

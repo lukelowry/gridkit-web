@@ -35,9 +35,17 @@ export type Event =
   | { readonly kind: 'status'; readonly run: RunId; readonly status: RunStatus }
   | { readonly kind: 'lost'; readonly run: RunId; readonly error: Failure };
 
+export type RowsWindow = {
+  readonly count?: number;
+  readonly maxBytes: number;
+} & (
+  | { readonly from?: number; readonly at?: never; readonly wait?: boolean }
+  | { readonly at: number; readonly from?: never; readonly wait?: never }
+);
+
 /** A reader to its run, through its port: a question, the next part of an answer, or no more of one. */
 export type Ask =
-  | { readonly id: number; readonly op: 'rows'; readonly query: RowsQuery }
+  | { readonly id: number; readonly op: 'rows'; readonly query: RowsWindow & { readonly columns: readonly string[] | null } }
   | { readonly id: number; readonly op: 'artifact'; readonly name: ArtifactName }
   | { readonly id: number; readonly op: 'next' }
   | { readonly id: number; readonly op: 'abort' }

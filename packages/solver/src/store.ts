@@ -42,16 +42,17 @@ function real(value: number) {
 export class Store {
   readonly columns: readonly string[];
   extent: Extent = { rows: 0, start: 0, end: 0 };
-  readonly #index: ReadonlyMap<string, number>;
+  readonly #index = new Map<string, number>();
   readonly #width: number;
   readonly #file: Blocks;
   #time = new Float64Array(1);
+  #selection: { names: readonly string[]; columns: readonly number[] } | undefined;
   #shut = false;
 
   constructor(columns: readonly string[], file: Blocks) {
     this.columns = columns;
     this.#width = columns.length;
-    this.#index = new Map(columns.map((name, index) => [name, index]));
+    columns.forEach((name, index) => this.#index.set(name, index));
     this.#file = file;
   }
 
@@ -60,6 +61,7 @@ export class Store {
     if (this.#shut) throw expired();
     if (!rows.length) return;
     const stride = this.#width + 1, previous = this.extent;
+    if (rows.length % stride) throw new SolverError('output', 'The recording has an incomplete row.');
     let { start, end } = previous;
     if (!previous.rows) start = end = rows[0]!;
     for (let i = 0; i < rows.length; i += stride) {
@@ -73,26 +75,46 @@ export class Store {
   }
 
   /** Whole rows from `row`, as many as `into` holds. */
-  #load(into: Float64Array, row: number) {
+  #load(into: Float64Array, row: number, offset = 0) {
     if (this.#shut) throw expired();
-    if (this.#file.read(bytes(into), row * (this.#width + 1) * 8) !== into.byteLength) throw new SolverError('internal', 'The recording could not be read.');
+    if (this.#file.read(bytes(into), (row * (this.#width + 1) + offset) * 8) !== into.byteLength) throw new SolverError('internal', 'The recording could not be read.');
+  }
+
+  column(name: string) {
+    const column = this.#index.get(name);
+    if (column === undefined) throw invalid(`This run did not record ${name}.`);
+    return column;
   }
 
   /** Each named column once, by index; an unknown or repeated name is refused by name. */
-  selection(names: readonly string[]): number[] {
+  selection(names: readonly string[]): readonly number[] {
+    if (this.#selection?.names === names) return this.#selection.columns;
     const seen = new Set<string>();
-    return names.map(name => {
-      const column = this.#index.get(name);
-      if (column === undefined) throw invalid(`This run did not record ${name}.`);
+    const columns = names.map(name => {
+      const column = this.column(name);
       if (seen.has(name)) throw invalid(`Choose each column once: ${name}.`);
       seen.add(name);
       return column;
     });
+    this.#selection = { names, columns };
+    return columns;
   }
 
   /** `count` rows from `first`: their times, then their values of `columns`, time-major. Whole rows are read a batch at a time. */
   read(first: number, count: number, columns: readonly number[]): Float64Array<ArrayBuffer> {
     const stride = this.#width + 1, c = columns.length, out = new Float64Array(count * (1 + c));
+    // A hover or visible table window usually needs only a small slice of a wide row.
+    if (count === 1 && c && c * 2 < this.#width) {
+      let low = this.#width, high = 0;
+      for (const column of columns) { low = Math.min(low, column); high = Math.max(high, column); }
+      if ((high - low + 1) * 2 < this.#width) {
+        this.#load(out.subarray(0, 1), first);
+        const slice = new Float64Array(high - low + 1);
+        this.#load(slice, first, low + 1);
+        for (let i = 0; i < c; i++) out[i + 1] = slice[columns[i]! - low]!;
+        return out;
+      }
+    }
     const batch = Math.max(1, Math.floor((1 << 20) / (8 * stride))), buffer = new Float64Array(Math.min(batch, count) * stride);
     for (let done = 0; done < count;) {
       const n = Math.min(batch, count - done), rows = buffer.subarray(0, n * stride);
@@ -108,6 +130,9 @@ export class Store {
 
   /** Last row at or before the time, clamped to the start of this revision. */
   rowAt(view: Extent, at: number) {
+    if (this.#shut) throw expired();
+    if (!view.rows || at < view.start) return 0;
+    if (at >= view.end) return view.rows - 1;
     let low = 0, high = view.rows;
     while (low < high) {
       const middle = Math.floor((low + high) / 2);

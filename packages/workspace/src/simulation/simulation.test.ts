@@ -320,7 +320,7 @@ it('keeps the previous recordings after a replacement fails, and releases them a
   const previous = simulation.run!;
   const angle = previous.quantities.find(quantity => quantity.output === 'Va')!;
   previous.trace.selectAxes({ y: angle });
-  await vi.waitFor(() => expect(previous.plot?.quantity).toBe(angle));
+  await vi.waitFor(() => expect(previous.plot?.y).toBe(angle));
   advance(200, 2, 1, 'completed');
   await vi.waitFor(() => expect(previous.playhead.time).toBe(2));
   const retained = await memory.named(runDataset);
@@ -333,7 +333,7 @@ it('keeps the previous recordings after a replacement fails, and releases them a
 
   const retry = start([0], 'completed');
   await vi.waitFor(() => expect(simulation.shown).toBe(retry));
-  expect(retry.plot?.quantity.key).toBe(angle.key);
+  expect(retry.plot?.y!.key).toBe(angle.key);
   await vi.waitFor(() => expect(retained.removals).toBe(1));
 });
 
@@ -438,7 +438,7 @@ for (const fixture of [ieee39, wecc240]) {
 
     const angle = run.quantities.find(quantity => quantity.output === 'Va')!;
     run.trace.selectAxes({ y: angle });
-    await vi.waitFor(() => expect(run.plot!.quantity).toBe(angle));
+    await vi.waitFor(() => expect(run.plot!.y).toBe(angle));
     // A quantity is a field of the case table of the run's one recording: the view goes on drawing the same source.
     expect(run.plot!.source).toBe(tiles);
     expect(run.plot!.tables).toEqual(['Bus']);
@@ -457,7 +457,7 @@ for (const fixture of [ieee39, wecc240]) {
     expect(run.trace.basis).toBe('percent');
     run.trace.selectAxes({ y: angle });
     expect(run.trace.basis).toBe('change');
-    await vi.waitFor(() => expect(run.plot).toMatchObject({ quantity: angle, basis: 'change' }));
+    await vi.waitFor(() => expect(run.plot).toMatchObject({ y: angle, basis: 'change' }));
     // What the network's scene reads installs each output it names, once its field of the run's one recording reaches the time
     // shown and its reference is read; every measure of it reads that. An output no longer read keeps recording, so read again it
     // draws at once; its reference goes.
@@ -474,7 +474,7 @@ for (const fixture of [ieee39, wecc240]) {
     // but each output's value at the reference.
     const asked = rows.mock.calls.length;
     run.trace.measure('value', null);
-    await vi.waitFor(() => expect(run.plot).toMatchObject({ quantity: angle, basis: 'value', source: tiles }));
+    await vi.waitFor(() => expect(run.plot).toMatchObject({ y: angle, basis: 'value', source: tiles }));
     expect(rows.mock.calls.slice(asked).every(([query]) => query.count === 1)).toBe(true);
     // The network and the plot draw one recording.
     expect(memory.directories).toHaveLength(1);
@@ -505,19 +505,23 @@ it('keeps the plot and its camera when only the reference of a plain value moves
   expect(plot.from.get('Bus', id, referenceField('Vm'))).toBe(1);
 });
 
-it('draws a quantity against another of the same elements from the one recording, colored by a third, and runs time only across', async () => {
+it('draws a quantity against another of the same elements from the one recording, colored by a third, and moves time between axes', async () => {
   const { simulation, rows } = await setup(ieee39), run = simulation.run!, tiles = run.plot!.source, voltage = run.trace.axes.y!;
   const angle = run.quantities.find(quantity => quantity.output === 'Va')!;
-  expect(run.trace.canMap({ y: null })).toBe(false);
+  run.trace.selectAxes({ y: null });
+  await vi.waitFor(() => expect(run.plot).toMatchObject({ x: voltage, y: null, camera: { x: null, y: [0, 20] }, source: tiles }));
+  expect(run.trace.canMap({ x: null, y: null })).toBe(false);
+  run.trace.selectAxes({ x: null });
+  expect(run.trace.axes).toEqual({ x: null, y: voltage });
   run.trace.selectAxes({ x: angle });
-  await vi.waitFor(() => expect(run.plot).toMatchObject({ x: angle, quantity: voltage, tables: ['Bus'], source: tiles }));
+  await vi.waitFor(() => expect(run.plot).toMatchObject({ x: angle, y: voltage, tables: ['Bus'], source: tiles }));
   // A plot of `[x, y]` frames the values it draws, and follows no time.
   expect(run.plot!.camera).toEqual({ x: null, y: null });
   expect(recordings('Bus:Va')).toBe(1);
   // A viewport left by a gesture stays with the quantity across.
   run.viewport({ x: [-1, 1], y: null });
   run.trace.selectAxes({ y: angle });
-  await vi.waitFor(() => expect(run.plot!.quantity).toBe(angle));
+  await vi.waitFor(() => expect(run.plot!.y).toBe(angle));
   expect(run.plot!.camera).toEqual({ x: [-1, 1], y: null });
   expect(run.trace.canColor(voltage)).toBe(true);
   run.trace.selectColor(voltage);
@@ -630,7 +634,7 @@ it('shares a grouped overview and applies native follow only on a camera change'
   run.configureMonitor({ ...defaultMonitorOptions, xRange: { time: [1, 4] } });
   await vi.waitFor(() => expect(run.plot!.groups).toBeUndefined());
   // The groups and the series are two tables of the one recording.
-  expect([overview.tables, run.plot!.tables]).toEqual([[groupTable(run.trace.axes.y!, 'class')], ['Bus']]);
+  expect([overview.tables, run.plot!.tables]).toEqual([[groupTable(run.trace.axes.y!.key, 'class')], ['Bus']]);
   expect(run.plot!.source).toBe(overview.source);
   run.viewport({ x: [2, 3], y: null });
   expect(run.plotOpening.x).toEqual([2, 3]);
@@ -645,24 +649,35 @@ it('records the series shown anew when asked for again after their recording fai
   follows.mockRejectedValueOnce(new Error('Disk full.'));
   run.trace.selectAxes({ y: angle });
   await vi.waitFor(() => expect(run.error).toBe('Disk full.'));
-  expect(run.plot!.quantity).toBe(voltage);
+  expect(run.plot!.y).toBe(voltage);
   // Asked for again, it records.
   run.trace.selectAxes({ y: voltage });
   run.trace.selectAxes({ y: angle });
-  await vi.waitFor(() => expect(run.plot!.quantity).toBe(angle));
+  await vi.waitFor(() => expect(run.plot!.y).toBe(angle));
 });
 
 it('plots every series of a large quantity and keeps network playback independent', async () => {
   const value = { ...ieee39, buses: [...ieee39.buses, ...Array.from({ length: 513 - ieee39.buses.length }, (_, i) => ({ ...ieee39.buses[0]!, number: 10_000 + i }))] };
   const { simulation } = await setup(value), run = simulation.run!;
   const first = run.trace.axes.y!.channels[0]!;
-  expect(run.plot!.quantity.channels).toHaveLength(513);
+  expect(run.plot!.y!.channels).toHaveLength(513);
   const base = await (await memory.named(runDataset)).base();
   try { expect([...base.query({ of: 'Bus', select: { series: '$series' } }).fields.series as Float64Array]).toEqual(Array.from({ length: 513 }, (_, index) => index)); }
   finally { base.destroy(); }
   await vi.waitFor(() => expect(referenceOf(run).get('Bus', first.element.id, referenceField('Vm'))).toBe(1));
   run.seek(0.5);
   expect(run.playhead.time).toBe(0.5);
+});
+
+it('refreshes the State table when a switch appends a row without advancing time', async () => {
+  const { simulation, advance } = await setup(ieee39), run = simulation.run!;
+  const bus = run.trace.axes.y!.channels[0]!;
+  run.showValues({ collection: 'buses', class: bus.class! });
+  await vi.waitFor(() => expect(run.values?.at).toBe(1));
+  expect(recordedValue(run.values!, bus.element.id, 0)).toBe(1);
+  advance(50, 1, 1.1, 'completed');
+  await vi.waitFor(() => expect(recordedValue(run.values!, bus.element.id, 0)).toBe(1.1));
+  expect(run.playhead.time).toBe(1);
 });
 
 it('publishes derived frequencies only after an explicit successful computation for this run', async () => {
@@ -696,14 +711,14 @@ it('publishes derived frequencies only after an explicit successful computation 
   expect(run.error).toBe('');
   expect(run.derivation).toBe('ready');
   expect(run.trace.axes.y).toBe(voltage);
-  expect(run.plot!.quantity).toBe(voltage);
+  expect(run.plot!.y).toBe(voltage);
   const frequency = run.quantities.find(q => q.output === 'busFrequency')!, first = frequency.channels[0]!;
   run.trace.selectAxes({ y: frequency });
   await vi.waitFor(() => expect(run.values?.outputs).toContain(frequency.output));
   expect(recordedValue(run.values!, first.element.id, run.values!.outputs.indexOf(frequency.output))).toBeCloseTo(expected, 10);
   await vi.waitFor(() => {
     expect(run.outputs).toEqual([{ table: 'Bus', output: frequency.output }]);
-    expect(run.plot!.quantity.output).toBe(frequency.output);
+    expect(run.plot!.y!.output).toBe(frequency.output);
     expect(run.range[1]).toBe(at);
   });
   // The network and the plot draw the frequency's one field.

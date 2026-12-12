@@ -1,8 +1,8 @@
-import { SolverError } from './index.js';
+import { SolverError, type RowsQuery } from './index.js';
 import type { Answer, Ask, Reply } from './protocol.js';
 
 /** What a reader asks, rather than how it pulls an answer. */
-export type Question = Extract<Ask, { op: 'rows' | 'artifact' }>;
+type Question = { id: number; op: 'rows'; query: RowsQuery } | Extract<Ask, { op: 'artifact' }>;
 type Questioning = Question extends infer Q ? Q extends Question ? Omit<Q, 'id'> : never : never;
 
 /**
@@ -10,6 +10,8 @@ type Questioning = Question extends infer Q ? Q extends Question ? Omit<Q, 'id'>
  * time as the reader asks for them, so a slow reader holds back whatever makes them. Every part is moved, never copied.
  */
 export function answer(port: MessagePort, respond: (question: Question, signal: AbortSignal) => Promise<Reply<unknown>>) {
+  // The port delivers requests in order, even when their replies arrive out of order.
+  let columns: readonly string[] = [];
   const open = new Map<number, { abort: AbortController; parts?: AsyncIterator<ArrayBuffer> }>();
   const post = (answer: Answer, transfer: Transferable[] = []) => port.postMessage(answer, { transfer });
   const stop = (id: number) => {
@@ -34,7 +36,9 @@ export function answer(port: MessagePort, respond: (question: Question, signal: 
     const held = { abort: new AbortController() } as { abort: AbortController; parts?: AsyncIterator<ArrayBuffer> };
     open.set(data.id, held);
     try {
-      const { header, parts } = await respond(data, held.abort.signal);
+      if (data.op === 'rows' && data.query.columns) columns = data.query.columns;
+      const question: Question = data.op === 'rows' ? { ...data, query: { ...data.query, columns } } : data;
+      const { header, parts } = await respond(question, held.abort.signal);
       if (!open.has(data.id)) return;
       if (Symbol.asyncIterator in parts) { held.parts = parts[Symbol.asyncIterator](); post({ id: data.id, header, parts: [], more: true }); }
       else { open.delete(data.id); post({ id: data.id, header, parts, more: false }, [...parts]); }
@@ -45,6 +49,7 @@ export function answer(port: MessagePort, respond: (question: Question, signal: 
 /** Asks through a port, and hears each answer: its header, then its parts, as they came with it or pulled one at a time. */
 export class Asker {
   #next = 0;
+  #columns: readonly string[] | undefined;
   #waiting = new Map<number, { resolve(answer: Answer): void; reject(error: unknown): void }>();
   #closed = false;
 
@@ -72,7 +77,12 @@ export class Asker {
   async ask<H>(question: Questioning, signal?: AbortSignal): Promise<{ readonly header: H; readonly parts: AsyncGenerator<ArrayBuffer> }> {
     signal?.throwIfAborted();
     const id = this.#next++, heard = this.#hear(id, signal);
-    this.port.postMessage({ ...question, id } satisfies Ask);
+    if (question.op === 'rows') {
+      const { query } = question;
+      const columns = query.columns === this.#columns ? null : query.columns;
+      this.port.postMessage({ op: 'rows', id, query: { ...query, columns } } satisfies Ask);
+      this.#columns = query.columns;
+    } else this.port.postMessage({ ...question, id } satisfies Ask);
     const answer = await heard as Extract<Answer, { header: unknown }>, asker = this;
     return { header: answer.header as H, parts: (async function* () {
       yield* answer.parts;
@@ -93,6 +103,7 @@ export class Asker {
   close() {
     if (this.#closed) return;
     this.#closed = true;
+    this.#columns = undefined;
     this.port.postMessage({ op: 'close' } satisfies Ask);
     this.port.close();
     for (const waiting of this.#waiting.values()) waiting.reject(new DOMException('The reader closed.', 'AbortError'));

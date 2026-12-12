@@ -49,6 +49,30 @@ it('reads whole rows a batch at a time, keeping the columns asked for in the ord
   }
 });
 
+it('keeps column order across simultaneous reads, repeated packets and a change of selection', async () => {
+  const { local, start, emit, reader } = host();
+  await local.start('a', new AbortController().signal, start);
+  emit({ kind: 'columns', columns: ['a', 'b'] });
+  emit({ kind: 'rows', rows: Float64Array.of(0, 11, 12, 1, 21, 22) });
+  emit({ kind: 'exit', status: 0 });
+  const results = reader('a'), pair = ['b', 'a'], one = ['a'];
+  const read = async (columns: string[], from: number) =>
+    [...(await results.rows({ columns, from, count: 1, maxBytes: 24 })).samples.values];
+  try {
+    expect(await Promise.all([read(pair, 0), read(pair, 1), read(one, 1), read(one, 0), read(pair, 1)]))
+      .toEqual([[12, 11], [22, 21], [21], [11], [22, 21]]);
+  } finally { results.close(); }
+});
+
+it('reads a narrow window from a wide row without fetching the rest and refuses partial writes', () => {
+  const file = memory(), read = vi.spyOn(file, 'read'), store = new Store(names(1000), file);
+  store.append(rowsOf(0, 3, 1000, 1, (row, column) => row * 1000 + column));
+  expect([...store.read(2, 1, [505, 503, 504])]).toEqual([2, 2505, 2503, 2504]);
+  expect(read.mock.calls.reduce((total, [bytes]) => total + bytes.byteLength, 0)).toBe(32);
+  expect(() => store.append(Float64Array.of(3, 1))).toThrow('incomplete row');
+  expect(store.extent.rows).toBe(3);
+});
+
 it('reads around a time, keeping equal times and gaps', () => {
   const store = storeOf(['c']);
   store.append(Float64Array.of(0, 1, 1, 2, 1, 3, 2, NaN));

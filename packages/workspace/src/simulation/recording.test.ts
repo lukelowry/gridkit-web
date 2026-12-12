@@ -180,7 +180,7 @@ it('follows every field in one read, each from the row after the last it holds, 
     expect([0, 3].map(at => data.get('Bus', 'a', 'Va', { at }))).toEqual([10, 16]);
     expect([0, 3].map(at => data.get('Bus', 'b', 'P', { at }))).toEqual([21, 27]);
   } finally { data.destroy(); }
-  recording.close(); recording.close();
+  await recording.close(); await recording.close();
   expect(folder.directories[0]!.removals).toBe(1);
   expect(failed).not.toHaveBeenCalled();
 });
@@ -236,6 +236,24 @@ it('reports a later failure while keeping the batches taken drawable', async () 
   expect(recording.through('Bus:Vm')).toBe(0);
   expect(folder.directories[0]!.removals).toBe(0);
   recording.close();
+});
+
+it('keeps the directory until the writer has finished releasing its files', async () => {
+  const folder = new MemoryRecordings();
+  const recording = await Recording.open(base(), { results: resultsOf(), folder, pendingBytes: 1 << 20,
+    time: () => 0, updated: vi.fn(), failed: vi.fn() });
+  const destroy = TileWriter.prototype.destroy;
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  vi.spyOn(TileWriter.prototype, 'destroy').mockImplementationOnce(async function (this: TileWriter) {
+    await pending;
+    await destroy.call(this);
+  });
+  const closing = recording.close();
+  expect(folder.directories[0]!.removals).toBe(0);
+  release();
+  await closing;
+  expect(folder.directories[0]!.removals).toBe(1);
 });
 
 it('releases the writer and directory when its source fails to open', async () => {

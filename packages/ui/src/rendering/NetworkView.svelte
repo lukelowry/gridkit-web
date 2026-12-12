@@ -38,7 +38,8 @@
   const plan = $derived(session.drawnPlan);
   // Show the case at its fitted camera, then ask for the geography under that camera.
   const revealed = $derived.by((): boolean => host.presented && host.ready);
-  const scene = $derived(networkScene(plan, { globe: projectionOverride, recorded: run?.outputs ?? [], geography: revealed ? session.geography.layers : [] }));
+  const layers = $derived(earthSpace(plan.space) && revealed && session.geography.layers.length ? session.geography.layers : undefined);
+  const scene = $derived(networkScene(plan, { globe: projectionOverride, recorded: run?.outputs ?? [], ...layers && { geography: layers } }));
   // The buses' mark, whose colors tell the results.
   const colored = $derived(scene.entries.find(entry => entry?.mark.target.collection === 'buses')?.mark);
   // What the buses' colors mean while results play; latkit fits a colormap to the view's background.
@@ -71,10 +72,10 @@
     if (!mark || mark.options.legend === null || !map || typeof map !== 'object' || map.kind !== 'categorical' || !Array.isArray(map.colors)) return [];
     return [mark.id + ': ' + categoryNames(map).join(', ')];
   }).join('. '));
-  const extra = (): Source[] => [...earth && revealed ? session.geography.sources : [], ...run?.sources ?? []];
+  const sources = $derived<Source[]>([...layers ? session.geography.sources : [], ...run?.sources ?? []]);
   const pinned = $derived(preferences.value.resultsPinned);
   const host = new NetworkHost({
-    case: () => opened, scene: () => scene, extra, dock: () => pinned ? undocked : dock,
+    case: () => opened, scene: () => scene, extra: () => sources, dock: () => pinned ? undocked : dock,
     pitch: () => preferences.value.defaultProjection === 'tilt' ? tilt : 0,
     listen,
   });
@@ -96,7 +97,7 @@
     const played = simulationActive && run ? run : undefined;
     const plot = played && [...played.playhead.views].find(each => each !== view);
     workspace.openExport({ view, canvas: [canvas.clientWidth, canvas.clientHeight], tables: host.framed(), ...played && { run: played },
-      ...plot && { plot: { view: plot, dock, pinned } } }, 'network');
+      ...plot && played?.plot && { plot: { view: plot, dock, pinned, time: !played.plot.x ? 'x' : !played.plot.y ? 'y' : null } } }, 'network');
   }
   function listen(shown: CaseView) {
     const view = shown.view;
@@ -152,7 +153,7 @@
   $effect(() => {
     const shown = host.opened;
     if (!active || host.stopped) return;
-    opened; scene; extra();
+    opened; scene; sources;
     if (shown) untrack(() => host.update());
   });
   $effect(() => { if (active) host.applyInsets(pinned); });

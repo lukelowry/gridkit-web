@@ -4,7 +4,7 @@ import { Data, Patch, type Fields, type Source, type Tiles } from 'latkit';
 import { measureOf, referenced, referenceField } from '../domain/measure.js';
 import { tableOf } from '../rendering/data.js';
 import { tableOfChannel, type Quantity } from './channels.js';
-import { groupings, groupsOf, groupTable } from './plot.js';
+import { groupTables } from './plot.js';
 import { Feed, referenceRow } from './results.js';
 import { Recording, type RecordingOptions } from './recording.js';
 import type { Plan } from './results.worker.js';
@@ -52,6 +52,7 @@ export class RunFeed {
   #wanted = new Map<string, Wanted>();
   #tables = new Map<string, Recorded>();
   #at: number | null = null;
+  #references = new Map<string, { at: number | null; outputs: readonly RecordedOutput[] }>();
   #recording: Promise<Recording> | undefined;
   #opened: Recording | undefined;
   /** Every field the recording follows, by name: each output read so far, and the band shown. */
@@ -87,10 +88,8 @@ export class RunFeed {
     const base = new Patch(runDataset).axis('Time', 's');
     for (const [table, { ids, first }] of this.tables)
       base.replace(table, ids, { series: Float32Array.from(ids, (_, index) => first + index) });
-    for (const quantity of quantities) for (const by of groupings) {
-      const groups = groupsOf(quantity, by);
-      base.replace(groupTable(quantity, by), groups.map(group => group.id), { series: Float32Array.from(groups, (_, index) => index) });
-    }
+    for (const { table, ids } of groupTables(quantities))
+      base.replace(table, ids, { series: Float32Array.from(ids, (_, index) => index) });
     const recording = this.#recording = Recording.open(base, this.options);
     recording.then(opened => { this.#opened = opened; }, () => {});
     this.#at = reference;
@@ -99,7 +98,8 @@ export class RunFeed {
   /** Adds `channels` to the outputs the run offers, as the frequencies it derives once it has ended. */
   add(channels: readonly Channel[]) {
     this.#place(channels);
-    if (this.#recording) this.#install();
+    if (this.#recording && [...this.#wanted.values()].some(output => this.#records(output) && !this.#recorded.has(nameOf(output))))
+      this.#install();
   }
   /** Places each of `channels` on its element's row of its case table. */
   #place(channels: readonly Channel[]) {
@@ -176,21 +176,33 @@ export class RunFeed {
       const group = grouped.get(output.table);
       if (group) group.push(output); else grouped.set(output.table, [output]);
     }
+    // Reuse unchanged tables when a plot or network mapping changes independently.
+    const changed = [...grouped].filter(([table, outputs]) => {
+      const held = this.#references.get(table);
+      return held?.at !== at || held.outputs.length !== outputs.length || outputs.some((o, i) => o.output !== held.outputs[i]!.output);
+    });
     this.ready = false;
     this.#feed.start(async signal => {
       const recording = await this.#recording!;
+      signal.throwIfAborted();
       const [, references] = await Promise.all([this.#follow(recording, wanted, band),
-        Promise.all([...grouped].map(([table, outputs]) => {
+        Promise.all(changed.map(([table, outputs]) => {
           const recorded = this.#tables.get(table)!;
-          return this.options.results.valuesAt(outputs.flatMap(({ output }) => recorded.outputs.get(output)!), referenceRow(at), signal);
+          const columns = outputs.length === 1 ? recorded.outputs.get(outputs[0]!.output)! :
+            outputs.flatMap(({ output }) => recorded.outputs.get(output)!);
+          return this.options.results.valuesAt(columns, referenceRow(at), signal);
         }))]);
       signal.throwIfAborted();
-      const read = new Map([...grouped.keys()].map((table, index) => [table, references[index]!]));
-      for (const table of new Set([...this.reference.describe().tables.map(({ name }) => name), ...grouped.keys()])) {
-        const { ids } = this.#tables.get(table)!, values = read.get(table), fields: Record<string, Fields[string]> = {};
-        grouped.get(table)?.forEach(({ output }, index) => { fields[referenceField(output)] = values!.subarray(index * ids.length, (index + 1) * ids.length); });
-        this.reference.replace(table, ids, fields);
+      for (const table of this.#references.keys()) if (!grouped.has(table)) {
+        this.reference.replace(table, [], {});
+        this.#references.delete(table);
       }
+      changed.forEach(([table, outputs], i) => {
+        const { ids } = this.#tables.get(table)!, values = references[i]!, fields: Record<string, Fields[string]> = {};
+        outputs.forEach(({ output }, index) => { fields[referenceField(output)] = values.subarray(index * ids.length, (index + 1) * ids.length); });
+        this.reference.replace(table, ids, fields);
+        this.#references.set(table, { at, outputs });
+      });
       const installed = wanted.filter(output => recording.through(nameOf(output)) !== null);
       const outputs = installed.filter(output => output.network);
       if (outputs.length !== this.outputs.length || outputs.some((output, index) => nameOf(output) !== nameOf(this.outputs[index]!)))
@@ -207,7 +219,7 @@ export class RunFeed {
   }
   close() {
     this.#feed.stop();
-    void this.#recording?.then(recording => recording.close(), () => {});
     this.reference.destroy();
+    return this.#recording?.then(recording => recording.close(), () => {});
   }
 }

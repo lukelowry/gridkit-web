@@ -35,7 +35,7 @@ function transientFolder(): RecordingFolder {
         if (!directories.has(directory)) throw removed();
         const total = used - (files.get(path)?.size ?? 0) + bytes.byteLength;
         if (total > sessionStorageBytes) throw new Error('Browser storage is unavailable and this plot exceeds session memory. Record fewer signals or shorten the study.');
-        files.set(path, new Blob([bytes.slice()])); used = total;
+        files.set(path, new Blob([bytes.buffer instanceof ArrayBuffer ? bytes as Uint8Array<ArrayBuffer> : bytes.slice()])); used = total;
       };
       const directory: RecordingDirectory = {
         store: { put: write, publish: write, async read(path) {
@@ -150,8 +150,7 @@ export class Recording {
       writer = await TileWriter.create(base.toBytes(), { store: directory.store, maxPendingBytes: options.pendingBytes });
       return new Recording(await writer.source(), writer, directory, options);
     } catch (cause) {
-      writer?.destroy();
-      void directory.remove();
+      try { await writer?.destroy(); } finally { await directory.remove(); }
       throw cause;
     }
   }
@@ -177,12 +176,14 @@ export class Recording {
       const reach = () => { if (!reached) { reached = true; resolve(); } };
       // The writer takes one batch at a time, in the order they come: a follow starts from where the last one's batches left off.
       const done = (previous?.done ?? Promise.resolve()).then(() => {
+        signal.throwIfAborted();
         if (holds()) reach();
         const followed = plans.map(([name, plan]) => ({ name, plan, from: this.#next.get(name) ?? 0 }));
         return results.follow(followed, signal, async ({ bytes, names, next, through }) => {
           await this.writer.append(bytes);
           for (const name of names) { this.#next.set(name, next); this.#through.set(name, through); }
-          if (holds()) reach();
+          if (signal.aborted) return;
+          if (!reached && holds()) reach();
           updated();
         });
       }).then(reach, cause => {
@@ -193,13 +194,10 @@ export class Recording {
     });
   }
 
-  stop() { this.#following?.abort.abort(); }
-
-  /** Stops recording, and removes its files. */
-  close() {
+  /** Wait for outstanding archive writes before removing the files they use. */
+  async close() {
     if (this.#life.signal.aborted) return;
     this.#life.abort();
-    this.writer.destroy();
-    void this.directory.remove();
+    try { await this.writer.destroy(); } finally { await this.directory.remove(); }
   }
 }

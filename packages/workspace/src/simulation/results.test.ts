@@ -4,7 +4,7 @@ import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { Data } from 'latkit';
 import { isTerminal, type ResultReader, type RowsQuery, type RunState } from '@gridkit/solver';
 import { RunResults, type ResultsMessage, type ResultsReply } from './results.js';
-import { batches, valuesAt, ResultHost, type Followed, type Plan, type ResultBatch } from './results.worker.js';
+import { batches, valueReader, ResultHost, type Followed, type Plan, type ResultBatch } from './results.worker.js';
 import { DerivedReader } from './derived-reader.js';
 import type { DerivedContext } from './derived.js';
 
@@ -144,22 +144,125 @@ const band = (columns: readonly string[], measure: Pick<Extract<Plan, { kind: 'b
 /** `plan`, followed alone from the run's first row. */
 const following = (plan: Plan): Followed[] => [{ name: 'plot', plan, from: 0 }];
 
+it('keeps the 20 ms response through unsorted switches, exact half-turns and nonfinite gaps across packets', async () => {
+  const times = [0, 0.01, 0.02, 0.02, 0.03, 0.04, 0.05, 0.06, 0.075, 0.08, 0.1];
+  const angle = [0, .02 * Math.PI, -2, 0, Math.PI, Infinity, -Infinity, 0, 1, 1, 1];
+  const { reader } = run(times, row => angle[row]!);
+  const results = new DerivedReader(reader, { baseHz: 55, events: [.07, .02, .02] }, async () => memory(), 32);
+  await results.derive(['Bus_1_Va'], signal());
+  const columns = [deviation, hz];
+  const { samples } = await results.rows({ columns, maxBytes: 1024 });
+  const first = 1 - Math.exp(-.01 / .02);
+  const expected = [0, first, first, first, first, NaN, NaN, first, first, first * Math.exp(-.005 / .02), first * Math.exp(-.025 / .02)];
+  expect([...samples.times]).toEqual(times);
+  expected.forEach((value, row) => {
+    if (Number.isNaN(value)) expect([...samples.values.slice(2 * row, 2 * row + 2)]).toEqual([NaN, NaN]);
+    else {
+      expect(samples.values[2 * row]).toBeCloseTo(value, 12);
+      expect(samples.values[2 * row + 1]).toBeCloseTo(55 + value, 12);
+    }
+  });
+  expect((await results.rows({ columns, at: .02, count: 1, maxBytes: 24 })).samples.first).toBe(3);
+  await expect(results.rows({ columns: ['@busFrequency:missing'], maxBytes: 24 })).rejects.toThrow('missing');
+  await results.close();
+});
+
+it('integrates very short intervals without overflowing a reciprocal or losing the lag gain', async () => {
+  const { results } = run([0, 1e-310, 1e-16], row => row * .001);
+  await results.derive(['Bus_1_Va'], signal());
+  const { samples } = await results.rows({ columns: [deviation], maxBytes: 48 });
+  // As dt tends to zero, (1 - exp(-dt/tau)) / dt tends to 1/tau.
+  expect(samples.values[1]).toBeCloseTo(.001 / (2 * Math.PI * .02), 14);
+  expect(samples.values[2]).toBeCloseTo(.002 / (2 * Math.PI * .02), 14);
+  await results.close();
+});
+
+it('pins wide reads to one absolute row and rejects mismatched shards', async () => {
+  const source = run([0, 1, 1], (row, column) => row * 10 + Number(column), 2, 'running');
+  const results = derived({ ...source.reader, async rows(query) {
+    const reply = await source.reader.rows(query);
+    source.record(3, 'completed');
+    return reply;
+  } });
+  expect([...await valueReader(results, ['1', '2', '3'], 24)({ at: 1 }, signal())]).toEqual([11, 12, 13]);
+  expect(source.queries[1]).toMatchObject({ from: 1, count: 1 });
+  await results.close();
+
+  const file = memory(), columns = ['1', '2', '3'];
+  const broken = new DerivedReader({ ...source.reader, async rows(query) {
+    const reply = await source.reader.rows(query);
+    if (query.columns[0] === '3') reply.samples.times[0] = 999;
+    return reply;
+  } }, { baseHz: 60, events: [] }, async () => file, 24);
+  await expect(broken.derive(columns, signal())).rejects.toThrow('misaligned');
+  expect(file.removed).toBe(true);
+  await broken.close();
+});
+
+it('shares a pending pass, discards truncated data, retries and aligns mixed columns after a wide read', async () => {
+  const source = run([0, .01, .02], (row, column) => row * .02 * Math.PI * Number(column));
+  const files = [memory(), memory()], open = vi.fn(async () => files.shift()!), first = files[0]!;
+  let short = true;
+  const results = new DerivedReader({ ...source.reader, async rows(query) {
+    const reply = await source.reader.rows(query);
+    if (short && query.from === 1) return { ...reply, samples: { ...reply.samples, times: new Float64Array(), values: new Float64Array() } };
+    return reply;
+  } }, { baseHz: 50, events: [] }, open, 24);
+  const angles = ['1', '2', '3'];
+  await expect(results.derive(angles, signal())).rejects.toThrow('incomplete');
+  expect(first.removed).toBe(true);
+  short = false;
+  await Promise.all([results.derive(angles, signal()), results.derive(angles, signal())]);
+  expect(open).toHaveBeenCalledTimes(2);
+  const columns = ['@busFrequency:3', '2', '@frequencyDeviation:3', '@frequencyDeviation:1'];
+  const values = await valueReader(results, columns, 24)({ at: .02 }, signal()), change = 1 - Math.exp(-1);
+  const end = await results.rows({ from: 10, columns, maxBytes: 80 });
+  expect(end.samples.first).toBe(10);
+  expect(end.samples.times).toHaveLength(0);
+  expect(end.samples.values).toHaveLength(0);
+  expect([...values]).toEqual([expect.closeTo(50 + 3 * change, 12), expect.closeTo(.08 * Math.PI, 12),
+    expect.closeTo(3 * change, 12), expect.closeTo(change, 12)]);
+  await results.close();
+});
+
+it('releases a file opened after cancellation and never publishes a late derivation', async () => {
+  const source = run([0], () => 1), file = memory();
+  let resolve!: (held: typeof file) => void;
+  const results = new DerivedReader(source.reader, { baseHz: 60, events: [] }, () => new Promise(ready => { resolve = ready; }));
+  const rejected = expect(results.derive(['Bus_1_Va'], signal())).rejects.toMatchObject({ name: 'AbortError' });
+  const closed = results.close();
+  resolve(file);
+  await Promise.all([rejected, closed]);
+  expect(source.queries).toHaveLength(0);
+  expect(file.removed).toBe(true);
+  await expect(results.rows({ columns: [hz], maxBytes: 16 })).rejects.toMatchObject({ name: 'AbortError' });
+});
+
+it('bounds the expanded recording for a field with few monitored elements', async () => {
+  const { results } = run([0, 1, 2, 3, 4], row => row);
+  const columns = new Array<string | null>(30).fill(null);
+  columns[29] = 'one';
+  const applied = await drain(batches(results, following(trace(columns)), 256, signal()));
+  expect(applied.map(batch => batch.next)).toEqual([2, 4, 5]);
+  await results.close();
+});
+
 it('derives only once the run has ended, keeping nothing of a pass that fails, and draws a change of a frequency from the first row', async () => {
   const times = [0, 0, 0.1, 0.2, 0.3], angles = [0, 0.7, 1.2, 1.21, 1.24], file = memory();
   const live = run(times, (i, column) => column === 'Vm' ? i + 1 : angles[i]!, 1, 'running');
   const results = derived(live.reader, { baseHz: 50, events: [0.1] }, file);
   await expect(results.derive(['Bus_1_Va'], signal())).rejects.toThrow('once it has ended');
   expect(file.removed).toBe(true);
-  await expect(valuesAt(results, [hz], { row: 0 }, 32, signal())).rejects.toThrow('has not derived');
+  await expect(valueReader(results, [hz], 32)({ row: 0 }, signal())).rejects.toThrow('has not derived');
   live.record(times.length, 'completed');
   file.removed = false;
   await results.derive(['Bus_1_Va'], signal());
   // The first row reads the filter at rest: the case's frequency.
-  expect([...await valuesAt(results, [hz, 'Vm', null], { row: 0 }, 32, signal())]).toEqual([50, 1, NaN]);
+  expect([...await valueReader(results, [hz, 'Vm', null], 32)({ row: 0 }, signal())]).toEqual([50, 1, NaN]);
   const retained = Math.exp(-0.1 / 0.02);
   const first = (1 - retained) * 0.1 / (2 * Math.PI);
   const last = retained * first + (1 - retained) * 0.3 / (2 * Math.PI);
-  expect((await valuesAt(results, [hz], { at: 0.1 }, 32, signal()))[0]).toBe(50);
+  expect((await valueReader(results, [hz], 32)({ at: 0.1 }, signal()))[0]).toBe(50);
   const change = drawn('Trace', ['bus'], await drain(batches(results, following(band([hz], { basis: 'change', reference: { row: 0 } })), 32, signal())));
   try {
     expect([0, 0.1].map(at => change.get('Trace', 'bus', 'value', { at }))).toEqual([0, 0]);
@@ -170,7 +273,7 @@ it('derives only once the run has ended, keeping nothing of a pass that fails, a
   expect(file.removed).toBe(true);
   const single = run([0], () => 0);
   await single.results.derive(['Bus_1_Va'], signal());
-  expect((await valuesAt(single.results, [hz], { row: 0 }, 16, signal()))[0]).toBe(60);
+  expect((await valueReader(single.results, [hz], 16)({ row: 0 }, signal()))[0]).toBe(60);
 });
 
 it('records a run from its first row to its last: once caught up, each read waits for the rows it records next', async () => {
@@ -181,7 +284,7 @@ it('records a run from its first row to its last: once caught up, each read wait
   await flush();
   expect(live.queries.map(({ from, wait, count }) => [from, wait, count])).toEqual([[0, true, undefined], [2, true, undefined]]);
   // A row read by its place waits for the run to record it: each frame of the recording is the row of its place.
-  const third = valuesAt(live.results, ['1'], { row: 2 }, 4096, signal());
+  const third = valueReader(live.results, ['1'], 4096)({ row: 2 }, signal());
   live.record(3, 'completed');
   applied.push((await next).value!);
   expect((await read.next()).done).toBe(true);
@@ -215,7 +318,7 @@ it('draws both frequencies from the first time of a run on, holding each through
     for (const at of [0.1, 0.2, 0.3]) expect(ids.map(id => data.get('Trace', id, 'value', { at })).includes(null)).toBe(false);
     expect(data.get('Trace', 'd', 'value', { at: 0.3 })).toBe(data.get('Trace', 'd', 'value', { at: 0.2 }));
   } finally { data.destroy(); }
-  expect([...await valuesAt(results, columns, { at: 0 }, 4096, signal())]).toEqual([60, 0]);
+  expect([...await valueReader(results, columns, 4096)({ at: 0 }, signal())]).toEqual([60, 0]);
   results.close();
 });
 
@@ -230,7 +333,7 @@ it('reads the fields it follows together, catching up one that joins late before
   const applied = await drain(batches(results, followed, 4096, signal()));
   expect(applied.map(({ names, next, through }) => [names, next, through])).toEqual([[['Bus:Va'], 2, 1], [['Bus:Vm', 'Bus:Va', 'Group'], 4, 3]]);
   // Each column once a read: the late field's alone up to where the others are, then every field's.
-  expect(queries.map(({ columns, from, count }) => [columns, from, count])).toEqual([[['1', '2'], 0, 2], [['0', '1', '2'], 2, undefined]]);
+  expect(queries.map(({ columns, from, count }) => [columns, from, count])).toEqual([[['1', '2'], 0, 2], [['0', '1', '2'], 2, Math.floor(4096 / (8 + 7 * 4))]]);
   const data = new Data('recording').axis('Time', 's').replace('Bus', ['a', 'b'], {}).replace('Group', ['g'], {});
   try {
     for (const { bytes } of applied) data.apply(bytes);
@@ -361,6 +464,15 @@ const kinds = (stub: WorkerStub) => stub.messages.map(message => message.kind);
 /** A worker script that could not load, as the browser reports one: an error with no message. */
 const unloaded = (stub: WorkerStub) => stub.onerror?.({ message: '', preventDefault() {} } as ErrorEvent);
 const applied = async () => {};
+
+it('closes the solver port if the browser refuses to start the worker', async () => {
+  const { port1, port2 } = new MessageChannel(), close = vi.spyOn(port1, 'close');
+  vi.stubGlobal('Worker', class { constructor() { throw new Error('Worker unavailable'); } });
+  expect(() => new RunResults(Promise.resolve(port1), 4096, { baseHz: 60, events: [] })).toThrow('Worker unavailable');
+  await flush();
+  expect(close).toHaveBeenCalledOnce();
+  port2.close();
+});
 
 it('reports a failed result-worker load and lets another run use a fresh worker', async () => {
   const first = facade();

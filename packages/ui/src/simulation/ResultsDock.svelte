@@ -62,16 +62,16 @@
       { label: 'Trace', icon: 'theme', groups: [
         { label: 'Width', items: presets([1, 1.5, 2, 3], monitor.width).map(width =>
           ({ label: `${width} px`, checked: monitor.width === width, run: () => set({ width }) })) },
-        { label: 'Interpolation', items: choose('interpolation', { linear: 'Linear', stepBefore: 'Step before', stepAfter: 'Step after' }) },
+        { label: 'Interpolation', items: choose('interpolation', { linear: 'Linear', stepBefore: 'Step before', stepAfter: 'Step after' }, () => !!run.trace.axes.x) },
         { label: 'Fill', items: choose('fill', { none: 'None', baseline: 'Baseline', band: 'Band' },
-          fill => fill === 'band' ? !run.trace.canBand : fill === 'baseline' && run.trace.basis !== 'value') },
+          fill => fill === 'band' ? !run.trace.canBand : fill === 'baseline' && (!!run.trace.axes.x || run.trace.basis !== 'value')) },
         { label: 'Band grouping', items: choose('groupBy', { all: 'All', class: 'Class' }, () => monitor.fill !== 'band' || !run.trace.canBand) },
       ] },
       { label: 'Time range', icon: 'next', detail: follows[monitor.follow ?? ''], groups: [
         Object.entries(follows).map(([follow, label]) =>
-          ({ label, checked: (monitor.follow ?? '') === follow, run: () => set({ follow: (follow || null) as MonitorOptions['follow'] }) })),
+          ({ label, checked: (monitor.follow ?? '') === follow, disabled: !!run.trace.axes.x, run: () => set({ follow: (follow || null) as MonitorOptions['follow'] }) })),
         { label: 'Window', items: presets([5, 10, 20, 60], monitor.windowSeconds).map(windowSeconds =>
-          ({ label: `${windowSeconds} s`, checked: monitor.windowSeconds === windowSeconds, disabled: !monitor.follow, run: () => set({ windowSeconds }) })) },
+          ({ label: `${windowSeconds} s`, checked: monitor.windowSeconds === windowSeconds, disabled: !!run.trace.axes.x || !monitor.follow, run: () => set({ windowSeconds }) })) },
         [toggle('Draw ahead of playhead', 'ahead')],
       ] },
       toggle('Grid lines', 'grid'),
@@ -84,7 +84,7 @@
   const plot = $derived(run.plot);
   const time = $derived(run.playhead.time);
   const previous = $derived(run !== latest);
-  const title = $derived(run.trace.axes.y ? run.trace.axes.x ? run.trace.axes.y.output + ' vs ' + run.trace.axes.x.output : run.trace.axes.y.output : 'Results');
+  const title = $derived(run.trace.axes.x ? (run.trace.axes.y?.output ?? 'Time') + ' vs ' + run.trace.axes.x.output : run.trace.axes.y?.output ?? 'Results');
   const signals = $derived(run.trace.choices('timeSeries'));
   const viewerReady = $derived(!run.openingError && !run.openingResults);
   const canPlay = $derived(!previous && run.recorded && viewerReady);
