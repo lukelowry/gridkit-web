@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import type { Channel } from '@gridkit/library/gridkit';
+import { quantitiesOf } from './channels.js';
 import { PlotElements } from './inspection.js';
 import { runDataset } from './sampled.js';
 
@@ -9,15 +10,19 @@ it('maps the rows a plot draws to bus and device identities without mixing equal
     { column: 'bus-v', element: bus, output: 'Vm', unit: 'p.u.', label: 'North' },
     { column: 'line-p', element: line, class: 'Branch', output: 'p1', unit: 'p.u.', label: 'Line' },
   ];
-  const links = new PlotElements(['Bus', 'Branch'], channels);
-  expect(links.rows(bus)).toEqual([{ data: runDataset, table: 'Bus', ids: ['1'] }]);
-  expect(links.rows(line)).toEqual([{ data: runDataset, table: 'Branch', ids: ['1'] }]);
-  expect(links.channel({ data: runDataset, table: 'Branch', id: '1' })?.element).toEqual(line);
-  expect(links.channel({ data: runDataset, table: 'Bus', id: '1' })?.element).toEqual(bus);
-  expect(links.channel({ data: 'case', table: 'Bus', id: '1' })).toBeUndefined();
+  const quantities = quantitiesOf(channels);
+  const buses = new PlotElements(['Bus'], quantities.find(q => q.output === 'Vm')!);
+  const branches = new PlotElements(['Branch'], quantities.find(q => q.output === 'p1')!);
+  expect(buses.of(line)).toBeUndefined();
+  expect(branches.of(bus)).toBeUndefined();
+  expect(buses.rows(bus)).toEqual([{ data: runDataset, table: 'Bus', ids: ['1'] }]);
+  expect(branches.rows(line)).toEqual([{ data: runDataset, table: 'Branch', ids: ['1'] }]);
+  expect(branches.channel({ data: runDataset, table: 'Branch', id: '1' })?.element).toEqual(line);
+  expect(buses.channel({ data: runDataset, table: 'Bus', id: '1' })?.element).toEqual(bus);
+  expect(buses.channel({ data: 'case', table: 'Bus', id: '1' })).toBeUndefined();
   // A table of the run's recording the plot does not draw holds none of its rows.
-  expect(new PlotElements(['Bus'], channels).rows(line)).toEqual([]);
-  expect(links.channel({ data: runDataset, table: 'Other', id: '1' })).toBeUndefined();
-  expect(links.rows({ collection: 'buses', id: 'missing' })).toEqual([]);
-  expect(links.rows(null)).toEqual([]);
+  expect(new PlotElements(['Bus'], quantities.find(q => q.output === 'p1')!).rows(line)).toEqual([]);
+  expect(buses.channel({ data: runDataset, table: 'Other', id: '1' })).toBeUndefined();
+  expect(buses.rows({ collection: 'buses', id: 'missing' })).toEqual([]);
+  expect(buses.rows(null)).toEqual([]);
 });

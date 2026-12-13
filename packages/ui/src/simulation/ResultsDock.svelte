@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
   import {
-    eventActions, referenced, speeds, type Command, type MenuGroups, type MenuItem, type MonitorOptions, type PlotAxis,
+    eventActions, measureUnit, referenced, signalLabel, speeds, type Command, type MenuGroups, type MenuItem, type MonitorOptions, type PlotAxis,
     type Preferences,
   } from '@gridkit/workspace';
   import type { TimeRange } from '@gridkit/solver';
@@ -32,6 +32,12 @@
   /** Where the results shown ran from, while a run would now start elsewhere. */
   const source = $derived(session.runSource);
   const monitor = $derived(session.monitor);
+  const run = $derived(shown ?? latest);
+  const previous = $derived(run !== latest);
+  const compute = $derived<Command[]>(run.hasFrequencyInput && run.derivation !== 'ready' && !previous ? [{
+    label: 'Compute derived signals', icon: 'solver', busy: run.derivation === 'deriving', disabled: run.busy || run.derivation === 'deriving',
+    description: run.busy ? 'Available when the run ends' : undefined, run: () => { void run.computeDerivedSignals(); },
+  }] : []);
   const menu = $derived.by<MenuGroups>(() => {
     const layout: Command[] = [];
     if (ondock) {
@@ -41,31 +47,33 @@
     }
     if (side === 'bottom') layout.push({ label: collapsed ? 'Expand monitor' : 'Collapse monitor', icon: collapsed ? 'up' : 'chevron',
       run: () => { collapsed = !collapsed; } });
-    const compute: Command[] = run.hasFrequencyInput && run.derivation !== 'ready' && !previous ? [{
-      label: 'Compute derived signals', icon: 'solver', busy: run.derivation === 'deriving', disabled: run.busy || run.derivation === 'deriving',
-      description: run.busy ? 'Available when the run ends' : undefined, run: () => { void run.computeDerivedSignals(); },
-    }] : [];
     return [layout, style, compute, [{ label: 'Close monitor', icon: 'close', description: 'Discard results', run: onclose }]];
   });
   const follows = { '': 'Fixed', trail: 'Trail', grow: 'Grow', page: 'Page', center: 'Center' } as const;
   /** A few common values and the one drawn with, as a site may set any. */
   const presets = (values: readonly number[], current: number) => [...new Set([...values, current])].sort((a, b) => a - b);
   // How the plot draws: each choice applies at once, over the site's defaults, until reset.
+  const set = (change: Partial<MonitorOptions>) => preferences.setPlot({ ...preferences.plot, ...change });
   const style = $derived.by<MenuItem[]>(() => {
-    const set = (change: Partial<MonitorOptions>) => preferences.setPlot({ ...preferences.plot, ...change });
+    const { trace } = run, fill = trace.resolveFill(monitor.fill);
+    const grouped = fill === 'band';
     const toggle = (label: string, key: 'grid' | 'ahead'): Command =>
       ({ label, checked: monitor[key], toggles: true, run: () => set({ [key]: !monitor[key] }) });
-    const choose = <K extends 'interpolation' | 'fill' | 'groupBy'>(key: K, labels: Record<MonitorOptions[K], string>, disabled = (_: MonitorOptions[K]) => false): Command[] =>
+    const choose = <K extends 'interpolation' | 'groupBy'>(key: K, labels: Record<MonitorOptions[K], string>, disabled: boolean): Command[] =>
       (Object.entries(labels) as [MonitorOptions[K], string][]).map(([value, label]) =>
-        ({ label, checked: monitor[key] === value, disabled: disabled(value), run: () => set({ [key]: value }) }));
+        ({ label, checked: monitor[key] === value, disabled, run: () => set({ [key]: value }) }));
     return [
+      { label: grouped ? 'Show individual lines' : 'Show range and mean', icon: 'scale',
+        disabled: previous || trace.resolveFill('band') !== 'band', run: () => set({ fill: grouped ? 'none' : 'band' }) },
       { label: 'Trace', icon: 'theme', groups: [
+        [{ label: 'Automatic display', checked: monitor.fill === 'auto', toggles: true, disabled: previous,
+          run: () => set({ fill: monitor.fill === 'auto' ? fill : 'auto' }) },
+        { label: 'Fill to zero', checked: fill === 'baseline', toggles: true, disabled: previous || trace.resolveFill('baseline') !== 'baseline',
+          run: () => set({ fill: fill === 'baseline' ? 'none' : 'baseline' }) }],
         { label: 'Width', items: presets([1, 1.5, 2, 3], monitor.width).map(width =>
           ({ label: `${width} px`, checked: monitor.width === width, run: () => set({ width }) })) },
-        { label: 'Interpolation', items: choose('interpolation', { linear: 'Linear', stepBefore: 'Step before', stepAfter: 'Step after' }, () => !!run.trace.axes.x) },
-        { label: 'Fill', items: choose('fill', { none: 'None', baseline: 'Baseline', band: 'Band' },
-          fill => fill === 'band' ? !run.trace.canBand : fill === 'baseline' && (!!run.trace.axes.x || run.trace.basis !== 'value')) },
-        { label: 'Band grouping', items: choose('groupBy', { all: 'All', class: 'Class' }, () => monitor.fill !== 'band' || !run.trace.canBand) },
+        { label: 'Interpolation', items: choose('interpolation', { linear: 'Linear', stepBefore: 'Step before', stepAfter: 'Step after' }, !!trace.axes.x) },
+        { label: 'Range grouping', items: choose('groupBy', { all: 'All series', class: 'By class' }, !grouped) },
       ] },
       { label: 'Time range', icon: 'next', detail: follows[monitor.follow ?? ''], groups: [
         Object.entries(follows).map(([follow, label]) =>
@@ -78,14 +86,18 @@
       { label: 'Reset monitor settings', icon: 'undo', disabled: !preferences.plot, run: () => preferences.setPlot(undefined) },
     ];
   });
-  const run = $derived(shown ?? latest);
   const from = $derived(source ? `Results from ${source.state}${source.settings ? ' with earlier solver settings' : ''}.` : '');
   const preparing = $derived(shown !== latest && !latest.error && !latest.cancelled && (latest.busy || latest.recorded));
   const plot = $derived(run.plot);
   const time = $derived(run.playhead.time);
-  const previous = $derived(run !== latest);
-  const title = $derived(run.trace.axes.x ? (run.trace.axes.y?.output ?? 'Time') + ' vs ' + run.trace.axes.x.output : run.trace.axes.y?.output ?? 'Results');
-  const signals = $derived(run.trace.choices('timeSeries'));
+  function plotTitle({ x, y }: typeof run.trace.axes, basis: typeof run.trace.basis, compact = false) {
+    const vertical = y ? signalLabel(y.output, measureUnit(y.unit, basis), compact) : 'Time';
+    return x ? vertical + ' vs ' + signalLabel(x.output, x.unit, compact) : y ? vertical : 'Results';
+  }
+  const requested = $derived(plotTitle(run.trace.axes, run.trace.basis));
+  const title = $derived(plot ? plotTitle(plot, plot.basis) : requested);
+  const compactTitle = $derived(plot ? plotTitle(plot, plot.basis, true) : plotTitle(run.trace.axes, run.trace.basis, true));
+  const signals = $derived([...run.trace.choices('timeSeries'), compute]);
   const viewerReady = $derived(!run.openingError && !run.openingResults);
   const canPlay = $derived(!previous && run.recorded && viewerReady);
   // State can still read individual samples when the browser cannot open a plot recording.
@@ -133,7 +145,7 @@
         {#snippet trigger(id, expanded)}
           <h2><button type="button" aria-label={'Plot signal: ' + title} title={title} aria-haspopup="menu" aria-expanded={expanded}
             aria-controls={id} popovertarget={id} disabled={previous || !run.quantities.length}>
-            <span>{title}</span><Icon name="chevron" />
+            <span>{title}</span>{#if title !== compactTitle}<span class="compact-title">{compactTitle}</span>{/if}<Icon name="chevron" />
           </button></h2>
         {/snippet}
       </Menu>
@@ -168,7 +180,7 @@
       {#if plot}
         <!-- One view for the run: a new quantity, measure, or set of series changes what it draws, never the canvas. -->
         {#key plotAttempt}
-          <ResultsPlot bind:this={plotView} ondetail={next => { detail = next; }} {plot} opening={run.plotOpening}
+          <ResultsPlot bind:this={plotView} ondetail={next => { detail = next; }} {plot} pending={run.plotPending && !previous ? requested : null} opening={run.plotOpening}
             playhead={run.playhead} onretry={retryPlot} onseek={at => run.seek(at)} onviewport={viewport => run.viewport(viewport)} onaxis={next => { measured = next; }}
             oncolors={ends => { colorEnds = ends; }} colorAt={(quantity, ref, frame, signal) => run.colorAt(quantity, ref, frame, signal)} />
         {/key}
@@ -202,6 +214,8 @@
         <output class="time" aria-label="Current simulation time" aria-live="off"><span class="time-label">Time</span> {seconds(time)} <span class="time-duration">/ {seconds(run.timeline[1])}</span> <span>s</span></output>
         {#if previous}
           <span class="trace-detail" role="status">{preparing ? 'Preparing results. Showing previous run.' : 'Showing previous run.'}</span>
+        {:else if run.derivation === 'deriving' || run.trace.awaitingFrequency && run.busy}
+          <span class="trace-detail" role="status">{run.busy ? 'Waiting for frequencies' : 'Computing frequencies'}</span>
         {:else}
           <output class="trace-detail" aria-label="Hovered series" aria-live="off" title={detail ? [detail.label, detail.value, detail.at].filter(Boolean).join(' / ') : undefined}><bdi>{detail?.label ?? ''}</bdi> <span>{detail?.value ?? ''}</span> <span>{detail?.at ?? ''}</span></output>
         {/if}
@@ -223,6 +237,15 @@
   .signal-picker button { display: flex; align-items: center; gap: var(--spacing-xs); max-width: 100%; padding-inline: var(--spacing-xs); font: var(--type-title); }
   .signal-picker button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .signal-picker button :global(svg) { flex: none; width: var(--option-icon-size); color: var(--color-text-3); }
+  .compact-title { display: none; }
+  @container results (max-width: 26rem) {
+    .results-toolbar { gap: var(--spacing-2xs); }
+    .signal-picker button { padding-inline: 0; font: var(--type-label); }
+  }
+  @container results (max-width: 24rem) {
+    .signal-picker button span:has(+ .compact-title) { display: none; }
+    .compact-title { display: inline; }
+  }
   .results-pin[aria-pressed="true"] :global(svg) { fill: currentColor; }
   /* At the side the results reach the top: their toolbar stands as tall as the header beside it, one line beneath both. */
   .right .results-toolbar { min-block-size: calc(var(--spacing-touch-h) + 2 * var(--spacing-xs)); }
@@ -231,9 +254,10 @@
   /* Where the results shown ran from, its words in its tooltip. */
   .run-source { display: inline-flex; align-items: center; gap: var(--spacing-2xs); max-width: 12rem; margin-inline-end: var(--spacing-xs);
     color: var(--color-text-2); font: var(--type-caption); }
+  .run-source:empty { display: none; }
   .run-source :global(svg) { flex: none; }
   .run-source-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  @container results (max-width: 25rem) { .run-source-name { display: none; } }
+  @container results (max-width: 32rem) { .run-source-name { display: none; } }
   .plot-actions { display: flex; justify-content: flex-end; gap: var(--spacing-xs); padding-top: var(--spacing-xs); border-top: 1px solid var(--color-divider); }
   .results-content { display: flex; flex: 1; flex-direction: column; min-height: 0; overflow: hidden; border-top: 1px solid var(--color-divider); }
   .results-body { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; }
@@ -253,6 +277,7 @@
   .time, .speed { flex: none; }
   .trace-detail { display: flex; align-items: baseline; gap: var(--spacing-compact); flex: 1; min-width: 0; overflow: hidden;
     font: var(--type-caption); font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--color-text-2); }
+  .trace-detail[role="status"] { display: block; text-overflow: ellipsis; }
   .trace-detail bdi { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--color-text-1); }
   .trace-detail span { flex: none; }
   .scrubber { position: absolute; min-width: 0; height: 24px;

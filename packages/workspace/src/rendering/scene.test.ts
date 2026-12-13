@@ -128,13 +128,13 @@ it('draws mappings over the catalog structure, with preferences as theme, contro
   expect(mark(network, 'branches')).toMatchObject({ edges: ['case', 'Branch'], ends: ['ports.bus1', 'ports.bus2'] });
   expect(network.scene.theme).toMatchObject({ edge: { color: null } });
   expect(network.scene.theme).toHaveProperty('grid.spacing', 24);
-  expect(network.scene.controls).toEqual({ gestures: { twist: 'turn', slide: 'tilt' }, keyboard: true, hover: true, pickRadius: 6, cycle: false, motion: 'full', fps: 30,
+  expect(network.scene.controls).toEqual({ gestures: { twist: 'turn', slide: 'tilt' }, keyboard: true, hover: true, pickRadius: 6, cycle: false, motion: 'full', fps: 60,
     reach: 'space' });
   // With zoom on Ctrl or Cmd, the wheel scrolls the view, as a trackpad does.
   const modifier = scene(document, createPreferences(JSON.stringify({ wheel: 'modifier' })));
   expect(modifier.scene.controls).toMatchObject({ gestures: { wheel: 'pan', 'control+wheel': 'zoom', 'meta+wheel': 'zoom' } });
   // Playback and comets draw a view at the frame rate chosen.
-  expect(scene(document, createPreferences(JSON.stringify({ frameRate: '60' }))).scene.controls).toMatchObject({ fps: 60 });
+  expect(scene(document, createPreferences(JSON.stringify({ frameRate: '30' }))).scene.controls).toMatchObject({ fps: 30 });
 });
 
 it('lets a map camera go anywhere on the earth, and a drawing\'s a wide way about its case, unless a view says otherwise', () => {

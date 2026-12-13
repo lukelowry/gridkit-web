@@ -100,12 +100,12 @@ export function networkScene(resolved: NetworkPlan, { globe, recorded = [], geog
     const { table, structure } = mark, path = 'network.marks.' + mark.id;
     const fallback: Record<string, ExprInput> = { elevation: 0, color: resolved.theme.missing ?? '#808080',
       radius: resolved.theme.vertex?.radius ?? 4, width: 1, visible: false, label: null };
-    const available = byTable.get(table) ?? empty;
+    const samples = { table, available: byTable.get(table) ?? empty, baseHz: resolved.document.info.params.freq_base };
     const options: Record<string, unknown> = {};
     for (const [property, value] of Object.entries(mark.options)) {
       const inherited = resolved.state && mark.stateProperties.has(property)
-        ? networkOption(record(resolved.withoutState(mark.id)?.options)?.[property], available, table, 0, property) : undefined;
-      options[property] = networkOption(value, available, table, fallback[property] ?? 0, property, inherited);
+        ? networkOption(record(resolved.withoutState(mark.id)?.options)?.[property], samples, 0, property) : undefined;
+      options[property] = networkOption(value, samples, fallback[property] ?? 0, property, inherited);
     }
     for (const size of ['radius', 'width'] as const) if (options[size] !== undefined)
       options[size] = fitted(options[size], record(mark.options)?.[size], sizes[size]);
@@ -122,7 +122,7 @@ export function networkScene(resolved: NetworkPlan, { globe, recorded = [], geog
     const base: Record<string, unknown> = { name: mark.id, ...categoryLegend, ...options, ...structure, pick: true, select: true };
     const glow = record(base.glow), opacity = record(mark.options.glow)?.opacity;
     if (glow && (opacity === undefined || typeof opacity === 'number') && !mark.mappedGlowOpacity) {
-      const emphasis = changed(mark.options, available, table, v.leastChange / 100);
+      const emphasis = changed(mark.options, samples, v.leastChange / 100);
       if (emphasis) base.glow = { ...glow, opacity: when(emphasis).then((opacity ?? 0.25) as number).otherwise(0) };
     }
     // Keep open lines selectable, muted and without flow or glow.

@@ -1,6 +1,6 @@
 import { isTerminal, maxReadBytes, type ResultReader, type RowsQuery, type RowsReply, type RunState } from '@gridkit/solver';
 import { Store, timeRange, type RowFile } from '@gridkit/solver/store';
-import { derivedRead, frequencyLagSeconds, type DerivedContext } from './derived.js';
+import { derivedColumn, derivedRead, frequencyLagSeconds, frequencyOffset, type DerivedContext } from './derived.js';
 
 const turn = 2 * Math.PI;
 
@@ -43,7 +43,16 @@ export function rowReader(reader: ResultReader, columns: readonly string[], maxB
   };
 }
 
+/** Per frame, one FP64 time and three FP32 plot samples. */
+export const overviewBytes = Float64Array.BYTES_PER_ELEMENT + 3 * Float32Array.BYTES_PER_ELEMENT;
+interface Overview {
+  readonly times: Float64Array;
+  readonly least: Float32Array;
+  readonly greatest: Float32Array;
+  readonly mean: Float32Array;
+}
 interface Derivation {
+  readonly overview: Overview | undefined;
   readonly store: Store;
   readonly file: RowFile;
   readonly state: RunState;
@@ -64,7 +73,7 @@ function projection(columns: readonly string[], store: Store, baseHz: number) {
     const angle = store.column(read.angle);
     index[i] = reads.length;
     reads.push(angle);
-    if (read.output === 'busFrequency') offsets[i] = baseHz;
+    offsets[i] = frequencyOffset(read.output, baseHz);
   }
   return { recorded, reads, index, offsets };
 }
@@ -98,12 +107,17 @@ export class DerivedReader implements ResultReader {
       const store = new Store(angles, file.file);
       const lag = new Float64Array(width), before = new Float64Array(width).fill(NaN);
       let time = -Infinity, event = 0, state: RunState = 'running', rows: number | undefined;
+      let overview: Overview | undefined;
       for (let from = 0; rows === undefined || from < rows;) {
         const reply = await read({ from }, signal);
         signal.throwIfAborted();
         if (!isTerminal(reply.state)) throw new Error('A run derives its frequencies once it has ended.');
         if (rows !== undefined && (rows !== reply.rows || state !== reply.state)) throw misaligned();
         ({ rows, state } = reply);
+        // Keep at most one packet of extrema and means, only when smaller than the source. Longer
+        // studies use the same bounded reads as any other band.
+        if (!from && width > 3 && rows * overviewBytes <= this.packetBytes)
+          overview = { times: new Float64Array(rows), least: new Float32Array(rows), greatest: new Float32Array(rows), mean: new Float32Array(rows) };
         const { times, values } = reply.samples;
         if (!times.length) throw misaligned();
         const out = new Float64Array(times.length * (1 + width));
@@ -123,17 +137,40 @@ export class DerivedReader implements ResultReader {
             out[row + 1 + k] = Number.isFinite(angle) ? lag[k]! : NaN;
             before[k] = angle;
           }
+          if (overview) {
+            let least = Infinity, greatest = -Infinity, sum = 0, count = 0;
+            for (let i = row + 1; i <= row + width; i++) {
+              const value = out[i]!;
+              if (!Number.isFinite(value)) continue;
+              least = Math.min(least, value);
+              greatest = Math.max(greatest, value);
+              sum += value;
+              count++;
+            }
+            const index = from + frame;
+            overview.times[index] = at;
+            overview.least[index] = count ? least : NaN;
+            overview.greatest[index] = count ? greatest : NaN;
+            overview.mean[index] = count ? sum / count : NaN;
+          }
           time = at;
         }
         store.append(out);
         from += times.length;
       }
       signal.throwIfAborted();
-      this.#derived = { store, file, state };
+      this.#derived = { store, file, state, overview };
     } catch (cause) {
       await file.remove();
       throw cause;
     }
+  }
+
+  /** Only the exact set of angles in this run can use the all-bus band. */
+  overview(columns: readonly string[]) {
+    const derived = this.#derived;
+    if (!derived?.overview || derived.store.columns.length !== columns.length) return;
+    if (derived.store.columns.every((angle, i) => columns[i] === derivedColumn('frequencyDeviation', angle))) return derived.overview;
   }
 
   async rows(query: RowsQuery, signal?: AbortSignal): Promise<RowsReply> {
@@ -172,7 +209,7 @@ export class DerivedReader implements ResultReader {
             offsets[c]! + file[count + row * reads.length + source]!;
         }
       }
-    } else {
+    } else if (offsets.some(offset => offset !== 0)) {
       for (let row = 0; row < count; row++) for (let c = 0; c < width; c++) values[row * width + c]! += offsets[c]!;
     }
     return { rows: store.extent.rows, state, range: timeRange(store.extent), samples: { first, columns, times, values } };

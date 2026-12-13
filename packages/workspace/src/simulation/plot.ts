@@ -1,7 +1,7 @@
 import { colormaps } from 'latkit';
 import type { Axis, Colormap, Controls, Data, Follow, Glow, Interpolation, Theme, Tiles } from 'latkit';
 import { quantityKey, type Quantity } from './channels.js';
-import { derivedInput, derivedOutputs } from './derived.js';
+import { derivedInput, derivedOutput, derivedOutputs } from './derived.js';
 import { measureUnit, type Basis } from '../domain/measure.js';
 import type { TimeRange } from '@gridkit/solver';
 
@@ -59,8 +59,8 @@ export interface MonitorOptions {
   ahead: boolean;
   width: number;
   interpolation: Interpolation;
-  /** What each trace fills to: nothing, zero of the measure shown, or its group's band. */
-  fill: 'none' | 'baseline' | 'band';
+  /** Automatic groups dense time series. Explicit options always win. */
+  fill: 'auto' | 'none' | 'baseline' | 'band';
   groupBy: Grouping;
   colorBy: keyof typeof traceColors;
   grid: boolean;
@@ -76,7 +76,7 @@ export interface MonitorOptions {
 }
 type SiteAxis = Omit<Axis, 'label' | 'grid'>;
 export const defaultMonitorOptions: MonitorOptions = {
-  follow: null, windowSeconds: 20, ahead: true, width: 1.5, interpolation: 'linear', fill: 'none',
+  follow: null, windowSeconds: 20, ahead: true, width: 1.5, interpolation: 'linear', fill: 'auto',
   groupBy: 'all', colorBy: 'series', grid: true,
 };
 
@@ -107,7 +107,7 @@ export function traceColorSource(mode: MonitorOptions['colorBy'], x: Quantity | 
   if (!signal && mode === 'series') return null;
   const q = signal ?? (mode === 'x' ? x : mode === 'value' ? y : null);
   const measure = !signal && mode === 'value' ? basis : 'value';
-  return q ? { key: traceScaleKey(q, measure), name: q.output, unit: measureUnit(q.unit, measure), time: false }
+  return q ? { key: traceScaleKey(q, measure), name: derivedOutput(q.output)?.label ?? q.output, unit: measureUnit(q.unit, measure), time: false }
     : { key: 'time', name: 'Time', unit: 's', time: true };
 }
 
@@ -145,6 +145,7 @@ export interface PlotAxis {
 export interface PlotData {
   /** The run's recording, which the network draws too: latkit fetches the detail the plot shows. */
   readonly source: Tiles;
+  readonly baseHz: number;
   /** Each output's value at the reference, beside it by name (`Vm~from`) on its case table's rows. */
   readonly from: Data;
   /** The tables it draws: each case table that holds the quantities its lines read, or the table of the groups. */

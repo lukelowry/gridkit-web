@@ -3,6 +3,10 @@ import { derivedOutput } from '../simulation/derived.js';
 const sources = { params: 'Parameters', state: 'State', mon: 'Monitor', derived: 'Derived' } as const;
 export const signalSources = ['Case', ...Object.values(sources)] as const;
 export const signalName = (id: string) => id.slice(id.indexOf('.') + 1);
+export function signalLabel(id: string, unit?: string, compact = false) {
+  const name = signalName(id), derived = derivedOutput(name);
+  return derived ? `${compact ? derived.symbol : derived.label} (${unit ?? derived.unit})` : name;
+}
 export function signalSource(id: string) {
   const dot = id.indexOf('.');
   if (dot < 0) return 'Case';

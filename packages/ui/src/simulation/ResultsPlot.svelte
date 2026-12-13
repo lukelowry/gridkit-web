@@ -1,6 +1,6 @@
 <script lang="ts">
   import {
-    bandField, channelLabel, colorDomain, controlsOf, errorMessage, focusOf, leastSpan, measuredOutput,
+    bandField, channelLabel, colorDomain, controlsOf, derivedOutput, errorMessage, focusOf, frequencyOffset, leastSpan, measuredOutput,
     measureUnit, mergeTheme, PlotElements, renderSignal, resolveControls, runDataset, sameReference, tablesOf,
     traceColormap, traceColorSource, type Basis, type Playhead, type PlotAxis,
     type PlotData, type PlotViewport, type Quantity,
@@ -13,8 +13,9 @@
   import { latkit } from '../ui/latkit.js';
   import { themeColors } from '../ui/theme.js';
 
-  let { plot, opening, playhead, onseek, onviewport, onaxis, oncolors, colorAt, onretry, ondetail }: {
+  let { plot, pending, opening, playhead, onseek, onviewport, onaxis, oncolors, colorAt, onretry, ondetail }: {
     ondetail: (detail: { label: string; value: string; at: string } | null) => void;
+    pending: string | null;
     plot: PlotData; playhead: Playhead;
     /** Where the view opens: where gestures last left the camera. */
     opening: PlotViewport;
@@ -42,6 +43,7 @@
   let missing = $state('');
   let invalid = $state('');
   let ready = $state(false), framingAxes = $state(false);
+  const busy = $derived(!error && (!!pending || !ready || framingAxes));
   let typography = $state.raw<{ font: string; size: number }>();
   let hit = $state.raw<Hit | null>(null);
   let following = $state(false);
@@ -72,10 +74,11 @@
   const sources = $derived([plot.source, plot.from]), camera = $derived(plot.camera);
   const quantity = $derived(plot.y ?? plot.x!);
   const unit = $derived(measureUnit(quantity.unit, plot.basis));
-  const title = (name: string, unit: string) => unit ? `${name} (${unit})` : name;
+  const display = (output: string) => derivedOutput(output)?.label ?? output;
+  const title = (name: string, unit: string) => unit ? `${display(name)} (${unit})` : display(name);
   const xTitle = $derived(plot.x ? title(plot.x.output, plot.x.unit) : title('Time', 's')), yTitle = $derived(plot.y ? title(plot.y.output, unit) : title('Time', 's'));
   const tables = $derived(plot.tables), groups = $derived(plot.groups);
-  const elements = $derived(new PlotElements(tables, groups ? [] : quantity.channels, groups));
+  const elements = $derived(new PlotElements(tables, quantity, groups));
   const named = (ref: ElementRef | null) => { const channel = elements.of(ref); return channel ? channelLabel(channel) : ''; };
   const inspectionId = $props.id();
   const inspection = $derived([selected && elements.of(selected) ? 'Selected: ' + named(selected) : '', hovered && elements.of(hovered) ? 'Hovered: ' + named(hovered) : ''].filter(Boolean).join('. '));
@@ -97,11 +100,11 @@
   const numbers = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 6 });
   const reading = (name: string, value: number, unit: string) => [name, numbers.format(value), unit].filter(Boolean).join(' ');
   const value = $derived(!hit || !sample ? '' : [
-    plot.x && sample.across !== undefined ? reading(plot.x.output, sample.across, plot.x.unit) : '',
-    plot.y ? reading(plot.x ? quantity.output : '', sample.value, unit) : '',
-    extra && colorValue !== null ? reading(extra.output, colorValue, extra.unit) : '',
+    plot.x && sample.across !== undefined ? reading(display(plot.x.output), sample.across, plot.x.unit) : '',
+    plot.y ? reading(plot.x ? display(quantity.output) : '', sample.value, unit) : '',
+    extra && colorValue !== null ? reading(display(extra.output), colorValue, extra.unit) : '',
   ].filter(Boolean).join(', '));
-  $effect(() => ondetail(group || hoveredChannel ? { label: group ? group.label + (hit?.mark === 'mean' ? ' (mean)' : ' (maximum)') : channelLabel(hoveredChannel!),
+  $effect(() => ondetail(group || hoveredChannel ? { label: group ? group.label + (hit?.mark === 'mean' ? ' (mean)' : hit?.mark === 'least' ? ' (minimum)' : ' (maximum)') : channelLabel(hoveredChannel!),
     value, at: sample ? sample.at.toFixed(3) + ' s' : '' } : null));
   const palette = $derived.by(() => {
     void preferences.theme; void preferences.contrast;
@@ -118,18 +121,22 @@
     // A colormap colors each sample: time by each sample's own, a value by its own, blended between samples.
     const colorOf = (value: Expr | null) => !source ? { colormap: ramp, value: '$series' } : value ? { colormap: ramp, value, ...domain } : null;
     const stroke = { width: preferences.contrast === 'high' ? Math.max(2.5, monitor.width) : monitor.width, ...monitor.glow && { glow: monitor.glow } };
+    const offset = vertical && basis === 'value' ? frequencyOffset(vertical.output, plot.baseHz) : 0;
     if (plot.groups) {
       // A group's band is a field of its table for the measure shown, as the run's results worker measured it.
       const band = (part: Parameters<typeof bandField>[0]) => bandField(part, basis, reference);
-      const mean = field(band('mean')), greatest = field(band('greatest'));
+      const shifted = (name: string) => offset ? field(name).add(offset) : field(name);
+      const mean = shifted(band('mean')), greatest = shifted(band('greatest'));
       const lines = (trace: Expr): Lines => ({ lines: [runDataset, plot.tables[0]!], trace, interpolation: monitor.interpolation,
         color: colorOf(source?.time ? coordinate() : trace), ...stroke });
-      return [{ ...lines(greatest), name: 'band', fill: band('least') }, { ...lines(mean), name: 'mean' }];
+      const edge = stroke.width * 0.5;
+      return [{ ...lines(greatest), width: edge, name: 'greatest', fill: band('least') },
+        { ...lines(shifted(band('least'))), width: edge, name: 'least' }, { ...lines(mean), name: 'mean' }];
     }
     // Each element is a row of its case table: its output as recorded, measured from its value at the reference beside it.
     const colored = signal && tablesOf(signal);
     return plot.tables.flatMap((table): Mark[] => {
-      const read = (q: Quantity, measure: Basis) => measuredOutput({ output: q.output, basis: measure }, table, true);
+      const read = (q: Quantity, measure: Basis) => measuredOutput({ output: q.output, basis: measure }, { table, baseHz: plot.baseHz }, 'plot');
       const y = vertical ? read(vertical, basis) : coordinate(), across = x && read(x, 'value');
       // A table that records none of the color quantity draws its lines in the theme's color.
       const color = colorOf(signal ? colored!.includes(table) ? read(signal, 'value') : null
@@ -137,7 +144,7 @@
       // A baseline fill reaches zero of a value. latkit draws a fill at its trace's offset, so a change or a percent, measured from
       // each row's own reference, has none.
       if (!across) return [{ lines: [runDataset, table], trace: y, interpolation: monitor.interpolation, color, ...stroke,
-        ...monitor.fill === 'baseline' && basis === 'value' && { fill: 0 } } satisfies Lines];
+        ...monitor.fill === 'baseline' && basis === 'value' && { fill: -offset } } satisfies Lines];
       if (!vertical) return [{ lines: [runDataset, table], trace: [across, y], color, ...stroke } satisfies Lines];
       // A line of `[x, y]` runs straight through every sample; a vertex marks where each element is at the time shown.
       return [{ lines: [runDataset, table], trace: [across, y], color, ...stroke } satisfies Lines,
@@ -201,11 +208,11 @@
             // A point picked on a line of `[x, y]` shows its time.
             if (plot.x && picked && hit?.sample && hit.row.table === picked.table && String(hit.row.id) === String(picked.id)) onseek(hit.sample.at);
           }),
-          // Latkit shares whole-run domains across matching traces. A band's mean and maximum are distinct fields.
+          // Latkit shares whole-run domains across matching traces. Bands draw three distinct fields.
           live.on('domains', domains => {
-            const [first, second] = domains;
-            oncolors(groups && first && second ? [Math.min(first[0], second[0]), Math.max(first[1], second[1])] :
-              domains.find(domain => domain !== null) ?? null);
+            const ranges = domains.filter(domain => domain !== null);
+            oncolors(groups && ranges.length ? [Math.min(...ranges.map(range => range[0])), Math.max(...ranges.map(range => range[1]))] :
+              ranges[0] ?? null);
           }),
           // A resize or wider value labels move where marks draw; a pan or a zoom moves the times.
           live.on('area', () => report(live!)),
@@ -244,6 +251,7 @@
     const current = view, commanded = camera;
     if (!current || (current === appliedView && commanded === appliedCamera)) return;
     const abort = new AbortController(), signal = renderSignal(abort.signal);
+    hit = null;
     framingAxes = true;
     following = !!commanded.follow;
     appliedView = current; appliedCamera = commanded;
@@ -270,11 +278,17 @@
 
 <div class="plot-canvas">
   <span class="sr-only" id={inspectionId}>{inspection}</span>
-  <canvas bind:this={canvas} tabindex={error ? -1 : 0} aria-busy={(!ready || framingAxes) && !error} aria-describedby={inspectionId}
+  <canvas bind:this={canvas} tabindex={error ? -1 : 0} aria-busy={busy} aria-describedby={inspectionId}
     aria-label={plot.x ? `${yTitle} against ${xTitle}` : `${quantity.label} plot${unit ? ` (${unit})` : ''}, time in seconds`}></canvas>
+  {#if busy}
+    <div class="preparing" role="status">{pending ? 'Loading ' + pending : 'Drawing plot'}</div>
+  {/if}
 </div>
 
 <style>
   .plot-canvas { position: relative; height: 100%; min-height: 0; }
+  .preparing { position: absolute; inset: 0; display: grid; place-items: center; padding: var(--spacing-sm);
+    text-align: center; text-wrap: balance; overflow-wrap: anywhere; background: var(--color-surface-1);
+    color: var(--color-text-2); font: var(--type-compact); }
   canvas { display: block; width: 100%; height: 100%; font: var(--type-caption); }
 </style>

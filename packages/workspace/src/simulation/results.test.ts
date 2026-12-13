@@ -125,6 +125,25 @@ it('derives a run in as many reads as it gives, the same as in one, and seeks th
   expect(samples.values).toEqual(one.samples.values.slice(2 * 1083, 2 * 1113));
 });
 
+it('matches the bounded all-bus overview to full reads across gaps, repeated times and packet boundaries', async () => {
+  const times = [0, 0.01, 0.03, 0.03, 0.04, 0.05, 0.06, 0.08];
+  const angles = ['a', 'b', 'c', 'd'], columns = angles.map(angle => '@frequencyDeviation:' + angle);
+  const { reader } = run(times, (row, angle) => row === 6 || row === 2 && angle === 'b' ? NaN : row * (angles.indexOf(angle) - 1) / 10);
+  const cached = derived(reader), streamed = new DerivedReader(reader, { baseHz: 60, events: [] }, async () => memory(), 80);
+  await Promise.all([cached.derive(angles, signal()), streamed.derive(angles, signal())]);
+  expect(cached.overview(columns.slice(1))).toBeUndefined();
+  expect(streamed.overview(columns)).toBeUndefined();
+  const plan: Plan = { kind: 'band', groups: [columns], basis: 'value', reference: { row: 0 }, table: 'Group', fields };
+  const read = vi.spyOn(cached, 'rows');
+  const all = async (results: DerivedReader) => drawn('Group', ['all'], await drain(batches(results, following(plan), 80, signal())));
+  const [a, b] = await Promise.all([all(cached), all(streamed)]);
+  try {
+    expect(read).not.toHaveBeenCalled();
+    for (const at of times) for (const name of Object.values(fields))
+      expect(a.get('Group', 'all', name, { at })).toEqual(b.get('Group', 'all', name, { at }));
+  } finally { a.destroy(); b.destroy(); await cached.close(); await streamed.close(); }
+});
+
 it('aggregates derived values after angle wrapping', async () => {
   const { reader } = run([0, 0.1], (row, name) => name === 'Bus_1_Va' ? 3.1 + (row ? -6.2 : 0) : row * -0.1);
   const results = derived(reader);

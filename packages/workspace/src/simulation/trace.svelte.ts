@@ -1,9 +1,14 @@
 import { percentable, type Basis } from '../domain/measure.js';
 import { sampledField } from '../domain/signals.js';
 import { signalChoices } from '../mappings/signal-choices.js';
-import { canColorChannels, overlap, type Quantity } from './channels.js';
+import { canColorChannels, overlap, quantityKey, type Quantity } from './channels.js';
+import { derivedInput, derivedOutputs, recordedField } from './derived.js';
 import type { PlotChoice } from './plot-feed.svelte.js';
 import type { MonitorOptions } from './plot.js';
+
+const frequencyKeys = new Set(derivedOutputs.map(d => quantityKey('buses', d.output, d.unit)));
+// Above this density, show the full range and mean by default instead of overpainting thousands of lines.
+const individualLimit = 1024;
 
 type Axis = 'x' | 'y';
 export type Axes = Record<Axis, Quantity | null>;
@@ -33,6 +38,9 @@ export class Trace {
   /** The time deviations are measured from, or the first sample without one. */
   reference = $state<number | null>(null);
 
+  #resume = $state.raw<TraceSelection>();
+  get awaitingFrequency() { return !!this.#resume; }
+
   constructor(basis: Basis, private run: TraceOf) { this.basis = basis; }
 
   /**
@@ -55,15 +63,19 @@ export class Trace {
   }
 
   get selection(): TraceSelection {
-    return { x: this.axes.x?.key ?? null, y: this.axes.y?.key ?? null, color: this.color?.key ?? null };
+    return this.#resume ?? { x: this.axes.x?.key ?? null, y: this.axes.y?.key ?? null, color: this.color?.key ?? null };
   }
 
-  /** What the plot is asked to show, in groups `by` the monitor's where it fills bands; none without a quantity. */
+  /** The requested axes, with a band when the monitor groups a time series. */
   choice(monitor: MonitorOptions): PlotChoice | null {
     const { x, y } = this.axes;
     if (!y && !x) return null;
-    const by = this.canBand && monitor.fill === 'band' ? monitor.groupBy : undefined;
-    return { x, y, color: this.color, basis: this.basis, reference: this.reference, ...by && { by } };
+    const choice = { x, y, color: this.color, basis: this.basis, reference: this.reference };
+    if (!y || this.resolveFill(monitor.fill) !== 'band') return choice;
+    // Adding the nominal frequency commutes with min, mean and max. Percent uses the absolute reference.
+    const field = recordedField(y.output);
+    const quantity = field === y.output || this.basis === 'percent' ? y : this.run.quantities().find(q => q.output === field)!;
+    return { ...choice, band: { by: monitor.groupBy, quantity } };
   }
 
   /**
@@ -72,6 +84,8 @@ export class Trace {
    */
   restore(previous: TraceSelection | undefined) {
     const quantities = this.run.quantities(), restore = (key?: string | null) => quantities.find(q => q.key === key);
+    this.#resume = previous && quantities.some(q => q.output === derivedInput && q.channels[0]?.element.collection === 'buses') &&
+      Object.values(previous).some(key => key && frequencyKeys.has(key) && !restore(key)) ? previous : undefined;
     const voltage = quantities.find(quantity => quantity.output === 'Vm' && quantity.channels[0]?.element.collection === 'buses');
     const x = restore(previous?.x) ?? null;
     const y = x && previous?.y === null ? null : restore(previous?.y) ?? voltage ?? quantities[0] ?? null;
@@ -81,18 +95,29 @@ export class Trace {
     this.#measurable();
   }
 
-  /**
-   * Whether a band fill can draw: groups lie only across time, and have no element of their own to color. Mappings come first, so
-   * an `x` or a color quantity draws each element instead.
-   */
-  get canBand() { return !this.axes.x && !this.color; }
+  resumeFrequency() {
+    if (!this.#resume) return;
+    this.restore(this.#resume);
+    this.run.changed(false);
+  }
+
+  /** Group only time series without a color signal. A baseline needs an absolute value. */
+  resolveFill(fill: MonitorOptions['fill']) {
+    const { x, y } = this.axes;
+    if (x || !y) return 'none';
+    if (fill === 'baseline') return this.basis === 'value' ? 'baseline' : 'none';
+    if (this.color || fill === 'none') return 'none';
+    return fill === 'band' || y.channels.length > individualLimit ? 'band' : 'none';
+  }
 
   canColor(quantity: Quantity) {
     const { x, y } = this.axes;
     return y ? canColorChannels(x, y, quantity) : !!x && canColorChannels(null, x, quantity);
   }
   selectColor(quantity: Quantity | null) {
-    if (this.run.frozen() || this.color === quantity || quantity && (!this.run.quantities().includes(quantity) || !this.canColor(quantity))) return;
+    if (this.run.frozen() || quantity && (!this.run.quantities().includes(quantity) || !this.canColor(quantity))) return;
+    this.#resume = undefined;
+    if (this.color === quantity) return;
     this.color = quantity;
     this.run.changed(false);
   }
@@ -114,7 +139,9 @@ export class Trace {
   selectAxes(change: Partial<Axes>) {
     if (this.run.frozen()) return;
     const next = this.#resolveAxes(change);
-    if (!next || next.x === this.axes.x && next.y === this.axes.y) return;
+    if (!next) return;
+    this.#resume = undefined;
+    if (next.x === this.axes.x && next.y === this.axes.y) return;
     this.axes = next;
     if (this.color && !this.canColor(this.color)) this.color = null;
     this.#measurable();

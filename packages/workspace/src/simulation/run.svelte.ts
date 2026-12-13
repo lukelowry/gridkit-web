@@ -112,6 +112,7 @@ export class RunSession {
   get outputs(): readonly RecordedOutput[] { return this.#feed?.outputs ?? []; }
   /** What the State table shows of the run: what it records of the class shown, at the time shown, once read. */
   get values(): RunValues | null { return this.#values?.current ?? null; }
+  get plotPending() { return !!this.#plotFeed && !this.#plotFeed.ready && !this.openingError && !this.#frozen; }
   get plot() { return this.#plotFeed?.plot; }
   /** Where the plot opens when it is drawn again: where gestures last left its camera. */
   get plotOpening(): PlotViewport { return this.#plotFeed?.opening ?? { x: this.timeline, y: null }; }
@@ -191,7 +192,7 @@ export class RunSession {
         const recording = { results, folder, pendingBytes: policy.pendingBytes, updated, time,
           failed: (cause: unknown) => { if (!life.aborted) recordingFailed(cause); } };
         this.#feed = new RunFeed(tables, recording);
-        this.#plotFeed = new PlotFeed(this.#feed, { timeline: () => this.timeline, time });
+        this.#plotFeed = new PlotFeed(this.#feed, { baseHz: document.info.params.freq_base, timeline: () => this.timeline, time });
         this.#plotFeed.configure(this.#monitor);
         if (this.#fields) this.#feed.want(this.#fields);
         this.#switching ??= switching(branches, events,
@@ -219,14 +220,16 @@ export class RunSession {
           if (previous && previous.rows < update.progress.rows && previous.range[1] === this.playhead.time &&
               (!this.live || update.progress.range[1] === this.playhead.time)) this.#values?.moved();
         }
-        if (this.recorded || !update.progress?.rows) { this.#advance(); continue; }
-        this.recorded = true;
-        this.quantities = quantitiesOf(channels);
-        this.trace.restore(carried.selection);
-        this.#feed?.start(this.channels ?? [], this.quantities, this.trace.reference);
-        this.#values?.show(this.#valuesOf, this.channels ?? [], this.#valueRows);
-        this.#showPlot();
+        if (!this.recorded && update.progress?.rows) {
+          this.recorded = true;
+          this.quantities = quantitiesOf(channels);
+          this.trace.restore(carried.selection);
+          this.#feed?.start(this.channels ?? [], this.quantities, this.trace.reference);
+          this.#values?.show(this.#valuesOf, this.channels ?? [], this.#valueRows);
+          this.#showPlot();
+        }
         this.#advance();
+        if (update.state === 'completed' && this.trace.awaitingFrequency) void this.computeDerivedSignals();
       }
     }, cause => {
       this.#solverError = errorMessage(cause); this.failed = true; this.busy = false; this.playhead.pause();
@@ -321,6 +324,7 @@ export class RunSession {
     this.channels = [...this.channels!, ...added];
     this.derivation = 'ready';
     this.#feed?.add(added);
+    this.trace.resumeFrequency();
     this.#values?.show(this.#valuesOf, this.channels, this.#valueRows);
   }
 
@@ -332,7 +336,7 @@ export class RunSession {
     const color = this.trace.color;
     if (color && (previous.colorBy !== monitor.colorBy || !this.trace.canColor(color))) { this.trace.selectColor(null); return; }
     // Only bands record anything of their own: colors and steps are the scene's.
-    if ((previous.fill === 'band') !== (monitor.fill === 'band') || previous.groupBy !== monitor.groupBy) this.#showPlot();
+    if (previous.fill !== monitor.fill || previous.groupBy !== monitor.groupBy) this.#showPlot();
   }
 
   #showPlot() {

@@ -3,7 +3,7 @@ import { isTerminal, openReader, type ResultReader } from '@gridkit/solver';
 import { rowFiles, type RowFile } from '@gridkit/solver/store';
 import { affine, type Basis } from '../domain/measure.js';
 import type { ResultsCommand, ResultsMessage, ResultsReply, RowOf } from './results.js';
-import { DerivedReader, rowReader } from './derived-reader.js';
+import { DerivedReader, overviewBytes, rowReader } from './derived-reader.js';
 import type { bandFields } from './plot.js';
 
 /**
@@ -112,7 +112,26 @@ async function fieldOf(reader: DerivedReader, { name, plan, from }: Followed, ma
  */
 export async function* batches(reader: DerivedReader, followed: readonly Followed[], maxBytes: number,
   signal: AbortSignal): AsyncGenerator<ResultBatch> {
-  const fields = (await Promise.all(followed.map(field => fieldOf(reader, field, maxBytes, signal)))).filter(field => field !== null);
+  const reads: Followed[] = [];
+  for (const field of followed) {
+    signal.throwIfAborted();
+    const { name, plan, from } = field;
+    if (plan.kind !== 'band' || plan.basis !== 'value' || plan.groups.length !== 1) { reads.push(field); continue; }
+    const overview = reader.overview(plan.groups[0]!);
+    if (!overview) { reads.push(field); continue; }
+    // The run is complete. Reuse the band calculated during derivation without reading every bus again.
+    const { times, least, greatest, mean } = overview;
+    for (let i = from; i < times.length;) {
+      signal.throwIfAborted();
+      const next = Math.min(times.length, i + Math.max(1, Math.floor(maxBytes / overviewBytes)));
+      const patch = new Patch().append(plan.table, times.subarray(i, next), {
+        [plan.fields.least]: least.subarray(i, next), [plan.fields.greatest]: greatest.subarray(i, next), [plan.fields.mean]: mean.subarray(i, next),
+      });
+      yield { bytes: patch.toBytes(), names: [name], next, through: times[next - 1]! };
+      i = next;
+    }
+  }
+  const fields = (await Promise.all(reads.map(field => fieldOf(reader, field, maxBytes, signal)))).filter(field => field !== null);
   while (fields.length) {
     let from = Math.min(...fields.map(field => field.from));
     const due = fields.filter(field => field.from === from);

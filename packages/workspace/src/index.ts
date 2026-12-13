@@ -20,7 +20,7 @@ export type { RunSession } from './simulation/run.svelte.js';
 export type { Trace } from './simulation/trace.svelte.js';
 export { Playhead, speeds } from './simulation/playhead.svelte.js';
 export { channelLabel, tablesOf, type Quantity } from './simulation/channels.js';
-export { derivedInput, derivedOutput, type Derived } from './simulation/derived.js';
+export { derivedInput, derivedOutput, frequencyOffset, type Derived } from './simulation/derived.js';
 export { PlotElements } from './simulation/inspection.js';
 export {
   bandField, colorDomain, traceColormap, traceColors, traceColorSource, traceScaleKey,
@@ -64,7 +64,7 @@ export { favoritesIn, geographyFiles, grouped, matches, sizeOf, stateName, words
 export { fieldsOf, type FieldValue } from './elements/fields.js';
 export { collectionLabel, entryOf, labelOf, sameReference, type Entry, type EntryLabel } from './domain/entries.js';
 export { bases, deviates, fieldOf, leastSpan, measureOf, measureUnit, outputMeasure, referenced, type Basis } from './domain/measure.js';
-export { sampledName, signalAvailable, signalName } from './domain/signals.js';
+export { sampledName, signalAvailable, signalLabel } from './domain/signals.js';
 export { defaultMarks, mergeTheme, type Diagnostic, type MarkDefinition, type Properties } from './domain/views.js';
 export {
   categoryNames, paletteColors, paletteCss, paletteLabel, palettes, rampNames, scaleTicks, themeKind,

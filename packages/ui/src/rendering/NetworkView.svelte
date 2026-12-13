@@ -156,7 +156,11 @@
     opened; scene; sources;
     if (shown) untrack(() => host.update());
   });
-  $effect(() => { if (active) host.applyInsets(pinned); });
+  $effect(() => {
+    if (!active || !host.opened || host.stopped) return;
+    const inset = pinned ? undocked : dock;
+    untrack(() => host.layout(inset));
+  });
   $effect(() => {
     const view = host.opened?.view;
     if (!active || host.stopped || !view) return;

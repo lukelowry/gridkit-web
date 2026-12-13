@@ -37,8 +37,8 @@ export class NetworkHost {
   fault = $state('');
   diagnostics = $state.raw<readonly Diagnostic[]>([]);
   stopped = $state(false);
-  // Dock changes move no content until the user asks to fit around them.
-  #fittedDock = $state.raw<Dock>(undocked);
+  #fittedDock: Dock = undocked;
+  #fittedCamera: string | undefined;
   #starting = false;
   #settling: AbortController | undefined;
   #failed = false;
@@ -53,8 +53,11 @@ export class NetworkHost {
   #insets(dock = this.#fittedDock): [number, number, number, number] {
     return [20, dock.right + 12, Math.max(20, dock.bottom + 12), 12];
   }
-  applyInsets(pinned: boolean) {
-    if (!this.stopped && this.opened) this.opened.view.insets = this.#insets(pinned ? undocked : this.#fittedDock);
+  /** Keep an automatically framed network in the visible area. Leave a placed or manually moved camera alone. */
+  layout(dock: Dock) {
+    const opened = this.opened;
+    if (!opened || this.stopped || this.#fittedDock.right === dock.right && this.#fittedDock.bottom === dock.bottom) return;
+    if (this.#fittedCamera === JSON.stringify(opened.view.camera)) this.fit();
   }
   /** Fit case marks, never the geography underneath them. */
   framed() {
@@ -69,7 +72,11 @@ export class NetworkHost {
       this.#fittedDock = dock;
       opened.view.insets = this.#insets();
     }
-    return opened.view.fit({ tables }).then(() => {}, error => {
+    return opened.view.fit({ tables }).then(camera => {
+      if (!camera || this.opened !== opened) return;
+      this.#fittedCamera = JSON.stringify(camera);
+      this.layout(this.source.dock());
+    }, error => {
       if (!this.#disposed && this.opened === opened && this.#active) this.#fail(error);
     });
   }
@@ -176,6 +183,7 @@ export class NetworkHost {
       this.#listen(opened);
       this.source.listen(opened);
       opened.view.insets = this.#insets();
+      this.#fittedCamera = undefined;
       this.opened = opened;
       // A camera the view's settings place is already where it should be; otherwise it shows once its case is framed.
       const placed = !!input.camera && ('zoom' in input.camera || 'center' in input.camera);

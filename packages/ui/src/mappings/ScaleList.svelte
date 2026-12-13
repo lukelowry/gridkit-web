@@ -2,7 +2,7 @@
   import { colormapCss, type Colormap } from 'latkit';
   import {
     bases, drawnColormap, isDark, measureOf, measureUnit, propertyGroups, rgbOf, sampledName,
-    scaled, scaleTicks, signalName, type ColorScale, type PropertyRow,
+    scaled, scaleTicks, signalLabel, type ColorScale, type PropertyRow,
   } from '@gridkit/workspace';
   import { getSession } from '../context.js';
   import ScaleRow from './ScaleRow.svelte';
@@ -31,7 +31,7 @@
     const span = encoding.kind === 'field' ? '' : spanName(encoding.domain, sampledName(output) !== null, unit);
     const map = encoding.kind === 'colormap' ? drawnColormap(encoding.colormap, settings, dark) as Colormap : null;
     return { map, span: encoding.kind === 'scale' ? span : encoding.kind === 'field' ? bases[basis].label : '',
-      title: [signalName(output), basis !== 'value' && bases[basis].label, encoding.kind !== 'field' && encoding.magnitude && 'Absolute value',
+      title: [signalLabel(output), basis !== 'value' && bases[basis].label, encoding.kind !== 'field' && encoding.magnitude && 'Absolute value',
         map && typeof map === 'object' && map.kind === 'categorical' ? 'Distinct values' : span].filter(Boolean).join(', ') };
   }
 </script>

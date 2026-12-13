@@ -210,6 +210,29 @@ it('resolves once every field holds the time shown as it is then, not as it was 
   expect(failed).not.toHaveBeenCalled();
 });
 
+it('abandons an unfinished field, resumes at its next row and skips finished fields', async () => {
+  const folder = new MemoryRecordings(), failed = vi.fn();
+  const results = resultsOf(
+    { batches: [batch({ Va: [10, 11] }, [0], 1)] },
+    { batches: [batch({ Vm: [1, 2, 3, 4] }, [0, 1], 2)], end: Promise.resolve() },
+    { batches: [batch({ Va: [12, 13] }, [1], 2)] },
+  );
+  const recording = await Recording.open(base(), { results, folder, pendingBytes: 1 << 20, time: () => 1, updated: vi.fn(), failed });
+  const angles = new Map([['Bus:Va', plan('Va')]]), voltage = new Map([['Bus:Vm', plan('Vm')]]);
+  try {
+    const cancelled = expect(recording.follow(angles)).rejects.toMatchObject({ name: 'AbortError' });
+    await vi.waitFor(() => expect(recording.through('Bus:Va')).toBe(0));
+    await recording.follow(voltage);
+    await cancelled;
+    await results.follow.mock.results[1]!.value;
+    await recording.follow(new Map([...voltage, ...angles]));
+    expect(results.follow.mock.calls.map(([fields]) => fields.map(({ name, from }) => [name, from])))
+      .toEqual([[['Bus:Va', 0]], [['Bus:Vm', 0]], [['Bus:Va', 1]]]);
+    expect(recording.through('Bus:Va')).toBe(1);
+    expect(failed).not.toHaveBeenCalled();
+  } finally { await recording.close(); }
+});
+
 it('settles empty, failed, and closed follows before they reach the time shown', async () => {
   const folder = new MemoryRecordings(), failed = vi.fn(), updated = vi.fn(), error = new Error('Unreadable.');
   const results = resultsOf();

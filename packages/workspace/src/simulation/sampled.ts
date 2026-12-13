@@ -4,9 +4,9 @@ import { record, targetKey, type CaseDocument, type ElementTarget, type FieldInf
 import type { InspectedState } from '../case/protocol.js';
 import type { MarkDefinition } from '../domain/views.js';
 import { mapFieldReads, mapOptionExpressions, optionReads } from '../domain/expressions.js';
-import { derivedInput, derivedOutput, derivedOutputs } from './derived.js';
+import { derivedInput, derivedOutput, derivedOutputs, frequencyOffset, recordedField } from './derived.js';
 import { recordableOutputs, type WantedOutput } from '@gridkit/library/gridkit';
-import { defaultBand, deviates, measureOf, referenceField, type Basis, type Measure } from '../domain/measure.js';
+import { defaultBand, deviates, measureOf, referenceField, type Measure } from '../domain/measure.js';
 
 /** A sampled field the network reads, of the elements `target` names: `Vm` or `Vm~change`. */
 export interface SampledField extends ElementTarget { readonly field: string }
@@ -101,23 +101,22 @@ export function wantedOutputs(fields: readonly SampledField[]): WantedOutput[] {
   return [...wanted.values()];
 }
 
-/**
- * What `basis` reads of `value` from `from`, each row's value at the reference: as recorded, its change, or that change in
- * percent of it, as `affine` reads a group's band. A zero reference has no percent: dividing by 0 is missing.
- */
-export function measured(value: Expr, from: Expr, basis: Basis): Expr {
-  if (basis === 'value') return value;
-  const change = value.sub(from);
-  return basis === 'change' ? change : change.mul(100).div(from.abs());
+interface SampleTable {
+  readonly table: string;
+  readonly baseHz: number;
+  readonly available: ReadonlySet<string>;
 }
 
-/**
- * `measure` of `table`'s rows: its output as the run's recording holds it, as recorded or as its deviation from each row's value
- * at the reference. A plot draws the recording's own rows (`own`); the network joins them to the case's.
+/** The plot reads its own rows. Network marks join the same samples to the case by ID.
+ * Subtract deviations before adding any nominal frequency, preserving small changes in the recorded floats.
  */
-export function measuredOutput({ output, basis }: Measure, table: string, own = false): Expr {
-  const value = own ? field(output) : field(output).from([runDataset, table]);
-  return measured(value, field(referenceField(output)).from([referenceDataset, table]), basis);
+export function measuredOutput({ output, basis }: Measure, { table, baseHz }: Pick<SampleTable, 'table' | 'baseHz'>, surface: 'plot' | 'network'): Expr {
+  const name = recordedField(output), offset = frequencyOffset(output, baseHz);
+  const value = surface === 'plot' ? field(name) : field(name).from([runDataset, table]);
+  if (basis === 'value') return offset ? value.add(offset) : value;
+  const from = field(referenceField(name)).from([referenceDataset, table]);
+  const change = value.sub(from);
+  return basis === 'change' ? change : change.mul(100).div((offset ? from.add(offset) : from).abs());
 }
 
 /** The deviation a mark's option reads, of an output `available` holds: its sampled field's name. */
@@ -125,22 +124,22 @@ function deviation(id: string, original: unknown, available: ReadonlySet<string>
   const name = sampledName(id);
   if (!name || record(original)?.of != null) return null;
   const measure = measureOf(name);
-  return deviates(measure) && available.has(measure.output) ? name : null;
+  return deviates(measure) && available.has(recordedField(measure.output)) ? name : null;
 }
 
 /**
  * Whether each of `table`'s rows has changed, as `options` read it: whether any deviation they read has gone `share` of its band
  * from none, the domain its mapping spans, else its default band. `null` where they read none, or `share` is 0.
  */
-export function changed(options: Readonly<Record<string, unknown>>, available: ReadonlySet<string>, table: string, share: number): Expr | null {
+export function changed(options: Readonly<Record<string, unknown>>, samples: SampleTable, share: number): Expr | null {
   const past = new Map<string, Expr>();
   if (share > 0) for (const [property, value] of Object.entries(options)) mapOptionExpressions(value, property, expr => {
     const domain = record(expr)?.domain;
     mapFieldReads(expr, (id, original) => {
-      const name = deviation(id, original, available);
+      const name = deviation(id, original, samples.available);
       if (!name) return original;
       const band = Array.isArray(domain) ? Math.max(...domain.map(end => Math.abs(Number(end)))) : defaultBand(measureOf(name));
-      past.set(`${name} ${band}`, measuredOutput(measureOf(name), table).abs().ge(share * band));
+      past.set(`${name} ${band}`, measuredOutput(measureOf(name), samples, 'network').abs().ge(share * band));
       return original;
     });
     return expr;
@@ -153,20 +152,20 @@ export function changed(options: Readonly<Record<string, unknown>>, available: R
  * A sampled option of `table`'s rows, or `fallback` until its output is installed (`available`) and wherever its samples are
  * missing.
  */
-export function networkOption(value: unknown, available: ReadonlySet<string>, table: string, fallback: ExprInput, property?: string, inherited?: unknown): unknown {
+export function networkOption(value: unknown, samples: SampleTable, fallback: ExprInput, property?: string, inherited?: unknown): unknown {
   return mapOptionExpressions(value, property ?? '', (expr, slot, nested, baseSlot) => {
     let sampled = false, missing = false, readsState = false;
     const mapped = mapFieldReads(expr, (id, original) => {
       if (id.startsWith('state.') && record(original)?.of == null) {
         readsState = true;
-        return field(id).from(['state', table]).toJSON();
+        return field(id).from(['state', samples.table]).toJSON();
       }
       const name = sampledName(id);
       if (!name || record(original)?.of != null) return original;
       sampled = true;
-      if (!available.has(measureOf(name).output)) missing = true;
+      if (!samples.available.has(recordedField(measureOf(name).output))) missing = true;
       if (missing) return original;
-      const read = measuredOutput(measureOf(name), table);
+      const read = measuredOutput(measureOf(name), samples, 'network');
       const sample = record(original)?.step === true ? read.step() : read;
       return sample.toJSON();
     });

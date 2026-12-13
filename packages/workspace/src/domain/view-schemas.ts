@@ -36,7 +36,7 @@ export const monitorSchema = z.strictObject({
   follow: z.enum(['trail', 'grow', 'page', 'center']).nullable(),
   windowSeconds: z.number().positive(), ahead: z.boolean(),
   width: z.number().nonnegative().max(64), interpolation: z.enum(['linear', 'stepBefore', 'stepAfter']),
-  fill: z.enum(['none', 'baseline', 'band']),
+  fill: z.enum(['auto', 'none', 'baseline', 'band']),
   groupBy: z.enum(['all', 'class']), colorBy: z.enum(Object.keys(traceColors) as (keyof typeof traceColors)[]),
   grid: z.boolean(),
   colorScales: z.record(z.string(), z.strictObject({ range: range.optional(), palette: palette.optional(), centerZero: z.boolean().optional() })),

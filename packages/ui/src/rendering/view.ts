@@ -78,7 +78,9 @@ export class CaseView {
   async open(canvas: HTMLCanvasElement | null, input: NetworkScene, { camera, extra = [], signal, gpu }: { camera?: Partial<Camera>; extra?: readonly Source[]; signal?: AbortSignal; gpu?: Gpu } = {}) {
     await this.#prepare(input, signal ?? new AbortController().signal);
     signal?.throwIfAborted();
-    this.#view = await View.create(canvas, input.scene, { interactivePixelRatio: 1.5, sources: [this.data, this.#state, ...extra], ...camera && { camera }, ...signal && { signal }, ...gpu && { gpu } });
+    // Dense networks spend most of a zoom frame filling pixels. Latkit restores the display ratio at rest.
+    const interactivePixelRatio = (this.opened.summary.counts.get('Bus') ?? 0) >= 10_000 ? 1 : 1.5;
+    this.#view = await View.create(canvas, input.scene, { interactivePixelRatio, sources: [this.data, this.#state, ...extra], ...camera && { camera }, ...signal && { signal }, ...gpu && { gpu } });
     this.#extra = extra; this.#input = input;
   }
 

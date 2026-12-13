@@ -4,6 +4,7 @@ import { Data, Patch, type Fields, type Source, type Tiles } from 'latkit';
 import { measureOf, referenced, referenceField } from '../domain/measure.js';
 import { tableOf } from '../rendering/data.js';
 import { tableOfChannel, type Quantity } from './channels.js';
+import { recordedField } from './derived.js';
 import { groupTables } from './plot.js';
 import { Feed, referenceRow } from './results.js';
 import { Recording, type RecordingOptions } from './recording.js';
@@ -25,7 +26,7 @@ function outputsOf(fields: readonly SampledField[], network: boolean, into = new
   for (const { field, ...target } of fields) {
     const table = tableOf(target);
     if (!table) continue;
-    const measure = measureOf(field), output = { table, output: measure.output }, name = nameOf(output), before = into.get(name);
+    const measure = measureOf(field), output = { table, output: recordedField(measure.output) }, name = nameOf(output), before = into.get(name);
     into.set(name, { ...output, reference: referenced(measure.basis) || before?.reference === true, network: network || before?.network === true });
   }
   return into;
@@ -35,7 +36,7 @@ function outputsOf(fields: readonly SampledField[], network: boolean, into = new
  * Everything the views draw of a run: one recording of every case table they read, each output a field of it, beside the groups
  * a plot draws as bands, and each output's value at the reference. The network and the plot draw the same recording, so they
  * share what latkit fetched and decoded of it. An output joins when a view first reads it, recorded from the run's first row, and
- * records to the run's end, so reading it again draws at once; only the band shown records on. Showing any time, value or change
+ * resumes where it stopped if asked for again. Showing any time, value or change
  * asks the solver nothing; a new reference reads one row.
  */
 export class RunFeed {
@@ -55,7 +56,7 @@ export class RunFeed {
   #references = new Map<string, { at: number | null; outputs: readonly RecordedOutput[] }>();
   #recording: Promise<Recording> | undefined;
   #opened: Recording | undefined;
-  /** Every field the recording follows, by name: each output read so far, and the band shown. */
+  /** Fields in the current read, by name. */
   #recorded = new Map<string, Plan>();
   #following: Promise<void> | undefined;
   /** Each installed field by name, and whether its value at the reference is read. */
@@ -104,6 +105,7 @@ export class RunFeed {
   /** Places each of `channels` on its element's row of its case table. */
   #place(channels: readonly Channel[]) {
     for (const channel of channels) {
+      if (recordedField(channel.output) !== channel.output) continue;
       const table = tableOfChannel(channel);
       if (!table) continue;
       let recorded = this.#tables.get(table);
@@ -152,10 +154,10 @@ export class RunFeed {
     this.#installed = new Map([...this.#installed.keys()].map(name => [name, false]));
     this.#install();
   }
-  /** Records each of `outputs` and `band` in one read of the run: every output read records on to its end, only the band shown does. */
+  /** Follow only the current views. An abandoned switch must not hold up the next one. */
   #follow(recording: Recording, outputs: readonly RecordedOutput[], band: Band | null): Promise<void> {
-    const plans = new Map([...this.#recorded].filter(([, plan]) => plan.kind === 'value'));
-    for (const output of outputs) if (!plans.has(nameOf(output))) plans.set(nameOf(output),
+    const plans = new Map<string, Plan>();
+    for (const output of outputs) plans.set(nameOf(output),
       { kind: 'value', table: output.table, field: output.output, columns: this.#tables.get(output.table)!.outputs.get(output.output)! });
     if (band) plans.set(band.name, band.plan);
     if (this.#following && plans.size === this.#recorded.size && [...plans.keys()].every(name => this.#recorded.has(name))) return this.#following;

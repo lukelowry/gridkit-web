@@ -225,9 +225,8 @@ async function setup(fixture: unknown, events: SimulationEvent[] = []) {
   start();
   cleanup = async () => { simulation.close(); };
   await vi.waitFor(() => expect(simulation.run!.plot).toBeDefined());
-  // The plot's series are the field of the run's one recording the network reads too; the network installs it once its scene
-  // says it reads it, as the network view does.
-  expect(recordings('Bus:Vm')).toBe(1);
+  // Individual traces already recorded the network field. An overview needs only the group until the network asks.
+  expect(recordings('Bus:Vm')).toBe(simulation.run!.plot!.groups ? 0 : 1);
   expect(simulation.run!.outputs).toEqual([]);
   simulation.run!.sample([{ collection: 'buses', field: 'Vm~change' }]);
   simulation.run!.draw(true, true);
@@ -459,8 +458,7 @@ for (const fixture of [ieee39, wecc240]) {
     expect(run.trace.basis).toBe('change');
     await vi.waitFor(() => expect(run.plot).toMatchObject({ y: angle, basis: 'change' }));
     // What the network's scene reads installs each output it names, once its field of the run's one recording reaches the time
-    // shown and its reference is read; every measure of it reads that. An output no longer read keeps recording, so read again it
-    // draws at once; its reference goes.
+    // shown and its reference is read; every measure of it reads that. A finished field stays in the recording even after its reference goes.
     const network = await memory.named(runDataset), sources = run.sources;
     run.sample([{ collection: 'buses', field: 'Va~change' }]);
     await vi.waitFor(() => expect(run.outputs).toEqual([{ table: 'Bus', output: 'Va' }]));
@@ -628,7 +626,7 @@ it('shares a grouped overview and applies native follow only on a camera change'
   expect(run.trace.canColor(angle)).toBe(true);
   run.trace.selectColor(angle);
   await vi.waitFor(() => expect(run.plot).toMatchObject({ color: angle, tables: ['Bus'] }));
-  expect([run.trace.canBand, run.plot!.groups]).toEqual([false, undefined]);
+  expect([run.trace.resolveFill('band'), run.plot!.groups]).toEqual(['none', undefined]);
   run.trace.selectColor(null);
   await vi.waitFor(() => expect(run.plot!.groups).toHaveLength(1));
   run.configureMonitor({ ...defaultMonitorOptions, xRange: { time: [1, 4] } });
@@ -667,6 +665,54 @@ it('plots every series of a large quantity and keeps network playback independen
   await vi.waitFor(() => expect(referenceOf(run).get('Bus', first.element.id, referenceField('Vm'))).toBe(1));
   run.seek(0.5);
   expect(run.playhead.time).toBe(0.5);
+});
+
+it('shows a dense range by default, shares frequency bands and keeps all individual lines available', async () => {
+  const value = { ...ieee39, buses: [...ieee39.buses, ...Array.from({ length: 1025 - ieee39.buses.length }, (_, i) => ({ ...ieee39.buses[0]!, number: 10_000 + i }))] };
+  const { simulation, advance } = await setup(value), run = simulation.run!;
+  expect(run.plot!.groups?.[0]!.columns).toHaveLength(1025);
+  advance(50, 2, 1.1, 'completed');
+  await vi.waitFor(() => expect(run.busy).toBe(false));
+  await run.computeDerivedSignals();
+  const frequency = run.quantities.find(q => q.output === 'busFrequency')!;
+  const deviation = run.quantities.find(q => q.output === 'frequencyDeviation')!;
+  run.trace.selectAxes({ y: frequency });
+  expect(run.plotPending).toBe(true);
+  expect(run.plot!.y!.output).toBe('Vm');
+  run.trace.selectAxes({ y: deviation });
+  await vi.waitFor(() => expect(run.plot!.y).toBe(deviation));
+  const before = follows.mock.calls.length;
+  run.trace.selectAxes({ y: frequency });
+  expect(run.plotPending).toBe(false);
+  expect(run.plot!.y).toBe(frequency);
+  expect(follows.mock.calls).toHaveLength(before);
+  run.configureMonitor({ ...defaultMonitorOptions, fill: 'none' });
+  await vi.waitFor(() => expect(run.plot!.groups).toBeUndefined());
+  expect(run.plot!.y!.channels).toHaveLength(1025);
+  run.trace.selectAxes({ x: deviation });
+  run.configureMonitor(defaultMonitorOptions);
+  expect(run.plot!.x).toBe(deviation);
+  expect(run.plot!.groups).toBeUndefined();
+});
+
+it('restores a derived plot on completion unless a new choice supersedes it', async () => {
+  const { simulation, advance, start } = await setup(ieee39), run = simulation.run!;
+  advance(50, 2, 1.1, 'completed');
+  await vi.waitFor(() => expect(run.busy).toBe(false));
+  await run.computeDerivedSignals();
+  run.trace.selectAxes({ y: run.quantities.find(q => q.output === 'busFrequency')! });
+  await vi.waitFor(() => expect(run.plot!.y!.output).toBe('busFrequency'));
+  const next = start([0, 1], 'completed');
+  await vi.waitFor(() => expect(next.plot?.y?.output).toBe('busFrequency'));
+  expect(next.plot?.y).not.toBe(run.plot?.y);
+  const last = start();
+  await vi.waitFor(() => expect(last.trace.awaitingFrequency).toBe(true));
+  last.trace.selectAxes({ y: last.quantities.find(q => q.output === 'Va')! });
+  advance(60, 2, 1, 'completed');
+  await vi.waitFor(() => expect(last.busy).toBe(false));
+  expect(last.trace.awaitingFrequency).toBe(false);
+  expect(last.derivation).toBe('idle');
+  expect(last.trace.axes.y!.output).toBe('Va');
 });
 
 it('refreshes the State table when a switch appends a row without advancing time', async () => {
@@ -717,16 +763,16 @@ it('publishes derived frequencies only after an explicit successful computation 
   await vi.waitFor(() => expect(run.values?.outputs).toContain(frequency.output));
   expect(recordedValue(run.values!, first.element.id, run.values!.outputs.indexOf(frequency.output))).toBeCloseTo(expected, 10);
   await vi.waitFor(() => {
-    expect(run.outputs).toEqual([{ table: 'Bus', output: frequency.output }]);
+    expect(run.outputs).toEqual([{ table: 'Bus', output: 'frequencyDeviation' }]);
     expect(run.plot!.y!.output).toBe(frequency.output);
     expect(run.range[1]).toBe(at);
   });
   // The network and the plot draw the frequency's one field.
   const recorded = await (await memory.named(runDataset)).data();
   try {
-    expect(recorded.get('Bus', first.element.id, frequency.output, { at })).toBeCloseTo(expected, 4);
-    // The filter starts at rest: the case's frequency from the run's first time.
-    expect(recorded.get('Bus', first.element.id, frequency.output, { at: 0 })).toBe(ieee39.params.freq_base);
+    expect(recorded.get('Bus', first.element.id, 'frequencyDeviation', { at })).toBeCloseTo(expected - ieee39.params.freq_base, 6);
+    // The filter starts at rest. The scene adds the nominal frequency.
+    expect(recorded.get('Bus', first.element.id, 'frequencyDeviation', { at: 0 })).toBe(0);
     expect(rows.mock.calls.every(([query]) => query.columns.every(name => !name.startsWith('@')))).toBe(true);
   } finally { recorded.destroy(); }
 });

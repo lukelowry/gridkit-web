@@ -36,7 +36,7 @@
      at the side, from top to foot: the header, and a phone's rail, end beside it, and the workspace runs on beneath it, so a view
      keeps its size. What is docked at the foot lies over the workspace's. */
   .app-shell {
-    display: grid; grid-template-columns: 68px minmax(0, 1fr) auto; grid-template-rows: auto minmax(0, 1fr);
+    display: grid; grid-template-columns: minmax(68px, max-content) minmax(0, 1fr) auto; grid-template-rows: auto minmax(0, 1fr);
     block-size: 100vh; block-size: 100dvh; min-inline-size: 0; overflow: hidden;
     padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
   }
@@ -69,7 +69,7 @@
     border: 1px solid transparent; color: var(--color-text-2);
   }
   .rail :global(svg) { inline-size: 20px; block-size: 20px; }
-  .rail :global(span) { max-inline-size: 100%; overflow-wrap: anywhere; font: var(--type-caption); }
+  .rail :global(span) { white-space: nowrap; font: var(--type-caption); }
   .rail :global(.export-trigger) { margin-block-start: auto; }
   .rail :global(.export-trigger), .rail :global(.preferences-trigger) { min-block-size: var(--spacing-touch-h); }
   .rail :global([aria-current="page"]) {
@@ -94,7 +94,6 @@
     .app-header :global(.header-search) { grid-column: 2; width: 44px; flex: none; }
     .app-header :global(.header-table) { gap: var(--spacing-xs); }
     .rail :global(.mobile-action-label) { display: block; }
-    .rail :global(span) { white-space: nowrap; }
     .rail {
       grid-row: 3; flex-direction: row; border-inline-end: 0; border-top: 1px solid var(--color-border);
       padding: var(--spacing-2xs) calc(var(--spacing-xs) + var(--safe-right))

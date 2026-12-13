@@ -1,7 +1,7 @@
 // Only types and data: the results worker reads this, and carries neither zod nor the manifest.
 import type { ColormapName } from 'latkit';
 import { sampledName } from './signals.js';
-import { derivedOutput } from '../simulation/derived.js';
+import { derivedOutput, recordedField } from '../simulation/derived.js';
 
 /** What a measure shows of an output: as recorded, its difference from the run's reference, or that difference in percent of it. */
 export type Basis = 'value' | 'change' | 'percent';
@@ -68,7 +68,7 @@ export const defaultBand = ({ output, basis }: Measure) =>
  * not known, which the plot fits as closely as its values lie.
  */
 export function leastSpan({ output, basis }: Measure): number | null {
-  const derived = derivedOutput(output === 'busFrequency' ? 'frequencyDeviation' : output);
+  const derived = derivedOutput(recordedField(output));
   const band = readings[output]?.band[basis === 'value' ? 'change' : basis] ?? (basis === 'percent' ? undefined : derived?.band);
   return band === undefined ? null : band / 10;
 }

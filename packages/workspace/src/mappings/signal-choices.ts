@@ -1,4 +1,4 @@
-import { signalName, signalSource, signalSources } from '../domain/signals.js';
+import { signalLabel, signalSource, signalSources } from '../domain/signals.js';
 import type { Command } from '../menu.js';
 
 export function signalChoices<T>(items: readonly T[], fieldOf: (item: T) => string, choice: (item: T) => Omit<Command, 'label'>) {
@@ -6,7 +6,7 @@ export function signalChoices<T>(items: readonly T[], fieldOf: (item: T) => stri
   for (const item of items) {
     const field = fieldOf(item), source = signalSource(field);
     const group = groups.get(source) ?? [];
-    group.push({ ...choice(item), label: signalName(field) });
+    group.push({ ...choice(item), label: signalLabel(field) });
     groups.set(source, group);
   }
   return signalSources.flatMap(label => {

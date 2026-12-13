@@ -6,20 +6,20 @@ import { bandField, defaultMonitorOptions, groupsOf, groupTable, traceScaleKey, 
 import { referenceRow } from './results.js';
 import type { RunFeed } from './run-feed.svelte.js';
 
-/** What the plot is asked to show: `y` against time, or against `x` of the same elements, colored by `color`; or `y`'s groups by `by`. */
+/** What the plot is asked to show: `y` against time, or against `x` of the same elements, colored by `color`; or the grouped samples of `band`. */
 export interface PlotChoice {
   readonly x: Quantity | null;
   readonly y: Quantity | null;
   readonly color: Quantity | null;
   readonly basis: Basis;
   readonly reference: number | null;
-  readonly by?: Grouping;
+  readonly band?: { readonly by: Grouping; readonly quantity: Quantity };
 }
 /** A choice as the run's recording holds it: the tables it draws, and the fields of them it reads. */
 interface Asked { readonly choice: PlotChoice; readonly tables: readonly string[]; readonly names: readonly string[]; readonly groups?: readonly PlotGroup[] }
 
 const sameChoice = (a: PlotChoice | undefined, b: PlotChoice) => !!a && a.x === b.x && a.y === b.y && a.color === b.color &&
-  a.basis === b.basis && a.reference === b.reference && a.by === b.by;
+  a.basis === b.basis && a.reference === b.reference && a.band?.by === b.band?.by;
 const same = (a: readonly unknown[] | null | undefined, b: readonly unknown[] | null | undefined) =>
   a === b || (!!a && !!b && a.length === b.length && a.every((value, index) => value === b[index]));
 
@@ -30,12 +30,12 @@ const same = (a: readonly unknown[] | null | undefined, b: readonly unknown[] | 
  */
 export class PlotFeed {
   plot = $state.raw<PlotData>();
-  #asked: Asked | undefined;
+  #asked = $state.raw<Asked>();
   #drawn: Asked | undefined;
   #viewport: PlotViewport | null = null;
   #settings = defaultMonitorOptions;
 
-  constructor(private feed: RunFeed, private options: { timeline(): TimeRange; time(): number }) {}
+  constructor(private feed: RunFeed, private options: { baseHz: number; timeline(): TimeRange; time(): number }) {}
 
   /** Whether the plot draws what it was last asked to. */
   get ready() { return !this.#asked; }
@@ -74,10 +74,10 @@ export class PlotFeed {
   show(choice: PlotChoice) {
     const asked: PlotChoice = { ...choice, reference: referenced(choice.basis) ? choice.reference : null };
     if (sameChoice((this.#asked ?? this.#drawn)?.choice, asked)) return;
-    const { x, y, color, basis, reference, by } = asked;
+    const { x, y, color, basis, reference, band } = asked;
     let next: Asked;
-    if (by && y) {
-      const groups = groupsOf(y, by), table = groupTable(y.key, by);
+    if (band) {
+      const { by, quantity } = band, groups = groupsOf(quantity, by), table = groupTable(quantity.key, by);
       const fields = { least: bandField('least', basis, reference), greatest: bandField('greatest', basis, reference), mean: bandField('mean', basis, reference) };
       next = { choice: asked, tables: [table], groups, names: this.feed.plot([], { name: `${table}:${fields.mean}`,
         plan: { kind: 'band', table, groups: groups.map(group => group.columns), basis, reference: referenceRow(reference), fields } }) };
@@ -104,7 +104,7 @@ export class PlotFeed {
     this.#asked = undefined;
     this.#drawn = asked;
     const { x, y, color, basis, reference } = asked.choice;
-    this.plot = { source: this.feed.source, from: this.feed.reference, tables: asked.tables, y, x, color, basis, reference,
+    this.plot = { baseHz: this.options.baseHz, source: this.feed.source, from: this.feed.reference, tables: asked.tables, y, x, color, basis, reference,
       timeline: this.options.timeline(), camera: this.#viewport ?? this.#camera(asked.choice), ...asked.groups && { groups: asked.groups } };
   }
   /** Remembers where a gesture left the camera: it commands nothing. */

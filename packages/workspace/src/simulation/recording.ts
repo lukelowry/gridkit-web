@@ -135,6 +135,7 @@ export interface RecordingOptions {
 export class Recording {
   #life = new AbortController();
   /** Each field's next row, and the last time it holds. */
+  #complete = new Set<string>();
   #next = new Map<string, number>();
   #through = new Map<string, number>();
   /** What it follows now, which the next follow stops, and when it has stopped. */
@@ -175,17 +176,19 @@ export class Recording {
       let reached = false;
       const reach = () => { if (!reached) { reached = true; resolve(); } };
       // The writer takes one batch at a time, in the order they come: a follow starts from where the last one's batches left off.
-      const done = (previous?.done ?? Promise.resolve()).then(() => {
+      const done = (previous?.done ?? Promise.resolve()).then(async () => {
         signal.throwIfAborted();
         if (holds()) reach();
-        const followed = plans.map(([name, plan]) => ({ name, plan, from: this.#next.get(name) ?? 0 }));
-        return results.follow(followed, signal, async ({ bytes, names, next, through }) => {
+        const followed = plans.filter(([name]) => !this.#complete.has(name)).map(([name, plan]) => ({ name, plan, from: this.#next.get(name) ?? 0 }));
+        if (!followed.length) return;
+        await results.follow(followed, signal, async ({ bytes, names, next, through }) => {
           await this.writer.append(bytes);
           for (const name of names) { this.#next.set(name, next); this.#through.set(name, through); }
           if (signal.aborted) return;
           if (!reached && holds()) reach();
           updated();
         });
+        if (!signal.aborted) for (const { name } of followed) this.#complete.add(name);
       }).then(reach, cause => {
         if (!reached) reject(cause);
         else if (!signal.aborted) failed(cause);

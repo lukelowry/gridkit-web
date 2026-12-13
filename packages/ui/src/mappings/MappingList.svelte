@@ -1,6 +1,6 @@
 <script lang="ts">
   import {
-    basisIcons, magnitudeOf, propertyGroups, reading, signalChoices, signalName, type MarkDefinition, type MenuGroups,
+    basisIcons, magnitudeOf, propertyGroups, reading, signalChoices, signalLabel, type MarkDefinition, type MenuGroups,
     type PropertyRow,
   } from '@gridkit/workspace';
   import { getSession } from '../context.js';
@@ -31,7 +31,7 @@
     else set(reading(row, row.signals.find(field => field.id === id)!, magnitudeOf(row, id, plan.settings.changeColor)));
   }
   /** What the next run monitors of `outputs`, which the run has not recorded: `Vi monitored from the next run`. */
-  const monitoredNext = (outputs: readonly string[]) => outputs.map(signalName).join(', ') + ' monitored from the next run';
+  const monitoredNext = (outputs: readonly string[]) => outputs.map(output => signalLabel(output)).join(', ') + ' monitored from the next run';
   /** The signals `row` can read, the case's, then the state's, then a run's, with any it reads that none has. */
   function choices(mark: MarkDefinition, row: PropertyRow, later: (id: string) => boolean): MenuGroups {
     const current = row.reads.map(read => read.output);
@@ -45,8 +45,8 @@
 
 {#snippet detail(row: PropertyRow)}
   {#if row.reads.length}
-    <small class="c-action__detail" title={row.reads.map(read => signalName(read.output)).join(', ')}>
-      {#each row.reads as read, index (index)}{#if index}, {/if}{signalName(read.output)}{#if read.basis !== 'value'}<Icon name={basisIcons[read.basis]} /><span class="sr-only">{basisNames[read.basis]}</span>{/if}{/each}
+    <small class="c-action__detail" title={row.reads.map(read => signalLabel(read.output)).join(', ')}>
+      {#each row.reads as read, index (index)}{#if index}, {/if}{signalLabel(read.output)}{#if read.basis !== 'value'}<Icon name={basisIcons[read.basis]} /><span class="sr-only">{basisNames[read.basis]}</span>{/if}{/each}
     </small>
   {/if}
 {/snippet}
