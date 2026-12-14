@@ -117,6 +117,16 @@ it('updates Model table choices independently by class', () => {
   expect(JSON.parse(preferences.serialize())).not.toHaveProperty('tables');
 });
 
+it('keeps display and baseline preferences independent across deployment and browser settings', () => {
+  const site = rendererSchema.parse({ plot: { display: 'auto', fillToZero: true } });
+  const browser = createPreferences('{}', site);
+  browser.setPlot({ display: 'range' });
+  const restored = createPreferences(browser.serialize(), site);
+  expect(monitorOptions(site.plot, restored.plot)).toMatchObject({ display: 'range', fillToZero: true });
+  restored.setPlot(undefined);
+  expect(monitorOptions(site.plot, restored.plot)).toMatchObject({ display: 'auto', fillToZero: true });
+});
+
 it('restores deployment defaults on reset and merges only matching native structures across scopes', () => {
   const site = rendererSchema.parse({ budget: { bytes: 123456 }, results: { packetBytes: 64 }, preferences: { pickRadius: 9 },
     network: { space: { earth: { daylight: 100, grid: 'lines' } }, camera: { pitch: 20 }, controls: { gestures: { wheel: 'pan' } } },

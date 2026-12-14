@@ -144,7 +144,7 @@
       // A baseline fill reaches zero of a value. latkit draws a fill at its trace's offset, so a change or a percent, measured from
       // each row's own reference, has none.
       if (!across) return [{ lines: [runDataset, table], trace: y, interpolation: monitor.interpolation, color, ...stroke,
-        ...monitor.fill === 'baseline' && basis === 'value' && { fill: -offset } } satisfies Lines];
+        ...plot.canFillToZero && monitor.fillToZero && { fill: -offset } } satisfies Lines];
       if (!vertical) return [{ lines: [runDataset, table], trace: [across, y], color, ...stroke } satisfies Lines];
       // A line of `[x, y]` runs straight through every sample; a vertex marks where each element is at the time shown.
       return [{ lines: [runDataset, table], trace: [across, y], color, ...stroke } satisfies Lines,

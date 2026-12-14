@@ -17,7 +17,7 @@ import { Simulation } from './simulation.svelte.js';
 import { defaultStudy, stateFile, switchable, type SimulationEvent, type SolverFile } from '@gridkit/library/gridkit';
 import { picked } from '@gridkit/library/file';
 import * as gridkit from '@gridkit/library/gridkit';
-import { defaultMonitorOptions, groupTable } from './plot.js';
+import { defaultMonitorOptions, groupTable, type MonitorOptions } from './plot.js';
 import { defaultResultPolicy } from './result-policy.js';
 import { openRecordingFolder, Recording } from './recording.js';
 import { referenceDataset, runDataset } from './sampled.js';
@@ -450,13 +450,13 @@ for (const fixture of [ieee39, wecc240]) {
     // A measure of a quantity's series reads their values at the reference, and refits its values, keeping its times; an angle
     // has no percent.
     run.trace.measure('percent', 1);
-    await vi.waitFor(() => expect(run.plot).toMatchObject({ basis: 'percent', reference: 1 }));
+    await vi.waitFor(() => expect(run.plot).toMatchObject({ basis: 'percent', reference: 1, canFillToZero: false }));
     expect(run.plot!.camera).toMatchObject({ x: [0, 20], y: null });
     run.trace.selectAxes({ y: run.quantities.find(quantity => quantity.output === 'Vm')! });
     expect(run.trace.basis).toBe('percent');
     run.trace.selectAxes({ y: angle });
     expect(run.trace.basis).toBe('change');
-    await vi.waitFor(() => expect(run.plot).toMatchObject({ y: angle, basis: 'change' }));
+    await vi.waitFor(() => expect(run.plot).toMatchObject({ y: angle, basis: 'change', canFillToZero: false }));
     // What the network's scene reads installs each output it names, once its field of the run's one recording reaches the time
     // shown and its reference is read; every measure of it reads that. A finished field stays in the recording even after its reference goes.
     const network = await memory.named(runDataset), sources = run.sources;
@@ -472,7 +472,7 @@ for (const fixture of [ieee39, wecc240]) {
     // but each output's value at the reference.
     const asked = rows.mock.calls.length;
     run.trace.measure('value', null);
-    await vi.waitFor(() => expect(run.plot).toMatchObject({ y: angle, basis: 'value', source: tiles }));
+    await vi.waitFor(() => expect(run.plot).toMatchObject({ y: angle, basis: 'value', source: tiles, canFillToZero: true }));
     expect(rows.mock.calls.slice(asked).every(([query]) => query.count === 1)).toBe(true);
     // The network and the plot draw one recording.
     expect(memory.directories).toHaveLength(1);
@@ -612,23 +612,47 @@ it('switches a branch at its event time, for whatever time each view shows, whil
   expect(run.playhead.time).toBe(.25);
 });
 
+it('changes baseline styling without requesting series or replacing the plot or camera', async () => {
+  const { simulation } = await setup(ieee39), run = simulation.run!;
+  const plot = run.plot!, requests = follows.mock.calls.length;
+  const choice = vi.spyOn(run.trace, 'choice');
+  expect(plot.canFillToZero).toBe(true);
+  for (const fillToZero of [true, false]) {
+    run.configureMonitor({ ...defaultMonitorOptions, fillToZero });
+    expect(run.plot).toBe(plot);
+    expect(run.plot!.camera).toBe(plot.camera);
+    expect(run.plotPending).toBe(false);
+    expect(follows.mock.calls).toHaveLength(requests);
+  }
+  expect(choice).not.toHaveBeenCalled();
+});
+
 it('shares a grouped overview and applies native follow only on a camera change', async () => {
   const { simulation } = await setup(ieee39), run = simulation.run!;
-  run.configureMonitor({ ...defaultMonitorOptions, fill: 'band', groupBy: 'class', follow: 'trail', windowSeconds: 5, yRange: { ['value:' + run.trace.axes.y!.key]: [0, 2] } });
+  const monitor: MonitorOptions = { ...defaultMonitorOptions, display: 'range', groupBy: 'class', follow: 'trail',
+    windowSeconds: 5, yRange: { ['value:' + run.trace.axes.y!.key]: [0, 2] } };
+  run.configureMonitor(monitor);
+  // The lines on screen keep their own baseline eligibility until the grouped data arrives.
+  expect(run.plotPending).toBe(true);
+  expect(run.plot!.canFillToZero).toBe(true);
+  expect(run.trace.resolveDisplay(monitor.display).canFillToZero).toBe(false);
   await vi.waitFor(() => expect(run.plot!.groups).toEqual([{ id: JSON.stringify(['class', 'Bus']), label: 'Bus', columns: run.trace.axes.y!.channels.map(c => c.column) }]));
   const overview = run.plot!, [from, to] = overview.camera.x!;
   expect(overview.camera).toMatchObject({ follow: 'trail', y: [0, 2] });
   expect(to - from).toBe(5);
-  run.configureMonitor({ ...defaultMonitorOptions, fill: 'band', groupBy: 'class', follow: 'trail', windowSeconds: 5, yRange: { ['value:' + run.trace.axes.y!.key]: [0, 2] }, width: 4 });
+  run.configureMonitor({ ...monitor, width: 4 });
   expect(run.plot).toBe(overview);
   // Mappings come first: a color quantity draws each element as its own line, and the bands return once it goes.
   const angle = run.quantities.find(quantity => quantity.output === 'Va')!;
   expect(run.trace.canColor(angle)).toBe(true);
   run.trace.selectColor(angle);
   await vi.waitFor(() => expect(run.plot).toMatchObject({ color: angle, tables: ['Bus'] }));
-  expect([run.trace.resolveFill('band'), run.plot!.groups]).toEqual(['none', undefined]);
+  expect(run.trace.resolveDisplay('range')).toEqual({ mode: 'lines', canGroup: false, canFillToZero: true });
+  expect(run.plot!.groups).toBeUndefined();
+  expect(run.plot!.canFillToZero).toBe(true);
   run.trace.selectColor(null);
   await vi.waitFor(() => expect(run.plot!.groups).toHaveLength(1));
+  expect(run.plot!.canFillToZero).toBe(false);
   run.configureMonitor({ ...defaultMonitorOptions, xRange: { time: [1, 4] } });
   await vi.waitFor(() => expect(run.plot!.groups).toBeUndefined());
   // The groups and the series are two tables of the one recording.
@@ -671,6 +695,13 @@ it('shows a dense range by default, shares frequency bands and keeps all individ
   const value = { ...ieee39, buses: [...ieee39.buses, ...Array.from({ length: 1025 - ieee39.buses.length }, (_, i) => ({ ...ieee39.buses[0]!, number: 10_000 + i }))] };
   const { simulation, advance } = await setup(value), run = simulation.run!;
   expect(run.plot!.groups?.[0]!.columns).toHaveLength(1025);
+  const overview = run.plot!, requests = follows.mock.calls.length;
+  run.configureMonitor({ ...defaultMonitorOptions, fillToZero: true });
+  expect(run.plot).toBe(overview);
+  expect(run.plot!.canFillToZero).toBe(false);
+  run.configureMonitor(defaultMonitorOptions);
+  expect(run.plot).toBe(overview);
+  expect(follows.mock.calls).toHaveLength(requests);
   advance(50, 2, 1.1, 'completed');
   await vi.waitFor(() => expect(run.busy).toBe(false));
   await run.computeDerivedSignals();
@@ -686,13 +717,15 @@ it('shows a dense range by default, shares frequency bands and keeps all individ
   expect(run.plotPending).toBe(false);
   expect(run.plot!.y).toBe(frequency);
   expect(follows.mock.calls).toHaveLength(before);
-  run.configureMonitor({ ...defaultMonitorOptions, fill: 'none' });
+  run.configureMonitor({ ...defaultMonitorOptions, display: 'lines' });
   await vi.waitFor(() => expect(run.plot!.groups).toBeUndefined());
   expect(run.plot!.y!.channels).toHaveLength(1025);
+  expect(run.plot!.canFillToZero).toBe(true);
   run.trace.selectAxes({ x: deviation });
   run.configureMonitor(defaultMonitorOptions);
   expect(run.plot!.x).toBe(deviation);
   expect(run.plot!.groups).toBeUndefined();
+  expect(run.plot!.canFillToZero).toBe(false);
 });
 
 it('restores a derived plot on completion unless a new choice supersedes it', async () => {

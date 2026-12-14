@@ -335,8 +335,8 @@ export class RunSession {
     if (this.#frozen) return;
     const color = this.trace.color;
     if (color && (previous.colorBy !== monitor.colorBy || !this.trace.canColor(color))) { this.trace.selectColor(null); return; }
-    // Only bands record anything of their own: colors and steps are the scene's.
-    if (previous.fill !== monitor.fill || previous.groupBy !== monitor.groupBy) this.#showPlot();
+    // Display and grouping can change which series the plot records. Styling only affects the scene.
+    if (previous.display !== monitor.display || previous.groupBy !== monitor.groupBy) this.#showPlot();
   }
 
   #showPlot() {

@@ -7,6 +7,7 @@ import type { TimeRange } from '@gridkit/solver';
 
 /** What a group's row records of its series, frame by frame. */
 export const bandFields = ['least', 'greatest', 'mean'] as const;
+export const traceDisplays = ['auto', 'lines', 'range'] as const;
 /** How a quantity's series group into bands: all of its scope together, or each class. */
 export const groupings = ['all', 'class'] as const;
 export type Grouping = typeof groupings[number];
@@ -59,8 +60,10 @@ export interface MonitorOptions {
   ahead: boolean;
   width: number;
   interpolation: Interpolation;
-  /** Automatic groups dense time series. Explicit options always win. */
-  fill: 'auto' | 'none' | 'baseline' | 'band';
+  /** Automatic groups dense time series into their range and mean. */
+  display: typeof traceDisplays[number];
+  /** Fill individual absolute-value traces to zero. */
+  fillToZero: boolean;
   groupBy: Grouping;
   colorBy: keyof typeof traceColors;
   grid: boolean;
@@ -76,8 +79,8 @@ export interface MonitorOptions {
 }
 type SiteAxis = Omit<Axis, 'label' | 'grid'>;
 export const defaultMonitorOptions: MonitorOptions = {
-  follow: null, windowSeconds: 20, ahead: true, width: 1.5, interpolation: 'linear', fill: 'auto',
-  groupBy: 'all', colorBy: 'series', grid: true,
+  follow: null, windowSeconds: 20, ahead: true, width: 1.5, interpolation: 'linear',
+  display: 'auto', fillToZero: false, groupBy: 'all', colorBy: 'series', grid: true,
 };
 
 const categoricalMaps = new Set(colormaps().filter(map => map.kind === 'categorical').map(map => map.name));
@@ -156,6 +159,8 @@ export interface PlotData {
   /** The quantity that colors each sample, of the same elements. */
   readonly color: Quantity | null;
   readonly groups?: readonly PlotGroup[];
+  /** Whether the traces currently on screen support a zero baseline. */
+  readonly canFillToZero: boolean;
   /** What the traces show of it. */
   readonly basis: Basis;
   /** The time they deviate from, or the first sample without one. */

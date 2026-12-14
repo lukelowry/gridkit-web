@@ -70,8 +70,9 @@ export class Trace {
   choice(monitor: MonitorOptions): PlotChoice | null {
     const { x, y } = this.axes;
     if (!y && !x) return null;
-    const choice = { x, y, color: this.color, basis: this.basis, reference: this.reference };
-    if (!y || this.resolveFill(monitor.fill) !== 'band') return choice;
+    const { mode, canFillToZero } = this.resolveDisplay(monitor.display);
+    const choice = { x, y, color: this.color, basis: this.basis, reference: this.reference, canFillToZero };
+    if (!y || mode === 'lines') return choice;
     // Adding the nominal frequency commutes with min, mean and max. Percent uses the absolute reference.
     const field = recordedField(y.output);
     const quantity = field === y.output || this.basis === 'percent' ? y : this.run.quantities().find(q => q.output === field)!;
@@ -101,13 +102,17 @@ export class Trace {
     this.run.changed(false);
   }
 
-  /** Group only time series without a color signal. A baseline needs an absolute value. */
-  resolveFill(fill: MonitorOptions['fill']) {
+  /** Resolve the preference against this trace without changing it when a mapping rules out grouping. */
+  resolveDisplay(display: MonitorOptions['display']) {
     const { x, y } = this.axes;
-    if (x || !y) return 'none';
-    if (fill === 'baseline') return this.basis === 'value' ? 'baseline' : 'none';
-    if (this.color || fill === 'none') return 'none';
-    return fill === 'band' || y.channels.length > individualLimit ? 'band' : 'none';
+    const timeSeries = x === null && y !== null;
+    const canGroup = timeSeries && this.color === null;
+    const grouped = canGroup && (display === 'range' || (display === 'auto' && y.channels.length > individualLimit));
+    return {
+      mode: grouped ? 'range' : 'lines',
+      canGroup,
+      canFillToZero: timeSeries && !grouped && this.basis === 'value',
+    } as const;
   }
 
   canColor(quantity: Quantity) {

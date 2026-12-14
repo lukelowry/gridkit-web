@@ -200,7 +200,7 @@ test('X and Y pair bus samples and can each show Time', async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
-for (const [mode, fill] of [['Time', 'none'], ['Time', 'band'], ['X', 'none']] as const) test(mode + ' colors the recorded path with ' + fill + ' fill and persisted touch gestures', async ({ page }) => {
+for (const [mode, display] of [['Time', 'lines'], ['Time', 'range'], ['X', 'lines']] as const) test(mode + ' colors the recorded path with ' + display + ' display and persisted touch gestures', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const dock = await openResults(page, false, {
     controls: { gestures: { twist: 'pan', 'shift+twist': 'pan', slide: 'tilt' } },
@@ -208,7 +208,7 @@ for (const [mode, fill] of [['Time', 'none'], ['Time', 'band'], ['X', 'none']] a
       ? [[0, '#e00000'], [.3, '#e00000'], [.7, '#0040ff'], [1, '#0040ff']]
       : [[0, '#e00000'], [.09, '#0040ff'], [1, '#0040ff']] },
     ...mode === 'X' && { colorScales: { time: { range: [0, 1] } } },
-    width: 4, fill, xRange: { time: [0, 1] },
+    width: 4, display, xRange: { time: [0, 1] },
   });
   await dock.getByRole('button', { name: 'Trace mappings' }).click();
   await page.getByRole('button', { name: /^Color Series/ }).press('ArrowRight');
@@ -338,15 +338,36 @@ test('the monitor options set how the plot draws over the deployment defaults, a
   const lines = menu.getByRole('menuitem', { name: 'Show individual lines', exact: true });
   await range.press('Enter');
   await expect(options).toBeFocused();
-  expect(await saved()).toMatchObject({ fill: 'band' });
+  expect(await saved()).toMatchObject({ display: 'range' });
   await options.click();
   await lines.click();
-  expect(await saved()).toMatchObject({ fill: 'none' });
+  expect(await saved()).toMatchObject({ display: 'lines' });
   const trace = await open('Trace');
   const automatic = trace.getByRole('menuitemcheckbox', { name: 'Automatic display' });
   await expect(automatic).not.toBeChecked();
   await automatic.click();
-  expect(await saved()).toMatchObject({ fill: 'auto' });
+  expect(await saved()).toMatchObject({ display: 'auto' });
+  // A range suppresses the baseline. Both the automatic policy and the line style survive independent changes.
+  await open('Trace');
+  const fill = trace.getByRole('menuitemcheckbox', { name: 'Fill to zero' });
+  await fill.click();
+  expect(await saved()).toMatchObject({ display: 'auto', fillToZero: true });
+  await options.click();
+  await range.click();
+  expect(await saved()).toMatchObject({ display: 'range', fillToZero: true });
+  await open('Trace');
+  await expect(fill).toBeDisabled();
+  await expect(fill).not.toBeChecked();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await options.click();
+  await lines.click();
+  await open('Trace');
+  await expect(fill).toBeChecked();
+  await automatic.click();
+  await open('Trace');
+  await fill.click();
+  expect(await saved()).toMatchObject({ display: 'auto', fillToZero: false });
   // Mappings come first: across another quantity, the series draw as lines and no band can.
   const x = await traceAxisMenu(page, 'X');
   await x.getByRole('menuitemradio', { name: 'Va', exact: true }).click();
@@ -355,7 +376,8 @@ test('the monitor options set how the plot draws over the deployment defaults, a
   await expect(range).toBeDisabled();
   await page.keyboard.press('Escape');
   await open('Trace');
-  await expect(trace.getByRole('menuitemcheckbox', { name: 'Fill to zero' })).toBeDisabled();
+  await expect(fill).toBeDisabled();
+  await expect(automatic).toBeDisabled();
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
   await options.click();
@@ -416,7 +438,7 @@ test('the plot measures each series from its value at the reference, reading one
 
 test('a grouped monitor follows the native clock and reports the drawn time window to its scrubber', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  const panel = await openResults(page, false, { fill: 'band', groupBy: 'class', follow: 'trail', windowSeconds: 1, ahead: false });
+  const panel = await openResults(page, false, { display: 'range', groupBy: 'class', follow: 'trail', windowSeconds: 1, ahead: false });
   const scrubber = panel.getByRole('slider', { name: 'Simulation time' });
   await expect(scrubber).toHaveAttribute('aria-valuetext', '1.00 seconds');
   await expect.poll(() => scrubber.evaluate((el: HTMLInputElement) => Number(el.max))).toBeCloseTo(1, 3);

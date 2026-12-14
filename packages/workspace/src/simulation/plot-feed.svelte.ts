@@ -13,6 +13,7 @@ export interface PlotChoice {
   readonly color: Quantity | null;
   readonly basis: Basis;
   readonly reference: number | null;
+  readonly canFillToZero: boolean;
   readonly band?: { readonly by: Grouping; readonly quantity: Quantity };
 }
 /** A choice as the run's recording holds it: the tables it draws, and the fields of them it reads. */
@@ -103,9 +104,9 @@ export class PlotFeed {
     else if (this.#viewport) this.#viewport = { ...this.#viewport, y: this.#yRange(this.#settings, asked.choice) ?? null };
     this.#asked = undefined;
     this.#drawn = asked;
-    const { x, y, color, basis, reference } = asked.choice;
+    const { x, y, color, basis, reference, canFillToZero } = asked.choice;
     this.plot = { baseHz: this.options.baseHz, source: this.feed.source, from: this.feed.reference, tables: asked.tables, y, x, color, basis, reference,
-      timeline: this.options.timeline(), camera: this.#viewport ?? this.#camera(asked.choice), ...asked.groups && { groups: asked.groups } };
+      canFillToZero, timeline: this.options.timeline(), camera: this.#viewport ?? this.#camera(asked.choice), ...asked.groups && { groups: asked.groups } };
   }
   /** Remembers where a gesture left the camera: it commands nothing. */
   viewport(viewport: PlotViewport) {

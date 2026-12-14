@@ -55,8 +55,9 @@
   // How the plot draws: each choice applies at once, over the site's defaults, until reset.
   const set = (change: Partial<MonitorOptions>) => preferences.setPlot({ ...preferences.plot, ...change });
   const style = $derived.by<MenuItem[]>(() => {
-    const { trace } = run, fill = trace.resolveFill(monitor.fill);
-    const grouped = fill === 'band';
+    const { trace } = run;
+    const { mode, canGroup, canFillToZero } = trace.resolveDisplay(monitor.display);
+    const grouped = mode === 'range', automatic = monitor.display === 'auto';
     const toggle = (label: string, key: 'grid' | 'ahead'): Command =>
       ({ label, checked: monitor[key], toggles: true, run: () => set({ [key]: !monitor[key] }) });
     const choose = <K extends 'interpolation' | 'groupBy'>(key: K, labels: Record<MonitorOptions[K], string>, disabled: boolean): Command[] =>
@@ -64,12 +65,12 @@
         ({ label, checked: monitor[key] === value, disabled, run: () => set({ [key]: value }) }));
     return [
       { label: grouped ? 'Show individual lines' : 'Show range and mean', icon: 'scale',
-        disabled: previous || trace.resolveFill('band') !== 'band', run: () => set({ fill: grouped ? 'none' : 'band' }) },
+        disabled: previous || !canGroup, run: () => set({ display: grouped ? 'lines' : 'range' }) },
       { label: 'Trace', icon: 'theme', groups: [
-        [{ label: 'Automatic display', checked: monitor.fill === 'auto', toggles: true, disabled: previous,
-          run: () => set({ fill: monitor.fill === 'auto' ? fill : 'auto' }) },
-        { label: 'Fill to zero', checked: fill === 'baseline', toggles: true, disabled: previous || trace.resolveFill('baseline') !== 'baseline',
-          run: () => set({ fill: fill === 'baseline' ? 'none' : 'baseline' }) }],
+        [{ label: 'Automatic display', checked: automatic, toggles: true, disabled: previous || !canGroup,
+          run: () => set({ display: automatic ? mode : 'auto' }) },
+        { label: 'Fill to zero', checked: canFillToZero && monitor.fillToZero, toggles: true,
+          disabled: previous || !canFillToZero, run: () => set({ fillToZero: !monitor.fillToZero }) }],
         { label: 'Width', items: presets([1, 1.5, 2, 3], monitor.width).map(width =>
           ({ label: `${width} px`, checked: monitor.width === width, run: () => set({ width }) })) },
         { label: 'Interpolation', items: choose('interpolation', { linear: 'Linear', stepBefore: 'Step before', stepAfter: 'Step after' }, !!trace.axes.x) },
