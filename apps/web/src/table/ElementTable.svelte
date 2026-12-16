@@ -1,9 +1,9 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { targetKey } from '@gridkit/library';
+  import { targetKey } from 'solver';
   import {
     columnsOf, derivedOutput, entryOf, sampledName, viewLabels, type Derived, type ElementColumn, type TableName, type TableSort,
-  } from '@gridkit/workspace';
+  } from 'workspace';
   import { getSession, getWorkspace } from '../context.js';
   import { focusable } from '../page.js';
   import VirtualTable from '../ui/VirtualTable.svelte';

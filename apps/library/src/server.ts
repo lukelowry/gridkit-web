@@ -1,8 +1,6 @@
-import type { LibraryEntry } from '@gridkit/library/catalog';
-import { inventoryFile, libraryPath } from '@gridkit/library/layout';
+import { inventoryFile, libraryPath } from 'library';
 
 export interface Storage {
-  inventory(signal: AbortSignal): Promise<LibraryEntry[]>;
   read(key: string, request: Request): Promise<Response | null>;
 }
 
@@ -21,14 +19,8 @@ const failure = (code: string, message: string, status: number) =>
 /** The media type used for both publishing and serving a library file. */
 export function contentType(key: string) {
   if (key.endsWith('.json')) return 'application/json';
-  if (key.endsWith('.yml')) return 'application/yaml';
   if (key.endsWith('.pmtiles')) return 'application/vnd.pmtiles';
   return 'application/octet-stream';
-}
-
-/** Use the same stable order and path rules for live and prebuilt inventories. */
-export function inventory(entries: LibraryEntry[]) {
-  return entries.filter(entry => libraryPath(entry.path)).sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
 }
 
 async function read(storage: Storage, request: Request) {
@@ -36,11 +28,7 @@ async function read(storage: Storage, request: Request) {
   try { key = decodeURIComponent(new URL(request.url).pathname.slice(1)); }
   catch { return failure('invalid', 'Invalid path.', 400); }
   if (key === 'health') return new Response(null, { status: 204 });
-  if (key === inventoryFile) {
-    const entries = await storage.inventory(request.signal);
-    return Response.json(inventory(entries), { headers });
-  }
-  const result = libraryPath(key) ? await storage.read(key, request) : null;
+  const result = key === inventoryFile || libraryPath(key) ? await storage.read(key, request) : null;
   return result ?? failure('missing', 'The library has no such file.', 404);
 }
 

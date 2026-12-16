@@ -1,21 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import type { LibraryCase, LibraryFile } from '@gridkit/library';
-import { caseLists, geographyFiles, grouped, matches, sizeOf, sorted, inputName, wordsOf } from './choices.js';
-
-it('offers additional library archives in natural order', async () => {
-  const names = ['district10.pmtiles', 'natural-earth-50m.pmtiles', 'district2.pmtiles', '.scratch.pmtiles', 'notes.txt'];
-  const files = await geographyFiles({
-    async inventory() {
-      return [...names.map(name => ({ path: 'geography/' + name, size: 100 })), { path: 'map.pmtiles', size: 0 }];
-    },
-    async read() { throw new Error('Listing maps must not download their contents'); },
-  }, new AbortController().signal);
-  expect(files).toEqual(['district2.pmtiles', 'district10.pmtiles']);
-});
+import type { LibraryCase, LibraryFile } from 'library';
+import { caseLists, grouped, matches, sizeOf, sorted, inputName, wordsOf } from './choices.js';
 
 const file = (path: string): LibraryFile => ({ path, stem: path.slice(path.lastIndexOf('/') + 1).replace(/\.(case|state|partition)\.json$/, ''), size: 1 });
 function entry(folder: string, stem: string, states: readonly string[] = []): LibraryCase {
-  const at = `${folder}${stem}/`;
+  const at = `cases/${folder}${stem}/`;
   return { ...file(`${at}${stem}.case.json`), folder, partitions: [], states: states.map(name => file(`${at}states/${name}.state.json`)) };
 }
 const ieee39 = entry('IEEE/', 'IEEE39', ['IEEE39', 'IEEE39.peak']);
@@ -42,8 +31,8 @@ describe('search', () => {
 
 it('preserves independent list orders and skips missing cases and empty collections', () => {
   const lists = caseLists([ieee39, texas], {
-    favorites: [texas.path, twoArea.path, ieee39.path],
-    collections: { IEEE: [ieee39.path], Missing: [twoArea.path], Mixed: [ieee39.path, twoArea.path, texas.path] },
+    favorites: ['Synthetic/ACTIVSg2000', 'TwoArea', 'IEEE/IEEE39'],
+    collections: { IEEE: ['IEEE/IEEE39'], Missing: ['TwoArea'], Mixed: ['IEEE/IEEE39', 'TwoArea', 'Synthetic/ACTIVSg2000'] },
   });
   expect(lists.favorites).toEqual([texas, ieee39]);
   expect(lists.collections).toEqual([{ label: 'IEEE', cases: [ieee39] }, { label: 'Mixed', cases: [ieee39, texas] }]);

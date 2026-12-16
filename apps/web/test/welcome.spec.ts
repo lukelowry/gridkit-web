@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import fixture from '../../../packages/library/test/small.case.json' with { type: 'json' };
+import fixture from '../../../packages/solver/test/small.case.json' with { type: 'json' };
 import { caseCommand, json, openFiles } from './app.js';
 
 for (const capability of ['hidePopover', 'any'] as const) {
@@ -31,9 +31,8 @@ test.describe('startup before JavaScript', () => {
 });
 
 test('Library is primary, files are available, and closing the case restores focus', async ({ page }) => {
-  await page.route('**/api/library/library.yml', route => route.fulfill({ status: 404 }));
-  await page.route('**/api/library/index.json', route => route.fulfill({ json: [{ path: 'example.case.json', size: 1426 }] }));
-  await page.route('**/api/library/example.case.json', route => route.fulfill({ json: fixture }));
+  await page.route('**/api/library/index.json', route => route.fulfill({ json: { files: [{ path: 'cases/example/example.case.json', size: 1426 }] } }));
+  await page.route('**/api/library/cases/example/example.case.json', route => route.fulfill({ json: fixture }));
   await page.goto('/');
   const actions = page.getByRole('group', { name: 'Get started' });
   const library = actions.getByRole('button', { name: 'Open from library…', exact: true });

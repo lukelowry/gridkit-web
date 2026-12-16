@@ -1,5 +1,5 @@
 import type { CustomColormap } from 'latkit';
-import { equal, type FieldInfo } from '@gridkit/library';
+import { equal, type FieldInfo } from 'solver';
 import type { Preferences } from '../preferences/definitions.js';
 import type { MappedProperty } from './properties.js';
 import type { Domain, Encoding } from './encoding.js';

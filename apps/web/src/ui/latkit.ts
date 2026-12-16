@@ -1,5 +1,5 @@
 import { Gpu, load, type Budget } from 'latkit';
-import { renderSignal } from '@gridkit/workspace';
+import { renderSignal } from 'workspace';
 
 let budget: Budget = {};
 let active: Gpu | undefined;

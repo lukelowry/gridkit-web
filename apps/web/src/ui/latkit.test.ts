@@ -2,7 +2,7 @@ import { beforeEach, expect, test, vi } from 'vitest';
 
 const { shared, load } = vi.hoisted(() => ({ shared: vi.fn(), load: vi.fn(() => Promise.resolve()) }));
 vi.mock('latkit', () => ({ Gpu: { shared }, load }));
-vi.mock('@gridkit/workspace', () => ({ renderSignal: (life?: AbortSignal) => life ?? new AbortController().signal }));
+vi.mock('workspace', () => ({ renderSignal: (life?: AbortSignal) => life ?? new AbortController().signal }));
 beforeEach(() => { vi.resetModules(); shared.mockReset(); load.mockClear(); });
 
 test('device acquisition can retry and uses each consumer’s signal', async () => {

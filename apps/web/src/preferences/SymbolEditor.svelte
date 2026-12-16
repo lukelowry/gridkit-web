@@ -3,7 +3,7 @@
   import { View, symbol, type Marker, type Scene } from 'latkit';
   import { themeColors } from '../ui/theme.js';
   import { latkit } from '../ui/latkit.js';
-  import { renderSignal, type InputIssue } from '@gridkit/workspace';
+  import { renderSignal, type InputIssue } from 'workspace';
   import LengthInput from '../ui/LengthInput.svelte';
   import AppearanceValue from './AppearanceValue.svelte';
 

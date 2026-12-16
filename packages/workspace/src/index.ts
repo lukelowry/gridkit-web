@@ -24,7 +24,7 @@ export {
   type MonitorOptions, type PlotAxis, type PlotData, type PlotViewport, type TraceColorScale,
 } from './plot/plot.js';
 export { measuredOutput, runDataset } from './simulation/sampled.js';
-export { eventActions, initialization, issueLabel, solverFields } from './study/solver-fields.js';
+export { serveCase } from './case/serve.js';
 
 // The network
 export { mergeTheme, type Diagnostic, type MarkDefinition } from './network/marks.js';
@@ -53,7 +53,8 @@ export { classesOf, columnsOf, entryColumns, type ElementColumn } from './table/
 export { columnWidth, displayCell, type TableColumn, type TableSort, type TableSource, type TableWindow } from './table/source.js';
 
 // The library
-export { geographyFiles, grouped, matches, sizeOf, inputName, wordsOf } from './library/choices.js';
+export { geographyOptions } from './network/geography.svelte.js';
+export { grouped, matches, sizeOf, inputName, wordsOf } from './library/choices.js';
 
 // Elements, measures, colors
 export { fieldsOf, type FieldValue } from './elements/fields.js';

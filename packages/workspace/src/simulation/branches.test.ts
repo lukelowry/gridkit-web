@@ -1,11 +1,13 @@
+import { parseCase } from '../../test/cases.js';
+import { application } from 'gridkit';
+const { switchable } = application;
 import { loadTestLatkit } from '../../test/latkit.js';
 import { beforeAll, expect, it } from 'vitest';
 import type { Data } from 'latkit';
-import { CaseDocument, parseCase } from '@gridkit/library';
+import { CaseDocument, type SimulationEvent } from 'solver';
 import { branchStateTable, switching } from './branches.js';
-import { switchable, type SimulationEvent } from '@gridkit/library/gridkit';
-import ieee39 from '../../../../library/IEEE39/IEEE39.case.json';
-import wecc240 from '../../../../library/WECC240/WECC240.case.json';
+import ieee39 from '../../../../library/cases/IEEE39/IEEE39.case.json';
+import wecc240 from '../../../../library/cases/WECC240/WECC240.case.json';
 
 beforeAll(loadTestLatkit);
 
@@ -13,7 +15,7 @@ beforeAll(loadTestLatkit);
 const inService = (data: Data, id: string, time: number) => data.get(branchStateTable, id, 'inService', { at: time });
 
 for (const input of [ieee39, wecc240]) it(`${input.header.case_name}: switches each branch by snapshot identity at its events' times`, () => {
-  const document = new CaseDocument(parseCase(JSON.stringify(input)));
+  const document = new CaseDocument(application.network, parseCase(JSON.stringify(input)));
   const rows = document.rows('devices').filter(switchable), [a, b] = rows;
   const branches = new Map(rows.map(row => [String(row.value.id), row.ref.id]));
   const events: SimulationEvent[] = [
@@ -25,7 +27,7 @@ for (const input of [ieee39, wecc240]) it(`${input.header.case_name}: switches e
     { type: 'out_of_service', time: 2, device: String(a!.value.id) },
     { type: 'in_service', time: 3, device: String(a!.value.id) },
   ];
-  const data = switching(branches, events, new Set());
+  const data = switching(application, branches, events, new Set());
   // Editing the next study or replacing its branch lookup cannot change the run's.
   events[2]!.time = 100; branches.clear();
   expect(inService(data, b!.ref.id, 0)).toBe(0);
@@ -35,10 +37,10 @@ for (const input of [ieee39, wecc240]) it(`${input.header.case_name}: switches e
 });
 
 it('starts a branch its state takes out of service out of service, and closes it as an event does', () => {
-  const document = new CaseDocument(parseCase(JSON.stringify(ieee39)));
+  const document = new CaseDocument(application.network, parseCase(JSON.stringify(ieee39)));
   const rows = document.rows('devices').filter(switchable), [a, b] = rows;
   const branches = new Map(rows.map(row => [String(row.value.id), row.ref.id]));
-  const data = switching(branches, [{ type: 'in_service', time: 1, device: String(a!.value.id) }], new Set([a!.ref.id]));
+  const data = switching(application, branches, [{ type: 'in_service', time: 1, device: String(a!.value.id) }], new Set([a!.ref.id]));
   expect(inService(data, a!.ref.id, 0)).toBe(0); expect(inService(data, b!.ref.id, 0)).toBe(1);
   expect(inService(data, a!.ref.id, 1)).toBe(1);
   data.destroy();

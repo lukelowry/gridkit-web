@@ -1,8 +1,7 @@
 import { sampledField } from '../domain/signals.js';
 import { field, type Expr } from 'latkit';
-import { targetKey, type CaseDocument, type ElementTarget, type FieldInfo } from '@gridkit/library';
+import { recordableOutputs, targetKey, type CaseDocument, type ElementTarget, type FieldInfo } from 'solver';
 import { derivedInput, derivedOutputs, frequencyOffset, recordedField } from '../domain/derived.js';
-import { recordableOutputs } from '@gridkit/library/gridkit';
 import { referenceField, type Measure } from '../domain/measure.js';
 
 /** A sampled field the network reads, of the elements `target` names: `Vm` or `Vm~change`. */

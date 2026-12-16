@@ -1,5 +1,5 @@
-import { createLibrary } from '@gridkit/library-service';
-import { r2, type Bucket } from '@gridkit/library-service/r2';
+import { createLibrary } from 'library-server';
+import { r2, type Bucket } from './r2.ts';
 
 const methods = 'GET, HEAD, OPTIONS';
 

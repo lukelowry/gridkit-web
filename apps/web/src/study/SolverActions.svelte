@@ -1,7 +1,7 @@
 <script lang="ts">
-  import type { ArtifactName } from '@gridkit/solver';
+  import type { ArtifactName } from 'solver';
   import type SolverView from './SolverView.svelte';
-  import type { Command } from '@gridkit/workspace';
+  import type { Command } from 'workspace';
   import { getSession, getWorkspace } from '../context.js';
   import IconButton from '../ui/IconButton.svelte';
   import Menu from '../ui/Menu.svelte';

@@ -1,11 +1,11 @@
 <script lang="ts">
   import {
     dataset, earthSpace, entryOf, networkScene, refOf, rowsOf, sameReference, sceneTables, type Dock,
-  } from '@gridkit/workspace';
+  } from 'workspace';
   import LoadingBar from '../ui/LoadingBar.svelte';
-  import { getAbortSignal, onDestroy, untrack } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import type { Source } from 'latkit';
-  import type { ElementRef } from '@gridkit/library';
+  import type { ElementRef } from 'solver';
   import { getSession, getWorkspace } from '../context.js';
   import { focusable } from '../page.js';
   import { reload } from '../ui/errors.js';
@@ -24,8 +24,8 @@
   // A stopped runtime draws again only in a new page; anything else is worth another try in this one.
   notices.watch(() => active && fault ? 'Rendering is unavailable. ' + fault : '',
     () => ({ action: host.stopped ? reload : { label: 'Try rendering again', run: () => host.retry(canvas) } }));
-  // Tiles a map draws its geography from that fail to fetch are fetched again on their own.
-  notices.watch(() => !fault && geographyIssue ? 'Geography unavailable. ' + geographyIssue.message : '');
+  notices.watch(() => !fault && geographyIssue ? 'Geography unavailable. ' + geographyIssue.message : '',
+    () => ({ action: { label: 'Try map again', run: () => session.geography.retry() } }));
   notices.watch(() => caseIssues.length ? caseIssues.map(issue => issue.path + ': ' + issue.message).join('\n') : '');
   const tilt = 45;
   let canvas = $state<HTMLCanvasElement>();
@@ -63,9 +63,6 @@
   const fault = $derived(active ? host.fault : '');
   const issues = $derived(active && host.opened ? [...scene.diagnostics, ...host.diagnostics] : []);
   const mapVisible = $derived(active && earth && revealed);
-  $effect(() => { if (mapVisible) session.geography.describe(getAbortSignal()); });
-  notices.watch(() => mapVisible && session.geography.failure ? 'Geography unavailable. ' + session.geography.failure : '',
-    () => ({ action: { label: 'Try map again', run: () => session.geography.retry() } }));
   const geographyIssue = $derived(issues.find(issue => issue.path === 'geography'));
   const caseIssues = $derived(issues.filter(issue => issue.path !== 'geography'));
   $effect(() => { if (revealed || fault || plan.usesState) void session.readState(); });
@@ -172,6 +169,9 @@
 <div class="network-view">
   <span class="sr-only" id={inspectionId}>{inspection} {categoryLabels}</span>
   <canvas bind:this={canvas} hidden={!active} class:revealed aria-busy={active && !fault && !revealed} aria-label="Network view" aria-describedby={inspectionId} data-ready={drawn} tabindex="0"></canvas>
+  {#if mapVisible && session.geography.attribution}
+    <small class="attribution">{session.geography.attribution}</small>
+  {/if}
   <LoadingBar busy={active && !fault && !empty && !revealed} label="Loading network" />
   {#if active && empty}
     <div class="view-message empty-message">
@@ -187,5 +187,7 @@
   canvas.revealed { opacity: 1; }
   :global(:root[data-motion="reduce"]) canvas { transition: none; }
   canvas:focus-visible { outline-offset: calc(-1 * var(--focus-width)); }
+  .attribution { position: absolute; bottom: var(--spacing-xs); right: var(--spacing-xs); max-width: 65%; overflow-wrap: anywhere;
+    background: var(--color-bg); padding: 2px 5px; font: var(--type-caption); pointer-events: none; }
   .empty-message { pointer-events: none; }
 </style>

@@ -4,7 +4,7 @@ RUN corepack enable
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/library/package.json apps/library/
 COPY packages/library/package.json packages/library/
-RUN --mount=type=cache,target=/root/.local/share/pnpm/store pnpm install --frozen-lockfile --filter @gridkit/library-service... --ignore-scripts --prod
+RUN --mount=type=cache,target=/root/.local/share/pnpm/store pnpm install --frozen-lockfile --filter library-server... --ignore-scripts --prod
 COPY packages/library/src packages/library/src
 COPY apps/library/src apps/library/src
 USER 10001:10001

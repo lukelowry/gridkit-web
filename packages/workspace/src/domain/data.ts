@@ -1,5 +1,5 @@
 import { reference, type Fields, type Row, type Rows } from 'latkit';
-import { busDisplayLabel, portsOf, record, stateOf, targetOf, type CaseDocument, type Connection, type ElementRecord, type ElementRef, type ElementTarget, type FieldInfo, type PortDefinition, type State } from '@gridkit/library';
+import { busDisplayLabel, portsOf, record, stateOf, targetOf, type CaseDocument, type Connection, type ElementRecord, type ElementRef, type ElementTarget, type FieldInfo, type PortDefinition, type State } from 'solver';
 
 /** The dataset each view draws, a dataset of its own. Row ids are element identities, so a hit names its element directly. */
 export const dataset = 'case';

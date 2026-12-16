@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { elementIssues, portsOf, type JsonObject, targetKey, type ElementRef } from '@gridkit/library';
-  import { fieldsOf, type IconName } from '@gridkit/workspace';
+  import { portsOf, type JsonObject, targetKey, type ElementRef } from 'solver';
+  import { fieldsOf, labelOf, type IconName } from 'workspace';
   import { getSession, getWorkspace } from '../context.js';
   import Dialog from '../ui/Dialog.svelte';
   import FieldValues from './FieldValues.svelte';
@@ -14,7 +14,7 @@
   const inspected = $derived(session.inspected);
   const row = untrack(() => document.get(ref)!);
   const { collection } = row.ref, value = row.value;
-  const kind = collection === 'signals' ? 'Signal' : String(value.class);
+  const { class: kind, label: identifier } = labelOf(row);
   let starting = $state.raw<JsonObject>();
   $effect(() => {
     const opened = session.case, abort = new AbortController();
@@ -27,7 +27,6 @@
   const definitions = untrack(() => document.ports({ collection, class: kind }));
   const metadata = untrack(() => document.fields({ collection, class: kind }));
   const membership = $derived(collection === 'buses' ? session.partitionOf(row.ref.id) : '');
-  const identifier = String(collection === 'buses' ? value.number : collection === 'signals' ? value.signal_id : value.id);
   const name = collection !== 'devices' || typeof value.name === 'string' ? String(value.name ?? '') : undefined;
   const params = collection !== 'signals' ? fieldsOf(value.params, metadata, 'params.') : undefined;
   const start = $derived(inspected && collection !== 'signals'
@@ -38,7 +37,7 @@
     return { key, label: definitions[key]?.label ?? key,
       text: connection == null ? 'Not connected' : String(document.number(connection)) };
   });
-  const completion = untrack(() => elementIssues(document, row));
+  const completion = $derived(session.issues.filter(issue => issue.ref?.id === row.ref.id));
   const sections: readonly { id: string; label: string; icon: IconName }[] = $derived([
     { id: 'details', label: 'Details', icon: 'info' },
     ...(ports.length ? [{ id: 'connections', label: 'Connections', icon: 'network' as const }] : []),

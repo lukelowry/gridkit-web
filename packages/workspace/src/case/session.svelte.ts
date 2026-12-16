@@ -1,11 +1,9 @@
 import { untrack } from 'svelte';
-import { basename, CaseDocument, caseReadiness, createCase, equal, freezeJson, named, type ElementRecord, type Library } from '@gridkit/library';
-import type { Models } from '@gridkit/library/models';
+import { basename, named, type Library, type StudyInput } from 'library';
 import {
-  defaultStudy, faultable, studyDownload, switchable, withOnlyEvent,
-  type EventType, type Partition, type SolverFile, type StudyInput,
-} from '@gridkit/library/gridkit';
-import type { Solver } from '@gridkit/solver';
+  CaseDocument, equal, freezeJson, type ElementRecord, type Models, type Partition, type Solver,
+  type SolverApplication, type SolverFile,
+} from 'solver';
 import type { Connection } from '../connection.svelte.js';
 import { fileName, inputDownload, type Download } from '../downloads.js';
 import { errorMessage } from '../errors.js';
@@ -21,7 +19,7 @@ import type { PreferencesState } from '../preferences/state.svelte.js';
 import { partitionDescription } from '../network/partition.js';
 import { Geography } from '../network/geography.svelte.js';
 import { caseInputs, type ReadInput } from '../study/compile.js';
-import { eventActions } from '../study/solver-fields.js';
+import { studyDownload } from '../study/files.js';
 import type { RunSession } from '../simulation/run.svelte.js';
 import { Simulation } from '../simulation/simulation.svelte.js';
 import { modelColumns, monitorColumns, stateColumns } from '../table/columns.js';
@@ -47,8 +45,8 @@ export interface SessionOptions {
   readonly colors: Host['colors'];
   /** Saves `item`, which `what` names, saying so or why not. */
   download(item: Download, what: string): Promise<void>;
-  /** Opens a case in its worker; tests open it beside them. */
-  readonly read?: typeof openCase;
+  readonly application: SolverApplication;
+  caseWorker(): Worker | MessagePort;
 }
 
 /** The study selects from the available inputs. */
@@ -62,7 +60,6 @@ interface Opening {
 }
 
 // What the views read while no case is open.
-const closed = new CaseDocument(createCase()), closedSummary = summaryOf(closed);
 
 /**
  * Owns the open case, the states its runs may start from, its study and the runs of it, and what the views draw of them, in
@@ -97,6 +94,8 @@ export class CaseSession {
   /** The geography a map of the case draws on. */
   readonly geography: Geography;
   readonly #options: SessionOptions;
+  readonly #closed: CaseDocument;
+  readonly #closedSummary: ReturnType<typeof summaryOf>;
   readonly #stop: () => void;
   #asking = 0;
   #askedModels: Models | null = null;
@@ -104,8 +103,10 @@ export class CaseSession {
 
   constructor(options: SessionOptions) {
     this.#options = options;
+    this.#closed = new CaseDocument(options.application.network, options.application.network.createCase());
+    this.#closedSummary = summaryOf(this.#closed, new Map());
     const { solver, library, preferences, notices } = options;
-    this.study = new Study(() => this.#case, notices, (study, inspect) => this.#bindInputs(study, inspect));
+    this.study = new Study(options.application, () => this.#case, notices, (study, inspect) => this.#bindInputs(study, inspect));
     this.simulation = new Simulation(solver, () => resultPolicy(preferences.site));
     this.geography = new Geography(library, preferences);
     this.#stop = $effect.root(() => {
@@ -148,12 +149,12 @@ export class CaseSession {
   /** The open case; null while none is. */
   get case() { return this.#case; }
   /** The open case's document; an empty one while none is open. */
-  get document() { return this.#case?.document ?? closed; }
+  get document() { return this.#case?.document ?? this.#closed; }
   /** What the open case's worker read of its every row; an empty case's while none is open. */
-  get summary() { return this.#case?.summary ?? closedSummary; }
-  get caseName() { return this.document.info.header.case_name.trim() || 'Untitled'; }
+  get summary() { return this.#case?.summary ?? this.#closedSummary; }
+  get caseName() { return this.document.details.name.trim() || 'Untitled'; }
   /** Why the case is unfinished, which downloading it shows first. */
-  readonly issues = $derived(caseReadiness(this.document));
+  readonly issues = $derived.by(() => this.#options.application.caseReadiness(this.document));
   /** The open case, unchanged. */
   get caseDownload(): Download {
     const source = this.#source;
@@ -207,17 +208,18 @@ export class CaseSession {
     partitions?: readonly StudyInput<'partition'>[] | null;
   }) {
     if (this.study.jsonError || (states?.length === 0 && partitions?.length === 0)) return;
+    const { inputs } = this.#options.application;
     const study = { ...this.study.value };
-    if (states === null) delete study.state_file;
+    if (states === null) delete study[inputs.state];
     else if (states.length) {
       this.#states = choices(this.#path, this.#states, states);
-      study.state_file = states[0]!.reference;
+      study[inputs.state] = states[0]!.reference;
       if (this.#stateError) this.#selectState(null);
     }
-    if (partitions === null) delete study.partition_file;
+    if (partitions === null) delete study[inputs.partition];
     else if (partitions.length) {
       this.#partitions = choices(this.#path, this.#partitions, partitions);
-      study.partition_file = partitions[0]!.reference;
+      study[inputs.partition] = partitions[0]!.reference;
       if (this.#partitionError) this.#selectPartition(null);
     }
     this.study.update(study, !!states?.length);
@@ -316,11 +318,11 @@ export class CaseSession {
   }
 
   /** The study as Solver holds it, as a solver file to keep beside its case. */
-  get solverDownload(): Download { return studyDownload(this.study.value, this.#path, this.#state, this.#partition); }
+  get solverDownload(): Download { return studyDownload(this.#options.application, this.study.value, this.#path, this.#state, this.#partition); }
   /** Resolve inputs from the accepted study. Opening defers the state read until a view needs it. */
   #bindInputs(study: SolverFile, inspectState: boolean) {
-    const state = bindInput('state', study, this.#path, this.#library, this.#states, this.#state);
-    const partition = bindInput('partition', study, this.#path, this.#library, this.#partitions, this.#partition);
+    const state = bindInput(this.#options.application.inputs, 'state', study, this.#path, this.#library, this.#states, this.#state);
+    const partition = bindInput(this.#options.application.inputs, 'partition', study, this.#path, this.#library, this.#partitions, this.#partition);
     if (state.file !== this.#state) this.#selectState(state.file);
     if (!state.file) this.#stateError = state.error;
     else if (inspectState) void this.readState();
@@ -329,16 +331,19 @@ export class CaseSession {
   }
 
   /** The study as Solver holds it, running `type` at `row` alone. */
-  #actionStudy(type: EventType, row: ElementRecord) { return withOnlyEvent(this.study.value, type, row); }
+  #actionStudy(type: string, row: ElementRecord) { return this.#options.application.withOnlyEvent(this.study.value, type, row); }
   /**
    * What `row` can run alone, in place of whatever was scheduled: a fault at a bus, or an opening on a line. It runs at once, so
    * Solver shows what ran, or `edit` opens it first for further edits.
    */
   actionCommands(row: ElementRecord, edit: (study: SolverFile) => void): Command[] {
-    const type = faultable(row) ? 'fault_on' : switchable(row) ? 'out_of_service' : null;
+    const { quickAction, actions } = this.#options.application;
+    const type = quickAction(row);
     if (!type) return [];
+    const action = actions[type];
+    if (!action?.command) return [];
     return [
-      { label: type === 'fault_on' ? 'Simulate fault' : 'Simulate line opening', icon: eventActions[type].icon, disabled: !this.canRun,
+      { label: action.command, icon: action.icon, disabled: !this.canRun,
         run: () => { if (this.runStudy(this.#actionStudy(type, row))) void this.#options.notices.announce('Simulation started.'); } },
       { label: 'More…', icon: 'solver', disabled: !!this.study.jsonError, run: () => edit(this.#actionStudy(type, row)) },
     ];
@@ -429,7 +434,7 @@ export class CaseSession {
     try {
       const supplied = study ? freezeJson($state.snapshot(study)) : undefined;
       const models = this.#options.solver.value?.models ?? null;
-      const next = file ? await (this.#options.read ?? openCase)(file, models, active) : null;
+      const next = file ? await openCase(file, models, active, this.#options.caseWorker(), this.#options.application) : null;
       if (active.aborted) { next?.close(); active.throwIfAborted(); }
       if (this.#case) this.simulation.close();
       this.#case?.close();
@@ -438,14 +443,14 @@ export class CaseSession {
       this.mappings = this.#newMappings();
       this.stateTable = new TableSettings();
       this.#source = file ?? null;
-      this.#path = next ? path ?? (file?.name || `${fileName(next.document.info.header.case_name)}.case.json`) : '';
+      this.#path = next ? path ?? (file?.name || `${fileName(next.document.details.name)}.case.json`) : '';
       this.#library = library;
       this.#readInput = library ? caseInputs(library) : undefined;
       this.#selectState(null);
       this.#selectPartition(null);
       this.#states = states;
       this.#partitions = partitions;
-      this.study.open(supplied ?? defaultStudy(this.file, states[0]?.reference));
+      this.study.open(supplied ?? this.#options.application.defaultStudy(this.file, states[0]?.reference));
       return true;
     } finally { if (request === this.#request) this.busy = false; }
   }

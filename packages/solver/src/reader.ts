@@ -1,4 +1,4 @@
-import type { ResultReader, RowsReply } from './index.js';
+import type { ResultReader, RowsReply } from './types.js';
 import type { SampleWindow } from './protocol.js';
 import { Asker } from './reply.js';
 

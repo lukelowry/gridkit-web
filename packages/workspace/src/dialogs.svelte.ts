@@ -1,4 +1,4 @@
-import type { ElementRef } from '@gridkit/library';
+import type { ElementRef } from 'solver';
 import type { TableInput, View } from 'latkit';
 import type { RunSession } from './simulation/run.svelte.js';
 

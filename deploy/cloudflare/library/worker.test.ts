@@ -4,11 +4,11 @@ import worker from './worker.ts';
 function environment() {
   return {
     LIBRARY: {
-      list: vi.fn(async () => ({ objects: [{ key: 'IEEE39/IEEE39.case.json', size: 2 }], truncated: false })),
       get: vi.fn(async (key: string, { onlyIf }: { onlyIf: Headers }) => {
-        if (key !== 'IEEE39/case file.json') return null;
-        const file = { httpEtag: '"tag"', size: 2, uploaded: new Date(0) };
-        return onlyIf.get('If-None-Match') === file.httpEtag ? file : { ...file, body: new Response('{}').body! };
+        const body = key === 'index.json' ? JSON.stringify({ files: [{ path: 'cases/A/A.case.json', size: 2 }] }) : '{}';
+        if (key !== 'cases/case file/case file.case.json' && key !== 'index.json') return null;
+        const file = { httpEtag: '"tag"', size: body.length, uploaded: new Date(0) };
+        return onlyIf.get('If-None-Match') === file.httpEtag ? file : { ...file, body: new Response(body).body! };
       }),
       head: vi.fn(async () => null),
     },
@@ -19,13 +19,13 @@ const request = (path: string, init?: RequestInit) => new Request('https://gridk
 
 it('lists the public inventory', async () => {
   const response = await worker.fetch(request('/index.json'), environment());
-  expect(await response.json()).toEqual([{ path: 'IEEE39/IEEE39.case.json', size: 2 }]);
+  expect(await response.json()).toEqual({ files: [{ path: 'cases/A/A.case.json', size: 2 }] });
   expect(response.headers.get('Access-Control-Allow-Origin')).toBe('*');
 });
 
 it('serves conditional reads and HEAD', async () => {
   const env = environment();
-  const file = '/IEEE39/case%20file.json?download';
+  const file = '/cases/case%20file/case%20file.case.json?download';
   const get = await worker.fetch(request(file), env);
   expect(await get.text()).toBe('{}');
   const tag = get.headers.get('ETag')!;
@@ -58,9 +58,8 @@ it('permits public preflights and exposes validators and errors to portable buil
   const write = await worker.fetch(request('/IEEE39/', { method: 'PUT', body: '{}' }), env);
   expect(write.status).toBe(405);
   expect(write.headers.get('Allow')).toBe('GET, HEAD, OPTIONS');
-  expect(env.LIBRARY.list).not.toHaveBeenCalled();
   expect(env.LIBRARY.get).not.toHaveBeenCalled();
-  const file = await worker.fetch(request('/IEEE39/case%20file.json'), env);
+  const file = await worker.fetch(request('/cases/case%20file/case%20file.case.json'), env);
   expect(file.headers.get('Access-Control-Expose-Headers')).toBe('ETag, Content-Range');
   const missing = await worker.fetch(request('/missing'), env);
   for (const response of [preflight, file, write, missing]) expect(response.headers.get('Access-Control-Allow-Origin')).toBe('*');
@@ -68,7 +67,7 @@ it('permits public preflights and exposes validators and errors to portable buil
 
 it('returns an uncached service error when R2 is unavailable', async () => {
   const env = environment();
-  env.LIBRARY.list.mockRejectedValue(new Error('offline'));
+  env.LIBRARY.get.mockRejectedValue(new Error('offline'));
   using log = vi.spyOn(console, 'error').mockImplementation(() => {});
   const response = await worker.fetch(request('/index.json'), env);
   expect(response.status).toBe(503);

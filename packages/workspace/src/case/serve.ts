@@ -1,9 +1,9 @@
 import type { RunValues } from '../simulation/values.svelte.js';
-import { collections, parseState, stateFields, stateIssues, stateOf, targetKey, targetOf, type CaseDocument, type State } from '@gridkit/library';
-import { catalogOf, indexFile } from '@gridkit/library/case-file';
+import {
+  catalogOf, collections, indexFile, Models, stateFields, stateOf, targetKey, targetOf,
+  type CaseDocument, type NamedFile, type SolverApplication, type State,
+} from 'solver';
 import { compileRun } from '../study/compile.js';
-import { editableEvent, monitoredOutputs, parsePartition, studyIssues, studyTargets, type NamedFile } from '@gridkit/library/gridkit';
-import { Models } from '@gridkit/library/models';
 import { sampledName } from '../domain/signals.js';
 import { categoryExamples } from '../network/numeric.js';
 import { drawingOf } from '../network/defaults.js';
@@ -14,29 +14,28 @@ import { modelColumns, stateColumns, monitorColumns } from '../table/columns.js'
 import { batchSize, type Answer, type CaseSummary, type InspectedState, type Message, type Request, type TableRead } from './protocol.js';
 
 /** What the case's worker reads of `document`'s every row, once, for the page to keep. */
-export function summaryOf(document: CaseDocument): CaseSummary {
+export function summaryOf(document: CaseDocument, monitored: CaseSummary['monitored']): CaseSummary {
   function* members() {
     for (const collection of collections) for (const row of document.rows(collection))
       yield { collection, class: targetOf(row).class ?? 'Signal', name: String(row.value.name ?? '') };
   }
-  return { classes: classesOf(members()), monitored: monitoredOutputs(document), counts: tableCounts(document), geographic: isGeographic(document),
+  return { classes: classesOf(members()), monitored, counts: tableCounts(document), geographic: isGeographic(document),
     drawing: { network: drawingOf(document, 'network'), geographic: drawingOf(document, 'geographic') } };
 }
 
 /** `values`, the state the page knows as `id`, read against `document`: each target's fields of it, and where it would not start the case. */
-export function inspectState(document: CaseDocument, values: State, id: number): InspectedState {
+export function inspectState(application: SolverApplication, document: CaseDocument, values: State, id: number): InspectedState {
   const fields = new Map([...document.targets, ...collections.map(collection => ({ collection }))]
     .map(target => [targetKey(target), stateFields(document, values, target)] as const));
-  const offline: string[] = [];
-  for (const name in values.devices) if (values.devices[name]?.in_service === false) offline.push(name);
-  return { id, offline, fields, issues: stateIssues(document, values).map(issue => issue.message) };
+  return { id, offline: application.offlineDevices(values), fields, issues: application.stateIssues(document, values).map(issue => issue.message) };
 }
 
 /** Where a case's worker hears its page: the worker's own scope, or a port to it in the page's thread. */
 interface Endpoint { onmessage: ((event: MessageEvent<Message>) => unknown) | null }
 
 /** A case's worker: opens the case its page sends, then answers each request about it on the port that came with the request. */
-export function serveCase(scope: Endpoint) {
+export function serveCase(scope: Endpoint, application: SolverApplication) {
+  const { parseState, parsePartition, studyTargets, studyIssues, editableEvent, targetOf: eventTarget } = application;
   let document: CaseDocument;
   let revision = 0;
   let state: (InspectedState & { values: State }) | undefined;
@@ -91,10 +90,10 @@ export function serveCase(scope: Endpoint) {
   async function answer(request: Request, version: number, transfer: Transferable[]) {
     if (request.kind === 'open') {
       const { file, models } = request.args;
-      const opened = indexFile(await file.text(), models ? new Models(models) : null);
+      const opened = indexFile(application, await file.text(), models ? new Models(models) : null);
       document = opened.document;
       for (const offsets of Object.values(opened.index.offsets)) transfer.push(offsets.buffer);
-      return { index: opened.index, summary: summaryOf(document) };
+      return { index: opened.index, summary: summaryOf(document, application.monitoredOutputs(document)) };
     }
     if (request.kind === 'models') {
       const models = request.args.models;
@@ -102,7 +101,7 @@ export function serveCase(scope: Endpoint) {
       targets = undefined; eventTables.clear();
       groups.clear(); lastTable = undefined; lastColumns = undefined;
       revision = version;
-      return { catalog: catalogOf(document), summary: summaryOf(document) };
+      return { catalog: catalogOf(document), summary: summaryOf(document, application.monitoredOutputs(document)) };
     }
     if (request.kind === 'file') {
       if (file?.name !== request.args.name) throw new Error('This compiled case has expired.');
@@ -124,15 +123,16 @@ export function serveCase(scope: Endpoint) {
       case 'study': {
         const { study } = request.args;
         const { buses, branches } = targets ??= studyTargets(document);
+        const schedule = study[application.schedule];
         return { issues: studyIssues(study, targets),
           bus: buses.values().next().value?.ref.id,
           branch: branches.values().next().value?.ref.id,
-          selected: (Array.isArray(study.events) ? study.events : []).map(event => editableEvent(event)
-            ? (event.type === 'fault_on' || event.type === 'fault_off' ? buses.get(event.bus) : branches.get(event.device))?.ref.id : undefined),
+          selected: (Array.isArray(schedule) ? schedule : []).map(event =>
+            editableEvent(event) ? eventTarget(event, targets!) : undefined),
         };
       }
       case 'compile': {
-        const compiled = compileRun(document, request.args.wanted);
+        const compiled = compileRun(application, document, request.args.wanted);
         file = compiled.file;
         return { name: file.name, channels: compiled.channels, branches: compiled.branches, tables: compiled.tables };
       }
@@ -143,7 +143,7 @@ export function serveCase(scope: Endpoint) {
       }
       case 'state': {
         const { id, file: given } = request.args;
-        const values = parseState(await given.text()), inspected = inspectState(document, values, id);
+        const values = parseState(await given.text()), inspected = inspectState(application, document, values, id);
         if (!state || state.id <= id) { state = { ...inspected, values }; lastTable = undefined; }
         return inspected;
       }

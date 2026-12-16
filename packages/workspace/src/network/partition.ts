@@ -1,5 +1,4 @@
-import type { ElementTarget, FieldInfo } from '@gridkit/library';
-import type { Partition } from '@gridkit/library/gridkit';
+import type { ElementTarget, FieldInfo, Partition } from 'solver';
 import type { Fields, Values } from 'latkit';
 import { categoryColor } from '../color.js';
 

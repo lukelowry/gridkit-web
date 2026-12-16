@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tick } from 'svelte';
-  import type { LibraryCase } from '@gridkit/library';
+  import type { LibraryCase } from 'library';
   import Icon from '../ui/Icon.svelte';
 
   let { groups, opening, onchoose }: {

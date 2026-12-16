@@ -1,5 +1,7 @@
+import { application } from 'gridkit';
+import { parseCase } from '../../test/cases.js';
 import { expect, it, vi } from 'vitest';
-import { CaseDocument, parseCase } from '@gridkit/library';
+import { CaseDocument } from 'solver';
 import { entriesOf } from '../domain/entries.js';
 import { classesOf, tableSource } from '../table/rows.js';
 import { modelColumns } from '../table/columns.js';
@@ -10,7 +12,7 @@ import { monitorOptions, rendererSchema, resultPolicy } from './renderer.js';
 import { defaultResultPolicy } from '../simulation/result-policy.js';
 import { defaults, preferenceFields, type PreferenceKey } from './definitions.js';
 import { networkThemes } from './themes.js';
-import fixture from '../../../library/test/small.case.json';
+import fixture from '../../../solver/test/small.case.json';
 
 it('keeps preference drafts local until Apply and saves appearance on Apply', () => {
   const stored = new Map<string, string>();
@@ -85,7 +87,7 @@ it('writes a theme\'s settings and styles over another\'s, each its own setting,
 
 it('draws every bus class in one table and leaves device references native', () => {
   const value = parseCase(JSON.stringify({ ...fixture, buses: [fixture.buses[0], { ...fixture.buses[1], class: 'PQBus' }] }));
-  const document = new CaseDocument(value);
+  const document = new CaseDocument(application.network, value);
   expect(tableRows(document, 'Bus').map(row => row.ref)).toEqual(document.rows('buses').map(row => row.ref));
   expect(tableRows(document, 'Branch').map(row => row.ref)).toEqual([document.rows('devices')[0]!.ref]);
   expect(document.fields({ collection: 'buses', class: 'PQBus' }).map(field => field.id)).toContain('params.kv');
@@ -93,7 +95,7 @@ it('draws every bus class in one table and leaves device references native', () 
 });
 
 it('filters classes without collisions and sorts native parameter columns numerically', () => {
-  const document = new CaseDocument(parseCase(JSON.stringify(fixture)));
+  const document = new CaseDocument(application.network, parseCase(JSON.stringify(fixture)));
   const rows = entriesOf(document), of = modelColumns(document);
   expect(of({ collection: 'buses', class: 'Bus' }).some(column => column.key === 'params.kv')).toBe(true);
   const R = of({ collection: 'devices', class: 'Branch' }).find(column => column.key === 'params.R')!;

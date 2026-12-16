@@ -1,5 +1,5 @@
 import { Playhead as NativePlayhead, type View } from 'latkit';
-import type { TimeRange } from '@gridkit/solver';
+import type { TimeRange } from 'solver';
 
 export const speeds = [0.25, 0.5, 1, 2, 4] as const;
 

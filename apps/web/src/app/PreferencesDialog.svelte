@@ -4,7 +4,7 @@
   import { tick, untrack } from 'svelte';
   import {
     applies, categories, createPreferences, errorMessage, preferenceFields, preferenceKeys,
-  } from '@gridkit/workspace';
+  } from 'workspace';
   import { getSession, getWorkspace } from '../context.js';
   import Dialog from '../ui/Dialog.svelte';
   import SearchField from '../ui/SearchField.svelte';
@@ -45,7 +45,7 @@
   const words = $derived(query.trim().toLowerCase().split(/\s+/).filter(Boolean));
   const showingAbout = $derived(active === 'about' && !words.length);
   const matchingAbout = $derived(words.length > 0 && words.every(word =>
-    'about software specifications version versions build gridkit web latkit svelte simulation engine sundials suitesparse'.includes(word)));
+    `about software specifications version versions build gridkit web latkit svelte simulation engine ${Object.keys(engine).join(' ')}`.toLowerCase().includes(word)));
   // Dependent controls keep their place; availability follows the current settings.
   const shown = $derived(categories.map(category => ({
     ...category, keys: preferenceKeys.filter(key => {

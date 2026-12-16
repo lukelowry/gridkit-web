@@ -1,5 +1,10 @@
-import { isTerminal, SolverError, type Artifact, type Progress, type Run, type Solver, type TimeRange } from '@gridkit/solver';
-import { basename, record, type CaseDocument, type ElementRef, type ElementTarget } from '@gridkit/library';
+import { studyDownload } from '../study/files.js';
+import {
+  isTerminal, record, SolverError, type Artifact, type CaseDocument, type Channel, type ElementRef,
+  type ElementTarget, type Progress, type Run, type SimulationEvent, type Solver, type SolverFile, type TimeRange,
+  type WantedOutput,
+} from 'solver';
+import { basename, type StudyInput } from 'library';
 import { load, type Data, type Source } from 'latkit';
 import type { Basis } from '../domain/measure.js';
 import { errorMessage } from '../errors.js';
@@ -10,7 +15,6 @@ import { derivedInput } from '../domain/derived.js';
 import { switching } from './branches.js';
 import { runFiles, type ReadInput } from '../study/compile.js';
 import type { OpenCase } from '../case/open-case.js';
-import { editableEvent, placeFiles, studyDownload, type Channel, type SimulationEvent, type StudyInput, type SolverFile, type WantedOutput } from '@gridkit/library/gridkit';
 import type { RecordedOutput, SampledField } from './sampled.js';
 import { PlotFeed } from '../plot/plot-feed.svelte.js';
 import { defaultMonitorOptions, type MonitorOptions, type PlotViewport } from '../plot/plot.js';
@@ -55,7 +59,7 @@ export interface RunHooks {
  * that, and its values what the State table shows.
  */
 export class RunSession {
-  /** Submitted time span, or the recorded extent when the file leaves duration to GridKit. */
+  /** Submitted time span, or the recorded extent when the file leaves duration to the solver. */
   timeline = $state.raw<TimeRange>([0, 0]);
   /** The study it ran, as a solver file to keep beside its case. */
   readonly solverDownload: Download;
@@ -63,7 +67,7 @@ export class RunSession {
   readonly partition: StudyInput<'partition'> | null;
   readonly study: SolverFile;
   /** The submitted events, as the scrubber marks them. */
-  readonly events: readonly SimulationEvent[];
+  readonly events: readonly (SimulationEvent & { label: string })[];
   readonly playhead: Playhead;
   /** A failed run offers retry; result-reading errors preserve the completed run. */
   failed = $state(false);
@@ -137,21 +141,23 @@ export class RunSession {
     const { opened, casePath, initial, wanted, readInput } = request, { submitted, schemaChanged } = hooks;
     this.#present = hooks.present;
     // The study as it is now: later settings never change what runs.
+    const { application } = opened;
     const document = this.document = opened.document, state = this.state = initial?.file ?? null;
     const study: SolverFile = this.study = $state.snapshot(request.study);
     const partition = this.partition = request.partition ?? null;
-    this.solverDownload = studyDownload(study, casePath, state, partition);
-    // Compiled now, so a case GridKit cannot take fails the run, not the click that asked for it.
+    this.solverDownload = studyDownload(application, study, casePath, state, partition);
+    // Compiled now, so an invalid case fails the run, not the click that asked for it.
     const compiled = (async () => {
       if (document.models !== client.models) throw new Error('This case belongs to a different solver connection.');
       const { name, ...recording } = await opened.ask('compile', { wanted });
       return { ...recording, file: { name, open: () => opened.ask('file', { name }) } };
     })();
-    const scheduled = Array.isArray(study.events) ? study.events : [];
-    const events = scheduled.filter(editableEvent);
-    const duration = typeof study.tmax === 'number' && study.tmax > 0 ? study.tmax : undefined;
+    const schedule = study[application.schedule];
+    const scheduled: unknown[] = Array.isArray(schedule) ? schedule : [];
+    const events = scheduled.filter(application.editableEvent);
+    const duration = application.duration(study);
     if (duration !== undefined) this.timeline = [0, duration];
-    this.events = events;
+    this.events = events.map(event => ({ ...event, label: application.actions[event.type]?.label ?? event.type }));
     this.trace = new Trace(carried.basis, { quantities: () => this.quantities, frozen: () => this.#frozen, changed: moved => {
       if (moved) this.#feed?.measureFrom(this.trace.reference);
       this.#showPlot();
@@ -163,7 +169,7 @@ export class RunSession {
       const { channels, file, branches, tables } = await compiled;
       // A solver file that names no case runs the open one.
       signal.throwIfAborted();
-      const { settings, files } = await placeFiles({ system_model_file: basename(casePath), ...study }, runFiles(casePath, file, state, partition, readInput));
+      const { settings, files } = await application.placeFiles({ [application.inputs.case]: basename(casePath), ...study }, runFiles(application, casePath, file, state, partition, readInput));
       signal.throwIfAborted();
       const run = this.#execution = client.start(settings, files);
       this.channels = channels;
@@ -175,7 +181,7 @@ export class RunSession {
         this.#advance();
       };
       // One worker reads the run's results for everything shown of it; the State table reads them without the views.
-      const results = this.#results = new RunResults(run.results(), policy.packetBytes, { baseHz: document.info.params.freq_base, events: scheduled.map(event => record(event)?.time).filter(time => typeof time === 'number') });
+      const results = this.#results = new RunResults(run.results(), policy.packetBytes, { baseHz: document.details.baseHz, events: scheduled.map(event => record(event)?.time).filter(time => typeof time === 'number') });
       const updated = () => this.#advance(), time = () => this.playhead.time;
       this.#values = new ValuesAt(results, time, updated, report);
       const recordingFailed = (cause: unknown) => {
@@ -195,10 +201,10 @@ export class RunSession {
         const recording = { results, folder, pendingBytes: policy.pendingBytes, updated, time,
           failed: (cause: unknown) => { if (!life.aborted) recordingFailed(cause); } };
         this.#feed = new RunFeed(tables, recording);
-        this.#plotFeed = new PlotFeed(this.#feed, { baseHz: document.info.params.freq_base, timeline: () => this.timeline, time });
+        this.#plotFeed = new PlotFeed(this.#feed, { baseHz: document.details.baseHz, timeline: () => this.timeline, time });
         this.#plotFeed.configure(this.#monitor);
         if (this.#fields) this.#feed.want(this.#fields);
-        this.#switching ??= switching(branches, events,
+        this.#switching ??= switching(application, branches, events,
           new Set(initial?.offline.flatMap(id => branches.get(id) ?? [])));
         if (this.recorded) {
           this.#feed.start(this.channels ?? [], this.quantities, this.trace.reference);

@@ -4,9 +4,9 @@
     measureUnit, mergeTheme, PlotElements, renderSignal, resolveControls, runDataset, sameReference, tablesOf,
     traceColormap, traceColorSource, type Basis, type Playhead, type PlotAxis,
     type PlotData, type PlotViewport, type Quantity,
-  } from '@gridkit/workspace';
+  } from 'workspace';
   import { onMount } from 'svelte';
-  import type { ElementRef } from '@gridkit/library';
+  import type { ElementRef } from 'solver';
   import { attachTraceMenu } from './trace-menu.js';
   import { getSession, getWorkspace } from '../context.js';
   import { coordinate, field, View, type Camera, type Expr, type Hit, type Lines, type Mark, type Scene } from 'latkit';

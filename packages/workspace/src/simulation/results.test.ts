@@ -2,7 +2,7 @@ import { loadTestLatkit } from '../../test/latkit.js';
 import { memoryRowFile as memory } from '../../test/row-file.js';
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { Data } from 'latkit';
-import { isTerminal, type ResultReader, type RowsQuery, type RunState } from '@gridkit/solver';
+import { isTerminal, type ResultReader, type RowsQuery, type RunState } from 'solver';
 import { RunResults, type ResultsMessage, type ResultsReply } from './results.js';
 import { batches, valueReader, ResultHost, type Followed, type Plan, type ResultBatch } from './results.worker.js';
 import { DerivedReader } from './derived-reader.js';

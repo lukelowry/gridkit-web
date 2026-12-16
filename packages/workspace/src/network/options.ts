@@ -1,6 +1,6 @@
 import { sampledName } from '../domain/signals.js';
 import type { Scene, Theme } from 'latkit';
-import { equal, record, type ElementTarget, type FieldInfo } from '@gridkit/library';
+import { equal, record, type ElementTarget, type FieldInfo } from 'solver';
 import { optionValue, optionIssue, mergeControls, mergeSpace, mergeTheme, readMark, sameMark, type MarkDefinition, type Diagnostic, type ViewConfig } from './marks.js';
 import { networkSchema } from '../preferences/view-schemas.js';
 import { optionReads } from './expressions.js';

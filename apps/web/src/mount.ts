@@ -1,5 +1,5 @@
 import { mount, unmount } from 'svelte';
-import { Workspace, type Services } from '@gridkit/workspace';
+import { Workspace, type Services } from 'workspace';
 import Launcher from './app/Launcher.svelte';
 import { page } from './page.js';
 import './styles.css';

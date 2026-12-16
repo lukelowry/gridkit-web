@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy, tick, untrack } from 'svelte';
-  import type { LibraryCase, LibraryFile } from '@gridkit/library';
-  import { grouped, matches, sizeOf, inputName, wordsOf } from '@gridkit/workspace';
+  import type { LibraryCase, LibraryFile } from 'library';
+  import { grouped, matches, sizeOf, inputName, wordsOf } from 'workspace';
   import { getWorkspace } from '../context.js';
   import Dialog from '../ui/Dialog.svelte';
   import Icon from '../ui/Icon.svelte';

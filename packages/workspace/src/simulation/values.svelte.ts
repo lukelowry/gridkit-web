@@ -1,5 +1,4 @@
-import type { ElementTarget } from '@gridkit/library';
-import type { Channel } from '@gridkit/library/gridkit';
+import type { Channel, ElementTarget } from 'solver';
 import type { RunResults } from './results.js';
 
 /** What a run recorded of one class's elements at one time, in full precision. */

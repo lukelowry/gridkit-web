@@ -2,7 +2,7 @@
   import { colormapCss, type Colormap } from 'latkit';
   import {
     bases, drawnColormap, scaleTicks, type ColorScale, type ScaledProperty,
-  } from '@gridkit/workspace';
+  } from 'workspace';
   import { getSession } from '../../context.js';
   import ScaleRow from './ScaleRow.svelte';
   import MappingSection from './MappingSection.svelte';

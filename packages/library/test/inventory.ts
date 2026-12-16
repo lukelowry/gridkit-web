@@ -2,7 +2,7 @@ import { readdir } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { casesIn } from '../src/library.js';
-import { libraryPath } from '../src/layout.js';
+import { libraryPath } from '../src/paths.js';
 
 export const library = fileURLToPath(new URL('../../../library/', import.meta.url));
 const entries = await readdir(library, { recursive: true, withFileTypes: true });

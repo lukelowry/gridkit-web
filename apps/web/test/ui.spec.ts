@@ -1,7 +1,7 @@
 import config from '../public/config.json' with { type: 'json' };
 import { readFile } from 'node:fs/promises';
 import { test, expect, type Locator, type Page } from '@playwright/test';
-import fixture from '../../../packages/library/test/small.case.json' with { type: 'json' };
+import fixture from '../../../packages/solver/test/small.case.json' with { type: 'json' };
 import emptyFixture from './fixtures/empty.case.json' with { type: 'json' };
 import { caseCommand, geographyFixture, inputMenu, json, mappingMenu, openFiles, ranged, scalePanel, showSection } from './app.js';
 
@@ -59,11 +59,18 @@ test.beforeEach(async ({ page }) => {
   // A test cannot answer the browser's save picker, so saves take the download path.
   await page.addInitScript(() => Object.defineProperty(window, 'showSaveFilePicker', { value: undefined }));
   // A library holding only its geography.
-  await page.route('**/api/library/index.json', route => route.fulfill({ json: [
-    { path: 'geography/borders.pmtiles', size: 2500 }, { path: 'geography/natural-earth-50m.pmtiles', size: 1009336 },
-  ] }));
-  await page.route('**/api/library/library.yml', route => route.fulfill({ status: 404 }));
-  await page.route('**/api/library/geography/natural-earth-50m.pmtiles', ranged(await geographyFixture()));
+  await page.route('**/api/library/index.json', route => route.fulfill({ json: {
+    files: [{ path: 'geography/borders.pmtiles', size: 2500 }, { path: 'geography/map.pmtiles', size: 1009336 }],
+    geography: {
+      default: 'states',
+      sources: { base: { file: 'map.pmtiles', land: 'land', water: 'lakes', attribution: 'Example map' }, borders: { file: 'borders.pmtiles' } },
+      views: {
+        states: { label: 'States and provinces', layers: { base: ['coastline', 'state_province_boundaries'] } },
+        districts: { label: 'Districts', layers: { base: ['coastline'], borders: ['country_boundaries'] } },
+      },
+    },
+  } }));
+  await page.route('**/api/library/geography/map.pmtiles', ranged(await geographyFixture()));
   await page.goto('./');
 });
 
@@ -243,7 +250,7 @@ function busSpan(network: Locator) {
 test('a map shows its case while geography loads and reports a missing archive', async ({ page }) => {
   let release!: () => void;
   const held = new Promise<void>(resolve => { release = resolve; });
-  await page.route('**/api/library/geography/natural-earth-50m.pmtiles', async route => {
+  await page.route('**/api/library/geography/map.pmtiles', async route => {
     await held;
     await route.fulfill({ status: 404, json: { code: 'missing', message: 'The library has no such file.' } });
   });
@@ -263,9 +270,9 @@ test('a map shows its case while geography loads and reports a missing archive',
   await expect(page.getByRole('alert').filter({ hasText: 'Geography unavailable.' })).toContainText('The library has no such file.');
 });
 
-test('loads custom geography on a visible map, retries and reopens a replaced archive', async ({ page }) => {
+test('loads configured geography on a visible map, retries and reopens a replaced archive', async ({ page }) => {
   const path = '**/api/library/geography/borders.pmtiles', bytes = await geographyFixture();
-  await page.evaluate(() => localStorage.setItem('gridkit.renderer', JSON.stringify({ geography: 'custom', geographyFile: 'borders.pmtiles' })));
+  await page.evaluate(() => localStorage.setItem('gridkit.renderer', JSON.stringify({ geography: 'districts' })));
   await page.reload();
   let online = false, replaced = false;
   const requests: (string | undefined)[] = [];
@@ -323,15 +330,13 @@ test('renderer selection and view switching', async ({ page }) => {
   await expect(layers.getByRole('radio', { name: 'States and provinces' })).toBeFocused();
   await layers.getByRole('radio', { name: 'None' }).check();
   await expect(layers.getByRole('checkbox', { name: 'Ocean' })).toHaveCount(0);
-  await layers.getByRole('radio', { name: 'Custom tiles' }).check();
-  const field = layers.getByRole('combobox', { name: 'Tiles file' });
   const loaded = page.waitForRequest(url);
-  await field.selectOption('borders.pmtiles');
+  await layers.getByRole('radio', { name: 'Districts' }).check();
   expect((await loaded).headers().range).toMatch(/^bytes=/);
   await layers.getByRole('checkbox', { name: 'Ocean' }).uncheck();
   await page.keyboard.press('Escape');
   await expect(geography).toBeFocused();
-  await expect(geography).toContainText('Custom tiles');
+  await expect(geography).toContainText('Districts');
   await page.keyboard.press('Escape');
   await expect(options).toBeFocused();
   // Every property a signal maps to on each mark drawn, what is mapped beside what it reads.

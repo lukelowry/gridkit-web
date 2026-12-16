@@ -1,6 +1,6 @@
 import { tick } from 'svelte';
 import type { Connection } from '../connection.svelte.js';
-import type { Solver } from '@gridkit/solver';
+import type { Solver } from 'solver';
 import type { ResultPolicy } from './result-policy.js';
 import { RunSession, type RunPreferences, type RunRequest } from './run.svelte.js';
 

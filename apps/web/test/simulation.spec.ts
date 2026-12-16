@@ -1,8 +1,8 @@
-import { testInfo, testDigest } from '../../../packages/library/test/models.js';
+import { testInfo, testDigest } from '../../../packages/solver/test/models.js';
 import { test, expect, type Page, type Locator } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import fixture from '../../../library/IEEE39/IEEE39.case.json' with { type: 'json' };
-import small from '../../../packages/library/test/small.case.json' with { type: 'json' };
+import fixture from '../../../library/cases/IEEE39/IEEE39.case.json' with { type: 'json' };
+import small from '../../../packages/solver/test/small.case.json' with { type: 'json' };
 import { completedRun, runningRun } from './fixtures/completed-run.js';
 import { caseCommand, inputMenu, json, mappingMenu, openFiles, scalePanel, traceAxisMenu } from './app.js';
 
@@ -195,9 +195,8 @@ test('context simulations use current settings without confirmations, preserve t
 
 test('browsing keeps the simulation running until the replacement opens', async ({ page }) => {
   const { submitted, finish, cancellations } = await runningRun(page);
-  await page.route('**/api/library/library.yml', route => route.fulfill({ status: 404 }));
-  await page.route('**/api/library/index.json', route => route.fulfill({ json: [{ path: 'Examples/Next.case.json', size: 1426 }] }));
-  await page.route('**/api/library/Examples/Next.case.json', route => route.fulfill({ json: {
+  await page.route('**/api/library/index.json', route => route.fulfill({ json: { files: [{ path: 'cases/Examples/Next/Next.case.json', size: 1426 }] } }));
+  await page.route('**/api/library/cases/Examples/Next/Next.case.json', route => route.fulfill({ json: {
     ...small, header: { ...small.header, case_name: 'Next' },
   } }));
   try {

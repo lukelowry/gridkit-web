@@ -1,5 +1,5 @@
 import type { RecordingTables } from '../study/compile.js';
-import type { Channel } from '@gridkit/library/gridkit';
+import type { Channel } from 'solver';
 import { Data, Patch, type Fields, type Source, type Tiles } from 'latkit';
 import { measureOf, referenced, referenceField } from '../domain/measure.js';
 import { tableOf } from '../domain/data.js';

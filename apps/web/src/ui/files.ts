@@ -1,4 +1,4 @@
-import type { Make } from '@gridkit/workspace';
+import type { Make } from 'workspace';
 
 declare global {
   interface Window {

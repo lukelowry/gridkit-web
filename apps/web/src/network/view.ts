@@ -1,7 +1,7 @@
 import { Data, View, type Camera, type Gpu, type Source } from 'latkit';
 import {
   batchSize, dataset, failuresOf, partitionColumns, sceneFields, targetOfTable, type Diagnostic, type NetworkScene, type OpenCase,
-} from '@gridkit/workspace';
+} from 'workspace';
 import { Pace } from '../ui/pace.js';
 
 /** One immutable case dataset and its independently configurable view. */

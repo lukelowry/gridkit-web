@@ -8,8 +8,8 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import { symbol, type ExprInput, type Label, type Marker, type Place, type StrokeMarker } from 'latkit';
-  import { record } from '@gridkit/library';
-  import type { InputIssue, PreferencesState } from '@gridkit/workspace';
+  import { record } from 'solver';
+  import type { InputIssue, PreferencesState } from 'workspace';
   import AppearanceValue from './AppearanceValue.svelte';
   import MarkValue from './MarkValue.svelte';
   import SymbolEditor from './SymbolEditor.svelte';

@@ -1,5 +1,5 @@
 import { onDestroy, tick } from 'svelte';
-import { isTable, type Focus, type Host } from '@gridkit/workspace';
+import { isTable, type Focus, type Host } from 'workspace';
 import { save, saveLink } from './ui/files.js';
 import { themeColors } from './ui/theme.js';
 

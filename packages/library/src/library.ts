@@ -1,11 +1,10 @@
-import { caseFolder, caseFolders, named, type Named } from './layout.js';
-import { libraryConfigFile, parseLibraryConfig, type LibraryConfig } from './config.js';
-import type { LibraryEntry } from './catalog.js';
-import { geographyFolder } from './geography.js';
+import { named, owner, type Named } from './paths.ts';
+import type { Catalog, LibraryEntry } from './catalog.ts';
 
 /** What went wrong, as a library says it: missing, read-only, authentication, unavailable, protocol, or a service's own. */
 export class LibraryError extends Error {
-  constructor(readonly code: string, message: string) { super(message); this.name = 'LibraryError'; }
+  readonly code: string;
+  constructor(code: string, message: string) { super(message); this.code = code; this.name = 'LibraryError'; }
 }
 
 /** How a file is read: given up with `signal`, its bytes counted as they arrive, and only bytes `[start, end)` where `range` names them. */
@@ -20,7 +19,8 @@ export interface Reading {
 /** Where cases are kept: a library service, or files on this computer. */
 export interface Library {
   /** Relative paths and byte sizes. Contents are fetched separately. */
-  inventory(signal?: AbortSignal): Promise<readonly LibraryEntry[]>;
+  readonly catalog: Catalog;
+  refresh(signal?: AbortSignal): Promise<Catalog>;
   /** A file beneath the root. */
   read(path: string, reading?: Reading): Promise<File>;
 }
@@ -87,15 +87,9 @@ export function casesIn(items: readonly LibraryEntry[]): LibraryCase[] {
   const folders = new Map<string, (LibraryFile & Named)[]>();
   for (const item of items) {
     const file = fileOf(item);
-    if (!file || file.kind === 'solver' || item.path.startsWith(geographyFolder)) continue;
-    const parts = item.path.split('/');
-    parts.pop();
-    if (file.kind !== 'case') {
-      const inputs = parts.pop();
-      if (!inputs || !caseFolder(inputs) || caseFolders[inputs] !== file.kind) continue;
-    }
-    if (parts.some(caseFolder)) continue;
-    const path = parts.length ? parts.join('/') + '/' : '';
+    const main = owner(item.path);
+    if (!main || !file) continue;
+    const path = parentOf(main).slice('cases/'.length);
     const files = folders.get(path);
     if (files) files.push(file);
     else folders.set(path, [file]);
@@ -106,7 +100,7 @@ export function casesIn(items: readonly LibraryEntry[]): LibraryCase[] {
 /** A folder named for its case, as in GridKit's cases folder, shows the case in its parent. */
 function shownIn(path: string, stem: string) {
   const parent = path.replace(/[^/]+\/$/, '');
-  return path.slice(parent.length, -1) === stem.split('.')[0] ? parent : path;
+  return path.slice(parent.length, -1) === stem ? parent : path;
 }
 
 /** Where `name`, as the file at `at` names it, is in the library: beside that file, and never above the root. */
@@ -125,16 +119,4 @@ export function relative(at: string, path: string): string {
   let common = 0;
   while (common < from.length && common < to.length - 1 && from[common] === to[common]) common++;
   return [...from.slice(common).map(() => '..'), ...to.slice(common)].join('/');
-}
-
-/** The optional library configuration, independent of case discovery. */
-export async function libraryConfigOf(library: Library, signal?: AbortSignal): Promise<LibraryConfig> {
-  let text: string;
-  try { text = await (await library.read(libraryConfigFile, { signal })).text(); }
-  catch (cause) {
-    if (cause instanceof LibraryError && cause.code === 'missing') return {};
-    throw cause;
-  }
-  try { return await parseLibraryConfig(text); }
-  catch { throw new LibraryError('protocol', 'Could not read ' + libraryConfigFile + '.'); }
 }

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { record } from '@gridkit/library';
+import { record } from 'solver';
 import { mergeControls, mergeTheme } from '../network/marks.js';
 import { defaultMonitorOptions, type MonitorOptions } from '../plot/plot.js';
 import { defaultResultPolicy, type ResultPolicy } from '../simulation/result-policy.js';

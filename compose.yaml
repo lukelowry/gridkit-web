@@ -10,21 +10,30 @@ x-hardened: &hardened
 services:
   web:
     <<: *hardened
-    build: { context: ., dockerfile: deploy/docker/web.Dockerfile }
+    build:
+      context: .
+      dockerfile: deploy/docker/web.Dockerfile
+      args:
+        SOLVER_APP: ${SOLVER_APP:-gridkit}
     ports: ["127.0.0.1:8080:8080"]
 
   solver:
     <<: *hardened
     build:
-      context: .
-      dockerfile: deploy/docker/solver.Dockerfile
+      context: ./apps/${SOLVER_APP:-gridkit}/native
       pull: true
     volumes: [runs:/data]
 
   library:
     <<: *hardened
     build: { context: ., dockerfile: deploy/docker/library.Dockerfile }
-    volumes: ["./library:/data:ro"]
+    volumes:
+      - type: bind
+        source: ${LIBRARY_ROOT:-./library}
+        target: /data
+        read_only: true
+        bind:
+          create_host_path: false
 
 volumes:
   runs:

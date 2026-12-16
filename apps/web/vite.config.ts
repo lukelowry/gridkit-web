@@ -1,4 +1,6 @@
 import { svelte } from '@sveltejs/vite-plugin-svelte';
+import { join } from 'node:path';
+import { solverRoot } from '../selection.ts';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
 import metadata from './package.json' with { type: 'json' };
@@ -12,7 +14,18 @@ export default defineConfig(({ mode }) => ({
   root: fileURLToPath(new URL('.', import.meta.url)),
   // Relative, so one build serves from any path; the UI finds config.json, and its services, beside it.
   base: './',
-  plugins: [svelte(), documentPolicyPlugin],
+  resolve: { alias: { 'virtual:solver': join(solverRoot, 'index.ts') } },
+  plugins: [svelte(), documentPolicyPlugin, {
+    name: 'site-url',
+    transformIndexHtml() {
+      if (!process.env.WEB_URL) return [];
+      const url = new URL(process.env.WEB_URL).href;
+      return [
+        { tag: 'link', attrs: { rel: 'canonical', href: url } },
+        { tag: 'meta', attrs: { property: 'og:url', content: url } },
+      ];
+    },
+  }],
   define: { 'import.meta.env.BUILD_ID': JSON.stringify(buildId) },
   build: {
     // Load workspace styles at startup so opening a panel needs no additional stylesheet.
@@ -28,7 +41,7 @@ export default defineConfig(({ mode }) => ({
   },
   // Latkit locates its WASM and worker beside its modules. Dependency prebundling moves those URLs in development.
   optimizeDeps: { exclude: ['latkit'] },
-  // The solver in the page starts the engine's worker from its own, which imports GridKit's module at run time.
+  // The solver in the page starts the engine's worker from its own, which imports the engine module at run time.
   worker: { format: 'es' as const },
   // `pnpm smoke` drives the running containers; everything else runs without them.
   test: { include: mode === 'smoke' ? ['test/*.smoke.ts'] : ['src/**/*.test.ts'], environment: 'node' },

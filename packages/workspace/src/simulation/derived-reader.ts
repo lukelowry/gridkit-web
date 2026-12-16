@@ -1,5 +1,7 @@
-import { isTerminal, maxReadBytes, type ResultReader, type RowsQuery, type RowsReply, type RunState } from '@gridkit/solver';
-import { Store, timeRange, type RowFile } from '@gridkit/solver/store';
+import {
+  isTerminal, maxReadBytes, RowStore, timeRange, type ResultReader, type RowFile, type RowsQuery, type RowsReply,
+  type RunState,
+} from 'solver';
 import { derivedColumn, derivedRead, frequencyLagSeconds, frequencyOffset, type DerivedContext } from '../domain/derived.js';
 
 const turn = 2 * Math.PI;
@@ -53,13 +55,13 @@ interface Overview {
 }
 interface Derivation {
   readonly overview: Overview | undefined;
-  readonly store: Store;
+  readonly store: RowStore;
   readonly file: RowFile;
   readonly state: RunState;
 }
 
 /** The file stores one FP64 deviation per angle. Both outputs share it, including in mixed reads. */
-function projection(columns: readonly string[], store: Store, baseHz: number) {
+function projection(columns: readonly string[], store: RowStore, baseHz: number) {
   const recorded: string[] = [], reads: number[] = [], index = new Int32Array(columns.length), offsets = new Float64Array(columns.length);
   for (const [i, column] of columns.entries()) {
     const read = derivedRead(column);
@@ -104,7 +106,7 @@ export class DerivedReader implements ResultReader {
     const file = await this.open();
     try {
       signal.throwIfAborted();
-      const store = new Store(angles, file.file);
+      const store = new RowStore(angles, file.file);
       const lag = new Float64Array(width), before = new Float64Array(width).fill(NaN);
       let time = -Infinity, event = 0, state: RunState = 'running', rows: number | undefined;
       let overview: Overview | undefined;

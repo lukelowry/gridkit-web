@@ -1,13 +1,15 @@
-import { testModels } from '../../../library/test/models.js';
+import { parseCase } from '../../test/cases.js';
+import { application } from 'gridkit';
+const { compile } = application;
+import { testModels } from '../../../solver/test/models.js';
 import { expect, it } from 'vitest';
-import ieee39 from '../../../../library/IEEE39/IEEE39.case.json';
-import wecc240 from '../../../../library/WECC240/WECC240.case.json';
-import { CaseDocument, parseCase } from '@gridkit/library';
+import ieee39 from '../../../../library/cases/IEEE39/IEEE39.case.json';
+import wecc240 from '../../../../library/cases/WECC240/WECC240.case.json';
+import { CaseDocument, recordableOutputs, type Channel } from 'solver';
 import { canColorChannels, derivedChannels, overlap, quantitiesOf, tablesOf } from './channels.js';
-import { compile, recordableOutputs, type Channel } from '@gridkit/library/gridkit';
 
 for (const fixture of [ieee39, wecc240]) it(`${fixture.header.case_name}: groups channel metadata without native column names`, () => {
-  const document = new CaseDocument(parseCase(JSON.stringify(fixture)), testModels);
+  const document = new CaseDocument(application.network, parseCase(JSON.stringify(fixture)), testModels);
   const channels: Channel[] = [];
   for (const collection of ['buses', 'devices'] as const) for (const row of document.rows(collection)) {
     const outputs = recordableOutputs(document, { collection, class: String(row.value.class) });
@@ -26,7 +28,7 @@ for (const fixture of [ieee39, wecc240]) it(`${fixture.header.case_name}: groups
 });
 
 it('derives both frequencies of every bus whose angle a run records, each column named after the angle', () => {
-  const document = new CaseDocument(parseCase(JSON.stringify(ieee39)), testModels);
+  const document = new CaseDocument(application.network, parseCase(JSON.stringify(ieee39)), testModels);
   const { channels } = compile(document, []);
   const derived = derivedChannels(channels);
   expect(derived).toHaveLength(2 * channels.filter(c => c.element.collection === 'buses' && c.output === 'Va').length);

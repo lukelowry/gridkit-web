@@ -1,5 +1,5 @@
-import { resolve, type Library } from '@gridkit/library';
-import { studyInput, type StudyInput, type SolverFile } from '@gridkit/library/gridkit';
+import { resolve, studyInput, type Library, type StudyInput } from 'library';
+import { type SolverFile } from 'solver';
 
 type Kind = 'state' | 'partition';
 
@@ -15,10 +15,10 @@ export function choices<K extends Kind>(
 
 /** Resolve only metadata here. Inspection and submission share the same lazy file read. */
 export function bindInput<K extends Kind>(
-  kind: K, study: SolverFile, path: string, library: Library | undefined,
+  inputs: Record<Kind, string>, kind: K, study: SolverFile, path: string, library: Library | undefined,
   files: readonly StudyInput<K>[], current: StudyInput<K> | null,
 ) {
-  const key = kind + '_file', ref = study[key];
+  const key = inputs[kind], ref = study[key];
   if (!Object.hasOwn(study, key)) return { file: null, error: '' };
   if (typeof ref !== 'string' || !ref.trim())
     return { file: null, error: key + ' must name a file.' };

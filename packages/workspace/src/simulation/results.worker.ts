@@ -1,6 +1,5 @@
 import { Patch } from 'latkit';
-import { isTerminal, openReader, type ResultReader } from '@gridkit/solver';
-import { rowFiles, type RowFile } from '@gridkit/solver/store';
+import { isTerminal, openReader, rowFiles, type ResultReader, type RowFile } from 'solver';
 import { affine, type Basis } from '../domain/measure.js';
 import type { ResultsCommand, ResultsMessage, ResultsReply, RowOf } from './results.js';
 import { DerivedReader, overviewBytes, rowReader } from './derived-reader.js';

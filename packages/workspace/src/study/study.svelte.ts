@@ -1,7 +1,4 @@
-import { freezeJson, record } from '@gridkit/library';
-import {
-  actionTime, defaultStudy, editableEvent, eventFor, parseSolverFile, withEvent, type EventType, type SolverFile,
-} from '@gridkit/library/gridkit';
+import { freezeJson, record, type SolverApplication, type SolverFile } from 'solver';
 import type { OpenCase } from '../case/open-case.js';
 import type { StudyCheck } from '../case/protocol.js';
 import { errorMessage } from '../errors.js';
@@ -9,12 +6,19 @@ import type { Notices } from '../notices.svelte.js';
 
 /** The accepted solver file, its draft text and the engine's assessment of that exact file. */
 export class Study {
-  #original = freezeJson(defaultStudy());
-  #value = $state.raw<SolverFile>(this.#original);
+  #original: SolverFile;
+  #value = $state.raw<SolverFile>({});
   #importing: AbortController | undefined;
 
-  constructor(private readonly opened: () => OpenCase | null, private readonly notices: Notices,
-    private readonly bind: (study: SolverFile, inspectState: boolean) => void) {}
+  constructor(readonly application: SolverApplication, private readonly opened: () => OpenCase | null, private readonly notices: Notices,
+    private readonly bind: (study: SolverFile, inspectState: boolean) => void) {
+    this.#value = this.#original = freezeJson(application.defaultStudy());
+  }
+
+  get events(): unknown[] {
+    const events = this.#value[this.application.schedule];
+    return Array.isArray(events) ? events : [];
+  }
 
   get value(): Readonly<SolverFile> { return this.#value; }
 
@@ -58,13 +62,13 @@ export class Study {
     const next = { ...this.#value };
     if (index === undefined) change(next);
     else {
-      if (!Array.isArray(next.events)) return;
-      const event = record(next.events[index]);
+      const schedule = this.events;
+      const event = record(schedule[index]);
       if (!event) return;
-      const events = next.events.slice(), edited = { ...event };
+      const events = schedule.slice(), edited = { ...event };
       change(edited);
       events[index] = edited;
-      next.events = events;
+      next[this.application.schedule] = events;
     }
     this.#accept(next);
   }
@@ -75,35 +79,37 @@ export class Study {
       else target[key] = value;
     });
   }
-  addEvent(type: EventType) {
-    const key = type.startsWith('fault') ? this.check?.bus : this.check?.branch;
+  addEvent(type: string) {
+    const { actions, actionTime, withEvent, editableEvent } = this.application;
+    const key = this.check?.[actions[type]!.target];
     const row = key && this.opened()?.document.get(key);
     if (!row || this.jsonError) return;
     const time = actionTime(this.#value), next = withEvent(this.#value, type, row);
     this.#accept(next);
-    return next.events.findLastIndex(event => editableEvent(event) && event.type === type && event.time === time);
+    return this.events.findLastIndex(event => editableEvent(event) && event.type === type && event.time === time);
   }
   removeEvent(index: number) {
-    const { events } = this.#value;
+    const events = this.events;
     if (this.jsonError || !Array.isArray(events) || index < 0 || index >= events.length) return;
-    this.#accept({ ...this.#value, events: events.filter((_, i) => i !== index) });
+    this.#accept({ ...this.#value, [this.application.schedule]: events.filter((_, i) => i !== index) });
   }
   sortEvents() {
-    const { events } = this.#value;
-    if (this.jsonError || !Array.isArray(events) || !events.every(editableEvent)) return;
-    this.#accept({ ...this.#value, events: [...events].sort((a, b) => a.time - b.time) });
+    const events = this.events;
+    if (this.jsonError || !Array.isArray(events) || !events.every(this.application.editableEvent)) return;
+    this.#accept({ ...this.#value, [this.application.schedule]: [...events].sort((a, b) => a.time - b.time) });
   }
   chooseEventElement(index: number, id: string) {
     const row = this.opened()?.document.get(id);
     if (!row) return;
-    if (row.ref.collection === 'buses') this.setField('bus', Number(row.value.number), index);
-    else this.setField('device', String(row.value.id), index);
+    if (row.ref.collection === 'buses') this.setField(this.application.targetKeys.bus, Number(row.value.number), index);
+    else this.setField(this.application.targetKeys.branch, String(row.value.id), index);
   }
-  changeEventType(index: number, oldType: EventType, type: EventType) {
+  changeEventType(index: number, oldType: string, type: string) {
     this.#edit(index, event => {
-      const result = this.check, fault = type.startsWith('fault');
-      const key = (fault === oldType.startsWith('fault') ? result?.selected[index] : undefined)
-        ?? (fault ? result?.bus : result?.branch);
+      const { actions, eventFor } = this.application;
+      const target = actions[type]!.target;
+      const key = (target === actions[oldType]!.target ? this.check?.selected[index] : undefined)
+        ?? this.check?.[target];
       const changed = eventFor(type, 0, key ? this.opened()?.document.get(key) : undefined);
       for (const name of Object.keys(eventFor(oldType, 0))) if (!(name in changed)) delete event[name];
       for (const [name, value] of Object.entries(changed)) if (name !== 'time') event[name] = value;
@@ -115,7 +121,7 @@ export class Study {
     const importing = this.#importing = new AbortController(), opened = this.opened(), { notices } = this;
     try {
       if (file.size > 1 << 20) throw new Error('A solver file must be smaller than 1 MiB.');
-      const study = parseSolverFile(await file.text());
+      const study = this.application.parseSolverFile(await file.text());
       if (importing.signal.aborted || opened !== this.opened()) return;
       this.#original = freezeJson(study);
       this.#accept(this.#original);
@@ -141,13 +147,14 @@ export class Study {
 
   get json() { return this.#typed?.text ?? JSON.stringify(this.#value, null, 2); }
   get jsonError() { return this.#typed?.error ?? ''; }
-  /** GridKit reads the event list even when the study schedules nothing. */
   get eventScheduleError() {
-    return Array.isArray(this.#value.events) ? '' : 'Set "events" to an array in Solver JSON. Use [] for no events.';
+    const { schedule, actions } = this.application;
+    return !Object.keys(actions).length || Array.isArray(this.#value[schedule])
+      ? '' : `Set "${schedule}" to an array in Solver JSON. Use [] for no events.`;
   }
   set json(text: string) {
     try {
-      this.#accept(parseSolverFile(text));
+      this.#accept(this.application.parseSolverFile(text));
       this.#typed = { text, error: '' };
     } catch (error) {
       this.#typed = { text, error: error instanceof SyntaxError

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { signalLabel, traceColors, type RunSession } from '@gridkit/workspace';
+  import { signalLabel, traceColors, type RunSession } from 'workspace';
   import { getSession, getWorkspace } from '../context.js';
   import MappingSection from '../network/mappings/MappingSection.svelte';
   import SubmenuRow from '../ui/SubmenuRow.svelte';

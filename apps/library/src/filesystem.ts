@@ -1,32 +1,44 @@
 import { constants } from 'node:fs';
-import { open, readdir, realpath, stat } from 'node:fs/promises';
+import { open, readdir, readFile, realpath, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
-import { visibleName } from '@gridkit/library/layout';
-import type { LibraryEntry } from '@gridkit/library/catalog';
+import { catalogOf, inventoryFile, libraryConfigFile, libraryPath, parseLibraryConfig, visibleName, type LibraryEntry } from 'library';
 import { fileResponse, unsatisfied, type Storage } from './server.ts';
 
-/** Each refresh sees the current read-only mount. Never follow symlinks out of that mount. */
+/** Both a mounted directory and a static build produce the same catalog. */
+export async function scan(root: string, signal?: AbortSignal, live = false) {
+  const entries: LibraryEntry[] = [];
+  const waiting = [''];
+  while (waiting.length) {
+    const folder = waiting.pop()!;
+    signal?.throwIfAborted();
+    for (const item of await readdir(join(root, folder), { withFileTypes: true })) {
+      if (!visibleName.test(item.name)) continue;
+      const path = folder + item.name;
+      if (item.isDirectory() && (path === 'cases' || path === 'geography' || folder.startsWith('cases/'))) waiting.push(path + '/');
+      if (!item.isFile() || !libraryPath(path)) continue;
+      try { entries.push({ path, size: (await stat(join(root, path))).size }); }
+      catch (cause) { if (!missing(cause)) throw cause; }
+    }
+  }
+  const path = join(root, libraryConfigFile);
+  try {
+    if (await realpath(path) !== path) throw new Error('Expected a regular configuration file.');
+    return catalogOf(entries, await parseLibraryConfig(await readFile(path, 'utf8')));
+  } catch (cause) {
+    if (missing(cause)) return catalogOf(entries, {});
+    if (!live) throw cause;
+    console.error('Invalid library configuration', cause);
+    return { ...catalogOf(entries, {}), configError: 'Could not read ' + libraryConfigFile + '.' };
+  }
+}
+
 export function filesystem(root: string): Storage {
   return {
-    async inventory(signal) {
-      const entries: LibraryEntry[] = [];
-      const waiting = [''];
-      while (waiting.length) {
-        const folder = waiting.pop()!;
-        signal.throwIfAborted();
-        for (const item of await readdir(join(root, folder), { withFileTypes: true })) {
-          if (!visibleName.test(item.name)) continue;
-          const path = folder + item.name;
-          if (item.isDirectory()) waiting.push(path + '/');
-          if (!item.isFile()) continue;
-          try { entries.push({ path, size: (await stat(join(root, path))).size }); }
-          catch (cause) { if (!missing(cause)) throw cause; }
-        }
-      }
-      return entries;
-    },
     async read(key, request) {
+      if (key === inventoryFile) return Response.json(await scan(root, request.signal, true), {
+        headers: { 'Cache-Control': 'no-store' },
+      });
       try {
         const path = join(root, key);
         if (await realpath(path) !== path) return null;

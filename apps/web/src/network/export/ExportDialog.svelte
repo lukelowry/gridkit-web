@@ -8,7 +8,7 @@
   import {
     applies, errorMessage, fileName, pictureSizes, preferenceFields, speeds, type ExportRequest, type PreferenceKey,
     type Preferences,
-  } from '@gridkit/workspace';
+  } from 'workspace';
   import { getWorkspace } from '../../context.js';
   import { canCopyPng, copy, held, save, type FileName } from '../../ui/files.js';
   import PreferenceControl from '../../preferences/PreferenceControl.svelte';

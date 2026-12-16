@@ -2,36 +2,24 @@
 
 ## Cases
 
-Name each folder after its case. Only the `.case.json` file is required locally.
-For additional states and partitions, add a label such as `peak` or `regions` after the case name.
-
 ```text
 library/
 ├── library.yml
-├── IEEE39/
-│   └── IEEE39.case.json
-└── WECC240/
-    ├── WECC240.case.json
-    ├── states/
-    │   ├── WECC240.state.json
-    │   ├── WECC240.peak.state.json
-    │   └── WECC240.off-peak.state.json
-    └── partitions/
-        ├── WECC240.partition.json
-        ├── WECC240.regions.partition.json
-        └── WECC240.zones.partition.json
+├── cases/
+│   └── Example/
+│       ├── Example.case.json
+│       ├── states/
+│       │   ├── Example.state.json
+│       │   └── Example.peak.state.json
+│       └── partitions/
+│           ├── Example.partition.json
+│           └── Example.regions.partition.json
+└── geography/
+    └── map.pmtiles
 ```
+
+Match the case filename to its folder. States and partitions are optional. Omit the qualifier for the default.
 
 ## Config
 
-In [library.yml](library.yml), list case folders in display order. Both sections are optional.
-
-```yaml
-favorites:
-  - WECC240
-  - IEEE39
-
-collections:
-  IEEE:
-    - IEEE39
-```
+In [library.yml](library.yml), use folder names relative to `cases/` for favorites and collections. Map views select layers by source. Each source names a file in `geography/` or a public HTTPS tile URL.

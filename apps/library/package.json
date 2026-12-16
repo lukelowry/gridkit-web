@@ -1,16 +1,13 @@
 {
-  "name": "@gridkit/library-service",
+  "name": "library-server",
   "private": true,
   "type": "module",
-  "exports": {
-    ".": "./src/server.ts",
-    "./filesystem": "./src/filesystem.ts",
-    "./r2": "./src/r2.ts"
-  },
+  "exports": "./src/server.ts",
   "scripts": {
-    "check": "tsc --noEmit"
+    "check": "tsc --noEmit",
+    "build": "node src/build.ts"
   },
   "dependencies": {
-    "@gridkit/library": "workspace:*"
+    "library": "workspace:*"
   }
 }

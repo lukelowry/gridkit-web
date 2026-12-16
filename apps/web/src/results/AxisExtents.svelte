@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { TimeRange } from '@gridkit/solver';
+  import type { TimeRange } from 'solver';
 
   let { range, onchange, label = 'Extents', autoLabel = 'Whole simulation' }: { label?: string; autoLabel?: string; range: TimeRange | null | undefined; onchange: (range: TimeRange | null) => void } = $props();
   const id = $props.id();

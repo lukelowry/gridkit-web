@@ -1,4 +1,4 @@
-import { SolverError, type RowsQuery } from './index.js';
+import { SolverError, type RowsQuery } from './types.js';
 import type { Answer, Ask, Reply } from './protocol.js';
 
 /** What a reader asks, rather than how it pulls an answer. */

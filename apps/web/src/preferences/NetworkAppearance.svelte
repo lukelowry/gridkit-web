@@ -1,9 +1,9 @@
 <script lang="ts">
-  import { record } from '@gridkit/library';
+  import { record } from 'solver';
   import {
     networkThemes, type InputIssue, type MarkDefinition,
     type NetworkThemeName, type PreferencesState,
-  } from '@gridkit/workspace';
+  } from 'workspace';
   import { getWorkspace } from '../context.js';
   import IconButton from '../ui/IconButton.svelte';
   import MarkOptions from './MarkOptions.svelte';

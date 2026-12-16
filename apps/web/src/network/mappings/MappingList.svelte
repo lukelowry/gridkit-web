@@ -1,7 +1,7 @@
 <script lang="ts">
   import {
     basisIcons, signalChoices, signalLabel, type MenuGroups, type PropertyRow,
-  } from '@gridkit/workspace';
+  } from 'workspace';
   import { getSession } from '../../context.js';
   import Icon from '../../ui/Icon.svelte';
   import IconButton from '../../ui/IconButton.svelte';

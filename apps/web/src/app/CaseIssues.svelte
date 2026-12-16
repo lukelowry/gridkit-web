@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { ElementRef } from '@gridkit/library';
+  import type { ElementRef } from 'solver';
   import { getSession, getWorkspace } from '../context.js';
   import Dialog from '../ui/Dialog.svelte';
 

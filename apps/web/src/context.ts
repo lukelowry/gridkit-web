@@ -1,5 +1,5 @@
 import { createContext } from 'svelte';
-import type { CaseSession, Workspace } from '@gridkit/workspace';
+import type { CaseSession, Workspace } from 'workspace';
 
 /** The workspace the page shows, as each component under the Launcher reads it. */
 export const [getWorkspace, setWorkspace] = createContext<Workspace>();

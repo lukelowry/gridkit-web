@@ -1,7 +1,7 @@
 <script lang="ts">
   import Icon from '../ui/Icon.svelte';
   import leaf from '../assets/leaf.svg';
-  import type { Command } from '@gridkit/workspace';
+  import type { Command } from 'workspace';
   import { focusable } from '../page.js';
 
   let { actions }: { actions: readonly Command[] } = $props();

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { IconName } from '@gridkit/workspace';
+  import type { IconName } from 'workspace';
   import Icon from './Icon.svelte';
 
   let { label, sections, active, onselect }: {

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { categoryNames } from '@gridkit/workspace';
+  import { categoryNames } from 'workspace';
   import { colorHex } from '../../ui/theme.js';
   import type { CustomColormap } from 'latkit';
   let { map, numeric, onchange }: { map: CustomColormap; numeric: boolean; onchange: (map: CustomColormap) => void } = $props();

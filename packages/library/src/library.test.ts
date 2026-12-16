@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { libraryConfigOf, pickedCases, LibraryError, relative, resolve, casesIn, type Library } from './library.js';
-import { named } from './layout.js';
+import { pickedCases, relative, resolve, casesIn } from './library.ts';
+import { named } from './paths.ts';
 
 const file = (path: string, size = 1) => ({ path, size });
 
@@ -26,13 +26,13 @@ it('associates files selected together by the longest matching case stem', () =>
 
 it('joins cases with their own inputs in any inventory order', () => {
   const cases = casesIn([
-    'IEEE/IEEE39/states/peak.state.json', 'IEEE/IEEE39/states/IEEE39.state.json', 'IEEE/IEEE39/partitions/west.partition.json',
+    'IEEE/IEEE39/states/IEEE39.peak.state.json', 'IEEE/IEEE39/states/IEEE39.state.json', 'IEEE/IEEE39/partitions/IEEE39.west.partition.json',
     'IEEE/IEEE39/IEEE39.case.json', 'IEEE/IEEE39/loose.state.json', 'IEEE/IEEE39/states/wrong.partition.json',
-    'IEEE/IEEE39/partitions/wrong.state.json', 'geography/hidden.case.json', 'TwoArea.case.json', 'states/hidden.case.json',
-  ].map(path => file(path)));
+    'IEEE/IEEE39/partitions/wrong.state.json', 'geography/hidden.case.json', 'TwoArea/TwoArea.case.json', 'states/hidden.case.json',
+  ].map(path => file('cases/' + path)));
   expect(cases.map(entry => entry.folder + entry.stem)).toEqual(['IEEE/IEEE39', 'TwoArea']);
-  expect(cases[0]?.states.map(input => input.stem)).toEqual(['IEEE39', 'peak']);
-  expect(cases[0]?.partitions.map(input => input.stem)).toEqual(['west']);
+  expect(cases[0]?.states.map(input => input.stem)).toEqual(['IEEE39', 'IEEE39.peak']);
+  expect(cases[0]?.partitions.map(input => input.stem)).toEqual(['IEEE39.west']);
 });
 
 it('keeps a separately named partition with the only case picked', () => {
@@ -64,36 +64,5 @@ describe('relative', () => {
       expect(relative(at, path)).toBe(expected);
       expect(resolve(at, relative(at, path))).toBe(path);
     }
-  });
-});
-
-describe('libraryConfigOf', () => {
-  const holding = (text: string | null): Library => ({
-    inventory: async () => [],
-    read: async () => { if (text === null) throw new LibraryError('missing', 'The library has no such file.'); return new File([text], 'library.yml'); },
-  });
-  it('resolves folders in order, keeping the first occurrence of each', async () => {
-    const text = 'favorites:\n  - WECC240\n  - "IEEE/IEEE39" # nested\n  - WECC240\n';
-    expect(await libraryConfigOf(holding(text))).toEqual({ favorites: ['WECC240/WECC240.case.json', 'IEEE/IEEE39/IEEE39.case.json'] });
-  });
-  it('supports collections without favorites, including shared cases', async () => {
-    const text = 'collections:\n  IEEE: [IEEE39, IEEE39]\n  Small Systems: [TwoArea, IEEE39]\n';
-    expect(await libraryConfigOf(holding(text))).toEqual({ collections: {
-      IEEE: ['IEEE39/IEEE39.case.json'], 'Small Systems': ['TwoArea/TwoArea.case.json', 'IEEE39/IEEE39.case.json'],
-    } });
-  });
-  it.each([null, '', '# no configuration', '{}'])('allows missing or empty configuration: %s', async text => {
-    expect(await libraryConfigOf(holding(text))).toEqual({});
-  });
-  it.each(['[', 'null', '- IEEE39', 'unknown: []', 'favorites: [42]', 'favorites: [[IEEE39]]', 'favorites: []\n---\n{}',
-    'collections: []', 'collections: {IEEE: ../IEEE39}', 'collections: {IEEE: [../IEEE39]}', 'collections: {IEEE: [], IEEE: []}',
-    'collections: {" ": []}', 'collections: {All cases: []}', 'collections: {Favorites: []}',
-    ...['', '/a', '../a', 'IEEE/../a', 'IEEE/./a', 'IEEE//a', 'IEEE\\a', '.hidden/a', 'a/a.case.json',
-      'a.state.json', 'folder/', 'https://example.test/a'].map(folder => 'favorites: ' + JSON.stringify([folder]))])('refuses %s', async text => {
-    await expect(libraryConfigOf(holding(text))).rejects.toEqual(new LibraryError('protocol', 'Could not read library.yml.'));
-  });
-  it('says why it could not read them', async () => {
-    const denied: Library = { inventory: async () => [], read: async () => { throw new LibraryError('authentication', 'Sign in.'); } };
-    await expect(libraryConfigOf(denied)).rejects.toMatchObject({ code: 'authentication' });
   });
 });

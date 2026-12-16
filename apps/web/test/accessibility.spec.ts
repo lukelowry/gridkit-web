@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { test, expect, type Page } from '@playwright/test';
-import fixture from '../../../packages/library/test/small.case.json' with { type: 'json' };
+import fixture from '../../../packages/solver/test/small.case.json' with { type: 'json' };
 import { completedRun } from './fixtures/completed-run.js';
 import { json, openFiles, scalePanel, showSection } from './app.js';
 
@@ -15,10 +15,12 @@ for (const colorScheme of ['light', 'dark'] as const) {
     page.on('dialog', dialog => dialog.accept());
     await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
     await page.setViewportSize({ width: colorScheme === 'light' ? 1440 : 390, height: 900 });
-    await page.route('**/api/library/index.json', route => route.fulfill({ json: [
-      { path: 'Example/Example.case.json', size: 1024 }, { path: 'Example/states/Example.state.json', size: 512 },
-    ] }));
-    await page.route('**/api/library/library.yml', route => route.fulfill({ contentType: 'application/yaml', body: 'collections: {IEEE: [Example]}' }));
+    await page.route('**/api/library/index.json', route => route.fulfill({ json: {
+      cases: { collections: { IEEE: ['Example'] } },
+      files: [
+        { path: 'cases/Example/Example.case.json', size: 1024 }, { path: 'cases/Example/states/Example.state.json', size: 512 },
+      ],
+    } }));
     await page.goto('/');
     await accessible(page, 'Welcome');
     await page.getByRole('button', { name: /Open from library/ }).click();

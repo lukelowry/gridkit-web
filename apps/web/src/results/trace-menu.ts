@@ -1,4 +1,4 @@
-import type { ElementRef } from '@gridkit/library';
+import type { ElementRef } from 'solver';
 import type { Row, View } from 'latkit';
 
 export type TraceMenu = (ref: ElementRef, at: { x: number; y: number }) => void;

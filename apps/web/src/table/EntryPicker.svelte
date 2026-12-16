@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { entryColumns, type EntryLabel, type TableSource } from '@gridkit/workspace';
+  import { entryColumns, type EntryLabel, type TableSource } from 'workspace';
   import Popover from '../ui/Popover.svelte';
   import PickerPanel from '../ui/PickerPanel.svelte';
   import VirtualTable from '../ui/VirtualTable.svelte';

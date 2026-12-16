@@ -1,6 +1,6 @@
 <script lang="ts">
   import { glyphs } from './icons.js';
-  import type { IconName } from '@gridkit/workspace';
+  import type { IconName } from 'workspace';
   let { name }: { name: IconName } = $props();
 </script>
 

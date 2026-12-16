@@ -1,16 +1,18 @@
 import { expect, it, vi } from 'vitest';
-import { testModels } from '../../../library/test/models.js';
-import ieee39 from '../../../../library/IEEE39/IEEE39.case.json';
+import { testModels } from '../../../solver/test/models.js';
+import ieee39 from '../../../../library/cases/IEEE39/IEEE39.case.json';
 import { networkPlan } from '../network/plan.js';
 import { createPreferences } from '../preferences/state.svelte.js';
 import { caseSession, opening, smallCase as file, solverWith } from '../../test/cases.js';
 import { inputDownload } from '../downloads.js';
 import type { Command } from '../menu.js';
 import { Notices } from '../notices.svelte.js';
-import { picked } from '@gridkit/library/file';
-import { compile, defaultStudy, openSolverFile, studyInput } from '@gridkit/library/gridkit';
+import { pickedFiles, studyInput } from 'library';
+import { application } from 'gridkit';
+import { openSolverFile } from '../study/files.js';
+const { compile, defaultStudy } = application;
 import { caseInputs, runFiles } from '../study/compile.js';
-import fixture from '../../../library/test/small.case.json';
+import fixture from '../../../solver/test/small.case.json';
 
 it('preserves native export formatting after a file opens', async () => {
   const session = caseSession();
@@ -42,7 +44,7 @@ it('keeps current solver values separate from the opened case', async () => {
   const session = caseSession();
   await session.open(file());
   session.study.update({ ...session.study.value, tmax: 15 });
-  expect(session.document.info.header.case_name).toBe(fixture.header.case_name);
+  expect(session.document.details.name).toBe(fixture.header.case_name);
   expect(session.study.value.tmax).toBe(15);
 });
 
@@ -201,7 +203,7 @@ it('records branch power only for the IEEE39 case that requested it', async () =
 
 it('follows a state named by the editor and restores the imported references on reset', async () => {
   const session = caseSession(), model = file(), initial = new File(['{"header":{}}'], 'initial.json');
-  const library = picked([model, initial]);
+  const library = pickedFiles([model, initial]);
   await session.open(model, { library, path: model.name });
   const study = { state_file: './initial.json', future: { mode: 'A' } };
   await session.study.importFile(new File([JSON.stringify(study)], 'example.solver.json'));
@@ -222,7 +224,7 @@ it('selects, runs and downloads a library study using the full paths of its inpu
   const casePath = 'region/' + model.name, statePath = 'region/states/' + initial.name;
   const auxPath = 'region/partitions/one.json';
   const files = new Map([[casePath, model], [statePath, initial], [auxPath, new File(['{"name":"All","internal":[1,2]}'], 'one.json')]]);
-  const library = { inventory: async () => [], read: vi.fn(async (path: string) => {
+  const library = { catalog: { files: [] }, refresh: async () => ({ files: [] }), read: vi.fn(async (path: string) => {
     const file = files.get(path);
     if (!file) throw new Error(path);
     return file;
@@ -236,7 +238,7 @@ it('selects, runs and downloads a library study using the full paths of its inpu
     expect(session.state).toBe(state);
     const compiled = { name: 'compiled.case.json', open: () => model };
     await vi.waitFor(() => expect(session.membership?.leaves).toHaveLength(1));
-    const input = runFiles(casePath, compiled, session.state, session.partition, caseInputs(library));
+    const input = runFiles(application, casePath, compiled, session.state, session.partition, caseInputs(library));
     expect(await input('system_model_file', study.system_model_file)).toBe(compiled);
     expect(await (await input('state_file', study.state_file)).open()).toBe(initial);
     expect(await (await input('partition_file', '/' + auxPath)).open()).toBe(files.get(auxPath));
@@ -248,8 +250,8 @@ it('selects, runs and downloads a library study using the full paths of its inpu
     const download = session.solverDownload;
     if (!('write' in download) || typeof download.write !== 'string') throw new Error('Expected solver JSON');
     const solver = new File([download.write], download.file);
-    const items = await picked([model, initial, solver, files.get(auxPath)!]).inventory();
-    const reopened = await openSolverFile(solver, items);
+    const items = pickedFiles([model, initial, solver, files.get(auxPath)!]).catalog.files;
+    const reopened = await openSolverFile(application, solver, items);
     expect(reopened.study).toEqual({ ...study, system_model_file: session.caseDownload.file, state_file: inputDownload(state).file, partition_file: 'one.json' });
     expect(reopened.entry.path).toBe(model.name);
     expect(session.study.value).toEqual(study);
@@ -318,8 +320,8 @@ it('changes partition independently of state, ignores a late read, and clears on
   ] })], 'example.partition.json');
   let release!: (file: File) => void;
   const slow = new Promise<File>(resolve => { release = resolve; });
-  const first = studyInput('partition', { inventory: async () => [], read: () => slow }, 'slow.partition.json');
-  const good = studyInput('partition', picked([bytes]), bytes.name);
+  const first = studyInput('partition', { catalog: { files: [] }, refresh: async () => ({ files: [] }), read: () => slow }, 'slow.partition.json');
+  const good = studyInput('partition', pickedFiles([bytes]), bytes.name);
   try {
     await session.open(file, { states, partitions: [first, good] });
     expect(session.partition).toBeNull();
@@ -365,7 +367,7 @@ it('keeps a failed selection visible and blocks runs until repaired or cleared',
   try {
     const name = 'other.partition.json', invalid = new File(['{"name":"cut","internal":[1]}'], name);
     await session.open(file());
-    session.selectInputs({ partitions: [studyInput('partition', picked([invalid]), name)] });
+    session.selectInputs({ partitions: [studyInput('partition', pickedFiles([invalid]), name)] });
     await vi.waitFor(() => expect(session.partitionError).toContain('Bus 2'));
     expect(session.canRun).toBe(false);
     expect(session.study.value.partition_file).toBe(name);
@@ -379,7 +381,7 @@ it('keeps a failed selection visible and blocks runs until repaired or cleared',
 it('uses an explicitly requested partition on open and reset, including a relative path', async () => {
   const session = caseSession(), path = 'example/partitions/a.partition.json';
   const bytes = new File(['{"name":"A","internal":[1,2]}'], 'a.partition.json');
-  const partition = studyInput('partition', { inventory: async () => [], read: async () => bytes }, path, 'example/example.case.json');
+  const partition = studyInput('partition', { catalog: { files: [] }, refresh: async () => ({ files: [] }), read: async () => bytes }, path, 'example/example.case.json');
   try {
     await session.open(file(), { path: 'example/example.case.json', partitions: [partition],
       study: defaultStudy('example.case.json', undefined, partition.reference) });
@@ -491,7 +493,7 @@ it('selects both inputs together and replaces a partition at the same path witho
   const { file, states } = await opening(own());
   const partition = (name: string) => {
     const bytes = new File([JSON.stringify({ name, internal: [1, 2] })], 'example.partition.json');
-    return studyInput('partition', picked([bytes]), bytes.name);
+    return studyInput('partition', pickedFiles([bytes]), bytes.name);
   };
   try {
     await session.open(file);

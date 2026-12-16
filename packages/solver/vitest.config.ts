@@ -1,6 +1,4 @@
 import { defineConfig } from 'vitest/config';
 
-// `pnpm smoke` holds the running containers' solver to the contract; everything else runs without them.
-export default defineConfig(({ mode }) => ({
-  test: { include: mode === 'smoke' ? ['test/stack.smoke.ts'] : mode === 'wasm' ? ['test/wasm.smoke.ts'] : ['src/**/*.test.ts'], environment: 'node' },
-}));
+// The case model, and each way to reach a library against stand-ins for what it reads: a service's answers, a folder's handles.
+export default defineConfig({ test: { include: ['src/**/*.test.ts'], environment: 'node' } });

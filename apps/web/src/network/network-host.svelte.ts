@@ -2,7 +2,7 @@ import type { LatkitError, Source } from 'latkit';
 import {
   dataset, errorMessage, renderSignal, sceneTables, spaceOf, type Diagnostic, type Dock, type NetworkScene,
   type OpenCase,
-} from '@gridkit/workspace';
+} from 'workspace';
 import { latkit } from '../ui/latkit.js';
 import { CaseView } from './view.js';
 

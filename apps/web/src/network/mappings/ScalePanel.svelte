@@ -2,7 +2,7 @@
   import {
     categoryMap, drawnColormap, errorMessage, isVoltage, paletteLabel, themeKind, voltagePalette,
     type Domain, type Encoding, type Preferences, type ScaledProperty, type ThemeColormap,
-  } from '@gridkit/workspace';
+  } from 'workspace';
   const rounded = (value: number) => String(Number(value.toPrecision(3)));
   /** What a scale spans, as Extents names it: `0.8 – 1.2 p.u.` for a fixed range. */
   export function spanName(domain: Domain, recorded: boolean, unit: string) {

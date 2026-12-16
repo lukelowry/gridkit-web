@@ -3,7 +3,7 @@
   import Dialog from './Dialog.svelte';
   import Icon from './Icon.svelte';
   import Notice from './Notice.svelte';
-  import { errorMessage } from '@gridkit/workspace';
+  import { errorMessage } from 'workspace';
   import { reload, replaced } from './errors.js';
 
   let { load, children, dialog }: {

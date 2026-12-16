@@ -1,5 +1,4 @@
-import { targetKey } from '@gridkit/library';
-import type { Channel } from '@gridkit/library/gridkit';
+import { targetKey, type Channel } from 'solver';
 
 import { tableOf } from '../domain/data.js';
 import { derivedColumn, derivedInput, derivedOutputs } from '../domain/derived.js';

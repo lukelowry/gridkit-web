@@ -1,9 +1,9 @@
 {
-  "name": "@gridkit/ui",
+  "name": "web",
   "version": "0.7.0",
   "private": true,
   "type": "module",
-  "exports": { "./config": "./src/config.ts" },
+  "exports": "./src/config.ts",
   "scripts": {
     "build": "vite build",
     "check": "svelte-check --tsconfig ./tsconfig.json",
@@ -11,9 +11,9 @@
     "smoke": "vitest run --mode smoke"
   },
   "dependencies": {
-    "@gridkit/library": "workspace:*",
-    "@gridkit/solver": "workspace:*",
-    "@gridkit/workspace": "workspace:*",
+    "library": "workspace:*",
+    "solver": "workspace:*",
+    "workspace": "workspace:*",
     "@tanstack/svelte-virtual": "^3.13.47",
     "latkit": "0.20.0",
     "svelte": "^5.57.1",

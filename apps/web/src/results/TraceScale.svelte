@@ -3,7 +3,7 @@
   import type { Colormap } from 'latkit';
   import {
     paletteCss, referenced, traceColormap, traceColorSource, traceScaleKey, type RunSession, type TraceColorScale,
-  } from '@gridkit/workspace';
+  } from 'workspace';
   import { getSession, getWorkspace } from '../context.js';
   import MappingSection from '../network/mappings/MappingSection.svelte';
   import ScaleRow from '../network/mappings/ScaleRow.svelte';

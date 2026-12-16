@@ -3,7 +3,7 @@ import type { Axis, Colormap, Controls, Data, Follow, Glow, Interpolation, Theme
 import { quantityKey, type Quantity } from '../simulation/channels.js';
 import { derivedInput, derivedOutput, derivedOutputs } from '../domain/derived.js';
 import { measureUnit, type Basis } from '../domain/measure.js';
-import type { TimeRange } from '@gridkit/solver';
+import type { TimeRange } from 'solver';
 
 /** What a group's row records of its series, frame by frame. */
 export const bandFields = ['least', 'greatest', 'mean'] as const;

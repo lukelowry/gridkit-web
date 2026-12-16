@@ -1,0 +1,78 @@
+/** Shared in-memory network. Each solver application owns its on-disk representation. */
+export type JsonObject = Readonly<Record<string, unknown>>;
+export interface Bus extends JsonObject {
+  readonly number: number;
+  readonly class: string;
+  readonly name: string;
+  readonly params: JsonObject;
+}
+export interface Device extends JsonObject {
+  readonly id: string;
+  readonly class: string;
+  readonly ports: Readonly<Record<string, number>>;
+  readonly params: JsonObject;
+}
+export interface Signal extends JsonObject {
+  readonly signal_id: number;
+  readonly name: string;
+}
+export interface Case extends JsonObject {
+  readonly header: JsonObject;
+  readonly params: JsonObject;
+  readonly buses: readonly Bus[];
+  readonly devices: readonly Device[];
+  readonly signals?: readonly Signal[] | undefined;
+}
+export type Collection = 'buses' | 'devices' | 'signals';
+export interface ElementRef<C extends Collection = Collection> { readonly collection: C; readonly id: string }
+export const collections: readonly Collection[] = ['buses', 'devices', 'signals'];
+
+export interface Details {
+  readonly name: string;
+  readonly description: string;
+  readonly notes: string;
+  readonly baseHz: number;
+  readonly baseVA: number;
+}
+
+const frozenJson = new WeakSet<object>();
+/** Validate and deep-freeze JSON once at import boundaries without allocating a second tree. */
+export function freezeJson<T>(value: T): T {
+  if (value && typeof value === 'object' && frozenJson.has(value)) return value;
+  const path: (string | number)[] = [];
+  const fail = (message: string): never => { throw new Error(`${path.join('.') || 'case'}: ${message}`); };
+  function visit(item: unknown): void {
+    if (typeof item === 'number') {
+      if (!Number.isFinite(item)) fail('Expected a finite number.');
+      return;
+    }
+    if (item === null || typeof item === 'string' || typeof item === 'boolean') return;
+    if (typeof item !== 'object') return fail('Expected a JSON value.');
+    if (Array.isArray(item)) {
+      for (let index = 0; index < item.length; index++) { path.push(index); visit(item[index]); path.pop(); }
+    } else {
+      const prototype = Object.getPrototypeOf(item);
+      if (prototype !== Object.prototype && prototype !== null) fail('Expected a JSON object.');
+      for (const key in item) if (Object.hasOwn(item, key)) {
+        path.push(key); visit((item as Record<string, unknown>)[key]); path.pop();
+      }
+    }
+    Object.freeze(item);
+  }
+  visit(value);
+  if (value && typeof value === 'object') frozenJson.add(value);
+  return value;
+}
+
+/** Deep-freeze owned data; shared document subtrees are already deeply frozen. */
+export function freeze<T>(value: T): T {
+  if (value && typeof value === 'object' && !Object.isFrozen(value)) {
+    if (Array.isArray(value)) {
+      for (const child of value) freeze(child);
+    } else {
+      for (const key in value) if (Object.hasOwn(value, key)) freeze(value[key]);
+    }
+    Object.freeze(value);
+  }
+  return value;
+}

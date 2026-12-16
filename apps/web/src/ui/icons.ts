@@ -1,4 +1,4 @@
-import type { IconName } from '@gridkit/workspace';
+import type { IconName } from 'workspace';
 
 type Shape = string | readonly [number, number, number];
 

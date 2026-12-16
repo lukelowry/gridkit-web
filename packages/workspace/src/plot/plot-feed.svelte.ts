@@ -1,4 +1,4 @@
-import type { TimeRange } from '@gridkit/solver';
+import type { TimeRange } from 'solver';
 import { fieldOf, referenced, type Basis } from '../domain/measure.js';
 import { targetOfTable } from '../domain/data.js';
 import { tablesOf, type Quantity } from '../simulation/channels.js';

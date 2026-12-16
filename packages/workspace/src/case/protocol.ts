@@ -1,10 +1,10 @@
 import type { classesOf } from '../table/rows.js';
 import type { RecordingTables } from '../study/compile.js';
 import type { RunValues } from '../simulation/values.svelte.js';
-import type { ElementTarget, FieldInfo, JsonObject } from '@gridkit/library';
-import type { Catalog, FileIndex } from '@gridkit/library/case-file';
-import type { Model } from '@gridkit/library/models';
-import type { Channel, Partition, SolverFile, StudyIssue, WantedOutput } from '@gridkit/library/gridkit';
+import type {
+  Catalog, Channel, ElementTarget, FieldInfo, FileIndex, JsonObject, Model, Partition, SolverFile, StudyIssue,
+  WantedOutput,
+} from 'solver';
 import type { Fields } from 'latkit';
 import type { Drawing } from '../network/defaults.js';
 import type { TableSort, TableWindow } from '../table/source.js';

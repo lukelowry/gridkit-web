@@ -1,13 +1,10 @@
-import { rendererSchema, type RendererSettings } from '@gridkit/workspace';
+import { solverConfigSchema } from 'solver';
+import { rendererSchema, type RendererSettings } from 'workspace';
 import { z } from 'zod';
 
-const location = z.string().trim().min(1);
 const siteSchema = z.strictObject({
-  solver: z.discriminatedUnion('kind', [
-    z.strictObject({ kind: z.literal('service'), base: location }),
-    z.strictObject({ kind: z.literal('gridkit-wasm'), module: location }),
-  ]).nullable(),
-  library: location.nullable(),
+  solver: solverConfigSchema.nullable(),
+  library: z.string().trim().min(1).nullable(),
   renderer: z.unknown().optional(),
 });
 

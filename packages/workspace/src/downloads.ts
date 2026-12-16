@@ -1,5 +1,4 @@
-import { basename } from '@gridkit/library';
-import type { StudyInput } from '@gridkit/library/gridkit';
+import { basename, type StudyInput } from 'library';
 
 /** Makes a file into `output` and closes it; on failure, whoever gave `output` aborts it. */
 export type Make = (output: WritableStream<Uint8Array>) => Promise<void>;

@@ -1,22 +1,26 @@
+import { parseCase } from '../../test/cases.js';
+import { application } from 'gridkit';
+const { defaultStudy, switchable } = application;
 import { recordedValue } from './values.svelte.js';
-import { testModels } from '../../../library/test/models.js';
+import { testModels } from '../../../solver/test/models.js';
 import { MemoryRecordings } from '../../test/recordings.js';
 import { loadTestLatkit } from '../../test/latkit.js';
 import { memoryRowFile } from '../../test/row-file.js';
 import { afterEach, beforeAll, beforeEach, expect, it, vi, type MockInstance } from 'vitest';
 import { load, type Data, type Source } from 'latkit';
-import ieee39 from '../../../../library/IEEE39/IEEE39.case.json';
-import wecc240 from '../../../../library/WECC240/WECC240.case.json';
-import { CaseDocument, parseCase } from '@gridkit/library';
+import ieee39 from '../../../../library/cases/IEEE39/IEEE39.case.json';
+import wecc240 from '../../../../library/cases/WECC240/WECC240.case.json';
+import {
+  CaseDocument, openReader, SolverError, type Progress, type ResultReader, type RowsQuery, type RunState,
+  type RunUpdate, type SimulationEvent, type Solver, type SolverFile,
+} from 'solver';
 import { referenceField } from '../domain/measure.js';
-import { openReader, SolverError, type Progress, type ResultReader, type RowsQuery, type RunState, type RunUpdate, type Solver } from '@gridkit/solver';
 import { Connection } from '../connection.svelte.js';
 import { RunResults, type ResultsMessage, type ResultsReply } from './results.js';
 import { ResultHost, transferOf } from './results.worker.js';
 import { Simulation } from './simulation.svelte.js';
-import { defaultStudy, studyInput, switchable, type SimulationEvent, type SolverFile } from '@gridkit/library/gridkit';
-import { picked } from '@gridkit/library/file';
-import * as gridkit from '@gridkit/library/gridkit';
+import { pickedFiles, studyInput } from 'library';
+
 import { defaultMonitorOptions, groupTable, type MonitorOptions } from '../plot/plot.js';
 import { defaultResultPolicy } from './result-policy.js';
 import { openRecordingFolder, Recording } from './recording.js';
@@ -80,7 +84,7 @@ const carried = { basis: 'value', band: null, speed: 1 } as const;
 const referenceOf = (run: { sources: readonly Source[] }) => run.sources.find(source => source.name === referenceDataset) as Data;
 
 it('reports compilation failures before starting the solver or renderer', async () => {
-  vi.spyOn(gridkit, 'compile').mockImplementationOnce(() => { throw new Error('Case cannot be compiled'); });
+  vi.spyOn(application, 'compile').mockImplementationOnce(() => { throw new Error('Case cannot be compiled'); });
   const start = vi.fn(() => { throw new Error('Unexpected solver start'); });
   const run = new RunSession({ engine: {}, models: testModels, start, close() {} }, await ieee39Run(), carried, defaultResultPolicy);
   try {
@@ -139,7 +143,7 @@ it('refreshes the solver metadata after a schema change and leaves the rejected 
 });
 
 it('runs a solver file that names its case and the state it starts from, and offers its solver both', async () => {
-  const state = studyInput('state', picked([new File(['{"header":{}}'], 'a.state.json')]), 'a.state.json');
+  const state = studyInput('state', pickedFiles([new File(['{"header":{}}'], 'a.state.json')]), 'a.state.json');
   const start = vi.fn<Solver['start']>(() => { throw new Error('Nothing runs here.'); });
   const run = new RunSession({ engine: {}, models: testModels, start, close() {} },
     await ieee39Run({ ...defaultStudy('IEEE39.case.json', state.reference), tmax: 3 }, { file: state, offline: [] }),
@@ -248,7 +252,7 @@ it('keeps playback and downloads on the submitted run if the next state cannot b
   const previous = simulation.run!;
   advance(200, 2, 1, 'completed');
   await vi.waitFor(() => expect(previous.playhead.time).toBe(2));
-  const broken = studyInput('state', picked([]), 'missing.state.json');
+  const broken = studyInput('state', pickedFiles([]), 'missing.state.json');
   simulation.start(await ieee39Run({ ...study, state_file: broken.reference }, { file: broken, offline: [] }, opened));
   await vi.waitFor(() => expect(simulation.preparationError).toBeTruthy());
   expect(simulation.busy).toBe(false);
@@ -599,7 +603,7 @@ it('keeps solver progress, terminal status and its results when the renderer can
 });
 
 it('switches a branch at its event time, for whatever time each view shows, while a live run continues', async () => {
-  const branch = new CaseDocument(parseCase(JSON.stringify(ieee39)), testModels).rows('devices').find(switchable)!;
+  const branch = new CaseDocument(application.network, parseCase(JSON.stringify(ieee39)), testModels).rows('devices').find(switchable)!;
   const { simulation, advance } = await setup(ieee39, [{ type: 'out_of_service', time: 0.75, device: String(branch.value.id) }]);
   const run = simulation.run!;
   const id = run.document.rows('devices').find(row => row.value.id === branch.value.id && switchable(row))!.ref.id;

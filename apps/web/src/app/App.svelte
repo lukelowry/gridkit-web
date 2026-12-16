@@ -6,7 +6,7 @@
 
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { errorMessage, isTable, viewLabels as labels, views, type Command, type Dock, type TableName } from '@gridkit/workspace';
+  import { errorMessage, isTable, viewLabels as labels, views, type Command, type Dock, type TableName } from 'workspace';
   import { getSession, getWorkspace } from '../context.js';
   import { shortcutKey } from './shortcuts.js';
   import Lazy from '../ui/Lazy.svelte';

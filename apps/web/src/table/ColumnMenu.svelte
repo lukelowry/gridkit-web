@@ -1,8 +1,8 @@
 <script lang="ts">
-  import type { CaseDocument } from '@gridkit/library';
+  import type { CaseDocument } from 'solver';
   import Dialog from '../ui/Dialog.svelte';
   import Menu from '../ui/Menu.svelte';
-  import { derivedInput, type Derived } from '@gridkit/workspace';
+  import { derivedInput, type Derived } from 'workspace';
 
   // A derived column's menu: how it is calculated.
   let { document, output, at, label, onclose }: {
@@ -15,7 +15,7 @@
   <Dialog label={output.label} compact {onclose}>
     <div class="property-list">
       {#if output.output === 'busFrequency'}
-        <div class="property-row"><span>Case frequency</span><strong>{document.info.params.freq_base} Hz</strong></div>
+        <div class="property-row"><span>Case frequency</span><strong>{document.details.baseHz} Hz</strong></div>
       {/if}
       <div class="property-row"><span>Input</span><span>{derivedInput}</span></div>
       <div class="property-row"><span>Calculation</span><span>{output.calculation}</span></div>

@@ -1,9 +1,9 @@
 import config from '../public/config.json' with { type: 'json' };
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import fixture from '../../../packages/library/test/small.case.json' with { type: 'json' };
+import fixture from '../../../packages/solver/test/small.case.json' with { type: 'json' };
 import { completedRun } from './fixtures/completed-run.js';
 import { json, openFiles, traceAxisMenu } from './app.js';
-import type { MonitorOptions } from '@gridkit/workspace';
+import type { MonitorOptions } from 'workspace';
 
 async function startRun(page: Page, edge = false, plot: Partial<MonitorOptions> = {}) {
   await page.addInitScript(plot => {

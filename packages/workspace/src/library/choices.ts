@@ -1,5 +1,4 @@
-import type { Library, LibraryCase, LibraryConfig, LibraryFile } from '@gridkit/library';
-import { geographyFilename, geographyFolder, naturalEarth } from '@gridkit/library/geography';
+import { casePath, type LibraryCase, type LibraryConfig, type LibraryFile } from 'library';
 
 const order = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 const lower = (text: string) => text.toLocaleLowerCase();
@@ -26,10 +25,10 @@ export const matches = (entry: LibraryCase, words: readonly string[]) => words.e
   matchesInput(entry.states, entry.stem, 'State', word) || matchesInput(entry.partitions, entry.stem, 'Partition', word));
 
 /** Resolve all lists against the same inventory. A local checkout may have only some cases. */
-export function caseLists(cases: readonly LibraryCase[], config: LibraryConfig) {
+export function caseLists(cases: readonly LibraryCase[], config: NonNullable<LibraryConfig['cases']> = {}) {
   if (!config.favorites && !config.collections) return { favorites: [], collections: [] };
   const byPath = new Map(cases.map(entry => [entry.path, entry]));
-  const resolve = (paths: readonly string[]) => paths.flatMap(path => byPath.get(path) ?? []);
+  const resolve = (paths: readonly string[]) => paths.flatMap(path => byPath.get(casePath(path)) ?? []);
   const collections = Object.entries(config.collections ?? {}).map(([label, paths]) => ({ label, cases: resolve(paths) }));
   return { favorites: resolve(config.favorites ?? []), collections: collections.filter(group => group.cases.length) };
 }
@@ -46,14 +45,4 @@ export function sizeOf(bytes: number) {
   const units = ['B', 'KB', 'MB', 'GB'], step = Math.min(units.length - 1, Math.floor(Math.log(Math.max(bytes, 1)) / Math.log(1000)));
   const value = bytes / 1000 ** step;
   return `${value < 10 && step ? value.toFixed(1) : Math.round(value)} ${units[step]}`;
-}
-
-/** Additional PMTiles files selectable from the connected library. */
-export async function geographyFiles(library: Library, signal: AbortSignal): Promise<string[]> {
-  const entries = await library.inventory(signal);
-  return entries.flatMap(({ path }) => {
-    if (!path.startsWith(geographyFolder) || path === naturalEarth.path) return [];
-    const name = path.slice(geographyFolder.length);
-    return geographyFilename.test(name) ? [name] : [];
-  }).sort(order.compare);
 }

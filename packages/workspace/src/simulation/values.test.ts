@@ -1,6 +1,6 @@
 import { recordedValue } from './values.svelte.js';
 import { expect, it, vi } from 'vitest';
-import type { Channel } from '@gridkit/library/gridkit';
+import type { Channel } from 'solver';
 import type { RowOf, RunResults } from './results.js';
 import { ValuesAt } from './values.svelte.js';
 

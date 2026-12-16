@@ -1,7 +1,9 @@
+import { application } from 'gridkit';
+import { parseCase } from '../../test/cases.js';
 import { expect, it } from 'vitest';
 import { field } from 'latkit';
-import fixture from '../../../library/test/small.case.json';
-import { CaseDocument, parseCase } from '@gridkit/library';
+import fixture from '../../../solver/test/small.case.json';
+import { CaseDocument } from 'solver';
 import { defaultMarks, type MarkDefinition } from './marks.js';
 import { createPreferences } from '../preferences/state.svelte.js';
 import { changedStyle, resolveMappings } from './options.js';
@@ -14,24 +16,24 @@ it('overrides one property without capturing the marks of the first case', () =>
   const inputs = defaultMarks();
   const extra = { ...inputs[0]!, id: 'other-edge' };
   const mappings = { buses: { radius: 9, 'label.text': '$name' } };
-  const document = new CaseDocument(input());
+  const document = new CaseDocument(application.network, input());
   const resolved = resolveMappings([...inputs, extra], { mappings }, target => document.fields(target));
   expect(resolved.marks.map(mark => mark.id)).toEqual(['branches', 'buses', 'other-edge']);
   expect(resolved.marks[1]?.options).toMatchObject({ radius: 9, label: { text: '$name' } });
 });
 
 it('reads field presence and mixed kinds without losing absent schema fields', () => {
-  const value = input(), document = new CaseDocument({ ...value, buses: value.buses.map((bus, index) => index ? bus : { ...bus, params: { ...bus.params, kv: 500, imported: 'text' } }) });
+  const value = input(), document = new CaseDocument(application.network, { ...value, buses: value.buses.map((bus, index) => index ? bus : { ...bus, params: { ...bus.params, kv: 500, imported: 'text' } }) });
   const fields = document.fields(target);
   expect(document.fields(target)).toBe(fields);
   expect(fields.find(field => field.id === 'params.imported')).toMatchObject({ kind: 'text', presence: { present: 1, total: 2 } });
   expect(fields.find(field => field.id === 'placement.network.x')).toMatchObject({ kind: 'number', presence: { present: 0, total: 2 } });
-  const mixed = new CaseDocument({ ...value, buses: value.buses.map((bus, index) => ({ ...bus, params: { kv: index ? 'unknown' : 230 } })) });
+  const mixed = new CaseDocument(application.network, { ...value, buses: value.buses.map((bus, index) => ({ ...bus, params: { kv: index ? 'unknown' : 230 } })) });
   expect(mixed.fields(target).find(field => field.id === 'params.kv')?.kind).toBeNull();
 });
 
 it('leaves a case override dormant when its field is absent and keeps the inherited value', () => {
-  const document = new CaseDocument(input());
+  const document = new CaseDocument(application.network, input());
   const user = { marks: [{ id: 'buses', target, kind: 'vertices', options: { radius: 9 } }] };
   const saved = { marks: [{ id: 'buses', target, kind: 'vertices', options: { radius: '$params.missing' } }] };
   const resolved = resolveMappings(defaultMarks(), { site: user, mappings: { buses: saved.marks[0]!.options } }, target => document.fields(target));
@@ -40,7 +42,7 @@ it('leaves a case override dormant when its field is absent and keeps the inheri
 });
 
 it('allows native referenced fields and diagnoses cross-dataset simulation references', () => {
-  const document = new CaseDocument(input());
+  const document = new CaseDocument(application.network, input());
   const mark = { id: 'branches', target: { collection: 'devices', class: 'Branch' }, kind: 'edges',
     options: { width: field('params.kv').of('ports.bus1').scale(1, 3).toJSON() } };
   const resolved = resolveMappings(defaultMarks(), { site: { marks: [mark] } }, target => document.fields(target));
@@ -52,7 +54,7 @@ it('allows native referenced fields and diagnoses cross-dataset simulation refer
 });
 
 it('keeps a mapping of what a run records waiting until one has results, and takes any of its measures then', () => {
-  const document = new CaseDocument(input());
+  const document = new CaseDocument(application.network, input());
   const fields = (target: Parameters<ReturnType<typeof monitorFields>>[0]) => monitorFields(document)(target);
   const color = { colormap: 'rdbu', value: '$mon.Vm~change', domain: [-0.1, 0.1] };
   const saved = { marks: [{ id: 'buses', target, kind: 'vertices', options: { color } }] };
@@ -73,7 +75,7 @@ it('keeps the last valid setting and identifies the layer with the invalid overr
 });
 
 it('resets label text independently of its inherited position and width', () => {
-  const document = new CaseDocument(input()), site = { marks: [{ id: 'buses', target, kind: 'vertices', options: {
+  const document = new CaseDocument(application.network, input()), site = { marks: [{ id: 'buses', target, kind: 'vertices', options: {
     label: { text: '$name', place: 'left', maxWidth: 100 },
   } }] };
   const resolve = (mappings: Record<string, Record<string, unknown>>) =>
@@ -83,7 +85,7 @@ it('resets label text independently of its inherited position and width', () => 
 });
 
 it('edits style slots without capturing sibling expressions from the current deployment', () => {
-  const document = new CaseDocument(input());
+  const document = new CaseDocument(application.network, input());
   let styles = changedStyle({}, 'branches', 'markers.1.size', 9);
   styles = changedStyle(styles, 'branches', 'markers.0', null);
   styles = changedStyle(styles, 'buses', 'label.size', 12);

@@ -1,5 +1,5 @@
 import { field, type Size, type Theme } from 'latkit';
-import { portsOf, record, type CaseDocument, type ElementTarget, type FieldInfo, type Position, type Space } from '@gridkit/library';
+import { portsOf, record, type CaseDocument, type ElementTarget, type FieldInfo, type Position, type Space } from 'solver';
 import type { Preferences } from '../preferences/definitions.js';
 import { isDark, rgbOf } from '../color.js';
 import { focusOf } from './controls.js';

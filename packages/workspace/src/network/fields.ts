@@ -1,12 +1,13 @@
 import { sampledName } from '../domain/signals.js';
 import { field, type Expr, type ExprInput } from 'latkit';
-import { record, targetKey, type CaseDocument, type ElementTarget, type FieldInfo } from '@gridkit/library';
+import {
+  record, targetKey, type CaseDocument, type ElementTarget, type FieldInfo, type Partition, type WantedOutput,
+} from 'solver';
 import type { InspectedState } from '../case/protocol.js';
 import type { MarkDefinition } from './marks.js';
 import { mapFieldReads, mapOptionExpressions, optionReads } from './expressions.js';
 import { derivedInput, derivedOutput, recordedField } from '../domain/derived.js';
 import { partitionFields } from './partition.js';
-import type { Partition, WantedOutput } from '@gridkit/library/gridkit';
 import { defaultBand, deviates, measureOf } from '../domain/measure.js';
 import { monitorFields, measuredOutput, type SampledField } from '../simulation/sampled.js';
 

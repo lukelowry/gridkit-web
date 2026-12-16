@@ -1,5 +1,5 @@
 import type { Edges, Vertices, Scene, Theme, LatkitError, Camera } from 'latkit';
-import { record, type ElementTarget } from '@gridkit/library';
+import { record, type ElementTarget } from 'solver';
 
 /**
  * How the network draws. Mark options remain opaque until resolved, so options latkit adds are kept.

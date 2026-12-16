@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { detailsOf } from '@gridkit/library';
   import { getSession, getWorkspace } from '../context.js';
   import Dialog from '../ui/Dialog.svelte';
   import Icon from '../ui/Icon.svelte';
@@ -7,7 +6,7 @@
   let { onclose }: { onclose: () => void } = $props();
   const workspace = getWorkspace(), session = getSession();
   const id = $props.id();
-  const details = $derived(detailsOf(session.document.info));
+  const details = $derived(session.document.details);
   const partition = $derived(session.membership);
   const shared = $derived(partition ? [...partition.external.values()].filter(members => members.length > 1).length : 0);
   const sections = $derived([
@@ -27,23 +26,23 @@
           <h3 id={`${id}-details`}>Details</h3>
           <div class="property-row">
             <label for={`${id}-name`}>Name</label>
-            <div class="property-control"><input readonly id={`${id}-name`} value={details.case_name} /></div>
+            <div class="property-control"><input readonly id={`${id}-name`} value={details.name} /></div>
           </div>
           <div class="property-row text-row">
             <label for={`${id}-description`}>Description</label>
-            <div class="property-control"><textarea readonly id={`${id}-description`} rows="3" value={details.case_description}></textarea></div>
+            <div class="property-control"><textarea readonly id={`${id}-description`} rows="3" value={details.description}></textarea></div>
           </div>
         </section>
         <section data-section="bases" aria-labelledby={`${id}-bases`}>
           <h3 id={`${id}-bases`}>Base values</h3>
           <div class="property-row">
             <label for={`${id}-frequency`}>Frequency base <span class="field-unit">Hz</span></label>
-            <div class="property-control property-field"><input readonly id={`${id}-frequency`} aria-label="Frequency base (Hz)" type="number" step="any" min="0" required value={details.freq_base} />
+            <div class="property-control property-field"><input readonly id={`${id}-frequency`} aria-label="Frequency base (Hz)" type="number" step="any" min="0" required value={details.baseHz} />
             </div>
           </div>
           <div class="property-row">
             <label for={`${id}-power`}>Power base <span class="field-unit">VA</span></label>
-            <div class="property-control property-field"><input readonly id={`${id}-power`} aria-label="Power base (VA)" type="number" step="any" min="0" required value={details.va_base} />
+            <div class="property-control property-field"><input readonly id={`${id}-power`} aria-label="Power base (VA)" type="number" step="any" min="0" required value={details.baseVA} />
             </div>
           </div>
         </section>
@@ -71,7 +70,7 @@
           <h3 id={`${id}-comments`}>Comments</h3>
           <div class="property-row text-row">
             <label class="sr-only" for={`${id}-notes`}>Comments</label>
-            <div class="property-control"><textarea readonly id={`${id}-notes`} rows="4" value={details.case_comments}></textarea></div>
+            <div class="property-control"><textarea readonly id={`${id}-notes`} rows="4" value={details.notes}></textarea></div>
           </div>
         </section>
       </fieldset>

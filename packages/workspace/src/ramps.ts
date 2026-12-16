@@ -1,5 +1,5 @@
 import { colormaps, type Colormap, type ColormapCssOptions, type ColormapKind, type ColormapName, type CustomColormap } from 'latkit';
-import { record } from '@gridkit/library';
+import { record } from 'solver';
 
 const catalog = colormaps();
 export const paletteLabel = (map: Colormap) => typeof map === 'string' ? catalog.find(entry => entry.name === map)?.label ?? map : 'Custom palette';

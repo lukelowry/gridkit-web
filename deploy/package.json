@@ -1,17 +1,16 @@
 {
-  "name": "@gridkit/deploy",
+  "name": "deploy",
   "private": true,
   "type": "module",
   "scripts": {
     "check": "tsc --noEmit",
-    "build": "pnpm -F @gridkit/ui run build --outDir ../../deploy/static/dist/portable --emptyOutDir && node static/build.ts",
-    "serve": "pnpm -F @gridkit/ui exec vite preview ../../deploy/static --outDir dist/portable --base /preview/ --host 127.0.0.1 --port 4174 --strictPort",
-    "dev": "wrangler dev -c cloudflare/web/wrangler.jsonc -c cloudflare/library/wrangler.jsonc"
+    "build": "pnpm -F web run build --outDir ../../deploy/static/dist --emptyOutDir && node static/build.ts",
+    "serve": "pnpm -F web exec vite preview ../../deploy/static --outDir dist --base /preview/ --host 127.0.0.1 --port 4174 --strictPort"
   },
   "devDependencies": {
-    "@gridkit/library": "workspace:*",
-    "@gridkit/library-service": "workspace:*",
-    "@gridkit/ui": "workspace:*",
+    "library": "workspace:*",
+    "library-server": "workspace:*",
+    "web": "workspace:*",
     "wrangler": "^4.169.1"
   }
 }

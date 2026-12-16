@@ -1,9 +1,9 @@
 <script lang="ts">
-  import { getAbortSignal, onDestroy, untrack } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import { colormaps, type ColormapName, type Length } from 'latkit';
   import {
-    geographyFiles, paletteColors, paletteCss, rampNames, type PaletteSetting, type PreferenceField,
-  } from '@gridkit/workspace';
+    geographyOptions, paletteColors, paletteCss, rampNames, type PaletteSetting, type PreferenceField,
+  } from 'workspace';
   import { getWorkspace } from '../context.js';
   import Icon from '../ui/Icon.svelte';
   import LengthInput from '../ui/LengthInput.svelte';
@@ -15,10 +15,10 @@
   const ramps = ['sequential', 'diverging', 'cyclic'].map(kind => [kind, colormaps().filter(map => map.kind === kind && rampNames.includes(map.name))] as const);
   let error = $state('');
   $effect(() => { void value; void disabled; error = ''; });
-  const { notices, library } = getWorkspace();
+  const workspace = getWorkspace();
+  const { notices } = workspace;
   notices.watch(() => error ? `${label}: ${error}` : '');
-  const archives = $derived(preference.kind === 'archive' && !disabled && library.value
-    ? geographyFiles(library.value, getAbortSignal()) : null);
+
   $effect(() => { const invalid = !!error; untrack(() => oninvalid?.(invalid)); });
   onDestroy(() => oninvalid?.(false));
   const title = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
@@ -96,18 +96,11 @@
       </div>
     {/if}
   </div>
-{:else if preference.kind === 'archive'}
-  {#await archives}
-    <select {id} aria-label={label} disabled><option>Loading map files…</option></select>
-  {:then files}
-    <select {id} aria-label={label} disabled={disabled || (!files?.length && !value)} value={String(value)} onchange={event => onchange(event.currentTarget.value)}>
-      <option value="">{files?.length ? 'Choose a map file' : 'No additional map files'}</option>
-      {#if value && !files?.includes(String(value))}<option value={String(value)}>{value} (unavailable)</option>{/if}
-      {#each files ?? [] as file (file)}<option value={file}>{file}</option>{/each}
-    </select>
-  {:catch}
-    <select {id} aria-label={label} disabled><option>Could not read library map files</option></select>
-  {/await}
+{:else if preference.kind === 'geography'}
+  {@const maps = geographyOptions(workspace.cases?.catalog.geography, String(value))}
+  <select {id} aria-label={label} disabled={disabled || maps.choices.length === 1} value={maps.selected.key} onchange={event => onchange(event.currentTarget.value)}>
+    {#each maps.choices as item (item.key)}<option value={item.key}>{item.label}</option>{/each}
+  </select>
 {:else}
   <input {disabled} {id} aria-label={label} placeholder="IBM Plex Sans" value={String(value)} maxlength="200"
     onchange={event => onchange(event.currentTarget.value)} />

@@ -1,4 +1,4 @@
-import { targetKey, type FieldInfo, type ElementTarget } from '@gridkit/library';
+import { targetKey, type FieldInfo, type ElementTarget } from 'solver';
 import { collectionLabel, type Entry, type EntryLabel } from '../domain/entries.js';
 import type { TableColumn, TableSort, TableSource } from './source.js';
 

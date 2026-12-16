@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { errorMessage, type Command, type Workspace } from '@gridkit/workspace';
+  import { errorMessage, type Command, type Workspace } from 'workspace';
   import type App from './App.svelte';
   import { setWorkspace } from '../context.js';
   import LibraryDialog from '../library/LibraryDialog.svelte';

@@ -2,7 +2,7 @@
   import {
     columnWidth, displayCell, errorMessage, type TableColumn, type TableSort, type TableSource,
     type TableWindow,
-  } from '@gridkit/workspace';
+  } from 'workspace';
   import { getWorkspace } from '../context.js';
   import { getAbortSignal, untrack } from 'svelte';
   import { createVirtualizer } from '@tanstack/svelte-virtual';

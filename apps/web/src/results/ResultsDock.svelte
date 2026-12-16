@@ -1,10 +1,10 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
   import {
-    eventActions, measureUnit, referenced, signalLabel, speeds, type Command, type MenuGroups, type MenuItem, type MonitorOptions, type PlotAxis,
+    measureUnit, referenced, signalLabel, speeds, type Command, type MenuGroups, type MenuItem, type MonitorOptions, type PlotAxis,
     type Preferences,
-  } from '@gridkit/workspace';
-  import type { TimeRange } from '@gridkit/solver';
+  } from 'workspace';
+  import type { TimeRange } from 'solver';
   import { getSession, getWorkspace } from '../context.js';
   import ResultsPlot from './ResultsPlot.svelte';
   import Icon from '../ui/Icon.svelte';
@@ -198,7 +198,7 @@
         </div>
         {#if deviating}<span class="scrubber__reference" aria-hidden="true" style:left={percent(measuredFrom)}></span>{/if}
         <div class="scrubber__marks" aria-hidden="true">
-          {#each marks as event, index (index)}<span style:left={percent(event.time)} title={`${eventActions[event.type].label} at ${event.time} s`}></span>{/each}
+          {#each marks as event, index (index)}<span style:left={percent(event.time)} title={`${event.label} at ${event.time} s`}></span>{/each}
         </div>
         <input bind:this={scrubber} aria-label="Simulation time" aria-valuetext={`${seconds(time)} seconds`} type="range" step="any" disabled={!canSeek} oninput={event => {
           const input = event.currentTarget;

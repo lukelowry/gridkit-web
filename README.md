@@ -19,7 +19,7 @@ Run [GridKit](https://github.com/ORNL/GridKit) simulations [online](https://grid
 docker compose up --build
 ```
 
-Open [gridkit.localhost:8080](http://gridkit.localhost:8080). Local cases live in `library/`.
+Open [gridkit.localhost:8080](http://gridkit.localhost:8080). Local cases live in [`library/cases/`](library/README.md).
 
 ## Citation
 

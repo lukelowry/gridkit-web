@@ -1,9 +1,11 @@
-import { testModels } from '../../../library/test/models.js';
+import { application } from 'gridkit';
+import { parseCase } from '../../test/cases.js';
+import { testModels } from '../../../solver/test/models.js';
 import { loadTestLatkit } from '../../test/latkit.js';
 import { beforeAll, expect, it } from 'vitest';
 import { Data, field } from 'latkit';
-import input from '../../../library/test/small.case.json';
-import { busName, CaseDocument, elementFields, parseCase, parseState, stateFields } from '@gridkit/library';
+import input from '../../../solver/test/small.case.json';
+import { busName, CaseDocument, elementFields, stateFields } from 'solver';
 import { dataset, refOf, rowsOf, stateColumns, tableColumns, tableOf, tableRows, fieldsOf } from './data.js';
 import { entriesOf } from './entries.js';
 import { columns, tableSource } from '../table/rows.js';
@@ -22,7 +24,7 @@ function project(document: CaseDocument) {
 
 it('derives bus identity labels without changing imported case data', () => {
   for (const [name, model, label] of [['North', 'Bus', 'North (1)'], ['  ', 'Bus', 'Bus 1'], ['', 'BusInfinite', 'Bus 1\nInfinite bus']] as const) {
-    const document = new CaseDocument(parseCase(JSON.stringify({ ...input, buses: [{ ...input.buses[0], name, class: model }] })));
+    const document = new CaseDocument(application.network, parseCase(JSON.stringify({ ...input, buses: [{ ...input.buses[0], name, class: model }] })));
     const bus = document.rows('buses')[0]!;
     expect(elementFields(bus).displayLabel).toBe(label);
     expect(document.rows('buses')[0]!.value).not.toHaveProperty('displayLabel');
@@ -31,7 +33,7 @@ it('derives bus identity labels without changing imported case data', () => {
 });
 
 it('keys rows by element identity and leaves unresolved connections unwired', () => {
-  const document = new CaseDocument(fixture), data = project(document);
+  const document = new CaseDocument(application.network, fixture), data = project(document);
   const [north, south] = document.rows('buses'), [line] = document.rows('devices'), [signal] = document.rows('signals');
   expect(data.describe().tables.map(table => table.name)).toEqual(['Branch', 'Bus', 'FutureDevice', 'Signal']);
   expect(data.query({ of: 'Bus', select: {} }).ids).toEqual([north!.ref.id, south!.ref.id]);
@@ -46,20 +48,20 @@ it('keys rows by element identity and leaves unresolved connections unwired', ()
   expect(refOf({ table: 'Signal', id: signal!.ref.id })).toEqual(signal!.ref);
   const future = document.rows('devices')[1]!.ref;
   expect(rowsOf(document, future)).toEqual([{ data: 'case', table: 'FutureDevice', ids: [future.id] }]);
-  const ambiguous = new CaseDocument({ ...fixture, buses: [fixture.buses[0]!, ...fixture.buses] }), unresolved = project(ambiguous);
+  const ambiguous = new CaseDocument(application.network, { ...fixture, buses: [fixture.buses[0]!, ...fixture.buses] }), unresolved = project(ambiguous);
   expect(unresolved.get('Branch', ambiguous.rows('devices')[0]!.ref.id, 'ports.bus1')).toBeNull();
   data.destroy(); unresolved.destroy();
 });
 
 it('leaves fields of mixed kinds out', () => {
-  const mixed = new CaseDocument({ ...fixture, buses: fixture.buses.map((bus, index) => ({ ...bus, params: { kv: index ? 'unknown' : 230 } })) });
+  const mixed = new CaseDocument(application.network, { ...fixture, buses: fixture.buses.map((bus, index) => ({ ...bus, params: { kv: index ? 'unknown' : 230 } })) });
   const data = project(mixed);
   expect(data.describe().tables.find(table => table.name === 'Bus')!.fields.map(field => field.name)).not.toContain('params.kv');
   data.destroy();
 });
 
 it.each([['First', true], ['Restored', false]] as const)('preserves imported text and boolean scalar kinds (%s)', (note, enabled) => {
-  const document = new CaseDocument({ ...fixture, buses: fixture.buses.map((bus, index) => index ? bus : { ...bus, params: { ...bus.params, note, enabled } }) });
+  const document = new CaseDocument(application.network, { ...fixture, buses: fixture.buses.map((bus, index) => index ? bus : { ...bus, params: { ...bus.params, note, enabled } }) });
   const data = project(document), [north, south] = document.rows('buses');
   expect([data.get('Bus', north!.ref.id, 'params.note'), data.get('Bus', north!.ref.id, 'params.enabled')]).toEqual([note, enabled]);
   expect([data.get('Bus', south!.ref.id, 'params.note'), data.get('Bus', south!.ref.id, 'params.enabled')]).toEqual([null, null]);
@@ -67,7 +69,7 @@ it.each([['First', true], ['Restored', false]] as const)('preserves imported tex
 });
 
 it('initializes signal identities and resolves device signal ports', () => {
-  const document = new CaseDocument(parseCase(JSON.stringify({ ...input, devices: [
+  const document = new CaseDocument(application.network, parseCase(JSON.stringify({ ...input, devices: [
     { class: 'Ieeet1', id: 'exciter', ports: { bus: 1, efd: 0 }, params: {} },
     { class: 'Genrou', id: 'machine', ports: { bus: 1, efd: 0 }, params: {} },
   ], signals: [{ signal_id: 0, name: 'Control' }] })), testModels);
@@ -79,7 +81,7 @@ it('initializes signal identities and resolves device signal ports', () => {
 });
 
 it.each([undefined, 2])('keeps branch ports as references when imported endpoints are %s', bus2 => {
-  const document = new CaseDocument(parseCase(JSON.stringify({ ...input, devices: [
+  const document = new CaseDocument(application.network, parseCase(JSON.stringify({ ...input, devices: [
     { ...input.devices[0], ports: { bus1: 1, ...(bus2 === undefined ? {} : { bus2 }) } },
     { ...input.devices[0], id: 'spur', ports: { bus1: 1 } },
   ] })));
@@ -90,7 +92,7 @@ it.each([undefined, 2])('keeps branch ports as references when imported endpoint
 });
 
 it('keeps table identity through filtering and sorting while showing native bus numbers', () => {
-  const document = new CaseDocument(parseCase(JSON.stringify({ ...input,
+  const document = new CaseDocument(application.network, parseCase(JSON.stringify({ ...input,
     buses: input.buses.map((bus, index) => index ? bus : { ...bus, number: 99 }),
     devices: input.devices.map((device, index) => index ? device : { ...device, ports: { bus1: 99, bus2: 2 } }),
   })));
@@ -103,10 +105,10 @@ it('keeps table identity through filtering and sorting while showing native bus 
 });
 
 it('joins the selected state by element identity and replaces missing values on a state change', () => {
-  const document = new CaseDocument(fixture);
+  const document = new CaseDocument(application.network, fixture);
   const [north, south] = document.rows('buses');
   for (const [number, value, present, absent] of [[1, 0.95, north!, south!], [2, 1.05, south!, north!]] as const) {
-    const state = parseState(JSON.stringify({ header: {}, buses: { [number]: { Vr: value } } }));
+    const state = application.parseState(JSON.stringify({ header: {}, buses: { [number]: { Vr: value } } }));
     const data = new Data('state');
     const rows = document.rows('buses');
     data.replace('Bus', rows.map(row => row.ref.id), fieldsOf(stateColumns(state, stateFields(document, state, { collection: 'buses', class: 'Bus' }), new Set(['state.Vr'])), rows));

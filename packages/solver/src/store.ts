@@ -1,4 +1,4 @@
-import { SolverError, type TimeRange } from './index.js';
+import { SolverError, type TimeRange } from './types.js';
 
 // OPFS's synchronous access, which the DOM library leaves to workers.
 declare global {
@@ -39,7 +39,7 @@ function real(value: number) {
 }
 
 /** Rows of [t, columns…] as FP64 in one file: the solver service's store in this page, and the rows the app derives of a run. */
-export class Store {
+export class RowStore {
   readonly columns: readonly string[];
   extent: Extent = { rows: 0, start: 0, end: 0 };
   readonly #index = new Map<string, number>();
@@ -142,7 +142,7 @@ export class Store {
     return Math.max(0, low - 1);
   }
 
-  /** The recording as GridKit writes it, in chunks: it is kept once, as numbers. */
+  /** Stream CSV from the recorded samples without keeping a second copy. */
   *csv(view: Extent): Generator<Uint8Array<ArrayBuffer>> {
     const encoder = new TextEncoder(), width = this.#width, all = this.columns.map((_, index) => index);
     yield encoder.encode(`t,${this.columns.join(',')}\n`);

@@ -1,6 +1,6 @@
 import { Shot, View, type Camera, type ImageFormat, type Rect, type Scene } from 'latkit';
 import { write } from '../../ui/files.js';
-import { renderSignal, themeOf, type ExportRequest } from '@gridkit/workspace';
+import { renderSignal, themeOf, type ExportRequest } from 'workspace';
 
 export interface PictureSize { readonly layout: readonly [width: number, height: number]; readonly ratio: number }
 export interface Drawing {

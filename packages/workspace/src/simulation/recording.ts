@@ -1,4 +1,4 @@
-import { sessionStorageBytes, storageUnavailable } from '@gridkit/solver/store';
+import { sessionStorageBytes, storageUnavailable } from 'solver';
 import { TileStore, TileWriter, type Patch, type Tiles } from 'latkit';
 import type { RunResults } from './results.js';
 import type { Plan } from './results.worker.js';

@@ -1,12 +1,12 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-import type { NetworkScene, OpenCase } from '@gridkit/workspace';
+import type { NetworkScene, OpenCase } from 'workspace';
 import { undocked, NetworkHost } from './network-host.svelte.js';
 
 const mocks = vi.hoisted(() => ({
   load: vi.fn(), done: vi.fn(), fit: vi.fn(), show: vi.fn(), open: vi.fn(), destroy: vi.fn(), created: vi.fn(),
 }));
 vi.mock('../ui/latkit.js', () => ({ latkit: mocks.load }));
-vi.mock('@gridkit/workspace', () => ({
+vi.mock('workspace', () => ({
   dataset: 'case', spaceOf: () => 'plane', sceneTables: () => new Set(['Bus']), renderSignal: (signal: AbortSignal) => signal,
   errorMessage: (cause: unknown) => (cause as Error).message,
 }));

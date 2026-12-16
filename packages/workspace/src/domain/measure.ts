@@ -10,11 +10,11 @@ export interface Measure { readonly output: string; readonly basis: Basis }
  * to each of its series in full precision, before latkit's Float32, and then takes their least, greatest and mean. A series on
  * the plot and an output on the network read the same measure as a latkit expression of what the run records and its value at
  * the reference (`measured`), in Float32: finer than a trace, a color or a height shows of the per-unit and radian outputs
- * GridKit records.
+ * the solver records.
  */
 export interface Affine { readonly offset: number; readonly scale: number }
 
-/** A measure's sampled field: `Vm`, `Vm~change`, or `Vm~percent`. GridKit's output ids never hold a `~`. */
+/** A measure's sampled field: `Vm`, `Vm~change`, or `Vm~percent`. Output ids never hold a `~`. */
 export const fieldOf = ({ output, basis }: Measure) => basis === 'value' ? output : `${output}~${basis}`;
 /** The field beside an output that holds each element's value at the reference its deviations are measured from: `Vm~from`. */
 export const referenceField = (output: string) => `${output}~from`;
@@ -22,7 +22,7 @@ export function measureOf(field: string): Measure {
   const [output, basis = 'value'] = field.split('~');
   return { output: output!, basis: basis as Basis };
 }
-/** The GridKit output and measure `id` reads, whether a state holds it or a run records it: `Vm` of `state.Vm` and `mon.Vm~change`. */
+/** The recorded output and measure `id` reads, whether a state holds it or a run records it: `Vm` of `state.Vm` and `mon.Vm~change`. */
 export const outputMeasure = (id: string) => measureOf(sampledName(id) ?? id.replace(/^state\./, ''));
 /** Whether `basis` reads from the run's reference, as a change does. */
 export const referenced = (basis: Basis) => basis !== 'value';
@@ -32,10 +32,7 @@ export function affine(basis: Basis, reference: number): Affine {
   if (basis === 'percent') return reference ? { offset: reference, scale: 100 / Math.abs(reference) } : { offset: NaN, scale: 1 };
   return { offset: 0, scale: 1 };
 }
-/**
- * An angle has no base to be a percent of, and an output that rests at zero none of its reference: a derived deviation, or GridKit's
- * machine speed deviation (`omega`).
- */
+/** Angles and deviations from a zero reference have no percentage scale. */
 export const percentable = (output: string, unit: string | undefined) =>
   unit !== 'rad' && output !== 'omega' && derivedOutput(output)?.band === undefined;
 /** What each basis is called, and why an output, by its unit, has none of it. */

@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
-import { testInfo } from '../../library/test/models.js';
+import { testInfo } from '../test/models.js';
 import { client } from './client.js';
-import type { RunUpdate } from './index.js';
+import type { RunUpdate } from './types.js';
 import { serve, type Backend } from './serve.js';
 
 /** A solver whose backend starts a run as each test says, served to its page through a channel as a worker serves one. */

@@ -1,12 +1,11 @@
+import { indexedDocument, type CaseDocument, type Models, type SolverApplication } from 'solver';
 import type { RunValues } from '../simulation/values.svelte.js';
-import type { CaseDocument } from '@gridkit/library';
-import { indexedDocument } from '@gridkit/library/case-file';
-import type { Models } from '@gridkit/library/models';
 import type { TableSource } from '../table/source.js';
 import type { Answer, CaseRequests, CaseSummary, Message, TableSelection } from './protocol.js';
 
 /** A case open in its worker: the document this page reads, what the worker read of it once, and what the page asks it. */
 export interface OpenCase {
+  readonly application: SolverApplication;
   readonly document: CaseDocument;
   readonly summary: CaseSummary;
   ask<K extends keyof CaseRequests>(kind: K, args: CaseRequests[K]['args'], signal?: AbortSignal): Promise<CaseRequests[K]['result']>;
@@ -24,7 +23,7 @@ export interface OpenCase {
  * and compiles for the solver until the case closes. `worker` is where it is served; tests give a port to one in their thread.
  */
 export async function openCase(file: File, models: Models | null, signal: AbortSignal,
-  worker: Worker | MessagePort = new Worker(new URL('./case.worker.ts', import.meta.url), { type: 'module' })): Promise<OpenCase> {
+  worker: Worker | MessagePort, application: SolverApplication): Promise<OpenCase> {
   const life = new AbortController();
   const close = (reason?: unknown) => {
     life.abort(reason);
@@ -55,10 +54,10 @@ export async function openCase(file: File, models: Models | null, signal: AbortS
       file.text(), ask(0, 'open', { file, models: models && [...models] }, signal),
     ]);
     signal.throwIfAborted();
-    const view = indexedDocument(text, index, models);
+    const view = indexedDocument(application, text, index, models);
     let rows: RunValues['rows'] | undefined;
     const opened = (document: CaseDocument, summary: CaseSummary, version: number): OpenCase => ({
-      document, summary, close,
+      application, document, summary, close,
       ask: (kind, args, cancel) => ask(version, kind, args, cancel),
       frame(value) {
         const layout = value && rows !== value.rows ? { rows: value.rows, target: value.target, outputs: value.outputs } : undefined;

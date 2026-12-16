@@ -11,12 +11,13 @@ it('refreshes on disk changes and serves the same conditional and range reads as
     const serve = createLibrary(filesystem(root));
     const ask = (name: string, headers: HeadersInit = {}, method = 'GET') =>
       serve(new Request('http://library/' + name, { headers, method }));
-    expect(await (await ask('index.json')).json()).toEqual([]);
+    expect(await (await ask('index.json')).json()).toEqual({ files: [] });
     await mkdir(join(root, 'geography'));
     const key = 'geography/example.pmtiles';
     await writeFile(join(root, key), '0123456789');
     await writeFile(join(root, '.notes'), 'hidden');
-    expect(await (await ask('index.json')).json()).toEqual([{ path: key, size: 10 }]);
+    await writeFile(join(root, 'library.yml'), 'geography: { default: a, sources: { map: { file: example.pmtiles } }, views: { a: { label: Map, layers: { map: [lines] } } } }');
+    expect(await (await ask('index.json')).json()).toMatchObject({ files: [{ path: key, size: 10 }] });
     const head = await ask(key, {}, 'HEAD');
     expect(head.headers.get('Content-Length')).toBe('10');
     expect(head.headers.get('Content-Type')).toBe('application/vnd.pmtiles');

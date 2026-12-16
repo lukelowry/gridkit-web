@@ -1,4 +1,4 @@
-import type { ElementRef } from '@gridkit/library';
+import type { ElementRef } from 'solver';
 import type { Row, Rows } from 'latkit';
 import { refOf } from '../domain/data.js';
 import { byElement, tableOfChannel, type Quantity } from '../simulation/channels.js';

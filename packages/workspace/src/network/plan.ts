@@ -1,5 +1,4 @@
-import type { Partition } from '@gridkit/library/gridkit';
-import type { CaseDocument } from '@gridkit/library';
+import type { CaseDocument, Partition } from 'solver';
 import type { CaseSummary, InspectedState } from '../case/protocol.js';
 import type { PreferencesState } from '../preferences/state.svelte.js';
 import { representation, type MarkDefinition } from './marks.js';

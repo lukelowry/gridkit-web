@@ -1,6 +1,6 @@
 <script lang="ts">
   import SettingsHeading from '../preferences/SettingsHeading.svelte';
-  import type { Engine } from '@gridkit/solver';
+  import type { Engine } from 'solver';
   import { version as svelte } from 'svelte/package.json';
   import { dependencies } from '../../package.json';
 

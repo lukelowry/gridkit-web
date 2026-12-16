@@ -1,19 +1,13 @@
 {
-  "name": "@gridkit/solver",
+  "name": "solver",
   "private": true,
   "type": "module",
-  "exports": {
-    ".": "./src/index.ts",
-    "./http": "./src/http/index.ts",
-    "./wasm": "./src/wasm/index.ts",
-    "./store": "./src/store.ts"
-  },
+  "exports": "./src/index.ts",
   "dependencies": {
-    "@gridkit/library": "workspace:*",
     "zod": "^4.0.0"
   },
   "scripts": {
-    "check": "tsc --noEmit",
-    "smoke": "vitest run --mode smoke"
-  }
+    "check": "tsc --noEmit"
+  },
+  "sideEffects": false
 }

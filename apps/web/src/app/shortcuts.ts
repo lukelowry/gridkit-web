@@ -1,4 +1,4 @@
-import { shortcuts, type ShortcutId, type Workspace } from '@gridkit/workspace';
+import { shortcuts, type ShortcutId, type Workspace } from 'workspace';
 
 /** Whether `event` is the key `id` names, with no modifier held. */
 function matchesShortcut(event: KeyboardEvent, id: ShortcutId): boolean {

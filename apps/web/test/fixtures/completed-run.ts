@@ -1,4 +1,4 @@
-import { testInfo, testDigest } from '../../../../packages/library/test/models.js';
+import { testInfo, testDigest } from '../../../../packages/solver/test/models.js';
 import type { Page } from '@playwright/test';
 
 /**

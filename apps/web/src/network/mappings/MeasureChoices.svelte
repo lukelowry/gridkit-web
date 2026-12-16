@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { bases, basisIcons, type Basis } from '@gridkit/workspace';
+  import { bases, basisIcons, type Basis } from 'workspace';
   import Icon from '../../ui/Icon.svelte';
 
   let { output, unit, value, onchange }: {

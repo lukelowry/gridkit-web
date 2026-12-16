@@ -1,4 +1,4 @@
-import { isTerminal, type RunUpdate } from './index.js';
+import { isTerminal, type RunUpdate } from './types.js';
 import type { RunStatus } from './protocol.js';
 
 /** A run's status as an update. */

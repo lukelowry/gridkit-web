@@ -1,4 +1,4 @@
-import { elementFields, stateOf, type State, type CaseDocument, type ElementTarget } from '@gridkit/library';
+import { elementFields, stateOf, type State, type CaseDocument, type ElementTarget } from 'solver';
 import { tableRows, tableOf } from '../domain/data.js';
 import { recognize } from './marks.js';
 

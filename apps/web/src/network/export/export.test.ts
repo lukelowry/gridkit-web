@@ -1,6 +1,6 @@
 import type { Scene, View } from 'latkit';
 import { beforeEach, expect, it, vi } from 'vitest';
-import { Playhead, type ExportRequest } from '@gridkit/workspace';
+import { Playhead, type ExportRequest } from 'workspace';
 import { composition, heightFor, picture, video, videoSize, pixelsOf, type Drawing } from './export.js';
 
 const mocks = vi.hoisted(() => ({
