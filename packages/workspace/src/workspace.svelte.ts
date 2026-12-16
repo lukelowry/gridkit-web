@@ -1,18 +1,19 @@
 import {
-  targetKey, targetOf, type ElementRecord, type ElementRef, type Solver, studyFormat, type SolverFile,
+  targetKey, targetOf, type ElementRecord, type ElementRef, studyFormat, type SolverFile,
 } from 'solver';
 import { openSolverFile } from './study/files.js';
 import { studyInput, type StudyInput } from './study/inputs.js';
 import { basename, fileOf, named, pickedCases, pickedFiles, relative, type Library, type LibraryCase,
   type LibraryFile, type Reading, } from 'library';
 import type { CaseSession } from './case/session.svelte.js';
+import { Solvers, type SolverChoice } from './solvers.svelte.js';
 import { Connection } from './connection.svelte.js';
 import { Dialogs, type ExportRequest, type Shown } from './dialogs.svelte.js';
 import { entryOf, sameReference } from './domain/entries.js';
 import { representation } from './network/marks.js';
 import type { Download } from './downloads.js';
 import { errorMessage } from './errors.js';
-import { shortcutHint, type Command, type MenuGroups } from './menu.js';
+import { shortcutHint, type Command, type MenuGroups, type Submenu } from './menu.js';
 import { LibraryCases } from './library/cases.svelte.js';
 import { Notices } from './notices.svelte.js';
 import { tableNames, type TableName } from './preferences/definitions.js';
@@ -38,8 +39,9 @@ export type Connect<T> = (signal: AbortSignal) => Promise<T | null>;
 /** What the workspace works with besides the case it shows. It shows without waiting for any of them. */
 export interface Services {
   caseWorker(): Worker | MessagePort;
-  /** What runs studies: A solver in the page, or a service beside it. */
-  readonly solver: Connect<Solver>;
+  /** First choice is the default. Only the selected solver connects. */
+  solvers(): Promise<readonly SolverChoice[]>;
+  service(name: string, address: string): SolverChoice;
   /** Cases to open. */
   readonly library: Connect<Library>;
   /** The deployment's renderer settings, under each browser's own. */
@@ -62,7 +64,7 @@ export class Workspace {
   readonly preferences = createPreferences();
   readonly notices = new Notices();
   readonly dialogs = new Dialogs();
-  readonly solver: Connection<Solver>;
+  readonly solvers: Solvers;
   readonly library: Connection<Library>;
   /** The deployment's settings, once read; undefined where it has none. */
   readonly configured: Promise<void> | undefined;
@@ -87,12 +89,12 @@ export class Workspace {
 
   constructor(services: Services, host: Host) {
     this.#services = services; this.#host = host;
-    this.solver = new Connection(services.solver, value => value.close());
+    this.solvers = new Solvers(services, () => this.busy || !!this.#session?.solverBusy);
     this.library = new Connection(services.library);
     this.configured = this.#configure();
     this.#stop = $effect.root(() => { this.notices.watch(() => this.preferences.issue); });
     // Each service's first verdict is marked, for what waits on the workspace to settle: its browser tests.
-    const connections = { solver: this.solver, library: this.library };
+    const connections = { solver: this.solvers.connection, library: this.library };
     void Promise.all(Object.values(connections).map(service => service.connect())).then(() => {
       if (this.#disposed) return;
       performance.mark('gridkit:services', {
@@ -115,7 +117,7 @@ export class Workspace {
   /** Asks again whatever is not answering, as when the page is shown again or comes back online. */
   recover() {
     void this.#configure();
-    this.solver.recover();
+    this.solvers.connection.recover();
     this.library.recover();
   }
   dispose() {
@@ -123,7 +125,7 @@ export class Workspace {
     this.#disposed = true;
     this.#stop();
     this.#session?.destroy();
-    this.solver.dispose();
+    this.solvers.dispose();
     this.library.dispose();
   }
 
@@ -145,7 +147,8 @@ export class Workspace {
       if (this.#disposed) throw new Error('The workspace was closed.');
       return this.#session = new CaseSession({
         caseWorker: this.#services.caseWorker,
-        solver: this.solver, cases: () => this.cases, preferences: this.preferences, notices: this.notices, colors: tokens => this.#host.colors(tokens),
+        solvers: this.solvers, cases: () => this.cases, preferences: this.preferences, notices: this.notices,
+        colors: tokens => this.#host.colors(tokens),
         download: (item, what) => this.download(item, what),
       });
     }, (cause: unknown) => { this.#loading = undefined; throw cause; });
@@ -230,6 +233,26 @@ export class Workspace {
       [{ label: 'Properties', icon: 'settings', keys: shortcutHint('open'), run: () => this.openElement(ref) }],
     ];
   }
+  #solverCommands(): Submenu {
+    const list = this.solvers;
+    return {
+      label: 'Solver', icon: 'solver', detail: list.selected?.name ?? 'Connecting…', disabled: list.disabled,
+      groups: [
+        list.choices.map(choice => ({
+          label: choice.name, description: choice.address, checked: choice === list.selected,
+          run: () => {
+            this.notices.clear('solver');
+            void list.select(choice).catch(cause => this.notices.notify(errorMessage(cause), { key: 'solver' }));
+          },
+        })),
+        [{ label: 'Add solver…', popup: 'dialog', run: () => {
+          this.notices.clear('solver');
+          this.open({ kind: 'solver' });
+        } }],
+      ],
+    };
+  }
+
   /**
    * The open case's menu: `opening` another, the case itself, the study's state and partition, and closing it. While a case is read or
    * closed it offers none, its trigger still holding focus for what asks.
@@ -242,6 +265,7 @@ export class Workspace {
         { label: 'Case information', icon: 'info', popup: 'dialog', disabled, run: () => this.open({ kind: 'case' }) },
         { label: 'Download case', icon: 'download', disabled, run: this.downloadCase },
         ...session ? [
+          this.#solverCommands(),
           { ...session.stateCommands(), disabled },
           { ...session.partitionCommands(), disabled: disabled || (!session.partitions.length && !session.partition && !session.partitionError) },
         ] : [],

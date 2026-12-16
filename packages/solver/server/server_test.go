@@ -270,7 +270,36 @@ func TestRoutesOwnTheirMethodsAndNothingElse(t *testing.T) {
 	}
 }
 
+func TestSolverOrigins(t *testing.T) {
+	t.Setenv("SOLVER_ORIGINS", "https://viewer.test https://second.test")
+	server := testService(t)
+	for _, method := range []string{"OPTIONS", "GET"} {
+		req, _ := http.NewRequest(method, server.URL+"/", nil)
+		req.Header.Set("Origin", "https://viewer.test")
+		if method == "OPTIONS" {
+			req.Header.Set("Access-Control-Request-Method", "PUT")
+			req.Header.Set("Access-Control-Request-Headers", "content-type,solver-manifest")
+		}
+		res, err := server.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		h := res.Header
+		if h.Get("Access-Control-Allow-Origin") != "https://viewer.test" || h.Get("Access-Control-Allow-Credentials") != "" {
+			t.Fatal(h)
+		}
+		if method == "OPTIONS" && (res.StatusCode != 204 || !strings.Contains(h.Get("Access-Control-Allow-Headers"), "Solver-Manifest")) {
+			t.Fatal(res.Status, h)
+		}
+		if method == "GET" && (res.StatusCode != 200 || h.Get("Access-Control-Expose-Headers") != "Solver-Manifest") {
+			t.Fatal(res.Status, h)
+		}
+	}
+}
+
 func TestAPIRequiresMatchingOrigin(t *testing.T) {
+	t.Setenv("SOLVER_ORIGINS", "https://viewer.test")
 	server := testService(t)
 	for _, check := range []struct {
 		path, host, origin string
@@ -280,6 +309,8 @@ func TestAPIRequiresMatchingOrigin(t *testing.T) {
 		{"/", "[::1]:8080", "http://[::1]:8080", http.StatusOK},
 		{"/", "localhost:8080", "http://localhost:8080", http.StatusOK},
 		{"/", "localhost:8080", "https://other.test", http.StatusForbidden},
+		{"/", "localhost:8080", "https://viewer.test.example", http.StatusForbidden},
+		{"/", "localhost:8080", "null", http.StatusForbidden},
 		{"/runs/none", "localhost:8080", "http://localhost:9", http.StatusForbidden},
 		{"/health", "localhost:8080", "https://other.test", http.StatusNoContent},
 	} {

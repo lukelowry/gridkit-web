@@ -8,10 +8,10 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -104,7 +104,7 @@ func newServer(directory string, app Server) (*service, error) {
 	return &service{selection: app.Selection, info: info, manifest: fmt.Sprintf("%x", sha256.Sum256(info)), runtime: rt}, nil
 }
 
-// routes serves the API at this service's root, where a UI host mounts it as api/solver/.
+// routes serves the API at this solver’s root.
 func (s *service) routes() http.Handler {
 	api := http.NewServeMux()
 	route := func(pattern string, handler func(http.ResponseWriter, *http.Request) error) {
@@ -133,15 +133,38 @@ func (s *service) routes() http.Handler {
 	route("GET /runs/{id}/log", s.file("run.log", "text/plain"))
 	root := http.NewServeMux()
 	root.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
-	root.Handle("/", sameOrigin(api))
+	root.Handle("/", allowOrigins(api, os.Getenv("SOLVER_ORIGINS")))
 	return root
 }
 
-func sameOrigin(next http.Handler) http.Handler {
+// Browsers from other sites may use only explicitly configured origins.
+// This is a browser policy. The deployment owns network access and authentication.
+func allowOrigins(next http.Handler, origins string) http.Handler {
+	allowed := make(map[string]bool)
+	for _, origin := range strings.Fields(origins) {
+		if strings.HasPrefix(origin, "https://") || strings.HasPrefix(origin, "http://") {
+			allowed[origin] = true
+		}
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if origin := r.Header.Get("Origin"); origin != "" {
-			if parsed, err := url.Parse(origin); err != nil || parsed.Host != r.Host {
-				fail(w, failure("origin", "Use the UI's origin for simulation requests.", http.StatusForbidden))
+		w.Header().Add("Vary", "Origin")
+		origin := r.Header.Get("Origin")
+		scheme := "http://"
+		if r.TLS != nil {
+			scheme = "https://"
+		}
+		if origin != "" && origin != scheme+r.Host {
+			if !allowed[origin] {
+				fail(w, failure("origin", "This site cannot use this solver.", http.StatusForbidden))
+				return
+			}
+			h := w.Header()
+			h.Set("Access-Control-Allow-Origin", origin)
+			h.Set("Access-Control-Expose-Headers", "Solver-Manifest")
+			if r.Method == http.MethodOptions {
+				h.Set("Access-Control-Allow-Methods", "GET, PUT, POST")
+				h.Set("Access-Control-Allow-Headers", "Content-Type, Solver-Manifest")
+				w.WriteHeader(http.StatusNoContent)
 				return
 			}
 		}

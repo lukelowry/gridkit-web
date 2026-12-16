@@ -155,7 +155,7 @@ it('closing an edited case closes its run once', async () => {
 });
 
 it('keeps mapping and State edits until a case change succeeds, even when reopening the same file', async () => {
-  const session = caseSession({ solver: connectedSolver() });
+  const session = caseSession({ solvers: connectedSolver() });
   const { file, states } = await opening(own(), peak());
   await session.open(file, { states });
   const { mappings, stateTable } = session;
@@ -185,7 +185,7 @@ it('keeps mapping and State edits until a case change succeeds, even when reopen
 });
 
 it('records branch power only for the IEEE39 case that requested it', async () => {
-  const session = caseSession({ solver: connectedSolver() });
+  const session = caseSession({ solvers: connectedSolver() });
   const file = new File([JSON.stringify(ieee39)], 'IEEE39.case.json');
   await session.open(file);
   const preferences = createPreferences('{}');
@@ -364,7 +364,7 @@ it('changes partition independently of state, ignores a late read, and clears on
 });
 
 it('keeps a failed selection visible and blocks runs until repaired or cleared', async () => {
-  const session = caseSession({ solver: connectedSolver() });
+  const session = caseSession({ solvers: connectedSolver() });
   try {
     const name = 'other.partition.json', invalid = new File(['{"name":"cut","internal":[1]}'], name);
     await session.open(file());
@@ -396,7 +396,7 @@ it('uses an explicitly requested partition on open and reset, including a relati
 });
 
 it('uses available states as choices when an explicit study has no state', async () => {
-  const session = caseSession({ solver: connectedSolver() });
+  const session = caseSession({ solvers: connectedSolver() });
   const { file, states } = await opening(own());
   try {
     await session.open(file, { states, study: { tmax: 2, events: [] } });
@@ -408,7 +408,7 @@ it('uses available states as choices when an explicit study has no state', async
 });
 
 it('blocks a study with invalid settings and clears the error when corrected', async () => {
-  const session = caseSession({ solver: connectedSolver() });
+  const session = caseSession({ solvers: connectedSolver() });
   try {
     await session.open(file());
     session.study.setField('tmax', -1);
@@ -421,7 +421,7 @@ it('blocks a study with invalid settings and clears the error when corrected', a
 });
 
 it('requires an event list before running and preserves the supplied solver JSON', async () => {
-  const session = caseSession({ solver: connectedSolver() });
+  const session = caseSession({ solvers: connectedSolver() });
   try {
     await session.open(file());
     for (const text of ['{}', '{"events":null}', '{"events":{}}']) {
@@ -436,7 +436,7 @@ it('requires an event list before running and preserves the supplied solver JSON
 });
 
 it.each(['state_file', 'partition_file'])('distinguishes omitted and broken %s', async key => {
-  const session = caseSession({ solver: connectedSolver() });
+  const session = caseSession({ solvers: connectedSolver() });
   try {
     await session.open(file());
     for (const value of [42, null, '', '   ', 'missing.json']) {
@@ -503,7 +503,7 @@ it('sorts and removes events without changing the opening schedule or an invalid
 });
 
 it('selects both inputs together and replaces a partition at the same path without rereading the state', async () => {
-  const session = caseSession({ solver: connectedSolver() });
+  const session = caseSession({ solvers: connectedSolver() });
   const { file, states } = await opening(own());
   const partition = (name: string) => {
     const bytes = new File([JSON.stringify({ name, internal: [1, 2] })], 'example.partition.json');
@@ -546,7 +546,7 @@ it('keeps valid typed formatting until blur without changing the accepted study'
 });
 
 it('shares property rows and preserves the signal and basis when resetting a scale', async () => {
-  const session = caseSession({ solver: connectedSolver() });
+  const session = caseSession({ solvers: connectedSolver() });
   await session.open(new File([JSON.stringify(ieee39)], 'IEEE39.case.json'));
   const { mappings } = session;
   const buses = () => mappings.groups.find(group => group.mark.id === 'buses')!;
@@ -573,7 +573,7 @@ it('shares property rows and preserves the signal and basis when resetting a sca
 });
 
 it('keeps compound expressions intact until the user replaces them', async () => {
-  const session = caseSession({ solver: connectedSolver() });
+  const session = caseSession({ solvers: connectedSolver() });
   await session.open(new File([JSON.stringify(ieee39)], 'IEEE39.case.json'));
   const { mappings } = session;
   const node = { add: ['$mon.Vm', '$mon.Va'] };
@@ -587,8 +587,8 @@ it('keeps compound expressions intact until the user replaces them', async () =>
 });
 
 it('keeps unsupported devices inspectable and blocks a run before submitting files', async () => {
-  const solver = connectedSolver();
-  const session = caseSession({ solver });
+  const solvers = connectedSolver(), solver = solvers.connection;
+  const session = caseSession({ solvers });
   const current = solver.value!, format = current.formats.get('gridkit')!;
   const models = new Models([{ ...format.models.get('Branch')!, requiresState: true }]);
   solver.value = { ...current, formats: new Map([['gridkit', { ...format, models }]]) };
@@ -606,7 +606,7 @@ it('keeps unsupported devices inspectable and blocks a run before submitting fil
 });
 
 it('checks a replacement fault against the solver independently of the current events', async () => {
-  const session = caseSession({ solver: connectedSolver() });
+  const session = caseSession({ solvers: connectedSolver() });
   await session.open(file(), { study: { tmax: 2, events: [{ type: 'custom', time: 1 }] } });
   expect(session.runBlocker).toContain('custom');
   const bus = session.document.rows('buses')[0]!;

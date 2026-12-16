@@ -1,12 +1,4 @@
 import type { Models } from './model/models.js';
-import { z } from 'zod';
-
-const location = z.string().trim().min(1);
-export const solverConfigSchema = z.discriminatedUnion('kind', [
-  z.strictObject({ kind: z.literal('service'), base: location }),
-  z.strictObject({ kind: z.literal('wasm'), module: location }),
-]);
-export type SolverConfig = z.infer<typeof solverConfigSchema>;
 
 /** Each study defines the contents of its solver file. */
 export type SolverFile = Record<string, unknown>;

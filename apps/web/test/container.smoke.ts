@@ -11,11 +11,17 @@ describe('the UI container', () => {
     const answer = await fetch(page);
     expect(answer.status).toBe(200);
     for (const [name, value] of Object.entries(headers)) expect(answer.headers.get(name)).toBe(value);
-    expect(await (await fetch(new URL('config.json', page))).json()).toEqual({ library: 'api/library/', solver: { kind: 'service', base: 'api/solver/' } });
+    const config = await (await fetch(new URL('config.json', page))).json();
+    expect(config.library).toBe('api/library/');
+    expect(config.solvers[0]).toEqual({ name: 'GridKit', kind: 'service', base: 'api/solvers/gridkit/' });
     expect((await fetch(new URL('assets/missing.js', page))).status).toBe(404);
     expect((await fetch(new URL('api/missing/', page))).status).toBe(404);
-    expect((await fetch(mounted('solver'))).ok).toBe(true);
-    expect((await fetch(`${mounted('solver')}runs/missing`, { headers: { Origin: 'https://foreign.test' } })).status).toBe(403);
+    for (const { base } of config.solvers) {
+      const root = new URL(base, page);
+      expect((await fetch(new URL('runs/missing', root), { headers: { Origin: 'https://foreign.test' } })).status).toBe(403);
+      expect((await fetch(root)).headers.get('Solver-Manifest')).toMatch(/^[a-f0-9]{64}$/);
+    }
+    expect((await fetch(mounted('solvers/unknown'))).status).toBe(404);
   });
 
   // Whatever library the stack names, through the UI's own client: the local folder, or a bucket on Cloudflare.

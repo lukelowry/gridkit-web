@@ -1,12 +1,20 @@
 # PowerWorld
 
-Install Docker Desktop, Go, uv and PowerWorld Simulator with automation and Transient Stability. Run from the repository root on Windows.
+Install Docker Desktop, Go, uv and PowerWorld Simulator with automation and Transient Stability on Windows.
+
+Add PowerWorld to `web.command` in [compose.yaml](../../../compose.yaml).
+
+```yaml
+command: [GridKit, ANDES, PowerWorld=host.docker.internal:8090]
+```
+
+Start Compose and the native solver together from the repository root.
 
 ```powershell
 .\deploy\powerworld.ps1
 ```
 
-Open http://localhost:8080 and select a case and state. PowerWorld runs on Windows and replaces the solver container. Stop with Ctrl+C or `docker compose down`.
+Open http://localhost:8080 and choose **Solver → PowerWorld** in the case menu. Stop with Ctrl+C.
 
 ## Tests
 

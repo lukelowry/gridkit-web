@@ -22,6 +22,7 @@ export class Connection<T> {
   #retry: ReturnType<typeof setTimeout> | undefined;
   #wait = firstRetry;
   #disposed = false;
+  #readers = new Map<T, number>();
   #abort: AbortController | undefined;
   readonly #open: (signal: AbortSignal) => Promise<T | null>;
   readonly #release: ((value: T) => void) | undefined;
@@ -41,17 +42,50 @@ export class Connection<T> {
     const abort = this.#abort = new AbortController();
     try {
       const value = await this.#open(AbortSignal.any([abort.signal, AbortSignal.timeout(8_000)]));
-      if (this.#disposed) { if (value !== null) this.#release?.(value); return; }
+      if (abort !== this.#abort || this.#disposed) { if (value !== null) this.#release?.(value); return; }
       this.value = value;
       this.#absent = this.value === null; this.error = ''; this.#wait = firstRetry; this.#unsupported = false;
     } catch (cause) {
-      if (this.#disposed) return;
+      if (abort !== this.#abort || this.#disposed) return;
       this.value = null; this.#absent = false; this.error = errorMessage(cause);
       this.#unsupported = (cause as { code?: unknown } | null)?.code === 'unsupported';
       if (this.#unsupported) return;
       this.#retry = setTimeout(() => void this.connect(), this.#wait);
       this.#wait = Math.min(this.#wait * 2, lastRetry);
-    } finally { this.#abort = undefined; this.pending = false; }
+    } finally {
+      if (abort === this.#abort) { this.#abort = undefined; this.pending = false; }
+    }
+  }
+
+  /** A recording owns its original connection until its readers and downloads close. */
+  retain(value: T) {
+    this.#readers.set(value, (this.#readers.get(value) ?? 0) + 1);
+    return () => {
+      const count = this.#readers.get(value)!;
+      if (count > 1) this.#readers.set(value, count - 1);
+      else {
+        this.#readers.delete(value);
+        if (value !== this.value) this.#release?.(value);
+      }
+    };
+  }
+
+  /** Install an already verified choice. A late response from the old one cannot replace it. */
+  adopt(value: T) {
+    clearTimeout(this.#retry);
+    this.#abort?.abort();
+    this.#abort = undefined;
+    this.pending = this.#absent = this.#unsupported = false;
+    this.error = '';
+    this.#wait = firstRetry;
+    this.#detach();
+    this.value = value;
+  }
+
+  #detach() {
+    const value = this.value;
+    this.value = null;
+    if (value !== null && !this.#readers.has(value)) this.#release?.(value);
   }
 
   /** Retries now unless ready or unsupported, as when the UI is shown again. */
@@ -60,8 +94,7 @@ export class Connection<T> {
   /** A run reached a different engine manifest. Only its connection needs reopening. */
   reconnect(value: T) {
     if (this.value !== value) return;
-    this.value = null;
-    this.#release?.(value);
+    this.#detach();
     void this.connect();
   }
 
@@ -71,8 +104,7 @@ export class Connection<T> {
     this.#disposed = true;
     clearTimeout(this.#retry);
     this.#abort?.abort();
-    const value = this.value;
-    this.value = null; this.pending = false; this.#absent = true; this.error = '';
-    if (value !== null) this.#release?.(value);
+    this.#detach();
+    this.pending = false; this.#absent = true; this.error = '';
   }
 }

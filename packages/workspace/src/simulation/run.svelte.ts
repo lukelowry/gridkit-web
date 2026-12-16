@@ -1,4 +1,5 @@
 import { studyDownload } from '../study/files.js';
+import type { SolverChoice } from '../solvers.svelte.js';
 import {
   studyFormat, inputOf, isTerminal, outputIds, SolverError, withInputs, type Artifact, type Channel, type ElementRef,
   type ElementTarget, type Progress, type Run, type Solver, type SolverFile, type TimeRange,
@@ -32,6 +33,7 @@ export interface InitialState { readonly file: StudyInput<'state'>; readonly off
 export interface RunPreferences { readonly basis: Basis; readonly speed: number; readonly selection?: TraceSelection | undefined }
 /** A run of the open case's `study`, from `initial` or what the case itself holds, recording what the views read of it (`wanted`). */
 export interface RunRequest {
+  readonly solver: Pick<SolverChoice, 'name' | 'address'>;
   readonly opened: OpenCase;
   /** The open case's full path within its library. */
   readonly casePath: string;
@@ -46,6 +48,8 @@ export interface RunRequest {
 export interface RunHooks {
   /** The solver has taken it. */
   submitted?(): void;
+  /** Keep the solver available for this recording until the run closes. */
+  retain?(): () => void;
   /** What it recorded is first ready to show. */
   present?(run: RunSession): void;
   /** The connected solver changed: it reconnects, and the run can be tried again. */
@@ -68,6 +72,7 @@ export class RunSession {
   }
   /** The study it ran, as a solver file to keep beside its case. */
   readonly solverDownload: Download;
+  readonly solver: RunRequest['solver'];
   readonly state: StudyInput<'state'> | null;
   readonly partition: StudyInput<'partition'> | null;
   readonly study: SolverFile;
@@ -139,6 +144,7 @@ export class RunSession {
   readonly opened: OpenCase;
 
   #present: RunHooks['present'];
+  #release: (() => void) | undefined;
 
   /** Runs `request` on `client`, its viewer starting as `carried` left the last. */
   constructor(client: Solver, request: RunRequest, carried: RunPreferences, policy: ResultPolicy, hooks: RunHooks = {}) {
@@ -146,6 +152,7 @@ export class RunSession {
     this.#present = hooks.present;
     // The study as it is now: later settings never change what runs.
     this.opened = opened;
+    this.solver = request.solver;
     const document = opened.document, state = this.state = initial?.file ?? null;
     const study: SolverFile = this.study = $state.snapshot(request.study);
     const partition = this.partition = request.partition ?? null;
@@ -234,6 +241,7 @@ export class RunSession {
               (!this.live || update.progress.range[1] === this.playhead.time)) this.#values?.moved();
         }
         if (!this.recorded && update.progress?.rows) {
+          this.#release = hooks.retain?.();
           this.recorded = true;
           this.quantities = quantitiesOf(channels);
           this.trace.restore(carried.selection);
@@ -430,6 +438,8 @@ export class RunSession {
     this.#switching?.destroy();
     this.#values?.close();
     this.#results?.close();
+    this.#release?.();
+    this.#release = undefined;
   }
 
   /** Asks the solver to stop, and waits for its answer. */

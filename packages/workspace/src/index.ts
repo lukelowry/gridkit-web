@@ -1,5 +1,6 @@
 // The workspace
 export { Workspace, isTable, viewLabels, views } from './workspace.svelte.js';
+export type { SolverChoice } from './solvers.svelte.js';
 export type { Focus, Host, Services } from './workspace.svelte.js';
 export type { Dock, ExportRequest } from './dialogs.svelte.js';
 export type { Notice } from './notices.svelte.js';

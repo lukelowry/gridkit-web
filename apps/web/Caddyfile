@@ -8,9 +8,29 @@
 	}
 }
 
+(solver) {
+	handle_path /api/solvers/{args[0]}/* {
+		reverse_proxy {args[1]} {
+			header_up Host {upstream_hostport}
+			header_up -Origin
+			header_up -Cookie
+			transport http {
+				keepalive 4s
+				compression off
+			}
+		}
+	}
+}
+
 :8080 {
 	root * /srv
 	import /etc/caddy/headers.caddy
+
+	handle /config.json {
+		root * /tmp
+		header Cache-Control no-cache
+		file_server
+	}
 
 	handle /health {
 		respond 204
@@ -24,17 +44,7 @@
 			header @foreign Content-Type application/json
 			respond @foreign `{"code":"forbidden","message":"Use this UI's own page."}` 403
 			request_header -Authorization
-			handle_path /api/solver/* {
-				reverse_proxy {$SOLVER:solver:8080} {
-					header_up Host {upstream_hostport}
-					header_up -Origin
-					header_up -Cookie
-					transport http {
-						keepalive 4s
-						compression off
-					}
-				}
-			}
+			import /tmp/solvers.caddy
 			handle_path /api/library/* {
 				reverse_proxy library:8080 {
 					header_up Host {upstream_hostport}

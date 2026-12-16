@@ -15,8 +15,8 @@ import { compiled, initialPower, libraryCase, libraryState, wholeReals } from '.
 
 const configUrl = new URL('../../../deploy/static/dist/config.json', import.meta.url);
 const config = JSON.parse(await readFile(configUrl, 'utf8'));
-const { solver } = config;
-if (solver?.kind !== 'wasm' || typeof solver.module !== 'string') throw new Error('The portable site must use GridKit WASM.');
+const [solver] = config.solvers;
+if (solver?.name !== 'GridKit' || solver.kind !== 'wasm' || typeof solver.module !== 'string') throw new Error('The portable site must use GridKit WASM.');
 const url = new URL(solver.module, configUrl);
 
 const read = async (file: string) => JSON.parse(await readFile(new URL(file, url), 'utf8')) as unknown;

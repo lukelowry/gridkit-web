@@ -261,9 +261,81 @@ test('closing a running case requests cancellation once even before terminal sta
   } finally { finish('cancelled'); }
 });
 
+test('the case menu changes solver without replacing the recording or submitting a study', async ({ page }) => {
+  const gridkit = await completedRun(page);
+  const other: string[] = [];
+  await page.route('**/api/solvers/andes/**', route => {
+    other.push(route.request().method());
+    if (other.length === 1) return route.fulfill({ status: 503, json: { message: 'ANDES offline.' } });
+    return route.fulfill({ json: { engine: { ANDES: 'test' }, formats: { andes: testInfo.formats.gridkit }, selection: true },
+      headers: { 'Solver-Manifest': 'b'.repeat(64) } });
+  });
+  await page.route('**/config.json', route => route.fulfill({ json: { library: null, solvers: [
+    { name: 'GridKit', kind: 'service', base: 'api/solvers/gridkit/' },
+    { name: 'ANDES', kind: 'service', base: 'api/solvers/andes/' },
+  ] } }));
+  await openCase(page, small);
+  await page.getByRole('button', { name: 'Solver', exact: true }).click();
+  await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
+  const time = page.getByRole('slider', { name: 'Simulation time' });
+  await expect(time).toHaveValue('1');
+  const menu = await inputMenu(page, 'Solver');
+  await expect(menu.getByRole('menuitemradio', { checked: true })).toHaveText('GridKit');
+  expect(other).toEqual([]);
+  await menu.getByRole('menuitemradio', { name: 'ANDES' }).click();
+  const notice = page.getByRole('alert').filter({ hasText: 'ANDES offline.' });
+  await expect(notice).toBeVisible();
+  const retry = await inputMenu(page, 'Solver');
+  await expect(retry.getByRole('menuitemradio', { checked: true })).toHaveText('GridKit');
+  expect(other).toEqual(['GET']);
+  await retry.getByRole('menuitemradio', { name: 'ANDES' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Results from GridKit.' })).toBeVisible();
+  await expect(notice).toHaveCount(0);
+  const run = page.getByRole('button', { name: 'Run simulation', exact: true });
+  await expect(run).toBeDisabled();
+  expect(other).toEqual(['GET', 'GET']);
+  await expect(time).toHaveValue('1');
+  const again = await inputMenu(page, 'Solver');
+  await expect(again.getByRole('menuitemradio', { checked: true })).toHaveText('ANDES');
+  await again.getByRole('menuitemradio', { name: 'GridKit' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Results from GridKit.' })).toHaveCount(0);
+  await expect(run).toBeEnabled();
+  expect(gridkit.submitted()).toBe(1);
+});
+
+test('add solver checks a URL and accepts a session choice from the case menu', async ({ page }) => {
+  await completedRun(page);
+  const prepared: string[] = [];
+  await page.route('**/other/**', route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/other/') return route.fulfill({ json: { ...testInfo, selection: true },
+      headers: { 'Solver-Manifest': 'c'.repeat(64) } });
+    prepared.push(path);
+    return route.fulfill({ status: 204 });
+  });
+  await page.goto('/');
+  const state = { header: {}, buses: { 1: { Vr: 1, Vi: 0 }, 2: { Vr: 1, Vi: 0 } } };
+  await openFiles(page, json('example.case.json', small), json('example.state.json', state), json('example.peak.state.json', state));
+  const menu = await inputMenu(page, 'Solver');
+  await menu.getByRole('menuitem', { name: 'Add solver…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Add solver' });
+  await dialog.getByLabel('Name', { exact: true }).fill('Lab');
+  await dialog.getByLabel('Solver URL').fill('http://untrusted.example/');
+  await dialog.getByRole('button', { name: 'Add and select' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('HTTPS');
+  await dialog.getByLabel('Solver URL').fill(new URL('/other/', page.url()).href);
+  await dialog.getByRole('button', { name: 'Add and select' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(() => prepared).toEqual(['/other/case', '/other/state']);
+  const states = await inputMenu(page, 'State');
+  await states.getByRole('menuitemradio', { name: 'peak' }).click();
+  await expect.poll(() => prepared).toEqual(['/other/case', '/other/state', '/other/state']);
+  await expect((await inputMenu(page, 'Solver')).getByRole('menuitemradio', { checked: true })).toHaveText('Lab');
+});
+
 test('solver connection recovery retries from its notice and keeps Run in place', async ({ page }) => {
   let offline = true;
-  await page.route('**/api/solver/', route => offline
+  await page.route('**/api/solvers/gridkit/', route => offline
     ? route.fulfill({ status: 503, json: { code: 'unavailable', message: 'Solver offline.' } })
     : route.fulfill({ json: testInfo, headers: { 'Solver-Manifest': testDigest } }));
   await openCase(page, small);
@@ -284,7 +356,7 @@ test('solver connection recovery retries from its notice and keeps Run in place'
 test('a failed run offers its log, and a new run clears the failure even when started from the header', async ({ page }) => {
   await completedRun(page);
   let failed = false;
-  await page.route('**/api/solver/runs/*?*', route => {
+  await page.route('**/api/solvers/gridkit/runs/*?*', route => {
     if (failed) return route.fallback();
     failed = true;
     return route.fulfill({ json: { sequence: 1, state: 'failed', rows: 0, range: null, error: { code: 'simulation', message: 'Test run failed.' } } });

@@ -11,6 +11,7 @@
   import { shortcutKey } from './shortcuts.js';
   import Lazy from '../ui/Lazy.svelte';
   import CaseIssues from './CaseIssues.svelte';
+  import AddSolver from './AddSolver.svelte';
   import CaseDetails from './CaseDetails.svelte';
   import TableActions from '../table/TableActions.svelte';
   import ElementTable from '../table/ElementTable.svelte';
@@ -179,6 +180,8 @@
     <Lazy load={() => import('./PreferencesDialog.svelte')} dialog={{ label: 'Settings', onclose: () => dialogs.close('preferences') }}>
       {#snippet children({ default: PreferencesDialog })}<PreferencesDialog onclose={() => dialogs.close('preferences')} />{/snippet}
     </Lazy>
+  {:else if dialog.kind === 'solver' && opened}
+    <AddSolver onclose={() => dialogs.close('solver')} />
   {:else if dialog.kind === 'case' && opened}
     <CaseDetails onclose={() => dialogs.close('case')} />
   {:else if dialog.kind === 'element'}

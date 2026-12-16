@@ -1,6 +1,6 @@
 name: gridkit
 
-x-hardened: &hardened
+x-service: &service
   read_only: true
   cap_drop: [ALL]
   security_opt: [no-new-privileges:true]
@@ -9,31 +9,35 @@ x-hardened: &hardened
 
 services:
   web:
-    <<: *hardened
-    build:
-      dockerfile: apps/web/Dockerfile
+    <<: *service
+    build: {dockerfile: apps/web/Dockerfile}
     ports: ["127.0.0.1:${WEB_PORT:-8080}:8080"]
-
-  solver:
-    <<: *hardened
-    image: solver:${SOLVER:-gridkit}
-    pull_policy: build
-    build:
-      dockerfile: apps/solver/${SOLVER:-gridkit}/Dockerfile
-      pull: true
-    volumes: [runs:/data]
+    command: [GridKit, ANDES]
 
   library:
-    <<: *hardened
-    build:
-      dockerfile: apps/library/Dockerfile
+    <<: *service
+    build: {dockerfile: apps/library/Dockerfile}
     volumes:
       - type: bind
         source: ${LIBRARY_ROOT:-./library}
         target: /data
         read_only: true
-        bind:
-          create_host_path: false
+        bind: {create_host_path: false}
+
+  gridkit:
+    <<: *service
+    pull_policy: build
+    image: solver:gridkit
+    build: {dockerfile: apps/solver/gridkit/Dockerfile, pull: true}
+    volumes: [gridkit:/data]
+
+  andes:
+    <<: *service
+    pull_policy: build
+    image: solver:andes
+    build: {dockerfile: apps/solver/andes/Dockerfile, pull: true}
+    volumes: [andes:/data]
 
 volumes:
-  runs:
+  gridkit:
+  andes:

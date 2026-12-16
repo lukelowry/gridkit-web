@@ -1,8 +1,8 @@
 import { execFileSync } from 'node:child_process';
 import { access } from 'node:fs/promises';
-import type { SolverConfig } from 'solver';
+import type { Config } from 'web';
 
-export async function packageSolver(dist: URL): Promise<SolverConfig> {
+export async function packageSolver(dist: URL): Promise<Config['solvers'][number]> {
   const repository = 'ghcr.io/birchfieldresearchgroup/gridkit-wasm';
   const tag = `${repository}:develop`;
 
@@ -25,5 +25,5 @@ export async function packageSolver(dist: URL): Promise<SolverConfig> {
   });
   for (const file of ['DynamicSimulation.mjs', 'DynamicSimulation.wasm', 'versions.json', 'component-manifest.json'])
     await access(new URL(`${engine}/${file}`, dist));
-  return { kind: 'wasm', module: `${engine}/DynamicSimulation.mjs` };
+  return { name: 'GridKit', kind: 'wasm', module: `${engine}/DynamicSimulation.mjs` };
 }

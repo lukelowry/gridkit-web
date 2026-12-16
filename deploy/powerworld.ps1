@@ -1,13 +1,12 @@
-# Simulator runs on Windows. Compose hosts the UI and library as usual.
+# Simulator runs on Windows alongside the Compose services.
 $ErrorActionPreference = 'Stop'
 Push-Location (Join-Path $PSScriptRoot '..')
 try {
     if (Get-NetTCPConnection -LocalAddress 127.0.0.1 -LocalPort 8090 -State Listen -ErrorAction SilentlyContinue) {
         throw 'Port 8090 is already in use. Stop the running solver before restarting.'
     }
-    $compose = @('-f', 'compose.yaml', '-f', 'deploy/powerworld.yaml')
-    docker compose @compose up --build --detach --wait --remove-orphans
-    if ($LASTEXITCODE) { throw 'Could not start the web and library services.' }
+    docker compose up --build --detach --wait --remove-orphans
+    if ($LASTEXITCODE) { throw 'Could not start the Compose services.' }
 
     Write-Host 'Starting PowerWorld. Press Ctrl+C to stop.'
     try {
@@ -17,7 +16,7 @@ try {
         $stopped = $true
     }
     finally {
-        if (-not $stopped) { docker compose @compose down }
+        if (-not $stopped) { docker compose down }
     }
 }
 finally {

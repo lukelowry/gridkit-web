@@ -24,15 +24,18 @@ export function caseWorker() {
 export const openTestCase = (value: unknown, name = 'example.case.json') =>
   openCase(new File([JSON.stringify(value)], name), new AbortController().signal, caseWorker(), testModels);
 
+export const testChoice = { name: 'Test', address: '/test/', open: async () => null };
+
 export function connectedSolver() {
-  const solver = new Connection<Solver>(async () => null);
-  solver.value = { ...testSolver, start() { throw new Error('Unexpected run'); }, close() {} };
-  return solver;
+  const connection = new Connection<Solver>(testChoice.open);
+  connection.value = { ...testSolver, start() { throw new Error('Unexpected run'); }, close() {} };
+  return { connection, selected: testChoice, switching: false };
 }
 
 /** A session with no solver, opening its cases in this thread; `options` replaces any of what it works with. */
 export const caseSession = (options: Partial<SessionOptions> = {}) => new CaseSession({
-  solver: new Connection<Solver>(async () => null), cases: () => null, preferences: createPreferences('{}'), notices: new Notices(),
+  solvers: { connection: new Connection<Solver>(async () => null), selected: undefined, switching: false },
+  cases: () => null, preferences: createPreferences('{}'), notices: new Notices(),
   colors: tokens => Object.fromEntries(Object.keys(tokens).map(role => [role, '#808080'])) as never,
   download: async () => {}, caseWorker, ...options,
 });

@@ -6,6 +6,8 @@ import { checkRows, type RunStatus } from '../transport/protocol.js';
 import { rowsReply } from './frames.js';
 import type { Options } from './index.js';
 
+// A selected solver may be remote. A redirect must never forward study inputs to another address.
+const request = (url: string, init: RequestInit) => fetch(url, { ...init, credentials: 'same-origin', redirect: 'error' });
 const text = (value: unknown) => typeof value === 'string';
 /** The service's answer that it does not hold files a solver file names. */
 class Missing extends SolverError {
@@ -29,7 +31,7 @@ const wait = (ms: number, signal?: AbortSignal | null) => new Promise<void>((res
 async function call(url: string, init: RequestInit = {}, again = false) {
   for (let started = Date.now(), tries = 0; ; tries++) {
     const last = !again || Date.now() - started >= patience;
-    const response = await fetch(url, { ...init, cache: 'no-store' }).catch((cause: unknown) => {
+    const response = await request(url, { ...init, cache: 'no-store' }).catch((cause: unknown) => {
       if (last || init.signal?.aborted) throw cause;
       return null;
     });
@@ -61,7 +63,7 @@ function statusOf(value: unknown): RunStatus {
  */
 export async function open({ base }: Options, report: Report): Promise<Backend | null> {
   base = base.replace(/\/*$/, '/');
-  const root = await fetch(base, { cache: 'no-store' });
+  const root = await request(base, { cache: 'no-store' });
   if (!root.ok && root.status !== 404) throw await failureOf(root);
   if (root.status === 404 || root.headers.get('content-type')?.startsWith('text/html')) { void root.body?.cancel(); return null; }
   const digest = root.headers.get('Solver-Manifest');
@@ -94,7 +96,7 @@ export async function open({ base }: Options, report: Report): Promise<Backend |
       signal.throwIfAborted();
       const receipt = run ? AbortSignal.any([life.signal, AbortSignal.timeout(patience)]) : signal;
       try {
-        const response = await fetch(at, { ...post(settings, receipt), method: 'PUT', cache: 'no-store',
+        const response = await request(at, { ...post(settings, receipt), method: 'PUT', cache: 'no-store',
           headers: { 'Content-Type': 'application/json', 'Solver-Manifest': digest } });
         if (response.status === 201 || response.status === 204) return;
         if (!response.ok && (response.status < 500 || !run)) throw await failureOf(response);

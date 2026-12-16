@@ -14,7 +14,6 @@ export { maxReadBytes } from './transport/protocol.js';
 export { sessionStorageBytes } from './storage/memory.js';
 export { rowFiles, sessionDirectories, storageUnavailable } from './storage/opfs.js';
 export { RowStore, timeRange, type RowFile } from './storage/rows.js';
-export { solverConfigSchema, type SolverConfig } from './solver.js';
 export { inputOf, parseSolverFile, withInputs } from './study/files.js';
 export type { Study, StudyFiles, Schedule, EventEdit, StudyEvent, StudyIssue, StudyTargets, InputKind, ReadInput, Action, Field } from './study/study.js';
 

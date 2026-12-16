@@ -256,9 +256,9 @@ test('a Network rerun keeps the mapped values, clock and plot canvas until its r
 
   let release!: () => void;
   const waiting = new Promise<void>(resolve => { release = resolve; });
-  await page.route('**/api/solver/runs/*/rows', async route => { await waiting; await route.fallback(); });
+  await page.route('**/api/solvers/gridkit/runs/*/rows', async route => { await waiting; await route.fallback(); });
   try {
-    const firstRead = page.waitForRequest('**/api/solver/runs/*/rows');
+    const firstRead = page.waitForRequest('**/api/solvers/gridkit/runs/*/rows');
     await page.getByRole('menuitem', { name: 'Simulate fault', exact: true }).click();
     await firstRead;
     await expect(dock.getByText('Preparing results. Showing previous run.')).toBeVisible();

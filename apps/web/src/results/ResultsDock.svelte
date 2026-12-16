@@ -87,7 +87,8 @@
       { label: 'Reset monitor settings', icon: 'undo', disabled: !preferences.plot, run: () => preferences.setPlot(undefined) },
     ];
   });
-  const from = $derived(source ? `Results from ${source.state}${source.settings ? ' with earlier solver settings' : ''}.` : '');
+  const origin = $derived(source && [source.solver, source.state].filter(Boolean).join(', '));
+  const from = $derived(origin ? `Results from ${origin}${source?.settings ? ' with earlier solver settings' : ''}.` : '');
   const preparing = $derived(shown !== latest && !latest.error && !latest.cancelled && (latest.busy || latest.recorded));
   const plot = $derived(run.plot);
   const time = $derived(run.playhead.time);
@@ -152,7 +153,7 @@
       </Menu>
     </div>
     <div class="results-panel-actions">
-      <span class="run-source" role="status" title={from || undefined}>{#if source}<Icon name="state" /><span class="run-source-name" aria-hidden="true">{source.state}</span>{#if source.settings}<Icon name="solver" />{/if}<span class="sr-only">{from}</span>{/if}</span>
+      <span class="run-source" role="status" title={from || undefined}>{#if source}<Icon name={source.solver ? 'solver' : 'state'} /><span class="run-source-name" aria-hidden="true">{origin}</span>{#if source.settings && !source.solver}<Icon name="solver" />{/if}<span class="sr-only">{from}</span>{/if}</span>
       <MappingPopover kind="Scales" label="Trace scales">
         {#snippet children(close)}
           <TraceScale {run} {previous} ends={colorEnds} onclose={close} />

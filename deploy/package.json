@@ -9,7 +9,6 @@
   },
   "devDependencies": {
     "library": "workspace:*",
-    "solver": "workspace:*",
     "web": "workspace:*",
     "wrangler": "^4.169.1"
   }

@@ -5,7 +5,7 @@ import { conformance } from './conformance.js';
 import { compiled, initialPower, libraryCase, wholeReals } from './studies.js';
 
 // The running local stack's solver service, held to the contract through the UI container that mounts it: `pnpm smoke`.
-const base = new URL('/api/solver/', process.env.GRIDKIT_SMOKE_ORIGIN ?? 'http://127.0.0.1:8080').href;
+const base = new URL('/api/solvers/gridkit/', process.env.GRIDKIT_SMOKE_ORIGIN ?? 'http://127.0.0.1:8080').href;
 
 /** A study of IEEE39 under a name the service has never been given, so each asks for the case once. */
 const study = (tmax: number, dt_monitor: number) => async (solver: Solver) => {

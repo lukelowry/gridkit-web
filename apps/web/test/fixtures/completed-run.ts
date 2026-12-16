@@ -13,7 +13,7 @@ export async function completedRun(page: Page) {
   const taken: Record<string, unknown>[] = [], held = new Set<string>();
   const initial = new Map([['Bus_1_Vm', 1], ['Bus_2_Vm', 1.1], ['Bus_1_Va', 1.2], ['Bus_2_Va', 1.3]]);
   let sent = 0;
-  await page.route('**/api/solver/**', route => {
+  await page.route('**/api/solvers/gridkit/**', route => {
     const request = route.request(), path = new URL(request.url()).pathname;
     if (path.includes('/files/')) {
       sent++;
@@ -58,11 +58,11 @@ export async function runningRun(page: Page) {
   let cancellations = 0;
   let finish!: (state: 'completed' | 'cancelled') => void;
   const terminal = new Promise<'completed' | 'cancelled'>(resolve => { finish = resolve; });
-  await page.route('**/api/solver/runs/*/cancel', route => {
+  await page.route('**/api/solvers/gridkit/runs/*/cancel', route => {
     cancellations++;
     return route.fulfill({ status: 204 });
   });
-  await page.route('**/api/solver/runs/*?*', async route => {
+  await page.route('**/api/solvers/gridkit/runs/*?*', async route => {
     const first = new URL(route.request().url()).searchParams.get('after') === '-1';
     const state = first ? 'running' : await terminal;
     await route.fulfill({ json: { sequence: first ? 1 : 2, state,

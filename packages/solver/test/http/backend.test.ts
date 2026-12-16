@@ -4,7 +4,7 @@ import { connectService } from '../../src/http/index.js';
 import { testDigest, testInfo } from '../models.js';
 
 const id = 'a0b264c0-f46b-4a95-848b-9819460d723a';
-const address = '/api/solver/runs/' + id;
+const address = '/api/solvers/gridkit/runs/' + id;
 beforeEach(() => { vi.spyOn(crypto, 'randomUUID').mockReturnValue(id); });
 const root = (info = testInfo) => Response.json(info, { headers: { 'Solver-Manifest': testDigest } });
 
@@ -20,18 +20,18 @@ function frame(header: unknown, values = new Float64Array()) {
   bytes.set(json, 4); bytes.set(new Uint8Array(values.buffer), 4 + json.length);
   return bytes;
 }
-/** A solver mounted at /api/solver/, answering by what is asked of it. */
+/** A solver mounted at /api/solvers/gridkit/, answering by what is asked of it. */
 function solver(answer: (path: string, init?: RequestInit) => unknown, info: typeof testInfo & { selection?: boolean } = testInfo) {
   const fetch = vi.fn(async (url: string, init?: RequestInit) => {
     const { pathname } = new URL(url, 'http://local');
-    const value = pathname === '/api/solver/' ? root(info) : await answer(pathname, init);
+    const value = pathname === '/api/solvers/gridkit/' ? root(info) : await answer(pathname, init);
     return value instanceof Response ? value : Response.json(value);
   });
   vi.stubGlobal('fetch', fetch);
   return fetch;
 }
 const opened: Solver[] = [];
-async function connected(base = '/api/solver/') {
+async function connected(base = '/api/solvers/gridkit/') {
   const solver = await connectService({ base });
   if (solver) opened.push(solver);
   return solver;
@@ -45,7 +45,7 @@ afterEach(() => {
 
 it('finds no solver where the host mounts none, nor where a static host answers with its page', async () => {
   vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 404 })));
-  expect(await connected('https://ui.test/workspace/api/solver/')).toBeNull();
+  expect(await connected('https://ui.test/workspace/api/solvers/gridkit/')).toBeNull();
   vi.stubGlobal('fetch', vi.fn(async () => new Response('<!doctype html>', { headers: { 'Content-Type': 'text/html' } })));
   expect(await connected()).toBeNull();
 });
@@ -57,8 +57,8 @@ it('reports a solver that fails instead of editing without one', async () => {
 
 it('finds a solver by its answer at its root', async () => {
   const fetch = solver(() => { throw new Error('Nothing else is asked.'); });
-  expect(await connected('/api/solver')).not.toBeNull();
-  expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/api/solver/']);
+  expect(await connected('/api/solvers/gridkit')).not.toBeNull();
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/api/solvers/gridkit/']);
 });
 
 it('selects a case once and identifies it on every state change without starting a run', async () => {
@@ -76,9 +76,9 @@ it('selects a case once and identifies it on every state change without starting
   await service.loadState!(point);
   await service.loadState!({ ...point, name: 'b.state.json' });
   expect(sent).toEqual([
-    ['/api/solver/case', { system_model_file: 'a.case.json' }],
-    ['/api/solver/state', { system_model_file: 'a.case.json', state_file: 'a.state.json' }],
-    ['/api/solver/state', { system_model_file: 'a.case.json', state_file: 'b.state.json' }],
+    ['/api/solvers/gridkit/case', { system_model_file: 'a.case.json' }],
+    ['/api/solvers/gridkit/state', { system_model_file: 'a.case.json', state_file: 'a.state.json' }],
+    ['/api/solvers/gridkit/state', { system_model_file: 'a.case.json', state_file: 'b.state.json' }],
   ]);
   expect(point.open).not.toHaveBeenCalled();
 });
@@ -87,7 +87,7 @@ it('uses the accepted recording for the next state selection', async () => {
   const states: string[] = [];
   solver((path, init) => {
     if (init?.method !== 'PUT') return completed;
-    if (path === '/api/solver/state') states.push(JSON.parse(init.body as string).system_model_file);
+    if (path === '/api/solvers/gridkit/state') states.push(JSON.parse(init.body as string).system_model_file);
     return new Response(null, { status: path === address ? 201 : 204 });
   }, { ...testInfo, selection: true });
   const service = (await connected())!;
@@ -111,7 +111,7 @@ it('rejects malformed state and reports a solver that cannot confirm cancellatio
 it('sends a solver file alone, and a file it names only where the service says it lacks it', async () => {
   const posted: unknown[] = [], put: string[] = [];
   solver(async (path, init) => {
-    if (path === '/api/solver/files/a.case.json') { put.push(`${init!.method} ${await (init!.body as Blob).text()}`); return new Response(null, { status: 204 }); }
+    if (path === '/api/solvers/gridkit/files/a.case.json') { put.push(`${init!.method} ${await (init!.body as Blob).text()}`); return new Response(null, { status: 204 }); }
     if (init?.method !== 'PUT' || path !== address) return completed;
     expect(new Headers(init!.headers).get('Solver-Manifest')).toBe(testDigest);
     posted.push(JSON.parse(init!.body as string));
@@ -169,7 +169,7 @@ it('tells what the service itself answers at once, and never sends a solver file
   const run = (await connected())!.start(study, files());
   const observe = async () => { for await (const _update of run.updates()) { /* Until it fails. */ } };
   await expect(observe()).rejects.toMatchObject({ code: 'busy' });
-  expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/api/solver/', address]);
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/api/solvers/gridkit/', address]);
 });
 
 it('discovers the engine and indexes its model metadata with a single request', async () => {
@@ -200,7 +200,7 @@ it('reports a manifest change before uploading files or retrying the run', async
   const observe = async () => { for await (const _update of run.updates()) { /* Until rejected. */ } };
   await expect(observe()).rejects.toMatchObject({ code: 'schema_changed' });
   expect(given[0]!.open).not.toHaveBeenCalled();
-  expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/api/solver/', address]);
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/api/solvers/gridkit/', address]);
 });
 
 it('abandons an upload before a run exists', async () => {
@@ -280,5 +280,5 @@ it('cancels the known run if the service accepted it but its receipt was lost', 
   });
   const run = (await connected())!.start(study, files());
   await expect(async () => { for await (const _ of run.updates()) { /* Drain updates. */ } }).rejects.toThrow('Connection lost');
-  expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/api/solver/', address, address + '/cancel']);
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/api/solvers/gridkit/', address, address + '/cancel']);
 });

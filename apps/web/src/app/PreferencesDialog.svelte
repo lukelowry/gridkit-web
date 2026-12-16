@@ -15,10 +15,10 @@
   import AboutPanel from './AboutPanel.svelte';
 
   let { onclose }: { onclose: () => void } = $props();
-  const { notices, preferences, solver } = getWorkspace(), session = getSession();
+  const { notices, preferences, solvers } = getWorkspace(), session = getSession();
   // The marks the network draws of the open case, as the site sets them.
   const marks = $derived(preferences.siteMarks(session.document));
-  const engine = $derived(solver.value?.engine ?? {});
+  const engine = $derived(solvers.connection.value?.engine ?? {});
   const baseline = untrack(() => preferences.serialize());
   const draft = untrack(() => createPreferences(baseline, preferences.site));
   const dirty = $derived(draft.serialize() !== baseline);
@@ -45,7 +45,7 @@
   const words = $derived(query.trim().toLowerCase().split(/\s+/).filter(Boolean));
   const showingAbout = $derived(active === 'about' && !words.length);
   const matchingAbout = $derived(words.length > 0 && words.every(word =>
-    `about software specifications version versions build gridkit web latkit svelte simulation engine ${Object.keys(engine).join(' ')}`.toLowerCase().includes(word)));
+    `about software specifications version versions build gridkit web latkit svelte simulation solver ${Object.keys(engine).join(' ')}`.toLowerCase().includes(word)));
   // Dependent controls keep their place; availability follows the current settings.
   const shown = $derived(categories.map(category => ({
     ...category, keys: preferenceKeys.filter(key => {

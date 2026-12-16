@@ -3,7 +3,7 @@
   import { getSession, getWorkspace } from '../context.js';
   import { focusable } from '../page.js';
   import type SolverSettings from './SolverSettings.svelte';
-  const workspace = getWorkspace(), session = getSession(), { solver } = workspace, { simulation } = session;
+  const workspace = getWorkspace(), session = getSession(), solver = workspace.solvers.connection, { simulation } = session;
   let form = $state<SolverSettings>(), region: HTMLElement;
   workspace.notices.watch(() => solver.error, () => ({ action: { label: 'Retry connection', run: () => {
     if (solver.status === 'unreachable' && !solver.pending) void solver.connect();

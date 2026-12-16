@@ -8,7 +8,7 @@
   let { engine }: { engine: Engine } = $props();
   const sections = $derived([
     { label: 'Application', versions: { 'GridKit Web': import.meta.env.BUILD_ID, Latkit: dependencies.latkit, Svelte: svelte } },
-    { label: 'Simulation engine', versions: engine },
+    { label: 'Solver', versions: engine },
   ]);
 </script>
 

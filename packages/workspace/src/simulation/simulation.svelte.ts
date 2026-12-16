@@ -28,6 +28,7 @@ export class Simulation {
     if (previous) this.#remember(previous);
     // The solver still holds the old run while the next one's inputs are read.
     const next = new RunSession(client, request, { ...this.#carried, selection: previous?.trace.selection }, this.resultPolicy(), {
+      retain: () => this.solver.retain(client),
       present: run => this.#present(run),
       schemaChanged: () => this.solver.reconnect(client),
       submitted: () => {
