@@ -59,5 +59,6 @@ it('finds a case by its partition file without downloading that file', () => {
   const partition = file('IEEE/IEEE39/partitions/IEEE39.north.partition.json');
   const item = { ...ieee39, partitions: [partition] };
   expect(inputName(partition, item.stem, 'Partition')).toBe('north');
-  expect(matches(item, wordsOf('IEEE north'))).toBe(true);
+  expect(matches(item, wordsOf('IEEE peak nor'))).toBe(true);
+  expect(matches(item, wordsOf('IEEE peak south'))).toBe(false);
 });

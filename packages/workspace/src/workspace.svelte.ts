@@ -297,11 +297,8 @@ export class Workspace {
       });
       if (!cases.length && (states.length || partitions.length) && this.#session?.case) {
         if (this.#session.studyJsonError) throw new Error('Finish editing Solver JSON before opening inputs.');
-        if (states.length) {
-          this.#session.offerStates(states);
-          void this.notices.announce(states.length === 1 ? 'State opened.' : 'States opened.');
-        }
-        if (partitions.length) this.#session.offerPartitions(partitions);
+        this.#session.selectInputs({ states, partitions });
+        if (states.length) void this.notices.announce(states.length === 1 ? 'State opened.' : 'States opened.');
         return true;
       }
       this.notices.notify(cases.length ? 'Choose one case.' : 'Choose a .case.json file.', { key: 'open' });
@@ -327,8 +324,8 @@ export class Workspace {
       const partitions = entry.partitions.map(item => studyInput('partition', library, item.path, entry.path));
       const selected = partition === null ? null : partitions.find(item => item.path === partition)
         ?? studyInput('partition', library, partition, entry.path);
-      if (!await session.open(file, { ...signal && { signal }, states: start && !states.includes(start) ? [...states, start] : states,
-        state: start, partitions, partition: selected, study, path: entry.path, library })) return false;
+      if (!await session.open(file, { ...signal && { signal }, states, state: start, partitions, partition: selected,
+        study, path: entry.path, library })) return false;
       this.#reset(session.document.size ? 'network' : 'model');
       void this.notices.announce('Case opened.');
       this.focusView();

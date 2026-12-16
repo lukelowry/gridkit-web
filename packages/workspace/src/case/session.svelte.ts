@@ -1,8 +1,8 @@
 import { untrack } from 'svelte';
-import { basename, CaseDocument, caseReadiness, createCase, equal, named, record, resolve, type ElementRecord, type Library } from '@gridkit/library';
+import { basename, CaseDocument, caseReadiness, createCase, equal, freezeJson, named, record, type ElementRecord, type Library } from '@gridkit/library';
 import type { Models } from '@gridkit/library/models';
 import {
-  actionTime, defaultStudy, editableEvent, eventFor, withEvent, faultable, parseSolverFile, studyInput, studyDownload, switchable, withOnlyEvent,
+  actionTime, defaultStudy, editableEvent, eventFor, withEvent, faultable, parseSolverFile, studyDownload, switchable, withOnlyEvent,
   type EventType, type Partition, type SolverFile, type StudyInput,
 } from '@gridkit/library/gridkit';
 import type { Solver } from '@gridkit/solver';
@@ -28,6 +28,7 @@ import { modelColumns, monitorColumns, stateColumns } from '../table/columns.js'
 import type { Columns } from '../table/rows.js';
 import { TableSettings } from '../table/settings.svelte.js';
 import type { Host } from '../workspace.svelte.js';
+import { bindInput, choices } from './inputs.js';
 import { openCase, type OpenCase } from './open-case.js';
 import type { InspectedState, StudyCheck } from './protocol.js';
 import { summaryOf } from './serve.js';
@@ -93,9 +94,9 @@ export class CaseSession {
   #stateError = $state('');
   #loading: Promise<void> | undefined;
   #stateId = 0;
-  #original: SolverFile = defaultStudy();
+  #original = freezeJson(defaultStudy());
   #readInput: ReadInput | undefined;
-  #study = $state<SolverFile>(defaultStudy());
+  #study = $state.raw<SolverFile>(this.#original);
   mappings = $state.raw(new CaseMappings());
   stateTable = $state.raw(new TableSettings());
   busy = $state(false);
@@ -221,13 +222,26 @@ export class CaseSession {
   get stateError() { return this.#stateError; }
   /** What is wrong with that state: why it could not be read, or where it would not start the case as it says. */
   readonly stateIssues = $derived(this.#stateError ? [this.#stateError] : this.#inspected?.issues ?? []);
-  /** Chooses the state the open case's runs start from; null starts them flat. Its values are read behind it, for the views. */
-  chooseState(state: StudyInput<'state'> | null) {
-    if (this.studyJsonError) return;
-    if (state) this.#study.state_file = state.reference;
-    else delete this.#study.state_file;
-    this.#selectState(state);
-    void this.readState();
+  /** Offer each list and select its first file. Null clears an input. An absent or empty list leaves it alone. */
+  selectInputs({ states = [], partitions = [] }: {
+    states?: readonly StudyInput<'state'>[] | null;
+    partitions?: readonly StudyInput<'partition'>[] | null;
+  }) {
+    if (this.studyJsonError || (states?.length === 0 && partitions?.length === 0)) return;
+    const study = { ...this.#study };
+    if (states === null) delete study.state_file;
+    else if (states.length) {
+      this.#states = choices(this.#path, this.#states, states);
+      study.state_file = states[0]!.reference;
+      if (this.#stateError) this.#selectState(null);
+    }
+    if (partitions === null) delete study.partition_file;
+    else if (partitions.length) {
+      this.#partitions = choices(this.#path, this.#partitions, partitions);
+      study.partition_file = partitions[0]!.reference;
+      if (this.#partitionError) this.#selectPartition(null);
+    }
+    this.#applyStudy(study, !!states?.length);
   }
   #selectState(state: StudyInput<'state'> | null) {
     this.#stateId++;
@@ -248,20 +262,11 @@ export class CaseSession {
       if (this.#stateId === id) this.#stateError = errorMessage(cause, 'The state could not be read.');
     });
   };
-  /** Offers `states` beside those already offered, and starts from the first. */
-  offerStates(states: readonly StudyInput<'state'>[]) {
-    const first = states[0];
-    if (!first) return;
-    const choices = new Map(this.#states.map(state => [state.reference, state]));
-    for (const state of states) choices.set(state.reference, state);
-    this.#states = [...choices.values()];
-    this.chooseState(choices.get(first.reference)!);
-  }
   /** The saved starting states to choose from, and the download of the one chosen. */
   stateCommands(): Submenu {
     const { state: chosen, stem, stateIssues } = this;
     const choose = (state: StudyInput<'state'>): Command =>
-      ({ label: inputName(state, stem, 'State'), checked: state === chosen, disabled: !!this.studyJsonError, run: () => this.chooseState(state) });
+      ({ label: inputName(state, stem, 'State'), checked: state === chosen, disabled: !!this.studyJsonError, run: () => this.selectInputs({ states: [state] }) });
     return {
       label: 'State', icon: stateIssues.length ? 'warning' : 'state', ...chosen && { detail: inputName(chosen, stem, 'State') },
       description: this.studyJsonError ? 'Finish editing Solver JSON first.' : stateIssues.join('\n') || undefined,
@@ -284,38 +289,6 @@ export class CaseSession {
     const members = data.external.get(id);
     return members ? 'External, ' + members.map(i => data.leaves[i]!.label).join(', ')
       : 'Internal, ' + data.leaves[data.group[index]!]!.label;
-  }
-  choosePartition(file: StudyInput<'partition'> | null) {
-    if (this.studyJsonError) return;
-    if (file === this.#partition && !this.#partitionError) return;
-    if (file) this.#study.partition_file = file.reference;
-    else delete this.#study.partition_file;
-    this.#selectPartition(file);
-  }
-  offerPartitions(files: readonly StudyInput<'partition'>[]) {
-    if (!files.length || this.studyJsonError) return;
-    const choices = new Map(this.#partitions.map(file => [resolve(this.#path, file.reference), file]));
-    for (const file of files) choices.set(resolve(this.#path, file.reference), file);
-    this.#partitions = [...choices.values()];
-    this.choosePartition(files[0]!);
-  }
-  #syncPartition() {
-    const ref = this.#study.partition_file;
-    if (ref === undefined) {
-      if (this.#partition || this.#partitionError) this.#selectPartition(null);
-      return;
-    }
-    if (typeof ref !== 'string' || !ref) {
-      this.#selectPartition(null);
-      this.#partitionError = 'partition_file must name a file.';
-      return;
-    }
-    const path = resolve(this.#path, ref);
-    if (this.#partition && resolve(this.#path, this.#partition.reference) === path) return;
-    const file = this.#partitions.find(item => resolve(this.#path, item.reference) === path)
-      ?? (this.#library && studyInput('partition', this.#library, path, this.#path));
-    this.#selectPartition(file ?? null);
-    if (!file) this.#partitionError = `Open ${ref} with the case.`;
   }
   #selectPartition(file: StudyInput<'partition'> | null) {
     this.#readingPartition?.abort();
@@ -352,9 +325,9 @@ export class CaseSession {
       label: 'Partition', icon: this.#partitionError ? 'warning' : 'partition', detail,
       description: this.#partitionError || (disabled ? 'Finish editing Solver JSON first.' : undefined),
       groups: [
-        [{ label: 'None', disabled, checked: !file && !this.#partitionError, run: () => this.choosePartition(null) },
+        [{ label: 'None', disabled, checked: !file && !this.#partitionError, run: () => this.selectInputs({ partitions: null }) },
           ...choices.map(item => ({ label: name(item), description: item.reference, disabled, checked: item === file,
-            run: () => this.choosePartition(item) }))],
+            run: () => this.selectInputs({ partitions: [item] }) }))],
         [{ label: 'Download partition', icon: 'download', disabled: !file || !membership,
           run: () => { if (file) void this.#options.download(inputDownload(file), 'Partition'); } }],
       ],
@@ -362,68 +335,84 @@ export class CaseSession {
   }
 
   /** The study Solver edits, which a run takes as it starts. */
-  get study() { return this.#study; }
+  get study(): Readonly<SolverFile> { return this.#study; }
   /** The study as Solver holds it, as a solver file to keep beside its case. */
   get solverDownload(): Download { return studyDownload(this.#study, this.#path, this.#state, this.#partition); }
-  updateStudy(study: SolverFile) {
-    this.#study = study;
-    this.#syncPartition();
-    const reference = study.state_file;
-    const path = typeof reference === 'string' && reference ? resolve(this.#path, reference) : undefined;
-    if (this.#state && resolve(this.#path, this.#state.reference) === path) return;
-    let next = path ? this.#states.find(file => resolve(this.#path, file.reference) === path) ?? null : null;
-    if (path && !next && this.#library) next = studyInput('state', this.#library, path, this.#path);
-    if (next !== this.#state) { this.#selectState(next); void this.readState(); }
+  /** Resolve inputs from the accepted study. Opening defers the state read until a view needs it. */
+  #applyStudy(study: SolverFile, inspectState = true) {
+    const state = bindInput('state', study, this.#path, this.#library, this.#states, this.#state);
+    const partition = bindInput('partition', study, this.#path, this.#library, this.#partitions, this.#partition);
+    this.#study = freezeJson(study);
+    this.#typed = null;
+    if (state.file !== this.#state) this.#selectState(state.file);
+    if (!state.file) this.#stateError = state.error;
+    else if (inspectState) void this.readState();
+    if (partition.file !== this.#partition) this.#selectPartition(partition.file);
+    if (!partition.file) this.#partitionError = partition.error;
   }
-  setStudyField(key: string, value: number | string | null | undefined, eventIndex?: number) {
+  updateStudy(study: SolverFile) {
+    if (!this.studyJsonError) this.#applyStudy($state.snapshot(study));
+  }
+  /** Copy the edited object and its parents. All other values are already frozen. */
+  #edit(index: number | undefined, change: (target: Record<string, unknown>) => void) {
     if (this.studyJsonError) return;
-    if (eventIndex === undefined && (key === 'state_file' || key === 'partition_file')) {
-      const study: SolverFile = $state.snapshot(this.#study);
-      if (value == null || value === '') delete study[key];
-      else study[key] = value;
-      this.updateStudy(study);
-      return;
+    const next = { ...this.#study };
+    if (index === undefined) change(next);
+    else {
+      if (!Array.isArray(next.events)) return;
+      const event = record(next.events[index]);
+      if (!event) return;
+      const events = next.events.slice(), edited = { ...event };
+      change(edited);
+      events[index] = edited;
+      next.events = events;
     }
-    const events = this.#study.events;
-    const target = eventIndex === undefined ? this.#study : Array.isArray(events) && record(events[eventIndex]);
-    if (!target) return;
-    if (value == null || value === '') delete target[key];
-    else target[key] = value;
+    this.#applyStudy(next);
+  }
+
+  setStudyField(key: string, value: number | string | null | undefined, index?: number) {
+    this.#edit(index, target => {
+      if (value == null || value === '') delete target[key];
+      else target[key] = value;
+    });
   }
   addEvent(type: EventType) {
     const key = type.startsWith('fault') ? this.studyCheck?.bus : this.studyCheck?.branch;
     const row = key && this.document.get(key);
-    if (!row) return;
-    const study = $state.snapshot(this.#study), time = actionTime(study), next = withEvent(study, type, row);
-    this.updateStudy(next);
+    if (!row || this.studyJsonError) return;
+    const time = actionTime(this.#study), next = withEvent(this.#study, type, row);
+    this.#applyStudy(next);
     return next.events.findLastIndex(event => editableEvent(event) && event.type === type && event.time === time);
   }
   removeEvent(index: number) {
-    if (Array.isArray(this.#study.events)) this.#study.events.splice(index, 1);
+    const { events } = this.#study;
+    if (this.studyJsonError || !Array.isArray(events) || index < 0 || index >= events.length) return;
+    this.#applyStudy({ ...this.#study, events: events.filter((_, i) => i !== index) });
   }
   sortEvents() {
-    const events = this.#study.events;
-    if (Array.isArray(events) && events.every(editableEvent)) events.sort((a, b) => a.time - b.time);
+    const { events } = this.#study;
+    if (this.studyJsonError || !Array.isArray(events) || !events.every(editableEvent)) return;
+    this.#applyStudy({ ...this.#study, events: [...events].sort((a, b) => a.time - b.time) });
   }
   chooseEventElement(index: number, id: string) {
-    const event = Array.isArray(this.#study.events) && record(this.#study.events[index]), row = this.document.get(id);
-    if (!event || !row) return;
-    if (row.ref.collection === 'buses') event.bus = Number(row.value.number);
-    else event.device = String(row.value.id);
+    const row = this.document.get(id);
+    if (!row) return;
+    if (row.ref.collection === 'buses') this.setStudyField('bus', Number(row.value.number), index);
+    else this.setStudyField('device', String(row.value.id), index);
   }
   changeEventType(index: number, oldType: EventType, type: EventType) {
-    const events = this.#study.events;
-    if (!Array.isArray(events)) return;
-    const result = this.studyCheck, fault = type.startsWith('fault');
-    const key = (fault === oldType.startsWith('fault') ? result?.selected[index] : undefined) ?? (fault ? result?.bus : result?.branch);
-    const changed = eventFor(type, 0, key ? this.document.get(key) : undefined), next = { ...record(events[index]) };
-    for (const field of Object.keys(eventFor(oldType, 0))) if (!(field in changed)) delete next[field];
-    for (const [field, value] of Object.entries(changed)) if (field !== 'time') next[field] = value;
-    events[index] = next;
+    this.#edit(index, event => {
+      const result = this.studyCheck, fault = type.startsWith('fault');
+      const key = (fault === oldType.startsWith('fault') ? result?.selected[index] : undefined)
+        ?? (fault ? result?.bus : result?.branch);
+      const changed = eventFor(type, 0, key ? this.document.get(key) : undefined);
+      for (const name of Object.keys(eventFor(oldType, 0))) if (!(name in changed)) delete event[name];
+      for (const [name, value] of Object.entries(changed)) if (name !== 'time') event[name] = value;
+    });
   }
 
   /** The study as Solver holds it, running `type` at `row` alone. */
-  #actionStudy(type: EventType, row: ElementRecord) { return withOnlyEvent($state.snapshot(this.#study), type, row); }
+  #actionStudy(type: EventType, row: ElementRecord) { return withOnlyEvent(this.#study, type, row); }
   /**
    * What `row` can run alone, in place of whatever was scheduled: a fault at a bus, or an opening on a line. It runs at once, so
    * Solver shows what ran, or `edit` opens it first for further edits.
@@ -434,7 +423,7 @@ export class CaseSession {
     return [
       { label: type === 'fault_on' ? 'Simulate fault' : 'Simulate line opening', icon: eventActions[type].icon, disabled: !this.canRun,
         run: () => { if (this.runStudy(this.#actionStudy(type, row))) void this.#options.notices.announce('Simulation started.'); } },
-      { label: 'More…', icon: 'solver', run: () => edit(this.#actionStudy(type, row)) },
+      { label: 'More…', icon: 'solver', disabled: !!this.studyJsonError, run: () => edit(this.#actionStudy(type, row)) },
     ];
   }
   /** Reads a solver file into Solver: its study is also what Reset restores. */
@@ -445,8 +434,8 @@ export class CaseSession {
       if (file.size > 1 << 20) throw new Error('A solver file must be smaller than 1 MiB.');
       const study = parseSolverFile(await file.text());
       if (importing.signal.aborted || opened !== this.#case) return;
-      this.#original = structuredClone(study);
-      this.#restore();
+      this.#original = freezeJson(study);
+      this.#applyStudy(this.#original);
       notices.clear('solver-settings'); void notices.announce('Solver file imported.');
     } catch (cause) {
       if (!importing.signal.aborted && opened === this.#case) notices.notify(errorMessage(cause), { key: 'solver-settings' });
@@ -455,35 +444,32 @@ export class CaseSession {
   /** Restores the study the case opened with, or the solver file imported since. */
   resetStudy() {
     this.#importing?.abort();
-    this.#restore();
+    this.#applyStudy(this.#original);
     this.#options.notices.clear('solver-settings'); void this.#options.notices.announce('Solver settings reset.');
   }
-  #restore() {
-    this.#typed = null;
-    this.updateStudy(structuredClone(this.#original));
-  }
   // The study as the engine last checked it, and what it found.
-  readonly #check = $derived({ opened: this.#case, study: $state.snapshot(this.#study) });
+  readonly #check = $derived({ opened: this.#case, study: this.#study });
   #checked = $state.raw<{ request: { opened: OpenCase | null; study: SolverFile }; result: StudyCheck }>();
   /** What the engine finds of the study as it stands: its issues by path, and the elements its events name. Undefined until read. */
   get studyCheck() { const checked = this.#checked; return checked?.request === this.#check ? checked.result : undefined; }
-  readonly #studyText = $derived(JSON.stringify(this.#study));
-  /** Text typed as the study's JSON, the study it was typed over, and why it does not read as a solver file. */
-  #typed = $state.raw<{ text: string; over: string; error: string } | null>(null);
-  #current() { const typed = this.#typed; return typed?.over === this.#studyText ? typed : null; }
-  /** The study as Solver's JSON shows it. Text that reads replaces the study; text that does not stays, with why, until the study changes. */
-  get studyJson() { return this.#current()?.text ?? JSON.stringify(this.#study, null, 2); }
+
+  /** Keep typed formatting and invalid drafts separate from the last accepted study. */
+  #typed = $state.raw<{ text: string; error: string } | null>(null);
+
+  get studyJson() { return this.#typed?.text ?? JSON.stringify(this.#study, null, 2); }
+  get studyJsonError() { return this.#typed?.error ?? ''; }
   set studyJson(text: string) {
     try {
-      const study = parseSolverFile(text);
-      this.updateStudy(study);
-      this.#typed = { text, over: JSON.stringify(study), error: '' };
-    } catch (cause) {
-      this.#typed = { text, over: this.#studyText, error: cause instanceof SyntaxError ? 'Enter valid JSON. Check quotes, commas, and braces.' : errorMessage(cause) };
+      this.#applyStudy(parseSolverFile(text));
+      this.#typed = { text, error: '' };
+    } catch (error) {
+      this.#typed = { text, error: error instanceof SyntaxError
+        ? 'Enter valid JSON. Check quotes, commas, and braces.' : errorMessage(error) };
     }
   }
-  /** Why the JSON Solver shows does not read as a solver file; runs wait until it does. */
-  get studyJsonError() { return this.#current()?.error ?? ''; }
+  formatStudy() {
+    if (!this.studyJsonError) this.#typed = null;
+  }
 
   readonly #palette = $derived.by(() => {
     const { preferences, colors } = this.#options;
@@ -531,13 +517,21 @@ export class CaseSession {
     const settings = !equal(this.#study, run.study) || this.#partition !== run.partition;
     return run.state === this.#state && !settings ? null : { state: run.state ? inputName(run.state, this.stem, 'State') : 'case initialization', settings };
   });
-  /** Whether the study can run now: the solver takes this case, nothing else runs, its state is read, and Solver's JSON reads. */
-  get canRun() {
-    const { simulation } = this;
-    return !this.busy && this.document.models === this.#options.solver.value?.models && simulation.available && !simulation.busy
-      && (!this.#state || !!this.#inspected) && !this.studyJsonError
-      && !this.#partitionError && (!this.#partition || !!this.#membership);
+  /** An empty message means the current study can run. */
+  get runBlocker(): string {
+    const solver = this.#options.solver;
+    if (!this.#case) return 'Open a case.';
+    if (this.busy || this.simulation.busy) return 'Busy.';
+    if (this.studyJsonError) return this.studyJsonError;
+    if (this.#stateError) return this.#stateError;
+    if (this.#state && !this.#inspected) return 'Reading the starting state…';
+    if (this.#partitionError) return this.#partitionError;
+    if (this.#partition && !this.#membership) return 'Reading the partition…';
+    if (!solver.value) return solver.error || (solver.status === 'connecting' ? 'Connecting to solver…' : 'Simulation unavailable.');
+    if (this.document.models !== solver.value.models) return 'Loading solver models…';
+    return '';
   }
+  get canRun() { return !this.runBlocker; }
   /** Runs the study as Solver holds it, or `next` in its place, from the session's state, recording what the network's mappings read. */
   runStudy(next?: SolverFile) {
     const opened = this.#case;
@@ -546,7 +540,7 @@ export class CaseSession {
     if (!this.canRun) return false;
     const state = this.#state, inspected = this.#inspected;
     this.simulation.start({ opened, casePath: this.#path, initial: state && inspected ? { file: state, offline: inspected.offline } : null,
-      partition: this.#partition, study: this.#study, wanted: this.runNetwork.wanted, readInput: this.#readInput });
+      partition: this.#partition, study: this.study, wanted: this.runNetwork.wanted, readInput: this.#readInput });
     return true;
   }
 
@@ -559,6 +553,7 @@ export class CaseSession {
     const active = signal ? AbortSignal.any([signal, request.signal]) : request.signal;
     this.busy = true;
     try {
+      const supplied = study ? freezeJson($state.snapshot(study)) : undefined;
       const models = this.#options.solver.value?.models ?? null;
       const next = file ? await (this.#options.read ?? openCase)(file, models, active) : null;
       if (active.aborted) { next?.close(); active.throwIfAborted(); }
@@ -571,16 +566,14 @@ export class CaseSession {
       this.stateTable = new TableSettings();
       this.#source = file ?? null;
       this.#path = next ? path ?? (file?.name || `${fileName(next.document.info.header.case_name)}.case.json`) : '';
-      this.#states = states;
-      this.#selectState(state);
       this.#library = library;
       this.#readInput = library ? caseInputs(library) : undefined;
-      this.#original = study ? structuredClone($state.snapshot(study)) : defaultStudy(this.file, state?.reference, partition?.reference);
-      this.#typed = null;
-      this.#study = structuredClone(this.#original);
+      this.#selectState(null);
       this.#selectPartition(null);
-      this.#partitions = partition && !partitions.includes(partition) ? [...partitions, partition] : partitions;
-      this.#syncPartition();
+      this.#states = choices(this.#path, states, state ? [state] : []);
+      this.#partitions = choices(this.#path, partitions, partition ? [partition] : []);
+      this.#original = supplied ?? defaultStudy(this.file, state?.reference, partition?.reference);
+      this.#applyStudy(this.#original, false);
       return true;
     } finally { if (request === this.#request) this.busy = false; }
   }

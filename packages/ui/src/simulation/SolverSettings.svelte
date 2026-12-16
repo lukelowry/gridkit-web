@@ -48,11 +48,6 @@
   export function focusIssue() {
     return focusField(session.studyJsonError ? 'json' : issues[0]?.path.join('.') ?? 'tmax');
   }
-  /** Shows JSON that reads as the study does, once typing leaves it. */
-  function settleJson() {
-    const shown = JSON.stringify(session.study, null, 2);
-    if (!session.studyJsonError && session.studyJson !== shown) session.studyJson = shown;
-  }
 </script>
 
 {#snippet errorFor(key: string)}
@@ -174,7 +169,7 @@
       <label class="sr-only" for={controlId('json')}>Solver JSON</label>
       <textarea class="solver-json" id={controlId('json')} rows="12" maxlength={1 << 20} spellcheck="false" value={session.studyJson}
         aria-invalid={!!session.studyJsonError || undefined} aria-describedby={session.studyJsonError ? controlId('json-error') : undefined}
-        oninput={event => { session.studyJson = event.currentTarget.value; }} onblur={settleJson}></textarea>
+        oninput={event => { session.studyJson = event.currentTarget.value; }} onblur={() => session.formatStudy()}></textarea>
       <span class="sr-only" id={controlId('json-error')}>{session.studyJsonError}</span>
       </div>
     </section>

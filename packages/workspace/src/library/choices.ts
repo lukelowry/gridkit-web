@@ -1,11 +1,13 @@
-import type { Library, LibraryCase } from '@gridkit/library';
+import type { Library, LibraryCase, LibraryFile } from '@gridkit/library';
 import { geographyFilename, geographyFolder, naturalEarth } from '@gridkit/library/geography';
 
 const order = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 const lower = (text: string) => text.toLocaleLowerCase();
 
+type InputKind = 'State' | 'Partition';
+
 /** Distinguish files by their case-relative stem in the library and case menu. */
-export const inputName = (file: { readonly stem: string }, base: string, kind: 'State' | 'Partition') =>
+export const inputName = (file: { readonly stem: string }, base: string, kind: InputKind) =>
   file.stem === base ? 'Default ' + kind : file.stem.startsWith(base + '.') ? file.stem.slice(base.length + 1) : file.stem;
 
 /** Cases as the library shows them: by folder, the root's first, then by name, each in natural order. */
@@ -15,11 +17,13 @@ export const sorted = (cases: Iterable<LibraryCase>): readonly LibraryCase[] =>
 /** A query's words, as library search reads them. */
 export const wordsOf = (query: string) => lower(query.trim()).split(/\s+/).filter(Boolean);
 
+const matchesInput = (files: readonly LibraryFile[], stem: string, kind: InputKind, word: string) =>
+  files.some(file => wordsOf(inputName(file, stem, kind)).some(part => part.startsWith(word)));
+
 /** Whether every word occurs in the case's name, its folder or a state or partition name. */
 export const matches = (entry: LibraryCase, words: readonly string[]) => words.every(word =>
   lower(entry.stem).includes(word) || lower(entry.folder).includes(word) ||
-  entry.states.some(file => wordsOf(inputName(file, entry.stem, 'State')).some(part => part.startsWith(word))) ||
-  entry.partitions.some(file => wordsOf(inputName(file, entry.stem, 'Partition')).some(part => part.startsWith(word))));
+  matchesInput(entry.states, entry.stem, 'State', word) || matchesInput(entry.partitions, entry.stem, 'Partition', word));
 
 /** Favorite cases in manifest order. */
 export function favoritesIn(cases: readonly LibraryCase[], paths: readonly string[]): LibraryCase[] {

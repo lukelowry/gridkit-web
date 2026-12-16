@@ -107,8 +107,12 @@ test('chooses the partition file once and maps its buses without changing the st
   ] } });
   const dialog = await openLibrary(page);
   await dialog.getByRole('searchbox').fill('partition');
-  await dialog.getByRole('button', { name: /^IEEE39/ }).click();
-  await page.getByRole('button', { name: 'Default State', exact: true }).click();
+  const row = dialog.getByRole('button', { name: 'IEEE39', exact: true });
+  await expect(row).toHaveText('IEEE39');
+  await row.click();
+  const detail = page.getByRole('dialog', { name: 'IEEE39', exact: true });
+  await expect(detail.locator('.library__content')).not.toContainText(/partition/i);
+  await detail.getByRole('button', { name: 'Default State', exact: true }).click();
   const files = async () => {
     await page.getByRole('button', { name: /^Case menu/ }).click();
     await page.getByRole('menuitem', { name: /^Partition/ }).click();

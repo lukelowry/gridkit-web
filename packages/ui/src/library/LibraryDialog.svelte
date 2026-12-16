@@ -58,12 +58,15 @@
     await tick();
     if (!entry || !await list?.focusCase(entry.path)) search.focus();
   }
-  async function openEntry(entry: LibraryCase, state = entry.states[0] ?? null) {
+  async function openEntry(entry: LibraryCase, state?: LibraryFile) {
     if (opening || !library.value) return;
     const trigger = document.activeElement;
     opening = entry.path; received = 0; total = entry.size;
-    try { await workspace.openCase(library.value, entry, { state, signal: request.signal, progress: bytes => { received = bytes; } }); }
-    finally {
+    try {
+      await workspace.openCase(library.value, entry, {
+        ...state && { state }, signal: request.signal, progress: bytes => { received = bytes; },
+      });
+    } finally {
       opening = '';
       await tick();
       if (trigger instanceof HTMLElement && trigger.isConnected &&
@@ -106,11 +109,6 @@
       <div class="library__page" inert={!detail} aria-hidden={!detail}>
         <div class="library__content c-scroll-region" bind:this={optionsPage}>
           {#if entry}
-            {@const base = entry.stem}
-            {#if entry.partitions.length}
-              <p class="library__state">After opening the case, use the Partition menu to select
-                {entry.partitions.map(file => inputName(file, base, 'Partition')).join(', ')}.</p>
-            {/if}
             <section aria-labelledby={id + '-states'}>
               <h3 class="c-choice-label" id={id + '-states'}>State</h3>
               {#each entry.states as file (file.path)}{@render stateRow(entry, file)}{/each}
