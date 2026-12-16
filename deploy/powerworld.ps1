@@ -5,8 +5,8 @@ $solver = $null
 try {
     $compose = docker compose config --format json | ConvertFrom-Json
     if ($LASTEXITCODE) { throw 'Could not read compose.yaml.' }
-    if ($compose.'x-host-solvers'.PowerWorld -ne 'host.docker.internal:8090') {
-        throw 'Configure PowerWorld in compose.yaml first. See apps/solver/README.md.'
+    if ($compose.services.web.build.args.COMPOSE_PROFILES -split ',' -notcontains 'powerworld') {
+        throw 'Add powerworld to COMPOSE_PROFILES in .env first. See apps/solver/README.md.'
     }
     if (Get-NetTCPConnection -LocalAddress 127.0.0.1 -LocalPort 8090 -State Listen -ErrorAction SilentlyContinue) {
         throw 'Port 8090 is already in use. Stop the running solver before restarting.'

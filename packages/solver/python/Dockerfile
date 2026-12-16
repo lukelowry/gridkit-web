@@ -9,9 +9,7 @@ FROM python:3.14-slim
 ARG SOLVER
 ENV HOME=/opt/solver PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=1 MPLCONFIGDIR=/tmp/matplotlib
 COPY apps/solver/${SOLVER}/requirements.txt /opt/solver/
-# The DPsim wheel links these. The slim image leaves them out.
-RUN apt-get update && apt-get install -y --no-install-recommends libexpat1 libglib2.0-0t64 && rm -rf /var/lib/apt/lists/* && \
-    pip install --no-cache-dir -r /opt/solver/requirements.txt
+RUN python -m pip install --no-cache-dir -r /opt/solver/requirements.txt
 COPY packages/solver/python/*.py /opt/solver/
 COPY apps/solver/${SOLVER}/python/*.py /opt/solver/app/
 # Open one session: it checks the engine, and ANDES generates its model code.

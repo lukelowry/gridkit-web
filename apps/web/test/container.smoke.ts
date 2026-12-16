@@ -15,7 +15,7 @@ describe('the UI container', () => {
     for (const [name, value] of Object.entries(headers)) expect(answer.headers.get(name)).toBe(value);
     const config = await (await fetch(new URL('config.json', page))).json();
     const source = await readFile(new URL('../../../compose.yaml', import.meta.url), 'utf8');
-    expect(config).toEqual(container(source).config);
+    expect(config).toEqual(container(source, process.env.COMPOSE_PROFILES).config);
     expect((await fetch(new URL('assets/missing.js', page))).status).toBe(404);
     expect((await fetch(new URL('api/missing/', page))).status).toBe(404);
     for (const { base } of config.solvers) {

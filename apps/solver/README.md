@@ -1,5 +1,8 @@
 # Solvers
 
+`docker compose up` starts GridKit as the only solver. To include ANDES, set `COMPOSE_PROFILES=andes` in the root `.env` file.
+Run `docker compose down` before changing profiles.
+
 **Run** starts every solver that supports the open case. Use a row in **Validation** to run one solver.
 
 ## ANDES
@@ -7,19 +10,19 @@
 Open a GridKit case or an ANDES JSON export with its referenced CSV or XLSX files.
 For a two-bus fault, open the [case](../../packages/solver/test/python/TwoBus.case.json) and [solver file](../../packages/solver/test/python/TwoBus.solver.json) together.
 
-## DPsim
-
-Runs phasor studies in the SP domain with unsaturated machines. Open the IEEE39 case and state from the library.
-
 ## PowerWorld
 
 Requires Windows, Go, uv and PowerWorld Simulator with Automation and Transient Stability.
 
-Add this at the top level of [compose.yaml](../../compose.yaml).
+Add `powerworld` to `COMPOSE_PROFILES`, then run `.\deploy\powerworld.ps1` from the repository root in place of `docker compose up`.
 
-```yaml
-x-host-solvers:
-  PowerWorld: host.docker.internal:8090
+## Tests
+
+Test ANDES in its built image.
+
+```sh
+for tests in packages/solver/test/python apps/solver/andes/test; do
+  docker run --rm -v "$PWD:/repo:ro" -e PYTHONPATH=/opt/solver:/opt/solver/app --entrypoint python \
+    solver:andes -W ignore -m unittest discover -s /repo/$tests
+done
 ```
-
-Run `.\deploy\powerworld.ps1` from the repository root.

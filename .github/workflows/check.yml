@@ -30,13 +30,5 @@ jobs:
       - run: go vet ./... && go test -race ./...
       - run: docker compose up --build -d --wait
       - run: pnpm smoke
-      - name: Test the Python solvers
-        run: |
-          for solver in andes dpsim; do
-            for tests in packages/solver/test/python apps/solver/$solver/test; do
-              docker run --rm -v "$PWD:/repo:ro" -e PYTHONPATH=/opt/solver:/opt/solver/app --entrypoint python \
-                solver:$solver -W ignore -m unittest discover -s /repo/$tests
-            done
-          done
       - if: failure()
         run: docker compose logs

@@ -10,7 +10,8 @@ x-service: &service
 services:
   web:
     <<: *service
-    build: {dockerfile: apps/web/Dockerfile}
+    pull_policy: build
+    build: {dockerfile: apps/web/Dockerfile, args: {COMPOSE_PROFILES: "${COMPOSE_PROFILES:-}"}}
     ports: ["127.0.0.1:${WEB_PORT:-8080}:8080"]
 
   library:
@@ -33,23 +34,16 @@ services:
 
   andes:
     <<: *service
+    profiles: [andes]
     x-solver: ANDES
     pull_policy: build
     image: solver:andes
     build: {dockerfile: packages/solver/python/Dockerfile, args: {SOLVER: andes}, pull: true}
     volumes: [andes:/data]
 
-  dpsim:
-    <<: *service
-    x-solver: DPsim
-    # DPsim publishes no Linux wheels for arm64.
-    platform: linux/amd64
-    pull_policy: build
-    image: solver:dpsim
-    build: {dockerfile: packages/solver/python/Dockerfile, args: {SOLVER: dpsim}, pull: true}
-    volumes: [dpsim:/data]
+x-host-solvers:
+  PowerWorld: host.docker.internal:8090
 
 volumes:
   gridkit:
   andes:
-  dpsim:

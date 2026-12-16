@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1
 # Caddy serves the UI, library and configured solvers.
 FROM node:24.23.0-bookworm-slim AS build
 WORKDIR /build
@@ -10,6 +11,7 @@ COPY packages packages
 COPY apps/web apps/web
 RUN pnpm -F web build
 COPY compose.yaml ./
+ARG COMPOSE_PROFILES
 RUN node apps/web/container.ts
 
 FROM caddy:2.11.9-alpine
