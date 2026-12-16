@@ -59,8 +59,8 @@ export { grouped, matches, sizeOf, inputName, wordsOf } from './library/choices.
 
 // Elements, measures, colors
 export { collectionLabel, entryOf, labelOf, sameReference, type EntryLabel } from './domain/entries.js';
-export { bases, leastSpan, measureUnit, referenced, type Basis } from './domain/measure.js';
-export { pinnedName, sampledName, signalLabel, errorMeasures } from './domain/signals.js';
+export { bases, leastSpan, measureUnit, outputMeasure, referenced, type Basis } from './domain/measure.js';
+export { comparisonLabel, pinnedName, sampledName, signalLabel, errorMeasures } from './domain/signals.js';
 export {
   categoryNames, paletteColors, paletteCss, paletteLabel, palettes, rampNames, scaleTicks, themeKind,
   type ColorScale, type PaletteSetting, type ThemeColormap,

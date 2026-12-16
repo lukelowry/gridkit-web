@@ -5,7 +5,7 @@ import type { MappedProperty } from './properties.js';
 import type { Domain, Encoding } from './encoding.js';
 import { numericConstraint } from './numeric.js';
 import { measureOf, measureUnit, deviates, flowSign, outputMeasure } from '../domain/measure.js';
-import { originOf, sampledName } from '../domain/signals.js';
+import { sampledName } from '../domain/signals.js';
 import { partitionColor } from './partition.js';
 import { colormapOf, themeKind } from '../ramps.js';
 
@@ -46,8 +46,7 @@ const magnitudeOf = ({ path, control }: Pick<MappedProperty, 'path' | 'control'>
 export function defaultEncoding(property: MappedProperty, signal: Pick<FieldInfo, 'id' | 'kind' | 'categories'>,
   changeColor: Preferences['changeColor'], magnitude = magnitudeOf(property, signal.id, changeColor)): Encoding {
   const { control, range } = property, measure = outputMeasure(signal.id);
-  const origin = originOf(measure.output);
-  const output = origin?.kind === 'solver' ? origin.output : measure.output;
+  const { output } = measure;
   const domain: Domain = sampledName(signal.id) === null ? 'shown' : 'all';
   // Signed changes and flow need a neutral midpoint even if the recorded data is one-sided.
   const center = !magnitude && (control === 'speed' || deviates(measure)) ? 0 : null;

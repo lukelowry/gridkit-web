@@ -40,17 +40,19 @@ def recorder(system, monitors, send, gridkit):
                 return var.v[ids] - offset
         reads.append((np.asarray(target), read))
 
-    previous = -1
+    previous = None
 
     def record():
         nonlocal previous
         row[0] = system.dae.t
-        if row[0] <= previous:
-            return
         for target, read in reads:
             row[target] = read()
         require(np.isfinite(row).all(), "ANDES returned non-finite samples.")
-        send(row.tobytes())
-        previous = row[0]
+        # ANDES can call back again at initialization and completion. A change
+        # at the same time is a real observation, including the far side of a fault.
+        data = row.tobytes()
+        if data != previous:
+            send(data)
+            previous = data
 
     return header, record

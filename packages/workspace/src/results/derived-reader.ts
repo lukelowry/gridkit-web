@@ -2,6 +2,7 @@ import {
   isTerminal, maxReadBytes, RowStore, timeRange, type ResultReader, type RowFile, type RowsQuery, type RowsReply,
   type RunState,
 } from 'solver';
+import { clock, continuous, eventTimes, sameTime, type Instant } from './time.js';
 import { derivedColumn, derivedRead, frequencyLagSeconds, frequencyOffset, type DerivedContext } from '../domain/derived.js';
 
 const turn = 2 * Math.PI;
@@ -100,18 +101,19 @@ export class DerivedReader implements ResultReader {
 
   async #compute(angles: readonly string[], signal: AbortSignal) {
     const width = angles.length, read = rowReader(this.reader, angles, this.packetBytes);
-    const events = [...this.context.events].sort((a, b) => a - b);
-    if (!Number.isFinite(this.context.baseHz) || this.context.baseHz <= 0 || !events.every(Number.isFinite))
-      throw new Error('Invalid nominal frequency or event time.');
+    const locate = clock(eventTimes(this.context.events));
+    if (!Number.isFinite(this.context.baseHz) || this.context.baseHz <= 0) throw new Error('Invalid nominal frequency.');
     const file = await this.open();
     try {
       signal.throwIfAborted();
       const store = new RowStore(angles, file.file);
       const lag = new Float64Array(width), before = new Float64Array(width).fill(NaN);
-      let time = -Infinity, event = 0, state: RunState = 'running', rows: number | undefined;
+      let previous: Instant | undefined, paired = false, ahead: RowsReply | undefined;
+      let state: RunState = 'running', rows: number | undefined;
       let overview: Overview | undefined;
       for (let from = 0; rows === undefined || from < rows;) {
-        const reply = await read({ from }, signal);
+        const reply: RowsReply = ahead ?? await read({ from }, signal);
+        ahead = undefined;
         signal.throwIfAborted();
         if (!isTerminal(reply.state)) throw new Error('A run derives its frequencies once it has ended.');
         if (rows !== undefined && (rows !== reply.rows || state !== reply.state)) throw misaligned();
@@ -124,11 +126,17 @@ export class DerivedReader implements ResultReader {
         if (!times.length) throw misaligned();
         const out = new Float64Array(times.length * (1 + width));
         for (let frame = 0; frame < times.length; frame++) {
-          const at = times[frame]!, dt = at - time, crossed = event < events.length && events[event]! <= at;
-          while (event < events.length && events[event]! <= at) event++;
+          const at = times[frame]!, current = locate(at);
+          const dt = previous ? current.time - previous.time : 0;
+          if (dt < 0) throw new Error('Invalid solver time.');
+          // A packet can end on the first of two rows at the switch.
+          if (current.event && frame + 1 === times.length && from + times.length < rows)
+            ahead = await read({ from: from + times.length }, signal);
+          const next = times[frame + 1] ?? ahead?.samples.times[0];
+          const pair = current.event && (previous?.time === current.time || next !== undefined && sameTime(current.time, next));
+          const step = previous && continuous(previous, current, paired, pair);
           // Integrate a constant angular rate exactly. Compute gain/dt before multiplying by the angle
           // so even a very short interval never needs an unbounded intermediate angular velocity.
-          const step = dt > 0 && Number.isFinite(dt) && !crossed;
           const gain = step ? -Math.expm1(-dt / frequencyLagSeconds) : 0;
           const factor = step ? gain / dt / turn : 0;
           const row = frame * (1 + width);
@@ -155,7 +163,8 @@ export class DerivedReader implements ResultReader {
             overview.greatest[index] = count ? greatest : NaN;
             overview.mean[index] = count ? sum / count : NaN;
           }
-          time = at;
+          previous = current;
+          paired = pair;
         }
         store.append(out);
         from += times.length;

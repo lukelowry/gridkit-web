@@ -1,9 +1,8 @@
 import {
-  studyFormat, inputOf, type Channel, withInputs, type ElementTarget, type Solver, type SolverFile, type TimeRange, type WantedOutput,
+  equal, studyFormat, inputOf, type Channel, withInputs, type ElementTarget, type Solver, type SolverFile, type TimeRange, type WantedOutput,
 } from 'solver';
 import { basename } from 'library';
 import type { Data, Source } from 'latkit';
-import type { SelectedSolver } from '../solvers.svelte.js';
 import type { StudyInput } from '../study/inputs.js';
 import { studyDownload } from '../study/files.js';
 import type { Basis } from '../domain/measure.js';
@@ -28,6 +27,7 @@ import type { DerivedContext } from '../domain/derived.js';
 import { Playhead } from './playhead.svelte.js';
 import { Trace, type TraceSelection } from '../plot/trace.svelte.js';
 import { Comparisons, signalFields } from './comparison.svelte.js';
+import type { SolverTarget } from '../solvers.svelte.js';
 import { Execution } from './execution.svelte.js';
 
 /** The state a run starts from: its file, which the solver is given, and its values, which the views read. */
@@ -65,7 +65,10 @@ interface BoundField {
 
 /** A submission owns all of its executions. Playback, trace selection and camera are shared. */
 export class RunSession {
-  readonly executions: readonly Execution[];
+  #executions = $state.raw<readonly Execution[]>([]);
+  #nextRecording = 0;
+  get executions() { return this.#executions; }
+  readonly solverNames = $derived(new Map(this.executions.map(({ solver }) => [solver.address, solver.name])));
   readonly policy: ResultPolicy;
   readonly context: DerivedContext;
   readonly opened: OpenCase;
@@ -112,7 +115,7 @@ export class RunSession {
     return [...all.values()];
   });
 
-  constructor(targets: readonly SelectedSolver[], request: RunRequest, private carried: RunPreferences, policy: ResultPolicy,
+  constructor(targets: readonly SolverTarget[], request: RunRequest, private carried: RunPreferences, policy: ResultPolicy,
     private hooks: { submitted?(): void; present?(run: RunSession): void } = {}) {
     this.opened = request.opened;
     this.caseName = basename(request.casePath);
@@ -133,10 +136,34 @@ export class RunSession {
     this.playhead.speed = carried.speed;
     this.policy = policy;
     this.#budget = new RecordingBudget(policy.pendingBytes, targets.length);
-    this.executions = targets.map((target, index) => new Execution(this, target, index,
-      client => prepare(client, target.choice.address, { ...request, study })));
+    this.#executions = targets.map(target => this.#execute(target, request));
     this.reference = this.executions[0]!;
     this.playhead.follow();
+  }
+
+  matches(request: RunRequest) {
+    return !this.frozen && this.opened === request.opened && this.state === (request.initial?.file ?? null) &&
+      this.partition === (request.partition ?? null) && equal(this.study, request.study);
+  }
+
+  #execute(target: SolverTarget, request: RunRequest) {
+    return new Execution(this, target, this.#nextRecording++,
+      (client, address) => prepare(client, address, { ...request, study: this.study }));
+  }
+
+  /** Keep peer recordings and the shared playhead. Only comparisons involving the replaced recording expire. */
+  submit(target: SolverTarget, request: RunRequest, previous: Execution | undefined) {
+    const next = this.#execute(target, request);
+    this.#executions = previous ? this.executions.map(e => e === previous ? next : e) : [...this.executions, next];
+    if (this.reference === previous) this.reference = next;
+    this.#autoDerived = false;
+    this.bindSources();
+    this.advance();
+    if (previous) {
+      previous.freeze();
+      void this.playhead.swapped(this.playhead).then(() => previous.close())
+        .catch(cause => console.error('Could not release recording.', cause));
+    }
   }
 
   /** One storage lifetime and one memory limit, with a directory for each recording. */
@@ -249,6 +276,9 @@ export class RunSession {
     if (!this.#restored) {
       this.#restored = true;
       this.trace.restore(this.carried.selection);
+    } else {
+      const { x, y } = this.trace.axes;
+      if ([x, y, this.trace.color].some(q => q && !this.quantities.includes(q))) this.trace.restore(this.trace.selection);
     }
     execution.feed?.start(execution.channels, execution.quantities, this.trace.reference);
     this.#showPlot();
@@ -296,8 +326,8 @@ export class RunSession {
       this.playhead.extent(this.range, this.busy);
     }
     if (ready && !this.#presented) { this.#presented = true; this.hooks.present?.(this); }
-    if (!this.busy && !this.#autoDerived && (this.trace.awaitingFrequency || this.#needsFrequency) &&
-        this.hasFrequencyInput && this.derivation === 'idle') {
+    if (!this.busy && !this.#autoDerived && this.derivation === 'idle' && this.hasFrequencyInput &&
+        (this.trace.awaitingFrequency || this.#needsFrequency || this.executions.some(e => e.derivation === 'ready'))) {
       this.#autoDerived = true;
       void this.computeDerivedSignals();
     }
@@ -342,12 +372,12 @@ export class RunSession {
     const columns = new Map<SourceOfRun, Channel[]>();
     if (this.#valuesOf && this.reference.recorded) columns.set(this.reference, []);
     reads.forEach(({ field, output: name, basis, origin }, index) => {
-      const pair = origin?.kind === 'difference' ? this.comparison.resolve(origin) : undefined;
+      const pair = origin?.kind === 'error' ? this.comparison.resolve(origin) : undefined;
       const source = !origin ? this.reference : origin.kind === 'solver'
         ? this.executions.find(e => e.solver.address === origin.solver && e.quantities.some(q => q.output === origin.output &&
           q.unit === origin.unit && q.channels[0]?.element.collection === origin.collection)) : pair;
       if (!source || (index < mapCount && !source.feed) || (pair && !pair.feed)) return;
-      const quantity = origin?.kind === 'difference' && pair?.channels.length ? pair.project(origin.measure) : null;
+      const quantity = origin?.kind === 'error' && pair?.channels.length ? pair.project(origin.measure) : null;
       const output = quantity?.output ?? origin?.output ?? name;
       if (index < mapCount) {
         network.push({ source, name, field: { ...field, field: fieldOf({ output, basis }) } });

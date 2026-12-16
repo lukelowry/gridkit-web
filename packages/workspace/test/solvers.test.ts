@@ -17,56 +17,59 @@ function fixture() {
   return { solvers, first, second, gridkit, andes, lock: () => { busy = true; } };
 }
 
-it('connects selected solvers independently and retains their recordings across deselection', async () => {
+it('connects every solver once in configuration order', async () => {
   const { solvers, first, second, gridkit, andes } = fixture();
   await solvers.connect();
-  expect(second.open).not.toHaveBeenCalled();
-  const release = solvers.find(first)!.connection.retain(gridkit);
-  solvers.select(second, true);
-  await vi.waitFor(() => expect(solvers.find(second)?.connection.value).toBe(andes));
-  expect(solvers.selected.map(s => s.choice)).toEqual([first, second]);
-  solvers.select(first, false);
-  expect(solvers.selected.map(s => s.choice)).toEqual([second]);
-  solvers.select(second, false);
-  expect(solvers.selected).toEqual([]);
-  expect(gridkit.close).not.toHaveBeenCalled();
-  release();
-  expect(gridkit.close).toHaveBeenCalledOnce();
+  expect(solvers.all.map(item => item.choice)).toEqual([first, second]);
+  expect(solvers.all.map(item => item.connection.value)).toEqual([gridkit, andes]);
+  expect(first.open).toHaveBeenCalledOnce();
+  expect(second.open).toHaveBeenCalledOnce();
   solvers.dispose();
+  expect(gridkit.close).toHaveBeenCalledOnce();
   expect(andes.close).toHaveBeenCalledOnce();
 });
 
-it('offers other solvers while the initial connection is pending and shares a pending connection', async () => {
+it('makes a ready solver available while another is still connecting', async () => {
   const { solvers, first, second, gridkit, andes } = fixture();
   let resume!: (client: Solver) => void;
   first.open.mockReturnValueOnce(new Promise<Solver>(resolve => { resume = resolve; }));
   const startup = solvers.connect();
-  await vi.waitFor(() => expect(solvers.disabled).toBe(false));
-  solvers.select(second, true);
-  await solvers.find(second)!.connection.connect();
-  expect(solvers.find(second)?.connection.value).toBe(andes);
+  await vi.waitFor(() => expect(solvers.all[1]?.connection.value).toBe(andes));
+  expect(solvers.all[0]?.connection.pending).toBe(true);
+  expect(solvers.status).toBe('ready');
   expect(second.open).toHaveBeenCalledOnce();
-  expect(solvers.find(first)?.connection.pending).toBe(true);
   resume(gridkit);
   await startup;
   expect(first.open).toHaveBeenCalledOnce();
   solvers.dispose();
 });
 
-it('isolates failed and obsolete connections', async () => {
-  const { solvers, first, second, gridkit, andes } = fixture();
-  await solvers.connect();
+it('retries an offline solver without reopening its peers', async () => {
+  const { solvers, first, second, andes } = fixture();
   second.open.mockRejectedValueOnce(new Error('Offline'));
-  solvers.select(second, true);
-  await vi.waitFor(() => expect(solvers.find(second)?.connection.error).toBe('Offline'));
-  let resume!: (client: Solver) => void;
-  second.open.mockReturnValueOnce(new Promise<Solver>(resolve => { resume = resolve; }));
-  const startup = solvers.find(second)!.connection.connect();
-  solvers.select(second, false);
-  resume(andes);
-  await startup;
-  expect(solvers.find(first)?.connection.value).toBe(gridkit);
-  expect(andes.close).toHaveBeenCalledOnce();
+  await solvers.connect();
+  expect(solvers.error).toBe('Offline');
+  await solvers.connect();
+  expect(solvers.error).toBe('');
+  expect(solvers.all[1]?.connection.value).toBe(andes);
+  expect(first.open).toHaveBeenCalledOnce();
+  expect(second.open).toHaveBeenCalledTimes(2);
+  solvers.dispose();
+});
+
+it('removes a session solver while keeping its recording alive until released', async () => {
+  const { solvers, first, second } = fixture();
+  await solvers.connect();
+  await solvers.add('Lab', '/lab/', new AbortController().signal);
+  const lab = solvers.added[0]!, client = lab.connection.value!;
+  expect(solvers.all.map(item => item.choice)).toEqual([first, second, lab.choice]);
+  const release = lab.connection.retain(client);
+  solvers.remove(solvers.all[0]!);
+  solvers.remove(lab);
+  expect(solvers.all.map(item => item.choice)).toEqual([first, second]);
+  expect(client.close).not.toHaveBeenCalled();
+  release();
+  expect(client.close).toHaveBeenCalledOnce();
   solvers.dispose();
 });
 
@@ -78,21 +81,19 @@ it('leaves no connection or menu entry behind when adding a solver is cancelled'
   expect(solvers.adding).toBe(true);
   controller.abort();
   await expect(adding).rejects.toMatchObject({ name: 'AbortError' });
-  expect(solvers.selected.map(item => item.choice)).toEqual([first]);
-  expect(solvers.choices).toEqual([first, second]);
-  expect(solvers.find(first)?.connection.value).toBe(gridkit);
+  expect(solvers.all.map(item => item.choice)).toEqual([first, second]);
+  expect(solvers.all[0]?.connection.value).toBe(gridkit);
   expect(solvers.disabled).toBe(false);
   solvers.dispose();
 });
 
-it('refuses duplicate endpoints and switching during a study', async () => {
+it('refuses duplicate endpoints and additions during a study', async () => {
   const { solvers, second, lock } = fixture();
   await solvers.connect();
   const signal = new AbortController().signal;
   await expect(solvers.add('Lab', second.address, signal)).rejects.toThrow('already');
   await expect(solvers.add('gridkit', '/other/', signal)).rejects.toThrow('already');
   lock();
-  solvers.select(second, true);
-  expect(second.open).not.toHaveBeenCalled();
+  await expect(solvers.add('Lab', '/other/', signal)).rejects.toThrow('Wait');
   solvers.dispose();
 });

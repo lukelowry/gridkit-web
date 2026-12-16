@@ -32,11 +32,12 @@
     {#if error}<p role="alert">{error}</p>{/if}
     {#if solvers.added.length}
       <h3>Added this session</h3>
-      {#each solvers.added as choice (choice.address)}
+      {#each solvers.added as target (target.choice.address)}
+        {@const choice = target.choice}
         <div>
           <span>{choice.name}<small>{choice.address}</small></span>
-          <button type="button" disabled={solvers.adding || !!solvers.find(choice)}
-            aria-label={`Remove ${choice.name}`} onclick={() => solvers.remove(choice)}>Remove</button>
+          <button type="button" disabled={solvers.disabled}
+            aria-label={`Remove ${choice.name}`} onclick={() => solvers.remove(target)}>Remove</button>
         </div>
       {/each}
     {/if}
@@ -44,7 +45,7 @@
   {#snippet footer()}
     <button type="button" onclick={onclose}>Cancel</button>
     <button class="primary" type="submit" {form} disabled={solvers.disabled}>
-      {solvers.adding ? 'Connecting…' : 'Add and select'}
+      {solvers.adding ? 'Connecting…' : 'Add solver'}
     </button>
   {/snippet}
 </Dialog>

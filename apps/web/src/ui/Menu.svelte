@@ -36,7 +36,7 @@
   }
   /** Moves focus into the menu: onto what is chosen in it, else its first item. */
   export function focus() {
-    const item = popup.querySelector<HTMLButtonElement>(':scope > [role="group"] > [aria-checked="true"]') ?? items()[0];
+    const item = popup.querySelector<HTMLButtonElement>(':scope > [role="group"] > :is([aria-checked="true"], [data-selected="true"])') ?? items()[0];
     item?.focus({ preventScroll: true });
     // Floating menus acquire their height after opening. Reveal the checked row inside the menu only.
     queueMicrotask(() => {
@@ -89,7 +89,7 @@
 </script>
 
 {#snippet content(item: MenuItem)}
-  {@const choice = 'checked' in item && item.checked !== undefined}
+  {@const choice = 'checked' in item && item.checked !== undefined || 'selected' in item && item.selected !== undefined}
   {#if choice}<Icon name="check" />{:else if item.icon}<Icon name={item.icon} />{/if}
   <span class="c-action__label">{item.label}</span>
   {#if item.detail}<small class="c-action__detail">{item.detail}</small>{/if}
@@ -130,7 +130,7 @@
           <Flyout label={item.label} width={item.width} panel={item.panel} disabled={item.disabled} title={item.description}
             role="menuitem" tabindex={-1} onpointermove={hover}>{@render content(item)}</Flyout>
         {:else if 'groups' in item}
-          <SubmenuRow label={item.label} groups={item.groups} disabled={item.disabled} title={item.description} role="menuitem" tabindex={-1}
+          <SubmenuRow label={item.label} groups={item.groups} data-selected={item.selected} disabled={item.disabled} title={item.description} role="menuitem" tabindex={-1}
             onpointermove={hover} onleave={() => { close(true); leave(); }}>{@render content(item)}</SubmenuRow>
         {:else}
           <button class="c-action" type="button" role={item.checked === undefined ? 'menuitem' : item.toggles ? 'menuitemcheckbox' : 'menuitemradio'} aria-checked={item.checked} tabindex="-1"

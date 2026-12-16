@@ -244,9 +244,9 @@ def test_esapp_recording_and_events(transient, monkeypatch, split):
     header, raw = output.split(b"\n", 1)
     labels = header.decode().split(",")
     values = np.frombuffer(raw, dtype="<f8").reshape(-1, len(labels))
-    assert values[:, 0] == pytest.approx([0, 0.01, 0.02, 0.03, 0.04])
-    assert values[1, labels.index("Bus_1_Vr")] == pytest.approx(0.5)
-    assert values[1, next(i for i, k in enumerate(labels) if k.endswith("_omega"))] == pytest.approx(0.01)
+    assert values[:, 0] == pytest.approx([0, 0.01, 0.01, 0.02, 0.03, 0.04])
+    assert values[1:3, labels.index("Bus_1_Vr")] == pytest.approx([1.0, 0.5])
+    assert values[2, next(i for i, k in enumerate(labels) if k.endswith("_omega"))] == pytest.approx(0.01)
     assert values[1, next(i for i, k in enumerate(labels) if k.endswith("_delta"))] == pytest.approx(np.pi / 2)
 
 
@@ -314,7 +314,7 @@ def test_selection_reuse_and_streaming(tmp_path):
             assert len(parts) == (6 if solver.recording.capacity == 5 else 2)
             labels = parts[0].decode().strip().split(",")
             rows = np.frombuffer(b"".join(parts[1:]), dtype="<f8").reshape(-1, len(labels))
-            assert rows[:, 0] == pytest.approx(np.arange(26) / 100)
+            assert rows[:, 0] == pytest.approx(np.sort(np.r_[np.arange(26), 5, 10]) / 100)
             vm = np.hypot(rows[:, labels.index("Bus_7_Vr")], rows[:, labels.index("Bus_7_Vi")])
             assert vm.min() < 0.9 * vm[0]
             return rows

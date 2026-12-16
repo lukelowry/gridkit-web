@@ -109,7 +109,8 @@ export class RecordingBudget {
   constructor(bytes: number, private solvers: number) { this.#available = bytes; }
 
   reserve() {
-    const slots = this.solvers === 1 ? 1 : Math.max(2, this.solvers + 1 - this.#writers);
+    // Even a run started from one row may acquire more solver and comparison writers.
+    const slots = Math.max(2, this.solvers + 1 - this.#writers);
     const bytes = Math.floor(this.#available / slots);
     if (!bytes) throw new Error('No recording memory available.');
     this.#available -= bytes;

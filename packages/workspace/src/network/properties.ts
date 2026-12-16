@@ -105,7 +105,7 @@ export function propertyGroups({ summary, marks, inherited, fields }: NetworkPla
   return marks.toReversed().map(mark => {
     const key = targetKey(mark.target), mine = own[mark.id], outputs = recorded?.get(key);
     const signals = fields(mark.target).filter(field => signalAvailable(field.id, outputs));
-    const labels = new Map(signals.filter(field => /^(partition|solver|difference)\./.test(field.id)).map(field => [field.id, field.label]));
+    const labels = new Map(signals.filter(field => field.id === 'partition.name' || pinnedName(field.id)).map(field => [field.id, field.label]));
     const nameOf = (id: string) => labels.get(id) ?? signalLabel(id);
     const base = bases.get(mark.id) ?? mark;
     // What has values: what the run recorded, else, before one, what the case itself monitors.

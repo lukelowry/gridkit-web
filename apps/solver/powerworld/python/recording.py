@@ -48,6 +48,7 @@ class Recording:
             indices = [[offsets[ref, field] for ref in refs] for field in channels[name]]
             self.columns[name] = positions, indices
         self.last = None
+        self.boundary_rows = 0
 
     def write(self, result, send):
         require(result.solved, "PowerWorld did not solve the contingency.")
@@ -57,14 +58,17 @@ class Recording:
             len(times) and np.isfinite(times).all() and (delta >= 0).all(),
             "PowerWorld returned missing or invalid time samples.",
         )
-        # Adjacent windows share a boundary. Keep only the last sample at an event.
-        require(self.last is None or times[0] <= self.last, "PowerWorld skipped a transfer boundary.")
-        start = 0 if self.last is None else times.searchsorted(self.last, side="right")
+        # Inclusive fetch windows overlap. Skip only the rows already sent, preserving
+        # the ordered states before and after switching at the same instant.
+        if self.last is not None:
+            first = times.searchsorted(self.last)
+            start = first + self.boundary_rows
+            require(start <= len(times) and times[start - 1] == self.last, "PowerWorld skipped a transfer boundary.")
+        else:
+            start = 0
         require(start < len(times), "PowerWorld returned no new samples in the requested window.")
+        self.boundary_rows = len(times) - times.searchsorted(times[-1])
         times, values = times[start:], result.values[start:]
-        if (delta[start:] == 0).any():
-            take = np.r_[delta[start:] > 0, True]
-            times, values = times[take], values[take]
         out = np.empty((len(times), self.width), dtype="<f8")
         out[:, 0] = times
         for name, (positions, indices) in self.columns.items():

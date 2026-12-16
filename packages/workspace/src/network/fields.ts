@@ -50,7 +50,7 @@ export function wantedOutputs(fields: readonly SampledField[], endpoint?: string
   const want = (output: WantedOutput) => wanted.set(JSON.stringify([output.collection, output.class ?? null, output.output]), output);
   for (const { field, ...target } of fields) {
     const name = measureOf(field).output, source = originOf(name);
-    if (source && endpoint && source.solver !== endpoint && !(source.kind === 'difference' && source.reference === endpoint)) continue;
+    if (source && endpoint && source.solver !== endpoint && !(source.kind === 'error' && source.reference === endpoint)) continue;
     const output = source?.output ?? name;
     want({ ...target, output: derivedOutput(output) ? outputIds.angle : output });
   }

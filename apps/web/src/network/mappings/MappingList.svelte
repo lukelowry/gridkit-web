@@ -9,7 +9,7 @@
   import MappingPopover from './MappingPopover.svelte';
   import SubmenuRow from '../../ui/SubmenuRow.svelte';
 
-  const { mappings } = getSession();
+  const session = getSession(), { mappings } = session;
   const id = $props.id();
   const basisNames = { change: 'change', percent: 'percent change' } as const;
   /** What the next run monitors of `outputs`, which the run has not recorded: `Vi monitored from the next run`. */
@@ -24,7 +24,7 @@
       return { label: row.signalLabel(id), checked: current.has(id), muted,
         description: [labels.get(id), muted && monitoredNext([id])].filter(Boolean).join('\n') || undefined,
         run: () => mappings.choose(row, id) };
-    });
+    }, session.run?.solverNames);
   }
   const unavailable = (row: PropertyRow) => !row.signals.length && !row.reads.length;
 </script>

@@ -88,37 +88,114 @@ afterEach(async () => {
 const carried = { basis: 'value', band: null, speed: 1 } as const;
 const referenceOf = (run: { sources: readonly Source[] }) => run.sources.find(source => source.name === referenceDataset) as Data;
 
+function submit(name: string, level: number, ready = Promise.resolve()) {
+  const start = vi.fn<Solver['start']>(() => ({
+    cancel: async () => {}, accepted: Promise.resolve(), artifacts: Promise.resolve([]),
+    async results() {
+      const { port1, port2 } = new MessageChannel();
+      serveReader(port1, { close() {}, async rows({ columns, from = 0, count = 2 }) {
+        const times = Float64Array.from([0, 1].slice(from, from + count));
+        return { state: 'completed', rows: 2, range: [0, 1], samples: { first: from, columns, times,
+          values: new Float64Array(times.length * columns.length).fill(level) } };
+      } });
+      return port2;
+    },
+    async *updates() {
+      await ready;
+      if (!level) throw new Error('Unavailable');
+      yield { state: 'completed', progress: { rows: 2, range: [0, 1] } };
+    },
+  }));
+  const connection = target({ ...testSolver, start, close() {} }).connection;
+  return { choice: { ...testChoice, name, address: name }, connection, start };
+}
+
+it('keeps earlier recordings, mappings and comparisons as individual solvers join or rerun', async () => {
+  vi.stubGlobal('Worker', WorkerStub);
+  delete workers.reader;
+  const a = submit('a', 1), b = submit('b', 1.25), c = submit('c', 0.75);
+  const simulation = new Simulation(() => [a, b, c], () => defaultResultPolicy);
+  const request = await ieee39Run({ ...studyFormat.create(), tmax: 1, dt_monitor: 1 });
+  try {
+    const run = simulation.start(request, a)!;
+    await vi.waitFor(() => expect(simulation.shown?.plot?.subplots).toHaveLength(1));
+    const first = run.reference, source = run.plot!.subplots[0]!.source, camera = run.plot!.camera;
+    run.seek(0.5);
+    expect(simulation.start({ ...request, study: structuredClone(request.study) }, b)).toBe(run);
+    await vi.waitFor(() => expect(run.plot?.subplots.map(s => s.solver)).toEqual(['a', 'b']));
+    expect(run.plot!.subplots[0]!.source).toBe(source);
+    expect(run.reference).toBe(first);
+    expect(run.playhead.time).toBe(0.5);
+    expect(run.solverNames.get('b')).toBe('b');
+    run.comparison.configure({ mode: 'error' });
+    await vi.waitFor(() => expect(run.comparison.rows[0]?.stats?.bias).toBe(0.25));
+    const pair = run.comparison.rows[0]!;
+    const target = { collection: 'buses', class: 'Bus' } as const;
+    const pinned = sampledName(run.signals(target).find(f => f.label === 'b Vm')!.id)!;
+    run.sample([{ ...target, field: pinned }]);
+    expect(simulation.start(request, c)).toBe(run);
+    await vi.waitFor(() => expect(run.comparison.rows[1]?.stats?.bias).toBe(-0.25));
+    expect(run.comparison.rows[0]).toBe(pair);
+    const third = run.executions[2]!, other = run.comparison.rows[1]!;
+    const second = run.executions[1]!;
+    expect(simulation.start(request, b)).toBe(run);
+    await vi.waitFor(() => expect(run.comparison.rows[0]?.stats?.bias).toBe(0.25));
+    expect(run.comparison.rows[0]).not.toBe(pair);
+    expect(run.comparison.rows[1]).toBe(other);
+    expect(run.executions).toHaveLength(3);
+    expect(run.executions[2]).toBe(third);
+    expect(run.executions[1]!.data).not.toBe(second.data);
+    await vi.waitFor(() => expect(run.outputs.find(o => o.name === pinned)?.data).toBe(run.executions[1]!.data));
+    expect(simulation.start(request, a)).toBe(run);
+    await vi.waitFor(() => expect(run.comparison.rows.map(row => row.stats?.bias)).toEqual([0.25, -0.25]));
+    expect(run.reference).toBe(run.executions[0]);
+    expect(run.reference).not.toBe(first);
+    expect(run.executions[2]).toBe(third);
+    run.comparison.configure({ mode: 'values' });
+    await vi.waitFor(() => expect(run.plot?.subplots.map(p => p.solver)).toEqual(['a', 'b', 'c']));
+    expect(run.plot!.camera).toBe(camera);
+    expect([a, b, c].map(solver => solver.start.mock.calls.length)).toEqual([2, 2, 1]);
+    const changed = simulation.start({ ...request, study: { ...request.study, tmax: 2 } }, b)!;
+    expect(changed).not.toBe(run);
+    expect(changed.executions.map(e => e.solver.address)).toEqual(['b']);
+  } finally { simulation.close(); }
+});
+
+it('starts another solver during preparation and leaves its successful result available after a peer fails', async () => {
+  vi.stubGlobal('Worker', WorkerStub);
+  delete workers.reader;
+  let release!: () => void;
+  const delayed = new Promise<void>(resolve => { release = resolve; });
+  const a = submit('first', 1, delayed), b = submit('second', 2), failed = submit('bad', 0);
+  const simulation = new Simulation(() => [a, b, failed], () => defaultResultPolicy);
+  const request = await ieee39Run();
+  try {
+    const run = simulation.start(request, a)!;
+    expect(simulation.start(request, a)).toBeUndefined();
+    expect(simulation.start(request, b)).toBe(run);
+    await vi.waitFor(() => expect(simulation.shown?.plot?.subplots.map(p => p.solver)).toEqual(['second']));
+    expect(run.busy).toBe(true);
+    expect(simulation.start({ ...request, study: { ...request.study, tmax: 2 } }, failed)).toBeUndefined();
+    expect(simulation.start(request, failed)).toBe(run);
+    await vi.waitFor(() => expect(run.executions[2]?.error).toContain('Unavailable'));
+    release();
+    await vi.waitFor(() => expect(run.plot?.subplots.map(p => p.solver)).toEqual(['first', 'second']));
+    expect(run.executions[1]!.elapsed).toBeDefined();
+    for (const item of [a, b, failed]) expect(item.start).toHaveBeenCalledOnce();
+  } finally { release(); simulation.close(); }
+});
+
 it('draws the first available solver, adds a late reference, and isolates a failed peer without restarting either', async () => {
   vi.stubGlobal('Worker', WorkerStub);
   delete workers.reader;
   let release!: () => void;
   const delayed = new Promise<void>(resolve => { release = resolve; });
-  const submit = (name: string, level: number, ready = Promise.resolve()) => {
-    const start = vi.fn<Solver['start']>(() => ({
-      cancel: async () => {}, accepted: Promise.resolve(), artifacts: Promise.resolve([]),
-      async results() {
-        const { port1, port2 } = new MessageChannel();
-        serveReader(port1, { close() {}, async rows({ columns, from = 0, count = 2 }) {
-          const times = Float64Array.from([0, 1].slice(from, from + count));
-          return { state: 'completed', rows: 2, range: [0, 1], samples: { first: from, columns, times,
-            values: new Float64Array(times.length * columns.length).fill(level) } };
-        } });
-        return port2;
-      },
-      async *updates() {
-        await ready;
-        if (!level) throw new Error('Unavailable');
-        yield { state: 'completed', progress: { rows: 2, range: [0, 1] } };
-      },
-    }));
-    const connection = target({ ...testSolver, start, close() {} }).connection;
-    return { choice: { ...testChoice, name, address: name }, connection, start };
-  };
   const targets = [submit('slow', 1, delayed), submit('fast', 1.25), submit('failed', 0)];
-  const run = new RunSession(targets, await ieee39Run({ ...studyFormat.create(), tmax: 1 }), carried, defaultResultPolicy);
+  const run = new RunSession(targets, await ieee39Run({ ...studyFormat.create(), tmax: 1, dt_monitor: 1 }), carried, defaultResultPolicy);
   try {
     await vi.waitFor(() => expect(run.plot?.subplots.map(plot => plot.solver)).toEqual(['fast']));
     expect(run.reference.solver.name).toBe('slow');
+    expect(run.signals({ collection: 'buses', class: 'Bus' })).toEqual([]);
     expect(run.busy).toBe(true);
     expect(run.failed).toBe(false);
     expect(run.error).toContain('failed');
@@ -136,9 +213,24 @@ it('draws the first available solver, adds a late reference, and isolates a fail
     await vi.waitFor(() => expect(run.comparison.plot?.subplots).toHaveLength(1));
     const row = run.comparison.rows[0]!;
     const target = { collection: 'buses', class: 'Bus' } as const;
+    const stats = row.stats!;
+    for (const [data, incomplete] of [
+      [{ first: 0.01 }, 'Recording starts late.'],
+      [{ through: 0.99 }, 'Recording ends early.'],
+      [{ issue: 'gap' }, 'Missing recording intervals.'],
+      [{ missing: 1 }, 'Missing signal values.'],
+      [{ issue: 'insufficient' }, 'Too few samples to compare a continuous interval.'],
+    ] as const) {
+      row.stats = { ...stats, ...data };
+      expect(run.comparison.report().results[0]).toMatchObject({ verdict: 'Incomplete', incomplete });
+    }
+    row.stats = { ...stats, comparedSeconds: 0.98, excludedSeconds: 0.02 };
+    expect(run.comparison.report().results[0]).toMatchObject({ verdict: 'Pass', comparedSeconds: 0.98, excludedSeconds: 0.02 });
+    row.stats = stats;
     const fields = run.signals(target);
     const from = (label: string) => sampledName(fields.find(f => f.label === label)!.id)!;
-    const name = row.quantity.output, signed = from('Signed error (fast − slow ' + name + ')');
+    const name = row.quantity.output, signed = from('Signed error (fast vs. slow, ' + name + ')');
+    expect(fields.filter(f => f.label.startsWith('Signed error (') && f.label.endsWith(', ' + name + ')'))).toHaveLength(1);
     const pinned = from('fast ' + name);
     const reads = [signed, pinned].map(field => ({ ...target, field }));
     expect(wantedOutputs(reads, 'failed')).toEqual([]);

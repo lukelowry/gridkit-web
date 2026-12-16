@@ -1,14 +1,13 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
   import {
-    errorMeasures, measureUnit, referenced, signalLabel, speeds, traceColorSource, type Command, type MenuGroups, type MenuItem, type MonitorOptions, type PlotAxis,
+    comparisonLabel, errorMeasures, measureUnit, referenced, signalLabel, speeds, traceColorSource, type Command, type MenuGroups, type MenuItem, type MonitorOptions, type PlotAxis,
     type Preferences,
   } from 'workspace';
   import type { TimeRange } from 'solver';
   import { getSession, getWorkspace } from '../context.js';
   import { SvelteMap } from 'svelte/reactivity';
   import Validation from './Validation.svelte';
-  import SolverStatus from '../study/SolverStatus.svelte';
   import ResultsPlot from './ResultsPlot.svelte';
   import Icon from '../ui/Icon.svelte';
   import IconButton from '../ui/IconButton.svelte';
@@ -121,10 +120,8 @@
   const executions = $derived(mode === 'error' ? comparison.peers : run.executions);
   function caption(solver: string) {
     if (mode === 'values') return solver;
-    const reference = run.reference.solver.name, difference = solver + ' − ' + reference;
-    if (comparison.measure === 'signed') return difference;
-    if (comparison.measure === 'margin') return 'Tolerance margin (' + difference + ')';
-    return '|' + difference + '|' + (comparison.measure === 'relative' ? ' / |' + reference + '| (%)' : '');
+    const pair = comparisonLabel(solver, run.reference.solver.name);
+    return comparison.measure === 'signed' ? pair : pair + ', ' + errorMeasures[comparison.measure].menu;
   }
   const plot = $derived(run.displayedPlot);
   const time = $derived(run.playhead.time);
@@ -265,19 +262,6 @@
                 <div class="plot-label">
                   {#if execution === run.reference}<span title="Reference"><Icon name="reference" /></span>{/if}
                   <bdi>{name}</bdi>
-                  {#if previous}
-                    Previous run
-                  {:else if execution.recorded && !execution.covered}
-                    Outside recorded time
-                  {:else if execution.status.state !== 'completed' || execution.error}
-                    <SolverStatus {execution} />
-                  {/if}
-                  {#if execution.busy}
-                    <IconButton icon="stop" label={'Stop ' + execution.solver.name} onclick={() => execution.cancel()} />
-                  {/if}
-                  {#if execution.openingError && !latest.openingError}
-                    <IconButton icon="undo" label={'Retry opening ' + execution.solver.name} onclick={execution.retryOpening} />
-                  {/if}
                 </div>
               {/if}
               {#if plot && subplot}
@@ -290,11 +274,16 @@
                     ondetail={next => report(details, solver, next)} onaxis={axis => reportAxis(solver, axis)}
                     {colors} {colorRange} />
                 {/key}
+              {:else if execution.openingError && !latest.openingError}
+                <div class="results-recovery">
+                  <p role="status">{execution.openingError}</p>
+                  <button type="button" onclick={execution.retryOpening}>Retry opening results</button>
+                </div>
               {:else if mode === 'error'}
                 {@const result = comparison.results.find(r => r.candidate === execution)}
                 <p class="results-empty" role="status">{result?.error || (result?.verdict === 'Pending' ? 'Waiting for comparable results…' : 'No comparable data.')}</p>
               {:else if !latest.openingError}
-                <p class="results-empty" role="status">{execution.openingError || execution.error ||
+                <p class="results-empty" role="status">{execution.error ||
                   (preparing || execution.opening || execution.busy || execution.plot && !execution.plot.ready
                     ? 'Preparing results…' : execution.recorded ? 'Signal unavailable.' : 'No simulation results.')}</p>
               {/if}
@@ -384,7 +373,7 @@
   .multiple .subplot { min-height: 6rem; }
   .subplot + .subplot { border-top: 1px solid var(--color-divider); }
   .plot-label { display: flex; align-items: center; flex: none; gap: var(--spacing-xs); padding-inline: var(--spacing-sm);
-    min-height: 1.5rem; font: var(--type-caption); color: var(--color-text-2); font-variant-numeric: tabular-nums; }
+    height: 1.5rem; color: var(--color-text-2); }
   .plot-label bdi { font: var(--type-label); color: var(--color-text-1); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .plot-label span { display: inline-flex; }
   .results-body :global(.plot-canvas) { flex: 1; }

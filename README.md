@@ -19,7 +19,7 @@ Run [GridKit](https://github.com/ORNL/GridKit) simulations [online](https://grid
 docker compose up --build
 ```
 
-Open [gridkit.localhost:8080](http://gridkit.localhost:8080) to choose [solvers](apps/solver/README.md) and open a [local case](library/README.md).
+Open [gridkit.localhost:8080](http://gridkit.localhost:8080) to run a [local case](library/README.md) with the configured [solvers](apps/solver/README.md).
 
 ## Citation
 

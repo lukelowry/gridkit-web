@@ -9,7 +9,7 @@ import { Feed, RunResults } from '../results/client.js';
 import type { RunFeed } from '../results/feed.svelte.js';
 import type { RecordingTables } from '../study/compile.js';
 import type { TableReader } from '../results/values.svelte.js';
-import type { SelectedSolver } from '../solvers.svelte.js';
+import type { SolverTarget } from '../solvers.svelte.js';
 import { derivedChannels, outputsByTarget, quantitiesOf, type Quantity } from './channels.js';
 import { recordingName } from './sampled.js';
 import type { RunSession, Prepared } from './run.svelte.js';
@@ -47,7 +47,7 @@ export class Execution {
   #release: (() => void) | undefined;
   #cancellation: Promise<void> | undefined;
 
-  constructor(private session: RunSession, target: SelectedSolver, index: number, inputsFor: (client: Solver) => Promise<Prepared>) {
+  constructor(private session: RunSession, target: SolverTarget, index: number, inputsFor: (client: Solver, address: string) => Promise<Prepared>) {
     this.solver = target.choice;
     this.data = recordingName(index);
     const { connection } = target;
@@ -62,7 +62,7 @@ export class Execution {
       this.revision = client.revision;
       if (target.loading) await target.loading;
       signal.throwIfAborted();
-      const { channels, settings, files, tables, branches } = await inputsFor(client);
+      const { channels, settings, files, tables, branches } = await inputsFor(client, this.solver.address);
       signal.throwIfAborted();
       const started = performance.now();
       const run = this.#run = client.start(settings, files);

@@ -5,7 +5,9 @@
   import Popover from '../ui/Popover.svelte';
   import { filterChoices } from '../ui/filter.js';
   import { reorder } from '../ui/reorder.js';
-  import type { TableColumn } from 'workspace';
+  import { pinnedName, sampledName, signalChoices, type TableColumn } from 'workspace';
+  import { getSession } from '../context.js';
+  import SubmenuRow from '../ui/SubmenuRow.svelte';
 
   let { columns, onshow, onmove, onreset }: {
     columns: readonly (TableColumn & { visible: boolean })[];
@@ -16,7 +18,13 @@
   let open = $state(false), query = $state(''), selected = $state('');
   let list = $state<HTMLOListElement>();
   const name = (column: TableColumn) => column.group ? `${column.group} ${column.label}` : column.label;
-  const shown = $derived(filterChoices(columns, query, name));
+  const session = getSession();
+  // Keep visible columns in drag order. Search still reaches every source directly.
+  const grouped = $derived(!query.trim() && columns.some(column => pinnedName(column.key)));
+  const shown = $derived(filterChoices(grouped ? columns.filter(column => column.visible || !sampledName(column.key)) : columns, query, name));
+  const signals = $derived(grouped ? signalChoices(columns.filter(column => sampledName(column.key)), column => column.key,
+    column => ({ label: column.label, checked: column.visible, toggles: true, run: () => onshow(column.key, !column.visible) }),
+    session.run?.solverNames) : []);
   const index = $derived(Math.max(0, shown.findIndex(column => column.key === selected)));
   const current = $derived(shown[index]);
   async function place(key: string, target: string, after: boolean) {
@@ -43,7 +51,7 @@
   {/snippet}
   {#snippet children()}
     {#if open}
-      <PickerPanel label="Find columns" search={columns.length > 6} bind:query empty={!shown.length}
+      <PickerPanel label="Find columns" search={columns.length > 6} bind:query empty={!shown.length && !signals.length}
         emptyText={query.trim() ? 'No matching columns.' : 'No adjustable columns.'}>
         {#snippet header()}
           <h2>Columns</h2>
@@ -70,6 +78,11 @@
             </li>
           {/each}
         </ol>
+        {#each signals as group (group.label)}
+          <SubmenuRow label={group.label} groups={[group.items]}>
+            <span class="c-action__label">{group.label}</span>
+          </SubmenuRow>
+        {/each}
       </PickerPanel>
     {/if}
   {/snippet}

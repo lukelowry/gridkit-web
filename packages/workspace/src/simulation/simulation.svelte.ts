@@ -1,4 +1,4 @@
-import type { SelectedSolver } from '../solvers.svelte.js';
+import type { SolverTarget } from '../solvers.svelte.js';
 import type { ResultPolicy } from '../results/result-policy.js';
 import { RunSession, type RunPreferences, type RunRequest } from './run.svelte.js';
 
@@ -10,7 +10,7 @@ export class Simulation {
   #releasePrevious: (() => void) | undefined;
   #carried: RunPreferences = { basis: 'value', speed: 1 };
 
-  constructor(private selected: () => readonly SelectedSolver[], private resultPolicy: () => ResultPolicy) {}
+  constructor(private solvers: () => readonly SolverTarget[], private resultPolicy: () => ResultPolicy) {}
 
   get run() { return this.#submitted ?? this.#preparing; }
   /** Includes a new submission before the first solver accepts it. */
@@ -18,9 +18,19 @@ export class Simulation {
   get busy() { return !!(this.#preparing?.busy || this.#submitted?.busy); }
   get preparationError() { return this.#submitted ? this.#preparing?.error ?? '' : ''; }
 
-  start(request: RunRequest) {
-    const targets = this.selected();
-    if (!targets.length || this.busy) return;
+  start(request: RunRequest, only?: SolverTarget) {
+    const current = this.latest;
+    if (only && current && (current.recorded || current.busy) && current.matches(request)) {
+      const previous = current.executions.find(e => e.solver.address === only.choice.address);
+      if (previous?.busy) return;
+      // Keep the existing scene swap for a complete replacement of a single-solver run.
+      if (!previous || current.multiple) {
+        current.submit(only, request, previous);
+        return current;
+      }
+    }
+    const targets = only ? [only] : this.solvers();
+    if (this.busy || !targets.length) return;
     if (this.run && this.run.opened !== request.opened) this.close();
     const previous = this.shown;
     this.#preparing?.close();

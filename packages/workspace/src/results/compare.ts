@@ -1,4 +1,5 @@
 import { isTerminal, LiveRows, type ResultReader, type RowFile, type RowsQuery, type RowsReply } from 'solver';
+import { clock, continuous, eventTimes, sameTime, type Instant } from './time.js';
 import { rowReader } from './derived-reader.js';
 import { errorMeasures, type ErrorMeasure } from '../domain/signals.js';
 
@@ -6,6 +7,7 @@ export interface Tolerance { readonly absolute: number; readonly relative: numbe
 export interface ComparisonPlan {
   readonly reference: string[];
   readonly candidate: string[];
+  readonly interval: number | null;
   readonly events: readonly number[];
   readonly angle: boolean;
   /** Index of the common reference bus in the matched columns. */
@@ -18,30 +20,40 @@ export interface Statistics {
   readonly violations: number;
   readonly samples: number;
   readonly missing: number;
-  readonly seconds: number;
+  readonly comparedSeconds: number;
+  readonly excludedSeconds: number;
+  /** Intervals for which the recordings do not support a complete comparison. */
+  readonly issue: 'gap' | 'insufficient' | 'discontinuity' | null;
   readonly rmse: number;
   readonly bias: number;
   readonly first: number;
   readonly through: number;
 }
 
-type Point = { time: number; values: Float64Array; tail: boolean; duplicate: boolean };
-/** A timestamp is settled only after the next distinct time or end of stream. */
-async function* points(reader: ResultReader, columns: string[], budget: number, signal: AbortSignal) {
-  const read = rowReader(reader, columns, budget);
+interface Point extends Instant {
+  before: Float64Array;
+  after: Float64Array;
+  tail: boolean;
+}
+const paired = (p: Point) => p.before !== p.after;
+
+/** Settle an instant only after the next distinct time, even across packets. */
+async function* points(reader: ResultReader, columns: string[], events: readonly number[], budget: number, signal: AbortSignal) {
+  const read = rowReader(reader, columns, budget), locate = clock(events);
   let pending: Point | undefined;
   for (let from = 0; ;) {
     const { state, rows, samples: { times, values } } = await read({ from, wait: true }, signal);
     signal.throwIfAborted();
     for (let i = 0; i < times.length; i++) {
-      const time = times[i]!;
-      if (!Number.isFinite(time) || pending && time < pending.time) throw new Error('Invalid solver time.');
-      const duplicate = pending?.time === time;
-      if (pending && !duplicate) {
+      const instant = locate(times[i]!);
+      const sample = values.subarray(i * columns.length, (i + 1) * columns.length);
+      if (pending) {
+        if (instant.time < pending.time) throw new Error('Invalid solver time.');
+        if (instant.time === pending.time) { pending.after = sample; continue; }
         pending.tail = i === times.length - 1 && !isTerminal(state);
         yield pending;
       }
-      pending = { time, duplicate, tail: false, values: values.subarray(i * columns.length, (i + 1) * columns.length) };
+      pending = { ...instant, before: sample, after: sample, tail: false };
     }
     from += times.length;
     if (isTerminal(state) && from >= rows) break;
@@ -50,67 +62,101 @@ async function* points(reader: ResultReader, columns: string[], budget: number, 
 }
 
 const wrap = (x: number) => Math.atan2(Math.sin(x), Math.cos(x));
+const Kind = { Sample: 0, Boundary: 1, Gap: 2 } as const;
 
-/** Merge both grids in time order. Never interpolate through a switching event or across a gap. */
-export async function* align(candidate: ResultReader, reference: ResultReader, plan: ComparisonPlan, budget: number,
-  signal: AbortSignal) {
-  const { angle, anchor } = plan;
-  const width = plan.candidate.length;
-  if (!width || width !== plan.reference.length ||
-      anchor !== null && (!angle || anchor < 0 || anchor >= width))
+function sampleAt(p: Point | undefined, q: Point, t: number, before: boolean, angle: boolean) {
+  if (sameTime(t, q.time)) {
+    const row = before ? q.before : q.after;
+    return (i: number) => row[i]!;
+  }
+  if (!p || !continuous(p, q, paired(p), paired(q))) return;
+  const fraction = (t - p.time) / (q.time - p.time);
+  return (i: number) => {
+    const value = p.after[i]!, delta = q.before[i]! - value;
+    return value + (angle ? wrap(delta) : delta) * fraction;
+  };
+}
+
+/** Merge the common interval, recording an ordered pair of rows at a two-sided switch. */
+async function* align(candidate: ResultReader, reference: ResultReader, plan: ComparisonPlan, budget: number,
+  signal: AbortSignal, events: readonly number[]) {
+  const { angle, anchor, interval } = plan, width = plan.candidate.length;
+  if (!width || width !== plan.reference.length || anchor !== null && (!angle || anchor < 0 || anchor >= width))
     throw new Error('No matching channels.');
-  const events = [...plan.events].sort((a, b) => a - b);
-  const a = points(candidate, plan.candidate, budget, signal), b = points(reference, plan.reference, budget, signal);
+  const a = points(candidate, plan.candidate, events, budget, signal);
+  const b = points(reference, plan.reference, events, budget, signal);
   let [left, right] = await Promise.all([a.next(), b.next()]);
   let previousA: Point | undefined, previousB: Point | undefined;
-  // Each row holds time, then signed difference and reference for each matched element.
   const stride = 1 + 2 * width, capacity = Math.max(1, Math.min(4096, Math.floor(budget / (8 * stride))));
-  const rows = new Float64Array(capacity * stride), breaks = new Uint8Array(capacity);
-  let count = 0, event = 0, through = NaN;
+  const rows = new Float64Array(capacity * stride), kinds = new Uint8Array(capacity);
+  let count = 0, through = NaN, skippedMissing = 0;
   function flush() {
-    const block = { rows: rows.subarray(0, count * stride), breaks: breaks.subarray(0, count) };
-    count = 0;
+    const block = { rows: rows.subarray(0, count * stride), kinds: kinds.subarray(0, count), skippedMissing };
+    count = skippedMissing = 0;
     return block;
   }
+  function skip(t: number, kind: number) {
+    const offset = count * stride;
+    kinds[count++] = kind;
+    rows[offset] = t;
+    rows.fill(NaN, offset + 1, offset + stride);
+  }
+  // Boundary markers are not missing samples. Still report any invalid native values they replace.
+  function missingAt(p: Point) {
+    for (const value of p.before) if (!Number.isFinite(value)) skippedMissing++;
+    if (paired(p)) for (const value of p.after) if (!Number.isFinite(value)) skippedMissing++;
+  }
+  const gap = (p: Point | undefined, q: Point) => p && interval !== null &&
+    q.time > p.time + interval && !sameTime(q.time, p.time + interval);
+
   while (!left.done && !right.done) {
     signal.throwIfAborted();
-    const x = left.value, y = right.value, t = Math.min(x.time, y.time);
-    const prior = x.time === t ? previousB : previousA;
-    if (x.time === y.time || prior) {
-      while (event < events.length && events[event]! < t) event++;
-      const last = events[event - 1] ?? -Infinity, next = events[event] ?? Infinity;
-      const boundary = next === t || x.time === t && x.duplicate || y.time === t && y.duplicate;
-      const sample = (p: Point | undefined, q: Point, i: number) => {
-        if (boundary) return NaN;
-        if (q.time === t) return q.values[i]!;
-        if (!p || p.duplicate || q.duplicate || p.time <= last || q.time >= next) return NaN;
-        const v = p.values[i]!, delta = q.values[i]! - v;
-        return v + (angle ? wrap(delta) : delta) * ((t - p.time) / (q.time - p.time));
-      };
-      if (last > through) {
-        breaks[count] = 1;
-        rows[count * stride] = last;
-        rows.fill(NaN, count * stride + 1, (count + 1) * stride);
-        if (++count === capacity) yield flush();
+    const x = left.value, y = right.value;
+    const t = Math.min(x.time, y.time), useA = sameTime(x.time, t), useB = sameTime(y.time, t);
+    if ((useA || previousA) && (useB || previousB)) {
+      const both = useA && useB && paired(x) && paired(y);
+      const boundary = useA && (x.event || paired(x)) || useB && (y.event || paired(y));
+      const missing = gap(previousA, x) || gap(previousB, y);
+      // A switch or a gap may be entirely between rows of both recordings.
+      const lastEvent = events[(useA ? x : y).segment - 1];
+      if (missing && through < t && useA && useB) {
+        skip((through + t) / 2, Kind.Gap);
+        if (count === capacity) yield flush();
+      } else if (lastEvent !== undefined && lastEvent > through) {
+        skip(lastEvent, Kind.Boundary);
+        if (count === capacity) yield flush();
       }
-      const offset = count * stride;
-      breaks[count] = 0;
-      rows[offset] = through = t;
-      const originA = anchor === null ? 0 : sample(previousA, x, anchor);
-      const originB = anchor === null ? 0 : sample(previousB, y, anchor);
-      for (let i = 0; i < width; i++) {
-        const value = sample(previousA, x, i) - originA, raw = sample(previousB, y, i) - originB;
-        rows[offset + 1 + 2 * i] = angle ? wrap(value - raw) : value - raw;
-        rows[offset + 2 + 2 * i] = angle ? wrap(raw) : raw;
+      if (boundary && !both) {
+        if (useA) missingAt(x);
+        if (useB) missingAt(y);
       }
-      if (++count === capacity) yield flush();
+      for (let side = both ? 0 : 1; side <= 1; side++) {
+        const readA = sampleAt(previousA, x, t, side === 0, angle);
+        const readB = sampleAt(previousB, y, t, side === 0, angle);
+        if (missing && !(useA && useB)) skip(t, Kind.Gap);
+        else if (!readA || !readB || boundary && !both) skip(t, Kind.Boundary);
+        else {
+          const offset = count * stride;
+          kinds[count++] = Kind.Sample;
+          rows[offset] = t;
+          const originA = anchor === null ? 0 : readA(anchor), originB = anchor === null ? 0 : readB(anchor);
+          for (let i = 0; i < width; i++) {
+            const value = readA(i) - originA, raw = readB(i) - originB;
+            rows[offset + 1 + 2 * i] = angle ? wrap(value - raw) : value - raw;
+            rows[offset + 2 + 2 * i] = angle ? wrap(raw) : raw;
+          }
+        }
+        if (count === capacity) yield flush();
+      }
+      through = t;
     }
-    if (count && (x.time === t && x.tail || y.time === t && y.tail)) yield flush();
-    if (x.time === t) { previousA = x; left = await a.next(); }
-    if (!left.done && y.time === t) { previousB = y; right = await b.next(); }
+    if (count && (useA && x.tail || useB && y.tail)) yield flush();
+    if (useA) { previousA = x; left = await a.next(); }
+    if (!left.done && useB) { previousB = y; right = await b.next(); }
   }
   if (count) yield flush();
 }
+
 
 const margin = (d: number, base: number, tolerance: Tolerance) =>
   Math.abs(d) - (tolerance.absolute + tolerance.relative * Math.abs(base));
@@ -128,17 +174,31 @@ export function project(d: number, base: number, measure: ErrorMeasure, toleranc
 export async function* compare(candidate: ResultReader, reference: ResultReader, plan: ComparisonPlan, tolerance: Tolerance,
   budget: number, signal: AbortSignal, kept?: PairRows): AsyncGenerator<Statistics> {
   const width = plan.candidate.length, stride = 2 * width + 1;
+  const events = eventTimes(plan.events);
   const before = new Float64Array(width).fill(NaN);
   let first = NaN, through = NaN, maximum = -Infinity, at = NaN, worst = -1, violations = 0;
-  let samples = 0, missing = 0, seconds = 0, squared = 0, integral = 0;
+  let samples = 0, missing = 0, comparedSeconds = 0, excludedSeconds = 0, squared = 0, integral = 0;
+  let previous: number = Kind.Sample, segment = 0, lastCompared = -1;
+  let issue: Statistics['issue'] = null;
   try {
-    for await (const { rows, breaks } of align(candidate, reference, plan, budget, signal)) {
+    for await (const { rows, kinds, skippedMissing } of align(candidate, reference, plan, budget, signal, events)) {
       signal.throwIfAborted();
+      missing += skippedMissing;
       for (let offset = 0; offset < rows.length; offset += stride) {
-        if (breaks[offset / stride]) { before.fill(NaN); continue; }
-        const t = rows[offset]!, dt = t - through;
+        const kind = kinds[offset / stride]!, t = rows[offset]!, dt = t - through;
         if (!Number.isFinite(first)) first = t;
+        if (kind === Kind.Gap) issue = 'gap';
+        if (dt > 0 && kind !== Kind.Gap && previous !== Kind.Gap && (kind === Kind.Boundary || previous === Kind.Boundary))
+          excludedSeconds += dt;
+        // A whole segment cannot be excused as an ambiguous event boundary.
+        while (segment < events.length && events[segment]! < t) {
+          if (events[segment]! > first && lastCompared !== segment) issue ??= 'insufficient';
+          segment++;
+        }
         through = t;
+        previous = kind;
+        if (kind !== Kind.Sample) { before.fill(NaN); continue; }
+        let integrated = 0;
         for (let i = 0; i < width; i++) {
           const d = rows[offset + 1 + 2 * i]!, base = rows[offset + 2 + 2 * i]!, old = before[i]!;
           before[i] = d;
@@ -146,15 +206,22 @@ export async function* compare(candidate: ResultReader, reference: ResultReader,
           samples++;
           if (Math.abs(d) > maximum) { maximum = Math.abs(d); at = t; worst = i; }
           if (margin(d, base, tolerance) > 0) violations++;
-          if (dt > 0 && Number.isFinite(old) && !(plan.angle && Math.abs(d - old) > Math.PI)) {
-            seconds += dt;
+          if (dt > 0 && Number.isFinite(old)) {
+            if (plan.angle && Math.abs(d - old) > Math.PI) { issue ??= 'discontinuity'; continue; }
+            integrated++;
             integral += dt * (old + d) / 2;
             squared += dt * (old * old + old * d + d * d) / 3;
           }
         }
+        if (integrated) {
+          comparedSeconds += dt * (integrated / width);
+          lastCompared = segment;
+        }
       }
       if (kept) { kept.store!.append(rows); kept.publish(); }
-      yield { maximum, worst, at, violations, samples, missing, seconds, first, through,
+      const seconds = comparedSeconds * width;
+      yield { maximum, worst, at, violations, samples, missing, first, through, comparedSeconds, excludedSeconds,
+        issue: issue ?? (lastCompared === segment ? null : 'insufficient'),
         rmse: Math.sqrt(squared / seconds), bias: integral / seconds };
     }
     kept?.publish('completed');

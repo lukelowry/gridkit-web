@@ -43,7 +43,7 @@
     {/each}
   </section>
   <div class="reports" role="group" aria-label="Validation results">
-    {#each comparison.results as { candidate, row, verdict, error } (candidate)}
+    {#each comparison.results as { candidate, row, verdict, error, incomplete } (candidate)}
       {@const stats = row?.stats}
       {@const worst = row?.worst}
       <section aria-label={candidate.solver.name}>
@@ -54,7 +54,7 @@
             {verdict}
           </span>
         </header>
-        {#if error}<p class="failed">{error}</p>{/if}
+        {#if error}<p class="failed">{error}</p>{:else if incomplete}<p>{incomplete}</p>{/if}
         {#if row && stats}
           <div class="metrics">
             <dl>
@@ -73,7 +73,10 @@
             </dl>
             <dl>
               <div><dt>Matched elements</dt><dd>{count.format(row.channels.length)} / {count.format(row.total)}</dd></div>
-              <div><dt title="Mean time compared per element">Time compared</dt><dd>{format(row.coverage)} / {format(row.duration)}<span class="field-unit">s</span></dd></div>
+              <div><dt title="Mean time compared per element">Time compared</dt><dd>{format(stats.comparedSeconds)} / {format(row.duration)}<span class="field-unit">s</span></dd></div>
+              {#if stats.excludedSeconds > 0}
+                <div><dt title="One or both recordings lack a reading on each side of a switch">Excluded at events</dt><dd>{format(stats.excludedSeconds)}<span class="field-unit">s</span></dd></div>
+              {/if}
               <div><dt>Outside tolerance</dt><dd>{count.format(stats.violations)} / {count.format(stats.samples)}</dd></div>
               <div><dt>Missing samples</dt><dd>{count.format(stats.missing)}</dd></div>
             </dl>

@@ -13,7 +13,9 @@ export interface PlotChoice extends PlotAxes {
 /** A choice as the run's recording holds it: the tables it draws, and the fields of them it reads. */
 interface Asked { readonly choice: PlotChoice; readonly tables: readonly string[]; readonly names: readonly string[]; readonly groups?: readonly PlotGroup[] }
 
-const sameChoice = (a: PlotChoice | undefined, b: PlotChoice) => !!a && a.x === b.x && a.y === b.y && a.color === b.color &&
+// A replacement recording may supply the same axes through different channel objects.
+const sameChoice = (a: PlotChoice | undefined, b: PlotChoice) => !!a &&
+  a.x?.key === b.x?.key && a.y?.key === b.y?.key && a.color?.key === b.color?.key &&
   a.basis === b.basis && a.reference === b.reference && a.band?.by === b.band?.by;
 const same = (a: readonly unknown[] | null | undefined, b: readonly unknown[] | null | undefined) =>
   a === b || (!!a && !!b && a.length === b.length && a.every((value, index) => value === b[index]));

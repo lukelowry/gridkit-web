@@ -176,7 +176,7 @@ it('spans what a mapping says, and the values shown where it says nothing', () =
 
 it('keeps endpoint identity separate from time basis and requests only native frequency inputs', () => {
   const solver = 'https://lab.example/~primary/', reference = 'local://solver';
-  const origin = { kind: 'difference', solver, reference, anchor: null, measure: 'relative',
+  const origin = { kind: 'error', solver, reference, anchor: null, measure: 'relative',
     collection: 'buses', output: 'busFrequency', unit: 'Hz' } as const;
   const field = pinnedName(pinnedField(origin))!;
   expect(field).not.toContain('~');

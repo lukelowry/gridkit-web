@@ -5,7 +5,7 @@ import {
   CaseDocument, Models, caseFormat, caseStem, equal, freezeJson, withInputs, type ElementRecord, type Partition, type Solver,
   caseReader, studyFormat, type StudyFiles, type SolverFile,
 } from 'solver';
-import type { Solvers } from '../solvers.svelte.js';
+import type { SolverTarget, Solvers } from '../solvers.svelte.js';
 import { fileName, inputDownload, type Download } from '../downloads.js';
 import { errorMessage } from '../errors.js';
 import type { LibraryCases } from '../library/cases.svelte.js';
@@ -38,7 +38,7 @@ type Input = StudyInput<'state'> | StudyInput<'partition'>;
 
 /** What a session works with besides its case. */
 export interface SessionOptions {
-  readonly solvers: Pick<Solvers, 'selected' | 'adding'>;
+  readonly solvers: Pick<Solvers, 'all' | 'adding'>;
   /** The library, whose geography a map draws on. */
   cases(): LibraryCases | null;
   readonly preferences: PreferencesState;
@@ -107,9 +107,9 @@ export class CaseSession {
     this.#closed = new CaseDocument(caseReader.network, caseReader.network.createCase());
     this.#closedSummary = summaryOf(this.#closed, new Map());
     const { cases, preferences, notices } = options;
-    const inspection = () => options.solvers.selected[0]?.connection.value;
+    const inspection = () => options.solvers.all[0]?.connection.value;
     this.study = new StudyEditor(() => this.#case, notices, (study, inspect) => this.#bindInputs(study, inspect));
-    this.simulation = new Simulation(() => options.solvers.selected, () => resultPolicy(preferences.site));
+    this.simulation = new Simulation(() => options.solvers.all, () => resultPolicy(preferences.site));
     this.geography = new Geography(cases, preferences);
     this.#stop = $effect.root(() => {
       this.study.watch();
@@ -132,7 +132,7 @@ export class CaseSession {
       $effect(() => {
         const opened = this.#case;
         if (!opened || this.busy || this.#refreshing || this.simulation.busy || this.study.jsonError) return;
-        const targets = options.solvers.selected.filter(item => {
+        const targets = options.solvers.all.filter(item => {
           const client = item.connection.value;
           return client?.prepare && client.formats.has(opened.format);
         });
@@ -369,7 +369,7 @@ export class CaseSession {
     if (!action?.command) return [];
     return [
       { label: action.command, icon: action.icon, disabled: !!this.#blocker(next),
-        run: () => { if (this.runStudy(next)) void this.#options.notices.announce('Simulation started.'); } },
+        run: () => { if (this.runStudy({ study: next })) void this.#options.notices.announce('Simulation started.'); } },
       { label: 'More…', icon: 'solver', disabled: !!this.study.jsonError, run: () => edit(next) },
     ];
   }
@@ -417,7 +417,7 @@ export class CaseSession {
   readonly runSource = $derived.by(() => {
     const run = this.run;
     if (!run?.recorded) return null;
-    const solver = run.executions.filter(e => !this.#options.solvers.selected.some(s => s.choice.address === e.solver.address))
+    const solver = run.executions.filter(e => !this.#options.solvers.all.some(s => s.choice.address === e.solver.address))
       .map(e => e.solver.name).join(', ');
     const settings = !equal(this.study.value, run.study) || this.#partition !== run.partition;
     const state = run.state === this.#state && !settings ? '' : run.state ? inputName(run.state, this.stem, 'State') : 'case initialization';
@@ -425,10 +425,9 @@ export class CaseSession {
   });
   /** A quick action replaces the schedule. Check the events it will actually submit. */
   #blocker(next?: SolverFile): string {
-    const { selected } = this.#options.solvers;
     if (!this.#case) return 'Open a case.';
-    if (this.busy || this.simulation.busy) return 'Busy.';
-    if (this.#options.solvers.adding) return 'Connecting to solver…';
+    if (this.busy || this.simulation.busy && (next || !this.simulation.latest?.matches(this.#runRequest(this.#case)))) return 'Busy.';
+    if (!this.#options.solvers.all.length || this.#options.solvers.adding) return 'Connecting to solver…';
     if (this.study.jsonError) return this.study.jsonError;
     if (this.#stateError) return this.#stateError;
     if (this.#state && !this.#inspected) return 'Reading the starting state…';
@@ -437,11 +436,11 @@ export class CaseSession {
     if (!next && this.study.eventScheduleError) return this.study.eventScheduleError;
     const issue = next ? studyFormat.validate(next)[0] : this.study.issues[0];
     if (issue) return studyFormat.issueLabel(issue);
-    if (!selected.length) return 'Select a solver.';
     if (this.#refreshing) return 'Loading solver models…';
     return '';
   }
-  readonly runBlocker = $derived(this.#blocker());
+  readonly studyBlocker = $derived(this.#blocker());
+  get runBlocker() { return this.simulation.busy ? 'Busy.' : this.studyBlocker; }
   get canRun() { return !this.runBlocker; }
   #runRequest(opened: OpenCase): RunRequest {
     const state = this.#state, inspected = this.#inspected, { wanted } = this.runNetwork;
@@ -449,14 +448,16 @@ export class CaseSession {
       partition: this.#partition, study: this.study.value, wanted, readInput: this.#readInput };
   }
 
-  /** Runs the study as Solver holds it, or `next` in its place, from the session's state, recording what the network's mappings read. */
-  runStudy(next?: SolverFile) {
+  /** The toolbar and case actions run all solvers. A row submits just its own solver. */
+  runStudy({ study, solver }: { study?: SolverFile; solver?: SolverTarget } = {}) {
     const opened = this.#case;
-    if (!opened || (next ? this.#blocker(next) : this.runBlocker)) return false;
-    if (next) this.study.update(next);
-    if (!this.canRun) return false;
-    this.simulation.start(this.#runRequest(opened));
-    return true;
+    if (!opened) return false;
+    if (study) {
+      if (this.#blocker(study)) return false;
+      this.study.update(study);
+    }
+    if (this.studyBlocker) return false;
+    return !!this.simulation.start(this.#runRequest(opened), solver);
   }
 
   open(file: File, opening: Opening = {}) { return this.#replace(file, opening); }
@@ -474,7 +475,7 @@ export class CaseSession {
         .filter(item => /\.(csv|xlsx)$/i.test(item.path)).map(item => library.read(item.path, { signal: active }))) : [];
       active.throwIfAborted();
       const next = file && format ? await openCase(file, active, this.#options.caseWorker(),
-        this.#options.solvers.selected[0]?.connection.value?.formats.get(format)?.models, sources) : null;
+        this.#options.solvers.all[0]?.connection.value?.formats.get(format)?.models, sources) : null;
       if (active.aborted) { next?.close(); active.throwIfAborted(); }
       if (this.#case) this.simulation.close();
       this.#case?.close();

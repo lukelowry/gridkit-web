@@ -2,7 +2,7 @@
   import { untrack } from 'svelte';
   import { targetKey } from 'solver';
   import {
-    columnsOf, derivedOutput, entryOf, pinnedName, sampledName, viewLabels, type Derived, type ElementColumn, type TableName, type TableSort,
+    columnsOf, derivedOutput, entryOf, outputMeasure, pinnedName, sampledName, viewLabels, type Derived, type ElementColumn, type TableName, type TableSort,
   } from 'workspace';
   import { getSession, getWorkspace } from '../context.js';
   import { focusable } from '../page.js';
@@ -43,7 +43,7 @@
     return [...ordered, ...Array.from(remaining.values(), column => ({ ...column, visible: !column.availableOnly }))];
   });
   // A calculated column has a menu, saying how it is calculated.
-  const calculation = (column: ElementColumn) => derivedOutput(sampledName(column.field?.id ?? column.key) ?? '');
+  const calculation = (column: ElementColumn) => derivedOutput(outputMeasure(column.field?.id ?? column.key).output);
   const visible = $derived([...available.filter(column => column.key === 'class'), ...ordered.filter(column => column.visible)]
     .map(column => calculation(column) ? { ...column, menu: true } : column));
   const installed = $derived(name === 'state' ? opened.frame(session.run?.values ?? null) : undefined);

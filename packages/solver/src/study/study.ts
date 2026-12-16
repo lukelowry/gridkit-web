@@ -64,6 +64,7 @@ export interface Study {
   create(inputs?: StudyFiles): SolverFile;
   prepare(file: SolverFile, read: ReadInput): Promise<{ settings: SolverFile; files: NamedFile[] }>;
   duration(file: SolverFile): number | undefined;
+  interval(file: SolverFile): number | undefined;
   events(file: SolverFile): StudyEvent[];
   validate(file: SolverFile): StudyIssue[];
   issueLabel(issue: StudyIssue): string;
@@ -261,6 +262,10 @@ export const studyFormat: Study = {
         ...editable && 'device' in value && { switching: { device: value.device, online: value.type === 'in_service' } },
       };
     });
+  },
+
+  interval(file: SolverFile) {
+    return typeof file.dt_monitor === 'number' && file.dt_monitor > 0 ? file.dt_monitor : undefined;
   },
 
   duration(file: SolverFile) {

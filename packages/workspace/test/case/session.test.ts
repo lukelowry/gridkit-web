@@ -586,8 +586,43 @@ it('keeps compound expressions intact until the user replaces them', async () =>
   expect(mappings.options).toEqual({});
 });
 
+it('runs one solver from its row and all solvers from the header, with the same study checks', async () => {
+  const solvers = connectedSolver('Other'), first = solvers.all[0]!, second = solvers.all[1]!;
+  const primary = vi.spyOn(first.connection.value!, 'start'), other = vi.spyOn(second.connection.value!, 'start');
+  const session = caseSession({ solvers });
+  try {
+    await session.open(file());
+    expect(session.runStudy({ solver: second })).toBe(true);
+    expect(session.runStudy()).toBe(false);
+    await vi.waitFor(() => expect(other).toHaveBeenCalledOnce());
+    expect(primary).not.toHaveBeenCalled();
+    expect(session.runStudy()).toBe(true);
+    await vi.waitFor(() => expect(primary).toHaveBeenCalledOnce());
+    expect(other).toHaveBeenCalledTimes(2);
+    session.study.update({ ...session.study.value, tmax: -1 });
+    expect(session.runStudy({ solver: second })).toBe(false);
+    expect(session.runStudy()).toBe(false);
+  } finally { await session.close(); }
+});
+
+it('allows another solver row to join a pending submission but blocks duplicate and incompatible requests', async () => {
+  const solvers = connectedSolver('Second'), first = solvers.all[0]!, second = solvers.all[1]!;
+  const session = caseSession({ solvers });
+  try {
+    await session.open(file());
+    expect(session.runStudy({ solver: first })).toBe(true);
+    expect(session.canRun).toBe(false);
+    expect(session.studyBlocker).toBe('');
+    expect(session.runStudy({ solver: first })).toBe(false);
+    expect(session.runStudy({ solver: second })).toBe(true);
+    expect(session.simulation.latest?.executions.map(e => e.solver.name)).toEqual(['Test', 'Second']);
+    session.study.update({ ...session.study.value, tmax: 12 });
+    expect(session.studyBlocker).toBe('Busy.');
+  } finally { await session.close(); }
+});
+
 it('lets the solver reject models or a missing starting state without blocking submission', async () => {
-  const solvers = connectedSolver(), solver = solvers.selected[0]!.connection;
+  const solvers = connectedSolver(), solver = solvers.all[0]!.connection;
   const session = caseSession({ solvers });
   const current = solver.value!, format = current.formats.get('gridkit')!;
   const models = new Models([{ ...format.models.get('Branch')!, requiresState: true }]);

@@ -3,6 +3,7 @@ import io
 import json
 import tempfile
 import unittest
+from types import SimpleNamespace
 from pathlib import Path
 
 import andes
@@ -12,6 +13,7 @@ from case import AndesCaseReader
 from case_data import load
 from models import describe
 from native import series_files
+from recording import recorder
 from run import prepare
 
 fixtures = Path(__file__).resolve().parent
@@ -34,12 +36,24 @@ def simulate(case, **study):
     columns = frames[0].decode().strip().split(",")
     rows = np.asarray([np.frombuffer(frame, dtype="<f8") for frame in frames[1:]])
     assert rows.shape[1] == len(columns)
-    assert np.isfinite(rows).all() and (np.diff(rows[:, 0]) > 0).all()
+    assert np.isfinite(rows).all() and (np.diff(rows[:, 0]) >= 0).all()
     assert np.isclose(rows[-1, 0], study["tmax"])
     return dict(zip(columns, rows.T))
 
 
 class SolverTests(unittest.TestCase):
+    def test_preserves_changes_at_equal_times_once(self):
+        bus = SimpleNamespace(idx2uid=lambda ids: [0], v=SimpleNamespace(v=np.array([1.])))
+        system = SimpleNamespace(dae=SimpleNamespace(t=1), Bus=bus, models={"Bus": bus})
+        frames = []
+        _, record = recorder(system, [("Bus", 1, "Vm", "Bus_1_Vm")], frames.append, True)
+        record()
+        record()
+        bus.v.v[0] = 0.75
+        record()
+        record()
+        self.assertEqual([np.frombuffer(data, dtype="<f8").tolist() for data in frames], [[1, 1], [1, 0.75]])
+
     def test_advertises_installed_models_and_exported_inputs(self):
         formats = describe()["formats"]
         native = {item["class"]: item for item in formats["andes"]["models"]}

@@ -13,7 +13,7 @@ import { entryOf, sameReference } from './domain/entries.js';
 import { representation } from './network/marks.js';
 import type { Download } from './downloads.js';
 import { errorMessage } from './errors.js';
-import { shortcutHint, type Command, type MenuGroups, type Submenu } from './menu.js';
+import { shortcutHint, type Command, type MenuGroups } from './menu.js';
 import { LibraryCases } from './library/cases.svelte.js';
 import { Notices } from './notices.svelte.js';
 import { tableNames, type TableName } from './preferences/definitions.js';
@@ -38,7 +38,7 @@ export type Connect<T> = (signal: AbortSignal) => Promise<T>;
 /** What the workspace works with besides the case it shows. It shows without waiting for any of them. */
 export interface Services {
   caseWorker(): Worker | MessagePort;
-  /** First choice is the default. Only the selected solver connects. */
+  /** Solvers in display and submission order. */
   solvers(): Promise<readonly SolverChoice[]>;
   service(name: string, address: string): SolverChoice;
   /** Cases to open. */
@@ -232,23 +232,6 @@ export class Workspace {
       [{ label: 'Properties', icon: 'settings', keys: shortcutHint('open'), run: () => this.openElement(ref) }],
     ];
   }
-  #solverCommands(): Submenu {
-    const list = this.solvers;
-    return {
-      label: 'Solver', icon: 'solver', detail: list.selected.map(item => item.choice.name).join(', ') || (list.choices.length ? 'None' : 'Connecting…'), disabled: list.disabled,
-      groups: [
-        list.choices.map(choice => ({
-          label: choice.name, description: choice.address, checked: !!list.find(choice), toggles: true,
-          run: () => list.select(choice, !list.find(choice)),
-        })),
-        [{ label: 'Add solver…', popup: 'dialog', run: () => {
-          this.notices.clear('solver');
-          this.open({ kind: 'solver' });
-        } }],
-      ],
-    };
-  }
-
   /**
    * The open case's menu: `opening` another, the case itself, the study's state and partition, and closing it. While a case is read or
    * closed it offers none, its trigger still holding focus for what asks.
@@ -261,7 +244,10 @@ export class Workspace {
         { label: 'Case information', icon: 'info', popup: 'dialog', disabled, run: () => this.open({ kind: 'case' }) },
         { label: 'Download case', icon: 'download', disabled, run: this.downloadCase },
         ...session ? [
-          this.#solverCommands(),
+          { label: 'Add solver…', icon: 'solver', popup: 'dialog', disabled: this.solvers.disabled, run: () => {
+            this.notices.clear('solver');
+            this.open({ kind: 'solver' });
+          } } as const,
           { ...session.stateCommands(), disabled },
           { ...session.partitionCommands(), disabled: disabled || (!session.partitions.length && !session.partition && !session.partitionError) },
         ] : [],

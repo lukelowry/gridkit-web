@@ -20,7 +20,7 @@ async function contextMenu(cell: Locator) {
   await cell.press('Shift+F10');
 }
 /** Colors the buses by `signal`, from the network's Mappings. */
-async function mapBusColor(page: Page, group: 'Monitor' | 'Derived' | 'Difference' | 'Solver', signal: string) {
+async function mapBusColor(page: Page, group: 'Monitor' | 'Derived', signal: string) {
   await (await mappingMenu(page, 'Bus', 'Color')).getByRole('group', { name: group, exact: true }).getByRole('menuitemradio', { name: signal, exact: true }).click();
   await page.keyboard.press('Escape');
 }
@@ -276,12 +276,9 @@ test('a rejected solver leaves its peers runnable and preserves their results', 
   await openCase(page, small);
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
   const run = page.getByRole('button', { name: 'Run simulation', exact: true });
-  await run.click();
+  await page.getByRole('button', { name: 'Run GridKit', exact: true }).click();
   const time = page.getByRole('slider', { name: 'Simulation time' });
   await expect(time).toHaveValue('1');
-  const menu = await inputMenu(page, 'Solver');
-  await expect(menu.getByRole('menuitemcheckbox', { checked: true })).toHaveText('GridKit');
-  await menu.getByRole('menuitemcheckbox', { name: 'ANDES' }).click();
   const notice = page.getByRole('alert').filter({ hasText: 'ANDES offline.' });
   await expect(notice).toBeVisible();
   online = true;
@@ -294,11 +291,12 @@ test('a rejected solver leaves its peers runnable and preserves their results', 
   const panel = page.getByRole('region', { name: 'Simulation', exact: true });
   await expect(panel.locator('canvas')).toHaveAccessibleName(/^GridKit, /);
   await expect(panel.getByText('This solver cannot read this case format.', { exact: true })).toBeVisible();
-  const again = await inputMenu(page, 'Solver');
-  await expect(again.getByRole('menuitemcheckbox', { checked: true })).toHaveText(['GridKit', 'ANDES']);
-  await again.getByRole('menuitemcheckbox', { name: 'ANDES' }).click();
   await expect(run).toBeEnabled();
   expect(gridkit.submitted()).toBe(2);
+  await page.getByRole('button', { name: 'Network', exact: true }).click();
+  const colors = await mappingMenu(page, 'Bus', 'Color');
+  await expect(colors.getByRole('group', { name: 'Monitor' }).getByRole('menuitemradio', { name: 'Vm', exact: true })).toBeVisible();
+  await expect(colors.getByRole('group', { name: /^(Solver|Error)$/ })).toHaveCount(0);
 });
 
 test('compares independent recordings in the same monitor, changes reference and inspects the worst error', async ({ page }) => {
@@ -313,15 +311,12 @@ test('compares independent recordings in the same monitor, changes reference and
   await openCase(page, small);
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   await button('Solver').click();
-  const selection = page.getByRole('region', { name: 'Validation', exact: true });
-  const first = selection.getByRole('checkbox', { name: 'GridKit' });
-  await first.uncheck();
-  await expect(button('Run simulation')).toBeDisabled();
-  await expect(selection.getByRole('status')).toHaveText('Select a solver to run the study.');
-  await first.check();
-  await selection.getByRole('checkbox', { name: 'Lab' }).check();
+  const validation = page.getByRole('region', { name: 'Validation', exact: true });
   await page.getByLabel('Duration', { exact: true }).fill('1');
-  await button('Run simulation').click();
+  await page.getByLabel('Output interval', { exact: true }).fill('1');
+  await button('Run GridKit').click();
+  await expect(validation.getByText('125 ms', { exact: true })).toHaveCount(1);
+  await button('Run Lab').click();
   const panel = page.getByRole('region', { name: 'Simulation', exact: true });
   const view = panel.getByRole('button', { name: /^Results view:/ });
   const plots = panel.locator('canvas');
@@ -330,7 +325,7 @@ test('compares independent recordings in the same monitor, changes reference and
   await expect(plots.last()).toHaveAccessibleName(/^Lab, /);
   const [top, bottom] = await Promise.all([plots.first().boundingBox(), plots.last().boundingBox()]);
   expect(bottom!.y).toBeGreaterThanOrEqual(top!.y + top!.height);
-  await expect(selection.getByText('Completed in 125 ms')).toHaveCount(2);
+  await expect(validation.getByText('125 ms', { exact: true })).toHaveCount(2);
   await expect(panel.getByText(/^Completed in /)).toHaveCount(0);
   const attempts: string[] = [];
   const services = '**/api/solvers/**';
@@ -342,8 +337,26 @@ test('compares independent recordings in the same monitor, changes reference and
   await page.getByRole('menuitemradio', { name: 'Error', exact: true }).click();
   await expect(panel.locator('canvas[aria-busy=false]')).toHaveCount(1);
   await button('Network').click();
-  const difference = 'Signed error (Lab − GridKit Vm)';
-  await mapBusColor(page, 'Difference', difference);
+  const errorColumn = 'Signed error (Lab vs. GridKit, Vm)';
+  const menu = await mappingMenu(page, 'Bus', 'Color');
+  await expect(menu.getByRole('group', { name: 'Solver', exact: true })).toHaveCount(0);
+  const monitor = menu.getByRole('group', { name: 'Monitor', exact: true });
+  await monitor.getByRole('menuitem', { name: 'Vm', exact: true }).press('ArrowRight');
+  const sources = page.getByRole('menu', { name: 'Vm', exact: true });
+  await expect(sources.getByRole('menuitemradio')).toHaveText(['Follow reference', 'GridKit', 'Lab']);
+  await sources.getByRole('menuitemradio', { name: 'Lab' }).click();
+  await page.keyboard.press('Escape');
+  async function errorMenu(parent: Locator) {
+    await parent.getByRole('menuitem', { name: 'Vm', exact: true }).click();
+    await expect(sources.getByRole('menuitem')).toHaveText(['Lab vs. GridKit']);
+    await sources.getByRole('menuitem', { name: 'Lab vs. GridKit', exact: true }).click();
+    return page.getByRole('menu', { name: 'Lab vs. GridKit', exact: true });
+  }
+  const errorFields = async () => (await mappingMenu(page, 'Bus', 'Color')).getByRole('group', { name: 'Error', exact: true });
+  const measures = await errorMenu(await errorFields());
+  await expect(measures.getByRole('menuitemradio')).toHaveText(['Signed', 'Absolute', 'Relative (%)', 'Tolerance margin']);
+  await measures.getByRole('menuitemradio', { name: 'Signed', exact: true }).click();
+  await page.keyboard.press('Escape');
   await expect(page.getByLabel('Network view', { exact: true })).toHaveAttribute('data-ready', 'true');
   await view.click();
   await page.getByRole('menuitemradio', { name: 'Validation', exact: true }).click();
@@ -364,35 +377,36 @@ test('compares independent recordings in the same monitor, changes reference and
   expect(report).toMatchObject({ reference: 'Lab', tolerance: { absolute: 0.2, relative: 0.001 }, results: [{ solver: 'GridKit', verdict: 'Pass', bias: -0.125 }] });
   await reportView.getByRole('button').click();
   await expect(view).toHaveAccessibleName('Results view: Error');
-  await expect(plots).toHaveAccessibleName(/^GridKit − Lab, /);
+  await expect(plots).toHaveAccessibleName(/^GridKit vs\. Lab, /);
   await view.click();
   await page.getByRole('menuitemradio', { name: 'Values', exact: true }).click();
   await expect(plots).toHaveCount(2);
-  const mapped = (await mappingMenu(page, 'Bus', 'Color')).getByRole('menuitemradio', { name: difference, exact: true });
-  await expect(mapped).toHaveAttribute('aria-checked', 'true');
-  await page.keyboard.press('Escape');
-  await page.keyboard.press('Escape');
+  const mapped = await errorMenu(await errorFields());
+  await expect(mapped.getByRole('menuitemradio', { name: 'Signed' })).toBeChecked();
+  for (let i = 0; i < 4; i++) await page.keyboard.press('Escape');
   await button('State').click();
   await button('Columns').click();
-  await button('Show Difference ' + difference).click();
+  await page.getByRole('dialog', { name: 'Columns', exact: true }).getByRole('button', { name: 'Error', exact: true }).click();
+  const columnMenu = await errorMenu(page.getByRole('menu', { name: 'Error', exact: true }));
+  await columnMenu.getByRole('menuitemcheckbox', { name: 'Signed', exact: true }).click();
   await page.keyboard.press('Escape');
   const grid = page.getByRole('grid', { name: 'Bus', exact: true });
   await expect.poll(async () => {
     const headings = await grid.getByRole('columnheader').allTextContents();
     const cells = await grid.getByRole('row').filter({ hasText: 'North' }).getByRole('gridcell').allTextContents();
-    return cells[headings.findIndex(heading => heading.trim() === difference)];
+    return cells[headings.findIndex(heading => heading.trim() === errorColumn)];
   }).toBe('0.125');
   expect(attempts).toEqual([]);
   await page.unroute(services);
   await button('Solver').click();
   await button('Run simulation').click();
   await expect.poll(() => [a.submitted(), b.submitted()]).toEqual([2, 2]);
-  await expect(selection.getByText(/^Completed in /)).toHaveCount(2);
+  await expect(validation.getByText('125 ms', { exact: true })).toHaveCount(2);
   await expect(panel.locator('canvas[aria-busy=false]')).toHaveCount(2);
   expect(errors).toEqual([]);
 });
 
-test('add solver checks a URL and accepts a session choice from the case menu', async ({ page }) => {
+test('add solver checks a URL and adds a session solver from the case menu', async ({ page }) => {
   await completedRun(page);
   const prepared: string[] = [];
   await page.route('**/other/**', route => {
@@ -405,21 +419,21 @@ test('add solver checks a URL and accepts a session choice from the case menu', 
   await page.goto('/');
   const state = { header: {}, buses: { 1: { Vr: 1, Vi: 0 }, 2: { Vr: 1, Vi: 0 } } };
   await openFiles(page, json('example.case.json', small), json('example.state.json', state), json('example.peak.state.json', state));
-  const menu = await inputMenu(page, 'Solver');
-  await menu.getByRole('menuitem', { name: 'Add solver…' }).click();
+  await caseCommand(page, 'Add solver…');
   const dialog = page.getByRole('dialog', { name: 'Add solver' });
   await dialog.getByLabel('Name', { exact: true }).fill('Lab');
   await dialog.getByLabel('Solver URL').fill('http://untrusted.example/');
-  await dialog.getByRole('button', { name: 'Add and select' }).click();
+  await dialog.getByRole('button', { name: 'Add solver' }).click();
   await expect(dialog.getByRole('alert')).toContainText('HTTPS');
   await dialog.getByLabel('Solver URL').fill(new URL('/other/', page.url()).href);
-  await dialog.getByRole('button', { name: 'Add and select' }).click();
+  await dialog.getByRole('button', { name: 'Add solver' }).click();
   await expect(dialog).toHaveCount(0);
   await expect.poll(() => prepared).toEqual(['/other/prepare']);
   const states = await inputMenu(page, 'State');
   await states.getByRole('menuitemradio', { name: 'peak' }).click();
   await expect.poll(() => prepared).toEqual(['/other/prepare', '/other/prepare']);
-  await expect((await inputMenu(page, 'Solver')).getByRole('menuitemcheckbox', { checked: true })).toHaveText(['GridKit', 'Lab']);
+  await page.getByRole('button', { name: 'Solver', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Run Lab', exact: true })).toBeEnabled();
 });
 
 test('solver connection recovery retries from its notice and keeps Run in place', async ({ page }) => {

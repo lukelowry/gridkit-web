@@ -1,6 +1,6 @@
 # Solvers
 
-Choose **Solver** in the case menu. GridKit is the default.
+**Run** starts all solvers. Use a row in **Validation** to run one solver.
 
 ## ANDES
 

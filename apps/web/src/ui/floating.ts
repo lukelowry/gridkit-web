@@ -23,7 +23,8 @@ export function trackFloating(popup: HTMLElement, origin: () => FloatingOrigin, 
     const anchor = origin();
     let left: number, top: number, room = Math.max(0, viewport.height - margin * 2);
     if (align === 'side' && anchor instanceof HTMLElement) {
-      const bounds = anchor.getBoundingClientRect(), panel = anchor.closest('[popover]')!.getBoundingClientRect();
+      const bounds = anchor.getBoundingClientRect(), parent = anchor.closest('[popover]')!;
+      const panel = parent.getBoundingClientRect();
       const right = rightEdge - panel.right, leftRoom = panel.left - leftEdge;
       const below = bottomEdge - panel.bottom, above = panel.top - topEdge;
       if (Math.max(right, leftRoom) < width && matchMedia('(pointer: coarse)').matches && Math.max(below, above) >= desired) {
@@ -34,7 +35,11 @@ export function trackFloating(popup: HTMLElement, origin: () => FloatingOrigin, 
         left = panel.left;
         top = down ? panel.bottom : panel.top - Math.min(room, desired);
       } else {
-        left = right >= width || right >= leftRoom ? panel.right : panel.left - width;
+        // Continue in the same direction while there is room to keep the parent menus visible.
+        const previous = parent.parentElement?.closest('[popover]')?.getBoundingClientRect();
+        const openingLeft = previous && panel.right <= previous.left + 1;
+        const toRight = right >= width ? !openingLeft || leftRoom < width : right >= leftRoom;
+        left = toRight ? panel.right : panel.left - width;
         top = bounds.top;
       }
     } else if (anchor instanceof HTMLElement) {

@@ -23,7 +23,11 @@ export function measureOf(field: string): Measure {
   return { output: output!, basis: basis as Basis };
 }
 /** The recorded output and measure `id` reads, whether a state holds it or a run records it: `Vm` of `state.Vm` and `mon.Vm~change`. */
-export const outputMeasure = (id: string) => measureOf(sampledName(id) ?? id.replace(/^state\./, ''));
+export function outputMeasure(id: string): Measure {
+  const measure = measureOf(sampledName(id) ?? id.replace(/^state\./, ''));
+  const source = originOf(measure.output);
+  return source?.kind === 'solver' ? { ...measure, output: source.output } : measure;
+}
 /** Whether `basis` reads from the run's reference, as a change does. */
 export const referenced = (basis: Basis) => basis !== 'value';
 /** A zero reference has no percent. */
@@ -35,7 +39,7 @@ export function affine(basis: Basis, reference: number): Affine {
 /** Angles and deviations from a zero reference have no percentage scale. */
 export function percentable(output: string, unit: string | undefined) {
   const source = originOf(output), name = source?.output ?? output;
-  return source?.kind !== 'difference' && unit !== 'rad' && name !== outputIds.speedDeviation && derivedOutput(name)?.band === undefined;
+  return source?.kind !== 'error' && unit !== 'rad' && name !== outputIds.speedDeviation && derivedOutput(name)?.band === undefined;
 }
 /** What each basis is called, and why an output, by its unit, has none of it. */
 export const bases: Readonly<Record<Basis, { label: string; unavailable: (output: string, unit: string | undefined) => string }>> = {
@@ -49,7 +53,7 @@ export const measureUnit = (unit: string | undefined, basis: Basis) => basis ===
 export function deviates({ output, basis }: Measure) {
   const source = originOf(output);
   if (basis !== 'value') return true;
-  if (source?.kind === 'difference') return source.measure === 'signed' || source.measure === 'margin';
+  if (source?.kind === 'error') return source.measure === 'signed' || source.measure === 'margin';
   return derivedOutput(source?.output ?? output)?.band !== undefined;
 }
 

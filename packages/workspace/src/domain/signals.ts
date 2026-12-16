@@ -1,5 +1,7 @@
 import { derivedOutput } from './derived.js';
 
+export const comparisonLabel = (solver: string, reference: string) => solver + ' vs. ' + reference;
+
 export const errorMeasures = {
   signed: { label: 'Signed error', menu: 'Signed' },
   absolute: { label: 'Absolute error', menu: 'Absolute' },
@@ -10,14 +12,14 @@ export type ErrorMeasure = keyof typeof errorMeasures;
 
 export type Origin = { readonly solver: string; readonly collection: string; readonly output: string; readonly unit: string } & (
   | { readonly kind: 'solver' }
-  | { readonly kind: 'difference'; readonly reference: string; readonly anchor: string | null; readonly measure: ErrorMeasure }
+  | { readonly kind: 'error'; readonly reference: string; readonly anchor: string | null; readonly measure: ErrorMeasure }
 );
 
 /** The mapping key pins endpoint identities. The suffix after ~ remains the ordinary time basis. */
 export function originName(origin: Origin) {
   const { kind, solver, collection, output, unit } = origin;
   const key = [kind, solver, collection, output, unit];
-  if (origin.kind === 'difference') return encode([...key, origin.reference, origin.anchor, origin.measure]);
+  if (origin.kind === 'error') return encode([...key, origin.reference, origin.anchor, origin.measure]);
   return encode(key);
 }
 const encode = (parts: readonly (string | null)[]) => '@' + encodeURIComponent(JSON.stringify(parts)).replaceAll('~', '%7E');
@@ -29,13 +31,13 @@ export function originOf(name: string): Origin | undefined {
     const [kind, solver, collection, output, unit, reference, anchor, measure] = key;
     if (![solver, collection, output, unit].every(item => typeof item === 'string')) return;
     if (kind === 'solver' && key.length === 5) return { kind, solver, collection, output, unit };
-    if (kind === 'difference' && key.length === 8 && typeof reference === 'string' &&
+    if (kind === 'error' && key.length === 8 && typeof reference === 'string' &&
         (anchor === null || typeof anchor === 'string') && typeof measure === 'string' && Object.hasOwn(errorMeasures, measure))
       return { kind, solver, collection, output, unit, reference, anchor, measure: measure as ErrorMeasure };
   } catch { return; }
 }
 
-const sources = { params: 'Parameters', state: 'State', partition: 'Partition', mon: 'Monitor', derived: 'Derived', solver: 'Solver', difference: 'Difference' } as const;
+const sources = { params: 'Parameters', state: 'State', partition: 'Partition', mon: 'Monitor', derived: 'Derived', error: 'Error' } as const;
 export const signalSources = ['Case', ...Object.values(sources)] as const;
 export const signalName = (id: string) => id.slice(id.indexOf('.') + 1);
 export function signalLabel(id: string, unit?: string, compact = false) {
@@ -51,16 +53,20 @@ export function signalSource(id: string) {
   const prefix = id.slice(0, dot);
   return Object.hasOwn(sources, prefix) ? sources[prefix as keyof typeof sources] : 'Case';
 }
-export const sampledField = (output: string) => (derivedOutput(output) ? 'derived.' : 'mon.') + output;
-export const pinnedField = (origin: Origin) => origin.kind + '.' + originName(origin);
-export const pinnedName = (id: string) => id.startsWith('solver.') || id.startsWith('difference.') ? signalName(id) : null;
+const prefix = (output: string) => derivedOutput(output) ? 'derived.' : 'mon.';
+export const sampledField = (output: string) => prefix(output) + output;
+export const pinnedField = (origin: Origin) => (origin.kind === 'error' ? 'error.' : prefix(origin.output)) + originName(origin);
+export function pinnedName(id: string) {
+  const name = sampledName(id);
+  return name?.startsWith('@') ? name : null;
+}
 /** The sampled output and any measure suffix, as read from a recording. */
 export function sampledName(id: string) {
   const source = signalSource(id);
-  return source === 'Monitor' || source === 'Derived' || source === 'Solver' || source === 'Difference' ? signalName(id) : null;
+  return source === 'Monitor' || source === 'Derived' || source === 'Error' ? signalName(id) : null;
 }
 
 /** Derived fields become selectable only when this run has produced them for the target. */
 export function signalAvailable(id: string, outputs: ReadonlySet<string> | undefined) {
-  return signalSource(id) !== 'Derived' || !!outputs?.has(signalName(id));
+  return signalSource(id) !== 'Derived' || !!pinnedName(id) || !!outputs?.has(signalName(id));
 }

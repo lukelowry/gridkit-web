@@ -167,14 +167,16 @@ const following = (plan: Plan): Followed[] => [{ name: 'plot', plan, from: 0 }];
 
 it('keeps the 20 ms response through unsorted switches, exact half-turns and nonfinite gaps across packets', async () => {
   const times = [0, 0.01, 0.02, 0.02, 0.03, 0.04, 0.05, 0.06, 0.075, 0.08, 0.1];
-  const angle = [0, .02 * Math.PI, -2, 0, Math.PI, Infinity, -Infinity, 0, 1, 1, 1];
+  const angle = [0, .02 * Math.PI, .04 * Math.PI, 0, Math.PI, Infinity, -Infinity, 0, 1, 1, 1];
   const { reader } = run(times, row => angle[row]!);
-  const results = new DerivedReader(reader, { baseHz: 55, events: [.07, .02, .02] }, async () => memory(), 32);
+  const results = new DerivedReader(reader, { baseHz: 55, events: [.07, .02, .02] }, async () => memory(), 48);
   await results.derive(['Bus_1_Va'], signal());
   const columns = [deviation, hz];
   const { samples } = await results.rows({ columns, maxBytes: 1024 });
   const first = 1 - Math.exp(-.01 / .02);
-  const expected = [0, first, first, first, first, NaN, NaN, first, first, first * Math.exp(-.005 / .02), first * Math.exp(-.025 / .02)];
+  // Integrate up to the pre-switch angle, then hold across the jump and the half-turn.
+  const second = 1 - Math.exp(-.02 / .02);
+  const expected = [0, first, second, second, second, NaN, NaN, second, second, second * Math.exp(-.005 / .02), second * Math.exp(-.025 / .02)];
   expect([...samples.times]).toEqual(times);
   expected.forEach((value, row) => {
     if (Number.isNaN(value)) expect([...samples.values.slice(2 * row, 2 * row + 2)]).toEqual([NaN, NaN]);
@@ -281,13 +283,13 @@ it('derives only once the run has ended, keeping nothing of a pass that fails, a
   // The first row reads the filter at rest: the case's frequency.
   expect([...await valueReader(results, [hz, 'Vm', null], 32)({ row: 0 }, signal())]).toEqual([50, 1, NaN]);
   const retained = Math.exp(-0.1 / 0.02);
-  const first = (1 - retained) * 0.1 / (2 * Math.PI);
-  const last = retained * first + (1 - retained) * 0.3 / (2 * Math.PI);
+  // A lone event row could be from either side. Resume with the first unambiguous interval.
+  const last = (1 - retained) * 0.3 / (2 * Math.PI);
   expect((await valueReader(results, [hz], 32)({ at: 0.1 }, signal()))[0]).toBe(50);
   const change = drawn('Trace', ['bus'], await drain(batches(results, following(band([hz], { basis: 'change', reference: { row: 0 } })), 32, signal())));
   try {
     expect([0, 0.1].map(at => change.get('Trace', 'bus', 'value', { at }))).toEqual([0, 0]);
-    expect(change.get('Trace', 'bus', 'value', { at: 0.2 })).toBeCloseTo(first, 6);
+    expect(change.get('Trace', 'bus', 'value', { at: 0.2 })).toBe(0);
     expect(change.get('Trace', 'bus', 'value', { at: 0.3 })).toBeCloseTo(last, 6);
   } finally { change.destroy(); }
   results.close();
@@ -569,7 +571,7 @@ it('releases a comparison stopped while its file was opening', async () => {
   const { port1, port2 } = new MessageChannel();
   await host.handle({ kind: 'open', port: port1, packetBytes: 4096, derived: { baseHz: 60, events: [] } });
   await host.handle({ kind: 'compare', port: port2, source: 'pair', feed: 1,
-    plan: { candidate: ['0'], reference: ['0'], anchor: null, angle: false, events: [] },
+    plan: { candidate: ['0'], reference: ['0'], anchor: null, angle: false, events: [], interval: null },
     tolerance: { absolute: 0, relative: 0 } });
   const pending = host.handle({ kind: 'next', feed: 1 });
   await host.handle({ kind: 'stop', feed: 1 });
