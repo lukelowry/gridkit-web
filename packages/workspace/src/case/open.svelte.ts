@@ -1,10 +1,11 @@
-import { indexedDocument, type CaseDocument, caseReader, Models } from 'solver';
+import { caseFormat, caseModels, indexedDocument, type CaseDocument, caseReader, Models } from 'solver';
 import type { RunValues } from '../results/values.svelte.js';
 import type { TableSource } from '../table/source.js';
 import type { Answer, CaseRequests, CaseSummary, InspectedState, Request, TableSelection } from './protocol.js';
 
 /** A case open in its worker: the document this page reads, what the worker read of it once, and what the page asks it. */
 export interface OpenCase {
+  readonly format: string;
   readonly document: CaseDocument;
   readonly summary: CaseSummary;
   setModels(models: Models): Promise<InspectedState | undefined>;
@@ -20,7 +21,7 @@ export interface OpenCase {
  * `file`, open in a worker of its own: it indexes the case, then answers rendering reads, table queries, state and study checks,
  * and compiles for the solver until the case closes. `worker` is where it is served; tests give a port to one in their thread.
  */
-export async function openCase(file: File, signal: AbortSignal, worker: Worker | MessagePort, models = Models.empty): Promise<OpenCase> {
+export async function openCase(file: File, signal: AbortSignal, worker: Worker | MessagePort, models = Models.empty, sources: readonly File[] = []): Promise<OpenCase> {
   const life = new AbortController();
   const close = (reason?: unknown) => {
     life.abort(reason);
@@ -46,18 +47,19 @@ export async function openCase(file: File, signal: AbortSignal, worker: Worker |
     });
   }
   try {
-    const [text, opened] = await Promise.all([
-      file.text(), ask('open', { file, models: [...models] }, signal),
-    ]);
+    const format = caseFormat(file.name);
+    const view = caseModels(format, models);
+    const opened = await ask('open', { file, sources, models: [...view] }, signal);
     signal.throwIfAborted();
-    let document = $state.raw(indexedDocument(caseReader, text, opened.index, models));
+    let document = $state.raw(indexedDocument(caseReader, opened.index, view));
     let summary = $state.raw(opened.summary);
     let rows: RunValues['rows'] | undefined;
     return {
-      close, ask,
+      format, close, ask,
       get document() { return document; },
       get summary() { return summary; },
-      async setModels(models) {
+      async setModels(registry) {
+        const models = caseModels(format, registry);
         const next = await ask('models', { models: [...models] });
         document = document.withModels(models, next.fields);
         summary = { ...summary, monitored: next.monitored };

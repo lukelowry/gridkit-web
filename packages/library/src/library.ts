@@ -79,7 +79,14 @@ function casesOfFiles(path: string, files: readonly (LibraryFile & Named)[], sin
 
 /** Files picked together have names and no directory information. */
 export function pickedCases(items: readonly LibraryEntry[]): LibraryCase[] {
-  return casesOfFiles('', items.flatMap(item => fileOf(item) ?? []), false);
+  const files = items.flatMap(item => fileOf(item) ?? []);
+  // A local native export can have a plain JSON filename. Never reinterpret sidecars beside a case.
+  if (!files.some(file => file.kind === 'case')) {
+    const candidates = items.filter(item => !named(item.path) && /\.json$/i.test(item.path));
+    const [file] = candidates;
+    if (file && candidates.length === 1) files.push({ ...file, kind: 'case', stem: file.path.replace(/(?:\.andes)?\.json$/i, '') });
+  }
+  return casesOfFiles('', files, false);
 }
 
 /** Group the inventory once. Only a case folder's own states/ and partitions/ supply its inputs. */

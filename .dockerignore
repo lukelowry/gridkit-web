@@ -3,4 +3,5 @@
 !packages/solver/server
 !apps/solver/*/*.go
 !apps/solver/*/*.py
+!apps/solver/andes/gridkit/*.py
 **/*_test.go

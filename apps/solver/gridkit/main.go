@@ -10,10 +10,14 @@ import (
 )
 
 func main() {
+	const address = ":8080"
+	server.CheckHealth(address)
+	format := server.Format{States: true, Partitions: true, Events: []string{"fault_on", "fault_off", "in_service", "out_of_service"}}
 	app := server.Server{Prepare: prepare}
 	readJSON("versions.json", &app.Engine)
-	readJSON("component-manifest.json", &app.Models)
-	if err := app.ListenAndServe(":8080"); err != nil {
+	readJSON("component-manifest.json", &format.Models)
+	app.Formats = map[string]server.Format{"gridkit": format}
+	if err := app.ListenAndServe(address); err != nil {
 		log.Fatal(err)
 	}
 }

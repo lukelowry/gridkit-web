@@ -1,4 +1,4 @@
-import { testModels } from '../../solver/test/models.js';
+import { testModels, testSolver } from '../../solver/test/models.js';
 import { caseReader, type Solver } from 'solver';
 import { studyInput } from '../src/study/inputs.js';
 import { pickedCases, pickedFiles } from 'library';
@@ -26,7 +26,7 @@ export const openTestCase = (value: unknown, name = 'example.case.json') =>
 
 export function connectedSolver() {
   const solver = new Connection<Solver>(async () => null);
-  solver.value = { engine: { Test: '1' }, models: testModels, start() { throw new Error('Unexpected run'); }, close() {} };
+  solver.value = { ...testSolver, start() { throw new Error('Unexpected run'); }, close() {} };
   return solver;
 }
 

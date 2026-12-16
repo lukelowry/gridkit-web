@@ -3,6 +3,7 @@ import type { CaseDocument, ElementRecord } from '../model/document.js';
 import { eventActions, initialization, issueLabel, solverFields } from './fields.js';
 import { placeFiles } from './files.js';
 import { branch } from '../model/connections.js';
+import { caseStem } from '../model/case-file.js';
 import { record } from '../model/fields.js';
 
 export type InputKind = 'case' | 'state' | 'partition';
@@ -85,11 +86,10 @@ export type SimulationEvent =
 export type EventType = SimulationEvent['type'];
 
 export function defaultStudy({ case: caseFile, state: stateFile, partition: partitionFile }: StudyFiles = {}): SolverFile {
-  const stem = caseFile?.replace(/\.case\.json$/, '');
   return {
     tmax: 10, dt_monitor: 0.01, rel_tol: 1e-3, abs_tol: 1e-5, dt_fixed: 0,
     max_steps: -1, max_order: 5, consistent_ic_type: 'ya_ydp', events: [],
-    ...(caseFile && { system_model_file: caseFile, output_file: `${stem}.results.csv`, output_format: 'csv' }),
+    ...(caseFile && { system_model_file: caseFile, output_file: `${caseStem(caseFile)}.results.csv`, output_format: 'csv' }),
     ...(stateFile && { state_file: stateFile }),
     ...(partitionFile && { partition_file: partitionFile }),
   };

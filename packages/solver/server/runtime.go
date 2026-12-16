@@ -23,8 +23,9 @@ type missingFiles []string
 func (missingFiles) Error() string { return "The solver does not hold a file this run names." }
 
 type pendingStart struct {
-	id   string
-	done chan struct{}
+	id     string
+	done   chan struct{}
+	cancel context.CancelCauseFunc
 }
 
 // simulations retains one run. A pending start reserves its ID while its inputs arrive.
@@ -91,7 +92,9 @@ func (rt *simulations) start(ctx context.Context, id string, body io.Reader) (bo
 		rt.mu.Unlock()
 		return false, errBusy
 	}
-	rt.starting = &pendingStart{id: id, done: make(chan struct{})}
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	rt.starting = &pendingStart{id: id, done: make(chan struct{}), cancel: cancel}
 	rt.mu.Unlock()
 	defer func() {
 		rt.mu.Lock()
@@ -106,6 +109,9 @@ func (rt *simulations) start(ctx context.Context, id string, body io.Reader) (bo
 	if err := decoder.Decode(&settings); err != nil || settings == nil || decoder.Decode(new(any)) != io.EOF {
 		return false, invalid("Expected a solver file.")
 	}
+	if err := context.Cause(ctx); err != nil {
+		return false, err
+	}
 	missing, err := rt.files.reserve(settings)
 	if err != nil {
 		return false, err
@@ -119,7 +125,9 @@ func (rt *simulations) start(ctx context.Context, id string, body io.Reader) (bo
 		return false, err
 	}
 	execute, err := rt.prepare(ctx, Study{Directory: dir, Settings: settings})
-	if err == nil {
+	if cause := context.Cause(ctx); cause != nil {
+		err = cause
+	} else if err == nil {
 		if execute == nil {
 			err = errors.New("solver returned no run")
 		} else {
@@ -182,6 +190,9 @@ func (rt *simulations) cancel(ctx context.Context, id string) error {
 func (rt *simulations) shutdown() error {
 	rt.mu.Lock()
 	rt.closing = true
+	if rt.starting != nil {
+		rt.starting.cancel(errClosing)
+	}
 	run := rt.current
 	rt.mu.Unlock()
 	if run != nil {

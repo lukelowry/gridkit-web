@@ -31,7 +31,8 @@ export function conformance(name: string, subject: Subject, timeout = 120_000) {
 
     it('describes the connected engine', () => {
       expect(Object.keys(solver.engine).length).toBeGreaterThan(0);
-      expect([...solver.models].length).toBeGreaterThan(0);
+      expect(solver.formats.size).toBeGreaterThan(0);
+      expect(solver.revision).toBeTruthy();
     });
 
     it('runs a study to completion, says how far it got as it goes, and reads it back whole', async () => {

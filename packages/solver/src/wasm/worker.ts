@@ -17,7 +17,8 @@ serve<Options>(async ({ module }, report) => {
   let files: Promise<(run: string) => Promise<RowFile>> | undefined;
   const launch = launcher(module, () => new Worker(new URL('./engine.worker.ts', import.meta.url), { type: 'module' }),
     () => WebAssembly.compileStreaming(fetch(new URL('DynamicSimulation.wasm', module))));
-  return wasmBackend({ info: { engine, models }, launch, recording: async run => {
+  const gridkit = { models, states: true, partitions: true, events: ['fault_on', 'fault_off', 'in_service', 'out_of_service'] };
+  return wasmBackend({ info: { engine, formats: { gridkit }, revision: module }, launch, recording: async run => {
     files ??= rowFiles('gridkit-runs').catch((cause: unknown) => { files = undefined; throw cause; });
     return (await files)(run);
   } }, report);

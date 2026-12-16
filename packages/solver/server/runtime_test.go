@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"io"
 	"os"
@@ -64,6 +65,30 @@ func TestShutdownRefusesPendingAndNewStarts(t *testing.T) {
 		t.Fatal(err, rt.current)
 	}
 	if _, err := rt.start(t.Context(), id, strings.NewReader("{}")); !errors.Is(err, errClosing) {
+		t.Fatal(err)
+	}
+}
+
+func TestShutdownInterruptsPreparation(t *testing.T) {
+	entered := make(chan struct{})
+	rt, err := newSimulations(t.TempDir(), func(ctx context.Context, _ Study) (Run, error) {
+		close(entered)
+		<-ctx.Done()
+		return nil, ctx.Err()
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := make(chan error, 1)
+	go func() {
+		_, err := rt.start(t.Context(), "7bf14e6f-fcad-4fb3-85ee-ea8f91ce210c", strings.NewReader("{}"))
+		result <- err
+	}()
+	<-entered
+	if err := rt.shutdown(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-result; !errors.Is(err, errClosing) {
 		t.Fatal(err)
 	}
 }

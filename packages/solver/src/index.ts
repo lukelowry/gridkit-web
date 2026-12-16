@@ -1,5 +1,5 @@
 export type {
-  Solver, Engine, Run, RunId, RunState, RunUpdate, Failure, Progress, ArtifactName, Artifact,
+  Solver, Engine, CaseFormat, Run, RunId, RunState, RunUpdate, Failure, Progress, ArtifactName, Artifact,
   TimeRange, SolverFile, NamedFile,
 } from './solver.js';
 export { SolverError, isTerminal } from './solver.js';
@@ -37,6 +37,6 @@ export type { ElementTarget, FieldInfo } from './model/fields.js';
 export { stateFields, stateOf } from './model/state.js';
 export type { State, StateIssue } from './model/state.js';
 
-export { caseFields, indexFile, indexedDocument, type CaseReader, type StateReader, type CaseIssue, type ReadinessIssue, type FileIndex, type RowOffsets } from './model/case-file.js';
+export { openDocument, caseFormat, caseStem, caseModels, caseFields, indexFile, indexedDocument, type CaseReader, type StateReader, type CaseIssue, type ReadinessIssue, type FileIndex, type RowOffsets } from './model/case-file.js';
 export type { Partition } from './model/partition.js';
 export { outputIds, recordableOutputs, type Channel, type WantedOutput } from './model/recording.js';

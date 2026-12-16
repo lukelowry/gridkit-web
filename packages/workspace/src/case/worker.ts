@@ -1,6 +1,6 @@
 import type { RunValues } from '../results/values.svelte.js';
 import {
-  caseFields, caseReader, Models, studyFormat, collections, indexFile, stateFields, stateOf, targetKey, targetOf,
+  caseFields, caseReader, Models, studyFormat, collections, openDocument, stateFields, stateOf, targetKey, targetOf,
   type CaseDocument, type CaseIssue, type NamedFile, type State, type StateReader, type StudyTargets,
 } from 'solver';
 import { compileRun } from '../study/compile.js';
@@ -37,6 +37,7 @@ interface Endpoint { onmessage: ((event: MessageEvent<Request>) => unknown) | nu
 export function serveCase(scope: Endpoint) {
   const { schedule } = studyFormat;
   let document: CaseDocument;
+  let write: Awaited<ReturnType<typeof openDocument>>['write'];
   let issues: { all: CaseIssue[]; byId: Map<string, CaseIssue[]> } | undefined;
   let state: (InspectedState & { values: State }) | undefined;
   let frame: RunValues | null = null;
@@ -89,8 +90,10 @@ export function serveCase(scope: Endpoint) {
 
   async function answer(request: Request, transfer: Transferable[]) {
     if (request.kind === 'open') {
-      const { file, models } = request.args;
-      const opened = indexFile(caseReader, await file.text(), new Models(models));
+      const { file, sources, models } = request.args;
+      const opened = await openDocument(caseReader, file, new Models(models), sources);
+      write = opened.write;
+      transfer.push(opened.index.bytes.buffer as ArrayBuffer);
       document = opened.document;
       issues = undefined;
       for (const offsets of Object.values(opened.index.offsets)) transfer.push(offsets.buffer);
@@ -147,7 +150,7 @@ export function serveCase(scope: Endpoint) {
       }
       case 'compile': {
         const compiled = compileRun(document, request.args.wanted);
-        file = compiled.file;
+        file = write ? { name: compiled.file.name, open: () => write!(compiled.channels) } : compiled.file;
         return { name: file.name, channels: compiled.channels, branches: compiled.branches, tables: compiled.tables };
       }
       case 'partition': {

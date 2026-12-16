@@ -24,9 +24,17 @@ export type RunId = string;
 /** Versions of the connected solver, by component. */
 export type Engine = Readonly<Record<string, string>>;
 
+export interface CaseFormat {
+  readonly models: Models;
+  readonly states: boolean;
+  readonly partitions: boolean;
+  readonly events: readonly string[];
+}
+
 export interface Solver {
   readonly engine: Engine;
-  readonly models: Models;
+  readonly revision: string;
+  readonly formats: ReadonlyMap<string, CaseFormat>;
   /**
    * Runs a solver file and answers at once; what the solver lacks is sent, and the run started, behind it. `files` are the files
    * the solver file names: each is opened only if the solver asks for it.

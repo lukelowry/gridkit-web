@@ -7,7 +7,7 @@ import { serve, type Backend } from '../../src/transport/server.js';
 /** A solver whose backend starts a run as each test says, served to its page through a channel as a worker serves one. */
 async function connected(start: Backend['start'], cancel = vi.fn(async () => {})) {
   const { port1, port2 } = new MessageChannel();
-  serve(async () => ({ info: testInfo, start, cancel, close() {} }) as unknown as Backend, port2);
+  serve(async () => ({ info: { ...testInfo, revision: 'test' }, start, cancel, close() {} }) as unknown as Backend, port2);
   return { solver: (await client(port1, {}))!, cancel };
 }
 async function last(updates: AsyncIterable<RunUpdate>) {

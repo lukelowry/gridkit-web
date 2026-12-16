@@ -11,8 +11,8 @@ import (
 
 // Server runs one solver and retains its most recent recording.
 type Server struct {
-	Engine map[string]string `json:"engine"`
-	Models []Model           `json:"models"`
+	Engine  map[string]string `json:"engine"`
+	Formats map[string]Format `json:"formats"`
 	// Prepare validates and translates the study before the previous run is retired.
 	Prepare func(context.Context, Study) (Run, error) `json:"-"`
 }

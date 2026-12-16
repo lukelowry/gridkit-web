@@ -139,7 +139,8 @@ it('discovers the engine and indexes its model metadata with a single request', 
   vi.stubGlobal('fetch', fetch);
   const solver = (await connected())!;
   expect(solver.engine).toEqual(testInfo.engine);
-  expect([...solver.models]).toEqual(testInfo.models);
+  expect([...solver.formats.get('gridkit')!.models]).toEqual(testInfo.formats.gridkit.models);
+  expect(solver.revision).toBe(testDigest);
   expect(fetch).toHaveBeenCalledTimes(1);
 });
 
@@ -147,7 +148,7 @@ it('rejects missing digest and malformed metadata at discovery', async () => {
   for (const response of [
     Response.json(testInfo),
     Response.json({ engine: testInfo.engine }, { headers: { 'Solver-Manifest': testDigest } }),
-    Response.json({ ...testInfo, models: [testInfo.models[0], testInfo.models[0]] }, { headers: { 'Solver-Manifest': testDigest } }),
+    Response.json({ ...testInfo, formats: { gridkit: { ...testInfo.formats.gridkit, models: Array(2).fill(testInfo.formats.gridkit.models[0]) } } }, { headers: { 'Solver-Manifest': testDigest } }),
     Response.json({ ...testInfo, engine: {} }, { headers: { 'Solver-Manifest': testDigest } }),
   ]) {
     vi.stubGlobal('fetch', vi.fn(async () => response));

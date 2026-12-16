@@ -35,7 +35,7 @@ export interface ScheduleCheck {
   readonly branch?: string | undefined;
 }
 export interface CaseRequests {
-  open: { args: { file: File; models: readonly Model[] }; result: { index: FileIndex; summary: CaseSummary } };
+  open: { args: { file: File; sources: readonly File[]; models: readonly Model[] }; result: { index: FileIndex; summary: CaseSummary } };
   models: {
     args: { models: readonly Model[] };
     result: { fields: CaseFields; monitored: CaseSummary['monitored']; state: InspectedState | undefined };

@@ -1,4 +1,4 @@
-import { caseReader, studyFormat } from 'solver';
+import { caseReader, Models, studyFormat } from 'solver';
 import { expect, it, vi } from 'vitest';
 import ieee39 from '../../../../library/cases/IEEE39/IEEE39.case.json';
 import { networkPlan } from '../../src/network/plan.js';
@@ -584,4 +584,33 @@ it('keeps compound expressions intact until the user replaces them', async () =>
   expect(session.runNetwork.wanted.map(item => item.output)).toEqual(expect.arrayContaining(['Vm', 'Va']));
   mappings.choose(row, 'mon.Va');
   expect(mappings.options).toEqual({});
+});
+
+it('keeps unsupported devices inspectable and blocks a run before submitting files', async () => {
+  const solver = connectedSolver();
+  const session = caseSession({ solver });
+  const current = solver.value!, format = current.formats.get('gridkit')!;
+  const models = new Models([{ ...format.models.get('Branch')!, requiresState: true }]);
+  solver.value = { ...current, formats: new Map([['gridkit', { ...format, models }]]) };
+  const start = vi.spyOn(solver.value, 'start');
+  await session.open(file());
+  expect(session.document.rows('devices')).toHaveLength(2);
+  expect(session.compatibility).toContain('FutureDevice');
+  expect(session.runStudy()).toBe(false);
+  const branch = JSON.stringify({ ...fixture, devices: fixture.devices.slice(0, 1) });
+  await session.open(new File([branch], 'branch.case.json'));
+  expect(session.compatibility).toContain('starting state');
+  expect(session.runStudy()).toBe(false);
+  expect(start).not.toHaveBeenCalled();
+  await session.close();
+});
+
+it('checks a replacement fault against the solver independently of the current events', async () => {
+  const session = caseSession({ solver: connectedSolver() });
+  await session.open(file(), { study: { tmax: 2, events: [{ type: 'custom', time: 1 }] } });
+  expect(session.runBlocker).toContain('custom');
+  const bus = session.document.rows('buses')[0]!;
+  expect(session.actionCommands(bus, () => {})[0]?.disabled).toBe(false);
+  expect(session.study.value.events).toEqual([{ type: 'custom', time: 1 }]);
+  await session.close();
 });

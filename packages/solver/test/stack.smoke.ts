@@ -9,7 +9,7 @@ const base = new URL('/api/solver/', process.env.GRIDKIT_SMOKE_ORIGIN ?? 'http:/
 
 /** A study of IEEE39 under a name the service has never been given, so each asks for the case once. */
 const study = (tmax: number, dt_monitor: number) => async (solver: Solver) => {
-  const { channels, file } = compiled(await libraryCase('IEEE39'), solver.models);
+  const { channels, file } = compiled(await libraryCase('IEEE39'), solver.formats.get('gridkit')!.models);
   return {
     solver: { ...defaultStudy({ case: file.name }), tmax, dt_monitor, rel_tol: 1e-5 },
     files: [file],
@@ -26,7 +26,7 @@ conformance('The solver service', {
 it('preserves signed and large whole real parameters in the native engine', async () => {
   const solver = (await connectService({ base }))!;
   try {
-    const { file } = compiled(wholeReals, solver.models);
+    const { file } = compiled(wholeReals, solver.formats.get('gridkit')!.models);
     const run = solver.start({ ...defaultStudy({ case: file.name }), tmax: 0.1 }, [file]);
     for await (const update of run.updates()) if (update.state === 'failed') throw new Error(update.error.message);
     const reader = openReader(await run.results());

@@ -15,5 +15,8 @@ export const testModels = new Models(modelsSchema.parse([
   model('FutureDevice', { inputs: [port('input')], monitors: [field('output')] }),
   ...['LoadZIP', 'Tgov1', 'SexsPti', 'GastPti', 'Regca', 'Reecb', 'Repca', 'Hygov', 'Ieeest', 'Esdc1a'].map(name => model(name)),
 ]));
-export const testInfo = { engine: { GridKit: 'test' }, models: [...testModels] };
 export const testDigest = 'a'.repeat(64);
+// The service double also accepts an event editable only in Solver JSON.
+const gridkit = { models: [...testModels], states: true, partitions: true, events: ['fault_on', 'fault_off', 'in_service', 'out_of_service', 'future'] };
+export const testInfo = { engine: { GridKit: 'test' }, formats: { gridkit } };
+export const testSolver = { engine: testInfo.engine, revision: testDigest, formats: new Map([['gridkit', { ...gridkit, models: testModels }]]) };

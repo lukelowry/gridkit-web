@@ -1,7 +1,16 @@
 package server
 
+// Format describes the device vocabulary and study inputs of one case format.
+type Format struct {
+	Models     []Model  `json:"models"`
+	States     bool     `json:"states"`
+	Partitions bool     `json:"partitions"`
+	Events     []string `json:"events"`
+}
+
 // Model describes a device as it appears in an input case.
 type Model struct {
+	RequiresState bool        `json:"requiresState,omitempty"`
 	Class         string      `json:"class"`
 	Description   string      `json:"description"`
 	Parameters    []Parameter `json:"parameters"`
@@ -28,4 +37,6 @@ type Parameter struct {
 	Description string `json:"description"`
 	Units       string `json:"units"`
 	Symbol      string `json:"symbol"`
+	Required    bool   `json:"required,omitempty"`
+	Reference   string `json:"reference,omitempty"`
 }

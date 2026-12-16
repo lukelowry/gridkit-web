@@ -180,14 +180,27 @@ export function readCase(text: string): { value: Case; offsets: RowOffsets } {
 // A case parameter's spelling selects its native numeric type. Keep the imported object text against the immutable params
 // shared by the document and its compiled rows. Only JSON.parse and the case schema judge the input.
 const sourceParams = new WeakMap<JsonObject, string>();
-export function readRow(text: string, offsets: Uint32Array, index: number): Bus | Device | Signal {
+const decoder = new TextDecoder();
+export function readRow(bytes: Uint8Array, offsets: Uint32Array, index: number): Bus | Device | Signal {
   const i = index * 4;
-  const row = JSON.parse(text.slice(offsets[i], offsets[i + 1])) as Bus | Device | Signal;
-  if (offsets[i + 2]) sourceParams.set(row.params as JsonObject, text.slice(offsets[i + 2], offsets[i + 3]));
+  const row = JSON.parse(decoder.decode(bytes.subarray(offsets[i], offsets[i + 1]))) as Bus | Device | Signal;
+  if (offsets[i + 2]) sourceParams.set(row.params as JsonObject, decoder.decode(bytes.subarray(offsets[i + 2], offsets[i + 3])));
   return freeze(row);
 }
 
 function rememberParams(text: string, value: Case, offsets: RowOffsets) {
+  // Convert the parser's UTF-16 indices to byte offsets in one forward pass.
+  let cursor = 0, bytes = 0;
+  const ascii = !/[^\x00-\x7f]/.test(text);
+  function byteOffset(end: number) {
+    if (ascii) return end;
+    while (cursor < end) {
+      const point = text.codePointAt(cursor)!;
+      bytes += point < 128 ? 1 : point < 2048 ? 2 : point < 65536 ? 3 : 4;
+      cursor += point > 65535 ? 2 : 1;
+    }
+    return bytes;
+  }
   let span: { offsets: Uint32Array; index: number } | undefined;
   let depth = 0;
   let current: { params: JsonObject; depth: number; start: number } | undefined;
@@ -199,7 +212,7 @@ function rememberParams(text: string, value: Case, offsets: RowOffsets) {
         const [collection, row, ...tail] = path();
         if (!tail.length && typeof row === 'number' && (collection === 'buses' || collection === 'devices' || collection === 'signals')) {
           span = { offsets: offsets[collection], index: row * 4 };
-          span.offsets[span.index] = start;
+          span.offsets[span.index] = byteOffset(start);
         }
       }
       if (depth !== 3 || current) return;
@@ -213,13 +226,13 @@ function rememberParams(text: string, value: Case, offsets: RowOffsets) {
       if (current && current.depth === depth) {
         sourceParams.set(current.params, text.slice(current.start, offset + length));
         if (span) {
-          span.offsets[span.index + 2] = current.start;
-          span.offsets[span.index + 3] = offset + length;
+          span.offsets[span.index + 2] = byteOffset(current.start);
+          span.offsets[span.index + 3] = byteOffset(offset + length);
         }
         current = undefined;
       }
       if (depth === 2 && span) {
-        span.offsets[span.index + 1] = offset + length;
+        span.offsets[span.index + 1] = byteOffset(offset + length);
         span = undefined;
       }
       depth--;

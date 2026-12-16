@@ -1,5 +1,7 @@
 import { expect, it } from 'vitest';
 import { indexFile, indexedDocument, type CaseReader } from '../../src/model/case-file.js';
+import { caseReader } from 'solver';
+import fixture from '../small.case.json';
 import type { Bus, Case } from '../../src/model/case.js';
 
 it('opens an application-defined text format and decodes the same row lazily on the page', () => {
@@ -25,15 +27,29 @@ it('opens an application-defined text format and decodes the same row lazily on 
         },
       };
     },
-    readRow(text, offsets, index) {
-      return bus(text.slice(offsets[index], offsets[index + 1]).trim(), index);
+    readRow(bytes, offsets, index) {
+      return bus(new TextDecoder().decode(bytes.subarray(offsets[index], offsets[index + 1])).trim(), index);
     },
   };
   const source = 'River\nHill';
-  const { document, index } = indexFile(reader, source);
-  const page = indexedDocument(reader, source, structuredClone(index));
+  const { document, index } = indexFile(reader, new TextEncoder().encode(source));
+  const page = indexedDocument(reader, structuredClone(index));
   const ref = document.find('buses', 2)!;
   expect(page.get(ref)).toEqual(document.get(ref));
   expect(page.get(ref)).toMatchObject({ classLabel: 'Junction', value: { name: 'Hill' } });
   expect(page.details).toMatchObject({ name: 'North', baseHz: 50 });
+});
+
+it('indexes UTF-8 rows after a BOM and keeps the original numeric tokens', async () => {
+  const input = JSON.stringify({ ...fixture,
+    header: { ...fixture.header, case_name: 'Río 北' },
+    buses: fixture.buses.map(bus => ({ ...bus, name: '𝛅' + bus.number })),
+  }).replace('"R":0.01', '"R":1.00e-2');
+  const bytes = new TextEncoder().encode('\uFEFF' + input);
+  const { index, document } = indexFile(caseReader, bytes);
+  const page = indexedDocument(caseReader, structuredClone(index, { transfer: [index.bytes.buffer] }));
+  for (const collection of ['buses', 'devices', 'signals'] as const)
+    expect(page.rows(collection)).toEqual(document.rows(collection));
+  const { file } = caseReader.compile(page, []);
+  expect(await (await file.open()).text()).toContain('"R":1.00e-2');
 });

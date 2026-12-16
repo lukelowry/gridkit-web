@@ -77,15 +77,20 @@ type service struct {
 }
 
 func newServer(directory string, app Server) (*service, error) {
-	if app.Prepare == nil || len(app.Engine) == 0 || len(app.Models) == 0 {
+	if app.Prepare == nil || len(app.Engine) == 0 || len(app.Formats) == 0 {
 		return nil, errors.New("missing solver configuration")
 	}
-	classes := make(map[string]bool, len(app.Models))
-	for _, model := range app.Models {
-		if model.Class == "" || classes[model.Class] {
-			return nil, fmt.Errorf("invalid solver model %q", model.Class)
+	for name, format := range app.Formats {
+		if name == "" || len(format.Models) == 0 || format.Events == nil {
+			return nil, fmt.Errorf("invalid case format %q", name)
 		}
-		classes[model.Class] = true
+		classes := make(map[string]bool, len(format.Models))
+		for _, model := range format.Models {
+			if model.Class == "" || classes[model.Class] {
+				return nil, fmt.Errorf("invalid solver model %q", model.Class)
+			}
+			classes[model.Class] = true
+		}
 	}
 	info, err := json.Marshal(app)
 	if err != nil {

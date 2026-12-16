@@ -1,7 +1,7 @@
 import { caseReader, studyFormat, branch, CaseDocument, openReader, SolverError, type Progress, type ResultReader, type RowsQuery, type RunState, type RunUpdate, type Solver, type SolverFile } from 'solver';
 import { parseCase } from '../cases.js';
 import { recordedValue } from '../../src/results/values.svelte.js';
-import { testModels } from '../../../solver/test/models.js';
+import { testModels, testSolver } from '../../../solver/test/models.js';
 import { MemoryRecordings } from '../recordings.js';
 import { loadTestLatkit } from '../latkit.js';
 import { memoryRowFile } from '../row-file.js';
@@ -83,7 +83,7 @@ const referenceOf = (run: { sources: readonly Source[] }) => run.sources.find(so
 it('reports compilation failures before starting the solver or renderer', async () => {
   vi.spyOn(caseReader, 'compile').mockImplementationOnce(() => { throw new Error('Case cannot be compiled'); });
   const start = vi.fn(() => { throw new Error('Unexpected solver start'); });
-  const run = new RunSession({ engine: {}, models: testModels, start, close() {} }, await ieee39Run(), carried, defaultResultPolicy);
+  const run = new RunSession({ ...testSolver, start, close() {} }, await ieee39Run(), carried, defaultResultPolicy);
   try {
     await vi.waitFor(() => expect(run.error).toBe('Case cannot be compiled'));
     expect(run.failed).toBe(true);
@@ -94,7 +94,7 @@ it('reports compilation failures before starting the solver or renderer', async 
 
 it('skips solver submission when the run closes during compilation', async () => {
   const start = vi.fn(() => { throw new Error('Unexpected solver start'); });
-  const run = new RunSession({ engine: {}, models: testModels, start, close() {} }, await ieee39Run(), carried, defaultResultPolicy);
+  const run = new RunSession({ ...testSolver, start, close() {} }, await ieee39Run(), carried, defaultResultPolicy);
   run.close();
   await new Promise(resolve => setTimeout(resolve, 0));
   expect(run.error).toBe('');
@@ -105,7 +105,7 @@ it('skips solver submission when the run closes during compilation', async () =>
 it('asks a run it can no longer hear to stop, so it does not hold the solver', async () => {
   vi.stubGlobal('Worker', WorkerStub);
   const cancel = vi.fn(async () => {});
-  const client: Solver = { engine: {}, models: testModels, close() {}, start: () => ({ cancel, results: async () => new MessageChannel().port1, accepted: Promise.resolve(), artifacts: Promise.resolve([]),
+  const client: Solver = { ...testSolver, close() {}, start: () => ({ cancel, results: async () => new MessageChannel().port1, accepted: Promise.resolve(), artifacts: Promise.resolve([]),
     async *updates() { yield { state: 'running', progress: null }; throw new Error('Failed to fetch'); } }) };
   const run = new RunSession(client, await ieee39Run(), carried, defaultResultPolicy);
   try {
@@ -122,7 +122,7 @@ it('refreshes the solver metadata after a schema change and leaves the rejected 
     cancel: async () => {}, results: async () => new MessageChannel().port1, accepted: Promise.resolve(), artifacts: Promise.resolve([]),
     async *updates() { throw new SolverError('schema_changed', 'The solver manifest changed.'); },
   }));
-  const stale: Solver = { engine: {}, models: testModels, start: staleStart, close: vi.fn() };
+  const stale: Solver = { ...testSolver, start: staleStart, close: vi.fn() };
   const fresh: Solver = { ...stale, start: vi.fn(), close: vi.fn() };
   const open = vi.fn<() => Promise<Solver>>().mockResolvedValueOnce(stale).mockResolvedValueOnce(fresh);
   const connection = new Connection(open, client => client.close());
@@ -142,7 +142,7 @@ it('refreshes the solver metadata after a schema change and leaves the rejected 
 it('runs a solver file that names its case and the state it starts from, and offers its solver both', async () => {
   const state = studyInput('state', pickedFiles([new File(['{"header":{}}'], 'a.state.json')]), 'a.state.json');
   const start = vi.fn<Solver['start']>(() => { throw new Error('Nothing runs here.'); });
-  const run = new RunSession({ engine: {}, models: testModels, start, close() {} },
+  const run = new RunSession({ ...testSolver, start, close() {} },
     await ieee39Run({ ...studyFormat.create({ case: 'IEEE39.case.json', state: state.reference }), tmax: 3 }, { file: state, offline: [] }),
     carried, defaultResultPolicy);
   try {
@@ -205,7 +205,7 @@ async function setup(fixture: unknown, events: unknown[] = []) {
   let progress: Progress;
   let watch: ReturnType<typeof inbox<RunUpdate>>;
   const client: Solver = {
-    engine: {}, models: testModels,
+    ...testSolver,
     start: () => ({ cancel: async () => {},
       results: async () => new MessageChannel().port1, accepted: Promise.resolve(), artifacts: Promise.resolve([]),
       async *updates(signal) { watch = inbox(signal!); yield { state: state === 'completed' ? 'completed' : 'running', progress }; yield* watch; },
@@ -604,7 +604,7 @@ it('keeps solver progress, terminal status and its results when the renderer can
   vi.mocked(load).mockRejectedValueOnce(new Error('Renderer unavailable'));
   const cancel = vi.fn(async () => {}), results = vi.fn(async () => new MessageChannel().port1);
   const artifacts = [{ name: 'log', file: 'run.log', href: '/runs/test/run.log' }] as const;
-  const client: Solver = { engine: {}, models: testModels, close() {}, start: () => ({ results, cancel, accepted: Promise.resolve(), artifacts: Promise.resolve(artifacts),
+  const client: Solver = { ...testSolver, close() {}, start: () => ({ results, cancel, accepted: Promise.resolve(), artifacts: Promise.resolve(artifacts),
     async *updates() { yield { state: 'completed', progress: { rows: 2, range: [0, 1] } }; } }) };
   const run = new RunSession(client, await ieee39Run(), carried, defaultResultPolicy);
   try {

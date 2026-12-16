@@ -28,7 +28,7 @@ async function finish(updates: AsyncIterable<RunUpdate>, each: (update: RunUpdat
 
 describe('studies GridKit runs', { timeout: 300_000 }, () => {
   let solver: Solver;
-  const open = async (name: string) => new CaseDocument(network, parseCase(await readFile(new URL(`${name}/${name}.case.json`, library), 'utf8')), solver.models);
+  const open = async (name: string) => new CaseDocument(network, parseCase(await readFile(new URL(`${name}/${name}.case.json`, library), 'utf8')), solver.formats.get('gridkit')!.models);
   beforeAll(async () => { solver = (await connectService({ base }))!; expect(solver).not.toBeNull(); });
   afterAll(() => solver?.close());
 
@@ -97,7 +97,7 @@ describe('studies GridKit runs', { timeout: 300_000 }, () => {
         { signal_id: 0, name: 'Voltage real' }, { signal_id: 1, name: 'Voltage imaginary' },
         { signal_id: 2, name: 'Current real' }, { signal_id: 3, name: 'Current imaginary' },
       ],
-    })), solver.models);
+    })), solver.formats.get('gridkit')!.models);
     const { file } = compile(document, []);
     const final = await finish(solver.start({ ...defaultStudy({ case: file.name }), tmax: 0.1 }, [file]).updates());
     expect(final.state, final.state === 'failed' ? final.error.message : '').toBe('completed');

@@ -342,7 +342,7 @@ test('files picked together open as a library opens them, and states picked late
   await page.goto('/');
   // A state alone opens nothing.
   await openFiles(page, json('IEEE39.state.json', state(1.02)));
-  await expect(page.getByRole('alert')).toHaveText('Choose a .case.json file.');
+  await expect(page.getByRole('alert')).toHaveText('Choose a GridKit case or ANDES JSON file.');
   await openFiles(page, json('IEEE39.peak.state.json', state(0.97)), json('IEEE39.case.json', ieee39), json('IEEE39.state.json', state(1.02)));
   await expect(page.getByRole('button', { name: 'Case menu, IEEE39', exact: true })).toBeVisible();
   await expect(page.getByLabel('Network view', { exact: true })).toBeFocused();

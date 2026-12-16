@@ -7,7 +7,10 @@ import { Asker } from './reply.js';
 import { RunUpdates, updateOf } from './updates.js';
 
 const solverInfoSchema = z.strictObject({
-  models: modelsSchema,
+  revision: z.string().min(1),
+  formats: z.record(z.string().min(1), z.strictObject({
+    models: modelsSchema, states: z.boolean(), partitions: z.boolean(), events: z.array(z.string()).readonly(),
+  })).refine(formats => Object.keys(formats).length > 0),
   engine: z.record(z.string(), z.string()).refine(value => Object.keys(value).length > 0).readonly(),
 });
 
@@ -23,7 +26,10 @@ export async function client<Options>(worker: Worker | MessagePort, options: Opt
     if (!('info' in answer)) { link.close(); return null; }
     const info = solverInfoSchema.safeParse(answer.info);
     if (!info.success) throw new SolverError('protocol', 'The solver returned invalid engine or model information.');
-    return { engine: info.data.engine, models: new Models(info.data.models),
+    const { engine, revision } = info.data;
+    const formats = new Map(Object.entries(info.data.formats).map(([name, { models, ...format }]) =>
+      [name, { ...format, models: new Models(models, `${revision}/${name}`) }] as const));
+    return { engine, revision, formats,
       start: (solver, files) => link.start(solver, files), close: () => link.close() };
   } catch (cause) { link.close(); throw cause; }
 }

@@ -12,15 +12,19 @@ import (
 	"time"
 )
 
-// ListenAndServe owns graceful shutdown and the container's health check.
-func (s Server) ListenAndServe(address string) error {
+// CheckHealth handles the container probe before any engine initialization.
+func CheckHealth(address string) {
 	if len(os.Args) > 1 && os.Args[1] == "health" {
 		response, err := http.Get("http://127.0.0.1" + address + "/health")
 		if err != nil || response.StatusCode != http.StatusNoContent {
 			os.Exit(1)
 		}
-		return response.Body.Close()
+		response.Body.Close()
+		os.Exit(0)
 	}
+}
+
+func (s Server) ListenAndServe(address string) error {
 	stopping, release := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer release()
 	service, err := newServer("/data", s)

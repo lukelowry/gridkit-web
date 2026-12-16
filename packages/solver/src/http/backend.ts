@@ -89,7 +89,7 @@ export async function open({ base }: Options, report: Report): Promise<Backend |
     } catch (cause) { if (!life.signal.aborted) report.lost(run, cause); }
   };
   return {
-    info,
+    info: { ...info as object, revision: digest },
     async start(run, solver, file, signal) {
       // Held from here, so its reader hears that nothing is recorded yet, not that it expired.
       runs.set(run, null);

@@ -18,3 +18,11 @@ it('rejects an empty inventory, duplicate classes and ambiguous native ports', (
   for (const models of [[], [model, model], [{ ...model, outputs: [entry] }], [{ ...model, monitors: [entry] }]])
     expect(modelsSchema.safeParse(models).success).toBe(false);
 });
+
+it('only treats separate registries as equal with the same known revision', () => {
+  const first = new Models([model], 'a/gridkit');
+  expect(first.equals(new Models([model], 'a/gridkit'))).toBe(true);
+  expect(first.equals(new Models([model], 'a/andes'))).toBe(false);
+  expect(first.equals(new Models([model], 'b/gridkit'))).toBe(false);
+  expect(new Models([model]).equals(new Models([model]))).toBe(false);
+});

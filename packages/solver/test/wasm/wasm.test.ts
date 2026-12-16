@@ -352,7 +352,7 @@ it('opens the packaged solver from its image sidecars and reports an unavailable
   const request = vi.fn().mockRejectedValue(new Error('Recording lock refused'));
   const read = vi.fn(async (url: URL) => {
     const name = url.pathname.split('/').at(-1);
-    if (name === 'component-manifest.json') return Response.json(testInfo.models);
+    if (name === 'component-manifest.json') return Response.json(testInfo.formats.gridkit.models);
     if (name === 'versions.json') return Response.json(testInfo.engine);
     throw new Error(`Unexpected engine download: ${url}`);
   });
@@ -496,7 +496,7 @@ const study = (tmax: number) => async () => {
 conformance('GridKit in the page', {
   async connect() {
     const { port1, port2 } = new MessageChannel();
-    serve(async (_options, report) => wasmBackend({ recording: async () => ({ file: memory(), remove: async () => {} }), launch: standIn, info: testInfo }, report), port2);
+    serve(async (_options, report) => wasmBackend({ recording: async () => ({ file: memory(), remove: async () => {} }), launch: standIn, info: { ...testInfo, revision: 'test' } }, report), port2);
     return (await client(port1, {}))!;
   },
   quick: study(1),

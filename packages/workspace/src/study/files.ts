@@ -1,10 +1,10 @@
 import { type StudyInput } from './inputs.js';
 import { basename, pickedCases, LibraryError, resolve, type LibraryCase, type LibraryEntry } from 'library';
-import { inputOf, parseSolverFile, withInputs, type StudyFiles, type SolverFile, type InputKind } from 'solver';
+import { caseStem, inputOf, parseSolverFile, withInputs, type StudyFiles, type SolverFile, type InputKind } from 'solver';
 
 /** Save the solver beside the separately downloaded case and inputs, which have plain filenames. */
 export function studyDownload(study: SolverFile, casePath: string, state?: StudyInput<'state'> | null, partition?: StudyInput<'partition'> | null) {
-  const stem = basename(casePath).replace(/\.case\.json$/, '');
+  const stem = caseStem(basename(casePath));
   const names: StudyFiles = {};
   function beside(key: InputKind, path: string) {
     let reference;

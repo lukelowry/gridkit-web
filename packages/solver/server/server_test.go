@@ -30,10 +30,10 @@ const (
 
 var testApp = Server{
 	Engine: map[string]string{"Example": "test"},
-	Models: []Model{{
+	Formats: map[string]Format{"gridkit": {Events: []string{}, Models: []Model{{
 		Class: "ExampleDevice", Parameters: []Parameter{}, Buses: []Port{}, Inputs: []Port{},
 		Outputs: []Port{}, Monitors: []Field{}, InitialValues: []Field{},
-	}},
+	}}}},
 	Prepare: testPrepare,
 }
 
@@ -504,7 +504,7 @@ func TestTheRootDescribesTheRunningEngineAndGuardsItsRuns(t *testing.T) {
 		t.Fatal(err)
 	}
 	if response.StatusCode != http.StatusOK || response.Header.Get("Solver-Manifest") != testDigest ||
-		info.Engine["Example"] != "test" || !reflect.DeepEqual(info.Models, testApp.Models) {
+		info.Engine["Example"] != "test" || !reflect.DeepEqual(info.Formats, testApp.Formats) {
 		t.Fatalf("%d %s %+v", response.StatusCode, response.Header.Get("Solver-Manifest"), info)
 	}
 	for digest, status := range map[string]int{"": http.StatusPreconditionRequired, strings.Repeat("0", 64): http.StatusConflict} {

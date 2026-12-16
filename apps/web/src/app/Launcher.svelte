@@ -65,7 +65,7 @@
     event.preventDefault();
     files([...event.dataTransfer.files]);
   }} />
-<input hidden type="file" multiple accept=".json" aria-label="Open case files" bind:this={picker}
+<input hidden type="file" multiple accept=".json,.csv,.xlsx" aria-label="Open case files" bind:this={picker}
   onchange={event => {
     const selected = [...event.currentTarget.files ?? []];
     event.currentTarget.value = '';

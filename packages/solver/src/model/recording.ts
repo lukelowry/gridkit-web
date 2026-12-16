@@ -35,17 +35,31 @@ export interface Recording {
   readonly monitored: ReadonlyMap<string, readonly string[]>;
 }
 
-function recordedOutputs(document: CaseDocument, row: ElementRecord, wanted: readonly WantedOutput[]) {
+function indexOutputs(wanted: readonly WantedOutput[]) {
+  const byTarget = new Map<string, string[]>();
+  for (const item of wanted) {
+    const key = targetKey(item);
+    const names = byTarget.get(key);
+    if (names) names.push(item.output);
+    else byTarget.set(key, [item.output]);
+  }
+  return byTarget;
+}
+
+function recordedOutputs(document: CaseDocument, row: ElementRecord, wanted?: ReadonlyMap<string, string[]>) {
   const target = targetOf(row), bus = target.collection === 'buses';
   const key = (name: string) => bus ? name.toLowerCase() : name;
   // A view may select an output across many classes. Only a file's own requests survive a missing definition.
   const requested = new Map<string, string | null>();
-  for (const want of wanted) if (want.collection === target.collection && (!want.class || want.class === target.class))
-    requested.set(key(want.output), null);
+  if (wanted) {
+    for (const name of wanted.get(targetKey({ collection: target.collection })) ?? []) requested.set(key(name), null);
+    for (const name of wanted.get(targetKey(target)) ?? []) requested.set(key(name), null);
+  }
   if (bus) for (const name of [outputIds.voltage, outputIds.angle]) requested.set(key(name), name);
   if (Array.isArray(row.value.mon)) for (const name of row.value.mon)
     if (typeof name === 'string') requested.set(key(name), name);
-  const fields = recordableOutputs(document, target).filter(field => requested.delete(key(field.name)));
+  const all = row.value.monitorAll === true;
+  const fields = recordableOutputs(document, target).filter(field => requested.delete(key(field.name)) || all);
   return { fields, undeclared: requested.values() };
 }
 
@@ -59,9 +73,9 @@ export function monitoredOutputs(document: CaseDocument): ReadonlyMap<string, Re
       const key = targetKey(targetOf(row));
       let names = targets.get(key);
       // Rows of the same class share their default outputs. Only an explicit mon can add to them.
-      if (names && !(Array.isArray(row.value.mon) && row.value.mon.length)) continue;
+      if (names && !row.value.monitorAll && !(Array.isArray(row.value.mon) && row.value.mon.length)) continue;
       if (!names) targets.set(key, names = new Set());
-      for (const { name } of recordedOutputs(document, row, []).fields) {
+      for (const { name } of recordedOutputs(document, row).fields) {
         names.add(name);
         all.add(name);
       }
@@ -72,6 +86,7 @@ export function monitoredOutputs(document: CaseDocument): ReadonlyMap<string, Re
 
 /** What GridKit records of `document` for views that read `wanted`. Refuses a case whose columns it could not tell apart. */
 export function recordingOf(document: CaseDocument, wanted: readonly WantedOutput[]): Recording {
+  const requests = indexOutputs(wanted);
   const channels: Channel[] = [], monitored = new Map<string, readonly string[]>();
   for (const collection of ['buses', 'devices'] as const) for (const row of document.rows(collection)) {
     const kind = String(row.value.class);
@@ -79,7 +94,7 @@ export function recordingOf(document: CaseDocument, wanted: readonly WantedOutpu
       throw new Error(`Unknown model: ${kind}.`);
     const label = String(collection === 'buses' ? row.value.number : row.value.id);
     if (/[,\r\n]/.test(label)) throw new Error(`GridKit cannot record ${label}: identifiers cannot contain commas or newlines.`);
-    const { fields, undeclared } = recordedOutputs(document, row, wanted);
+    const { fields, undeclared } = recordedOutputs(document, row, requests);
     fields.sort((a, b) => a.name < b.name ? -1 : 1);
     const names = fields.map(field => field.name);
     for (const name of undeclared) if (name !== null) names.push(name);

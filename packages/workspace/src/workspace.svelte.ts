@@ -306,7 +306,7 @@ export class Workspace {
         if (states.length) void this.notices.announce(states.length === 1 ? 'State opened.' : 'States opened.');
         return true;
       }
-      this.notices.notify(cases.length ? 'Choose one case.' : 'Choose a .case.json file.', { key: 'open' });
+      this.notices.notify(cases.length ? 'Choose one case.' : 'Choose a GridKit case or ANDES JSON file.', { key: 'open' });
     } catch (cause) { this.notices.notify(errorMessage(cause, 'Could not open the case.'), { key: 'open' }); }
     return false;
   };
