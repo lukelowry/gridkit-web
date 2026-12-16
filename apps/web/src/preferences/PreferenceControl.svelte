@@ -97,7 +97,7 @@
     {/if}
   </div>
 {:else if preference.kind === 'geography'}
-  {@const maps = geographyOptions(workspace.cases?.catalog.geography, String(value))}
+  {@const maps = geographyOptions(workspace.cases?.inventory.geography, String(value))}
   <select {id} aria-label={label} disabled={disabled || maps.choices.length === 1} value={maps.selected.key} onchange={event => onchange(event.currentTarget.value)}>
     {#each maps.choices as item (item.key)}<option value={item.key}>{item.label}</option>{/each}
   </select>

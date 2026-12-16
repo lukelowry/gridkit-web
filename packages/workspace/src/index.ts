@@ -10,21 +10,21 @@ export { errorMessage } from './errors.js';
 
 // The case. Its session loads with the first case, so only its types are exported.
 export type { CaseSession } from './case/session.svelte.js';
-export type { OpenCase } from './case/open-case.js';
+export type { OpenCase } from './case/open.js';
 export { batchSize } from './case/protocol.js';
 
 // Runs
 export type { RunSession } from './simulation/run.svelte.js';
 export { Playhead, speeds } from './simulation/playhead.svelte.js';
 export { channelLabel, tablesOf, type Quantity } from './simulation/channels.js';
-export { derivedInput, derivedOutput, frequencyOffset, type Derived } from './domain/derived.js';
+export { derivedOutput, frequencyOffset, type Derived } from './domain/derived.js';
 export { PlotElements } from './plot/inspection.js';
 export {
   bandField, colorDomain, traceColormap, traceColors, traceColorSource, traceScaleKey,
   type MonitorOptions, type PlotAxis, type PlotData, type PlotViewport, type TraceColorScale,
 } from './plot/plot.js';
 export { measuredOutput, runDataset } from './simulation/sampled.js';
-export { serveCase } from './case/serve.js';
+export { serveCase } from './case/worker.js';
 
 // The network
 export { mergeTheme, type Diagnostic, type MarkDefinition } from './network/marks.js';
@@ -57,7 +57,6 @@ export { geographyOptions } from './network/geography.svelte.js';
 export { grouped, matches, sizeOf, inputName, wordsOf } from './library/choices.js';
 
 // Elements, measures, colors
-export { fieldsOf, type FieldValue } from './elements/fields.js';
 export { collectionLabel, entryOf, labelOf, sameReference, type EntryLabel } from './domain/entries.js';
 export { bases, leastSpan, measureUnit, referenced, type Basis } from './domain/measure.js';
 export { sampledName, signalLabel } from './domain/signals.js';

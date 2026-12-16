@@ -1,0 +1,186 @@
+package solver
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sync"
+)
+
+var (
+	errBusy    = errors.New("A simulation is already active.")
+	errClosing = errors.New("The solver is shutting down.")
+)
+
+var runID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
+type missingFiles []string
+
+func (missingFiles) Error() string { return "The solver does not hold a file this run names." }
+
+type pendingStart struct {
+	id   string
+	done chan struct{}
+}
+
+// Runtime retains one run. A pending start reserves its ID while its inputs arrive.
+type Runtime struct {
+	dir   string
+	files Files
+
+	mu       sync.Mutex
+	current  *Run
+	starting *pendingStart
+	closing  bool
+}
+
+func newRuntime(data string, engine Engine) (*Runtime, error) {
+	root := filepath.Join(data, "solver")
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		return nil, err
+	}
+	info, err := os.Lstat(root)
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() {
+		return nil, errors.New("solver data must be a directory")
+	}
+	// Only these two directories belong to this process. Neither survives a restart.
+	rt := &Runtime{dir: filepath.Join(root, "runs"), files: Files{engine: engine, dir: filepath.Join(root, "inputs")}}
+	for _, dir := range []string{rt.dir, rt.files.dir} {
+		if err := os.RemoveAll(dir); err != nil {
+			return nil, err
+		}
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			return nil, err
+		}
+	}
+	return rt, nil
+}
+
+func (rt *Runtime) run(id string) (*Run, error) {
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	if rt.current == nil || rt.current.id != id {
+		return nil, errExpired
+	}
+	rt.current.hear()
+	return rt.current, nil
+}
+
+func (rt *Runtime) start(ctx context.Context, id string, body io.Reader) (bool, error) {
+	if !runID.MatchString(id) {
+		return false, invalid("Expected a UUID for the run.")
+	}
+	rt.mu.Lock()
+	previous := rt.current
+	switch {
+	case rt.closing:
+		rt.mu.Unlock()
+		return false, errClosing
+	case previous != nil && previous.id == id:
+		rt.mu.Unlock()
+		return false, nil
+	case rt.starting != nil || (previous != nil && !previous.ended() && previous.watched()):
+		rt.mu.Unlock()
+		return false, errBusy
+	}
+	rt.starting = &pendingStart{id: id, done: make(chan struct{})}
+	rt.mu.Unlock()
+	defer func() {
+		rt.mu.Lock()
+		close(rt.starting.done)
+		rt.starting = nil
+		rt.mu.Unlock()
+	}()
+
+	var settings map[string]any
+	decoder := json.NewDecoder(body)
+	decoder.UseNumber()
+	if err := decoder.Decode(&settings); err != nil || settings == nil || decoder.Decode(new(any)) != io.EOF {
+		return false, invalid("Expected a solver file.")
+	}
+	text, missing, err := rt.files.prepare(settings)
+	if err != nil {
+		return false, err
+	}
+	if len(missing) > 0 {
+		return false, missingFiles(missing)
+	}
+	dir := filepath.Join(rt.dir, id)
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		return false, err
+	}
+	solver := filepath.Join(dir, "solver.json")
+	if err := os.WriteFile(solver, text, 0o600); err != nil {
+		os.RemoveAll(dir)
+		return false, err
+	}
+	if err := rt.activate(ctx, previous, dir, solver); err != nil {
+		os.RemoveAll(dir)
+		return false, err
+	}
+	return true, nil
+}
+
+// Only a valid request can replace the previous run. Shutdown and activation
+// share the same lock so a late request cannot leave a child process behind.
+func (rt *Runtime) activate(ctx context.Context, previous *Run, dir, solver string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if previous != nil {
+		if err := previous.stop(); err != nil {
+			return err
+		}
+	}
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	if rt.closing {
+		return errClosing
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if previous != nil {
+		previous.retire()
+	}
+	rt.files.keep()
+	rt.current = newRun(dir)
+	rt.current.start(rt.files.engine.Command(), solver)
+	return nil
+}
+
+func (rt *Runtime) cancel(ctx context.Context, id string) error {
+	rt.mu.Lock()
+	starting := rt.starting
+	rt.mu.Unlock()
+	if starting != nil && starting.id == id {
+		select {
+		case <-starting.done:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	run, err := rt.run(id)
+	if err != nil {
+		return err
+	}
+	return run.stop()
+}
+
+func (rt *Runtime) shutdown() error {
+	rt.mu.Lock()
+	rt.closing = true
+	run := rt.current
+	rt.mu.Unlock()
+	if run != nil {
+		return run.stop()
+	}
+	return nil
+}

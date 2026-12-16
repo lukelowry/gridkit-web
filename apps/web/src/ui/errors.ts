@@ -1,5 +1,5 @@
 /** What a message offers when only a new page recovers: files replaced since this one opened, or a runtime that stopped. */
-export const reload = { label: 'Reload application', run: () => window.location.reload() };
+export const reload = { label: 'Reload formats', run: () => window.location.reload() };
 
 /** Whether the site was redeployed since load: its index no longer names this page's entry script. False if unreadable. */
 export async function replaced(): Promise<boolean> {

@@ -1,5 +1,5 @@
 import { field, when, type Camera, type ExprInput, type LatkitError, type Mark, type Reach, type Scene, type Size } from 'latkit';
-import { record, type CaseDocument } from 'solver';
+import { branch, record, type CaseDocument } from 'solver';
 import { earthSpace, fittedSizes, oceanOf } from './defaults.js';
 import { categoryNames, type ColorScale } from '../ramps.js';
 import { colorScaleOf } from './encoding.js';
@@ -144,7 +144,7 @@ export function networkScene(resolved: NetworkPlan, { globe, recorded = [], geog
       if (emphasis) base.glow = { ...glow, opacity: when(emphasis).then((opacity ?? 0.25) as number).otherwise(0) };
     }
     // Keep open lines selectable, muted and without flow or glow.
-    const open = simulation && table === 'Branch' && mark.kind === 'edges' ? field('inService').from([branchStateDataset, branchStateTable]).step().gt(0).not() : null;
+    const open = simulation && table === branch.target.class && mark.kind === 'edges' ? field('inService').from([branchStateDataset, branchStateTable]).step().gt(0).not() : null;
     if (open) {
       const glow = record(base.glow);
       Object.assign(base, { color: when(open).then(outOfService).otherwise((base.color ?? null) as ExprInput),

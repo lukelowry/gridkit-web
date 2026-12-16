@@ -1,4 +1,4 @@
-import { catalogOf, parseLibraryConfig } from 'library';
+import { inventoryOf, parseLibraryConfig } from 'library';
 import { test, expect, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import small from '../../../packages/solver/test/small.case.json' with { type: 'json' };
@@ -34,9 +34,9 @@ async function library(page: Page, files: Record<string, unknown>) {
       const entries = Object.entries(files).map(([path, file]) => ({ path, size: JSON.stringify(file).length }));
       try {
         const config = await parseLibraryConfig(String(files['library.yml'] ?? ''));
-        return route.fulfill({ json: catalogOf(entries, config) });
+        return route.fulfill({ json: inventoryOf(entries, config) });
       } catch {
-        return route.fulfill({ json: { ...catalogOf(entries, {}), configError: 'Could not read library.yml.' } });
+        return route.fulfill({ json: { ...inventoryOf(entries, {}), configError: 'Could not read library.yml.' } });
       }
     }
     if (!(path in files)) return route.fulfill({ status: 404, json: { code: 'missing', message: 'The library has no such file.' } });

@@ -1,24 +1,21 @@
-import { freezeJson, record, type SolverApplication, type SolverFile } from 'solver';
-import type { OpenCase } from '../case/open-case.js';
+import { freezeJson, type Study, type StudyEdit, type SolverFile } from 'solver';
+import type { OpenCase } from '../case/open.js';
 import type { StudyCheck } from '../case/protocol.js';
 import { errorMessage } from '../errors.js';
 import type { Notices } from '../notices.svelte.js';
 
 /** The accepted solver file, its draft text and the engine's assessment of that exact file. */
-export class Study {
+export class StudyEditor {
   #original: SolverFile;
   #value = $state.raw<SolverFile>({});
   #importing: AbortController | undefined;
 
-  constructor(readonly application: SolverApplication, private readonly opened: () => OpenCase | null, private readonly notices: Notices,
+  constructor(readonly format: Study, private readonly opened: () => OpenCase | null, private readonly notices: Notices,
     private readonly bind: (study: SolverFile, inspectState: boolean) => void) {
-    this.#value = this.#original = freezeJson(application.defaultStudy());
+    this.#value = this.#original = freezeJson(format.create());
   }
 
-  get events(): unknown[] {
-    const events = this.#value[this.application.schedule];
-    return Array.isArray(events) ? events : [];
-  }
+  readonly events = $derived.by(() => this.format.events(this.#value));
 
   get value(): Readonly<SolverFile> { return this.#value; }
 
@@ -56,64 +53,32 @@ export class Study {
   update(study: SolverFile, inspectState = true) {
     if (!this.jsonError) this.#accept($state.snapshot(study), inspectState);
   }
-  /** Copy the edited object and its parents. All other values are already frozen. */
-  #edit(index: number | undefined, change: (target: Record<string, unknown>) => void) {
-    if (this.jsonError) return;
-    const next = { ...this.#value };
-    if (index === undefined) change(next);
-    else {
-      const schedule = this.events;
-      const event = record(schedule[index]);
-      if (!event) return;
-      const events = schedule.slice(), edited = { ...event };
-      change(edited);
-      events[index] = edited;
-      next[this.application.schedule] = events;
-    }
-    this.#accept(next);
+  #edit(change: StudyEdit) {
+    if (!this.jsonError) this.#accept(this.format.edit(this.#value, change));
   }
 
   setField(key: string, value: number | string | null | undefined, index?: number) {
-    this.#edit(index, target => {
-      if (value == null || value === '') delete target[key];
-      else target[key] = value;
-    });
+    this.#edit({ kind: 'field', key, value, index });
   }
   addEvent(type: string) {
-    const { actions, actionTime, withEvent, editableEvent } = this.application;
-    const key = this.check?.[actions[type]!.target];
+    const key = this.check?.[this.format.actions[type]!.target];
     const row = key && this.opened()?.document.get(key);
     if (!row || this.jsonError) return;
-    const time = actionTime(this.#value), next = withEvent(this.#value, type, row);
-    this.#accept(next);
-    return this.events.findLastIndex(event => editableEvent(event) && event.type === type && event.time === time);
+    const { file, index } = this.format.add(this.#value, type, row, 'insert');
+    this.#accept(file);
+    return index;
   }
-  removeEvent(index: number) {
-    const events = this.events;
-    if (this.jsonError || !Array.isArray(events) || index < 0 || index >= events.length) return;
-    this.#accept({ ...this.#value, [this.application.schedule]: events.filter((_, i) => i !== index) });
-  }
-  sortEvents() {
-    const events = this.events;
-    if (this.jsonError || !Array.isArray(events) || !events.every(this.application.editableEvent)) return;
-    this.#accept({ ...this.#value, [this.application.schedule]: [...events].sort((a, b) => a.time - b.time) });
-  }
+  removeEvent(index: number) { this.#edit({ kind: 'remove', index }); }
+  sortEvents() { this.#edit({ kind: 'sort' }); }
   chooseEventElement(index: number, id: string) {
     const row = this.opened()?.document.get(id);
-    if (!row) return;
-    if (row.ref.collection === 'buses') this.setField(this.application.targetKeys.bus, Number(row.value.number), index);
-    else this.setField(this.application.targetKeys.branch, String(row.value.id), index);
+    if (row) this.#edit({ kind: 'target', index, row });
   }
   changeEventType(index: number, oldType: string, type: string) {
-    this.#edit(index, event => {
-      const { actions, eventFor } = this.application;
-      const target = actions[type]!.target;
-      const key = (target === actions[oldType]!.target ? this.check?.selected[index] : undefined)
-        ?? this.check?.[target];
-      const changed = eventFor(type, 0, key ? this.opened()?.document.get(key) : undefined);
-      for (const name of Object.keys(eventFor(oldType, 0))) if (!(name in changed)) delete event[name];
-      for (const [name, value] of Object.entries(changed)) if (name !== 'time') event[name] = value;
-    });
+    const { actions } = this.format;
+    const target = actions[type]!.target;
+    const key = (target === actions[oldType]!.target ? this.check?.selected[index] : undefined) ?? this.check?.[target];
+    this.#edit({ kind: 'action', index, type, row: key ? this.opened()?.document.get(key) : undefined });
   }
   /** Reads a solver file into Solver: its study is also what Reset restores. */
   async importFile(file: File) {
@@ -121,7 +86,7 @@ export class Study {
     const importing = this.#importing = new AbortController(), opened = this.opened(), { notices } = this;
     try {
       if (file.size > 1 << 20) throw new Error('A solver file must be smaller than 1 MiB.');
-      const study = this.application.parseSolverFile(await file.text());
+      const study = this.format.parse(await file.text());
       if (importing.signal.aborted || opened !== this.opened()) return;
       this.#original = freezeJson(study);
       this.#accept(this.#original);
@@ -147,21 +112,17 @@ export class Study {
 
   get json() { return this.#typed?.text ?? JSON.stringify(this.#value, null, 2); }
   get jsonError() { return this.#typed?.error ?? ''; }
-  get eventScheduleError() {
-    const { schedule, actions } = this.application;
-    return !Object.keys(actions).length || Array.isArray(this.#value[schedule])
-      ? '' : `Set "${schedule}" to an array in Solver JSON. Use [] for no events.`;
-  }
+  get eventScheduleError() { return this.format.scheduleError(this.#value); }
   set json(text: string) {
     try {
-      this.#accept(this.application.parseSolverFile(text));
+      this.#accept(this.format.parse(text));
       this.#typed = { text, error: '' };
     } catch (error) {
       this.#typed = { text, error: error instanceof SyntaxError
         ? 'Enter valid JSON. Check quotes, commas, and braces.' : errorMessage(error) };
     }
   }
-  format() {
+  formatJson() {
     if (!this.jsonError) this.#typed = null;
   }
 }

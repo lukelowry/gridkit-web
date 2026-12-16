@@ -46,7 +46,7 @@ async function drawnPoint(canvas: Locator, kind: 'blue' | 'red' | 'south' | 'edg
     const colored: [number, number][] = [];
     for (let y = 16; y < height - 30; y++) for (let x = 0; x < width; x++) {
       const i = (y * width + x) * 4, r = data[i]!, g = data[i + 1]!, b = data[i + 2]!;
-      const matches = kind === 'edge' ? data[i + 3]! > 127 && Math.max(r, g, b) < 165
+      const matches = kind === 'edge' || kind === 'south' ? data[i + 3]! > 127 && Math.max(r, g, b) < 165
         : kind === 'blue' ? b > r + 40 && g > r + 20 : r > g + 35 && r > b + 20;
       if (!matches || x < 10 || x > right - 20) continue;
       if (kind === 'south' || kind === 'edge') { colored.push([x, y]); continue; }

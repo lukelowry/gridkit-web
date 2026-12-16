@@ -3,8 +3,8 @@ import { readFile, realpath, stat } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { catalogSchema, inventoryFile, libraryPath } from 'library';
-import { contentType } from 'library-server';
+import { inventorySchema, inventoryFile, libraryPath } from 'library';
+import { contentType } from 'library';
 import { fileDigest, matchesFile } from './digest.ts';
 import { fileUrl, libraryUrl, verifyLibrary } from './check.ts';
 import deployment from './wrangler.json' with { type: 'json' };
@@ -25,14 +25,14 @@ if ((mode && !plan && !prune) || (prune ? !keys.length : keys.length))
 
 const index = join(root, inventoryFile);
 if (await realpath(index) !== index) throw new Error('Expected a regular index file.');
-const catalog = catalogSchema.parse(JSON.parse(await readFile(index, 'utf8')));
-if (catalog.configError || !catalog.files.length) throw new Error('Expected a nonempty validated catalog.');
+const inventory = inventorySchema.parse(JSON.parse(await readFile(index, 'utf8')));
+if (inventory.configError || !inventory.files.length) throw new Error('Expected a nonempty validated inventory.');
 
-// Validate every staged file before touching the bucket. Publish the catalog last.
+// Validate every staged file before touching the bucket. Publish the inventory last.
 const digests = new Map<string, string>();
-for (const { path, size } of catalog.files) {
+for (const { path, size } of inventory.files) {
   const file = join(root, path);
-  if (await realpath(file) !== file || (await stat(file)).size !== size) throw new Error('Rebuild the catalog for ' + path);
+  if (await realpath(file) !== file || (await stat(file)).size !== size) throw new Error('Rebuild the inventory for ' + path);
   digests.set(path, await fileDigest(file));
 }
 digests.set(inventoryFile, await fileDigest(index));
@@ -40,7 +40,7 @@ if (prune && keys.some(key => !libraryPath(key) || digests.has(key))) throw new 
 for (const [path, digest] of digests) {
   const matches = () => matchesFile(fileUrl(base, path), digest, contentType(path));
   if (await matches()) continue;
-  if (prune) throw new Error('Publish and verify the catalog before pruning.');
+  if (prune) throw new Error('Publish and verify the inventory before pruning.');
   console.log('Upload ' + path);
   if (plan) continue;
   r2('put', bucket + '/' + path, '--file', join(root, path), '--content-type', contentType(path));
@@ -52,4 +52,4 @@ if (prune) for (const path of new Set(keys)) {
   const response = await fetch(fileUrl(base, path), { method: 'HEAD', cache: 'no-store' });
   if (response.status !== 404) throw new Error('File is still accessible: ' + path);
 }
-console.log((plan ? 'Planned ' : 'Verified ') + catalog.files.length + ' library files.');
+console.log((plan ? 'Planned ' : 'Verified ') + inventory.files.length + ' library files.');

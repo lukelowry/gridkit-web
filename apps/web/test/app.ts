@@ -8,7 +8,7 @@ export const json = (name: string, value: unknown) => ({ name, mimeType: 'applic
 export const openFiles = (page: Page, ...files: ReturnType<typeof json>[]) =>
   page.getByLabel('Open case files', { exact: true }).setInputFiles(files);
 
-/** A small PMTiles archive about the small case, with every layer of the library's geography. */
+/** A small PMTiles map file about the small case, with every layer of the library's geography. */
 export const geographyFixture = () => readFile(new URL('fixtures/geography.pmtiles', import.meta.url));
 
 /** Answers a read of `bytes`, as tiles are read: the range it names, from any origin. */

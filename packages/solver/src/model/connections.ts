@@ -12,7 +12,15 @@ export type Ports = Readonly<Record<string, PortDefinition>>;
 
 type Quantity = { readonly name: string; readonly description: string; readonly units: string };
 
-/** The application's bus types and the connections a network can display before or after solving. */
+/** Two-terminal lines use these endpoints in the shared in-memory network. */
+export const branch = {
+  target: { collection: 'devices', class: 'Branch' },
+  ports: ['bus1', 'bus2'],
+} as const;
+
+export const nominalVoltage = 'params.kv';
+
+/** The network's bus types and the connections a network can display before or after solving. */
 export interface NetworkModel {
   createCase(): Case;
   detailsOf(info: Pick<Case, 'header' | 'params'>): Details;

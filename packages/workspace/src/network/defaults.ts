@@ -1,5 +1,6 @@
+import { sampledField } from '../domain/signals.js';
 import { field, type Size, type Theme } from 'latkit';
-import { portsOf, record, type CaseDocument, type ElementTarget, type FieldInfo, type Position, type Space } from 'solver';
+import { branch, nominalVoltage, outputIds, portsOf, record, type CaseDocument, type ElementTarget, type FieldInfo, type Position, type Space } from 'solver';
 import type { Preferences } from '../preferences/definitions.js';
 import { isDark, rgbOf } from '../color.js';
 import { focusOf } from './controls.js';
@@ -42,10 +43,10 @@ export function drawingOf(document: CaseDocument, space: 'network' | 'geographic
     return { extent, spacing: stepped(spacing), height: extent * 0.15, placed };
   };
   if (places.size < 2) return sized(stressGap * Math.sqrt(Math.max(buses.length, 1)), stressGap);
-  const branches = tableRows(document, 'Branch');
+  const branches = tableRows(document, branch.target.class);
   const every = Math.max(1, Math.floor(branches.length / 512)), lengths: number[] = [];
   for (let index = 0; index < branches.length; index += every) {
-    const row = branches[index]!, [a, b] = ['bus1', 'bus2'].map(port => {
+    const row = branches[index]!, [a, b] = branch.ports.map(port => {
       const bus = portsOf(row)[port];
       return typeof bus === 'object' ? places.get(bus.id) : undefined;
     });
@@ -116,8 +117,8 @@ export interface MappingSource {
 export function resolveNetwork({ source, preferences: v, theme = networkTheme(v), layers }: {
   source: MappingSource; preferences: Preferences; theme?: SceneTheme; layers: NetworkLayers;
 }) {
-  const catalog = defaultMarks();
-  const resolved = resolveMappings(catalog, layers, source.fields, !!source.simulation);
+  const defaults = defaultMarks();
+  const resolved = resolveMappings(defaults, layers, source.fields, !!source.simulation);
   const space = resolved.space ?? (source.geographic ? 'earth' : 'plane');
   const drawing = source.drawing[earthSpace(space) ? 'geographic' : 'network'];
   theme = mergeTheme(theme, resolved.theme);
@@ -127,26 +128,26 @@ export function resolveNetwork({ source, preferences: v, theme = networkTheme(v)
   const position = positionOf(earthSpace(space) ? 'geographic' : 'network');
   const { radius, width } = fittedSizes(drawing, theme, v.networkMinRadius);
   const background = String(theme.background), dark = rgbOf(background) ? isDark(background) : theme.base === 'dark';
-  const byId = new Map(catalog.map(mark => [mark.id, mark]));
-  const levels = source.fields({ collection: 'buses' }).some(({ id, kind }) => id === 'params.kv' && kind === 'number');
+  const byId = new Map(defaults.map(mark => [mark.id, mark]));
+  const levels = source.fields({ collection: 'buses' }).some(({ id, kind }) => id === nominalVoltage && kind === 'number');
   /** On the case, a selected partition supplies the bus colors. A recording still starts on voltage magnitude.
    * Both are ordinary mappings. Voltage level keeps the higher lines above the lower ones in either view. */
   function busDefaults(mark: MarkDefinition): Record<string, unknown> {
     if (mark.target.collection !== 'buses') return {};
     const fields = source.fields(mark.target);
-    const kv = fields.find(info => info.id === 'params.kv' && info.kind === 'number');
-    const signal = (source.simulation && fields.find(info => info.id === 'mon.Vm' && info.kind === 'number'))
+    const kv = fields.find(info => info.id === nominalVoltage && info.kind === 'number');
+    const signal = (source.simulation && fields.find(info => info.id === sampledField(outputIds.voltage) && info.kind === 'number'))
       || fields.find(info => info.id === 'partition.name' && info.categories?.length) || kv;
     if (!signal) return {};
     const property = propertiesOf(mark).find(property => property.path === 'color')!;
     const color = nodeOf(defaultEncoding(property, signal, v.changeColor));
-    return { color, ...kv && { priority: '$params.kv' } };
+    return { color, ...kv && { priority: '$' + nominalVoltage } };
   }
   /** A branch draws by its higher end's level, as its buses do: the backbone over what it feeds. */
   function level(mark: MarkDefinition): Record<string, unknown> {
     const ends = representation(mark.target)?.edges?.ends;
     if (!ends || !levels) return {};
-    const [from, to] = ends.map(end => field('params.kv').of(end));
+    const [from, to] = ends.map(end => field(nominalVoltage).of(end));
     return { priority: from!.max(to!).toJSON() };
   }
   // The default branch visibility follows a partition filter on buses. Its own mapping still wins.

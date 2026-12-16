@@ -1,7 +1,8 @@
+import { outputIds } from 'solver';
 import { targetKey, type Channel } from 'solver';
 
 import { tableOf } from '../domain/data.js';
-import { derivedColumn, derivedInput, derivedOutputs } from '../domain/derived.js';
+import { derivedColumn, derivedOutputs } from '../domain/derived.js';
 
 /** What a plot shows: the channels of one output of one scope, in one unit. */
 export interface Quantity {
@@ -58,7 +59,7 @@ export function canColorChannels(x: Quantity | null, y: Quantity, color: Quantit
 /** Create the optional columns only after their data is available. */
 export function derivedChannels(recorded: readonly Channel[]): Channel[] {
   const channels: Channel[] = [];
-  for (const channel of recorded) if (channel.element.collection === 'buses' && channel.output === derivedInput)
+  for (const channel of recorded) if (channel.element.collection === 'buses' && channel.output === outputIds.angle)
     for (const { output, unit, label } of derivedOutputs)
       channels.push({ ...channel, output, unit, description: label, column: derivedColumn(output, channel.column) });
   return channels;

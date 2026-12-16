@@ -44,7 +44,7 @@ export interface CaseKeys {
   readonly info: CaseInfo;
   readonly keys: Record<Collection, RowKeys>;
 }
-export interface Catalog {
+export interface CaseFields {
   readonly targets: readonly ElementTarget[];
   readonly fields: ReadonlyMap<string, readonly FieldInfo[]>;
 }
@@ -82,7 +82,7 @@ export class CaseRows {
   }
 }
 
-/** An immutable imported case. All views share native rows and identities across model catalogs. */
+/** An immutable imported case. All views share native rows and identities across model definitions. */
 export class IndexedCase {
   readonly #source: CaseRows;
   readonly #elements = new Map<string, ElementRecord>();
@@ -92,11 +92,11 @@ export class IndexedCase {
   #fields: FieldIndex | undefined;
   readonly #ports = new Map<string, Ports>();
 
-  constructor(readonly network: NetworkModel, input: Case | CaseRows | IndexedCase, readonly models: Models | null = null, private readonly index?: Catalog) {
+  constructor(readonly network: NetworkModel, input: Case | CaseRows | IndexedCase, readonly models: Models | null = null, private readonly index?: CaseFields) {
     if (input instanceof IndexedCase) {
       this.#source = input.#source;
       if (index) return;
-      // Only device ports are interpreted by the solver's model catalog. Keep all unaffected records.
+      // Only device ports are interpreted by the solver's model metadata. Keep all unaffected records.
       const changed = new Set(input.targets.filter(target => target.collection === 'devices' &&
         JSON.stringify(input.ports(target)) !== JSON.stringify(this.ports(target))).map(target => target.class));
       for (const collection of collections) {
@@ -230,6 +230,6 @@ export class IndexedCase {
   }
 }
 
-/** Public construction takes a validated case and its solver catalog. */
+/** Public construction takes a validated case and its solver metadata. */
 export type CaseDocument = IndexedCase;
 export const CaseDocument: new (network: NetworkModel, input: Case, models?: Models | null) => CaseDocument = IndexedCase;

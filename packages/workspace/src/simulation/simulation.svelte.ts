@@ -1,7 +1,7 @@
 import { tick } from 'svelte';
 import type { Connection } from '../connection.svelte.js';
 import type { Solver } from 'solver';
-import type { ResultPolicy } from './result-policy.js';
+import type { ResultPolicy } from '../results/result-policy.js';
 import { RunSession, type RunPreferences, type RunRequest } from './run.svelte.js';
 
 /** The latest solver submission and the run whose recordings the views are drawing. */

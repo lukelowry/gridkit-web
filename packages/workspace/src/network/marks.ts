@@ -1,5 +1,5 @@
 import type { Edges, Vertices, Scene, Theme, LatkitError, Camera } from 'latkit';
-import { record, type ElementTarget } from 'solver';
+import { branch, record, type ElementTarget } from 'solver';
 
 /**
  * How the network draws. Mark options remain opaque until resolved, so options latkit adds are kept.
@@ -19,7 +19,7 @@ export interface ViewConfig extends Pick<Scene, 'controls' | 'layout' | 'ease' |
 }
 export interface Diagnostic { readonly path: string; readonly message: string; readonly code: LatkitError['code'] | 'missing-field'; readonly steps?: readonly (string | number)[] }
 
-/** The catalog owns each mark's table, ends, and ports; latkit validates everything else when a view shows it. */
+/** Each mark defines its table, ends and ports. Latkit validates the mapped properties. */
 export function optionIssue(option: string): string | null {
   return (structuralOptions as readonly string[]).includes(option) ? `${option} is structural and cannot be mapped.` : null;
 }
@@ -80,7 +80,7 @@ export function readMark(value: unknown): MarkDefinition | null {
   return mark as unknown as MarkDefinition;
 }
 
-/** A catalog or deployment mark may apply to every class in its collection. */
+/** A mark may apply to every class in its collection. */
 export function sameMark(base: MarkDefinition, mark: MarkDefinition) {
   return base.id === mark.id && base.kind === mark.kind && base.target.collection === mark.target.collection &&
     (base.target.class === undefined || base.target.class === mark.target.class);
@@ -122,14 +122,14 @@ export interface Representation {
 }
 export function representation(target: ElementTarget): Representation | undefined {
   if (target.collection === 'buses') return { vertices: {} };
-  if (target.collection === 'devices' && target.class === 'Branch') return { edges: { ends: ['ports.bus1', 'ports.bus2'] } };
+  if (target.collection === 'devices' && target.class === branch.target.class) return { edges: { ends: ['ports.' + branch.ports[0], 'ports.' + branch.ports[1]] } };
   return undefined;
 }
 
 /** The native network: branches below buses. */
 export function defaultMarks(): MarkDefinition[] {
   return [
-    { id: 'branches', target: { collection: 'devices', class: 'Branch' }, kind: 'edges', options: {} },
+    { id: 'branches', target: branch.target, kind: 'edges', options: {} },
     { id: 'buses', target: { collection: 'buses' }, kind: 'vertices', options: {} },
   ];
 }

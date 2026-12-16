@@ -13,14 +13,15 @@ services:
     build:
       context: .
       dockerfile: deploy/docker/web.Dockerfile
-      args:
-        SOLVER_APP: ${SOLVER_APP:-gridkit}
+      args: [SOLVER_ADAPTER]
     ports: ["127.0.0.1:8080:8080"]
 
   solver:
     <<: *hardened
     build:
-      context: ./apps/${SOLVER_APP:-gridkit}/native
+      context: .
+      dockerfile: deploy/docker/solver.Dockerfile
+      args: [SOLVER_ADAPTER, SOLVER_IMAGE]
       pull: true
     volumes: [runs:/data]
 

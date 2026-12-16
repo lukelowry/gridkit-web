@@ -1,4 +1,4 @@
-import { createLibrary } from 'library-server';
+import { createLibrary } from 'library';
 import { r2, type Bucket } from './r2.ts';
 
 const methods = 'GET, HEAD, OPTIONS';

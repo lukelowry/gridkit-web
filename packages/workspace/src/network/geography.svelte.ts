@@ -18,40 +18,58 @@ export function geographyOptions(config: GeographyConfig | undefined, preference
   return { choices, selected, sources, ocean: sources.some(({ source }) => !!source.land) };
 }
 
-/** Reuse tile directories across views. A replaced archive needs a new directory and validator. */
+const locationOf = (source: GeographySource) => 'url' in source ? source.url : 'geography/' + source.file;
+
+/** Reuse tile directories across views. A replaced map file needs a new directory and validator. */
 export class Geography {
   readonly #library: Connection<Library>;
   readonly #preferences: PreferencesState;
   #revision = $state(0);
+  #cache = new Map<string, { library: Library; path: string; tiles: Tiles }>();
 
   constructor(library: Connection<Library>, preferences: PreferencesState) {
     this.#library = library;
     this.#preferences = preferences;
   }
 
-  readonly #config = $derived.by(() => this.#library.value ? casesOf(this.#library.value).catalog.geography : undefined);
+  readonly #config = $derived.by(() => this.#library.value ? casesOf(this.#library.value).inventory.geography : undefined);
   readonly #selection = $derived.by(() => geographyOptions(this.#config, this.#preferences.value.geography));
-  readonly #tiles = $derived.by(() => {
+  readonly sources: readonly Tiles[] = $derived.by(() => {
     void this.#revision;
     const library = this.#library.value;
-    const tiles = new Map<string, Tiles>();
-    if (library) for (const [key, source] of Object.entries(this.#config?.sources ?? {})) {
-      tiles.set(key, this.#create(library, 'geography-' + key, source));
+    const sources = this.#config?.sources;
+    for (const [key, cached] of this.#cache) {
+      const source = sources?.[key];
+      if (cached.library !== library || !source || cached.path !== locationOf(source)) this.#cache.delete(key);
     }
-    return tiles;
+    if (!library) return [];
+    return this.#selection.sources.map(({ key, source }) => {
+      const cached = this.#cache.get(key);
+      if (cached) return cached.tiles;
+      const tiles = this.#create(library, key, source);
+      this.#cache.set(key, { library, path: locationOf(source), tiles });
+      return tiles;
+    });
   });
 
-  retry() { this.#revision++; }
+  retry() {
+    for (const { key } of this.#selection.sources) this.#cache.delete(key);
+    this.#revision++;
+  }
 
-  #create(library: Library, name: string, source: GeographySource): Tiles {
+  #create(library: Library, key: string, source: GeographySource): Tiles {
+    const name = 'geography-' + key;
     if ('url' in source) return new Tiles(name, source.url);
-    const path = 'geography/' + source.file, revision = {};
+    const path = locationOf(source), revision = {};
     const tiles: Tiles = new Tiles(name, 'geography/' + encodeURIComponent(source.file), {
       fetch: async (_url, range) => {
         try { return await library.read(path, { range, revision }); }
         catch (error) {
           if (!(error instanceof LibraryError && error.code === 'changed')) throw error;
-          if (this.sources.includes(tiles)) this.#revision++;
+          if (this.#cache.get(key)?.tiles === tiles) {
+            this.#cache.delete(key);
+            this.#revision++;
+          }
           throw new DOMException('The map was replaced.', 'AbortError');
         }
       },
@@ -71,6 +89,5 @@ export class Geography {
     }
     return [...fills, ...lines];
   });
-  readonly sources: readonly Tiles[] = $derived(this.#selection.sources.map(({ key }) => this.#tiles.get(key)!));
   readonly attribution = $derived([...new Set(this.#selection.sources.map(({ source }) => source.attribution).filter(Boolean))].join(', '));
 }

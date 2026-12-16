@@ -2,6 +2,13 @@ import type { ElementRef } from './case.js';
 import type { CaseDocument } from './document.js';
 import type { ElementTarget } from './fields.js';
 
+/** Shared output IDs. An engine's column names are independent of these IDs. */
+export const outputIds = {
+  voltage: 'Vm',
+  angle: 'Va',
+  speedDeviation: 'omega',
+} as const;
+
 /** An output of the elements `target` names that a view reads: a run records it beside what it always records. */
 export interface WantedOutput extends ElementTarget { readonly output: string }
 

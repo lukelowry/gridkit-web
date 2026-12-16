@@ -1,3 +1,4 @@
+import { outputIds } from 'solver';
 import { sampledName } from '../domain/signals.js';
 import { field, type Expr, type ExprInput } from 'latkit';
 import {
@@ -6,7 +7,7 @@ import {
 import type { InspectedState } from '../case/protocol.js';
 import type { MarkDefinition } from './marks.js';
 import { mapFieldReads, mapOptionExpressions, optionReads } from './expressions.js';
-import { derivedInput, derivedOutput, recordedField } from '../domain/derived.js';
+import { derivedOutput, recordedField } from '../domain/derived.js';
 import { partitionFields } from './partition.js';
 import { defaultBand, deviates, measureOf } from '../domain/measure.js';
 import { monitorFields, measuredOutput, type SampledField } from '../simulation/sampled.js';
@@ -48,7 +49,7 @@ export function wantedOutputs(fields: readonly SampledField[]): WantedOutput[] {
   const want = (output: WantedOutput) => wanted.set(JSON.stringify([output.collection, output.class ?? null, output.output]), output);
   for (const { field, ...target } of fields) {
     const output = measureOf(field).output;
-    want({ ...target, output: derivedOutput(output) ? derivedInput : output });
+    want({ ...target, output: derivedOutput(output) ? outputIds.angle : output });
   }
   return [...wanted.values()];
 }

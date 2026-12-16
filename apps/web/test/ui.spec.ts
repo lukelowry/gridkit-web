@@ -38,15 +38,14 @@ async function navigate(page: Page, section: string) {
   }
 }
 
-async function fileAction(page: Page, name: string) {
-  if (name === 'Download case') await showCaseInfo(page);
-  await page.getByRole('button', { name, exact: true }).click();
-  if (name === 'Download case') {
-    const unfinished = page.getByRole('button', { name: 'Download unfinished case', exact: true });
-    if (await unfinished.isVisible()) await unfinished.click();
-    const close = page.getByRole('button', { name: 'Close case information' });
-    if (await close.isVisible()) await close.click();
-  }
+async function downloadCase(page: Page, unfinished = false) {
+  await showCaseInfo(page);
+  const downloading = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download case', exact: true }).click();
+  if (unfinished) await page.getByRole('button', { name: 'Download unfinished case', exact: true }).click();
+  const file = await downloading;
+  if (!unfinished) await page.getByRole('button', { name: 'Close case information' }).click();
+  return file;
 }
 
 async function openEmptyCase(page: Page) {
@@ -94,9 +93,8 @@ test('case details and keyboard commands preserve the downloaded case', async ({
   await grid.getByRole('gridcell', { name: 'North', exact: true }).click();
   for (const key of ['Delete', 'Backspace', 'Control+z', 'Control+Shift+z']) await grid.press(key);
   await expect(grid.getByRole('gridcell', { name: 'North', exact: true })).toBeVisible();
-  const downloading = page.waitForEvent('download');
-  await fileAction(page, 'Download case');
-  expect(await readFile((await (await downloading).path())!, 'utf8')).toBe(JSON.stringify(fixture));
+  const downloaded = await downloadCase(page);
+  expect(await readFile((await downloaded.path())!, 'utf8')).toBe(JSON.stringify(fixture));
   expect(await page.evaluate(() => { const event = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(event); return event.defaultPrevented; })).toBe(false);
 });
 
@@ -247,7 +245,7 @@ function busSpan(network: Locator) {
   });
 }
 
-test('a map shows its case while geography loads and reports a missing archive', async ({ page }) => {
+test('a map shows its case while geography loads and reports a missing map file', async ({ page }) => {
   let release!: () => void;
   const held = new Promise<void>(resolve => { release = resolve; });
   await page.route('**/api/library/geography/map.pmtiles', async route => {
@@ -270,7 +268,7 @@ test('a map shows its case while geography loads and reports a missing archive',
   await expect(page.getByRole('alert').filter({ hasText: 'Geography unavailable.' })).toContainText('The library has no such file.');
 });
 
-test('loads configured geography on a visible map, retries and reopens a replaced archive', async ({ page }) => {
+test('loads configured geography on a visible map, retries and reopens a replaced map file', async ({ page }) => {
   const path = '**/api/library/geography/borders.pmtiles', bytes = await geographyFixture();
   await page.evaluate(() => localStorage.setItem('gridkit.renderer', JSON.stringify({ geography: 'districts' })));
   await page.reload();
@@ -430,7 +428,7 @@ test('Settings retries a failed panel download without closing the case', async 
   await details.locator('summary').click();
   await expect(details.locator('p')).toBeVisible();
   const retry = dialog.getByRole('button', { name: 'Try again' });
-  const reload = dialog.getByRole('button', { name: 'Reload application' });
+  const reload = dialog.getByRole('button', { name: 'Reload formats' });
   await retry.click();
   await expect(reload).toBeVisible();
   await expect(dialog.getByText('Reloading closes the current case.')).toBeVisible();
@@ -511,9 +509,8 @@ test('rendering failure leaves table and files usable', async ({ page }) => {
   await expect(page.getByRole('alert')).toContainText('Rendering is unavailable. This browser has no WebGL2.');
   await navigate(page, 'Model');
   await expect(page.getByRole('grid', { name: 'Bus' })).toBeVisible();
-  const downloading = page.waitForEvent('download');
-  await fileAction(page, 'Download case');
-  expect(await (await downloading).failure()).toBeNull();
+  const downloaded = await downloadCase(page);
+  expect(await downloaded.failure()).toBeNull();
 });
 
 test('fits plane vertices when every mapped elevation is missing', async ({ page }) => {
@@ -741,9 +738,8 @@ test('case issues open read-only properties and preserve unfinished downloads', 
   await expect(page.getByLabel('To bus', { exact: true })).toHaveValue('Not connected');
   await expect(page.getByLabel('To bus', { exact: true })).toHaveAttribute('readonly', '');
   await page.getByRole('button', { name: 'Close element', exact: true }).click();
-  const downloading = page.waitForEvent('download');
-  await fileAction(page, 'Download case');
-  const saved = JSON.parse(await readFile((await (await downloading).path())!, 'utf8'));
+  const downloaded = await downloadCase(page, true);
+  const saved = JSON.parse(await readFile((await downloaded.path())!, 'utf8'));
   expect(saved).toEqual(incomplete);
 });
 

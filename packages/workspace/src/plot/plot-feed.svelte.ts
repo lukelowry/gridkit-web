@@ -3,8 +3,8 @@ import { fieldOf, referenced, type Basis } from '../domain/measure.js';
 import { targetOfTable } from '../domain/data.js';
 import { tablesOf, type Quantity } from '../simulation/channels.js';
 import { bandField, defaultMonitorOptions, groupsOf, groupTable, traceScaleKey, type Grouping, type MonitorOptions, type PlotData, type PlotGroup, type PlotViewport } from './plot.js';
-import { referenceRow } from '../simulation/results.js';
-import type { RunFeed } from '../simulation/run-feed.svelte.js';
+import { referenceRow } from '../results/protocol.js';
+import type { RunFeed } from '../results/feed.svelte.js';
 
 /** What the plot is asked to show: `y` against time, or against `x` of the same elements, colored by `color`; or the grouped samples of `band`. */
 export interface PlotChoice {

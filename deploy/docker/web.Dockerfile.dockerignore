@@ -6,10 +6,11 @@
 !deploy/docker/headers.ts
 !deploy/docker/Caddyfile
 !packages
-!apps/selection.ts
+!build.config.ts
+!adapters/*/package.json
 !apps/*/package.json
-!apps/*/index.ts
-!apps/*/src
+!adapters/*/index.ts
+!adapters/*/src
 !apps/web
 apps/web/test
 **/node_modules

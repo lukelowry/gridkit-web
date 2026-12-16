@@ -1,4 +1,5 @@
-import { basename, type StudyInput } from 'library';
+import { type StudyInput } from './study/inputs.js';
+import { basename } from 'library';
 
 /** Makes a file into `output` and closes it; on failure, whoever gave `output` aborts it. */
 export type Make = (output: WritableStream<Uint8Array>) => Promise<void>;

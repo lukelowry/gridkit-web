@@ -4,7 +4,7 @@ import type { InspectedState } from '../case/protocol.js';
 import { derivedOutput } from '../domain/derived.js';
 import { monitorFields } from '../simulation/sampled.js';
 import type { Entry } from '../domain/entries.js';
-import { recordedValue, type RunValues } from '../simulation/values.svelte.js';
+import { recordedValue, type RunValues } from '../results/values.svelte.js';
 import type { Columns, ElementColumn } from './rows.js';
 
 /** A field's column, headed by its own name: numbers at six significant digits, connections by number. */

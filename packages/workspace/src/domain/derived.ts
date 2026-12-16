@@ -24,8 +24,6 @@ export const derivedOutputs = [
   { output: 'frequencyDeviation', label: 'Frequency deviation', symbol: 'Δf', unit: 'Hz', calculation: laggedFrequency, band: 0.2 },
 ] as const satisfies readonly Derived[];
 export type DerivedName = typeof derivedOutputs[number]['output'];
-/** The bus output every derived output reads. */
-export const derivedInput = 'Va';
 const byOutput = new Map<string, Derived>(derivedOutputs.map(derived => [derived.output, derived]));
 export const derivedOutput = (output: string): Derived | undefined => byOutput.get(output);
 

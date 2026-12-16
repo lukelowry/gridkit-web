@@ -266,7 +266,7 @@ test('solver connection recovery retries from its notice and keeps Run in place'
   let offline = true;
   await page.route('**/api/solver/', route => offline
     ? route.fulfill({ status: 503, json: { code: 'unavailable', message: 'Solver offline.' } })
-    : route.fulfill({ json: testInfo, headers: { 'GridKit-Manifest': testDigest } }));
+    : route.fulfill({ json: testInfo, headers: { 'Solver-Manifest': testDigest } }));
   await openCase(page, small);
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
   const notice = page.getByRole('region', { name: 'Notifications' });

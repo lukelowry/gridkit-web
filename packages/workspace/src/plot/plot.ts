@@ -1,7 +1,8 @@
+import { outputIds } from 'solver';
 import { colormaps } from 'latkit';
 import type { Axis, Colormap, Controls, Data, Follow, Glow, Interpolation, Theme, Tiles } from 'latkit';
 import { quantityKey, type Quantity } from '../simulation/channels.js';
-import { derivedInput, derivedOutput, derivedOutputs } from '../domain/derived.js';
+import { derivedOutput, derivedOutputs } from '../domain/derived.js';
 import { measureUnit, type Basis } from '../domain/measure.js';
 import type { TimeRange } from 'solver';
 
@@ -23,7 +24,7 @@ export function* groupTables(quantities: readonly Quantity[]) {
   for (const q of quantities) {
     if (q.channels[0]?.element.collection === 'buses' && derivedOutputs.some(d => d.output === q.output)) continue;
     const keys = [q.key];
-    if (q.output === derivedInput && q.channels[0]?.element.collection === 'buses')
+    if (q.output === outputIds.angle && q.channels[0]?.element.collection === 'buses')
       for (const d of derivedOutputs) keys.push(quantityKey('buses', d.output, d.unit));
     const classes = new Set<string>();
     for (const channel of q.channels) classes.add(groupLabel(q, 'class', channel.class));

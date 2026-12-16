@@ -1,8 +1,8 @@
 import type { classesOf } from '../table/rows.js';
 import type { RecordingTables } from '../study/compile.js';
-import type { RunValues } from '../simulation/values.svelte.js';
+import type { RunValues } from '../results/values.svelte.js';
 import type {
-  Catalog, Channel, ElementTarget, FieldInfo, FileIndex, JsonObject, Model, Partition, SolverFile, StudyIssue,
+  CaseFields, CaseIssue, Channel, ElementTarget, FieldInfo, FileIndex, JsonObject, Model, Partition, SolverFile, StudyIssue,
   WantedOutput,
 } from 'solver';
 import type { Fields } from 'latkit';
@@ -36,7 +36,8 @@ export interface StudyCheck {
 }
 export interface CaseRequests {
   open: { args: { file: File; models: Model[] | null }; result: { index: FileIndex; summary: CaseSummary } };
-  models: { args: { models: Model[] | null }; result: { catalog: Catalog; summary: CaseSummary } };
+  issues: { args: { id?: string }; result: readonly CaseIssue[] };
+  models: { args: { models: Model[] | null }; result: { metadata: CaseFields; summary: CaseSummary } };
   columns: { args: { table: string; names: string[]; offset: number; state?: number }; result: Batch };
   compile: { args: { wanted: readonly WantedOutput[] }; result: { name: string; channels: readonly Channel[]; branches: Map<string, string>; tables: RecordingTables } };
   file: { args: { name: string }; result: Blob };
@@ -54,7 +55,7 @@ export type TableSelection =
   | { name: 'events'; group: 'buses' | 'branches' };
 export type TableRead = TableSelection & { query: string; sort: TableSort | null };
 export type Request = { [K in keyof CaseRequests]: { kind: K; args: CaseRequests[K]['args'] } }[keyof CaseRequests];
-/** One request, and the catalog revision it was asked under: a request asked under an earlier one is refused. */
+/** One request, and the metadata revision it was asked under: a request asked under an earlier one is refused. */
 export interface Message { readonly request: Request; readonly revision: number }
 /** The worker's answer: its value, or why not, by name, so an abort stays one. */
 export type Answer = { value: unknown } | { error: { name: string; message: string } };

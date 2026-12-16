@@ -1,13 +1,13 @@
 <script lang="ts">
-  import type { ElementRef } from 'solver';
+  import type { CaseIssue, ElementRef } from 'solver';
   import { getSession, getWorkspace } from '../context.js';
   import Dialog from '../ui/Dialog.svelte';
 
-  let { onclose }: { onclose: () => void } = $props();
+  let { issues, onclose }: { issues: readonly CaseIssue[]; onclose: () => void } = $props();
   const workspace = getWorkspace(), session = getSession();
   const elements = $derived.by(() => {
     const groups = new Map<string, { ref: ElementRef | null; label: string; messages: Set<string> }>();
-    for (const issue of session.issues) {
+    for (const issue of issues) {
       const entry = issue.ref ? workspace.lookup(issue.ref) : undefined;
       const key = issue.ref?.id ?? 'case';
       let group = groups.get(key);

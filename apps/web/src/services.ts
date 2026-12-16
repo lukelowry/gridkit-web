@@ -1,5 +1,6 @@
 import { openLibrary } from 'library';
-import { application } from 'virtual:solver';
+import { connectService } from 'solver';
+import { formats, wasm } from '#solver-adapter';
 import type { Services } from 'workspace';
 import { siteSettings } from './config.js';
 
@@ -7,7 +8,7 @@ import { siteSettings } from './config.js';
 export function services(base: URL): Services {
   const config = siteSettings(new URL('config.json', base));
   return {
-    application,
+    formats,
     caseWorker: () => new Worker(new URL('./case.worker.ts', import.meta.url), { type: 'module' }),
     async renderer() {
       const site = await config();
@@ -21,7 +22,10 @@ export function services(base: URL): Services {
     },
     async solver(signal) {
       const { solver } = await config();
-      return solver ? application.connect(solver, base, signal) : null;
+      if (!solver) return null;
+      if (solver.kind === 'service') return connectService({ base: new URL(solver.base, base).href }, signal);
+      if (!wasm) throw new Error('This solver requires a service.');
+      return wasm(new URL(solver.module, base).href, signal);
     },
   };
 }

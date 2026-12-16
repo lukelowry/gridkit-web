@@ -1,29 +1,30 @@
+import { outputIds } from 'solver';
 import { studyDownload } from '../study/files.js';
 import {
-  isTerminal, record, SolverError, type Artifact, type CaseDocument, type Channel, type ElementRef,
-  type ElementTarget, type Progress, type Run, type SimulationEvent, type Solver, type SolverFile, type TimeRange,
+  isTerminal, SolverError, type Artifact, type CaseDocument, type Channel, type ElementRef,
+  type ElementTarget, type Progress, type Run, type Solver, type SolverFile, type TimeRange,
   type WantedOutput,
 } from 'solver';
-import { basename, type StudyInput } from 'library';
+import { type StudyInput } from '../study/inputs.js';
+import { basename } from 'library';
 import { load, type Data, type Source } from 'latkit';
 import type { Basis } from '../domain/measure.js';
 import { errorMessage } from '../errors.js';
 import { type Download } from '../downloads.js';
 import { renderSignal } from '../preferences/renderer.js';
 import { byElement, derivedChannels, outputsByTarget, quantitiesOf, type Quantity } from './channels.js';
-import { derivedInput } from '../domain/derived.js';
 import { switching } from './branches.js';
-import { runFiles, type ReadInput } from '../study/compile.js';
-import type { OpenCase } from '../case/open-case.js';
+import { runFiles, type ReadFile } from '../study/compile.js';
+import type { OpenCase } from '../case/open.js';
 import type { RecordedOutput, SampledField } from './sampled.js';
 import { PlotFeed } from '../plot/plot-feed.svelte.js';
 import { defaultMonitorOptions, type MonitorOptions, type PlotViewport } from '../plot/plot.js';
-import type { ResultPolicy } from './result-policy.js';
+import type { ResultPolicy } from '../results/result-policy.js';
 import { Playhead } from './playhead.svelte.js';
-import { RunFeed } from './run-feed.svelte.js';
-import { openRecordingFolder, type RecordingFolder } from './recording.js';
-import { Feed, RunResults } from './results.js';
-import { ValuesAt, type RunValues } from './values.svelte.js';
+import { RunFeed } from '../results/feed.svelte.js';
+import { openRecordingFolder, type RecordingFolder } from '../results/recording.js';
+import { Feed, RunResults } from '../results/client.js';
+import { ValuesAt, type RunValues } from '../results/values.svelte.js';
 import { Trace, type TraceSelection } from '../plot/trace.svelte.js';
 
 /** The state a run starts from: its file, which the solver is given, and its values, which the views read. */
@@ -40,7 +41,7 @@ export interface RunRequest {
   readonly study: SolverFile;
   readonly wanted: readonly WantedOutput[];
   /** Where it reads the inputs beside its case, when it was opened from a library. */
-  readonly readInput?: ReadInput | undefined;
+  readonly readInput?: ReadFile | undefined;
 }
 /** What a run tells whoever started it. */
 export interface RunHooks {
@@ -67,7 +68,7 @@ export class RunSession {
   readonly partition: StudyInput<'partition'> | null;
   readonly study: SolverFile;
   /** The submitted events, as the scrubber marks them. */
-  readonly events: readonly (SimulationEvent & { label: string })[];
+  readonly events: readonly { time: number; label: string }[];
   readonly playhead: Playhead;
   /** A failed run offers retry; result-reading errors preserve the completed run. */
   failed = $state(false);
@@ -84,7 +85,7 @@ export class RunSession {
   derivation = $state<'idle' | 'deriving' | 'ready'>('idle');
   /** Only channels whose samples the run can read. */
   channels = $state.raw<readonly Channel[] | null>(null);
-  #angles = $derived(this.quantities.find(q => q.output === derivedInput && q.channels[0]?.element.collection === 'buses')?.channels ?? []);
+  #angles = $derived(this.quantities.find(q => q.output === outputIds.angle && q.channels[0]?.element.collection === 'buses')?.channels ?? []);
   get hasFrequencyInput() { return this.recorded && this.#angles.length > 0; }
   readonly outputsByTarget = $derived(this.channels && outputsByTarget(this.channels));
   /** What the run offers to download, once it has ended. */
@@ -141,23 +142,22 @@ export class RunSession {
     const { opened, casePath, initial, wanted, readInput } = request, { submitted, schemaChanged } = hooks;
     this.#present = hooks.present;
     // The study as it is now: later settings never change what runs.
-    const { application } = opened;
+    const format = opened.formats.study;
     const document = this.document = opened.document, state = this.state = initial?.file ?? null;
     const study: SolverFile = this.study = $state.snapshot(request.study);
     const partition = this.partition = request.partition ?? null;
-    this.solverDownload = studyDownload(application, study, casePath, state, partition);
+    this.solverDownload = studyDownload(format, study, casePath, state, partition);
     // Compiled now, so an invalid case fails the run, not the click that asked for it.
     const compiled = (async () => {
       if (document.models !== client.models) throw new Error('This case belongs to a different solver connection.');
       const { name, ...recording } = await opened.ask('compile', { wanted });
       return { ...recording, file: { name, open: () => opened.ask('file', { name }) } };
     })();
-    const schedule = study[application.schedule];
-    const scheduled: unknown[] = Array.isArray(schedule) ? schedule : [];
-    const events = scheduled.filter(application.editableEvent);
-    const duration = application.duration(study);
+    const events = format.events(study);
+    const duration = format.duration(study);
     if (duration !== undefined) this.timeline = [0, duration];
-    this.events = events.map(event => ({ ...event, label: application.actions[event.type]?.label ?? event.type }));
+    this.events = events.flatMap(({ editable, type, time }) =>
+      editable && time !== undefined ? [{ time, label: format.actions[type]?.label ?? type }] : []);
     this.trace = new Trace(carried.basis, { quantities: () => this.quantities, frozen: () => this.#frozen, changed: moved => {
       if (moved) this.#feed?.measureFrom(this.trace.reference);
       this.#showPlot();
@@ -169,7 +169,9 @@ export class RunSession {
       const { channels, file, branches, tables } = await compiled;
       // A solver file that names no case runs the open one.
       signal.throwIfAborted();
-      const { settings, files } = await application.placeFiles({ [application.inputs.case]: basename(casePath), ...study }, runFiles(application, casePath, file, state, partition, readInput));
+      const { settings, files } = await format.prepare(
+        format.input(study, 'case') === undefined ? format.withInputs(study, { case: basename(casePath) }) : study,
+        runFiles(casePath, file, state, partition, readInput));
       signal.throwIfAborted();
       const run = this.#execution = client.start(settings, files);
       this.channels = channels;
@@ -181,7 +183,7 @@ export class RunSession {
         this.#advance();
       };
       // One worker reads the run's results for everything shown of it; the State table reads them without the views.
-      const results = this.#results = new RunResults(run.results(), policy.packetBytes, { baseHz: document.details.baseHz, events: scheduled.map(event => record(event)?.time).filter(time => typeof time === 'number') });
+      const results = this.#results = new RunResults(run.results(), policy.packetBytes, { baseHz: document.details.baseHz, events: events.map(event => event.time).filter(time => typeof time === 'number') });
       const updated = () => this.#advance(), time = () => this.playhead.time;
       this.#values = new ValuesAt(results, time, updated, report);
       const recordingFailed = (cause: unknown) => {
@@ -204,7 +206,7 @@ export class RunSession {
         this.#plotFeed = new PlotFeed(this.#feed, { baseHz: document.details.baseHz, timeline: () => this.timeline, time });
         this.#plotFeed.configure(this.#monitor);
         if (this.#fields) this.#feed.want(this.#fields);
-        this.#switching ??= switching(application, branches, events,
+        this.#switching ??= switching(branches, events,
           new Set(initial?.offline.flatMap(id => branches.get(id) ?? [])));
         if (this.recorded) {
           this.#feed.start(this.channels ?? [], this.quantities, this.trace.reference);

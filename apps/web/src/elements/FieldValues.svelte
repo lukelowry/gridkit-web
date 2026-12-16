@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { FieldValue } from 'workspace';
+  import type { FieldValue } from './fields.js';
   let { fields, label }: { fields: readonly FieldValue[]; label: string } = $props();
   const id = $props.id();
 </script>

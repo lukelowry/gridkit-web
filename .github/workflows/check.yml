@@ -18,7 +18,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with: { node-version-file: .node-version, cache: pnpm }
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with: { go-version-file: apps/gridkit/native/go.mod, cache: false }
+        with: { go-version-file: go.mod, cache: false }
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
       - run: pnpm test
@@ -27,7 +27,7 @@ jobs:
         run: pnpm smoke:wasm
       - run: pnpm -F deploy exec wrangler deploy -c cloudflare/web/wrangler.json --dry-run
       - run: pnpm -F deploy exec wrangler deploy -c cloudflare/library/wrangler.json --dry-run
-      - run: go -C apps/gridkit/native vet ./... && go -C apps/gridkit/native test -race ./...
+      - run: go vet ./... && go test -race ./...
       - run: docker compose up --build -d --wait
       - run: pnpm smoke
       - if: failure()

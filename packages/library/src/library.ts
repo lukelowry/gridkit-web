@@ -1,5 +1,5 @@
 import { named, owner, type Named } from './paths.ts';
-import type { Catalog, LibraryEntry } from './catalog.ts';
+import type { Inventory, LibraryEntry } from './inventory.ts';
 
 /** What went wrong, as a library says it: missing, read-only, authentication, unavailable, protocol, or a service's own. */
 export class LibraryError extends Error {
@@ -19,8 +19,8 @@ export interface Reading {
 /** Where cases are kept: a library service, or files on this computer. */
 export interface Library {
   /** Relative paths and byte sizes. Contents are fetched separately. */
-  readonly catalog: Catalog;
-  refresh(signal?: AbortSignal): Promise<Catalog>;
+  readonly inventory: Inventory;
+  refresh(signal?: AbortSignal): Promise<Inventory>;
   /** A file beneath the root. */
   read(path: string, reading?: Reading): Promise<File>;
 }

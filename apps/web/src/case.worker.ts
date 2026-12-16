@@ -1,4 +1,4 @@
 import { serveCase } from 'workspace';
-import { application } from 'virtual:solver';
+import { formats } from '#solver-adapter';
 
-serveCase(self, application);
+serveCase(self, formats);

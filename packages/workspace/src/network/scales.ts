@@ -1,5 +1,5 @@
 import type { CustomColormap } from 'latkit';
-import { equal, type FieldInfo } from 'solver';
+import { nominalVoltage, outputIds, equal, type FieldInfo } from 'solver';
 import type { Preferences } from '../preferences/definitions.js';
 import type { MappedProperty } from './properties.js';
 import type { Domain, Encoding } from './encoding.js';
@@ -60,10 +60,10 @@ export function defaultEncoding(property: MappedProperty, signal: Pick<FieldInfo
         return { kind: 'colormap', ...reads, domain: 'shown',
           colormap: signal.id === 'partition.name' ? { ...colormap, colors: values.map(partitionColor) } : colormap };
       }
-      if (signal.id === 'params.kv' && !magnitude) return { kind: 'colormap', ...reads, colormap: voltagePalette(false) };
+      if (signal.id === nominalVoltage && !magnitude) return { kind: 'colormap', ...reads, colormap: voltagePalette(false) };
       if (magnitude) return { kind: 'colormap', ...reads, colormap: { kind: 'sequential' } };
-      const colormap = deviates(measure) || measure.output === 'Vm' ? { kind: 'diverging' as const }
-        : measure.output === 'Va' ? 'twilight' : { kind: 'sequential' as const };
+      const colormap = deviates(measure) || measure.output === outputIds.voltage ? { kind: 'diverging' as const }
+        : measure.output === outputIds.angle ? 'twilight' : { kind: 'sequential' as const };
       return { kind: 'colormap', ...reads, colormap };
     }
   }

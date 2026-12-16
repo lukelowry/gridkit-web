@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import { pipeline } from 'node:stream/promises';
 import { filesystem } from './filesystem.ts';
-import { createLibrary } from './server.ts';
+import { createLibrary } from 'library';
 
 const serve = createLibrary(filesystem('/data'));
 const server = createServer(async (req, res) => {

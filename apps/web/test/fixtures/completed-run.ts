@@ -43,7 +43,7 @@ export async function completedRun(page: Page) {
       }
       return route.fulfill({ contentType: 'application/octet-stream', body: Buffer.concat([size, header, data]) });
     }
-    return route.fulfill({ json: testInfo, headers: { 'GridKit-Manifest': testDigest } });
+    return route.fulfill({ json: testInfo, headers: { 'Solver-Manifest': testDigest } });
   });
   return { taken, submitted: () => taken.length, sent: () => sent };
 }

@@ -1,5 +1,6 @@
-import { resolve, studyInput, type Library, type StudyInput } from 'library';
-import { type SolverFile } from 'solver';
+import { studyInput, type StudyInput } from '../study/inputs.js';
+import { resolve, type Library } from 'library';
+import type { SolverFile, Study } from 'solver';
 
 type Kind = 'state' | 'partition';
 
@@ -15,14 +16,13 @@ export function choices<K extends Kind>(
 
 /** Resolve only metadata here. Inspection and submission share the same lazy file read. */
 export function bindInput<K extends Kind>(
-  inputs: Record<Kind, string>, kind: K, study: SolverFile, path: string, library: Library | undefined,
+  format: Study, kind: K, study: SolverFile, path: string, library: Library | undefined,
   files: readonly StudyInput<K>[], current: StudyInput<K> | null,
 ) {
-  const key = inputs[kind], ref = study[key];
-  if (!Object.hasOwn(study, key)) return { file: null, error: '' };
-  if (typeof ref !== 'string' || !ref.trim())
-    return { file: null, error: key + ' must name a file.' };
-
+  let ref;
+  try { ref = format.input(study, kind); }
+  catch (cause) { return { file: null, error: (cause as Error).message }; }
+  if (ref === undefined) return { file: null, error: '' };
   const target = resolve(path, ref);
   const matches = (item: StudyInput<K>) => resolve(path, item.reference) === target;
   const file = files.find(matches) ?? (current && matches(current) ? current : null)

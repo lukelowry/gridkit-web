@@ -9,7 +9,7 @@
   } = $props();
   const workspace = getWorkspace();
   const { preferences } = workspace;
-  const maps = $derived(geographyOptions(workspace.cases?.catalog.geography, preferences.value.geography));
+  const maps = $derived(geographyOptions(workspace.cases?.inventory.geography, preferences.value.geography));
   const choices = { flat: 'Flat', tilt: 'Tilt', globe: 'Globe' } as const;
   const projections = Object.keys(choices) as Projection[];
   const geography = preferenceFields.geography;

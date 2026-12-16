@@ -188,7 +188,7 @@
       {#snippet children({ default: ExportDialog })}<ExportDialog request={dialog.request} name={dialog.name} onclose={() => dialogs.close('export')} />{/snippet}
     </Lazy>
   {:else if dialog.kind === 'issues'}
-    <CaseIssues onclose={() => dialogs.close('issues')} />
+    <CaseIssues issues={dialog.issues} onclose={() => dialogs.close('issues')} />
   {/if}
 {/each}
 

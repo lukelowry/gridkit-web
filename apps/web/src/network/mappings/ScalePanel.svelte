@@ -1,4 +1,5 @@
 <script lang="ts" module>
+  import { nominalVoltage } from 'solver';
   import {
     categoryMap, drawnColormap, errorMessage, isVoltage, paletteLabel, themeKind, voltagePalette,
     type Domain, type Encoding, type Preferences, type ScaledProperty, type ThemeColormap,
@@ -144,7 +145,7 @@
         <div class="palettes">
           <div class="c-options" role="group" aria-label="Network">
             {@render choice(ownKind === 'diverging' ? 'Diverging palette' : 'Sequential palette', { kind: ownKind }, !!themeKind(colormap.colormap))}
-            {#if isVoltage(colormap.colormap) || encoding.field === 'params.kv'}
+            {#if isVoltage(colormap.colormap) || encoding.field === nominalVoltage}
               {@render choice('Voltage levels', voltagePalette(false), isVoltage(colormap.colormap))}
             {/if}
             <!-- A case's column holds the values to tell apart; a run's output has none before it plays. -->

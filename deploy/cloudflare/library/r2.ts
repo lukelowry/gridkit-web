@@ -1,4 +1,4 @@
-import { fileResponse, unsatisfied, type Storage } from 'library-server';
+import { fileResponse, unsatisfied, type Storage } from 'library';
 
 interface LibraryObject {
   readonly httpEtag: string;

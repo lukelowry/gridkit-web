@@ -1,4 +1,4 @@
-import type { ElementTarget, FieldInfo, Partition } from 'solver';
+import { branch, type ElementTarget, type FieldInfo, type Partition } from 'solver';
 import type { Fields, Values } from 'latkit';
 import { categoryColor } from '../color.js';
 
@@ -19,7 +19,7 @@ export function partitionDescription({ ids, external, leaves, group }: Partition
 /** A shared bus has no single owner. Its visibility in each partition includes every membership. */
 export function partitionFields({ leaves, external }: Partition, target: ElementTarget, total: number): FieldInfo[] {
   const buses = target.collection === 'buses';
-  if (!buses && !(target.collection === 'devices' && target.class === 'Branch')) return [];
+  if (!buses && !(target.collection === 'devices' && target.class === branch.target.class)) return [];
   const presence = { present: total, total };
   const categories = leaves.map(leaf => leaf.label);
   if (external.size) categories.push(shared);

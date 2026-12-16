@@ -100,7 +100,7 @@ test('a page whose files were replaced since it opened says so, and offers the p
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
   await expect(page.getByRole('alert').filter({ hasText: 'GridKit Web was updated since this page opened.' })).toHaveCount(1);
   const reloaded = page.waitForRequest(request => request.isNavigationRequest());
-  await page.getByRole('button', { name: 'Reload application', exact: true }).click();
+  await page.getByRole('button', { name: 'Reload formats', exact: true }).click();
   await reloaded;
   await expect(page.getByRole('alert')).toHaveCount(0);
 });

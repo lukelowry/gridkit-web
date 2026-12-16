@@ -1,4 +1,4 @@
-/** Shared in-memory network. Each solver application owns its on-disk representation. */
+/** Shared in-memory network. Each reader owns its on-disk representation. */
 export type JsonObject = Readonly<Record<string, unknown>>;
 export interface Bus extends JsonObject {
   readonly number: number;

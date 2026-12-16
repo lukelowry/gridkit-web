@@ -1,7 +1,8 @@
+import { outputIds } from 'solver';
 import { sampledField } from '../domain/signals.js';
 import { field, type Expr } from 'latkit';
 import { recordableOutputs, targetKey, type CaseDocument, type ElementTarget, type FieldInfo } from 'solver';
-import { derivedInput, derivedOutputs, frequencyOffset, recordedField } from '../domain/derived.js';
+import { derivedOutputs, frequencyOffset, recordedField } from '../domain/derived.js';
 import { referenceField, type Measure } from '../domain/measure.js';
 
 /** A sampled field the network reads, of the elements `target` names: `Vm` or `Vm~change`. */
@@ -49,7 +50,7 @@ export function monitorFields(document: CaseDocument): FieldLookup {
     }
     for (const [name, { label, unit, present }] of outputs)
       fields.push({ id: sampledField(name), label, kind: 'number', ...(unit && { unit }), presence: { present, total } });
-    const angle = target.collection === 'buses' ? outputs.get(derivedInput) : undefined;
+    const angle = target.collection === 'buses' ? outputs.get(outputIds.angle) : undefined;
     if (angle) for (const { output, label, unit } of derivedOutputs)
       fields.push({ id: sampledField(output), label, kind: 'number', unit, presence: { present: angle.present, total } });
     known.set(key, fields);

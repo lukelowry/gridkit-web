@@ -22,7 +22,7 @@ describe('the UI container', () => {
   it('mounts its library, read-only, whose cases open as any case file does', async () => {
     const library = (await openLibrary(mounted('library')))!;
     expect(library).not.toBeNull();
-    const cases = casesIn(library.catalog.files);
+    const cases = casesIn(library.inventory.files);
     expect(cases.length, 'The library holds a case to open.').toBeGreaterThan(0);
     // The smallest, so the check stays quick whatever the library holds.
     const smallest = cases.reduce((least, entry) => entry.size < least.size ? entry : least);

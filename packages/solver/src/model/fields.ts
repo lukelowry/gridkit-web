@@ -1,3 +1,4 @@
+import { nominalVoltage } from './connections.js';
 import { freeze, type Collection } from './case.js';
 import type { CaseDocument, ElementRecord } from './document.js';
 
@@ -81,7 +82,7 @@ function declared(document: CaseDocument, target: ElementTarget): Metadata[] {
   }
   for (const [name, port] of Object.entries(document.ports(target)))
     result.push({ id: `ports.${name}`, label: port.label, kind: 'reference' });
-  if (target.collection === 'buses') result.push({ id: 'params.kv', label: 'Nominal voltage', kind: 'number', unit: 'kV' });
+  if (target.collection === 'buses') result.push({ id: nominalVoltage, label: 'Nominal voltage', kind: 'number', unit: 'kV' });
   if (target.collection === 'devices' && target.class) {
     for (const field of document.models?.get(target.class)?.parameters ?? [])
       result.push({ id: `params.${field.name}`, label: field.description, kind: null, unit: field.units });

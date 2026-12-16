@@ -1,8 +1,9 @@
+import { outputIds } from 'solver';
 import { percentable, type Basis } from '../domain/measure.js';
 import { sampledField, signalLabel } from '../domain/signals.js';
 import { signalChoices } from '../domain/signal-choices.js';
 import { canColorChannels, overlap, quantityKey, type Quantity } from '../simulation/channels.js';
-import { derivedInput, derivedOutputs, recordedField } from '../domain/derived.js';
+import { derivedOutputs, recordedField } from '../domain/derived.js';
 import type { PlotChoice } from './plot-feed.svelte.js';
 import type { MonitorOptions } from './plot.js';
 
@@ -85,9 +86,9 @@ export class Trace {
    */
   restore(previous: TraceSelection | undefined) {
     const quantities = this.run.quantities(), restore = (key?: string | null) => quantities.find(q => q.key === key);
-    this.#resume = previous && quantities.some(q => q.output === derivedInput && q.channels[0]?.element.collection === 'buses') &&
+    this.#resume = previous && quantities.some(q => q.output === outputIds.angle && q.channels[0]?.element.collection === 'buses') &&
       Object.values(previous).some(key => key && frequencyKeys.has(key) && !restore(key)) ? previous : undefined;
-    const voltage = quantities.find(quantity => quantity.output === 'Vm' && quantity.channels[0]?.element.collection === 'buses');
+    const voltage = quantities.find(quantity => quantity.output === outputIds.voltage && quantity.channels[0]?.element.collection === 'buses');
     const x = restore(previous?.x) ?? null;
     const y = x && previous?.y === null ? null : restore(previous?.y) ?? voltage ?? quantities[0] ?? null;
     this.axes = this.#resolveAxes({ x, y }) ?? { x: null, y };

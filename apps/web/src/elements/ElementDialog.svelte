@@ -1,7 +1,8 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { portsOf, type JsonObject, targetKey, type ElementRef } from 'solver';
-  import { fieldsOf, labelOf, type IconName } from 'workspace';
+  import { portsOf, type CaseIssue, type JsonObject, targetKey, type ElementRef } from 'solver';
+  import { fieldsOf } from './fields.js';
+  import { labelOf, type IconName } from 'workspace';
   import { getSession, getWorkspace } from '../context.js';
   import Dialog from '../ui/Dialog.svelte';
   import FieldValues from './FieldValues.svelte';
@@ -37,7 +38,15 @@
     return { key, label: definitions[key]?.label ?? key,
       text: connection == null ? 'Not connected' : String(document.number(connection)) };
   });
-  const completion = $derived(session.issues.filter(issue => issue.ref?.id === row.ref.id));
+  let completion = $state.raw<readonly CaseIssue[]>([]);
+  $effect(() => {
+    const opened = session.case, abort = new AbortController();
+    completion = [];
+    opened?.ask('issues', { id: row.ref.id }, abort.signal)
+      .then(issues => { if (!abort.signal.aborted) completion = issues; })
+      .catch(error => { if (!abort.signal.aborted && error.name !== 'AbortError') notices.notify(error.message); });
+    return () => abort.abort();
+  });
   const sections: readonly { id: string; label: string; icon: IconName }[] = $derived([
     { id: 'details', label: 'Details', icon: 'info' },
     ...(ports.length ? [{ id: 'connections', label: 'Connections', icon: 'network' as const }] : []),

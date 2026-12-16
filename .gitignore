@@ -10,5 +10,5 @@ library/index.json
 .env.local
 AGENTS.md
 CLAUDE.md
-apps/gridkit/native/solver
-apps/gridkit/native/solver.exe
+/solver
+/solver.exe

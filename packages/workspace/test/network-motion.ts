@@ -2,7 +2,7 @@ import { Data } from 'latkit';
 import { CaseDocument, type NetworkModel } from 'solver';
 import small from '../../solver/test/small.case.json';
 import { testModels } from '../../solver/test/models.js';
-import { summaryOf } from '../src/case/serve.js';
+import { summaryOf } from '../src/case/worker.js';
 import { paletteTokens, type Palette } from '../src/network/defaults.js';
 import { networkPlan } from '../src/network/plan.js';
 import { networkScene } from '../src/network/scene.js';

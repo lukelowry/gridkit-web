@@ -1,3 +1,4 @@
+import { outputIds } from 'solver';
 // Only types and data: the results worker reads this, and carries neither zod nor the manifest.
 import { sampledName } from './signals.js';
 import { derivedOutput, recordedField } from './derived.js';
@@ -34,7 +35,7 @@ export function affine(basis: Basis, reference: number): Affine {
 }
 /** Angles and deviations from a zero reference have no percentage scale. */
 export const percentable = (output: string, unit: string | undefined) =>
-  unit !== 'rad' && output !== 'omega' && derivedOutput(output)?.band === undefined;
+  unit !== 'rad' && output !== outputIds.speedDeviation && derivedOutput(output)?.band === undefined;
 /** What each basis is called, and why an output, by its unit, has none of it. */
 export const bases: Readonly<Record<Basis, { label: string; unavailable: (output: string, unit: string | undefined) => string }>> = {
   value: { label: 'Value', unavailable: () => '' },
@@ -48,8 +49,8 @@ export const deviates = ({ output, basis }: Measure) => basis !== 'value' || der
 
 /** Noise thresholds for change indicators and the minimum plot span. */
 const bands: Readonly<Record<string, Partial<Record<Basis, number>>>> = {
-  Vm: { change: 0.1, percent: 10 },
-  Va: { change: 0.5 },
+  [outputIds.voltage]: { change: 0.1, percent: 10 },
+  [outputIds.angle]: { change: 0.5 },
 };
 export const defaultBand = ({ output, basis }: Measure) =>
   bands[output]?.[basis] ?? (basis === 'percent' ? 5 : derivedOutput(output)?.band ?? 1);

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { catalogSchema, inventoryFile } from 'library';
-import { contentType } from 'library-server';
+import { inventorySchema, inventoryFile } from 'library';
+import { contentType } from 'library';
 
 export function libraryUrl() {
   const url = process.env.LIBRARY_URL?.trim();
@@ -16,10 +16,10 @@ export async function verifyLibrary(base: URL, origin?: string) {
   const headers = new Headers();
   if (origin) headers.set('Origin', origin);
   const response = await fetch(new URL(inventoryFile, base), { headers, cache: 'no-store' });
-  assert.equal(response.status, 200, 'catalog');
-  const catalog = catalogSchema.parse(await response.json());
-  assert.ok(!catalog.configError, catalog.configError);
-  for (const { path, size } of catalog.files) {
+  assert.equal(response.status, 200, 'inventory');
+  const inventory = inventorySchema.parse(await response.json());
+  assert.ok(!inventory.configError, inventory.configError);
+  for (const { path, size } of inventory.files) {
     const url = fileUrl(base, path);
     const head = await fetch(url, { method: 'HEAD', headers });
     assert.equal(head.status, 200, path);
@@ -31,7 +31,7 @@ export async function verifyLibrary(base: URL, origin?: string) {
     }
     if (path.endsWith('.pmtiles')) await verifyGeography(url, origin);
   }
-  const sample = catalog.files[0];
+  const sample = inventory.files[0];
   if (!sample) return;
   const url = fileUrl(base, sample.path);
   const tag = (await fetch(url, { method: 'HEAD', headers })).headers.get('ETag');
@@ -59,6 +59,6 @@ export async function verifyGeography(url: URL, origin?: string) {
   assert.equal(same.status, 206, 'conditional map range');
   assert.equal(same.headers.get('ETag'), etag);
   await same.body?.cancel();
-  const changed = await fetch(url, { headers: { ...headers, 'If-Match': '"unpublished-archive"' } });
+  const changed = await fetch(url, { headers: { ...headers, 'If-Match': '"unpublished-map"' } });
   assert.equal(changed.status, 412, 'a replaced map must invalidate outstanding range reads');
 }
