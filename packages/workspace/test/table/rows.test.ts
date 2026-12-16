@@ -22,7 +22,7 @@ it('distinguishes same-named classes in different collections', () => {
 
 it('sorts by what a column reads, and formats display precision without rounding the source or sort order', async () => {
   const rows = [0.77673471656, 0.77673471655].map((value, i) => ({ ...entry, id: String(i), fields: { 'params.R': value } }));
-  const result = await tableSource(rows, [{ ...field('params.R'), numeric: true, precision: 6 }]).window('', { column: 0, dir: 'asc' }, 0, 2);
+  const result = await tableSource(rows, [field('params.R')]).window('', { column: 0, dir: 'asc' }, 0, 2);
   expect(result.rows.map(row => row.key)).toEqual(['1', '0']);
   expect(result.rows[0]!.cells[0]).toBe('0.77673471655');
   expect(displayCell(result.rows[0]!.cells[0]!, 6)).toBe('0.776735');

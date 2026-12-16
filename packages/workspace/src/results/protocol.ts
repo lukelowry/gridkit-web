@@ -1,6 +1,6 @@
-import type { ComparisonPlan } from './compare.js';
+import type { ComparisonPlan, Tolerance } from './compare.js';
 import type { Basis } from '../domain/measure.js';
-import type { bandFields } from '../plot/plot.js';
+import type { bandNames } from '../plot/plot.js';
 import type { DerivedContext } from '../domain/derived.js';
 
 /** A row of the run: the last at or before a time, or a row by its place in the run, read once the run has it. */
@@ -15,13 +15,15 @@ export const referenceRow = (reference: number | null): RowOf => reference === n
 export type ResultsCommand =
   | { kind: 'open'; port: MessagePort; packetBytes: number; derived: DerivedContext }
   | { kind: 'derive'; angles: readonly string[] }
-  | { kind: 'follow'; feed: number; followed: readonly Followed[] }
+  | { kind: 'follow'; source: string; feed: number; followed: readonly Followed[] }
   | { kind: 'share'; port: MessagePort }
-  | { kind: 'compare'; feed: number; port: MessagePort; plan: ComparisonPlan }
+  | { kind: 'compare'; feed: number; port: MessagePort; plan: ComparisonPlan; tolerance: Tolerance; source: string | null }
+  | { kind: 'violations'; source: string; tolerance: Tolerance }
+  | { kind: 'release'; source: string }
   | { kind: 'next'; feed: number }
   | { kind: 'stop'; feed: number }
-  | { kind: 'tableValues'; columns?: readonly (string | null)[]; row: RowOf }
-  | { kind: 'values'; columns: readonly (string | null)[]; row: RowOf };
+  | { kind: 'tableValues'; source: string; columns?: readonly (string | null)[]; row: RowOf }
+  | { kind: 'values'; source: string; columns: readonly (string | null)[]; row: RowOf };
 /** Each command, and the last word: the worker lets the run's port go, and ends. */
 export type ResultsMessage = (ResultsCommand & { id: number }) | { kind: 'close' };
 export interface ResultsReply {
@@ -38,7 +40,7 @@ export interface ResultsReply {
  */
 export type Plan =
   | { readonly kind: 'value'; readonly table: string; readonly field: string; readonly columns: readonly (string | null)[] }
-  | { readonly kind: 'band'; readonly table: string; readonly fields: Readonly<Record<typeof bandFields[number], string>>;
+  | { readonly kind: 'band'; readonly table: string; readonly fields: ReturnType<typeof bandNames>;
       readonly groups: readonly (readonly string[])[]; readonly basis: Basis; readonly reference: RowOf };
 
 export interface Followed { readonly name: string; readonly plan: Plan; readonly from: number }

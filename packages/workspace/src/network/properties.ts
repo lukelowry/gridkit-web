@@ -3,7 +3,7 @@ import type { NetworkPlan } from './plan.js';
 import type { MarkDefinition } from './marks.js';
 import { optionReads } from './expressions.js';
 import { deviates, measureOf, outputMeasure, type Basis, type Measure } from '../domain/measure.js';
-import { sampledName, signalAvailable, signalLabel } from '../domain/signals.js';
+import { pinnedName, sampledName, signalAvailable, signalLabel } from '../domain/signals.js';
 import type { IconName } from '../icons.js';
 import { encodingOf, type Encoding, type OptionControl } from './encoding.js';
 import { describeScale, type ScaleDescription } from './scales.js';
@@ -105,13 +105,16 @@ export function propertyGroups({ summary, marks, inherited, fields }: NetworkPla
   return marks.toReversed().map(mark => {
     const key = targetKey(mark.target), mine = own[mark.id], outputs = recorded?.get(key);
     const signals = fields(mark.target).filter(field => signalAvailable(field.id, outputs));
-    const labels = new Map(signals.filter(field => field.id.startsWith('partition.')).map(field => [field.id, field.label]));
+    const labels = new Map(signals.filter(field => /^(partition|solver|difference)\./.test(field.id)).map(field => [field.id, field.label]));
     const nameOf = (id: string) => labels.get(id) ?? signalLabel(id);
     const base = bases.get(mark.id) ?? mark;
     // What has values: what the run recorded, else, before one, what the case itself monitors.
     const available = monitored.get(key);
     /** Whether the output `id` names has no values yet: the next run monitors it. */
-    const later = (id: string) => { const name = sampledName(id); return name !== null && !available?.has(name); };
+    const later = (id: string) => {
+      const name = sampledName(id);
+      return name !== null && (pinnedName(id) ? !labels.has(id) : !available?.has(name));
+    };
     const rows = propertiesOf(mark).map((property): PropertyRow => {
       const value = mine && Object.hasOwn(mine, property.path) ? mine[property.path] : property.path === 'color' ? mark.mappingColor : optionAt(mark, property.path);
       const all = readsAt(property.path, value), reads = all.filter(read => signalAvailable(read.output, outputs));

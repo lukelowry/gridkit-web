@@ -1,5 +1,5 @@
 import { outputIds } from 'solver';
-import { sampledName } from '../domain/signals.js';
+import { originOf, sampledName } from '../domain/signals.js';
 import { field, type Expr, type ExprInput } from 'latkit';
 import {
   record, targetKey, type CaseDocument, type ElementTarget, type FieldInfo, type Partition, type WantedOutput,
@@ -13,9 +13,10 @@ import { defaultBand, deviates, measureOf } from '../domain/measure.js';
 import { monitorFields, measuredOutput, type SampledField } from '../simulation/sampled.js';
 
 /** Fields a mark can read from the case, selected state, partition and a recording. */
-export function networkFields(document: CaseDocument, state: InspectedState | null, partition: Partition | null): (target: ElementTarget) => readonly FieldInfo[] {
+export function networkFields(document: CaseDocument, state: InspectedState | null, partition: Partition | null,
+  signals?: (target: ElementTarget) => readonly FieldInfo[]): (target: ElementTarget) => readonly FieldInfo[] {
   const fields = monitorFields(document);
-  if (!state && !partition) return fields;
+  if (!state && !partition && !signals) return fields;
   const combined = new Map<string, readonly FieldInfo[]>();
   return target => {
     const key = targetKey(target);
@@ -23,7 +24,7 @@ export function networkFields(document: CaseDocument, state: InspectedState | nu
     if (!list) {
       const own = fields(target);
       const membership = partition ? partitionFields(partition, target, own.find(field => field.id === 'uuid')?.presence.total ?? 0) : [];
-      combined.set(key, list = [...own, ...state?.fields.get(key) ?? [], ...membership]);
+      combined.set(key, list = [...own, ...state?.fields.get(key) ?? [], ...membership, ...signals?.(target) ?? []]);
     }
     return list;
   };
@@ -44,26 +45,34 @@ export function mappingReads(mark: MarkDefinition) {
  * The outputs the network's mappings read, of the elements each reads them of: a run records them beside what it always does, so
  * a mapping of any output its elements' models have draws once a run has it.
  */
-export function wantedOutputs(fields: readonly SampledField[]): WantedOutput[] {
+export function wantedOutputs(fields: readonly SampledField[], endpoint?: string): WantedOutput[] {
   const wanted = new Map<string, WantedOutput>();
   const want = (output: WantedOutput) => wanted.set(JSON.stringify([output.collection, output.class ?? null, output.output]), output);
   for (const { field, ...target } of fields) {
-    const output = measureOf(field).output;
+    const name = measureOf(field).output, source = originOf(name);
+    if (source && endpoint && source.solver !== endpoint && !(source.kind === 'difference' && source.reference === endpoint)) continue;
+    const output = source?.output ?? name;
     want({ ...target, output: derivedOutput(output) ? outputIds.angle : output });
   }
   return [...wanted.values()];
 }
 
 interface SampleTable {
-  readonly data: string;
   readonly table: string;
   readonly ends?: readonly [string, string] | null | undefined;
   readonly baseHz: number;
-  readonly available: ReadonlySet<string>;
+  readonly available: ReadonlyMap<string, { data: string; output: string }>;
+}
+
+function readSample(name: string, samples: SampleTable) {
+  const measure = measureOf(name), binding = samples.available.get(recordedField(measure.output));
+  if (!binding) return;
+  const output = originOf(measure.output) ? binding.output : measure.output;
+  return measuredOutput({ output, basis: measure.basis }, { ...samples, data: binding.data }, 'network');
 }
 
 /** The deviation a mark's option reads, of an output `available` holds: its sampled field's name. */
-function deviation(id: string, original: unknown, available: ReadonlySet<string>): string | null {
+function deviation(id: string, original: unknown, available: SampleTable['available']): string | null {
   const name = sampledName(id);
   if (!name || record(original)?.of != null) return null;
   const measure = measureOf(name);
@@ -82,7 +91,7 @@ export function changed(options: Readonly<Record<string, unknown>>, samples: Sam
       const name = deviation(id, original, samples.available);
       if (!name) return original;
       const band = Array.isArray(domain) ? Math.max(...domain.map(end => Math.abs(Number(end)))) : defaultBand(measureOf(name));
-      past.set(`${name} ${band}`, measuredOutput(measureOf(name), samples, 'network').abs().ge(share * band));
+      past.set(`${name} ${band}`, readSample(name, samples)!.abs().ge(share * band));
       return original;
     });
     return expr;
@@ -111,9 +120,8 @@ export function networkOption(value: unknown, samples: SampleTable, fallback: Ex
       const name = sampledName(id);
       if (!name || record(original)?.of != null) return original;
       sampled = true;
-      if (!samples.available.has(recordedField(measureOf(name).output))) missing = true;
-      if (missing) return original;
-      const read = measuredOutput(measureOf(name), samples, 'network');
+      const read = readSample(name, samples);
+      if (!read) { missing = true; return original; }
       const sample = record(original)?.step === true ? read.step() : read;
       return sample.toJSON();
     });

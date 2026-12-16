@@ -21,7 +21,7 @@ export { channelLabel, tablesOf, type Quantity } from './simulation/channels.js'
 export { derivedOutput, frequencyOffset, type Derived } from './domain/derived.js';
 export { PlotElements } from './plot/inspection.js';
 export {
-  bandField, colorDomain, traceColormap, traceColors, traceColorSource, traceScaleKey,
+  colorDomain, traceColormap, traceColors, traceColorSource, traceScaleKey,
   type MonitorOptions, type PlotAxis, type PlotData, type PlotViewport, type TraceColorScale,
 } from './plot/plot.js';
 export { plotMarks } from './plot/marks.js';
@@ -60,7 +60,7 @@ export { grouped, matches, sizeOf, inputName, wordsOf } from './library/choices.
 // Elements, measures, colors
 export { collectionLabel, entryOf, labelOf, sameReference, type EntryLabel } from './domain/entries.js';
 export { bases, leastSpan, measureUnit, referenced, type Basis } from './domain/measure.js';
-export { sampledName, signalLabel } from './domain/signals.js';
+export { pinnedName, sampledName, signalLabel, errorMeasures } from './domain/signals.js';
 export {
   categoryNames, paletteColors, paletteCss, paletteLabel, palettes, rampNames, scaleTicks, themeKind,
   type ColorScale, type PaletteSetting, type ThemeColormap,

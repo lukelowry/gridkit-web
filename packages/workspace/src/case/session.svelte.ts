@@ -20,16 +20,16 @@ import { monitorOptions, resultPolicy } from '../preferences/renderer.js';
 import type { PreferencesState } from '../preferences/state.svelte.js';
 import { partitionDescription } from '../network/partition.js';
 import { Geography } from '../network/geography.svelte.js';
-import { compilation, caseInputs, type ReadFile } from '../study/compile.js';
+import { caseInputs, type ReadFile } from '../study/compile.js';
 import { studyDownload } from '../study/files.js';
-import type { RunSession } from '../simulation/run.svelte.js';
+import { prepare, type RunRequest, type RunSession } from '../simulation/run.svelte.js';
 import { Simulation } from '../simulation/simulation.svelte.js';
 import { modelColumns, monitorColumns, stateColumns } from '../table/columns.js';
 import type { Columns } from '../table/rows.js';
 import { TableSettings } from '../table/settings.svelte.js';
 import type { Host } from '../workspace.svelte.js';
 import { bindInput, choices } from './inputs.js';
-import { caseFile, openCase, type OpenCase } from './open.svelte.js';
+import { openCase, type OpenCase } from './open.svelte.js';
 import { StudyEditor } from '../study/study.svelte.js';
 import type { InspectedState } from './protocol.js';
 import { summaryOf } from './worker.js';
@@ -127,36 +127,40 @@ export class CaseSession {
           if (client === inspection() && opened === this.#case) this.#modelError = { solver: client, message: errorMessage(cause, 'Could not load solver models.') };
         }).finally(() => { this.#refreshing = false; });
       });
-      // Preload only endpoints with a resident case. Serialize changes within an endpoint.
-      const loaded = new WeakMap<Solver, { opened: OpenCase; name: string; state: StudyInput<'state'> | null }>();
+      // Coalesce edits while an endpoint is busy. A foreground run waits only for its own active preparation.
+      const prepared = new WeakMap<Solver, string>();
       $effect(() => {
         const opened = this.#case;
-        if (!opened || this.busy || this.#refreshing || this.simulation.busy) return;
+        if (!opened || this.busy || this.#refreshing || this.simulation.busy || this.study.jsonError) return;
+        const targets = options.solvers.selected.filter(item => {
+          const client = item.connection.value;
+          return client?.prepare && client.formats.has(opened.format);
+        });
+        if (!targets.length) return;
+        if (this.#state && !this.#inspected) { void untrack(this.readState); return; }
+        const request = this.#runRequest(opened);
         let current = true;
-        for (const item of options.solvers.selected) {
-          const client = item.connection.value, format = client?.formats.get(opened.format);
-          if (!client?.loadCase || !format) continue;
-          const state = format.states && client.loadState ? this.#state : null;
-          if (state && !this.#inspected) void untrack(this.readState);
-          const ready = this.#inspected ? state : null;
-          const request = compilation(opened, client, this.runNetwork.wanted);
-          item.loading = (item.loading ?? Promise.resolve()).then(async () => {
-            if (!current) return;
-            const name = await opened.ask('input', request);
-            if (!current) return;
-            let last = loaded.get(client);
-            if (last?.opened !== opened || last.name !== name) {
-              await client.loadCase!(caseFile(opened, name));
-              loaded.set(client, last = { opened, name, state: null });
-            }
-            if (current && ready && client.loadState && last.state !== ready) {
-              last.state = null;
-              await client.loadState({ name: await ready.name(), open: ready.open });
-              last.state = ready;
-            }
-          }).catch(cause => { if (current) notices.notify(errorMessage(cause, 'Could not prepare the case.')); });
-        }
-        return () => { current = false; };
+        const timer = setTimeout(() => {
+          for (const target of targets) {
+            const client = target.connection.value;
+            if (!client?.prepare) continue;
+            const load = async () => {
+              if (!current) return;
+              const { settings, files } = await prepare(client, target.choice.address, request);
+              if (!current) return;
+              const selection = client.formats.get(opened.format)?.states && !request.initial
+                ? { system_model_file: settings.system_model_file } : settings;
+              const key = JSON.stringify(selection);
+              if (prepared.get(client) === key) return;
+              prepared.delete(client);
+              await client.prepare!(selection, files);
+              prepared.set(client, key);
+            };
+            // A speculative rejection must never veto a submission. The actual run reports its own error.
+            target.loading = (target.loading ?? Promise.resolve()).then(load).catch(() => { prepared.delete(client); });
+          }
+        }, 100);
+        return () => { current = false; clearTimeout(timer); };
       });
       // A run records what the network's marks read of it, and draws them once its network is ready.
       $effect.pre(() => {
@@ -381,7 +385,7 @@ export class CaseSession {
   /** What the network draws of the case alone. */
   readonly caseNetwork = $derived(networkPlan(this.#network));
   /** What the network draws of the case as a run records it. */
-  readonly runNetwork = $derived(networkPlan({ ...this.#network, simulation: true }));
+  readonly runNetwork = $derived(networkPlan({ ...this.#network, simulation: true, signals: this.run?.signals }));
   /** The plan mappings edit: the run's while one is shown, else the case's. */
   get plan(): NetworkPlan { return this.run ? this.runNetwork : this.caseNetwork; }
   #installed = $state.raw<{ run: RunSession; plan: NetworkPlan }>();
@@ -400,8 +404,8 @@ export class CaseSession {
    * records of it at the time shown.
    */
   readonly columns: Readonly<Record<TableName, Columns>> = $derived.by(() => {
-    const state = this.#stateColumns, values = this.run?.values ?? null;
-    return { model: this.#model, state: target => [...state(target), ...monitorColumns(this.document, values, target)] };
+    const state = this.#stateColumns, values = this.run?.values ?? null, signals = this.run?.signals;
+    return { model: this.#model, state: target => [...state(target), ...monitorColumns(this.document, values, target, signals?.(target))] };
   });
 
   #ofCase(run: RunSession | null) { return run?.opened === this.#case ? run : null; }
@@ -439,15 +443,19 @@ export class CaseSession {
   }
   readonly runBlocker = $derived(this.#blocker());
   get canRun() { return !this.runBlocker; }
+  #runRequest(opened: OpenCase): RunRequest {
+    const state = this.#state, inspected = this.#inspected, { wanted } = this.runNetwork;
+    return { opened, casePath: this.#path, initial: state && inspected ? { file: state, offline: inspected.offline } : null,
+      partition: this.#partition, study: this.study.value, wanted, readInput: this.#readInput };
+  }
+
   /** Runs the study as Solver holds it, or `next` in its place, from the session's state, recording what the network's mappings read. */
   runStudy(next?: SolverFile) {
     const opened = this.#case;
     if (!opened || (next ? this.#blocker(next) : this.runBlocker)) return false;
     if (next) this.study.update(next);
     if (!this.canRun) return false;
-    const state = this.#state, inspected = this.#inspected;
-    this.simulation.start({ opened, casePath: this.#path, initial: state && inspected ? { file: state, offline: inspected.offline } : null,
-      partition: this.#partition, study: this.study.value, wanted: this.runNetwork.wanted, readInput: this.#readInput });
+    this.simulation.start(this.#runRequest(opened));
     return true;
   }
 

@@ -13,7 +13,7 @@ import { dataset, targetOfTable } from '../domain/data.js';
 import { type GeographyLayer } from './geography.svelte.js';
 import { branchStateDataset, branchStateTable } from '../simulation/branches.js';
 import { changed, networkOption } from './fields.js';
-import type { RecordedOutput } from '../simulation/sampled.js';
+import type { BoundOutput } from '../simulation/sampled.js';
 
 /** The space a scene draws in, by name; the earth's by projection. */
 export const spaceOf = (scene: Scene) => { const space = record(scene.space); return String(record(space?.earth)?.projection ?? (typeof scene.space === 'string' ? scene.space : Object.keys(space ?? {})[0])); };
@@ -55,13 +55,12 @@ function fitted(size: unknown, mapping: unknown, fit: Size | undefined): unknown
 interface SceneOptions {
   globe?: boolean | undefined;
   /** The outputs a run has installed, which marks read of their tables. */
-  data?: string;
-  recorded?: readonly RecordedOutput[];
+  recorded?: readonly BoundOutput[];
   /** The geography a map draws under the case: its land and water filled over the ocean, or lines. */
   geography?: readonly GeographyLayer[];
 }
 
-export function networkScene(resolved: NetworkPlan, { globe, data = '', recorded = [], geography: layers = [] }: SceneOptions = {}): NetworkScene {
+export function networkScene(resolved: NetworkPlan, { globe, recorded = [], geography: layers = [] }: SceneOptions = {}): NetworkScene {
   const { settings: v, motion, palette, simulation, drawing } = resolved;
   // Geography draws only on a map.
   const geography = earthSpace(resolved.space) ? layers : [];
@@ -88,13 +87,13 @@ export function networkScene(resolved: NetworkPlan, { globe, data = '', recorded
     marks.push({ edges: [dataset, 'Bus'], poles: true, pick: false, ...sizes.width ? { width: sizes.width } : {} });
     entries.push(null);
   }
-  const byTable = new Map<string, Set<string>>();
-  for (const { table, output } of recorded) {
-    let fields = byTable.get(table);
-    if (!fields) byTable.set(table, fields = new Set());
-    fields.add(output);
+  const byTable = new Map<string, Map<string, BoundOutput>>();
+  for (const field of recorded) {
+    let fields = byTable.get(field.table);
+    if (!fields) byTable.set(field.table, fields = new Map());
+    fields.set(field.name, field);
   }
-  const empty = new Set<string>();
+  const empty = new Map<string, BoundOutput>();
   const categories: CategoryLegend[] = [];
   const buses = simulation && resolved.marks.find(mark => mark.target.collection === 'buses');
   let scale: ColorScale | null = null;
@@ -102,7 +101,7 @@ export function networkScene(resolved: NetworkPlan, { globe, data = '', recorded
     const { table, structure } = mark, path = 'network.marks.' + mark.id;
     const fallback: Record<string, ExprInput> = { elevation: 0, color: resolved.theme.missing ?? '#808080',
       radius: resolved.theme.vertex?.radius ?? 4, width: 1, visible: false, label: null };
-    const samples = { data, table, ends: 'ends' in structure ? structure.ends : undefined, available: byTable.get(table) ?? empty, baseHz: resolved.document.details.baseHz };
+    const samples = { table, ends: 'ends' in structure ? structure.ends : undefined, available: byTable.get(table) ?? empty, baseHz: resolved.document.details.baseHz };
     const options: Record<string, unknown> = {};
     for (const [property, value] of Object.entries(mark.options)) {
       const inherited = resolved.state && mark.stateProperties.has(property)

@@ -1,13 +1,14 @@
-import { caseFormat, caseModels, indexedDocument, type CaseDocument, type NamedFile, caseReader, Models } from 'solver';
+import { targetKey, caseFormat, caseModels, indexedDocument, type CaseDocument, type NamedFile, caseReader, Models } from 'solver';
 import type { RunValues } from '../results/values.svelte.js';
 import type { TableSource } from '../table/source.js';
-import type { Answer, CaseRequests, CaseSummary, InspectedState, Request, TableSelection } from './protocol.js';
+import type { Compilation, Answer, CaseRequests, CaseSummary, InspectedState, Request, TableSelection } from './protocol.js';
 
 /** A case open in its worker: the document this page reads, what the worker read of it once, and what the page asks it. */
 export interface OpenCase {
   readonly format: string;
   readonly document: CaseDocument;
   readonly summary: CaseSummary;
+  compile(endpoint: string, request: Compilation): Promise<CaseRequests['compile']['result']>;
   setModels(models: Models): Promise<InspectedState | undefined>;
   ask<K extends keyof CaseRequests>(kind: K, args: CaseRequests[K]['args'], signal?: AbortSignal): Promise<CaseRequests[K]['result']>;
   frame(value: RunValues | null): Promise<void>;
@@ -58,14 +59,33 @@ export async function openCase(file: File, signal: AbortSignal, worker: Worker |
     signal.throwIfAborted();
     let document = $state.raw(indexedDocument(caseReader, opened.index, view));
     let summary = $state.raw(opened.summary);
+    // Share a pending compilation across preload and Run. Keep the latest choice of each endpoint.
+    const requests = new Map<string, string>();
+    const compiled = new Map<string, Promise<CaseRequests['compile']['result']>>();
     let rows: RunValues['rows'] | undefined;
     return {
       format, close, ask,
       get document() { return document; },
       get summary() { return summary; },
+      compile(endpoint, request) {
+        const inputs = new Map(request.wanted.map(item => [JSON.stringify([targetKey(item), item.output]), item]));
+        const names = [...inputs.keys()].sort();
+        const key = JSON.stringify([request.registry?.revision, names]);
+        requests.set(endpoint, key);
+        const retained = new Set(requests.values());
+        for (const old of compiled.keys()) if (!retained.has(old)) compiled.delete(old);
+        const cached = compiled.get(key);
+        if (cached) return cached;
+        const pending = ask('compile', { ...request, wanted: names.map(name => inputs.get(name)!), key, keep: [...retained] });
+        compiled.set(key, pending);
+        void pending.catch(() => { if (compiled.get(key) === pending) compiled.delete(key); });
+        return pending;
+      },
       async setModels(registry) {
         const models = caseModels(format, registry);
         const next = await ask('models', { models: [...models] });
+        requests.clear();
+        compiled.clear();
         document = document.withModels(models, next.fields);
         summary = { ...summary, monitored: next.monitored };
         return next.state;

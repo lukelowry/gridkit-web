@@ -27,10 +27,8 @@ export interface Solver {
   readonly engine: Engine;
   readonly revision: string;
   readonly formats: ReadonlyMap<string, CaseFormat>;
-  /** Prepare the network without starting a run or retiring its results. */
-  loadCase?(model: NamedFile): Promise<void>;
-  /** Apply an operating point to the case selected by this client. */
-  loadState?(state: NamedFile): Promise<void>;
+  /** Warm the resident model or study without starting a run or retiring results. */
+  prepare?(solver: SolverFile, files: readonly NamedFile[]): Promise<void>;
   /**
    * Runs a solver file and answers at once; what the solver lacks is sent, and the run started, behind it. `files` are the files
    * the solver file names: each is opened only if the solver asks for it.

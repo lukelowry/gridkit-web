@@ -182,7 +182,8 @@ def test_streams_bounded_batches_without_losing_samples(transient, steps, batche
         transient.tables["TSContingency"]["TSTimeInSeconds"] = 0.125
         rec = Recording(case)
         rec.capacity = 100
-        assert rec.solve(pw, ctg, every, interval, lambda data: parts.append(bytes(data))) == 0.125
+        with pw.ts.recording(rec.watches, every=every):
+            assert rec.solve(pw, ctg, interval, lambda data: parts.append(bytes(data))) == 0.125
     assert solves == ["Study"]
     rows = [np.frombuffer(part, dtype="<f8").reshape(-1, 2) for part in parts[1:]]
     assert [len(batch) for batch in rows] == batches
@@ -231,12 +232,15 @@ def test_esapp_recording_and_events(transient, monkeypatch, split):
         if split:
             fetch = pw.ts.fetch
 
+            windows = iter([(0, 0.02), (0.015, ctg.stop)])
+
             def check_window(self, *args, **kwargs):
-                assert kwargs["window"] == pytest.approx((0.015, ctg.stop))
+                assert kwargs["window"] == pytest.approx(next(windows))
                 return fetch(*args, **kwargs)
 
             monkeypatch.setattr(type(pw.ts), "fetch", check_window)
-        assert rec.solve(pw, ctg, every, interval, output.extend) == 0.0
+        with pw.ts.recording(rec.watches, every=every):
+            assert rec.solve(pw, ctg, interval, output.extend) == 0.0
     header, raw = output.split(b"\n", 1)
     labels = header.decode().split(",")
     values = np.frombuffer(raw, dtype="<f8").reshape(-1, len(labels))
@@ -335,3 +339,68 @@ def test_selection_reuse_and_streaming(tmp_path):
         revised.write_text(json.dumps(case))
         solver.load_case(str(revised))
         assert solver.case is model
+
+@pytest.mark.skipif(os.environ.get("POWERWORLD_LIVE") != "1", reason="Needs licensed Simulator")
+def test_resident_session(monkeypatch):
+    import run
+
+    with session() as (_, prepare, solver):
+        counts = [0, 0, 0]
+        ts = type(solver.pw.ts)
+        original = run.validate
+        watch = ts.recording
+        invoke = PowerWorld.run
+
+        def validate(pw, ctg):
+            counts[0] += 1
+            original(pw, ctg)
+
+        def record(self, *args, **kwargs):
+            counts[1] += 1
+            return watch(self, *args, **kwargs)
+
+        def call(self, cmd, *args, **kwargs):
+            if str(cmd) == "TSSolve":
+                counts[2] += 1
+            return invoke(self, cmd, *args, **kwargs)
+
+        monkeypatch.setattr(run, "validate", validate)
+        monkeypatch.setattr(ts, "recording", record)
+        monkeypatch.setattr(PowerWorld, "run", call)
+
+        def simulate(**changes):
+            output = bytearray()
+            settings = {**files("IEEE39"), "tmax": 0.2, **changes}
+            assert prepare(settings, output.extend)() >= 0
+            return output
+
+        solver.select({**files("IEEE39"), "tmax": 0.2})
+        assert counts == [1, 1, 0]
+        baseline = simulate()
+        assert simulate() == baseline
+        assert counts == [1, 1, 2]
+        fault = [
+            {"type": "fault_on", "time": 0.05, "bus": 7, "R": 0, "X": 0.02},
+            {"type": "fault_off", "time": 0.10, "bus": 7},
+        ]
+        faulted = simulate(events=fault)
+        assert faulted != baseline and simulate(events=fault) == faulted
+        assert counts == [2, 1, 4]
+        alternate = simulate(events=fault, dt_monitor=0.02)
+        assert alternate != faulted and simulate(events=fault, dt_monitor=0.02) == alternate
+        assert counts == [2, 2, 6]
+        assert simulate() == baseline
+        assert counts == [3, 3, 7]
+        assert simulate(tmax=0.1) != baseline
+        assert counts == [4, 3, 8]
+
+        def reject(pw, ctg):
+            original(pw, ctg)
+            raise StudyError("rejected after defining")
+
+        monkeypatch.setattr(run, "validate", reject)
+        with pytest.raises(StudyError, match="rejected after defining"):
+            simulate()
+        monkeypatch.setattr(run, "validate", validate)
+        assert simulate(tmax=0.1) != baseline
+        assert counts == [5, 3, 9]

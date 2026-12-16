@@ -5,7 +5,7 @@ import type { MappedProperty } from './properties.js';
 import type { Domain, Encoding } from './encoding.js';
 import { numericConstraint } from './numeric.js';
 import { measureOf, measureUnit, deviates, flowSign, outputMeasure } from '../domain/measure.js';
-import { sampledName } from '../domain/signals.js';
+import { originOf, sampledName } from '../domain/signals.js';
 import { partitionColor } from './partition.js';
 import { colormapOf, themeKind } from '../ramps.js';
 
@@ -46,13 +46,15 @@ const magnitudeOf = ({ path, control }: Pick<MappedProperty, 'path' | 'control'>
 export function defaultEncoding(property: MappedProperty, signal: Pick<FieldInfo, 'id' | 'kind' | 'categories'>,
   changeColor: Preferences['changeColor'], magnitude = magnitudeOf(property, signal.id, changeColor)): Encoding {
   const { control, range } = property, measure = outputMeasure(signal.id);
+  const origin = originOf(measure.output);
+  const output = origin?.kind === 'solver' ? origin.output : measure.output;
   const domain: Domain = sampledName(signal.id) === null ? 'shown' : 'all';
   // Signed changes and flow need a neutral midpoint even if the recorded data is one-sided.
   const center = !magnitude && (control === 'speed' || deviates(measure)) ? 0 : null;
   const reads = { field: signal.id, magnitude, domain, center };
   switch (control) {
     case 'label': case 'direct': return { kind: 'field', field: signal.id };
-    case 'speed': return { kind: 'scale', ...reads, scale: flowSign(measure.output) < 0 ? [range[1], range[0]] : range };
+    case 'speed': return { kind: 'scale', ...reads, scale: flowSign(output) < 0 ? [range[1], range[0]] : range };
     case 'number': return { kind: 'scale', ...reads, scale: range };
     case 'color': {
       if (signal.kind === 'text') {
@@ -62,8 +64,8 @@ export function defaultEncoding(property: MappedProperty, signal: Pick<FieldInfo
       }
       if (signal.id === nominalVoltage && !magnitude) return { kind: 'colormap', ...reads, colormap: voltagePalette(false) };
       if (magnitude) return { kind: 'colormap', ...reads, colormap: { kind: 'sequential' } };
-      const colormap = deviates(measure) || measure.output === outputIds.voltage ? { kind: 'diverging' as const }
-        : measure.output === outputIds.angle ? 'twilight' : { kind: 'sequential' as const };
+      const colormap = deviates(measure) || output === outputIds.voltage ? { kind: 'diverging' as const }
+        : output === outputIds.angle ? 'twilight' : { kind: 'sequential' as const };
       return { kind: 'colormap', ...reads, colormap };
     }
   }

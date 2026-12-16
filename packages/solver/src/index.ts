@@ -13,6 +13,7 @@ export { connectService } from './http/index.js';
 export { maxReadBytes } from './transport/protocol.js';
 export { sessionStorageBytes } from './storage/memory.js';
 export { rowFiles, sessionDirectories, storageUnavailable } from './storage/opfs.js';
+export { LiveRows } from './storage/recording.js';
 export { RowStore, timeRange, type RowFile } from './storage/rows.js';
 export { inputOf, parseSolverFile, withInputs } from './study/files.js';
 export type { StudyFiles, EventEdit, StudyEvent, StudyIssue, StudyTargets, InputKind, ReadInput } from './study/study.js';

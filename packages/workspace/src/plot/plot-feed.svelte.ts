@@ -2,7 +2,7 @@ import type { TimeRange } from 'solver';
 import { fieldOf } from '../domain/measure.js';
 import { targetOfTable } from '../domain/data.js';
 import { tablesOf, type Quantity } from '../simulation/channels.js';
-import { bandField, defaultMonitorOptions, groupsOf, groupTable, traceScaleKey, type Grouping, type MonitorOptions, type PlotAxes, type Subplot, type PlotGroup, type PlotViewport } from './plot.js';
+import { bandNames, defaultMonitorOptions, groupsOf, groupTable, traceScaleKey, type Grouping, type MonitorOptions, type PlotAxes, type Subplot, type PlotGroup, type PlotViewport } from './plot.js';
 import { referenceRow } from '../results/protocol.js';
 import type { RunFeed } from '../results/feed.svelte.js';
 
@@ -80,6 +80,7 @@ export class PlotFeed {
   through = $state(Infinity);
 
   clear() {
+    if (!this.#asked && !this.#drawn) return;
     this.#asked = this.#drawn = undefined;
     this.through = Infinity;
     this.plot = undefined;
@@ -95,8 +96,8 @@ export class PlotFeed {
     const { x, y, color, basis, reference, band } = asked;
     let next: Asked;
     if (band) {
-      const { by, quantity } = band, groups = groupsOf(quantity, by), table = groupTable(quantity.key, by);
-      const fields = { least: bandField('least', basis, reference), greatest: bandField('greatest', basis, reference), mean: bandField('mean', basis, reference) };
+      const { by, quantity } = band, groups = groupsOf(quantity, by), table = groupTable(groups.map(group => group.id));
+      const fields = bandNames(quantity, basis, reference);
       next = { choice: asked, tables: [table], groups, names: this.feed.plot([], { name: `${table}:${fields.mean}`,
         plan: { kind: 'band', table, groups: groups.map(group => group.columns), basis, reference: referenceRow(reference), fields } }) };
     } else {
@@ -118,7 +119,7 @@ export class PlotFeed {
     if (asked && this.feed.source && this.feed.holds(asked.names)) {
       this.#asked = undefined;
       this.#drawn = asked;
-      this.plot = { solver: this.solver, source: this.feed.source, from: this.feed.reference,
+      this.plot = { solver: this.solver, source: this.feed.source, valueAt: this.feed.valueAt, from: this.feed.reference,
         tables: asked.tables, ...asked.choice, ...asked.groups && { groups: asked.groups } };
     }
     if (this.#drawn) this.through = this.feed.through(this.#drawn.names);

@@ -190,7 +190,7 @@ it('records branch power only for the IEEE39 case that requested it', async () =
   await session.open(file);
   const preferences = createPreferences('{}');
   const compiled = () => compile(session.document, networkPlan({ document: session.document, layers: { mappings: session.mappings.options },
-    summary: session.summary, preferences, simulation: true }).wanted);
+    summary: session.summary, preferences, simulation: true }).wanted());
   const baseline = compiled();
   expect(baseline.channels).toHaveLength(88);
   session.mappings.set({ mark: 'branches', path: 'color' }, { kind: 'colormap', colormap: 'viridis', field: 'mon.p1', magnitude: false, domain: 'shown', center: null });
@@ -569,7 +569,7 @@ it('shares property rows and preserves the signal and basis when resetting a sca
   mappings.reset(scale());
   expect(scale().scale.measure).toEqual({ output: 'mon.Vm', basis: 'change' });
   expect(mappings.atDefault(scale())).toBe(true);
-  expect(session.runNetwork.wanted).toContainEqual(expect.objectContaining({ output: 'Vm' }));
+  expect(session.runNetwork.wanted()).toContainEqual(expect.objectContaining({ output: 'Vm' }));
 });
 
 it('keeps compound expressions intact until the user replaces them', async () => {
@@ -581,7 +581,7 @@ it('keeps compound expressions intact until the user replaces them', async () =>
   const row = mappings.groups.find(group => group.mark.id === 'buses')!.rows.find(row => row.path === 'radius')!;
   expect(row.encoding).toEqual({ kind: 'formula', node });
   expect(row.scale).toBeNull();
-  expect(session.runNetwork.wanted.map(item => item.output)).toEqual(expect.arrayContaining(['Vm', 'Va']));
+  expect(session.runNetwork.wanted().map(item => item.output)).toEqual(expect.arrayContaining(['Vm', 'Va']));
   mappings.choose(row, 'mon.Va');
   expect(mappings.options).toEqual({});
 });

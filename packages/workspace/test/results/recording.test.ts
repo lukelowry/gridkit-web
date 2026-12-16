@@ -2,11 +2,21 @@ import { MemoryRecordings } from '../recordings.js';
 import { loadTestLatkit } from '../latkit.js';
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { Patch, TileStore, TileWriter } from 'latkit';
-import { openRecordingFolder, Recording } from '../../src/results/recording.js';
-import type { RunResults } from '../../src/results/client.js';
+import { openRecordingFolder, Recording, RecordingBudget } from '../../src/results/recording.js';
+import type { ResultSource } from '../../src/results/client.js';
 import type { Followed, Plan, ResultBatch } from '../../src/results/protocol.js';
 
 beforeAll(loadTestLatkit);
+
+it('shares one pending-frame allowance across native and computed recordings and reclaims it', () => {
+  const budget = new RecordingBudget(1200, 2);
+  const native = [budget.reserve(), budget.reserve()];
+  const pair = budget.reserve(), extra = budget.reserve();
+  expect(native[0]!.bytes + native[1]!.bytes + pair.bytes + extra.bytes).toBeLessThanOrEqual(1200);
+  extra.release();
+  pair.release();
+  expect(budget.reserve().bytes).toBe(pair.bytes);
+});
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 const missing = () => new DOMException('A requested file or directory could not be found.', 'NotFoundError');
@@ -148,7 +158,7 @@ function resultsOf(...feeds: { readonly batches?: readonly ResultBatch[]; readon
     for (const next of batches) { await apply(next); signal.throwIfAborted(); }
     await Promise.race([end, new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)))]);
   });
-  return { follow } as unknown as RunResults & { follow: typeof follow };
+  return { follow } as unknown as ResultSource & { follow: typeof follow };
 }
 
 it('follows every field in one read, each from the row after the last it holds, a new follow stopping the one before', async () => {
@@ -158,7 +168,7 @@ it('follows every field in one read, each from the row after the last it holds, 
     { batches: [batch({ P: [20, 21, 22, 23, 24, 25, 26, 27] }, [0, 1, 2, 3], 4)] },
   );
   let shown = 2;
-  const recording = await Recording.open(base(), { results, folder, pendingBytes: 1 << 20, time: () => shown, updated, failed });
+  const recording = await Recording.open(base(), { results, folder, budget: new RecordingBudget(1 << 20, 1), time: () => shown, updated, failed });
   expect(recording.source.name).toBe('simulation');
   // Every field reaches the time shown before it draws.
   await recording.follow(new Map([['Bus:Vm', plan('Vm')], ['Bus:Va', plan('Va')]]));
@@ -196,7 +206,7 @@ it('resolves once every field holds the time shown as it is then, not as it was 
     await apply(batch({ Vm: [5, 6] }, [2], 3));
     await new Promise(() => {});
   });
-  const recording = await Recording.open(base(), { results, folder, pendingBytes: 1 << 20, time: () => shown, updated, failed });
+  const recording = await Recording.open(base(), { results, folder, budget: new RecordingBudget(1 << 20, 1), time: () => shown, updated, failed });
   let reached = false;
   const following = recording.follow(new Map([['Bus:Vm', plan('Vm')]])).then(() => { reached = true; });
   // The time shown moves on while the field catches up: holding 1, it is still short of the 2 shown by then.
@@ -217,7 +227,7 @@ it('abandons an unfinished field, resumes at its next row and skips finished fie
     { batches: [batch({ Vm: [1, 2, 3, 4] }, [0, 1], 2)], end: Promise.resolve() },
     { batches: [batch({ Va: [12, 13] }, [1], 2)] },
   );
-  const recording = await Recording.open(base(), { results, folder, pendingBytes: 1 << 20, time: () => 1, updated: vi.fn(), failed });
+  const recording = await Recording.open(base(), { results, folder, budget: new RecordingBudget(1 << 20, 1), time: () => 1, updated: vi.fn(), failed });
   const angles = new Map([['Bus:Va', plan('Va')]]), voltage = new Map([['Bus:Vm', plan('Vm')]]);
   try {
     const cancelled = expect(recording.follow(angles)).rejects.toMatchObject({ name: 'AbortError' });
@@ -238,7 +248,7 @@ it('settles empty, failed, and closed follows before they reach the time shown',
   const results = resultsOf();
   results.follow.mockImplementationOnce(async () => {});
   results.follow.mockImplementationOnce(async () => { throw error; });
-  const recording = await Recording.open(base(), { results, folder, pendingBytes: 1 << 20, time: () => 0, updated, failed });
+  const recording = await Recording.open(base(), { results, folder, budget: new RecordingBudget(1 << 20, 1), time: () => 0, updated, failed });
   await recording.follow(new Map([['Bus:Vm', plan('Vm')]]));
   expect(recording.through('Bus:Vm')).toBeNull();
   await expect(recording.follow(new Map([['Bus:Va', plan('Va')]]))).rejects.toBe(error);
@@ -252,7 +262,7 @@ it('reports a later failure while keeping the batches taken drawable', async () 
   const folder = new MemoryRecordings(), failed = vi.fn(), updated = vi.fn(), error = new Error('Disk full.');
   let fail!: (error: Error) => void;
   const results = resultsOf({ batches: [batch({ Vm: [1, 2] }, [0], 1)], end: new Promise((_, reject) => { fail = reject; }) });
-  const recording = await Recording.open(base(), { results, folder, pendingBytes: 1 << 20, time: () => 0, updated, failed });
+  const recording = await Recording.open(base(), { results, folder, budget: new RecordingBudget(1 << 20, 1), time: () => 0, updated, failed });
   await recording.follow(new Map([['Bus:Vm', plan('Vm')]]));
   fail(error);
   await vi.waitFor(() => expect(failed).toHaveBeenCalledExactlyOnceWith(error));
@@ -263,7 +273,7 @@ it('reports a later failure while keeping the batches taken drawable', async () 
 
 it('keeps the directory until the writer has finished releasing its files', async () => {
   const folder = new MemoryRecordings();
-  const recording = await Recording.open(base(), { results: resultsOf(), folder, pendingBytes: 1 << 20,
+  const recording = await Recording.open(base(), { results: resultsOf(), folder, budget: new RecordingBudget(1 << 20, 1),
     time: () => 0, updated: vi.fn(), failed: vi.fn() });
   const destroy = TileWriter.prototype.destroy;
   let release!: () => void;
@@ -283,7 +293,7 @@ it('releases the writer and directory when its source fails to open', async () =
   const folder = new MemoryRecordings(), failure = new Error('Cannot open recording source.');
   vi.spyOn(TileWriter.prototype, 'source').mockRejectedValueOnce(failure);
   const destroy = vi.spyOn(TileWriter.prototype, 'destroy');
-  await expect(Recording.open(base(), { results: resultsOf({}), folder, pendingBytes: 1 << 20, time: () => 0, updated: vi.fn(), failed: vi.fn() })).rejects.toBe(failure);
+  await expect(Recording.open(base(), { results: resultsOf({}), folder, budget: new RecordingBudget(1 << 20, 1), time: () => 0, updated: vi.fn(), failed: vi.fn() })).rejects.toBe(failure);
   expect(destroy).toHaveBeenCalledOnce();
   expect(folder.directories[0]!.removals).toBe(1);
 });

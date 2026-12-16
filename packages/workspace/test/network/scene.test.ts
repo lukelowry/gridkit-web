@@ -24,12 +24,13 @@ import { inspectState, summaryOf } from '../../src/case/worker.js';
 const runDataset = 'test';
 const readOf = (table: string, output: string) => JSON.stringify({ field: output, from: [runDataset, table] }).slice(1, -1);
 
-type TestScene = Omit<Parameters<typeof resolvePlan>[0], 'layers' | 'summary' | 'state'> & NonNullable<Parameters<typeof resolveScene>[1]>
+type TestScene = Omit<Parameters<typeof resolvePlan>[0], 'layers' | 'summary' | 'state'> & Omit<NonNullable<Parameters<typeof resolveScene>[1]>, 'recorded'> & { recorded?: readonly RecordedOutput[] }
   & { mappings?: MarkOptions; geographic: boolean; state?: State | null };
 const optionsOf = ({ mappings = {}, geographic, state = null, ...options }: TestScene) => ({ ...options,
   summary: { ...summaryOf(options.document, caseReader.monitoredOutputs(options.document)), geographic }, state: state && inspectState(caseReader.state, options.document, state, 0),
   layers: { ...options.preferences.appearance, mappings } });
-const networkScene = (options: TestScene) => resolveScene(resolvePlan(optionsOf(options)), { data: runDataset, ...options });
+const networkScene = (options: TestScene) => resolveScene(resolvePlan(optionsOf(options)), { ...options, recorded: (options.recorded ?? []).map(field =>
+  ({ ...field, name: field.output, data: runDataset })) });
 const networkPlan = (options: TestScene) => resolvePlan(optionsOf(options));
 
 const fixture = () => parseCase(JSON.stringify(input));
@@ -540,7 +541,7 @@ it('maps partition membership on the existing buses and lets branches take their
   expect(flags).toEqual({ 'partition.member.0': new Uint8Array([1, 1]), 'partition.member.1': new Uint8Array([0, 1]),
     'partition.internal': new Uint8Array([1, 0]), 'partition.external': new Uint8Array([0, 1]) });
   const run = networkPlan({ ...options, simulation: true });
-  expect(run.wanted).toEqual(networkPlan({ ...options, simulation: true, partition: null }).wanted);
+  expect(run.wanted()).toEqual(networkPlan({ ...options, simulation: true, partition: null }).wanted());
   const mapped = networkScene({ ...options, simulation: true, mappings: { buses: { color: nodeOf(color.encoding) } } });
   expect(mark(mapped, 'buses')!.color).toEqual(mark(input, 'buses')!.color);
 });

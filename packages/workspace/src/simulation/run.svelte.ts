@@ -1,5 +1,5 @@
 import {
-  studyFormat, inputOf, withInputs, type ElementTarget, type Solver, type SolverFile, type TimeRange, type WantedOutput,
+  studyFormat, inputOf, type Channel, withInputs, type ElementTarget, type Solver, type SolverFile, type TimeRange, type WantedOutput,
 } from 'solver';
 import { basename } from 'library';
 import type { Data, Source } from 'latkit';
@@ -8,19 +8,26 @@ import type { StudyInput } from '../study/inputs.js';
 import { studyDownload } from '../study/files.js';
 import type { Basis } from '../domain/measure.js';
 import type { Download } from '../downloads.js';
+import { tableOf } from '../domain/data.js';
+import { fieldOf, measureOf } from '../domain/measure.js';
+import { derivedOutput, recordedField } from '../domain/derived.js';
+import { originOf } from '../domain/signals.js';
+import { RunFeed } from '../results/feed.svelte.js';
+import type { ResultSource } from '../results/client.js';
+import { ValuesAt, type TableReader } from '../results/values.svelte.js';
 import type { Quantity } from './channels.js';
 import { switching } from './branches.js';
 import { compilation, runFiles, type ReadFile } from '../study/compile.js';
 import { caseFile, type OpenCase } from '../case/open.svelte.js';
-import type { RecordedOutput, SampledField } from './sampled.js';
-import { PlotCamera, type PlotChoice } from '../plot/plot-feed.svelte.js';
+import type { BoundOutput, SampledField } from './sampled.js';
+import { PlotCamera, PlotFeed, type PlotChoice } from '../plot/plot-feed.svelte.js';
 import { defaultMonitorOptions, type MonitorOptions, type PlotData, type PlotViewport } from '../plot/plot.js';
-import { openRecordingFolder, type RecordingFolder } from '../results/recording.js';
+import { openRecordingFolder, RecordingBudget, type RecordingFolder } from '../results/recording.js';
 import type { ResultPolicy } from '../results/result-policy.js';
 import type { DerivedContext } from '../domain/derived.js';
 import { Playhead } from './playhead.svelte.js';
 import { Trace, type TraceSelection } from '../plot/trace.svelte.js';
-import { Comparisons } from './comparison.svelte.js';
+import { Comparisons, signalFields } from './comparison.svelte.js';
 import { Execution } from './execution.svelte.js';
 
 /** The state a run starts from: its file, which the solver is given, and its values, which the views read. */
@@ -35,19 +42,26 @@ export interface RunRequest {
   readonly initial: InitialState | null;
   readonly partition?: StudyInput<'partition'> | null;
   readonly study: SolverFile;
-  readonly wanted: readonly WantedOutput[];
+  wanted(endpoint: string): readonly WantedOutput[];
   /** Where it reads the inputs beside its case, when it was opened from a library. */
   readonly readInput?: ReadFile | undefined;
 }
 
-async function prepare(client: Solver, { opened, wanted, study, casePath, initial, partition, readInput }: RunRequest) {
-  const { name, ...recording } = await opened.ask('compile', compilation(opened, client, wanted));
+export async function prepare(client: Solver, endpoint: string, { opened, wanted, study, casePath, initial, partition, readInput }: RunRequest) {
+  const { name, ...recording } = await opened.compile(endpoint, compilation(opened, client, wanted(endpoint)));
   const inputs = await studyFormat.prepare(
     inputOf(study, 'case') === undefined ? withInputs(study, { case: basename(casePath) }) : study,
     runFiles(casePath, caseFile(opened, name), initial?.file ?? null, partition ?? null, readInput));
   return { ...recording, ...inputs };
 }
 export type Prepared = Awaited<ReturnType<typeof prepare>>;
+
+type SourceOfRun = Execution | Comparisons['active'][number];
+interface BoundField {
+  source: SourceOfRun;
+  name: string;
+  field: SampledField;
+}
 
 /** A submission owns all of its executions. Playback, trace selection and camera are shared. */
 export class RunSession {
@@ -61,7 +75,8 @@ export class RunSession {
   readonly partition: StudyInput<'partition'> | null;
   readonly solverDownload: Download;
   readonly events: readonly { time: number; label: string }[];
-  readonly playhead = new Playhead(() => this.reference.values?.moved());
+  readonly playhead = new Playhead(() => this.table.moved());
+  readonly table = new ValuesAt(() => this.playhead.time, () => this.advance());
   readonly trace: Trace;
   readonly #camera: PlotCamera;
   #choice: PlotChoice | undefined;
@@ -69,13 +84,19 @@ export class RunSession {
   readonly #offline: readonly string[];
   #switching: Data | undefined;
   #folder: Promise<RecordingFolder> | undefined;
+  #budget: RecordingBudget;
   #monitor = $state.raw(defaultMonitorOptions);
   #fields: readonly SampledField[] | null = null;
+  #bindings = $state.raw<readonly BoundField[]>([]);
+  #tableFields: readonly string[] = [];
+  readonly signals = $derived.by(() => signalFields(this.executions, this.comparison.anchor));
   #valuesOf: ElementTarget | null = null;
   #valueRows: readonly string[] | null = null;
   #drawNetwork = false;
   #drawPlot = true;
   #clockBusy: boolean | undefined;
+  #needsFrequency = false;
+  #autoDerived = false;
   #accepted = false;
   #presented = false;
   #restored = false;
@@ -106,26 +127,30 @@ export class RunSession {
     this.context = { baseHz: this.opened.document.details.baseHz, events: events.flatMap(e => e.time === undefined ? [] : [e.time]) };
     this.#camera = new PlotCamera({ timeline: () => this.timeline, time: () => this.playhead.time });
     this.trace = new Trace(carried.basis, { quantities: () => this.quantities, frozen: () => this.frozen, changed: moved => {
-      if (moved) for (const execution of this.executions) execution.feed?.measureFrom(this.trace.reference);
+      if (moved) for (const execution of [...this.executions, ...this.comparison.active]) execution.feed?.measureFrom(this.trace.reference);
       this.#showPlot();
     } });
     this.playhead.speed = carried.speed;
-    // Reserve space for a comparison recording per candidate, with one budget for the study.
-    this.policy = { ...policy, pendingBytes: Math.max(1, Math.floor(policy.pendingBytes / (2 * targets.length - 1))) };
-    const inputs = new Map<string, Promise<Prepared>>();
-    const inputsFor = (client: Solver) => {
-      let prepared = inputs.get(client.revision);
-      if (!prepared) inputs.set(client.revision, prepared = prepare(client, { ...request, study }));
-      return prepared;
-    };
-    this.executions = targets.map((target, index) => new Execution(this, target, index, inputsFor));
+    this.policy = policy;
+    this.#budget = new RecordingBudget(policy.pendingBytes, targets.length);
+    this.executions = targets.map((target, index) => new Execution(this, target, index,
+      client => prepare(client, target.choice.address, { ...request, study })));
     this.reference = this.executions[0]!;
     this.playhead.follow();
   }
 
   /** One storage lifetime and one memory limit, with a directory for each recording. */
-  recordings() {
+  #recordings() {
     return this.#folder ??= openRecordingFolder().catch(cause => { this.#folder = undefined; throw cause; });
+  }
+
+  async openSource(execution: Execution, data: string, results: ResultSource, failed: (cause: unknown) => void) {
+    const folder = await this.#recordings();
+    const feed = new RunFeed(execution.tables!, {
+      results, folder, budget: this.#budget, updated: this.advance,
+      time: () => this.multiple ? 0 : this.playhead.time, failed,
+    }, data);
+    return { feed, plot: new PlotFeed(feed, execution.solver.address) };
   }
 
   get multiple() { return this.executions.length > 1; }
@@ -141,16 +166,36 @@ export class RunSession {
   }
   get following() { return this.live && this.busy; }
   get playing() { return this.following || this.playhead.playing; }
-  get sources(): Source[] { return [...this.reference.feed?.sources ?? [], ...this.#switching ? [this.#switching] : []]; }
-  get networkReady() { return !!this.reference.feed?.ready; }
-  /** A slow or shorter recording cannot supply a sample at the faster solver's playhead. */
-  readonly covered = $derived.by(() => {
-    if (!this.multiple) return true;
-    const range = this.reference.status.progress?.range;
+  readonly networkSources = $derived([...new Set([this.reference, ...this.#bindings.map(b => b.source)])]);
+  get sources(): Source[] {
+    return [...this.networkSources.flatMap(source => source.feed?.sources ?? []), ...this.#switching ? [this.#switching] : []];
+  }
+  get networkReady() { return this.networkSources.some(s => s.feed?.ready); }
+  covers(source: SourceOfRun) {
+    const range = source.range;
     return !!range && this.playhead.time >= range[0] && this.playhead.time <= range[1];
+  }
+  #installed: readonly BoundOutput[] = [];
+  readonly outputs = $derived.by(() => {
+    const outputs = new Map<string, BoundOutput>();
+    for (const { source, name, field } of this.#bindings) {
+      const table = tableOf(field), output = measureOf(field.field).output;
+      const feed = source.feed;
+      if (!feed || !source.covered || (feed.networkThrough < source.range![1] && this.playhead.time > feed.networkThrough)) continue;
+      if (table && feed.outputs.some(o => o.table === table && o.output === recordedField(output))) {
+        const key = recordedField(name);
+        outputs.set(table + ':' + key, { table, name: key, data: source.data, output: key === name ? output : recordedField(output) });
+      }
+    }
+    // Changing the time basis reads the same installed fields. Keep the LatKit scene in that case.
+    const next = [...outputs.values()];
+    if (next.length !== this.#installed.length || next.some(({ table, name, output, data }, i) => {
+      const previous = this.#installed[i]!;
+      return table !== previous.table || name !== previous.name || output !== previous.output || data !== previous.data;
+    })) this.#installed = next;
+    return this.#installed;
   });
-  get outputs(): readonly RecordedOutput[] { return this.covered ? this.reference.feed?.outputs ?? [] : []; }
-  get values() { return this.covered ? this.reference.values?.current ?? null : null; }
+  get values() { return this.table.current; }
   get plotPending() { return !this.frozen && (!this.multiple || !this.plot) && this.executions.some(e => e.plot && !e.plot.ready && !e.openingError); }
   get displayedPlot() {
     switch (this.comparison.mode) {
@@ -171,6 +216,7 @@ export class RunSession {
   get plotOpening() { return this.#camera.opening; }
   plot = $state.raw<PlotData>();
   #refreshPlot() {
+    if (this.comparison.mode !== 'values') { this.plot = undefined; return; }
     const subplots = this.executions.flatMap(e => e.plot?.plot ? [e.plot.plot] : []);
     // Fit the new axes only once their first subplot is drawable. Fitting the previous scene would pin its bounds.
     const choice = this.#choice;
@@ -205,21 +251,12 @@ export class RunSession {
       this.trace.restore(this.carried.selection);
     }
     execution.feed?.start(execution.channels, execution.quantities, this.trace.reference);
-    if (execution === this.reference) {
-      if (this.#fields) execution.feed?.want(this.#fields);
-      execution.values?.show(this.#valuesOf, execution.channels, this.#valueRows);
-    }
     this.#showPlot();
   }
 
   setReference(execution: Execution) {
     if (this.frozen || !execution.recorded || execution === this.reference) return;
-    this.reference.feed?.want([]);
-    this.reference.values?.show(null, []);
     this.reference = execution;
-    if (this.#fields) execution.feed?.want(this.#fields);
-    execution.values?.show(this.#valuesOf, execution.channels, this.#valueRows);
-    this.advance();
   }
 
   retryOpening() { for (const e of this.executions) if (e.openingError) e.retryOpening(); }
@@ -236,19 +273,20 @@ export class RunSession {
       const reference = this.executions.find(e => e.recorded);
       if (reference) { this.comparison.configure({ reference }); return; }
     }
+    for (const pair of this.comparison.active) pair.plot?.update();
     let ready = false, start = Infinity, end = -Infinity;
     for (const e of this.executions) {
       const progress = e.status.progress;
       if (!progress?.rows) continue;
       e.plot?.update();
-      const network = this.#drawNetwork && e === this.reference, plot = this.#drawPlot;
+      const network = this.#drawNetwork && this.networkSources.includes(e), plot = this.#drawPlot && this.comparison.mode === 'values';
       const drawable = (!network || (this.#fields !== null && e.feed?.ready)) && (!plot || e.plot?.ready);
       if (!drawable && !e.error) continue;
       const through = Math.min(network ? e.feed?.networkThrough ?? Infinity : Infinity,
         plot ? e.plot?.through ?? Infinity : Infinity);
       start = Math.min(start, progress.range[0]);
       end = Math.max(end, Number.isFinite(through) ? through : progress.range[1]);
-      if (drawable && !e.opening && !e.openingError && (e !== this.reference || !this.#valuesOf || e.values?.ready)) ready = true;
+      if (drawable && !e.opening && !e.openingError && (e !== this.reference || !this.#valuesOf || this.table.ready)) ready = true;
     }
     this.#refreshPlot();
     if (Number.isFinite(end)) end = Math.max(end, this.range[1]);
@@ -258,21 +296,88 @@ export class RunSession {
       this.playhead.extent(this.range, this.busy);
     }
     if (ready && !this.#presented) { this.#presented = true; this.hooks.present?.(this); }
-    if (!this.busy && this.trace.awaitingFrequency && this.derivation === 'idle' && !this.error) void this.computeDerivedSignals();
+    if (!this.busy && !this.#autoDerived && (this.trace.awaitingFrequency || this.#needsFrequency) &&
+        this.hasFrequencyInput && this.derivation === 'idle') {
+      this.#autoDerived = true;
+      void this.computeDerivedSignals();
+    }
   };
 
   sample(fields: readonly SampledField[]) {
-    if (this.#fields === fields) return;
+    if (this.frozen || this.#fields === fields) return;
     this.#fields = fields;
-    this.reference.feed?.want(fields);
+    this.bindSources();
     this.advance();
   }
-  showValues(target: ElementTarget | null, rows: readonly string[] | null = null) {
-    if (this.frozen || (this.#valuesOf === target && this.#valueRows === rows)) return;
+
+  showValues(target: ElementTarget | null, rows: readonly string[] | null = null, fields: readonly string[] = []) {
+    if (this.frozen) return;
+    const same = fields.length === this.#tableFields.length && fields.every((name, i) => this.#tableFields[i] === name);
+    if (target === this.#valuesOf && same) {
+      if (rows === this.#valueRows) return;
+      this.#valueRows = rows;
+      this.table.window(rows);
+      return;
+    }
     this.#valueRows = rows;
     this.#valuesOf = target;
-    if (this.reference.recorded) this.reference.values?.show(target, this.reference.channels, rows);
+    this.#tableFields = fields;
+    this.bindSources();
     this.advance();
+  }
+
+  /** Route each requested field to one clock. Only a map or table explicitly naming a pair keeps it alive. */
+  bindSources() {
+    if (this.frozen) return;
+    const fields = [...this.#fields ?? []];
+    const mapCount = fields.length;
+    if (this.#valuesOf) for (const field of this.#tableFields) fields.push({ ...this.#valuesOf, field });
+    const reads = fields.map(field => {
+      const { output, basis } = measureOf(field.field);
+      return { field, output, basis, origin: originOf(output) };
+    });
+    this.#needsFrequency = reads.some(({ origin, output }) => derivedOutput(origin?.output ?? output));
+    this.comparison.refresh(reads.flatMap(r => r.origin ?? []), this.#choice?.band?.by);
+    const network: BoundField[] = [];
+    const columns = new Map<SourceOfRun, Channel[]>();
+    if (this.#valuesOf && this.reference.recorded) columns.set(this.reference, []);
+    reads.forEach(({ field, output: name, basis, origin }, index) => {
+      const pair = origin?.kind === 'difference' ? this.comparison.resolve(origin) : undefined;
+      const source = !origin ? this.reference : origin.kind === 'solver'
+        ? this.executions.find(e => e.solver.address === origin.solver && e.quantities.some(q => q.output === origin.output &&
+          q.unit === origin.unit && q.channels[0]?.element.collection === origin.collection)) : pair;
+      if (!source || (index < mapCount && !source.feed) || (pair && !pair.feed)) return;
+      const quantity = origin?.kind === 'difference' && pair?.channels.length ? pair.project(origin.measure) : null;
+      const output = quantity?.output ?? origin?.output ?? name;
+      if (index < mapCount) {
+        network.push({ source, name, field: { ...field, field: fieldOf({ output, basis }) } });
+      } else {
+        const selected = columns.get(source) ?? [];
+        for (const channel of quantity?.channels ?? source.channels)
+          if (channel.output === output && channel.element.collection === field.collection && channel.class === field.class)
+            selected.push({ ...channel, output: name });
+        columns.set(source, selected);
+      }
+    });
+    if (this.#bindings.length !== network.length || network.some(({ source, name, field }, i) => {
+      const before = this.#bindings[i]!;
+      return before.source !== source || before.name !== name || before.field.collection !== field.collection ||
+        before.field.class !== field.class || before.field.field !== field.field;
+    })) this.#bindings = network;
+    const selected = new Map<TableReader, readonly Channel[]>();
+    for (const execution of this.executions) {
+      if (this.#choice && this.comparison.mode === 'values') execution.show(this.#choice);
+      else execution.plot?.clear();
+    }
+    this.#refreshPlot();
+    for (const source of [...this.executions, ...this.comparison.active]) {
+      source.feed?.want(network.filter(b => b.source === source).map(b => b.field));
+      const channels = columns.get(source);
+      if (!source.table || !channels) continue;
+      selected.set(source.table, source !== this.reference ? channels
+        : channels.length ? [...source.channels, ...channels] : source.channels);
+    }
+    this.table.show(this.#valuesOf, selected, this.#valueRows);
   }
 
   get hasFrequencyInput() { return this.executions.some(e => e.angles.length); }
@@ -285,7 +390,6 @@ export class RunSession {
     await Promise.all(this.executions.map(e => e.derive()));
     if (this.frozen || !this.executions.some(e => e.derivation === 'ready')) return;
     this.trace.resumeFrequency();
-    this.reference.values?.show(this.#valuesOf, this.reference.channels, this.#valueRows);
     this.#showPlot();
   }
 
@@ -303,11 +407,8 @@ export class RunSession {
 
   #showPlot() {
     const choice = this.trace.choice(this.#monitor);
-    if (this.multiple) this.comparison.refresh(choice?.band?.by);
-    if (!choice) return;
-    this.#choice = choice;
-    for (const execution of this.executions) execution.show(choice);
-    this.#refreshPlot();
+    this.#choice = choice ?? undefined;
+    this.bindSources();
   }
 
   viewport(viewport: PlotViewport, source?: Source) {
@@ -345,6 +446,7 @@ export class RunSession {
     this.frozen = true;
     this.live = false;
     this.playhead.pause();
+    this.table.close();
     this.comparison.freeze();
     for (const e of this.executions) e.freeze();
   }
@@ -352,6 +454,7 @@ export class RunSession {
   close() {
     this.frozen = true;
     this.playhead.close();
+    this.table.close();
     this.#switching?.destroy();
     const closed = [this.comparison.close(), ...this.executions.map(e => e.close())];
     const folder = this.#folder;

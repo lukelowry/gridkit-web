@@ -23,6 +23,6 @@ export function motionFixture(network: NetworkModel, colors: (tokens: typeof pal
     color: { colormap: 'rdbu', value: '$mon.Vm~change', domain: [-0.1, 0.1] } } };
   const plan = networkPlan({ document, preferences, palette: colors(paletteTokens), layers: { mappings }, simulation: true,
     summary: { ...summaryOf(document, new Map()), geographic: false } });
-  const { scene } = networkScene(plan, { data: runDataset, recorded: ['frequencyDeviation', 'Vm'].map(output => ({ table: 'Bus', output })) });
+  const { scene } = networkScene(plan, { recorded: ['frequencyDeviation', 'Vm'].map(output => ({ table: 'Bus', output, name: output, data: runDataset })) });
   return { scene, sources, id, times };
 }

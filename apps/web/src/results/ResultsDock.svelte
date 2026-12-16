@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
   import {
-    measureUnit, referenced, signalLabel, speeds, traceColorSource, type Command, type MenuGroups, type MenuItem, type MonitorOptions, type PlotAxis,
+    errorMeasures, measureUnit, referenced, signalLabel, speeds, traceColorSource, type Command, type MenuGroups, type MenuItem, type MonitorOptions, type PlotAxis,
     type Preferences,
   } from 'workspace';
   import type { TimeRange } from 'solver';
@@ -95,7 +95,6 @@
   const preparing = $derived(shown !== latest && (latest.busy || latest.recorded && !latest.failed && !latest.cancelled));
   const comparison = $derived(run.comparison), mode = $derived(comparison.mode);
   const modes = { values: 'Values', error: 'Error', validation: 'Validation' };
-  const measures = { signed: 'Signed', absolute: 'Absolute', relative: 'Relative (%)' };
   const views = $derived.by<MenuGroups>(() => {
     const settings: MenuItem[] = mode === 'validation' ? [] : [{
       label: 'Reference', icon: 'reference', detail: run.reference.solver.name,
@@ -104,9 +103,9 @@
         run: () => comparison.configure({ reference: e }) }))],
     }];
     if (mode === 'error') settings.push({
-      label: 'Error measure', icon: 'delta', detail: measures[comparison.measure],
-      groups: [Object.entries(measures).map(([measure, label]) => ({ label, checked: comparison.measure === measure,
-        run: () => comparison.configure({ measure: measure as keyof typeof measures }) }))],
+      label: 'Error measure', icon: 'delta', detail: errorMeasures[comparison.measure].menu,
+      groups: [Object.entries(errorMeasures).map(([measure, { menu: label }]) => ({ label, checked: comparison.measure === measure,
+        run: () => comparison.configure({ measure: measure as keyof typeof errorMeasures }) }))],
     });
     if (mode !== 'values' && comparison.angles) settings.push({
       label: 'Angle origin', detail: comparison.anchor ? 'Bus ' + comparison.anchor : 'As recorded',
@@ -124,6 +123,7 @@
     if (mode === 'values') return solver;
     const reference = run.reference.solver.name, difference = solver + ' − ' + reference;
     if (comparison.measure === 'signed') return difference;
+    if (comparison.measure === 'margin') return 'Tolerance margin (' + difference + ')';
     return '|' + difference + '|' + (comparison.measure === 'relative' ? ' / |' + reference + '| (%)' : '');
   }
   const plot = $derived(run.displayedPlot);
@@ -150,10 +150,10 @@
     right: Math.max(0, ...Array.from(axes.values(), a => a.right)),
   });
   // Let LatKit measure each recording, then apply the union to every view. New samples remeasure automatic scales.
-  const colorSource = $derived(plot && !plot.error ? traceColorSource(monitor.colorBy, plot.x, plot.y, plot.color, plot.basis) : null);
+  const colorSource = $derived(plot ? traceColorSource(monitor.colorBy, plot.x, plot.y, plot.color, plot.basis) : null);
   const colors = $derived.by(() => {
     if (!colorSource || colorSource.time || monitor.colorScales?.[colorSource.key]?.range) return null;
-    if (run.multiple) for (const e of executions) void e.plot?.through;
+    if (run.multiple) for (const source of mode === 'error' ? comparison.rows : executions) void source.plot?.through;
     return new SvelteMap<string, [number, number]>();
   });
   const colorEnds = $derived<[number, number] | null>(colorSource?.time ? [...run.timeline] : colors?.size ? [
@@ -267,7 +267,7 @@
                   <bdi>{name}</bdi>
                   {#if previous}
                     Previous run
-                  {:else if execution === run.reference && execution.recorded && !run.covered}
+                  {:else if execution.recorded && !execution.covered}
                     Outside recorded time
                   {:else if execution.status.state !== 'completed' || execution.error}
                     <SolverStatus {execution} />
@@ -284,11 +284,11 @@
                 {#key attempts.get(solver)}
                   <ResultsPlot bind:this={plotViews[i]} {plot} {subplot} {name} {margins}
                     pending={mode === 'values' && run.plotPending && !previous ? requested : null}
-                    opening={plot.error ? plot.camera : run.plotOpening} playhead={run.playhead}
+                    opening={mode === 'values' ? run.plotOpening : plot.camera} playhead={run.playhead}
                     onretry={() => retryPlot(solver, i)} onseek={at => run.seek(at)}
                     onviewport={viewport => run.viewport(viewport, subplot.source)}
                     ondetail={next => report(details, solver, next)} onaxis={axis => reportAxis(solver, axis)}
-                    {colors} {colorRange} colorAt={(...args) => execution.colorAt(...args)} />
+                    {colors} {colorRange} />
                 {/key}
               {:else if mode === 'error'}
                 {@const result = comparison.results.find(r => r.candidate === execution)}

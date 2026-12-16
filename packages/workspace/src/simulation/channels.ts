@@ -43,6 +43,12 @@ export function byElement(quantity: Quantity) {
   }
   return index;
 }
+/** Match a physical quantity by case identity, independent of column order and solver labels. */
+export function matches(channel: Channel, peers: ReadonlyMap<string, Channel>) {
+  const other = peers.get(channel.element.id);
+  return !!other && other.class === channel.class && !!tableOfChannel(channel);
+}
+
 /** Whether `x` and `y` share an element, so a plot can draw one against the other. */
 export function overlap(x: Quantity, y: Quantity) {
   return x.channels[0]?.element.collection === y.channels[0]?.element.collection &&

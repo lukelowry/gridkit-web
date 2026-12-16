@@ -66,10 +66,10 @@ func fail(w http.ResponseWriter, err error) {
 }
 
 type service struct {
-	selection bool
-	info      []byte
-	manifest  string
-	runtime   *simulations
+	preparation bool
+	info        []byte
+	manifest    string
+	runtime     *simulations
 }
 
 func newServer(directory string, app Server) (*service, error) {
@@ -96,7 +96,7 @@ func newServer(directory string, app Server) (*service, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &service{selection: app.Selection, info: info, manifest: fmt.Sprintf("%x", sha256.Sum256(info)), runtime: rt}, nil
+	return &service{preparation: app.Preparation, info: info, manifest: fmt.Sprintf("%x", sha256.Sum256(info)), runtime: rt}, nil
 }
 
 // routes serves the API at this solver’s root.
@@ -116,9 +116,8 @@ func (s *service) routes() http.Handler {
 		w.Write(s.info)
 	})
 	route("PUT /files/{name}", s.put)
-	if s.selection {
-		route("PUT /case", s.begin(loadCase))
-		route("PUT /state", s.begin(loadState))
+	if s.preparation {
+		route("PUT /prepare", s.begin(prepareStudy))
 	}
 	route("PUT /runs/{id}", s.begin(startRun))
 	route("GET /runs/{id}", s.status)

@@ -133,8 +133,7 @@ export async function open({ base }: Options, report: Report): Promise<Backend> 
   };
   return {
     info: { ...info as object, revision: digest },
-    loadCase: (model, file) => submit(base + 'case', { system_model_file: model }, file, life.signal),
-    loadState: (model, state, file) => submit(base + 'state', { system_model_file: model, state_file: state }, file, life.signal),
+    prepare: (settings, file) => submit(base + 'prepare', settings, file, life.signal),
     async start(run, solver, file, signal) {
       const starting = AbortSignal.any([signal, life.signal]);
       if (current && !current.recording.ended) throw new SolverError('busy', 'A simulation is already active.');

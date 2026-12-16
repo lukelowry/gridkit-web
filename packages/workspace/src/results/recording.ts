@@ -1,6 +1,6 @@
 import { sessionDirectories, sessionStorageBytes, storageUnavailable } from 'solver';
 import { TileStore, TileWriter, type Patch } from 'latkit';
-import type { RunResults } from './client.js';
+import type { ResultSource } from './client.js';
 import type { Plan } from './protocol.js';
 
 /** The origin's private folder that holds every session's recordings, each session in a folder of its own. */
@@ -102,13 +102,28 @@ export async function openRecordingFolder(): Promise<RecordingFolder> {
   };
 }
 
+/** LatKit fixes a writer's limit at creation. Reserve space for later writers, then reclaim it on close. */
+export class RecordingBudget {
+  #available: number;
+  #writers = 0;
+  constructor(bytes: number, private solvers: number) { this.#available = bytes; }
+
+  reserve() {
+    const slots = this.solvers === 1 ? 1 : Math.max(2, this.solvers + 1 - this.#writers);
+    const bytes = Math.floor(this.#available / slots);
+    if (!bytes) throw new Error('No recording memory available.');
+    this.#available -= bytes;
+    this.#writers++;
+    return { bytes, release: () => { this.#available += bytes; this.#writers--; } };
+  }
+}
+
 export interface RecordingOptions {
   /** The run's results, which its session owns. */
-  readonly results: RunResults;
+  readonly results: ResultSource;
   /** The session's folder, which holds each recording's files. */
   readonly folder: RecordingFolder;
-  /** The most bytes of frames a recording keeps in memory, whether or not they are on disk. */
-  readonly pendingBytes: number;
+  readonly budget: RecordingBudget;
   /** The time shown, which every field a follow records reaches before views draw it. */
   time(): number;
   /** Called after each batch views can draw. */
@@ -117,18 +132,23 @@ export interface RecordingOptions {
   failed(cause: unknown): void;
 }
 
-export async function openTiles(base: Patch, options: Pick<RecordingOptions, 'folder' | 'pendingBytes'>) {
+async function openTiles(base: Patch, options: Pick<RecordingOptions, 'folder' | 'budget'>) {
   const directory = await options.folder.directory();
-  let writer: TileWriter | undefined;
+  let writer: TileWriter | undefined, reservation: ReturnType<RecordingBudget['reserve']> | undefined;
+  const close = async () => {
+    try { await writer?.destroy(); }
+    finally { reservation?.release(); await directory.remove(); }
+  };
   try {
-    const tiles = writer = await TileWriter.create(base.toBytes(), { store: directory.store, maxPendingBytes: options.pendingBytes });
+    reservation = options.budget.reserve();
+    const tiles = writer = await TileWriter.create(base.toBytes(), { store: directory.store, maxPendingBytes: reservation.bytes });
     return {
       source: await tiles.source(),
       append: (bytes: Uint8Array) => tiles.append(bytes),
-      async close() { try { await tiles.destroy(); } finally { await directory.remove(); } },
+      close,
     };
   } catch (cause) {
-    try { await writer?.destroy(); } finally { await directory.remove(); }
+    await close();
     throw cause;
   }
 }

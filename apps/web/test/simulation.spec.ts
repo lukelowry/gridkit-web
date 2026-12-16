@@ -20,7 +20,7 @@ async function contextMenu(cell: Locator) {
   await cell.press('Shift+F10');
 }
 /** Colors the buses by `signal`, from the network's Mappings. */
-async function mapBusColor(page: Page, group: 'Monitor' | 'Derived', signal: string) {
+async function mapBusColor(page: Page, group: 'Monitor' | 'Derived' | 'Difference' | 'Solver', signal: string) {
   await (await mappingMenu(page, 'Bus', 'Color')).getByRole('group', { name: group, exact: true }).getByRole('menuitemradio', { name: signal, exact: true }).click();
   await page.keyboard.press('Escape');
 }
@@ -266,7 +266,7 @@ test('a rejected solver leaves its peers runnable and preserves their results', 
   let online = false;
   await page.route('**/api/solvers/andes/**', route => {
     if (!online) return route.fulfill({ status: 503, json: { message: 'ANDES offline.' } });
-    return route.fulfill({ json: { engine: { ANDES: 'test' }, formats: { andes: testInfo.formats.gridkit }, selection: true },
+    return route.fulfill({ json: { engine: { ANDES: 'test' }, formats: { andes: testInfo.formats.gridkit }, preparation: true },
       headers: { 'Solver-Manifest': 'b'.repeat(64) } });
   });
   await page.route('**/config.json', route => route.fulfill({ json: { library: null, solvers: [
@@ -341,6 +341,10 @@ test('compares independent recordings in the same monitor, changes reference and
   await view.click();
   await page.getByRole('menuitemradio', { name: 'Error', exact: true }).click();
   await expect(panel.locator('canvas[aria-busy=false]')).toHaveCount(1);
+  await button('Network').click();
+  const difference = 'Signed error (Lab − GridKit Vm)';
+  await mapBusColor(page, 'Difference', difference);
+  await expect(page.getByLabel('Network view', { exact: true })).toHaveAttribute('data-ready', 'true');
   await view.click();
   await page.getByRole('menuitemradio', { name: 'Validation', exact: true }).click();
   const reportView = panel.getByRole('group', { name: 'Validation results' });
@@ -364,8 +368,23 @@ test('compares independent recordings in the same monitor, changes reference and
   await view.click();
   await page.getByRole('menuitemradio', { name: 'Values', exact: true }).click();
   await expect(plots).toHaveCount(2);
+  const mapped = (await mappingMenu(page, 'Bus', 'Color')).getByRole('menuitemradio', { name: difference, exact: true });
+  await expect(mapped).toHaveAttribute('aria-checked', 'true');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await button('State').click();
+  await button('Columns').click();
+  await button('Show Difference ' + difference).click();
+  await page.keyboard.press('Escape');
+  const grid = page.getByRole('grid', { name: 'Bus', exact: true });
+  await expect.poll(async () => {
+    const headings = await grid.getByRole('columnheader').allTextContents();
+    const cells = await grid.getByRole('row').filter({ hasText: 'North' }).getByRole('gridcell').allTextContents();
+    return cells[headings.findIndex(heading => heading.trim() === difference)];
+  }).toBe('0.125');
   expect(attempts).toEqual([]);
   await page.unroute(services);
+  await button('Solver').click();
   await button('Run simulation').click();
   await expect.poll(() => [a.submitted(), b.submitted()]).toEqual([2, 2]);
   await expect(selection.getByText(/^Completed in /)).toHaveCount(2);
@@ -378,7 +397,7 @@ test('add solver checks a URL and accepts a session choice from the case menu', 
   const prepared: string[] = [];
   await page.route('**/other/**', route => {
     const path = new URL(route.request().url()).pathname;
-    if (path === '/other/') return route.fulfill({ json: { ...testInfo, selection: true },
+    if (path === '/other/') return route.fulfill({ json: { ...testInfo, preparation: true },
       headers: { 'Solver-Manifest': 'c'.repeat(64) } });
     prepared.push(path);
     return route.fulfill({ status: 204 });
@@ -396,10 +415,10 @@ test('add solver checks a URL and accepts a session choice from the case menu', 
   await dialog.getByLabel('Solver URL').fill(new URL('/other/', page.url()).href);
   await dialog.getByRole('button', { name: 'Add and select' }).click();
   await expect(dialog).toHaveCount(0);
-  await expect.poll(() => prepared).toEqual(['/other/case', '/other/state']);
+  await expect.poll(() => prepared).toEqual(['/other/prepare']);
   const states = await inputMenu(page, 'State');
   await states.getByRole('menuitemradio', { name: 'peak' }).click();
-  await expect.poll(() => prepared).toEqual(['/other/case', '/other/state', '/other/state']);
+  await expect.poll(() => prepared).toEqual(['/other/prepare', '/other/prepare']);
   await expect((await inputMenu(page, 'Solver')).getByRole('menuitemcheckbox', { checked: true })).toHaveText(['GridKit', 'Lab']);
 });
 

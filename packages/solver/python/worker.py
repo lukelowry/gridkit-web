@@ -14,7 +14,7 @@ from case_data import StudyError
 
 def serve(pipe, info, prepare, selection=None):
     if selection is not None:
-        info = {**info, "selection": True}
+        info = {**info, "preparation": True}
     pipe.write(json.dumps(info, allow_nan=False).encode() + b"\n")
     pipe.flush()
 
@@ -66,9 +66,7 @@ def serve(pipe, info, prepare, selection=None):
                 job = json.loads(request)
                 settings = job["settings"]
                 if job["loadOnly"]:
-                    selection.load_case(settings["system_model_file"])
-                    if "state_file" in settings:
-                        selection.load_state(settings["state_file"])
+                    selection.select(settings)
                 else:
                     run = prepare(settings, send)
                 pipe.write(b"ready\n")

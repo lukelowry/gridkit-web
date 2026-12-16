@@ -1,5 +1,5 @@
 import { outputIds } from 'solver';
-import { sampledName } from './signals.js';
+import { sampledName, originOf } from './signals.js';
 import { derivedOutput, recordedField } from './derived.js';
 
 /** What a measure shows of an output: as recorded, its difference from the run's reference, or that difference in percent of it. */
@@ -33,8 +33,10 @@ export function affine(basis: Basis, reference: number): Affine {
   return { offset: 0, scale: 1 };
 }
 /** Angles and deviations from a zero reference have no percentage scale. */
-export const percentable = (output: string, unit: string | undefined) =>
-  unit !== 'rad' && output !== outputIds.speedDeviation && derivedOutput(output)?.band === undefined;
+export function percentable(output: string, unit: string | undefined) {
+  const source = originOf(output), name = source?.output ?? output;
+  return source?.kind !== 'difference' && unit !== 'rad' && name !== outputIds.speedDeviation && derivedOutput(name)?.band === undefined;
+}
 /** What each basis is called, and why an output, by its unit, has none of it. */
 export const bases: Readonly<Record<Basis, { label: string; unavailable: (output: string, unit: string | undefined) => string }>> = {
   value: { label: 'Value', unavailable: () => '' },
@@ -44,7 +46,12 @@ export const bases: Readonly<Record<Basis, { label: string; unavailable: (output
 };
 export const measureUnit = (unit: string | undefined, basis: Basis) => basis === 'percent' ? '%' : unit ?? '';
 /** Whether `measure` rests at zero, so it reads either way from none: a change, or an output that rests there itself. */
-export const deviates = ({ output, basis }: Measure) => basis !== 'value' || derivedOutput(output)?.band !== undefined;
+export function deviates({ output, basis }: Measure) {
+  const source = originOf(output);
+  if (basis !== 'value') return true;
+  if (source?.kind === 'difference') return source.measure === 'signed' || source.measure === 'margin';
+  return derivedOutput(source?.output ?? output)?.band !== undefined;
+}
 
 /** Noise thresholds for change indicators and the minimum plot span. */
 const bands: Readonly<Record<string, Partial<Record<Basis, number>>>> = {

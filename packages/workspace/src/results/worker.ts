@@ -1,17 +1,24 @@
 import { Patch } from 'latkit';
 import { isTerminal, openReader, serveReader, rowFiles, type ResultReader, type RowFile } from 'solver';
-import { compare, type ComparisonBatch } from './compare.js';
+import { compare, PairRows, type Statistics } from './compare.js';
 import { affine } from '../domain/measure.js';
 import type { Followed, ResultBatch, ResultsCommand, ResultsMessage, ResultsReply, RowOf } from './protocol.js';
 import { DerivedReader, overviewBytes, rowReader } from './derived-reader.js';
+
+type Reader = ResultReader & Partial<Pick<DerivedReader, 'overview'>>;
 
 /**
  * Prepare one column selection for successive reads of the State table or a single reference or hover.
  * Pin a row across shards, including when a switch has two rows at the same time.
  */
-export function valueReader(reader: DerivedReader, columns: readonly (string | null)[], maxBytes: number) {
-  const names: string[] = [], targets: number[] = [];
-  columns.forEach((column, i) => { if (column !== null) { names.push(column); targets.push(i); } });
+export function valueReader(reader: Reader, columns: readonly (string | null)[], maxBytes: number) {
+  const indices = new Map<string, number>();
+  const targets = columns.map(column => {
+    if (column === null) return -1;
+    if (!indices.has(column)) indices.set(column, indices.size);
+    return indices.get(column)!;
+  });
+  const names = [...indices.keys()];
   const read = names.length && rowReader(reader, names, Math.min(maxBytes, 8 * (1 + names.length)));
   return async (row: RowOf, signal: AbortSignal) => {
     if (read) {
@@ -19,9 +26,9 @@ export function valueReader(reader: DerivedReader, columns: readonly (string | n
       let { samples, state } = await read(position, signal, 1);
       while ('row' in row && !samples.times.length && !isTerminal(state)) ({ samples, state } = await read(position, signal, 1));
       if (samples.times.length) {
-        if (targets.length === columns.length) return samples.values;
+        if (names.length === columns.length) return samples.values;
         const values = new Float64Array(columns.length).fill(NaN);
-        for (let i = 0; i < targets.length; i++) values[targets[i]!] = samples.values[i]!;
+        for (let i = 0; i < targets.length; i++) if (targets[i]! >= 0) values[i] = samples.values[targets[i]!]!;
         return values;
       }
     }
@@ -48,7 +55,7 @@ interface Field {
  * reference or the run's first row, measured in full precision before stored as Float32; and writes each group's least, greatest
  * and mean, its gaps left out.
  */
-async function fieldOf(reader: DerivedReader, { name, plan, from }: Followed, maxBytes: number, signal: AbortSignal): Promise<Field | null> {
+async function fieldOf(reader: Reader, { name, plan, from }: Followed, maxBytes: number, signal: AbortSignal): Promise<Field | null> {
   const columns: string[] = [], targets: number[] = [];
   const read = (column: string, target: number) => { columns.push(column); targets.push(target); };
   if (plan.kind === 'value') plan.columns.forEach((column, row) => { if (column !== null) read(column, row); });
@@ -93,14 +100,14 @@ async function fieldOf(reader: DerivedReader, { name, plan, from }: Followed, ma
  * furthest behind, until they reach the next. Once all have caught up, each read waits for the rows the run records next, until
  * it has ended and every row is in.
  */
-export async function* batches(reader: DerivedReader, followed: readonly Followed[], maxBytes: number,
+export async function* batches(reader: Reader, followed: readonly Followed[], maxBytes: number,
   signal: AbortSignal): AsyncGenerator<ResultBatch> {
   const reads: Followed[] = [];
   for (const field of followed) {
     signal.throwIfAborted();
     const { name, plan, from } = field;
     if (plan.kind !== 'band' || plan.basis !== 'value' || plan.groups.length !== 1) { reads.push(field); continue; }
-    const overview = reader.overview(plan.groups[0]!);
+    const overview = reader.overview?.(plan.groups[0]!);
     if (!overview) { reads.push(field); continue; }
     // The run is complete. Reuse the band calculated during derivation without reading every bus again.
     const { times, least, greatest, mean } = overview;
@@ -162,17 +169,34 @@ export async function* batches(reader: DerivedReader, followed: readonly Followe
  * frequencies it derives once the run has ended, in a row file `files` opens.
  */
 export class ResultHost {
-  #table: ReturnType<typeof valueReader> | undefined;
+  #tables = new Map<string, ReturnType<typeof valueReader>>();
+  #pairs = new Map<string, PairRows>();
   #reader: DerivedReader | undefined;
   #maxBytes = 0;
   #life = new AbortController();
-  #feeds = new Map<number, { peer?: ResultReader; batches: AsyncGenerator<ResultBatch | ComparisonBatch>; abort: AbortController }>();
+  #feeds = new Map<number, { peer?: ResultReader; batches: AsyncGenerator<ResultBatch | Statistics>; abort: AbortController }>();
   constructor(private open: (port: MessagePort) => ResultReader, private files: () => Promise<RowFile>) {}
+  #pair(name: string) {
+    const reader = this.#pairs.get(name);
+    if (!reader) throw new Error('The requested comparison is unavailable.');
+    return reader;
+  }
+  #source(name: string) { return name ? this.#pair(name) : this.#read(); }
   #read() {
     if (!this.#reader) throw new Error('No results to read.');
     return this.#reader;
   }
-  async handle(command: ResultsCommand): Promise<ResultBatch | ComparisonBatch | Float64Array | null> {
+  /** Register the feed before opening storage so a stop can also cancel an in-flight open. */
+  async *#compare({ source, plan, tolerance }: Extract<ResultsCommand, { kind: 'compare' }>, peer: ResultReader, signal: AbortSignal) {
+    let kept: PairRows | undefined;
+    if (source) {
+      kept = new PairRows(await this.files(), plan.candidate.length);
+      if (signal.aborted) { await kept.retire(); signal.throwIfAborted(); }
+      this.#pairs.set(source, kept);
+    }
+    yield* compare(this.#read(), peer, plan, tolerance, this.#maxBytes, signal, kept);
+  }
+  async handle(command: ResultsCommand): Promise<ResultBatch | Statistics | number | Float64Array | null> {
     switch (command.kind) {
       case 'open':
         await this.close();
@@ -186,13 +210,22 @@ export class ResultHost {
       case 'compare': {
         this.#stop(command.feed);
         const abort = new AbortController(), peer = openReader(command.port);
-        this.#feeds.set(command.feed, { abort, peer, batches: compare(this.#read(), peer, command.plan, this.#maxBytes, abort.signal) });
+        this.#feeds.set(command.feed, { abort, peer, batches: this.#compare(command, peer, abort.signal) });
+        return null;
+      }
+      case 'violations':
+        return this.#pair(command.source).violations(command.tolerance, this.#maxBytes);
+      case 'release': {
+        const reader = this.#pairs.get(command.source);
+        this.#pairs.delete(command.source);
+        this.#tables.delete(command.source);
+        await reader?.retire();
         return null;
       }
       case 'follow': {
         this.#stop(command.feed);
         const abort = new AbortController();
-        this.#feeds.set(command.feed, { abort, batches: batches(this.#read(), command.followed, this.#maxBytes, abort.signal) });
+        this.#feeds.set(command.feed, { abort, batches: batches(this.#source(command.source), command.followed, this.#maxBytes, abort.signal) });
         return null;
       }
       case 'next': {
@@ -204,12 +237,15 @@ export class ResultHost {
       case 'stop':
         this.#stop(command.feed);
         return null;
-      case 'tableValues':
-        if (command.columns) this.#table = valueReader(this.#read(), command.columns, this.#maxBytes);
-        if (!this.#table) throw new Error('No State columns to read.');
-        return this.#table(command.row, this.#life.signal);
+      case 'tableValues': {
+        const { source, columns } = command;
+        if (columns) this.#tables.set(source, valueReader(this.#source(source), columns, this.#maxBytes));
+        const read = this.#tables.get(source);
+        if (!read) throw new Error('No State columns to read.');
+        return read(command.row, this.#life.signal);
+      }
       case 'values':
-        return valueReader(this.#read(), command.columns, this.#maxBytes)(command.row, this.#life.signal);
+        return valueReader(this.#source(command.source), command.columns, this.#maxBytes)(command.row, this.#life.signal);
       case 'derive':
         await this.#read().derive(command.angles, this.#life.signal);
         return null;
@@ -229,13 +265,15 @@ export class ResultHost {
     this.#life.abort();
     const closed = this.#reader?.close();
     this.#reader = undefined;
-    this.#table = undefined;
-    return closed;
+    this.#tables.clear();
+    const releases = [...this.#pairs.values()].map(reader => reader.retire());
+    this.#pairs.clear();
+    return Promise.all([closed, ...releases]);
   }
 }
 /** The buffer a reply gives up, moved to the main thread rather than copied. */
-export function transferOf(value: ResultBatch | ComparisonBatch | Float64Array | null) {
-  const buffer = value && ('bytes' in value ? value.bytes : value)?.buffer;
+export function transferOf(value: ResultBatch | Statistics | number | Float64Array | null) {
+  const buffer = value instanceof Float64Array ? value.buffer : value && typeof value === 'object' && 'bytes' in value ? value.bytes.buffer : null;
   return buffer instanceof ArrayBuffer ? [buffer] : [];
 }
 

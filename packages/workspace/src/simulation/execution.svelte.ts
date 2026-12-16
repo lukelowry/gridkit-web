@@ -1,15 +1,16 @@
 import {
-  isTerminal, outputIds, SolverError, type Artifact, type Channel, type ElementRef, type Run, type RunUpdate, type Solver,
+  isTerminal, outputIds, SolverError, type Artifact, type Channel, type Run, type RunUpdate, type Solver,
 } from 'solver';
 import { load } from 'latkit';
 import { errorMessage } from '../errors.js';
 import { renderSignal } from '../preferences/renderer.js';
-import { PlotFeed, type PlotChoice } from '../plot/plot-feed.svelte.js';
+import type { PlotFeed, PlotChoice } from '../plot/plot-feed.svelte.js';
 import { Feed, RunResults } from '../results/client.js';
-import { RunFeed } from '../results/feed.svelte.js';
-import { ValuesAt } from '../results/values.svelte.js';
+import type { RunFeed } from '../results/feed.svelte.js';
+import type { RecordingTables } from '../study/compile.js';
+import type { TableReader } from '../results/values.svelte.js';
 import type { SelectedSolver } from '../solvers.svelte.js';
-import { byElement, derivedChannels, outputsByTarget, quantitiesOf, type Quantity } from './channels.js';
+import { derivedChannels, outputsByTarget, quantitiesOf, type Quantity } from './channels.js';
 import { recordingName } from './sampled.js';
 import type { RunSession, Prepared } from './run.svelte.js';
 
@@ -17,6 +18,9 @@ import type { RunSession, Prepared } from './run.svelte.js';
 export class Execution {
   readonly data: string;
   readonly solver;
+  tables: RecordingTables | undefined;
+  get range() { return this.status.progress?.range; }
+  readonly covered = $derived.by(() => this.session.covers(this));
   revision = $state<string>();
   /** Engine time when available, otherwise elapsed time since submission, in milliseconds. */
   elapsed = $state<number>();
@@ -34,7 +38,7 @@ export class Execution {
   opening = $state(false);
   feed = $state.raw<RunFeed>();
   plot = $state.raw<PlotFeed>();
-  values = $state.raw<ValuesAt>();
+  table: TableReader | undefined;
   results: RunResults | undefined;
   #readError = $state('');
   #run: Run | undefined;
@@ -56,8 +60,9 @@ export class Execution {
       }
       if (!client) throw new Error(connection.error || 'Solver unavailable.');
       this.revision = client.revision;
-      const { channels, settings, files, tables, branches } = await inputsFor(client);
       if (target.loading) await target.loading;
+      signal.throwIfAborted();
+      const { channels, settings, files, tables, branches } = await inputsFor(client);
       signal.throwIfAborted();
       const started = performance.now();
       const run = this.#run = client.start(settings, files);
@@ -67,7 +72,8 @@ export class Execution {
       session.accept();
       void run.artifacts.then(items => { if (!signal.aborted) this.artifacts = items; }, () => {});
       const results = this.results = new RunResults(run.results(), session.policy.packetBytes, session.context);
-      this.values = new ValuesAt(results, () => session.playhead.time, session.advance, this.#report);
+      this.tables = tables;
+      this.table = { results: results.recorded, range: () => this.range, failed: this.#report };
       this.retryOpening = () => {
         if (session.frozen) return;
         this.#viewer.stop();
@@ -77,15 +83,12 @@ export class Execution {
         this.#viewer.start(async life => {
           await load({ signal: renderSignal(life) });
           life.throwIfAborted();
-          const folder = await session.recordings();
-          life.throwIfAborted();
+          const { feed, plot } = await session.openSource(this, this.data, results.recorded,
+            cause => { if (!life.aborted) this.#recordingFailed(cause); });
+          if (life.aborted) { await feed.close(); return; }
           session.initialize(branches);
-          this.feed = new RunFeed(tables, {
-            results, folder, pendingBytes: session.policy.pendingBytes, updated: session.advance,
-            time: () => session.multiple ? 0 : session.playhead.time,
-            failed: cause => { if (!life.aborted) this.#recordingFailed(cause); },
-          }, this.data);
-          this.plot = new PlotFeed(this.feed, this.solver.address);
+          this.feed = feed;
+          this.plot = plot;
           this.opening = false;
           if (this.recorded) session.install(this);
           session.advance();
@@ -102,7 +105,7 @@ export class Execution {
           this.quantities = quantitiesOf(channels);
           session.install(this);
         } else if (previous && update.progress && previous.rows < update.progress.rows &&
-            previous.range[1] <= session.playhead.time && update.progress.range[1] >= session.playhead.time) this.values.moved();
+            previous.range[1] <= session.playhead.time && update.progress.range[1] >= session.playhead.time) session.table.moved(this.table);
         session.advance();
       }
     }, cause => {
@@ -157,13 +160,6 @@ export class Execution {
     }
   }
 
-  async colorAt(quantity: Quantity, ref: ElementRef, frame: number, signal: AbortSignal) {
-    const channel = byElement(quantity).get(ref.id);
-    if (!channel || channel.element.collection !== ref.collection || !this.results) return null;
-    const [value] = await this.results.valuesAt([channel.column], { row: frame }, signal);
-    return value !== undefined && Number.isFinite(value) ? value : null;
-  }
-
   #cancel() {
     if (!this.#run) return Promise.resolve();
     return this.#cancellation ??= this.#run.cancel().catch(cause => { this.#cancellation = undefined; throw cause; });
@@ -186,7 +182,6 @@ export class Execution {
   }
   freeze() {
     this.#viewer.stop();
-    this.values?.close();
     this.results?.close();
   }
   close() {

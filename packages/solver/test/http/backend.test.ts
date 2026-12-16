@@ -21,7 +21,7 @@ function frame(header: unknown, values = new Float64Array()) {
   return bytes;
 }
 /** A solver mounted at /api/solvers/gridkit/, answering by what is asked of it. */
-function solver(answer: (path: string, init?: RequestInit) => unknown, info: typeof testInfo & { selection?: boolean } = testInfo) {
+function solver(answer: (path: string, init?: RequestInit) => unknown, info: typeof testInfo & { preparation?: boolean } = testInfo) {
   const fetch = vi.fn(async (url: string, init?: RequestInit) => {
     const { pathname, searchParams } = new URL(url, 'http://local');
     if (pathname === address + '/log') return new Response('Solver log');
@@ -71,9 +71,9 @@ it('finds a solver by its answer at its root', async () => {
   expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/api/solvers/gridkit/']);
 });
 
-it('selects a case once and identifies it on every state change without starting a run', async () => {
+it('prepares a case or full study with explicit inputs without starting a run', async () => {
   const sent: unknown[] = [];
-  const info = { ...testInfo, selection: true };
+  const info = { ...testInfo, preparation: true };
   solver((path, init) => {
     expect(init?.method).toBe('PUT');
     sent.push([path, JSON.parse(init!.body as string)]);
@@ -81,32 +81,14 @@ it('selects a case once and identifies it on every state change without starting
   }, info);
   const service = await connected();
   const point = { name: 'a.state.json', open: vi.fn(() => new Blob(['{}'])) };
-  await expect(service.loadState!(point)).rejects.toMatchObject({ code: 'invalid' });
-  await service.loadCase!(files()[0]!);
-  await service.loadState!(point);
-  await service.loadState!({ ...point, name: 'b.state.json' });
+  const model = files()[0]!;
+  await service.prepare!({ system_model_file: model.name }, [model]);
+  await service.prepare!({ system_model_file: model.name, state_file: point.name, tmax: 1 }, [model, point]);
   expect(sent).toEqual([
-    ['/api/solvers/gridkit/case', { system_model_file: 'a.case.json' }],
-    ['/api/solvers/gridkit/state', { system_model_file: 'a.case.json', state_file: 'a.state.json' }],
-    ['/api/solvers/gridkit/state', { system_model_file: 'a.case.json', state_file: 'b.state.json' }],
+    ['/api/solvers/gridkit/prepare', { system_model_file: model.name }],
+    ['/api/solvers/gridkit/prepare', { system_model_file: model.name, state_file: point.name, tmax: 1 }],
   ]);
   expect(point.open).not.toHaveBeenCalled();
-});
-
-it('uses the accepted recording for the next state selection', async () => {
-  const states: string[] = [];
-  solver((path, init) => {
-    if (init?.method !== 'PUT') return completed;
-    if (path === '/api/solvers/gridkit/state') states.push(JSON.parse(init.body as string).system_model_file);
-    return new Response(null, { status: path === address ? 201 : 204 });
-  }, { ...testInfo, selection: true });
-  const service = await connected();
-  await service.loadCase!(files()[0]!);
-  const changed = { ...files()[0]!, name: 'other-monitors.case.json' };
-  const run = service.start({ ...study, system_model_file: changed.name }, [changed]);
-  await run.accepted;
-  await service.loadState!({ name: 'b.state.json', open: () => new Blob(['{}']) });
-  expect(states).toEqual([changed.name]);
 });
 
 it('rejects malformed state and reports a solver that cannot confirm cancellation', async () => {

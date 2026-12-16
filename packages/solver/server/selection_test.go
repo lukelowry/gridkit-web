@@ -13,7 +13,7 @@ import (
 
 func TestSelectReservesInputsWithoutReplacingRecording(t *testing.T) {
 	app := testApp
-	app.Selection = true
+	app.Preparation = true
 	var selected, state string
 	app.Prepare = func(_ context.Context, study Study) (Run, error) {
 		if study.LoadOnly {
@@ -51,18 +51,17 @@ func TestSelectReservesInputsWithoutReplacingRecording(t *testing.T) {
 		}
 	}
 	const model = `{"system_model_file":"a.case.json"}`
-	const point = `{"system_model_file":"a.case.json","state_file":"a.state.json"}`
-	send("/state", model, http.StatusBadRequest)
-	send("/case", point, http.StatusBadRequest)
-	send("/case", model, http.StatusConflict)
+	const point = `{"system_model_file":"a.case.json","state_file":"a.state.json","tmax":1}`
+	send("/prepare", "{}", http.StatusBadRequest)
+	send("/prepare", model, http.StatusConflict)
 	send("/files/a.case.json", aModel, http.StatusNoContent)
-	send("/case", model, http.StatusNoContent)
+	send("/prepare", model, http.StatusNoContent)
 	if selected != "a.case.json" || svc.runtime.current != nil {
 		t.Fatal("wrong case or premature run")
 	}
-	send("/state", point, http.StatusConflict)
+	send("/prepare", point, http.StatusConflict)
 	send("/files/a.state.json", "{}", http.StatusNoContent)
-	send("/state", point, http.StatusNoContent)
+	send("/prepare", point, http.StatusNoContent)
 	if state != "a.state.json" || selected != "a.case.json" || svc.runtime.current != nil {
 		t.Fatal("state selection lost its model or started a run")
 	}
@@ -70,8 +69,7 @@ func TestSelectReservesInputsWithoutReplacingRecording(t *testing.T) {
 	previous := svc.runtime.current
 	<-previous.done
 	send("/files/b.case.json", aModel, http.StatusNoContent)
-	send("/case", `{"system_model_file":"b.case.json"}`, http.StatusNoContent)
-	send("/case", aSolver, http.StatusBadRequest)
+	send("/prepare", `{"system_model_file":"b.case.json"}`, http.StatusNoContent)
 	if _, err := previous.store.file.Stat(); selected != "b.case.json" || svc.runtime.current != previous || err != nil {
 		t.Fatal("loading a different case retired the recording")
 	}

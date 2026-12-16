@@ -1,5 +1,5 @@
-import type { Channel, ElementTarget } from 'solver';
-import type { RunResults } from './client.js';
+import type { Channel, ElementTarget, TimeRange } from 'solver';
+import type { ResultSource } from './client.js';
 
 /** What a run recorded of one class's elements at one time, in full precision. */
 export interface RunValues {
@@ -49,66 +49,110 @@ export function recordedValue(frame: RunValues, id: string, output: number) {
   return Number.isFinite(value) ? value : undefined;
 }
 
-/** The least time between reads while the time shown moves: four a second, as often as a table is read. */
-const interval = 250;
-const after = (ms: number) => new Promise(resolve => setTimeout(resolve, Math.max(0, ms)));
+export interface TableReader {
+  results: ResultSource;
+  range(): TimeRange | undefined;
+  failed(cause: unknown): void;
+}
+interface Part {
+  reader: TableReader;
+  layout: Layout;
+}
 
-/**
- * What a run records of the class the State table shows, at the time shown: read by viewport from the run's results in full precision,
- * one read at a time, at most four a second while the time moves, and always at the newest time. A read that fails stops reading
- * until another class is shown.
- */
+/** Project each reader onto the same case IDs. Missing elements stay empty even when the sources disagree on order. */
+function windowOfParts(all: readonly Part[], ids: readonly string[] | null) {
+  const parts = all.map(({ reader, layout }) => ({ reader, layout: windowOf(layout, ids) }));
+  const first = parts[0];
+  if (!first) return null;
+  if (parts.length === 1) return { ...first.layout, parts };
+  const rows = new Map<string, number>();
+  for (const { layout } of parts)
+    for (const id of layout.rows.keys()) if (!rows.has(id)) rows.set(id, rows.size);
+  return { target: first.layout.target, rows, outputs: parts.flatMap(p => p.layout.outputs), parts };
+}
+
+/** One clock and one read in flight per State table. A slow reader cannot mix frames from different timestamps. */
 export class ValuesAt {
-  /** The last read of the class shown; null while none is shown. */
   current = $state.raw<RunValues | null>(null);
-  #layout: Layout | null = null;
-  #all: Layout | null = null;
-  #channels: readonly Channel[] | null = null;
+  #all: Part[] = [];
+  #window: ReturnType<typeof windowOfParts> = null;
+  #shown = new Map<TableReader, readonly Channel[]>();
+  #target: ElementTarget | null = null;
+  #ids: readonly string[] | null = null;
   #asked = false;
   #reading = false;
   #life = new AbortController();
 
-  get ready() { return !this.#layout || this.current?.rows === this.#layout.rows; }
+  get ready() { return !this.#window || this.current?.rows === this.#window.rows; }
+  constructor(private time: () => number, private updated: () => void) {}
 
-  constructor(private results: RunResults, private time: () => number, private updated: () => void, private failed: (cause: unknown) => void) {}
-
-  /** Reads what `channels` record of `target` from now on; null reads nothing. */
-  show(target: ElementTarget | null, channels: readonly Channel[], ids: readonly string[] | null = null) {
-    if (channels !== this.#channels || target !== this.#all?.target) {
-      this.#all = target && layoutOf(target, channels);
-      this.#channels = channels;
+  show(target: ElementTarget | null, columns: Map<TableReader, readonly Channel[]>, ids: readonly string[] | null = null) {
+    if (target === this.#target && columns.size === this.#shown.size && [...columns].every(([reader, channels]) => {
+      const previous = this.#shown.get(reader);
+      return previous === channels || (previous?.length === channels.length &&
+        channels.every(({ column, output }, i) => column === previous[i]!.column && output === previous[i]!.output));
+    })) {
+      if (ids !== this.#ids) this.window(ids);
+      return;
     }
-    this.#layout = this.#all && windowOf(this.#all, ids);
-    if (this.current?.outputs !== this.#layout?.outputs) this.current = null;
+    this.#target = target;
+    this.#shown = columns;
+    this.#all = [];
+    if (target) for (const [reader, channels] of columns) {
+      const layout = layoutOf(target, channels);
+      if (layout) this.#all.push({ reader, layout });
+    }
+    this.current = null;
+    this.window(ids);
+  }
+
+  window(ids: readonly string[] | null) {
+    this.#ids = ids;
+    this.#window = windowOfParts(this.#all, ids);
     this.moved();
   }
-  /** The time shown moved: reads there once the read before is in. */
-  moved() {
-    if (!this.#layout) return;
+  moved(reader?: TableReader) {
+    if (!this.#window || (reader && !this.#shown.has(reader))) return;
     this.#asked = true;
     if (!this.#reading) void this.#read();
   }
+
   async #read() {
     this.#reading = true;
     try {
-      while (this.#asked && this.#layout) {
+      while (this.#asked && this.#window) {
         this.#asked = false;
-        const layout = this.#layout, at = this.time(), started = performance.now();
-        try {
-          const values = await this.results.tableValues(layout.columns, { at }, this.#life.signal);
-          if (layout !== this.#layout) continue;
-          this.current = { target: layout.target, outputs: layout.outputs, rows: layout.rows, at, values };
-          this.updated();
-        } catch (cause) {
-          if (layout !== this.#layout) continue;
-          this.#layout = null;
-          this.current = null;
-          this.failed(cause);
-          return;
+        const view = this.#window, at = this.time(), started = performance.now();
+        const { target, outputs, rows, parts } = view;
+        const frames = await Promise.all(parts.map(async ({ reader, layout }) => {
+          const range = reader.range();
+          if (range && (at < range[0] || at > range[1])) return;
+          try { return await reader.results.tableValues(layout.columns, { at }, this.#life.signal); }
+          catch (cause) {
+            if (view !== this.#window) return;
+            this.#all = this.#all.filter(p => p.reader !== reader);
+            reader.failed(cause);
+          }
+        }));
+        if (view !== this.#window) continue;
+        let values = parts.length === 1 ? frames[0] : undefined;
+        if (!values) {
+          values = new Float64Array(rows.size * outputs.length).fill(NaN);
+          let column = 0;
+          for (const [i, { layout }] of parts.entries()) {
+            const width = layout.outputs.length, frame = frames[i];
+            if (frame) for (const [id, index] of layout.rows)
+              values.set(frame.subarray(index * width, (index + 1) * width), rows.get(id)! * outputs.length + column);
+            column += width;
+          }
         }
-        await after(started + interval - performance.now());
+        this.current = { target, outputs, rows, at, values };
+        this.updated();
+        if (this.#all.length !== parts.length) this.#window = windowOfParts(this.#all, this.#ids);
+        // At most four reads a second, always sampling the newest requested time.
+        await new Promise(resolve => setTimeout(resolve, Math.max(0, started + 250 - performance.now())));
       }
     } finally { this.#reading = false; }
   }
-  close() { this.#life.abort(); this.#layout = this.#all = this.#channels = null; }
+  close() { this.#life.abort(); this.#window = null; this.#all = []; this.#shown.clear(); }
 }

@@ -1,46 +1,38 @@
-import type { ErrorMeasure } from '../results/compare.js';
-import { outputIds } from 'solver';
 import { colormaps } from 'latkit';
 import type { Axis, Colormap, Controls, Data, Follow, Glow, Interpolation, Theme, Tiles } from 'latkit';
-import { quantityKey, type Quantity } from '../simulation/channels.js';
-import { derivedOutput, derivedOutputs } from '../domain/derived.js';
+import type { Quantity } from '../simulation/channels.js';
+import { derivedOutput } from '../domain/derived.js';
 import { measureUnit, type Basis } from '../domain/measure.js';
-import type { TimeRange } from 'solver';
+import type { ElementRef, TimeRange } from 'solver';
 
-/** What a group's row records of its series, frame by frame. */
-export const bandFields = ['least', 'greatest', 'mean'] as const;
 export const traceDisplays = ['auto', 'lines', 'range'] as const;
 /** How a quantity's series group into bands: all of its scope together, or each class. */
 export const groupings = ['all', 'class'] as const;
 export type Grouping = typeof groupings[number];
 
-/** The table of the run's recording that holds `quantity`'s groups by `by`, a row each. */
-export const groupTable = (key: string, by: Grouping) => `${key}/${by}`;
-
+/** Group rows depend only on element labels. Every quantity with that layout shares the same table. */
+export const groupTable = (ids: readonly string[]) => 'groups/' + JSON.stringify(ids);
 const groupLabel = (quantity: Quantity, by: Grouping, type: string | undefined) => by === 'class' && type ? type : quantity.scope;
 const groupId = (by: Grouping, label: string) => JSON.stringify([by, label]);
 
-/** Latkit needs row IDs up front. Frequencies group just like their angles, without building their channel lists. */
 export function* groupTables(quantities: readonly Quantity[]) {
+  const seen = new Set<string>();
   for (const q of quantities) {
-    if (q.channels[0]?.element.collection === 'buses' && derivedOutputs.some(d => d.output === q.output)) continue;
-    const keys = [q.key];
-    if (q.output === outputIds.angle && q.channels[0]?.element.collection === 'buses')
-      for (const d of derivedOutputs) keys.push(quantityKey('buses', d.output, d.unit));
     const classes = new Set<string>();
     for (const channel of q.channels) classes.add(groupLabel(q, 'class', channel.class));
     for (const by of groupings) {
       const ids = Array.from(by === 'all' ? [q.scope] : classes, label => groupId(by, label));
-      for (const key of keys) yield { table: groupTable(key, by), ids };
+      const table = groupTable(ids);
+      if (!seen.has(table)) { seen.add(table); yield { table, ids }; }
     }
   }
 }
-/**
- * The field of a group's table that holds `part` of its series as `basis` reads them from `reference`: `least`, `greatest` and
- * `mean`; of a change `mean~change`, and from a time `mean~change@2.5`.
- */
-export const bandField = (part: typeof bandFields[number], basis: Basis, reference: number | null) =>
-  basis === 'value' ? part : `${part}~${basis}${reference === null ? '' : `@${reference}`}`;
+
+/** A band is the reduction of a specific signal at a specific time basis. */
+export function bandNames(q: Quantity, basis: Basis, reference: number | null) {
+  const key = JSON.stringify([q.key, basis, basis === 'value' ? null : reference]);
+  return { least: 'least' + key, greatest: 'greatest' + key, mean: 'mean' + key };
+}
 /** `quantity`'s series grouped by `by`. */
 export function groupsOf(quantity: Quantity, by: Grouping): PlotGroup[] {
   const groups = new Map<string, { id: string; label: string; columns: string[] }>();
@@ -162,6 +154,7 @@ export interface Subplot extends PlotAxes {
   readonly solver: string;
   /** The run's recording, which the network draws too: latkit fetches the detail the plot shows. */
   readonly source: Tiles;
+  valueAt(quantity: Quantity, ref: ElementRef, frame: number, signal: AbortSignal): Promise<number | null>;
   /** Each output's value at the reference, beside it by name (`Vm~from`) on its case table's rows. */
   readonly from: Data | null;
   /** The tables it draws: each case table that holds the quantities its lines read, or the table of the groups. */
@@ -170,7 +163,6 @@ export interface Subplot extends PlotAxes {
 }
 
 export interface PlotData extends PlotAxes {
-  readonly error?: ErrorMeasure;
   readonly subplots: readonly Subplot[];
   readonly baseHz: number;
   /** The submitted duration, which time colors span. */

@@ -439,8 +439,8 @@ it('serves a run\'s feeds side by side, stops each alone, reads values at a time
   } };
   const file = memory(), host = new ResultHost(() => reader, async () => file), { port1 } = new MessageChannel();
   await host.handle({ kind: 'open', port: port1, packetBytes: 4096, derived: { baseHz: 60, events: [] } });
-  await host.handle({ kind: 'follow', feed: 0, followed: following(trace(['0'])) });
-  await host.handle({ kind: 'follow', feed: 1, followed: following(trace(['0'])) });
+  await host.handle({ kind: 'follow', source: '', feed: 0, followed: following(trace(['0'])) });
+  await host.handle({ kind: 'follow', source: '', feed: 1, followed: following(trace(['0'])) });
   const first = host.handle({ kind: 'next', feed: 0 }), rejected = expect(first).rejects.toMatchObject({ name: 'AbortError' });
   void host.handle({ kind: 'next', feed: 1 }).catch(() => {});
   await flush();
@@ -448,10 +448,10 @@ it('serves a run\'s feeds side by side, stops each alone, reads values at a time
   await rejected;
   expect(signals.map(signal => signal.aborted)).toEqual([true, false]);
   await expect(host.handle({ kind: 'next', feed: 0 })).rejects.toThrow('No result feed');
-  expect([...await host.handle({ kind: 'values', columns: ['2', null], row: { at: 1 } }) as Float64Array]).toEqual([3, NaN]);
+  expect([...await host.handle({ kind: 'values', source: '', columns: ['2', null], row: { at: 1 } }) as Float64Array]).toEqual([3, NaN]);
   await host.handle({ kind: 'derive', angles: ['0'] });
   // A radian over a second: a sixth of a hertz or so, through a lag long since settled.
-  const [frequency, other] = await host.handle({ kind: 'values', columns: ['@busFrequency:0', '1'], row: { at: 1 } }) as Float64Array;
+  const [frequency, other] = await host.handle({ kind: 'values', source: '', columns: ['@busFrequency:0', '1'], row: { at: 1 } }) as Float64Array;
   expect([frequency, other]).toEqual([expect.closeTo(60 + 1 / (2 * Math.PI), 12), 2]);
   host.close();
   expect(file.removed).toBe(true);
@@ -498,12 +498,12 @@ it('closes the solver port if the browser refuses to start the worker', async ()
 it('reports a failed result-worker load and lets another run use a fresh worker', async () => {
   const first = facade();
   unloaded(first.stub);
-  await expect(first.results.follow(followed, signal(), applied)).rejects.toThrow("This run's results could not be read.");
+  await expect(first.results.recorded.follow(followed, signal(), applied)).rejects.toThrow("This run's results could not be read.");
   expect(first.stub.terminated).toBe(true);
   const second = facade();
   expect(second.stub).not.toBe(first.stub);
   unloaded(second.stub);
-  await expect(second.results.valuesAt(['v'], { row: 0 }, signal())).rejects.toThrow("This run's results could not be read.");
+  await expect(second.results.recorded.valuesAt(['v'], { row: 0 }, signal())).rejects.toThrow("This run's results could not be read.");
   first.port.close(); second.port.close();
 });
 
@@ -511,7 +511,7 @@ it('opens the run\'s port once, asks for a batch only once the last is applied, 
   const { results, stub, port } = facade();
   let release!: () => void;
   const apply = vi.fn(() => new Promise<void>(resolve => { release = resolve; }));
-  const reading = results.follow(followed, signal(), apply);
+  const reading = results.recorded.follow(followed, signal(), apply);
   await flush();
   expect(stub.messages[0]).toMatchObject({ kind: 'open', port, packetBytes: 4096 });
   stub.reply('open'); await flush();
@@ -526,7 +526,7 @@ it('opens the run\'s port once, asks for a batch only once the last is applied, 
   stub.reply('next', null);
   await reading;
   expect(stub.messages.at(-1)).toMatchObject({ kind: 'stop', feed: 0 });
-  const values = results.valuesAt(['v', null], { at: 2 }, signal());
+  const values = results.recorded.valuesAt(['v', null], { at: 2 }, signal());
   await flush();
   expect(stub.messages.at(-1)).toMatchObject({ kind: 'values', columns: ['v', null], row: { at: 2 } });
   stub.reply('values', Float64Array.of(1, NaN));
@@ -537,10 +537,10 @@ it('opens the run\'s port once, asks for a batch only once the last is applied, 
 
 it('follows feeds side by side: a late batch of an aborted one is ignored, and stopping it leaves the other going', async () => {
   const { results, stub } = facade(), abort = new AbortController(), apply = vi.fn(applied), other = vi.fn(applied);
-  const first = results.follow(followed, abort.signal, apply);
+  const first = results.recorded.follow(followed, abort.signal, apply);
   const rejected = expect(first).rejects.toMatchObject({ name: 'AbortError' });
   await flush(); stub.reply('open'); await flush(); stub.reply('follow', null, 0); await flush();
-  const second = results.follow(followed, signal(), other);
+  const second = results.recorded.follow(followed, signal(), other);
   await flush(); stub.reply('follow', null, 1); await flush();
   abort.abort(); await rejected; await flush();
   expect(stub.messages.filter(message => message.kind === 'stop')).toEqual([expect.objectContaining({ feed: 0 })]);
@@ -554,9 +554,29 @@ it('follows feeds side by side: a late batch of an aborted one is ignored, and s
 
 it('rejects what is pending on a worker fault, and everything after', async () => {
   const { results, stub } = facade();
-  const pending = results.follow(followed, signal(), applied);
+  const pending = results.recorded.follow(followed, signal(), applied);
   const rejected = expect(pending).rejects.toThrow('Cannot decode');
   await flush(); stub.onmessageerror!(); await rejected;
   expect(stub.terminated).toBe(true);
-  await expect(results.follow(followed, signal(), applied)).rejects.toThrow('Cannot decode');
+  await expect(results.recorded.follow(followed, signal(), applied)).rejects.toThrow('Cannot decode');
+});
+
+it('releases a comparison stopped while its file was opening', async () => {
+  const { reader } = run([0, 1], () => 1), file = memory();
+  let opened!: () => void;
+  const ready = new Promise<void>(resolve => { opened = resolve; });
+  const host = new ResultHost(() => reader, async () => { await ready; return file; });
+  const { port1, port2 } = new MessageChannel();
+  await host.handle({ kind: 'open', port: port1, packetBytes: 4096, derived: { baseHz: 60, events: [] } });
+  await host.handle({ kind: 'compare', port: port2, source: 'pair', feed: 1,
+    plan: { candidate: ['0'], reference: ['0'], anchor: null, angle: false, events: [] },
+    tolerance: { absolute: 0, relative: 0 } });
+  const pending = host.handle({ kind: 'next', feed: 1 });
+  await host.handle({ kind: 'stop', feed: 1 });
+  await host.handle({ kind: 'release', source: 'pair' });
+  opened();
+  await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+  expect(file.removed).toBe(true);
+  port1.close();
+  await host.close();
 });

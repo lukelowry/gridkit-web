@@ -87,28 +87,24 @@ class Recording:
         self.last = times[-1]
         send(memoryview(out).cast("B"))
 
-    def solve(self, pw, ctg, every, interval, send):
+    def solve(self, pw, ctg, interval, send):
         self.last = None
         send(self.header)
         steps = round(ctg.stop / interval)
         period = round(interval * 1_000_000)
-        # Solve once without pausing integration for transfers. Keep the results
-        # in Simulator so wide recordings can be fetched in bounded windows.
-        end = min(steps, self.capacity)
-        result = pw.ts.solve(
-            ctg.name, record=self.watches, every=every, keep=True, dtype=np.float64,
-            window=(0, end * period / 1_000_000),
-        )
-        self.write(result, send)
-        seconds = float(result.summary["TSTimeInSeconds"])
-        del result
-        require(np.isfinite(seconds) and seconds >= 0, "PowerWorld returned an invalid solution time.")
-        while end < steps:
-            start = end
+        pw.run("TSSolve", ctg.name)
+        seconds = None
+        for start in range(0, steps, self.capacity):
             end = min(steps, start + self.capacity)
-            # Simulator shifts values by one row when a read starts exactly
-            # on a duplicated event time. Start between integration steps.
-            window = (start * period / 1_000_000 - ctg.step / 2, end * period / 1_000_000)
-            self.write(pw.ts.fetch(ctg.name, record=self.watches, window=window, dtype=np.float64), send)
+            # Start between integration steps to preserve duplicated event boundaries.
+            lo = start * period / 1_000_000 - ctg.step / 2 if start else 0
+            result = pw.ts.fetch(
+                ctg.name, record=self.watches, window=(lo, end * period / 1_000_000), dtype=np.float64
+            )
+            self.write(result, send)
+            if start == 0:
+                seconds = float(result.summary["TSTimeInSeconds"])
+                require(np.isfinite(seconds) and seconds >= 0, "PowerWorld returned an invalid solution time.")
+            del result
         require(abs(self.last - ctg.stop) <= interval / 2, "PowerWorld did not record the requested end time.")
         return seconds

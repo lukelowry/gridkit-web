@@ -1,95 +1,106 @@
-import { Patch } from 'latkit';
 import { SvelteMap } from 'svelte/reactivity';
-import { outputIds, type Channel } from 'solver';
+import { outputIds, targetKey, type Channel, type ElementTarget, type FieldInfo } from 'solver';
 import { errorMessage } from '../errors.js';
-import { groupsOf, groupTable, type Grouping, type PlotData, type Subplot } from '../plot/plot.js';
+import type { Grouping, PlotData } from '../plot/plot.js';
+import type { PlotFeed } from '../plot/plot-feed.svelte.js';
 import { Feed } from '../results/client.js';
-import type { ComparisonPlan, ErrorMeasure, Statistics, Tolerance } from '../results/compare.js';
-import { openTiles } from '../results/recording.js';
-import { byElement, tableOfChannel, type Quantity } from './channels.js';
+import { projectionColumn, type ComparisonPlan, type Statistics, type Tolerance } from '../results/compare.js';
+import type { RunFeed } from '../results/feed.svelte.js';
+import type { TableReader } from '../results/values.svelte.js';
+import { errorMeasures, pinnedField, type ErrorMeasure, type Origin } from '../domain/signals.js';
+import { byElement, matches, quantitiesOf, quantityKey, type Quantity } from './channels.js';
 import type { Execution } from './execution.svelte.js';
 import type { RunSession } from './run.svelte.js';
 
 type Mode = 'values' | 'error' | 'validation';
-const defaultTolerance: Tolerance = { absolute: 1e-5, relative: 1e-3 };
-interface Settings { by: Grouping | undefined; anchor: string | null; measure: ErrorMeasure | null; tolerance: Tolerance }
+type Difference = Extract<Origin, { kind: 'difference' }>;
+const defaults: Tolerance = { absolute: 1e-5, relative: 1e-3 };
+const projections = Object.keys(errorMeasures) as ErrorMeasure[];
+const sameTolerance = (a: Tolerance, b: Tolerance) => a.absolute === b.absolute && a.relative === b.relative;
+const unitOf = (unit: string, measure: ErrorMeasure) => measure === 'relative' ? '%' : unit;
 
-function match(candidate: Quantity, reference: Quantity, by: Grouping | undefined) {
-  const peers = byElement(reference);
-  const common = candidate.channels.filter(channel => {
-    const other = peers.get(channel.element.id);
-    return other && other.class === channel.class && tableOfChannel(channel);
-  });
-  const quantity = { ...candidate, channels: common };
-  if (by) {
-    const groups = groupsOf(quantity, by), name = groupTable(candidate.key, by);
-    const columns = new Map(common.map(c => [c.column, c]));
-    const entries = groups.map(group => ({ name, channels: group.columns.map(c => columns.get(c)!) }));
-    return { quantity, groups, entries, peers };
-  }
-  const tables = new Map<string, Channel[]>();
-  for (const channel of common) {
-    const name = tableOfChannel(channel)!;
-    if (!tables.has(name)) tables.set(name, []);
-    tables.get(name)!.push(channel);
-  }
-  return { quantity, groups: undefined, entries: Array.from(tables, ([name, channels]) => ({ name, channels })), peers };
-}
-
-/** One candidate and one reference, using the same pair of raw readers for the plot and the report. */
+/** One aligned reader. Its table, map and subplot all use the same case rows. */
 class Comparison {
   readonly channels: readonly Channel[];
   readonly total: number;
-  #feed = new Feed();
-  #tiles: Awaited<ReturnType<typeof openTiles>> | undefined;
-  subplot = $state.raw<Subplot>();
+  #task = new Feed();
+  #recount = new Feed();
+  feed = $state.raw<RunFeed>();
+  plot = $state.raw<PlotFeed>();
+  table: TableReader | undefined;
   stats = $state.raw<Statistics>();
   error = $state('');
   done = $state(false);
+  #settled = false;
+  #projections = new Map<ErrorMeasure, Quantity>();
+  #fail = (cause: unknown) => { this.error = errorMessage(cause); };
 
-  readonly reference: Execution;
-  readonly measure: ErrorMeasure | null;
-  constructor(private run: RunSession, readonly candidate: Execution, readonly key: string,
-    quantity: Quantity, other: Quantity, { by, anchor, measure, tolerance }: Settings) {
-    const reference = this.reference = run.reference;
-    this.measure = measure;
-    const { groups, entries, peers, quantity: matched } = match(quantity, other, by);
-    const channels = this.channels = entries.flatMap(entry => entry.channels);
-    this.total = quantity.channels.length + other.channels.length - channels.length;
-    const origin = anchor === null ? null : channels.findIndex(channel => channel.element.id === anchor);
-    if (!channels.length || origin === -1) { this.error = 'No matching channels or reference bus.'; return; }
+  constructor(private run: RunSession, readonly candidate: Execution, readonly reference: Execution, readonly key: string,
+    readonly data: string, readonly quantity: Quantity, other: Quantity, anchor: string | null, public tolerance: Tolerance,
+    readonly retained: boolean) {
+    const peers = byElement(other);
+    const common = this.channels = quantity.channels.filter(c => matches(c, peers));
+    this.total = quantity.channels.length + other.channels.length - common.length;
+    const origin = anchor === null ? null : common.findIndex(c => c.element.id === anchor);
+    if (!common.length || origin === -1) { this.error = 'No matching channels or reference bus.'; return; }
     const plan: ComparisonPlan = {
-      candidate: channels.map(channel => channel.column),
-      reference: channels.map(channel => peers.get(channel.element.id)!.column),
-      events: run.context.events, angle: quantity.output === outputIds.angle, anchor: origin, tolerance, measure,
-      grouped: !!groups, tables: entries.map(({ name, channels }) => ({ name, width: channels.length })),
+      candidate: common.map(c => c.column), reference: common.map(c => peers.get(c.element.id)!.column),
+      events: run.context.events, angle: quantity.output === outputIds.angle, anchor: origin,
     };
-    this.#feed.start(async signal => {
-      await candidate.results!.compare(reference.results!, plan, signal, async ({ bytes, stats }) => {
-        signal.throwIfAborted();
-        if (bytes) {
-          if (!this.#tiles) {
-            const base = new Patch('error-' + candidate.data).axis('Time', 's');
-            for (const { name, channels } of groups ? entries.slice(0, 1) : entries) {
-              const ids = groups ? groups.map(group => group.id) : channels.map(c => c.element.id);
-              base.replace(name, ids, { series: candidate.feed!.series(name, ids) });
-            }
-            const folder = await run.recordings();
-            signal.throwIfAborted();
-            this.#tiles = await openTiles(base, { folder, pendingBytes: run.policy.pendingBytes });
-            if (signal.aborted) { await this.close(); return; }
-          }
-          await this.#tiles.append(bytes);
-          signal.throwIfAborted();
-          this.subplot ??= { solver: candidate.solver.address, source: this.#tiles.source, from: null,
-            x: null, y: matched, color: null, basis: 'value', reference: null, canFillToZero: false,
-            tables: groups ? [entries[0]!.name] : entries.map(entry => entry.name), ...groups && { groups } };
-        }
+    const worker = candidate.results!;
+    this.#task.start(async signal => {
+      await worker.compare(reference.results!, plan, tolerance, retained ? data : null, signal, async stats => {
+        const previous = this.stats;
         this.stats = stats;
+        if (retained && !this.feed) {
+          const results = worker.source(data);
+          const { feed, plot } = await run.openSource(candidate, data, results, this.#fail);
+          if (signal.aborted) { await feed.close(); return; }
+          this.table = { results, range: () => this.range, failed: this.#fail };
+          this.feed = feed;
+          this.plot = plot;
+          feed.start([], [{ ...quantity, channels: common }], run.trace.reference);
+          run.bindSources();
+        } else if (this.table && previous && previous.through <= run.playhead.time && stats.through >= run.playhead.time) run.table.moved(this.table);
       });
-      this.done = true;
-    }, cause => { this.error = errorMessage(cause); });
+      this.#settled = true;
+      if (sameTolerance(tolerance, this.tolerance)) this.done = true;
+      else this.#count();
+    }, this.#fail);
   }
+
+  project(measure: ErrorMeasure) {
+    let q = this.#projections.get(measure);
+    if (!q) {
+      const { absolute, relative } = this.tolerance;
+      const output = measure + ':' + this.quantity.output + (measure === 'margin' ? ':' + absolute + ':' + relative : '');
+      q = quantitiesOf(this.channels.map((c, i) => ({ ...c, output, unit: unitOf(c.unit, measure),
+        description: errorMeasures[measure].label + ' in ' + c.output, column: projectionColumn(i, measure, this.tolerance) })))[0]!;
+      this.#projections.set(measure, q);
+      this.feed!.add(q.channels);
+    }
+    return q;
+  }
+
+  retest(tolerance: Tolerance) {
+    if (sameTolerance(this.tolerance, tolerance)) return;
+    this.tolerance = tolerance;
+    this.#projections.delete('margin');
+    this.done = false;
+    if (this.#settled) this.#count();
+  }
+  #count() {
+    this.#recount.start(async signal => {
+      if (this.stats) {
+        const violations = await this.candidate.results!.violations(this.data, this.tolerance, signal);
+        signal.throwIfAborted();
+        this.stats = { ...this.stats, violations };
+      }
+      this.done = true;
+    }, this.#fail);
+  }
+  readonly covered = $derived.by(() => this.run.covers(this));
+  get range() { return this.stats && [this.stats.first, this.stats.through] as const; }
   get worst() { return this.stats && this.channels[this.stats.worst]; }
   get coverage() { return (this.stats?.seconds ?? 0) / this.total; }
   get duration() {
@@ -107,29 +118,93 @@ class Comparison {
     const duration = this.duration;
     return stats.missing || !duration || this.channels.length !== this.total || this.coverage < duration * (1 - 1e-9) ? 'Incomplete' : 'Pass';
   }
-  freeze() { this.#feed.stop(); }
-  close() {
+  freeze() { this.#task.stop(); this.#recount.stop(); }
+  async close() {
     this.freeze();
-    const tiles = this.#tiles;
-    this.#tiles = undefined;
-    return tiles?.close().catch(cause => console.error('Could not release comparison.', cause));
+    try { await this.feed?.close(); }
+    finally { if (this.retained) await this.candidate.results?.release(this.data); }
   }
 }
 
-/** Comparisons are only read while requested. Adding a late solver leaves other pairs untouched. */
+/** Count a quantity's coverage once for all class menus. Keep no per-element pair arrays. */
+function coverage(quantity: Quantity, other?: Quantity) {
+  const counts = new Map<string | undefined, number>();
+  const peers = other && byElement(other);
+  let total = 0;
+  for (const channel of quantity.channels) {
+    if (peers && !matches(channel, peers)) continue;
+    total++;
+    if (channel.class) counts.set(channel.class, (counts.get(channel.class) ?? 0) + 1);
+  }
+  counts.set(undefined, total);
+  return counts;
+}
+
+/** Only descriptors are built for the picker. No reader opens until a view selects the field. */
+export function signalFields(executions: readonly Execution[], anchor: string | null) {
+  const sources = executions.filter(e => e.quantities.length).map(e => ({
+    solver: e.solver, quantities: new Map(e.quantities.map(q => [q.key, q])),
+  }));
+  const counts = new Map<Quantity, Map<Quantity | undefined, ReturnType<typeof coverage>>>();
+  const count = (q: Quantity, target: ElementTarget, peer?: Quantity) => {
+    let entries = counts.get(q);
+    if (!entries) counts.set(q, entries = new Map());
+    let classes = entries.get(peer);
+    if (!classes) entries.set(peer, classes = coverage(q, peer));
+    return classes.get(target.class) ?? 0;
+  };
+  const cache = new Map<string, FieldInfo[]>();
+  return (target: ElementTarget) => {
+    const key = targetKey(target);
+    const cached = cache.get(key);
+    if (cached) return cached;
+    const fields: FieldInfo[] = [];
+    cache.set(key, fields);
+    if (executions.length < 2) return fields;
+    for (const a of sources) for (const q of a.quantities.values()) {
+      if (q.channels[0]?.element.collection !== target.collection) continue;
+      const total = count(q, target);
+      if (!total) continue;
+      const { output, unit } = q;
+      const input = { solver: a.solver.address, collection: target.collection, output, unit };
+      const add = (origin: Origin, label: string, present: number) => fields.push({
+        id: pinnedField(origin), label, kind: 'number', presence: { present, total },
+        unit: origin.kind === 'solver' ? unit : unitOf(unit, origin.measure),
+      });
+      add({ kind: 'solver', ...input }, a.solver.name + ' ' + output, total);
+      for (const b of sources) {
+        if (a === b) continue;
+        const other = b.quantities.get(q.key);
+        if (!other) continue;
+        const matched = count(q, target, other);
+        if (!matched) continue;
+        const bus = output === outputIds.angle && target.collection === 'buses' && anchor
+          ? byElement(q).get(anchor) : undefined;
+        const pair = a.solver.name + ' − ' + b.solver.name + ' ' + output;
+        for (const measure of projections) {
+          const origin = { ...input, kind: 'difference' as const, reference: b.solver.address, measure };
+          const label = errorMeasures[measure].label + ' (' + pair + ')';
+          add({ ...origin, anchor: null }, label, matched);
+          if (bus && matches(bus, byElement(other))) add({ ...origin, anchor: bus.element.id }, label + ' from Bus ' + bus.label, matched);
+        }
+      }
+    }
+    return fields;
+  };
+}
+
 export class Comparisons {
   mode = $state<Mode>('values');
   measure = $state<ErrorMeasure>('signed');
   anchor = $state<string | null>(null);
-  #by: Grouping | undefined;
   #tolerances = new SvelteMap<string, Tolerance>();
   rows = $state.raw<readonly Comparison[]>([]);
+  active = $state.raw<readonly Comparison[]>([]);
+  #id = 0;
+  #pinned = new Map<Origin, Comparison>();
   constructor(private run: RunSession) {}
   get quantity() { return this.run.trace.axes.x ? null : this.run.trace.axes.y; }
-  get tolerance() {
-    const quantity = this.quantity;
-    return (quantity && this.#tolerances.get(quantity.key)) ?? defaultTolerance;
-  }
+  get tolerance() { return this.quantity && this.#tolerances.get(this.quantity.key) || defaults; }
   get angles() { return this.quantity?.output === outputIds.angle && this.quantity.channels[0]?.element.collection === 'buses'; }
   get peers() { return this.run.executions.filter(e => e !== this.run.reference); }
   /** The display and the downloaded report share one verdict, also for solvers without any comparable rows. */
@@ -140,10 +215,13 @@ export class Comparisons {
     return { candidate, row, verdict, error };
   }));
   readonly plot = $derived.by((): PlotData | undefined => {
-    const subplots = this.rows.flatMap(row => row.subplot ? [row.subplot] : []);
-    if (!subplots.length || !this.quantity) return;
-    return { subplots, baseHz: this.run.context.baseHz, timeline: this.run.timeline, error: this.measure,
-      x: null, y: this.quantity, color: null, basis: 'value', reference: null, canFillToZero: false,
+    const subplots = this.rows.flatMap(row => {
+      const subplot = row.plot?.plot;
+      return subplot && subplot.y === row.project(this.measure) ? [subplot] : [];
+    });
+    const first = subplots[0];
+    if (first) return { subplots, baseHz: this.run.context.baseHz, timeline: this.run.timeline,
+      x: null, y: first.y, color: null, basis: first.basis, reference: first.reference, canFillToZero: first.canFillToZero,
       camera: { ...this.run.plotOpening, y: null } };
   });
 
@@ -154,33 +232,60 @@ export class Comparisons {
     if (options.measure) this.measure = options.measure;
     if (options.anchor !== undefined) this.anchor = options.anchor;
     if (options.tolerance && this.quantity) this.#tolerances.set(this.quantity.key, options.tolerance);
-    this.refresh(this.#by);
+    this.run.bindSources();
+    this.run.advance();
   }
 
-  refresh(by: Grouping | undefined) {
-    this.#by = by;
-    const { run, quantity } = this, { reference } = run;
+  /** Resolve exactly the demanded pairs. A report can reuse a mapped reader even with a different grouping. */
+  refresh(pinned: readonly Origin[], by: Grouping | undefined) {
+    const { run, quantity } = this;
     if (!quantity) this.mode = 'values';
-    const anchor = this.angles ? this.anchor : null;
-    // An existing error plot already has the statistics needed for Validation.
-    const settings = { by, anchor, measure: this.mode === 'error' ? this.measure : null, tolerance: this.tolerance };
-    const key = JSON.stringify([quantity?.key, by, anchor, settings.tolerance]);
-    const other = reference.quantities.find(q => q.key === quantity?.key);
-    const next: Comparison[] = [];
-    if (this.mode !== 'values' && other) for (const candidate of this.peers) {
-      const q = candidate.quantities.find(q => q.key === other.key);
-      if (!q || !candidate.feed) continue;
-      const existing = this.rows.find(row => row.candidate === candidate && row.reference === reference &&
-        row.key === key && (settings.measure === null || row.measure === settings.measure));
-      next.push(existing ?? new Comparison(run, candidate, key, q, other, settings));
+    const next = new Map<string, Comparison>();
+    const need = (candidate: Execution, reference: Execution, id: string, anchor: string | null, retain: boolean) => {
+      const a = candidate.quantities.find(q => q.key === id), b = reference.quantities.find(q => q.key === id);
+      if (!a || !b || !candidate.results || !reference.results) return;
+      const key = JSON.stringify([candidate.data, reference.data, id, anchor]);
+      const existing = next.get(key);
+      if (existing) return existing;
+      const tolerance = this.#tolerances.get(id) ?? defaults;
+      const previous = this.active.find(p => p.key === key);
+      const pair = previous && (previous.retained || (!retain && sameTolerance(previous.tolerance, tolerance))) ? previous :
+        new Comparison(run, candidate, reference, key, 'comparison-' + this.#id++, a, b, anchor, tolerance, retain);
+      pair.retest(tolerance);
+      next.set(key, pair);
+      return pair;
+    };
+    this.#pinned.clear();
+    for (const origin of pinned) if (origin.kind === 'difference') {
+      const a = run.executions.find(e => e.solver.address === origin.solver);
+      const b = run.executions.find(e => e.solver.address === origin.reference);
+      if (!a || !b) continue;
+      const pair = need(a, b, quantityKey(origin.collection, origin.output, origin.unit), origin.anchor, true);
+      if (pair) this.#pinned.set(origin, pair);
     }
-    const removed = this.rows.filter(row => !next.includes(row));
-    this.rows = next;
+    const rows: Comparison[] = [];
+    if (this.mode !== 'values' && quantity) for (const candidate of this.peers) {
+      const row = need(candidate, run.reference, quantity.key, this.angles ? this.anchor : null, this.mode === 'error');
+      if (row) rows.push(row);
+    }
+    for (const pair of next.values()) {
+      if (!pair.plot) continue;
+      if (this.mode !== 'error' || !rows.includes(pair)) { pair.plot.clear(); continue; }
+      const y = pair.project(this.measure);
+      pair.plot.show({ x: null, y, color: null, basis: 'value', reference: null, canFillToZero: true,
+        ...by && { band: { by, quantity: y } } });
+    }
+    const removed = this.active.filter(pair => next.get(pair.key) !== pair);
+    this.rows = rows;
+    this.active = [...next.values()];
     if (removed.length) {
-      for (const row of removed) row.freeze();
-      void run.playhead.swapped(run.playhead).then(() => { for (const row of removed) row.close(); });
+      for (const pair of removed) pair.freeze();
+      void run.playhead.swapped(run.playhead).then(() => Promise.all(removed.map(pair => pair.close())))
+        .catch(cause => console.error('Could not release comparison.', cause));
     }
   }
+  resolve(origin: Difference) { return this.#pinned.get(origin); }
+
   report() {
     const { run, quantity } = this;
     return { case: run.caseName, study: run.study, reference: run.reference.solver.name, revision: run.reference.revision,
@@ -193,6 +298,6 @@ export class Comparisons {
         coverageSeconds: row?.coverage, durationSeconds: row?.duration, ...row?.stats, worst: row?.worst?.element,
       })) };
   }
-  freeze() { for (const row of this.rows) row.freeze(); }
-  close() { return Promise.all(this.rows.map(row => row.close())); }
+  freeze() { for (const row of this.active) row.freeze(); }
+  close() { return Promise.all(this.active.map(row => row.close())); }
 }

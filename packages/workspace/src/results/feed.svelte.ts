@@ -1,9 +1,9 @@
 import type { RecordingTables } from '../study/compile.js';
-import type { Channel } from 'solver';
+import type { Channel, ElementRef } from 'solver';
 import { Data, Patch, type Fields, type Source, type Tiles } from 'latkit';
 import { measureOf, referenced, referenceField } from '../domain/measure.js';
 import { tableOf } from '../domain/data.js';
-import { tableOfChannel, type Quantity } from '../simulation/channels.js';
+import { byElement, tableOfChannel, type Quantity } from '../simulation/channels.js';
 import { recordedField } from '../domain/derived.js';
 import { groupTables } from '../plot/plot.js';
 import { Feed } from './client.js';
@@ -68,6 +68,14 @@ export class RunFeed {
     this.reference = new Data(referenceName(data));
   }
 
+  /** The hovered frame and the channel both belong to this recording. */
+  valueAt = async (quantity: Quantity, ref: ElementRef, frame: number, signal: AbortSignal) => {
+    const channel = byElement(quantity).get(ref.id);
+    if (channel?.element.collection !== ref.collection) return null;
+    const [value] = await this.options.results.valuesAt([channel.column], { row: frame }, signal);
+    return value !== undefined && Number.isFinite(value) ? value : null;
+  };
+
   /** What the network draws: the run's recording, and the reference. */
   get sources(): readonly Source[] { return this.source ? [this.source, this.reference] : []; }
   /** The last time every field of `names` is recorded through. */
@@ -77,7 +85,11 @@ export class RunFeed {
     return least;
   }
   /** The last time every output the network reads is recorded through. */
-  get networkThrough() { return this.through(this.outputs.map(nameOf)); }
+  networkThrough = $state(Infinity);
+  #updated = () => {
+    this.networkThrough = this.through(this.outputs.map(nameOf));
+    this.options.updated();
+  };
   /** Whether every field of `names` is installed, with its value at the reference where a view measures it from there. */
   holds(names: readonly string[]) {
     return names.every(name => {
@@ -90,19 +102,14 @@ export class RunFeed {
   start(channels: readonly Channel[], quantities: readonly Quantity[], reference: number | null) {
     this.#place(channels);
     const base = new Patch(this.data).axis('Time', 's');
-    for (const [table, { ids }] of this.tables) base.replace(table, ids, { series: this.series(table, ids) });
-    for (const { table, ids } of groupTables(quantities)) base.replace(table, ids, { series: this.series(table, ids) });
-    const recording = this.#recording = Recording.open(base, this.options);
+    for (const [table, { ids, first }] of this.tables)
+      base.replace(table, ids, { series: Float32Array.from(ids, (_, i) => first + i) });
+    for (const { table, ids } of groupTables(quantities))
+      base.replace(table, ids, { series: Float32Array.from(ids, (_, i) => i) });
+    const recording = this.#recording = Recording.open(base, { ...this.options, updated: this.#updated });
     recording.then(opened => { this.#opened = opened; }, () => {});
     this.#at = reference;
     this.#install();
-  }
-  /** The same case row keeps its color when a comparison includes only some of the table. */
-  series(table: string, ids: readonly string[]) {
-    const rows = this.tables.get(table);
-    if (!rows || rows.ids === ids) return Float32Array.from(ids, (_, i) => (rows?.first ?? 0) + i);
-    const { places } = this.#tables.get(table)!;
-    return Float32Array.from(ids, id => rows.first + places.get(id)!);
   }
   /** Adds `channels` to the outputs the run offers, as the frequencies it derives once it has ended. */
   add(channels: readonly Channel[]) {
@@ -221,7 +228,7 @@ export class RunFeed {
         ...band && recording.through(band.name) !== null ? [[band.name, true] as const] : []]);
       this.source ??= recording.source;
       this.ready = true;
-      this.options.updated();
+      this.#updated();
     }, cause => {
       this.#wanted = new Map();
       this.options.failed(cause);

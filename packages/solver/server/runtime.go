@@ -79,8 +79,7 @@ type operation uint8
 
 const (
 	startRun operation = iota
-	loadCase
-	loadState
+	prepareStudy
 )
 
 // Selection shares the exclusive preparation slot, without retiring the last run.
@@ -121,15 +120,8 @@ func (rt *simulations) submit(ctx context.Context, op operation, id string, body
 	if err := context.Cause(ctx); err != nil {
 		return false, err
 	}
-	switch op {
-	case loadCase:
-		if len(settings) != 1 || settings["system_model_file"] == nil {
-			return false, invalid("Expected a case file.")
-		}
-	case loadState:
-		if len(settings) != 2 || settings["system_model_file"] == nil || settings["state_file"] == nil {
-			return false, invalid("Expected the selected case and its state file.")
-		}
+	if op == prepareStudy && settings["system_model_file"] == nil {
+		return false, invalid("Expected a case file.")
 	}
 	missing, err := rt.files.reserve(settings)
 	if err != nil {

@@ -3,7 +3,7 @@
     channelLabel, controlsOf, derivedOutput, errorMessage, focusOf, leastSpan,
     measureUnit, mergeTheme, PlotElements, plotMarks, renderSignal, resolveControls, sameReference,
     type Playhead, type PlotAxis,
-    type PlotData, type PlotViewport, type Quantity,
+    type PlotData, type PlotViewport,
   } from 'workspace';
   import { onMount } from 'svelte';
   import type { ElementRef } from 'solver';
@@ -13,7 +13,7 @@
   import { latkit } from '../ui/latkit.js';
   import { themeColors } from '../ui/theme.js';
 
-  let { plot, subplot, name, margins, pending, opening, playhead, onseek, onviewport, onaxis, colors, colorRange, colorAt, onretry, ondetail }: {
+  let { plot, subplot, name, margins, pending, opening, playhead, onseek, onviewport, onaxis, colors, colorRange, onretry, ondetail }: {
     ondetail: (detail: { label: string; value: string; at: string } | null) => void;
     pending: string | null;
     plot: PlotData; subplot: PlotData['subplots'][number]; playhead: Playhead;
@@ -33,7 +33,6 @@
     colors: Map<string, [number, number]> | null;
     colorRange: [number, number] | null;
     /** `quantity`'s value of `ref` in `frame` of the run. */
-    colorAt: (quantity: Quantity, ref: ElementRef, frame: number, signal: AbortSignal) => Promise<number | null>;
   } = $props();
   const workspace = getWorkspace(), session = getSession(), { notices, preferences } = workspace;
   const monitor = $derived(session.monitor);
@@ -82,7 +81,7 @@
     if (view.insets[1] !== right || view.insets[3] !== left) view.insets = [0, right, 0, left];
   });
   const quantity = $derived(plot.y ?? plot.x!);
-  const unit = $derived(plot.error === 'relative' ? '%' : measureUnit(quantity.unit, plot.basis));
+  const unit = $derived(measureUnit(quantity.unit, plot.basis));
   const display = (output: string) => derivedOutput(output)?.label ?? output;
   const title = (name: string, unit: string) => unit ? `${display(name)} (${unit})` : display(name);
   const xTitle = $derived(plot.x ? title(plot.x.output, plot.x.unit) : title('Time', 's')), yTitle = $derived(plot.y ? title(plot.y.output, unit) : title('Time', 's'));
@@ -102,7 +101,7 @@
     colorValue = null;
     if (!drawn || !ref || nearest === undefined) return;
     const abort = new AbortController();
-    colorAt(subplot.color ?? drawn, ref, nearest, abort.signal).then(value => { if (!abort.signal.aborted) colorValue = value; }, () => {});
+    subplot.valueAt(subplot.color ?? drawn, ref, nearest, abort.signal).then(value => { if (!abort.signal.aborted) colorValue = value; }, () => {});
     return () => abort.abort();
   });
   const numbers = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 6 });
@@ -125,7 +124,7 @@
   const theme = $derived.by(() => {
     const minimum = preferences.contrast === 'high' ? 7 : 4.5;
     const merged = mergeTheme({ base: preferences.theme, background: palette.background, grid: { color: palette.grid },
-      padding: plot.error ? 9 : 2, focus: focusOf(preferences.value, palette), text: { color: palette.ticks, ...typography },
+      padding: 2, focus: focusOf(preferences.value, palette), text: { color: palette.ticks, ...typography },
       plot: { playhead: palette.text } }, monitor.theme ?? {});
     return { ...merged, contrast: Math.max(minimum, merged.contrast ?? minimum) };
   });
@@ -134,7 +133,7 @@
     // The dock names what the plot shows; latkit draws no title of its own.
     space: { plot: { ahead: monitor.ahead,
       x: { ...plot.x && { minSpan: leastSpan({ output: plot.x.output, basis: 'value' }) }, ...monitor.x, label: null, grid: monitor.grid },
-      y: { ...plot.error && { format: 'scientific', precision: 1 }, ...plot.y && !plot.error && { minSpan: leastSpan({ output: plot.y.output, basis: plot.basis }) }, ...monitor.y, label: null, grid: monitor.grid } } },
+      y: { ...plot.y && { minSpan: leastSpan({ output: plot.y.output, basis: plot.basis }) }, ...monitor.y, label: null, grid: monitor.grid } } },
     marks,
     controls: resolveControls({ ...controls, gestures: { ...controls.gestures, 'shift+primary': 'zoomBox' } },
       monitor.controls, preferences.motion === 'reduce'),

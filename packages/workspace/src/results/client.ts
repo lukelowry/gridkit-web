@@ -1,6 +1,12 @@
-import type { ComparisonBatch, ComparisonPlan } from './compare.js';
+import type { Statistics, ComparisonPlan, Tolerance } from './compare.js';
 import type { DerivedContext } from '../domain/derived.js';
 import type { RowOf, Followed, ResultBatch, ResultsCommand, ResultsMessage, ResultsReply } from './protocol.js';
+
+export interface ResultSource {
+  follow(followed: readonly Followed[], signal: AbortSignal, apply: (batch: ResultBatch) => Promise<unknown>): Promise<void>;
+  valuesAt(columns: readonly (string | null)[], row: RowOf, signal: AbortSignal): Promise<Float64Array>;
+  tableValues(columns: readonly (string | null)[], row: RowOf, signal: AbortSignal): Promise<Float64Array>;
+}
 
 /** One live task: starting another stops it, and a stopped task never reports. */
 export class Feed {
@@ -68,25 +74,44 @@ export class RunResults {
       catch (error) { cleanup(); reject(error); }
     });
   }
-  /**
-   * Reads every field `followed` beside any other feed, and applies each batch before asking for the next, until the run has
-   * ended and every row is in, or `signal` aborts.
-   */
-  async follow(followed: readonly Followed[], signal: AbortSignal, apply: (batch: ResultBatch) => Promise<unknown>) {
-    await this.#opened;
-    await this.#stream({ kind: 'follow', followed }, signal, apply);
+  /** Each source has its own time axis and cached State layout in this worker. */
+  source(source: string): ResultSource {
+    let previous: readonly (string | null)[] | undefined;
+    return {
+      follow: async (followed, signal, apply) => {
+        await this.#opened;
+        await this.#stream<ResultBatch>({ kind: 'follow', source, followed }, signal, apply);
+      },
+      valuesAt: async (columns, row, signal) => {
+        await this.#opened;
+        return this.#request({ kind: 'values', source, columns, row }, signal);
+      },
+      tableValues: async (columns, row, signal) => {
+        await this.#opened;
+        signal.throwIfAborted();
+        const changed = previous !== columns;
+        previous = columns;
+        return this.#request({ kind: 'tableValues', source, ...(changed && { columns }), row }, signal);
+      },
+    };
   }
-  async compare(reference: RunResults, plan: ComparisonPlan, signal: AbortSignal, apply: (batch: ComparisonBatch) => Promise<void>) {
+  readonly recorded = this.source('');
+  violations(source: string, tolerance: Tolerance, signal: AbortSignal) {
+    return this.#request<number>({ kind: 'violations', source, tolerance }, signal);
+  }
+  release(source: string) { return this.#request({ kind: 'release', source }).catch(() => {}); }
+  async compare(reference: RunResults, plan: ComparisonPlan, tolerance: Tolerance, source: string | null,
+    signal: AbortSignal, apply: (stats: Statistics) => Promise<void>) {
     await Promise.all([this.#opened, reference.#opened]);
     signal.throwIfAborted();
     const { port1, port2 } = new MessageChannel();
     try {
       await reference.#request({ kind: 'share', port: port1 }, signal, [port1]);
-      await this.#stream({ kind: 'compare', plan, port: port2 }, signal, apply);
+      await this.#stream<Statistics>({ kind: 'compare', plan, tolerance, source, port: port2 }, signal, apply);
     } finally { port2.close(); }
   }
-  async #stream<T extends ResultBatch | ComparisonBatch>(request: { kind: 'follow'; followed: readonly Followed[] } |
-    { kind: 'compare'; port: MessagePort; plan: ComparisonPlan }, signal: AbortSignal, apply: (batch: T) => Promise<unknown>) {
+  async #stream<T extends ResultBatch | Statistics>(request: Omit<Extract<ResultsCommand, { kind: 'follow' }>, 'feed'> |
+    Omit<Extract<ResultsCommand, { kind: 'compare' }>, 'feed'>, signal: AbortSignal, apply: (batch: T) => Promise<unknown>) {
     signal.throwIfAborted();
     const feed = this.#feeds++;
     try {
@@ -105,24 +130,10 @@ export class RunResults {
     await this.#opened;
     await this.#request({ kind: 'derive', angles });
   }
-  /** Each column's value in `row`; missing values are NaN. */
-  async valuesAt(columns: readonly (string | null)[], row: RowOf, signal: AbortSignal): Promise<Float64Array> {
-    await this.#opened;
-    return this.#request({ kind: 'values', columns, row }, signal);
-  }
-  #tableColumns: readonly (string | null)[] | undefined;
-  async tableValues(columns: readonly (string | null)[], row: RowOf, signal: AbortSignal): Promise<Float64Array> {
-    await this.#opened;
-    signal.throwIfAborted();
-    const changed = this.#tableColumns !== columns;
-    this.#tableColumns = columns;
-    return this.#request({ kind: 'tableValues', ...(changed && { columns }), row }, signal);
-  }
   /** Ends every feed; the worker lets the run's port go, then ends itself. */
   close(error: Error = new DOMException('The result worker closed.', 'AbortError')) {
     if (this.#closed) return;
     this.#closed = error;
-    this.#tableColumns = undefined;
     this.#worker.postMessage({ kind: 'close' } satisfies ResultsMessage);
     for (const pending of this.#pending.values()) pending.reject(error);
     this.#pending.clear();

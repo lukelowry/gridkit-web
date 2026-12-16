@@ -3,7 +3,7 @@
 import math
 import os
 import warnings
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from functools import partial
 
 import pandas as pd
@@ -19,12 +19,12 @@ from recording import Recording
 
 @contextmanager
 def session():
-    with PowerWorld() as pw:
+    with PowerWorld() as pw, ExitStack() as recording_scope:
         pw.run(NewCase())
         version = pw[g.PowerWorldSession, [g.PowerWorldSession.Version]].iloc[0]["Version"]
         if pd.isna(version) or not str(version).strip():
             raise RuntimeError("PowerWorld did not report a version.")
-        model = Session(pw)
+        model = Session(pw, recording_scope)
         yield describe(str(version)), model.prepare, model
 
 
@@ -155,8 +155,9 @@ def revision(path):
 class Session:
     """One resident model per exclusive Simulator process."""
 
-    def __init__(self, pw):
+    def __init__(self, pw, recording_scope):
         self.pw = pw
+        self.recording_scope = recording_scope
         self.invalidate()
 
     def load_case(self, path):
@@ -165,7 +166,11 @@ class Session:
             return
         data = load(path)
         if self.case is not None and self.case.matches(data):
+            previous = self.case.monitors
             self.case.read_monitors(data)
+            if self.case.monitors != previous:
+                self.release_recording()
+                self.recording = None
         else:
             case = PowerWorldCase(data, {})
             self.invalidate()
@@ -178,7 +183,6 @@ class Session:
             self.pw[options.TSODefaultLoadModel] = "ZIP"
             self.pw[options.TSOAngleReferenceOption] = "Synchronous"
             self.case = case
-        self.recording = None
         self.model_key = key
 
     def load_state(self, path):
@@ -188,9 +192,11 @@ class Session:
             return
         try:
             changes = self.case.changes(load(path))
-            if changes:
-                write(self.pw, changes, create=False)
             if changes or self.state_key is None:
+                self.validated = None
+                self.release_recording()
+                if changes:
+                    write(self.pw, changes, create=False)
                 operating_point(self.pw, self.case)
             self.state_key = key
         except Exception:
@@ -198,10 +204,27 @@ class Session:
             self.invalidate()
             raise
 
+    def release_recording(self):
+        self.every = None
+        self.recording_scope.close()
+
     def invalidate(self):
-        self.case = self.model_key = self.state_key = self.recording = None
+        self.case = self.model_key = self.state_key = self.recording = self.validated = None
+        self.release_recording()
+
+    def select(self, settings):
+        if settings.keys() <= {"system_model_file", "state_file"}:
+            self.load_case(settings["system_model_file"])
+            if "state_file" in settings:
+                self.load_state(settings["state_file"])
+        else:
+            self.configure(settings)
 
     def prepare(self, settings, send):
+        ctg, interval = self.configure(settings)
+        return partial(self.run, ctg, interval, send)
+
+    def configure(self, settings):
         settings = settings.copy()
         require("state_file" in settings, "PowerWorld needs a GridKit operating state.")
         require("partition_file" not in settings, "Clear the partition to simulate with PowerWorld.")
@@ -210,12 +233,20 @@ class Session:
         ctg, every, interval = schedule(self.case, settings)
         if self.recording is None:
             self.recording = Recording(self.case)
-        validate(self.pw, ctg)
-        return partial(self.run, ctg, every, interval, send)
+        if self.validated != ctg:
+            # define() mutates Simulator even if the new contingency fails validation.
+            self.validated = None
+            validate(self.pw, ctg)
+            self.validated = ctg
+        if self.every != every:
+            self.release_recording()
+            self.recording_scope.enter_context(self.pw.ts.recording(self.recording.watches, every=every))
+            self.every = every
+        return ctg, interval
 
-    def run(self, ctg, every, interval, send):
+    def run(self, ctg, interval, send):
         try:
-            return self.recording.solve(self.pw, ctg, every, interval, send)
+            return self.recording.solve(self.pw, ctg, interval, send)
         except Exception:
             self.invalidate()
             raise

@@ -1,4 +1,4 @@
-import type { RunValues } from '../results/values.svelte.js';
+import { recordedValue, type RunValues } from '../results/values.svelte.js';
 import {
   caseFields, caseReader, Models, studyFormat, collections, openDocument, stateFields, stateOf, targetKey, targetOf,
   type CaseDocument, type CaseIssue, type NamedFile, type State, type StateReader, type StudyTargets,
@@ -10,7 +10,7 @@ import { drawingOf } from '../network/defaults.js';
 import { fieldsOf, isGeographic, stateColumns as renderStateColumns, tableColumns, tableCounts, tableOf, tableRows, targetOfTable } from '../domain/data.js';
 import { entriesOf, entryOf, labelOf, type Entry } from '../domain/entries.js';
 import { classesOf, columns, entryColumns, tableSource } from '../table/rows.js';
-import { modelColumns, stateColumns, monitorColumns } from '../table/columns.js';
+import { modelColumns, stateColumns } from '../table/columns.js';
 import { batchSize, type Compilation, type Answer, type CaseSummary, type InspectedState, type Request, type TableRead } from './protocol.js';
 
 /** What the case's worker reads of `document`'s every row, once, for the page to keep. */
@@ -42,7 +42,7 @@ export function serveCase(scope: Endpoint) {
   let state: (InspectedState & { values: State }) | undefined;
   let frame: RunValues | null = null;
   let sampleVersion = 0;
-  // Each distinct solver registry keeps its last lazy input. Compilation never replaces the inspection document.
+  // The page retains one lazy input per distinct active compilation.
   const inputs = new Map<string, NamedFile>();
   const views = new Map<string, CaseDocument>();
   function view({ registry }: Compilation) {
@@ -87,22 +87,22 @@ export function serveCase(scope: Endpoint) {
         groups.set(group, rows);
       }
       const available = !target ? columns : [...entryColumns, ...(read.name === 'model' ? modelColumns(document)(target)
-        : [...stateColumns(state?.id === read.state ? state : null, entry => {
+        : stateColumns(state?.id === read.state ? state : null, entry => {
           const row = document.get(entry); return state && row && stateOf(state.values, row);
-        })(target), ...monitorColumns(document, frame, target, () => frame)])];
+        })(target))];
+      const outputs = frame && targetKey(frame.target) === group ? frame.outputs : [];
       lastTable = { key, source: tableSource(rows, read.keys.map(key => {
+        const output = read.name === 'state' && sampledName(key);
+        if (output) {
+          const slot = outputs.indexOf(output);
+          return { read: (entry: Entry) => frame && slot >= 0 ? recordedValue(frame, entry.id, slot) : undefined };
+        }
         const column = available.find(column => column.key === key);
         if (!column) throw new Error('Unknown model column: ' + key);
         return column;
       })) };
     }
     return lastTable.source;
-  }
-
-  function input(request: Compilation, compiled: ReturnType<typeof caseReader.compile>) {
-    const file = write ? { name: compiled.file.name, open: () => write!(compiled.channels) } : compiled.file;
-    inputs.set(request.registry?.revision ?? '', file);
-    return file.name;
   }
 
   async function answer(request: Request, transfer: Transferable[]) {
@@ -168,10 +168,12 @@ export function serveCase(scope: Endpoint) {
           branch: branches.values().next().value?.ref.id,
         };
       }
-      case 'input': return input(request.args, caseReader.compile(view(request.args), request.args.wanted));
       case 'compile': {
-        const compiled = compileRun(view(request.args), request.args.wanted);
-        return { name: input(request.args, compiled), channels: compiled.channels, branches: compiled.branches, tables: compiled.tables };
+        const { key, keep, wanted } = request.args;
+        const { file, channels, branches, tables } = compileRun(view(request.args), wanted);
+        for (const old of inputs.keys()) if (!keep.includes(old)) inputs.delete(old);
+        inputs.set(key, write ? { name: file.name, open: () => write!(channels) } : file);
+        return { name: file.name, channels, branches, tables };
       }
       case 'partition': {
         const partition = caseReader.parsePartition(await request.args.file.text(), document);

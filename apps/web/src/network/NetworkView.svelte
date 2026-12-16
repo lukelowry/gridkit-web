@@ -37,7 +37,7 @@
   // Show the case at its fitted camera, then ask for the geography under that camera.
   const revealed = $derived.by((): boolean => host.presented && host.ready);
   const layers = $derived(earthSpace(plan.space) && revealed && session.geography.layers.length ? session.geography.layers : undefined);
-  const scene = $derived(networkScene(plan, { globe: projectionOverride, data: run?.reference.data ?? '', recorded: run?.outputs ?? [], ...layers && { geography: layers } }));
+  const scene = $derived(networkScene(plan, { globe: projectionOverride, recorded: run?.outputs ?? [], ...layers && { geography: layers } }));
   const space = $derived(scene.scene.space);
   const earth = $derived(earthSpace(space));
   const globe = $derived(typeof space === 'object' && 'earth' in space && space.earth.projection === 'globe');

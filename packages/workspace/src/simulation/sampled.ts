@@ -9,6 +9,7 @@ import { referenceField, type Measure } from '../domain/measure.js';
 export interface SampledField extends ElementTarget { readonly field: string }
 /** What the network records of every row of a case table: an output, which each of its measures reads. */
 export interface RecordedOutput { readonly table: string; readonly output: string }
+export interface BoundOutput extends RecordedOutput { readonly name: string; readonly data: string }
 /** Each execution has its own pair of sources, shared across the plot and the network. */
 export const recordingName = (index: number) => 'simulation-' + index;
 export const referenceName = (data: string) => data + ':reference';

@@ -6,12 +6,10 @@ import type { RowsQuery } from '../results.js';
 const holdMs = 20_000;
 
 /** Readers of either solver see only the rows already committed in this worker. */
-export class Recording {
+export class LiveRows {
   state: RunState = 'running';
   store: RowStore | undefined;
   retired = false;
-  log: Promise<Blob | null> | undefined;
-  #link: string | undefined;
   #waiting = new Set<() => void>();
 
   constructor(private files: RowFile) {}
@@ -30,7 +28,7 @@ export class Recording {
   }
 
   /** The run's store, once it records; a retired run answers that it has expired. */
-  #recording(): RowStore {
+  protected recording(): RowStore {
     if (this.retired) throw expired();
     if (!this.store) throw new SolverError('unavailable', 'Nothing is recorded yet.');
     return this.store;
@@ -56,13 +54,32 @@ export class Recording {
     });
   }
 
-  async rows(query: RowsQuery, signal: AbortSignal): Promise<Reply<SampleWindow>> {
-    const { from, at, capacity } = checkRows(query), store = this.#recording(), columns = store.selection(query.columns);
-    if (query.wait) await this.#hold(from, signal);
+  protected async window(query: RowsQuery, signal?: AbortSignal) {
+    const { from, at, capacity } = checkRows(query), store = this.recording();
+    if (query.wait) await this.#hold(from, signal ?? new AbortController().signal);
     if (this.retired) throw expired();
     const view = store.extent, first = at === undefined ? from : store.rowAt(view, at);
     const count = Math.max(0, Math.min(capacity, view.rows - first));
-    return { header: { rows: view.rows, state: this.state, range: timeRange(view), first, count }, parts: [store.read(first, count, columns).buffer] };
+    return { rows: view.rows, state: this.state, range: timeRange(view), first, count };
+  }
+
+  async retire() {
+    if (this.retired) return;
+    this.retired = true;
+    for (const wake of [...this.#waiting]) wake();
+    this.store?.retire();
+    await this.files.remove();
+  }
+}
+
+export class Recording extends LiveRows {
+  log: Promise<Blob | null> | undefined;
+  #link: string | undefined;
+
+  async rows(query: RowsQuery, signal: AbortSignal): Promise<Reply<SampleWindow>> {
+    const store = this.recording(), columns = store.selection(query.columns);
+    const header = await this.window(query, signal);
+    return { header, parts: [store.read(header.first, header.count, columns).buffer] };
   }
 
   async artifact(name: ArtifactName): Promise<Reply<ArtifactHeader>> {
@@ -74,16 +91,13 @@ export class Recording {
   }
 
   async *#csv(): AsyncGenerator<ArrayBuffer> {
-    const store = this.#recording();
+    const store = this.recording();
     for (const chunk of store.csv(store.extent)) yield chunk.buffer;
   }
 
-  async retire() {
-    this.retired = true;
+  override retire() {
     if (this.#link) URL.revokeObjectURL(this.#link);
-    for (const wake of [...this.#waiting]) wake();
-    this.store?.retire();
-    await this.files.remove();
+    return super.retire();
   }
 }
 
