@@ -25,7 +25,7 @@ export class Solvers {
         this.#configured = choices;
         this.#selected = choices[0]!;
       }
-      return this.#open(this.#selected, signal);
+      return this.#selected.open(signal);
     }, client => client.close());
   }
 
@@ -34,13 +34,6 @@ export class Solvers {
   get added() { return this.#added; }
   get switching() { return !!this.#attempt; }
   get disabled() { return this.#closed || this.locked() || this.switching || !this.#selected; }
-
-  async #open(choice: SolverChoice, signal: AbortSignal) {
-    const client = await choice.open(signal);
-    if (!client) throw new Error(`${choice.name} did not return solver information.`);
-    if (signal.aborted) { client.close(); signal.throwIfAborted(); }
-    return client;
-  }
 
   async add(name: string, address: string, signal: AbortSignal) {
     name = name.trim();
@@ -67,7 +60,7 @@ export class Solvers {
     const attempt = this.#attempt = new AbortController();
     const signal = AbortSignal.any([attempt.signal, AbortSignal.timeout(8_000), ...cancel ? [cancel] : []]);
     try {
-      const client = await this.#open(choice, signal);
+      const client = await choice.open(signal);
       if (signal.aborted || this.locked() || this.#closed) {
         client.close();
         signal.throwIfAborted();

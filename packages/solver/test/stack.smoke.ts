@@ -18,13 +18,13 @@ const study = (tmax: number, dt_monitor: number) => async (solver: Solver) => {
 };
 
 conformance('The solver service', {
-  connect: async () => (await connectService({ base }))!,
+  connect: () => connectService({ base }),
   quick: study(0.2, 0.002),
   long: study(10_000, 0.0001),
 });
 
 it('preserves signed and large whole real parameters in the native engine', async () => {
-  const solver = (await connectService({ base }))!;
+  const solver = await connectService({ base });
   try {
     const { file } = compiled(wholeReals, solver.formats.get('gridkit')!.models);
     const run = solver.start({ ...defaultStudy({ case: file.name }), tmax: 0.1 }, [file]);

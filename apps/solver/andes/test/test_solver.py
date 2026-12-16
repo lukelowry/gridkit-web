@@ -8,13 +8,13 @@ from pathlib import Path
 import andes
 import numpy as np
 
+from case import AndesCaseReader
 from case_data import load
-from translation.case import AndesCaseReader
 from models import describe
 from native import series_files
 from run import prepare
 
-fixtures = Path(__file__).resolve().parents[1] / "testdata"
+fixtures = Path(__file__).resolve().parent
 
 
 def export(example):
@@ -51,6 +51,8 @@ class SolverTests(unittest.TestCase):
                              {key for key, field in model.params.items() if field.export})
         translated = {item["class"]: item for item in formats["gridkit"]["models"]}
         self.assertTrue(translated["Genrou"]["requiresState"])
+        speed = next(item for item in translated["Genrou"]["monitors"] if item["name"] == "omega")
+        self.assertEqual(speed["description"], "Rotor speed deviation from nominal")
         self.assertNotIn("Gensal", translated)
 
     def test_infinite_bus_fault_and_recovery(self):

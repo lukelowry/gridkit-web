@@ -19,25 +19,11 @@ Run [GridKit](https://github.com/ORNL/GridKit) simulations [online](https://grid
 docker compose up --build
 ```
 
-Open [gridkit.localhost:8080](http://gridkit.localhost:8080). Local cases live in [`library/cases/`](library/README.md).
+Open [gridkit.localhost:8080](http://gridkit.localhost:8080) to choose a [solver](apps/solver/README.md) and open a [local case](library/README.md).
 
 ## Citation
 
-If you use GridKit Web in your research, please cite the [GridKit paper](https://arxiv.org/abs/2612.04603).
-
-```bibtex
-@article{lowery2026gridkit,
-  author  = {Lowery, Luke and Szymanowski, Bart and Baek, Jongoh and Koukpaizan, Nicholson
-             and Brunhoeber, Kaleb and Fackler, Philip and Birchfield, Adam and Peles, Slaven},
-  title   = {{GridKit}: Practical Modeling of Large Power Systems for Adaptive Time Step Integration},
-  journal = {arXiv},
-  year    = {2026},
-  doi     = {10.48550/arXiv.2612.04603},
-  url     = {https://arxiv.org/abs/2612.04603},
-  note    = {To appear in the proceedings of the 60th Hawaii International Conference
-             on System Sciences (HICSS-60), 2027.}
-}
-```
+If you use GridKit Web in your research, please [cite](CITATION.cff) the [GridKit paper](https://arxiv.org/abs/2612.04603).
 
 ## Author
 

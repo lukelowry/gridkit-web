@@ -54,6 +54,26 @@ class Device:
     def parameters(self):
         return {parts[0]: parts[-1] for parts in (item.split("=") for item in self.fields.split())}
 
+    def describe(self, name, parameters):
+        def fields(keys, **extra):
+            return [dict(name=k, description=k, **extra) for k in keys.split()]
+
+        labels = {"omega": "Rotor speed deviation from nominal", "delta": "Rotor angle",
+                  "p1": "Active power into terminal 1", "p2": "Active power into terminal 2",
+                  "q1": "Reactive power into terminal 1", "q2": "Reactive power into terminal 2"}
+        return {
+            "class": name,
+            "description": self.model if isinstance(self.model, str) else self.model.__name__,
+            "requiresState": "ir" in self.state,
+            "parameters": parameters,
+            "buses": fields(self.buses),
+            "inputs": fields(self.inputs),
+            "outputs": fields(self.outputs),
+            "initial_values": fields(self.state, units=""),
+            "monitors": [dict(name=k, description=labels.get(k, k), units="rad" if k == "delta" else "p.u.")
+                         for k in self.monitors.split()],
+        }
+
 
 class Case:
     def __init__(self, case, state, devices):

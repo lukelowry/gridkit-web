@@ -104,9 +104,6 @@ devices = {
 
 
 def describe(version):
-    def fields(names, **extra):
-        return [dict(name=k, description=k, **extra) for k in names.split()]
-
     models = []
     for name, spec in devices.items():
         params = []
@@ -116,23 +113,7 @@ def describe(version):
                 if not field.role & Role.ENTERABLE:
                     raise RuntimeError(f"{spec.model.__name__}.{target} cannot be assigned")
             params.append({"name": key, "description": key, "units": "", "symbol": key})
-        monitors = [
-            {"name": k, "description": k, "units": "rad" if k == "delta" else "p.u."}
-            for k in spec.monitors.split()
-        ]
-        models.append(
-            {
-                "class": name,
-                "description": spec.model.__name__,
-                "requiresState": "ir" in spec.state,
-                "parameters": params,
-                "buses": fields(spec.buses),
-                "inputs": fields(spec.inputs),
-                "outputs": fields(spec.outputs),
-                "initial_values": fields(spec.state, units=""),
-                "monitors": monitors,
-            }
-        )
+        models.append(spec.describe(name, params))
     gridkit = {
         "models": models,
         "states": True,

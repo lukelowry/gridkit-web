@@ -12,8 +12,7 @@ RUN mkdir -p "$HOME" && pip install --no-cache-dir "andes==${ANDES_VERSION}" && 
     python -c "import andes; andes.prepare(quick=True, nomp=True)"
 COPY packages/solver/python/*.py /opt/solver/
 ENV PYTHONPATH=/opt/solver
-COPY apps/solver/andes/*.py /opt/andes/
-COPY apps/solver/andes/translation/*.py /opt/andes/translation/
+COPY apps/solver/andes/python/*.py /opt/andes/
 COPY --from=build /usr/local/bin/solver /usr/local/bin/solver
 RUN useradd --uid 10001 --create-home --user-group app && install -d -o app -g app /data
 USER 10001:10001

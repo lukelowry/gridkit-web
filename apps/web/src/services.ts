@@ -1,14 +1,13 @@
 import { openLibrary } from 'library';
 import { connectService, connectWasm } from 'solver';
 import type { Services, SolverChoice } from 'workspace';
-import { siteSettings, solverAddress, type Config } from './config.js';
+import { siteSettings, siteSolver, type SiteSolver } from './config.js';
 
 /** All connections share a single site settings request. A disabled service starts no work. */
 export function services(base: URL): Services {
   const config = siteSettings(new URL('config.json', base));
-  function choice(item: Config['solvers'][number]): SolverChoice {
-    const { name } = item, address = solverAddress(item, base);
-    if (item.kind === 'wasm')
+  function choice({ name, kind, address }: SiteSolver): SolverChoice {
+    if (kind === 'wasm')
       return { name, address, open: signal => connectWasm({ module: address }, signal) };
     return { name, address, open: signal => connectService({ base: address }, signal) };
   }
@@ -26,7 +25,7 @@ export function services(base: URL): Services {
     },
     async solvers() { return (await config()).solvers.map(choice); },
     service(name, address) {
-      return choice({ kind: 'service', name, base: new URL(address).href });
+      return choice(siteSolver(name, 'service', new URL(address), base));
     },
   };
 }

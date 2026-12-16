@@ -24,7 +24,7 @@ func serve() error {
 			cancel()
 		}()
 	}
-	return server.ServePython(ctx, "127.0.0.1:8090", data, "packages/solver/python/worker.py", "apps/solver/powerworld")
+	return server.ServePython(ctx, "127.0.0.1:8090", data, "packages/solver/python/worker.py", "apps/solver/powerworld/python")
 }
 
 func main() {

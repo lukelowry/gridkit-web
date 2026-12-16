@@ -5,8 +5,8 @@ from tempfile import TemporaryDirectory
 
 import andes
 
+from case import AndesCaseReader
 from case_data import load, require
-from translation.case import AndesCaseReader
 from models import describe
 from native import add_native
 from recording import recorder
@@ -79,7 +79,8 @@ def prepare(settings, send):
     events = settings.pop("events", [])
     for key, default in (("max_order", 5), ("dt_fixed", 0), ("max_steps", -1), ("consistent_ic_type", "ya_ydp")):
         require(settings.pop(key, default) == default, "Unsupported integrator option")
-    require(not settings and 0 < duration <= 20 and 0 < step and duration / step <= 100000
+    require(0 < duration <= 20, "ANDES studies must be longer than zero and at most 20 seconds.")
+    require(not settings and 0 < step and duration / step <= 100000
             and tol > 0 and absolute > 0 and all(map(math.isfinite, (step, tol, absolute))),
             "Unsupported study")
 

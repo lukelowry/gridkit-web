@@ -5,13 +5,14 @@ import { services } from '../src/services.js';
 const url = new URL('https://example.test/config.json');
 const gridkit = { name: 'GridKit', kind: 'service', base: 'api/solvers/gridkit/' };
 const defaults = { solvers: [gridkit], library: 'api/library/' };
+const resolved = { library: defaults.library, solvers: [{ name: 'GridKit', kind: 'service', address: new URL(gridkit.base, url).href }] };
 
 it('shares one request and caches its successful result', async () => {
   const fetch = vi.fn().mockResolvedValue(Response.json({ ...defaults, library: 'cases/' }));
   const settings = siteSettings(url, fetch);
   const first = settings();
   expect(settings()).toBe(first);
-  await expect(first).resolves.toEqual({ ...defaults, library: 'cases/' });
+  await expect(first).resolves.toEqual({ ...resolved, library: 'cases/' });
   expect(settings()).toBe(first);
   expect(fetch).toHaveBeenCalledOnce();
 });
@@ -29,7 +30,7 @@ it.each([
 ] as const)('retries after %s', async (_reason, response, error) => {
   const settings = siteSettings(url, vi.fn().mockResolvedValueOnce(response).mockResolvedValueOnce(Response.json(defaults)));
   await expect(settings()).rejects.toThrow(error);
-  await expect(settings()).resolves.toEqual(defaults);
+  await expect(settings()).resolves.toEqual(resolved);
 });
 
 it('aborts a stalled request at the deadline', async () => {
@@ -47,13 +48,13 @@ it('aborts a stalled request at the deadline', async () => {
 
 it('keeps the solver and library available when deployment renderer settings are invalid', async () => {
   const load = siteSettings(url, vi.fn().mockResolvedValue(Response.json({ ...defaults, renderer: { plot: { follow: 'unknown' } } })));
-  expect(await load()).toEqual({ ...defaults, rendererIssue: expect.stringContaining('renderer.plot.follow') });
+  expect(await load()).toEqual({ ...resolved, rendererIssue: expect.stringContaining('renderer.plot.follow') });
 });
 
 it('loads the WASM solver with valid deployment renderer settings', async () => {
   const config = { library: 'cases/', solvers: [{ name: 'GridKit', kind: 'wasm', module: 'engine.mjs' }], renderer: { deadlineMs: 5000 } };
   const load = siteSettings(url, vi.fn().mockResolvedValue(Response.json(config)));
-  await expect(load()).resolves.toEqual(config);
+  await expect(load()).resolves.toEqual({ ...config, solvers: [{ name: 'GridKit', kind: 'wasm', address: 'https://example.test/engine.mjs' }] });
 });
 
 it('resolves subpaths and builds lazy choices with one settings request', async () => {

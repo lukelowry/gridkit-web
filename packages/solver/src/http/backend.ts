@@ -56,16 +56,15 @@ function statusOf(value: unknown): RunStatus {
   if (!valid) throw new SolverError('protocol', 'Invalid solver status.');
   return value as RunStatus;
 }
-/**
- * The solver service at `base`, or null where nothing answers there: a host without one answers 404, or its own page. The service
- * keeps one run, its rows read back beneath its address, and offers its files there for the browser to download. It keeps the
- * files that run names too, so a solver file goes up alone unless the service says which of its files it lacks.
- */
-export async function open({ base }: Options, report: Report): Promise<Backend | null> {
+/** The service keeps one run and requests only the input files it lacks. */
+export async function open({ base }: Options, report: Report): Promise<Backend> {
   base = base.replace(/\/*$/, '/');
   const root = await request(base, { cache: 'no-store' });
-  if (!root.ok && root.status !== 404) throw await failureOf(root);
-  if (root.status === 404 || root.headers.get('content-type')?.startsWith('text/html')) { void root.body?.cancel(); return null; }
+  if (root.status === 404 || (root.ok && root.headers.get('content-type')?.startsWith('text/html'))) {
+    void root.body?.cancel();
+    throw new SolverError('unavailable', 'No solver is available at this address.');
+  }
+  if (!root.ok) throw await failureOf(root);
   const digest = root.headers.get('Solver-Manifest');
   if (!digest || !/^[a-f0-9]{64}$/.test(digest)) throw new SolverError('protocol', 'Invalid solver manifest digest.');
   const info: unknown = await root.json().catch(() => { throw new SolverError('protocol', 'Invalid solver information.'); });

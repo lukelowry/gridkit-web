@@ -8,7 +8,7 @@ import { serve, type Backend } from '../../src/transport/server.js';
 async function connected(start: Backend['start'], cancel = vi.fn(async () => {})) {
   const { port1, port2 } = new MessageChannel();
   serve(async () => ({ info: { ...testInfo, revision: 'test' }, start, cancel, close() {} }) as unknown as Backend, port2);
-  return { solver: (await client(port1, {}))!, cancel };
+  return { solver: await client(port1, {}), cancel };
 }
 async function last(updates: AsyncIterable<RunUpdate>) {
   let final: RunUpdate | undefined;

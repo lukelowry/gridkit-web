@@ -377,20 +377,20 @@ it('opens the packaged solver from its image sidecars and reports an unavailable
   try {
     await import('../../src/wasm/worker.js');
     const solver = await client(port1, { module: 'https://example.test/engine/DynamicSimulation.mjs' });
-    expect(solver!.engine).toEqual(testInfo.engine);
+    expect(solver.engine).toEqual(testInfo.engine);
     expect(read.mock.calls.map(([url]) => url.href).sort()).toEqual([
       'https://example.test/engine/component-manifest.json',
       'https://example.test/engine/versions.json',
     ]);
     expect(directory).not.toHaveBeenCalled();
     expect(worker).not.toHaveBeenCalled();
-    const run = solver!.start({}, []);
+    const run = solver.start({}, []);
     const updates = run.updates()[Symbol.asyncIterator]();
     expect((await updates.next()).value).toMatchObject({ state: 'preparing' });
     await expect(updates.next()).rejects.toThrow('Recording lock refused');
     expect(request).toHaveBeenCalledOnce();
     expect(parent.getDirectoryHandle).not.toHaveBeenCalled();
-    solver!.close();
+    solver.close();
   } finally {
     port1.close(); port2.close();
     vi.unstubAllGlobals();
@@ -510,7 +510,7 @@ conformance('GridKit in the page', {
   async connect() {
     const { port1, port2 } = new MessageChannel();
     serve(async (_options, report) => wasmBackend({ recording: async () => ({ file: memory(), remove: async () => {} }), launch: standIn, info: { ...testInfo, revision: 'test' } }, report), port2);
-    return (await client(port1, {}))!;
+    return client(port1, {});
   },
   quick: study(1),
   long: study(Infinity),

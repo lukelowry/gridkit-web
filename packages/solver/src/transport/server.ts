@@ -26,8 +26,7 @@ export interface Report {
   /** Following `run` failed: its updates end with `cause`. */
   lost(run: RunId, cause: unknown): void;
 }
-/** Opens a backend with what the page gave, or answers that nothing is there. */
-export type Open<Options> = (options: Options, report: Report) => Promise<Backend | null>;
+export type Open<Options> = (options: Options, report: Report) => Promise<Backend>;
 /** Where a solver hears its page: its worker's scope, or a port. */
 export interface Endpoint {
   postMessage(message: unknown, options: StructuredSerializeOptions): void;
@@ -60,7 +59,7 @@ export function serve<Options>(open: Open<Options>, scope = self as unknown as E
       if (data.op === 'open') {
         backend?.close();
         backend = await open(data.options as Options, report);
-        send({ kind: 'answer', id: data.id, ...backend && { info: backend.info } });
+        send({ kind: 'answer', id: data.id, info: backend.info });
         return;
       }
       const opened = backend;

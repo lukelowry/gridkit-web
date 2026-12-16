@@ -8,7 +8,7 @@ export interface Options {
 }
 
 /** Run service I/O in a worker in the browser. Node uses the same backend in process. */
-export async function connectService(options: Options, signal?: AbortSignal): Promise<Solver | null> {
+export async function connectService(options: Options, signal?: AbortSignal): Promise<Solver> {
   const solver = typeof Worker === 'function' ? new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' })
     : inThread((await import('./backend.js')).open);
   return client(solver, options, signal);

@@ -3,6 +3,5 @@
 !packages/solver/server
 !packages/solver/python/*.py
 !apps/solver/*/*.go
-!apps/solver/*/*.py
-!apps/solver/andes/translation/*.py
+!apps/solver/*/python/*.py
 **/*_test.go

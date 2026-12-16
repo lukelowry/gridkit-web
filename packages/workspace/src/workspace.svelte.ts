@@ -34,8 +34,7 @@ export type MenuOrigin = ElementViewName | 'monitor';
 const buses = targetKey({ collection: 'buses', class: 'Bus' });
 type Opening = { entry: LibraryCase; study: SolverFile };
 
-/** Connects to a service, or answers null where there is none. A failure is asked again, later and less often. */
-export type Connect<T> = (signal: AbortSignal) => Promise<T | null>;
+export type Connect<T> = (signal: AbortSignal) => Promise<T>;
 /** What the workspace works with besides the case it shows. It shows without waiting for any of them. */
 export interface Services {
   caseWorker(): Worker | MessagePort;
@@ -43,7 +42,7 @@ export interface Services {
   solvers(): Promise<readonly SolverChoice[]>;
   service(name: string, address: string): SolverChoice;
   /** Cases to open. */
-  readonly library: Connect<Library>;
+  readonly library: Connect<Library | null>;
   /** The deployment's renderer settings, under each browser's own. */
   readonly renderer?: () => Promise<RendererSettings>;
 }

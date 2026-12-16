@@ -19,12 +19,11 @@ type Commanding = Command extends infer C ? C extends Command ? Omit<C, 'id'> : 
 type Answered = Extract<Event, { kind: 'answer' }>;
 
 /** The page's side of a solver, whichever does the work: commands to its worker, and each run's updates as it tells them. */
-export async function client<Options>(worker: Worker | MessagePort, options: Options, signal?: AbortSignal): Promise<Solver | null> {
+export async function client<Options>(worker: Worker | MessagePort, options: Options, signal?: AbortSignal): Promise<Solver> {
   const link = new Link(worker);
   try {
     signal?.throwIfAborted();
     const answer = await link.command({ op: 'open', options }, [], signal);
-    if (!('info' in answer)) { link.close(); return null; }
     const info = solverInfoSchema.safeParse(answer.info);
     if (!info.success) throw new SolverError('protocol', 'The solver returned invalid engine or model information.');
     const { engine, revision } = info.data;

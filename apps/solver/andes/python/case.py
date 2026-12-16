@@ -1,8 +1,8 @@
 from case_data import Case, require
 
-from .controls import controls
-from .models import devices
-from .network import add_generator, add_load, add_network, line
+from controls import controls
+from models import devices
+from network import add_generator, add_load, add_network, line
 
 
 class AndesCaseReader(Case):

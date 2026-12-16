@@ -24,7 +24,7 @@ export function caseWorker() {
 export const openTestCase = (value: unknown, name = 'example.case.json') =>
   openCase(new File([JSON.stringify(value)], name), new AbortController().signal, caseWorker(), testModels);
 
-export const testChoice = { name: 'Test', address: '/test/', open: async () => null };
+export const testChoice = { name: 'Test', address: '/test/', open: async () => { throw new Error('Unexpected solver connection'); } };
 
 export function connectedSolver() {
   const connection = new Connection<Solver>(testChoice.open);

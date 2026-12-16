@@ -1,5 +1,7 @@
 import { casesIn, openLibrary } from 'library';
+import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
+import { container } from '../container.ts';
 import headers from '../headers.json' with { type: 'json' };
 
 /** The running stack's UI container, as its Caddyfile serves the UI and mounts each service beside it: `pnpm smoke`. */
@@ -12,8 +14,8 @@ describe('the UI container', () => {
     expect(answer.status).toBe(200);
     for (const [name, value] of Object.entries(headers)) expect(answer.headers.get(name)).toBe(value);
     const config = await (await fetch(new URL('config.json', page))).json();
-    expect(config.library).toBe('api/library/');
-    expect(config.solvers[0]).toEqual({ name: 'GridKit', kind: 'service', base: 'api/solvers/gridkit/' });
+    const source = await readFile(new URL('../../../compose.yaml', import.meta.url), 'utf8');
+    expect(config).toEqual(container(source).config);
     expect((await fetch(new URL('assets/missing.js', page))).status).toBe(404);
     expect((await fetch(new URL('api/missing/', page))).status).toBe(404);
     for (const { base } of config.solvers) {

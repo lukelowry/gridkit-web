@@ -12,7 +12,6 @@ services:
     <<: *service
     build: {dockerfile: apps/web/Dockerfile}
     ports: ["127.0.0.1:${WEB_PORT:-8080}:8080"]
-    command: [GridKit, ANDES]
 
   library:
     <<: *service
@@ -26,6 +25,7 @@ services:
 
   gridkit:
     <<: *service
+    x-solver: GridKit
     pull_policy: build
     image: solver:gridkit
     build: {dockerfile: apps/solver/gridkit/Dockerfile, pull: true}
@@ -33,6 +33,7 @@ services:
 
   andes:
     <<: *service
+    x-solver: ANDES
     pull_policy: build
     image: solver:andes
     build: {dockerfile: apps/solver/andes/Dockerfile, pull: true}

@@ -150,6 +150,7 @@ test('chooses the partition file once and maps its buses without changing the st
 });
 
 test('downloaded case, state and solver files reopen together under their original names', async ({ page }) => {
+  await completedRun(page);
   await page.addInitScript(() => Object.defineProperty(window, 'showSaveFilePicker', { value: undefined }));
   await library(page, { 'cases/regional/regional.case.json': ieee39, 'cases/regional/states/regional.state.json': state(0.97) });
   const dialog = await openLibrary(page);
