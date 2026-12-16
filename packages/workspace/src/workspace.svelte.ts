@@ -278,7 +278,7 @@ export class Workspace {
     if (this.busy || !files.length) return false;
     this.notices.clear('open');
     try {
-      const library = picked(files), items = await library.list('');
+      const library = picked(files), items = await library.inventory();
       const solvers = files.filter(file => named(file.name)?.kind === 'solver');
       if (solvers.length > 1) {
         this.notices.notify('Choose one solver file.', { key: 'open' });
@@ -289,7 +289,7 @@ export class Workspace {
       if (cases.length === 1) return await this.openCase(library, cases[0]!);
       const states: StudyInput<'state'>[] = [], partitions: StudyInput<'partition'>[] = [];
       for (const item of items) {
-        const file = fileOf('', item);
+        const file = fileOf(item);
         if (file?.kind === 'state') states.push(studyInput('state', library, file.path));
         if (file?.kind === 'partition') partitions.push(studyInput('partition', library, file.path));
       }

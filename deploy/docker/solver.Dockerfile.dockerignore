@@ -1,0 +1,4 @@
+**
+!apps/solver/go.mod
+!apps/solver/*.go
+apps/solver/*_test.go

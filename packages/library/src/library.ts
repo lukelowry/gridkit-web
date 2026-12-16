@@ -1,13 +1,12 @@
-import { caseFolder, caseFolders, libraryConfigFile, named, parseLibraryConfig, visibleName, type LibraryConfig, type Named } from './layout.js';
+import { caseFolder, caseFolders, named, type Named } from './layout.js';
+import { libraryConfigFile, parseLibraryConfig, type LibraryConfig } from './config.js';
+import type { LibraryEntry } from './catalog.js';
 import { geographyFolder } from './geography.js';
 
 /** What went wrong, as a library says it: missing, read-only, authentication, unavailable, protocol, or a service's own. */
 export class LibraryError extends Error {
   constructor(readonly code: string, message: string) { super(message); this.name = 'LibraryError'; }
 }
-
-/** One item of a folder, as a library lists it: a folder's name without its slash. */
-export interface Item { readonly name: string; readonly folder: boolean; readonly size: number }
 
 /** How a file is read: given up with `signal`, its bytes counted as they arrive, and only bytes `[start, end)` where `range` names them. */
 export interface Reading {
@@ -20,8 +19,8 @@ export interface Reading {
 
 /** Where cases are kept: a library service, or files on this computer. */
 export interface Library {
-  /** A folder's items. The root is ''; every other folder ends in a slash. */
-  list(folder: string, signal?: AbortSignal): Promise<readonly Item[]>;
+  /** Relative paths and byte sizes. Contents are fetched separately. */
+  inventory(signal?: AbortSignal): Promise<readonly LibraryEntry[]>;
   /** A file beneath the root. */
   read(path: string, reading?: Reading): Promise<File>;
 }
@@ -47,12 +46,9 @@ export interface LibraryCase extends LibraryFile {
   readonly states: readonly LibraryFile[];
   readonly partitions: readonly LibraryFile[];
 }
-export interface Folder { readonly path: string; readonly folders: readonly string[]; readonly cases: readonly LibraryCase[] }
-
-/** `item`, in `folder`, as a GridKit file; null where it is none. */
-export function fileOf(folder: string, item: Item): (LibraryFile & Named) | null {
-  const what = !item.folder && named(item.name);
-  return what ? { ...what, path: folder + item.name, size: item.size } : null;
+export function fileOf(item: LibraryEntry): (LibraryFile & Named) | null {
+  const what = named(basename(item.path));
+  return what ? { ...what, ...item } : null;
 }
 
 /** Assemble the cases from files already identified by their location or selected together. */
@@ -82,67 +78,35 @@ function casesOfFiles(path: string, files: readonly (LibraryFile & Named)[], sin
 }
 
 /** Files picked together have names and no directory information. */
-export function pickedCases(items: readonly Item[]): LibraryCase[] {
-  return casesOfFiles('', items.flatMap(item => fileOf('', item) ?? []), false);
+export function pickedCases(items: readonly LibraryEntry[]): LibraryCase[] {
+  return casesOfFiles('', items.flatMap(item => fileOf(item) ?? []), false);
 }
 
-/** List case resources without downloading them. Only their designated directories supply states and partitions. */
-async function readFolder(path: string, list: (path: string) => Promise<readonly Item[]>): Promise<Folder> {
-  const items = await list(path), folders: string[] = [];
-  const files = items.flatMap(item => {
-    const file = fileOf(path, item);
-    return file?.kind === 'case' ? [file] : [];
-  });
-  const resources = items.filter(item => item.folder && visibleName.test(item.name));
-  await Promise.all(resources.map(async ({ name }) => {
-    const child = path + name + '/';
-    if (!caseFolder(name)) {
-      if (child !== geographyFolder) folders.push(child);
-      return;
+/** Group the inventory once. Only a case folder's own states/ and partitions/ supply its inputs. */
+export function casesIn(items: readonly LibraryEntry[]): LibraryCase[] {
+  const folders = new Map<string, (LibraryFile & Named)[]>();
+  for (const item of items) {
+    const file = fileOf(item);
+    if (!file || file.kind === 'solver' || item.path.startsWith(geographyFolder)) continue;
+    const parts = item.path.split('/');
+    parts.pop();
+    if (file.kind !== 'case') {
+      const inputs = parts.pop();
+      if (!inputs || !caseFolder(inputs) || caseFolders[inputs] !== file.kind) continue;
     }
-    if (!files.length) return;
-    for (const item of await list(child)) {
-      const file = fileOf(child, item);
-      if (file?.kind === caseFolders[name]) files.push(file);
-    }
-  }));
-  return { path, folders: folders.sort(order.compare), cases: casesOfFiles(path, files, true) };
+    if (parts.some(caseFolder)) continue;
+    const path = parts.length ? parts.join('/') + '/' : '';
+    const files = folders.get(path);
+    if (files) files.push(file);
+    else folders.set(path, [file]);
+  }
+  return [...folders].flatMap(([path, files]) => casesOfFiles(path, files, true));
 }
 
 /** A folder named for its case, as in GridKit's cases folder, shows the case in its parent. */
 function shownIn(path: string, stem: string) {
   const parent = path.replace(/[^/]+\/$/, '');
   return path.slice(parent.length, -1) === stem.split('.')[0] ? parent : path;
-}
-
-interface WalkOptions { readonly signal?: AbortSignal; readonly width?: number }
-/** Walk case folders concurrently, listing their states and partitions. */
-export async function* walk(library: Pick<Library, 'list'>, { signal, width = 6 }: WalkOptions = {}): AsyncGenerator<Folder> {
-  if (!Number.isInteger(width) || width < 1) throw new RangeError('Walk width must be a positive integer.');
-  // All listings share the same limit, including sibling states/ and partitions/ reads.
-  const queued: (() => void)[] = [];
-  let slots = width;
-  async function list(path: string) {
-    if (slots) slots--;
-    else await new Promise<void>(resume => queued.push(resume));
-    try { return await library.list(path, signal); }
-    finally {
-      const resume = queued.shift();
-      if (resume) resume();
-      else slots++;
-    }
-  }
-  const waiting = [''], reading = new Map<string, Promise<Folder>>();
-  while (waiting.length || reading.size) {
-    while (waiting.length && reading.size < width) {
-      const path = waiting.shift()!;
-      reading.set(path, readFolder(path, list));
-    }
-    const folder = await Promise.race(reading.values());
-    reading.delete(folder.path);
-    waiting.push(...folder.folders);
-    yield folder;
-  }
 }
 
 /** Where `name`, as the file at `at` names it, is in the library: beside that file, and never above the root. */

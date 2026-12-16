@@ -20,7 +20,7 @@ it.each([
 ])('finds no library behind %s', async (_where, answer) => {
   const fetch = service(answer);
   expect(await connect({ base: 'https://ui.test/workspace/api/library/' })).toBeNull();
-  expect(fetch).toHaveBeenCalledWith('https://ui.test/workspace/api/library/', expect.objectContaining({ cache: 'no-store' }));
+  expect(fetch).toHaveBeenCalledWith('https://ui.test/workspace/api/library/index.json', expect.objectContaining({ cache: 'no-store' }));
 });
 
 it('says why a library it was pointed at does not answer, in its own words', async () => {
@@ -30,37 +30,16 @@ it('says why a library it was pointed at does not answer, in its own words', asy
   await expect(connect({ base: '/api/library/' })).rejects.toEqual(new LibraryError('unavailable', 'The library answered 500.'));
 });
 
-it('reads Caddy and R2 listing entries and revalidates the folder each time', async () => {
-  const fetch = service(() => [
-    { name: 'IEEE39.case.json', size: 3, mod_time: '2026-11-01T00:00:00Z', is_dir: false },
-    { name: 'states/', size: 0, is_dir: true },
-    { name: 'WECC/', size: 0, is_dir: true },
-  ]);
-  const library = (await connect({ base: '/api/library' }))!;
-  const items = await library.list('IEEE/IEEE 39/');
-  expect(items).toEqual([
-    { name: 'IEEE39.case.json', folder: false, size: 3 },
-    { name: 'states', folder: true, size: 0 },
-    { name: 'WECC', folder: true, size: 0 },
-  ]);
-  expect(fetch.mock.calls.at(-1)![0]).toBe('/api/library/IEEE/IEEE%2039/');
-  expect(fetch.mock.calls.at(-1)![1]).toMatchObject({ cache: 'no-cache' });
-});
-
 it.each([
-  { name: 'IEEE14.case.json', size: -1, is_dir: false },
-  { name: 'IEEE14.case.json', size: 1, mod_time: 0, is_dir: false },
-  { name: 'Odd/', size: 0, is_dir: false },
-  { name: 'Odd', size: 0, is_dir: true },
-  { name: 'nested/child/', size: 0, is_dir: true },
-  { name: '../', size: 0, is_dir: true },
-])('rejects the entire listing when an entry is invalid: %o', async invalid => {
-  service(path => path === '/api/library/' ? [] : [{ name: 'valid/', size: 0, is_dir: true }, invalid]);
-  await expect((await connect({ base: '/api/library/' }))!.list('IEEE/')).rejects.toMatchObject({ code: 'protocol' });
+  { path: 'case.json', size: -1 }, { path: 'bad/', size: 1 }, { path: '../case.json', size: 1 },
+  { path: '/absolute', size: 1 }, { path: 'hidden/.file', size: 1 }, { path: 'invalid', size: 1.5 },
+])('rejects an invalid inventory entry: %o', async invalid => {
+  service(() => [invalid]);
+  await expect(connect({ base: '/api/library/' })).rejects.toMatchObject({ code: 'protocol' });
 });
 
 it('reads a file beneath a folder, counting its bytes as they arrive, and says what the library says when it cannot', async () => {
-  const fetch = service(path => path === '/api/library/' ? [] : path.endsWith('missing.case.json')
+  const fetch = service(path => path === '/api/library/index.json' ? [] : path.endsWith('missing.case.json')
     ? Response.json({ code: 'missing', message: 'The library has no such file.' }, { status: 404 }) : { header: {} });
   const library = (await connect({ base: '/api/library/' }))!, counted: number[] = [];
   const file = await library.read('IEEE/IEEE 14.case.json', { progress: received => counted.push(received) });
@@ -74,7 +53,7 @@ it('reads a file beneath a folder, counting its bytes as they arrive, and says w
 it('reads only the requested bytes and rejects a service that ignores the range', async () => {
   const bytes = '0123456789';
   const fetch = vi.fn(async (url: string, init?: RequestInit) => {
-    if (new URL(url, 'http://local').pathname === '/api/library/') return Response.json([]);
+    if (new URL(url, 'http://local').pathname === '/api/library/index.json') return Response.json([]);
     const [, from, to] = /^bytes=(\d+)-(\d+)$/.exec(new Headers(init?.headers).get('Range') ?? '')!;
     return url.includes('whole') ? new Response(bytes) : new Response(bytes.slice(Number(from), Number(to) + 1), { status: 206,
       headers: { 'Content-Type': 'application/vnd.pmtiles', 'Content-Range': `bytes ${url.includes('wrong') ? 0 : from}-${Math.min(Number(to), bytes.length - 1)}/${bytes.length}` } });
@@ -94,27 +73,27 @@ it('reads favorites and collections together, with an optional library.yml', asy
   const fetch = service(path => path === '/api/library/library.yml' ? info : []);
   const library = (await connect({ base: '/api/library/' }))!;
   expect(await libraryConfigOf(library)).toEqual({ favorites: ['TwoArea/TwoArea.case.json'], collections: { IEEE: ['IEEE/IEEE39/IEEE39.case.json'] } });
-  expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/api/library/', '/api/library/library.yml']);
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/api/library/index.json', '/api/library/library.yml']);
   info = new Response(null, { status: 404 });
   expect(await libraryConfigOf(library)).toEqual({});
   info = Response.json({ code: 'authentication', message: 'Library authentication required.' }, { status: 401 });
   await expect(libraryConfigOf(library)).rejects.toMatchObject({ code: 'authentication' });
 });
 
-it('validates the root on connect and serves it once before revalidating', async () => {
+it('validates the inventory on connect and serves it once before revalidating', async () => {
   const fetch = service(() => []);
   const library = (await connect({ base: '/api/library/' }))!;
-  await library.list('');
+  await library.inventory();
   expect(fetch).toHaveBeenCalledTimes(1);
-  await library.list('');
+  await library.inventory();
   expect(fetch).toHaveBeenCalledTimes(2);
-  service(() => [{ name: '../', size: 1, is_dir: true }]);
+  service(() => [{ path: '../', size: 1 }]);
   await expect(connect({ base: '/api/library/' })).rejects.toMatchObject({ code: 'protocol' });
 });
 
 it('pins range reads to one revision and rejects changed or unvalidated bytes', async () => {
   let tag = '"first"', status = 206;
-  const fetch = service(path => path.endsWith('/') ? [] : new Response('x', {
+  const fetch = service(path => path.endsWith('/index.json') ? [] : new Response('x', {
     status, headers: { ETag: tag, 'Content-Range': 'bytes 0-0/10' },
   }));
   const library = (await connect({ base: '/api/library/' }))!;

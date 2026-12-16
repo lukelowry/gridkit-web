@@ -1,0 +1,4 @@
+{
+  "library": "api/library/",
+  "solver": { "kind": "service", "base": "api/solver/" }
+}

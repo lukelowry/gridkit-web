@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { libraryConfigOf, pickedCases, LibraryError, relative, resolve, walk, type Item, type Library } from './library.js';
+import { libraryConfigOf, pickedCases, LibraryError, relative, resolve, casesIn, type Library } from './library.js';
 import { named } from './layout.js';
 
-const file = (name: string, size = 1): Item => ({ name, folder: false, size });
-const folder = (name: string): Item => ({ name, folder: true, size: 0 });
+const file = (path: string, size = 1) => ({ path, size });
 
 describe('named', () => {
   it('reads Base[.qualifier].kind.json', () => {
@@ -25,69 +24,20 @@ it('associates files selected together by the longest matching case stem', () =>
   ]);
 });
 
-/** A library of `tree`, a folder listing per path, recording what it lists and how many at once. */
-function library(tree: Record<string, readonly Item[]>) {
-  const listed: string[] = [];
-  let open = 0, most = 0;
-  const value: Library = {
-    async list(path) {
-      listed.push(path); most = Math.max(most, ++open);
-      await new Promise(resolve => setTimeout(resolve, path.length));
-      open--;
-      const items = tree[path];
-      if (!items) throw new LibraryError('missing', 'The library has no such folder.');
-      return items;
-    },
-    async read(path) {
-      const text = tree[path]?.[0]?.name;
-      if (text === undefined) throw new LibraryError('missing', 'The library has no such file.');
-      return new File([text], path);
-    },
-  };
-  return { value, listed, most: () => most };
-}
+it('joins cases with their own inputs in any inventory order', () => {
+  const cases = casesIn([
+    'IEEE/IEEE39/states/peak.state.json', 'IEEE/IEEE39/states/IEEE39.state.json', 'IEEE/IEEE39/partitions/west.partition.json',
+    'IEEE/IEEE39/IEEE39.case.json', 'IEEE/IEEE39/loose.state.json', 'IEEE/IEEE39/states/wrong.partition.json',
+    'IEEE/IEEE39/partitions/wrong.state.json', 'geography/hidden.case.json', 'TwoArea.case.json', 'states/hidden.case.json',
+  ].map(path => file(path)));
+  expect(cases.map(entry => entry.folder + entry.stem)).toEqual(['IEEE/IEEE39', 'TwoArea']);
+  expect(cases[0]?.states.map(input => input.stem)).toEqual(['IEEE39', 'peak']);
+  expect(cases[0]?.partitions.map(input => input.stem)).toEqual(['west']);
+});
 
-describe('walk', () => {
-  it('reads every folder, a few at a time, each as soon as it is read', async () => {
-    const synthetic: Item[] = [], tree: Record<string, Item[]> = { '': [folder('IEEE'), folder('Synthetic'), folder('geography'), file('TwoArea.case.json')],
-      'IEEE/': [folder('IEEE39')], 'IEEE/IEEE39/': [file('IEEE39.case.json'), file('loose.state.json'), folder('states'), folder('partitions')],
-      'IEEE/IEEE39/states/': [file('peak.state.json'), file('IEEE39.state.json'), file('wrong.partition.json')],
-      'IEEE/IEEE39/partitions/': [file('west.partition.json'), file('wrong.state.json')], 'Synthetic/': synthetic };
-    for (let index = 0; index < 8; index++) {
-      synthetic.push(folder(`ACTIVSg${index}`));
-      tree[`Synthetic/ACTIVSg${index}/`] = [file(`ACTIVSg${index}.case.json`)];
-    }
-    const source = library(tree), folders = [];
-    for await (const read of walk(source.value, { width: 3 })) folders.push(read);
-    expect(new Set(source.listed)).toEqual(new Set(Object.keys(tree)));
-    expect(source.listed).toHaveLength(Object.keys(tree).length);
-    expect(source.most()).toBe(3);
-    const cases = folders.flatMap(read => read.cases);
-    expect(cases.map(entry => `${entry.folder}${entry.stem}`).sort()).toEqual([
-      'IEEE/IEEE39', ...Array.from({ length: 8 }, (_, index) => `Synthetic/ACTIVSg${index}`), 'TwoArea']);
-    expect(cases.find(entry => entry.stem === 'IEEE39')!.states.map(state => state.path)).toEqual(['IEEE/IEEE39/states/IEEE39.state.json', 'IEEE/IEEE39/states/peak.state.json']);
-    expect(cases.find(entry => entry.stem === 'IEEE39')!.partitions.map(file => file.path)).toEqual(['IEEE/IEEE39/partitions/west.partition.json']);
-  });
-  it.each([1, 2])('shares a limit of %i across state and partition listings', async width => {
-    const source = library({
-      '': [file('Grid.case.json'), folder('states'), folder('partitions')],
-      'states/': [file('Grid.state.json')], 'partitions/': [file('Grid.partition.json')],
-    });
-    const cases = [];
-    for await (const folder of walk(source.value, { width })) cases.push(...folder.cases);
-    expect(source.most()).toBe(width);
-    expect(cases[0]?.states[0]?.stem).toBe('Grid');
-    expect(cases[0]?.partitions[0]?.stem).toBe('Grid');
-  });
-
-  it('keeps a separately named partition with the only case picked', () => {
-    const [entry] = pickedCases([file('A.case.json'), file('west.partition.json')]);
-    expect(entry?.partitions.map(file => file.stem)).toEqual(['west']);
-  });
-  it('ends with the failure of a folder it cannot read', async () => {
-    const source = library({ '': [folder('Gone')] });
-    await expect((async () => { for await (const _ of walk(source.value)); })()).rejects.toMatchObject({ code: 'missing' });
-  });
+it('keeps a separately named partition with the only case picked', () => {
+  const [entry] = pickedCases([file('A.case.json'), file('west.partition.json')]);
+  expect(entry?.partitions.map(file => file.stem)).toEqual(['west']);
 });
 
 describe('resolve', () => {
@@ -119,7 +69,7 @@ describe('relative', () => {
 
 describe('libraryConfigOf', () => {
   const holding = (text: string | null): Library => ({
-    list: async () => [],
+    inventory: async () => [],
     read: async () => { if (text === null) throw new LibraryError('missing', 'The library has no such file.'); return new File([text], 'library.yml'); },
   });
   it('resolves folders in order, keeping the first occurrence of each', async () => {
@@ -143,7 +93,7 @@ describe('libraryConfigOf', () => {
     await expect(libraryConfigOf(holding(text))).rejects.toEqual(new LibraryError('protocol', 'Could not read library.yml.'));
   });
   it('says why it could not read them', async () => {
-    const denied: Library = { list: async () => [], read: async () => { throw new LibraryError('authentication', 'Sign in.'); } };
+    const denied: Library = { inventory: async () => [], read: async () => { throw new LibraryError('authentication', 'Sign in.'); } };
     await expect(libraryConfigOf(denied)).rejects.toMatchObject({ code: 'authentication' });
   });
 });

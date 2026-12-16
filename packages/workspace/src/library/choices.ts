@@ -50,7 +50,10 @@ export function sizeOf(bytes: number) {
 
 /** Additional PMTiles files selectable from the connected library. */
 export async function geographyFiles(library: Library, signal: AbortSignal): Promise<string[]> {
-  const entries = await library.list(geographyFolder, signal);
-  return entries.filter(item => !item.folder && geographyFilename.test(item.name) && geographyFolder + item.name !== naturalEarth.path)
-    .map(item => item.name).sort(order.compare);
+  const entries = await library.inventory(signal);
+  return entries.flatMap(({ path }) => {
+    if (!path.startsWith(geographyFolder) || path === naturalEarth.path) return [];
+    const name = path.slice(geographyFolder.length);
+    return geographyFilename.test(name) ? [name] : [];
+  }).sort(order.compare);
 }

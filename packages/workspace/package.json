@@ -4,8 +4,7 @@
   "type": "module",
   "sideEffects": false,
   "exports": {
-    ".": "./src/index.ts",
-    "./config": "./src/config.ts"
+    ".": "./src/index.ts"
   },
   "scripts": {
     "check": "svelte-check --tsconfig ./tsconfig.json"

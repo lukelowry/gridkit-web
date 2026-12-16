@@ -44,7 +44,7 @@ export {
   applies, categories, pictureSizes, preferenceFields, preferenceKeys,
   type PreferenceField, type PreferenceKey, type Preferences, type TableName,
 } from './preferences/definitions.js';
-export { renderSignal } from './preferences/renderer.js';
+export { rendererSchema, renderSignal, type RendererSettings } from './preferences/renderer.js';
 export { networkThemes, type NetworkThemeName } from './preferences/themes.js';
 export { parseAppearanceValue, type InputIssue, type InputKind } from './preferences/appearance-value.js';
 

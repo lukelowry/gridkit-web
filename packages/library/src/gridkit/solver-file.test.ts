@@ -7,7 +7,7 @@ const study = {
   output_file: 'my-output.csv', output_format: 'csv', max_steps: 0,
   future: { options: [null, false, -1] }, events: [{ type: 'future', payload: [1, 2] }],
 };
-const items = [model, 'peak.state.json', 'p.json'].map(name => ({ name, folder: false, size: 1 }));
+const items = [model, 'peak.state.json', 'p.json'].map(path => ({ path, size: 1 }));
 const open = (value: unknown) => openSolverFile(new File([JSON.stringify(value)], 'study.solver.json'), items);
 
 it('reads and downloads the whole solver file including omissions and unfamiliar options', async () => {

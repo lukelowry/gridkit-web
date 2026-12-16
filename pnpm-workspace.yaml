@@ -1,7 +1,7 @@
 packages:
   - apps/*
   - packages/*
-  - services/library
+  - deploy
 # CI and Corepack select pnpm. Keep the lockfile readable by GitHub's dependency graph.
 pmOnFail: ignore
 allowBuilds:

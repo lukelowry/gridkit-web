@@ -6,15 +6,14 @@ import { CaseDocument, parseCase, type Case } from '@gridkit/library';
 import { defaultStudy, parsePartition, type SolverFile } from '@gridkit/library/gridkit';
 import { Models, solverInfoSchema } from '@gridkit/library/models';
 import { cases, library } from '../../library/test/inventory.js';
-import { solverSettings } from '../src/settings.js';
 import { settingsOf } from '../src/wasm/engine.js';
 import type { EngineInput, EngineResult } from './wasm-run.ts';
 import { compiled, initialPower, libraryCase, libraryState, wholeReals } from './studies.js';
 
-const configUrl = new URL('../../../apps/static/dist/portable/config.json', import.meta.url);
+const configUrl = new URL('../../../deploy/static/dist/portable/config.json', import.meta.url);
 const config = JSON.parse(await readFile(configUrl, 'utf8'));
-const solver = solverSettings.parse(config.solver);
-if (solver.kind !== 'gridkit-wasm') throw new Error('The portable site must use GridKit WASM.');
+const { solver } = config;
+if (solver?.kind !== 'gridkit-wasm' || typeof solver.module !== 'string') throw new Error('The portable site must use GridKit WASM.');
 const url = new URL(solver.module, configUrl);
 
 const read = async (file: string) => JSON.parse(await readFile(new URL(file, url), 'utf8')) as unknown;

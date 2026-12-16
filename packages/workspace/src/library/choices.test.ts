@@ -5,9 +5,8 @@ import { caseLists, geographyFiles, grouped, matches, sizeOf, sorted, inputName,
 it('offers additional library archives in natural order', async () => {
   const names = ['district10.pmtiles', 'natural-earth-50m.pmtiles', 'district2.pmtiles', '.scratch.pmtiles', 'notes.txt'];
   const files = await geographyFiles({
-    async list(folder) {
-      expect(folder).toBe('geography/');
-      return [...names.map(name => ({ name, folder: false, size: 100 })), { name: 'nested.pmtiles', folder: true, size: 0 }];
+    async inventory() {
+      return [...names.map(name => ({ path: 'geography/' + name, size: 100 })), { path: 'map.pmtiles', size: 0 }];
     },
     async read() { throw new Error('Listing maps must not download their contents'); },
   }, new AbortController().signal);

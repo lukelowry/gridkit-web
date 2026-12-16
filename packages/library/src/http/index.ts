@@ -1,5 +1,6 @@
 import { basename, LibraryError, type Library } from '../library.js';
-import { listingSchema } from './listing.js';
+import { inventorySchema } from '../catalog.js';
+import { inventoryFile, libraryPath } from '../layout.js';
 
 export interface Options { readonly base: string }
 
@@ -7,13 +8,13 @@ export interface Options { readonly base: string }
 export async function connect({ base }: Options, signal?: AbortSignal): Promise<Library | null> {
   base = base.replace(/\/*$/, '/');
   // Nothing answers where there is no route, nor where a static site answers with its own page.
-  const root = await fetch(base, { cache: 'no-store', ...signal && { signal } });
+  const root = await fetch(base + inventoryFile, { cache: 'no-store', ...signal && { signal } });
   if (!root.ok && root.status !== 404) throw await failureOf(root);
   if (root.status === 404 || root.headers.get('content-type')?.startsWith('text/html')) {
     void root.body?.cancel();
     return null;
   }
-  let first: Awaited<ReturnType<typeof listingOf>> | undefined = await listingOf(root);
+  let first: Awaited<ReturnType<typeof inventoryOf>> | undefined = await inventoryOf(root);
 
   // Each read asks again; one unchanged since is answered from the browser's cache.
   const get = async (path: string, signal?: AbortSignal, headers?: HeadersInit) => {
@@ -26,16 +27,17 @@ export async function connect({ base }: Options, signal?: AbortSignal): Promise<
     return found;
   };
   return {
-    async list(folder, signal) {
+    async inventory(signal) {
       signal?.throwIfAborted();
-      if (!folder && first) {
-        const items = first;
+      if (first) {
+        const entries = first;
         first = undefined;
-        return items;
+        return entries;
       }
-      return listingOf(await get(folder, signal));
+      return inventoryOf(await get(inventoryFile, signal));
     },
     async read(path, { signal, progress, range, revision } = {}) {
+      if (!libraryPath(path)) throw new LibraryError('invalid', 'Invalid library path.');
       const headers = new Headers();
       if (range) headers.set('Range', `bytes=${range[0]}-${range[1] - 1}`);
       if (revision?.etag) headers.set('If-Match', revision.etag);
@@ -70,15 +72,13 @@ function servesRange(response: Response, start: number, end: number) {
   return start < limit && Number(part[1]) === start && Number(part[2]) === limit - 1;
 }
 
-async function listingOf(response: Response) {
+async function inventoryOf(response: Response) {
   let value: unknown;
   try { value = await response.json(); }
   catch (error) { if (!(error instanceof SyntaxError)) throw error; }
-  const listing = listingSchema.safeParse(value);
-  if (!listing.success) throw new LibraryError('protocol', 'The library answered with an invalid listing.');
-  return listing.data.map(({ name, is_dir, size }) => ({
-    name: is_dir ? name.slice(0, -1) : name, folder: is_dir, size,
-  }));
+  const inventory = inventorySchema.safeParse(value);
+  if (!inventory.success) throw new LibraryError('protocol', 'The library answered with an invalid inventory.');
+  return inventory.data;
 }
 
 /** What `response` holds, counted as it arrives where `progress` asks: the bytes as read, so a compressed answer counts true. */

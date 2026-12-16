@@ -8,21 +8,22 @@ x-hardened: &hardened
   restart: unless-stopped
 
 services:
-  ui:
+  web:
     <<: *hardened
-    build: { context: ., dockerfile: apps/container/Dockerfile }
+    build: { context: ., dockerfile: deploy/docker/web.Dockerfile }
     ports: ["127.0.0.1:8080:8080"]
 
   solver:
     <<: *hardened
     build:
-      context: ./services/solver
+      context: .
+      dockerfile: deploy/docker/solver.Dockerfile
       pull: true
     volumes: [runs:/data]
 
   library:
     <<: *hardened
-    build: ./services/library
+    build: { context: ., dockerfile: deploy/docker/library.Dockerfile }
     volumes: ["./library:/data:ro"]
 
 volumes:

@@ -17,7 +17,7 @@ vi.mock('latkit', async importOriginal => ({
 it('reads the published layer names from the built map and its browser fixture', async () => {
   await loadTestLatkit();
   const { Tiles } = await vi.importActual<typeof import('latkit')>('latkit');
-  for (const path of ['../../../../library/' + naturalEarth.path, '../../../ui/test/fixtures/geography.pmtiles']) {
+  for (const path of ['../../../../library/' + naturalEarth.path, '../../../../apps/web/test/fixtures/geography.pmtiles']) {
     const file = await openAsBlob(new URL(path, import.meta.url));
     const tiles = new Tiles('geography', naturalEarth.path, { fetch: async (_url, range) => range ? file.slice(...range) : file });
     const { layers } = await tiles.describe();
@@ -49,7 +49,7 @@ it('reads the archive from the library a range at a time, while the library is c
   const geography = new Geography(library, preferences);
   expect([geography.layers, geography.sources]).toEqual([[], []]);
   const read = vi.fn(async () => new File(['bytes'], 'map.pmtiles'));
-  library.value = { list: async () => [], read };
+  library.value = { inventory: async () => [], read };
   const [archive] = geography.sources as unknown as [{ name: string; url: string; options: Required<TilesOptions> }];
   expect([archive.name, archive.url]).toEqual(['geography', naturalEarth.path]);
   await archive.options.fetch(naturalEarth.path, [0, 16384]);

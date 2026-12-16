@@ -1,4 +1,5 @@
-import { basename, pickedCases, LibraryError, resolve, type Item, type LibraryCase } from '../library.js';
+import type { LibraryEntry } from '../catalog.js';
+import { basename, pickedCases, LibraryError, resolve, type LibraryCase } from '../library.js';
 import type { StudyInput } from './study-input.js';
 import { record } from '../fields.js';
 /** The portable JSON document. GridKit defines its settings. */
@@ -58,7 +59,7 @@ export function parseSolverFile(text: string): SolverFile {
 }
 
 /** Opens an uploaded solver file against the files selected with it. */
-export async function openSolverFile(file: File, items: readonly Item[]): Promise<{ entry: LibraryCase; study: SolverFile }> {
+export async function openSolverFile(file: File, items: readonly LibraryEntry[]): Promise<{ entry: LibraryCase; study: SolverFile }> {
   const study = parseSolverFile(await file.text());
   const { system_model_file: model } = study;
   if (typeof model !== 'string') throw new Error(`${file.name} names no case.`);
@@ -70,7 +71,7 @@ export async function openSolverFile(file: File, items: readonly Item[]): Promis
     if (reference === undefined) continue;
     if (typeof reference !== 'string' || !reference.trim()) throw new Error(`The ${key} must name a file.`);
     const path = resolve(file.name, reference);
-    if (!items.some(item => item.name === path && !item.folder))
+    if (!items.some(item => item.path === path))
       throw new LibraryError('missing', `${reference} was not opened with ${file.name}.`);
   }
   return { entry, study };

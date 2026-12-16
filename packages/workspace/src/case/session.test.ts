@@ -222,7 +222,7 @@ it('selects, runs and downloads a library study using the full paths of its inpu
   const casePath = 'region/' + model.name, statePath = 'region/states/' + initial.name;
   const auxPath = 'region/partitions/one.json';
   const files = new Map([[casePath, model], [statePath, initial], [auxPath, new File(['{"name":"All","internal":[1,2]}'], 'one.json')]]);
-  const library = { list: async () => [], read: vi.fn(async (path: string) => {
+  const library = { inventory: async () => [], read: vi.fn(async (path: string) => {
     const file = files.get(path);
     if (!file) throw new Error(path);
     return file;
@@ -248,7 +248,7 @@ it('selects, runs and downloads a library study using the full paths of its inpu
     const download = session.solverDownload;
     if (!('write' in download) || typeof download.write !== 'string') throw new Error('Expected solver JSON');
     const solver = new File([download.write], download.file);
-    const items = await picked([model, initial, solver, files.get(auxPath)!]).list('');
+    const items = await picked([model, initial, solver, files.get(auxPath)!]).inventory();
     const reopened = await openSolverFile(solver, items);
     expect(reopened.study).toEqual({ ...study, system_model_file: session.caseDownload.file, state_file: inputDownload(state).file, partition_file: 'one.json' });
     expect(reopened.entry.path).toBe(model.name);
@@ -318,7 +318,7 @@ it('changes partition independently of state, ignores a late read, and clears on
   ] })], 'example.partition.json');
   let release!: (file: File) => void;
   const slow = new Promise<File>(resolve => { release = resolve; });
-  const first = studyInput('partition', { list: async () => [], read: () => slow }, 'slow.partition.json');
+  const first = studyInput('partition', { inventory: async () => [], read: () => slow }, 'slow.partition.json');
   const good = studyInput('partition', picked([bytes]), bytes.name);
   try {
     await session.open(file, { states, partitions: [first, good] });
@@ -379,7 +379,7 @@ it('keeps a failed selection visible and blocks runs until repaired or cleared',
 it('uses an explicitly requested partition on open and reset, including a relative path', async () => {
   const session = caseSession(), path = 'example/partitions/a.partition.json';
   const bytes = new File(['{"name":"A","internal":[1,2]}'], 'a.partition.json');
-  const partition = studyInput('partition', { list: async () => [], read: async () => bytes }, path, 'example/example.case.json');
+  const partition = studyInput('partition', { inventory: async () => [], read: async () => bytes }, path, 'example/example.case.json');
   try {
     await session.open(file(), { path: 'example/example.case.json', partitions: [partition],
       study: defaultStudy('example.case.json', undefined, partition.reference) });

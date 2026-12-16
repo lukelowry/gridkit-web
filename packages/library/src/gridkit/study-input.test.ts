@@ -4,7 +4,7 @@ import { studyInput } from './index.js';
 
 const holding = (text: string) => {
   const read = vi.fn<Library['read']>(async path => new File([text], path));
-  return { library: { list: async () => [], read } satisfies Library, read };
+  return { library: { inventory: async () => [], read } satisfies Library, read };
 };
 const plain = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
@@ -35,7 +35,7 @@ it('reads its file once, only when asked', async () => {
 it('reads again after a failed read', async () => {
   const read = vi.fn<Library['read']>().mockRejectedValueOnce(new LibraryError('unavailable', 'Offline.'))
     .mockResolvedValue(new File(['{}'], 'IEEE39.state.json'));
-  const state = studyInput('state', { list: async () => [], read }, 'IEEE39.state.json');
+  const state = studyInput('state', { inventory: async () => [], read }, 'IEEE39.state.json');
   await expect(state.open()).rejects.toMatchObject({ code: 'unavailable' });
   expect(await (await state.open()).text()).toBe('{}');
   expect(read).toHaveBeenCalledTimes(2);

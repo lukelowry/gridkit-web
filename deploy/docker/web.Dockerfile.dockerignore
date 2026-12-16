@@ -1,0 +1,15 @@
+**
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!tsconfig.base.json
+!deploy/docker/headers.ts
+!deploy/docker/Caddyfile
+!packages
+!apps/web
+apps/web/test
+**/node_modules
+**/dist
+**/test-results
+packages/*/test
+**/*.test.ts
