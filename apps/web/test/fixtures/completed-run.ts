@@ -9,11 +9,11 @@ export const small = { ...example, devices: example.devices.filter(device => dev
  * A completed run with real binary rows; no runtime service required. As the service does, it holds no file until it is sent one,
  * and says which files a solver file names that it lacks. Answers the solver files it took, and how many files it was sent.
  */
-export async function completedRun(page: Page) {
+export async function completedRun(page: Page, service = 'gridkit', offset = 0) {
   const taken: Record<string, unknown>[] = [], held = new Set<string>();
   const initial = new Map([['Bus_1_Vm', 1], ['Bus_2_Vm', 1.1], ['Bus_1_Va', 1.2], ['Bus_2_Va', 1.3]]);
   let sent = 0;
-  await page.route('**/api/solvers/gridkit/**', route => {
+  await page.route(`**/api/solvers/${service}/**`, route => {
     const request = route.request(), path = new URL(request.url()).pathname;
     if (path.includes('/files/')) {
       sent++;
@@ -43,7 +43,7 @@ export async function completedRun(page: Page) {
       for (let row = 0; row < count; row++) {
         data.writeDoubleLE(first + row, row * 8);
         for (let column = 0; column < query.columns.length; column++)
-          data.writeDoubleLE(start[column] - (first + row) * 0.3, (count + row * query.columns.length + column) * 8);
+          data.writeDoubleLE(start[column] + offset - (first + row) * 0.3, (count + row * query.columns.length + column) * 8);
       }
       return route.fulfill({ contentType: 'application/octet-stream', body: Buffer.concat([size, header, data]) });
     }

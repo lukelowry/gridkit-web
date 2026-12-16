@@ -24,7 +24,7 @@ export {
   bandField, colorDomain, traceColormap, traceColors, traceColorSource, traceScaleKey,
   type MonitorOptions, type PlotAxis, type PlotData, type PlotViewport, type TraceColorScale,
 } from './plot/plot.js';
-export { measuredOutput, runDataset } from './simulation/sampled.js';
+export { plotMarks } from './plot/marks.js';
 export { serveCase } from './case/worker.js';
 
 // The network

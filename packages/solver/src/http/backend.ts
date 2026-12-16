@@ -1,9 +1,9 @@
 import {
-  isTerminal, runStates, SolverError, type RunId,
+  isTerminal, SolverError, type RunId,
 } from '../solver.js';
 import type { Backend, Report } from '../transport/server.js';
-import { checkRows, type RunStatus } from '../transport/protocol.js';
-import { rowsReply } from './frames.js';
+import { checkRows } from '../transport/protocol.js';
+import { rowsReply, statusOf } from './frames.js';
 import type { Options } from './index.js';
 
 // A selected solver may be remote. A redirect must never forward study inputs to another address.
@@ -44,18 +44,6 @@ async function call(url: string, init: RequestInit = {}, again = false) {
 const post = (body: unknown, signal: AbortSignal): RequestInit =>
   ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal });
 
-const count = (value: unknown): value is number => Number.isInteger(value) && (value as number) >= 0;
-const range = (value: unknown) => Array.isArray(value) && value.length === 2 && value.every(Number.isFinite) && value[0] <= value[1];
-/** A run's status as the service says it, refused where it does not hold together. */
-function statusOf(value: unknown): RunStatus {
-  const { sequence, state, rows, range: covered, error } = (value ?? {}) as Record<string, unknown>;
-  const { code, message } = (error ?? {}) as Record<string, unknown>;
-  const valid = count(sequence) && count(rows) && runStates.includes(state as never)
-    && (covered === null ? state !== 'completed' : range(covered))
-    && (state !== 'completed' || rows > 0) && (state !== 'failed' || (text(code) && text(message)));
-  if (!valid) throw new SolverError('protocol', 'Invalid solver status.');
-  return value as RunStatus;
-}
 /** The service keeps one run and requests only the input files it lacks. */
 export async function open({ base }: Options, report: Report): Promise<Backend> {
   base = base.replace(/\/*$/, '/');

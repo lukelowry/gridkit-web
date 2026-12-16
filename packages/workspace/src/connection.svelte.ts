@@ -70,18 +70,6 @@ export class Connection<T> {
     };
   }
 
-  /** Install an already verified choice. A late response from the old one cannot replace it. */
-  adopt(value: T) {
-    clearTimeout(this.#retry);
-    this.#abort?.abort();
-    this.#abort = undefined;
-    this.pending = this.#absent = this.#unsupported = false;
-    this.error = '';
-    this.#wait = firstRetry;
-    this.#detach();
-    this.value = value;
-  }
-
   #detach() {
     const value = this.value;
     this.value = null;

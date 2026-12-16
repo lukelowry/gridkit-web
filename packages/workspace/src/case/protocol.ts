@@ -34,6 +34,10 @@ export interface ScheduleCheck {
   readonly bus?: string | undefined;
   readonly branch?: string | undefined;
 }
+export interface Compilation {
+  wanted: readonly WantedOutput[];
+  registry?: { revision: string; models: readonly Model[] };
+}
 export interface CaseRequests {
   open: { args: { file: File; sources: readonly File[]; models: readonly Model[] }; result: { index: FileIndex; summary: CaseSummary } };
   models: {
@@ -42,8 +46,8 @@ export interface CaseRequests {
   };
   issues: { args: { id?: string }; result: readonly CaseIssue[] };
   columns: { args: { table: string; names: string[]; offset: number; state?: number }; result: Batch };
-  input: { args: { wanted: readonly WantedOutput[] }; result: string };
-  compile: { args: { wanted: readonly WantedOutput[] }; result: { name: string; channels: readonly Channel[]; branches: Map<string, string>; tables: RecordingTables } };
+  input: { args: Compilation; result: string };
+  compile: { args: Compilation; result: { name: string; channels: readonly Channel[]; branches: Map<string, string>; tables: RecordingTables } };
   file: { args: { name: string }; result: Blob };
   partition: { args: { file: File }; result: Partition };
   state: { args: { file: File; id: number }; result: InspectedState };

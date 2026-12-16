@@ -1,15 +1,30 @@
 import { runStates, SolverError } from '../solver.js';
 import type { RowsQuery } from '../results.js';
-import { checkRows, type Reply, type SampleWindow } from '../transport/protocol.js';
+import { checkRows, type Reply, type RunStatus, type SampleWindow } from '../transport/protocol.js';
 import { z } from 'zod';
 
 // The service's replies: a length-prefixed JSON header, then its rows' times and values. Each is refused before it is held if it
 // is more than was asked for.
 
 const index = z.int().nonnegative();
-const windowSchema = z.strictObject({
-  rows: index, first: index, count: index, state: z.enum(runStates), range: z.tuple([z.number(), z.number()]).nullable(),
+const revision = z.strictObject({
+  rows: index, state: z.enum(runStates), range: z.tuple([z.number(), z.number()]).nullable(),
 });
+const windowSchema = revision.extend({ first: index, count: index });
+const statusSchema = revision.extend({
+  sequence: index, error: z.object({ code: z.string(), message: z.string() }).optional(),
+});
+function valid({ rows, state, range }: z.infer<typeof revision>) {
+  return (rows === 0) === (range === null) && (!range || range[0] <= range[1]) && (state !== 'completed' || rows > 0);
+}
+
+export function statusOf(value: unknown): RunStatus {
+  const result = statusSchema.safeParse(value);
+  if (!result.success || !valid(result.data) || result.data.state === 'failed' && !result.data.error)
+    throw new SolverError('protocol', 'Invalid solver status.');
+  const { error, ...status } = result.data;
+  return error ? { ...status, error } : status;
+}
 
 const invalid = () => new SolverError('protocol', 'Invalid solver reply.');
 
@@ -67,8 +82,8 @@ export async function rowsReply(response: Response, query: RowsQuery): Promise<R
     const { capacity, at, from } = checkRows(query);
     const parsed = windowSchema.safeParse(await body.header());
     if (!parsed.success) throw invalid();
-    const header = parsed.data, { rows, first, count, range } = header;
-    if ((rows === 0) !== (range === null) || (range && range[0] > range[1]) ||
+    const header = parsed.data, { rows, first, count } = header;
+    if (!valid(header) ||
         (at === undefined ? first !== from : first >= Math.max(1, rows)) || count > capacity || (count && count > rows - first)) throw invalid();
     const part = await body.take(8 * count * (1 + query.columns.length));
     await body.end();

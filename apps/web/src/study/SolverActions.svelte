@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { ArtifactName } from 'solver';
   import type SolverView from './SolverView.svelte';
-  import type { Command } from 'workspace';
+  import { fileName, type Command } from 'workspace';
   import { getSession, getWorkspace } from '../context.js';
   import IconButton from '../ui/IconButton.svelte';
   import Menu from '../ui/Menu.svelte';
@@ -16,8 +16,11 @@
     if (!run) return [];
     const settings = run.solverDownload;
     return [
-      ...run.artifacts.map((artifact): Command => ({ label: `Download ${labels[artifact.name].toLowerCase()}`, icon: 'download',
-        run: () => { void workspace.download(artifact, labels[artifact.name]); } })),
+      ...run.executions.flatMap(e => e.artifacts.map((artifact): Command => {
+        const label = labels[artifact.name], prefix = run.multiple ? e.solver.name + ' ' : '';
+        const item = run.multiple ? { ...artifact, file: fileName(e.solver.name + '-' + artifact.file) } : artifact;
+        return { label: 'Download ' + prefix + label.toLowerCase(), icon: 'download', run: () => workspace.download(item, label) };
+      })),
       { label: "Download run's solver file", icon: 'download', run: () => { void workspace.download(settings, 'Solver file'); } },
     ];
   });

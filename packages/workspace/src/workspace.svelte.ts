@@ -93,7 +93,7 @@ export class Workspace {
     this.configured = this.#configure();
     this.#stop = $effect.root(() => { this.notices.watch(() => this.preferences.issue); });
     // Each service's first verdict is marked, for what waits on the workspace to settle: its browser tests.
-    const connections = { solver: this.solvers.connection, library: this.library };
+    const connections = { solver: this.solvers, library: this.library };
     void Promise.all(Object.values(connections).map(service => service.connect())).then(() => {
       if (this.#disposed) return;
       performance.mark('gridkit:services', {
@@ -116,7 +116,7 @@ export class Workspace {
   /** Asks again whatever is not answering, as when the page is shown again or comes back online. */
   recover() {
     void this.#configure();
-    this.solvers.connection.recover();
+    this.solvers.recover();
     this.library.recover();
   }
   dispose() {
@@ -235,14 +235,12 @@ export class Workspace {
   #solverCommands(): Submenu {
     const list = this.solvers;
     return {
-      label: 'Solver', icon: 'solver', detail: list.selected?.name ?? 'Connecting…', disabled: list.disabled,
+      label: 'Solver', icon: 'solver', detail: list.selected.map(item => item.choice.name).join(', ') || 'Connecting…', disabled: list.disabled,
       groups: [
         list.choices.map(choice => ({
-          label: choice.name, description: choice.address, checked: choice === list.selected,
-          run: () => {
-            this.notices.clear('solver');
-            void list.select(choice).catch(cause => this.notices.notify(errorMessage(cause), { key: 'solver' }));
-          },
+          label: choice.name, description: choice.address, checked: !!list.find(choice), toggles: true,
+          disabled: !!list.find(choice) && list.selected.length === 1,
+          run: () => list.select(choice, !list.find(choice)),
         })),
         [{ label: 'Add solver…', popup: 'dialog', run: () => {
           this.notices.clear('solver');

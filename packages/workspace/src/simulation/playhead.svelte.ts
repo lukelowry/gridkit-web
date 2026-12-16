@@ -1,3 +1,4 @@
+import { tick } from 'svelte';
 import { Playhead as NativePlayhead, type View } from 'latkit';
 import type { TimeRange } from 'solver';
 
@@ -33,6 +34,12 @@ export class Playhead {
   }
 
   get views(): ReadonlySet<View> { return this.#views; }
+  /** Keep old recordings readable until the views that reused their canvas have applied the new sources. */
+  async swapped(next: Playhead, signal?: AbortSignal) {
+    const views = [...this.#views];
+    await tick();
+    await Promise.allSettled(views.filter(view => next.#views.has(view)).map(view => view.done(signal ? { signal } : {})));
+  }
   get speed() { return this.#speed; }
   set speed(value: number) {
     if (!Number.isFinite(value) || value <= 0 || value === this.#speed) return;

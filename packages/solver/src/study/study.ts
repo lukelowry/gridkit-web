@@ -185,25 +185,25 @@ function eventsOf(file: SolverFile): unknown[] {
   return Array.isArray(file.events) ? file.events : [];
 }
 
-class GridKitSchedule implements Schedule {
-  readonly actions = eventActions;
-  targets = studyTargets;
-  check = checkEvents;
+const schedule: Schedule = {
+  actions: eventActions,
+  targets: studyTargets,
+  check: checkEvents,
 
   quickAction(row: ElementRecord) {
     return faultable(row) ? 'fault_on' : branch.matches(row) ? 'out_of_service' : null;
-  }
+  },
 
   error(file: SolverFile) {
     return Array.isArray(file.events) ? '' : 'Set "events" to an array in Solver JSON. Use [] for no events.';
-  }
+  },
 
   add(file: SolverFile, type: EventType, row: ElementRecord, mode: 'insert' | 'replace') {
     if (mode === 'replace') return { file: withOnlyEvent(file, type, row), index: 0 };
     const next = withEvent(file, type, row), time = actionTime(file);
     const index = next.events.findLastIndex(event => editableEvent(event) && event.type === type && event.time === time);
     return { file: next, index };
-  }
+  },
 
   edit(file: SolverFile, change: EventEdit): SolverFile {
     const events = eventsOf(file);
@@ -235,17 +235,17 @@ class GridKitSchedule implements Schedule {
     const copy = events.slice();
     copy[index] = next;
     return { ...file, events: copy };
-  }
-}
+  },
+};
 
-class GridKitStudy implements Study {
-  readonly fields = solverFields;
-  readonly initialization = initialization;
-  readonly schedule = new GridKitSchedule();
-  create = defaultStudy;
-  prepare = placeFiles;
-  validate = studyIssues;
-  issueLabel = issueLabel;
+export const studyFormat: Study = {
+  fields: solverFields,
+  initialization,
+  schedule,
+  create: defaultStudy,
+  prepare: placeFiles,
+  validate: studyIssues,
+  issueLabel,
 
   events(file: SolverFile): StudyEvent[] {
     return eventsOf(file).map(value => {
@@ -261,11 +261,9 @@ class GridKitStudy implements Study {
         ...editable && 'device' in value && { switching: { device: value.device, online: value.type === 'in_service' } },
       };
     });
-  }
+  },
 
   duration(file: SolverFile) {
     return typeof file.tmax === 'number' && file.tmax > 0 ? file.tmax : undefined;
-  }
-}
-
-export const studyFormat: Study = new GridKitStudy();
+  },
+};

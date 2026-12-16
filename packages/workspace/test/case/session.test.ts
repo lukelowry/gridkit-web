@@ -587,7 +587,7 @@ it('keeps compound expressions intact until the user replaces them', async () =>
 });
 
 it('keeps unsupported devices inspectable and blocks a run before submitting files', async () => {
-  const solvers = connectedSolver(), solver = solvers.connection;
+  const solvers = connectedSolver(), solver = solvers.selected[0]!.connection;
   const session = caseSession({ solvers });
   const current = solver.value!, format = current.formats.get('gridkit')!;
   const models = new Models([{ ...format.models.get('Branch')!, requiresState: true }]);

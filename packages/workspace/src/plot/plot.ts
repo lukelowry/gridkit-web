@@ -1,3 +1,4 @@
+import type { ErrorMeasure } from '../results/compare.js';
 import { outputIds } from 'solver';
 import { colormaps } from 'latkit';
 import type { Axis, Colormap, Controls, Data, Follow, Glow, Interpolation, Theme, Tiles } from 'latkit';
@@ -145,27 +146,33 @@ export interface PlotAxis {
   readonly to: number;
 }
 
-/** What the plot draws, independent of execution and transport. */
-export interface PlotData {
+/** A null axis shows time. A pair of quantities reads the same elements. */
+export interface PlotAxes {
+  readonly x: Quantity | null;
+  readonly y: Quantity | null;
+  readonly color: Quantity | null;
+  readonly basis: Basis;
+  /** Time used for change and percent, or the first sample without one. */
+  readonly reference: number | null;
+  readonly canFillToZero: boolean;
+}
+
+/** One solver's axes, resolved against its own recording. */
+export interface Subplot extends PlotAxes {
+  readonly solver: string;
   /** The run's recording, which the network draws too: latkit fetches the detail the plot shows. */
   readonly source: Tiles;
-  readonly baseHz: number;
   /** Each output's value at the reference, beside it by name (`Vm~from`) on its case table's rows. */
-  readonly from: Data;
+  readonly from: Data | null;
   /** The tables it draws: each case table that holds the quantities its lines read, or the table of the groups. */
   readonly tables: readonly string[];
-  /** A null axis draws the sample time. A pair of signals reads the same elements. */
-  readonly y: Quantity | null;
-  readonly x: Quantity | null;
-  /** The quantity that colors each sample, of the same elements. */
-  readonly color: Quantity | null;
   readonly groups?: readonly PlotGroup[];
-  /** Whether the traces currently on screen support a zero baseline. */
-  readonly canFillToZero: boolean;
-  /** What the traces show of it. */
-  readonly basis: Basis;
-  /** The time they deviate from, or the first sample without one. */
-  readonly reference: number | null;
+}
+
+export interface PlotData extends PlotAxes {
+  readonly error?: ErrorMeasure;
+  readonly subplots: readonly Subplot[];
+  readonly baseHz: number;
   /** The submitted duration, which time colors span. */
   readonly timeline: TimeRange;
   /**

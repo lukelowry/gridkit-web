@@ -37,7 +37,7 @@
   // Show the case at its fitted camera, then ask for the geography under that camera.
   const revealed = $derived.by((): boolean => host.presented && host.ready);
   const layers = $derived(earthSpace(plan.space) && revealed && session.geography.layers.length ? session.geography.layers : undefined);
-  const scene = $derived(networkScene(plan, { globe: projectionOverride, recorded: run?.outputs ?? [], ...layers && { geography: layers } }));
+  const scene = $derived(networkScene(plan, { globe: projectionOverride, data: run?.reference.data ?? '', recorded: run?.outputs ?? [], ...layers && { geography: layers } }));
   const space = $derived(scene.scene.space);
   const earth = $derived(earthSpace(space));
   const globe = $derived(typeof space === 'object' && 'earth' in space && space.earth.projection === 'globe');
@@ -73,9 +73,9 @@
     const view = host.opened?.view;
     if (!exportable || !view || !canvas) return;
     const played = run ?? undefined;
-    const plot = played && [...played.playhead.views].find(each => each !== view);
+    const views = played?.plotViews;
     workspace.openExport({ view, canvas: [canvas.clientWidth, canvas.clientHeight], tables: host.framed(), ...played && { run: played },
-      ...plot && played?.plot && { plot: { view: plot, dock, pinned, time: !played.plot.x ? 'x' : !played.plot.y ? 'y' : null } } }, 'network');
+      ...views?.length && played?.displayedPlot && { plot: { views, dock, pinned, time: !played.displayedPlot.x ? 'x' : !played.displayedPlot.y ? 'y' : null } } }, 'network');
   }
   function listen(shown: CaseView) {
     const view = shown.view;

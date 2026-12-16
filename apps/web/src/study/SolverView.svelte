@@ -3,11 +3,9 @@
   import { getSession, getWorkspace } from '../context.js';
   import { focusable } from '../page.js';
   import type SolverSettings from './SolverSettings.svelte';
-  const workspace = getWorkspace(), session = getSession(), solver = workspace.solvers.connection, { simulation } = session;
+  const workspace = getWorkspace(), session = getSession(), solvers = workspace.solvers, { simulation } = session;
   let form = $state<SolverSettings>(), region: HTMLElement;
-  workspace.notices.watch(() => solver.error, () => ({ action: { label: 'Retry connection', run: () => {
-    if (solver.status === 'unreachable' && !solver.pending) void solver.connect();
-  } } }));
+  workspace.notices.watch(() => solvers.error, () => ({ action: { label: 'Retry connection', run: () => { void solvers.connect(); } } }));
   function focus() { region?.focus({ preventScroll: true }); }
   focusable('solver', focus);
   export function controls() {
@@ -21,14 +19,12 @@
 </script>
 <section class="solver-view" aria-label="Solver" tabindex="-1" bind:this={region}>
   <div class="solver-body property-list c-scroll-region"><div class="solver-form">
-    {#if session.compatibility}<p class="compatibility">{session.compatibility}</p>{/if}
     <Lazy load={() => import('./SolverSettings.svelte')}>
       {#snippet children({ default: SolverSettings })}<SolverSettings bind:this={form} />{/snippet}
     </Lazy>
   </div></div>
 </section>
 <style>
-  .compatibility { margin: var(--spacing-sm); overflow-wrap: anywhere; }
   .solver-view { display: flex; flex-direction: column; height: 100%; min-width: 0; min-height: 0; }
   .solver-body { display: flex; flex-direction: column; flex: 1; padding-top: var(--spacing-sm); }
   .solver-form { display: flex; flex-direction: column; flex: 1; }

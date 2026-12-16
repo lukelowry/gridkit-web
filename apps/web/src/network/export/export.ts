@@ -107,18 +107,21 @@ async function pictureViews(request: ExportRequest, drawing: Drawing, frame: Exp
     if (frame?.turn && 'bearing' in camera) main.camera = { bearing: camera.bearing + frame.turn };
     const placed: { view: View; region: Rect }[] = [{ view: main, region: layout.main }];
     if (request.plot && layout.plot) {
-      const source = request.plot.view;
-      // A parametric plot can have time on Y or neither axis. Never apply seconds to a signal's range.
-      let camera: Camera = source.camera;
-      if (drawing.framing === 'fit' && frame && 'x' in camera) {
-        if (request.plot.time === 'x') camera = { x: [...frame.span], y: null };
-        if (request.plot.time === 'y') camera = { x: camera.x, y: [...frame.span] };
+      const [x, y, width, height] = layout.plot;
+      const step = height / request.plot.views.length;
+      for (const [i, source] of request.plot.views.entries()) {
+        // A parametric plot can have time on Y or neither axis. Never apply seconds to a signal's range.
+        let camera: Camera = source.camera;
+        if (drawing.framing === 'fit' && frame && 'x' in camera) {
+          if (request.plot.time === 'x') camera = { x: [...frame.span], y: null };
+          if (request.plot.time === 'y') camera = { x: camera.x, y: [...frame.span] };
+        }
+        opening.throwIfAborted();
+        const traces = await View.create(null, pictureScene(source.scene, drawing.text), { gpu: source.gpu, sources: source.sources, camera, signal: opening });
+        owned.push(traces); opening.throwIfAborted();
+        traces.at = main.at; traces.selection = source.selection;
+        placed.push({ view: traces, region: [x, y + i * step, width, step] });
       }
-      opening.throwIfAborted();
-      const traces = await View.create(null, pictureScene(source.scene, drawing.text), { gpu: source.gpu, sources: source.sources, camera, signal: opening });
-      owned.push(traces); opening.throwIfAborted();
-      traces.at = main.at; traces.selection = source.selection;
-      placed.push({ view: traces, region: layout.plot });
     }
     return { main, placed, scale: layout.scale, close, seek(time: number) { for (const { view } of placed) view.at = time; } };
   } catch (cause) { close(); throw cause; }

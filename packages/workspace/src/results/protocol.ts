@@ -1,3 +1,4 @@
+import type { ComparisonPlan } from './compare.js';
 import type { Basis } from '../domain/measure.js';
 import type { bandFields } from '../plot/plot.js';
 import type { DerivedContext } from '../domain/derived.js';
@@ -15,6 +16,8 @@ export type ResultsCommand =
   | { kind: 'open'; port: MessagePort; packetBytes: number; derived: DerivedContext }
   | { kind: 'derive'; angles: readonly string[] }
   | { kind: 'follow'; feed: number; followed: readonly Followed[] }
+  | { kind: 'share'; port: MessagePort }
+  | { kind: 'compare'; feed: number; port: MessagePort; plan: ComparisonPlan }
   | { kind: 'next'; feed: number }
   | { kind: 'stop'; feed: number }
   | { kind: 'tableValues'; columns?: readonly (string | null)[]; row: RowOf }

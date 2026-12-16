@@ -1,8 +1,18 @@
-import { branch, type CaseDocument, type NamedFile, caseReader, type WantedOutput, type ReadInput } from 'solver';
+import { caseModels, type Solver, branch, type CaseDocument, type NamedFile, caseReader, type WantedOutput, type ReadInput } from 'solver';
 import { fileTag, type StudyInput } from './inputs.js';
 import { resolve, type Library } from 'library';
 import { tableCounts, tableRows, targetOfTable } from '../domain/data.js';
 import { tableOfChannel } from '../simulation/channels.js';
+
+import type { OpenCase } from '../case/open.svelte.js';
+import type { Compilation } from '../case/protocol.js';
+
+/** Reuse the inspection document when possible. Other registries interpret the same case rows. */
+export function compilation(opened: OpenCase, client: Solver, wanted: readonly WantedOutput[]): Compilation {
+  const models = client.formats.get(opened.format)!.models;
+  if (opened.document.models.equals(models)) return { wanted };
+  return { wanted, registry: { revision: client.revision, models: [...caseModels(opened.format, models)] } };
+}
 
 export type RecordingTables = ReadonlyMap<string, { readonly ids: readonly string[]; readonly first: number }>;
 

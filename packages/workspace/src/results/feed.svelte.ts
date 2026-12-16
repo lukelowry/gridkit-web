@@ -10,7 +10,7 @@ import { Feed } from './client.js';
 import { referenceRow } from './protocol.js';
 import { Recording, type RecordingOptions } from './recording.js';
 import type { Plan } from './protocol.js';
-import { referenceDataset, runDataset, type RecordedOutput, type SampledField } from '../simulation/sampled.js';
+import { referenceName, type RecordedOutput, type SampledField } from '../simulation/sampled.js';
 
 /** An output a view reads: whether a deviation of it reads its reference too, and whether the network reads it. */
 type Wanted = RecordedOutput & { readonly reference: boolean; readonly network: boolean };
@@ -42,7 +42,7 @@ function outputsOf(fields: readonly SampledField[], network: boolean, into = new
  */
 export class RunFeed {
   /** Each installed output's value at the reference, beside it by name (`Vm~from`), on its table's rows. */
-  readonly reference = new Data(referenceDataset);
+  readonly reference: Data;
   /** The outputs the network reads, each once its field and its reference are installed: its scene reads only these. */
   outputs = $state.raw<readonly RecordedOutput[]>([]);
   /** The run's recording, once the first outputs are installed. */
@@ -64,7 +64,9 @@ export class RunFeed {
   #installed: ReadonlyMap<string, boolean> = new Map();
   #feed = new Feed();
 
-  constructor(private tables: RecordingTables, private options: RecordingOptions) {}
+  constructor(private tables: RecordingTables, private options: RecordingOptions, private data: string) {
+    this.reference = new Data(referenceName(data));
+  }
 
   /** What the network draws: the run's recording, and the reference. */
   get sources(): readonly Source[] { return this.source ? [this.source, this.reference] : []; }
@@ -87,15 +89,20 @@ export class RunFeed {
   /** Starts on `channels`, the run's outputs, and the groups of `quantities`, measuring deviations from `reference`. */
   start(channels: readonly Channel[], quantities: readonly Quantity[], reference: number | null) {
     this.#place(channels);
-    const base = new Patch(runDataset).axis('Time', 's');
-    for (const [table, { ids, first }] of this.tables)
-      base.replace(table, ids, { series: Float32Array.from(ids, (_, index) => first + index) });
-    for (const { table, ids } of groupTables(quantities))
-      base.replace(table, ids, { series: Float32Array.from(ids, (_, index) => index) });
+    const base = new Patch(this.data).axis('Time', 's');
+    for (const [table, { ids }] of this.tables) base.replace(table, ids, { series: this.series(table, ids) });
+    for (const { table, ids } of groupTables(quantities)) base.replace(table, ids, { series: this.series(table, ids) });
     const recording = this.#recording = Recording.open(base, this.options);
     recording.then(opened => { this.#opened = opened; }, () => {});
     this.#at = reference;
     this.#install();
+  }
+  /** The same case row keeps its color when a comparison includes only some of the table. */
+  series(table: string, ids: readonly string[]) {
+    const rows = this.tables.get(table);
+    if (!rows || rows.ids === ids) return Float32Array.from(ids, (_, i) => (rows?.first ?? 0) + i);
+    const { places } = this.#tables.get(table)!;
+    return Float32Array.from(ids, id => rows.first + places.get(id)!);
   }
   /** Adds `channels` to the outputs the run offers, as the frequencies it derives once it has ended. */
   add(channels: readonly Channel[]) {

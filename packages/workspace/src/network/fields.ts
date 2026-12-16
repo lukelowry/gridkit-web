@@ -55,6 +55,7 @@ export function wantedOutputs(fields: readonly SampledField[]): WantedOutput[] {
 }
 
 interface SampleTable {
+  readonly data: string;
   readonly table: string;
   readonly ends?: readonly [string, string] | null | undefined;
   readonly baseHz: number;

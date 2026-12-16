@@ -12,7 +12,7 @@ export interface ExportRequest {
   readonly tables?: readonly TableInput[] | undefined;
   readonly at?: number;
   readonly run?: Pick<RunSession, 'playhead' | 'range'> | undefined;
-  readonly plot?: { readonly view: View; readonly dock: Dock; readonly pinned: boolean; readonly time: 'x' | 'y' | null } | undefined;
+  readonly plot?: { readonly views: readonly View[]; readonly dock: Dock; readonly pinned: boolean; readonly time: 'x' | 'y' | null } | undefined;
 }
 
 /** What a dialog over the workspace shows. */

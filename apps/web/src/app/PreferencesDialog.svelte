@@ -18,7 +18,9 @@
   const { notices, preferences, solvers } = getWorkspace(), session = getSession();
   // The marks the network draws of the open case, as the site sets them.
   const marks = $derived(preferences.siteMarks(session.document));
-  const engine = $derived(solvers.connection.value?.engine ?? {});
+  const engine = $derived(Object.fromEntries(solvers.selected.flatMap(({ choice, connection }) =>
+    Object.entries(connection.value?.engine ?? {}).map(([component, version]) =>
+      [solvers.selected.length > 1 ? choice.name + ' / ' + component : component, version]))));
   const baseline = untrack(() => preferences.serialize());
   const draft = untrack(() => createPreferences(baseline, preferences.site));
   const dirty = $derived(draft.serialize() !== baseline);

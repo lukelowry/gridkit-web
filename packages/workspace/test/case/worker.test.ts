@@ -20,6 +20,23 @@ it('keeps the prepared case file across state selections and study compilation',
   } finally { opened.close(); }
 });
 
+it('keeps independent lazy files for two registries without replacing the inspection document', async () => {
+  const opened = await openTestCase(fixture);
+  try {
+    const document = opened.document;
+    const wanted = [{ collection: 'devices', class: 'Branch', output: 'p1' }] as const;
+    const [full, limited] = await Promise.all([
+      opened.ask('compile', { wanted }),
+      opened.ask('compile', { wanted, registry: { revision: 'limited', models: [{ ...testModels.get('Branch')!, monitors: [] }] } }),
+    ]);
+    expect(full.channels.some(channel => channel.output === 'p1')).toBe(true);
+    expect(limited.channels.some(channel => channel.output === 'p1')).toBe(false);
+    const read = async (name: string) => (await caseFile(opened, name).open()).text();
+    expect(await read(full.name)).not.toEqual(await read(limited.name));
+    expect(opened.document).toBe(document);
+  } finally { opened.close(); }
+});
+
 it('checks the case once and sends a dialog only its own issues', async () => {
   const check = vi.spyOn(caseReader, 'caseIssues').mockImplementation(document => [
     { field: 'id', message: 'Missing', ref: document.rows('buses')[0]!.ref },

@@ -23,11 +23,11 @@
   }
 </script>
 
-<Dialog label="Add solver" compact busy={solvers.switching} {onclose}>
+<Dialog label="Add solver" compact busy={solvers.adding} {onclose}>
   <form id={form} onsubmit={add} class="c-scroll-region">
-    <label>Name<input required maxlength="48" bind:value={name} disabled={solvers.switching} /></label>
+    <label>Name<input required maxlength="48" bind:value={name} disabled={solvers.adding} /></label>
     <label>Solver URL<input required type="url" placeholder="https://solver.example.org/" spellcheck="false"
-      bind:value={address} disabled={solvers.switching} /></label>
+      bind:value={address} disabled={solvers.adding} /></label>
     <p>Only add a solver you trust with your case, state and study files.</p>
     {#if error}<p role="alert">{error}</p>{/if}
     {#if solvers.added.length}
@@ -35,7 +35,7 @@
       {#each solvers.added as choice (choice.address)}
         <div>
           <span>{choice.name}<small>{choice.address}</small></span>
-          <button type="button" disabled={solvers.switching || choice === solvers.selected}
+          <button type="button" disabled={solvers.adding || !!solvers.find(choice)}
             aria-label={`Remove ${choice.name}`} onclick={() => solvers.remove(choice)}>Remove</button>
         </div>
       {/each}
@@ -44,7 +44,7 @@
   {#snippet footer()}
     <button type="button" onclick={onclose}>Cancel</button>
     <button class="primary" type="submit" {form} disabled={solvers.disabled}>
-      {solvers.switching ? 'Connecting…' : 'Add and select'}
+      {solvers.adding ? 'Connecting…' : 'Add and select'}
     </button>
   {/snippet}
 </Dialog>

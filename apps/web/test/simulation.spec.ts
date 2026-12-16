@@ -261,12 +261,11 @@ test('closing a running case requests cancellation once even before terminal sta
   } finally { finish('cancelled'); }
 });
 
-test('the case menu changes solver without replacing the recording or submitting a study', async ({ page }) => {
+test('selecting a second solver preserves the recording, retries offline services and checks both formats', async ({ page }) => {
   const gridkit = await completedRun(page);
-  const other: string[] = [];
+  let online = false;
   await page.route('**/api/solvers/andes/**', route => {
-    other.push(route.request().method());
-    if (other.length === 1) return route.fulfill({ status: 503, json: { message: 'ANDES offline.' } });
+    if (!online) return route.fulfill({ status: 503, json: { message: 'ANDES offline.' } });
     return route.fulfill({ json: { engine: { ANDES: 'test' }, formats: { andes: testInfo.formats.gridkit }, selection: true },
       headers: { 'Solver-Manifest': 'b'.repeat(64) } });
   });
@@ -276,31 +275,76 @@ test('the case menu changes solver without replacing the recording or submitting
   ] } }));
   await openCase(page, small);
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
-  await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
+  const run = page.getByRole('button', { name: 'Run simulation', exact: true });
+  await run.click();
   const time = page.getByRole('slider', { name: 'Simulation time' });
   await expect(time).toHaveValue('1');
   const menu = await inputMenu(page, 'Solver');
-  await expect(menu.getByRole('menuitemradio', { checked: true })).toHaveText('GridKit');
-  expect(other).toEqual([]);
-  await menu.getByRole('menuitemradio', { name: 'ANDES' }).click();
+  await expect(menu.getByRole('menuitemcheckbox', { checked: true })).toHaveText('GridKit');
+  await menu.getByRole('menuitemcheckbox', { name: 'ANDES' }).click();
   const notice = page.getByRole('alert').filter({ hasText: 'ANDES offline.' });
   await expect(notice).toBeVisible();
-  const retry = await inputMenu(page, 'Solver');
-  await expect(retry.getByRole('menuitemradio', { checked: true })).toHaveText('GridKit');
-  expect(other).toEqual(['GET']);
-  await retry.getByRole('menuitemradio', { name: 'ANDES' }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Results from GridKit.' })).toBeVisible();
+  online = true;
+  await notice.getByRole('button', { name: 'Retry connection' }).click();
   await expect(notice).toHaveCount(0);
-  const run = page.getByRole('button', { name: 'Run simulation', exact: true });
   await expect(run).toBeDisabled();
-  expect(other).toEqual(['GET', 'GET']);
   await expect(time).toHaveValue('1');
   const again = await inputMenu(page, 'Solver');
-  await expect(again.getByRole('menuitemradio', { checked: true })).toHaveText('ANDES');
-  await again.getByRole('menuitemradio', { name: 'GridKit' }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Results from GridKit.' })).toHaveCount(0);
+  await expect(again.getByRole('menuitemcheckbox', { checked: true })).toHaveText(['GridKit', 'ANDES']);
+  await again.getByRole('menuitemcheckbox', { name: 'ANDES' }).click();
   await expect(run).toBeEnabled();
   expect(gridkit.submitted()).toBe(1);
+});
+
+test('compares independent recordings in the same monitor, changes reference and inspects the worst error', async ({ page }) => {
+  const errors: Error[] = [];
+  page.on('pageerror', error => errors.push(error));
+  await page.addInitScript(() => Object.defineProperty(window, 'showSaveFilePicker', { value: undefined }));
+  const a = await completedRun(page), b = await completedRun(page, 'lab', 0.125);
+  await page.route('**/config.json', route => route.fulfill({ json: { library: null, solvers: [
+    { name: 'GridKit', kind: 'service', base: 'api/solvers/gridkit/' },
+    { name: 'Lab', kind: 'service', base: 'api/solvers/lab/' },
+  ] } }));
+  await openCase(page, small);
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await button('Solver').click();
+  await page.getByRole('region', { name: 'Validation' }).getByRole('checkbox', { name: 'Lab' }).check();
+  await page.getByLabel('Duration', { exact: true }).fill('1');
+  await button('Run simulation').click();
+  const panel = page.getByRole('region', { name: 'Simulation', exact: true });
+  const view = panel.getByRole('button', { name: /^Results view:/ });
+  const plots = panel.locator('canvas');
+  await expect(plots).toHaveCount(2);
+  await expect(plots.first()).toHaveAccessibleName(/^GridKit, /);
+  await expect(plots.last()).toHaveAccessibleName(/^Lab, /);
+  const [top, bottom] = await Promise.all([plots.first().boundingBox(), plots.last().boundingBox()]);
+  expect(bottom!.y).toBeGreaterThanOrEqual(top!.y + top!.height);
+  await view.click();
+  await page.getByRole('menuitemradio', { name: 'Validation', exact: true }).click();
+  const table = panel.getByRole('table');
+  await expect(table.getByText('Fail', { exact: true })).toBeVisible();
+  await expect(table.getByText('0.125', { exact: true })).toHaveCount(3);
+  const tolerance = panel.getByRole('spinbutton', { name: /Absolute tolerance/ });
+  await tolerance.fill('0.2');
+  await tolerance.blur();
+  await expect(table.getByText('Pass', { exact: true })).toBeVisible();
+  await view.click();
+  await page.getByRole('menuitem', { name: /^Reference/ }).press('ArrowRight');
+  await page.getByRole('menuitemradio', { name: 'Lab', exact: true }).click();
+  await expect(table.getByText('-0.125', { exact: true })).toBeVisible();
+  const download = page.waitForEvent('download');
+  await button('Download report').click();
+  const report = JSON.parse(await readFile(await (await download).path(), 'utf8'));
+  expect(report).toMatchObject({ reference: 'Lab', results: [{ solver: 'GridKit', verdict: 'Pass', bias: -0.125 }] });
+  await table.getByRole('button').click();
+  await expect(view).toHaveAccessibleName('Results view: Error');
+  await expect(plots).toHaveAccessibleName(/^GridKit − Lab, /);
+  await view.click();
+  await page.getByRole('menuitemradio', { name: 'Values', exact: true }).click();
+  await expect(plots).toHaveCount(2);
+  expect(a.submitted()).toBe(1);
+  expect(b.submitted()).toBe(1);
+  expect(errors).toEqual([]);
 });
 
 test('add solver checks a URL and accepts a session choice from the case menu', async ({ page }) => {
@@ -330,7 +374,7 @@ test('add solver checks a URL and accepts a session choice from the case menu', 
   const states = await inputMenu(page, 'State');
   await states.getByRole('menuitemradio', { name: 'peak' }).click();
   await expect.poll(() => prepared).toEqual(['/other/case', '/other/state', '/other/state']);
-  await expect((await inputMenu(page, 'Solver')).getByRole('menuitemradio', { checked: true })).toHaveText('Lab');
+  await expect((await inputMenu(page, 'Solver')).getByRole('menuitemcheckbox', { checked: true })).toHaveText(['GridKit', 'Lab']);
 });
 
 test('solver connection recovery retries from its notice and keeps Run in place', async ({ page }) => {

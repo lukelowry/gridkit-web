@@ -11,7 +11,7 @@ import { fieldsOf, isGeographic, stateColumns as renderStateColumns, tableColumn
 import { entriesOf, entryOf, labelOf, type Entry } from '../domain/entries.js';
 import { classesOf, columns, entryColumns, tableSource } from '../table/rows.js';
 import { modelColumns, stateColumns, monitorColumns } from '../table/columns.js';
-import { batchSize, type Answer, type CaseSummary, type InspectedState, type Request, type TableRead } from './protocol.js';
+import { batchSize, type Compilation, type Answer, type CaseSummary, type InspectedState, type Request, type TableRead } from './protocol.js';
 
 /** What the case's worker reads of `document`'s every row, once, for the page to keep. */
 export function summaryOf(document: CaseDocument, monitored: CaseSummary['monitored']): CaseSummary {
@@ -42,7 +42,18 @@ export function serveCase(scope: Endpoint) {
   let state: (InspectedState & { values: State }) | undefined;
   let frame: RunValues | null = null;
   let sampleVersion = 0;
-  let file: NamedFile | undefined;
+  // Each distinct solver registry keeps its last lazy input. Compilation never replaces the inspection document.
+  const inputs = new Map<string, NamedFile>();
+  const views = new Map<string, CaseDocument>();
+  function view({ registry }: Compilation) {
+    if (!registry) return document;
+    let next = views.get(registry.revision);
+    if (!next) {
+      next = document.withModels(new Models(registry.models, registry.revision));
+      views.set(registry.revision, next);
+    }
+    return next;
+  }
   let targets: StudyTargets | undefined;
   const groups = new Map<string, readonly Entry[]>();
   const eventTables = new Map<'buses' | 'branches', ReturnType<typeof tableSource>>();
@@ -88,8 +99,9 @@ export function serveCase(scope: Endpoint) {
     return lastTable.source;
   }
 
-  function input(compiled: ReturnType<typeof caseReader.compile>) {
-    file = write ? { name: compiled.file.name, open: () => write!(compiled.channels) } : compiled.file;
+  function input(request: Compilation, compiled: ReturnType<typeof caseReader.compile>) {
+    const file = write ? { name: compiled.file.name, open: () => write!(compiled.channels) } : compiled.file;
+    inputs.set(request.registry?.revision ?? '', file);
     return file.name;
   }
 
@@ -105,7 +117,8 @@ export function serveCase(scope: Endpoint) {
       return { index: opened.index, summary: summaryOf(document, caseReader.monitoredOutputs(document)) };
     }
     if (request.kind === 'file') {
-      if (file?.name !== request.args.name) throw new Error('This compiled case has expired.');
+      const file = [...inputs.values()].find(item => item.name === request.args.name);
+      if (!file) throw new Error('This compiled case has expired.');
       return file.open();
     }
     switch (request.kind) {
@@ -115,7 +128,9 @@ export function serveCase(scope: Endpoint) {
         const inspected = state && inspectState(caseReader.state, next, state.values, state.id);
         document = next;
         if (state && inspected) state = { ...inspected, values: state.values };
-        file = issues = targets = lastColumns = lastTable = undefined;
+        inputs.clear();
+        views.clear();
+        issues = targets = lastColumns = lastTable = undefined;
         groups.clear();
         eventTables.clear();
         return { fields, monitored, state: inspected };
@@ -153,10 +168,10 @@ export function serveCase(scope: Endpoint) {
           branch: branches.values().next().value?.ref.id,
         };
       }
-      case 'input': return input(caseReader.compile(document, request.args.wanted));
+      case 'input': return input(request.args, caseReader.compile(view(request.args), request.args.wanted));
       case 'compile': {
-        const compiled = compileRun(document, request.args.wanted);
-        return { name: input(compiled), channels: compiled.channels, branches: compiled.branches, tables: compiled.tables };
+        const compiled = compileRun(view(request.args), request.args.wanted);
+        return { name: input(request.args, compiled), channels: compiled.channels, branches: compiled.branches, tables: compiled.tables };
       }
       case 'partition': {
         const partition = caseReader.parsePartition(await request.args.file.text(), document);

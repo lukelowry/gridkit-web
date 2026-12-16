@@ -2,7 +2,7 @@
 export interface ResultPolicy {
   /** The most bytes of samples one read of the run holds. */
   readonly packetBytes: number;
-  /** The most bytes of frames each recording keeps in memory before they are on disk: per recording, not per run. */
+  /** The study's pending frame budget, shared among solver and comparison recordings. */
   readonly pendingBytes: number;
 }
 

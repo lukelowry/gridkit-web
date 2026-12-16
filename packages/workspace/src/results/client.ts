@@ -1,3 +1,4 @@
+import type { ComparisonBatch, ComparisonPlan } from './compare.js';
 import type { DerivedContext } from '../domain/derived.js';
 import type { RowOf, Followed, ResultBatch, ResultsCommand, ResultsMessage, ResultsReply } from './protocol.js';
 
@@ -73,12 +74,25 @@ export class RunResults {
    */
   async follow(followed: readonly Followed[], signal: AbortSignal, apply: (batch: ResultBatch) => Promise<unknown>) {
     await this.#opened;
+    await this.#stream({ kind: 'follow', followed }, signal, apply);
+  }
+  async compare(reference: RunResults, plan: ComparisonPlan, signal: AbortSignal, apply: (batch: ComparisonBatch) => Promise<void>) {
+    await Promise.all([this.#opened, reference.#opened]);
+    signal.throwIfAborted();
+    const { port1, port2 } = new MessageChannel();
+    try {
+      await reference.#request({ kind: 'share', port: port1 }, signal, [port1]);
+      await this.#stream({ kind: 'compare', plan, port: port2 }, signal, apply);
+    } finally { port2.close(); }
+  }
+  async #stream<T extends ResultBatch | ComparisonBatch>(request: { kind: 'follow'; followed: readonly Followed[] } |
+    { kind: 'compare'; port: MessagePort; plan: ComparisonPlan }, signal: AbortSignal, apply: (batch: T) => Promise<unknown>) {
     signal.throwIfAborted();
     const feed = this.#feeds++;
     try {
-      await this.#request({ kind: 'follow', feed, followed }, signal);
+      await this.#request({ ...request, feed }, signal, request.kind === 'compare' ? [request.port] : []);
       while (true) {
-        const batch = await this.#request<ResultBatch | null>({ kind: 'next', feed }, signal);
+        const batch = await this.#request<T | null>({ kind: 'next', feed }, signal);
         signal.throwIfAborted();
         if (!batch) return;
         await apply(batch);

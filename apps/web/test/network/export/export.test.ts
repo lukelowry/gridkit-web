@@ -67,7 +67,7 @@ it('fits a separate view without changing the live camera or layout', async () =
   expect(view).toEqual(before);
 });
 it('preserves aspect, dock side and share at any pixel density', () => {
-  const request: ExportRequest = { view: live(network, {}), canvas: [800, 600], plot: { view: live(plot, {}), dock: { right: 200, bottom: 0 }, pinned: false, time: 'x' as const } };
+  const request: ExportRequest = { view: live(network, {}), canvas: [800, 600], plot: { views: [live(plot, {})], dock: { right: 200, bottom: 0 }, pinned: false, time: 'x' as const } };
   expect(composition(request, shownAs([800, 600], 2))).toEqual({ scale: 2, main: [0, 0, 1, 1], plot: [.75, 0, .25, 1] });
   const wide = composition(request, shownAs([1200, 600], 2));
   expect(wide.scale).toBe(2);
@@ -78,13 +78,23 @@ it('preserves aspect, dock side and share at any pixel density', () => {
   expect(composition({ ...request, canvas: [600, 600], plot: { ...request.plot!, pinned: true } }, shownAs([800, 600])))
     .toEqual({ scale: 1, main: [0, 0, .75, 1], plot: [.75, 0, .25, 1] });
 });
+it('exports all solver plots in the same order and divides the dock evenly', async () => {
+  const { run, shown } = running(.5);
+  const second = live(plot, { x: [0, 10], y: [2, 3] });
+  const request: ExportRequest = { view: shown.network, canvas: [800, 600], run,
+    plot: { views: [shown.plot, second], dock: { right: 0, bottom: 300 }, pinned: false, time: 'x' } };
+  await picture(request, new WritableStream(), { ...shownAs([800, 600]), format: 'png' });
+  expect(mocks.shots[0]!.views.slice(1).map(v => v.region)).toEqual([[0, .5, 1, .25], [0, .75, 1, .25]]);
+  expect(mocks.shots[0]!.cameras.slice(1)).toEqual([shown.plot.camera, second.camera]);
+});
+
 it('uses encoder dimensions for both preview and video', () => {
   expect(pixelsOf(videoSize({ layout: [401, 301], ratio: 1 }))).toEqual([400, 300]);
 });
 it('previews and records the same plot bounds, colors and arrangement, restoring playback afterward', async () => {
   const { run, playhead, shown } = running(.5);
   playhead.play();
-  const request: ExportRequest & { run: typeof run } = { view: shown.network, canvas: [800, 600], run, plot: { view: shown.plot, dock: { right: 200, bottom: 0 }, pinned: false, time: 'x' as const } };
+  const request: ExportRequest & { run: typeof run } = { view: shown.network, canvas: [800, 600], run, plot: { views: [shown.plot], dock: { right: 200, bottom: 0 }, pinned: false, time: 'x' as const } };
   const options = shownAs([800, 600]);
   await picture(request, new WritableStream(), { ...options, format: 'png', frame: { at: 1, turn: 0, span: [1, 2] } });
   const preview = mocks.shots[0]!;
@@ -104,7 +114,7 @@ it('previews and records the same plot bounds, colors and arrangement, restoring
 it.each(['y', null] as const)('keeps signal coordinates when fitting a video with time on %s', async time => {
   const { run, shown } = running(.5);
   shown.plot.camera = { x: [-.4, .4], y: [0, 10] };
-  const request = { view: shown.network, canvas: [800, 600] as const, run, plot: { view: shown.plot, dock: { right: 200, bottom: 0 }, pinned: false, time } };
+  const request = { view: shown.network, canvas: [800, 600] as const, run, plot: { views: [shown.plot], dock: { right: 200, bottom: 0 }, pinned: false, time } };
   await video(request, new WritableStream(), { ...shownAs([800, 600]), framing: 'fit', fps: 4, from: 1, to: 2, speed: 1 });
   expect(mocks.shots[0]!.cameras[1]).toEqual({ x: [-.4, .4], y: time === 'y' ? [1, 2] : [0, 10] });
   expect(shown.plot.camera).toEqual({ x: [-.4, .4], y: [0, 10] });

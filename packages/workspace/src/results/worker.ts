@@ -1,5 +1,6 @@
 import { Patch } from 'latkit';
-import { isTerminal, openReader, rowFiles, type ResultReader, type RowFile } from 'solver';
+import { isTerminal, openReader, serveReader, rowFiles, type ResultReader, type RowFile } from 'solver';
+import { compare, type ComparisonBatch } from './compare.js';
 import { affine } from '../domain/measure.js';
 import type { Followed, ResultBatch, ResultsCommand, ResultsMessage, ResultsReply, RowOf } from './protocol.js';
 import { DerivedReader, overviewBytes, rowReader } from './derived-reader.js';
@@ -27,9 +28,6 @@ export function valueReader(reader: DerivedReader, columns: readonly (string | n
     return new Float64Array(columns.length).fill(NaN);
   };
 }
-
-/** A field a recording follows, from row `from`: every row before it, it holds. */
-/** A nonempty patch of fields `names`, which then hold every row before `next`, through solver time `through`. */
 
 /**
  * A followed field as the worker writes it: the columns it reads, and its fields of `table` for `count` frames of rows `raw`,
@@ -168,13 +166,13 @@ export class ResultHost {
   #reader: DerivedReader | undefined;
   #maxBytes = 0;
   #life = new AbortController();
-  #feeds = new Map<number, { batches: AsyncGenerator<ResultBatch>; abort: AbortController }>();
+  #feeds = new Map<number, { peer?: ResultReader; batches: AsyncGenerator<ResultBatch | ComparisonBatch>; abort: AbortController }>();
   constructor(private open: (port: MessagePort) => ResultReader, private files: () => Promise<RowFile>) {}
   #read() {
     if (!this.#reader) throw new Error('No results to read.');
     return this.#reader;
   }
-  async handle(command: ResultsCommand): Promise<ResultBatch | Float64Array | null> {
+  async handle(command: ResultsCommand): Promise<ResultBatch | ComparisonBatch | Float64Array | null> {
     switch (command.kind) {
       case 'open':
         await this.close();
@@ -182,6 +180,15 @@ export class ResultHost {
         this.#maxBytes = command.packetBytes;
         this.#life = new AbortController();
         return null;
+      case 'share':
+        serveReader(command.port, this.#read());
+        return null;
+      case 'compare': {
+        this.#stop(command.feed);
+        const abort = new AbortController(), peer = openReader(command.port);
+        this.#feeds.set(command.feed, { abort, peer, batches: compare(this.#read(), peer, command.plan, this.#maxBytes, abort.signal) });
+        return null;
+      }
       case 'follow': {
         this.#stop(command.feed);
         const abort = new AbortController();
@@ -213,6 +220,7 @@ export class ResultHost {
     if (!feed) return;
     this.#feeds.delete(id);
     feed.abort.abort();
+    feed.peer?.close();
     void feed.batches.return(undefined).catch(() => {});
   }
   /** Stops every feed and read, and lets the run's port go. */
@@ -226,7 +234,7 @@ export class ResultHost {
   }
 }
 /** The buffer a reply gives up, moved to the main thread rather than copied. */
-export function transferOf(value: ResultBatch | Float64Array | null) {
+export function transferOf(value: ResultBatch | ComparisonBatch | Float64Array | null) {
   const buffer = value && ('bytes' in value ? value.bytes : value).buffer;
   return buffer instanceof ArrayBuffer ? [buffer] : [];
 }

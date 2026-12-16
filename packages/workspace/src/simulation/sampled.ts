@@ -9,13 +9,9 @@ import { referenceField, type Measure } from '../domain/measure.js';
 export interface SampledField extends ElementTarget { readonly field: string }
 /** What the network records of every row of a case table: an output, which each of its measures reads. */
 export interface RecordedOutput { readonly table: string; readonly output: string }
-/**
- * The run's recording every view draws: each case table's rows, each output recorded of them as a field, and the groups a plot
- * draws as bands.
- */
-export const runDataset = 'simulation';
-/** The dataset that holds each recorded output's value at the reference, beside it by name (`Vm~from`), on its table's rows. */
-export const referenceDataset = 'simulation:reference';
+/** Each execution has its own pair of sources, shared across the plot and the network. */
+export const recordingName = (index: number) => 'simulation-' + index;
+export const referenceName = (data: string) => data + ':reference';
 type FieldLookup = (target: ElementTarget) => readonly FieldInfo[];
 const fieldLookups = new WeakMap<CaseDocument, FieldLookup>();
 
@@ -63,11 +59,11 @@ export function monitorFields(document: CaseDocument): FieldLookup {
 /** The plot reads its own rows. Network marks join the same samples to the case by ID.
  * Subtract deviations before adding any nominal frequency, preserving small changes in the recorded floats.
  */
-export function measuredOutput({ output, basis }: Measure, { table, baseHz }: { table: string; baseHz: number }, surface: 'plot' | 'network'): Expr {
+export function measuredOutput({ output, basis }: Measure, { table, baseHz, data }: { table: string; baseHz: number; data: string }, surface: 'plot' | 'network'): Expr {
   const name = recordedField(output), offset = frequencyOffset(output, baseHz);
-  const value = surface === 'plot' ? field(name) : field(name).from([runDataset, table]);
+  const value = surface === 'plot' ? field(name) : field(name).from([data, table]);
   if (basis === 'value') return offset ? value.add(offset) : value;
-  const from = field(referenceField(name)).from([referenceDataset, table]);
+  const from = field(referenceField(name)).from([referenceName(data), table]);
   const change = value.sub(from);
   return basis === 'change' ? change : change.mul(100).div((offset ? from.add(offset) : from).abs());
 }

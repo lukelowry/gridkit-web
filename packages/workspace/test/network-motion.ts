@@ -7,7 +7,7 @@ import { paletteTokens, type Palette } from '../src/network/defaults.js';
 import { networkPlan } from '../src/network/plan.js';
 import { networkScene } from '../src/network/scene.js';
 import { createPreferences } from '../src/preferences/state.svelte.js';
-import { referenceDataset, runDataset } from '../src/simulation/sampled.js';
+const runDataset = 'test', referenceDataset = 'test:reference';
 
 /** A single mapped bus in a recording with subthreshold changes. */
 export function motionFixture(network: NetworkModel, colors: (tokens: typeof paletteTokens) => Palette) {
@@ -23,6 +23,6 @@ export function motionFixture(network: NetworkModel, colors: (tokens: typeof pal
     color: { colormap: 'rdbu', value: '$mon.Vm~change', domain: [-0.1, 0.1] } } };
   const plan = networkPlan({ document, preferences, palette: colors(paletteTokens), layers: { mappings }, simulation: true,
     summary: { ...summaryOf(document, new Map()), geographic: false } });
-  const { scene } = networkScene(plan, { recorded: ['frequencyDeviation', 'Vm'].map(output => ({ table: 'Bus', output })) });
+  const { scene } = networkScene(plan, { data: runDataset, recorded: ['frequencyDeviation', 'Vm'].map(output => ({ table: 'Bus', output })) });
   return { scene, sources, id, times };
 }

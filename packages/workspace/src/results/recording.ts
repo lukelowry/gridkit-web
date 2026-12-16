@@ -1,5 +1,5 @@
 import { sessionDirectories, sessionStorageBytes, storageUnavailable } from 'solver';
-import { TileStore, TileWriter, type Patch, type Tiles } from 'latkit';
+import { TileStore, TileWriter, type Patch } from 'latkit';
 import type { RunResults } from './client.js';
 import type { Plan } from './protocol.js';
 
@@ -117,6 +117,22 @@ export interface RecordingOptions {
   failed(cause: unknown): void;
 }
 
+export async function openTiles(base: Patch, options: Pick<RecordingOptions, 'folder' | 'pendingBytes'>) {
+  const directory = await options.folder.directory();
+  let writer: TileWriter | undefined;
+  try {
+    const tiles = writer = await TileWriter.create(base.toBytes(), { store: directory.store, maxPendingBytes: options.pendingBytes });
+    return {
+      source: await tiles.source(),
+      append: (bytes: Uint8Array) => tiles.append(bytes),
+      async close() { try { await tiles.destroy(); } finally { await directory.remove(); } },
+    };
+  } catch (cause) {
+    try { await writer?.destroy(); } finally { await directory.remove(); }
+    throw cause;
+  }
+}
+
 /**
  * A recording of a run that views draw as it grows: the rows of its tables, and a field of them for each plan it records, all read
  * together. A field joins with its first batch, read from the run's first row, so one asked for late still covers every time, and
@@ -131,19 +147,12 @@ export class Recording {
   /** What it follows now, which the next follow stops, and when it has stopped. */
   #following: { readonly abort: AbortController; readonly done: Promise<void> } | undefined;
 
-  private constructor(readonly source: Tiles, private writer: TileWriter, private directory: RecordingDirectory, private options: RecordingOptions) {}
+  private constructor(private tiles: Awaited<ReturnType<typeof openTiles>>, private options: RecordingOptions) {}
+  get source() { return this.tiles.source; }
 
   /** Opens a recording of `base`'s tables, which holds the axis and their rows, in a new directory of the session's folder. */
   static async open(base: Patch, options: RecordingOptions): Promise<Recording> {
-    const directory = await options.folder.directory();
-    let writer: TileWriter | undefined;
-    try {
-      writer = await TileWriter.create(base.toBytes(), { store: directory.store, maxPendingBytes: options.pendingBytes });
-      return new Recording(await writer.source(), writer, directory, options);
-    } catch (cause) {
-      try { await writer?.destroy(); } finally { await directory.remove(); }
-      throw cause;
-    }
+    return new Recording(await openTiles(base, options), options);
   }
 
   /** The last time field `name` holds, or null before its first batch. */
@@ -172,7 +181,7 @@ export class Recording {
         const followed = plans.filter(([name]) => !this.#complete.has(name)).map(([name, plan]) => ({ name, plan, from: this.#next.get(name) ?? 0 }));
         if (!followed.length) return;
         await results.follow(followed, signal, async ({ bytes, names, next, through }) => {
-          await this.writer.append(bytes);
+          await this.tiles.append(bytes);
           for (const name of names) { this.#next.set(name, next); this.#through.set(name, through); }
           if (signal.aborted) return;
           if (!reached && holds()) reach();
@@ -191,6 +200,6 @@ export class Recording {
   async close() {
     if (this.#life.signal.aborted) return;
     this.#life.abort();
-    try { await this.writer.destroy(); } finally { await this.directory.remove(); }
+    await this.tiles.close();
   }
 }

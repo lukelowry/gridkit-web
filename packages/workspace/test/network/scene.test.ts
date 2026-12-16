@@ -16,11 +16,12 @@ import { contrast, rgbOf } from '../../src/color.js';
 import { isGeographic } from '../../src/domain/data.js';
 import { failuresOf, sceneFields, networkScene as resolveScene, sceneTables, type NetworkScene } from '../../src/network/scene.js';
 import { defaultMarks } from '../../src/network/marks.js';
-import { runDataset, type RecordedOutput } from '../../src/simulation/sampled.js';
+import { type RecordedOutput } from '../../src/simulation/sampled.js';
 import { networkPlan as resolvePlan } from '../../src/network/plan.js';
 import { inspectState, summaryOf } from '../../src/case/worker.js';
 
 /** How a mark reads `output` of `table`'s rows from the run's recording. */
+const runDataset = 'test';
 const readOf = (table: string, output: string) => JSON.stringify({ field: output, from: [runDataset, table] }).slice(1, -1);
 
 type TestScene = Omit<Parameters<typeof resolvePlan>[0], 'layers' | 'summary' | 'state'> & NonNullable<Parameters<typeof resolveScene>[1]>
@@ -28,7 +29,7 @@ type TestScene = Omit<Parameters<typeof resolvePlan>[0], 'layers' | 'summary' | 
 const optionsOf = ({ mappings = {}, geographic, state = null, ...options }: TestScene) => ({ ...options,
   summary: { ...summaryOf(options.document, caseReader.monitoredOutputs(options.document)), geographic }, state: state && inspectState(caseReader.state, options.document, state, 0),
   layers: { ...options.preferences.appearance, mappings } });
-const networkScene = (options: TestScene) => resolveScene(resolvePlan(optionsOf(options)), options);
+const networkScene = (options: TestScene) => resolveScene(resolvePlan(optionsOf(options)), { data: runDataset, ...options });
 const networkPlan = (options: TestScene) => resolvePlan(optionsOf(options));
 
 const fixture = () => parseCase(JSON.stringify(input));

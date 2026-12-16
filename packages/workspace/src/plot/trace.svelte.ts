@@ -1,5 +1,5 @@
 import { outputIds } from 'solver';
-import { percentable, type Basis } from '../domain/measure.js';
+import { percentable, referenced, type Basis } from '../domain/measure.js';
 import { sampledField, signalLabel } from '../domain/signals.js';
 import { signalChoices } from '../domain/signal-choices.js';
 import { canColorChannels, overlap, quantityKey, type Quantity } from '../simulation/channels.js';
@@ -55,7 +55,7 @@ export class Trace {
     const groups = signalChoices(quantities, q => sampledField(q.output), q => ({
       label: signalLabel(q.output), description: q.label,
       ...quantities.some(other => other !== q && other.output === q.output) && { detail: [q.scope, q.unit].filter(Boolean).join(', ') },
-      checked: q === selected,
+      checked: q.key === selected?.key,
       disabled: target === 'color' ? !this.canColor(q) : !this.canMap(axisChange(q)),
       run: () => target === 'color' ? this.selectColor(q) : this.selectAxes(axisChange(q)),
     }));
@@ -72,7 +72,7 @@ export class Trace {
     const { x, y } = this.axes;
     if (!y && !x) return null;
     const { mode, canFillToZero } = this.resolveDisplay(monitor.display);
-    const choice = { x, y, color: this.color, basis: this.basis, reference: this.reference, canFillToZero };
+    const choice = { x, y, color: this.color, basis: this.basis, reference: referenced(this.basis) ? this.reference : null, canFillToZero };
     if (!y || mode === 'lines') return choice;
     // Adding the nominal frequency commutes with min, mean and max. Percent uses the absolute reference.
     const field = recordedField(y.output);

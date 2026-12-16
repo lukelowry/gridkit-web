@@ -3,8 +3,9 @@
   import { labelOf } from 'workspace';
   import { getSession, getWorkspace } from '../context.js';
   import Icon from '../ui/Icon.svelte';
+  import IconButton from '../ui/IconButton.svelte';
   import EntryPicker from '../table/EntryPicker.svelte';
-  const session = getSession();
+  const session = getSession(), workspace = getWorkspace(), { solvers } = workspace;
   const id = $props.id();
   // Solver shows only while a case is open.
   const { study } = session;
@@ -25,7 +26,7 @@
   const errors = $derived(new Map(issues.map(issue => [issue.path.join('.'), issue.message])));
   let jsonOpen = $state(false);
   let picker: HTMLInputElement;
-  getWorkspace().notices.watch(() => study.jsonError || issues.map(study.format.issueLabel).join('\n'),
+  workspace.notices.watch(() => study.jsonError || issues.map(study.format.issueLabel).join('\n'),
     () => ({ action: { label: 'Show field', run: () => { void focusIssue(); } } }));
   const basicFields = solverFields.filter(field => !field.group);
   const integrationFields = solverFields.filter(field => field.group);
@@ -90,7 +91,7 @@
     <h3>Simulation</h3>
     {#each basicFields as field (field.key)}{@render numberField(field)}{/each}
 
-    <div class="events-heading"><h3>Events</h3><div class="actions">
+    <div class="section-heading"><h3>Events</h3><div class="actions">
       {#each additions as [type, action], i (type)}
         <button id={i ? undefined : controlId('events')} type="button" class="c-icon-btn" aria-label={action.add}
           title={action.add} disabled={!result?.[action.target] || !canAdd} onclick={() => add(type)}><Icon name={action.icon} /></button>
@@ -169,6 +170,29 @@
         </select>
       </div></div>
     </section>
+
+    <section class="solver-section" aria-label="Validation">
+      <div class="section-heading">
+        <h3>Validation</h3>
+        <IconButton label="Add solver" icon="add" disabled={solvers.disabled} onclick={() => workspace.open({ kind: 'solver' })} />
+      </div>
+      {#each solvers.choices as choice, i (choice.address)}
+        {@const item = solvers.find(choice)}
+        {@const input = controlId('solver-' + i)}
+        {@const issue = item && (item.connection.error || session.incompatibility(item))}
+        <div class="property-row">
+          <label for={input} title={choice.address}>{choice.name}</label>
+          <div class="property-control solver-choice">
+            <input type="checkbox" id={input} checked={!!item} disabled={solvers.disabled || !!item && solvers.selected.length === 1}
+              aria-describedby={issue || item?.connection.pending ? input + '-status' : undefined}
+              onchange={event => solvers.select(choice, event.currentTarget.checked)} />
+            {#if issue || item?.connection.pending}
+              <small id={input + '-status'} class={{ issue: !!issue }}>{issue || 'Connecting…'}</small>
+            {/if}
+          </div>
+        </div>
+      {/each}
+    </section>
     </fieldset>
     <section class="solver-json-panel" aria-label="Solver JSON panel">
       <h3 class="json-title">JSON</h3>
@@ -186,9 +210,9 @@
 
 <style>
   fieldset { min-width: 0; gap: 0; }
-  .actions, .events-heading { display: flex; align-items: center; gap: var(--spacing-xs); }
-  .events-heading { justify-content: space-between; flex-wrap: wrap; margin-top: 8px; }
-  .events-heading h3 { margin: 0; white-space: nowrap; }
+  .actions, .section-heading { display: flex; align-items: center; gap: var(--spacing-xs); }
+  .section-heading { justify-content: space-between; flex-wrap: wrap; margin-top: 8px; }
+  .section-heading h3 { margin: 0; white-space: nowrap; }
   .event { padding: var(--spacing-sm) 0 var(--spacing-md); border-bottom: 1px solid var(--color-divider); container: event / inline-size; }
   .event-row {
     display: grid;
@@ -229,7 +253,9 @@
     .impedance { grid-template-columns: repeat(2, minmax(0, 6rem)); }
   }
   .property-empty { margin: 4px 0; }
-  /* Chosen in State, whose picker it opens, and shown as the header there shows it. */
+  .solver-choice { display: flex; align-items: center; gap: var(--spacing-sm); }
+  .solver-choice small { order: -1; font: var(--type-caption); color: var(--color-text-2); overflow-wrap: anywhere; }
+  .solver-choice .issue { color: var(--color-error); }
   .solver-section { margin-top: 12px; }
   .solver-json { width: 100%; font-family: var(--font-mono); margin-top: 8px; min-height: 18rem; }
   .initialization select { text-overflow: ellipsis; }
