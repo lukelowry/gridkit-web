@@ -39,6 +39,7 @@ type simulation struct {
 	failure  *apiError
 	store    *rowStore
 	expired  bool
+	pending  *time.Timer
 	// Closed and replaced on every publication: every waiter wakes, and none holds a thread.
 	changed chan struct{}
 }
@@ -65,9 +66,25 @@ func (r *simulation) ended() bool {
 	return terminal(r.state)
 }
 
+// Coalesce writes without relying on another write to announce the last rows.
+func (r *simulation) rowsReady() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.pending == nil {
+		r.pending = time.AfterFunc(50*time.Millisecond, func() { r.publish("", nil) })
+	}
+}
+
 func (r *simulation) publish(state string, failure *apiError) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.expired || terminal(r.state) {
+		return
+	}
+	if r.pending != nil {
+		r.pending.Stop()
+		r.pending = nil
+	}
 	if state != "" {
 		r.state = state
 	}
@@ -142,7 +159,6 @@ func (r *simulation) simulate(ctx context.Context, execute Run) *apiError {
 	}()
 
 	var store *rowStore
-	published := time.Now()
 	recording := readRecording(read, func(columns []string) (err error) {
 		if store, err = newRowStore(r.dir, columns); err != nil {
 			return err
@@ -156,10 +172,7 @@ func (r *simulation) simulate(ctx context.Context, execute Run) *apiError {
 		if err := store.append(rows); err != nil {
 			return err
 		}
-		if now := time.Now(); now.Sub(published) >= 50*time.Millisecond {
-			published = now
-			r.publish("", nil)
-		}
+		r.rowsReady()
 		return nil
 	})
 	// A partial final row can result from a failed process. Preserve the exit code.

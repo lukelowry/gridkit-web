@@ -19,6 +19,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -349,6 +350,35 @@ func TestStatusWakesOnPublication(t *testing.T) {
 	if !terminal(next.State) || time.Since(began) > 5*time.Second {
 		t.Errorf("%+v after %v", next, time.Since(began))
 	}
+}
+
+func TestProgressIncludesTheLastRowsBeforeAPause(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		run := newRun("study")
+		run.store = &rowStore{}
+		run.store.extent.Store(&extent{rows: 14, end: 0.13})
+		run.rowsReady()
+		time.Sleep(12 * time.Millisecond)
+		before, _ := run.status()
+		run.store.extent.Store(&extent{rows: 101, end: 1})
+		run.rowsReady()
+
+		// The solver is computing its next batch. No further writes wake readers.
+		time.Sleep(40 * time.Millisecond)
+		synctest.Wait()
+		status, err := run.status()
+		if err != nil || status.Sequence != before.Sequence+1 || status.Rows != 101 || *status.Range != [2]float64{0, 1} {
+			t.Fatalf("progress after burst: %+v, %v", status, err)
+		}
+
+		run.rowsReady()
+		run.publish("completed", nil)
+		time.Sleep(time.Second)
+		synctest.Wait()
+		if final, _ := run.status(); final.State != "completed" || final.Sequence != status.Sequence+1 {
+			t.Fatalf("unexpected update after completion: %+v", final)
+		}
+	})
 }
 
 func TestAFailedRunSaysWhy(t *testing.T) {

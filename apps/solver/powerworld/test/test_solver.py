@@ -1,10 +1,11 @@
 import json
 import os
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from case import PowerWorldCase, branch, load
+from case import PowerWorldCase, branch, dynamic, load
 from case_data import StudyError
 from esapp import PowerWorld
 from esapp import grid as g
@@ -54,8 +55,6 @@ def test_renewable_controls_share_the_machine_id():
 
 
 def test_converter_keeps_source_fields_out_of_powerworld():
-    from case import dynamic
-
     spec = devices["Regca"]
     params = dict.fromkeys(spec.parameters, 1.0)
     row = {"class": "Regca", "params": params}
@@ -65,6 +64,17 @@ def test_converter_keeps_source_fields_out_of_powerworld():
         del params[key]
     assert dynamic(row, row, unit) == translated
     assert not {"TSQmin", "TSKhv", "TSXe"} & translated.keys()
+
+
+@pytest.mark.parametrize("name", ["Ieeet1", "Esdc1a"])
+@pytest.mark.parametrize("value", [0.0, 0.0004])
+def test_exciter_time_constants_are_passed_to_simulator_unchanged(name, value):
+    fields = devices[name].parameters
+    row = {"class": name, "params": dict.fromkeys(fields, value)}
+    translated = dynamic(row, row, g.Gen(1, "1"))
+    for key, field in fields.items():
+        if key.startswith("T"):
+            assert translated[field] == value
 
 
 def test_zip_reconstructs_the_given_demand():
@@ -113,6 +123,8 @@ def test_rejects_mismatched_control_even_on_shared_bus():
 def test_no_substitution_and_no_dropped_options():
     case, state = read("IEEE39")
     parsed = PowerWorldCase(case, state)
+    ctg, every, interval = schedule(parsed, {"tmax": 10})
+    assert ctg.step == 0.002 and every == 5 and ctg.step * every == interval
     ctg, every, interval = schedule(parsed, {"tmax": 10, "dt_monitor": 0.005})
     assert ctg.step == 0.00125 and every == 4 and ctg.step * every == interval
     with pytest.raises(StudyError, match="microseconds"):
@@ -129,8 +141,6 @@ def test_no_substitution_and_no_dropped_options():
 
 
 def test_failed_study_and_invalid_times():
-    from types import SimpleNamespace
-
     case = PowerWorldCase(*read("IEEE39"))
     rec = Recording(case)
     with pytest.raises(StudyError, match="did not solve"):
@@ -139,8 +149,38 @@ def test_failed_study_and_invalid_times():
         rec.write(SimpleNamespace(solved=True, time=np.array([0.0, 0.1, 0.05])), bytes)
 
 
+@pytest.fixture
+def transient():
+    fake = FakeSimAuto()
+    fake.add(
+        g.Transient_Options,
+        {
+            "TSStoreResultsInRAM": ["YES"],
+            "TSOSaveResultsTimeStepsPerSave": [1],
+            "TSOSaveResultsForOpenDevices": ["YES"],
+        },
+    )
+    return fake
+
+
+@pytest.mark.parametrize("steps, batches", [(100, [10, 25, 25, 25, 16]), (1000, [10] + [100] * 9 + [91])])
+def test_streams_bounded_batches_without_losing_samples(transient, steps, batches):
+    case = SimpleNamespace(monitors=[("Bus", 1, "Vm", "Bus_1_Vm")])
+    ctg, every, interval = schedule(case, {"tmax": steps / 100, "dt_fixed": 0.01})
+    times = [i / 100 for i in range(steps + 1)]
+    transient.add(g.Bus, {"BusNum": [1]})
+    transient.dynamics = lambda name, elements: (times, {(g.Bus(1), "TSBusVPU"): times})
+    parts = []
+    with PowerWorld(transport=transient) as pw:
+        pw.ts.define(ctg)
+        Recording(case).solve(pw, ctg, every, interval, lambda data: parts.append(bytes(data)))
+    rows = [np.frombuffer(part, dtype="<f8").reshape(-1, 2) for part in parts[1:]]
+    assert [len(batch) for batch in rows] == batches
+    np.testing.assert_allclose(np.vstack(rows), np.column_stack((times, times)))
+
+
 @pytest.mark.parametrize("split", [False, True])
-def test_esapp_recording_and_events(monkeypatch, split):
+def test_esapp_recording_and_events(transient, monkeypatch, split):
     source, state = read("IEEE39")
     next(b for b in source["buses"] if b["number"] == 1)["mon"] = ["Vr", "Vi"]
     next(d for d in source["devices"] if d["class"] == "Genrou")["mon"] = ["omega", "delta"]
@@ -153,20 +193,10 @@ def test_esapp_recording_and_events(monkeypatch, split):
         {"type": "in_service", "device": key, "time": 0.03},
     ]
     ctg, every, interval = schedule(case, {"tmax": 0.04, "dt_fixed": 0.01, "events": sequence})
-    fake = FakeSimAuto()
-    fake.add(
-        g.Transient_Options,
-        {
-            "TSStoreResultsInRAM": ["YES"],
-            "TSOSaveResultsTimeStepsPerSave": [1],
-            "TSOSaveResultsForOpenDevices": ["YES"],
-        },
-    )
-    rec = Recording(case)
     if split:
         # Force two transfers with a switching event at their common boundary.
-        width = max(rec.width, sum(len(refs) for refs, _ in rec.watches))
-        monkeypatch.setattr("recording.MAX_CELLS", 2 * width)
+        monkeypatch.setattr("recording.MAX_CELLS", 3 * (len(case.monitors) + 1))
+    rec = Recording(case)
 
     def dynamics(name, elements):
         assert name == "Study" and len(elements) == 4
@@ -181,9 +211,9 @@ def test_esapp_recording_and_events(monkeypatch, split):
                 }[str(field)]
         return [0, 0.01, 0.01, 0.02, 0.03, 0.04], signals
 
-    fake.dynamics = dynamics
+    transient.dynamics = dynamics
     output = bytearray()
-    with PowerWorld(transport=fake) as pw:
+    with PowerWorld(transport=transient) as pw:
         write(pw, case.network, create=True)
         write(pw, case.dynamics, create=True)
         pw.ts.define(ctg)
@@ -216,15 +246,15 @@ def test_live_library_in_one_session():
         for path in studies:
             name = path.parent.name
             output = bytearray()
-            settings = dict(**files(name), tmax=0.20 if name == "TwoArea" else 0.05, dt_monitor=0.01)
-            if name == "TwoArea":
-                settings["events"] = [
-                    {"type": "fault_on", "time": 0.05, "bus": 7, "R": 0, "X": 0.02},
-                    {"type": "fault_off", "time": 0.10, "bus": 7},
-                ]
+            settings = dict(**files(name), tmax=0.05, dt_monitor=0.01)
             solver.load_case(settings["system_model_file"])
             model = solver.case
             solver.load_state(settings["state_file"])
+            if any(row["params"]["Te"] == 0 for row in model.rows["Ieeet1"]):
+                # Simulator forbids zero Te. It must see the value supplied by the case.
+                with pytest.raises(StudyError, match="Parameter Te"):
+                    start(settings, output.extend)
+                continue
             start(settings, output.extend)()
             assert solver.case is model
             names, raw = output.split(b"\n", 1)
@@ -232,17 +262,19 @@ def test_live_library_in_one_session():
             x = np.frombuffer(raw, dtype="<f8").reshape(-1, len(labels))
             assert x[0, 0] == pytest.approx(0) and abs(x[-1, 0] - settings["tmax"]) < 0.005, name
             assert np.all(np.diff(x[:, 0]) > 0) and np.isfinite(x).all()
-            if name == "TwoArea":
-                vm = np.hypot(x[:, labels.index("Bus_7_Vr")], x[:, labels.index("Bus_7_Vi")])
-                assert vm.min() < 0.9 * vm[0]
 
 
 @pytest.mark.skipif(os.environ.get("POWERWORLD_LIVE") != "1", reason="Needs licensed Simulator")
 def test_selection_reuse_and_streaming(tmp_path):
     from cmath import exp
 
-    inputs = files("TwoArea")
-    case, state = read("TwoArea")
+    inputs = files("IEEE39")
+    case, state = read("IEEE39")
+    bus = next(b for b in case["buses"] if b["number"] == 7)
+    bus["mon"] = ["Vr", "Vi"]
+    monitored = tmp_path / "monitored.case.json"
+    monitored.write_text(json.dumps(case))
+    inputs["system_model_file"] = str(monitored)
     with session() as (_, prepare, solver):
         with pytest.raises(StudyError, match="Load a case"):
             solver.load_state(inputs["state_file"])
@@ -252,12 +284,22 @@ def test_selection_reuse_and_streaming(tmp_path):
         def simulate(selected):
             solver.load_state(selected["state_file"])
             parts = []
-            prepare({**selected, "tmax": 0.25}, lambda data: parts.append(bytes(data)))()
+            settings = dict(
+                **selected,
+                tmax=0.25,
+                events=[
+                    {"type": "fault_on", "time": 0.05, "bus": 7, "R": 0, "X": 0.02},
+                    {"type": "fault_off", "time": 0.10, "bus": 7},
+                ],
+            )
+            prepare(settings, lambda data: parts.append(bytes(data)))()
             assert solver.case is model
-            assert len(parts) >= 3
-            width = len(parts[0].split(b","))
-            rows = np.frombuffer(b"".join(parts[1:]), dtype="<f8").reshape(-1, width)
+            assert len(parts) == 3
+            labels = parts[0].decode().strip().split(",")
+            rows = np.frombuffer(b"".join(parts[1:]), dtype="<f8").reshape(-1, len(labels))
             assert rows[:, 0] == pytest.approx(np.arange(26) / 100)
+            vm = np.hypot(rows[:, labels.index("Bus_7_Vr")], rows[:, labels.index("Bus_7_Vi")])
+            assert vm.min() < 0.9 * vm[0]
             return rows
 
         baseline = simulate(inputs)
@@ -272,7 +314,7 @@ def test_selection_reuse_and_streaming(tmp_path):
         changed = simulate({**inputs, "state_file": str(alternate)})
         assert not np.allclose(baseline, changed)
         np.testing.assert_allclose(simulate(inputs), baseline, atol=1e-5)
-        case["buses"][0]["mon"] = ["Vm"]
+        bus["mon"] = ["Vm"]
         revised = tmp_path / "monitors.case.json"
         revised.write_text(json.dumps(case))
         solver.load_case(str(revised))

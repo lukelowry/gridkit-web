@@ -14,8 +14,6 @@ export interface HostDeps {
 
 /** How long a read holds for more rows; the reader asks again if nothing came. */
 const holdMs = 20_000;
-/** How often row commits are announced, as the solver service announces them. */
-const announceMs = 50;
 
 /** One simulation: GridKit running it, what it has recorded, and who is waiting to hear. */
 class HostRun {
@@ -26,7 +24,6 @@ class HostRun {
   retired = false;
   #log: string[] = [];
   #waiting = new Set<() => void>();
-  #announced = 0;
   #launched: { stop(): void } | undefined;
 
   constructor(readonly address: string, private files: RowFile, private deps: HostDeps) {}
@@ -47,7 +44,8 @@ class HostRun {
         break;
       case 'rows':
         try { this.store!.append(event.rows); } catch (cause) { this.#fail(cause); break; }
-        if (performance.now() - this.#announced >= announceMs) this.#publish();
+        // Output already batches rows. Each delivery must wake waiting readers.
+        this.#publish();
         break;
       case 'log':
         this.#log.push(event.text);
@@ -89,10 +87,6 @@ class HostRun {
     if (state) this.state = state;
     this.sequence++;
     for (const wake of [...this.#waiting]) wake();
-    this.#announce();
-  }
-  #announce() {
-    this.#announced = performance.now();
     this.deps.status(this.address, this.status(), this.ended ? this.#log.map(line => `${line}\n`).join('') : undefined);
   }
 

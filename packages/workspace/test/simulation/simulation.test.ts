@@ -178,7 +178,7 @@ function inbox<T>(signal: AbortSignal) {
   };
 }
 
-async function setup(fixture: unknown, events: unknown[] = []) {
+async function setup(fixture: unknown, study: SolverFile = { ...studyFormat.create(), tmax: 20 }) {
   vi.stubGlobal('Worker', WorkerStub);
   vi.stubGlobal('requestAnimationFrame', () => 1); vi.stubGlobal('cancelAnimationFrame', () => {});
   let now = 0, value = 1, state: RunState = 'running';
@@ -215,7 +215,6 @@ async function setup(fixture: unknown, events: unknown[] = []) {
   const solver = new Connection(async () => client);
   await solver.connect();
   const simulation = new Simulation(solver, () => defaultResultPolicy);
-  const study: SolverFile = { ...studyFormat.create(), tmax: 20, events };
   const start = (samples = [0, 1], initial: 'running' | 'completed' = 'running', level = 1) => {
     state = initial; value = level;
     times.splice(0, times.length, ...samples);
@@ -231,14 +230,17 @@ async function setup(fixture: unknown, events: unknown[] = []) {
   expect(simulation.run!.outputs).toEqual([]);
   simulation.run!.sample([{ collection: 'buses', field: 'Vm~change' }]);
   simulation.run!.draw(true, true);
+  function append(next: number) {
+    times.push(next); values.push(value);
+    for (const wake of [...waiting]) wake();
+  }
   return {
-    simulation, opened, study, start, rows, rowsCalls: () => rows.mock.calls.length,
+    simulation, opened, study, start, rows, append, rowsCalls: () => rows.mock.calls.length,
     advance(time: number, next: number, nextValue = value, nextState: RunUpdate['state'] & RunState = 'running') {
       now = time; value = nextValue; state = nextState;
-      times.push(next); values.push(nextValue);
+      append(next);
       progress = { rows: times.length, range: [0, next] };
       watch.send(nextState === 'failed' ? { state: nextState, progress, error: { code: 'test', message: 'Stopped' } } : { state: nextState, progress } as RunUpdate);
-      for (const wake of [...waiting]) wake();
     },
     restart() { study.tmax = 5; start(); },
   };
@@ -355,6 +357,29 @@ it('keeps the previous recordings after a replacement fails, and releases them a
   await vi.waitFor(() => expect(simulation.shown).toBe(retry));
   expect(retry.plot?.y!.key).toBe(angle.key);
   await vi.waitFor(() => expect(retained.removals).toBe(1));
+});
+
+it('follows committed samples ahead of status, keeping manual seeks until follow resumes', async () => {
+  const study = studyFormat.create();
+  delete study.tmax;
+  const { simulation, append, advance } = await setup(ieee39, study);
+  const run = simulation.run!;
+  await vi.waitFor(() => expect(run.playhead.time).toBe(1));
+  // The recording reader can finish a batch before the next status notification.
+  append(2);
+  await vi.waitFor(() => expect(run.playhead.time).toBe(2));
+  expect(run.timeline).toEqual([0, 2]);
+  run.draw(false, false);
+  expect(run.playhead.time).toBe(2);
+  run.draw(true, true);
+  run.seek(0.5);
+  append(3);
+  await vi.waitFor(() => expect(run.range[1]).toBe(3));
+  expect(run.playhead.time).toBe(0.5);
+  run.follow();
+  expect(run.playhead.time).toBe(3);
+  advance(200, 4, 1, 'completed');
+  await vi.waitFor(() => expect(run.playhead.time).toBe(4));
 });
 
 for (const fixture of [ieee39, wecc240]) {
@@ -621,7 +646,8 @@ it('keeps solver progress, terminal status and its results when the renderer can
 
 it('switches a branch at its event time, for whatever time each view shows, while a live run continues', async () => {
   const line = new CaseDocument(caseReader.network, parseCase(JSON.stringify(ieee39)), testModels).rows('devices').find(branch.matches)!;
-  const { simulation, advance } = await setup(ieee39, [{ type: 'out_of_service', time: 0.75, device: String(line.value.id) }]);
+  const { simulation, advance } = await setup(ieee39, { ...studyFormat.create(),
+    events: [{ type: 'out_of_service', time: 0.75, device: String(line.value.id) }] });
   const run = simulation.run!;
   const id = run.opened.document.rows('devices').find(row => row.value.id === line.value.id && branch.matches(row))!.ref.id;
   await vi.waitFor(() => expect(run.sources.some(source => source.name === 'switching')).toBe(true));

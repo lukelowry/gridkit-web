@@ -11,10 +11,6 @@ from esapp import grid as g
 from models import devices
 
 BASE = 100.0
-LAGS = {
-    "Ieeet1": ("TSTr", "TSTa", "TSTe", "TSTf"),
-    "Esdc1a": ("TSTr", "TSTa", "TSTb", "TSTe", "TSTf:1"),
-}
 
 
 def number(counts, key):
@@ -114,11 +110,7 @@ def dynamic(row, machine, unit):
     else:
         require(not missing, f"Incomplete {name} parameters.")
     values = {fields[k]: float(value) for k, value in params.items() if fields[k] in spec.targets}
-    if name in LAGS:
-        # GridKit clamps these lags to 1 ms before initialization.
-        for key in LAGS[name]:
-            values[key] = max(0.001, values[key])
-    elif name == "Repca":
+    if name == "Repca":
         values["TSFlag"] = 1
     elif name == "Genrou":
         require(params["Xqpp"] == params["Xdpp"], "GENROU requires equal subtransient reactances.")
@@ -186,17 +178,13 @@ class PowerWorldCase(Case):
                 generator(row, self.voltages[bus], self.initial[key] if state else None, uid, row is reference)
             )
         self.reference = self.refs[reference["id"]].key
-        self.step = 0.002
         for name, spec in devices.items():
             if spec.model in (g.Branch, g.Load):
                 continue
             for row in self.rows[name]:
                 machine = self.owner(row)
                 unit = self.refs[machine["id"]]
-                values = dynamic(row, machine, unit)
-                if name in LAGS and any(values[key] < 0.008 for key in LAGS[name]):
-                    self.step = 0.00025
-                self.dynamics[spec.model].append(values)
+                self.dynamics[spec.model].append(dynamic(row, machine, unit))
 
     def matches(self, data):
         # A new compilation may only have changed the requested channels.

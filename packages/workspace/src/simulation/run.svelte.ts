@@ -59,8 +59,13 @@ export interface RunHooks {
  * that, and its values what the State table shows.
  */
 export class RunSession {
-  /** Submitted time span, or the recorded extent when the file leaves duration to the solver. */
-  timeline = $state.raw<TimeRange>([0, 0]);
+  readonly #submitted: TimeRange | undefined;
+  /** Submitted time span, or the furthest extent reported or recorded when the solver decides the duration. */
+  get timeline(): TimeRange {
+    if (this.#submitted) return this.#submitted;
+    const reported = this.#progress?.range;
+    return reported && reported[1] > this.range[1] ? reported : this.range;
+  }
   /** The study it ran, as a solver file to keep beside its case. */
   readonly solverDownload: Download;
   readonly state: StudyInput<'state'> | null;
@@ -100,7 +105,7 @@ export class RunSession {
   /** The class the State table shows, whose values the run reads. */
   #valueRows: readonly string[] | null = null;
   #valuesOf: ElementTarget | null = null;
-  #progress: Progress | null = null;
+  #progress = $state.raw<Progress | null>(null);
   #clockBusy: boolean | undefined;
   recorded = $state(false);
   #fields: readonly SampledField[] | null = null;
@@ -152,7 +157,7 @@ export class RunSession {
     })();
     const events = studyFormat.events(study);
     const duration = studyFormat.duration(study);
-    if (duration !== undefined) this.timeline = [0, duration];
+    if (duration !== undefined) this.#submitted = [0, duration];
     this.events = events.flatMap(({ label, time }) => label && time !== undefined ? [{ time, label }] : []);
     this.trace = new Trace(carried.basis, { quantities: () => this.quantities, frozen: () => this.#frozen, changed: moved => {
       if (moved) this.#feed?.measureFrom(this.trace.reference);
@@ -224,7 +229,6 @@ export class RunSession {
         if (update.progress) {
           const previous = this.#progress;
           this.#progress = update.progress;
-          if (duration === undefined) this.timeline = update.progress.range;
           // A switch can append a second row at the same time without moving the clock.
           if (previous && previous.rows < update.progress.rows && previous.range[1] === this.playhead.time &&
               (!this.live || update.progress.range[1] === this.playhead.time)) this.#values?.moved();
@@ -276,7 +280,11 @@ export class RunSession {
     const ready = (!network || (this.#fields !== null && this.#feed?.ready)) && (!plot || this.#plotFeed?.ready);
     if (!ready && !this.#viewerError && !this.openingError) return;
     const [start, reported] = this.#progress.range;
-    const end = Math.min(reported, network ? this.#feed?.networkThrough ?? Infinity : Infinity, plot ? this.#plotFeed?.through ?? Infinity : Infinity);
+    // Rows and status arrive independently. Follow what every visible view can
+    // draw, even when its last batch arrived before the next status update.
+    const through = Math.min(network ? this.#feed?.networkThrough ?? Infinity : Infinity,
+      plot ? this.#plotFeed?.through ?? Infinity : Infinity);
+    const end = Number.isFinite(through) ? through : Math.max(reported, this.range[1]);
     const moved = this.range[0] !== start || this.range[1] !== end;
     if (moved) this.range = [start, end];
     if (moved || this.#clockBusy !== this.busy) {

@@ -1,7 +1,7 @@
 """Plan only requested channels. Convert each time block directly to solver rows."""
 
 from collections import defaultdict
-from time import perf_counter
+from math import ceil
 
 import numpy as np
 from case import BASE
@@ -42,6 +42,8 @@ class Recording:
         # esapp returns fields and their references in request order.
         pairs = ((ref, field) for refs, field in self.watches for ref in refs)
         offsets = {pair: i for i, pair in enumerate(pairs)}
+        # Allow for time and the shared endpoint of two inclusive windows.
+        self.capacity = max(1, MAX_CELLS // max(self.width, len(offsets) + 1) - 1)
         self.columns = {}
         for name, group in groups.items():
             positions, refs = zip(*group)
@@ -100,26 +102,23 @@ class Recording:
         send(self.header)
         steps = round(ctg.stop / interval)
         period = round(interval * 1_000_000)
-        capacity = max(1, MAX_CELLS // max(self.width, sum(len(refs) for refs, _ in self.watches)))
-        # Target about four updates per wall-clock second. Keep a window's
-        # numeric transfer bounded even for very wide or very fast studies.
-        size = min(4, capacity)
+        # Send a short preview, then about ten batches. Slow reads must never
+        # shrink the next window and trigger even more Simulator calls.
+        batch = min(self.capacity, max(25, ceil(steps / 10)))
         events = {round(event.at * 1_000_000) for event in ctg.events}
         with pw.ts.recording(self.watches, every=every):
             pw.run(TSInitialize())
             first = 0
             while first < steps:
-                started = perf_counter()
+                size = batch if first else min(10, batch)
                 end = min(first + size, steps)
                 # Avoid interrupting integration at a scheduled discontinuity.
-                while end < steps and end * period in events and end - first < capacity:
+                while end < steps and end * period in events and end - first < self.capacity:
                     end += 1
                 start, stop = first * period / 1_000_000, end * period / 1_000_000
                 args = [stop] if first else [stop, ctg.step, False, True]
                 pw.run(TSRunUntilSpecifiedTime(ctg.name, args))
                 result = pw.ts.fetch(ctg.name, record=self.watches, window=(start, stop), dtype=np.float64)
                 self.write(result, send, before=stop if end < steps else None)
-                elapsed = max(0.001, perf_counter() - started)
-                size = min(capacity, 4 * size, max(1, round((end - first) * 0.25 / elapsed)))
                 first = end
         require(abs(self.last - ctg.stop) <= interval / 2, "PowerWorld did not record the requested end time.")

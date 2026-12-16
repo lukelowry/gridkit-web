@@ -89,7 +89,7 @@ def schedule(case, settings):
     # Simulator rounds time steps to microseconds. Pick an exact divisor so
     # the recording clock cannot drift past a window boundary.
     period = round(interval * 1_000_000)
-    step = round((fixed or case.step) * 1_000_000)
+    step = round((fixed or 0.002) * 1_000_000)
     require(
         period > 0
         and math.isclose(period / 1_000_000, interval)

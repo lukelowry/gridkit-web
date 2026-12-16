@@ -195,6 +195,19 @@ it('runs a study and reads it back through the page\'s reader as the solver serv
   expect(chunks.join('')).toBe('t,v\n0.0000000000000000e+00,1.1000000000000001e+00\n1.0000000000000000e+00,6.9999999999999996e-01\n');
 });
 
+it('publishes every batch the engine delivers, even when two arrive together', async () => {
+  const { local, start, emit, statuses } = host(), signal = new AbortController().signal;
+  await local.start('a', signal, start);
+  emit({ kind: 'columns', columns: ['v'] });
+  emit({ kind: 'rows', rows: Float64Array.of(0, 1) });
+  const waiting = local.rows('a', { columns: ['v'], from: 1, wait: true, maxBytes: 4096 }, signal);
+  emit({ kind: 'rows', rows: Float64Array.of(1, 2, 2, 3) });
+  try {
+    expect(last(statuses)).toMatchObject({ state: 'running', rows: 3, range: [0, 2] });
+    expect((await waiting).header).toMatchObject({ state: 'running', first: 1, count: 2 });
+  } finally { emit({ kind: 'exit', status: 0 }); }
+});
+
 it('stops holding a read for more rows as soon as its reader leaves', async () => {
   const { local, start, emit } = host(), leaving = new AbortController();
   await local.start('a', new AbortController().signal, start);
