@@ -36,36 +36,67 @@ def power(voltage, initial):
     return voltage * complex(initial["ir"], -initial["ii"])
 
 
+# The study events every Python solver accepts, with the fields each one carries.
+EVENTS = {"fault_on": {"bus", "R", "X"}, "fault_off": {"bus"}, "in_service": {"device"}, "out_of_service": {"device"}}
+
+
+def pairs(text):
+    return {item[0]: item[-1] for item in (word.split("=") for word in text.split())}
+
+
 @dataclass(frozen=True)
 class Device:
+    """One GridKit class in an engine's terms.
+
+    `fields` are engine inputs, renamed after "=". `reads` are inputs the translator uses itself.
+    `only` lists inputs the engine cannot vary, with the one value it represents. `positive` lists inputs it
+    needs above zero.
+    """
+
     model: str | type
-    fields: str
+    fields: str = ""
     buses: str = ""
     inputs: str = ""
     outputs: str = ""
     state: str = ""
     monitors: str = ""
+    reads: str = ""
+    only: str = ""
+    positive: str = ""
 
     @cached_property
     def targets(self):
-        return {item.split("=")[1] for item in self.fields.split() if "=" in item}
+        return pairs(self.fields)
 
     @cached_property
-    def parameters(self):
-        return {parts[0]: parts[-1] for parts in (item.split("=") for item in self.fields.split())}
+    def limits(self):
+        return {name: float(value) for name, value in pairs(self.only).items()}
+
+    @cached_property
+    def names(self):
+        return [*self.targets, *self.reads.split(), *self.limits]
+
+    def assign(self, params):
+        """The engine inputs, by the engine's names."""
+        return {self.targets[name]: value for name, value in params.items() if name in self.targets}
+
+    def limit(self, name):
+        if name in self.limits:
+            return {"only": self.limits[name]}
+        return {"positive": True} if name in self.positive.split() else {}
 
     def describe(self, name, parameters):
         def fields(keys, **extra):
             return [dict(name=k, description=k, **extra) for k in keys.split()]
 
         labels = {"omega": "Rotor speed deviation from nominal", "delta": "Rotor angle",
-                  "p1": "Active power into terminal 1", "p2": "Active power into terminal 2",
-                  "q1": "Reactive power into terminal 1", "q2": "Reactive power into terminal 2"}
+                  "p1": "Active power entering bus 1", "p2": "Active power entering bus 2",
+                  "q1": "Reactive power entering bus 1", "q2": "Reactive power entering bus 2"}
         return {
             "class": name,
             "description": self.model if isinstance(self.model, str) else self.model.__name__,
             "requiresState": "ir" in self.state,
-            "parameters": parameters,
+            "parameters": [{**item, **self.limit(item["name"])} for item in parameters],
             "buses": fields(self.buses),
             "inputs": fields(self.inputs),
             "outputs": fields(self.outputs),
@@ -73,6 +104,16 @@ class Device:
             "monitors": [dict(name=k, description=labels.get(k, k), units="rad" if k == "delta" else "p.u.")
                          for k in self.monitors.split()],
         }
+
+
+def plain(_, key):
+    return {"name": key, "description": key, "units": "", "symbol": key}
+
+
+def gridkit_format(devices, parameter=plain):
+    return {"models": [spec.describe(name, [parameter(name, key) for key in spec.names])
+                       for name, spec in devices.items()],
+            "states": True, "partitions": False, "events": list(EVENTS)}
 
 
 class Case:
@@ -106,11 +147,12 @@ class Case:
             kind, idx, ports = row["class"], row["id"], row["ports"]
             require(kind in devices, f"Unsupported GridKit model {kind}"[:160])
             spec = devices[kind]
-            require(
-                not row["params"].keys() - spec.parameters.keys()
-                and all(isfinite(v) for v in row["params"].values()),
-                "Invalid parameters",
-            )
+            params = row["params"]
+            require(not params.keys() - set(spec.names) and all(map(isfinite, params.values())), "Invalid parameters")
+            for name, value in spec.limits.items():
+                require(params.get(name, value) == value, f"{kind} {idx}: this solver needs {name} = {value:g}."[:160])
+            for name in spec.positive.split():
+                require(params.get(name, 1) > 0, f"{kind} {idx}: this solver needs {name} > 0."[:160])
             require(isinstance(idx, str) and idx and idx not in self.types, "Duplicate device")
             self.types[idx] = spec
             require(
@@ -197,3 +239,24 @@ class Case:
                 "Plant controller signal mismatch",
             )
         return gen
+
+    def owner(self, row):
+        """Resolve the generator a control acts on by its signals, including parallel units."""
+        name, p = row["class"], row["ports"]
+        if name in ("Genrou", "Gensal", "Regca"):
+            return row
+        if name in ("Reecb", "Repca"):
+            return self.converter(row)
+        if "pmech" in p:
+            machine = self.sink(p["pmech"], "pmech")
+            require(machine["ports"].get("speed") == p["speed"], "Governor signal mismatch.")
+        elif name == "Ieeest":
+            machine = self.owner(self.sink(p["output"], "vs"))
+            require(machine["ports"].get("speed") == p["input"], "Stabilizer signal mismatch.")
+        else:
+            machine = self.sink(p["efd"], "efd")
+            m = machine["ports"]
+            require(m["bus"] == p["bus"] and p.get("speed", m.get("speed")) == m.get("speed"),
+                    "Exciter signal mismatch.")
+        require(machine["class"] in ("Genrou", "Gensal"), "Control needs a synchronous machine.")
+        return machine

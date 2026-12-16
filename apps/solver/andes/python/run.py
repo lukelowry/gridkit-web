@@ -1,15 +1,16 @@
 import gc
-import math
 from contextlib import contextmanager
 from tempfile import TemporaryDirectory
 
 import andes
 
-from case import AndesCaseReader
+from case import AndesCase
 from case_data import load, require
 from models import describe
 from native import add_native
-from recording import recorder
+from recording import reader
+from rows import recorder
+from study import Study
 
 
 @contextmanager
@@ -17,37 +18,16 @@ def session():
     yield describe(), prepare
 
 
-def schedule(system, events, duration, native):
-    faults = {}
-    lines = {f"Line:{idx}" if native else idx: idx for idx in system.Line.idx.v}
-    online = dict(zip(system.Line.idx.v, system.Line.u.v))
-    buses = list(system.Bus.idx.v)
-    bus_ids = set(buses)
-    for event in sorted(events, key=lambda e: e["time"]):
-        time, kind = event["time"], event["type"]
-        require(0 < time <= duration, "Event outside simulation")
-        if kind in ("in_service", "out_of_service"):
-            device = lines[event["device"]]
-            require(online[device] != (kind == "in_service"),
-                    "Invalid line switching event")
-            online[device] = kind == "in_service"
-            system.add("Toggle", model="Line", dev=device, t=time)
-            continue
-        bus = event["bus"]
-        if native:
-            require(1 <= bus <= len(buses), "Unknown fault bus")
-            bus = buses[bus - 1]
-        require(bus in bus_ids, "Unknown fault bus")
-        if kind == "fault_on":
-            require(bus not in faults and (event["R"] or event["X"]), "Invalid fault")
-            faults[bus] = (time, event["R"], event["X"])
-        elif kind == "fault_off":
-            start, r, x = faults.pop(bus)
-            require(start < time, "Invalid clearing time")
-            system.add("Fault", bus=bus, tf=start, tc=time, rf=r, xf=x)
-        else:
-            raise ValueError("Unsupported event")
-    require(not faults, "Missing fault clearing event")
+def schedule(system, settings, native):
+    line = system.Line
+    buses = dict(enumerate(system.Bus.idx.v, 1)) if native else {bus: bus for bus in system.Bus.idx.v}
+    lines = {f"Line:{idx}" if native else idx: idx for idx in line.idx.v}
+    study = Study(settings, buses, dict(zip(lines, map(bool, line.u.v))), {"rel_tol", "abs_tol"})
+    for bus, start, end, z in study.faults:
+        system.add("Fault", bus=buses[bus], tf=start, tc=end, rf=z.real, xf=z.imag)
+    for device, time, _ in study.switching:
+        system.add("Toggle", model="Line", dev=lines[device], t=time)
+    return study
 
 
 def initialize(system):
@@ -71,46 +51,32 @@ def initialize(system):
 
 
 def prepare(settings, send):
-    settings = settings.copy()
-    case = load(settings.pop("system_model_file"))
-    state_path = settings.pop("state_file", None)
-    duration, step = settings.pop("tmax"), settings.pop("dt_monitor", 0.01)
-    tol, absolute = settings.pop("rel_tol", 1e-3), settings.pop("abs_tol", 1e-5)
-    events = settings.pop("events", [])
-    for key, default in (("max_order", 5), ("dt_fixed", 0), ("max_steps", -1), ("consistent_ic_type", "ya_ydp")):
-        require(settings.pop(key, default) == default, "Unsupported integrator option")
-    require(0 < duration <= 20, "ANDES studies must be longer than zero and at most 20 seconds.")
-    require(not settings and 0 < step and duration / step <= 100000
-            and tol > 0 and absolute > 0 and all(map(math.isfinite, (step, tol, absolute))),
-            "Unsupported study")
-
+    case, path = load(settings["system_model_file"]), settings.get("state_file")
     # Release the previous system and its cyclic references before allocating another.
     gc.collect()
     system = andes.System(no_output=True)
     native = "Bus" in case
-    tds = system.TDS
-    tds.config.tf, tds.config.tstep = duration, step
-    tds.config.reltol, tds.config.abstol = tol, absolute
-    tds.config.save_every = 0
-    tds.config.no_tqdm = 1
     with TemporaryDirectory() as directory:
         if native:
-            require(not state_path, "Native cases include their own operating point")
+            require(not path, "Native cases include their own operating point")
             monitors = add_native(system, case, directory)
         else:
-            reader = AndesCaseReader(case, load(state_path) if state_path else {})
-            reader.build(system)
-            monitors = reader.monitors
-        schedule(system, events, duration, native)
+            translated = AndesCase(case, load(path) if path else {})
+            translated.build(system)
+            monitors = translated.monitors
+        study, tds = schedule(system, settings, native), system.TDS
+        tds.config.tf, tds.config.tstep = study.duration, study.interval
+        tds.config.reltol, tds.config.abstol = study.rel_tol, study.abs_tol
+        tds.config.save_every = 0
+        tds.config.no_tqdm = 1
         initialize(system)
-    header, record = recorder(system, monitors, send, not native)
-    tds.streaming_step = record
+    record = recorder(monitors, reader(system, not native), send)
+    tds.streaming_step = lambda: record(float(system.dae.t))
 
     def run():
-        send(header)
-        record()
-        require(tds.run(no_summary=True) and not system.exit_code and system.dae.t >= duration - 1e-9,
+        tds.streaming_step()
+        require(tds.run(no_summary=True) and not system.exit_code and system.dae.t >= study.duration - 1e-9,
                 "ANDES stopped before the requested end time.")
-        record()
+        tds.streaming_step()
 
     return run

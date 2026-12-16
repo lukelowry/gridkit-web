@@ -8,7 +8,11 @@ updates:
       npm:
         patterns: ['*']
   - package-ecosystem: docker
-    directories: [/apps/web, /apps/library, /apps/solver/gridkit, /apps/solver/andes]
+    directories: [/apps/web, /apps/library, /apps/solver/gridkit, /packages/solver/python]
+    schedule:
+      interval: weekly
+  - package-ecosystem: pip
+    directories: [/apps/solver/andes, /apps/solver/dpsim, /apps/solver/powerworld]
     schedule:
       interval: weekly
   - package-ecosystem: github-actions

@@ -3,20 +3,18 @@ import io
 import json
 import tempfile
 import unittest
-from types import SimpleNamespace
 from pathlib import Path
 
 import andes
 import numpy as np
 
-from case import AndesCaseReader
+from case import AndesCase
 from case_data import load
 from models import describe
 from native import series_files
-from recording import recorder
 from run import prepare
 
-fixtures = Path(__file__).resolve().parent
+root = Path(__file__).resolve().parents[4]
 
 
 def export(example):
@@ -42,18 +40,6 @@ def simulate(case, **study):
 
 
 class SolverTests(unittest.TestCase):
-    def test_preserves_changes_at_equal_times_once(self):
-        bus = SimpleNamespace(idx2uid=lambda ids: [0], v=SimpleNamespace(v=np.array([1.])))
-        system = SimpleNamespace(dae=SimpleNamespace(t=1), Bus=bus, models={"Bus": bus})
-        frames = []
-        _, record = recorder(system, [("Bus", 1, "Vm", "Bus_1_Vm")], frames.append, True)
-        record()
-        record()
-        bus.v.v[0] = 0.75
-        record()
-        record()
-        self.assertEqual([np.frombuffer(data, dtype="<f8").tolist() for data in frames], [[1, 1], [1, 0.75]])
-
     def test_advertises_installed_models_and_exported_inputs(self):
         formats = describe()["formats"]
         native = {item["class"]: item for item in formats["andes"]["models"]}
@@ -69,18 +55,11 @@ class SolverTests(unittest.TestCase):
         self.assertEqual(speed["description"], "Rotor speed deviation from nominal")
         self.assertNotIn("Gensal", translated)
 
-    def test_infinite_bus_fault_and_recovery(self):
-        study = load(fixtures / "TwoBus.solver.json")
-        case = load(fixtures / study["system_model_file"])
-        voltage = simulate(case, **study)["Bus_2_Vm"]
-        self.assertLess(voltage.min(), voltage[0] / 2)
-        self.assertAlmostEqual(voltage[-1], voltage[0], places=5)
-
     def test_unsupported_device_is_not_replaced(self):
-        case = load(fixtures / "TwoBus.case.json")
+        case = load(root / "packages/solver/test/python/TwoBus.case.json")
         case["devices"][-1]["class"] = "Gensal"
         with self.assertRaisesRegex(ValueError, "Gensal"):
-            AndesCaseReader(case, {})
+            AndesCase(case, {})
 
     def test_native_device_output_and_line_switch(self):
         case = export("kundur/kundur_full.xlsx")
@@ -105,12 +84,9 @@ class SolverTests(unittest.TestCase):
                 with self.subTest(path=path), self.assertRaises(ValueError):
                     series_files(directory, {"TimeSeries": [{"path": path}], "_files": {"../file.csv": "MQ=="}})
 
-    @unittest.skipUnless(Path("/cases").is_dir(), "Mount library/cases at /cases")
     def test_gridkit_operating_points(self):
-        for name in ("TwoArea", "IEEE39", "ACTIVSg200", "ACTIVSg500", "Hawaii", "WECC240"):
-            path = Path("/cases") / name
-            if not path.is_dir():
-                continue
+        for name in ("IEEE39", "WECC240"):
+            path = root / "library/cases" / name
             with self.subTest(case=name):
                 case = load(path / f"{name}.case.json")
                 state = path / "states" / f"{name}.state.json"

@@ -4,7 +4,9 @@ const name = z.string().min(1);
 const named = { name, description: z.string() };
 const port = z.strictObject(named).readonly();
 const field = z.strictObject({ ...named, units: z.string() }).readonly();
-const parameter = z.strictObject({ ...named, units: z.string(), symbol: z.string(), required: z.boolean().optional(), reference: name.optional() }).readonly();
+const parameter = z.strictObject({ ...named, units: z.string(), symbol: z.string(), required: z.boolean().optional(), reference: name.optional(),
+  /** The one value the solver represents, or a value it needs above zero. */
+  only: z.number().optional(), positive: z.boolean().optional() }).readonly();
 const unique = (names: readonly string[]) => new Set(names).size === names.length;
 
 const model = z.strictObject({

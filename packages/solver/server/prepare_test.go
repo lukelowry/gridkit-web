@@ -11,18 +11,18 @@ import (
 	"testing"
 )
 
-func TestSelectReservesInputsWithoutReplacingRecording(t *testing.T) {
+func TestPrepareReservesInputsWithoutReplacingRecording(t *testing.T) {
 	app := testApp
 	app.Preparation = true
 	var selected, state string
 	app.Prepare = func(_ context.Context, study Study) (Run, error) {
-		if study.LoadOnly {
+		if study.PrepareOnly {
 			selected = filepath.Base(study.Settings["system_model_file"].(string))
 			if path, ok := study.Settings["state_file"].(string); ok {
 				state = filepath.Base(path)
 			}
 			if study.Directory != "" {
-				t.Fatal("selection created a run")
+				t.Fatal("preparation created a run")
 			}
 			return nil, nil
 		}
@@ -63,7 +63,7 @@ func TestSelectReservesInputsWithoutReplacingRecording(t *testing.T) {
 	send("/files/a.state.json", "{}", http.StatusNoContent)
 	send("/prepare", point, http.StatusNoContent)
 	if state != "a.state.json" || selected != "a.case.json" || svc.runtime.current != nil {
-		t.Fatal("state selection lost its model or started a run")
+		t.Fatal("preparation lost its model or started a run")
 	}
 	send("/runs/b6e48257-ec96-4d9b-9628-562c150e0d0a", aSolver, http.StatusCreated)
 	previous := svc.runtime.current

@@ -25,7 +25,6 @@ def branch(row, state, circuit):
     z = complex(p.get("R", 0), p.get("X", 0))
     charging = complex(p.get("G", 0), p.get("B", 0))
     require(a != b and z != 0, "Invalid branch.")
-    require(not p.get("Gmag") and not p.get("Bmag"), "Magnetizing branches are unsupported.")
     keys = {"BusNum": a, "BusNum:1": b, "LineCircuit": circuit}
     line = {
         **keys,
@@ -100,8 +99,7 @@ def generator(row, v, state, idx, slack):
 def dynamic(row, machine, unit):
     name, params = row["class"], row["params"]
     spec = devices[name]
-    fields = spec.parameters
-    missing = fields.keys() - params.keys()
+    missing = {*spec.targets, *spec.reads.split()} - params.keys()
     if name == "Regca":
         # Source-only fields in both engines.
         missing -= {"Qmin", "Khv", "Xe"}
@@ -109,7 +107,7 @@ def dynamic(row, machine, unit):
         require(missing == {f"{k}{i}" for k in ("Gv", "Pgv") for i in range(6)}, "Incomplete hydro curve.")
     else:
         require(not missing, f"Incomplete {name} parameters.")
-    values = {fields[k]: float(value) for k, value in params.items() if fields[k] in spec.targets}
+    values = {k: float(value) for k, value in spec.assign(params).items()}
     if name == "Repca":
         values["TSFlag"] = 1
     elif name == "Genrou":
@@ -238,29 +236,6 @@ class PowerWorldCase(Case):
                 generator(row, self.voltages[key[0]], self.initial[row["id"]], key[1], key == self.reference),
             )
         return changed
-
-    def owner(self, row):
-        name, p = row["class"], row["ports"]
-        if name in ("Genrou", "Gensal", "Regca"):
-            return row
-        if name in ("Reecb", "Repca"):
-            return self.converter(row)
-        if "pmech" in p:
-            machine = self.sink(p["pmech"], "pmech")
-            require(machine["ports"]["speed"] == p["speed"], "Governor speed signal mismatch.")
-        elif name == "Ieeest":
-            avr = self.sink(p["output"], "vs")
-            machine = self.sink(avr["ports"]["efd"], "efd")
-            require(machine["ports"]["speed"] == p["input"], "Stabilizer speed signal mismatch.")
-        else:
-            machine = self.sink(p["efd"], "efd")
-            m = machine["ports"]
-            require(
-                m["bus"] == p["bus"] and ("speed" not in p or p["speed"] == m["speed"]),
-                "Exciter connection mismatch.",
-            )
-        require(machine["class"] in ("Genrou", "Gensal"), "Control needs a synchronous machine.")
-        return machine
 
     def verify(self, pw):
         solved = pw.pf.voltages()

@@ -1,7 +1,7 @@
 import { recordedValue, type RunValues } from '../results/values.svelte.js';
 import {
   caseFields, caseReader, Models, studyFormat, collections, openDocument, stateFields, stateOf, targetKey, targetOf,
-  type CaseDocument, type CaseIssue, type NamedFile, type State, type StateReader, type StudyTargets,
+  type CaseDocument, type CaseIssue, type JsonObject, type NamedFile, type State, type StateReader, type StudyTargets,
 } from 'solver';
 import { compileRun } from '../study/compile.js';
 import { sampledName } from '../domain/signals.js';
@@ -13,13 +13,30 @@ import { classesOf, columns, entryColumns, tableSource } from '../table/rows.js'
 import { modelColumns, stateColumns } from '../table/columns.js';
 import { batchSize, type Compilation, type Answer, type CaseSummary, type InspectedState, type Request, type TableRead } from './protocol.js';
 
+function parameterRanges(document: CaseDocument): CaseSummary['parameters'] {
+  const classes = new Map<string, Map<string, [number, number]>>();
+  for (const { value } of document.rows('devices')) {
+    const kind = String(value.class);
+    let ranges = classes.get(kind);
+    if (!ranges) classes.set(kind, ranges = new Map());
+    for (const [name, given] of Object.entries(value.params as JsonObject)) {
+      if (typeof given !== 'number') continue;
+      const range = ranges.get(name);
+      if (!range) ranges.set(name, [given, given]);
+      else if (given < range[0]) range[0] = given;
+      else if (given > range[1]) range[1] = given;
+    }
+  }
+  return classes;
+}
+
 /** What the case's worker reads of `document`'s every row, once, for the page to keep. */
 export function summaryOf(document: CaseDocument, monitored: CaseSummary['monitored']): CaseSummary {
   function* members() {
     for (const collection of collections) for (const row of document.rows(collection))
       yield { collection, class: targetOf(row).class ?? 'Signal', name: String(row.value.name ?? '') };
   }
-  return { classes: classesOf(members()), monitored, counts: tableCounts(document), geographic: isGeographic(document),
+  return { classes: classesOf(members()), monitored, counts: tableCounts(document), parameters: parameterRanges(document), geographic: isGeographic(document),
     drawing: { network: drawingOf(document, 'network'), geographic: drawingOf(document, 'geographic') } };
 }
 

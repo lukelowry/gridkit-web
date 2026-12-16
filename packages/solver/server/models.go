@@ -39,4 +39,7 @@ type Parameter struct {
 	Symbol      string `json:"symbol"`
 	Required    bool   `json:"required,omitempty"`
 	Reference   string `json:"reference,omitempty"`
+	// Only is the one value the solver represents. Positive marks a value it needs above zero.
+	Only     *float64 `json:"only,omitempty"`
+	Positive bool     `json:"positive,omitempty"`
 }

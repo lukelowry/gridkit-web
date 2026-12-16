@@ -1,7 +1,9 @@
 **
 !go.mod
 !packages/solver/server
+!packages/solver/python/*.go
 !packages/solver/python/*.py
 !apps/solver/*/*.go
+!apps/solver/*/requirements.txt
 !apps/solver/*/python/*.py
 **/*_test.go

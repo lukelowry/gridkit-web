@@ -82,7 +82,7 @@ const (
 	prepareStudy
 )
 
-// Selection shares the exclusive preparation slot, without retiring the last run.
+// Preparing alone shares the exclusive preparation slot, without retiring the last run.
 func (rt *simulations) submit(ctx context.Context, op operation, id string, body io.Reader) (bool, error) {
 	if op == startRun && !runID.MatchString(id) {
 		return false, invalid("Expected a UUID for the run.")
@@ -132,7 +132,7 @@ func (rt *simulations) submit(ctx context.Context, op operation, id string, body
 	}
 	defer rt.files.release()
 	if op != startRun {
-		_, err = rt.prepare(ctx, Study{Settings: settings, LoadOnly: true})
+		_, err = rt.prepare(ctx, Study{Settings: settings, PrepareOnly: true})
 		return false, err
 	}
 	dir := filepath.Join(rt.dir, id)

@@ -7,6 +7,24 @@ import { tableOfChannel } from '../simulation/channels.js';
 import type { OpenCase } from '../case/open.svelte.js';
 import type { Compilation } from '../case/protocol.js';
 
+/** Why the solver cannot simulate the models of the open case. Empty when it can. */
+export function unsupportedReason({ format, summary }: OpenCase, client: Solver): string {
+  const registry = client.formats.get(format)?.models;
+  if (!registry) return 'This solver cannot read this case format.';
+  const models = caseModels(format, registry);
+  for (const [kind, ranges] of summary.parameters) {
+    const model = models.get(kind);
+    if (!model) return `Unsupported model: ${kind}.`;
+    for (const { name, only, positive } of model.parameters) {
+      const range = ranges.get(name);
+      if (!range) continue;
+      if (only !== undefined && range.some(value => value !== only)) return `${kind} needs ${name} = ${only}.`;
+      if (positive && range[0] <= 0) return `${kind} needs ${name} > 0.`;
+    }
+  }
+  return '';
+}
+
 /** Reuse the inspection document when possible. Other registries interpret the same case rows. */
 export function compilation(opened: OpenCase, client: Solver, wanted: readonly WantedOutput[]): Compilation {
   const format = client.formats.get(opened.format);

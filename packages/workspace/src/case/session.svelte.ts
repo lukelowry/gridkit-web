@@ -20,7 +20,7 @@ import { monitorOptions, resultPolicy } from '../preferences/renderer.js';
 import type { PreferencesState } from '../preferences/state.svelte.js';
 import { partitionDescription } from '../network/partition.js';
 import { Geography } from '../network/geography.svelte.js';
-import { caseInputs, type ReadFile } from '../study/compile.js';
+import { caseInputs, unsupportedReason, type ReadFile } from '../study/compile.js';
 import { studyDownload } from '../study/files.js';
 import { prepare, type RunRequest, type RunSession } from '../simulation/run.svelte.js';
 import { Simulation } from '../simulation/simulation.svelte.js';
@@ -109,7 +109,7 @@ export class CaseSession {
     const { cases, preferences, notices } = options;
     const inspection = () => options.solvers.all[0]?.connection.value;
     this.study = new StudyEditor(() => this.#case, notices, (study, inspect) => this.#bindInputs(study, inspect));
-    this.simulation = new Simulation(() => options.solvers.all, () => resultPolicy(preferences.site));
+    this.simulation = new Simulation(() => this.#solvers, () => resultPolicy(preferences.site));
     this.geography = new Geography(cases, preferences);
     this.#stop = $effect.root(() => {
       this.study.watch();
@@ -132,10 +132,7 @@ export class CaseSession {
       $effect(() => {
         const opened = this.#case;
         if (!opened || this.busy || this.#refreshing || this.simulation.busy || this.study.jsonError) return;
-        const targets = options.solvers.all.filter(item => {
-          const client = item.connection.value;
-          return client?.prepare && client.formats.has(opened.format);
-        });
+        const targets = this.#solvers.filter(item => item.connection.value?.prepare);
         if (!targets.length) return;
         if (this.#state && !this.#inspected) { void untrack(this.readState); return; }
         const request = this.#runRequest(opened);
@@ -423,11 +420,21 @@ export class CaseSession {
     const state = run.state === this.#state && !settings ? '' : run.state ? inputName(run.state, this.stem, 'State') : 'case initialization';
     return solver || state ? { solver, state, settings } : null;
   });
+  /** The solvers that cannot simulate the open case's models, and why. */
+  readonly unsupported: ReadonlyMap<SolverTarget, string> = $derived.by(() => {
+    const opened = this.#case;
+    return new Map(this.#options.solvers.all.flatMap(target => {
+      const client = target.connection.value, reason = opened && client && unsupportedReason(opened, client);
+      return reason ? [[target, reason] as const] : [];
+    }));
+  });
+  readonly #solvers = $derived.by(() => this.#options.solvers.all.filter(target => !this.unsupported.has(target)));
   /** A quick action replaces the schedule. Check the events it will actually submit. */
   #blocker(next?: SolverFile): string {
     if (!this.#case) return 'Open a case.';
     if (this.busy || this.simulation.busy && (next || !this.simulation.latest?.matches(this.#runRequest(this.#case)))) return 'Busy.';
     if (!this.#options.solvers.all.length || this.#options.solvers.adding) return 'Connecting to solver…';
+    if (!this.#solvers.length) return 'No solver supports this case.';
     if (this.study.jsonError) return this.study.jsonError;
     if (this.#stateError) return this.#stateError;
     if (this.#state && !this.#inspected) return 'Reading the starting state…';
@@ -448,7 +455,7 @@ export class CaseSession {
       partition: this.#partition, study: this.study.value, wanted, readInput: this.#readInput };
   }
 
-  /** The toolbar and case actions run all solvers. A row submits just its own solver. */
+  /** The toolbar and case actions run every solver that supports the case. A row submits just its own solver. */
   runStudy({ study, solver }: { study?: SolverFile; solver?: SolverTarget } = {}) {
     const opened = this.#case;
     if (!opened) return false;

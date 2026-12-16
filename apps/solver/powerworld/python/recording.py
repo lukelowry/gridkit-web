@@ -4,9 +4,10 @@ from collections import defaultdict
 
 import numpy as np
 from case import BASE
-from case_data import recording_header, require
+from case_data import require
 from esapp import grid as g
 from esapp.ts import TS
+from rows import columns
 
 # Match the per-transfer budget of esapp. Wider studies use multiple time windows.
 MAX_CELLS = 1 << 20
@@ -27,26 +28,21 @@ channels = {
 
 class Recording:
     def __init__(self, case):
-        names, groups, watches = ["t"], defaultdict(list), defaultdict(dict)
-        for model, key, channel, name in case.monitors:
-            ref = g.Bus(key) if model == "Bus" else case.refs[key]
-            groups[channel].append((len(names), ref))
-            names.append(name)
+        self.header, groups = columns(case.monitors)
+        self.width, watches = len(case.monitors) + 1, defaultdict(dict)
+        groups = [(channel, positions, [g.Bus(key) if model == "Bus" else case.refs[key] for key in keys])
+                  for (model, channel), (positions, keys) in groups.items()]
+        for channel, _, refs in groups:
             for field in channels[channel]:
-                watches[field][ref] = None
-        self.header = recording_header(names)
-        self.width = len(names)
+                watches[field].update(dict.fromkeys(refs))
         self.watches = [(list(refs), field) for field, refs in watches.items()]
         # esapp returns fields and their references in request order.
         pairs = ((ref, field) for refs, field in self.watches for ref in refs)
         offsets = {pair: i for i, pair in enumerate(pairs)}
         # Allow for time and the shared endpoint of two inclusive windows.
         self.capacity = max(1, MAX_CELLS // max(self.width, len(offsets) + 1) - 1)
-        self.columns = {}
-        for name, group in groups.items():
-            positions, refs = zip(*group)
-            indices = [[offsets[ref, field] for ref in refs] for field in channels[name]]
-            self.columns[name] = positions, indices
+        self.columns = [(channel, positions, [[offsets[ref, field] for ref in refs] for field in channels[channel]])
+                        for channel, positions, refs in groups]
         self.last = None
         self.boundary_rows = 0
 
@@ -71,7 +67,7 @@ class Recording:
         times, values = times[start:], result.values[start:]
         out = np.empty((len(times), self.width), dtype="<f8")
         out[:, 0] = times
-        for name, (positions, indices) in self.columns.items():
+        for name, positions, indices in self.columns:
             v = values[:, indices[0]]
             if name in ("Vr", "Vi"):
                 angle = values[:, indices[1]]
@@ -83,7 +79,8 @@ class Recording:
             elif name == "delta":
                 np.deg2rad(v, out=v)
             elif name in ("p1", "p2", "q1", "q2"):
-                v /= BASE
+                # Simulator counts power leaving the bus. GridKit counts power entering it.
+                v /= -BASE
             out[:, positions] = v
         require(np.isfinite(out).all(), "PowerWorld returned non-finite samples.")
         if self.last is None:

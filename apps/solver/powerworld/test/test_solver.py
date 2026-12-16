@@ -56,7 +56,7 @@ def test_renewable_controls_share_the_machine_id():
 
 def test_converter_keeps_source_fields_out_of_powerworld():
     spec = devices["Regca"]
-    params = dict.fromkeys(spec.parameters, 1.0)
+    params = dict.fromkeys(spec.names, 1.0)
     row = {"class": "Regca", "params": params}
     unit = g.Gen(1, "1")
     translated = dynamic(row, row, unit)
@@ -69,7 +69,8 @@ def test_converter_keeps_source_fields_out_of_powerworld():
 @pytest.mark.parametrize("name", ["Ieeet1", "Esdc1a"])
 @pytest.mark.parametrize("value", [0.0, 0.0004])
 def test_exciter_time_constants_are_passed_to_simulator_unchanged(name, value):
-    fields = devices[name].parameters
+    spec = devices[name]
+    fields = {**spec.targets}
     row = {"class": name, "params": dict.fromkeys(fields, value)}
     translated = dynamic(row, row, g.Gen(1, "1"))
     for key, field in fields.items():
@@ -133,7 +134,7 @@ def test_no_substitution_and_no_dropped_options():
         schedule(parsed, {"tmax": 1, "dt_fixed": 0.003, "max_order": 2})
     with pytest.raises(StudyError, match="clearing"):
         schedule(parsed, {"tmax": 1, "events": [{"type": "fault_on", "bus": 2, "time": 0.1, "R": 0, "X": 0.05}]})
-    with pytest.raises(StudyError, match="settings"):
+    with pytest.raises(StudyError, match="partition"):
         schedule(parsed, {"tmax": 1, "partition_file": "unused"})
     case["devices"][0]["class"] = "UnsupportedMachine"
     with pytest.raises(StudyError, match="UnsupportedMachine"):
@@ -165,7 +166,7 @@ def transient():
 
 @pytest.mark.parametrize("steps, batches", [(100, [101]), (1000, [101] + [100] * 9)])
 def test_streams_bounded_batches_without_losing_samples(transient, steps, batches):
-    case = SimpleNamespace(monitors=[("Bus", 1, "Vm", "Bus_1_Vm")])
+    case = SimpleNamespace(monitors=[("Bus", 1, "Vm", "Bus_1_Vm")], buses={1: 1}, rows={"Branch": []})
     ctg, every, interval = schedule(case, {"tmax": steps / 100, "dt_fixed": 0.01})
     times = [i / 100 for i in range(steps + 1)]
     transient.add(g.Bus, {"BusNum": [1]})
@@ -195,6 +196,7 @@ def test_esapp_recording_and_events(transient, monkeypatch, split):
     source, state = read("IEEE39")
     next(b for b in source["buses"] if b["number"] == 1)["mon"] = ["Vr", "Vi"]
     next(d for d in source["devices"] if d["class"] == "Genrou")["mon"] = ["omega", "delta"]
+    next(d for d in source["devices"] if d["class"] == "Branch")["mon"] = ["p1"]
     case = PowerWorldCase(source, state)
     key = case.rows["Branch"][0]["id"]
     sequence = [
@@ -219,6 +221,7 @@ def test_esapp_recording_and_events(transient, monkeypatch, split):
                     "TSGenDelta": [90.0] * 6,
                     "TSBusRad": [0.0] * 6,
                     "TSBusVPU": [1.0, 1.0, 0.5, 1.0, 1.0, 1.0],
+                    "TSACLineFromP": [250.0] * 6,
                 }[str(field)]
         return [0, 0.01, 0.01, 0.02, 0.03, 0.04], signals
 
@@ -248,6 +251,7 @@ def test_esapp_recording_and_events(transient, monkeypatch, split):
     assert values[1:3, labels.index("Bus_1_Vr")] == pytest.approx([1.0, 0.5])
     assert values[2, next(i for i, k in enumerate(labels) if k.endswith("_omega"))] == pytest.approx(0.01)
     assert values[1, next(i for i, k in enumerate(labels) if k.endswith("_delta"))] == pytest.approx(np.pi / 2)
+    assert values[0, next(i for i, k in enumerate(labels) if k.endswith("_p1"))] == pytest.approx(-2.5)
 
 
 @pytest.mark.skipif(
@@ -262,14 +266,15 @@ def test_live_library_in_one_session():
             name = path.parent.name
             output = bytearray()
             settings = dict(**files(name), tmax=0.05, dt_monitor=0.01)
+            rows = json.loads(path.read_bytes())["devices"]
+            if any(row["class"] == "Ieeet1" and row["params"]["Te"] == 0 for row in rows):
+                # Simulator forbids zero Te. The case must be refused, not changed.
+                with pytest.raises(StudyError, match="Te > 0"):
+                    solver.load_case(settings["system_model_file"])
+                continue
             solver.load_case(settings["system_model_file"])
             model = solver.case
             solver.load_state(settings["state_file"])
-            if any(row["params"]["Te"] == 0 for row in model.rows["Ieeet1"]):
-                # Simulator forbids zero Te. It must see the value supplied by the case.
-                with pytest.raises(StudyError, match="Parameter Te"):
-                    start(settings, output.extend)
-                continue
             start(settings, output.extend)()
             assert solver.case is model
             names, raw = output.split(b"\n", 1)
@@ -280,7 +285,7 @@ def test_live_library_in_one_session():
 
 
 @pytest.mark.skipif(os.environ.get("POWERWORLD_LIVE") != "1", reason="Needs licensed Simulator")
-def test_selection_reuse_and_streaming(tmp_path):
+def test_preparation_reuse_and_streaming(tmp_path):
     from cmath import exp
 
     inputs = files("IEEE39")
@@ -374,7 +379,7 @@ def test_resident_session(monkeypatch):
             assert prepare(settings, output.extend)() >= 0
             return output
 
-        solver.select({**files("IEEE39"), "tmax": 0.2})
+        solver.warm({**files("IEEE39"), "tmax": 0.2})
         assert counts == [1, 1, 0]
         baseline = simulate()
         assert simulate() == baseline

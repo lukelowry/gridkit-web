@@ -84,9 +84,9 @@ func (e *engine) prepare(ctx context.Context, study Study) (Run, error) {
 	p := e.idle
 	stop := context.AfterFunc(ctx, p.cancel)
 	err := json.NewEncoder(p.in).Encode(struct {
-		Settings map[string]any `json:"settings"`
-		LoadOnly bool           `json:"loadOnly"`
-	}{study.Settings, study.LoadOnly})
+		Settings    map[string]any `json:"settings"`
+		PrepareOnly bool           `json:"prepareOnly"`
+	}{study.Settings, study.PrepareOnly})
 	var answer string
 	if err == nil {
 		answer, err = p.out.ReadString('\n')
@@ -109,7 +109,7 @@ func (e *engine) prepare(ctx context.Context, study Study) (Run, error) {
 		return nil, errors.New("the solver could not prepare this study")
 	}
 
-	if study.LoadOnly {
+	if study.PrepareOnly {
 		return nil, nil
 	}
 

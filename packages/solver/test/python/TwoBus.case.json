@@ -12,7 +12,7 @@
     { "number": 2, "class": "Bus", "name": "South", "params": { "kv": 115 }, "mon": ["Vm", "Va"] }
   ],
   "devices": [
-    { "class": "Branch", "id": "line", "ports": { "bus1": 1, "bus2": 2 }, "params": { "R": 0.01, "X": 0.1 } },
+    { "class": "Branch", "id": "line", "ports": { "bus1": 1, "bus2": 2 }, "params": { "R": 0.01, "X": 0.1 }, "mon": ["p1", "p2"] },
     { "class": "LoadZ", "id": "load", "ports": { "bus": 2 }, "params": { "R": 1, "X": 0 } }
   ],
   "signals": []

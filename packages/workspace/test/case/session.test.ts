@@ -1,4 +1,4 @@
-import { caseReader, Models, studyFormat } from 'solver';
+import { caseReader, Models, studyFormat, type Model } from 'solver';
 import { expect, it, vi } from 'vitest';
 import ieee39 from '../../../../library/cases/IEEE39/IEEE39.case.json';
 import { networkPlan } from '../../src/network/plan.js';
@@ -621,21 +621,54 @@ it('allows another solver row to join a pending submission but blocks duplicate 
   } finally { await session.close(); }
 });
 
-it('lets the solver reject models or a missing starting state without blocking submission', async () => {
+it('leaves out the solvers that cannot simulate the case', async () => {
+  const solvers = connectedSolver('Other'), first = solvers.all[0]!, second = solvers.all[1]!.connection;
+  const session = caseSession({ solvers });
+  const current = second.value!, format = current.formats.get('gridkit')!, models = [...format.models];
+  const offer = (models: readonly Model[]) => { second.value = { ...current, formats: new Map([['gridkit', { ...format, models: new Models(models) }]]) }; };
+  const limit = (name: string, limits: Partial<Model['parameters'][number]>) => offer(models.map(model =>
+    ({ ...model, parameters: model.parameters.map(item => item.name === name ? { ...item, ...limits } : item) })));
+  const reason = () => session.unsupported.get(solvers.all[1]!);
+  try {
+    await session.open(file());
+    expect(session.unsupported.size).toBe(0);
+    offer(models.filter(model => model.class !== 'FutureDevice'));
+    expect(reason()).toBe('Unsupported model: FutureDevice.');
+    limit('R', { only: 0.01 });
+    expect(reason()).toBeUndefined();
+    limit('X', { positive: true });
+    expect(reason()).toBeUndefined();
+    limit('R', { only: 0 });
+    expect(reason()).toBe('Branch needs R = 0.');
+    expect(session.runStudy()).toBe(true);
+    expect(session.simulation.latest?.executions.map(e => e.solver.name)).toEqual(['Test']);
+    await session.simulation.cancel();
+
+    const open = (R: number, X: number) => session.open(new File([JSON.stringify({ ...fixture,
+      devices: [{ ...fixture.devices[0]!, params: { R, X } }] })], 'branch.case.json'));
+    await open(0, 0.1);
+    expect(reason()).toBeUndefined();
+    limit('X', { positive: true });
+    await open(0.01, 0);
+    expect(reason()).toBe('Branch needs X > 0.');
+    first.connection.value = { ...current, formats: new Map() };
+    expect(session.unsupported.get(first)).toBe('This solver cannot read this case format.');
+    expect(session.runBlocker).toBe('No solver supports this case.');
+    expect(session.runStudy()).toBe(false);
+  } finally { await session.close(); }
+});
+
+it('lets the solver reject a missing starting state without blocking submission', async () => {
   const solvers = connectedSolver(), solver = solvers.all[0]!.connection;
   const session = caseSession({ solvers });
   const current = solver.value!, format = current.formats.get('gridkit')!;
   const models = new Models([{ ...format.models.get('Branch')!, requiresState: true }]);
   solver.value = { ...current, formats: new Map([['gridkit', { ...format, models }]]) };
   const start = vi.spyOn(solver.value, 'start');
-  await session.open(file());
-  expect(session.document.rows('devices')).toHaveLength(2);
-  expect(session.runStudy()).toBe(true);
-  await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
   const branch = JSON.stringify({ ...fixture, devices: fixture.devices.slice(0, 1) });
   await session.open(new File([branch], 'branch.case.json'));
   expect(session.runStudy()).toBe(true);
-  await vi.waitFor(() => expect(start).toHaveBeenCalledTimes(2));
+  await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
   await session.close();
 });
 

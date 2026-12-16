@@ -261,7 +261,7 @@ test('closing a running case requests cancellation once even before terminal sta
   } finally { finish('cancelled'); }
 });
 
-test('a rejected solver leaves its peers runnable and preserves their results', async ({ page }) => {
+test('an offline solver leaves its peers runnable, and one that cannot read the case stays out of the run', async ({ page }) => {
   const gridkit = await completedRun(page);
   let online = false;
   await page.route('**/api/solvers/andes/**', route => {
@@ -284,13 +284,16 @@ test('a rejected solver leaves its peers runnable and preserves their results', 
   online = true;
   await notice.getByRole('button', { name: 'Retry connection' }).click();
   await expect(notice).toHaveCount(0);
+  await expect(page.getByRole('img', { name: 'Unavailable. This solver cannot read this case format.', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Run ANDES', exact: true })).toBeDisabled();
   await expect(run).toBeEnabled();
   await expect(time).toHaveValue('1');
   await run.click();
   await expect.poll(gridkit.submitted).toBe(2);
   const panel = page.getByRole('region', { name: 'Simulation', exact: true });
-  await expect(panel.locator('canvas')).toHaveAccessibleName(/^GridKit, /);
-  await expect(panel.getByText('This solver cannot read this case format.', { exact: true })).toBeVisible();
+  await expect(panel.locator('canvas')).toHaveCount(1);
+  await expect(panel.getByRole('button', { name: /^Results view:/ })).toHaveCount(0);
+  await expect(page.getByRole('alert')).toHaveCount(0);
   await expect(run).toBeEnabled();
   expect(gridkit.submitted()).toBe(2);
   await page.getByRole('button', { name: 'Network', exact: true }).click();

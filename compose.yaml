@@ -36,9 +36,20 @@ services:
     x-solver: ANDES
     pull_policy: build
     image: solver:andes
-    build: {dockerfile: apps/solver/andes/Dockerfile, pull: true}
+    build: {dockerfile: packages/solver/python/Dockerfile, args: {SOLVER: andes}, pull: true}
     volumes: [andes:/data]
+
+  dpsim:
+    <<: *service
+    x-solver: DPsim
+    # DPsim publishes no Linux wheels for arm64.
+    platform: linux/amd64
+    pull_policy: build
+    image: solver:dpsim
+    build: {dockerfile: packages/solver/python/Dockerfile, args: {SOLVER: dpsim}, pull: true}
+    volumes: [dpsim:/data]
 
 volumes:
   gridkit:
   andes:
+  dpsim:

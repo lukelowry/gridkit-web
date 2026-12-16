@@ -12,8 +12,8 @@ from time import monotonic
 from case_data import StudyError
 
 
-def serve(pipe, info, prepare, selection=None):
-    if selection is not None:
+def serve(pipe, info, prepare, resident=None):
+    if resident is not None:
         info = {**info, "preparation": True}
     pipe.write(json.dumps(info, allow_nan=False).encode() + b"\n")
     pipe.flush()
@@ -65,8 +65,8 @@ def serve(pipe, info, prepare, selection=None):
             try:
                 job = json.loads(request)
                 settings = job["settings"]
-                if job["loadOnly"]:
-                    selection.select(settings)
+                if job["prepareOnly"]:
+                    resident.warm(settings)
                 else:
                     run = prepare(settings, send)
                 pipe.write(b"ready\n")

@@ -183,18 +183,20 @@
       {#each solvers.all as target, i (target.choice.address)}
         {@const { choice, connection } = target}
         {@const id = controlId('solver-' + i)}
+        {@const unsupported = session.unsupported.get(target)}
         {@const execution = session.simulation.latest?.executions.find(e => e.solver.address === choice.address)}
         {@const busy = execution?.busy}
         {@const status = execution?.status}
         {@const issue = execution ? execution.error : connection.error}
         {@const complete = status?.state === 'completed' && !issue}
-        {@const label = issue ? (execution ? 'Failed. ' : 'Offline. ') + issue
+        {@const label = unsupported ? 'Unavailable. ' + unsupported
+          : issue ? (execution ? 'Failed. ' : 'Offline. ') + issue
           : busy ? (status?.state === 'preparing' ? 'Preparing' : 'Running')
           : complete ? 'Completed' : status?.state === 'cancelled' ? 'Cancelled'
           : connection.pending ? 'Connecting' : 'Not simulated'}
         {@const time = execution?.elapsed !== undefined ? runtime(execution.elapsed)
           : busy && status?.progress?.rows ? status.progress.range[1].toFixed(2) + ' s' : null}
-        <div class="property-row solver-row">
+        <div class={['property-row solver-row', { unsupported }]}>
           <bdi title={choice.address}>{choice.name}</bdi>
           <span class={['solver-status', { complete, issue }]} id={id + '-status'} role="img" aria-label={label} title={label}>
             <Icon name={busy ? 'timer' : complete ? 'check' : 'missing'} />
@@ -204,8 +206,8 @@
           </span>
           <IconButton label={(busy ? 'Stop ' : 'Run ') + choice.name} icon={busy ? 'stop' : 'play'}
             aria-describedby={id + '-status' + (time ? ' ' + id + '-runtime' : '')}
-            title={busy ? 'Stop ' + choice.name : session.studyBlocker || 'Run only ' + choice.name}
-            disabled={!busy && !!session.studyBlocker}
+            title={busy ? 'Stop ' + choice.name : unsupported || session.studyBlocker || 'Run only ' + choice.name}
+            disabled={!busy && !!(unsupported || session.studyBlocker)}
             onclick={() => { if (execution?.busy) void execution.cancel(); else session.runStudy({ solver: target }); }} />
         </div>
       {/each}
@@ -278,6 +280,7 @@
   }
   .solver-heading span { font: var(--type-caption); color: var(--color-text-2); }
   .solver-row bdi { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .unsupported > :is(bdi, span) { opacity: var(--opacity-disabled); }
   .solver-status { display: grid; place-items: center; color: var(--color-text-2); }
   .solver-status.complete { color: var(--color-success); }
   .solver-status.issue { color: var(--color-error); }

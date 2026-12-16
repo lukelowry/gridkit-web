@@ -18,6 +18,8 @@ export interface CaseSummary {
   readonly monitored: ReadonlyMap<string, ReadonlySet<string>>;
   readonly drawing: { readonly network: Drawing; readonly geographic: Drawing };
   readonly counts: ReadonlyMap<string, number>;
+  /** The least and greatest value each device class gives each of its parameters. */
+  readonly parameters: ReadonlyMap<string, ReadonlyMap<string, readonly [number, number]>>;
 }
 /** State metadata used by the page. The case worker owns the parsed values. */
 export interface InspectedState {

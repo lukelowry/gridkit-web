@@ -1,0 +1,61 @@
+"""Every Python solver passes this in its own image."""
+
+import json
+import unittest
+from pathlib import Path
+
+import numpy as np
+from case_data import Case, Device, StudyError, gridkit_format, load
+from run import session
+
+fixtures = Path(__file__).resolve().parent
+
+
+class Contract(unittest.TestCase):
+    def simulate(self, **changes):
+        settings = load(fixtures / "TwoBus.solver.json")
+        out = []
+        with session() as (_, prepare, *_rest):
+            prepare({**settings, "system_model_file": str(fixtures / "TwoBus.case.json"), **changes}, out.append)()
+        names = out[0].decode().strip().split(",")
+        return settings, dict(zip(names, np.frombuffer(b"".join(out[1:]), "<f8").reshape(-1, len(names)).T))
+
+    def test_describes_itself(self):
+        with session() as (info, *_):
+            json.dumps(info, allow_nan=False)
+            self.assertEqual(info["formats"]["gridkit"]["events"],
+                             ["fault_on", "fault_off", "in_service", "out_of_service"])
+
+    def test_publishes_the_limits_it_enforces(self):
+        devices = {"Branch": Device("Line", reads="R X", buses="bus1 bus2", monitors="p1 p2"),
+                   "LoadZ": Device("Shunt", reads="R", only="X=0", positive="R", buses="bus")}
+        limits = [{k: p[k] for k in p.keys() & {"only", "positive"}} for p in gridkit_format(devices)["models"][1]["parameters"]]
+        self.assertEqual(limits, [{"positive": True}, {"only": 0}])
+        case = load(fixtures / "TwoBus.case.json")
+        Case(case, {}, devices)
+        for params, reason in (({"R": 1, "X": 2}, "X = 0"), ({"R": 0, "X": 0}, "R > 0")):
+            case["devices"][1]["params"] = params
+            with self.assertRaisesRegex(StudyError, reason):
+                Case(case, {}, devices)
+
+    def test_fault_and_recovery(self):
+        settings, rows = self.simulate()
+        voltage = rows["Bus_2_Vm"]
+        self.assertTrue((np.diff(rows["t"]) >= 0).all() and rows["t"][0] == 0)
+        self.assertAlmostEqual(rows["t"][-1], settings["tmax"])
+        self.assertLess(voltage.min(), voltage[0] / 2)
+        self.assertAlmostEqual(voltage[-1], voltage[0], places=5)
+        # Bus 1 supplies the load, so power leaves bus 1 and enters bus 2.
+        self.assertAlmostEqual(rows["Branch_line_p2"][0], voltage[0] ** 2, places=5)
+        self.assertLess(rows["Branch_line_p1"][0], -rows["Branch_line_p2"][0])
+
+    def test_refuses_the_same_studies(self):
+        fault = {"type": "fault_on", "time": 0.1, "bus": 2, "R": 0, "X": 0.1}
+        for changes in ({"events": [fault]}, {"events": [{**fault, "bus": 9}]}, {"max_steps": 5}, {"partition_file": "p"},
+                        {"events": [{"type": "out_of_service", "time": 0.1, "device": "load"}]}):
+            with self.subTest(changes), self.assertRaises(StudyError):
+                self.simulate(**changes)
+
+
+if __name__ == "__main__":
+    unittest.main()

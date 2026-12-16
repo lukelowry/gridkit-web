@@ -1,6 +1,5 @@
 """One exclusive esapp session. Only the worker's main thread uses PowerWorld."""
 
-import math
 import os
 import warnings
 from contextlib import ExitStack, contextmanager
@@ -15,6 +14,7 @@ from esapp.commands import NewCase, TSValidate
 from esapp.ts import Contingency, clear_fault, close, fault, trip
 from models import describe
 from recording import Recording
+from study import Study
 
 
 @contextmanager
@@ -28,87 +28,15 @@ def session():
         yield describe(str(version)), model.prepare, model
 
 
-def events(case, items, stop):
-    faults, opened = {}, set()
-    for e in sorted(items, key=lambda e: e["time"]):
-        kind, t = e["type"], e["time"]
-        require(0 < t <= stop, "Event outside the simulation.")
-        if kind in ("out_of_service", "in_service"):
-            key = e["device"]
-            require(
-                e.keys() == {"device", "type", "time"} and isinstance(case.refs.get(key), g.Branch),
-                "Only branch switching is supported.",
-            )
-            if kind == "out_of_service":
-                require(key not in opened, "Branch is already open.")
-                opened.add(key)
-                yield trip(case.refs[key], at=t)
-            else:
-                require(key in opened, "Branch is already closed.")
-                opened.remove(key)
-                yield close(case.refs[key], at=t)
-        else:
-            bus = e["bus"]
-            require(bus in case.buses, "Unknown fault bus.")
-            if kind == "fault_on":
-                require(e.keys() == {"bus", "time", "type", "R", "X"} and bus not in faults, "Invalid fault.")
-                z = complex(e["R"], e["X"])
-                require(math.isfinite(abs(z)), "Invalid fault impedance.")
-                faults[bus] = t
-                yield fault(g.Bus(bus), at=t, z=z or None)
-            elif kind == "fault_off":
-                require(
-                    e.keys() == {"bus", "time", "type"} and bus in faults and faults.pop(bus) < t,
-                    "Invalid fault clearing event.",
-                )
-                yield clear_fault(g.Bus(bus), at=t)
-            else:
-                raise StudyError("Unknown study event.")
-    require(not faults, "Missing fault clearing event.")
-
-
 def schedule(case, settings):
-    duration, interval = settings.pop("tmax"), settings.pop("dt_monitor", 0.01)
-    fixed = settings.pop("dt_fixed", 0)
-    items = settings.pop("events", [])
-    for name, default in (
-        ("rel_tol", 1e-3),
-        ("abs_tol", 1e-5),
-        ("max_order", 2 if fixed else 5),
-        ("max_steps", -1),
-        ("consistent_ic_type", "ya_ydp"),
-    ):
-        require(settings.pop(name, default) == default, f"PowerWorld cannot set {name}.")
-    require(
-        not settings
-        and all(map(math.isfinite, (interval, fixed, duration)))
-        and 0 < interval <= duration
-        and fixed >= 0,
-        "Unsupported study settings.",
-    )
-    # Simulator rounds time steps to microseconds. Pick an exact divisor so
-    # the recording clock cannot drift past a window boundary.
-    period = round(interval * 1_000_000)
-    step = round((fixed or 0.002) * 1_000_000)
-    require(
-        period > 0
-        and math.isclose(period / 1_000_000, interval)
-        and (not fixed or math.isclose(step / 1_000_000, fixed)),
-        "PowerWorld requires whole microseconds for output and integration intervals.",
-    )
-    if not fixed:
-        step = min(step, period)
-        while period % step:
-            step -= 1
-    require(period % step == 0, "The recording interval must be a multiple of the integration step.")
-    stride = period // step
-    n = duration / interval
-    require(
-        math.isclose(n, round(n)) and n * stride <= 1000000,
-        "Use a whole number of output intervals and at most one million steps.",
-    )
-    ctg = Contingency("Study", *events(case, items, duration), stop=duration, step=step / 1_000_000)
-    return ctg, stride, interval
+    study = Study(settings, case.buses, {row["id"]: True for row in case.rows["Branch"]}, {"dt_fixed"})
+    step, every = study.steps(0.002)
+    events = []
+    for bus, start, end, z in study.faults:
+        events += [fault(g.Bus(bus), at=start, z=z), clear_fault(g.Bus(bus), at=end)]
+    for device, time, closed in study.switching:
+        events.append((close if closed else trip)(case.refs[device], at=time))
+    return Contingency("Study", *events, stop=study.duration, step=step), every, study.interval
 
 
 def write(pw, tables, *, create):
@@ -212,7 +140,7 @@ class Session:
         self.case = self.model_key = self.state_key = self.recording = self.validated = None
         self.release_recording()
 
-    def select(self, settings):
+    def warm(self, settings):
         if settings.keys() <= {"system_model_file", "state_file"}:
             self.load_case(settings["system_model_file"])
             if "state_file" in settings:
@@ -225,11 +153,9 @@ class Session:
         return partial(self.run, ctg, interval, send)
 
     def configure(self, settings):
-        settings = settings.copy()
         require("state_file" in settings, "PowerWorld needs a GridKit operating state.")
-        require("partition_file" not in settings, "Clear the partition to simulate with PowerWorld.")
-        self.load_case(settings.pop("system_model_file"))
-        self.load_state(settings.pop("state_file"))
+        self.load_case(settings["system_model_file"])
+        self.load_state(settings["state_file"])
         ctg, every, interval = schedule(self.case, settings)
         if self.recording is None:
             self.recording = Recording(self.case)

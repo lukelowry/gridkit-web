@@ -31,9 +31,9 @@ var ErrUnsupportedCase = errors.New("This solver cannot simulate this case.")
 
 // Study belongs to one submission. Input filenames have already been resolved.
 type Study struct {
-	LoadOnly  bool
-	Directory string
-	Settings  map[string]any
+	PrepareOnly bool
+	Directory   string
+	Settings    map[string]any
 }
 
 func (s Study) Write(name string, data any) (string, error) {
