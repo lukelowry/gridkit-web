@@ -88,7 +88,7 @@ export class Workspace {
 
   constructor(services: Services, host: Host) {
     this.#services = services; this.#host = host;
-    this.solvers = new Solvers(services, () => this.busy || !!this.#session?.solverBusy);
+    this.solvers = new Solvers(services, () => this.busy || !!this.#session?.simulation.busy);
     this.library = new Connection(services.library);
     this.configured = this.#configure();
     this.#stop = $effect.root(() => { this.notices.watch(() => this.preferences.issue); });
@@ -235,11 +235,10 @@ export class Workspace {
   #solverCommands(): Submenu {
     const list = this.solvers;
     return {
-      label: 'Solver', icon: 'solver', detail: list.selected.map(item => item.choice.name).join(', ') || 'Connecting…', disabled: list.disabled,
+      label: 'Solver', icon: 'solver', detail: list.selected.map(item => item.choice.name).join(', ') || (list.choices.length ? 'None' : 'Connecting…'), disabled: list.disabled,
       groups: [
         list.choices.map(choice => ({
           label: choice.name, description: choice.address, checked: !!list.find(choice), toggles: true,
-          disabled: !!list.find(choice) && list.selected.length === 1,
           run: () => list.select(choice, !list.find(choice)),
         })),
         [{ label: 'Add solver…', popup: 'dialog', run: () => {

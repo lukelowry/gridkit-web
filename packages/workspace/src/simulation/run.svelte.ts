@@ -113,12 +113,12 @@ export class RunSession {
     // Reserve space for a comparison recording per candidate, with one budget for the study.
     this.policy = { ...policy, pendingBytes: Math.max(1, Math.floor(policy.pendingBytes / (2 * targets.length - 1))) };
     const inputs = new Map<string, Promise<Prepared>>();
-    this.executions = targets.map((target, index) => {
-      const client = target.connection.value!;
+    const inputsFor = (client: Solver) => {
       let prepared = inputs.get(client.revision);
       if (!prepared) inputs.set(client.revision, prepared = prepare(client, { ...request, study }));
-      return new Execution(this, target, index, prepared);
-    });
+      return prepared;
+    };
+    this.executions = targets.map((target, index) => new Execution(this, target, index, inputsFor));
     this.reference = this.executions[0]!;
     this.playhead.follow();
   }
@@ -231,6 +231,11 @@ export class RunSession {
 
   advance = () => {
     if (this.frozen || !this.recorded) return;
+    // A slow reference keeps its place. A rejected one cannot supply Network, State or comparisons.
+    if (!this.reference.busy && !this.reference.recorded) {
+      const reference = this.executions.find(e => e.recorded);
+      if (reference) { this.comparison.configure({ reference }); return; }
+    }
     let ready = false, start = Infinity, end = -Infinity;
     for (const e of this.executions) {
       const progress = e.status.progress;

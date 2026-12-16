@@ -129,14 +129,19 @@ it('draws the first available solver, adds a late reference, and isolates a fail
     expect(run.plot!.camera).toBe(camera);
     expect(run.comparison.rows[0]!.stats).toMatchObject({ maximum: 0.25, bias: 0.25, rmse: 0.25 });
     expect(run.comparison.rows[0]!.verdict).toBe('Fail');
+    expect(run.comparison.report().tolerance).toEqual({ absolute: 1e-5, relative: 1e-3 });
     run.comparison.configure({ tolerance: { absolute: 0.3, relative: 0 } });
     await vi.waitFor(() => expect(run.comparison.rows[0]?.verdict).toBe('Pass'));
     expect(run.comparison.report().results.map(row => row.verdict)).toEqual(['Pass', 'Failed']);
     expect(run.plot?.subplots).toHaveLength(2);
     expect(run.comparison.plot?.subplots).toHaveLength(1);
+    const row = run.comparison.rows[0];
+    run.comparison.configure({ mode: 'validation' });
+    expect(run.comparison.rows[0]).toBe(row);
     run.comparison.configure({ reference: run.executions[1]! });
     await vi.waitFor(() => expect(run.comparison.rows[0]?.stats?.bias).toBe(-0.25));
     expect(run.reference.solver.name).toBe('fast');
+    expect(run.comparison.plot).toBeUndefined();
     run.comparison.configure({ mode: 'values' });
     const [slow, fast] = run.plot!.subplots.map(p => ({ sources: [p.source], camera: { x: [0, 1], y: null } } as unknown as View));
     const network = { sources: [source], camera: { center: [0, 0] } } as unknown as View;
@@ -147,6 +152,30 @@ it('draws the first available solver, adds a late reference, and isolates a fail
     expect(network.camera).toEqual({ center: [0, 0] });
     for (const { start } of targets) expect(start).toHaveBeenCalledOnce();
   } finally { release(); run.close(); }
+});
+
+it('starts a ready peer during a pending connection and replaces a rejected reference', async () => {
+  const { simulation, opened, study, advance, solver } = await setup(ieee39);
+  advance(200, 2, 1, 'completed');
+  await vi.waitFor(() => expect(simulation.busy).toBe(false));
+  let reject!: (error: Error) => void;
+  const pending = new Connection<Solver>(() => new Promise((_, fail) => { reject = fail; }));
+  const first = { choice: { ...testChoice, address: 'offline' }, connection: pending };
+  const second = { choice: testChoice, connection: solver };
+  const start = vi.spyOn(solver.value!, 'start');
+  const submitted = new Simulation(() => [first, second], () => defaultResultPolicy);
+  try {
+    const run = submitted.start(await ieee39Run(study, null, opened))!;
+    await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
+    expect(pending.pending).toBe(true);
+    reject(new Error('No connection'));
+    await vi.waitFor(() => expect(run.reference).toBe(run.executions[1]));
+    expect(run.executions[0]!.error).toContain('No connection');
+    expect(run.failed).toBe(false);
+  } finally {
+    submitted.close();
+    pending.dispose();
+  }
 });
 
 it('reports compilation failures before starting the solver or renderer', async () => {

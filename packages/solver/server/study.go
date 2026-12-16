@@ -18,9 +18,14 @@ type Server struct {
 	Prepare func(context.Context, Study) (Run, error) `json:"-"`
 }
 
+// Stats reports the solver's own timing when the engine exposes it.
+type Stats struct {
+	SolveSeconds *float64 `json:"solveSeconds,omitempty"`
+}
+
 // A Run writes a column header followed by little-endian float64 rows.
 // The server owns both streams and closes them when the function returns.
-type Run func(ctx context.Context, recording *os.File, log io.Writer) error
+type Run func(ctx context.Context, recording *os.File, log io.Writer, stats *Stats) error
 
 var ErrUnsupportedCase = errors.New("This solver cannot simulate this case.")
 

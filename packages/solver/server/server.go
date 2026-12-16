@@ -15,12 +15,7 @@ import (
 	"time"
 )
 
-const (
-	// The most a read may ask for, in bytes.
-	maxReadBytes   = 16 << 20
-	maxSolverBytes = 1 << 20
-	maxQueryBytes  = 16 << 20
-)
+const maxSolverBytes = 1 << 20
 
 // apiError is what a client is told: a code to act on and a message to show. One whose code is missing lists the files a
 // solver file names that the service does not hold.
@@ -127,9 +122,8 @@ func (s *service) routes() http.Handler {
 	}
 	route("PUT /runs/{id}", s.begin(startRun))
 	route("GET /runs/{id}", s.status)
-	route("POST /runs/{id}/rows", s.rows)
+	route("GET /runs/{id}/rows", s.rows)
 	route("POST /runs/{id}/cancel", s.cancel)
-	route("GET /runs/{id}/results", s.results)
 	route("GET /runs/{id}/log", s.file("run.log", "text/plain"))
 	root := http.NewServeMux()
 	root.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
@@ -170,20 +164,6 @@ func allowOrigins(next http.Handler, origins string) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
-}
-
-// recording is a run and its store, once it has one.
-func (s *service) recording(r *http.Request) (*simulation, *rowStore, error) {
-	run, err := s.runtime.run(r.PathValue("id"))
-	if err != nil {
-		return nil, nil, err
-	}
-	run.mu.Lock()
-	defer run.mu.Unlock()
-	if run.store == nil {
-		return nil, nil, failure("unavailable", "Nothing is recorded yet.", http.StatusConflict)
-	}
-	return run, run.store, nil
 }
 
 // put keeps a file under the name solver files call it by.
@@ -251,29 +231,10 @@ func (s *service) cancel(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-func readQuery(w http.ResponseWriter, r *http.Request, query any) error {
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxQueryBytes)).Decode(query); err != nil {
-		return invalid("Expected a JSON query.")
-	}
-	return nil
-}
-
 func attach(w http.ResponseWriter, name, kind string) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", kind)
 	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
-}
-
-func (s *service) results(w http.ResponseWriter, r *http.Request) error {
-	_, store, err := s.recording(r)
-	if err != nil {
-		return err
-	}
-	attach(w, "results.csv", "text/csv")
-	return store.writeCSV(store.extent.Load(), func(text []byte) error {
-		_, err := w.Write(text)
-		return err
-	})
 }
 
 func (s *service) file(name, kind string) func(http.ResponseWriter, *http.Request) error {

@@ -261,7 +261,7 @@ test('closing a running case requests cancellation once even before terminal sta
   } finally { finish('cancelled'); }
 });
 
-test('selecting a second solver preserves the recording, retries offline services and checks both formats', async ({ page }) => {
+test('a rejected solver leaves its peers runnable and preserves their results', async ({ page }) => {
   const gridkit = await completedRun(page);
   let online = false;
   await page.route('**/api/solvers/andes/**', route => {
@@ -287,13 +287,18 @@ test('selecting a second solver preserves the recording, retries offline service
   online = true;
   await notice.getByRole('button', { name: 'Retry connection' }).click();
   await expect(notice).toHaveCount(0);
-  await expect(run).toBeDisabled();
+  await expect(run).toBeEnabled();
   await expect(time).toHaveValue('1');
+  await run.click();
+  await expect.poll(gridkit.submitted).toBe(2);
+  const panel = page.getByRole('region', { name: 'Simulation', exact: true });
+  await expect(panel.locator('canvas')).toHaveAccessibleName(/^GridKit, /);
+  await expect(panel.getByText('This solver cannot read this case format.', { exact: true })).toBeVisible();
   const again = await inputMenu(page, 'Solver');
   await expect(again.getByRole('menuitemcheckbox', { checked: true })).toHaveText(['GridKit', 'ANDES']);
   await again.getByRole('menuitemcheckbox', { name: 'ANDES' }).click();
   await expect(run).toBeEnabled();
-  expect(gridkit.submitted()).toBe(1);
+  expect(gridkit.submitted()).toBe(2);
 });
 
 test('compares independent recordings in the same monitor, changes reference and inspects the worst error', async ({ page }) => {
@@ -308,7 +313,13 @@ test('compares independent recordings in the same monitor, changes reference and
   await openCase(page, small);
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   await button('Solver').click();
-  await page.getByRole('region', { name: 'Validation' }).getByRole('checkbox', { name: 'Lab' }).check();
+  const selection = page.getByRole('region', { name: 'Validation', exact: true });
+  const first = selection.getByRole('checkbox', { name: 'GridKit' });
+  await first.uncheck();
+  await expect(button('Run simulation')).toBeDisabled();
+  await expect(selection.getByRole('status')).toHaveText('Select a solver to run the study.');
+  await first.check();
+  await selection.getByRole('checkbox', { name: 'Lab' }).check();
   await page.getByLabel('Duration', { exact: true }).fill('1');
   await button('Run simulation').click();
   const panel = page.getByRole('region', { name: 'Simulation', exact: true });
@@ -319,31 +330,46 @@ test('compares independent recordings in the same monitor, changes reference and
   await expect(plots.last()).toHaveAccessibleName(/^Lab, /);
   const [top, bottom] = await Promise.all([plots.first().boundingBox(), plots.last().boundingBox()]);
   expect(bottom!.y).toBeGreaterThanOrEqual(top!.y + top!.height);
+  await expect(selection.getByText('Completed in 125 ms')).toHaveCount(2);
+  await expect(panel.getByText(/^Completed in /)).toHaveCount(0);
+  const attempts: string[] = [];
+  const services = '**/api/solvers/**';
+  await page.route(services, route => {
+    attempts.push(route.request().url());
+    return route.fulfill({ status: 410, json: { code: 'expired', message: 'This simulation has expired.' } });
+  });
+  await view.click();
+  await page.getByRole('menuitemradio', { name: 'Error', exact: true }).click();
+  await expect(panel.locator('canvas[aria-busy=false]')).toHaveCount(1);
   await view.click();
   await page.getByRole('menuitemradio', { name: 'Validation', exact: true }).click();
-  const table = panel.getByRole('table');
-  await expect(table.getByText('Fail', { exact: true })).toBeVisible();
-  await expect(table.getByText('0.125', { exact: true })).toHaveCount(3);
+  const reportView = panel.getByRole('group', { name: 'Validation results' });
+  await expect(reportView.getByText('Fail', { exact: true })).toBeVisible();
+  await expect(reportView.getByRole('definition').filter({ hasText: /^0\.125/ })).toHaveCount(3);
   const tolerance = panel.getByRole('spinbutton', { name: /Absolute tolerance/ });
+  await expect(tolerance).toHaveValue('0.00001');
+  await expect(panel.getByRole('spinbutton', { name: 'Relative tolerance' })).toHaveValue('0.001');
   await tolerance.fill('0.2');
   await tolerance.blur();
-  await expect(table.getByText('Pass', { exact: true })).toBeVisible();
-  await view.click();
-  await page.getByRole('menuitem', { name: /^Reference/ }).press('ArrowRight');
-  await page.getByRole('menuitemradio', { name: 'Lab', exact: true }).click();
-  await expect(table.getByText('-0.125', { exact: true })).toBeVisible();
+  await expect(reportView.getByText('Pass', { exact: true })).toBeVisible();
+  await panel.getByRole('combobox', { name: 'Reference' }).selectOption({ label: 'Lab' });
+  await expect(reportView.getByText(/^-0\.125/)).toBeVisible();
   const download = page.waitForEvent('download');
   await button('Download report').click();
   const report = JSON.parse(await readFile(await (await download).path(), 'utf8'));
-  expect(report).toMatchObject({ reference: 'Lab', results: [{ solver: 'GridKit', verdict: 'Pass', bias: -0.125 }] });
-  await table.getByRole('button').click();
+  expect(report).toMatchObject({ reference: 'Lab', tolerance: { absolute: 0.2, relative: 0.001 }, results: [{ solver: 'GridKit', verdict: 'Pass', bias: -0.125 }] });
+  await reportView.getByRole('button').click();
   await expect(view).toHaveAccessibleName('Results view: Error');
   await expect(plots).toHaveAccessibleName(/^GridKit − Lab, /);
   await view.click();
   await page.getByRole('menuitemradio', { name: 'Values', exact: true }).click();
   await expect(plots).toHaveCount(2);
-  expect(a.submitted()).toBe(1);
-  expect(b.submitted()).toBe(1);
+  expect(attempts).toEqual([]);
+  await page.unroute(services);
+  await button('Run simulation').click();
+  await expect.poll(() => [a.submitted(), b.submitted()]).toEqual([2, 2]);
+  await expect(selection.getByText(/^Completed in /)).toHaveCount(2);
+  await expect(panel.locator('canvas[aria-busy=false]')).toHaveCount(2);
   expect(errors).toEqual([]);
 });
 
@@ -410,7 +436,7 @@ test('a failed run offers its log, and a new run clears the failure even when st
   await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('Test run failed.');
   // The log comes after the failure; a run that recorded nothing closes once it has been offered.
-  await expect(page.getByRole('alert').getByRole('link', { name: 'Download log', exact: true })).toHaveAttribute('href', /\/runs\/[^/]+\/log$/);
+  await expect(page.getByRole('alert').getByRole('link', { name: 'Download log', exact: true })).toHaveAttribute('href', /^blob:/);
   await expect(page.getByRole('region', { name: 'Simulation', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
   await expect(page.getByRole('alert')).toHaveCount(0);

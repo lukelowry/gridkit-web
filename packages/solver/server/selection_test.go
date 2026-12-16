@@ -26,7 +26,7 @@ func TestSelectReservesInputsWithoutReplacingRecording(t *testing.T) {
 			}
 			return nil, nil
 		}
-		return func(_ context.Context, rows *os.File, _ io.Writer) error {
+		return func(_ context.Context, rows *os.File, _ io.Writer, _ *Stats) error {
 			if _, err := io.WriteString(rows, "t,x\n"); err != nil {
 				return err
 			}
@@ -72,7 +72,7 @@ func TestSelectReservesInputsWithoutReplacingRecording(t *testing.T) {
 	send("/files/b.case.json", aModel, http.StatusNoContent)
 	send("/case", `{"system_model_file":"b.case.json"}`, http.StatusNoContent)
 	send("/case", aSolver, http.StatusBadRequest)
-	if selected != "b.case.json" || svc.runtime.current != previous || previous.store.shut {
+	if _, err := previous.store.file.Stat(); selected != "b.case.json" || svc.runtime.current != previous || err != nil {
 		t.Fatal("loading a different case retired the recording")
 	}
 }

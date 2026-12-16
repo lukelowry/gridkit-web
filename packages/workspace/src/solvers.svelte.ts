@@ -11,6 +11,8 @@ export interface SolverChoice {
 export interface SelectedSolver {
   readonly choice: SolverChoice;
   readonly connection: Connection<Solver>;
+  /** Only this solver waits for its resident case or state to finish loading. */
+  loading?: Promise<void>;
 }
 
 function selected(choice: SolverChoice): SelectedSolver {
@@ -32,7 +34,7 @@ export class Solvers {
       if (!choices.length) throw new Error('No solver configured.');
       const first = selected(choices[0]!);
       this.#selected = [first];
-      await first.connection.connect();
+      void first.connection.connect();
       return choices;
     });
   }
@@ -42,12 +44,17 @@ export class Solvers {
   get added() { return this.#added; }
   get adding() { return !!this.#adding; }
   get disabled() { return this.#closed || this.locked() || this.adding || !this.#catalog.value; }
-  get status() { return this.#selected[0]?.connection.status ?? this.#catalog.status; }
+  get status() { return this.#selected[0]?.connection.status ?? (this.#catalog.value ? 'absent' : this.#catalog.status); }
   get error() { return this.#catalog.error || this.#selected.find(item => item.connection.error)?.connection.error || ''; }
   find(choice: SolverChoice) { return this.#selected.find(item => item.choice === choice); }
 
   async connect() {
-    if (!this.#catalog.value) return this.#catalog.connect();
+    if (!this.#catalog.value) {
+      await this.#catalog.connect();
+      const first = this.#selected[0]?.connection;
+      if (first?.pending) await first.connect();
+      return;
+    }
     await Promise.all(this.#selected.map(item => item.connection.connect()));
   }
   recover() {
@@ -89,7 +96,7 @@ export class Solvers {
       const item = selected(choice);
       this.#selected = [...this.#selected, item];
       void item.connection.connect();
-    } else if (!enabled && current && this.#selected.length > 1) {
+    } else if (!enabled && current) {
       this.#selected = this.#selected.filter(item => item !== current);
       current.connection.dispose();
     }

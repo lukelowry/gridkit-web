@@ -46,9 +46,11 @@ def serve(pipe, info, prepare, selection=None):
         if request == b"\n":
             try:
                 last = 0
-                run()
+                seconds = run()
+                stats = {} if seconds is None else {"solveSeconds": seconds}
+                trailer = json.dumps(stats, allow_nan=False).encode() + b"\n"
                 flush()
-                pipe.write(struct.pack("<i", 0))
+                pipe.write(struct.pack("<i", 0) + trailer)
             except Exception as error:  # noqa: BLE001 - only study errors are safe to publish
                 flush()
                 if isinstance(error, StudyError):

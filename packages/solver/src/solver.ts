@@ -80,7 +80,7 @@ export class SolverError extends Error {
 export interface Progress { readonly rows: number; readonly range: TimeRange }
 export type RunUpdate =
   | { readonly state: 'preparing' | 'running' | 'cancelled'; readonly progress: Progress | null }
-  | { readonly state: 'completed'; readonly progress: Progress }
+  | { readonly state: 'completed'; readonly progress: Progress; readonly solveSeconds?: number }
   | { readonly state: 'failed'; readonly progress: Progress | null; readonly error: Failure };
 
 /** What every run offers to download, and the file each is. */

@@ -12,8 +12,8 @@ const root = (info = testInfo) => Response.json(info, { headers: { 'Solver-Manif
 const study = { tmax: 1, dt_monitor: .1, system_model_file: 'a.case.json' };
 const files = () => [{ name: 'a.case.json', open: vi.fn(() => new Blob(['{"buses":[]}'])) }];
 const missing = () => Response.json({ code: 'missing', message: 'The solver does not hold a file this run names.', files: ['a.case.json'] }, { status: 409 });
-const completed = { sequence: 2, state: 'completed', rows: 10, range: [0, 1] };
-/** A service's reply: its length-prefixed header, then its times and values. */
+const completed = { sequence: 2, state: 'completed', rows: 10, range: [0, .9] };
+/** The first range starts with the ordered column names. */
 function frame(header: unknown, values = new Float64Array()) {
   const json = new TextEncoder().encode(JSON.stringify(header)), bytes = new Uint8Array(4 + json.length + values.byteLength);
   new DataView(bytes.buffer).setUint32(0, json.length, true);
@@ -23,7 +23,17 @@ function frame(header: unknown, values = new Float64Array()) {
 /** A solver mounted at /api/solvers/gridkit/, answering by what is asked of it. */
 function solver(answer: (path: string, init?: RequestInit) => unknown, info: typeof testInfo & { selection?: boolean } = testInfo) {
   const fetch = vi.fn(async (url: string, init?: RequestInit) => {
-    const { pathname } = new URL(url, 'http://local');
+    const { pathname, searchParams } = new URL(url, 'http://local');
+    if (pathname === address + '/log') return new Response('Solver log');
+    if (pathname === address + '/rows') {
+      const first = Number(searchParams.get('from')), count = Number(searchParams.get('count'));
+      const data = new Float64Array(3 * count);
+      for (let i = 0; i < count; i++) {
+        const row = first + i;
+        data.set([row / 10, row + 5, row + 1e-12], 3 * i);
+      }
+      return new Response(first ? data.buffer : frame(['v', 'a'], data));
+    }
     const value = pathname === '/api/solvers/gridkit/' ? root(info) : await answer(pathname, init);
     return value instanceof Response ? value : Response.json(value);
   });
@@ -129,15 +139,15 @@ it('sends a solver file alone, and a file it names only where the service says i
   expect(given[0]!.open).toHaveBeenCalledOnce();
 });
 
-it('delivers terminal state to a slow observer, and offers its files where the service keeps them', async () => {
-  solver((path, init) => init?.method === 'PUT' && path === address ? new Response(null, { status: 201 }) : completed);
+it('delivers terminal state to a slow observer, with its solver time, including zero', async () => {
+  solver((path, init) => init?.method === 'PUT' && path === address ? new Response(null, { status: 201 }) : { ...completed, solveSeconds: 0 });
   const run = (await connected()).start(study, files()), observer = run.updates()[Symbol.asyncIterator]();
   expect((await observer.next()).value.state).toBe('preparing');
   for await (const update of run.updates()) if (update.state === 'completed') break;
-  expect((await observer.next()).value).toEqual({ state: 'completed', progress: { rows: 10, range: [0, 1] } });
+  expect((await observer.next()).value).toEqual({ state: 'completed', progress: { rows: 10, range: [0, .9] }, solveSeconds: 0 });
   expect((await observer.next()).done).toBe(true);
   expect((await run.artifacts).map(artifact => 'href' in artifact && artifact.href))
-    .toEqual([address + '/results', address + '/log']);
+    .toEqual([false, expect.stringMatching(/^blob:/)]);
 });
 
 it('shows no progress until a row is recorded', async () => {
@@ -146,9 +156,9 @@ it('shows no progress until a row is recorded', async () => {
   const updates = [];
   for await (const update of (await connected()).start(study, files()).updates()) updates.push(update.progress);
   expect(updates.at(-3)).toBeNull();
-  expect(updates.slice(-2)).toEqual([{ rows: 3, range: [0, .2] }, { rows: 10, range: [0, 1] }]);
+  expect(updates.slice(-2)).toEqual([{ rows: 3, range: [0, .2] }, { rows: 10, range: [0, .9] }]);
   // Each wait resumes after the last state it heard.
-  expect(fetch.mock.calls.map(([url]) => url).filter(url => url.includes('?'))).toEqual([address + '?after=-1', address + '?after=1', address + '?after=2']);
+  expect(fetch.mock.calls.map(([url]) => url).filter(url => url.includes('?after='))).toEqual([address + '?after=-1', address + '?after=1', address + '?after=2']);
 });
 
 it('asks again what a dropped connection or a gateway left unanswered, and follows the run to its end', async () => {
@@ -159,7 +169,7 @@ it('asks again what a dropped connection or a gateway left unanswered, and follo
   for await (const update of (await connected()).start(study, files()).updates()) states.push(update.state);
   expect(states.slice(-2)).toEqual(['running', 'completed']);
   // A lost poll is retried from the last sequence it saw.
-  expect(fetch.mock.calls.map(([url]) => url).filter(url => url.includes('?')))
+  expect(fetch.mock.calls.map(([url]) => url).filter(url => url.includes('?after=')))
     .toEqual([address + '?after=-1', address + '?after=-1', address + '?after=-1', address + '?after=1', address + '?after=1']);
 });
 
@@ -237,9 +247,9 @@ it('stops a run through its address once it is accepted', async () => {
   const fetch = solver((path, init) => {
     if (init?.method === 'PUT' && path === address) return new Response(null, { status: 201 });
     if (path.endsWith('/cancel')) { cancelled = true; return new Response(null, { status: 204 }); }
-    if (cancelled) return { sequence: 2, state: 'cancelled', rows: 4, range: [0, 1] };
+    if (cancelled) return { sequence: 2, state: 'cancelled', rows: 4, range: [0, .3] };
     // A long-poll answers when something changes, never at once with what was already heard.
-    return new Promise<Response>(resolve => setTimeout(() => resolve(Response.json({ sequence: 1, state: 'running', rows: 4, range: [0, 1] })), 5));
+    return new Promise<Response>(resolve => setTimeout(() => resolve(Response.json({ sequence: 1, state: 'running', rows: 4, range: [0, .3] })), 5));
   });
   const run = (await connected()).start(study, files());
   for await (const update of run.updates()) if (update.state === 'running') break;
@@ -247,29 +257,36 @@ it('stops a run through its address once it is accepted', async () => {
   expect(fetch.mock.calls.map(([url]) => url)).toContain(address + '/cancel');
   let last;
   for await (const update of run.updates()) last = update;
-  expect(last).toEqual({ state: 'cancelled', progress: { rows: 4, range: [0, 1] } });
+  expect(last).toEqual({ state: 'cancelled', progress: { rows: 4, range: [0, .3] } });
 });
 
-it('reads beneath the run\'s address what it was asked, refuses there what the service would, and says what it says of a failure', async () => {
-  const asked: unknown[] = [];
-  solver((path, init) => {
-    if (init?.method === 'PUT' && path === address) return new Response(null, { status: 201 });
-    if (path !== address + '/rows') return completed;
-    asked.push(JSON.parse(init!.body as string));
-    return asked.length === 1 ? new Response(frame({ rows: 7, state: 'completed', range: [0, 1], first: 5, count: 2 }, Float64Array.of(0, 1, 10, 11)))
-      : Response.json({ code: 'expired', message: 'This simulation has expired.' }, { status: 410 });
-  });
+it('keeps all channels, time queries and CSV available locally after the solver disappears', async () => {
+  const statuses = [{ sequence: 1, state: 'running', rows: 3, range: [0, .2] }, { ...completed, solveSeconds: 0.125 }];
+  const fetch = solver((_, init) => init?.method === 'PUT' ? new Response(null, { status: 201 }) : statuses.shift());
   const run = (await connected()).start(study, files());
-  for await (const _update of run.updates()) { /* Until it completes. */ }
+  let last;
+  for await (const update of run.updates()) last = update;
+  expect(last).toMatchObject({ state: 'completed', solveSeconds: 0.125 });
+  expect(fetch.mock.calls.map(([url]) => url).filter(url => url.includes('/rows?')))
+    .toEqual([address + '/rows?from=0&count=3', address + '/rows?from=3&count=7']);
+  fetch.mockClear().mockRejectedValue(new Error('Solver offline'));
   const reader = openReader(await run.results());
   const { samples } = await reader.rows({ columns: ['v'], from: 5, count: 2, wait: true, maxBytes: 64 });
-  expect(asked).toEqual([{ columns: ['v'], from: 5, count: 2, wait: true, maxBytes: 64 }]);
-  expect({ first: samples.first, times: [...samples.times], values: [...samples.values] }).toEqual({ first: 5, times: [0, 1], values: [10, 11] });
-  // JSON would send a time it cannot hold as null, which the service reads as none.
+  expect({ first: samples.first, times: [...samples.times], values: [...samples.values] }).toEqual({ first: 5, times: [.5, .6], values: [10, 11] });
   for (const at of [NaN, Infinity]) await expect(reader.rows({ columns: ['v'], at, maxBytes: 64 })).rejects.toMatchObject({ code: 'invalid' });
-  expect(asked).toHaveLength(1);
-  await expect(reader.rows({ columns: ['v'], at: 0.5, maxBytes: 64 })).rejects.toMatchObject({ code: 'expired', message: 'This simulation has expired.' });
+  const other = await reader.rows({ columns: ['a', 'v'], at: .55, count: 1, maxBytes: 64 });
+  expect([...other.samples.values]).toEqual([5 + 1e-12, 10]);
   reader.close();
+  const artifacts = await run.artifacts;
+  const log = artifacts.find(item => item.name === 'log')!;
+  expect('href' in log && log.href.startsWith('blob:')).toBe(true);
+  const csv = artifacts.find(item => item.name === 'results')!;
+  if (!('write' in csv)) throw new Error('Expected a local CSV');
+  let text = '';
+  await csv.write(new WritableStream({ write: chunk => { text += new TextDecoder().decode(chunk); } }));
+  expect(text.split('\n')).toHaveLength(12);
+  expect(text.startsWith('t,v,a\n')).toBe(true);
+  expect(fetch).not.toHaveBeenCalled();
 });
 
 it('cancels the known run if the service accepted it but its receipt was lost', async () => {

@@ -72,7 +72,10 @@ describe('studies GridKit runs', { timeout: 300_000 }, () => {
     const column = voltages.findIndex(channel => channel.label === String(faulted));
     expect(initial.values[column]! - least[column]!, 'The faulted bus shows a voltage drop.').toBeGreaterThan(0.05);
     const results = (await run.artifacts).find(artifact => artifact.name === 'results')!;
-    const [heading, ...rows] = (await (await fetch('href' in results ? results.href : '')).text()).trim().split('\n').map(row => row.split(','));
+    if (!('write' in results)) throw new Error('Expected a local CSV');
+    let csv = '';
+    await results.write(new WritableStream({ write: chunk => { csv += new TextDecoder().decode(chunk); } }));
+    const [heading, ...rows] = csv.trim().split('\n').map(row => row.split(','));
     for (const [index, id] of ids.entries()) {
       const native = heading!.indexOf(id);
       expect(least[index]).toBe(Math.min(...rows.map(row => Number(row[native]))));

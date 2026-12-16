@@ -1,0 +1,92 @@
+import { checkRows, type ArtifactHeader, type Reply, type SampleWindow } from '../transport/protocol.js';
+import { expired, RowStore, timeRange, type RowFile } from './rows.js';
+import { isTerminal, SolverError, type ArtifactName, type RunState } from '../solver.js';
+import type { RowsQuery } from '../results.js';
+
+const holdMs = 20_000;
+
+/** Readers of either solver see only the rows already committed in this worker. */
+export class Recording {
+  state: RunState = 'running';
+  store: RowStore | undefined;
+  retired = false;
+  log: Promise<Blob | null> | undefined;
+  #link: string | undefined;
+  #waiting = new Set<() => void>();
+
+  constructor(private files: RowFile) {}
+
+  get ended() { return isTerminal(this.state); }
+  get extent() { return this.store?.extent; }
+
+  begin(columns: readonly string[]) {
+    if (this.retired) throw expired();
+    this.store = new RowStore(columns, this.files.file);
+  }
+
+  publish(state: RunState = this.state) {
+    this.state = state;
+    for (const wake of [...this.#waiting]) wake();
+  }
+
+  /** The run's store, once it records; a retired run answers that it has expired. */
+  #recording(): RowStore {
+    if (this.retired) throw expired();
+    if (!this.store) throw new SolverError('unavailable', 'Nothing is recorded yet.');
+    return this.store;
+  }
+  /**
+   * Resolves once more than `rows` are committed, the run ends or is retired, or a read has held long enough; rejects as soon as
+   * its reader leaves.
+   */
+  #hold(rows: number, signal: AbortSignal) {
+    return new Promise<void>((resolve, reject) => {
+      const done = () => this.retired || this.ended || (this.store?.extent.rows ?? 0) > rows;
+      if (signal.aborted) { reject(signal.reason); return; }
+      if (done()) { resolve(); return; }
+      const settle = (then: () => void) => {
+        clearTimeout(timer); this.#waiting.delete(wake); signal.removeEventListener('abort', leave);
+        then();
+      };
+      const wake = () => { if (done()) settle(resolve); };
+      const leave = () => settle(() => reject(signal.reason));
+      const timer = setTimeout(() => settle(resolve), holdMs);
+      this.#waiting.add(wake);
+      signal.addEventListener('abort', leave, { once: true });
+    });
+  }
+
+  async rows(query: RowsQuery, signal: AbortSignal): Promise<Reply<SampleWindow>> {
+    const { from, at, capacity } = checkRows(query), store = this.#recording(), columns = store.selection(query.columns);
+    if (query.wait) await this.#hold(from, signal);
+    if (this.retired) throw expired();
+    const view = store.extent, first = at === undefined ? from : store.rowAt(view, at);
+    const count = Math.max(0, Math.min(capacity, view.rows - first));
+    return { header: { rows: view.rows, state: this.state, range: timeRange(view), first, count }, parts: [store.read(first, count, columns).buffer] };
+  }
+
+  async artifact(name: ArtifactName): Promise<Reply<ArtifactHeader>> {
+    if (name === 'results') return this.extent?.rows ? { header: {}, parts: this.#csv() } : { header: null, parts: [] };
+    const log = await this.log;
+    if (!log || this.retired) return { header: null, parts: [] };
+    this.#link ??= URL.createObjectURL(log);
+    return { header: { href: this.#link }, parts: [] };
+  }
+
+  async *#csv(): AsyncGenerator<ArrayBuffer> {
+    const store = this.#recording();
+    for (const chunk of store.csv(store.extent)) yield chunk.buffer;
+  }
+
+  async retire() {
+    this.retired = true;
+    if (this.#link) URL.revokeObjectURL(this.#link);
+    for (const wake of [...this.#waiting]) wake();
+    this.store?.retire();
+    await this.files.remove();
+  }
+}
+
+export function reportCleanupFailure(cause: unknown) {
+  console.error('Could not remove a solver recording.', cause);
+}

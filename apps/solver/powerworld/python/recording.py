@@ -1,13 +1,11 @@
 """Plan only requested channels. Convert each time block directly to solver rows."""
 
 from collections import defaultdict
-from math import ceil
 
 import numpy as np
 from case import BASE
 from case_data import recording_header, require
 from esapp import grid as g
-from esapp.commands import TSInitialize, TSRunUntilSpecifiedTime
 from esapp.ts import TS
 
 # Match the per-transfer budget of esapp. Wider studies use multiple time windows.
@@ -51,27 +49,19 @@ class Recording:
             self.columns[name] = positions, indices
         self.last = None
 
-    def write(self, result, send, *, before=None):
-        if not result.solved:
-            reason = str(result.summary.get("ReasonNotSolved", ""))
-            require(
-                before is not None and reason.startswith("Paused at "), "PowerWorld did not solve the contingency."
-            )
+    def write(self, result, send):
+        require(result.solved, "PowerWorld did not solve the contingency.")
         times = result.time
-        # At a pause only the pre-event row may be present. Let the next
-        # inclusive read supply the post-event value at the boundary.
         delta = np.diff(times)
         require(
             len(times) and np.isfinite(times).all() and (delta >= 0).all(),
             "PowerWorld returned missing or invalid time samples.",
         )
-        end = len(times) if before is None else times.searchsorted(before)
-        times = times[:end]
-        delta = delta[: max(0, end - 1)]
         # Adjacent windows share a boundary. Keep only the last sample at an event.
+        require(self.last is None or times[0] <= self.last, "PowerWorld skipped a transfer boundary.")
         start = 0 if self.last is None else times.searchsorted(self.last, side="right")
         require(start < len(times), "PowerWorld returned no new samples in the requested window.")
-        times, values = times[start:], result.values[start:end]
+        times, values = times[start:], result.values[start:]
         if (delta[start:] == 0).any():
             take = np.r_[delta[start:] > 0, True]
             times, values = times[take], values[take]
@@ -102,23 +92,23 @@ class Recording:
         send(self.header)
         steps = round(ctg.stop / interval)
         period = round(interval * 1_000_000)
-        # Send a short preview, then about ten batches. Slow reads must never
-        # shrink the next window and trigger even more Simulator calls.
-        batch = min(self.capacity, max(25, ceil(steps / 10)))
-        events = {round(event.at * 1_000_000) for event in ctg.events}
-        with pw.ts.recording(self.watches, every=every):
-            pw.run(TSInitialize())
-            first = 0
-            while first < steps:
-                size = batch if first else min(10, batch)
-                end = min(first + size, steps)
-                # Avoid interrupting integration at a scheduled discontinuity.
-                while end < steps and end * period in events and end - first < self.capacity:
-                    end += 1
-                start, stop = first * period / 1_000_000, end * period / 1_000_000
-                args = [stop] if first else [stop, ctg.step, False, True]
-                pw.run(TSRunUntilSpecifiedTime(ctg.name, args))
-                result = pw.ts.fetch(ctg.name, record=self.watches, window=(start, stop), dtype=np.float64)
-                self.write(result, send, before=stop if end < steps else None)
-                first = end
+        # Solve once without pausing integration for transfers. Keep the results
+        # in Simulator so wide recordings can be fetched in bounded windows.
+        end = min(steps, self.capacity)
+        result = pw.ts.solve(
+            ctg.name, record=self.watches, every=every, keep=True, dtype=np.float64,
+            window=(0, end * period / 1_000_000),
+        )
+        self.write(result, send)
+        seconds = float(result.summary["TSTimeInSeconds"])
+        del result
+        require(np.isfinite(seconds) and seconds >= 0, "PowerWorld returned an invalid solution time.")
+        while end < steps:
+            start = end
+            end = min(steps, start + self.capacity)
+            # Simulator shifts values by one row when a read starts exactly
+            # on a duplicated event time. Start between integration steps.
+            window = (start * period / 1_000_000 - ctg.step / 2, end * period / 1_000_000)
+            self.write(pw.ts.fetch(ctg.name, record=self.watches, window=window, dtype=np.float64), send)
         require(abs(self.last - ctg.stop) <= interval / 2, "PowerWorld did not record the requested end time.")
+        return seconds

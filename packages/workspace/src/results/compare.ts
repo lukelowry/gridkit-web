@@ -12,7 +12,8 @@ export interface ComparisonPlan {
   /** Index of the common reference bus in the matched columns. */
   readonly anchor: number | null;
   readonly tolerance: Tolerance;
-  readonly measure: ErrorMeasure;
+  /** Validation only needs statistics. */
+  readonly measure: ErrorMeasure | null;
   readonly tables: readonly { name: string; width: number }[];
   readonly grouped: boolean;
 }
@@ -29,7 +30,7 @@ export interface Statistics {
   readonly first: number;
   readonly through: number;
 }
-export interface ComparisonBatch { bytes: Uint8Array; stats: Statistics }
+export interface ComparisonBatch { bytes: Uint8Array | null; stats: Statistics }
 
 type Point = { time: number; values: Float64Array; tail: boolean; duplicate: boolean };
 /** A timestamp is settled only after the next distinct time or end of stream. */
@@ -73,20 +74,20 @@ export async function* compare(candidate: ResultReader, reference: ResultReader,
   const rowBytes = grouped ? 8 + 12 * tables.length : 8 * tables.length + 4 * width;
   const capacity = Math.max(1, Math.min(4096, Math.floor(budget / rowBytes)));
   const times = new Float64Array(capacity);
-  const buffers = grouped ? [Object.fromEntries(['least', 'greatest', 'mean'].map(field =>
+  const buffers = !measure ? [] : grouped ? [Object.fromEntries(['least', 'greatest', 'mean'].map(field =>
     [field, new Float32Array(capacity * tables.length)]))] :
     tables.map(table => ({ error: new Float32Array(capacity * table.width) }));
   let first = NaN, through = NaN, maximum = -Infinity, at = NaN, worst = -1, violations = 0;
   let count = 0, samples = 0, missing = 0, seconds = 0, squared = 0, integral = 0, event = 0;
   function flush(): ComparisonBatch {
-    const patch = new Patch();
+    const patch = measure && new Patch();
     buffers.forEach((fields, i) => {
       const end = count * (grouped ? tables.length : tables[i]!.width);
-      patch.append(tables[i]!.name, times.subarray(0, count), Object.fromEntries(Object.entries(fields).map(([key, values]) =>
+      patch!.append(tables[i]!.name, times.subarray(0, count), Object.fromEntries(Object.entries(fields).map(([key, values]) =>
         [key, values.subarray(0, end)])));
     });
     count = 0;
-    return { bytes: patch.toBytes(), stats: { maximum, worst, at, violations, samples, missing, seconds, first, through,
+    return { bytes: patch ? patch.toBytes() : null, stats: { maximum, worst, at, violations, samples, missing, seconds, first, through,
       rmse: Math.sqrt(squared / seconds), bias: integral / seconds } };
   }
   while (!left.done && !right.done) {
@@ -107,7 +108,7 @@ export async function* compare(candidate: ResultReader, reference: ResultReader,
       };
       if (!Number.isFinite(first)) first = t;
       // Without a solver row on the boundary, break the line between the two sides.
-      if (last > through) {
+      if (measure && last > through) {
         times[count] = last;
         for (const index of buffers.keys()) {
           const n = grouped ? tables.length : tables[index]!.width;
@@ -120,7 +121,7 @@ export async function* compare(candidate: ResultReader, reference: ResultReader,
       const originB = anchor === null ? 0 : sample(previousB, y, anchor);
       let column = 0;
       for (const [index, table] of tables.entries()) {
-        const fields: Record<string, Float32Array> = buffers[grouped ? 0 : index]!;
+        const fields: Record<string, Float32Array> | undefined = buffers[grouped ? 0 : index];
         let low = Infinity, high = -Infinity, sum = 0, n = 0;
         for (let k = 0; k < table.width; k++, column++) {
           const value = sample(previousA, x, column) - originA, raw = sample(previousB, y, column) - originB;
@@ -139,12 +140,13 @@ export async function* compare(candidate: ResultReader, reference: ResultReader,
               squared += dt * (old * old + old * error + error * error) / 3;
             }
           } else missing++;
+          if (!fields) continue;
           const shown = measure === 'signed' ? error : measure === 'absolute' ? magnitude :
             base ? 100 * magnitude / Math.abs(base) : NaN;
           if (fields.error) fields.error[count * table.width + k] = shown;
           else if (Number.isFinite(shown)) { low = Math.min(low, shown); high = Math.max(high, shown); sum += shown; n++; }
         }
-        if (fields.mean) {
+        if (fields?.mean) {
           const cell = count * tables.length + index;
           fields.least![cell] = n ? low : NaN;
           fields.greatest![cell] = n ? high : NaN;

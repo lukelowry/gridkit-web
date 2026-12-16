@@ -115,13 +115,13 @@ func (e *engine) prepare(ctx context.Context, study Study) (Run, error) {
 
 	// The server serializes preparation and activation. A discarded preparation
 	// stays idle and is superseded by the next study without starting a run.
-	return func(ctx context.Context, recording *os.File, logs io.Writer) error {
+	return func(ctx context.Context, recording *os.File, logs io.Writer, stats *Stats) error {
 		e.mu.Lock()
 		e.idle = nil
 		e.active = true
 		e.mu.Unlock()
 		stop := context.AfterFunc(ctx, p.cancel)
-		err := p.stream(recording, logs)
+		err := p.stream(recording, logs, stats)
 		e.mu.Lock()
 		defer e.mu.Unlock()
 		e.active = false
@@ -139,7 +139,7 @@ type studyError string
 
 func (e studyError) Error() string { return string(e) }
 
-func (p *interpreter) stream(recording, logs io.Writer) error {
+func (p *interpreter) stream(recording, logs io.Writer, stats *Stats) error {
 	if _, err := io.WriteString(p.in, "\n"); err != nil {
 		return err
 	}
@@ -151,7 +151,11 @@ func (p *interpreter) stream(recording, logs io.Writer) error {
 		}
 		size := int32(binary.LittleEndian.Uint32(frame[:]))
 		if size == 0 {
-			return nil
+			line, err := p.out.ReadBytes('\n')
+			if err != nil {
+				return err
+			}
+			return json.Unmarshal(line, stats)
 		}
 		if size < 0 {
 			if size < -int32(len(buf)) {

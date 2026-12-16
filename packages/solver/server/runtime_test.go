@@ -126,7 +126,7 @@ func TestReservedInputsAreImmutableOnlyDuringPreparationAndUse(t *testing.T) {
 
 func TestShutdownReleasesLastRecording(t *testing.T) {
 	rt, err := newSimulations(t.TempDir(), func(context.Context, Study) (Run, error) {
-		return func(_ context.Context, out *os.File, _ io.Writer) error {
+		return func(_ context.Context, out *os.File, _ io.Writer, _ *Stats) error {
 			if _, err := io.WriteString(out, "t,Bus_1_Vm\n"); err != nil {
 				return err
 			}
@@ -149,7 +149,7 @@ func TestShutdownReleasesLastRecording(t *testing.T) {
 	if err := rt.shutdown(); err != nil {
 		t.Fatal(err)
 	}
-	if !run.store.shut {
+	if _, err := run.store.file.Stat(); err == nil {
 		t.Fatal("recording still open")
 	}
 	if _, err := os.Stat(run.dir); !errors.Is(err, os.ErrNotExist) {

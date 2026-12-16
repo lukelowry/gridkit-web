@@ -1,4 +1,5 @@
 import { Patch } from 'latkit';
+import { SvelteMap } from 'svelte/reactivity';
 import { outputIds, type Channel } from 'solver';
 import { errorMessage } from '../errors.js';
 import { groupsOf, groupTable, type Grouping, type PlotData, type Subplot } from '../plot/plot.js';
@@ -10,8 +11,8 @@ import type { Execution } from './execution.svelte.js';
 import type { RunSession } from './run.svelte.js';
 
 type Mode = 'values' | 'error' | 'validation';
-const exact = { absolute: 0, relative: 0 };
-interface Settings { by: Grouping | undefined; anchor: string | null; measure: ErrorMeasure; tolerance: Tolerance }
+const defaultTolerance: Tolerance = { absolute: 1e-5, relative: 1e-3 };
+interface Settings { by: Grouping | undefined; anchor: string | null; measure: ErrorMeasure | null; tolerance: Tolerance }
 
 function match(candidate: Quantity, reference: Quantity, by: Grouping | undefined) {
   const peers = byElement(reference);
@@ -47,9 +48,11 @@ class Comparison {
   done = $state(false);
 
   readonly reference: Execution;
+  readonly measure: ErrorMeasure | null;
   constructor(private run: RunSession, readonly candidate: Execution, readonly key: string,
     quantity: Quantity, other: Quantity, { by, anchor, measure, tolerance }: Settings) {
     const reference = this.reference = run.reference;
+    this.measure = measure;
     const { groups, entries, peers, quantity: matched } = match(quantity, other, by);
     const channels = this.channels = entries.flatMap(entry => entry.channels);
     this.total = quantity.channels.length + other.channels.length - channels.length;
@@ -62,21 +65,27 @@ class Comparison {
       grouped: !!groups, tables: entries.map(({ name, channels }) => ({ name, width: channels.length })),
     };
     this.#feed.start(async signal => {
-      const base = new Patch('error-' + candidate.data).axis('Time', 's');
-      const tables = groups ? [{ name: entries[0]!.name, ids: groups.map(group => group.id) }]
-        : entries.map(({ name, channels }) => ({ name, ids: channels.map(c => c.element.id) }));
-      for (const { name, ids } of tables) base.replace(name, ids, { series: candidate.feed!.series(name, ids) });
-      const folder = await run.recordings();
-      signal.throwIfAborted();
-      const tiles = this.#tiles = await openTiles(base, { folder, pendingBytes: run.policy.pendingBytes });
-      if (signal.aborted) { await this.close(); return; }
       await candidate.results!.compare(reference.results!, plan, signal, async ({ bytes, stats }) => {
-        await tiles.append(bytes);
         signal.throwIfAborted();
+        if (bytes) {
+          if (!this.#tiles) {
+            const base = new Patch('error-' + candidate.data).axis('Time', 's');
+            for (const { name, channels } of groups ? entries.slice(0, 1) : entries) {
+              const ids = groups ? groups.map(group => group.id) : channels.map(c => c.element.id);
+              base.replace(name, ids, { series: candidate.feed!.series(name, ids) });
+            }
+            const folder = await run.recordings();
+            signal.throwIfAborted();
+            this.#tiles = await openTiles(base, { folder, pendingBytes: run.policy.pendingBytes });
+            if (signal.aborted) { await this.close(); return; }
+          }
+          await this.#tiles.append(bytes);
+          signal.throwIfAborted();
+          this.subplot ??= { solver: candidate.solver.address, source: this.#tiles.source, from: null,
+            x: null, y: matched, color: null, basis: 'value', reference: null, canFillToZero: false,
+            tables: groups ? [entries[0]!.name] : entries.map(entry => entry.name), ...groups && { groups } };
+        }
         this.stats = stats;
-        this.subplot ??= { solver: candidate.solver.address, source: tiles.source, from: null,
-          x: null, y: matched, color: null, basis: 'value', reference: null, canFillToZero: false,
-          tables: tables.map(t => t.name), ...groups && { groups } };
       });
       this.done = true;
     }, cause => { this.error = errorMessage(cause); });
@@ -113,11 +122,14 @@ export class Comparisons {
   measure = $state<ErrorMeasure>('signed');
   anchor = $state<string | null>(null);
   #by: Grouping | undefined;
-  #tolerances = new Map<string, Tolerance>();
-  tolerance = $state.raw<Tolerance>(exact);
+  #tolerances = new SvelteMap<string, Tolerance>();
   rows = $state.raw<readonly Comparison[]>([]);
   constructor(private run: RunSession) {}
   get quantity() { return this.run.trace.axes.x ? null : this.run.trace.axes.y; }
+  get tolerance() {
+    const quantity = this.quantity;
+    return (quantity && this.#tolerances.get(quantity.key)) ?? defaultTolerance;
+  }
   get angles() { return this.quantity?.output === outputIds.angle && this.quantity.channels[0]?.element.collection === 'buses'; }
   get peers() { return this.run.executions.filter(e => e !== this.run.reference); }
   /** The display and the downloaded report share one verdict, also for solvers without any comparable rows. */
@@ -149,17 +161,17 @@ export class Comparisons {
     this.#by = by;
     const { run, quantity } = this, { reference } = run;
     if (!quantity) this.mode = 'values';
-    this.tolerance = quantity ? this.#tolerances.get(quantity.key) ?? exact : exact;
     const anchor = this.angles ? this.anchor : null;
-    const settings = { by, anchor, measure: this.measure, tolerance: this.tolerance };
-    const key = JSON.stringify([quantity?.key, settings]);
+    // An existing error plot already has the statistics needed for Validation.
+    const settings = { by, anchor, measure: this.mode === 'error' ? this.measure : null, tolerance: this.tolerance };
+    const key = JSON.stringify([quantity?.key, by, anchor, settings.tolerance]);
     const other = reference.quantities.find(q => q.key === quantity?.key);
     const next: Comparison[] = [];
     if (this.mode !== 'values' && other) for (const candidate of this.peers) {
       const q = candidate.quantities.find(q => q.key === other.key);
       if (!q || !candidate.feed) continue;
       const existing = this.rows.find(row => row.candidate === candidate && row.reference === reference &&
-        row.key === key);
+        row.key === key && (settings.measure === null || row.measure === settings.measure));
       next.push(existing ?? new Comparison(run, candidate, key, q, other, settings));
     }
     const removed = this.rows.filter(row => !next.includes(row));

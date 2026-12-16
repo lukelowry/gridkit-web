@@ -11,7 +11,10 @@ export const small = { ...example, devices: example.devices.filter(device => dev
  */
 export async function completedRun(page: Page, service = 'gridkit', offset = 0) {
   const taken: Record<string, unknown>[] = [], held = new Set<string>();
-  const initial = new Map([['Bus_1_Vm', 1], ['Bus_2_Vm', 1.1], ['Bus_1_Va', 1.2], ['Bus_2_Va', 1.3]]);
+  const initial = new Map([
+    ['Bus_1_Vm', 1], ['Bus_2_Vm', 1.1], ['Bus_1_Va', 1.2], ['Bus_2_Va', 1.3],
+    ['Bus_1_Vr', 1.4], ['Bus_2_Vr', 1.5], ['Bus_1_Vi', 1.6], ['Bus_2_Vi', 1.7], ['Branch_line-1_p1', 1.8],
+  ]);
   let sent = 0;
   await page.route(`**/api/solvers/${service}/**`, route => {
     const request = route.request(), path = new URL(request.url()).pathname;
@@ -27,23 +30,16 @@ export async function completedRun(page: Page, service = 'gridkit', offset = 0) 
       taken.push(solver);
       return route.fulfill({ status: 201 });
     }
-    if (/\/runs\/[^/]+$/.test(path)) return route.fulfill({ json: { sequence: 1, state: 'completed', rows: 2, range: [0, 1] } });
-    // Two rows, at times 0 and 1: from a row, or the last at or before a time.
+    if (/\/runs\/[^/]+$/.test(path)) return route.fulfill({ json: { sequence: 1, state: 'completed', rows: 2, range: [0, 1], solveSeconds: 0.125 } });
+    if (path.endsWith('/log')) return route.fulfill({ contentType: 'text/plain', body: 'Solver log' });
     if (path.endsWith('/rows')) {
-      const query = request.postDataJSON(), first = query.at === undefined ? query.from ?? 0 : query.at >= 1 ? 1 : 0;
-      const count = query.at < 0 ? 0 : Math.max(0, Math.min(query.count || 2, 2 - first));
-      const header = Buffer.from(JSON.stringify({ rows: 2, state: 'completed', range: [0, 1], first, count }));
+      const header = Buffer.from(JSON.stringify([...initial.keys()]));
       const size = Buffer.alloc(4); size.writeUInt32LE(header.length);
-      const data = Buffer.alloc(8 * count * (1 + query.columns.length));
-      const start = query.columns.map((column: string) => {
-        const value = initial.get(column) ?? 1 + initial.size * 0.1;
-        initial.set(column, value);
-        return value;
-      });
-      for (let row = 0; row < count; row++) {
-        data.writeDoubleLE(first + row, row * 8);
-        for (let column = 0; column < query.columns.length; column++)
-          data.writeDoubleLE(start[column] + offset - (first + row) * 0.3, (count + row * query.columns.length + column) * 8);
+      const data = Buffer.alloc(16 * (1 + initial.size));
+      let at = 0;
+      for (const time of [0, 1]) {
+        at = data.writeDoubleLE(time, at);
+        for (const start of initial.values()) at = data.writeDoubleLE(start + offset - time * .3, at);
       }
       return route.fulfill({ contentType: 'application/octet-stream', body: Buffer.concat([size, header, data]) });
     }

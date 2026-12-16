@@ -99,7 +99,7 @@ it('names what is wrong with a selection', () => {
   expect(() => store.selection(['a', 'a'])).toThrow('once');
 });
 
-it('writes the recording back as the solver service does', () => {
+it('writes lossless CSV with 17 significant digits', () => {
   const store = storeOf(['Bus_1_Vm', 'Bus_1_Va']);
   store.append(Float64Array.of(0, 1.0370926850709157, -7.4044198300630096e-02, 1e-320, -0, NaN));
   const text = [...store.csv(store.extent)].map(chunk => new TextDecoder().decode(chunk)).join('');
@@ -117,17 +117,17 @@ it('refuses reads once retired', () => {
 // The solver in the page: a run's life, read back through a reader's own port.
 
 function host() {
-  const statuses: { run: string; status: RunStatus; log?: string | undefined }[] = [], removed: string[] = [];
+  const statuses: { run: string; status: RunStatus }[] = [], removed: string[] = [];
   let report: (event: EngineEvent) => void = () => {}, stopped = 0;
   const local = new Host({
     recording: async run => ({ file: memory(), remove: async () => { removed.push(run); } }) satisfies RowFile,
     launch: (_run, events) => { report = events; return { stop: () => { stopped++; } }; },
-    status: (run, status, log) => statuses.push({ run, status, log }),
+    status: (run, status) => statuses.push({ run, status }),
   });
   /** A reader of `run`, answered by the host as a solver's worker answers one. */
   const reader = (run: string) => {
     const { port1, port2 } = new MessageChannel();
-    answer(port1, async (question, signal) => question.op === 'rows' ? local.rows(run, question.query, signal) : { header: {}, parts: local.csv(run) });
+    answer(port1, async (question, signal) => question.op === 'rows' ? local.rows(run, question.query, signal) : local.artifact(run, question.name));
     return openReader(port2);
   };
   const start = async (): Promise<EngineRun> => ({ solver: {}, files: {} });
@@ -136,7 +136,7 @@ function host() {
 const last = (statuses: { status: RunStatus }[]) => statuses.at(-1)!.status;
 const settle = () => new Promise(resolve => setTimeout(resolve, 0));
 
-// Reads, as the solver service's reads_test.go checks them, against the same fixture.
+// Local queries share the same row reader for native and in-page runs.
 
 /** A host whose run `a` recorded the shared fixture's rows, then completed. */
 async function recorded() {
@@ -148,14 +148,7 @@ async function recorded() {
   return local;
 }
 
-it('answers the shared wire fixture byte for byte as the solver service does', async () => {
-  const local = await recorded(), bytes = Buffer.from(fixture.reply, 'base64'), size = bytes.readUInt32LE(0);
-  const { header, parts } = await local.rows('a', { columns: fixture.columns, maxBytes: 4096 }, new AbortController().signal);
-  expect(JSON.stringify(header)).toBe(bytes.subarray(4, 4 + size).toString());
-  expect(Buffer.from((parts as ArrayBuffer[])[0]!)).toEqual(bytes.subarray(4 + size));
-});
-
-it('reads as the shared fixture says, and refuses what the solver service refuses', async () => {
+it('reads and rejects queries according to the shared fixture', async () => {
   const local = await recorded(), signal = new AbortController().signal;
   for (const read of fixture.reads) {
     const { query, code, first = 0, count = 0 } = read as { query: RowsQuery; code?: string; first?: number; count?: number };
@@ -184,14 +177,16 @@ it('runs a study and reads it back through the page\'s reader as the solver serv
   expect([...rows.samples.times]).toEqual([0, 1]);
   expect([...rows.samples.values]).toEqual([1.1, 0.7]);
   await settle();
-  expect(statuses.at(-1)).toMatchObject({ run: 'a', status: { state: 'completed', rows: 2, range: [0, 1] }, log: 'Hygov: effective Hdam raised\n' });
+  expect(statuses.at(-1)).toMatchObject({ run: 'a', status: { state: 'completed', rows: 2, range: [0, 1] } });
+  const log = await local.artifact('a', 'log');
+  expect(await (await fetch(log.header!.href!)).text()).toBe('Hygov: effective Hdam raised\n');
   const { state, samples } = await results.rows({ columns: ['v'], at: 0.5, maxBytes: 4096 }, signal);
   expect({ state, first: samples.first, values: [...samples.values] }).toEqual({ state: 'completed', first: 0, values: [1.1, 0.7] });
   await expect(results.rows({ columns: ['missing'], maxBytes: 4096 }, signal)).rejects.toMatchObject({ code: 'invalid' });
   results.close();
 
   const chunks: string[] = [];
-  for await (const chunk of local.csv('a')) chunks.push(new TextDecoder().decode(chunk));
+  for await (const chunk of (await local.artifact('a', 'results')).parts) chunks.push(new TextDecoder().decode(chunk));
   expect(chunks.join('')).toBe('t,v\n0.0000000000000000e+00,1.1000000000000001e+00\n1.0000000000000000e+00,6.9999999999999996e-01\n');
 });
 

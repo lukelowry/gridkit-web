@@ -586,7 +586,7 @@ it('keeps compound expressions intact until the user replaces them', async () =>
   expect(mappings.options).toEqual({});
 });
 
-it('keeps unsupported devices inspectable and blocks a run before submitting files', async () => {
+it('lets the solver reject models or a missing starting state without blocking submission', async () => {
   const solvers = connectedSolver(), solver = solvers.selected[0]!.connection;
   const session = caseSession({ solvers });
   const current = solver.value!, format = current.formats.get('gridkit')!;
@@ -595,20 +595,19 @@ it('keeps unsupported devices inspectable and blocks a run before submitting fil
   const start = vi.spyOn(solver.value, 'start');
   await session.open(file());
   expect(session.document.rows('devices')).toHaveLength(2);
-  expect(session.compatibility).toContain('FutureDevice');
-  expect(session.runStudy()).toBe(false);
+  expect(session.runStudy()).toBe(true);
+  await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
   const branch = JSON.stringify({ ...fixture, devices: fixture.devices.slice(0, 1) });
   await session.open(new File([branch], 'branch.case.json'));
-  expect(session.compatibility).toContain('starting state');
-  expect(session.runStudy()).toBe(false);
-  expect(start).not.toHaveBeenCalled();
+  expect(session.runStudy()).toBe(true);
+  await vi.waitFor(() => expect(start).toHaveBeenCalledTimes(2));
   await session.close();
 });
 
 it('checks a replacement fault against the solver independently of the current events', async () => {
   const session = caseSession({ solvers: connectedSolver() });
   await session.open(file(), { study: { tmax: 2, events: [{ type: 'custom', time: 1 }] } });
-  expect(session.runBlocker).toContain('custom');
+  expect(session.canRun).toBe(true);
   const bus = session.document.rows('buses')[0]!;
   expect(session.actionCommands(bus, () => {})[0]?.disabled).toBe(false);
   expect(session.study.value.events).toEqual([{ type: 'custom', time: 1 }]);

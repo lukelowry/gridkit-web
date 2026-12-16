@@ -163,17 +163,27 @@ def transient():
     return fake
 
 
-@pytest.mark.parametrize("steps, batches", [(100, [10, 25, 25, 25, 16]), (1000, [10] + [100] * 9 + [91])])
+@pytest.mark.parametrize("steps, batches", [(100, [101]), (1000, [101] + [100] * 9)])
 def test_streams_bounded_batches_without_losing_samples(transient, steps, batches):
     case = SimpleNamespace(monitors=[("Bus", 1, "Vm", "Bus_1_Vm")])
     ctg, every, interval = schedule(case, {"tmax": steps / 100, "dt_fixed": 0.01})
     times = [i / 100 for i in range(steps + 1)]
     transient.add(g.Bus, {"BusNum": [1]})
-    transient.dynamics = lambda name, elements: (times, {(g.Bus(1), "TSBusVPU"): times})
+    solves = []
+
+    def dynamics(name, elements):
+        solves.append(name)
+        return times, {(g.Bus(1), "TSBusVPU"): times}
+
+    transient.dynamics = dynamics
     parts = []
     with PowerWorld(transport=transient) as pw:
         pw.ts.define(ctg)
-        Recording(case).solve(pw, ctg, every, interval, lambda data: parts.append(bytes(data)))
+        transient.tables["TSContingency"]["TSTimeInSeconds"] = 0.125
+        rec = Recording(case)
+        rec.capacity = 100
+        assert rec.solve(pw, ctg, every, interval, lambda data: parts.append(bytes(data))) == 0.125
+    assert solves == ["Study"]
     rows = [np.frombuffer(part, dtype="<f8").reshape(-1, 2) for part in parts[1:]]
     assert [len(batch) for batch in rows] == batches
     np.testing.assert_allclose(np.vstack(rows), np.column_stack((times, times)))
@@ -217,15 +227,16 @@ def test_esapp_recording_and_events(transient, monkeypatch, split):
         write(pw, case.network, create=True)
         write(pw, case.dynamics, create=True)
         pw.ts.define(ctg)
+        transient.tables["TSContingency"]["TSTimeInSeconds"] = 0.0
         if split:
             fetch = pw.ts.fetch
 
             def check_window(self, *args, **kwargs):
-                assert kwargs["window"] in ((0, 0.02), (0.02, ctg.stop))
+                assert kwargs["window"] == pytest.approx((0.015, ctg.stop))
                 return fetch(*args, **kwargs)
 
             monkeypatch.setattr(type(pw.ts), "fetch", check_window)
-        rec.solve(pw, ctg, every, interval, output.extend)
+        assert rec.solve(pw, ctg, every, interval, output.extend) == 0.0
     header, raw = output.split(b"\n", 1)
     labels = header.decode().split(",")
     values = np.frombuffer(raw, dtype="<f8").reshape(-1, len(labels))
@@ -292,9 +303,11 @@ def test_selection_reuse_and_streaming(tmp_path):
                     {"type": "fault_off", "time": 0.10, "bus": 7},
                 ],
             )
-            prepare(settings, lambda data: parts.append(bytes(data)))()
+            seconds = prepare(settings, lambda data: parts.append(bytes(data)))()
+            timing = solver.pw[g.TSContingency("Study"), [g.TSContingency.TSTimeInSeconds]]
+            assert seconds == timing.iloc[0]["TSTimeInSeconds"]
             assert solver.case is model
-            assert len(parts) == 3
+            assert len(parts) == (6 if solver.recording.capacity == 5 else 2)
             labels = parts[0].decode().strip().split(",")
             rows = np.frombuffer(b"".join(parts[1:]), dtype="<f8").reshape(-1, len(labels))
             assert rows[:, 0] == pytest.approx(np.arange(26) / 100)
@@ -303,6 +316,9 @@ def test_selection_reuse_and_streaming(tmp_path):
             return rows
 
         baseline = simulate(inputs)
+        # Both application and clearing of the fault are on transfer boundaries.
+        solver.recording.capacity = 5
+        np.testing.assert_array_equal(simulate(inputs), baseline)
         # A uniform rotation changes the state, preserving relative bus angles and power.
         for fields, real, imag in ((state["buses"], "Vr", "Vi"), (state["devices"], "ir", "ii")):
             for item in fields.values():

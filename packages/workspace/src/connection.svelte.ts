@@ -15,7 +15,8 @@ export class Connection<T> {
   value = $state.raw<T | null>(null);
   error = $state('');
   /** Whether it is being asked now. */
-  pending = $state(false);
+  #attempt = $state.raw<Promise<void>>();
+  get pending() { return !!this.#attempt; }
   #absent = $state(false);
   /** Last failure was `unsupported`: retried only when the user asks. */
   #unsupported = false;
@@ -35,10 +36,15 @@ export class Connection<T> {
     return this.value ? 'ready' : this.#absent ? 'absent' : this.error ? 'unreachable' : 'connecting';
   }
 
-  async connect() {
-    if (this.pending || this.#disposed || this.value !== null) return;
+  connect(): Promise<void> {
+    if (this.#disposed || this.value !== null) return Promise.resolve();
+    if (this.#attempt) return this.#attempt;
+    const attempt = this.#connect().finally(() => { if (this.#attempt === attempt) this.#attempt = undefined; });
+    return this.#attempt = attempt;
+  }
+
+  async #connect() {
     clearTimeout(this.#retry);
-    this.pending = true;
     const abort = this.#abort = new AbortController();
     try {
       const value = await this.#open(AbortSignal.any([abort.signal, AbortSignal.timeout(8_000)]));
@@ -53,7 +59,7 @@ export class Connection<T> {
       this.#retry = setTimeout(() => void this.connect(), this.#wait);
       this.#wait = Math.min(this.#wait * 2, lastRetry);
     } finally {
-      if (abort === this.#abort) { this.#abort = undefined; this.pending = false; }
+      if (abort === this.#abort) this.#abort = undefined;
     }
   }
 
@@ -93,6 +99,6 @@ export class Connection<T> {
     clearTimeout(this.#retry);
     this.#abort?.abort();
     this.#detach();
-    this.pending = false; this.#absent = true; this.error = '';
+    this.#attempt = undefined; this.#absent = true; this.error = '';
   }
 }

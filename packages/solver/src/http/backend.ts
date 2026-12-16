@@ -2,8 +2,10 @@ import {
   isTerminal, SolverError, type RunId,
 } from '../solver.js';
 import type { Backend, Report } from '../transport/server.js';
-import { checkRows } from '../transport/protocol.js';
-import { rowsReply, statusOf } from './frames.js';
+import { recordings } from '../storage/opfs.js';
+import { Recording, reportCleanupFailure } from '../storage/recording.js';
+import { expired, timeRange } from '../storage/rows.js';
+import { receive, statusOf } from './frames.js';
 import type { Options } from './index.js';
 
 // A selected solver may be remote. A redirect must never forward study inputs to another address.
@@ -58,24 +60,48 @@ export async function open({ base }: Options, report: Report): Promise<Backend> 
   const info: unknown = await root.json().catch(() => { throw new SolverError('protocol', 'Invalid solver information.'); });
 
   const life = new AbortController();
-  /** Each run this page started that the service may hold: its address, once the service accepts it. */
-  const runs = new Map<RunId, string | null>();
-  const address = (run: RunId) => {
-    const held = runs.get(run);
-    if (held === undefined) throw new SolverError('expired', 'This simulation has expired.');
-    if (held === null) throw new SolverError('unavailable', 'Nothing is recorded yet.');
-    return held;
+  const files = recordings();
+  let current: { id: RunId; recording: Recording } | undefined;
+  const address = (run: RunId) => `${base}runs/${run}`;
+  const local = (run: RunId) => {
+    if (current?.id !== run) throw expired();
+    return current.recording;
   };
-  /** Each change of the run's status, from the service's long-poll, until it ends. */
-  const follow = async (run: RunId, at: string) => {
+  // A server may replace its last run at any time. Publish only committed local rows,
+  // including every channel, before declaring completion.
+  const follow = async (run: RunId, recording: Recording) => {
+    const at = address(run), signal = life.signal;
     try {
-      for (let sequence = -1; ;) {
-        const status = statusOf(await (await call(`${at}?after=${sequence}`, { signal: life.signal }, true)).json().catch(() => null));
+      for (let sequence = -1; !recording.retired;) {
+        const status = statusOf(await (await call(`${at}?after=${sequence}`, { signal }, true)).json().catch(() => null));
         sequence = status.sequence;
+        // Collect the log alongside the last rows. Diagnostics never gate analysis.
+        if (isTerminal(status.state)) {
+          recording.log = call(`${at}/log`, { signal: AbortSignal.any([signal, AbortSignal.timeout(patience)]) })
+            .then(response => response.blob()).then(blob => blob.slice(0, blob.size, 'text/plain')).catch(() => null);
+        }
+        const from = recording.extent?.rows ?? 0, count = status.rows - from;
+        if (count < 0) throw new SolverError('protocol', 'The solver lost recorded samples.');
+        if (count) {
+          const response = await call(`${at}/rows?from=${from}&count=${count}`, { signal }, true);
+          await receive(response, recording, count, () => {
+            const view = recording.extent!;
+            recording.publish();
+            report.status(run, { sequence, state: 'running', rows: view.rows, range: timeRange(view) });
+          });
+        }
+        if (status.range && (recording.extent?.start !== status.range[0] || recording.extent.end !== status.range[1]))
+          throw new SolverError('protocol', 'The recording does not match the reported time range.');
+        recording.publish(status.state);
         report.status(run, status);
         if (isTerminal(status.state)) return;
       }
-    } catch (cause) { if (!life.signal.aborted) report.lost(run, cause); }
+    } catch (cause) {
+      if (!signal.aborted && !recording.retired) {
+        recording.publish('failed');
+        report.lost(run, cause);
+      }
+    }
   };
   const submit = async (at: string, settings: unknown, file: (name: string) => Promise<Blob>,
     signal: AbortSignal, run?: RunId) => {
@@ -91,10 +117,8 @@ export async function open({ base }: Options, report: Report): Promise<Backend> 
       } catch (cause) {
         if (!run || cause instanceof SolverError || life.signal.aborted) throw cause;
         // A lost start receipt can hide an accepted run.
-        runs.set(run, at);
         try { await call(`${at}/cancel`, { method: 'POST', signal: life.signal }, true); }
         catch (cancel) { if (!(cancel instanceof SolverError && cancel.code === 'expired')) throw cancel; }
-        runs.delete(run);
         throw cause;
       }
     };
@@ -112,32 +136,28 @@ export async function open({ base }: Options, report: Report): Promise<Backend> 
     loadCase: (model, file) => submit(base + 'case', { system_model_file: model }, file, life.signal),
     loadState: (model, state, file) => submit(base + 'state', { system_model_file: model, state_file: state }, file, life.signal),
     async start(run, solver, file, signal) {
-      // Held from here, so its reader hears that nothing is recorded yet, not that it expired.
-      runs.set(run, null);
       const starting = AbortSignal.any([signal, life.signal]);
-      const at = `${base}runs/${run}`;
+      if (current && !current.recording.ended) throw new SolverError('busy', 'A simulation is already active.');
+      const recording = new Recording(await files(run));
       try {
-        await submit(at, solver, file, starting, run);
-        runs.set(run, at);
-        // Accepting a run retires the one before it.
-        for (const other of runs.keys()) if (other !== run) runs.delete(other);
-        void follow(run, at);
+        await submit(address(run), solver, file, starting, run);
       } catch (cause) {
-        if (!runs.get(run)) runs.delete(run);
+        await recording.retire().catch(reportCleanupFailure);
         throw cause;
       }
+      if (current) void current.recording.retire().catch(reportCleanupFailure);
+      current = { id: run, recording };
+      void follow(run, recording);
     },
     async cancel(run) {
-      const at = runs.get(run);
-      if (at) await call(`${at}/cancel`, { method: 'POST', signal: life.signal }, true);
+      if (current?.id === run) await call(`${address(run)}/cancel`, { method: 'POST', signal: life.signal }, true);
     },
-    // A query the service would refuse is refused here, where JSON has not yet turned a number it cannot hold into null.
-    rows: async (run, query, signal) => {
-      checkRows(query);
-      return rowsReply(await call(`${address(run)}/rows`, post(query, signal), true), query);
+    rows: (run, query, signal) => local(run).rows(query, signal),
+    artifact: (run, name) => local(run).artifact(name),
+    close() {
+      life.abort();
+      if (current) void current.recording.retire().catch(reportCleanupFailure);
+      current = undefined;
     },
-    // The service writes each file; the browser downloads it from there, and the page holds none of it.
-    artifact: async (run, name) => ({ header: { href: `${address(run)}/${name}` }, parts: [] }),
-    close() { life.abort(); runs.clear(); },
   };
 }

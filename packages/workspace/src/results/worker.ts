@@ -235,7 +235,7 @@ export class ResultHost {
 }
 /** The buffer a reply gives up, moved to the main thread rather than copied. */
 export function transferOf(value: ResultBatch | ComparisonBatch | Float64Array | null) {
-  const buffer = value && ('bytes' in value ? value.bytes : value).buffer;
+  const buffer = value && ('bytes' in value ? value.bytes : value)?.buffer;
   return buffer instanceof ArrayBuffer ? [buffer] : [];
 }
 

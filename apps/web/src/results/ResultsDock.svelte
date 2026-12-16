@@ -8,6 +8,7 @@
   import { getSession, getWorkspace } from '../context.js';
   import { SvelteMap } from 'svelte/reactivity';
   import Validation from './Validation.svelte';
+  import SolverStatus from '../study/SolverStatus.svelte';
   import ResultsPlot from './ResultsPlot.svelte';
   import Icon from '../ui/Icon.svelte';
   import IconButton from '../ui/IconButton.svelte';
@@ -30,7 +31,7 @@
   } = $props();
   const workspace = getWorkspace(), { preferences } = workspace, session = getSession(), { simulation } = session;
   // The results show while a run does.
-  const shown = $derived(simulation.shown), latest = $derived(simulation.run!);
+  const shown = $derived(simulation.shown), latest = $derived(simulation.busy ? simulation.latest! : simulation.run!);
   /** Where the results shown ran from, while a run would now start elsewhere. */
   const source = $derived(session.runSource);
   const monitor = $derived(session.monitor);
@@ -91,12 +92,12 @@
   });
   const origin = $derived(source && [source.solver, source.state].filter(Boolean).join(', '));
   const from = $derived(origin ? `Results from ${origin}${source?.settings ? ' with earlier solver settings' : ''}.` : '');
-  const preparing = $derived(shown !== latest && !latest.error && !latest.cancelled && (latest.busy || latest.recorded));
+  const preparing = $derived(shown !== latest && (latest.busy || latest.recorded && !latest.failed && !latest.cancelled));
   const comparison = $derived(run.comparison), mode = $derived(comparison.mode);
   const modes = { values: 'Values', error: 'Error', validation: 'Validation' };
   const measures = { signed: 'Signed', absolute: 'Absolute', relative: 'Relative (%)' };
   const views = $derived.by<MenuGroups>(() => {
-    const settings: MenuItem[] = [{
+    const settings: MenuItem[] = mode === 'validation' ? [] : [{
       label: 'Reference', icon: 'reference', detail: run.reference.solver.name,
       description: 'Used for comparisons, Network and State',
       groups: [run.executions.map(e => ({ label: e.solver.name, checked: e === run.reference, disabled: !e.recorded,
@@ -234,7 +235,7 @@
       {:else if mode === 'error'}
         <IconButton label="Fit plot" icon="fit" disabled={!plot} onclick={() => run.fit()} />
       {:else}
-        <IconButton label="Download report" icon="download" onclick={() => workspace.download({
+        <IconButton label="Download report" icon="download" disabled={previous || comparison.results.some(r => r.verdict === 'Pending')} onclick={() => workspace.download({
           file: 'validation.json', write: JSON.stringify(comparison.report(), null, 2),
         }, 'Validation report')} />
       {/if}
@@ -264,13 +265,15 @@
                 <div class="plot-label">
                   {#if execution === run.reference}<span title="Reference"><Icon name="reference" /></span>{/if}
                   <bdi>{name}</bdi>
-                  {#if execution.busy}
-                    {#if execution.status.progress?.rows}{seconds(execution.status.progress.range[1])} s{/if}
-                    <IconButton icon="stop" label={'Stop ' + execution.solver.name} onclick={() => execution.cancel()} />
-                  {:else if execution.error || execution.status.state === 'cancelled'}
-                    <span class="issue" title={execution.error}>{execution.status.state === 'cancelled' ? 'Cancelled' : 'Failed'}</span>
+                  {#if previous}
+                    Previous run
                   {:else if execution === run.reference && execution.recorded && !run.covered}
                     Outside recorded time
+                  {:else if execution.status.state !== 'completed' || execution.error}
+                    <SolverStatus {execution} />
+                  {/if}
+                  {#if execution.busy}
+                    <IconButton icon="stop" label={'Stop ' + execution.solver.name} onclick={() => execution.cancel()} />
                   {/if}
                   {#if execution.openingError && !latest.openingError}
                     <IconButton icon="undo" label={'Retry opening ' + execution.solver.name} onclick={execution.retryOpening} />
@@ -292,7 +295,8 @@
                 <p class="results-empty" role="status">{result?.error || (result?.verdict === 'Pending' ? 'Waiting for comparable results…' : 'No comparable data.')}</p>
               {:else if !latest.openingError}
                 <p class="results-empty" role="status">{execution.openingError || execution.error ||
-                  (preparing || execution.opening || execution.busy ? 'Preparing results…' : 'No simulation results.')}</p>
+                  (preparing || execution.opening || execution.busy || execution.plot && !execution.plot.ready
+                    ? 'Preparing results…' : execution.recorded ? 'Signal unavailable.' : 'No simulation results.')}</p>
               {/if}
             </div>
           {/each}
@@ -383,14 +387,14 @@
     min-height: 1.5rem; font: var(--type-caption); color: var(--color-text-2); font-variant-numeric: tabular-nums; }
   .plot-label bdi { font: var(--type-label); color: var(--color-text-1); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .plot-label span { display: inline-flex; }
-  .plot-label .issue { color: var(--color-error); }
   .results-body :global(.plot-canvas) { flex: 1; }
   select { width: auto; min-height: var(--control-height); border-color: transparent; background-color: transparent; padding-block: var(--spacing-2xs); }
   .time { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; contain: layout paint; white-space: nowrap; }
   .time span { color: var(--color-text-3); }
   .time-label { font: var(--type-caption); margin-right: var(--spacing-xs); }
   .speed { flex: none; text-align-last: right; }
-  .results-empty { margin: 0; height: 100%; display: grid; place-items: center; padding: var(--spacing-lg) var(--spacing-md); color: var(--color-text-2); }
+  .results-empty { margin: 0; min-height: 0; flex: 1; display: grid; place-items: center; overflow: auto; overflow-wrap: anywhere;
+    text-align: center; padding: var(--spacing-xs) var(--spacing-md); color: var(--color-text-2); }
   .results-recovery { overflow: auto; padding: var(--spacing-sm) var(--spacing-md); background: var(--color-error-surface); color: var(--color-error); }
   .results-recovery p { margin: 0 0 var(--spacing-xs); overflow-wrap: anywhere; }
   .results-recovery button { border-color: currentColor; }

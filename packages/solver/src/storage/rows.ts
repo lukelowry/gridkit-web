@@ -30,7 +30,7 @@ export const expired = () => new SolverError('expired', 'This simulation has exp
 const invalid = (message: string) => new SolverError('invalid', message);
 const bytes = (values: Float64Array) => new Uint8Array(values.buffer, values.byteOffset, values.byteLength);
 
-/** `value` as Go's strconv writes it at 17 significant digits, as the solver service's CSV has it. */
+/** 17 significant digits for an exact FP64 round trip. */
 function real(value: number) {
   if (Number.isNaN(value)) return 'NaN';
   if (!Number.isFinite(value)) return value > 0 ? '+Inf' : '-Inf';
@@ -38,7 +38,7 @@ function real(value: number) {
   return `${Object.is(value, -0) ? '-' : ''}${mantissa}e${exponent[0]}${exponent.slice(1).padStart(2, '0')}`;
 }
 
-/** Rows of [t, columns…] as FP64 in one file: the solver service's store in this page, and the rows the app derives of a run. */
+/** Interleaved FP64 rows of [t, columns…] for both recorded and derived samples. */
 export class RowStore {
   readonly columns: readonly string[];
   extent: Extent = { rows: 0, start: 0, end: 0 };

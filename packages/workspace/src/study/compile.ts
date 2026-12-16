@@ -9,7 +9,9 @@ import type { Compilation } from '../case/protocol.js';
 
 /** Reuse the inspection document when possible. Other registries interpret the same case rows. */
 export function compilation(opened: OpenCase, client: Solver, wanted: readonly WantedOutput[]): Compilation {
-  const models = client.formats.get(opened.format)!.models;
+  const format = client.formats.get(opened.format);
+  if (!format) throw new Error('This solver cannot read this case format.');
+  const { models } = format;
   if (opened.document.models.equals(models)) return { wanted };
   return { wanted, registry: { revision: client.revision, models: [...caseModels(opened.format, models)] } };
 }

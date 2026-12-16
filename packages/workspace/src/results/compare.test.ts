@@ -25,12 +25,19 @@ async function collect(a: ResultReader, b: ResultReader, options: Partial<Compar
   let stats: Statistics | undefined;
   try {
     for await (const batch of compare(a, b, { ...plan, ...options }, budget, new AbortController().signal)) {
-      data.apply(batch.bytes);
+      if (batch.bytes) data.apply(batch.bytes);
       stats = batch.stats;
     }
     return { stats, read: (at: number, field = 'error') => data.get('Bus', 'a', field, { at }), close: () => data.destroy() };
   } catch (cause) { data.destroy(); throw cause; }
 }
+
+it('validates without writing a plot recording', async () => {
+  const batches = compare(reader([0, 1], [4, 5]), reader([0, 1], [3, 4]), { ...plan, measure: null }, 512, new AbortController().signal);
+  const first = await batches.next();
+  expect(first.value).toMatchObject({ bytes: null, stats: { maximum: 1, bias: 1, rmse: 1, samples: 2, violations: 2 } });
+  expect((await batches.next()).done).toBe(true);
+});
 
 it('merges both grids only over their overlap and integrates the linear error independently of sample density', async () => {
   const result = await collect(reader([0, 1, 3, 4], [0, 2, 6, 8]), reader([1, 1.5, 2, 3], [1, 1.5, 2, 3]), {}, 16);

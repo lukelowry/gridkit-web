@@ -22,15 +22,20 @@ func TestWorkerFailureFrame(t *testing.T) {
 	binary.Write(&output, binary.LittleEndian, int32(-len(message)))
 	output.WriteString(message)
 	binary.Write(&output, binary.LittleEndian, int32(0))
-	if err := p.stream(io.Discard, &log); err != studyError(message) || log.String() != message {
+	output.WriteString("{\"solveSeconds\":0.125}\n")
+	var stats Stats
+	if err := p.stream(io.Discard, &log, &stats); err != studyError(message) || log.String() != message {
 		t.Fatal(err, log.String())
 	}
-	if err := p.stream(io.Discard, &log); err != nil {
+	if err := p.stream(io.Discard, &log, &stats); err != nil {
 		t.Fatal(err)
+	}
+	if stats.SolveSeconds == nil || *stats.SolveSeconds != 0.125 {
+		t.Fatal(stats)
 	}
 	binary.Write(&output, binary.LittleEndian, int32(-10))
 	output.WriteString("short")
-	if err := p.stream(io.Discard, &log); !errors.Is(err, io.ErrUnexpectedEOF) {
+	if err := p.stream(io.Discard, &log, &stats); !errors.Is(err, io.ErrUnexpectedEOF) {
 		t.Fatal(err)
 	}
 }

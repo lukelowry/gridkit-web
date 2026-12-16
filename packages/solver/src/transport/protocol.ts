@@ -9,6 +9,7 @@ import { SolverError, type ArtifactName, type Failure, type RunId, type RunState
 /** What a solver says of a run each time it changes. */
 export interface RunStatus {
   readonly sequence: number;
+  readonly solveSeconds?: number;
   readonly state: RunState;
   readonly rows: number;
   readonly range: TimeRange | null;
@@ -64,14 +65,11 @@ export interface Reply<H> { readonly header: H; readonly parts: readonly ArrayBu
 /** `count` rows from `first`: one part, their times then their time-major values. */
 export interface SampleWindow extends Revision { readonly first: number; readonly count: number }
 /** A file: a link the browser downloads itself, or its bytes as parts. */
-export interface ArtifactHeader { readonly href?: string }
+export type ArtifactHeader = { readonly href?: string } | null;
 
-/** The solver service's limit on a read's numbers (api.go's maxReadBytes), which every solver keeps. */
+/** Maximum payload of a local row query. */
 export const maxReadBytes = 16 << 20;
-/**
- * A rows query, refused as the solver service refuses it, before any solver reads or sends it; its columns are judged by name where
- * the recording is. Says where it reads from, and how many rows its budget holds.
- */
+/** Validate the query and bound the number of rows before allocating. */
 export function checkRows(query: RowsQuery) {
   const { columns, from = 0, at, count = 0, maxBytes } = query;
   if (at !== undefined && (query.from !== undefined || query.wait !== undefined))

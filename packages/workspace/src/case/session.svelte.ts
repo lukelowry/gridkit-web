@@ -2,10 +2,10 @@ import { untrack } from 'svelte';
 import { type StudyInput } from '../study/inputs.js';
 import { basename, type Library } from 'library';
 import {
-  CaseDocument, Models, caseModels, caseFormat, caseStem, equal, freezeJson, withInputs, type ElementRecord, type Partition, type Solver,
+  CaseDocument, Models, caseFormat, caseStem, equal, freezeJson, withInputs, type ElementRecord, type Partition, type Solver,
   caseReader, studyFormat, type StudyFiles, type SolverFile,
 } from 'solver';
-import type { Solvers, SelectedSolver } from '../solvers.svelte.js';
+import type { Solvers } from '../solvers.svelte.js';
 import { fileName, inputDownload, type Download } from '../downloads.js';
 import { errorMessage } from '../errors.js';
 import type { LibraryCases } from '../library/cases.svelte.js';
@@ -69,8 +69,6 @@ interface Opening {
 export class CaseSession {
   #case = $state.raw<OpenCase | null>(null);
   #refreshing = $state(false);
-  #preparing = $state(false);
-  get solverBusy() { return this.simulation.busy || this.#preparing || this.#refreshing; }
   #modelError = $state.raw<{ solver: Solver; message: string } | null>(null);
   #path = $state('');
   #library: Library | undefined;
@@ -131,19 +129,18 @@ export class CaseSession {
       });
       // Preload only endpoints with a resident case. Serialize changes within an endpoint.
       const loaded = new WeakMap<Solver, { opened: OpenCase; name: string; state: StudyInput<'state'> | null }>();
-      const pending = new WeakMap<Solver, Promise<void>>();
       $effect(() => {
         const opened = this.#case;
         if (!opened || this.busy || this.#refreshing || this.simulation.busy) return;
         let current = true;
-        const tasks = options.solvers.selected.flatMap(({ connection }) => {
-          const client = connection.value, format = client?.formats.get(opened.format);
-          if (!client?.loadCase || !format) return [];
+        for (const item of options.solvers.selected) {
+          const client = item.connection.value, format = client?.formats.get(opened.format);
+          if (!client?.loadCase || !format) continue;
           const state = format.states && client.loadState ? this.#state : null;
           if (state && !this.#inspected) void untrack(this.readState);
           const ready = this.#inspected ? state : null;
           const request = compilation(opened, client, this.runNetwork.wanted);
-          const task = (pending.get(client) ?? Promise.resolve()).then(async () => {
+          item.loading = (item.loading ?? Promise.resolve()).then(async () => {
             if (!current) return;
             const name = await opened.ask('input', request);
             if (!current) return;
@@ -158,13 +155,8 @@ export class CaseSession {
               last.state = ready;
             }
           }).catch(cause => { if (current) notices.notify(errorMessage(cause, 'Could not prepare the case.')); });
-          pending.set(client, task);
-          return [task];
-        });
-        if (!tasks.length) return;
-        this.#preparing = true;
-        void Promise.all(tasks).then(() => { if (current) this.#preparing = false; });
-        return () => { current = false; this.#preparing = false; };
+        }
+        return () => { current = false; };
       });
       // A run records what the network's marks read of it, and draws them once its network is ready.
       $effect.pre(() => {
@@ -427,41 +419,12 @@ export class CaseSession {
     const state = run.state === this.#state && !settings ? '' : run.state ? inputName(run.state, this.stem, 'State') : 'case initialization';
     return solver || state ? { solver, state, settings } : null;
   });
-  readonly compatibility = $derived.by(() => this.#compatibility(this.study.value));
-
-  #compatibility(study: SolverFile) {
-    const { selected } = this.#options.solvers;
-    for (const item of selected) {
-      const issue = this.incompatibility(item, study);
-      if (issue) return selected.length === 1 ? issue : item.choice.name + ' — ' + issue;
-    }
-    return '';
-  }
-
-  incompatibility(item: SelectedSolver, study = this.study.value) {
-    const client = item.connection.value, opened = this.#case;
-    if (!client || !opened) return '';
-    const format = client.formats.get(opened.format);
-    if (!format) return 'This solver cannot read this case format.';
-    const classes = opened.document.targets.flatMap(t => t.collection === 'devices' && t.class ? [t.class] : []);
-    const models = caseModels(opened.format, format.models);
-    const missing = classes.filter(name => !models.get(name));
-    if (missing.length) return `Unsupported models for this solver: ${missing.join(', ')}.`;
-    if (!this.#state && classes.some(name => models.get(name)?.requiresState)) return 'Select a starting state to simulate this case.';
-    if (this.#state && !format.states) return 'This solver cannot use a separate state file for this case.';
-    if (this.#partition && !format.partitions) return 'Clear the partition to run this solver.';
-    const event = studyFormat.events(study).find(e => !format.events.includes(e.type));
-    return event ? `This solver does not support the ${event.type} event.` : '';
-  }
-
   /** A quick action replaces the schedule. Check the events it will actually submit. */
   #blocker(next?: SolverFile): string {
     const { selected } = this.#options.solvers;
-    const client = selected[0]?.connection.value;
     if (!this.#case) return 'Open a case.';
     if (this.busy || this.simulation.busy) return 'Busy.';
     if (this.#options.solvers.adding) return 'Connecting to solver…';
-    if (this.#preparing) return 'Preparing case…';
     if (this.study.jsonError) return this.study.jsonError;
     if (this.#stateError) return this.#stateError;
     if (this.#state && !this.#inspected) return 'Reading the starting state…';
@@ -470,14 +433,8 @@ export class CaseSession {
     if (!next && this.study.eventScheduleError) return this.study.eventScheduleError;
     const issue = next ? studyFormat.validate(next)[0] : this.study.issues[0];
     if (issue) return studyFormat.issueLabel(issue);
-    for (const { choice, connection } of selected)
-      if (!connection.value) return connection.error || `Connecting to ${choice.name}…`;
-    if (!client) return 'Select a solver.';
-    if (this.#modelError?.solver === client) return this.#modelError.message;
-    const issueWithSolver = next ? this.#compatibility(next) : this.compatibility;
-    if (issueWithSolver) return issueWithSolver;
-    const format = client.formats.get(this.#case.format);
-    if (this.#refreshing || !format || !this.document.models.equals(format.models)) return 'Loading solver models…';
+    if (!selected.length) return 'Select a solver.';
+    if (this.#refreshing) return 'Loading solver models…';
     return '';
   }
   readonly runBlocker = $derived(this.#blocker());

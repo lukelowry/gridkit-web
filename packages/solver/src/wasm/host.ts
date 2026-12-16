@@ -1,6 +1,7 @@
-import { checkRows, type Reply, type RunStatus, type SampleWindow } from '../transport/protocol.js';
-import { expired, RowStore, timeRange, type RowFile } from '../storage/rows.js';
-import { isTerminal, SolverError, type Failure, type RunState } from '../solver.js';
+import type { RunStatus } from '../transport/protocol.js';
+import { expired, timeRange, type RowFile } from '../storage/rows.js';
+import { Recording, reportCleanupFailure } from '../storage/recording.js';
+import { SolverError, type ArtifactName, type Failure, type RunState } from '../solver.js';
 import type { RowsQuery } from '../results.js';
 import type { EngineEvent, EngineRun, Launch } from './engine.js';
 /** What the solver needs of where it runs: somewhere to keep each run's recording, GridKit for each run, and the page to tell. */
@@ -8,27 +9,17 @@ export interface HostDeps {
   /** Where a run's recording is kept: its file, open before GridKit records, until the run is retired. */
   recording(run: string): Promise<RowFile>;
   launch: Launch;
-  /** Each new status of a run; the last carries its log. */
-  status(run: string, status: RunStatus, log?: string): void;
+  /** Each new status of a run. */
+  status(run: string, status: RunStatus): void;
 }
 
-/** How long a read holds for more rows; the reader asks again if nothing came. */
-const holdMs = 20_000;
-
-/** One simulation: GridKit running it, what it has recorded, and who is waiting to hear. */
-class HostRun {
-  state: RunState = 'running';
+class HostRun extends Recording {
   sequence = 1;
   failure: Failure | undefined;
-  store: RowStore | undefined;
-  retired = false;
   #log: string[] = [];
-  #waiting = new Set<() => void>();
   #launched: { stop(): void } | undefined;
 
-  constructor(readonly address: string, private files: RowFile, private deps: HostDeps) {}
-
-  get ended() { return isTerminal(this.state); }
+  constructor(readonly address: string, files: RowFile, private deps: HostDeps) { super(files); }
 
   /** The page first hears of the run with its columns, or why it failed: until GridKit records, the run is preparing. */
   start(run: EngineRun) {
@@ -39,7 +30,7 @@ class HostRun {
     if (this.ended || this.retired) return;
     switch (event.kind) {
       case 'columns':
-        this.store = new RowStore(event.columns, this.files.file);
+        this.begin(event.columns);
         this.#publish();
         break;
       case 'rows':
@@ -62,7 +53,7 @@ class HostRun {
 
   /** A completed run has recorded something. */
   #recorded(): Failure | undefined {
-    return this.store?.extent.rows ? undefined : { code: 'output', message: 'DynamicSimulation recorded no samples.' };
+    return this.extent?.rows ? undefined : { code: 'output', message: 'DynamicSimulation recorded no samples.' };
   }
   #fail(cause: unknown) {
     this.#launched?.stop();
@@ -84,66 +75,27 @@ class HostRun {
 
   /** Says what changed: readers hear at once, and the page with each status. */
   #publish(state?: RunState) {
-    if (state) this.state = state;
+    this.publish(state);
     this.sequence++;
-    for (const wake of [...this.#waiting]) wake();
-    this.deps.status(this.address, this.status(), this.ended ? this.#log.map(line => `${line}\n`).join('') : undefined);
+    if (this.ended) {
+      this.log = Promise.resolve(new Blob(this.#log.map(line => `${line}\n`), { type: 'text/plain' }));
+      this.#log = [];
+    }
+    this.deps.status(this.address, this.status());
   }
 
   status(): RunStatus {
-    const view = this.store?.extent;
+    const view = this.extent;
     return { sequence: this.sequence, state: this.state, rows: view?.rows ?? 0, range: view ? timeRange(view) : null,
       ...this.failure && { error: this.failure } };
   }
 
-  /** The run's store, once it records; a retired run answers that it has expired. */
-  recording(): RowStore {
-    if (this.retired) throw expired();
-    if (!this.store) throw new SolverError('unavailable', 'Nothing is recorded yet.');
-    return this.store;
-  }
-  /** The run's state, unless it has been retired. */
-  current(): RunState {
-    if (this.retired) throw expired();
-    return this.state;
-  }
-
-  /**
-   * Resolves once more than `rows` are committed, the run ends or is retired, or a read has held long enough; rejects as soon as
-   * its reader leaves.
-   */
-  hold(rows: number, signal: AbortSignal) {
-    return new Promise<void>((resolve, reject) => {
-      const done = () => this.retired || this.ended || (this.store?.extent.rows ?? 0) > rows;
-      if (signal.aborted) { reject(signal.reason); return; }
-      if (done()) { resolve(); return; }
-      const settle = (then: () => void) => {
-        clearTimeout(timer); this.#waiting.delete(wake); signal.removeEventListener('abort', leave);
-        then();
-      };
-      const wake = () => { if (done()) settle(resolve); };
-      const leave = () => settle(() => reject(signal.reason));
-      const timer = setTimeout(() => settle(resolve), holdMs);
-      this.#waiting.add(wake);
-      signal.addEventListener('abort', leave, { once: true });
-    });
-  }
-
-  /** Stops the run and removes what it recorded. */
-  async retire() {
-    this.retired = true;
+  override retire() {
     this.#launched?.stop();
-    for (const wake of [...this.#waiting]) wake();
-    this.store?.retire();
-    await this.files.remove();
+    return super.retire();
   }
 }
 
-function reportCleanupFailure(cause: unknown) {
-  console.error('Could not remove a solver recording.', cause);
-}
-
-/** The solver service in this page: one run at a time, its rows read back as the service reads them. */
 export class Host {
   #current: HostRun | undefined;
   #starting = false;
@@ -181,18 +133,10 @@ export class Host {
     return run;
   }
 
-  /** Rows, as the solver service's rows answer them: one part, read for this reply alone. */
-  async rows(address: string, query: RowsQuery, signal: AbortSignal): Promise<Reply<SampleWindow>> {
-    const { from, at, capacity } = checkRows(query), run = this.#run(address), store = run.recording(), columns = store.selection(query.columns);
-    if (query.wait) await run.hold(from, signal);
-    const state = run.current(), view = store.extent, first = at === undefined ? from : store.rowAt(view, at);
-    const count = Math.max(0, Math.min(capacity, view.rows - first));
-    return { header: { rows: view.rows, state, range: timeRange(view), first, count }, parts: [store.read(first, count, columns).buffer] };
-  }
-
-  /** The recording as CSV, as the solver service's results download has it: each chunk made only when it is asked for. */
-  async *csv(address: string): AsyncGenerator<ArrayBuffer> {
-    const store = this.#run(address).recording();
-    for (const chunk of store.csv(store.extent)) yield chunk.buffer;
+  rows(address: string, query: RowsQuery, signal: AbortSignal) { return this.#run(address).rows(query, signal); }
+  artifact(address: string, name: ArtifactName) { return this.#run(address).artifact(name); }
+  close() {
+    if (this.#current) void this.#current.retire().catch(reportCleanupFailure);
+    this.#current = undefined;
   }
 }

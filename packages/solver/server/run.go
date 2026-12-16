@@ -18,6 +18,7 @@ var unwatched = 3 * hold
 
 // runStatus is what a run's address answers.
 type runStatus struct {
+	Stats
 	Sequence int         `json:"sequence"`
 	State    string      `json:"state"`
 	Rows     int         `json:"rows"`
@@ -35,6 +36,7 @@ type simulation struct {
 
 	mu       sync.Mutex
 	state    string
+	stats    Stats
 	sequence int
 	failure  *apiError
 	store    *rowStore
@@ -111,16 +113,6 @@ func (r *simulation) waitUntil(ctx context.Context, ready func() bool) {
 	}
 }
 
-// current is the run's state, unless it has been replaced.
-func (r *simulation) current() (string, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.expired {
-		return "", errExpired
-	}
-	return r.state, nil
-}
-
 func (r *simulation) start(execute Run) {
 	ctx, cancel := context.WithCancel(context.Background())
 	r.cancel = cancel
@@ -155,7 +147,7 @@ func (r *simulation) simulate(ctx context.Context, execute Run) *apiError {
 	done := make(chan error, 1)
 	go func() {
 		defer write.Close()
-		done <- execute(runCtx, write, logged)
+		done <- execute(runCtx, write, logged, &r.stats)
 	}()
 
 	var store *rowStore
@@ -200,6 +192,9 @@ func (r *simulation) status() (runStatus, error) {
 		return runStatus{}, errExpired
 	}
 	status := runStatus{Sequence: r.sequence, State: r.state, Error: r.failure}
+	if r.state == "completed" {
+		status.Stats = r.stats
+	}
 	if r.store != nil {
 		view := r.store.extent.Load()
 		status.Rows, status.Range = view.rows, view.timeRange()
@@ -227,7 +222,7 @@ func (r *simulation) retire() {
 	r.changed = make(chan struct{})
 	r.mu.Unlock()
 	if store != nil {
-		store.retire()
+		store.file.Close()
 	}
 	os.RemoveAll(r.dir)
 }

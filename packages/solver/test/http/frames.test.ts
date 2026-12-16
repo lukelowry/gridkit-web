@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
-import fixture from '../stream.json';
-import type { Reply } from '../../src/transport/protocol.js';
-import { rowsReply } from '../../src/http/frames.js';
+import { receive, statusOf } from '../../src/http/frames.js';
+import { Recording } from '../../src/storage/recording.js';
+import { memoryRows } from '../../src/storage/memory.js';
 
 function body(bytes: Uint8Array, fragment = bytes.length) {
   let offset = 0;
@@ -10,7 +10,7 @@ function body(bytes: Uint8Array, fragment = bytes.length) {
     controller.enqueue(bytes.slice(offset, offset+fragment)); offset = Math.min(bytes.length, offset+fragment);
   } });
 }
-/** A reply: its length-prefixed header, then its times and values. */
+
 function reply(header: unknown, values = new Float64Array()) {
   const json = new TextEncoder().encode(JSON.stringify(header));
   const bytes = new Uint8Array(4+json.length+values.byteLength);
@@ -19,37 +19,44 @@ function reply(header: unknown, values = new Float64Array()) {
   return bytes;
 }
 const answer = (bytes: Uint8Array, fragment?: number) => new Response(body(bytes, fragment));
-const decoded = (text: string) => Uint8Array.from(Buffer.from(text, 'base64'));
-const revision = { rows: 2, state: 'completed', range: [0, 1] };
-async function partsOf(reply: Reply<unknown>) {
-  const parts: ArrayBuffer[] = [];
-  for await (const part of reply.parts) parts.push(part);
-  return parts;
-}
+const recording = () => new Recording(memoryRows({ used: 0 }));
 
-it('reads what the solver writes, across fragmented transport reads', async () => {
-  const count = fixture.rows.length, rows = await rowsReply(answer(decoded(fixture.reply), 3), { columns: fixture.columns, from: 0, maxBytes: 4096 });
-  expect(rows.header).toMatchObject({ rows: count, state: 'completed', range: [0, count - 1], first: 0, count });
-  const [part] = await partsOf(rows);
-  expect([...new Float64Array(part!, 0, count)]).toEqual(fixture.rows.map(row => row[0]));
-  expect([...new Float64Array(part!, 8 * count, count)]).toEqual(fixture.rows.map(row => row[1]));
+it('commits complete FP64 rows across fragmented transfers', async () => {
+  const destination = recording();
+  await receive(answer(reply(['v', 'a'], Float64Array.of(0, 1, 2, .5, 3, 4)), 3), destination, 2, () => {});
+  await receive(answer(new Uint8Array(Float64Array.of(1, 5, 6).buffer), 5), destination, 1, () => {});
+  expect(destination.extent).toEqual({ rows: 3, start: 0, end: 1 });
+  expect([...destination.store!.read(0, 3, [1, 0])]).toEqual([0, .5, 1, 2, 1, 4, 3, 6, 5]);
 });
 
-it('refuses a truncated reply, an unreadable header, and more than it asked for, before holding it', async () => {
-  const whole = reply({ ...revision, first: 0, count: 2 }, Float64Array.of(0, 1, 10, 20));
-  const read = (bytes: Uint8Array, maxBytes = 4096) => rowsReply(answer(bytes), { columns: ['v'], from: 0, maxBytes });
-  await expect(read(whole.slice(0, -1))).rejects.toMatchObject({ code: 'protocol' });
-  await expect(read(new Uint8Array(4))).rejects.toMatchObject({ code: 'protocol' });
-  await expect(read(whole, 16)).rejects.toMatchObject({ code: 'protocol' });
-  const broken = new Uint8Array(8); new DataView(broken.buffer).setUint32(0, 4, true); broken.set([123, 123, 123, 123], 4);
-  await expect(read(broken)).rejects.toMatchObject({ code: 'protocol' });
-  await expect(read(whole.slice(0, 2))).rejects.toMatchObject({ code: 'protocol' });
-});
-
-it('rejects contradictory sample windows and surplus bytes', async () => {
-  const query = { columns: ['voltage'], from: 0, count: 1, maxBytes: 4096 };
-  for (const header of [{ state: 'unknown' }, { range: [1, 0] }, { range: null }, { count: -1 }, { first: 1 }, { count: 2 }]) {
-    await expect(rowsReply(answer(reply({ ...revision, first: 0, count: 1, ...header })), query)).rejects.toMatchObject({ code: 'protocol' });
+it('rejects incomplete or oversized replies and invalid column names before committing the final batch', async () => {
+  for (const bytes of [
+    new Uint8Array([255, 255, 255, 255]), reply([]), reply(['v', 'v']), reply([1]), reply(['']),
+    reply(['v'], Float64Array.of(0)), reply(['v'], Float64Array.of(0, 1, 2)),
+  ]) {
+    const destination = recording();
+    await expect(receive(answer(bytes, 1), destination, 1, () => {})).rejects.toMatchObject({ code: 'protocol' });
+    expect(destination.extent?.rows ?? 0).toBe(0);
   }
-  await expect(rowsReply(answer(reply({ ...revision, first: 0, count: 0 }, Float64Array.of(9)), 1), query)).rejects.toMatchObject({ code: 'protocol' });
+});
+
+it('publishes whole batches for live readers without marking a truncated transfer complete', async () => {
+  const destination = recording();
+  const rows = 1 << 16, data = new Float64Array(rows * 2 + 1);
+  for (let i = 0; i < rows; i++) data[i * 2] = i;
+  const seen: number[] = [];
+  const stream = receive(answer(reply(['v'], data), 8191), destination, rows + 1, () => {
+    destination.publish();
+    seen.push(destination.extent!.rows);
+  });
+  await expect(stream).rejects.toMatchObject({ code: 'protocol' });
+  expect(seen).toEqual([rows]);
+  expect(destination.ended).toBe(false);
+  expect(destination.extent?.end).toBe(rows - 1);
+});
+
+it('rejects invalid engine durations', () => {
+  for (const solveSeconds of [-1, NaN, Infinity, '0.1']) {
+    expect(() => statusOf({ sequence: 1, state: 'completed', rows: 1, range: [0, 0], solveSeconds })).toThrow();
+  }
 });

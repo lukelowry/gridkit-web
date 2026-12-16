@@ -1,5 +1,5 @@
 import {
-  isTerminal, outputIds, SolverError, type Artifact, type Channel, type ElementRef, type Run, type RunUpdate,
+  isTerminal, outputIds, SolverError, type Artifact, type Channel, type ElementRef, type Run, type RunUpdate, type Solver,
 } from 'solver';
 import { load } from 'latkit';
 import { errorMessage } from '../errors.js';
@@ -17,7 +17,9 @@ import type { RunSession, Prepared } from './run.svelte.js';
 export class Execution {
   readonly data: string;
   readonly solver;
-  readonly revision;
+  revision = $state<string>();
+  /** Engine time when available, otherwise elapsed time since submission, in milliseconds. */
+  elapsed = $state<number>();
   status = $state.raw<RunUpdate>({ state: 'preparing', progress: null });
   get busy() { return !isTerminal(this.status.state); }
   get recorded() { return !!this.status.progress?.rows; }
@@ -41,14 +43,23 @@ export class Execution {
   #release: (() => void) | undefined;
   #cancellation: Promise<void> | undefined;
 
-  constructor(private session: RunSession, target: SelectedSolver, index: number, prepared: Promise<Prepared>) {
+  constructor(private session: RunSession, target: SelectedSolver, index: number, inputsFor: (client: Solver) => Promise<Prepared>) {
     this.solver = target.choice;
     this.data = recordingName(index);
-    const { connection } = target, client = connection.value!;
-    this.revision = client.revision;
+    const { connection } = target;
+    let client = connection.value;
     this.#observer.start(async signal => {
-      const { channels, settings, files, tables, branches } = await prepared;
+      if (!client) {
+        await connection.connect();
+        signal.throwIfAborted();
+        client = connection.value;
+      }
+      if (!client) throw new Error(connection.error || 'Solver unavailable.');
+      this.revision = client.revision;
+      const { channels, settings, files, tables, branches } = await inputsFor(client);
+      if (target.loading) await target.loading;
       signal.throwIfAborted();
+      const started = performance.now();
       const run = this.#run = client.start(settings, files);
       await run.accepted;
       signal.throwIfAborted();
@@ -84,6 +95,7 @@ export class Execution {
       for await (const update of run.updates(signal)) {
         signal.throwIfAborted();
         const previous = this.status.progress;
+        if (update.state === 'completed') this.elapsed = update.solveSeconds === undefined ? performance.now() - started : update.solveSeconds * 1000;
         this.status = update;
         if (!previous?.rows && this.recorded) {
           this.channels = channels;
@@ -100,7 +112,7 @@ export class Execution {
       if (error.code === 'schema_changed') {
         this.#release?.();
         this.#release = undefined;
-        connection.reconnect(client);
+        if (client) connection.reconnect(client);
       }
       else if (this.results) void this.#cancel().catch(() => {});
       session.advance();

@@ -26,13 +26,31 @@ it('connects selected solvers independently and retains their recordings across 
   await vi.waitFor(() => expect(solvers.find(second)?.connection.value).toBe(andes));
   expect(solvers.selected.map(s => s.choice)).toEqual([first, second]);
   solvers.select(first, false);
-  solvers.select(second, false);
   expect(solvers.selected.map(s => s.choice)).toEqual([second]);
+  solvers.select(second, false);
+  expect(solvers.selected).toEqual([]);
   expect(gridkit.close).not.toHaveBeenCalled();
   release();
   expect(gridkit.close).toHaveBeenCalledOnce();
   solvers.dispose();
   expect(andes.close).toHaveBeenCalledOnce();
+});
+
+it('offers other solvers while the initial connection is pending and shares a pending connection', async () => {
+  const { solvers, first, second, gridkit, andes } = fixture();
+  let resume!: (client: Solver) => void;
+  first.open.mockReturnValueOnce(new Promise<Solver>(resolve => { resume = resolve; }));
+  const startup = solvers.connect();
+  await vi.waitFor(() => expect(solvers.disabled).toBe(false));
+  solvers.select(second, true);
+  await solvers.find(second)!.connection.connect();
+  expect(solvers.find(second)?.connection.value).toBe(andes);
+  expect(second.open).toHaveBeenCalledOnce();
+  expect(solvers.find(first)?.connection.pending).toBe(true);
+  resume(gridkit);
+  await startup;
+  expect(first.open).toHaveBeenCalledOnce();
+  solvers.dispose();
 });
 
 it('isolates failed and obsolete connections', async () => {

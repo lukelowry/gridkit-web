@@ -13,12 +13,14 @@ export class Simulation {
   constructor(private selected: () => readonly SelectedSolver[], private resultPolicy: () => ResultPolicy) {}
 
   get run() { return this.#submitted ?? this.#preparing; }
+  /** Includes a new submission before the first solver accepts it. */
+  get latest() { return this.#preparing ?? this.#submitted; }
   get busy() { return !!(this.#preparing?.busy || this.#submitted?.busy); }
   get preparationError() { return this.#submitted ? this.#preparing?.error ?? '' : ''; }
 
   start(request: RunRequest) {
     const targets = this.selected();
-    if (!targets.length || targets.some(item => !item.connection.value) || this.busy) return;
+    if (!targets.length || this.busy) return;
     if (this.run && this.run.opened !== request.opened) this.close();
     const previous = this.shown;
     this.#preparing?.close();
@@ -63,5 +65,5 @@ export class Simulation {
     this.shown?.close();
     this.#submitted = this.shown = null;
   }
-  cancel() { return (this.#preparing ?? this.#submitted)?.cancel(); }
+  cancel() { return this.latest?.cancel(); }
 }

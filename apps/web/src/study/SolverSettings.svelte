@@ -4,6 +4,7 @@
   import { getSession, getWorkspace } from '../context.js';
   import Icon from '../ui/Icon.svelte';
   import IconButton from '../ui/IconButton.svelte';
+  import SolverStatus from './SolverStatus.svelte';
   import EntryPicker from '../table/EntryPicker.svelte';
   const session = getSession(), workspace = getWorkspace(), { solvers } = workspace;
   const id = $props.id();
@@ -87,7 +88,8 @@
     onchange={event => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; if (file) void study.importFile(file); }} />
   <fieldset class="solver-columns">
     <legend class="sr-only">Simulation settings</legend>
-    <fieldset class="solver-fields" disabled={!!study.jsonError}>
+    <div class="solver-fields">
+    <fieldset disabled={!!study.jsonError}>
     <h3>Simulation</h3>
     {#each basicFields as field (field.key)}{@render numberField(field)}{/each}
 
@@ -171,6 +173,7 @@
       </div></div>
     </section>
 
+    </fieldset>
     <section class="solver-section" aria-label="Validation">
       <div class="section-heading">
         <h3>Validation</h3>
@@ -179,21 +182,21 @@
       {#each solvers.choices as choice, i (choice.address)}
         {@const item = solvers.find(choice)}
         {@const input = controlId('solver-' + i)}
-        {@const issue = item && (item.connection.error || session.incompatibility(item))}
-        <div class="property-row">
-          <label for={input} title={choice.address}>{choice.name}</label>
-          <div class="property-control solver-choice">
-            <input type="checkbox" id={input} checked={!!item} disabled={solvers.disabled || !!item && solvers.selected.length === 1}
-              aria-describedby={issue || item?.connection.pending ? input + '-status' : undefined}
-              onchange={event => solvers.select(choice, event.currentTarget.checked)} />
-            {#if issue || item?.connection.pending}
-              <small id={input + '-status'} class={{ issue: !!issue }}>{issue || 'Connecting…'}</small>
-            {/if}
-          </div>
-        </div>
+        {@const execution = item && session.simulation.latest?.executions.find(e => e.solver.address === choice.address)}
+        <label class="property-row solver-choice" for={input}>
+          <bdi title={choice.address}>{choice.name}</bdi>
+          <span id={input + '-status'}>
+            {#if item?.connection.pending}Connecting…
+            {:else if item?.connection.error}<span class="issue">Offline</span>
+            {:else if execution}<SolverStatus {execution} />{/if}
+          </span>
+          <input type="checkbox" id={input} aria-label={choice.name} checked={!!item} disabled={solvers.disabled}
+            aria-describedby={input + '-status'} onchange={event => solvers.select(choice, event.currentTarget.checked)} />
+        </label>
       {/each}
+      {#if !solvers.selected.length}<p class="property-empty" role="status">Select a solver to run the study.</p>{/if}
     </section>
-    </fieldset>
+    </div>
     <section class="solver-json-panel" aria-label="Solver JSON panel">
       <h3 class="json-title">JSON</h3>
       <button type="button" class="json-toggle" aria-expanded={jsonOpen} aria-controls={controlId('json-content')} onclick={() => { jsonOpen = !jsonOpen; }}><Icon name={jsonOpen ? 'chevron' : 'next'} />JSON</button>
@@ -212,7 +215,7 @@
   fieldset { min-width: 0; gap: 0; }
   .actions, .section-heading { display: flex; align-items: center; gap: var(--spacing-xs); }
   .section-heading { justify-content: space-between; flex-wrap: wrap; margin-top: 8px; }
-  .section-heading h3 { margin: 0; white-space: nowrap; }
+  .section-heading h3 { margin: 0; padding-block: 0; white-space: nowrap; }
   .event { padding: var(--spacing-sm) 0 var(--spacing-md); border-bottom: 1px solid var(--color-divider); container: event / inline-size; }
   .event-row {
     display: grid;
@@ -253,15 +256,18 @@
     .impedance { grid-template-columns: repeat(2, minmax(0, 6rem)); }
   }
   .property-empty { margin: 4px 0; }
-  .solver-choice { display: flex; align-items: center; gap: var(--spacing-sm); }
-  .solver-choice small { order: -1; font: var(--type-caption); color: var(--color-text-2); overflow-wrap: anywhere; }
+  .solver-choice { grid-template-columns: minmax(0, 1fr) auto var(--control-height); gap: var(--spacing-sm); }
+  .solver-choice:not(:has(:disabled)), .solver-choice input { cursor: pointer; }
+  .solver-choice input { justify-self: center; }
+  .solver-choice > span { font: var(--type-caption); color: var(--color-text-2); }
+  .solver-choice bdi { overflow-wrap: anywhere; }
   .solver-choice .issue { color: var(--color-error); }
   .solver-section { margin-top: 12px; }
   .solver-json { width: 100%; font-family: var(--font-mono); margin-top: 8px; min-height: 18rem; }
   .initialization select { text-overflow: ellipsis; }
   .solver-settings { display: flex; flex-direction: column; flex: 1; min-width: 0; }
   .solver-columns { display: block; flex: 1; }
-  .solver-fields { display: block; min-width: 0; }
+  .solver-fields, .solver-fields > fieldset { display: block; min-width: 0; }
   .json-title { display: none; }
   .json-content { display: none; }
   .json-content.open { display: block; }

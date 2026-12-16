@@ -4,7 +4,8 @@ import type { RunStatus } from './protocol.js';
 /** A run's status as an update. */
 export const updateOf = (status: RunStatus): RunUpdate => {
   const progress = status.range && { rows: status.rows, range: status.range };
-  if (status.state === 'completed') return { state: status.state, progress: progress! };
+  if (status.state === 'completed') return { state: status.state, progress: progress!,
+    ...status.solveSeconds !== undefined && { solveSeconds: status.solveSeconds } };
   return status.state === 'failed' ? { state: status.state, progress, error: status.error! } : { state: status.state, progress };
 };
 

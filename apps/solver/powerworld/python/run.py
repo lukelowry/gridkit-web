@@ -215,7 +215,7 @@ class Session:
 
     def run(self, ctg, every, interval, send):
         try:
-            self.recording.solve(self.pw, ctg, every, interval, send)
+            return self.recording.solve(self.pw, ctg, every, interval, send)
         except Exception:
             self.invalidate()
             raise

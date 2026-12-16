@@ -48,3 +48,12 @@ export async function rowFiles(folder: string): Promise<(name: string) => Promis
     }
   };
 }
+
+/** Open the run directory on first use. Retrying a failed open starts fresh. */
+export function recordings() {
+  let files: ReturnType<typeof rowFiles> | undefined;
+  return async (run: string) => {
+    files ??= rowFiles('gridkit-runs').catch((cause: unknown) => { files = undefined; throw cause; });
+    return (await files)(run);
+  };
+}

@@ -180,9 +180,14 @@ func finished(t *testing.T, address string) runStatus {
 	return runStatus{}
 }
 
-// answer reads a header and the FP64 times and values after it.
-func answer(t *testing.T, response *http.Response, header any) []float64 {
+// answer reads a recording's columns and interleaved FP64 rows.
+func answer(t *testing.T, address string, header *[]string) []float64 {
 	t.Helper()
+	response, err := http.Get(address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
 	body, err := io.ReadAll(response.Body)
 	if err != nil {
 		t.Fatal(err)
@@ -342,10 +347,10 @@ func TestARunRecordsAndServesWhatTheSolverWrites(t *testing.T) {
 		t.Fatalf("%+v", status)
 	}
 
-	var rows sampleWindow
-	values := answer(t, postJSON(t, address+"/rows", map[string]any{"columns": []string{"Bus_1_Va"}, "maxBytes": 4096}), &rows)
-	if rows.State != "completed" || rows.Rows != 2 || rows.Count != 2 || len(values) != 4 || values[3] != 4 {
-		t.Fatalf("%+v %v", rows, values)
+	var columns []string
+	values := answer(t, address+"/rows?from=0&count=2", &columns)
+	if !slices.Equal(columns, []string{"Bus_1_Vm", "Bus_1_Va"}) || !slices.Equal(values, []float64{0, 1, 2, 1, 3, 4}) {
+		t.Fatal(columns, values)
 	}
 
 	download := func(name string) string {
@@ -359,9 +364,6 @@ func TestARunRecordsAndServesWhatTheSolverWrites(t *testing.T) {
 		}
 		text, _ := io.ReadAll(response.Body)
 		return string(text)
-	}
-	if csv := download("results"); !strings.HasPrefix(csv, "t,Bus_1_Vm,Bus_1_Va\n0.0000000000000000e+00,1.0000000000000000e+00") {
-		t.Errorf("%s", csv)
 	}
 	// The script writes the settings it was given to its log: the case it names, where the service keeps it.
 	if log := download("log"); !strings.Contains(log, `solver/inputs/a.case.json"`) {
@@ -633,69 +635,13 @@ func TestCancellingKeepsAReadablePartialResult(t *testing.T) {
 	if status.State != "cancelled" || status.Rows != 2 {
 		t.Errorf("%+v", status)
 	}
-	var header sampleWindow
-	answer(t, postJSON(t, address+"/rows", map[string]any{"columns": []string{"a"}, "maxBytes": 4096}), &header)
-	if header.State != "cancelled" || header.Count != 2 {
-		t.Errorf("%+v", header)
-	}
-}
-
-func TestMalformedQueriesAreTheClientsMistake(t *testing.T) {
-	fakeSolver(t, printed(recordingOf("t,a", 0, 1)))
-	server := testService(t)
-	address := started(t, server)
-	finished(t, address)
-	// The shared fixture holds the reads refused for what they ask; these cannot be read as a query at all.
-	for _, query := range []string{`not json`, `{"columns":[["a"]],"maxBytes":64}`} {
-		response, err := http.Post(address+"/rows", "application/json", strings.NewReader(query))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if response.StatusCode != http.StatusBadRequest || codeOf(t, response) != "invalid" {
-			t.Errorf("%s: %d", query, response.StatusCode)
-		}
-		response.Body.Close()
+	var columns []string
+	values := answer(t, address+"/rows?from=0&count=2", &columns)
+	if !slices.Equal(values, []float64{0, 1, 1, 2}) {
+		t.Fatal(values)
 	}
 	var failure apiError
 	getJSON(t, address+"?after=soon", http.StatusBadRequest, &failure)
-}
-
-func TestAWaitingReadWakesOnNewRowsAndStopsWithItsReader(t *testing.T) {
-	fakeSolver(t, printed(recordingOf("t,a", 0, 1))+"; sleep 0.3; "+printed(doubles(1, 2))+"; while :; do sleep 0.01; done")
-	server := testService(t)
-	address := started(t, server)
-	for statusOf(t, address).Rows < 1 {
-		time.Sleep(10 * time.Millisecond)
-	}
-	began := time.Now()
-	var rows sampleWindow
-	values := answer(t, postJSON(t, address+"/rows", map[string]any{"columns": []string{"a"}, "from": 1, "wait": true, "maxBytes": 4096}), &rows)
-	if rows.First != 1 || rows.Count != 1 || values[1] != 2 || time.Since(began) > 5*time.Second {
-		t.Fatalf("%+v %v after %v", rows, values, time.Since(began))
-	}
-	// Nothing past this comes, so this reader waits until it leaves.
-	ctx, leave := context.WithCancel(context.Background())
-	text, _ := json.Marshal(map[string]any{"columns": []string{"a"}, "from": 2, "wait": true, "maxBytes": 4096})
-	request, _ := http.NewRequestWithContext(ctx, http.MethodPost, address+"/rows", bytes.NewReader(text))
-	left := make(chan error)
-	go func() {
-		_, err := http.DefaultClient.Do(request)
-		left <- err
-	}()
-	time.Sleep(50 * time.Millisecond)
-	leave()
-	<-left
-	// Closing a test server waits for its handlers, so it returns only if the feed has stopped.
-	closed := make(chan struct{})
-	go func() {
-		server.Close()
-		close(closed)
-	}()
-	select {
-	case <-closed:
-	case <-time.After(5 * time.Second):
-		t.Fatal("the feed outlived its reader")
-	}
 }
 
 func TestStudyCanStageMoreThanEightInputs(t *testing.T) {

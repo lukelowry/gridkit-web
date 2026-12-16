@@ -164,10 +164,12 @@ class Link {
 async function artifactsOf(results: () => Promise<MessagePort>): Promise<readonly Artifact[]> {
   const asker = new Asker(await results());
   try {
-    return await Promise.all((Object.keys(artifactFiles) as ArtifactName[]).map(async (name): Promise<Artifact> => {
+    const items = await Promise.all((Object.keys(artifactFiles) as ArtifactName[]).map(async (name): Promise<Artifact | null> => {
       const file = artifactFiles[name], { header } = await asker.ask<ArtifactHeader>({ op: 'artifact', name });
+      if (!header) return null;
       return header.href ? { name, file, href: header.href } : { name, file, write: output => written(results, name, output) };
     }));
+    return items.filter(item => item !== null);
   } finally { asker.close(); }
 }
 /** Writes the artifact `name` into `output` as its solver makes it, a part each time the last is written, and closes it. */
