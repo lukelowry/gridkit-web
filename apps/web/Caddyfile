@@ -8,8 +8,8 @@
 	}
 }
 
-(solver) {
-	handle_path /api/solvers/{args[0]}/* {
+(service) {
+	handle_path /{args[0]}* {
 		reverse_proxy {args[1]} {
 			header_up Host {upstream_hostport}
 			header_up -Origin
@@ -44,14 +44,7 @@
 			header @foreign Content-Type application/json
 			respond @foreign `{"code":"forbidden","message":"Use this UI's own page."}` 403
 			request_header -Authorization
-			import /tmp/solvers.caddy
-			handle_path /api/library/* {
-				reverse_proxy library:8080 {
-					header_up Host {upstream_hostport}
-					header_up -Origin
-					header_up -Cookie
-				}
-			}
+			import /tmp/services.caddy
 			header Content-Type application/json
 			respond `{"code":"missing","message":"This UI has no such service."}` 404
 		}

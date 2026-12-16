@@ -18,11 +18,11 @@ Add `powerworld` to `COMPOSE_PROFILES`, then run `.\deploy\powerworld.ps1` from 
 
 ## Tests
 
-Test ANDES in its built image.
+Run the ANDES tests from the repository root.
 
 ```sh
 for tests in packages/solver/test/python apps/solver/andes/test; do
-  docker run --rm -v "$PWD:/repo:ro" -e PYTHONPATH=/opt/solver:/opt/solver/app --entrypoint python \
-    solver:andes -W ignore -m unittest discover -s /repo/$tests
+  docker compose run --rm --no-deps -v "$PWD:/repo:ro" -e PYTHONPATH=/opt/solver:/opt/solver/app \
+    --entrypoint python andes -W ignore -m unittest discover -s /repo/$tests
 done
 ```

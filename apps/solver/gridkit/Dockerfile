@@ -1,9 +1,11 @@
+# syntax=docker/dockerfile:1
 FROM golang:1.26.11-alpine AS build
 WORKDIR /build
 COPY go.mod ./
 COPY packages/solver/server packages/solver/server
 COPY apps/solver/gridkit/*.go apps/solver/gridkit/
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /usr/local/bin/solver ./apps/solver/gridkit
+RUN --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /usr/local/bin/solver ./apps/solver/gridkit
 
 FROM ghcr.io/birchfieldresearchgroup/gridkit:develop
 COPY --from=build /usr/local/bin/solver /usr/local/bin/solver

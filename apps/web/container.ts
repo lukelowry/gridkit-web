@@ -20,7 +20,8 @@ export function solverRoutes(source: string) {
   const { gridkit, ...others } = services;
   if (!gridkit?.['x-solver'] || gridkit.profiles) throw new Error('GridKit must be an unprofiled solver.');
   type Activation = 'always' | 'service' | 'host';
-  const routes: { id: string; address: string; activation: Activation; solver: Config['solvers'][number] }[] = [];
+  type Service = Extract<Config['solvers'][number], { kind: 'service' }>;
+  const routes: { id: string; address: string; activation: Activation; solver: Service }[] = [];
   function add(id: string, name: string, address: string, activation: Activation) {
     if (!/^[a-z][a-z0-9_-]{0,47}$/.test(id) || !/^[a-z0-9][a-z0-9._-]*:[1-9]\d{0,4}$/i.test(address)
         || Number(address.split(':')[1]) > 65535)
@@ -42,7 +43,8 @@ export function solverRoutes(source: string) {
 
 if (import.meta.main) {
   const routes = solverRoutes(readFileSync(new URL('../../compose.yaml', import.meta.url), 'utf8'));
-  const lines = routes.map(({ activation, id, address, solver }) => `${activation} ${id} ${address} ${JSON.stringify(solver)}\n`);
+  const lines = routes.map(({ activation, id, address, solver }) =>
+    `${activation} ${id} ${address} ${solver.base} ${JSON.stringify(solver)}\n`);
   writeFileSync(new URL('solvers', import.meta.url), lines.join(''));
   const policy = Object.entries(headers).map(([key, value]) => `\t${JSON.stringify(key)} ${JSON.stringify(value)}\n`);
   writeFileSync(new URL('headers.caddy', import.meta.url), `header {\n${policy.join('')}}\n`);

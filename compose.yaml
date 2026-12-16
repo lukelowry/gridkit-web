@@ -10,7 +10,7 @@ x-service: &service
 services:
   web:
     <<: *service
-    pull_policy: build
+    container_name: ${COMPOSE_PROJECT_NAME}-web
     build: {dockerfile: apps/web/Dockerfile}
     environment:
       COMPOSE_PROFILES: "${COMPOSE_PROFILES:-}"
@@ -20,6 +20,7 @@ services:
 
   library:
     <<: *service
+    container_name: ${COMPOSE_PROJECT_NAME}-library
     build: {dockerfile: apps/library/Dockerfile}
     volumes:
       - type: bind
@@ -30,18 +31,18 @@ services:
 
   gridkit:
     <<: *service
+    container_name: &native ${COMPOSE_PROJECT_NAME}-solver
     x-solver: GridKit
     pull_policy: build
-    image: solver:gridkit
+    image: *native
     build: {dockerfile: apps/solver/gridkit/Dockerfile, pull: true}
     volumes: [gridkit:/data]
 
   andes:
     <<: *service
+    container_name: ${COMPOSE_PROJECT_NAME}-andes
     profiles: [andes]
     x-solver: ANDES
-    pull_policy: build
-    image: solver:andes
     build: {dockerfile: packages/solver/python/Dockerfile, args: {SOLVER: andes}, pull: true}
     volumes: [andes:/data]
 

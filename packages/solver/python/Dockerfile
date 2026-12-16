@@ -1,9 +1,11 @@
+# syntax=docker/dockerfile:1
 FROM golang:1.26.11-alpine AS build
 WORKDIR /build
 COPY go.mod ./
 COPY packages/solver/server packages/solver/server
 COPY packages/solver/python/main.go packages/solver/python/
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /usr/local/bin/solver ./packages/solver/python
+RUN --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /usr/local/bin/solver ./packages/solver/python
 
 FROM python:3.14-slim
 ARG SOLVER

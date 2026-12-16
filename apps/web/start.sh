@@ -1,17 +1,19 @@
 #!/bin/sh
 set -eu
 
-# Compose starts enabled dependencies before web. CLI profiles aren't passed to containers.
-: > /tmp/solvers.caddy
+library=api/library/
+printf 'import service %s library:8080\n' "$library" > /tmp/services.caddy
 {
-    printf '{"library":"api/library/","solvers":['
+    printf '{"library":"%s","solvers":[' "$library"
     separator=''
-    while read -r activation id address solver; do
-        case "$activation" in
-            service) getent hosts "$id." >/dev/null || continue ;;
-            host) case ",${COMPOSE_PROFILES:-}," in *,"$id",*) ;; *) continue ;; esac ;;
+    while read -r activation id address base solver; do
+        # CLI profiles don't reach the container. Check Docker DNS for those services only.
+        case "$activation,${COMPOSE_PROFILES:-}," in
+            always,*|*,"$id",*) ;;
+            service,*) timeout 1 getent hosts "$id." >/dev/null 2>&1 || continue ;;
+            *) continue ;;
         esac
-        printf 'import solver %s %s\n' "$id" "$address" >> /tmp/solvers.caddy
+        printf 'import service %s %s\n' "$base" "$address" >> /tmp/services.caddy
         printf '%s%s' "$separator" "$solver"
         separator=,
     done < /etc/caddy/solvers

@@ -2,16 +2,12 @@ import { network } from '../src/model/network.js';
 import { createCase, parseCase } from '../src/model/case.js';
 import { readFile } from 'node:fs/promises';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { CaseDocument, openReader, type RunUpdate, type Solver } from 'solver';
+import { CaseDocument, connectService, openReader, type RunUpdate, type Solver } from 'solver';
 import { compile } from '../src/model/compile.js';
 import { defaultStudy } from '../src/study/study.js';
-import { connectService } from 'solver';
 
-/**
- * Real cases, compiled by the UI, run on the running stack's solver beside its UI: `pnpm smoke`. Each run replaces its
- * retained run. The solver package holds the service to the solver contract; these hold the UI's case and solver files to GridKit.
- */
-const base = new URL('/api/solvers/gridkit/', process.env.GRIDKIT_SMOKE_ORIGIN ?? 'http://127.0.0.1:8080').href;
+// Run the library cases through the same service as the web app.
+const base = new URL('/api/solvers/gridkit/', process.env.GRIDKIT_SMOKE_ORIGIN).href;
 const library = new URL('../../../library/cases/', import.meta.url);
 /** A case's own state as a solver is given it, sent as it is kept, counting each time it is sent. */
 async function stateOf(name: string) {
