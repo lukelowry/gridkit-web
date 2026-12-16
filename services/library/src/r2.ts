@@ -30,6 +30,14 @@ const headers = { 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosnif
 const files = { ...headers, 'Accept-Ranges': 'bytes' };
 const failure = (code: string, message: string, status: number) => Response.json({ code, message }, { status, headers });
 
+/** The media type used for both publishing and serving a library file. */
+export function contentType(key: string) {
+  if (key.endsWith('.json')) return 'application/json';
+  if (key.endsWith('.yml')) return 'application/yaml';
+  if (key.endsWith('.pmtiles')) return 'application/vnd.pmtiles';
+  return 'application/octet-stream';
+}
+
 /** Read a file or folder at a URL pathname relative to the library root. */
 export async function readLibrary(pathname: string, requestHeaders: Headers, bucket: Bucket): Promise<Response> {
   if (pathname === '/health') return new Response(null, { status: 204 });
@@ -59,8 +67,7 @@ export async function readLibrary(pathname: string, requestHeaders: Headers, buc
   }
   if (!file) return failure('missing', 'The library has no such file.', 404);
   const answer = { ...files, ETag: file.httpEtag, 'Last-Modified': file.uploaded.toUTCString(),
-    'Content-Type': file.httpMetadata?.contentType ?? (key.endsWith('.json') ? 'application/json'
-      : key.endsWith('.pmtiles') ? 'application/vnd.pmtiles' : 'application/octet-stream') };
+    'Content-Type': file.httpMetadata?.contentType ?? contentType(key) };
   const status = readStatus(requestHeaders, file);
   if (status !== 200) {
     await file.body?.cancel();

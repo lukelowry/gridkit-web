@@ -195,7 +195,7 @@ test('context simulations use current settings without confirmations, preserve t
 
 test('browsing keeps the simulation running until the replacement opens', async ({ page }) => {
   const { submitted, finish, cancellations } = await runningRun(page);
-  await page.route('**/api/library/library.json', route => route.fulfill({ status: 404 }));
+  await page.route('**/api/library/favorites.yml', route => route.fulfill({ status: 404 }));
   await page.route('**/api/library/', route => route.fulfill({ json: [{ name: 'Examples/', is_dir: true, size: 0 }] }));
   await page.route('**/api/library/Examples/', route => route.fulfill({ json: [{ name: 'Next.case.json', is_dir: false, size: 1426 }] }));
   await page.route('**/api/library/Examples/Next.case.json', route => route.fulfill({ json: {

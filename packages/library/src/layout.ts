@@ -18,3 +18,28 @@ export const caseFolders = { states: 'state', partitions: 'partition' } as const
 export function caseFolder(name: string): name is keyof typeof caseFolders {
   return Object.hasOwn(caseFolders, name);
 }
+
+/** One visible folder name, never a path. */
+export const visibleName = /^[^./\\\0][^/\\\0]*$/;
+
+/** A case folder and its main file share a name, including in nested libraries. */
+export const casePath = (folder: string) => folder + '/' + folder.split('/').at(-1) + '.case.json';
+
+export const favoritesFile = 'favorites.yml';
+
+/** Read the ordered folder list without loading YAML for libraries that omit it. */
+export async function parseFavorites(text: string): Promise<string[]> {
+  const { parseDocument, isSeq, isScalar } = await import('yaml');
+  const { contents, errors, warnings } = parseDocument(text);
+  if (errors.length || warnings.length) throw new Error('Invalid YAML in ' + favoritesFile);
+  if (contents === null) return [];
+  if (!isSeq(contents)) throw new Error('Expected a list of case folders in ' + favoritesFile);
+  const paths = new Set<string>();
+  for (const item of contents.items) {
+    const folder = isScalar(item) && item.value;
+    if (typeof folder !== 'string' || folder.endsWith('.json') || !folder.split('/').every(part => visibleName.test(part)))
+      throw new Error('Invalid case folder in ' + favoritesFile);
+    paths.add(casePath(folder));
+  }
+  return [...paths];
+}

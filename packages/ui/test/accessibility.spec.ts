@@ -18,7 +18,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await page.route('**/api/library/**', route => route.fulfill({ json: route.request().url().endsWith('/states/')
       ? [{ name: 'Example.state.json', is_dir: false, size: 512 }]
       : [{ name: 'Example.case.json', is_dir: false, size: 1024 }, { name: 'states/', is_dir: true, size: 0 }] }));
-    await page.route('**/api/library/library.json', route => route.fulfill({ status: 404 }));
+    await page.route('**/api/library/favorites.yml', route => route.fulfill({ status: 404 }));
     await page.goto('/');
     await accessible(page, 'Welcome');
     await page.getByRole('button', { name: /Open from library/ }).click();

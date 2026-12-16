@@ -1,5 +1,4 @@
-import { caseFolder, caseFolders, named, type Named } from './layout.js';
-import { z } from 'zod';
+import { caseFolder, caseFolders, favoritesFile, named, parseFavorites, visibleName, type Named } from './layout.js';
 import { geographyFolder } from './geography.js';
 
 /** What went wrong, as a library says it: missing, read-only, authentication, unavailable, protocol, or a service's own. */
@@ -27,8 +26,6 @@ export interface Library {
   read(path: string, reading?: Reading): Promise<File>;
 }
 
-/** A folder's name as a library shows it: never hidden, never . or .., never a path. */
-const visible = /^[^./\\\0][^/\\\0]*$/;
 const order = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
 /** The folder holding `path`: '' at the root, else ending in a slash. */
@@ -96,7 +93,7 @@ async function readFolder(path: string, list: (path: string) => Promise<readonly
     const file = fileOf(path, item);
     return file?.kind === 'case' ? [file] : [];
   });
-  const resources = items.filter(item => item.folder && visible.test(item.name));
+  const resources = items.filter(item => item.folder && visibleName.test(item.name));
   await Promise.all(resources.map(async ({ name }) => {
     const child = path + name + '/';
     if (!caseFolder(name)) {
@@ -166,21 +163,14 @@ export function relative(at: string, path: string): string {
   return [...from.slice(common).map(() => '..'), ...to.slice(common)].join('/');
 }
 
-// Favorites name cases by their paths beneath the root, as folders list them.
-const favoritePath = z.string().refine(path => {
-  const parts = path.split('/'), file = named(parts.pop()!);
-  return file?.kind === 'case' && parts.every(part => visible.test(part));
-});
-const libraryInfo = z.object({ favorites: z.array(favoritePath).default([]) });
-
-/** The cases the library keeps as favorites in library.json. */
+/** Favorite case paths in the order their folders appear in favorites.yml. */
 export async function favoritesOf(library: Library, signal?: AbortSignal): Promise<readonly string[]> {
   let text: string;
-  try { text = await (await library.read('library.json', { signal })).text(); }
+  try { text = await (await library.read(favoritesFile, { signal })).text(); }
   catch (cause) {
     if (cause instanceof LibraryError && cause.code === 'missing') return [];
     throw cause;
   }
-  try { return [...new Set(libraryInfo.parse(JSON.parse(text)).favorites)]; }
-  catch { throw new LibraryError('protocol', 'Favorites could not be read from library.json.'); }
+  try { return await parseFavorites(text); }
+  catch { throw new LibraryError('protocol', 'Favorites could not be read from ' + favoritesFile + '.'); }
 }

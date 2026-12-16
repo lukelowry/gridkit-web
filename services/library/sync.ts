@@ -2,8 +2,9 @@ import { requiredFiles, served } from './inventory.ts';
 import { geographyFilename, geographyFolder, naturalEarth } from '@gridkit/library/geography';
 import { execFileSync } from 'node:child_process';
 import { fileDigest, matchesFile } from './digest.ts';
-import { caseFolders, named } from '@gridkit/library/layout';
-import { readdir } from 'node:fs/promises';
+import { caseFolders, favoritesFile, named, parseFavorites } from '@gridkit/library/layout';
+import { contentType } from './src/r2.ts';
+import { readdir, readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,7 +21,11 @@ const cases = ['TwoArea', 'Hawaii', 'IEEE39', 'ACTIVSg200', 'WECC240', 'ACTIVSg5
 const archives = (await readdir(join(root, geographyFolder), { withFileTypes: true }))
   .filter(entry => entry.isFile() && geographyFilename.test(entry.name)).map(entry => geographyFolder + entry.name).sort();
 if (!archives.includes(naturalEarth.path)) throw new Error('Build the library geography with pnpm build:geography.');
-const files = ['library.json', ...archives];
+const files = [...archives];
+if ((await readdir(root)).includes(favoritesFile)) {
+  await parseFavorites(await readFile(join(root, favoritesFile), 'utf8'));
+  files.push(favoritesFile);
+}
 for (const name of cases) {
   const [model, ...defaults] = requiredFiles(name);
   files.push(model);
@@ -47,7 +52,7 @@ const digests = new Map<string, string>();
 for (const path of files) digests.set(path, await fileDigest(join(root, path)));
 function matches(path: string) {
   const url = new URL(path.split('/').map(encodeURIComponent).join('/'), base);
-  return matchesFile(url, digests.get(path)!, path.endsWith('.pmtiles') ? 'application/vnd.pmtiles' : 'application/json');
+  return matchesFile(url, digests.get(path)!, contentType(path));
 }
 const remote = await served(base);
 const unexpected = remote.filter(path => !files.includes(path));
@@ -58,7 +63,7 @@ for (const path of files) {
   if (prune) throw new Error('Publish and verify the current inventory before pruning: ' + path);
   console.log('Upload ' + path);
   if (plan) continue;
-  r2('put', bucket + '/' + path, '--file', join(root, path), '--content-type', path.endsWith('.pmtiles') ? 'application/vnd.pmtiles' : 'application/json');
+  r2('put', bucket + '/' + path, '--file', join(root, path), '--content-type', contentType(path));
   if (!await matches(path)) throw new Error('Uploaded file could not be verified: ' + path);
 }
 if (!plan) {

@@ -31,7 +31,7 @@ test.describe('startup before JavaScript', () => {
 });
 
 test('Library is primary, files are available, and closing the case restores focus', async ({ page }) => {
-  await page.route('**/api/library/library.json', route => route.fulfill({ status: 404 }));
+  await page.route('**/api/library/favorites.yml', route => route.fulfill({ status: 404 }));
   await page.route('**/api/library/', route => route.fulfill({ json: [{ name: 'example.case.json', size: 1426, is_dir: false }] }));
   await page.route('**/api/library/example.case.json', route => route.fulfill({ json: fixture }));
   await page.goto('/');

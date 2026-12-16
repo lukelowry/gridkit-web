@@ -39,7 +39,8 @@ async function library(page: Page, files: Record<string, unknown>) {
       return route.fulfill({ json: [...names].map(([name, folder]) => ({ name, is_dir: folder, size: folder ? 0 : JSON.stringify(files[path + name]).length })) });
     }
     if (!(path in files)) return route.fulfill({ status: 404, json: { code: 'missing', message: 'The library has no such file.' } });
-    return route.fulfill({ json: files[path] });
+    const file = files[path];
+    return route.fulfill(typeof file === 'string' ? { body: file } : { json: file });
   });
   return reads;
 }
@@ -57,8 +58,8 @@ test('lists every case of the library by folder, finds one by what it starts fro
   await expect(rows).toHaveText(['TwoArea', 'IEEE39']);
   await expect(dialog.getByRole('heading', { name: 'IEEE', exact: true })).toBeVisible();
   await expect(dialog.getByRole('status').filter({ hasText: '2 cases' })).toBeVisible();
-  // Nothing but the listings is read until a case opens.
-  expect(reads.filter(path => !path.endsWith('/') && path !== '' && path !== 'library.json')).toEqual([]);
+  // Only the listings and favorites are read until a case opens.
+  expect(reads.filter(path => !path.endsWith('/') && path !== '')).toEqual(['favorites.yml']);
 
   const search = dialog.getByRole('searchbox', { name: 'Find a case, state or partition' });
   await search.fill('fault');
@@ -183,7 +184,7 @@ test('downloaded case, state and solver files reopen together under their origin
 });
 
 test('favorite cases open with their default state', async ({ page }) => {
-  await library(page, { ...kept, 'library.json': { favorites: ['IEEE/IEEE39/IEEE39.case.json', 'TwoArea/TwoArea.case.json', 'gone.case.json'] } });
+  await library(page, { ...kept, 'favorites.yml': '- IEEE/IEEE39\n- TwoArea\n- gone\n- TwoArea\n' });
   const dialog = await openLibrary(page);
   const favorites = dialog.getByRole('list', { name: 'Favorites', exact: true });
   await expect(favorites.locator('.library__title')).toHaveText(['IEEE39', 'TwoArea']);
@@ -203,13 +204,13 @@ test('favorite cases open with their default state', async ({ page }) => {
 });
 
 test('invalid favorites leave browsing usable, and a later opening reads corrected ones', async ({ page }) => {
-  const files: Record<string, unknown> = { ...kept, 'library.json': { favorites: ['../TwoArea/TwoArea.case.json'] } };
+  const files = { ...kept, 'favorites.yml': '- ../TwoArea\n' };
   await library(page, files);
   const dialog = await openLibrary(page);
-  await expect(dialog.getByRole('alert')).toContainText('Favorites could not be read from library.json.');
+  await expect(dialog.getByRole('alert')).toContainText('Favorites could not be read from favorites.yml.');
   await expect(dialog.locator('.library__title')).toHaveText(['TwoArea', 'IEEE39']);
   await dialog.getByRole('button', { name: 'Close library' }).click();
-  files['library.json'] = { favorites: ['TwoArea/TwoArea.case.json'] };
+  files['favorites.yml'] = '- TwoArea\n';
   await page.getByRole('button', { name: 'Open from library…', exact: true }).click();
   await expect(dialog.getByRole('list', { name: 'Favorites', exact: true }).locator('.library__title')).toHaveText(['TwoArea']);
   await expect(dialog.getByRole('alert')).toHaveCount(0);
@@ -224,7 +225,7 @@ test('a UI without a library offers none', async ({ page }) => {
 
 test('shows a library that cannot be reached in the words given, and lists it once it answers', async ({ page }) => {
   let reachable = false;
-  await page.route('**/api/library/library.json', route => route.fulfill({ status: 404 }));
+  await page.route('**/api/library/favorites.yml', route => route.fulfill({ status: 404 }));
   await page.route('**/api/library/', route => reachable ? route.fulfill({ json: [] })
     : route.fulfill({ status: 502, json: { code: 'unavailable', message: 'Cannot reach the library service at https://library.example.' } }));
   const dialog = await openLibrary(page);
@@ -238,7 +239,7 @@ test('shows a library that cannot be reached in the words given, and lists it on
 
 test('a folder that cannot be read says so, and is read again when asked, keeping the search', async ({ page }) => {
   let attempts = 0;
-  await page.route('**/api/library/library.json', route => route.fulfill({ status: 404 }));
+  await page.route('**/api/library/favorites.yml', route => route.fulfill({ status: 404 }));
   await page.route('**/api/library/', route => route.fulfill({ json: [{ name: 'Nested/', is_dir: true, size: 0 }] }));
   await page.route('**/api/library/Nested/', route => ++attempts === 1
     ? route.fulfill({ status: 503, json: { message: 'Temporarily unavailable.' } })
@@ -278,7 +279,7 @@ test('a large library stays within the dialog, and opens the first match with En
 });
 
 test('closing the library while a case downloads opens nothing later', async ({ page }) => {
-  await page.route('**/api/library/library.json', route => route.fulfill({ status: 404 }));
+  await page.route('**/api/library/favorites.yml', route => route.fulfill({ status: 404 }));
   await page.route('**/api/library/', route => route.fulfill({ json: [{ name: 'example.case.json', size: 1426, is_dir: false }] }));
   let release!: () => void;
   const waiting = new Promise<void>(resolve => { release = resolve; });

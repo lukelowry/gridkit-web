@@ -25,7 +25,7 @@ export const matches = (entry: LibraryCase, words: readonly string[]) => words.e
   lower(entry.stem).includes(word) || lower(entry.folder).includes(word) ||
   matchesInput(entry.states, entry.stem, 'State', word) || matchesInput(entry.partitions, entry.stem, 'Partition', word));
 
-/** Favorite cases in manifest order. */
+/** Favorite cases in the order listed by the library. */
 export function favoritesIn(cases: readonly LibraryCase[], paths: readonly string[]): LibraryCase[] {
   const byPath = new Map(cases.map(entry => [entry.path, entry]));
   return paths.flatMap(path => byPath.get(path) ?? []);

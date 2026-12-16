@@ -89,12 +89,12 @@ it('reads only the requested bytes and rejects a service that ignores the range'
   expect(await (await library.read('short.pmtiles', { range: [8, 16] })).text()).toBe('89');
 });
 
-it('reads favorites from library.json alone, and none where the service has no such file', async () => {
-  let info: Response = Response.json({ favorites: ['IEEE/IEEE39/IEEE39.case.json'] });
-  const fetch = service(path => path === '/api/library/library.json' ? info : []);
+it('reads just favorites.yml for favorites, and none where the service has no such file', async () => {
+  let info = new Response('- IEEE/IEEE39\n', { headers: { 'Content-Type': 'application/yaml' } });
+  const fetch = service(path => path === '/api/library/favorites.yml' ? info : []);
   const library = (await connect({ base: '/api/library/' }))!;
   expect(await favoritesOf(library)).toEqual(['IEEE/IEEE39/IEEE39.case.json']);
-  expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/api/library/', '/api/library/library.json']);
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/api/library/', '/api/library/favorites.yml']);
   info = new Response(null, { status: 404 });
   expect(await favoritesOf(library)).toEqual([]);
   info = Response.json({ code: 'authentication', message: 'Library authentication required.' }, { status: 401 });

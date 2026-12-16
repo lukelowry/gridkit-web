@@ -1,10 +1,10 @@
 import { listingSchema } from '@gridkit/library/http/listing';
-import { caseFolders } from '@gridkit/library/layout';
+import { caseFolders, casePath } from '@gridkit/library/layout';
 
 /** Each public case has a default file in each input folder. */
 export function requiredFiles(name: string) {
   const inputs = Object.entries(caseFolders).map(([folder, kind]) => `${name}/${folder}/${name}.${kind}.json`);
-  return [`${name}/${name}.case.json`, ...inputs] as const;
+  return [casePath(name), ...inputs] as const;
 }
 
 /** Every file the library lists, relative to its configured base. */

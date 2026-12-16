@@ -13,7 +13,7 @@ describe('named', () => {
     expect(named('WECC240.partition.json')).toEqual({ stem: 'WECC240', kind: 'partition' });
     expect(named('IEEE 39.case.json')).toEqual({ stem: 'IEEE 39', kind: 'case' });
   });
-  it.each(['IEEE39.json', 'library.json', '.hidden.case.json', '.case.json', 'a/b.case.json', 'a\\b.state.json',
+  it.each(['IEEE39.json', 'favorites.yml', '.hidden.case.json', '.case.json', 'a/b.case.json', 'a\\b.state.json',
     'IEEE39.case.json.bak', 'README.md'])('is no GridKit file: %s', name => expect(named(name)).toBeNull());
 });
 
@@ -120,19 +120,19 @@ describe('relative', () => {
 describe('favoritesOf', () => {
   const holding = (text: string | null): Library => ({
     list: async () => [],
-    read: async () => { if (text === null) throw new LibraryError('missing', 'The library has no such file.'); return new File([text], 'library.json'); },
+    read: async () => { if (text === null) throw new LibraryError('missing', 'The library has no such file.'); return new File([text], 'favorites.yml'); },
   });
-  it('reads the cases library.json names, once each, and none where there is no such file', async () => {
-    expect(await favoritesOf(holding(JSON.stringify({ favorites: ['IEEE/IEEE39/IEEE39.case.json', 'TwoArea.case.json',
-      'TwoArea.case.json'] })))).toEqual([
-      'IEEE/IEEE39/IEEE39.case.json', 'TwoArea.case.json']);
-    expect(await favoritesOf(holding('{}'))).toEqual([]);
-    expect(await favoritesOf(holding(null))).toEqual([]);
+  it('resolves folders in order, keeping the first occurrence of each', async () => {
+    const text = '- WECC240\n- "IEEE/IEEE39" # nested\n- WECC240\n';
+    expect(await favoritesOf(holding(text))).toEqual(['WECC240/WECC240.case.json', 'IEEE/IEEE39/IEEE39.case.json']);
   });
-  it.each(['{', 'null', '[]', '{"favorites":"IEEE39.case.json"}', '{"favorites":[42]}', ...['', '/a.case.json', '../a.case.json',
-    'IEEE/../a.case.json', 'IEEE/./a.case.json', 'IEEE//a.case.json', 'IEEE\\a.case.json', '.hidden/a.case.json', 'a.json',
-    'a.solver.json', 'a.state.json', 'folder/', 'https://example.test/a.case.json'].map(path => JSON.stringify({ favorites: [path] }))])('refuses %s', async text => {
-    await expect(favoritesOf(holding(text))).rejects.toEqual(new LibraryError('protocol', 'Favorites could not be read from library.json.'));
+  it.each([null, '', '# no favorites', '[]'])('allows missing or empty favorites: %s', async text => {
+    expect(await favoritesOf(holding(text))).toEqual([]);
+  });
+  it.each(['[', 'null', 'favorites: [IEEE39]', '- 42', '- [IEEE39]', '- IEEE39\n---\n- TwoArea',
+    ...['', '/a', '../a', 'IEEE/../a', 'IEEE/./a', 'IEEE//a', 'IEEE\\a', '.hidden/a', 'a/a.case.json',
+      'a.state.json', 'folder/', 'https://example.test/a'].map(folder => '- ' + JSON.stringify(folder))])('refuses %s', async text => {
+    await expect(favoritesOf(holding(text))).rejects.toEqual(new LibraryError('protocol', 'Favorites could not be read from favorites.yml.'));
   });
   it('says why it could not read them', async () => {
     const denied: Library = { list: async () => [], read: async () => { throw new LibraryError('authentication', 'Sign in.'); } };

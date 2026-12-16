@@ -1,0 +1,32 @@
+# Library
+
+## Cases
+
+Name each folder after its case. Only the `.case.json` file is required locally.
+For additional states and partitions, add a label such as `peak` or `regions` after the case name.
+
+```text
+library/
+├── favorites.yml
+├── IEEE39/
+│   └── IEEE39.case.json
+└── WECC240/
+    ├── WECC240.case.json
+    ├── states/
+    │   ├── WECC240.state.json
+    │   ├── WECC240.peak.state.json
+    │   └── WECC240.off-peak.state.json
+    └── partitions/
+        ├── WECC240.partition.json
+        ├── WECC240.regions.partition.json
+        └── WECC240.zones.partition.json
+```
+
+## Config
+
+The optional [favorites.yml](favorites.yml) lists case folders in the order they appear under **Favorites**.
+
+```yaml
+- WECC240
+- IEEE39
+```
