@@ -11,7 +11,7 @@ export type Domain = 'shown' | 'all' | [low: number, high: number];
 /**
  * A mark option as the UI reads it. Every saved value has one, and anything the UI has no controls for is a formula, its
  * latkit JSON kept as it is. A scale or colormap of a `magnitude` reads how far its field goes either way, and maps `center`
- * to its middle, which bounds that fit the values reach as far either side of.
+ * to its middle, with automatic extents equally far on either side.
  */
 export type Encoding =
   | { kind: 'inherit' }

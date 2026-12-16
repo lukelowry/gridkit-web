@@ -34,7 +34,7 @@ export { dataset, refOf, rowsOf, targetOfTable } from './domain/data.js';
 export { controlsOf, focusOf, resolveControls } from './network/controls.js';
 export type { Domain, Encoding } from './network/encoding.js';
 export { earthSpace } from './network/defaults.js';
-export { categoryMap, drawnColormap, isVoltage, voltageDomain, voltagePalette } from './network/scales.js';
+export { categoryMap, drawnColormap, isVoltage, voltagePalette } from './network/scales.js';
 export { basisIcons, type PropertyRow, type ScaledProperty } from './network/properties.js';
 export { signalChoices } from './domain/signal-choices.js';
 

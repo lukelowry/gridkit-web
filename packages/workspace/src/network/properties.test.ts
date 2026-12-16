@@ -10,13 +10,11 @@ const branches = { id: 'branches', target: { collection: 'devices', class: 'Bran
 const column = (id: string, kind: FieldInfo['kind'], present = 1, categories?: string[]): FieldInfo => ({ id, label: id, kind, ...categories && { categories }, presence: { present, total: 1 } } as FieldInfo);
 const property = (mark: MarkDefinition, path: string) => propertiesOf(mark).find(property => property.path === path)!;
 
-it('lists the properties a column can map to, the common before the advanced', () => {
-  expect(propertiesOf(buses).filter(property => !property.advanced).map(property => property.path))
-    .toEqual(['color', 'radius', 'bearing', 'elevation', 'label.text', 'visible']);
-  expect(propertiesOf(branches).filter(property => !property.advanced).map(property => property.path))
-    .toEqual(['color', 'width', 'flow', 'label.text', 'visible']);
-  expect(propertiesOf(buses).filter(property => property.advanced).map(property => property.path))
-    .toEqual(['label.offset.0', 'label.offset.1']);
+it('lists every available property in menu order', () => {
+  expect(propertiesOf(buses).map(property => property.path))
+    .toEqual(['color', 'radius', 'bearing', 'elevation', 'label.text', 'visible', 'label.offset.0', 'label.offset.1']);
+  expect(propertiesOf(branches).map(property => property.path))
+    .toEqual(['color', 'width', 'flow', 'label.text', 'visible', 'blend']);
   expect([markName(buses), markName(branches)]).toEqual(['Bus', 'Branch']);
 });
 
@@ -60,10 +58,10 @@ it('reads a deployment label written directly as a field or expression', () => {
   }
 });
 
-it('uses voltage bounds for marker colors as well as bus colors', () => {
+it('fits voltage colors to the whole case for markers as well as buses', () => {
   const marker = property({ ...branches, kind: 'edges', options: { markers: ['rectangle'] } }, 'markers.0.color');
   const signal = column('params.kv', 'number');
   const encoding = defaultEncoding(marker, signal, 'signed');
-  expect(encoding).toMatchObject({ kind: 'colormap', domain: [60, 800] });
-  expect(describeScale(marker, encoding, [signal])?.defaultDomain).toEqual([60, 800]);
+  expect(encoding).toMatchObject({ kind: 'colormap', domain: 'shown' });
+  expect(encoding).toEqual(defaultEncoding(property(buses, 'color'), signal, 'signed'));
 });

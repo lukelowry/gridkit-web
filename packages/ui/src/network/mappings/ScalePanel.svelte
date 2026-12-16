@@ -1,10 +1,10 @@
 <script lang="ts" module>
   import {
-    categoryMap, drawnColormap, errorMessage, isVoltage, paletteLabel, themeKind, voltageDomain, voltagePalette,
+    categoryMap, drawnColormap, errorMessage, isVoltage, paletteLabel, themeKind, voltagePalette,
     type Domain, type Encoding, type Preferences, type ScaledProperty, type ThemeColormap,
   } from '@gridkit/workspace';
   const rounded = (value: number) => String(Number(value.toPrecision(3)));
-  /** What a scale spans, as Bounds names it: `0.8 – 1.2 p.u.` for a fixed range. */
+  /** What a scale spans, as Extents names it: `0.8 – 1.2 p.u.` for a fixed range. */
   export function spanName(domain: Domain, recorded: boolean, unit: string) {
     if (Array.isArray(domain)) return `${rounded(domain[0])} – ${rounded(domain[1])}${unit ? ' ' + unit : ''}`;
     return !recorded ? 'Whole case' : domain === 'all' ? 'Whole simulation' : 'Each time step';
@@ -29,7 +29,7 @@
     samples: () => Promise<(string | number)[]>;
   } = $props();
   const id = $props.id();
-  const { encoding, measure, info, recorded, unit, constraint, defaultDomain: usual, signed: centered } = $derived(row.scale);
+  const { encoding, measure, info, recorded, unit, constraint, signed: centered } = $derived(row.scale);
   const ranged = $derived(encoding.kind === 'field' ? null : encoding);
   const colormap = $derived(encoding.kind === 'colormap' ? encoding : null);
   const categories = $derived(colormap && typeof colormap.colormap === 'object' && colormap.colormap.kind === 'categorical' ? colormap.colormap : null);
@@ -38,10 +38,10 @@
   /** What was typed of a range's ends, kept while it is not yet one; and what is wrong with each range. */
   let texts = $state<Record<string, string>>({});
   let issues = $state<Record<string, string>>({});
-  /** Whether Bounds is fixed before both its ends are typed. */
+  /** Keep Fixed selected until both values are entered. */
   let fixing = $state(false);
   const write = (next: Encoding) => mappings.set(row, next);
-  function typed(range: 'bounds' | 'output', end: 0 | 1, input: string, current: readonly [number, number] | null, make: (pair: [number, number]) => Encoding) {
+  function typed(range: 'extents' | 'output', end: 0 | 1, input: string, current: readonly [number, number] | null, make: (pair: [number, number]) => Encoding) {
     texts = { ...texts, [range + end]: input };
     const ends = ([0, 1] as const).map(at => texts[range + at] ?? (current ? String(current[at]) : ''));
     const pair = ends.map(Number) as [number, number];
@@ -49,44 +49,40 @@
       if (ends.some(end => !end.trim()) || !pair.every(Number.isFinite)) throw new Error('Enter both ends.');
       write(make(pair));
       issues = { ...issues, [range]: '' };
-      if (range === 'bounds') fixing = false;
+      if (range === 'extents') fixing = false;
     } catch (cause) { issues = { ...issues, [range]: errorMessage(cause, 'Enter both ends.') }; }
   }
   /** Shows a range as it is once its ends are left, unless they are not one yet. */
-  function settle(range: 'bounds' | 'output') {
+  function settle(range: 'extents' | 'output') {
     if (!issues[range]) texts = Object.fromEntries(Object.entries(texts).filter(([key]) => !key.startsWith(range)));
   }
 
   const domain = $derived(ranged?.domain ?? 'shown');
   const span = $derived(fixing || Array.isArray(domain) ? 'fixed' : recorded ? domain : 'shown');
-  const spans = $derived(recorded ? (['shown', 'all', 'fixed'] as const) : (['shown', 'fixed'] as const));
-  function bound(choice: 'shown' | 'all' | 'fixed') {
-    issues = { ...issues, bounds: '' }; texts = {};
-    if (choice !== 'fixed') { fixing = false; write({ ...ranged!, domain: choice, center: ranged!.center ?? (centered ? 0 : null) }); }
-    else if (Array.isArray(usual)) write({ ...ranged!, domain: usual });
-    else fixing = true;
+  const spans = $derived(recorded ? (['all', 'shown', 'fixed'] as const) : (['shown', 'fixed'] as const));
+  function setExtent(choice: 'shown' | 'all' | 'fixed') {
+    issues = { ...issues, extents: '' }; texts = {};
+    fixing = choice === 'fixed';
+    if (choice !== 'fixed') write({ ...ranged!, domain: choice });
   }
 
   // The network's palette of the kind this reads: a deviation's diverging one, a magnitude's sequential one.
   const ownKind = $derived<ThemeColormap['kind']>(colormap && themeKind(colormap.colormap)
     || (centered ? 'diverging' : 'sequential'));
   const css = (map: unknown) => colormapCss(drawnColormap(map, settings, dark) as Colormap, fit);
-  /** Reads through `map`, over its usual range where it leaves a palette of its own. */
   function paint(map: Colormap | ThemeColormap) {
-    const own = categories || isVoltage(colormap!.colormap);
-    const kind = typeof map === 'object' && 'colors' in map && map.kind === 'categorical' ? 'categorical' : isVoltage(map) ? 'voltage' : 'ramp';
-    write({ ...colormap!, colormap: map,
-      domain: kind === 'categorical' ? 'shown' : kind === 'voltage' ? [...voltageDomain] : own ? usual : colormap!.domain });
+    const categorical = typeof map === 'object' && 'colors' in map && map.kind === 'categorical';
+    write({ ...colormap!, colormap: map, domain: categorical ? 'shown' : colormap!.domain });
   }
   const custom = $derived(colormap && typeof colormap.colormap === 'object' && !categories && !isVoltage(colormap.colormap) && !themeKind(colormap.colormap)
     ? colormap.colormap as Colormap : null);
   const scale = $derived(encoding.kind === 'scale' ? encoding : null);
   const outputUnit = $derived(row.path === 'bearing' ? '°' : /radius|width|size|offset/.test(row.path) ? 'px' : '');
-  const shown = (range: 'bounds' | 'output', end: 0 | 1, pair: readonly [number, number] | null) =>
+  const shown = (range: 'extents' | 'output', end: 0 | 1, pair: readonly [number, number] | null) =>
     texts[range + end] ?? (pair ? String(Number(pair[end].toPrecision(6))) : '');
 </script>
 
-{#snippet ends(range: 'bounds' | 'output', pair: readonly [number, number] | null, suffix: string, make: (pair: [number, number]) => Encoding)}
+{#snippet ends(range: 'extents' | 'output', pair: readonly [number, number] | null, suffix: string, make: (pair: [number, number]) => Encoding)}
   <div class="scale-range">
     {#each [0, 1] as const as end (end)}
       <span class="c-field">
@@ -117,15 +113,15 @@
   </fieldset>
 {:else if ranged}
   <fieldset class="c-options">
-    <legend>Bounds</legend>
+    <legend>Extents</legend>
     {#each spans as choice (choice)}
-      <label class="c-action"><input type="radio" name={id + '-bounds'} checked={span === choice} onchange={() => bound(choice)} />
+      <label class="c-action"><input type="radio" name={id + '-extents'} checked={span === choice} onchange={() => setExtent(choice)} />
         {choice === 'fixed' ? 'Fixed' : spanName(choice, !!recorded, unit)}</label>
     {/each}
     {#if span === 'fixed'}
-      {@render ends('bounds', Array.isArray(domain) ? domain : null, unit, pair => ({ ...ranged, domain: pair }))}
+      {@render ends('extents', Array.isArray(domain) ? domain : null, unit, pair => ({ ...ranged, domain: pair }))}
     {:else}
-      <label class="center" title="Bounds reach as far below this value as above it"><span>Center</span>
+      <label class="center" title="Extents reach as far below this value as above it"><span>Center</span>
         <span class="c-field">
           <input type="number" step="any" aria-label="Center" value={ranged.center ?? ''} onchange={event => {
             const center = event.currentTarget.valueAsNumber;
@@ -174,7 +170,7 @@
   </fieldset>
 {/if}
 <div class="c-options">
-  <button type="button" class="c-action" disabled={mappings.atDefault(row)}
+  <button type="button" class="c-action" disabled={!fixing && mappings.atDefault(row)}
     onclick={() => { fixing = false; texts = {}; issues = {}; mappings.reset(row); }}><Icon name="undo" />Reset</button>
 </div>
 

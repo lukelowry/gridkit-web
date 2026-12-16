@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { affine, defaultBand, deviates, fieldOf, flowReach, flowSign, leastSpan, measureOf, measureUnit, outputMeasure, percentable, referenced, referenceField, type Basis } from './measure.js';
+import { affine, defaultBand, deviates, fieldOf, flowSign, leastSpan, measureOf, measureUnit, outputMeasure, percentable, referenced, referenceField, type Basis } from './measure.js';
 
 it('names one sampled field for each measure, and reads it back', () => {
   for (const basis of ['value', 'change', 'percent'] as Basis[]) expect(measureOf(fieldOf({ output: 'Vm', basis }))).toEqual({ output: 'Vm', basis });
@@ -41,7 +41,7 @@ it('gives every deviation a band, from the output where it has its own', () => {
   expect(deviates({ output: 'Vm', basis: 'change' })).toBe(true);
 });
 
-it('plots at least a tenth of the band the network colors across, and fits an output of unknown scale as closely as it lies', () => {
+it('keeps a minimum span for steady traces and fits unknown quantities to their data', () => {
   expect(leastSpan({ output: 'Vm', basis: 'change' })).toBeCloseTo(0.01);
   // As recorded, a value spans what a change of it does.
   expect(leastSpan({ output: 'Vm', basis: 'value' })).toBe(leastSpan({ output: 'Vm', basis: 'change' }));
@@ -49,13 +49,6 @@ it('plots at least a tenth of the band the network colors across, and fits an ou
   expect(leastSpan({ output: 'omega', basis: 'value' })).toBeNull();
   expect(leastSpan({ output: 'busFrequency', basis: 'value' })).toBeCloseTo(0.02);
   expect(leastSpan({ output: 'Va', basis: 'percent' })).toBeNull();
-});
-
-it('moves comets at full speed from a branch power its own, from any deviation its band, and from nothing else', () => {
-  expect(flowReach({ output: 'p1', basis: 'value' })).toBe(flowReach({ output: 'p2', basis: 'value' }));
-  expect(flowReach({ output: 'p1', basis: 'value' })).toBeGreaterThan(0);
-  expect(flowReach({ output: 'omega', basis: 'value' })).toBeUndefined();
-  expect(flowReach({ output: 'Vm', basis: 'change' })).toBe(defaultBand({ output: 'Vm', basis: 'change' }));
 });
 
 it('runs comets against what an output into a branch\'s from bus measures', () => {

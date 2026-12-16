@@ -13,24 +13,13 @@
 [![GridKit develop](https://img.shields.io/badge/GridKit-develop-brightgreen)](https://github.com/ORNL/GridKit/tree/develop)
 [![BSD-3-Clause license](https://img.shields.io/badge/license-BSD--3--Clause-blue)](LICENSE)
 
-Simulate [GridKit](https://github.com/ORNL/GridKit) power-system cases in the browser, with live plots and network
-playback.
-
-**[Open it in your browser](https://gridkit-web.lukel.workers.dev/)**, or run it locally:
+Run [GridKit](https://github.com/ORNL/GridKit) simulations [online](https://gridkit-web.lukel.workers.dev/) or locally with Docker.
 
 ```sh
 docker compose up --build
 ```
 
-Then open [gridkit.localhost:8080](http://gridkit.localhost:8080). Its library is the `library/` folder: add a folder per
-case. Put `Hawaii.case.json` in `library/Hawaii/`, its default `Hawaii.state.json` and any additional
-`.state.json` files in `states/`, and its GridKit `.partition.json` files in `partitions/`.
-Choose **Partition** below **State** in the case menu to set the study's `partition_file`. **None** clears it.
-The case colors buses by partition unless you mapped their color. Playback defaults to voltage magnitude.
-Use **Mappings** for bus color, labels and visibility, and **Scales** for colors. Branches follow the bus
-visibility filter unless mapped separately.
-
-Put additional vector PMTiles in `library/geography/` to make them available under **Network options → Geography → Custom tiles**.
+Open [gridkit.localhost:8080](http://gridkit.localhost:8080). Local cases live in `library/`.
 
 ## Citation
 

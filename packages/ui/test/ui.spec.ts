@@ -784,6 +784,8 @@ test('mappings apply, scale and restore only from the network header', async ({ 
   await mappings.click();
   const list = page.getByRole('dialog', { name: 'Mappings', exact: true });
   await expect(list.getByRole('heading')).toHaveText(['Bus Mappings', 'Branch Mappings']);
+  await expect(list.locator('summary')).toHaveCount(0);
+  await expect(list.getByRole('button', { name: /^Color change position/ })).toBeVisible();
   const radius = list.getByRole('group', { name: 'Bus Mappings', exact: true }).getByRole('button', { name: /^Radius/ });
   const restore = list.getByRole('button', { name: 'Reset case mappings', exact: true });
   await expect(radius.locator('.c-action__detail')).toHaveCount(0);

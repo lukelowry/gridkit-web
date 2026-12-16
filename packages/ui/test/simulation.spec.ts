@@ -390,9 +390,8 @@ test('a mapping of a recordable output waits for a run and the recording supplie
   await expect(outputs.getByRole('menuitemradio', { name: 'Vi', exact: true })).toHaveAttribute('data-muted', 'true');
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
-  // An output with no range of its own spans every value the run records; a deviation its band.
-  const bounds = async () => (await scalePanel(page, 'Bus', 'Color')).getByRole('group', { name: 'Bounds', exact: true });
-  await expect((await bounds()).getByRole('radio', { name: 'Whole simulation', exact: true })).toBeChecked();
+  const extents = async () => (await scalePanel(page, 'Bus', 'Color')).getByRole('group', { name: 'Extents', exact: true });
+  await expect((await extents()).getByRole('radio', { name: 'Whole simulation', exact: true })).toBeChecked();
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
   await computeDerivedSignals(page);
@@ -400,13 +399,30 @@ test('a mapping of a recordable output waits for a run and the recording supplie
   await page.getByRole('button', { name: 'Mappings', exact: true }).click();
   await expect(pending).toHaveCount(0);
   await page.keyboard.press('Escape');
-  const band = await bounds();
-  await expect(band.getByRole('radio', { name: 'Fixed', exact: true })).toBeChecked();
-  await expect(band.getByRole('spinbutton', { name: 'Maximum', exact: true })).toHaveValue('0.2');
-  await expect(band.getByText('Hz', { exact: true }).first()).toBeVisible();
-  // Bounds that fit a deviation keep zero in the middle.
-  await band.getByRole('radio', { name: 'Whole simulation', exact: true }).check();
-  await expect(band.getByRole('spinbutton', { name: 'Center', exact: true })).toHaveValue('0');
+  const group = await extents();
+  await expect(group.getByRole('radio', { name: 'Whole simulation', exact: true })).toBeChecked();
+  await expect(group.getByRole('spinbutton', { name: 'Center', exact: true })).toHaveValue('0');
+  await expect(group.getByText('Hz', { exact: true }).first()).toBeVisible();
+  await group.getByRole('radio', { name: 'Fixed', exact: true }).check();
+  await group.getByRole('spinbutton', { name: 'Minimum' }).fill('-0.4');
+  await group.getByRole('spinbutton', { name: 'Maximum' }).fill('0.4');
+  await expect(group.getByRole('radio', { name: 'Fixed', exact: true })).toBeChecked();
+  await group.getByRole('radio', { name: 'Whole simulation', exact: true }).check();
+  await expect(group.getByRole('spinbutton', { name: 'Center', exact: true })).toHaveValue('0');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+
+  const elevation = await mappingMenu(page, 'Bus', 'Elevation');
+  await elevation.getByRole('group', { name: 'Monitor' }).getByRole('menuitemradio', { name: 'Vm', exact: true }).click();
+  const panel = await scalePanel(page, 'Bus', 'Elevation');
+  const output = panel.getByRole('group', { name: 'Elevation', exact: true });
+  await expect(panel.getByRole('radio', { name: 'Whole simulation' })).toBeChecked();
+  await expect(output.getByRole('spinbutton', { name: 'Minimum' })).toHaveValue('0');
+  const maximum = output.getByRole('spinbutton', { name: 'Maximum' });
+  await expect(maximum).toHaveValue('2');
+  await maximum.fill('1');
+  await panel.getByRole('button', { name: 'Reset', exact: true }).click();
+  await expect(maximum).toHaveValue('2');
   await page.keyboard.press('Escape');
   await expect(page.getByRole('alert')).toHaveCount(0);
 });

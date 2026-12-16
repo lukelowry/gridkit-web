@@ -2,7 +2,7 @@ import { record, targetKey, type FieldInfo } from '@gridkit/library';
 import type { NetworkPlan } from './plan.js';
 import type { MarkDefinition } from './marks.js';
 import { optionReads } from './expressions.js';
-import { flowReach, measureOf, outputMeasure, type Basis, type Measure } from '../domain/measure.js';
+import { deviates, measureOf, outputMeasure, type Basis, type Measure } from '../domain/measure.js';
 import { sampledName, signalAvailable, signalLabel } from '../domain/signals.js';
 import type { IconName } from '../icons.js';
 import { encodingOf, type Encoding, type OptionControl } from './encoding.js';
@@ -11,7 +11,7 @@ import { valueAt, type MarkOptions } from './options.js';
 
 /** A property of a mark a signal can map to: what it is called, how it is edited, what it outputs, and which signals it takes. */
 export interface MappedProperty {
-  path: string; title: string; control: OptionControl; range: [number, number]; advanced: boolean;
+  path: string; title: string; control: OptionControl; range: [number, number];
   /** Whether it can read `signal`. */
   takes: (signal: FieldInfo) => boolean;
 }
@@ -27,23 +27,23 @@ const flag = (signal: FieldInfo) => signal.kind === 'bool';
 /** A color reads a number along a map, or a text with categories, a color each. */
 const colorable = (signal: FieldInfo) => number(signal) || (signal.kind === 'text' && !!signal.categories?.length);
 const writable = (signal: FieldInfo) => number(signal) || signal.kind === 'text';
-/** Comets move for an output that says how fast is full speed. */
-const moving = (signal: FieldInfo) => number(signal) && flowReach(outputMeasure(signal.id)) !== undefined;
+/** Comets follow signed branch power or a deviation from zero. */
+function moving(signal: FieldInfo) {
+  const measure = outputMeasure(signal.id);
+  return number(signal) && (deviates(measure) || /^[pq][12]$/.test(measure.output));
+}
 
-/**
- * The properties of `mark` a signal can map to, in the order they are offered: the common ones, then the advanced. Each outputs
- * across its range in its own units; elevation in the drawing's heights, which the scene stands on every case.
- */
+/** The properties in menu order. Elevation is measured in multiples of the drawing's height. */
 export function propertiesOf(mark: MarkDefinition): MappedProperty[] {
   const result: MappedProperty[] = [];
-  function add(path: string, title: string, control: MappedProperty['control'], takes: MappedProperty['takes'], range: [number, number] = [3, 12], advanced = false) {
-    result.push({ path, title, control, range, advanced, takes });
+  function add(path: string, title: string, control: MappedProperty['control'], takes: MappedProperty['takes'], range: [number, number] = [3, 12]) {
+    result.push({ path, title, control, range, takes });
   }
   add('color', 'color', 'color', colorable);
   if (mark.kind === 'vertices') {
     add('radius', 'radius', 'number', number);
     add('bearing', 'bearing', 'number', number, [0, 360]);
-    add('elevation', 'elevation', 'number', number, [0, 1]);
+    add('elevation', 'elevation', 'number', number, [0, 2]);
   } else {
     add('width', 'width', 'number', number, [1, 6]);
     add('flow', 'comet speed', 'speed', moving, [-60, 60]);
@@ -52,22 +52,22 @@ export function propertiesOf(mark: MarkDefinition): MappedProperty[] {
   add('visible', 'visibility', 'direct', flag);
   if (mark.kind === 'edges') {
     if (Array.isArray(mark.options.blend)) {
-      add('blend.0', 'blend start', 'number', number, [0, 1], true);
-      add('blend.1', 'blend end', 'number', number, [0, 1], true);
-    } else add('blend', 'color change position', 'number', number, [0, 1], true);
+      add('blend.0', 'blend start', 'number', number, [0, 1]);
+      add('blend.1', 'blend end', 'number', number, [0, 1]);
+    } else add('blend', 'color change position', 'number', number, [0, 1]);
     for (const [index, marker] of (mark.options.markers ?? []).entries()) {
       const prefix = 'markers.' + index + '.', title = 'marker ' + (index + 1) + ' ';
-      add(prefix + 'at', title + 'position', 'number', number, [0, 1], true);
-      add(prefix + 'size', title + 'size', 'number', number, [2, 10], true);
-      add(prefix + 'offset', title + 'offset', 'number', number, [-6, 6], true);
-      if (record(record(marker)?.marker)?.symbol) add(prefix + 'marker.symbol.index', title + 'symbol index', 'direct', number, [0, 1], true);
-      add(prefix + 'color', title + 'color', 'color', colorable, [0, 1], true);
-      add(prefix + 'visible', title + 'visibility', 'direct', flag, [0, 1], true);
+      add(prefix + 'at', title + 'position', 'number', number, [0, 1]);
+      add(prefix + 'size', title + 'size', 'number', number, [2, 10]);
+      add(prefix + 'offset', title + 'offset', 'number', number, [-6, 6]);
+      if (record(record(marker)?.marker)?.symbol) add(prefix + 'marker.symbol.index', title + 'symbol index', 'direct', number, [0, 1]);
+      add(prefix + 'color', title + 'color', 'color', colorable, [0, 1]);
+      add(prefix + 'visible', title + 'visibility', 'direct', flag, [0, 1]);
     }
   }
-  if (mark.options.glow) add('glow.opacity', 'glow opacity', 'number', number, [0, 1], true);
-  if (mark.kind === 'vertices' && record(mark.options.marker)?.symbol) add('marker.symbol.index', 'symbol index', 'direct', number, [0, 1], true);
-  if (optionAt(mark, 'label.text') != null) for (const [i, axis] of ['X', 'Y'].entries()) add('label.offset.' + i, 'label ' + axis + ' offset', 'number', number, [0, 12], true);
+  if (mark.options.glow) add('glow.opacity', 'glow opacity', 'number', number, [0, 1]);
+  if (mark.kind === 'vertices' && record(mark.options.marker)?.symbol) add('marker.symbol.index', 'symbol index', 'direct', number, [0, 1]);
+  if (optionAt(mark, 'label.text') != null) for (const [i, axis] of ['X', 'Y'].entries()) add('label.offset.' + i, 'label ' + axis + ' offset', 'number', number, [0, 12]);
   return result;
 }
 

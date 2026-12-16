@@ -1,5 +1,4 @@
 // Only types and data: the results worker reads this, and carries neither zod nor the manifest.
-import type { ColormapName } from 'latkit';
 import { sampledName } from './signals.js';
 import { derivedOutput, recordedField } from './derived.js';
 
@@ -50,37 +49,20 @@ export const measureUnit = (unit: string | undefined, basis: Basis) => basis ===
 /** Whether `measure` rests at zero, so it reads either way from none: a change, or an output that rests there itself. */
 export const deviates = ({ output, basis }: Measure) => basis !== 'value' || derivedOutput(output)?.band !== undefined;
 
-/**
- * How an output reads on the network: as recorded through `map` over `domain`, standing as high as it lies in `height`, and as a
- * deviation across a symmetric `band`, so no change is always the middle of a diverging map. A `map` of `diverging` is the
- * network's diverging palette: a voltage reads either way from 1 p.u. as a deviation does from none.
- */
-export const readings: Readonly<Record<string, { map: ColormapName | 'diverging'; domain: [number, number]; height: [number, number]; band: Partial<Record<Basis, number>> }>> = {
-  Vm: { map: 'diverging', domain: [0.8, 1.2], height: [0, 1.3], band: { change: 0.1, percent: 10 } },
-  Va: { map: 'twilight', domain: [-Math.PI, Math.PI], height: [-Math.PI, Math.PI], band: { change: 0.5 } },
+/** Noise thresholds for change indicators and the minimum plot span. */
+const bands: Readonly<Record<string, Partial<Record<Basis, number>>>> = {
+  Vm: { change: 0.1, percent: 10 },
+  Va: { change: 0.5 },
 };
-/** The band `measure` reads across either way from none: its own, a resting output's own, else one of its unit. */
 export const defaultBand = ({ output, basis }: Measure) =>
-  readings[output]?.band[basis] ?? (basis === 'percent' ? 5 : derivedOutput(output)?.band ?? 1);
-/**
- * The least range the plot shows of `measure`, so a steady value draws flat rather than filling the plot with the solver's noise: a
- * tenth of the band the network colors a deviation across, and as recorded, that of a change. `null` for an output whose scale is
- * not known, which the plot fits as closely as its values lie.
- */
+  bands[output]?.[basis] ?? (basis === 'percent' ? 5 : derivedOutput(output)?.band ?? 1);
+/** Suppress solver noise on steady traces. Unknown quantities fit their data. */
 export function leastSpan({ output, basis }: Measure): number | null {
   const derived = derivedOutput(recordedField(output));
-  const band = readings[output]?.band[basis === 'value' ? 'change' : basis] ?? (basis === 'percent' ? undefined : derived?.band);
+  const band = bands[output]?.[basis === 'value' ? 'change' : basis] ?? (basis === 'percent' ? undefined : derived?.band);
   return band === undefined ? null : band / 10;
 }
 
-/** A branch's power into the bus at either end, in per unit of the system base: what moves comets at full speed. */
-const branchPower = 2;
-const flowReaches: Readonly<Record<string, number>> = { p1: branchPower, p2: branchPower, q1: branchPower, q2: branchPower };
-/**
- * How far `measure` reaches either way when it moves comets along a stroke: a branch's power as recorded, a deviation its band;
- * none for any other output.
- */
-export const flowReach = (measure: Measure): number | undefined => deviates(measure) ? defaultBand(measure) : flowReaches[measure.output];
 /**
  * Which way `output` runs along a branch, from its from bus to its to bus: −1 for one into the from bus (`p1`), which is positive
  * while power flows from the to bus.

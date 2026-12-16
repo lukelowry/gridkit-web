@@ -9,12 +9,7 @@
   import MappingPopover from './MappingPopover.svelte';
   import SubmenuRow from '../../ui/SubmenuRow.svelte';
 
-  // The one place the network's mappings are set. Each mark drawn, the one on top first, lists the properties a signal can map to
-  // and what each reads; choosing one lists the signals it can read. An advanced property is listed once mapped, until then under
-  // More properties.
   const { mappings } = getSession();
-  const groups = $derived(mappings.groups.map(({ rows, ...group }) =>
-    ({ ...group, rows: rows.filter(row => !row.advanced || row.reads.length), more: rows.filter(row => row.advanced && !row.reads.length) })));
   const id = $props.id();
   const basisNames = { change: 'change', percent: 'percent change' } as const;
   /** What the next run monitors of `outputs`, which the run has not recorded: `Vi monitored from the next run`. */
@@ -42,29 +37,21 @@
   {/if}
 {/snippet}
 
-{#snippet property(row: PropertyRow, later: (id: string) => boolean)}
-  {@const blocked = unavailable(row)}
-  {@const next = row.nextRun.length ? monitoredNext(row.nextRun) : ''}
-  <SubmenuRow label={row.label} groups={choices(row, later)} disabled={blocked} data-picker-choice
-    aria-describedby={next ? id + row.key : undefined} title={blocked ? 'No signals to map' : next || undefined}>
-    <span class="c-action__label">{row.name}</span>{@render detail(row)}
-  </SubmenuRow>
-  {#if next}<span id={id + row.key} class="sr-only">{next}.</span>{/if}
-{/snippet}
-
-<MappingPopover kind="Mappings" disabled={!groups.length}>
-  {#each groups as group, i (group.mark.id)}
+<MappingPopover kind="Mappings" disabled={!mappings.groups.length}>
+  {#each mappings.groups as group, i (group.mark.id)}
     <MappingSection title={group.name + ' Mappings'}>
       {#snippet actions()}
         {#if i === 0}<IconButton label="Reset case mappings" icon="undo" disabled={!mappings.customized} onclick={() => mappings.reset()} />{/if}
       {/snippet}
-      {#each group.rows as row (row.key)}{@render property(row, group.later)}{/each}
-      {#if group.more.length}
-        <details class="c-details">
-          <summary><Icon name="chevron" />More properties</summary>
-          {#each group.more as row (row.key)}{@render property(row, group.later)}{/each}
-        </details>
-      {/if}
+      {#each group.rows as row (row.key)}
+        {@const blocked = unavailable(row)}
+        {@const next = row.nextRun.length ? monitoredNext(row.nextRun) : ''}
+        <SubmenuRow label={row.label} groups={choices(row, group.later)} disabled={blocked} data-picker-choice
+          aria-describedby={next ? id + row.key : undefined} title={blocked ? 'No signals to map' : next || undefined}>
+          <span class="c-action__label">{row.name}</span>{@render detail(row)}
+        </SubmenuRow>
+        {#if next}<span id={id + row.key} class="sr-only">{next}.</span>{/if}
+      {/each}
     </MappingSection>
   {/each}
 </MappingPopover>

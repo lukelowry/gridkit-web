@@ -1,5 +1,5 @@
 <script lang="ts">
-  import AxisBounds from './AxisBounds.svelte';
+  import AxisExtents from './AxisExtents.svelte';
   import type { Colormap } from 'latkit';
   import {
     paletteCss, referenced, traceColormap, traceColorSource, traceScaleKey, type RunSession, type TraceColorScale,
@@ -54,14 +54,15 @@
     {@const key = axis === 'x' ? 'xRange' : 'yRange'}
     {@const signal = traceScaleKey(run.trace.axes[axis], axis === 'y' ? run.trace.basis : 'value')}
     {@const fixed = monitor[key]?.[signal]}
-    <ScaleRow name={axis.toUpperCase()} label={'Trace ' + axis.toUpperCase() + ' scale'} detail={fixed?.join(' to ') ?? 'Auto'}>
+    {@const automatic = axis === 'x' && !run.trace.axes.x && monitor.follow ? 'Auto' : 'Whole simulation'}
+    <ScaleRow name={axis.toUpperCase()} label={'Trace ' + axis.toUpperCase() + ' scale'} detail={fixed?.join(' to ') ?? automatic}>
       {#if axis === 'y' && quantity}
         <fieldset class="c-options" disabled={previous}>
           <legend>Display</legend>
           <MeasureChoices output={quantity.output} unit={quantity.unit} value={run.trace.basis} onchange={basis => run.trace.measure(basis)} />
         </fieldset>
       {/if}
-      <AxisBounds range={fixed} onchange={range => {
+      <AxisExtents autoLabel={automatic} range={fixed} onchange={range => {
         const ranges = { ...monitor[key] };
         if (range) ranges[signal] = range; else delete ranges[signal];
         preferences.setPlot({ ...preferences.plot, [key]: ranges });
@@ -78,8 +79,9 @@
   <ScaleRow name="Color" label="Trace color scale" swatch={paletteCss(map)}>
     {#if source}
       {#key source.key}
-        <AxisBounds range={scale?.range} autoLabel={ends ? ends.map(format).join(' to ') : 'Whole run'} label={[source.name, source.unit && '(' + source.unit + ')'].filter(Boolean).join(' ')}
+        <AxisExtents range={scale?.range} label={[source.name, source.unit && '(' + source.unit + ')'].filter(Boolean).join(' ')}
           onchange={range => setScale(range ? { range } : { range: undefined })} />
+        {#if ends && !scale?.range}<span class="c-options__label">{ends.map(format).join(' to ')}</span>{/if}
         {#if !source.time}
           <label class="c-action"><input type="checkbox" checked={!!scale?.centerZero} disabled={!!scale?.range && (scale.range[0] >= 0 || scale.range[1] <= 0)}
             onchange={e => setScale({ centerZero: e.currentTarget.checked })} />Center at zero</label>

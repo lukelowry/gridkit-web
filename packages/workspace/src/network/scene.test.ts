@@ -42,7 +42,7 @@ const scene = (document: CaseDocument, preferences: PreferencesState = createPre
 const mark = (result: NetworkScene, id: string) =>
   result.scene.marks!.find(mark => mark.name === id) as unknown as Record<string, unknown> | undefined;
 // The voltage palette on the light ground the theme's tokens resolve to without a palette.
-const level = { colormap: voltagePalette(false), value: '$params.kv', domain: [60, 800] };
+const level = { colormap: voltagePalette(false), value: '$params.kv' };
 
 
 it('draws branches out of service muted in their own mark, under a mapped visibility', () => {
@@ -388,7 +388,8 @@ it('draws voltage levels in bands that read on each ground, from the background\
   for (const [palette, theme] of [[light, 'light'], [dark, 'dark']] as const) {
     const network = networkScene({ document: new CaseDocument(fixture()), preferences: createPreferences(JSON.stringify({ theme })), palette, geographic: true });
     const color = mark(network, 'buses')!.color as { colormap: unknown; domain: unknown };
-    expect(color).toMatchObject({ colormap: voltagePalette(theme === 'dark'), domain: [60, 800] });
+    expect(color).toMatchObject({ colormap: voltagePalette(theme === 'dark') });
+    expect(color).not.toHaveProperty('domain');
     // Over land and over the ocean alike.
     readsOn(colorsOf(color.colormap), [palette.background, palette.surface, palette.water], 4.5);
   }
@@ -434,7 +435,7 @@ it('shares resolved native sizes and palette between defaults, marks, and poles'
   if (busMark.kind !== 'vertices') throw new Error('Buses must be vertices.');
   const direct = busMark.options;
   expect(direct).toMatchObject({ radius: { units: drawing.spacing / 4, atMost: 9 },
-    color: { value: '$params.kv', colormap: voltagePalette(true), domain: [60, 800] } });
+    color: { value: '$params.kv', colormap: voltagePalette(true) } });
   const network = scene(document, preferences);
   expect(mark(network, 'buses')!.radius).toEqual(direct.radius);
   const branch = mark(network, 'branches')!, pole = network.scene.marks!.find(mark => 'edges' in mark && mark.poles)!;
