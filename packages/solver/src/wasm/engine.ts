@@ -1,7 +1,7 @@
-import type { SolverFile } from '@gridkit/library/gridkit';
-// What the host says to the engine's own worker, and hears back from it, and the worker readied for each run.
-import { namedFiles } from '../files.js';
+import type { SolverFile } from '../solver.js';
+import { namedFiles } from '../study/files.js';
 import { paths } from './paths.js';
+// What the host says to the engine's own worker, and hears back from it, and the worker readied for each run.
 
 /** A solver file as GridKit is given it here: each file it names where the engine keeps it, and its recording where the host reads it, as numbers. */
 export function settingsOf(solver: SolverFile): object {

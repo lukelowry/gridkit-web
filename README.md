@@ -13,38 +13,17 @@
 [![GridKit develop](https://img.shields.io/badge/GridKit-develop-brightgreen)](https://github.com/ORNL/GridKit/tree/develop)
 [![BSD-3-Clause license](https://img.shields.io/badge/license-BSD--3--Clause-blue)](LICENSE)
 
-Simulate [GridKit](https://github.com/ORNL/GridKit) power-system cases in the browser, with live plots and network
-playback.
-
-**[Open it in your browser](https://gridkit-web.lukel.workers.dev/)**, or run it locally:
+Run [GridKit](https://github.com/ORNL/GridKit) simulations [online](https://gridkit-web.lukel.workers.dev/) or locally with Docker.
 
 ```sh
 docker compose up --build
 ```
 
-Then open [gridkit.localhost:8080](http://gridkit.localhost:8080). Its library is the `library/` folder: add a folder per
-case. Put `Hawaii.case.json` in `library/Hawaii/`, its default `Hawaii.state.json` and any additional
-`.state.json` files in `states/`, and its GridKit `.partition.json` files in `partitions/`.
-The library lists these files for each case and reads their original bytes by path. Put additional vector PMTiles in
-`library/geography/` to make them available under **Network options → Geography → Custom tiles**.
+Open [gridkit.localhost:8080](http://gridkit.localhost:8080) to run a [local case](library/README.md) with the configured [solvers](apps/solver/README.md).
 
 ## Citation
 
-If you use GridKit Web in your research, please cite the [GridKit paper](https://arxiv.org/abs/2612.04603).
-
-```bibtex
-@article{lowery2026gridkit,
-  author  = {Lowery, Luke and Szymanowski, Bart and Baek, Jongoh and Koukpaizan, Nicholson
-             and Brunhoeber, Kaleb and Fackler, Philip and Birchfield, Adam and Peles, Slaven},
-  title   = {{GridKit}: Practical Modeling of Large Power Systems for Adaptive Time Step Integration},
-  journal = {arXiv},
-  year    = {2026},
-  doi     = {10.48550/arXiv.2612.04603},
-  url     = {https://arxiv.org/abs/2612.04603},
-  note    = {To appear in the proceedings of the 60th Hawaii International Conference
-             on System Sciences (HICSS-60), 2027.}
-}
-```
+If you use GridKit Web in your research, please [cite](CITATION.cff) the [GridKit paper](https://arxiv.org/abs/2612.04603).
 
 ## Author
 

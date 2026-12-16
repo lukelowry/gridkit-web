@@ -1,0 +1,16 @@
+**
+!package.json
+!compose.yaml
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!tsconfig.base.json
+!packages
+!apps/*/package.json
+!apps/web
+apps/web/test
+**/node_modules
+**/dist
+**/test-results
+packages/solver/server
+packages/*/test
+**/*.test.ts

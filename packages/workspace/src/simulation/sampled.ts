@@ -1,24 +1,18 @@
-import { sampledField, sampledName } from '../domain/signals.js';
-import { field, type Expr, type ExprInput } from 'latkit';
-import { record, targetKey, type CaseDocument, type ElementTarget, type FieldInfo } from '@gridkit/library';
-import type { InspectedState } from '../case/protocol.js';
-import type { MarkDefinition } from '../domain/views.js';
-import { mapFieldReads, mapOptionExpressions, optionReads } from '../domain/expressions.js';
-import { derivedInput, derivedOutput, derivedOutputs } from './derived.js';
-import { recordableOutputs, type WantedOutput } from '@gridkit/library/gridkit';
-import { defaultBand, deviates, measureOf, referenceField, type Basis, type Measure } from '../domain/measure.js';
+import { outputIds } from 'solver';
+import { sampledField } from '../domain/signals.js';
+import { field, type Expr } from 'latkit';
+import { recordableOutputs, targetKey, type CaseDocument, type ElementTarget, type FieldInfo } from 'solver';
+import { derivedOutputs, frequencyOffset, recordedField } from '../domain/derived.js';
+import { referenceField, type Measure } from '../domain/measure.js';
 
 /** A sampled field the network reads, of the elements `target` names: `Vm` or `Vm~change`. */
 export interface SampledField extends ElementTarget { readonly field: string }
 /** What the network records of every row of a case table: an output, which each of its measures reads. */
 export interface RecordedOutput { readonly table: string; readonly output: string }
-/**
- * The run's recording every view draws: each case table's rows, each output recorded of them as a field, and the groups a plot
- * draws as bands.
- */
-export const runDataset = 'simulation';
-/** The dataset that holds each recorded output's value at the reference, beside it by name (`Vm~from`), on its table's rows. */
-export const referenceDataset = 'simulation:reference';
+export interface BoundOutput extends RecordedOutput { readonly name: string; readonly data: string }
+/** Each execution has its own pair of sources, shared across the plot and the network. */
+export const recordingName = (index: number) => 'simulation-' + index;
+export const referenceName = (data: string) => data + ':reference';
 type FieldLookup = (target: ElementTarget) => readonly FieldInfo[];
 const fieldLookups = new WeakMap<CaseDocument, FieldLookup>();
 
@@ -53,7 +47,7 @@ export function monitorFields(document: CaseDocument): FieldLookup {
     }
     for (const [name, { label, unit, present }] of outputs)
       fields.push({ id: sampledField(name), label, kind: 'number', ...(unit && { unit }), presence: { present, total } });
-    const angle = target.collection === 'buses' ? outputs.get(derivedInput) : undefined;
+    const angle = target.collection === 'buses' ? outputs.get(outputIds.angle) : undefined;
     if (angle) for (const { output, label, unit } of derivedOutputs)
       fields.push({ id: sampledField(output), label, kind: 'number', unit, presence: { present: angle.present, total } });
     known.set(key, fields);
@@ -63,119 +57,14 @@ export function monitorFields(document: CaseDocument): FieldLookup {
   return lookup;
 }
 
-/** Fields a mark can read from the case, selected state and a recording. */
-export function networkFields(document: CaseDocument, state: InspectedState | null): FieldLookup {
-  const fields = monitorFields(document);
-  if (!state) return fields;
-  const combined = new Map<string, readonly FieldInfo[]>();
-  return target => {
-    const key = targetKey(target);
-    let list = combined.get(key);
-    if (!list) combined.set(key, list = [...fields(target), ...state.fields.get(key) ?? []]);
-    return list;
-  };
-}
-
-export function mappingReads(mark: MarkDefinition) {
-  const stateProperties = new Set<string>();
-  const names = new Set<string>();
-  for (const [key, value] of Object.entries(mark.options)) for (const id of optionReads(key, value).fields) {
-    if (id.startsWith('state.')) stateProperties.add(key);
-    const name = sampledName(id);
-    if (name) names.add(name);
-  }
-  return { stateProperties, sampled: [...names].map(field => ({ ...mark.target, field })) };
-}
-
-/**
- * The outputs the network's mappings read, of the elements each reads them of: a run records them beside what it always does, so
- * a mapping of any output its elements' models have draws once a run has it.
+/** The plot reads its own rows. Network marks join the same samples to the case by ID.
+ * Subtract deviations before adding any nominal frequency, preserving small changes in the recorded floats.
  */
-export function wantedOutputs(fields: readonly SampledField[]): WantedOutput[] {
-  const wanted = new Map<string, WantedOutput>();
-  const want = (output: WantedOutput) => wanted.set(JSON.stringify([output.collection, output.class ?? null, output.output]), output);
-  for (const { field, ...target } of fields) {
-    const output = measureOf(field).output;
-    want({ ...target, output: derivedOutput(output) ? derivedInput : output });
-  }
-  return [...wanted.values()];
-}
-
-/**
- * What `basis` reads of `value` from `from`, each row's value at the reference: as recorded, its change, or that change in
- * percent of it, as `affine` reads a group's band. A zero reference has no percent: dividing by 0 is missing.
- */
-export function measured(value: Expr, from: Expr, basis: Basis): Expr {
-  if (basis === 'value') return value;
+export function measuredOutput({ output, basis }: Measure, { table, baseHz, data }: { table: string; baseHz: number; data: string }, surface: 'plot' | 'network'): Expr {
+  const name = recordedField(output), offset = frequencyOffset(output, baseHz);
+  const value = surface === 'plot' ? field(name) : field(name).from([data, table]);
+  if (basis === 'value') return offset ? value.add(offset) : value;
+  const from = field(referenceField(name)).from([referenceName(data), table]);
   const change = value.sub(from);
-  return basis === 'change' ? change : change.mul(100).div(from.abs());
-}
-
-/**
- * `measure` of `table`'s rows: its output as the run's recording holds it, as recorded or as its deviation from each row's value
- * at the reference. A plot draws the recording's own rows (`own`); the network joins them to the case's.
- */
-export function measuredOutput({ output, basis }: Measure, table: string, own = false): Expr {
-  const value = own ? field(output) : field(output).from([runDataset, table]);
-  return measured(value, field(referenceField(output)).from([referenceDataset, table]), basis);
-}
-
-/** The deviation a mark's option reads, of an output `available` holds: its sampled field's name. */
-function deviation(id: string, original: unknown, available: ReadonlySet<string>): string | null {
-  const name = sampledName(id);
-  if (!name || record(original)?.of != null) return null;
-  const measure = measureOf(name);
-  return deviates(measure) && available.has(measure.output) ? name : null;
-}
-
-/**
- * Whether each of `table`'s rows has changed, as `options` read it: whether any deviation they read has gone `share` of its band
- * from none, the domain its mapping spans, else its default band. `null` where they read none, or `share` is 0.
- */
-export function changed(options: Readonly<Record<string, unknown>>, available: ReadonlySet<string>, table: string, share: number): Expr | null {
-  const past = new Map<string, Expr>();
-  if (share > 0) for (const [property, value] of Object.entries(options)) mapOptionExpressions(value, property, expr => {
-    const domain = record(expr)?.domain;
-    mapFieldReads(expr, (id, original) => {
-      const name = deviation(id, original, available);
-      if (!name) return original;
-      const band = Array.isArray(domain) ? Math.max(...domain.map(end => Math.abs(Number(end)))) : defaultBand(measureOf(name));
-      past.set(`${name} ${band}`, measuredOutput(measureOf(name), table).abs().ge(share * band));
-      return original;
-    });
-    return expr;
-  });
-  const [first, ...rest] = past.values();
-  return first ? rest.reduce((any, next) => any.or(next), first).fallback(false) : null;
-}
-
-/**
- * A sampled option of `table`'s rows, or `fallback` until its output is installed (`available`) and wherever its samples are
- * missing.
- */
-export function networkOption(value: unknown, available: ReadonlySet<string>, table: string, fallback: ExprInput, property?: string, inherited?: unknown): unknown {
-  return mapOptionExpressions(value, property ?? '', (expr, slot, nested, baseSlot) => {
-    let sampled = false, missing = false, readsState = false;
-    const mapped = mapFieldReads(expr, (id, original) => {
-      if (id.startsWith('state.') && record(original)?.of == null) {
-        readsState = true;
-        return field(id).from(['state', table]).toJSON();
-      }
-      const name = sampledName(id);
-      if (!name || record(original)?.of != null) return original;
-      sampled = true;
-      if (!available.has(measureOf(name).output)) missing = true;
-      if (missing) return original;
-      const read = measuredOutput(measureOf(name), table);
-      const sample = record(original)?.step === true ? read.step() : read;
-      return sample.toJSON();
-    });
-    if (!sampled && !readsState) return expr;
-    // An inherited length in drawing units is bounded in pixels. Expressions here return pixel sizes.
-    const length = record(baseSlot);
-    const inheritedValue = length && 'units' in length ? length.atMost : baseSlot;
-    // An expression has no text of its own: a label without its value reads none.
-    const base = readsState && inheritedValue !== undefined ? inheritedValue : !nested ? fallback : slot === 'visible' ? false : slot === 'text' || slot === 'color' ? null : 0;
-    return missing ? base : { fallback: [mapped, base] };
-  }, inherited);
+  return basis === 'change' ? change : change.mul(100).div((offset ? from.add(offset) : from).abs());
 }

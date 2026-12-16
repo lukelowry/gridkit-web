@@ -1,7 +1,6 @@
-// Only types and data: the results worker reads this, and carries neither zod nor the manifest.
-import type { ColormapName } from 'latkit';
-import { sampledName } from './signals.js';
-import { derivedOutput } from '../simulation/derived.js';
+import { outputIds } from 'solver';
+import { sampledName, originOf } from './signals.js';
+import { derivedOutput, recordedField } from './derived.js';
 
 /** What a measure shows of an output: as recorded, its difference from the run's reference, or that difference in percent of it. */
 export type Basis = 'value' | 'change' | 'percent';
@@ -11,11 +10,11 @@ export interface Measure { readonly output: string; readonly basis: Basis }
  * to each of its series in full precision, before latkit's Float32, and then takes their least, greatest and mean. A series on
  * the plot and an output on the network read the same measure as a latkit expression of what the run records and its value at
  * the reference (`measured`), in Float32: finer than a trace, a color or a height shows of the per-unit and radian outputs
- * GridKit records.
+ * the solver records.
  */
 export interface Affine { readonly offset: number; readonly scale: number }
 
-/** A measure's sampled field: `Vm`, `Vm~change`, or `Vm~percent`. GridKit's output ids never hold a `~`. */
+/** A measure's sampled field: `Vm`, `Vm~change`, or `Vm~percent`. Output ids never hold a `~`. */
 export const fieldOf = ({ output, basis }: Measure) => basis === 'value' ? output : `${output}~${basis}`;
 /** The field beside an output that holds each element's value at the reference its deviations are measured from: `Vm~from`. */
 export const referenceField = (output: string) => `${output}~from`;
@@ -23,8 +22,12 @@ export function measureOf(field: string): Measure {
   const [output, basis = 'value'] = field.split('~');
   return { output: output!, basis: basis as Basis };
 }
-/** The GridKit output and measure `id` reads, whether a state holds it or a run records it: `Vm` of `state.Vm` and `mon.Vm~change`. */
-export const outputMeasure = (id: string) => measureOf(sampledName(id) ?? id.replace(/^state\./, ''));
+/** The recorded output and measure `id` reads, whether a state holds it or a run records it: `Vm` of `state.Vm` and `mon.Vm~change`. */
+export function outputMeasure(id: string): Measure {
+  const measure = measureOf(sampledName(id) ?? id.replace(/^state\./, ''));
+  const source = originOf(measure.output);
+  return source?.kind === 'solver' ? { ...measure, output: source.output } : measure;
+}
 /** Whether `basis` reads from the run's reference, as a change does. */
 export const referenced = (basis: Basis) => basis !== 'value';
 /** A zero reference has no percent. */
@@ -33,12 +36,11 @@ export function affine(basis: Basis, reference: number): Affine {
   if (basis === 'percent') return reference ? { offset: reference, scale: 100 / Math.abs(reference) } : { offset: NaN, scale: 1 };
   return { offset: 0, scale: 1 };
 }
-/**
- * An angle has no base to be a percent of, and an output that rests at zero none of its reference: a derived deviation, or GridKit's
- * machine speed deviation (`omega`).
- */
-export const percentable = (output: string, unit: string | undefined) =>
-  unit !== 'rad' && output !== 'omega' && derivedOutput(output)?.band === undefined;
+/** Angles and deviations from a zero reference have no percentage scale. */
+export function percentable(output: string, unit: string | undefined) {
+  const source = originOf(output), name = source?.output ?? output;
+  return source?.kind !== 'error' && unit !== 'rad' && name !== outputIds.speedDeviation && derivedOutput(name)?.band === undefined;
+}
 /** What each basis is called, and why an output, by its unit, has none of it. */
 export const bases: Readonly<Record<Basis, { label: string; unavailable: (output: string, unit: string | undefined) => string }>> = {
   value: { label: 'Value', unavailable: () => '' },
@@ -48,39 +50,27 @@ export const bases: Readonly<Record<Basis, { label: string; unavailable: (output
 };
 export const measureUnit = (unit: string | undefined, basis: Basis) => basis === 'percent' ? '%' : unit ?? '';
 /** Whether `measure` rests at zero, so it reads either way from none: a change, or an output that rests there itself. */
-export const deviates = ({ output, basis }: Measure) => basis !== 'value' || derivedOutput(output)?.band !== undefined;
+export function deviates({ output, basis }: Measure) {
+  const source = originOf(output);
+  if (basis !== 'value') return true;
+  if (source?.kind === 'error') return source.measure === 'signed' || source.measure === 'margin';
+  return derivedOutput(source?.output ?? output)?.band !== undefined;
+}
 
-/**
- * How an output reads on the network: as recorded through `map` over `domain`, standing as high as it lies in `height`, and as a
- * deviation across a symmetric `band`, so no change is always the middle of a diverging map. A `map` of `diverging` is the
- * network's diverging palette: a voltage reads either way from 1 p.u. as a deviation does from none.
- */
-export const readings: Readonly<Record<string, { map: ColormapName | 'diverging'; domain: [number, number]; height: [number, number]; band: Partial<Record<Basis, number>> }>> = {
-  Vm: { map: 'diverging', domain: [0.8, 1.2], height: [0, 1.3], band: { change: 0.1, percent: 10 } },
-  Va: { map: 'twilight', domain: [-Math.PI, Math.PI], height: [-Math.PI, Math.PI], band: { change: 0.5 } },
+/** Noise thresholds for change indicators and the minimum plot span. */
+const bands: Readonly<Record<string, Partial<Record<Basis, number>>>> = {
+  [outputIds.voltage]: { change: 0.1, percent: 10 },
+  [outputIds.angle]: { change: 0.5 },
 };
-/** The band `measure` reads across either way from none: its own, a resting output's own, else one of its unit. */
 export const defaultBand = ({ output, basis }: Measure) =>
-  readings[output]?.band[basis] ?? (basis === 'percent' ? 5 : derivedOutput(output)?.band ?? 1);
-/**
- * The least range the plot shows of `measure`, so a steady value draws flat rather than filling the plot with the solver's noise: a
- * tenth of the band the network colors a deviation across, and as recorded, that of a change. `null` for an output whose scale is
- * not known, which the plot fits as closely as its values lie.
- */
+  bands[output]?.[basis] ?? (basis === 'percent' ? 5 : derivedOutput(output)?.band ?? 1);
+/** Suppress solver noise on steady traces. Unknown quantities fit their data. */
 export function leastSpan({ output, basis }: Measure): number | null {
-  const derived = derivedOutput(output === 'busFrequency' ? 'frequencyDeviation' : output);
-  const band = readings[output]?.band[basis === 'value' ? 'change' : basis] ?? (basis === 'percent' ? undefined : derived?.band);
+  const derived = derivedOutput(recordedField(output));
+  const band = bands[output]?.[basis === 'value' ? 'change' : basis] ?? (basis === 'percent' ? undefined : derived?.band);
   return band === undefined ? null : band / 10;
 }
 
-/** A branch's power into the bus at either end, in per unit of the system base: what moves comets at full speed. */
-const branchPower = 2;
-const flowReaches: Readonly<Record<string, number>> = { p1: branchPower, p2: branchPower, q1: branchPower, q2: branchPower };
-/**
- * How far `measure` reaches either way when it moves comets along a stroke: a branch's power as recorded, a deviation its band;
- * none for any other output.
- */
-export const flowReach = (measure: Measure): number | undefined => deviates(measure) ? defaultBand(measure) : flowReaches[measure.output];
 /**
  * Which way `output` runs along a branch, from its from bus to its to bus: −1 for one into the from bus (`p1`), which is positive
  * while power flows from the to bus.

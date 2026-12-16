@@ -15,13 +15,15 @@ export class Connection<T> {
   value = $state.raw<T | null>(null);
   error = $state('');
   /** Whether it is being asked now. */
-  pending = $state(false);
+  #attempt = $state.raw<Promise<void>>();
+  get pending() { return !!this.#attempt; }
   #absent = $state(false);
   /** Last failure was `unsupported`: retried only when the user asks. */
   #unsupported = false;
   #retry: ReturnType<typeof setTimeout> | undefined;
   #wait = firstRetry;
   #disposed = false;
+  #readers = new Map<T, number>();
   #abort: AbortController | undefined;
   readonly #open: (signal: AbortSignal) => Promise<T | null>;
   readonly #release: ((value: T) => void) | undefined;
@@ -34,24 +36,50 @@ export class Connection<T> {
     return this.value ? 'ready' : this.#absent ? 'absent' : this.error ? 'unreachable' : 'connecting';
   }
 
-  async connect() {
-    if (this.pending || this.#disposed || this.value !== null) return;
+  connect(): Promise<void> {
+    if (this.#disposed || this.value !== null) return Promise.resolve();
+    if (this.#attempt) return this.#attempt;
+    const attempt = this.#connect().finally(() => { if (this.#attempt === attempt) this.#attempt = undefined; });
+    return this.#attempt = attempt;
+  }
+
+  async #connect() {
     clearTimeout(this.#retry);
-    this.pending = true;
     const abort = this.#abort = new AbortController();
     try {
       const value = await this.#open(AbortSignal.any([abort.signal, AbortSignal.timeout(8_000)]));
-      if (this.#disposed) { if (value !== null) this.#release?.(value); return; }
+      if (abort !== this.#abort || this.#disposed) { if (value !== null) this.#release?.(value); return; }
       this.value = value;
       this.#absent = this.value === null; this.error = ''; this.#wait = firstRetry; this.#unsupported = false;
     } catch (cause) {
-      if (this.#disposed) return;
+      if (abort !== this.#abort || this.#disposed) return;
       this.value = null; this.#absent = false; this.error = errorMessage(cause);
       this.#unsupported = (cause as { code?: unknown } | null)?.code === 'unsupported';
       if (this.#unsupported) return;
       this.#retry = setTimeout(() => void this.connect(), this.#wait);
       this.#wait = Math.min(this.#wait * 2, lastRetry);
-    } finally { this.#abort = undefined; this.pending = false; }
+    } finally {
+      if (abort === this.#abort) this.#abort = undefined;
+    }
+  }
+
+  /** A recording owns its original connection until its readers and downloads close. */
+  retain(value: T) {
+    this.#readers.set(value, (this.#readers.get(value) ?? 0) + 1);
+    return () => {
+      const count = this.#readers.get(value)!;
+      if (count > 1) this.#readers.set(value, count - 1);
+      else {
+        this.#readers.delete(value);
+        if (value !== this.value) this.#release?.(value);
+      }
+    };
+  }
+
+  #detach() {
+    const value = this.value;
+    this.value = null;
+    if (value !== null && !this.#readers.has(value)) this.#release?.(value);
   }
 
   /** Retries now unless ready or unsupported, as when the UI is shown again. */
@@ -60,8 +88,7 @@ export class Connection<T> {
   /** A run reached a different engine manifest. Only its connection needs reopening. */
   reconnect(value: T) {
     if (this.value !== value) return;
-    this.value = null;
-    this.#release?.(value);
+    this.#detach();
     void this.connect();
   }
 
@@ -71,8 +98,7 @@ export class Connection<T> {
     this.#disposed = true;
     clearTimeout(this.#retry);
     this.#abort?.abort();
-    const value = this.value;
-    this.value = null; this.pending = false; this.#absent = true; this.error = '';
-    if (value !== null) this.#release?.(value);
+    this.#detach();
+    this.#attempt = undefined; this.#absent = true; this.error = '';
   }
 }

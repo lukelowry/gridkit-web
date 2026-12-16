@@ -1,0 +1,46 @@
+cases:
+  favorites:
+    - WECC240
+    - ACTIVSg2000
+    - IEEE39
+
+  collections:
+    IEEE:
+      - IEEE39
+
+    Synthetic Grids:
+      - ACTIVSg200
+      - ACTIVSg500
+      - ACTIVSg2000
+      - ACTIVSg10k
+      - ACTIVSg70k
+
+    Large Systems:
+      - ACTIVSg10k
+      - ACTIVSg70k
+
+geography:
+  default: states
+  sources:
+    earth:
+      file: natural-earth-50m.pmtiles
+      attribution: Made with Natural Earth
+      land: land
+      water: lakes
+  views:
+    countries:
+      label: Countries
+      layers:
+        earth: [coastline, country_boundaries]
+    states:
+      label: States and provinces
+      layers:
+        earth: [coastline, country_boundaries, state_province_boundaries]
+    coastlines:
+      label: Coastlines
+      layers:
+        earth: [coastline]
+    water:
+      label: Rivers and lakes
+      layers:
+        earth: [coastline, rivers, lake_shores]

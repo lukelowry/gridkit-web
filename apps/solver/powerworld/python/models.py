@@ -1,0 +1,120 @@
+"""The GridKit inputs consumed by the translator, also used for GET /."""
+
+from case_data import Device, gridkit_format
+from esapp import grid as g
+from esapp.schema import Role
+
+machine = (
+    "H=TSH D=TSD Ra=TSRa Tdop=TSTdo Tdopp=TSTdo:1 Tqopp=TSTqo:1 "
+    "Xd=TSXd Xdp=TSXd:1 Xdpp=TSXd:2 Xq=TSXq Xl=TSXl S10=TSS1 S12=TSS1:1"
+)
+exciter = (
+    "Tr=TSTr Ka=TSKa Ta=TSTa Ke=TSKe Te=TSTe Kf=TSKf "
+    "Vrmin=TSVrMin Vrmax=TSVrMax E1=TSE E2=TSE:1 Se1=TSSE Se2=TSSE:1"
+)
+turbine = "R=TSR T1=TST:1 T2=TST:2 T3=TST:3"
+curve = " ".join(f"{name}{i}=TS{name}" + (f":{i}" if i else "") for name in ("Gv", "Pgv") for i in range(6))
+filters = " ".join(f"{key}{i}=TS{key}:{i}" for key in "AT" for i in range(1, 7))
+
+devices = {
+    "Branch": Device(g.Branch, reads="R X G B", only="Gmag=0 Bmag=0", buses="bus1 bus2",
+                     state="tap phase", monitors="p1 q1 p2 q2"),
+    "LoadZ": Device(g.Load, reads="R X", buses="bus"),
+    "LoadZIP": Device(g.Load, reads="alphaI alphaP", buses="bus", state="ir ii"),
+    "Genrou": Device(
+        g.MachineModel_GENROU,
+        machine + " Tqop=TSTqo Xqp=TSXq:1",
+        "bus",
+        "pmech efd",
+        "speed",
+        "ir ii",
+        "omega delta",
+        reads="mva Xqpp",
+    ),
+    "Gensal": Device(g.MachineModel_GENSAL, machine, "bus", "pmech efd", "speed", "ir ii", "omega delta", reads="mva"),
+    "Regca": Device(
+        g.MachineModel_REGC_A,
+        "Tg=TSTd TM=TSTLVPL Rqmax=Iqrmax Rqmin=Iqrmin Rpmax=TSrrpwr sL=TSLVPLSW "
+        "IL1=TSLVPL1 VL0=TSzerox VL1=TSbrkpt VA0=TSLvpnt VA1=TSLvpnt:1 Vhvmax=TSVlim",
+        "bus",
+        "ipcmd iqcmd",
+        "ir ii pbranch qbranch",
+        "ir ii",
+        reads="mva Qmin Khv Xe",
+    ),
+    "Reecb": Device(
+        g.Exciter_REECB1,
+        "mva=TSMWCap PfFlag=TSpfaflg VFlag=TSvltflg QFlag=TSvarflg Pqflag=TSPqflag Trv=TSTV Tp=TSTp "
+        "Vdip=TSVdip Vup=TSVup dbd1=TSVdbd:1 dbd2=TSVdbd:2 kqv=TSKqv Iql1=TSIql:1 Iqh1=TsIqh:1 "
+        "Qmax=TSQmax Qmin=TSQmin Kqp=TSKqp Kqi=TSKqi Vmax=TSVmax Vmin=TSVmin Kvp=TSKvp Kvi=TSKvi "
+        "Tiq=TSTiq Tpord=TSTpo dPmax=TSRpmax dPmin=TSRPmin Pmax=TSPmax Pmin=TSPmin Imax=TSImax",
+        "bus",
+        "pe qgen qext pref",
+        "ipcmd iqcmd",
+    ),
+    "Repca": Device(
+        g.PlantController_REPCA1,
+        "VcompFlag=VcompFlag RefFlag=RefFlag Freqflag=FreqFlag Tfltr=TSTf Vfrz=TSVfrz Rc=TSRc Xc=TSXc "
+        "Kc=TSKc dbdlow=Dbd dbdupper=Dbd:3 emax=TSMaxerr emin=TSMinerr Kp=TSKp Ki=TSKi "
+        "Qmax=TSQmax Qmin=TSQmin Tft=Tft Tfv=TSTfv Tp=TSTp fdbd1=Dbd:1 fdbd2=Dbd:2 Ddn=Ddn Dup=Dup "
+        "femax=Femax femin=Femin Kpg=Kpg Kig=Kig Pmax=TSPmax Pmin=TSPmin Tlag=TSTlag",
+        "bus",
+        "ir ii p q",
+        "qext pext",
+        reads="mva",
+    ),
+    "Tgov1": Device(
+        g.Governor_TGOV1,
+        turbine + " Trate=TSTrate Pvmin=TSVmin Pvmax=TSVmax Dt=TSDt",
+        inputs="speed",
+        outputs="pmech",
+    ),
+    "GastPti": Device(
+        g.Governor_GAST_PTI,
+        turbine + " At=TSAt Kt=TSKt Vmax=TSVmax Vmin=TSVmin Dturb=TSDturb",
+        reads="Trate",
+        inputs="speed",
+        outputs="pmech",
+    ),
+    "Hygov": Device(
+        g.Governor_HYGOV,
+        "Trate=TSTrate Rperm=TSRperm Rtemp=TSRtemp Tr=TSTr Tf=TSTf Tg=TSTg Velm=TSVelm "
+        "Gmax=TSGmax Gmin=TSGmin Tw=TSTw At=TSAt Dturb=TSDturb Qnl=TSQnl Tn=TSTn Tnp=TSTnp "
+        "db1=TSDb:1 db2=TSDb:2 Hdam=TSHdam " + curve,
+        inputs="speed",
+        outputs="pmech",
+        positive="Tr Tf Tg Tw",
+    ),
+    "Ieeet1": Device(
+        g.Exciter_IEEET1, exciter + " Tf=TSTf Ispdlim=TSSpdmlt", "bus", "speed vs", "efd", positive="Te Tf"
+    ),
+    "Esdc1a": Device(
+        g.Exciter_ESDC1A,
+        exciter + " Tb=TSTb Tc=TSTc Tf1=TSTf:1 Spdmlt=TSSpdmlt UEL=TSUEL exclim=TSExcLim",
+        "bus",
+        "speed vs",
+        "efd",
+        positive="Ta Te",
+    ),
+    "SexsPti": Device(
+        g.Exciter_SEXS_PTI,
+        "Ta=TSTaSlashTb Tb=TSTb Te=TSTe K=TSK Efdmax=TSEfdMax Efdmin=TSEfdMin",
+        "bus",
+        "vs",
+        "efd",
+    ),
+    "Ieeest": Device(
+        g.Stabilizer_IEEEST,
+        filters + " Ks=TSKs Lsmin=TSLsmin Lsmax=TSLsmax Vcl=TSVcl Vcu=TSVcu Tdelay=TSTdelay",
+        inputs="input",
+        outputs="output",
+    ),
+}
+
+
+def describe(version):
+    for spec in devices.values():
+        for target in spec.targets.values():
+            if not spec.model.schema.field(target).role & Role.ENTERABLE:
+                raise RuntimeError(f"{spec.model.__name__}.{target} cannot be assigned")
+    return {"engine": {"PowerWorld": version}, "formats": {"gridkit": gridkit_format(devices)}}

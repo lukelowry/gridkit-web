@@ -4,11 +4,12 @@ import {
   preferenceFields, preferenceKeys, defaults, tableSchema,
   type Preferences, type PreferenceKey,
 } from './definitions.js';
-import { record } from '@gridkit/library';
+import { record, type CaseDocument } from 'solver';
 import { TableSettings } from '../table/settings.svelte.js';
-import { changedStyle, type MarkOptions } from '../mappings/resolve.js';
+import { defaultMarks, type MarkDefinition } from '../network/marks.js';
+import { resolveMappings, styleEditor, changedStyle, type MarkOptions } from '../network/options.js';
 
-import { monitorSchema } from '../domain/view-schemas.js';
+import { monitorSchema } from './view-schemas.js';
 import { sitePreferences, type RendererSettings } from './renderer.js';
 import { networkThemes, type NetworkTheme, type NetworkThemeName } from './themes.js';
 
@@ -139,7 +140,18 @@ export function createPreferences(snapshot?: string, deployment: RendererSetting
       save();
     },
     get styles() { return styles; },
-    setStyle(mark: string, path: string, node: unknown) { styles = changedStyle(styles, mark, path, node); save(); },
+    siteMarks(document: CaseDocument) {
+      return resolveMappings(defaultMarks(), { site: site.network }, target => document.fields(target)).marks;
+    },
+    editor(mark: MarkDefinition) {
+      return styleEditor(mark, styles, (path, value) => { styles = changedStyle(styles, mark.id, path, value); save(); });
+    },
+    resetStyles(mark: string) {
+      const next = { ...styles };
+      delete next[mark];
+      styles = next;
+      save();
+    },
     get network() { return network; },
     setNetwork(next: unknown) { network = record(next); save(); },
     /** Whether the browser keeps network options or mark styles of its own over the site's. */

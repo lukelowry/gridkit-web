@@ -1,0 +1,79 @@
+import { expect, it, vi } from 'vitest';
+import { siteSettings } from '../src/config.js';
+import { services } from '../src/services.js';
+
+const url = new URL('https://example.test/config.json');
+const gridkit = { name: 'GridKit', kind: 'service', base: 'api/solvers/gridkit/' };
+const defaults = { solvers: [gridkit], library: 'api/library/' };
+const resolved = { library: defaults.library, solvers: [{ name: 'GridKit', kind: 'service', address: new URL(gridkit.base, url).href }] };
+
+it('shares one request and caches its successful result', async () => {
+  const fetch = vi.fn().mockResolvedValue(Response.json({ ...defaults, library: 'cases/' }));
+  const settings = siteSettings(url, fetch);
+  const first = settings();
+  expect(settings()).toBe(first);
+  await expect(first).resolves.toEqual({ ...resolved, library: 'cases/' });
+  expect(settings()).toBe(first);
+  expect(fetch).toHaveBeenCalledOnce();
+});
+
+it.each([
+  ['HTTP 503', new Response(null, { status: 503 }), '503'],
+  ['non-JSON content', new Response('<html>'), 'invalid format'],
+  ['misspelled library key', Response.json({ libary: 'cases/' }), 'invalid format'],
+  ['empty solver list', Response.json({ ...defaults, solvers: [] }), 'invalid format'],
+  ['duplicate address', Response.json({ ...defaults, solvers: [gridkit, { ...gridkit, name: 'Other', base: './api/solvers/gridkit' }] }), 'Duplicate'],
+  ['duplicate name', Response.json({ ...defaults, solvers: [gridkit, { ...gridkit, name: 'gridkit', base: 'other/' }] }), 'Duplicate'],
+  ['external module', Response.json({ ...defaults, solvers: [{ name: 'A', kind: 'wasm', module: 'https://other.test/app.mjs' }] }), 'origin'],
+  ['unexpected key', Response.json({ ...defaults, solvers: [{ ...gridkit, module: 'engine.mjs' }] }), 'invalid format'],
+  ['unknown kind', Response.json({ ...defaults, solvers: [{ ...gridkit, kind: 'unknown' }] }), 'invalid format'],
+] as const)('retries after %s', async (_reason, response, error) => {
+  const settings = siteSettings(url, vi.fn().mockResolvedValueOnce(response).mockResolvedValueOnce(Response.json(defaults)));
+  await expect(settings()).rejects.toThrow(error);
+  await expect(settings()).resolves.toEqual(resolved);
+});
+
+it('aborts a stalled request at the deadline', async () => {
+  vi.useFakeTimers();
+  try {
+    const settings = siteSettings(url, (_url, options) => new Promise((_resolve, reject) =>
+      options?.signal?.addEventListener('abort', reject)), 50);
+    const failed = expect(settings()).rejects.toThrow('timed out');
+    await vi.advanceTimersByTimeAsync(50);
+    await failed;
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('keeps the solver and library available when deployment renderer settings are invalid', async () => {
+  const load = siteSettings(url, vi.fn().mockResolvedValue(Response.json({ ...defaults, renderer: { plot: { follow: 'unknown' } } })));
+  expect(await load()).toEqual({ ...resolved, rendererIssue: expect.stringContaining('renderer.plot.follow') });
+});
+
+it('loads the WASM solver with valid deployment renderer settings', async () => {
+  const config = { library: 'cases/', solvers: [{ name: 'GridKit', kind: 'wasm', module: 'engine.mjs' }], renderer: { deadlineMs: 5000 } };
+  const load = siteSettings(url, vi.fn().mockResolvedValue(Response.json(config)));
+  await expect(load()).resolves.toEqual({ ...config, solvers: [{ name: 'GridKit', kind: 'wasm', address: 'https://example.test/engine.mjs' }] });
+});
+
+it('resolves subpaths and builds lazy choices with one settings request', async () => {
+  const lab = { name: 'Lab', kind: 'service', base: 'api/solvers/lab/' };
+  const fetch = vi.fn().mockResolvedValue(Response.json({ solvers: [gridkit, lab], library: null }));
+  vi.stubGlobal('fetch', fetch);
+  try {
+    const site = services(new URL('https://example.test/viewer/'));
+    const { signal } = new AbortController();
+    const [library, choices, renderer] = await Promise.all([site.library(signal), site.solvers(), site.renderer!()]);
+    expect([library, renderer]).toEqual([null, {}]);
+    expect(choices.map(choice => choice.name)).toEqual(['GridKit', 'Lab']);
+    expect(choices[0]?.address).toBe('https://example.test/viewer/api/solvers/gridkit/');
+    expect(site.service('Remote', 'https://solver.test/api').address).toBe('https://solver.test/api/');
+    for (const bad of ['http://solver.test/', 'https://a:b@solver.test/', 'https://solver.test/?token=x', 'file:///data', 'javascript:1'])
+      expect(() => site.service('Remote', bad)).toThrow();
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(fetch.mock.calls[0]![0].href).toBe('https://example.test/viewer/config.json');
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

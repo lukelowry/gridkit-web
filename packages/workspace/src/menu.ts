@@ -25,7 +25,11 @@ export interface Command extends Item {
 }
 
 /** A menu within a menu, opened beside its row. */
-export interface Submenu extends Item { readonly groups: MenuGroups }
+export interface Submenu extends Item {
+  readonly groups: MenuGroups;
+  /** Whether this branch contains a selected choice. */
+  readonly selected?: boolean;
+}
 
 /** What a menu lists; presentation owns focus and dismissal. */
 export interface MenuPanel extends Item { readonly panel: Snippet; readonly width: number }

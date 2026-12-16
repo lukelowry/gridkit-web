@@ -1,11 +1,11 @@
 packages:
   - apps/*
   - packages/*
-  - services/library
+  - deploy
 # CI and Corepack select pnpm. Keep the lockfile readable by GitHub's dependency graph.
 pmOnFail: ignore
 allowBuilds:
   esbuild: true
   workerd: true
 minimumReleaseAgeExclude:
-  - latkit@0.19.0
+  - latkit@0.20.0

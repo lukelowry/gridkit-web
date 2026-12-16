@@ -1,9 +1,10 @@
+import { network } from '../src/model/network.js';
+import { parseCase } from '../src/model/case.js';
 import { readFile } from 'node:fs/promises';
-import { CaseDocument, parseCase, type Case } from '@gridkit/library';
-import { compile } from '@gridkit/library/gridkit';
-import type { Models } from '@gridkit/library/models';
+import { CaseDocument, type Case, type Models } from 'solver';
+import { compile } from '../src/model/compile.js';
 
-const at = new URL('../../../library/', import.meta.url);
+const at = new URL('../../../library/cases/', import.meta.url);
 export async function libraryCase(name: string) {
   return parseCase(await readFile(new URL(`${name}/${name}.case.json`, at), 'utf8'));
 }
@@ -13,8 +14,8 @@ export async function libraryState(name: string) {
 
 /** Compile the study exactly as the UI does, asking for every advertised device monitor in this case. */
 export function compiled(model: Case, models: Models) {
-  const document = new CaseDocument(model, models);
-  const wanted = [...models].flatMap(model => model.monitors.map(({ name }) => ({
+  const document = new CaseDocument(network, model, models);
+  const wanted = [...document.models].flatMap(model => model.monitors.map(({ name }) => ({
     collection: 'devices' as const, class: model.class, output: name,
   })));
   return compile(document, wanted);

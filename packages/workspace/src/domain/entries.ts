@@ -1,4 +1,4 @@
-import { collections, elementFields, type CaseDocument, type ConnectedDevice, type ElementRecord, type ElementRef } from '@gridkit/library';
+import { collections, elementFields, identifierOf, type CaseDocument, type ConnectedDevice, type ElementRecord, type ElementRef } from 'solver';
 
 /** An element as people find it: its native number or id, its name and class, and what its case gives it. */
 export interface EntryLabel extends ElementRef {
@@ -15,7 +15,7 @@ export const collectionLabel = { buses: 'Buses', devices: 'Devices', signals: 'S
 
 export function labelOf({ ref, value }: ElementRecord): EntryLabel {
   return { ...ref,
-    label: String(ref.collection === 'buses' ? value.number : ref.collection === 'devices' ? value.id : value.signal_id),
+    label: String(identifierOf(ref.collection, value)),
     name: typeof value.name === 'string' ? value.name : '',
     class: ref.collection === 'signals' ? 'Signal' : String(value.class),
   };

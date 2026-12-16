@@ -1,12 +1,12 @@
 import type { classesOf } from '../table/rows.js';
-import type { RecordingTables } from '../simulation/compile.js';
-import type { RunValues } from '../simulation/values.svelte.js';
-import type { ElementTarget, FieldInfo, JsonObject } from '@gridkit/library';
-import type { Catalog, FileIndex } from '@gridkit/library/case-file';
-import type { Model } from '@gridkit/library/models';
-import type { Channel, SolverFile, StudyIssue, WantedOutput } from '@gridkit/library/gridkit';
+import type { RecordingTables } from '../study/compile.js';
+import type { RunValues } from '../results/values.svelte.js';
+import type {
+  CaseFields, CaseIssue, Channel, Model, ElementTarget, FieldInfo, FileIndex, JsonObject, Partition, SolverFile, StudyIssue,
+  WantedOutput,
+} from 'solver';
 import type { Fields } from 'latkit';
-import type { Drawing } from '../mappings/defaults.js';
+import type { Drawing } from '../network/defaults.js';
 import type { TableSort, TableWindow } from '../table/source.js';
 
 // What the page asks its case's worker, and what each answer holds. The worker reads every row; the page keeps what it answered.
@@ -18,6 +18,8 @@ export interface CaseSummary {
   readonly monitored: ReadonlyMap<string, ReadonlySet<string>>;
   readonly drawing: { readonly network: Drawing; readonly geographic: Drawing };
   readonly counts: ReadonlyMap<string, number>;
+  /** The least and greatest value each device class gives each of its parameters. */
+  readonly parameters: ReadonlyMap<string, ReadonlyMap<string, readonly [number, number]>>;
 }
 /** State metadata used by the page. The case worker owns the parsed values. */
 export interface InspectedState {
@@ -27,23 +29,32 @@ export interface InspectedState {
   readonly issues: readonly string[];
 }
 export interface Batch { ids: string[]; fields: Fields }
-/** What the engine finds of a study: its issues by path, the element each event names, and a bus and a line new events may name. */
-export interface StudyCheck {
+/** Event issues, selections and the first available target of each kind. */
+export interface ScheduleCheck {
   readonly issues: StudyIssue[];
   readonly selected: (string | undefined)[];
   readonly bus?: string | undefined;
   readonly branch?: string | undefined;
 }
+export interface Compilation {
+  wanted: readonly WantedOutput[];
+  registry?: { revision: string; models: readonly Model[] };
+}
 export interface CaseRequests {
-  open: { args: { file: File; models: Model[] | null }; result: { index: FileIndex; summary: CaseSummary } };
-  models: { args: { models: Model[] | null }; result: { catalog: Catalog; summary: CaseSummary } };
+  open: { args: { file: File; sources: readonly File[]; models: readonly Model[] }; result: { index: FileIndex; summary: CaseSummary } };
+  models: {
+    args: { models: readonly Model[] };
+    result: { fields: CaseFields; monitored: CaseSummary['monitored']; state: InspectedState | undefined };
+  };
+  issues: { args: { id?: string }; result: readonly CaseIssue[] };
   columns: { args: { table: string; names: string[]; offset: number; state?: number }; result: Batch };
-  compile: { args: { wanted: readonly WantedOutput[] }; result: { name: string; channels: readonly Channel[]; branches: Map<string, string>; tables: RecordingTables } };
+  compile: { args: Compilation & { key: string; keep: string[] }; result: { name: string; channels: readonly Channel[]; branches: Map<string, string>; tables: RecordingTables } };
   file: { args: { name: string }; result: Blob };
+  partition: { args: { file: File }; result: Partition };
   state: { args: { file: File; id: number }; result: InspectedState };
   elementState: { args: { state: number; id: string }; result: JsonObject | undefined };
   categories: { args: { state: number | null; target: ElementTarget; field: string }; result: (number | string)[] };
-  study: { args: { study: SolverFile }; result: StudyCheck };
+  schedule: { args: { study: SolverFile }; result: ScheduleCheck };
   frame: { args: { layout?: Pick<RunValues, 'target' | 'rows' | 'outputs'>; sample: Pick<RunValues, 'at' | 'values'> | null }; result: void };
   window: { args: TableRead & { offset: number; limit: number }; result: TableWindow };
   locate: { args: TableRead & { id: string }; result: number | null };
@@ -53,8 +64,6 @@ export type TableSelection =
   | { name: 'events'; group: 'buses' | 'branches' };
 export type TableRead = TableSelection & { query: string; sort: TableSort | null };
 export type Request = { [K in keyof CaseRequests]: { kind: K; args: CaseRequests[K]['args'] } }[keyof CaseRequests];
-/** One request, and the catalog revision it was asked under: a request asked under an earlier one is refused. */
-export interface Message { readonly request: Request; readonly revision: number }
 /** The worker's answer: its value, or why not, by name, so an abort stays one. */
 export type Answer = { value: unknown } | { error: { name: string; message: string } };
 export const batchSize = 2048;

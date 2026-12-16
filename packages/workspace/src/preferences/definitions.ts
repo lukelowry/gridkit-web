@@ -1,5 +1,4 @@
 import { columnWidth } from '../table/source.js';
-import { geographyFilename, type NaturalEarthLayer } from '@gridkit/library/geography';
 import { rampNames } from '../ramps.js';
 import * as z from 'zod';
 
@@ -33,17 +32,6 @@ const font = (category: Category) => ({ category, group: 'Labels', label: 'Font'
 /** `field`, shown only while the preference `key` holds one of `values`. */
 const only = <F extends object>(field: F, key: string, values: readonly string[]) => ({ ...field, when: { key, values } });
 /**
- * The geography a map draws under its network, each choice the layers of the library's geography it draws as lines: Natural
- * Earth's themes at 1:50m, its land borders and coasts drawn once each. Its land and lakes fill under them over the ocean.
- */
-export const geographies = {
-  countries: ['coastline', 'country_boundaries'],
-  states: ['coastline', 'country_boundaries', 'state_province_boundaries'],
-  coastlines: ['coastline'],
-  water: ['coastline', 'rivers', 'lake_shores'],
-} as const satisfies Record<string, readonly NaturalEarthLayer[]>;
-const mapped = Object.keys(geographies) as (keyof typeof geographies)[];
-/**
  * Picture sizes as the screens and pages they are for show them: laid out in CSS pixels and drawn at that device's pixels per
  * CSS pixel, so text and lines come out the size they read at there. A journal page sets only its width, at 600 dpi.
  */
@@ -64,19 +52,15 @@ export const preferenceFields = {
   motion: choice('appearance', '', 'Motion', ['system', 'reduce'], 'system'),
   // The most frames a second each view draws while only time or comets move it, as results play or are scrubbed; anything else
   // that changes draws on the next frame.
-  frameRate: choice('appearance', '', 'Animation frame rate', ['15', '30', '60'], '30', { 15: '15 fps', 30: '30 fps', 60: '60 fps' }),
+  frameRate: choice('appearance', '', 'Animation frame rate', ['15', '30', '60'], '60', { 15: '15 fps', 30: '30 fps', 60: '60 fps' }),
   resultsDock: choice('appearance', '', 'Results panel', ['bottom', 'right'], 'bottom'),
   resultsPinned: bool('appearance', '', 'Pin results panel', false),
   networkGrid: bool('network', 'Layers', 'Grid', true),
   networkGridSpacing: num('network', 'Layers', 'Minimum grid spacing', 24, 4, 200, 1, 'px'),
   networkPoles: bool('network', 'Layers', 'Height poles', false),
   networkAtmosphere: bool('network', 'Layers', 'Atmosphere', false),
-  geography: choice('network', 'Layers', 'Geography', ['none', ...mapped, 'custom'], 'states', {
-    none: 'None', countries: 'Countries', states: 'States and provinces', coastlines: 'Coastlines', water: 'Rivers and lakes', custom: 'Custom tiles',
-  }),
-  geographyFile: only({ category: 'network', group: 'Layers', label: 'Tiles file', kind: 'archive',
-    schema: z.union([z.literal(''), z.string().regex(geographyFilename)]).default('') } as const, 'geography', ['custom']),
-  networkOcean: only(bool('network', 'Layers', 'Ocean', true), 'geography', [...mapped, 'custom']),
+  geography: { category: 'network', group: 'Layers', label: 'Geography', kind: 'geography', schema: z.string().default('') } as const,
+  networkOcean: bool('network', 'Layers', 'Ocean', true),
   networkMinRadius: num('network', 'Geometry', 'Minimum bus radius', .5, 0, 10, .5, 'px'),
   edgeHalo: length('Geometry', 'Branch crossing halo', 0, 0, 32),
   lineHalo: length('Geometry', 'Line crossing halo', 0, 0, 32),
@@ -160,6 +144,7 @@ export const defaults = preferencesSchema.parse({});
 export const preferenceKeys = Object.keys(preferenceFields) as PreferenceKey[];
 /** Whether `key` applies while `v` holds: always, or while the preference it depends on holds a value it takes. */
 export function applies(key: PreferenceKey, v: Preferences): boolean {
+  if (key === 'networkOcean' && v.geography === 'none') return false;
   const field: PreferenceField = preferenceFields[key];
   return !('when' in field) || field.when.values.includes(String(v[field.when.key as PreferenceKey]));
 }

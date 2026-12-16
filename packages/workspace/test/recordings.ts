@@ -1,6 +1,6 @@
 import { Data, TileWriter } from 'latkit';
 import { vi } from 'vitest';
-import type { RecordingDirectory, RecordingFolder } from '../src/simulation/recording.js';
+import type { RecordingDirectory, RecordingFolder } from '../src/results/recording.js';
 
 const byStore = new WeakMap<object, MemoryRecording>(), byWriter = new WeakMap<TileWriter, MemoryRecording>();
 

@@ -1,7 +1,6 @@
 {
   "columns": ["v"],
   "rows": [[0, 1.1], [1, 0.7], [2, 1.3], [3, 0.9], [4, 1.0], [5, 1.2], [6, 0.8], [7, 1.05], [8, 0.6], [9, 1.4]],
-  "reply": "QgAAAHsicm93cyI6MTAsInN0YXRlIjoiY29tcGxldGVkIiwicmFuZ2UiOlswLDldLCJmaXJzdCI6MCwiY291bnQiOjEwfQAAAAAAAAAAAAAAAAAA8D8AAAAAAAAAQAAAAAAAAAhAAAAAAAAAEEAAAAAAAAAUQAAAAAAAABhAAAAAAAAAHEAAAAAAAAAgQAAAAAAAACJAmpmZmZmZ8T9mZmZmZmbmP83MzMzMzPQ/zczMzMzM7D8AAAAAAADwPzMzMzMzM/M/mpmZmZmZ6T/NzMzMzMzwPzMzMzMzM+M/ZmZmZmZm9j8=",
   "reads": [
     { "query": { "columns": ["v"], "maxBytes": 4096 }, "first": 0, "count": 10 },
     { "query": { "columns": ["v"], "from": 8, "maxBytes": 4096 }, "first": 8, "count": 2 },

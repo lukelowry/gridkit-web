@@ -1,4 +1,4 @@
-import { targetKey, type FieldInfo, type ElementTarget } from '@gridkit/library';
+import { targetKey, type FieldInfo, type ElementTarget } from 'solver';
 import { collectionLabel, type Entry, type EntryLabel } from '../domain/entries.js';
 import type { TableColumn, TableSort, TableSource } from './source.js';
 
@@ -54,7 +54,7 @@ export function tableQuery(query: string) {
  * The rows a table shows: searched, sorted by what a column reads, and located on demand, so a new version of the entries costs
  * nothing until read.
  */
-export function tableSource<T extends EntryLabel>(entries: readonly T[], shown: readonly ElementColumn<T>[] = columns): TableSource {
+export function tableSource<T extends EntryLabel>(entries: readonly T[], shown: readonly Pick<ElementColumn<T>, 'read'>[] = columns): TableSource {
   const display = (value: unknown) => value === undefined ? '' : typeof value === 'object' ? JSON.stringify(value) : String(value);
   const collator = new Intl.Collator(undefined, { numeric: true });
   let previous = '';

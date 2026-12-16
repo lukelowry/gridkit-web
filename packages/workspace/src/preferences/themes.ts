@@ -1,4 +1,4 @@
-import type { MarkOptions } from '../mappings/resolve.js';
+import type { MarkOptions } from '../network/options.js';
 import type { Preferences } from './definitions.js';
 
 /** Values for Settings › Network and the marks' styles. Choosing a theme writes them, and each stays its own setting. */

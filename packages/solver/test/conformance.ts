@@ -1,16 +1,15 @@
-import type { NamedFile, SolverFile } from '@gridkit/library/gridkit';
+import { openReader, withInputs, type NamedFile, type ResultReader, type RunUpdate, type Solver, type SolverFile } from 'solver';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { openReader, type ResultReader, type RunUpdate, type Solver } from '../src/index.js';
 
 /** A study for the solver under test: its solver file, the files it names, and some columns it records. */
-export interface Study { readonly solver: SolverFile; readonly files: readonly NamedFile[]; readonly columns: readonly string[] }
+export interface Example { readonly solver: SolverFile; readonly files: readonly NamedFile[]; readonly columns: readonly string[] }
 /** What a solver is held to the contract with. Each study asked for names files no solver has been given yet. */
 export interface Subject {
   connect(): Promise<Solver>;
   /** A study that records some rows, then completes. */
-  quick(solver: Solver): Promise<Study>;
+  quick(solver: Solver): Promise<Example>;
   /** A study that records, and goes on until it is cancelled. */
-  long(solver: Solver): Promise<Study>;
+  long(solver: Solver): Promise<Example>;
 }
 
 async function last(updates: AsyncIterable<RunUpdate>) {
@@ -22,7 +21,7 @@ async function reading<T>(reader: ResultReader, read: (reader: ResultReader) => 
   try { return await read(reader); } finally { reader.close(); }
 }
 
-/** Holds a solver to what the UI relies on, wherever GridKit runs and wherever its results are kept. */
+/** Holds a solver to what the UI relies on, wherever it runs and wherever its results are kept. */
 export function conformance(name: string, subject: Subject, timeout = 120_000) {
   describe(`${name} meets the solver contract`, { timeout }, () => {
     let solver: Solver;
@@ -30,11 +29,10 @@ export function conformance(name: string, subject: Subject, timeout = 120_000) {
     beforeAll(async () => { solver = await subject.connect(); });
     afterAll(() => solver?.close());
 
-    it('describes the connected engine and indexes every advertised class', () => {
+    it('describes the connected engine', () => {
       expect(Object.keys(solver.engine).length).toBeGreaterThan(0);
-      const models = [...solver.models];
-      expect(models.length).toBeGreaterThan(0);
-      for (const model of models) expect(solver.models.get(model.class)).toBe(model);
+      expect(solver.formats.size).toBeGreaterThan(0);
+      expect(solver.revision).toBeTruthy();
     });
 
     it('runs a study to completion, says how far it got as it goes, and reads it back whole', async () => {
@@ -80,8 +78,8 @@ export function conformance(name: string, subject: Subject, timeout = 120_000) {
 
     it('refuses a run that names a file it was not given, and one that names a path', async () => {
       const study = await subject.quick(solver);
-      await expect(last(solver.start({ ...study.solver, state_file: 'absent.state.json' }, study.files).updates())).rejects.toMatchObject({ code: 'missing' });
-      await expect(last(solver.start({ ...study.solver, state_file: '../absent.state.json' }, study.files).updates())).rejects.toMatchObject({ code: 'invalid' });
+      await expect(last(solver.start(withInputs(study.solver, { case: 'absent.case.json' }), study.files).updates())).rejects.toMatchObject({ code: 'missing' });
+      await expect(last(solver.start(withInputs(study.solver, { case: '../absent.case.json' }), study.files).updates())).rejects.toMatchObject({ code: 'invalid' });
     });
 
     it('refuses a second study while one runs, and cancels one with what it recorded still readable', async () => {

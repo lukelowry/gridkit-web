@@ -1,4 +1,4 @@
-import type { ElementRef } from '@gridkit/library';
+import type { CaseIssue, ElementRef } from 'solver';
 import type { TableInput, View } from 'latkit';
 import type { RunSession } from './simulation/run.svelte.js';
 
@@ -12,12 +12,13 @@ export interface ExportRequest {
   readonly tables?: readonly TableInput[] | undefined;
   readonly at?: number;
   readonly run?: Pick<RunSession, 'playhead' | 'range'> | undefined;
-  readonly plot?: { readonly view: View; readonly dock: Dock; readonly pinned: boolean } | undefined;
+  readonly plot?: { readonly views: readonly View[]; readonly dock: Dock; readonly pinned: boolean; readonly time: 'x' | 'y' | null } | undefined;
 }
 
 /** What a dialog over the workspace shows. */
-export type Shown = { kind: 'preferences' } | { kind: 'case' } | { kind: 'issues' }
+export type Shown = { kind: 'preferences' } | { kind: 'case' } | { kind: 'issues'; issues: readonly CaseIssue[] }
   | { kind: 'library' }
+  | { kind: 'solver' }
   | { kind: 'element'; ref: ElementRef }
   /** An export of what a view shows, saved as `name` and its format's extension. */
   | { kind: 'export'; request: ExportRequest; name: string };

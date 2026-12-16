@@ -1,115 +1,42 @@
-import type { NamedFile, SolverFile } from '@gridkit/library/gridkit';
-/**
- * @gridkit/solver: runs GridKit's solver files, wherever GridKit runs. A run is a solver file: it names the files it runs, its case
- * and the state it starts from, rather than holding them. A solver keeps the files its last run named and asks for a file only
- * where it does not hold it, so another study of the same case sends its solver file alone. Each run says how it goes, stops when
- * asked, offers its files, and is read through a port of its own. Each implementation is a folder beside this file, and
- * test/conformance.ts holds each to this contract:
- *   ./http  a solver service, followed and read in a worker of its own
- *   ./wasm  GridKit in the page, its runs kept in the origin's private files
- */
-import type { Models } from '@gridkit/library/models';
-import { reader } from './reader.js';
+export type {
+  Solver, Engine, CaseFormat, Run, RunState, RunUpdate, Progress, ArtifactName, Artifact,
+  TimeRange, SolverFile, NamedFile,
+} from './solver.js';
+export { SolverError, isTerminal } from './solver.js';
+export type { ResultReader, RowsQuery, RowsReply } from './results.js';
+export { openReader, serveReader } from './transport/reader.js';
+export { Models, type Model } from './model/models.js';
+export { caseReader } from './model/reader.js';
+export { studyFormat } from './study/study.js';
+export { connectWasm } from './wasm/index.js';
+export { connectService } from './http/index.js';
+export { maxReadBytes } from './transport/protocol.js';
+export { sessionStorageBytes } from './storage/memory.js';
+export { rowFiles, sessionDirectories, storageUnavailable } from './storage/opfs.js';
+export { LiveRows } from './storage/recording.js';
+export { RowStore, timeRange, type RowFile } from './storage/rows.js';
+export { inputOf, parseSolverFile, withInputs } from './study/files.js';
+export type { StudyFiles, EventEdit, StudyEvent, StudyIssue, StudyTargets, InputKind, ReadInput } from './study/study.js';
 
-export type TimeRange = readonly [number, number];
-/** A run's name, which the page gives it. */
-export type RunId = string;
+// Shared network data.
+export { collections, freezeJson } from './model/case.js';
+export type { Case, ElementRef, JsonObject } from './model/case.js';
 
-/** Versions of the solver's GridKit build, by component. */
-export type Engine = Readonly<Record<string, string>>;
+// The immutable case document: indexed elements, stable identities and native connections.
+export { CaseDocument, identifierOf, type CaseFields } from './model/document.js';
+export type {
+  ConnectedDevice, Connection, ElementRecord, Position, Space,
+} from './model/document.js';
+export { branch, nominalVoltage, portsOf } from './model/connections.js';
+export type { NetworkModel, PortDefinition } from './model/connections.js';
 
-export interface Solver {
-  readonly engine: Engine;
-  readonly models: Models;
-  /**
-   * Runs a solver file and answers at once; what the solver lacks is sent, and the run started, behind it. `files` are the files
-   * the solver file names: each is opened only if the solver asks for it.
-   */
-  start(solver: SolverFile, files: readonly NamedFile[]): Run;
-  /** Stops the solver, ending every run it follows and what it holds. */
-  close(): void;
-}
+// Each element's fields, by path, and what kinds of values they hold across the case.
+export { busDisplayLabel, busName, elementFields, equal, record, targetKey, targetOf } from './model/fields.js';
+export type { ElementTarget, FieldInfo } from './model/fields.js';
 
-export interface Run {
-  /**
-   * The current update first, then each newer one, coalesced, until the run ends; a failure to follow the run ends them with it.
-   * Ending the loop stops only watching.
-   */
-  updates(signal?: AbortSignal): AsyncIterable<RunUpdate>;
-  /** Resolves once the solver confirms the run stopped, or a run it had not yet taken is abandoned. */
-  cancel(): Promise<void>;
-  /** A port of its own to the run's results, for a reader in any thread (see openReader). */
-  results(): Promise<MessagePort>;
-  /** What the run offers to download, once it has ended. */
-  readonly artifacts: Promise<readonly Artifact[]>;
-}
+export { stateFields, stateOf } from './model/state.js';
+export type { State } from './model/state.js';
 
-/** What a solver says of a run. */
-export const runStates = ['running', 'completed', 'cancelled', 'failed'] as const;
-export type RunState = typeof runStates[number];
-export const isTerminal = (state: string) => state === 'completed' || state === 'cancelled' || state === 'failed';
-
-/** What went wrong, as a solver says it: a code to act on, and a message to show. */
-export interface Failure { readonly code: string; readonly message: string }
-/**
- * A solver's failure, wherever it runs. Its codes: invalid, busy, missing (a file a run names that it was not given), expired,
- * unavailable, simulation, output, protocol, and internal; a service may say others.
- */
-export class SolverError extends Error {
-  constructor(readonly code: string, message: string) { super(message); this.name = 'SolverError'; }
-  /** `cause` as a solver says it. */
-  static of(cause: unknown): Failure {
-    const { code, message } = (cause ?? {}) as { code?: unknown; message?: unknown };
-    return { code: typeof code === 'string' ? code : 'internal', message: typeof message === 'string' ? message : String(cause) };
-  }
-}
-
-/** What a run has recorded so far, and the times it covers. */
-export interface Progress { readonly rows: number; readonly range: TimeRange }
-export type RunUpdate =
-  | { readonly state: 'preparing' | 'running' | 'cancelled'; readonly progress: Progress | null }
-  | { readonly state: 'completed'; readonly progress: Progress }
-  | { readonly state: 'failed'; readonly progress: Progress | null; readonly error: Failure };
-
-/** What every run offers to download, and the file each is. */
-export const artifactFiles = { results: 'results.csv', log: 'run.log' } as const;
-export type ArtifactName = keyof typeof artifactFiles;
-/** A file a run offers: a link the browser downloads itself, or one made as it is written into `output`, which it closes. */
-export type Artifact = { readonly name: ArtifactName; readonly file: typeof artifactFiles[ArtifactName] }
-  & ({ readonly href: string } | { write(output: WritableStream<Uint8Array>): Promise<void> });
-
-/** A run's results, read through its port. */
-export interface ResultReader {
-  rows(query: RowsQuery, signal?: AbortSignal): Promise<RowsReply>;
-  /** Ends the reader and its port. */
-  close(): void;
-}
-
-export type RowsQuery = {
-  readonly columns: readonly string[];
-  readonly count?: number;
-  readonly maxBytes: number;
-} & (
-  | { readonly from?: number; readonly at?: never; readonly wait?: boolean }
-  | { readonly at: number; readonly from?: never; readonly wait?: never }
-);
-export { maxReadBytes } from './protocol.js';
-export interface Samples {
-  /** Absolute recorded row index, including distinct rows at duplicate times. */
-  readonly first: number;
-  readonly columns: readonly string[];
-  readonly times: Float64Array;
-  /** Time-major: values[row * columns.length + column]. NaN represents a gap. */
-  readonly values: Float64Array;
-}
-/** What a reply says of the recording when it answered. */
-export interface Revision {
-  /** The rows committed so far. */
-  readonly rows: number;
-  readonly state: RunState;
-  readonly range: TimeRange | null;
-}
-export interface RowsReply extends Revision { readonly samples: Samples }
-
-/** A reader of the run whose port `port` is (Run.results), in any thread, whatever solver serves it. */
-export const openReader: (port: MessagePort) => ResultReader = reader;
+export { openDocument, caseFormat, caseStem, caseModels, caseFields, indexFile, indexedDocument, type StateReader, type CaseIssue, type FileIndex } from './model/case-file.js';
+export type { Partition } from './model/partition.js';
+export { outputIds, recordableOutputs, type Channel, type WantedOutput } from './model/recording.js';

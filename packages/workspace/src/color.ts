@@ -39,6 +39,12 @@ function srgb(lightness: number, a: number, b: number): Rgb {
   }
 }
 
+/** Space additional categories around the hue circle in OKLab without repeating the first colors. */
+export function categoryColor(index: number) {
+  const hue = index * Math.PI * (3 - Math.sqrt(5));
+  return hexOf(srgb(index % 2 ? 0.67 : 0.55, 0.17 * Math.cos(hue), 0.17 * Math.sin(hue)));
+}
+
 /**
  * `colors` kept at `floor` contrast with every one of `grounds`: when any falls short, all of them have their lightness
  * rescaled, in order, into the band that holds, so a palette keeps its hues and its order. Colors that cannot be read

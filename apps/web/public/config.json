@@ -1,0 +1,4 @@
+{
+  "library": "api/library/",
+  "solvers": [{ "name": "GridKit", "kind": "service", "base": "api/solvers/gridkit/" }]
+}

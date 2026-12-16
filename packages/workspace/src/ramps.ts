@@ -1,13 +1,14 @@
 import { colormaps, type Colormap, type ColormapCssOptions, type ColormapKind, type ColormapName, type CustomColormap } from 'latkit';
-import { record } from '@gridkit/library';
+import { record } from 'solver';
 
-const catalog = colormaps();
-export const paletteLabel = (map: Colormap) => typeof map === 'string' ? catalog.find(entry => entry.name === map)?.label ?? map : 'Custom palette';
-const paletteKind = (map: Colormap | ThemeColormap) => typeof map === 'string' ? catalog.find(entry => entry.name === map)?.kind : map.kind;
+const ramps = colormaps();
+const byName = new Map(ramps.map(entry => [entry.name, entry]));
+export const paletteLabel = (map: Colormap) => typeof map === 'string' ? byName.get(map)?.label ?? map : 'Custom palette';
+const paletteKind = (map: Colormap | ThemeColormap) => typeof map === 'string' ? byName.get(map)?.kind : map.kind;
 export const diverges = (map: Colormap | ThemeColormap) => paletteKind(map) === 'diverging';
 
-/** latkit's ramps, in its catalog's order: every colormap but its categories. */
-export const rampNames = catalog.filter(entry => entry.kind !== 'categorical').map(entry => entry.name) as [ColormapName, ...ColormapName[]];
+/** Continuous ramps in Latkit order. */
+export const rampNames = ramps.filter(entry => entry.kind !== 'categorical').map(entry => entry.name) as [ColormapName, ...ColormapName[]];
 /** A palette setting: one of latkit's ramps, or colors low to high. */
 export type PaletteSetting = ColormapName | readonly string[];
 /** A colormap that names only its kind, `{ kind: 'diverging' }`: the network's palette of that kind draws it. */
@@ -20,7 +21,7 @@ export function themeKind(map: unknown): ThemeColormap['kind'] | undefined {
 export const colormapOf = (palette: PaletteSetting, kind: ColormapKind): Colormap => typeof palette === 'string' ? palette as ColormapName : { kind, colors: [...palette] };
 /** A palette setting's colors as a CSS gradient, blended in OKLab as latkit blends them; it needs none of latkit's WebAssembly. */
 export function paletteCss(palette: PaletteSetting | CustomColormap): string {
-  const colors = typeof palette === 'string' ? catalog.find(entry => entry.name === palette)?.colors ?? [] : 'colors' in palette ? palette.colors : palette;
+  const colors = typeof palette === 'string' ? byName.get(palette)?.colors ?? [] : 'colors' in palette ? palette.colors : palette;
   if (typeof palette === 'object' && 'kind' in palette && palette.kind === 'categorical') {
     const bands = colors.map((entry, i) => `${typeof entry === 'string' ? entry : entry[1]} ${i * 100 / colors.length}% ${(i + 1) * 100 / colors.length}%`);
     return `linear-gradient(to right, ${bands.join(', ')})`;
@@ -29,14 +30,14 @@ export function paletteCss(palette: PaletteSetting | CustomColormap): string {
 }
 /** A ramp's colors as a palette setting takes them: five, evenly along it. */
 export function paletteColors(name: ColormapName): string[] {
-  const colors = catalog.find(entry => entry.name === name)!.colors.map(color => typeof color === 'string' ? color : color[1]);
+  const colors = byName.get(name)!.colors.map(color => typeof color === 'string' ? color : color[1]);
   return [0, 1, 2, 3, 4].map(step => colors[Math.round(step * (colors.length - 1) / 4)]!);
 }
 
 /** The palettes to choose from, those that suit first: a deviation reads best on a diverging map. A category has no ramp. */
 export function palettes(deviating: boolean) {
   const kinds: readonly ColormapKind[] = deviating ? ['diverging', 'sequential', 'cyclic'] : ['sequential', 'diverging', 'cyclic'];
-  return kinds.flatMap(kind => catalog.filter(entry => entry.kind === kind));
+  return kinds.flatMap(kind => ramps.filter(entry => entry.kind === kind));
 }
 
 /** What a mark's color means while results play, and the background and contrast its view draws the colors at. */

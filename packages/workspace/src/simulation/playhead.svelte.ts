@@ -1,5 +1,6 @@
+import { tick } from 'svelte';
 import { Playhead as NativePlayhead, type View } from 'latkit';
-import type { TimeRange } from '@gridkit/solver';
+import type { TimeRange } from 'solver';
 
 export const speeds = [0.25, 0.5, 1, 2, 4] as const;
 
@@ -27,12 +28,18 @@ export class Playhead {
     if (this.#native || this.#closed) return;
     const clock = this.#native = new NativePlayhead({ at: this.time, span: this.#span, atEnd: this.#running ? 'wait' : 'stop' });
     clock.on('at', time => this.#show(time));
-    clock.on('playing', playing => { if (!playing && !this.#running) this.playing = false; });
+    clock.on('playing', playing => { this.playing = playing; });
     for (const view of this.#views) view.playhead = clock;
     if (this.playing) clock.play(this.#speed);
   }
 
   get views(): ReadonlySet<View> { return this.#views; }
+  /** Keep old recordings readable until the views that reused their canvas have applied the new sources. */
+  async swapped(next: Playhead, signal?: AbortSignal) {
+    const views = [...this.#views];
+    await tick();
+    await Promise.allSettled(views.filter(view => next.#views.has(view)).map(view => view.done(signal ? { signal } : {})));
+  }
   get speed() { return this.#speed; }
   set speed(value: number) {
     if (!Number.isFinite(value) || value <= 0 || value === this.#speed) return;
@@ -65,7 +72,7 @@ export class Playhead {
     if (clock) {
       clock.span = span;
       clock.atEnd = running ? 'wait' : 'stop';
-      if (!running && !clock.playing) this.playing = false;
+      if (!running && clock.playing && clock.at >= span[1]) clock.pause();
     }
     if (this.#live) this.#newest();
   }

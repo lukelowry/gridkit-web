@@ -1,12 +1,11 @@
-import { pickedCases, type Library } from '@gridkit/library';
-import { picked } from '@gridkit/library/file';
-import { stateFile } from '@gridkit/library/gridkit';
-import type { Models } from '@gridkit/library/models';
-import type { Solver } from '@gridkit/solver';
-import fixture from '../../library/test/small.case.json';
+import { testModels, testSolver } from '../../solver/test/models.js';
+import { caseReader, type Solver } from 'solver';
+import { studyInput } from '../src/study/inputs.js';
+import { pickedCases, pickedFiles } from 'library';
+import fixture from '../../solver/test/small.case.json';
 import { CaseSession, type SessionOptions } from '../src/case/session.svelte.js';
-import { openCase } from '../src/case/open-case.js';
-import { serveCase } from '../src/case/serve.js';
+import { openCase } from '../src/case/open.svelte.js';
+import { serveCase } from '../src/case/worker.js';
 import { Connection } from '../src/connection.svelte.js';
 import { Notices } from '../src/notices.svelte.js';
 import { createPreferences } from '../src/preferences/state.svelte.js';
@@ -22,25 +21,34 @@ export function caseWorker() {
 }
 
 /** `value` open as the case file `name`, served in this thread. */
-export const openTestCase = (value: unknown, models: Models | null = null, name = 'example.case.json') =>
-  openCase(new File([JSON.stringify(value)], name), models, new AbortController().signal, caseWorker());
+export const openTestCase = (value: unknown, name = 'example.case.json') =>
+  openCase(new File([JSON.stringify(value)], name), new AbortController().signal, caseWorker(), testModels);
 
-/** A solver that answers with `models` alone, connected. */
-export function solverWith(models: Models) {
-  const solver = new Connection<Solver>(async () => null);
-  solver.value = { models } as Solver;
-  return solver;
+export const testChoice = { name: 'Test', address: '/test/', open: async () => { throw new Error('Unexpected solver connection'); } };
+
+export function connectedSolver(...others: string[]) {
+  const choices = [testChoice, ...others.map(name => ({ ...testChoice, name, address: '/' + name + '/' }))];
+  const all = choices.map(choice => {
+    const connection = new Connection<Solver>(choice.open);
+    connection.value = { ...testSolver, start() { throw new Error('Unexpected run'); }, close() {} };
+    return { choice, connection };
+  });
+  return { all, adding: false };
 }
 
 /** A session with no solver, opening its cases in this thread; `options` replaces any of what it works with. */
 export const caseSession = (options: Partial<SessionOptions> = {}) => new CaseSession({
-  solver: new Connection<Solver>(async () => null), library: new Connection<Library>(async () => null), preferences: createPreferences('{}'), notices: new Notices(),
+  solvers: { all: [], adding: false },
+  cases: () => null, preferences: createPreferences('{}'), notices: new Notices(),
   colors: tokens => Object.fromEntries(Object.keys(tokens).map(role => [role, '#808080'])) as never,
-  download: async () => {}, read: (file, models, signal) => openCase(file, models, signal, caseWorker()), ...options,
+  download: async () => {}, caseWorker, ...options,
 });
 
 /** The small case and the states beside it, as files picked together give them. */
 export async function opening(...states: File[]) {
-  const library = picked([smallCase(), ...states]), [entry] = pickedCases(await library.list(''));
-  return { file: await library.read(entry!.path), states: entry!.states.map(item => stateFile(library, item.path)) };
+  const library = pickedFiles([smallCase(), ...states]), [entry] = pickedCases(library.inventory.files);
+  return { file: await library.read(entry!.path), states: entry!.states.map(item => studyInput('state', library, item.path)) };
 }
+
+/** Decode a fixture with the integration tests' formats. */
+export const parseCase = (text: string) => caseReader.readCase(text).value;

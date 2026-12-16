@@ -1,14 +1,24 @@
-import * as z from 'zod';
-import { runStates, SolverError, type RowsQuery } from '../index.js';
-import { checkRows, type Reply, type SampleWindow } from '../protocol.js';
-
-// The service's replies: a length-prefixed JSON header, then its rows' times and values. Each is refused before it is held if it
-// is more than was asked for.
+import { runStates, SolverError } from '../solver.js';
+import type { RunStatus } from '../transport/protocol.js';
+import type { Recording } from '../storage/recording.js';
+import { z } from 'zod';
 
 const index = z.int().nonnegative();
-const windowSchema = z.strictObject({
-  rows: index, first: index, count: index, state: z.enum(runStates), range: z.tuple([z.number(), z.number()]).nullable(),
+const statusSchema = z.strictObject({
+  rows: index, state: z.enum(runStates), range: z.tuple([z.number(), z.number()]).nullable(),
+  sequence: index, solveSeconds: z.number().nonnegative().optional(), error: z.object({ code: z.string(), message: z.string() }).optional(),
 });
+function valid({ rows, state, range }: z.infer<typeof statusSchema>) {
+  return (rows === 0) === (range === null) && (!range || range[0] <= range[1]) && (state !== 'completed' || rows > 0);
+}
+
+export function statusOf(value: unknown): RunStatus {
+  const result = statusSchema.safeParse(value);
+  if (!result.success || !valid(result.data) || result.data.state === 'failed' && !result.data.error)
+    throw new SolverError('protocol', 'Invalid solver status.');
+  const { error, solveSeconds, ...status } = result.data;
+  return { ...status, ...error && { error }, ...solveSeconds !== undefined && { solveSeconds } };
+}
 
 const invalid = () => new SolverError('protocol', 'Invalid solver reply.');
 
@@ -39,7 +49,7 @@ class Body {
   }
   async header(): Promise<unknown> {
     const size = new DataView(await this.take(4)).getUint32(0, true);
-    if (!size || size > 1024) throw invalid();
+    if (!size || size > 16 << 20) throw invalid();
     try { return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(await this.take(size))); }
     catch (cause) { throw (cause as { name?: string }).name === 'AbortError' ? cause : invalid(); }
   }
@@ -59,18 +69,24 @@ class Body {
   }
 }
 
-/** Rows: their header, then one part, their times and values. */
-export async function rowsReply(response: Response, query: RowsQuery): Promise<Reply<SampleWindow>> {
+/** Read each row once in file order. Only the first range carries column names. */
+export async function receive(response: Response, recording: Recording, count: number, progress: () => void) {
   const body = new Body(response.body);
   try {
-    const { capacity, at, from } = checkRows(query);
-    const parsed = windowSchema.safeParse(await body.header());
-    if (!parsed.success) throw invalid();
-    const header = parsed.data, { rows, first, count, range } = header;
-    if ((rows === 0) !== (range === null) || (range && range[0] > range[1]) ||
-        (at === undefined ? first !== from : first >= Math.max(1, rows)) || count > capacity || (count && count > rows - first)) throw invalid();
-    const part = await body.take(8 * count * (1 + query.columns.length));
-    await body.end();
-    return { header, parts: [part] };
+    if (!recording.extent?.rows) {
+      const names = z.array(z.string().min(1)).nonempty().safeParse(await body.header());
+      if (!names.success || new Set(names.data).size !== names.data.length) throw invalid();
+      recording.begin(names.data);
+    }
+    const store = recording.store!, stride = 8 * (1 + store.columns.length);
+    const batch = Math.max(1, Math.floor((1 << 20) / stride));
+    while (count > 0) {
+      const n = Math.min(batch, count);
+      const rows = new Float64Array(await body.take(n * stride));
+      count -= n;
+      if (!count) await body.end();
+      store.append(rows);
+      if (count) progress();
+    }
   } finally { await body.close(); }
 }

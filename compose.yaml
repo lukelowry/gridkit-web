@@ -1,6 +1,6 @@
 name: gridkit
 
-x-hardened: &hardened
+x-service: &service
   read_only: true
   cap_drop: [ALL]
   security_opt: [no-new-privileges:true]
@@ -8,22 +8,47 @@ x-hardened: &hardened
   restart: unless-stopped
 
 services:
-  ui:
-    <<: *hardened
-    build: { context: ., dockerfile: apps/container/Dockerfile }
-    ports: ["127.0.0.1:8080:8080"]
-
-  solver:
-    <<: *hardened
-    build:
-      context: ./services/solver
-      pull: true
-    volumes: [runs:/data]
+  web:
+    <<: *service
+    container_name: ${COMPOSE_PROJECT_NAME}-web
+    build: {dockerfile: apps/web/Dockerfile}
+    environment:
+      COMPOSE_PROFILES: "${COMPOSE_PROFILES:-}"
+    depends_on:
+      andes: {condition: service_started, required: false}
+    ports: ["127.0.0.1:${WEB_PORT:-8080}:8080"]
 
   library:
-    <<: *hardened
-    build: ./services/library
-    volumes: ["./library:/data:ro"]
+    <<: *service
+    container_name: ${COMPOSE_PROJECT_NAME}-library
+    build: {dockerfile: apps/library/Dockerfile}
+    volumes:
+      - type: bind
+        source: ${LIBRARY_ROOT:-./library}
+        target: /data
+        read_only: true
+        bind: {create_host_path: false}
+
+  gridkit:
+    <<: *service
+    container_name: &native ${COMPOSE_PROJECT_NAME}-solver
+    x-solver: GridKit
+    pull_policy: build
+    image: *native
+    build: {dockerfile: apps/solver/gridkit/Dockerfile, pull: true}
+    volumes: [gridkit:/data]
+
+  andes:
+    <<: *service
+    container_name: ${COMPOSE_PROJECT_NAME}-andes
+    profiles: [andes]
+    x-solver: ANDES
+    build: {dockerfile: packages/solver/python/Dockerfile, args: {SOLVER: andes}, pull: true}
+    volumes: [andes:/data]
+
+x-host-solvers:
+  PowerWorld: host.docker.internal:8090
 
 volumes:
-  runs:
+  gridkit:
+  andes:
