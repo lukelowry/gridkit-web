@@ -1,7 +1,7 @@
 # Solvers
 
-`docker compose up` starts GridKit as the only solver. To include ANDES, set `COMPOSE_PROFILES=andes` in the root `.env` file.
-Run `docker compose down` before changing profiles.
+`docker compose up` starts GridKit as the only solver. To include ANDES, set `COMPOSE_PROFILES=andes` in the root `.env` file or run `docker compose --profile andes up --build`.
+Run `docker compose --profile "*" down` before changing profiles.
 
 **Run** starts every solver that supports the open case. Use a row in **Validation** to run one solver.
 

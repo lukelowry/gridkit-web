@@ -22,7 +22,7 @@ function choices(output: string, { plain, solvers, pairs }: Field): Choice[] {
 }
 
 /** A field stays flat until it has several sources. Maps and columns share the same choices. */
-export function signalChoices<T>(items: readonly T[], fieldOf: (item: T) => string, choice: (item: T) => Command,
+export function signalChoices<T>(items: Iterable<T>, fieldOf: (item: T) => string, choice: (item: T) => Command,
   names?: ReadonlyMap<string, string>) {
   const groups = new Map<string, Map<string, Field>>();
   const name = (address: string) => names?.get(address) ?? address;

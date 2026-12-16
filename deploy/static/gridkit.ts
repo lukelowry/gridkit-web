@@ -2,6 +2,13 @@ import { execFileSync } from 'node:child_process';
 import { access } from 'node:fs/promises';
 import type { Config } from 'web';
 
+export const engineFiles = {
+  'DynamicSimulation.mjs': /^(text|application)\/javascript$/,
+  'DynamicSimulation.wasm': /^application\/wasm$/,
+  'versions.json': /^application\/json$/,
+  'component-manifest.json': /^application\/json$/,
+};
+
 export async function packageSolver(dist: URL): Promise<Config['solvers'][number]> {
   const repository = 'ghcr.io/birchfieldresearchgroup/gridkit-wasm';
   const tag = `${repository}:develop`;
@@ -23,7 +30,7 @@ export async function packageSolver(dist: URL): Promise<Config['solvers'][number
     input: `FROM ${repository}@${digest}\n`,
     stdio: ['pipe', 'inherit', 'inherit'],
   });
-  for (const file of ['DynamicSimulation.mjs', 'DynamicSimulation.wasm', 'versions.json', 'component-manifest.json'])
+  for (const file of Object.keys(engineFiles))
     await access(new URL(`${engine}/${file}`, dist));
   return { name: 'GridKit', kind: 'wasm', module: `${engine}/DynamicSimulation.mjs` };
 }

@@ -1,7 +1,8 @@
-import { casesIn, openLibrary } from 'library';
+import { casesIn, libraryFileUrl, openLibrary } from 'library';
+import { execFileSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
-import { container } from '../container.ts';
+import { solverRoutes } from '../container.ts';
 import headers from '../headers.json' with { type: 'json' };
 
 /** The running stack's UI container, as its Caddyfile serves the UI and mounts each service beside it: `pnpm smoke`. */
@@ -15,7 +16,14 @@ describe('the UI container', () => {
     for (const [name, value] of Object.entries(headers)) expect(answer.headers.get(name)).toBe(value);
     const config = await (await fetch(new URL('config.json', page))).json();
     const source = await readFile(new URL('../../../compose.yaml', import.meta.url), 'utf8');
-    expect(config).toEqual(container(source, process.env.COMPOSE_PROFILES).config);
+    const routes = solverRoutes(source);
+    const profiles = new Set(process.env.COMPOSE_PROFILES?.split(','));
+    const running = process.env.GRIDKIT_SMOKE_ORIGIN ? profiles : new Set(execFileSync('docker',
+      ['compose', '--profile', '*', 'ps', '--status', 'running', '--services'], { encoding: 'utf8' }).trim().split(/\s+/));
+    const enabled = routes.filter(({ id, activation }) => activation === 'always' || (activation === 'host' ? profiles : running).has(id));
+    expect(config).toEqual({ library: 'api/library/', solvers: enabled.map(route => route.solver) });
+    for (const route of routes) if (!enabled.includes(route))
+      expect((await fetch(mounted('solvers/' + route.id))).status).toBe(404);
     expect((await fetch(new URL('assets/missing.js', page))).status).toBe(404);
     expect((await fetch(new URL('api/missing/', page))).status).toBe(404);
     for (const { base } of config.solvers) {
@@ -35,7 +43,7 @@ describe('the UI container', () => {
     // The smallest, so the check stays quick whatever the library holds.
     const smallest = cases.reduce((least, entry) => entry.size < least.size ? entry : least);
     expect((await library.read(smallest.path)).size).toBe(smallest.size);
-    const url = mounted('library') + smallest.path.split('/').map(encodeURIComponent).join('/');
+    const url = libraryFileUrl(mounted('library'), smallest.path);
     const file = await fetch(url);
     expect(file.headers.get('cache-control')).toBe('no-cache');
     expect((await fetch(url, { headers: { 'If-None-Match': file.headers.get('etag')! } })).status).toBe(304);

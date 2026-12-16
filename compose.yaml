@@ -11,7 +11,11 @@ services:
   web:
     <<: *service
     pull_policy: build
-    build: {dockerfile: apps/web/Dockerfile, args: {COMPOSE_PROFILES: "${COMPOSE_PROFILES:-}"}}
+    build: {dockerfile: apps/web/Dockerfile}
+    environment:
+      COMPOSE_PROFILES: "${COMPOSE_PROFILES:-}"
+    depends_on:
+      andes: {condition: service_started, required: false}
     ports: ["127.0.0.1:${WEB_PORT:-8080}:8080"]
 
   library:

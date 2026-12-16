@@ -1,10 +1,25 @@
-import { readdir, readFile, realpath, stat } from 'node:fs/promises';
+import { readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { inventoryOf, libraryConfigFile, libraryPath, parseLibraryConfig, visibleName, type LibraryEntry } from 'library';
+import { libraryConfigFile, parseLibraryConfig } from './config.ts';
+import { inventoryOf } from './inventory.ts';
+import { inventoryFile, libraryPath, visibleName } from './paths.ts';
+
+/** Bound open files and network requests while preserving the input order. */
+export async function mapFiles<T, R>(files: readonly T[], read: (file: T) => Promise<R>) {
+  const results = new Array<R>(files.length);
+  let next = 0;
+  async function worker() {
+    while (next < files.length) {
+      const i = next++;
+      results[i] = await read(files[i]!);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(8, files.length) }, worker));
+  return results;
+}
 
 /** Both a mounted directory and a static build produce the same inventory. */
 export async function scan(root: string, signal?: AbortSignal, live = false) {
-  const entries: LibraryEntry[] = [];
   const paths: string[] = [];
   const waiting = [''];
   while (waiting.length) {
@@ -18,15 +33,12 @@ export async function scan(root: string, signal?: AbortSignal, live = false) {
       paths.push(path);
     }
   }
-  // Bound open filesystem requests even for large libraries on network mounts.
-  async function measure() {
-    for (let path; (path = paths.pop()) !== undefined;) {
-      signal?.throwIfAborted();
-      try { entries.push({ path, size: (await stat(join(root, path))).size }); }
-      catch (cause) { if (!missing(cause)) throw cause; }
-    }
-  }
-  await Promise.all(Array.from({ length: Math.min(8, paths.length) }, measure));
+  const measured = await mapFiles(paths, async path => {
+    signal?.throwIfAborted();
+    try { return { path, size: (await stat(join(root, path))).size }; }
+    catch (cause) { if (!live || !missing(cause)) throw cause; }
+  });
+  const entries = measured.filter(file => file !== undefined);
   const path = join(root, libraryConfigFile);
   try {
     if (await realpath(path) !== path) throw new Error('Expected a regular configuration file.');
@@ -41,4 +53,11 @@ export async function scan(root: string, signal?: AbortSignal, live = false) {
 
 export function missing(cause: unknown) {
   return ['ENOENT', 'ENOTDIR', 'ELOOP'].includes((cause as NodeJS.ErrnoException).code ?? '');
+}
+
+if (import.meta.main) {
+  const folder = process.argv[2] || process.env.LIBRARY_ROOT;
+  if (!folder) throw new Error('Supply the directory of library files to serve.');
+  const root = await realpath(folder);
+  await writeFile(join(root, inventoryFile), JSON.stringify(await scan(root)) + '\n');
 }

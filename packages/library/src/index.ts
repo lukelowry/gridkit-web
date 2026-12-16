@@ -1,4 +1,4 @@
-export { openLibrary } from './http/client.ts';
+export { libraryFileUrl, openLibrary } from './http/client.ts';
 export { pickedFiles } from './files.ts';
 export { casesIn, pickedCases, fileOf, basename, relative, resolve, LibraryError } from './library.ts';
 export type { Library, LibraryFile, LibraryCase, Reading } from './library.ts';

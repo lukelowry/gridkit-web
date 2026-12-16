@@ -526,7 +526,7 @@ it('maps partition membership on the existing buses and lets branches take their
   expect(input.categories).toEqual([{ title: 'Partition', names: ['East', 'West', 'External'] }]);
   expect(color.scale?.encoding).toMatchObject({ kind: 'colormap', field: 'partition.name' });
   const visible = buses.rows.find(row => row.path === 'visible')!;
-  expect(visible.signals.filter(field => field.id.startsWith('partition.member.')).map(field => field.label)).toEqual(['East', 'West']);
+  expect(visible.signals.map(field => visible.signalLabel(field.id))).toEqual(['Internal buses', 'External buses', 'East', 'West']);
   const mappings = { buses: { visible: '$partition.member.1', 'label.text': '$partition.name', color: '#123456' } };
   const chosen = networkScene({ ...options, mappings });
   expect(mark(chosen, 'buses')).toMatchObject({ color: '#123456', visible: { field: 'partition.member.1', from: ['partition', 'Bus'] } });

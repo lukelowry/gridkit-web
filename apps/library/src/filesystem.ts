@@ -3,7 +3,7 @@ import { open, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { fileResponse, inventoryFile, unsatisfied, type Storage } from 'library';
-import { missing, scan } from './scan.ts';
+import { missing, scan } from 'library/node';
 
 export function filesystem(root: string): Storage {
   return {

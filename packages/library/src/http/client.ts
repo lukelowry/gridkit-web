@@ -2,11 +2,15 @@ import { basename, LibraryError, type Library } from '../library.ts';
 import { inventorySchema } from '../inventory.ts';
 import { inventoryFile, libraryPath } from '../paths.ts';
 
+/** Encode each filename once, preserving nested folders and relative service URLs. */
+export function libraryFileUrl(base: URL | string, path: string) {
+  return String(base).replace(/\/*$/, '/') + path.split('/').map(encodeURIComponent).join('/');
+}
+
 /** The library service at `base`, or null where nothing answers there. */
-export async function openLibrary(location: URL | string, signal?: AbortSignal): Promise<Library | null> {
-  const base = String(location).replace(/\/*$/, '/');
+export async function openLibrary(base: URL | string, signal?: AbortSignal): Promise<Library | null> {
   // Nothing answers where there is no route, nor where a static site answers with its own page.
-  const root = await fetch(base + inventoryFile, { cache: 'no-store', ...signal && { signal } });
+  const root = await fetch(libraryFileUrl(base, inventoryFile), { cache: 'no-store', ...signal && { signal } });
   if (!root.ok && root.status !== 404) throw await failureOf(root);
   if (root.status === 404 || root.headers.get('content-type')?.startsWith('text/html')) {
     void root.body?.cancel();
@@ -16,7 +20,7 @@ export async function openLibrary(location: URL | string, signal?: AbortSignal):
 
   // Each read asks again; one unchanged since is answered from the browser's cache.
   const get = async (path: string, signal?: AbortSignal, headers?: HeadersInit) => {
-    const found = await fetch(base + path.split('/').map(encodeURIComponent).join('/'), { cache: 'no-cache', ...signal && { signal }, ...headers && { headers } });
+    const found = await fetch(libraryFileUrl(base, path), { cache: 'no-cache', ...signal && { signal }, ...headers && { headers } });
     if (found.status === 412) {
       void found.body?.cancel();
       throw new LibraryError('changed', 'The library file changed during reading.');

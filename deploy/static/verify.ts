@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { deploymentUrl } from '../url.ts';
+import { engineFiles } from './gridkit.ts';
 
-const url = process.env.WEB_URL;
-if (!url) throw new Error('Set WEB_URL to the deployed site.');
-const site = new URL(url.replace(/\/*$/, '/'));
-const read = (path: string, init?: RequestInit) => fetch(new URL(path, site), init);
+const site = deploymentUrl('WEB_URL');
+const read = (path: string) => fetch(new URL(path, site));
 const page = await read('');
 assert.equal(page.status, 200, 'application');
 assert.match(page.headers.get('Content-Type') ?? '', /^text\/html/);
@@ -21,9 +21,16 @@ assert.equal(config.solvers[0].name, 'GridKit');
 assert.equal(config.solvers[0].kind, 'wasm');
 for (const solver of config.solvers) {
   if (solver.kind !== 'wasm') continue;
-  const loader = await read(solver.module, { method: 'HEAD' });
-  assert.equal(loader.status, 200, 'solver loader');
-  assert.match(loader.headers.get('Cache-Control') ?? '', /immutable/);
+  const module = new URL(solver.module, site);
+  const local = new URL(solver.module, new URL('./dist/', import.meta.url));
+  await Promise.all(Object.entries(engineFiles).map(async ([file, type]) => {
+    const response = await fetch(new URL(file, module));
+    assert.equal(response.status, 200, file);
+    assert.match(response.headers.get('Cache-Control') ?? '', /immutable/, file);
+    assert.match(response.headers.get('Content-Type')?.split(';')[0] ?? '', type, file);
+    const bytes = await readFile(new URL(file, local));
+    assert.ok(bytes.equals(await response.bytes()), file + ' differs from this build');
+  }));
 }
 assert.equal((await read('assets/nonexistent.js')).status, 404, 'missing asset');
 console.log(`Verified the application at ${site}`);

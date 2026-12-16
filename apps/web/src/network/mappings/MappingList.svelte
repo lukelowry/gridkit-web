@@ -17,12 +17,11 @@
   /** Signals available to this property, including any it already reads. */
   function choices(row: PropertyRow, later: (id: string) => boolean): MenuGroups {
     const current = new Set(row.reads.map(read => read.output));
-    const labels = new Map(row.signals.map(field => [field.id, field.label]));
-    const ids = [...new Set([...labels.keys(), ...current])];
+    const ids = new Set([...row.signals.map(field => field.id), ...current]);
     return signalChoices(ids, id => id, id => {
       const muted = later(id);
       return { label: row.signalLabel(id), checked: current.has(id), muted,
-        description: [labels.get(id), muted && monitoredNext([id])].filter(Boolean).join('\n') || undefined,
+        description: [row.descriptions.get(id), muted && monitoredNext([id])].filter(Boolean).join('\n') || undefined,
         run: () => mappings.choose(row, id) };
     }, session.run?.solverNames);
   }

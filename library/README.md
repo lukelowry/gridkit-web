@@ -23,3 +23,7 @@ Match the case filename to its folder. States and partitions are optional. Omit 
 ## Config
 
 In [library.yml](library.yml), use folder names relative to `cases/` for favorites and collections. Map views select layers by source. Each source names a file in `geography/` or a public HTTPS tile URL.
+
+## Publishing
+
+Set `LIBRARY_ROOT` to the full library and `LIBRARY_URL` to its public URL. Run `pnpm deploy:library --plan` to review changes, then `pnpm deploy:library`. Removing a file requires `--prune` with its exact path.

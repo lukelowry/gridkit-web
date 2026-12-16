@@ -91,6 +91,7 @@ export interface PropertyRow extends MappedProperty {
   inherits: string[];
   signals: FieldInfo[];
   signalLabel(id: string): string;
+  descriptions: ReadonlyMap<string, string>;
   /** The outputs it reads that have no values yet, neither recorded nor monitored by the case: the next run monitors them. */
   nextRun: string[];
 }
@@ -105,15 +106,16 @@ export function propertyGroups({ summary, marks, inherited, fields }: NetworkPla
   return marks.toReversed().map(mark => {
     const key = targetKey(mark.target), mine = own[mark.id], outputs = recorded?.get(key);
     const signals = fields(mark.target).filter(field => signalAvailable(field.id, outputs));
-    const labels = new Map(signals.filter(field => field.id === 'partition.name' || pinnedName(field.id)).map(field => [field.id, field.label]));
-    const nameOf = (id: string) => labels.get(id) ?? signalLabel(id);
+    const descriptions = new Map<string, string>();
+    for (const { id, label } of signals) descriptions.set(id, label);
+    const nameOf = (id: string) => (id.startsWith('partition.') || pinnedName(id) ? descriptions.get(id) : undefined) ?? signalLabel(id);
     const base = bases.get(mark.id) ?? mark;
     // What has values: what the run recorded, else, before one, what the case itself monitors.
     const available = monitored.get(key);
     /** Whether the output `id` names has no values yet: the next run monitors it. */
     const later = (id: string) => {
       const name = sampledName(id);
-      return name !== null && (pinnedName(id) ? !labels.has(id) : !available?.has(name));
+      return name !== null && (pinnedName(id) ? !descriptions.has(id) : !available?.has(name));
     };
     const rows = propertiesOf(mark).map((property): PropertyRow => {
       const value = mine && Object.hasOwn(mine, property.path) ? mine[property.path] : property.path === 'color' ? mark.mappingColor : optionAt(mark, property.path);
@@ -124,7 +126,7 @@ export function propertyGroups({ summary, marks, inherited, fields }: NetworkPla
       return { ...property, mark: mark.id, key: mark.id + '/' + property.path, name: property.title[0]!.toUpperCase() + property.title.slice(1),
         label: propertyLabel(mark, property), encoding, scale: reads.length ? describeScale(property, encoding, choices) : null,
         reads, nextRun: reads.map(read => read.output).filter(later),
-        inherits: inheritedReads.map(read => read.output), signals: choices, signalLabel: nameOf };
+        inherits: inheritedReads.map(read => read.output), signals: choices, descriptions, signalLabel: nameOf };
     });
     const scales = rows.filter((row): row is ScaledProperty => row.scale !== null);
     return { mark, name: markName(mark), rows, scales, later };

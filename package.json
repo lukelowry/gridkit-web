@@ -11,14 +11,12 @@
     "smoke:wasm": "vitest run --mode wasm",
     "build:web": "pnpm -F deploy build",
     "preview:static": "pnpm build:web && pnpm -F deploy run serve --open",
-    "deploy:web": "pnpm build:web && pnpm smoke:wasm && pnpm -F deploy exec wrangler deploy -c cloudflare/web/wrangler.json",
+    "deploy:web": "pnpm verify:library && pnpm build:web && pnpm smoke:wasm && pnpm -F deploy exec wrangler deploy -c cloudflare/web/wrangler.json",
     "verify:web": "node deploy/static/verify.ts",
     "deploy:library-worker": "pnpm -F deploy exec wrangler deploy -c cloudflare/library/wrangler.json",
     "verify:library": "node deploy/cloudflare/library/verify.ts",
-    "build:library": "node apps/library/src/build.ts",
-    "plan:library": "node deploy/cloudflare/library/publish.ts --plan",
-    "deploy:library": "pnpm build:library && node deploy/cloudflare/library/publish.ts",
-    "prune:library": "node deploy/cloudflare/library/publish.ts --prune"
+    "build:library": "node packages/library/src/node.ts",
+    "deploy:library": "node deploy/cloudflare/library/publish.ts"
   },
   "devDependencies": {
     "@types/node": "^24.19.4",

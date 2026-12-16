@@ -3,8 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "check": "tsc --noEmit",
-    "build": "node src/build.ts"
+    "check": "tsc --noEmit"
   },
   "dependencies": {
     "library": "workspace:*"

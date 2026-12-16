@@ -17,7 +17,7 @@ export interface Bucket {
    * where there is none. Throws an error ending in `(10039)` for a range past the file's end.
    */
   get(key: string, options: { onlyIf: Headers; range?: Headers }): Promise<LibraryObject | null>;
-  head(key: string): Promise<{ readonly size: number } | null>;
+  head(key: string): Promise<LibraryObject | null>;
 }
 
 export function r2(bucket: Bucket): Storage {
@@ -32,7 +32,9 @@ export function r2(bucket: Bucket): Storage {
       const range = headers.has('Range') && !headers.has('If-Range');
       let file: LibraryObject | null;
       try {
-        file = await bucket.get(key, { onlyIf, ...range && { range: headers } });
+        file = request.method === 'HEAD' && !range
+          ? await bucket.head(key)
+          : await bucket.get(key, { onlyIf, ...range && { range: headers } });
       } catch (cause) {
         if (!(cause instanceof Error && cause.message.endsWith('(10039)'))) throw cause;
         const found = await bucket.head(key);
