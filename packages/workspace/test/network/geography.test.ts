@@ -23,7 +23,7 @@ it('resolves a saved view against the current library', () => {
 
 it('combines sources and drops the cached directory when a map file changes', async () => {
   const library = new Connection<Library>(async () => null), preferences = createPreferences('{}');
-  const geography = new Geography(library, preferences);
+  const geography = new Geography(() => library.value && { library: library.value, inventory }, preferences);
   expect([geography.layers, geography.sources]).toEqual([[], []]);
   const read = vi.fn(async () => new File(['bytes'], 'regions.pmtiles'));
   library.value = { inventory, refresh: async () => inventory, read };

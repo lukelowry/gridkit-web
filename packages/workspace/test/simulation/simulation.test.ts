@@ -1,6 +1,5 @@
+import { caseReader, studyFormat, branch, CaseDocument, openReader, SolverError, type Progress, type ResultReader, type RowsQuery, type RunState, type RunUpdate, type Solver, type SolverFile } from 'solver';
 import { parseCase } from '../cases.js';
-import { formats } from 'gridkit-adapter';
-const { switchable } = formats.study;
 import { recordedValue } from '../../src/results/values.svelte.js';
 import { testModels } from '../../../solver/test/models.js';
 import { MemoryRecordings } from '../recordings.js';
@@ -10,10 +9,6 @@ import { afterEach, beforeAll, beforeEach, expect, it, vi, type MockInstance } f
 import { load, type Data, type Source } from 'latkit';
 import ieee39 from '../../../../library/cases/IEEE39/IEEE39.case.json';
 import wecc240 from '../../../../library/cases/WECC240/WECC240.case.json';
-import {
-  CaseDocument, openReader, SolverError, type Progress, type ResultReader, type RowsQuery, type RunState,
-  type RunUpdate, type Solver, type SolverFile,
-} from 'solver';
 import { referenceField } from '../../src/domain/measure.js';
 import { Connection } from '../../src/connection.svelte.js';
 import { RunResults } from '../../src/results/client.js';
@@ -28,7 +23,7 @@ import { defaultResultPolicy } from '../../src/results/result-policy.js';
 import { openRecordingFolder, Recording } from '../../src/results/recording.js';
 import { referenceDataset, runDataset } from '../../src/simulation/sampled.js';
 import { RunSession, type InitialState, type RunRequest } from '../../src/simulation/run.svelte.js';
-import type { OpenCase } from '../../src/case/open.js';
+import type { OpenCase } from '../../src/case/open.svelte.js';
 import { openTestCase } from '../cases.js';
 
 const workers: { reader?: ResultReader } = {};
@@ -70,12 +65,12 @@ let cleanup: (() => Promise<void>) | undefined;
 const cases: OpenCase[] = [];
 /** `value`, IEEE39 by default, open as IEEE39's case file in a worker served in this thread, and closed after the test. */
 async function openIeee39(value: unknown = ieee39) {
-  const opened = await openTestCase(value, testModels, 'IEEE39.case.json');
+  const opened = await openTestCase(value, 'IEEE39.case.json');
   cases.push(opened);
   return opened;
 }
 /** IEEE39's `study`, from `initial` or what the case holds, as `opened` or a case opened for it. */
-const ieee39Run = async (study: SolverFile = formats.study.create(), initial: InitialState | null = null, opened?: OpenCase): Promise<RunRequest> =>
+const ieee39Run = async (study: SolverFile = studyFormat.create(), initial: InitialState | null = null, opened?: OpenCase): Promise<RunRequest> =>
   ({ opened: opened ?? await openIeee39(), casePath: 'IEEE39.case.json', initial, study, wanted: [] });
 afterEach(async () => {
   await cleanup?.(); cleanup = undefined; vi.restoreAllMocks(); vi.unstubAllGlobals();
@@ -86,7 +81,7 @@ const carried = { basis: 'value', band: null, speed: 1 } as const;
 const referenceOf = (run: { sources: readonly Source[] }) => run.sources.find(source => source.name === referenceDataset) as Data;
 
 it('reports compilation failures before starting the solver or renderer', async () => {
-  vi.spyOn(formats.reader, 'compile').mockImplementationOnce(() => { throw new Error('Case cannot be compiled'); });
+  vi.spyOn(caseReader, 'compile').mockImplementationOnce(() => { throw new Error('Case cannot be compiled'); });
   const start = vi.fn(() => { throw new Error('Unexpected solver start'); });
   const run = new RunSession({ engine: {}, models: testModels, start, close() {} }, await ieee39Run(), carried, defaultResultPolicy);
   try {
@@ -110,7 +105,7 @@ it('skips solver submission when the run closes during compilation', async () =>
 it('asks a run it can no longer hear to stop, so it does not hold the solver', async () => {
   vi.stubGlobal('Worker', WorkerStub);
   const cancel = vi.fn(async () => {});
-  const client: Solver = { engine: {}, models: testModels, close() {}, start: () => ({ cancel, results: async () => new MessageChannel().port1, artifacts: Promise.resolve([]),
+  const client: Solver = { engine: {}, models: testModels, close() {}, start: () => ({ cancel, results: async () => new MessageChannel().port1, accepted: Promise.resolve(), artifacts: Promise.resolve([]),
     async *updates() { yield { state: 'running', progress: null }; throw new Error('Failed to fetch'); } }) };
   const run = new RunSession(client, await ieee39Run(), carried, defaultResultPolicy);
   try {
@@ -124,7 +119,7 @@ it('asks a run it can no longer hear to stop, so it does not hold the solver', a
 it('refreshes the solver metadata after a schema change and leaves the rejected study for the user to retry', async () => {
   vi.stubGlobal('Worker', WorkerStub);
   const staleStart = vi.fn<Solver['start']>(() => ({
-    cancel: async () => {}, results: async () => new MessageChannel().port1, artifacts: Promise.resolve([]),
+    cancel: async () => {}, results: async () => new MessageChannel().port1, accepted: Promise.resolve(), artifacts: Promise.resolve([]),
     async *updates() { throw new SolverError('schema_changed', 'The solver manifest changed.'); },
   }));
   const stale: Solver = { engine: {}, models: testModels, start: staleStart, close: vi.fn() };
@@ -148,7 +143,7 @@ it('runs a solver file that names its case and the state it starts from, and off
   const state = studyInput('state', pickedFiles([new File(['{"header":{}}'], 'a.state.json')]), 'a.state.json');
   const start = vi.fn<Solver['start']>(() => { throw new Error('Nothing runs here.'); });
   const run = new RunSession({ engine: {}, models: testModels, start, close() {} },
-    await ieee39Run({ ...formats.study.create({ case: 'IEEE39.case.json', state: state.reference }), tmax: 3 }, { file: state, offline: [] }),
+    await ieee39Run({ ...studyFormat.create({ case: 'IEEE39.case.json', state: state.reference }), tmax: 3 }, { file: state, offline: [] }),
     carried, defaultResultPolicy);
   try {
     await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
@@ -212,7 +207,7 @@ async function setup(fixture: unknown, events: unknown[] = []) {
   const client: Solver = {
     engine: {}, models: testModels,
     start: () => ({ cancel: async () => {},
-      results: async () => new MessageChannel().port1, artifacts: Promise.resolve([]),
+      results: async () => new MessageChannel().port1, accepted: Promise.resolve(), artifacts: Promise.resolve([]),
       async *updates(signal) { watch = inbox(signal!); yield { state: state === 'completed' ? 'completed' : 'running', progress }; yield* watch; },
     }),
     close() {},
@@ -220,7 +215,7 @@ async function setup(fixture: unknown, events: unknown[] = []) {
   const solver = new Connection(async () => client);
   await solver.connect();
   const simulation = new Simulation(solver, () => defaultResultPolicy);
-  const study: SolverFile = { ...formats.study.create(), tmax: 20, events };
+  const study: SolverFile = { ...studyFormat.create(), tmax: 20, events };
   const start = (samples = [0, 1], initial: 'running' | 'completed' = 'running', level = 1) => {
     state = initial; value = level;
     times.splice(0, times.length, ...samples);
@@ -260,6 +255,26 @@ it('keeps playback and downloads on the submitted run if the next state cannot b
   expect(simulation.busy).toBe(false);
   expect(simulation.run).toBe(previous);
   expect(simulation.shown).toBe(previous);
+  previous.seek(0.5);
+  expect(previous.playhead.time).toBe(0.5);
+});
+
+it('keeps the previous recording live when the solver cannot model the new study', async () => {
+  const { simulation, opened, study, advance } = await setup(ieee39);
+  const previous = simulation.run!;
+  advance(200, 2, 1, 'completed');
+  await vi.waitFor(() => expect(previous.playhead.time).toBe(2));
+  const results = vi.fn();
+  simulation.solver.value!.start = () => ({
+    accepted: Promise.reject(new SolverError('unsupported_case', 'This solver cannot simulate this case.')),
+    async *updates() {}, cancel: async () => {}, results, artifacts: Promise.resolve([]),
+  });
+  simulation.start(await ieee39Run(study, null, opened));
+  await vi.waitFor(() => expect(simulation.preparationError).toBe('This solver cannot simulate this case.'));
+  expect(results).not.toHaveBeenCalled();
+  expect(simulation.busy).toBe(false);
+  expect(simulation.shown).toBe(previous);
+  expect(simulation.run).toBe(previous);
   previous.seek(0.5);
   expect(previous.playhead.time).toBe(0.5);
 });
@@ -549,7 +564,7 @@ it('records a run in an environment without a GPU', async () => {
 
 it('reads what the State table shows at the time shown, in full precision, only while it shows a class', async () => {
   const { simulation, advance, rows } = await setup(ieee39);
-  const run = simulation.run!, bus = run.document.rows('buses')[0]!;
+  const run = simulation.run!, bus = run.opened.document.rows('buses')[0]!;
   const reads = () => rows.mock.calls.filter(([query]) => query.at !== undefined).length;
   advance(100, 2, 0.987654321, 'completed');
   await vi.waitFor(() => expect(run.range[1]).toBe(2));
@@ -589,7 +604,7 @@ it('keeps solver progress, terminal status and its results when the renderer can
   vi.mocked(load).mockRejectedValueOnce(new Error('Renderer unavailable'));
   const cancel = vi.fn(async () => {}), results = vi.fn(async () => new MessageChannel().port1);
   const artifacts = [{ name: 'log', file: 'run.log', href: '/runs/test/run.log' }] as const;
-  const client: Solver = { engine: {}, models: testModels, close() {}, start: () => ({ results, cancel, artifacts: Promise.resolve(artifacts),
+  const client: Solver = { engine: {}, models: testModels, close() {}, start: () => ({ results, cancel, accepted: Promise.resolve(), artifacts: Promise.resolve(artifacts),
     async *updates() { yield { state: 'completed', progress: { rows: 2, range: [0, 1] } }; } }) };
   const run = new RunSession(client, await ieee39Run(), carried, defaultResultPolicy);
   try {
@@ -605,10 +620,10 @@ it('keeps solver progress, terminal status and its results when the renderer can
 });
 
 it('switches a branch at its event time, for whatever time each view shows, while a live run continues', async () => {
-  const branch = new CaseDocument(formats.reader.network, parseCase(JSON.stringify(ieee39)), testModels).rows('devices').find(switchable)!;
-  const { simulation, advance } = await setup(ieee39, [{ type: 'out_of_service', time: 0.75, device: String(branch.value.id) }]);
+  const line = new CaseDocument(caseReader.network, parseCase(JSON.stringify(ieee39)), testModels).rows('devices').find(branch.matches)!;
+  const { simulation, advance } = await setup(ieee39, [{ type: 'out_of_service', time: 0.75, device: String(line.value.id) }]);
   const run = simulation.run!;
-  const id = run.document.rows('devices').find(row => row.value.id === branch.value.id && switchable(row))!.ref.id;
+  const id = run.opened.document.rows('devices').find(row => row.value.id === line.value.id && branch.matches(row))!.ref.id;
   await vi.waitFor(() => expect(run.sources.some(source => source.name === 'switching')).toBe(true));
   const switching = run.sources.find(source => source.name === 'switching') as Data;
   const inService = (at: number) => switching.get('BranchState', id, 'inService', { at });

@@ -66,7 +66,7 @@ export async function open({ base }: Options, report: Report): Promise<Backend |
   if (root.status === 404 || root.headers.get('content-type')?.startsWith('text/html')) { void root.body?.cancel(); return null; }
   const digest = root.headers.get('Solver-Manifest');
   if (!digest || !/^[a-f0-9]{64}$/.test(digest)) throw new SolverError('protocol', 'Invalid solver manifest digest.');
-  const info: unknown = await root.json().catch(() => { throw new SolverError('protocol', 'Invalid solver model metadata.'); });
+  const info: unknown = await root.json().catch(() => { throw new SolverError('protocol', 'Invalid solver information.'); });
 
   const life = new AbortController();
   /** Each run this page started that the service may hold: its address, once the service accepts it. */

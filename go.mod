@@ -1,4 +1,4 @@
-module gridkit
+module workspace
 
 go 1.26
 

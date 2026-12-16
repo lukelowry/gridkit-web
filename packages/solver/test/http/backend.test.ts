@@ -146,7 +146,9 @@ it('discovers the engine and indexes its model metadata with a single request', 
 it('rejects missing digest and malformed metadata at discovery', async () => {
   for (const response of [
     Response.json(testInfo),
-    Response.json({ engine: testInfo.engine, models: [{}] }, { headers: { 'Solver-Manifest': testDigest } }),
+    Response.json({ engine: testInfo.engine }, { headers: { 'Solver-Manifest': testDigest } }),
+    Response.json({ ...testInfo, models: [testInfo.models[0], testInfo.models[0]] }, { headers: { 'Solver-Manifest': testDigest } }),
+    Response.json({ ...testInfo, engine: {} }, { headers: { 'Solver-Manifest': testDigest } }),
   ]) {
     vi.stubGlobal('fetch', vi.fn(async () => response));
     await expect(connected()).rejects.toMatchObject({ code: 'protocol' });

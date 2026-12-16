@@ -1,7 +1,6 @@
 import config from '../public/config.json' with { type: 'json' };
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import fixture from '../../../packages/solver/test/small.case.json' with { type: 'json' };
-import { completedRun } from './fixtures/completed-run.js';
+import { small, completedRun } from './fixtures/completed-run.js';
 import { json, openFiles, traceAxisMenu } from './app.js';
 import type { MonitorOptions } from 'workspace';
 
@@ -12,7 +11,7 @@ async function startRun(page: Page, edge = false, plot: Partial<MonitorOptions> 
   }, plot);
   await completedRun(page);
   await page.goto('/');
-  const value = structuredClone(fixture);
+  const value = structuredClone(small);
   if (edge) Object.assign(value.devices[0]!, { mon: ['p1'] });
   await openFiles(page, json('monitor.case.json', value));
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
@@ -46,7 +45,8 @@ async function drawnPoint(canvas: Locator, kind: 'blue' | 'red' | 'south' | 'edg
     const colored: [number, number][] = [];
     for (let y = 16; y < height - 30; y++) for (let x = 0; x < width; x++) {
       const i = (y * width + x) * 4, r = data[i]!, g = data[i + 1]!, b = data[i + 2]!;
-      const matches = kind === 'edge' || kind === 'south' ? data[i + 3]! > 127 && Math.max(r, g, b) < 165
+      // Separate the network from the light grid even when a bus has one bright color channel.
+      const matches = kind === 'edge' || kind === 'south' ? data[i + 3]! > 127 && (r + g + b) / 3 < 175
         : kind === 'blue' ? b > r + 40 && g > r + 20 : r > g + 35 && r > b + 20;
       if (!matches || x < 10 || x > right - 20) continue;
       if (kind === 'south' || kind === 'edge') { colored.push([x, y]); continue; }
@@ -250,6 +250,8 @@ test('a Network rerun keeps the mapped values, clock and plot canvas until its r
   const before = await clock.textContent();
   const right = (await dock.boundingBox())!.x;
   const point = await drawnPoint(network, 'south', right);
+  await page.mouse.move(...point);
+  await expect(network).toHaveAccessibleDescription(/Hovered: Bus 2/);
   await page.mouse.click(...point, { button: 'right' });
 
   let release!: () => void;

@@ -11,23 +11,22 @@ services:
   web:
     <<: *hardened
     build:
-      context: .
-      dockerfile: deploy/docker/web.Dockerfile
-      args: [SOLVER_ADAPTER]
-    ports: ["127.0.0.1:8080:8080"]
+      dockerfile: apps/web/Dockerfile
+    ports: ["127.0.0.1:${WEB_PORT:-8080}:8080"]
 
   solver:
     <<: *hardened
+    image: solver:${SOLVER:-gridkit}
+    pull_policy: build
     build:
-      context: .
-      dockerfile: deploy/docker/solver.Dockerfile
-      args: [SOLVER_ADAPTER, SOLVER_IMAGE]
+      dockerfile: apps/solver/${SOLVER:-gridkit}/Dockerfile
       pull: true
     volumes: [runs:/data]
 
   library:
     <<: *hardened
-    build: { context: ., dockerfile: deploy/docker/library.Dockerfile }
+    build:
+      dockerfile: apps/library/Dockerfile
     volumes:
       - type: bind
         source: ${LIBRARY_ROOT:-./library}

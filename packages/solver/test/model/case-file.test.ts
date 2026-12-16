@@ -30,8 +30,8 @@ it('opens an application-defined text format and decodes the same row lazily on 
     },
   };
   const source = 'River\nHill';
-  const { document, index } = indexFile(reader, source, null);
-  const page = indexedDocument(reader, source, structuredClone(index), null).document;
+  const { document, index } = indexFile(reader, source);
+  const page = indexedDocument(reader, source, structuredClone(index));
   const ref = document.find('buses', 2)!;
   expect(page.get(ref)).toEqual(document.get(ref));
   expect(page.get(ref)).toMatchObject({ classLabel: 'Junction', value: { name: 'Hill' } });

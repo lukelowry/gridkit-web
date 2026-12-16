@@ -1,4 +1,4 @@
-import { formats } from 'gridkit-adapter';
+import { caseReader, CaseDocument } from 'solver';
 import { parseCase } from '../cases.js';
 import { sampledName } from '../../src/domain/signals.js';
 import { networkPlan } from '../../src/network/plan.js';
@@ -10,7 +10,6 @@ import { loadTestLatkit } from '../latkit.js';
 import { beforeAll, expect, it } from 'vitest';
 import { Data } from 'latkit';
 import fixture from '../../../../library/cases/IEEE39/IEEE39.case.json';
-import { CaseDocument } from 'solver';
 import { affine, referenceField } from '../../src/domain/measure.js';
 import { changed, networkOption } from '../../src/network/fields.js';
 import { measuredOutput, referenceDataset, runDataset, monitorFields } from '../../src/simulation/sampled.js';
@@ -18,7 +17,7 @@ import { measuredOutput, referenceDataset, runDataset, monitorFields } from '../
 beforeAll(loadTestLatkit);
 
 it('offers every output a run can record before any run, and a safe fallback without results', () => {
-  const document = new CaseDocument(formats.reader.network, parseCase(JSON.stringify(fixture)), testModels), fields = monitorFields(document);
+  const document = new CaseDocument(caseReader.network, parseCase(JSON.stringify(fixture)), testModels), fields = monitorFields(document);
   const sampled = (target: Parameters<typeof fields>[0]) => fields(target).filter(field => sampledName(field.id) !== null);
   expect(sampled({ collection: 'buses' }).map(field => [field.id, field.label, field.unit])).toEqual([
     ['mon.Vr', 'Real voltage', 'p.u.'], ['mon.Vi', 'Imaginary voltage', 'p.u.'], ['mon.Vm', 'Voltage magnitude', 'p.u.'], ['mon.Va', 'Voltage angle', 'rad'],
@@ -48,9 +47,9 @@ it('offers every output a run can record before any run, and a safe fallback wit
 });
 
 it('asks a run to record each output the mappings read, once, of the elements they read it of', () => {
-  const document = new CaseDocument(formats.reader.network, parseCase(JSON.stringify(fixture)), testModels);
+  const document = new CaseDocument(caseReader.network, parseCase(JSON.stringify(fixture)), testModels);
   const preferences = createPreferences('{}');
-  const wanted = (layers: NetworkLayers) => networkPlan({ document, summary: summaryOf(document, formats.reader.monitoredOutputs(document)), preferences, simulation: true, layers }).wanted;
+  const wanted = (layers: NetworkLayers) => networkPlan({ document, summary: summaryOf(document, caseReader.monitoredOutputs(document)), preferences, simulation: true, layers }).wanted;
   const flow = { scale: [-60, 60], value: '$mon.p1', domain: [-2, 2] };
   const branches = { id: 'branches', target: { collection: 'devices', class: 'Branch' }, kind: 'edges', options: { flow, width: { scale: [1, 4], value: '$mon.p1~change' } } };
   const buses = { id: 'buses', target: { collection: 'buses' }, kind: 'vertices', options: { color: { colormap: 'rdbu', value: '$mon.Vr' }, radius: '$params.kv' } };

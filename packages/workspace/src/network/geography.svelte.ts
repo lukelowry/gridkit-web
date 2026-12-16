@@ -1,7 +1,6 @@
 import { Tiles } from 'latkit';
 import { LibraryError, type Library, type GeographyConfig, type GeographySource } from 'library';
-import type { Connection } from '../connection.svelte.js';
-import { casesOf } from '../library/cases.svelte.js';
+import type { LibraryCases } from '../library/cases.svelte.js';
 import type { PreferencesState } from '../preferences/state.svelte.js';
 
 export interface GeographyLayer {
@@ -22,21 +21,17 @@ const locationOf = (source: GeographySource) => 'url' in source ? source.url : '
 
 /** Reuse tile directories across views. A replaced map file needs a new directory and validator. */
 export class Geography {
-  readonly #library: Connection<Library>;
-  readonly #preferences: PreferencesState;
   #revision = $state(0);
   #cache = new Map<string, { library: Library; path: string; tiles: Tiles }>();
 
-  constructor(library: Connection<Library>, preferences: PreferencesState) {
-    this.#library = library;
-    this.#preferences = preferences;
-  }
+  constructor(private readonly cases: () => Pick<LibraryCases, 'library' | 'inventory'> | null,
+    private readonly preferences: PreferencesState) {}
 
-  readonly #config = $derived.by(() => this.#library.value ? casesOf(this.#library.value).inventory.geography : undefined);
-  readonly #selection = $derived.by(() => geographyOptions(this.#config, this.#preferences.value.geography));
+  readonly #config = $derived.by(() => this.cases()?.inventory.geography);
+  readonly #selection = $derived.by(() => geographyOptions(this.#config, this.preferences.value.geography));
   readonly sources: readonly Tiles[] = $derived.by(() => {
     void this.#revision;
-    const library = this.#library.value;
+    const library = this.cases()?.library;
     const sources = this.#config?.sources;
     for (const [key, cached] of this.#cache) {
       const source = sources?.[key];
@@ -79,7 +74,7 @@ export class Geography {
 
   readonly layers: readonly GeographyLayer[] = $derived.by(() => {
     const fills: GeographyLayer[] = [], lines: GeographyLayer[] = [];
-    const shown = this.#preferences.value.networkOcean;
+    const shown = this.preferences.value.networkOcean;
     for (const { key, source, layers } of this.#selection.sources) {
       const name = 'geography-' + key;
       for (const kind of ['land', 'water'] as const) {

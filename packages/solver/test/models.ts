@@ -1,4 +1,4 @@
-import { Models, solverInfoSchema, type Model } from '../src/model/models.js';
+import { Models, modelsSchema, type Model } from '../src/model/models.js';
 
 // Small solver double for case and UI tests. Engine smoke tests use the complete manifest from each image.
 const port = (name: string) => ({ name, description: name });
@@ -6,7 +6,7 @@ const field = (name: string, description = name, units = 'p.u.') => ({ name, des
 const model = (name: string, fields: Partial<Model> = {}): Model => ({
   class: name, description: name, parameters: [], buses: [], inputs: [], outputs: [], monitors: [], initial_values: [], ...fields,
 });
-export const testInfo = solverInfoSchema.parse({ engine: { GridKit: 'test' }, models: [
+export const testModels = new Models(modelsSchema.parse([
   model('Branch', { buses: ['bus1', 'bus2'].map(port), parameters: ['R', 'X'].map(name => ({ ...field(name), symbol: name })),
     monitors: [field('p1', 'Active power into bus 1'), field('p2'), field('q1'), field('q2')],
     initial_values: [field('tap'), field('phase'), field('in_service', 'Service status', 'binary')] }),
@@ -14,6 +14,6 @@ export const testInfo = solverInfoSchema.parse({ engine: { GridKit: 'test' }, mo
   model('Ieeet1', { buses: [port('bus')], inputs: [port('speed')], outputs: [port('efd')] }),
   model('FutureDevice', { inputs: [port('input')], monitors: [field('output')] }),
   ...['LoadZIP', 'Tgov1', 'SexsPti', 'GastPti', 'Regca', 'Reecb', 'Repca', 'Hygov', 'Ieeest', 'Esdc1a'].map(name => model(name)),
-] });
+]));
+export const testInfo = { engine: { GridKit: 'test' }, models: [...testModels] };
 export const testDigest = 'a'.repeat(64);
-export const testModels = new Models(testInfo.models);

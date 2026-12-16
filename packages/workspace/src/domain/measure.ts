@@ -1,5 +1,4 @@
 import { outputIds } from 'solver';
-// Only types and data: the results worker reads this, and carries neither zod nor the manifest.
 import { sampledName } from './signals.js';
 import { derivedOutput, recordedField } from './derived.js';
 

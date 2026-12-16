@@ -1,6 +1,5 @@
+import { studyFormat, parseSolverFile, type NamedFile } from 'solver';
 import { expect, it } from 'vitest';
-import { formats } from 'gridkit-adapter';
-import type { NamedFile } from 'solver';
 import { openSolverFile, studyDownload } from '../../src/study/files.js';
 
 
@@ -11,7 +10,7 @@ const study = {
   future: { options: [null, false, -1] }, events: [{ type: 'future', payload: [1, 2] }],
 };
 const items = [model, 'peak.state.json', 'p.json'].map(path => ({ path, size: 1 }));
-const open = (value: unknown) => openSolverFile(formats.study, new File([JSON.stringify(value)], 'study.solver.json'), items);
+const open = (value: unknown) => openSolverFile(new File([JSON.stringify(value)], 'study.solver.json'), items);
 
 it('reads and downloads the whole solver file including omissions and unfamiliar options', async () => {
   const opened = await open(study);
@@ -19,22 +18,22 @@ it('reads and downloads the whole solver file including omissions and unfamiliar
   await expect(open({ ...study, state_file: ' ' })).rejects.toThrow('state_file');
   await expect(open({ ...study, partition_file: 'missing.json' })).rejects.toThrow('missing.json');
   expect(opened.study).toEqual(study);
-  const saved = studyDownload(formats.study, opened.study, model);
+  const saved = studyDownload(opened.study, model);
   expect(saved.file).toBe('IEEE39.solver.json');
-  expect(formats.study.parse(saved.write)).toEqual(study);
-  expect(formats.study.parse('{}')).toEqual({});
+  expect(parseSolverFile(saved.write)).toEqual(study);
+  expect(parseSolverFile('{}')).toEqual({});
 });
 
 it('only requires an object at the JSON boundary and resolves named inputs when opening a case', async () => {
-  for (const text of ['null', '[]', '1', 'false']) expect(() => formats.study.parse(text)).toThrow('Expected a solver file object');
-  expect(() => formats.study.parse('{')).toThrow(SyntaxError);
+  for (const text of ['null', '[]', '1', 'false']) expect(() => parseSolverFile(text)).toThrow('Expected a solver file object');
+  expect(() => parseSolverFile('{')).toThrow(SyntaxError);
   await expect(open({})).rejects.toThrow('names no case');
   await expect(open({ ...study, system_model_file: 'missing.case.json' })).rejects.toThrow('missing.case.json');
   await expect(open({ ...study, state_file: 'missing.state.json' })).rejects.toThrow('missing.state.json');
 });
 
 it('writes explicit run settings when creating a new study', () => {
-  expect(formats.study.create({ case: model, state: 'peak.state.json' })).toEqual({ system_model_file: model, state_file: 'peak.state.json',
+  expect(studyFormat.create({ case: model, state: 'peak.state.json' })).toEqual({ system_model_file: model, state_file: 'peak.state.json',
     output_file: 'IEEE39.results.csv', output_format: 'csv', tmax: 10, dt_monitor: 0.01, events: [],
     rel_tol: 1e-3, abs_tol: 1e-5, dt_fixed: 0, max_steps: -1, max_order: 5, consistent_ic_type: 'ya_ydp' });
 });
@@ -45,12 +44,12 @@ it('gives a solver each file its solver file names, by the name of the file give
     asked.push([key, reference]);
     return { name: `${key}.json`, open: () => new Blob([reference]) };
   };
-  const { settings, files } = await formats.study.prepare(study, read);
+  const { settings, files } = await studyFormat.prepare(study, read);
   expect(asked).toEqual([['case', `./${model}`], ['state', 'peak.state.json'], ['partition', 'p.json']]);
   expect(settings).toEqual({ ...study, system_model_file: 'case.json', state_file: 'state.json',
     partition_file: 'partition.json' });
   expect(files.map(file => file.name)).toEqual(['case.json', 'state.json', 'partition.json']);
   expect(study.system_model_file).toBe(`./${model}`);
-  for (const reference of ['', 3, null]) await expect(formats.study.prepare({ ...study, partition_file: reference }, read))
+  for (const reference of ['', 3, null]) await expect(studyFormat.prepare({ ...study, partition_file: reference }, read))
     .rejects.toThrow('partition_file must name an input file.');
 });

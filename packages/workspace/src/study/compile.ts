@@ -1,4 +1,4 @@
-import type { CaseDocument, NamedFile, Formats, WantedOutput, ReadInput } from 'solver';
+import { branch, type CaseDocument, type NamedFile, caseReader, type WantedOutput, type ReadInput } from 'solver';
 import { fileTag, type StudyInput } from './inputs.js';
 import { resolve, type Library } from 'library';
 import { tableCounts, tableRows, targetOfTable } from '../domain/data.js';
@@ -7,8 +7,8 @@ import { tableOfChannel } from '../simulation/channels.js';
 export type RecordingTables = ReadonlyMap<string, { readonly ids: readonly string[]; readonly first: number }>;
 
 /** The solver input and the row identities the views need to display its recording. */
-export function compileRun({ reader, study }: Formats, document: CaseDocument, wanted: readonly WantedOutput[]) {
-  const { channels, file } = reader.compile(document, wanted);
+export function compileRun(document: CaseDocument, wanted: readonly WantedOutput[]) {
+  const { channels, file } = caseReader.compile(document, wanted);
   const recorded = new Set(channels.map(tableOfChannel));
   const tables = new Map<string, { ids: string[]; first: number }>();
   const places = new Map<string, number>();
@@ -17,7 +17,7 @@ export function compileRun({ reader, study }: Formats, document: CaseDocument, w
     places.set(collection, first + count);
     if (recorded.has(table)) tables.set(table, { first, ids: tableRows(document, table).map(row => row.ref.id) });
   }
-  const branches = new Map(document.rows('devices').filter(row => study.switchable(row)).map(row => [String(row.value.id), row.ref.id]));
+  const branches = new Map(document.rows('devices').filter(branch.matches).map(row => [String(row.value.id), row.ref.id]));
   return { channels, file, branches, tables };
 }
 

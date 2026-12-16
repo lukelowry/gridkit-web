@@ -23,6 +23,7 @@ it('opens a file only when its solver asks for it, and fails a run that names on
     await file('b.state.json');
   });
   const run = solver.start({}, [{ name: 'a.case.json', open }, { name: 'unasked.json', open: () => { throw new Error('Never asked for.'); } }]);
+  await expect(run.accepted).rejects.toMatchObject({ code: 'missing' });
   await expect(last(run.updates())).rejects.toMatchObject({ code: 'missing', message: 'The run names a file it was not given: b.state.json.' });
   expect(open).toHaveBeenCalledOnce();
   solver.close();
@@ -43,6 +44,8 @@ it('abandons a run still waiting on a file: nothing starts, and nothing is left 
   });
   const run = solver.start({}, [{ name: 'a.case.json', open: () => new Promise<Blob>(() => {}) }]);
   await run.cancel();
+  await expect(run.accepted).rejects.toMatchObject({ code: 'cancelled' });
+  await expect(run.results()).rejects.toMatchObject({ code: 'cancelled' });
   expect(await last(run.updates())).toEqual({ state: 'cancelled', progress: null });
   expect(abandoned).toBe(true);
   expect(cancel).not.toHaveBeenCalled();

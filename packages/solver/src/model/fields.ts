@@ -84,7 +84,7 @@ function declared(document: CaseDocument, target: ElementTarget): Metadata[] {
     result.push({ id: `ports.${name}`, label: port.label, kind: 'reference' });
   if (target.collection === 'buses') result.push({ id: nominalVoltage, label: 'Nominal voltage', kind: 'number', unit: 'kV' });
   if (target.collection === 'devices' && target.class) {
-    for (const field of document.models?.get(target.class)?.parameters ?? [])
+    for (const field of document.models.get(target.class)?.parameters ?? [])
       result.push({ id: `params.${field.name}`, label: field.description, kind: null, unit: field.units });
   }
   return result;
@@ -96,12 +96,7 @@ export class FieldIndex {
   #collections = new Map<Collection, readonly FieldInfo[]>();
   #targets: readonly ElementTarget[] | undefined;
 
-  constructor(rows: Iterable<ElementRecord> | FieldIndex, private readonly document: CaseDocument) {
-    if (rows instanceof FieldIndex) {
-      for (const [key, { cache, ...counts }] of rows.#groups) this.#groups.set(key, counts);
-      this.#targets = rows.#targets;
-      return;
-    }
+  constructor(rows: Iterable<ElementRecord>, private readonly document: CaseDocument) {
     for (const row of rows) {
       const target = targetOf(row), key = targetKey(target);
       let group = this.#groups.get(key);

@@ -1,5 +1,4 @@
 import { svelte } from '@sveltejs/vite-plugin-svelte';
-import { build } from '../../build.config.ts';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
 import metadata from './package.json' with { type: 'json' };
@@ -9,11 +8,10 @@ const { version } = metadata;
 const revision = process.env.BUILD_REVISION ?? '';
 const buildId = /^[a-f0-9]{7,40}$/i.test(revision) ? `${version}+${revision.slice(0, 12)}` : version;
 
-export default defineConfig(({ mode }) => ({
+export default defineConfig({
   root: fileURLToPath(new URL('.', import.meta.url)),
   // Relative, so one build serves from any path; the UI finds config.json, and its services, beside it.
   base: './',
-  resolve: { alias: [{ find: /^#solver-adapter$/, replacement: build.entry }] },
   plugins: [svelte(), documentPolicyPlugin, {
     name: 'site-url',
     transformIndexHtml() {
@@ -42,6 +40,5 @@ export default defineConfig(({ mode }) => ({
   optimizeDeps: { exclude: ['latkit'] },
   // The solver in the page starts the engine's worker from its own, which imports the engine module at run time.
   worker: { format: 'es' as const },
-  // `pnpm smoke` drives the running containers; everything else runs without them.
-  test: { include: mode === 'smoke' ? ['test/*.smoke.ts'] : ['test/**/*.test.ts'], environment: 'node' },
-}));
+  test: { include: ['test/**/*.test.ts'] },
+});

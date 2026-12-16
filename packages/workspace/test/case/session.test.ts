@@ -1,20 +1,19 @@
+import { caseReader, studyFormat } from 'solver';
 import { expect, it, vi } from 'vitest';
-import { testModels } from '../../../solver/test/models.js';
 import ieee39 from '../../../../library/cases/IEEE39/IEEE39.case.json';
 import { networkPlan } from '../../src/network/plan.js';
 import { createPreferences } from '../../src/preferences/state.svelte.js';
-import { caseSession, opening, smallCase as file, solverWith } from '../cases.js';
+import { caseSession, opening, smallCase as file, connectedSolver } from '../cases.js';
 import { inputDownload } from '../../src/downloads.js';
 import type { Command } from '../../src/menu.js';
 import { Notices } from '../../src/notices.svelte.js';
 import { studyInput } from '../../src/study/inputs.js';
 import { pickedFiles } from 'library';
-import { formats } from 'gridkit-adapter';
 import { openSolverFile } from '../../src/study/files.js';
 import { caseInputs, runFiles } from '../../src/study/compile.js';
 import fixture from '../../../solver/test/small.case.json';
 
-const { compile } = formats.reader;
+const { compile } = caseReader;
 
 it('preserves native export formatting after a file opens', async () => {
   const session = caseSession();
@@ -106,7 +105,7 @@ it('starts runs from the state it opens with, its own by default, reading its va
   expect(session.stateIssues).toEqual([]);
   session.selectInputs({ states: [states[0]!] });
   // Opened from no state, it starts flat until one is chosen.
-  await session.open(opened, { states, study: formats.study.create({ case: opened.name }) });
+  await session.open(opened, { states, study: studyFormat.create({ case: opened.name }) });
   expect(session.state).toBeNull();
   await session.close();
   expect(session.states).toEqual([]);
@@ -132,7 +131,7 @@ it('says why a state cannot be read, and offers states given since, starting fro
 
 it('opens with the study a solver file holds, and isolates its edits', async () => {
   const session = caseSession();
-  const study = { ...formats.study.create(), tmax: 3, events: [{ type: 'fault_on' as const, time: 1, bus: 1, R: 0, X: 0.01 }] };
+  const study = { ...studyFormat.create(), tmax: 3, events: [{ type: 'fault_on' as const, time: 1, bus: 1, R: 0, X: 0.01 }] };
   await session.open(file(), { study });
   expect(session.study.value).toEqual(study);
   if (!Array.isArray(session.study.value.events)) throw new Error('Missing events');
@@ -156,7 +155,7 @@ it('closing an edited case closes its run once', async () => {
 });
 
 it('keeps mapping and State edits until a case change succeeds, even when reopening the same file', async () => {
-  const session = caseSession({ solver: solverWith(testModels) });
+  const session = caseSession({ solver: connectedSolver() });
   const { file, states } = await opening(own(), peak());
   await session.open(file, { states });
   const { mappings, stateTable } = session;
@@ -186,7 +185,7 @@ it('keeps mapping and State edits until a case change succeeds, even when reopen
 });
 
 it('records branch power only for the IEEE39 case that requested it', async () => {
-  const session = caseSession({ solver: solverWith(testModels) });
+  const session = caseSession({ solver: connectedSolver() });
   const file = new File([JSON.stringify(ieee39)], 'IEEE39.case.json');
   await session.open(file);
   const preferences = createPreferences('{}');
@@ -253,7 +252,7 @@ it('selects, runs and downloads a library study using the full paths of its inpu
     if (!('write' in download) || typeof download.write !== 'string') throw new Error('Expected solver JSON');
     const solver = new File([download.write], download.file);
     const items = pickedFiles([model, initial, solver, files.get(auxPath)!]).inventory.files;
-    const reopened = await openSolverFile(formats.study, solver, items);
+    const reopened = await openSolverFile(solver, items);
     expect(reopened.study).toEqual({ ...study, system_model_file: session.caseDownload.file, state_file: inputDownload(state).file, partition_file: 'one.json' });
     expect(reopened.entry.path).toBe(model.name);
     expect(session.study.value).toEqual(study);
@@ -365,7 +364,7 @@ it('changes partition independently of state, ignores a late read, and clears on
 });
 
 it('keeps a failed selection visible and blocks runs until repaired or cleared', async () => {
-  const session = caseSession({ solver: solverWith(testModels) });
+  const session = caseSession({ solver: connectedSolver() });
   try {
     const name = 'other.partition.json', invalid = new File(['{"name":"cut","internal":[1]}'], name);
     await session.open(file());
@@ -386,7 +385,7 @@ it('uses an explicitly requested partition on open and reset, including a relati
   const partition = studyInput('partition', { inventory: { files: [] }, refresh: async () => ({ files: [] }), read: async () => bytes }, path, 'example/example.case.json');
   try {
     await session.open(file(), { path: 'example/example.case.json', partitions: [partition],
-      study: formats.study.create({ case: 'example.case.json', partition: partition.reference }) });
+      study: studyFormat.create({ case: 'example.case.json', partition: partition.reference }) });
     await vi.waitFor(() => expect(session.membership?.leaves[0]?.label).toBe('A'));
     expect(session.study.value.partition_file).toBe('partitions/a.partition.json');
     session.study.setField('partition_file', null);
@@ -397,7 +396,7 @@ it('uses an explicitly requested partition on open and reset, including a relati
 });
 
 it('uses available states as choices when an explicit study has no state', async () => {
-  const session = caseSession({ solver: solverWith(testModels) });
+  const session = caseSession({ solver: connectedSolver() });
   const { file, states } = await opening(own());
   try {
     await session.open(file, { states, study: { tmax: 2, events: [] } });
@@ -408,8 +407,21 @@ it('uses available states as choices when an explicit study has no state', async
   } finally { session.destroy(); }
 });
 
+it('blocks a study with invalid settings and clears the error when corrected', async () => {
+  const session = caseSession({ solver: connectedSolver() });
+  try {
+    await session.open(file());
+    session.study.setField('tmax', -1);
+    expect(session.runBlocker).toContain('Use a positive value.');
+    expect(session.runStudy()).toBe(false);
+    session.study.setField('tmax', 2);
+    expect(session.study.issues).toEqual([]);
+    expect(session.canRun).toBe(true);
+  } finally { session.destroy(); }
+});
+
 it('requires an event list before running and preserves the supplied solver JSON', async () => {
-  const session = caseSession({ solver: solverWith(testModels) });
+  const session = caseSession({ solver: connectedSolver() });
   try {
     await session.open(file());
     for (const text of ['{}', '{"events":null}', '{"events":{}}']) {
@@ -424,7 +436,7 @@ it('requires an event list before running and preserves the supplied solver JSON
 });
 
 it.each(['state_file', 'partition_file'])('distinguishes omitted and broken %s', async key => {
-  const session = caseSession({ solver: solverWith(testModels) });
+  const session = caseSession({ solver: connectedSolver() });
   try {
     await session.open(file());
     for (const value of [42, null, '', '   ', 'missing.json']) {
@@ -491,7 +503,7 @@ it('sorts and removes events without changing the opening schedule or an invalid
 });
 
 it('selects both inputs together and replaces a partition at the same path without rereading the state', async () => {
-  const session = caseSession({ solver: solverWith(testModels) });
+  const session = caseSession({ solver: connectedSolver() });
   const { file, states } = await opening(own());
   const partition = (name: string) => {
     const bytes = new File([JSON.stringify({ name, internal: [1, 2] })], 'example.partition.json');
@@ -534,7 +546,7 @@ it('keeps valid typed formatting until blur without changing the accepted study'
 });
 
 it('shares property rows and preserves the signal and basis when resetting a scale', async () => {
-  const session = caseSession({ solver: solverWith(testModels) });
+  const session = caseSession({ solver: connectedSolver() });
   await session.open(new File([JSON.stringify(ieee39)], 'IEEE39.case.json'));
   const { mappings } = session;
   const buses = () => mappings.groups.find(group => group.mark.id === 'buses')!;
@@ -561,7 +573,7 @@ it('shares property rows and preserves the signal and basis when resetting a sca
 });
 
 it('keeps compound expressions intact until the user replaces them', async () => {
-  const session = caseSession({ solver: solverWith(testModels) });
+  const session = caseSession({ solver: connectedSolver() });
   await session.open(new File([JSON.stringify(ieee39)], 'IEEE39.case.json'));
   const { mappings } = session;
   const node = { add: ['$mon.Vm', '$mon.Va'] };

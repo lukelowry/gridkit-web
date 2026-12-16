@@ -44,7 +44,6 @@ async function downloadCase(page: Page, unfinished = false) {
   await page.getByRole('button', { name: 'Download case', exact: true }).click();
   if (unfinished) await page.getByRole('button', { name: 'Download unfinished case', exact: true }).click();
   const file = await downloading;
-  if (!unfinished) await page.getByRole('button', { name: 'Close case information' }).click();
   return file;
 }
 
@@ -117,8 +116,8 @@ test('table defaults to Bus with header controls and read-only element propertie
   await selectClass(page, JSON.stringify(['devices', 'Branch']));
   await page.getByRole('gridcell', { name: 'line-1', exact: true }).dblclick();
   const branch = page.getByRole('dialog', { name: 'Branch line-1', exact: true });
-  await expect(branch.getByLabel('From bus', { exact: true })).toHaveAttribute('readonly', '');
-  await expect(branch.getByLabel('To bus', { exact: true })).toHaveAttribute('readonly', '');
+  await expect(branch.getByLabel('From bus')).toHaveAttribute('readonly', '');
+  await expect(branch.getByLabel('To bus')).toHaveAttribute('readonly', '');
   await expect(branch.getByRole('combobox')).toHaveCount(0);
   await branch.getByRole('button', { name: 'Close', exact: true }).click();
   await selectClass(page, '');
@@ -735,8 +734,8 @@ test('case issues open read-only properties and preserve unfinished downloads', 
   await page.getByRole('button', { name: 'Download case', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'Needs attention', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'View Branch line-1', exact: true }).click();
-  await expect(page.getByLabel('To bus', { exact: true })).toHaveValue('Not connected');
-  await expect(page.getByLabel('To bus', { exact: true })).toHaveAttribute('readonly', '');
+  await expect(page.getByLabel('To bus')).toHaveValue('Not connected');
+  await expect(page.getByLabel('To bus')).toHaveAttribute('readonly', '');
   await page.getByRole('button', { name: 'Close element', exact: true }).click();
   const downloaded = await downloadCase(page, true);
   const saved = JSON.parse(await readFile((await downloaded.path())!, 'utf8'));

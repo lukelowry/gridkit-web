@@ -1,11 +1,12 @@
-import { expect, it, vi } from 'vitest';
-import { formats } from 'gridkit-adapter';
 import { testModels } from '../../../solver/test/models.js';
+import { caseReader, Models, targetKey } from 'solver';
+import { expect, it, vi } from 'vitest';
 import fixture from '../../../solver/test/small.case.json';
-import { openTestCase } from '../cases.js';
+import { openCase } from '../../src/case/open.svelte.js';
+import { caseWorker, smallCase, openTestCase } from '../cases.js';
 
-it('checks the case once per model revision and sends a dialog only its own issues', async () => {
-  const check = vi.spyOn(formats.reader, 'caseIssues').mockImplementation(document => [
+it('checks the case once and sends a dialog only its own issues', async () => {
+  const check = vi.spyOn(caseReader, 'caseIssues').mockImplementation(document => [
     { field: 'id', message: 'Missing', ref: document.rows('buses')[0]!.ref },
     { field: 'name', message: 'Missing', ref: null },
   ]);
@@ -17,12 +18,44 @@ it('checks the case once per model revision and sends a dialog only its own issu
     expect(await opened.ask('issues', { id: 'unknown' })).toEqual([]);
     expect(await opened.ask('issues', {})).toHaveLength(2);
     expect(check).toHaveBeenCalledTimes(1);
-    const updated = await opened.withModels(testModels);
-    await expect(opened.ask('issues', {})).rejects.toMatchObject({ name: 'AbortError' });
-    expect(await updated.ask('issues', { id })).toHaveLength(1);
-    expect(check).toHaveBeenCalledTimes(2);
   } finally {
     check.mockRestore();
+    opened.close();
+  }
+});
+
+it('refreshes fields, connections, issues and recording on the same case and state', async () => {
+  const read = vi.spyOn(caseReader, 'readCase'), parse = vi.spyOn(caseReader.state, 'parse');
+  const opened = await openCase(smallCase(), new AbortController().signal, caseWorker());
+  try {
+    const file = new File(['{"header":{},"devices":{"line-1":{"tap":1}}}'], 'example.state.json');
+    const state = await opened.ask('state', { file, id: 1 });
+    const before = opened.document, device = before.rows('devices')[1]!;
+    const branch = targetKey({ collection: 'devices', class: 'Branch' });
+    expect(state.fields.get(branch)?.some(field => field.id === 'state.phase')).toBe(false);
+    expect(device.value.ports.input).toBe(0);
+    expect(await opened.ask('issues', {})).toEqual([]);
+    const compile = () => opened.ask('compile', { wanted: [] });
+    const offline = await compile();
+    expect(offline.channels.some(channel => channel.output === 'output')).toBe(false);
+
+    const updated = await opened.setModels(testModels);
+    expect(updated?.id).toBe(state.id);
+    expect(updated?.fields.get(branch)?.some(field => field.id === 'state.phase')).toBe(true);
+    expect(opened.document.get(device.ref)?.value.ports.input).toEqual(before.find('signals', 0));
+    expect(await opened.ask('issues', {})).toMatchObject([{ field: 'ports.input' }]);
+    const online = await compile();
+    expect(online.channels.find(channel => channel.output === 'output')?.element).toEqual(device.ref);
+    expect(online.name).not.toBe(offline.name);
+
+    await opened.setModels(new Models([testModels.get('Branch')!]));
+    expect(opened.document.get(device.ref)?.value.ports.input).toBe(0);
+    expect(await opened.ask('issues', {})).toEqual([]);
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(parse).toHaveBeenCalledTimes(1);
+  } finally {
+    read.mockRestore();
+    parse.mockRestore();
     opened.close();
   }
 });

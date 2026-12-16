@@ -1,7 +1,7 @@
 import type { RunValues } from '../results/values.svelte.js';
 import {
-  caseFields, collections, indexFile, Models, stateFields, stateOf, targetKey, targetOf,
-  type CaseDocument, type CaseIssue, type NamedFile, type Formats, type State,
+  caseFields, caseReader, Models, studyFormat, collections, indexFile, stateFields, stateOf, targetKey, targetOf,
+  type CaseDocument, type CaseIssue, type NamedFile, type State, type StateReader, type StudyTargets,
 } from 'solver';
 import { compileRun } from '../study/compile.js';
 import { sampledName } from '../domain/signals.js';
@@ -11,7 +11,7 @@ import { fieldsOf, isGeographic, stateColumns as renderStateColumns, tableColumn
 import { entriesOf, entryOf, labelOf, type Entry } from '../domain/entries.js';
 import { classesOf, columns, entryColumns, tableSource } from '../table/rows.js';
 import { modelColumns, stateColumns, monitorColumns } from '../table/columns.js';
-import { batchSize, type Answer, type CaseSummary, type InspectedState, type Message, type Request, type TableRead } from './protocol.js';
+import { batchSize, type Answer, type CaseSummary, type InspectedState, type Request, type TableRead } from './protocol.js';
 
 /** What the case's worker reads of `document`'s every row, once, for the page to keep. */
 export function summaryOf(document: CaseDocument, monitored: CaseSummary['monitored']): CaseSummary {
@@ -24,26 +24,25 @@ export function summaryOf(document: CaseDocument, monitored: CaseSummary['monito
 }
 
 /** `values`, the state the page knows as `id`, read against `document`: each target's fields of it, and where it would not start the case. */
-export function inspectState(formats: Formats, document: CaseDocument, values: State, id: number): InspectedState {
+export function inspectState(reader: StateReader, document: CaseDocument, values: State, id: number): InspectedState {
   const fields = new Map([...document.targets, ...collections.map(collection => ({ collection }))]
     .map(target => [targetKey(target), stateFields(document, values, target)] as const));
-  return { id, offline: formats.reader.offlineDevices(values), fields, issues: formats.reader.stateIssues(document, values).map(issue => issue.message) };
+  return { id, offline: reader.offlineDevices(values), fields, issues: reader.issues(document, values).map(issue => issue.message) };
 }
 
 /** Where a case's worker hears its page: the worker's own scope, or a port to it in the page's thread. */
-interface Endpoint { onmessage: ((event: MessageEvent<Message>) => unknown) | null }
+interface Endpoint { onmessage: ((event: MessageEvent<Request>) => unknown) | null }
 
 /** A case's worker: opens the case its page sends, then answers each request about it on the port that came with the request. */
-export function serveCase(scope: Endpoint, formats: Formats) {
-  const { reader, study: format } = formats;
+export function serveCase(scope: Endpoint) {
+  const { schedule } = studyFormat;
   let document: CaseDocument;
-  let revision = 0;
   let issues: { all: CaseIssue[]; byId: Map<string, CaseIssue[]> } | undefined;
   let state: (InspectedState & { values: State }) | undefined;
   let frame: RunValues | null = null;
   let sampleVersion = 0;
   let file: NamedFile | undefined;
-  let targets: ReturnType<typeof format.targets> | undefined;
+  let targets: StudyTargets | undefined;
   const groups = new Map<string, readonly Entry[]>();
   const eventTables = new Map<'buses' | 'branches', ReturnType<typeof tableSource>>();
   let lastTable: { key: string; source: ReturnType<typeof tableSource> } | undefined;
@@ -53,7 +52,7 @@ export function serveCase(scope: Endpoint, formats: Formats) {
     if (read.name === 'events') {
       let source = eventTables.get(read.group);
       if (!source) {
-        targets ??= format.targets(document);
+        targets ??= schedule.targets(document);
         const entries = [...targets[read.group].values()].map(labelOf);
         source = tableSource(entries, entryColumns);
         eventTables.set(read.group, source);
@@ -88,32 +87,34 @@ export function serveCase(scope: Endpoint, formats: Formats) {
     return lastTable.source;
   }
 
-  async function answer(request: Request, version: number, transfer: Transferable[]) {
+  async function answer(request: Request, transfer: Transferable[]) {
     if (request.kind === 'open') {
       const { file, models } = request.args;
-      const opened = indexFile(formats.reader, await file.text(), models ? new Models(models) : null);
+      const opened = indexFile(caseReader, await file.text(), new Models(models));
       document = opened.document;
       issues = undefined;
       for (const offsets of Object.values(opened.index.offsets)) transfer.push(offsets.buffer);
-      return { index: opened.index, summary: summaryOf(document, formats.reader.monitoredOutputs(document)) };
-    }
-    if (request.kind === 'models') {
-      const models = request.args.models;
-      document = document.withModels(models ? new Models(models) : null);
-      issues = undefined; targets = undefined; eventTables.clear();
-      groups.clear(); lastTable = undefined; lastColumns = undefined;
-      revision = version;
-      return { metadata: caseFields(document), summary: summaryOf(document, formats.reader.monitoredOutputs(document)) };
+      return { index: opened.index, summary: summaryOf(document, caseReader.monitoredOutputs(document)) };
     }
     if (request.kind === 'file') {
       if (file?.name !== request.args.name) throw new Error('This compiled case has expired.');
       return file.open();
     }
-    if (version !== revision) throw new DOMException('Case models changed.', 'AbortError');
     switch (request.kind) {
+      case 'models': {
+        const next = document.withModels(new Models(request.args.models));
+        const fields = caseFields(next), monitored = caseReader.monitoredOutputs(next);
+        const inspected = state && inspectState(caseReader.state, next, state.values, state.id);
+        document = next;
+        if (state && inspected) state = { ...inspected, values: state.values };
+        file = issues = targets = lastColumns = lastTable = undefined;
+        groups.clear();
+        eventTables.clear();
+        return { fields, monitored, state: inspected };
+      }
       case 'issues': {
         if (!issues) {
-          const all = reader.caseIssues(document), byId = new Map<string, CaseIssue[]>();
+          const all = caseReader.caseIssues(document), byId = new Map<string, CaseIssue[]>();
           for (const issue of all) {
             if (!issue.ref) continue;
             const list = byId.get(issue.ref.id);
@@ -136,27 +137,27 @@ export function serveCase(scope: Endpoint, formats: Formats) {
         for (const values of Object.values(fields)) if (ArrayBuffer.isView(values)) transfer.push(values.buffer as ArrayBuffer);
         return { ids: rows.map(row => row.ref.id), fields };
       }
-      case 'study': {
+      case 'schedule': {
         const { study } = request.args;
-        const { buses, branches } = targets ??= format.targets(document);
-        return { ...format.validate(study, targets),
+        const { buses, branches } = targets ??= schedule.targets(document);
+        return { ...schedule.check(study, targets),
           bus: buses.values().next().value?.ref.id,
           branch: branches.values().next().value?.ref.id,
         };
       }
       case 'compile': {
-        const compiled = compileRun(formats, document, request.args.wanted);
+        const compiled = compileRun(document, request.args.wanted);
         file = compiled.file;
         return { name: file.name, channels: compiled.channels, branches: compiled.branches, tables: compiled.tables };
       }
       case 'partition': {
-        const partition = reader.parsePartition(await request.args.file.text(), document);
+        const partition = caseReader.parsePartition(await request.args.file.text(), document);
         transfer.push(partition.group.buffer as ArrayBuffer);
         return partition;
       }
       case 'state': {
         const { id, file: given } = request.args;
-        const values = reader.parseState(await given.text()), inspected = inspectState(formats, document, values, id);
+        const values = caseReader.state.parse(await given.text()), inspected = inspectState(caseReader.state, document, values, id);
         if (!state || state.id <= id) { state = { ...inspected, values }; lastTable = undefined; }
         return inspected;
       }
@@ -192,7 +193,7 @@ export function serveCase(scope: Endpoint, formats: Formats) {
   scope.onmessage = async ({ data, ports: [port] }) => {
     const transfer: Transferable[] = [];
     try {
-      const value = await answer(data.request, data.revision, transfer);
+      const value = await answer(data, transfer);
       port!.postMessage({ value } satisfies Answer, transfer);
     } catch (cause) {
       const { name = 'Error', message = String(cause) } = cause instanceof Error ? cause : {};

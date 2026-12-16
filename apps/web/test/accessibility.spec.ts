@@ -1,7 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { test, expect, type Page } from '@playwright/test';
-import fixture from '../../../packages/solver/test/small.case.json' with { type: 'json' };
-import { completedRun } from './fixtures/completed-run.js';
+import { small, completedRun } from './fixtures/completed-run.js';
 import { json, openFiles, scalePanel, showSection } from './app.js';
 
 async function accessible(page: Page, surface: string) {
@@ -31,7 +30,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await expect(page.getByRole('region', { name: 'State', exact: true })).toBeVisible();
     await accessible(page, 'Library');
     await page.getByRole('button', { name: 'Close library', exact: true }).click();
-    await openFiles(page, json('example.case.json', fixture), json('example.partition.json', {
+    await openFiles(page, json('example.case.json', small), json('example.partition.json', {
       name: 'Grid', partitions: [{ name: 'North', internal: [1], external: [2] }, { name: 'South', external: [2] }],
     }));
     await accessible(page, 'Network');
@@ -102,7 +101,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
     await page.setViewportSize({ width: colorScheme === 'light' ? 1440 : 390, height: 900 });
     await page.goto('/');
-    await openFiles(page, json('example.case.json', fixture));
+    await openFiles(page, json('example.case.json', small));
     await page.getByRole('button', { name: 'Solver', exact: true }).click();
     await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Run simulation', exact: true })).toBeEnabled();

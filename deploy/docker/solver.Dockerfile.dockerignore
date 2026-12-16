@@ -1,6 +1,0 @@
-**
-!go.mod
-!apps/solver/*.go
-!adapters/*/*.go
-!adapters/*/cmd/*.go
-**/*_test.go

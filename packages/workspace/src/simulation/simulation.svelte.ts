@@ -22,7 +22,7 @@ export class Simulation {
   start(request: RunRequest) {
     const client = this.solver.value;
     if (!client || this.busy) return;
-    if (this.run && this.run.document !== request.opened.document) this.close();
+    if (this.run && this.run.opened !== request.opened) this.close();
     const previous = this.shown;
     this.#preparing?.close();
     if (previous) this.#remember(previous);

@@ -1,5 +1,5 @@
 import {
-  targetKey, targetOf, type ElementRecord, type ElementRef, type Solver, type Formats, type SolverFile,
+  targetKey, targetOf, type ElementRecord, type ElementRef, type Solver, studyFormat, type SolverFile,
 } from 'solver';
 import { openSolverFile } from './study/files.js';
 import { studyInput, type StudyInput } from './study/inputs.js';
@@ -13,7 +13,7 @@ import { representation } from './network/marks.js';
 import type { Download } from './downloads.js';
 import { errorMessage } from './errors.js';
 import { shortcutHint, type Command, type MenuGroups } from './menu.js';
-import { casesOf } from './library/cases.svelte.js';
+import { LibraryCases } from './library/cases.svelte.js';
 import { Notices } from './notices.svelte.js';
 import { tableNames, type TableName } from './preferences/definitions.js';
 import { setRenderDeadline, type RendererSettings } from './preferences/renderer.js';
@@ -37,7 +37,6 @@ type Opening = { entry: LibraryCase; study: SolverFile };
 export type Connect<T> = (signal: AbortSignal) => Promise<T | null>;
 /** What the workspace works with besides the case it shows. It shows without waiting for any of them. */
 export interface Services {
-  readonly formats: Formats;
   caseWorker(): Worker | MessagePort;
   /** What runs studies: A solver in the page, or a service beside it. */
   readonly solver: Connect<Solver>;
@@ -129,7 +128,10 @@ export class Workspace {
   }
 
   /** The library's cases, once it answers. */
-  get cases() { const library = this.library.value; return library ? casesOf(library) : null; }
+  readonly cases = $derived.by(() => {
+    const library = this.library.value;
+    return library ? new LibraryCases(library) : null;
+  });
   /** The case session, from the first case opened on; null until then. */
   get session() { return this.#session; }
   /** Loads the case session's code before any case is chosen, so opening the first waits only for its file. */
@@ -142,8 +144,8 @@ export class Workspace {
     return this.#loading ??= this.#sessionCode().then(({ CaseSession }) => {
       if (this.#disposed) throw new Error('The workspace was closed.');
       return this.#session = new CaseSession({
-        formats: this.#services.formats, caseWorker: this.#services.caseWorker,
-        solver: this.solver, library: this.library, preferences: this.preferences, notices: this.notices, colors: tokens => this.#host.colors(tokens),
+        caseWorker: this.#services.caseWorker,
+        solver: this.solver, cases: () => this.cases, preferences: this.preferences, notices: this.notices, colors: tokens => this.#host.colors(tokens),
         download: (item, what) => this.download(item, what),
       });
     }, (cause: unknown) => { this.#loading = undefined; throw cause; });
@@ -270,7 +272,7 @@ export class Workspace {
     state = entry.states[0] ?? null, partition = null, ...reading
   }: Reading & { state?: LibraryFile | null; partition?: LibraryFile | null } = {}) =>
     this.#open(library, () => ({
-      entry, study: this.#services.formats.study.create({
+      entry, study: studyFormat.create({
         case: basename(entry.path), state: state ? relative(entry.path, state.path) : undefined,
         partition: partition ? relative(entry.path, partition.path) : undefined,
       }),
@@ -289,7 +291,7 @@ export class Workspace {
         this.notices.notify('Choose one solver file.', { key: 'open' });
         return false;
       }
-      if (solvers.length === 1) return await this.#open(library, () => openSolverFile(this.#services.formats.study, solvers[0]!, items), {});
+      if (solvers.length === 1) return await this.#open(library, () => openSolverFile(solvers[0]!, items), {});
       const cases = pickedCases(items);
       if (cases.length === 1) return await this.openCase(library, cases[0]!);
       const states: StudyInput<'state'>[] = [], partitions: StudyInput<'partition'>[] = [];

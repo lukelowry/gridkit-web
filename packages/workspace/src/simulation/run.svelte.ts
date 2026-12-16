@@ -1,7 +1,6 @@
-import { outputIds } from 'solver';
 import { studyDownload } from '../study/files.js';
 import {
-  isTerminal, SolverError, type Artifact, type CaseDocument, type Channel, type ElementRef,
+  studyFormat, inputOf, isTerminal, outputIds, SolverError, withInputs, type Artifact, type Channel, type ElementRef,
   type ElementTarget, type Progress, type Run, type Solver, type SolverFile, type TimeRange,
   type WantedOutput,
 } from 'solver';
@@ -15,7 +14,7 @@ import { renderSignal } from '../preferences/renderer.js';
 import { byElement, derivedChannels, outputsByTarget, quantitiesOf, type Quantity } from './channels.js';
 import { switching } from './branches.js';
 import { runFiles, type ReadFile } from '../study/compile.js';
-import type { OpenCase } from '../case/open.js';
+import type { OpenCase } from '../case/open.svelte.js';
 import type { RecordedOutput, SampledField } from './sampled.js';
 import { PlotFeed } from '../plot/plot-feed.svelte.js';
 import { defaultMonitorOptions, type MonitorOptions, type PlotViewport } from '../plot/plot.js';
@@ -49,7 +48,7 @@ export interface RunHooks {
   submitted?(): void;
   /** What it recorded is first ready to show. */
   present?(run: RunSession): void;
-  /** The solver's models changed: it reconnects, and the run can be tried again. */
+  /** The connected solver changed: it reconnects, and the run can be tried again. */
   schemaChanged?(): void;
 }
 
@@ -132,8 +131,7 @@ export class RunSession {
   #viewer = new Feed();
   #monitor = $state.raw(defaultMonitorOptions);
 
-  /** The case it runs, as the run opened it. */
-  readonly document: CaseDocument;
+  readonly opened: OpenCase;
 
   #present: RunHooks['present'];
 
@@ -142,22 +140,20 @@ export class RunSession {
     const { opened, casePath, initial, wanted, readInput } = request, { submitted, schemaChanged } = hooks;
     this.#present = hooks.present;
     // The study as it is now: later settings never change what runs.
-    const format = opened.formats.study;
-    const document = this.document = opened.document, state = this.state = initial?.file ?? null;
+    this.opened = opened;
+    const document = opened.document, state = this.state = initial?.file ?? null;
     const study: SolverFile = this.study = $state.snapshot(request.study);
     const partition = this.partition = request.partition ?? null;
-    this.solverDownload = studyDownload(format, study, casePath, state, partition);
+    this.solverDownload = studyDownload(study, casePath, state, partition);
     // Compiled now, so an invalid case fails the run, not the click that asked for it.
     const compiled = (async () => {
-      if (document.models !== client.models) throw new Error('This case belongs to a different solver connection.');
       const { name, ...recording } = await opened.ask('compile', { wanted });
       return { ...recording, file: { name, open: () => opened.ask('file', { name }) } };
     })();
-    const events = format.events(study);
-    const duration = format.duration(study);
+    const events = studyFormat.events(study);
+    const duration = studyFormat.duration(study);
     if (duration !== undefined) this.timeline = [0, duration];
-    this.events = events.flatMap(({ editable, type, time }) =>
-      editable && time !== undefined ? [{ time, label: format.actions[type]?.label ?? type }] : []);
+    this.events = events.flatMap(({ label, time }) => label && time !== undefined ? [{ time, label }] : []);
     this.trace = new Trace(carried.basis, { quantities: () => this.quantities, frozen: () => this.#frozen, changed: moved => {
       if (moved) this.#feed?.measureFrom(this.trace.reference);
       this.#showPlot();
@@ -169,11 +165,13 @@ export class RunSession {
       const { channels, file, branches, tables } = await compiled;
       // A solver file that names no case runs the open one.
       signal.throwIfAborted();
-      const { settings, files } = await format.prepare(
-        format.input(study, 'case') === undefined ? format.withInputs(study, { case: basename(casePath) }) : study,
+      const { settings, files } = await studyFormat.prepare(
+        inputOf(study, 'case') === undefined ? withInputs(study, { case: basename(casePath) }) : study,
         runFiles(casePath, file, state, partition, readInput));
       signal.throwIfAborted();
       const run = this.#execution = client.start(settings, files);
+      await run.accepted;
+      signal.throwIfAborted();
       this.channels = channels;
       submitted?.();
       void run.artifacts.then(artifacts => { if (!signal.aborted) this.artifacts = artifacts; }, () => {});
@@ -243,10 +241,14 @@ export class RunSession {
         if (update.state === 'completed' && this.trace.awaitingFrequency) void this.computeDerivedSignals();
       }
     }, cause => {
-      this.#solverError = errorMessage(cause); this.failed = true; this.busy = false; this.playhead.pause();
+      this.busy = false;
+      this.playhead.pause();
+      if (cause instanceof SolverError && cause.code === 'cancelled') { this.cancelled = true; return; }
+      this.#solverError = errorMessage(cause);
+      this.failed = true;
       if (cause instanceof SolverError && cause.code === 'schema_changed') { schemaChanged?.(); return; }
-      // Stop a run this page lost, so it does not hold the solver.
-      void this.#cancelExecution().catch(() => {});
+      // An accepted run can outlive a lost connection.
+      if (this.channels) void this.#cancelExecution().catch(() => {});
     });
   }
 

@@ -1,0 +1,6 @@
+**
+!go.mod
+!packages/solver/server
+!apps/solver/*/*.go
+!apps/solver/*/*.py
+**/*_test.go

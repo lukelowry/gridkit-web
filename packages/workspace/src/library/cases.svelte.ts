@@ -16,7 +16,7 @@ export class LibraryCases {
   configError = $state('');
   #current: AbortController | undefined;
 
-  constructor(private readonly library: Library) { this.inventory = library.inventory; }
+  constructor(readonly library: Library) { this.inventory = library.inventory; }
 
   /** Reads the library again, in place of any reading still going. */
   refresh() {
@@ -48,12 +48,4 @@ export class LibraryCases {
     this.#current = undefined;
     this.reading = false;
   }
-}
-
-const kept = new WeakMap<Library, LibraryCases>();
-/** `library`'s cases, kept for as long as the library is. */
-export function casesOf(library: Library): LibraryCases {
-  let cases = kept.get(library);
-  if (!cases) kept.set(library, cases = new LibraryCases(library));
-  return cases;
 }

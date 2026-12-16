@@ -40,7 +40,7 @@ export function serve<Options>(open: Open<Options>, scope = self as unknown as E
     lost: (run, cause) => send({ kind: 'lost', run, error: SolverError.of(cause) }),
   };
   /** Each run still starting: aborted where its page abandons it before its backend takes it. */
-  const starting = new Map<RunId, { abandoned: AbortController; done: Promise<void> }>();
+  const starting = new Map<RunId, { abandoned: AbortController; done: Promise<boolean> }>();
   /** Each file a starting run waits for its page to give, by run and name. */
   const awaited = new Map<string, { resolve(file: Blob): void; reject(cause: unknown): void }>();
   /** Asks the page for a file `run` names; abandoning the run stops the wait. */
@@ -67,12 +67,17 @@ export function serve<Options>(open: Open<Options>, scope = self as unknown as E
         case 'start': {
           const { run } = data, abandoned = new AbortController();
           const done = opened.start(run, data.solver, name => need(run, name, abandoned.signal), abandoned.signal)
-            .then(async () => { if (abandoned.signal.aborted) await opened.cancel(run); }, (cause: unknown) => {
+            .then(async () => {
+              if (abandoned.signal.aborted) await opened.cancel(run);
+              return true;
+            }, (cause: unknown) => {
               if (!abandoned.signal.aborted || !(cause instanceof Error && cause.name === 'AbortError')) throw cause;
-              report.status(run, { sequence: 0, state: 'cancelled', rows: 0, range: null });
+              return false;
             });
           starting.set(run, { abandoned, done });
-          try { await done; } finally { starting.delete(run); }
+          try {
+            if (!await done) throw new SolverError('cancelled', 'The study was cancelled before it started.');
+          } finally { starting.delete(run); }
           break;
         }
         case 'give': {

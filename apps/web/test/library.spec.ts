@@ -1,8 +1,7 @@
 import { inventoryOf, parseLibraryConfig } from 'library';
 import { test, expect, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import small from '../../../packages/solver/test/small.case.json' with { type: 'json' };
-import { completedRun } from './fixtures/completed-run.js';
+import { small, completedRun } from './fixtures/completed-run.js';
 import { caseCommand, inputMenu, json, mappingMenu, openFiles, scalePanel, showSection } from './app.js';
 
 /** Every service's first answer is in, so the welcome page shows what is there. */

@@ -1,9 +1,15 @@
 import type { NamedFile, SolverFile } from '../solver.js';
-import { Models, solverInfoSchema } from '../model/models.js';
+import { z } from 'zod';
+import { Models, modelsSchema } from '../model/models.js';
 import { artifactFiles, isTerminal, SolverError, type Artifact, type ArtifactName, type Run, type RunId, type Solver } from '../solver.js';
 import type { ArtifactHeader, Command, Event } from './protocol.js';
 import { Asker } from './reply.js';
 import { RunUpdates, updateOf } from './updates.js';
+
+const solverInfoSchema = z.strictObject({
+  models: modelsSchema,
+  engine: z.record(z.string(), z.string()).refine(value => Object.keys(value).length > 0).readonly(),
+});
 
 type Commanding = Command extends infer C ? C extends Command ? Omit<C, 'id'> : never : never;
 type Answered = Extract<Event, { kind: 'answer' }>;
@@ -16,7 +22,7 @@ export async function client<Options>(worker: Worker | MessagePort, options: Opt
     const answer = await link.command({ op: 'open', options }, [], signal);
     if (!('info' in answer)) { link.close(); return null; }
     const info = solverInfoSchema.safeParse(answer.info);
-    if (!info.success) throw new SolverError('protocol', 'The solver returned invalid model metadata.');
+    if (!info.success) throw new SolverError('protocol', 'The solver returned invalid engine or model information.');
     return { engine: info.data.engine, models: new Models(info.data.models),
       start: (solver, files) => link.start(solver, files), close: () => link.close() };
   } catch (cause) { link.close(); throw cause; }
@@ -82,10 +88,14 @@ class Link {
     const run = crypto.randomUUID(), updates = new RunUpdates();
     this.#runs.set(run, updates);
     this.#files.set(run, files);
-    this.command({ op: 'start', run, solver })
-      .catch(cause => { this.#runs.delete(run); updates.finish(cause); })
-      .finally(() => this.#files.delete(run));
+    const accepted = this.command({ op: 'start', run, solver }).then(() => {});
+    accepted.catch(cause => {
+      this.#runs.delete(run);
+      if (cause instanceof SolverError && cause.code === 'cancelled') updates.publish({ state: 'cancelled', progress: null });
+      else updates.finish(cause);
+    }).finally(() => this.#files.delete(run));
     const results = async () => {
+      await accepted;
       const { port1, port2 } = new MessageChannel();
       await this.command({ op: 'results', run, port: port1 }, [port1]);
       return port2;
@@ -94,6 +104,7 @@ class Link {
     // A run that never ends offers nothing; whoever asks hears why.
     artifacts.catch(() => {});
     return {
+      accepted,
       updates: signal => updates.watch(signal),
       cancel: () => isTerminal(updates.current.state) ? Promise.resolve() : this.command({ op: 'cancel', run }).then(() => {}),
       results,

@@ -1,6 +1,6 @@
 import { studyInput, type StudyInput } from '../study/inputs.js';
 import { resolve, type Library } from 'library';
-import type { SolverFile, Study } from 'solver';
+import { inputOf, type SolverFile } from 'solver';
 
 type Kind = 'state' | 'partition';
 
@@ -16,11 +16,11 @@ export function choices<K extends Kind>(
 
 /** Resolve only metadata here. Inspection and submission share the same lazy file read. */
 export function bindInput<K extends Kind>(
-  format: Study, kind: K, study: SolverFile, path: string, library: Library | undefined,
+  kind: K, study: SolverFile, path: string, library: Library | undefined,
   files: readonly StudyInput<K>[], current: StudyInput<K> | null,
 ) {
   let ref;
-  try { ref = format.input(study, kind); }
+  try { ref = inputOf(study, kind); }
   catch (cause) { return { file: null, error: (cause as Error).message }; }
   if (ref === undefined) return { file: null, error: '' };
   const target = resolve(path, ref);

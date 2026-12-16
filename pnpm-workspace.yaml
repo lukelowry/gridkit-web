@@ -1,5 +1,4 @@
 packages:
-  - adapters/*
   - apps/*
   - packages/*
   - deploy

@@ -2,7 +2,7 @@ import type { classesOf } from '../table/rows.js';
 import type { RecordingTables } from '../study/compile.js';
 import type { RunValues } from '../results/values.svelte.js';
 import type {
-  CaseFields, CaseIssue, Channel, ElementTarget, FieldInfo, FileIndex, JsonObject, Model, Partition, SolverFile, StudyIssue,
+  CaseFields, CaseIssue, Channel, Model, ElementTarget, FieldInfo, FileIndex, JsonObject, Partition, SolverFile, StudyIssue,
   WantedOutput,
 } from 'solver';
 import type { Fields } from 'latkit';
@@ -27,17 +27,20 @@ export interface InspectedState {
   readonly issues: readonly string[];
 }
 export interface Batch { ids: string[]; fields: Fields }
-/** What the engine finds of a study: its issues by path, the element each event names, and a bus and a line new events may name. */
-export interface StudyCheck {
+/** Event issues, selections and the first available target of each kind. */
+export interface ScheduleCheck {
   readonly issues: StudyIssue[];
   readonly selected: (string | undefined)[];
   readonly bus?: string | undefined;
   readonly branch?: string | undefined;
 }
 export interface CaseRequests {
-  open: { args: { file: File; models: Model[] | null }; result: { index: FileIndex; summary: CaseSummary } };
+  open: { args: { file: File; models: readonly Model[] }; result: { index: FileIndex; summary: CaseSummary } };
+  models: {
+    args: { models: readonly Model[] };
+    result: { fields: CaseFields; monitored: CaseSummary['monitored']; state: InspectedState | undefined };
+  };
   issues: { args: { id?: string }; result: readonly CaseIssue[] };
-  models: { args: { models: Model[] | null }; result: { metadata: CaseFields; summary: CaseSummary } };
   columns: { args: { table: string; names: string[]; offset: number; state?: number }; result: Batch };
   compile: { args: { wanted: readonly WantedOutput[] }; result: { name: string; channels: readonly Channel[]; branches: Map<string, string>; tables: RecordingTables } };
   file: { args: { name: string }; result: Blob };
@@ -45,7 +48,7 @@ export interface CaseRequests {
   state: { args: { file: File; id: number }; result: InspectedState };
   elementState: { args: { state: number; id: string }; result: JsonObject | undefined };
   categories: { args: { state: number | null; target: ElementTarget; field: string }; result: (number | string)[] };
-  study: { args: { study: SolverFile }; result: StudyCheck };
+  schedule: { args: { study: SolverFile }; result: ScheduleCheck };
   frame: { args: { layout?: Pick<RunValues, 'target' | 'rows' | 'outputs'>; sample: Pick<RunValues, 'at' | 'values'> | null }; result: void };
   window: { args: TableRead & { offset: number; limit: number }; result: TableWindow };
   locate: { args: TableRead & { id: string }; result: number | null };
@@ -55,8 +58,6 @@ export type TableSelection =
   | { name: 'events'; group: 'buses' | 'branches' };
 export type TableRead = TableSelection & { query: string; sort: TableSort | null };
 export type Request = { [K in keyof CaseRequests]: { kind: K; args: CaseRequests[K]['args'] } }[keyof CaseRequests];
-/** One request, and the metadata revision it was asked under: a request asked under an earlier one is refused. */
-export interface Message { readonly request: Request; readonly revision: number }
 /** The worker's answer: its value, or why not, by name, so an abort stays one. */
 export type Answer = { value: unknown } | { error: { name: string; message: string } };
 export const batchSize = 2048;

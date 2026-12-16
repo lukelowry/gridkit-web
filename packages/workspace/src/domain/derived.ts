@@ -1,5 +1,3 @@
-// Only data: the results worker reads this, and carries neither zod nor the manifest.
-
 /** Time constant of the first-order lag on the bus angle's rate, in seconds. */
 export const frequencyLagSeconds = 0.020;
 const laggedFrequency = `first-order lag (τ = ${frequencyLagSeconds * 1000} ms) of wrapped ΔVa / (2π Δt)`;

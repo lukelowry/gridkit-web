@@ -16,15 +16,16 @@ const model = z.strictObject({
   .every(group => unique(group.map(item => item.name))), 'Duplicate name in a solver model.').readonly();
 
 export type Model = z.infer<typeof model>;
-export const solverInfoSchema = z.strictObject({
-  engine: z.record(z.string(), z.string()).refine(value => Object.keys(value).length > 0, 'Missing engine versions.').readonly(),
-  models: z.array(model).min(1).refine(rows => unique(rows.map(row => row.class)), 'Duplicate model class.').readonly(),
-});
+export const modelsSchema = z.array(model).min(1).refine(rows => unique(rows.map(row => row.class)), 'Duplicate model class.').readonly();
 
-/** Device metadata indexed once on connection. */
+/** Device metadata for inspecting and compiling case files. */
 export class Models implements Iterable<Model> {
+  static readonly empty = new Models([]);
   readonly #byClass: Map<string, Model>;
   constructor(rows: readonly Model[]) { this.#byClass = new Map(rows.map(row => [row.class, row])); }
+  #key?: string;
+  get #signature() { return this.#key ??= JSON.stringify([...this]); }
+  equals(other: Models) { return this === other || this.#signature === other.#signature; }
   get(name: string) { return this.#byClass.get(name); }
   [Symbol.iterator]() { return this.#byClass.values(); }
 }

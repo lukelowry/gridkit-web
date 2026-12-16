@@ -19,7 +19,6 @@
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^7.3.2",
     "svelte": "^5.57.1",
-    "gridkit-adapter": "workspace:*",
     "vite": "^8.4.0"
   }
 }

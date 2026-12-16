@@ -1,0 +1,31 @@
+package server
+
+// Model describes a device as it appears in an input case.
+type Model struct {
+	Class         string      `json:"class"`
+	Description   string      `json:"description"`
+	Parameters    []Parameter `json:"parameters"`
+	Buses         []Port      `json:"buses"`
+	Inputs        []Port      `json:"inputs"`
+	Outputs       []Port      `json:"outputs"`
+	Monitors      []Field     `json:"monitors"`
+	InitialValues []Field     `json:"initial_values"`
+}
+
+type Port struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+}
+
+type Field struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Units       string `json:"units"`
+}
+
+type Parameter struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Units       string `json:"units"`
+	Symbol      string `json:"symbol"`
+}

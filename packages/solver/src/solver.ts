@@ -1,5 +1,5 @@
-import { z } from 'zod';
 import type { Models } from './model/models.js';
+import { z } from 'zod';
 
 const location = z.string().trim().min(1);
 export const solverConfigSchema = z.discriminatedUnion('kind', [
@@ -37,6 +37,8 @@ export interface Solver {
 }
 
 export interface Run {
+  /** Resolves when the solver accepts this study and retires the previous recording. */
+  readonly accepted: Promise<void>;
   /**
    * The current update first, then each newer one, coalesced, until the run ends; a failure to follow the run ends them with it.
    * Ending the loop stops only watching.
@@ -58,7 +60,7 @@ export const isTerminal = (state: string) => state === 'completed' || state === 
 /** What went wrong, as a solver says it: a code to act on, and a message to show. */
 export interface Failure { readonly code: string; readonly message: string }
 /**
- * A solver's failure, wherever it runs. Its codes: invalid, busy, missing (a file a run names that it was not given), expired,
+ * A solver's failure, wherever it runs. Its codes: unsupported_case, cancelled, invalid, busy, missing (a file a run names that it was not given), expired,
  * unavailable, simulation, output, protocol, and internal; a service may say others.
  */
 export class SolverError extends Error {

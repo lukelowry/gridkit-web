@@ -1,6 +1,5 @@
-import { formats } from 'gridkit-adapter';
+import { caseReader, CaseDocument, stateOf } from 'solver';
 import { parseCase } from '../cases.js';
-import { CaseDocument, stateOf } from 'solver';
 import { expect, it } from 'vitest';
 import fixture from '../../../solver/test/small.case.json';
 import { entriesOf } from '../../src/domain/entries.js';
@@ -8,7 +7,7 @@ import type { RunValues } from '../../src/results/values.svelte.js';
 import { modelColumns, monitorColumns, stateColumns } from '../../src/table/columns.js';
 import { inspectState } from '../../src/case/worker.js';
 
-const document = new CaseDocument(formats.reader.network, parseCase(JSON.stringify(fixture)));
+const document = new CaseDocument(caseReader.network, parseCase(JSON.stringify(fixture)));
 const entries = entriesOf(document), [north, south] = entries.filter(entry => entry.collection === 'buses');
 const line = entries.find(entry => entry.class === 'Branch')!, bus = { collection: 'buses', class: 'Bus' } as const;
 
@@ -21,8 +20,8 @@ it('tables the case: connections by number, then parameters, in the model order,
 });
 
 it('tables the state by element, and nothing without one', () => {
-  const state = formats.reader.parseState(JSON.stringify({ header: {}, buses: { 1: { Vr: 1.02, Vi: -0.01 } }, devices: {} }));
-  const columns = stateColumns(inspectState(formats, document, state, 0), entry => stateOf(state, document.get(entry)!))(bus);
+  const state = caseReader.state.parse(JSON.stringify({ header: {}, buses: { 1: { Vr: 1.02, Vi: -0.01 } }, devices: {} }));
+  const columns = stateColumns(inspectState(caseReader.state, document, state, 0), entry => stateOf(state, document.get(entry)!))(bus);
   expect(columns.map(column => [column.key, column.group])).toEqual([['state.Vr', 'State'], ['state.Vi', 'State']]);
   expect(columns.map(column => column.read(north!))).toEqual([1.02, -0.01]);
   expect(columns.map(column => column.read(south!))).toEqual([undefined, undefined]);

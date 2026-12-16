@@ -2,8 +2,7 @@ import { testInfo, testDigest } from '../../../packages/solver/test/models.js';
 import { test, expect, type Page, type Locator } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import fixture from '../../../library/cases/IEEE39/IEEE39.case.json' with { type: 'json' };
-import small from '../../../packages/solver/test/small.case.json' with { type: 'json' };
-import { completedRun, runningRun } from './fixtures/completed-run.js';
+import { small, completedRun, runningRun } from './fixtures/completed-run.js';
 import { caseCommand, inputMenu, json, mappingMenu, openFiles, scalePanel, traceAxisMenu } from './app.js';
 
 async function openCase(page: Page, value: unknown = fixture) {

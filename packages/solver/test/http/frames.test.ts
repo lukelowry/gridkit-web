@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import fixture from '../stream.json';
-import type { Reply } from 'solver';
+import type { Reply } from '../../src/transport/protocol.js';
 import { rowsReply } from '../../src/http/frames.js';
 
 function body(bytes: Uint8Array, fragment = bytes.length) {

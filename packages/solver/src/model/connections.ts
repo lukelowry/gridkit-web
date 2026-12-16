@@ -16,6 +16,7 @@ type Quantity = { readonly name: string; readonly description: string; readonly 
 export const branch = {
   target: { collection: 'devices', class: 'Branch' },
   ports: ['bus1', 'bus2'],
+  matches: (row: ElementRecord): boolean => row.ref.collection === 'devices' && row.value.class === branch.target.class,
 } as const;
 
 export const nominalVoltage = 'params.kv';
@@ -27,7 +28,7 @@ export interface NetworkModel {
   readonly busClasses: ReadonlyMap<string, string>;
   readonly busState: readonly Quantity[];
   readonly busMonitors: readonly Quantity[];
-  declaredPorts(target: ElementTarget, models: Models | null): Ports;
+  declaredPorts(target: ElementTarget, models: Models): Ports;
   readPorts(row: ElementRecord<'buses' | 'devices'>, definition: Ports): Record<string, unknown> & { ports: Record<string, number> };
 }
 

@@ -10,7 +10,7 @@ export { errorMessage } from './errors.js';
 
 // The case. Its session loads with the first case, so only its types are exported.
 export type { CaseSession } from './case/session.svelte.js';
-export type { OpenCase } from './case/open.js';
+export type { OpenCase } from './case/open.svelte.js';
 export { batchSize } from './case/protocol.js';
 
 // Runs

@@ -1,6 +1,6 @@
 import * as z from 'zod';
 import { collections, freeze, freezeJson, type Bus, type Case, type Collection, type ElementRef, type Signal, type JsonObject } from './case.js';
-import type { Models } from './models.js';
+import { Models } from './models.js';
 import { portsOf, type NetworkModel, type Ports } from './connections.js';
 import { FieldIndex, record, targetKey, targetOf, type ElementTarget, type FieldInfo } from './fields.js';
 
@@ -82,41 +82,29 @@ export class CaseRows {
   }
 }
 
-/** An immutable imported case. All views share native rows and identities across model definitions. */
-export class IndexedCase {
+/** Worker and page views use the same row identities. */
+export class CaseDocument {
   readonly #source: CaseRows;
   readonly #elements = new Map<string, ElementRecord>();
   readonly #rows: Partial<Record<Collection, readonly ElementRecord[]>> = {};
   #incoming: Map<string, Set<string>> | undefined;
   readonly #signalOutputs = new Map<string, number>();
+  readonly #possibleOutputs = new Set<number>();
   #fields: FieldIndex | undefined;
   readonly #ports = new Map<string, Ports>();
 
-  constructor(readonly network: NetworkModel, input: Case | CaseRows | IndexedCase, readonly models: Models | null = null, private readonly index?: CaseFields) {
-    if (input instanceof IndexedCase) {
-      this.#source = input.#source;
-      if (index) return;
-      // Only device ports are interpreted by the solver's model metadata. Keep all unaffected records.
-      const changed = new Set(input.targets.filter(target => target.collection === 'devices' &&
-        JSON.stringify(input.ports(target)) !== JSON.stringify(this.ports(target))).map(target => target.class));
-      for (const collection of collections) {
-        const next = input.rows(collection).map(row => {
-          if (collection === 'devices' && changed.has(String(row.value.class))) return this.#row(collection, this.#source.byId.get(row.ref.id)!.index);
-          this.#elements.set(row.ref.id, row);
-          return row;
-        });
-        this.#rows[collection] = Object.freeze(next);
-      }
-      this.#fields = new FieldIndex(input.#schema, this);
-      return;
-    }
+  constructor(readonly network: NetworkModel, input: Case | CaseRows, readonly models: Models = Models.empty, private readonly index?: CaseFields) {
     this.#source = input instanceof CaseRows ? input : CaseRows.from(input);
     // Validate saved connections and native bus port groups at the import boundary.
-    if (!index) for (const collection of collections) this.rows(collection);
+    if (index) {
+      freeze(index.targets);
+      for (const fields of index.fields.values()) freeze(fields);
+    } else for (const collection of collections) this.rows(collection);
   }
 
-  withModels(models: Models | null): CaseDocument {
-    return models === this.models ? this : new IndexedCase(this.network, this, models);
+  /** Rebuild only the model-dependent view, preserving file identities and the original row source. */
+  withModels(models: Models, index?: CaseFields) {
+    return new CaseDocument(this.network, this.#source, models, index);
   }
 
   get #schema() {
@@ -209,7 +197,11 @@ export class IndexedCase {
     if (!this.get(ref)) return [];
     return [...this.#connections().get(ref.id) ?? []].map(id => this.#elements.get(id)!.ref);
   }
-  signalOutputCount(signal: ElementRef): number { this.#connections(); return this.#signalOutputs.get(signal.id) ?? 0; }
+  /** A missing producer is inconclusive if an undeclared device has a port with this number. */
+  signalOutputCount(signal: ElementRef): number | undefined {
+    this.#connections();
+    return this.#signalOutputs.get(signal.id) ?? (this.#possibleOutputs.has(this.number(signal)) ? undefined : 0);
+  }
   number(connection: Connection): number {
     if (typeof connection === 'number') return connection;
     const address = this.#source.byId.get(connection.id);
@@ -221,6 +213,8 @@ export class IndexedCase {
   #indexConnections(row: ElementRecord): void {
     const definitions = this.ports(targetOf(row));
     for (const [name, port] of Object.entries(portsOf(row))) {
+      if (!definitions[name] && row.ref.collection === 'devices' && !this.models.get(String(row.value.class)) &&
+          (typeof port === 'number' || port.collection === 'signals')) this.#possibleOutputs.add(this.number(port));
       if (typeof port === 'number') continue;
       const ids = this.#incoming!.get(port.id) ?? new Set<string>();
       ids.add(row.ref.id); this.#incoming!.set(port.id, ids);
@@ -229,7 +223,3 @@ export class IndexedCase {
     }
   }
 }
-
-/** Public construction takes a validated case and its solver metadata. */
-export type CaseDocument = IndexedCase;
-export const CaseDocument: new (network: NetworkModel, input: Case, models?: Models | null) => CaseDocument = IndexedCase;

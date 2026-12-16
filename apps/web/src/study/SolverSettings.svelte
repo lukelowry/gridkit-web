@@ -8,22 +8,24 @@
   const id = $props.id();
   // Solver shows only while a case is open.
   const { study } = session;
-  const { actions: eventActions, initialization, fields: solverFields } = study.format;
+  const { schedule, initialization, fields: solverFields } = study.format;
+  const eventActions = schedule.actions;
   const additions = Object.entries(eventActions).filter(([, action]) => action.add);
   const duration = $derived(study.format.duration(study.value));
   const opened = $derived(session.case!);
   const model = $derived(opened.document), value = $derived(study.value);
+  const initial = $derived(value[initialization.key]);
   const events = $derived(study.events);
   const canAdd = $derived(!study.eventScheduleError);
   const jsonError = $derived(study.jsonError || study.eventScheduleError);
   const busChoices = $derived(opened.table({ name: 'events', group: 'buses' }));
   const branchChoices = $derived(opened.table({ name: 'events', group: 'branches' }));
   const result = $derived(study.check);
-  const issues = $derived(result?.issues ?? []);
+  const issues = $derived(study.issues);
   const errors = $derived(new Map(issues.map(issue => [issue.path.join('.'), issue.message])));
   let jsonOpen = $state(false);
   let picker: HTMLInputElement;
-  getWorkspace().notices.watch(() => study.jsonError || issues.map(issue => study.format.issueLabel(issue)).join('\n'),
+  getWorkspace().notices.watch(() => study.jsonError || issues.map(study.format.issueLabel).join('\n'),
     () => ({ action: { label: 'Show field', run: () => { void focusIssue(); } } }));
   const basicFields = solverFields.filter(field => !field.group);
   const integrationFields = solverFields.filter(field => field.group);
@@ -55,7 +57,8 @@
     target?.scrollIntoView({ block: 'nearest' });
   }
   export function focusIssue() {
-    return focusField(jsonError ? 'json' : issues[0]?.path.join('.') ?? solverFields[0]?.key ?? 'json');
+    const issue = issues[0];
+    return focusField(jsonError || issue?.path.length === 0 ? 'json' : issue?.path.join('.') ?? solverFields[0]?.key ?? 'json');
   }
 </script>
 
@@ -87,7 +90,6 @@
     <h3>Simulation</h3>
     {#each basicFields as field (field.key)}{@render numberField(field)}{/each}
 
-    {#if Object.keys(eventActions).length}
     <div class="events-heading"><h3>Events</h3><div class="actions">
       {#each additions as [type, action], i (type)}
         <button id={i ? undefined : controlId('events')} type="button" class="c-icon-btn" aria-label={action.add}
@@ -154,13 +156,9 @@
       {/if}
     {/each}
 
-    {/if}
-    {#if integrationFields.length || initialization}
     <section class="solver-section" aria-label={integrationFields[0]?.group ?? 'Settings'}>
       <h3>{integrationFields[0]?.group ?? 'Settings'}</h3>
       {#each integrationFields as field (field.key)}{@render numberField(field)}{/each}
-      {#if initialization}
-      {@const initial = value[initialization.key]}
       <div class="property-row initialization"><label for={controlId(initialization.key)}>{initialization.label}</label><div class="property-control property-field">
         <select id={controlId(initialization.key)} value={typeof initial === 'string' ? initial : ''} onchange={e => study.setField(initialization.key, e.currentTarget.value)}>
           <option value="">{initialization.key in value && typeof initial !== 'string' ? 'See JSON' : 'Unspecified'}</option>
@@ -170,9 +168,7 @@
           {#each initialization.options as option (option)}<option value={option}>{option}</option>{/each}
         </select>
       </div></div>
-      {/if}
     </section>
-    {/if}
     </fieldset>
     <section class="solver-json-panel" aria-label="Solver JSON panel">
       <h3 class="json-title">JSON</h3>
