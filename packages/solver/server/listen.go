@@ -24,10 +24,10 @@ func CheckHealth(address string) {
 	}
 }
 
-func (s Server) ListenAndServe(address string) error {
-	stopping, release := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+func (s Server) ListenAndServe(ctx context.Context, address, directory string) error {
+	stopping, release := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer release()
-	service, err := newServer("/data", s)
+	service, err := newServer(directory, s)
 	if err != nil {
 		return err
 	}

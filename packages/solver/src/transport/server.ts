@@ -7,6 +7,8 @@ import { answer } from './reply.js';
 /** What an implementation does in its worker. serve() does the rest: the page, each reader, aborts, and moving every part. */
 export interface Backend {
   readonly info: unknown;
+  loadCase?(model: string, file: (name: string) => Promise<Blob>): Promise<void>;
+  loadState?(model: string, state: string, file: (name: string) => Promise<Blob>): Promise<void>;
   /**
    * Resolves once `run` is accepted, or rejects it (busy, invalid, missing); its statuses follow through the report. `file` asks
    * the page for a file `solver` names: a backend asks only for what it does not hold. `signal` aborts where the page abandons
@@ -64,6 +66,17 @@ export function serve<Options>(open: Open<Options>, scope = self as unknown as E
       const opened = backend;
       if (!opened) throw new SolverError('unavailable', 'The solver is not open.');
       switch (data.op) {
+        case 'loadCase':
+        case 'loadState': {
+          if (!opened.loadCase || !opened.loadState) throw new SolverError('protocol', 'This solver cannot preload cases.');
+          const controller = new AbortController();
+          const file = (name: string) => need(data.request, name, controller.signal);
+          try {
+            if (data.op === 'loadCase') await opened.loadCase(data.model, file);
+            else await opened.loadState(data.model, data.state, file);
+          } finally { controller.abort(); }
+          break;
+        }
         case 'start': {
           const { run } = data, abandoned = new AbortController();
           const done = opened.start(run, data.solver, name => need(run, name, abandoned.signal), abandoned.signal)

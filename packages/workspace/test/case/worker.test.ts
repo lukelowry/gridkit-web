@@ -2,8 +2,23 @@ import { testModels } from '../../../solver/test/models.js';
 import { caseReader, Models, targetKey } from 'solver';
 import { expect, it, vi } from 'vitest';
 import fixture from '../../../solver/test/small.case.json';
-import { openCase } from '../../src/case/open.svelte.js';
+import { caseFile, openCase } from '../../src/case/open.svelte.js';
 import { caseWorker, smallCase, openTestCase } from '../cases.js';
+
+it('keeps the prepared case file across state selections and study compilation', async () => {
+  const opened = await openTestCase(fixture);
+  try {
+    const name = await opened.ask('input', { wanted: [] });
+    const model = caseFile(opened, name);
+    const bytes = await (await model.open()).text();
+    for (const id of [1, 2]) {
+      const file = new File([JSON.stringify({ header: {}, buses: { 1: { Vr: 1 + id / 100, Vi: 0 } } })], 'example.state.json');
+      await opened.ask('state', { file, id });
+      expect((await opened.ask('compile', { wanted: [] })).name).toBe(name);
+    }
+    expect(await (await model.open()).text()).toBe(bytes);
+  } finally { opened.close(); }
+});
 
 it('checks the case once and sends a dialog only its own issues', async () => {
   const check = vi.spyOn(caseReader, 'caseIssues').mockImplementation(document => [

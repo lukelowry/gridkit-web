@@ -6,7 +6,7 @@ import { testDigest, testInfo } from '../models.js';
 const id = 'a0b264c0-f46b-4a95-848b-9819460d723a';
 const address = '/api/solver/runs/' + id;
 beforeEach(() => { vi.spyOn(crypto, 'randomUUID').mockReturnValue(id); });
-const root = () => Response.json(testInfo, { headers: { 'Solver-Manifest': testDigest } });
+const root = (info = testInfo) => Response.json(info, { headers: { 'Solver-Manifest': testDigest } });
 
 /** A study of one case: its solver file names it, and its bytes are made only if the service asks for them. */
 const study = { tmax: 1, dt_monitor: .1, system_model_file: 'a.case.json' };
@@ -21,10 +21,10 @@ function frame(header: unknown, values = new Float64Array()) {
   return bytes;
 }
 /** A solver mounted at /api/solver/, answering by what is asked of it. */
-function solver(answer: (path: string, init?: RequestInit) => unknown) {
+function solver(answer: (path: string, init?: RequestInit) => unknown, info: typeof testInfo & { selection?: boolean } = testInfo) {
   const fetch = vi.fn(async (url: string, init?: RequestInit) => {
     const { pathname } = new URL(url, 'http://local');
-    const value = pathname === '/api/solver/' ? root() : await answer(pathname, init);
+    const value = pathname === '/api/solver/' ? root(info) : await answer(pathname, init);
     return value instanceof Response ? value : Response.json(value);
   });
   vi.stubGlobal('fetch', fetch);
@@ -59,6 +59,44 @@ it('finds a solver by its answer at its root', async () => {
   const fetch = solver(() => { throw new Error('Nothing else is asked.'); });
   expect(await connected('/api/solver')).not.toBeNull();
   expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/api/solver/']);
+});
+
+it('selects a case once and identifies it on every state change without starting a run', async () => {
+  const sent: unknown[] = [];
+  const info = { ...testInfo, selection: true };
+  solver((path, init) => {
+    expect(init?.method).toBe('PUT');
+    sent.push([path, JSON.parse(init!.body as string)]);
+    return new Response(null, { status: 204 });
+  }, info);
+  const service = (await connected())!;
+  const point = { name: 'a.state.json', open: vi.fn(() => new Blob(['{}'])) };
+  await expect(service.loadState!(point)).rejects.toMatchObject({ code: 'invalid' });
+  await service.loadCase!(files()[0]!);
+  await service.loadState!(point);
+  await service.loadState!({ ...point, name: 'b.state.json' });
+  expect(sent).toEqual([
+    ['/api/solver/case', { system_model_file: 'a.case.json' }],
+    ['/api/solver/state', { system_model_file: 'a.case.json', state_file: 'a.state.json' }],
+    ['/api/solver/state', { system_model_file: 'a.case.json', state_file: 'b.state.json' }],
+  ]);
+  expect(point.open).not.toHaveBeenCalled();
+});
+
+it('uses the accepted recording for the next state selection', async () => {
+  const states: string[] = [];
+  solver((path, init) => {
+    if (init?.method !== 'PUT') return completed;
+    if (path === '/api/solver/state') states.push(JSON.parse(init.body as string).system_model_file);
+    return new Response(null, { status: path === address ? 201 : 204 });
+  }, { ...testInfo, selection: true });
+  const service = (await connected())!;
+  await service.loadCase!(files()[0]!);
+  const changed = { ...files()[0]!, name: 'other-monitors.case.json' };
+  const run = service.start({ ...study, system_model_file: changed.name }, [changed]);
+  await run.accepted;
+  await service.loadState!({ name: 'b.state.json', open: () => new Blob(['{}']) });
+  expect(states).toEqual([changed.name]);
 });
 
 it('rejects malformed state and reports a solver that cannot confirm cancellation', async () => {

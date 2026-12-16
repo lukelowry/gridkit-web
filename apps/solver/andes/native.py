@@ -6,7 +6,7 @@ from zipfile import ZipFile
 
 from andes.core.param import NumParam
 
-from gridkit.network import require
+from case_data import require
 from models import variables
 
 

@@ -71,9 +71,10 @@ func fail(w http.ResponseWriter, err error) {
 }
 
 type service struct {
-	info     []byte
-	manifest string
-	runtime  *simulations
+	selection bool
+	info      []byte
+	manifest  string
+	runtime   *simulations
 }
 
 func newServer(directory string, app Server) (*service, error) {
@@ -100,7 +101,7 @@ func newServer(directory string, app Server) (*service, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &service{info: info, manifest: fmt.Sprintf("%x", sha256.Sum256(info)), runtime: rt}, nil
+	return &service{selection: app.Selection, info: info, manifest: fmt.Sprintf("%x", sha256.Sum256(info)), runtime: rt}, nil
 }
 
 // routes serves the API at this service's root, where a UI host mounts it as api/solver/.
@@ -120,7 +121,11 @@ func (s *service) routes() http.Handler {
 		w.Write(s.info)
 	})
 	route("PUT /files/{name}", s.put)
-	route("PUT /runs/{id}", s.begin)
+	if s.selection {
+		route("PUT /case", s.begin(loadCase))
+		route("PUT /state", s.begin(loadState))
+	}
+	route("PUT /runs/{id}", s.begin(startRun))
 	route("GET /runs/{id}", s.status)
 	route("POST /runs/{id}/rows", s.rows)
 	route("POST /runs/{id}/cancel", s.cancel)
@@ -171,23 +176,25 @@ func (s *service) put(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-func (s *service) begin(w http.ResponseWriter, r *http.Request) error {
-	if r.Header.Get("Solver-Manifest") == "" {
-		return failure("schema_changed", "Connect to the solver before starting a simulation.", http.StatusPreconditionRequired)
+func (s *service) begin(op operation) func(http.ResponseWriter, *http.Request) error {
+	return func(w http.ResponseWriter, r *http.Request) error {
+		if r.Header.Get("Solver-Manifest") == "" {
+			return failure("schema_changed", "Connect to the solver before starting a simulation.", http.StatusPreconditionRequired)
+		}
+		if r.Header.Get("Solver-Manifest") != s.manifest {
+			return failure("schema_changed", "The solver has changed. Reconnect before starting a simulation.", http.StatusConflict)
+		}
+		created, err := s.runtime.submit(r.Context(), op, r.PathValue("id"), http.MaxBytesReader(w, r.Body, maxSolverBytes))
+		if err != nil {
+			return err
+		}
+		if created {
+			w.WriteHeader(http.StatusCreated)
+		} else {
+			w.WriteHeader(http.StatusNoContent)
+		}
+		return nil
 	}
-	if r.Header.Get("Solver-Manifest") != s.manifest {
-		return failure("schema_changed", "The solver has changed. Reconnect before starting a simulation.", http.StatusConflict)
-	}
-	created, err := s.runtime.start(r.Context(), r.PathValue("id"), http.MaxBytesReader(w, r.Body, maxSolverBytes))
-	if err != nil {
-		return err
-	}
-	if created {
-		w.WriteHeader(http.StatusCreated)
-	} else {
-		w.WriteHeader(http.StatusNoContent)
-	}
-	return nil
 }
 
 // status holds until the run moves past `after`, for at most a hold.

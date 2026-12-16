@@ -1,0 +1,36 @@
+package server
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/binary"
+	"errors"
+	"io"
+	"os"
+	"testing"
+)
+
+func TestWorkerFailureFrame(t *testing.T) {
+	input, err := os.CreateTemp(t.TempDir(), "input")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer input.Close()
+	var output, log bytes.Buffer
+	p := interpreter{in: input, out: bufio.NewReader(&output)}
+	const message = "PowerWorld did not record the requested end time."
+	binary.Write(&output, binary.LittleEndian, int32(-len(message)))
+	output.WriteString(message)
+	binary.Write(&output, binary.LittleEndian, int32(0))
+	if err := p.stream(io.Discard, &log); err != studyError(message) || log.String() != message {
+		t.Fatal(err, log.String())
+	}
+	if err := p.stream(io.Discard, &log); err != nil {
+		t.Fatal(err)
+	}
+	binary.Write(&output, binary.LittleEndian, int32(-10))
+	output.WriteString("short")
+	if err := p.stream(io.Discard, &log); !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Fatal(err)
+	}
+}

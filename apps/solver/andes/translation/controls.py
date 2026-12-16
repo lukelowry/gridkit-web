@@ -1,4 +1,4 @@
-from .network import require
+from case_data import require
 
 
 def controls(kind, data, ports, source, sink):

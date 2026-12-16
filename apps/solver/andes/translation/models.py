@@ -1,20 +1,5 @@
 """GridKit device fields accepted by each translation. Names after '=' are ANDES inputs."""
-from dataclasses import dataclass
-
-
-@dataclass(frozen=True)
-class Device:
-    model: str
-    fields: str
-    buses: str = ""
-    inputs: str = ""
-    outputs: str = ""
-    state: str = ""
-    monitors: str = ""
-
-    @property
-    def parameters(self):
-        return {parts[0]: parts[-1] for parts in (item.split("=") for item in self.fields.split())}
+from case_data import Device
 
 
 devices = {

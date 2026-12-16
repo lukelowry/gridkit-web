@@ -17,7 +17,7 @@ func main() {
 	readJSON("versions.json", &app.Engine)
 	readJSON("component-manifest.json", &format.Models)
 	app.Formats = map[string]server.Format{"gridkit": format}
-	if err := app.ListenAndServe(address); err != nil {
+	if err := app.ListenAndServe(context.Background(), address, "/data"); err != nil {
 		log.Fatal(err)
 	}
 }

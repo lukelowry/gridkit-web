@@ -1,7 +1,8 @@
 **
 !go.mod
 !packages/solver/server
+!packages/solver/python/*.py
 !apps/solver/*/*.go
 !apps/solver/*/*.py
-!apps/solver/andes/gridkit/*.py
+!apps/solver/andes/translation/*.py
 **/*_test.go

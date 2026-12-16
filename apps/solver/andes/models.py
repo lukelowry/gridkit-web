@@ -1,7 +1,7 @@
 """Describe the installed ANDES registry and the implemented GridKit translations."""
 import andes
 
-from gridkit.models import devices
+from translation.models import devices
 
 
 def port(name, field=None):

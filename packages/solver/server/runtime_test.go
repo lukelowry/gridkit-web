@@ -48,7 +48,7 @@ func TestShutdownRefusesPendingAndNewStarts(t *testing.T) {
 	result := make(chan error, 1)
 	go func() {
 		defer reader.Close()
-		_, err := rt.start(t.Context(), id, reader)
+		_, err := rt.submit(t.Context(), startRun, id, reader)
 		result <- err
 	}()
 	if _, err := io.WriteString(writer, "{"); err != nil {
@@ -64,7 +64,7 @@ func TestShutdownRefusesPendingAndNewStarts(t *testing.T) {
 	if err := <-result; !errors.Is(err, errClosing) || rt.current != nil {
 		t.Fatal(err, rt.current)
 	}
-	if _, err := rt.start(t.Context(), id, strings.NewReader("{}")); !errors.Is(err, errClosing) {
+	if _, err := rt.submit(t.Context(), startRun, id, strings.NewReader("{}")); !errors.Is(err, errClosing) {
 		t.Fatal(err)
 	}
 }
@@ -81,7 +81,7 @@ func TestShutdownInterruptsPreparation(t *testing.T) {
 	}
 	result := make(chan error, 1)
 	go func() {
-		_, err := rt.start(t.Context(), "7bf14e6f-fcad-4fb3-85ee-ea8f91ce210c", strings.NewReader("{}"))
+		_, err := rt.submit(t.Context(), startRun, "7bf14e6f-fcad-4fb3-85ee-ea8f91ce210c", strings.NewReader("{}"))
 		result <- err
 	}()
 	<-entered
@@ -121,5 +121,38 @@ func TestReservedInputsAreImmutableOnlyDuringPreparationAndUse(t *testing.T) {
 	files.keep()
 	if upload() == nil {
 		t.Fatal("replaced active input")
+	}
+}
+
+func TestShutdownReleasesLastRecording(t *testing.T) {
+	rt, err := newSimulations(t.TempDir(), func(context.Context, Study) (Run, error) {
+		return func(_ context.Context, out *os.File, _ io.Writer) error {
+			if _, err := io.WriteString(out, "t,Bus_1_Vm\n"); err != nil {
+				return err
+			}
+			_, err := out.Write(raw([]float64{0, 1}))
+			return err
+		}, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const id = "b6e48257-ec96-4d9b-9628-562c150e0d0a"
+	if _, err := rt.submit(t.Context(), startRun, id, strings.NewReader("{}")); err != nil {
+		t.Fatal(err)
+	}
+	run := rt.current
+	<-run.done
+	if run.store == nil {
+		t.Fatal("missing recording")
+	}
+	if err := rt.shutdown(); err != nil {
+		t.Fatal(err)
+	}
+	if !run.store.shut {
+		t.Fatal("recording still open")
+	}
+	if _, err := os.Stat(run.dir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("run directory retained", err)
 	}
 }

@@ -14,7 +14,7 @@ import { renderSignal } from '../preferences/renderer.js';
 import { byElement, derivedChannels, outputsByTarget, quantitiesOf, type Quantity } from './channels.js';
 import { switching } from './branches.js';
 import { runFiles, type ReadFile } from '../study/compile.js';
-import type { OpenCase } from '../case/open.svelte.js';
+import { caseFile, type OpenCase } from '../case/open.svelte.js';
 import type { RecordedOutput, SampledField } from './sampled.js';
 import { PlotFeed } from '../plot/plot-feed.svelte.js';
 import { defaultMonitorOptions, type MonitorOptions, type PlotViewport } from '../plot/plot.js';
@@ -148,7 +148,7 @@ export class RunSession {
     // Compiled now, so an invalid case fails the run, not the click that asked for it.
     const compiled = (async () => {
       const { name, ...recording } = await opened.ask('compile', { wanted });
-      return { ...recording, file: { name, open: () => opened.ask('file', { name }) } };
+      return { ...recording, file: caseFile(opened, name) };
     })();
     const events = studyFormat.events(study);
     const duration = studyFormat.duration(study);

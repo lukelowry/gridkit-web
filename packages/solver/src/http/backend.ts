@@ -88,40 +88,47 @@ export async function open({ base }: Options, report: Report): Promise<Backend |
       }
     } catch (cause) { if (!life.signal.aborted) report.lost(run, cause); }
   };
+  const submit = async (at: string, settings: unknown, file: (name: string) => Promise<Blob>,
+    signal: AbortSignal, run?: RunId) => {
+    const begin = async () => {
+      signal.throwIfAborted();
+      const receipt = run ? AbortSignal.any([life.signal, AbortSignal.timeout(patience)]) : signal;
+      try {
+        const response = await fetch(at, { ...post(settings, receipt), method: 'PUT', cache: 'no-store',
+          headers: { 'Content-Type': 'application/json', 'Solver-Manifest': digest } });
+        if (response.status === 201 || response.status === 204) return;
+        if (!response.ok && (response.status < 500 || !run)) throw await failureOf(response);
+        throw new Error('The solver did not confirm the request.');
+      } catch (cause) {
+        if (!run || cause instanceof SolverError || life.signal.aborted) throw cause;
+        // A lost start receipt can hide an accepted run.
+        runs.set(run, at);
+        try { await call(`${at}/cancel`, { method: 'POST', signal: life.signal }, true); }
+        catch (cancel) { if (!(cancel instanceof SolverError && cancel.code === 'expired')) throw cancel; }
+        runs.delete(run);
+        throw cause;
+      }
+    };
+    try { await begin(); }
+    catch (cause) {
+      if (!(cause instanceof Missing)) throw cause;
+      for (const name of cause.files) {
+        await call(`${base}files/${encodeURIComponent(name)}`, { method: 'PUT', body: await file(name), signal }, true);
+      }
+      await begin();
+    }
+  };
   return {
     info: { ...info as object, revision: digest },
+    loadCase: (model, file) => submit(base + 'case', { system_model_file: model }, file, life.signal),
+    loadState: (model, state, file) => submit(base + 'state', { system_model_file: model, state_file: state }, file, life.signal),
     async start(run, solver, file, signal) {
       // Held from here, so its reader hears that nothing is recorded yet, not that it expired.
       runs.set(run, null);
       const starting = AbortSignal.any([signal, life.signal]);
       const at = `${base}runs/${run}`;
-      // Once dispatched, finish the start even if the page asks to cancel.
-      // The worker waits for acceptance before sending cancellation to this same address.
-      const begin = async () => {
-        starting.throwIfAborted();
-        const receipt = AbortSignal.any([life.signal, AbortSignal.timeout(patience)]);
-        try {
-          const response = await fetch(at, { ...post(solver, receipt), method: 'PUT', cache: 'no-store',
-            headers: { 'Content-Type': 'application/json', 'Solver-Manifest': digest } });
-          if (response.status === 201 || response.status === 204) return;
-          if (!response.ok && response.status < 500) throw await failureOf(response);
-          throw new Error('The solver did not confirm the run.');
-        } catch (cause) {
-          if (cause instanceof SolverError || life.signal.aborted) throw cause;
-          // A lost receipt can hide an accepted start. Keep its address until cancellation is confirmed.
-          runs.set(run, at);
-          try { await call(`${at}/cancel`, { method: 'POST', signal: life.signal }, true); }
-          catch (cancel) { if (!(cancel instanceof SolverError && cancel.code === 'expired')) throw cancel; }
-          runs.delete(run);
-          throw cause;
-        }
-      };
       try {
-        await begin().catch(async (cause: unknown) => {
-          if (!(cause instanceof Missing)) throw cause;
-          for (const name of cause.files) await call(`${base}files/${encodeURIComponent(name)}`, { method: 'PUT', body: await file(name), signal: starting }, true);
-          return begin();
-        });
+        await submit(at, solver, file, starting, run);
         runs.set(run, at);
         // Accepting a run retires the one before it.
         for (const other of runs.keys()) if (other !== run) runs.delete(other);

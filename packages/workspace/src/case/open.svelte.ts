@@ -1,4 +1,4 @@
-import { caseFormat, caseModels, indexedDocument, type CaseDocument, caseReader, Models } from 'solver';
+import { caseFormat, caseModels, indexedDocument, type CaseDocument, type NamedFile, caseReader, Models } from 'solver';
 import type { RunValues } from '../results/values.svelte.js';
 import type { TableSource } from '../table/source.js';
 import type { Answer, CaseRequests, CaseSummary, InspectedState, Request, TableSelection } from './protocol.js';
@@ -15,6 +15,11 @@ export interface OpenCase {
   table(selection: TableSelection, ready?: Promise<void>): TableSource;
   /** Ends the worker, and every case read from it. */
   close(): void;
+}
+
+/** Keep only the worker request function while the solver can ask for this file. */
+export function caseFile({ ask }: OpenCase, name: string): NamedFile {
+  return { name, open: () => ask('file', { name }) };
 }
 
 /**

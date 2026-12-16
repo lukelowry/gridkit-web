@@ -2,12 +2,13 @@ import type { NamedFile, SolverFile } from '../solver.js';
 import { z } from 'zod';
 import { Models, modelsSchema } from '../model/models.js';
 import { artifactFiles, isTerminal, SolverError, type Artifact, type ArtifactName, type Run, type RunId, type Solver } from '../solver.js';
-import type { ArtifactHeader, Command, Event } from './protocol.js';
+import type { ArtifactHeader, Command, Event, Selection } from './protocol.js';
 import { Asker } from './reply.js';
 import { RunUpdates, updateOf } from './updates.js';
 
 const solverInfoSchema = z.strictObject({
   revision: z.string().min(1),
+  selection: z.boolean().optional(),
   formats: z.record(z.string().min(1), z.strictObject({
     models: modelsSchema, states: z.boolean(), partitions: z.boolean(), events: z.array(z.string()).readonly(),
   })).refine(formats => Object.keys(formats).length > 0),
@@ -30,6 +31,7 @@ export async function client<Options>(worker: Worker | MessagePort, options: Opt
     const formats = new Map(Object.entries(info.data.formats).map(([name, { models, ...format }]) =>
       [name, { ...format, models: new Models(models, `${revision}/${name}`) }] as const));
     return { engine, revision, formats,
+      ...info.data.selection && { loadCase: link.loadCase.bind(link), loadState: link.loadState.bind(link) },
       start: (solver, files) => link.start(solver, files), close: () => link.close() };
   } catch (cause) { link.close(); throw cause; }
 }
@@ -39,8 +41,9 @@ class Link {
   #answers = new Map<number, { resolve(answer: Answered): void; reject(error: unknown): void }>();
   /** Each run still going, by the name this page gave it. */
   #runs = new Map<RunId, RunUpdates>();
-  /** The files each run still starting names, for its solver to ask for. */
+  /** Inputs a pending selection or run may request by name. */
   #files = new Map<RunId, readonly NamedFile[]>();
+  #model: NamedFile | undefined;
   #closed: Error | undefined;
 
   constructor(private worker: Worker | MessagePort) {
@@ -90,11 +93,38 @@ class Link {
     this.command({ op: 'give', run, name, file }).catch(() => {});
   }
 
+  async loadCase(model: NamedFile) {
+    this.#model = undefined;
+    await this.#load({ op: 'loadCase', model: model.name }, [model]);
+    this.#model = model;
+  }
+
+  async loadState(state: NamedFile) {
+    const model = this.#model;
+    if (!model) throw new SolverError('invalid', 'Load a case before selecting a state.');
+    // A different tab may have replaced the resident model. Always name ours.
+    await this.#load({ op: 'loadState', model: model.name, state: state.name }, [model, state]);
+  }
+
+  async #load(selection: Selection, files: readonly NamedFile[]) {
+    const request = crypto.randomUUID();
+    this.#files.set(request, files);
+    try { await this.command({ ...selection, request }); }
+    finally { this.#files.delete(request); }
+  }
+
   start(solver: SolverFile, files: readonly NamedFile[]): Run {
     const run = crypto.randomUUID(), updates = new RunUpdates();
     this.#runs.set(run, updates);
     this.#files.set(run, files);
-    const accepted = this.command({ op: 'start', run, solver }).then(() => {});
+    const selected = this.#model;
+    const accepted = this.command({ op: 'start', run, solver }).then(() => {
+      // Changing the recording replaces the case file held by the service.
+      if (selected && this.#model === selected) {
+        const model = files.find(file => file.name === solver.system_model_file);
+        if (model) this.#model = model;
+      }
+    });
     accepted.catch(cause => {
       this.#runs.delete(run);
       if (cause instanceof SolverError && cause.code === 'cancelled') updates.publish({ state: 'cancelled', progress: null });
@@ -124,6 +154,7 @@ class Link {
     for (const updates of this.#runs.values()) updates.finish(error);
     this.#runs.clear();
     this.#files.clear();
+    this.#model = undefined;
     if ('terminate' in this.worker) this.worker.terminate(); else this.worker.close();
     for (const answer of this.#answers.values()) answer.reject(error);
     this.#answers.clear();

@@ -2,6 +2,7 @@
 from collections import defaultdict
 
 import numpy as np
+from case_data import recording_header, require
 
 
 def recorder(system, monitors, send, gridkit):
@@ -10,10 +11,7 @@ def recorder(system, monitors, send, gridkit):
     for model, idx, key, name in monitors:
         groups[model, key].append((len(names), idx))
         names.append(name)
-    if len(names) == 1 or len(names) != len(set(names)) or any(
-            "," in name or "\n" in name or "\r" in name for name in names):
-        raise ValueError("Invalid recording columns")
-
+    header = recording_header(names)
     row = np.empty(len(names), dtype="<f8")
     reads = []
     for (model, key), entries in groups.items():
@@ -42,7 +40,6 @@ def recorder(system, monitors, send, gridkit):
                 return var.v[ids] - offset
         reads.append((np.asarray(target), read))
 
-    header = (",".join(names) + "\n").encode("utf-8")
     previous = -1
 
     def record():
@@ -52,8 +49,7 @@ def recorder(system, monitors, send, gridkit):
             return
         for target, read in reads:
             row[target] = read()
-        if not np.isfinite(row).all():
-            raise ValueError("Invalid samples")
+        require(np.isfinite(row).all(), "ANDES returned non-finite samples.")
         send(row.tobytes())
         previous = row[0]
 

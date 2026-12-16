@@ -19,8 +19,13 @@ export interface RunStatus {
  * The page to its solver's worker; each command is answered once, by its id. `start` is answered once the run is taken or refused;
  * `give` hands over a file the worker said it needs, or why the page cannot.
  */
+export type Selection =
+  | { readonly op: 'loadCase'; readonly model: string }
+  | { readonly op: 'loadState'; readonly model: string; readonly state: string };
+
 export type Command =
   | { readonly id: number; readonly op: 'open'; readonly options: unknown }
+  | (Selection & { readonly id: number; readonly request: string })
   | { readonly id: number; readonly op: 'start'; readonly run: RunId; readonly solver: SolverFile }
   | { readonly id: number; readonly op: 'give'; readonly run: RunId; readonly name: string; readonly file: Blob }
   | { readonly id: number; readonly op: 'give'; readonly run: RunId; readonly name: string; readonly error: Failure }

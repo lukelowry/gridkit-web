@@ -1,0 +1,5 @@
+services:
+  solver: !reset null
+  web:
+    environment:
+      SOLVER: host.docker.internal:8090

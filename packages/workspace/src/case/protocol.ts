@@ -42,6 +42,7 @@ export interface CaseRequests {
   };
   issues: { args: { id?: string }; result: readonly CaseIssue[] };
   columns: { args: { table: string; names: string[]; offset: number; state?: number }; result: Batch };
+  input: { args: { wanted: readonly WantedOutput[] }; result: string };
   compile: { args: { wanted: readonly WantedOutput[] }; result: { name: string; channels: readonly Channel[]; branches: Map<string, string>; tables: RecordingTables } };
   file: { args: { name: string }; result: Blob };
   partition: { args: { file: File }; result: Partition };

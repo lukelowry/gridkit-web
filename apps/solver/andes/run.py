@@ -1,26 +1,20 @@
 import gc
-import json
-import logging
 import math
-import os
-import struct
-import sys
-import traceback
+from contextlib import contextmanager
 from tempfile import TemporaryDirectory
-from time import monotonic
 
 import andes
 
-from gridkit.case import AndesCaseReader
-from gridkit.network import require
+from case_data import load, require
+from translation.case import AndesCaseReader
 from models import describe
 from native import add_native
 from recording import recorder
 
 
-def load(path):
-    with open(path, encoding="utf-8") as source:
-        return json.load(source)
+@contextmanager
+def session():
+    yield describe(), prepare
 
 
 def schedule(system, events, duration, native):
@@ -89,6 +83,8 @@ def prepare(settings, send):
             and tol > 0 and absolute > 0 and all(map(math.isfinite, (step, tol, absolute))),
             "Unsupported study")
 
+    # Release the previous system and its cyclic references before allocating another.
+    gc.collect()
     system = andes.System(no_output=True)
     native = "Bus" in case
     tds = system.TDS
@@ -112,62 +108,8 @@ def prepare(settings, send):
     def run():
         send(header)
         record()
-        if not tds.run(no_summary=True) or system.exit_code or system.dae.t < duration - 1e-9:
-            raise RuntimeError("Time-domain simulation did not finish")
+        require(tds.run(no_summary=True) and not system.exit_code and system.dae.t >= duration - 1e-9,
+                "ANDES stopped before the requested end time.")
         record()
 
     return run
-
-
-def serve():
-    # Reserve stdout for the parent. Native libraries may also write to fd 1.
-    pipe = os.fdopen(os.dup(1), "wb")
-    os.dup2(2, 1)
-    logging.basicConfig(level=logging.ERROR)
-    pipe.write(json.dumps(describe(), allow_nan=False).encode() + b"\n")
-    pipe.flush()
-
-    # Publish the header immediately and batch short rows between live updates.
-    pending, last = bytearray(), 0
-
-    def flush():
-        nonlocal last
-        if pending:
-            pipe.write(struct.pack("<i", len(pending)))
-            pipe.write(pending)
-            pending.clear()
-            pipe.flush()
-            last = monotonic()
-
-    def send(data):
-        pending.extend(data)
-        if len(pending) >= 65536 or monotonic() - last >= 0.04:
-            flush()
-
-    run = None
-    for request in sys.stdin.buffer:
-        if request == b"\n":
-            try:
-                last = 0
-                run()
-                flush()
-                pipe.write(struct.pack("<i", 0))
-            except Exception:
-                flush()
-                message = traceback.format_exc().encode()
-                pipe.write(struct.pack("<i", -len(message)) + message)
-            run = None
-        else:
-            run = None
-            gc.collect()
-            try:
-                run = prepare(json.loads(request), send)
-                pipe.write(b"ready\n")
-            except Exception:
-                traceback.print_exc()
-                pipe.write(b"unsupported\n")
-        pipe.flush()
-
-
-if __name__ == "__main__":
-    serve()

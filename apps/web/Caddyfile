@@ -25,7 +25,7 @@
 			respond @foreign `{"code":"forbidden","message":"Use this UI's own page."}` 403
 			request_header -Authorization
 			handle_path /api/solver/* {
-				reverse_proxy solver:8080 {
+				reverse_proxy {$SOLVER:solver:8080} {
 					header_up Host {upstream_hostport}
 					header_up -Origin
 					header_up -Cookie

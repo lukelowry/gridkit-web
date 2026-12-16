@@ -29,7 +29,7 @@ import type { Columns } from '../table/rows.js';
 import { TableSettings } from '../table/settings.svelte.js';
 import type { Host } from '../workspace.svelte.js';
 import { bindInput, choices } from './inputs.js';
-import { openCase, type OpenCase } from './open.svelte.js';
+import { caseFile, openCase, type OpenCase } from './open.svelte.js';
 import { StudyEditor } from '../study/study.svelte.js';
 import type { InspectedState } from './protocol.js';
 import { summaryOf } from './worker.js';
@@ -69,6 +69,7 @@ interface Opening {
 export class CaseSession {
   #case = $state.raw<OpenCase | null>(null);
   #refreshing = $state(false);
+  #preparing = $state(false);
   #modelError = $state.raw<{ solver: Solver; message: string } | null>(null);
   #path = $state('');
   #library: Library | undefined;
@@ -125,6 +126,43 @@ export class CaseSession {
         }, (cause: unknown) => {
           if (opened === this.#case) this.#modelError = { solver: client, message: errorMessage(cause, 'Could not load solver models.') };
         }).finally(() => { this.#refreshing = false; });
+      });
+      // Serialize edits to the solver. A state can finish loading while the
+      // network is still being built, or be superseded before its turn.
+      let pending = Promise.resolve();
+      let loaded: { client: Solver; opened: OpenCase; state?: StudyInput<'state'> } | undefined;
+      $effect(() => {
+        const opened = this.#case, client = solver.value;
+        if (loaded && (loaded.opened !== opened || loaded.client !== client)) loaded = undefined;
+        const format = opened && client?.formats.get(opened.format);
+        if (!client?.loadCase || !opened || !format || this.busy || this.#refreshing || this.simulation.busy ||
+            !opened.document.models.equals(format.models)) return;
+        const selected = format.states && client.loadState && this.#state;
+        if (selected && !this.#inspected) void untrack(this.readState);
+        const state = this.#inspected && selected;
+        if (loaded && (!state || loaded.state === state)) return;
+        let current = true;
+        this.#preparing = true;
+        pending = pending.then(async () => {
+          if (!current) return;
+          if (!loaded || loaded.client !== client || loaded.opened !== opened) {
+            const name = await opened.ask('input', { wanted: this.runNetwork.wanted });
+            if (!current) return;
+            await client.loadCase!(caseFile(opened, name));
+            loaded = { opened, client };
+          }
+          if (current && state && client.loadState && loaded.state !== state) {
+            const name = await state.name();
+            if (!current) return;
+            const selection = loaded;
+            delete selection.state;
+            await client.loadState({ name, open: state.open });
+            selection.state = state;
+          }
+        }).catch(cause => {
+          if (current) notices.notify(errorMessage(cause, 'The solver could not load the selection.'));
+        }).finally(() => { if (current) this.#preparing = false; });
+        return () => { current = false; this.#preparing = false; };
       });
       // A run records what the network's marks read of it, and draws them once its network is ready.
       $effect.pre(() => {
@@ -408,6 +446,7 @@ export class CaseSession {
     const solver = this.#options.solver;
     if (!this.#case) return 'Open a case.';
     if (this.busy || this.simulation.busy) return 'Busy.';
+    if (this.#preparing) return 'Preparing case…';
     if (this.study.jsonError) return this.study.jsonError;
     if (this.#stateError) return this.#stateError;
     if (this.#state && !this.#inspected) return 'Reading the starting state…';

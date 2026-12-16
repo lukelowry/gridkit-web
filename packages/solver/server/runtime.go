@@ -75,8 +75,17 @@ func (rt *simulations) run(id string) (*simulation, error) {
 	return rt.current, nil
 }
 
-func (rt *simulations) start(ctx context.Context, id string, body io.Reader) (bool, error) {
-	if !runID.MatchString(id) {
+type operation uint8
+
+const (
+	startRun operation = iota
+	loadCase
+	loadState
+)
+
+// Selection shares the exclusive preparation slot, without retiring the last run.
+func (rt *simulations) submit(ctx context.Context, op operation, id string, body io.Reader) (bool, error) {
+	if op == startRun && !runID.MatchString(id) {
 		return false, invalid("Expected a UUID for the run.")
 	}
 	rt.mu.Lock()
@@ -88,7 +97,7 @@ func (rt *simulations) start(ctx context.Context, id string, body io.Reader) (bo
 	case previous != nil && previous.id == id:
 		rt.mu.Unlock()
 		return false, nil
-	case rt.starting != nil || (previous != nil && !previous.ended() && previous.watched()):
+	case rt.starting != nil || (previous != nil && !previous.ended() && (op != startRun || previous.watched())):
 		rt.mu.Unlock()
 		return false, errBusy
 	}
@@ -112,6 +121,16 @@ func (rt *simulations) start(ctx context.Context, id string, body io.Reader) (bo
 	if err := context.Cause(ctx); err != nil {
 		return false, err
 	}
+	switch op {
+	case loadCase:
+		if len(settings) != 1 || settings["system_model_file"] == nil {
+			return false, invalid("Expected a case file.")
+		}
+	case loadState:
+		if len(settings) != 2 || settings["system_model_file"] == nil || settings["state_file"] == nil {
+			return false, invalid("Expected the selected case and its state file.")
+		}
+	}
 	missing, err := rt.files.reserve(settings)
 	if err != nil {
 		return false, err
@@ -120,6 +139,10 @@ func (rt *simulations) start(ctx context.Context, id string, body io.Reader) (bo
 		return false, missingFiles(missing)
 	}
 	defer rt.files.release()
+	if op != startRun {
+		_, err = rt.prepare(ctx, Study{Settings: settings, LoadOnly: true})
+		return false, err
+	}
 	dir := filepath.Join(rt.dir, id)
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		return false, err
@@ -194,9 +217,13 @@ func (rt *simulations) shutdown() error {
 		rt.starting.cancel(errClosing)
 	}
 	run := rt.current
+	rt.current = nil
 	rt.mu.Unlock()
 	if run != nil {
-		return run.stop()
+		if err := run.stop(); err != nil {
+			return err
+		}
+		run.retire()
 	}
 	return nil
 }

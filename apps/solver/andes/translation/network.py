@@ -1,10 +1,7 @@
 import cmath
 import math
 
-
-def require(condition, message):
-    if not condition:
-        raise ValueError(message)
+from case_data import power, require
 
 
 def line(data, ports, state, kv):
@@ -13,11 +10,6 @@ def line(data, ports, state, kv):
     require(a != b and tap > 0 and (data.get("r") or data.get("x")), "Invalid line")
     return dict(data, bus1=a, bus2=b, Sn=100, fn=60, Vn1=kv[a], Vn2=kv[b],
                 trans=int(kv[a] != kv[b] or tap != 1 or phase != 0), tap=tap, phi=phase)
-
-
-def power(voltage, initial):
-    # GridKit state currents are injections on the system base.
-    return voltage * complex(initial["ir"], -initial["ii"])
 
 
 def add_network(system, buses, voltages, infinite):

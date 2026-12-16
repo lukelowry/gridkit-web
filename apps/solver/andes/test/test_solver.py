@@ -8,10 +8,11 @@ from pathlib import Path
 import andes
 import numpy as np
 
-from gridkit.case import AndesCaseReader
+from case_data import load
+from translation.case import AndesCaseReader
 from models import describe
 from native import series_files
-from run import load, prepare
+from run import prepare
 
 fixtures = Path(__file__).resolve().parents[1] / "testdata"
 

@@ -88,6 +88,11 @@ export function serveCase(scope: Endpoint) {
     return lastTable.source;
   }
 
+  function input(compiled: ReturnType<typeof caseReader.compile>) {
+    file = write ? { name: compiled.file.name, open: () => write!(compiled.channels) } : compiled.file;
+    return file.name;
+  }
+
   async function answer(request: Request, transfer: Transferable[]) {
     if (request.kind === 'open') {
       const { file, sources, models } = request.args;
@@ -148,10 +153,10 @@ export function serveCase(scope: Endpoint) {
           branch: branches.values().next().value?.ref.id,
         };
       }
+      case 'input': return input(caseReader.compile(document, request.args.wanted));
       case 'compile': {
         const compiled = compileRun(document, request.args.wanted);
-        file = write ? { name: compiled.file.name, open: () => write!(compiled.channels) } : compiled.file;
-        return { name: file.name, channels: compiled.channels, branches: compiled.branches, tables: compiled.tables };
+        return { name: input(compiled), channels: compiled.channels, branches: compiled.branches, tables: compiled.tables };
       }
       case 'partition': {
         const partition = caseReader.parsePartition(await request.args.file.text(), document);
