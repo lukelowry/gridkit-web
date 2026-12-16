@@ -1,11 +1,11 @@
-import type { RecordingTables } from './compile.js';
+import type { RecordingTables } from '../study/compile.js';
 import type { Channel } from '@gridkit/library/gridkit';
 import { Data, Patch, type Fields, type Source, type Tiles } from 'latkit';
 import { measureOf, referenced, referenceField } from '../domain/measure.js';
-import { tableOf } from '../rendering/data.js';
+import { tableOf } from '../domain/data.js';
 import { tableOfChannel, type Quantity } from './channels.js';
-import { recordedField } from './derived.js';
-import { groupTables } from './plot.js';
+import { recordedField } from '../domain/derived.js';
+import { groupTables } from '../plot/plot.js';
 import { Feed, referenceRow } from './results.js';
 import { Recording, type RecordingOptions } from './recording.js';
 import type { Plan } from './results.worker.js';

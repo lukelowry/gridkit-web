@@ -17,7 +17,7 @@ import { Simulation } from './simulation.svelte.js';
 import { defaultStudy, studyInput, switchable, type SimulationEvent, type SolverFile } from '@gridkit/library/gridkit';
 import { picked } from '@gridkit/library/file';
 import * as gridkit from '@gridkit/library/gridkit';
-import { defaultMonitorOptions, groupTable, type MonitorOptions } from './plot.js';
+import { defaultMonitorOptions, groupTable, type MonitorOptions } from '../plot/plot.js';
 import { defaultResultPolicy } from './result-policy.js';
 import { openRecordingFolder, Recording } from './recording.js';
 import { referenceDataset, runDataset } from './sampled.js';

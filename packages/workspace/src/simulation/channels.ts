@@ -1,8 +1,8 @@
 import { targetKey } from '@gridkit/library';
 import type { Channel } from '@gridkit/library/gridkit';
 
-import { tableOf } from '../rendering/data.js';
-import { derivedColumn, derivedInput, derivedOutputs } from './derived.js';
+import { tableOf } from '../domain/data.js';
+import { derivedColumn, derivedInput, derivedOutputs } from '../domain/derived.js';
 
 /** What a plot shows: the channels of one output of one scope, in one unit. */
 export interface Quantity {

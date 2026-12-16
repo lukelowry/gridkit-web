@@ -6,21 +6,21 @@ import { errorMessage } from '../errors.js';
 import { type Download } from '../downloads.js';
 import { renderSignal } from '../preferences/renderer.js';
 import { byElement, derivedChannels, outputsByTarget, quantitiesOf, type Quantity } from './channels.js';
-import { derivedInput } from './derived.js';
+import { derivedInput } from '../domain/derived.js';
 import { switching } from './branches.js';
-import { runFiles, type ReadInput } from './compile.js';
+import { runFiles, type ReadInput } from '../study/compile.js';
 import type { OpenCase } from '../case/open-case.js';
 import { editableEvent, placeFiles, studyDownload, type Channel, type SimulationEvent, type StudyInput, type SolverFile, type WantedOutput } from '@gridkit/library/gridkit';
 import type { RecordedOutput, SampledField } from './sampled.js';
-import { PlotFeed } from './plot-feed.svelte.js';
-import { defaultMonitorOptions, type MonitorOptions, type PlotViewport } from './plot.js';
+import { PlotFeed } from '../plot/plot-feed.svelte.js';
+import { defaultMonitorOptions, type MonitorOptions, type PlotViewport } from '../plot/plot.js';
 import type { ResultPolicy } from './result-policy.js';
 import { Playhead } from './playhead.svelte.js';
 import { RunFeed } from './run-feed.svelte.js';
 import { openRecordingFolder, type RecordingFolder } from './recording.js';
 import { Feed, RunResults } from './results.js';
 import { ValuesAt, type RunValues } from './values.svelte.js';
-import { Trace, type TraceSelection } from './trace.svelte.js';
+import { Trace, type TraceSelection } from '../plot/trace.svelte.js';
 
 /** The state a run starts from: its file, which the solver is given, and its values, which the views read. */
 export interface InitialState { readonly file: StudyInput<'state'>; readonly offline: readonly string[] }

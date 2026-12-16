@@ -1,4 +1,4 @@
-import { derivedOutput } from '../simulation/derived.js';
+import { derivedOutput } from './derived.js';
 
 const sources = { params: 'Parameters', state: 'State', partition: 'Partition', mon: 'Monitor', derived: 'Derived' } as const;
 export const signalSources = ['Case', ...Object.values(sources)] as const;

@@ -1,6 +1,6 @@
 import { isTerminal, maxReadBytes, type ResultReader, type RowsQuery, type RowsReply, type RunState } from '@gridkit/solver';
 import { Store, timeRange, type RowFile } from '@gridkit/solver/store';
-import { derivedColumn, derivedRead, frequencyLagSeconds, frequencyOffset, type DerivedContext } from './derived.js';
+import { derivedColumn, derivedRead, frequencyLagSeconds, frequencyOffset, type DerivedContext } from '../domain/derived.js';
 
 const turn = 2 * Math.PI;
 

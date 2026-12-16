@@ -1,12 +1,12 @@
 import type { classesOf } from '../table/rows.js';
-import type { RecordingTables } from '../simulation/compile.js';
+import type { RecordingTables } from '../study/compile.js';
 import type { RunValues } from '../simulation/values.svelte.js';
 import type { ElementTarget, FieldInfo, JsonObject } from '@gridkit/library';
 import type { Catalog, FileIndex } from '@gridkit/library/case-file';
 import type { Model } from '@gridkit/library/models';
 import type { Channel, Partition, SolverFile, StudyIssue, WantedOutput } from '@gridkit/library/gridkit';
 import type { Fields } from 'latkit';
-import type { Drawing } from '../mappings/defaults.js';
+import type { Drawing } from '../network/defaults.js';
 import type { TableSort, TableWindow } from '../table/source.js';
 
 // What the page asks its case's worker, and what each answer holds. The worker reads every row; the page keeps what it answered.

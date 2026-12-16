@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { testModels } from '../../../library/test/models.js';
 import ieee39 from '../../../../library/IEEE39/IEEE39.case.json';
-import { networkPlan } from '../mappings/plan.js';
+import { networkPlan } from '../network/plan.js';
 import { createPreferences } from '../preferences/state.svelte.js';
 import { caseSession, opening, smallCase as file, solverWith } from '../../test/cases.js';
 import { inputDownload } from '../downloads.js';
@@ -9,7 +9,7 @@ import type { Command } from '../menu.js';
 import { Notices } from '../notices.svelte.js';
 import { picked } from '@gridkit/library/file';
 import { compile, defaultStudy, openSolverFile, studyInput } from '@gridkit/library/gridkit';
-import { caseInputs, runFiles } from '../simulation/compile.js';
+import { caseInputs, runFiles } from '../study/compile.js';
 import fixture from '../../../library/test/small.case.json';
 
 it('preserves native export formatting after a file opens', async () => {
@@ -28,28 +28,28 @@ it('preserves native export formatting after a file opens', async () => {
 it('keeps the previous case and study when a replacement is invalid', async () => {
   const session = caseSession(), close = vi.spyOn(session.simulation, 'close');
   await session.open(file());
-  session.updateStudy({ ...session.study, tmax: 15 });
-  const current = session.document, study = session.study;
+  session.study.update({ ...session.study.value, tmax: 15 });
+  const current = session.document, study = session.study.value;
   await expect(session.open(new File(['{'], 'invalid.json'))).rejects.toThrow();
   await expect(session.open(file(), { study: { tmax: Infinity } })).rejects.toThrow('finite number');
   expect(close).not.toHaveBeenCalled();
   expect(session.document).toBe(current);
-  expect(session.study).toBe(study);
+  expect(session.study.value).toBe(study);
   expect(session.busy).toBe(false);
 });
 
 it('keeps current solver values separate from the opened case', async () => {
   const session = caseSession();
   await session.open(file());
-  session.updateStudy({ ...session.study, tmax: 15 });
+  session.study.update({ ...session.study.value, tmax: 15 });
   expect(session.document.info.header.case_name).toBe(fixture.header.case_name);
-  expect(session.study.tmax).toBe(15);
+  expect(session.study.value.tmax).toBe(15);
 });
 
 it('replaces an edited case and closes its run once', async () => {
   const session = caseSession(), close = vi.spyOn(session.simulation, 'close');
   await session.open(file());
-  session.updateStudy({ ...session.study, tmax: 15 });
+  session.study.update({ ...session.study.value, tmax: 15 });
   const current = session.document;
   expect(await session.open(file())).toBe(true);
   expect(session.document).not.toBe(current);
@@ -130,25 +130,25 @@ it('opens with the study a solver file holds, and isolates its edits', async () 
   const session = caseSession();
   const study = { ...defaultStudy(), tmax: 3, events: [{ type: 'fault_on' as const, time: 1, bus: 1, R: 0, X: 0.01 }] };
   await session.open(file(), { study });
-  expect(session.study).toEqual(study);
-  if (!Array.isArray(session.study.events)) throw new Error('Missing events');
-  session.setStudyField('time', 2, 0);
-  session.resetStudy();
-  expect(session.study).toEqual(study);
+  expect(session.study.value).toEqual(study);
+  if (!Array.isArray(session.study.value.events)) throw new Error('Missing events');
+  session.study.setField('time', 2, 0);
+  session.study.reset();
+  expect(session.study.value).toEqual(study);
   expect(study.events[0]!.time).toBe(1);
 });
 
 it('closing an edited case closes its run once', async () => {
   const session = caseSession(), close = vi.spyOn(session.simulation, 'close');
   await session.open(file());
-  session.setStudyField('tmax', 20);
+  session.study.setField('tmax', 20);
   expect(close).not.toHaveBeenCalled();
-  expect(session.study.tmax).toBe(20);
+  expect(session.study.value.tmax).toBe(20);
   expect(await session.close()).toBe(true);
   expect(close).toHaveBeenCalledOnce();
   expect(session.case).toBeNull();
   expect(session.document.size).toBe(0);
-  expect(session.study.tmax).toBe(10);
+  expect(session.study.value.tmax).toBe(10);
 });
 
 it('keeps mapping and State edits until a case change succeeds, even when reopening the same file', async () => {
@@ -156,7 +156,7 @@ it('keeps mapping and State edits until a case change succeeds, even when reopen
   const { file, states } = await opening(own(), peak());
   await session.open(file, { states });
   const { mappings, stateTable } = session;
-  mappings.set('buses', 'color', null);
+  mappings.set({ mark: 'buses', path: 'color' }, { kind: 'off' });
   stateTable.set('Bus', { columns: [{ key: 'derived.busFrequency', visible: true }], widths: { name: 220 }, sort: { key: 'name', dir: 'asc' } });
   session.selectInputs({ states: [states[1]!] });
   await expect(session.open(new File(['{'], 'invalid.case.json'))).rejects.toThrow();
@@ -169,9 +169,9 @@ it('keeps mapping and State edits until a case change succeeds, even when reopen
   expect(session.mappings.options).toEqual({});
   expect(session.stateTable.classes).toEqual({});
   // An editor from the previous case can only write into its former owner.
-  mappings.set('buses', 'radius', 8);
+  mappings.set({ mark: 'buses', path: 'radius' }, { kind: 'fixed', value: 8 });
   expect(session.mappings.options).toEqual({});
-  session.mappings.set('buses', 'elevation', 1);
+  session.mappings.set({ mark: 'buses', path: 'elevation' }, { kind: 'fixed', value: 1 });
   session.stateTable.set('Bus', { widths: { id: 140 } });
   await session.close();
   expect(session.mappings.options).toEqual({});
@@ -190,7 +190,7 @@ it('records branch power only for the IEEE39 case that requested it', async () =
     summary: session.summary, preferences, simulation: true }).wanted);
   const baseline = compiled();
   expect(baseline.channels).toHaveLength(88);
-  session.mappings.set('branches', 'color', { colormap: 'viridis', value: '$mon.p1' });
+  session.mappings.set({ mark: 'branches', path: 'color' }, { kind: 'colormap', colormap: 'viridis', field: 'mon.p1', magnitude: false, domain: 'shown', center: null });
   const mapped = compiled();
   expect(mapped.channels).toHaveLength(134);
   expect(mapped.channels.filter(channel => channel.output === 'p1')).toHaveLength(46);
@@ -204,15 +204,15 @@ it('follows a state named by the editor and restores the imported references on 
   const library = picked([model, initial]);
   await session.open(model, { library, path: model.name });
   const study = { state_file: './initial.json', future: { mode: 'A' } };
-  await session.importStudy(new File([JSON.stringify(study)], 'example.solver.json'));
+  await session.study.importFile(new File([JSON.stringify(study)], 'example.solver.json'));
   await session.readState();
   expect(session.state?.path).toBe(initial.name);
   expect(inputDownload(session.state!).file).toBe(initial.name);
   expect(session.inspected).not.toBeNull();
   session.selectInputs({ states: null });
-  expect(session.study).toEqual({ future: { mode: 'A' } });
-  session.resetStudy();
-  expect(session.study).toEqual(study);
+  expect(session.study.value).toEqual({ future: { mode: 'A' } });
+  session.study.reset();
+  expect(session.study.value).toEqual(study);
   expect(session.state?.path).toBe(initial.name);
   session.destroy();
 });
@@ -231,7 +231,7 @@ it('selects, runs and downloads a library study using the full paths of its inpu
   try {
     await session.open(model, { library, path: casePath, states: [state] });
     const study = { system_model_file: '/' + casePath, state_file: '../' + statePath, partition_file: 'partitions/one.json', future: null };
-    session.updateStudy(study);
+    session.study.update(study);
     await session.readState();
     expect(session.state).toBe(state);
     const compiled = { name: 'compiled.case.json', open: () => model };
@@ -252,7 +252,7 @@ it('selects, runs and downloads a library study using the full paths of its inpu
     const reopened = await openSolverFile(solver, items);
     expect(reopened.study).toEqual({ ...study, system_model_file: session.caseDownload.file, state_file: inputDownload(state).file, partition_file: 'one.json' });
     expect(reopened.entry.path).toBe(model.name);
-    expect(session.study).toEqual(study);
+    expect(session.study.value).toEqual(study);
   } finally { session.destroy(); }
 });
 
@@ -260,35 +260,35 @@ it('keeps imported nulls and zeroes until a form control explicitly clears its f
   const session = caseSession();
   try {
     await session.open(file(), { study: { rel_tol: null, events: [{ time: 1, X: null }], future: null } });
-    session.setStudyField('rel_tol', 0);
-    expect(session.study.rel_tol).toBe(0);
-    session.setStudyField('time', null, 0);
-    session.setStudyField('rel_tol', undefined);
-    expect(session.study).toEqual({ events: [{ X: null }], future: null });
-    session.resetStudy();
-    expect(session.study).toEqual({ rel_tol: null, events: [{ time: 1, X: null }], future: null });
+    session.study.setField('rel_tol', 0);
+    expect(session.study.value.rel_tol).toBe(0);
+    session.study.setField('time', null, 0);
+    session.study.setField('rel_tol', undefined);
+    expect(session.study.value).toEqual({ events: [{ X: null }], future: null });
+    session.study.reset();
+    expect(session.study.value).toEqual({ rel_tol: null, events: [{ time: 1, X: null }], future: null });
   } finally { session.destroy(); }
 });
 
 it('reads a solver file into Solver, and keeps JSON that does not read until the study changes', async () => {
   const notices = new Notices(), session = caseSession({ notices });
   await session.open(file());
-  await session.importStudy(new File(['{'], 'broken.solver.json'));
+  await session.study.importFile(new File(['{'], 'broken.solver.json'));
   expect(notices.list.map(notice => [notice.key, notice.text])).toEqual([['solver-settings', expect.any(String)]]);
-  await session.importStudy(new File([JSON.stringify({ tmax: 4 })], 'example.solver.json'));
-  expect(session.study).toEqual({ tmax: 4 });
+  await session.study.importFile(new File([JSON.stringify({ tmax: 4 })], 'example.solver.json'));
+  expect(session.study.value).toEqual({ tmax: 4 });
   expect(notices.list).toEqual([]);
-  session.studyJson = '{"tmax": ';
-  expect(session.studyJson).toBe('{"tmax": ');
-  expect(session.studyJsonError).toBe('Enter valid JSON. Check quotes, commas, and braces.');
+  session.study.json = '{"tmax": ';
+  expect(session.study.json).toBe('{"tmax": ');
+  expect(session.study.jsonError).toBe('Enter valid JSON. Check quotes, commas, and braces.');
   expect(session.canRun).toBe(false);
-  session.studyJson = '{"tmax": 6}';
-  expect(session.study).toEqual({ tmax: 6 });
-  expect(session.studyJson).toBe('{"tmax": 6}');
-  expect(session.studyJsonError).toBe('');
-  session.resetStudy();
-  expect(session.study).toEqual({ tmax: 4 });
-  expect(session.studyJson).toBe(JSON.stringify({ tmax: 4 }, null, 2));
+  session.study.json = '{"tmax": 6}';
+  expect(session.study.value).toEqual({ tmax: 6 });
+  expect(session.study.json).toBe('{"tmax": 6}');
+  expect(session.study.jsonError).toBe('');
+  session.study.reset();
+  expect(session.study.value).toEqual({ tmax: 4 });
+  expect(session.study.json).toBe(JSON.stringify({ tmax: 4 }, null, 2));
 });
 
 it('chooses the state runs start from: the case\'s saved states', async () => {
@@ -331,29 +331,29 @@ it('changes partition independently of state, ignores a late read, and clears on
     expect(session.partitionError).toBe('');
     expect(session.partition).toBe(good);
     expect(session.inspected).toBeNull();
-    expect(session.study.partition_file).toBe(bytes.name);
+    expect(session.study.value.partition_file).toBe(bytes.name);
     expect(session.state).toBe(states[0]);
-    const before = session.studyJson;
+    const before = session.study.json;
     expect((session.partitionCommands().groups as Command[][]).map(group => group.map(item => item.label))).toEqual([
       ['None', 'slow', 'Default Partition'], ['Download partition'],
     ]);
-    session.mappings.set('buses', 'visible', '$partition.member.1');
-    session.mappings.set('buses', 'color', { colormap: { kind: 'categorical', values: ['East'], colors: ['#123456'] }, value: '$partition.name' });
-    session.mappings.set('buses', 'radius', 7);
+    session.mappings.set({ mark: 'buses', path: 'visible' }, { kind: 'field', field: 'partition.member.1' });
+    session.mappings.set({ mark: 'buses', path: 'color' }, { kind: 'colormap', colormap: { kind: 'categorical', values: ['East'], colors: ['#123456'] }, field: 'partition.name', magnitude: false, domain: 'shown', center: null });
+    session.mappings.set({ mark: 'buses', path: 'radius' }, { kind: 'fixed', value: 7 });
     session.selectInputs({ partitions: [good] });
     expect(session.mappings.options.buses!.visible).toBe('$partition.member.1');
     expect(session.partitionOf(session.document.rows('buses')[1]!.ref.id)).toBe('External, East, West');
-    expect(session.studyJson).toBe(before);
-    session.resetStudy();
+    expect(session.study.json).toBe(before);
+    session.study.reset();
     expect(session.mappings.options).toEqual({ buses: { radius: 7 } });
     expect(session.membership).toBeNull();
-    expect(session.study).not.toHaveProperty('partition_file');
-    session.studyJson = before;
+    expect(session.study.value).not.toHaveProperty('partition_file');
+    session.study.json = before;
     await vi.waitFor(() => expect(session.membership).not.toBeNull());
-    session.studyJson = '{"tmax":';
+    session.study.json = '{"tmax":';
     session.selectInputs({ states: null });
     session.selectInputs({ partitions: null });
-    expect(session.studyJson).toBe('{"tmax":');
+    expect(session.study.json).toBe('{"tmax":');
     await session.close();
     expect(session.partitions).toEqual([]);
     expect(session.membership).toBeNull();
@@ -368,11 +368,11 @@ it('keeps a failed selection visible and blocks runs until repaired or cleared',
     session.selectInputs({ partitions: [studyInput('partition', picked([invalid]), name)] });
     await vi.waitFor(() => expect(session.partitionError).toContain('Bus 2'));
     expect(session.canRun).toBe(false);
-    expect(session.study.partition_file).toBe(name);
+    expect(session.study.value.partition_file).toBe(name);
     session.selectInputs({ partitions: null });
     expect(session.partitionError).toBe('');
     expect(session.membership).toBeNull();
-    expect(session.study).not.toHaveProperty('partition_file');
+    expect(session.study.value).not.toHaveProperty('partition_file');
   } finally { session.destroy(); }
 });
 
@@ -384,10 +384,10 @@ it('uses an explicitly requested partition on open and reset, including a relati
     await session.open(file(), { path: 'example/example.case.json', partitions: [partition],
       study: defaultStudy('example.case.json', undefined, partition.reference) });
     await vi.waitFor(() => expect(session.membership?.leaves[0]?.label).toBe('A'));
-    expect(session.study.partition_file).toBe('partitions/a.partition.json');
-    session.setStudyField('partition_file', null);
+    expect(session.study.value.partition_file).toBe('partitions/a.partition.json');
+    session.study.setField('partition_file', null);
     expect(session.partition).toBeNull();
-    session.resetStudy();
+    session.study.reset();
     expect(session.partition).toBe(partition);
   } finally { session.destroy(); }
 });
@@ -399,7 +399,7 @@ it('uses available states as choices when an explicit study has no state', async
     await session.open(file, { states, study: { tmax: 2, events: [] } });
     expect(session.state).toBeNull();
     expect(session.states).toEqual(states);
-    expect(Reflect.set(session.study, 'state_file', states[0]!.reference)).toBe(false);
+    expect(Reflect.set(session.study.value, 'state_file', states[0]!.reference)).toBe(false);
     expect(session.canRun).toBe(true);
   } finally { session.destroy(); }
 });
@@ -409,12 +409,12 @@ it('requires an event list before running and preserves the supplied solver JSON
   try {
     await session.open(file());
     for (const text of ['{}', '{"events":null}', '{"events":{}}']) {
-      session.studyJson = text;
+      session.study.json = text;
       expect(session.runBlocker).toContain('"events"');
       expect(session.runStudy()).toBe(false);
-      expect(session.study).toEqual(JSON.parse(text));
+      expect(session.study.value).toEqual(JSON.parse(text));
     }
-    session.studyJson = '{"events":[]}';
+    session.study.json = '{"events":[]}';
     expect(session.canRun).toBe(true);
   } finally { session.destroy(); }
 });
@@ -424,11 +424,11 @@ it.each(['state_file', 'partition_file'])('distinguishes omitted and broken %s',
   try {
     await session.open(file());
     for (const value of [42, null, '', '   ', 'missing.json']) {
-      session.studyJson = JSON.stringify({ events: [], [key]: value });
+      session.study.json = JSON.stringify({ events: [], [key]: value });
       expect(session.runBlocker).toBeTruthy();
       expect(session.runStudy()).toBe(false);
     }
-    session.studyJson = '{"events":[]}';
+    session.study.json = '{"events":[]}';
     expect(session.canRun).toBe(true);
   } finally { session.destroy(); }
 });
@@ -437,13 +437,13 @@ it('preserves an invalid draft across competing edits', async () => {
   const session = caseSession(), opened = await opening(own());
   try {
     await session.open(opened.file);
-    session.studyJson = '{"tmax":';
-    session.setStudyField('tmax', 20);
+    session.study.json = '{"tmax":';
+    session.study.setField('tmax', 20);
     session.selectInputs({ states: opened.states });
-    session.updateStudy({ tmax: 5 });
-    session.formatStudy();
-    expect(session.studyJson).toBe('{"tmax":');
-    expect(session.study.tmax).toBe(10);
+    session.study.update({ tmax: 5 });
+    session.study.format();
+    expect(session.study.json).toBe('{"tmax":');
+    expect(session.study.value.tmax).toBe(10);
     expect(session.state).toBeNull();
   } finally { session.destroy(); }
 });
@@ -452,13 +452,13 @@ it('preserves previously accepted study values', async () => {
   const session = caseSession();
   try {
     await session.open(file(), { study: { tmax: 10, events: [{ time: 1 }], future: { mode: 'A' } } });
-    const previous = session.study;
-    session.setStudyField('time', 2, 0);
-    const edited = session.study;
-    session.setStudyField('tmax', 20);
-    expect(session.study.events).toBe(edited.events);
+    const previous = session.study.value;
+    session.study.setField('time', 2, 0);
+    const edited = session.study.value;
+    session.study.setField('tmax', 20);
+    expect(session.study.value.events).toBe(edited.events);
     expect(previous).toEqual({ tmax: 10, events: [{ time: 1 }], future: { mode: 'A' } });
-    expect(session.study).toEqual({ tmax: 20, events: [{ time: 2 }], future: { mode: 'A' } });
+    expect(session.study.value).toEqual({ tmax: 20, events: [{ time: 2 }], future: { mode: 'A' } });
   } finally { session.destroy(); }
 });
 
@@ -468,21 +468,21 @@ it('sorts and removes events without changing the opening schedule or an invalid
   const late = { type: 'fault_off', bus: 1, time: 2 };
   try {
     await session.open(file(), { study: { events: [late, early] } });
-    const original = session.study;
-    session.studyJson = '{';
-    session.sortEvents();
-    session.removeEvent(0);
-    session.changeEventType(1, 'fault_on', 'fault_off');
-    expect(session.studyJson).toBe('{');
-    expect(session.study).toBe(original);
-    session.resetStudy();
-    session.sortEvents();
-    expect(session.study.events).toEqual([early, late]);
-    session.removeEvent(1);
-    expect(session.study.events).toEqual([early]);
+    const original = session.study.value;
+    session.study.json = '{';
+    session.study.sortEvents();
+    session.study.removeEvent(0);
+    session.study.changeEventType(1, 'fault_on', 'fault_off');
+    expect(session.study.json).toBe('{');
+    expect(session.study.value).toBe(original);
+    session.study.reset();
+    session.study.sortEvents();
+    expect(session.study.value.events).toEqual([early, late]);
+    session.study.removeEvent(1);
+    expect(session.study.value.events).toEqual([early]);
     expect(original.events).toEqual([late, early]);
-    session.resetStudy();
-    expect(session.study).toEqual(original);
+    session.study.reset();
+    expect(session.study.value).toEqual(original);
   } finally { session.destroy(); }
 });
 
@@ -498,7 +498,7 @@ it('selects both inputs together and replaces a partition at the same path witho
     const first = partition('First'), second = partition('Second');
     session.selectInputs({ states, partitions: [first] });
     await vi.waitFor(() => expect(session.canRun).toBe(true));
-    expect(session.study).toMatchObject({ state_file: states[0]!.reference, partition_file: first.reference });
+    expect(session.study.value).toMatchObject({ state_file: states[0]!.reference, partition_file: first.reference });
     expect(session.membership?.leaves[0]?.label).toBe('First');
     const inspected = session.inspected;
     session.selectInputs({ states: [], partitions: [second] });
@@ -509,8 +509,8 @@ it('selects both inputs together and replaces a partition at the same path witho
     session.selectInputs({ states: null, partitions: null });
     expect(session.state).toBeNull();
     expect(session.partition).toBeNull();
-    expect(session.study).not.toHaveProperty('state_file');
-    expect(session.study).not.toHaveProperty('partition_file');
+    expect(session.study.value).not.toHaveProperty('state_file');
+    expect(session.study.value).not.toHaveProperty('partition_file');
   } finally { session.destroy(); }
 });
 
@@ -519,12 +519,53 @@ it('keeps valid typed formatting until blur without changing the accepted study'
   try {
     await session.open(file());
     const text = '{"tmax":3}';
-    session.studyJson = text;
-    const study = session.study;
+    session.study.json = text;
+    const study = session.study.value;
     session.selectInputs({ states: [] });
-    expect(session.studyJson).toBe(text);
-    session.formatStudy();
-    expect(session.studyJson).toBe(JSON.stringify(study, null, 2));
-    expect(session.study).toBe(study);
+    expect(session.study.json).toBe(text);
+    session.study.format();
+    expect(session.study.json).toBe(JSON.stringify(study, null, 2));
+    expect(session.study.value).toBe(study);
   } finally { session.destroy(); }
+});
+
+it('shares property rows and preserves the signal and basis when resetting a scale', async () => {
+  const session = caseSession({ solver: solverWith(testModels) });
+  await session.open(new File([JSON.stringify(ieee39)], 'IEEE39.case.json'));
+  const { mappings } = session;
+  const buses = () => mappings.groups.find(group => group.mark.id === 'buses')!;
+  const color = () => buses().rows.find(row => row.path === 'color')!;
+  const scale = () => buses().scales.find(row => row.path === 'color')!;
+  const { rows, scales } = buses(), initial = rows.find(row => row.path === 'color')!;
+  expect(scales.find(row => row.path === 'color')).toBe(initial);
+  mappings.choose(initial, 'params.kv');
+  expect(color().encoding).toEqual({ kind: 'off' });
+  expect(mappings.options.buses?.color).toBeNull();
+  mappings.choose(color(), 'params.kv');
+  expect(mappings.customized).toBe(false);
+
+  mappings.choose(color(), 'mon.Vm');
+  mappings.measure(scale(), 'change', false);
+  const row = scale(), encoding = row.scale.encoding;
+  if (encoding.kind !== 'colormap') throw new Error('Expected a color scale');
+  mappings.set(row, { ...encoding, domain: [-5, 5] });
+  expect(mappings.atDefault(scale())).toBe(false);
+  mappings.reset(scale());
+  expect(scale().scale.measure).toEqual({ output: 'mon.Vm', basis: 'change' });
+  expect(mappings.atDefault(scale())).toBe(true);
+  expect(session.runNetwork.wanted).toContainEqual(expect.objectContaining({ output: 'Vm' }));
+});
+
+it('keeps compound expressions intact until the user replaces them', async () => {
+  const session = caseSession({ solver: solverWith(testModels) });
+  await session.open(new File([JSON.stringify(ieee39)], 'IEEE39.case.json'));
+  const { mappings } = session;
+  const node = { add: ['$mon.Vm', '$mon.Va'] };
+  mappings.set({ mark: 'buses', path: 'radius' }, { kind: 'formula', node });
+  const row = mappings.groups.find(group => group.mark.id === 'buses')!.rows.find(row => row.path === 'radius')!;
+  expect(row.encoding).toEqual({ kind: 'formula', node });
+  expect(row.scale).toBeNull();
+  expect(session.runNetwork.wanted.map(item => item.output)).toEqual(expect.arrayContaining(['Vm', 'Va']));
+  mappings.choose(row, 'mon.Va');
+  expect(mappings.options).toEqual({});
 });

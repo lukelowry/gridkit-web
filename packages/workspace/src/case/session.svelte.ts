@@ -1,8 +1,8 @@
 import { untrack } from 'svelte';
-import { basename, CaseDocument, caseReadiness, createCase, equal, freezeJson, named, record, type ElementRecord, type Library } from '@gridkit/library';
+import { basename, CaseDocument, caseReadiness, createCase, equal, freezeJson, named, type ElementRecord, type Library } from '@gridkit/library';
 import type { Models } from '@gridkit/library/models';
 import {
-  actionTime, defaultStudy, editableEvent, eventFor, withEvent, faultable, parseSolverFile, studyDownload, switchable, withOnlyEvent,
+  defaultStudy, faultable, studyDownload, switchable, withOnlyEvent,
   type EventType, type Partition, type SolverFile, type StudyInput,
 } from '@gridkit/library/gridkit';
 import type { Solver } from '@gridkit/solver';
@@ -10,19 +10,18 @@ import type { Connection } from '../connection.svelte.js';
 import { fileName, inputDownload, type Download } from '../downloads.js';
 import { errorMessage } from '../errors.js';
 import { inputName } from '../library/choices.js';
-import { readsAt } from '../mappings/mappings.js';
-import { paletteTokens } from '../mappings/defaults.js';
-import { networkPlan, type NetworkPlan } from '../mappings/plan.js';
-import { changedOption, type MarkOptions } from '../mappings/resolve.js';
+import { CaseMappings } from '../network/mappings.svelte.js';
+import { paletteTokens } from '../network/defaults.js';
+import { networkPlan, type NetworkPlan } from '../network/plan.js';
 import type { Command, Submenu } from '../menu.js';
 import type { Notices } from '../notices.svelte.js';
 import type { TableName } from '../preferences/definitions.js';
 import { monitorOptions, resultPolicy } from '../preferences/renderer.js';
 import type { PreferencesState } from '../preferences/state.svelte.js';
-import { partitionDescription } from '../rendering/partition.js';
-import { Geography } from '../rendering/geography.svelte.js';
-import { caseInputs, type ReadInput } from '../simulation/compile.js';
-import { eventActions } from '../simulation/solver-fields.js';
+import { partitionDescription } from '../network/partition.js';
+import { Geography } from '../network/geography.svelte.js';
+import { caseInputs, type ReadInput } from '../study/compile.js';
+import { eventActions } from '../study/solver-fields.js';
 import type { RunSession } from '../simulation/run.svelte.js';
 import { Simulation } from '../simulation/simulation.svelte.js';
 import { modelColumns, monitorColumns, stateColumns } from '../table/columns.js';
@@ -31,21 +30,11 @@ import { TableSettings } from '../table/settings.svelte.js';
 import type { Host } from '../workspace.svelte.js';
 import { bindInput, choices } from './inputs.js';
 import { openCase, type OpenCase } from './open-case.js';
-import type { InspectedState, StudyCheck } from './protocol.js';
+import { Study } from '../study/study.svelte.js';
+import type { InspectedState } from './protocol.js';
 import { summaryOf } from './serve.js';
 
 type Input = StudyInput<'state'> | StudyInput<'partition'>;
-
-/** The open case owns its mapping edits, including explicit null overrides. */
-class CaseMappings {
-  options = $state.raw<MarkOptions>({});
-  set(mark: string, path: string, value: unknown) { this.options = changedOption(this.options, mark, path, value); }
-  clearPartition() {
-    for (const [mark, options] of Object.entries(this.options)) for (const [path, value] of Object.entries(options))
-      if (readsAt(path, value).some(read => read.output.startsWith('partition.'))) this.set(mark, path, undefined);
-  }
-  reset() { this.options = {}; }
-}
 
 /** What a session works with besides its case. */
 export interface SessionOptions {
@@ -95,10 +84,12 @@ export class CaseSession {
   #stateError = $state('');
   #loading: Promise<void> | undefined;
   #stateId = 0;
-  #original = freezeJson(defaultStudy());
+  readonly study: Study;
   #readInput: ReadInput | undefined;
-  #study = $state.raw<SolverFile>(this.#original);
-  mappings = $state.raw(new CaseMappings());
+  #newMappings(): CaseMappings {
+    return new CaseMappings(() => this.plan, () => this.run?.outputsByTarget ?? null);
+  }
+  mappings = $state.raw(this.#newMappings());
   stateTable = $state.raw(new TableSettings());
   busy = $state(false);
   /** The runs of the case's studies. */
@@ -110,11 +101,11 @@ export class CaseSession {
   #asking = 0;
   #askedModels: Models | null = null;
   #request = new AbortController();
-  #importing: AbortController | undefined;
 
   constructor(options: SessionOptions) {
     this.#options = options;
     const { solver, library, preferences, notices } = options;
+    this.study = new Study(() => this.#case, notices, (study, inspect) => this.#bindInputs(study, inspect));
     this.simulation = new Simulation(solver, () => resultPolicy(preferences.site));
     this.geography = new Geography(library, preferences);
     this.#stop = $effect.root(() => {
@@ -123,20 +114,7 @@ export class CaseSession {
         const models = solver.value?.models ?? null;
         if (this.#source) untrack(() => this.#useModels(models).catch(error => notices.notify(errorMessage(error))));
       });
-      // The engine checks the study wherever it changes: Solver's fields, its JSON, or an action on an element.
-      $effect(() => {
-        const request = this.#check;
-        if (!request.opened) return;
-        const abort = new AbortController();
-        request.opened.ask('study', { study: request.study }, abort.signal).then(result => {
-          if (!abort.signal.aborted) this.#checked = { request, result };
-        }, (error: unknown) => {
-          if (!abort.signal.aborted) this.#checked = { request, result: { selected: [], issues: [
-            { path: [], message: errorMessage(error, 'Could not validate solver settings.') },
-          ] } };
-        });
-        return () => abort.abort();
-      });
+      this.study.watch();
       // A run records what the network's marks read of it, and draws them once its network is ready.
       $effect.pre(() => {
         const submitted = this.#ofCase(this.simulation.run);
@@ -205,7 +183,7 @@ export class CaseSession {
     this.#stop();
     this.#request.abort();
     this.#readingPartition?.abort();
-    this.#importing?.abort();
+    this.study.cancelImport();
     this.simulation.close();
     this.#case?.close();
   }
@@ -228,8 +206,8 @@ export class CaseSession {
     states?: readonly StudyInput<'state'>[] | null;
     partitions?: readonly StudyInput<'partition'>[] | null;
   }) {
-    if (this.studyJsonError || (states?.length === 0 && partitions?.length === 0)) return;
-    const study = { ...this.#study };
+    if (this.study.jsonError || (states?.length === 0 && partitions?.length === 0)) return;
+    const study = { ...this.study.value };
     if (states === null) delete study.state_file;
     else if (states.length) {
       this.#states = choices(this.#path, this.#states, states);
@@ -242,7 +220,7 @@ export class CaseSession {
       study.partition_file = partitions[0]!.reference;
       if (this.#partitionError) this.#selectPartition(null);
     }
-    this.#applyStudy(study, !!states?.length);
+    this.study.update(study, !!states?.length);
   }
   #selectState(state: StudyInput<'state'> | null) {
     this.#stateId++;
@@ -265,7 +243,7 @@ export class CaseSession {
   };
   #inputChoices(files: readonly Input[], selected: Input | null): Command[] {
     const choices = selected && !files.includes(selected) ? [...files, selected] : files;
-    const disabled = !!this.studyJsonError;
+    const disabled = !!this.study.jsonError;
     return choices.map(file => ({
       label: inputName(file, this.stem, file.kind === 'state' ? 'State' : 'Partition'),
       ...file.kind === 'partition' && { description: file.reference },
@@ -278,7 +256,7 @@ export class CaseSession {
     const { state: chosen, stem, stateIssues } = this;
     return {
       label: 'State', icon: stateIssues.length ? 'warning' : 'state', ...chosen && { detail: inputName(chosen, stem, 'State') },
-      description: this.studyJsonError ? 'Finish editing Solver JSON first.' : stateIssues.join('\n') || undefined,
+      description: this.study.jsonError ? 'Finish editing Solver JSON first.' : stateIssues.join('\n') || undefined,
       groups: [
         this.#inputChoices(this.#states, chosen),
         [{ label: 'Download state', icon: 'download', disabled: !chosen,
@@ -322,7 +300,7 @@ export class CaseSession {
   }
   partitionCommands(): Submenu {
     const file = this.#partition, membership = this.#membership;
-    const disabled = !!this.studyJsonError;
+    const disabled = !!this.study.jsonError;
     const selected = file && inputName(file, this.stem, 'Partition');
     const detail = this.#partitionError ? 'Check file' : file && !membership ? 'Loading…' : selected ?? 'None';
     return {
@@ -337,85 +315,21 @@ export class CaseSession {
     };
   }
 
-  /** The study Solver edits, which a run takes as it starts. */
-  get study(): Readonly<SolverFile> { return this.#study; }
   /** The study as Solver holds it, as a solver file to keep beside its case. */
-  get solverDownload(): Download { return studyDownload(this.#study, this.#path, this.#state, this.#partition); }
+  get solverDownload(): Download { return studyDownload(this.study.value, this.#path, this.#state, this.#partition); }
   /** Resolve inputs from the accepted study. Opening defers the state read until a view needs it. */
-  #applyStudy(study: SolverFile, inspectState = true) {
+  #bindInputs(study: SolverFile, inspectState: boolean) {
     const state = bindInput('state', study, this.#path, this.#library, this.#states, this.#state);
     const partition = bindInput('partition', study, this.#path, this.#library, this.#partitions, this.#partition);
-    this.#study = freezeJson(study);
-    this.#typed = null;
     if (state.file !== this.#state) this.#selectState(state.file);
     if (!state.file) this.#stateError = state.error;
     else if (inspectState) void this.readState();
     if (partition.file !== this.#partition) this.#selectPartition(partition.file);
     if (!partition.file) this.#partitionError = partition.error;
   }
-  updateStudy(study: SolverFile) {
-    if (!this.studyJsonError) this.#applyStudy($state.snapshot(study));
-  }
-  /** Copy the edited object and its parents. All other values are already frozen. */
-  #edit(index: number | undefined, change: (target: Record<string, unknown>) => void) {
-    if (this.studyJsonError) return;
-    const next = { ...this.#study };
-    if (index === undefined) change(next);
-    else {
-      if (!Array.isArray(next.events)) return;
-      const event = record(next.events[index]);
-      if (!event) return;
-      const events = next.events.slice(), edited = { ...event };
-      change(edited);
-      events[index] = edited;
-      next.events = events;
-    }
-    this.#applyStudy(next);
-  }
-
-  setStudyField(key: string, value: number | string | null | undefined, index?: number) {
-    this.#edit(index, target => {
-      if (value == null || value === '') delete target[key];
-      else target[key] = value;
-    });
-  }
-  addEvent(type: EventType) {
-    const key = type.startsWith('fault') ? this.studyCheck?.bus : this.studyCheck?.branch;
-    const row = key && this.document.get(key);
-    if (!row || this.studyJsonError) return;
-    const time = actionTime(this.#study), next = withEvent(this.#study, type, row);
-    this.#applyStudy(next);
-    return next.events.findLastIndex(event => editableEvent(event) && event.type === type && event.time === time);
-  }
-  removeEvent(index: number) {
-    const { events } = this.#study;
-    if (this.studyJsonError || !Array.isArray(events) || index < 0 || index >= events.length) return;
-    this.#applyStudy({ ...this.#study, events: events.filter((_, i) => i !== index) });
-  }
-  sortEvents() {
-    const { events } = this.#study;
-    if (this.studyJsonError || !Array.isArray(events) || !events.every(editableEvent)) return;
-    this.#applyStudy({ ...this.#study, events: [...events].sort((a, b) => a.time - b.time) });
-  }
-  chooseEventElement(index: number, id: string) {
-    const row = this.document.get(id);
-    if (!row) return;
-    if (row.ref.collection === 'buses') this.setStudyField('bus', Number(row.value.number), index);
-    else this.setStudyField('device', String(row.value.id), index);
-  }
-  changeEventType(index: number, oldType: EventType, type: EventType) {
-    this.#edit(index, event => {
-      const result = this.studyCheck, fault = type.startsWith('fault');
-      const key = (fault === oldType.startsWith('fault') ? result?.selected[index] : undefined)
-        ?? (fault ? result?.bus : result?.branch);
-      const changed = eventFor(type, 0, key ? this.document.get(key) : undefined);
-      for (const name of Object.keys(eventFor(oldType, 0))) if (!(name in changed)) delete event[name];
-      for (const [name, value] of Object.entries(changed)) if (name !== 'time') event[name] = value;
-    });
-  }
 
   /** The study as Solver holds it, running `type` at `row` alone. */
-  #actionStudy(type: EventType, row: ElementRecord) { return withOnlyEvent(this.#study, type, row); }
+  #actionStudy(type: EventType, row: ElementRecord) { return withOnlyEvent(this.study.value, type, row); }
   /**
    * What `row` can run alone, in place of whatever was scheduled: a fault at a bus, or an opening on a line. It runs at once, so
    * Solver shows what ran, or `edit` opens it first for further edits.
@@ -426,56 +340,8 @@ export class CaseSession {
     return [
       { label: type === 'fault_on' ? 'Simulate fault' : 'Simulate line opening', icon: eventActions[type].icon, disabled: !this.canRun,
         run: () => { if (this.runStudy(this.#actionStudy(type, row))) void this.#options.notices.announce('Simulation started.'); } },
-      { label: 'More…', icon: 'solver', disabled: !!this.studyJsonError, run: () => edit(this.#actionStudy(type, row)) },
+      { label: 'More…', icon: 'solver', disabled: !!this.study.jsonError, run: () => edit(this.#actionStudy(type, row)) },
     ];
-  }
-  /** Reads a solver file into Solver: its study is also what Reset restores. */
-  async importStudy(file: File) {
-    this.#importing?.abort();
-    const importing = this.#importing = new AbortController(), opened = this.#case, { notices } = this.#options;
-    try {
-      if (file.size > 1 << 20) throw new Error('A solver file must be smaller than 1 MiB.');
-      const study = parseSolverFile(await file.text());
-      if (importing.signal.aborted || opened !== this.#case) return;
-      this.#original = freezeJson(study);
-      this.#applyStudy(this.#original);
-      notices.clear('solver-settings'); void notices.announce('Solver file imported.');
-    } catch (cause) {
-      if (!importing.signal.aborted && opened === this.#case) notices.notify(errorMessage(cause), { key: 'solver-settings' });
-    }
-  }
-  /** Restores the study the case opened with, or the solver file imported since. */
-  resetStudy() {
-    this.#importing?.abort();
-    this.#applyStudy(this.#original);
-    this.#options.notices.clear('solver-settings'); void this.#options.notices.announce('Solver settings reset.');
-  }
-  // The study as the engine last checked it, and what it found.
-  readonly #check = $derived({ opened: this.#case, study: this.#study });
-  #checked = $state.raw<{ request: { opened: OpenCase | null; study: SolverFile }; result: StudyCheck }>();
-  /** What the engine finds of the study as it stands: its issues by path, and the elements its events name. Undefined until read. */
-  get studyCheck() { const checked = this.#checked; return checked?.request === this.#check ? checked.result : undefined; }
-
-  /** Keep typed formatting and invalid drafts separate from the last accepted study. */
-  #typed = $state.raw<{ text: string; error: string } | null>(null);
-
-  get studyJson() { return this.#typed?.text ?? JSON.stringify(this.#study, null, 2); }
-  get studyJsonError() { return this.#typed?.error ?? ''; }
-  /** GridKit reads the event list even when the study schedules nothing. */
-  get eventScheduleError() {
-    return Array.isArray(this.#study.events) ? '' : 'Set "events" to an array in Solver JSON. Use [] for no events.';
-  }
-  set studyJson(text: string) {
-    try {
-      this.#applyStudy(parseSolverFile(text));
-      this.#typed = { text, error: '' };
-    } catch (error) {
-      this.#typed = { text, error: error instanceof SyntaxError
-        ? 'Enter valid JSON. Check quotes, commas, and braces.' : errorMessage(error) };
-    }
-  }
-  formatStudy() {
-    if (!this.studyJsonError) this.#typed = null;
   }
 
   readonly #palette = $derived.by(() => {
@@ -521,7 +387,7 @@ export class CaseSession {
   readonly runSource = $derived.by(() => {
     const run = this.run;
     if (!run?.recorded) return null;
-    const settings = !equal(this.#study, run.study) || this.#partition !== run.partition;
+    const settings = !equal(this.study.value, run.study) || this.#partition !== run.partition;
     return run.state === this.#state && !settings ? null : { state: run.state ? inputName(run.state, this.stem, 'State') : 'case initialization', settings };
   });
   /** An empty message means the current study can run. */
@@ -529,12 +395,12 @@ export class CaseSession {
     const solver = this.#options.solver;
     if (!this.#case) return 'Open a case.';
     if (this.busy || this.simulation.busy) return 'Busy.';
-    if (this.studyJsonError) return this.studyJsonError;
+    if (this.study.jsonError) return this.study.jsonError;
     if (this.#stateError) return this.#stateError;
     if (this.#state && !this.#inspected) return 'Reading the starting state…';
     if (this.#partitionError) return this.#partitionError;
     if (this.#partition && !this.#membership) return 'Reading the partition…';
-    if (this.eventScheduleError) return this.eventScheduleError;
+    if (this.study.eventScheduleError) return this.study.eventScheduleError;
     if (!solver.value) return solver.error || (solver.status === 'connecting' ? 'Connecting to solver…' : 'Simulation unavailable.');
     if (this.document.models !== solver.value.models) return 'Loading solver models…';
     return '';
@@ -544,11 +410,11 @@ export class CaseSession {
   runStudy(next?: SolverFile) {
     const opened = this.#case;
     if (!opened || !this.canRun) return false;
-    if (next) this.updateStudy(next);
+    if (next) this.study.update(next);
     if (!this.canRun) return false;
     const state = this.#state, inspected = this.#inspected;
     this.simulation.start({ opened, casePath: this.#path, initial: state && inspected ? { file: state, offline: inspected.offline } : null,
-      partition: this.#partition, study: this.study, wanted: this.runNetwork.wanted, readInput: this.#readInput });
+      partition: this.#partition, study: this.study.value, wanted: this.runNetwork.wanted, readInput: this.#readInput });
     return true;
   }
 
@@ -566,11 +432,10 @@ export class CaseSession {
       const next = file ? await (this.#options.read ?? openCase)(file, models, active) : null;
       if (active.aborted) { next?.close(); active.throwIfAborted(); }
       if (this.#case) this.simulation.close();
-      this.#importing?.abort();
       this.#case?.close();
       this.#case = next;
       this.#askedModels = models;
-      this.mappings = new CaseMappings();
+      this.mappings = this.#newMappings();
       this.stateTable = new TableSettings();
       this.#source = file ?? null;
       this.#path = next ? path ?? (file?.name || `${fileName(next.document.info.header.case_name)}.case.json`) : '';
@@ -580,8 +445,7 @@ export class CaseSession {
       this.#selectPartition(null);
       this.#states = states;
       this.#partitions = partitions;
-      this.#original = supplied ?? defaultStudy(this.file, states[0]?.reference);
-      this.#applyStudy(this.#original, false);
+      this.study.open(supplied ?? defaultStudy(this.file, states[0]?.reference));
       return true;
     } finally { if (request === this.#request) this.busy = false; }
   }

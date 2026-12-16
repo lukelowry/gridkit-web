@@ -5,8 +5,8 @@ import { testModels } from '../../../library/test/models.js';
 import { createPreferences, networkScene, runDataset } from '@gridkit/workspace';
 import { themeColors } from '../../src/ui/theme.js';
 // The plan and the case summary are the workspace's own: this probe reads them from its sources.
-import { paletteTokens } from '../../../workspace/src/mappings/defaults.js';
-import { networkPlan } from '../../../workspace/src/mappings/plan.js';
+import { paletteTokens } from '../../../workspace/src/network/defaults.js';
+import { networkPlan } from '../../../workspace/src/network/plan.js';
 import { summaryOf } from '../../../workspace/src/case/serve.js';
 import { referenceDataset } from '../../../workspace/src/simulation/sampled.js';
 

@@ -1,7 +1,7 @@
 import { sampledName, signalName, signalSource } from '../domain/signals.js';
 import { type JsonObject, targetKey, type CaseDocument, type ElementTarget, type FieldInfo } from '@gridkit/library';
 import type { InspectedState } from '../case/protocol.js';
-import { derivedOutput } from '../simulation/derived.js';
+import { derivedOutput } from '../domain/derived.js';
 import { monitorFields } from '../simulation/sampled.js';
 import type { Entry } from '../domain/entries.js';
 import { recordedValue, type RunValues } from '../simulation/values.svelte.js';

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { colorScaleOf } from './mappings/encoding.js';
+import { colorScaleOf } from './network/encoding.js';
 import { diverges, paletteLabel, palettes, scaleTicks } from './ramps.js';
 
 it('leads with diverging palettes for a deviation, and offers no categories', () => {

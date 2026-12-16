@@ -9,7 +9,7 @@ import type { CaseSession } from './case/session.svelte.js';
 import { Connection } from './connection.svelte.js';
 import { Dialogs, type ExportRequest, type Shown } from './dialogs.svelte.js';
 import { entryOf, sameReference } from './domain/entries.js';
-import { representation } from './domain/views.js';
+import { representation } from './network/marks.js';
 import type { Download } from './downloads.js';
 import { errorMessage } from './errors.js';
 import { shortcutHint, type Command, type MenuGroups } from './menu.js';
@@ -199,7 +199,7 @@ export class Workspace {
   openPreferences = () => this.open({ kind: 'preferences' });
   /** Opens Solver, on `seed` in place of the study it holds. */
   openSolver = (seed?: SolverFile) => {
-    if (seed) this.#session?.updateStudy(seed);
+    if (seed) this.#session?.study.update(seed);
     this.menu = null; this.changeView('solver');
   };
   /** Opens Export on what a view shows, `subject` naming it, saved under the case's name. */
@@ -294,7 +294,7 @@ export class Workspace {
         if (file?.kind === 'partition') partitions.push(studyInput('partition', library, file.path));
       }
       if (!cases.length && (states.length || partitions.length) && this.#session?.case) {
-        if (this.#session.studyJsonError) throw new Error('Finish editing Solver JSON before opening inputs.');
+        if (this.#session.study.jsonError) throw new Error('Finish editing Solver JSON before opening inputs.');
         this.#session.selectInputs({ states, partitions });
         if (states.length) void this.notices.announce(states.length === 1 ? 'State opened.' : 'States opened.');
         return true;

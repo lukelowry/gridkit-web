@@ -1,10 +1,10 @@
 import { z } from 'zod';
 import { record } from '@gridkit/library';
-import { mergeControls, mergeTheme } from '../domain/views.js';
-import { defaultMonitorOptions, type MonitorOptions } from '../simulation/plot.js';
+import { mergeControls, mergeTheme } from '../network/marks.js';
+import { defaultMonitorOptions, type MonitorOptions } from '../plot/plot.js';
 import { defaultResultPolicy, type ResultPolicy } from '../simulation/result-policy.js';
 import { preferenceFields, type Preferences } from './definitions.js';
-import { networkSchema, monitorSchema } from '../domain/view-schemas.js';
+import { networkSchema, monitorSchema } from './view-schemas.js';
 
 /** What the deployment sets: the GPU's limits, how long the renderer may take to start, how results move, and defaults under the browser's. */
 export const rendererSchema = z.strictObject({

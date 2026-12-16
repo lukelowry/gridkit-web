@@ -9,7 +9,7 @@
   import { tick } from 'svelte';
   import { symbol, type ExprInput, type Label, type Marker, type Place, type StrokeMarker } from 'latkit';
   import { record } from '@gridkit/library';
-  import type { InputIssue, Properties } from '@gridkit/workspace';
+  import type { InputIssue, PreferencesState } from '@gridkit/workspace';
   import AppearanceValue from './AppearanceValue.svelte';
   import MarkValue from './MarkValue.svelte';
   import SymbolEditor from './SymbolEditor.svelte';
@@ -17,12 +17,7 @@
   import IconButton from '../ui/IconButton.svelte';
   import LengthInput from '../ui/LengthInput.svelte';
 
-  type Editor = { [K in 'vertices' | 'edges']: { kind: K; options: Properties<K> } }['vertices' | 'edges'] & {
-    set(path: string, value: unknown): void;
-    markerPath(index: number): string;
-    addMarker(): void;
-    removeMarker(index: number): void;
-  };
+  type Editor = ReturnType<PreferencesState['editor']>;
   let { editor, labelSize, onissue }: { editor: Editor; labelSize: number; onissue: InputIssue } = $props();
   const id = $props.id(), radiusIssue = id + '-glow-radius', tintIssue = id + '-glow-tint';
   /** Clears the issue `key` names once its input goes, as AppearanceValue's do. */

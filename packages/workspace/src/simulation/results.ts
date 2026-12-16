@@ -1,5 +1,5 @@
 import type { Followed, ResultBatch } from './results.worker.js';
-import type { DerivedContext } from './derived.js';
+import type { DerivedContext } from '../domain/derived.js';
 
 /** A row of the run: the last at or before a time, or a row by its place in the run, read once the run has it. */
 export type RowOf = { readonly at: number } | { readonly row: number };

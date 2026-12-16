@@ -1,7 +1,7 @@
 import { sampledName } from '../domain/signals.js';
-import { networkPlan } from '../mappings/plan.js';
+import { networkPlan } from '../network/plan.js';
 import { summaryOf } from '../case/serve.js';
-import type { NetworkLayers } from '../mappings/resolve.js';
+import type { NetworkLayers } from '../network/options.js';
 import { createPreferences } from '../preferences/state.svelte.js';
 import { testModels } from '../../../library/test/models.js';
 import { loadTestLatkit } from '../../test/latkit.js';
@@ -10,7 +10,8 @@ import { Data } from 'latkit';
 import fixture from '../../../../library/IEEE39/IEEE39.case.json';
 import { CaseDocument, parseCase } from '@gridkit/library';
 import { affine, referenceField } from '../domain/measure.js';
-import { changed, measuredOutput, referenceDataset, runDataset, monitorFields, networkOption } from './sampled.js';
+import { changed, networkOption } from '../network/fields.js';
+import { measuredOutput, referenceDataset, runDataset, monitorFields } from './sampled.js';
 
 beforeAll(loadTestLatkit);
 

@@ -1,6 +1,6 @@
 <script module lang="ts">
   // The network view loads with the views around it, before a case opens into them.
-  const networkModule = () => import('../rendering/NetworkView.svelte');
+  const networkModule = () => import('../network/NetworkView.svelte');
   networkModule().catch(() => {});
 </script>
 
@@ -17,20 +17,20 @@
   import Search from './Search.svelte';
   import ElementDialog from '../elements/ElementDialog.svelte';
   import Notice from '../ui/Notice.svelte';
-  import type NetworkView from '../rendering/NetworkView.svelte';
-  import NetworkOptions from '../rendering/NetworkOptions.svelte';
-  import MappingList from '../mappings/MappingList.svelte';
-  import ScaleList from '../mappings/ScaleList.svelte';
+  import type NetworkView from '../network/NetworkView.svelte';
+  import NetworkOptions from '../network/NetworkOptions.svelte';
+  import MappingList from '../network/mappings/MappingList.svelte';
+  import ScaleList from '../network/mappings/ScaleList.svelte';
   import Icon from '../ui/Icon.svelte';
   import Menu from '../ui/Menu.svelte';
   import Toasts from '../ui/Toasts.svelte';
   import AppShell from '../ui/AppShell.svelte';
   import leaf from '../assets/leaf.svg';
   import { configureRenderer } from '../ui/latkit.js';
-  import SolverActions from '../simulation/SolverActions.svelte';
-  import SolverView from '../simulation/SolverView.svelte';
+  import SolverActions from '../study/SolverActions.svelte';
+  import SolverView from '../study/SolverView.svelte';
   import ResizeHandle from '../ui/ResizeHandle.svelte';
-  import { undocked } from '../rendering/network-host.svelte.js';
+  import { undocked } from '../network/network-host.svelte.js';
 
   let { openActions }: { openActions: readonly Command[] } = $props();
   const workspace = getWorkspace(), session = getSession(), { preferences, dialogs } = workspace, { simulation } = session;
@@ -138,7 +138,7 @@
             onreset={() => { if (side === 'right') resultsWidth = null; else resultsHeight = null; }} />
         {/key}
       {/if}
-      <Lazy load={() => import('../simulation/ResultsDock.svelte')}>
+      <Lazy load={() => import('../results/ResultsDock.svelte')}>
         {#snippet children({ default: ResultsDock })}<ResultsDock {side} bind:collapsed={resultsCollapsed}
         onclose={() => { simulation.close(); workspace.focusView(); }}
         ondock={areaWidth >= sideDockMin ? next => preferences.set('resultsDock', next) : undefined} />{/snippet}
@@ -184,7 +184,7 @@
   {:else if dialog.kind === 'element'}
     {#key current}<ElementDialog ref={dialog.ref} onclose={() => dialogs.close('element')} />{/key}
   {:else if dialog.kind === 'export'}
-    <Lazy load={() => import('../rendering/ExportDialog.svelte')} dialog={{ label: 'Export', onclose: () => dialogs.close('export') }}>
+    <Lazy load={() => import('../network/export/ExportDialog.svelte')} dialog={{ label: 'Export', onclose: () => dialogs.close('export') }}>
       {#snippet children({ default: ExportDialog })}<ExportDialog request={dialog.request} name={dialog.name} onclose={() => dialogs.close('export')} />{/snippet}
     </Lazy>
   {:else if dialog.kind === 'issues'}

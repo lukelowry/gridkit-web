@@ -4,7 +4,7 @@ import { rowFiles, type RowFile } from '@gridkit/solver/store';
 import { affine, type Basis } from '../domain/measure.js';
 import type { ResultsCommand, ResultsMessage, ResultsReply, RowOf } from './results.js';
 import { DerivedReader, overviewBytes, rowReader } from './derived-reader.js';
-import type { bandFields } from './plot.js';
+import type { bandFields } from '../plot/plot.js';
 
 /**
  * What a recording reads of the run, and how it writes each row of `table`: one column's value as `field`, as the run records

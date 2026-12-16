@@ -1,7 +1,7 @@
 <script lang="ts">
   import { record } from '@gridkit/library';
   import {
-    networkThemes, orderedOptions, withOption, type InputIssue, type MarkDefinition,
+    networkThemes, type InputIssue, type MarkDefinition,
     type NetworkThemeName, type PreferencesState,
   } from '@gridkit/workspace';
   import { getWorkspace } from '../context.js';
@@ -11,40 +11,11 @@
   let { marks, preferences, onissue }: { marks: readonly MarkDefinition[]; preferences: PreferencesState; onissue: InputIssue } = $props();
   const { notices } = getWorkspace();
   const id = $props.id();
-  /** What latkit draws of an option a mark leaves unset, as the controls show it. */
-  const unset: Readonly<Record<string, unknown>> = { visible: true, marker: 'ellipse', route: 'straight', dash: false, glow: null, meet: 'center' };
-  /** The value at `path` of a mark's own options: `glow.radius`, `markers.0.at`. */
-  const valueAt = (options: unknown, path: string) =>
-    path.split('.').reduce<unknown>((node, key) => Array.isArray(node) ? node[Number(key)] : record(node)?.[key], options);
   const space = $derived(preferences.network?.space ?? preferences.site.network?.space);
   function setSpace(value: unknown) { preferences.setNetwork({ ...preferences.network, space: value }); }
-  /** `mark`'s options under the browser's styles, but for those `skip` leaves out. */
-  function styled(mark: MarkDefinition, skip = (_: string) => false) {
-    let options: Record<string, unknown> = { ...mark.options };
-    for (const [key, value] of orderedOptions(preferences.styles[mark.id] ?? {})) if (!skip(key)) options = withOption(options, key, value);
-    return options;
-  }
-  function editor(mark: MarkDefinition) {
-    const options = styled(mark);
-    // Set back to what it reads without a style of its own there, a style is dropped: the browser keeps only what differs.
-    const beneath = (path: string) => valueAt(styled(mark, key => key === path || key.startsWith(path + '.')), path) ?? unset[path];
-    const set = (path: string, value: unknown) => preferences.setStyle(mark.id, path,
-      JSON.stringify(value) === JSON.stringify(beneath(path)) ? undefined : value);
-    // Stable slots let a browser add/remove a marker without storing its siblings' field expressions.
-    const markers = Array.isArray(options.markers) ? options.markers : [];
-    const slots = markers.flatMap((item, index) => item == null ? [] : [index]);
-    if (mark.kind === 'edges') options.markers = slots.map(index => markers[index]);
-    const inherited = mark.kind === 'edges' ? mark.options.markers?.length ?? 0 : 0;
-    const current = { ...mark, options } as MarkDefinition;
-    return { ...current, set,
-      markerPath: (index: number) => 'markers.' + slots[index],
-      addMarker: () => set('markers.' + markers.length, { marker: 'rectangle', at: 0.5 }),
-      removeMarker: (index: number) => set('markers.' + slots[index], slots[index]! < inherited ? null : undefined),
-    };
-  }
   /** Drops every style this browser set on `mark`, then keeps focus on its heading as the reset hides. */
   function reset(mark: MarkDefinition, name: string, heading: HTMLElement) {
-    for (const path of Object.keys(preferences.styles[mark.id] ?? {})) preferences.setStyle(mark.id, path, undefined);
+    preferences.resetStyles(mark.id);
     heading.focus({ preventScroll: true });
     void notices.announce(`${name} reset to default.`);
   }
@@ -79,6 +50,6 @@
       <IconButton class="reset" label={`Reset ${name.toLowerCase()}`} icon="undo" title="Reset to default" disabled={!preferences.styles[mark.id]}
         onclick={event => reset(mark, name, event.currentTarget.previousElementSibling as HTMLElement)} />
     </div>
-    <MarkOptions editor={editor(mark)} labelSize={preferences.value.networkFontSize} {onissue} />
+    <MarkOptions editor={preferences.editor(mark)} labelSize={preferences.value.networkFontSize} {onissue} />
   </div>
 {/each}

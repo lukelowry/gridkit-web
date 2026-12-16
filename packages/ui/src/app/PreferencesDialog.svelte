@@ -3,7 +3,7 @@
   import SettingsHeading from '../preferences/SettingsHeading.svelte';
   import { tick, untrack } from 'svelte';
   import {
-    applies, categories, createPreferences, defaultMarks, errorMessage, preferenceFields, preferenceKeys, resolveMappings,
+    applies, categories, createPreferences, errorMessage, preferenceFields, preferenceKeys,
   } from '@gridkit/workspace';
   import { getSession, getWorkspace } from '../context.js';
   import Dialog from '../ui/Dialog.svelte';
@@ -17,7 +17,7 @@
   let { onclose }: { onclose: () => void } = $props();
   const { notices, preferences, solver } = getWorkspace(), session = getSession();
   // The marks the network draws of the open case, as the site sets them.
-  const marks = $derived(resolveMappings(defaultMarks(), { site: preferences.site.network }, target => session.document.fields(target)).marks);
+  const marks = $derived(preferences.siteMarks(session.document));
   const engine = $derived(solver.value?.engine ?? {});
   const baseline = untrack(() => preferences.serialize());
   const draft = untrack(() => createPreferences(baseline, preferences.site));

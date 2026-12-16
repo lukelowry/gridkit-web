@@ -1,7 +1,7 @@
 // Only types and data: the results worker reads this, and carries neither zod nor the manifest.
 import type { ColormapName } from 'latkit';
 import { sampledName } from './signals.js';
-import { derivedOutput, recordedField } from '../simulation/derived.js';
+import { derivedOutput, recordedField } from './derived.js';
 
 /** What a measure shows of an output: as recorded, its difference from the run's reference, or that difference in percent of it. */
 export type Basis = 'value' | 'change' | 'percent';

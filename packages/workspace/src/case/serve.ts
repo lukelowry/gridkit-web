@@ -1,13 +1,13 @@
 import type { RunValues } from '../simulation/values.svelte.js';
 import { collections, parseState, stateFields, stateIssues, stateOf, targetKey, targetOf, type CaseDocument, type State } from '@gridkit/library';
 import { catalogOf, indexFile } from '@gridkit/library/case-file';
-import { compileRun } from '../simulation/compile.js';
+import { compileRun } from '../study/compile.js';
 import { editableEvent, monitoredOutputs, parsePartition, studyIssues, studyTargets, type NamedFile } from '@gridkit/library/gridkit';
 import { Models } from '@gridkit/library/models';
 import { sampledName } from '../domain/signals.js';
-import { categoryExamples } from '../mappings/numeric.js';
-import { drawingOf } from '../mappings/defaults.js';
-import { fieldsOf, isGeographic, stateColumns as renderStateColumns, tableColumns, tableCounts, tableOf, tableRows, targetOfTable } from '../rendering/data.js';
+import { categoryExamples } from '../network/numeric.js';
+import { drawingOf } from '../network/defaults.js';
+import { fieldsOf, isGeographic, stateColumns as renderStateColumns, tableColumns, tableCounts, tableOf, tableRows, targetOfTable } from '../domain/data.js';
 import { entriesOf, entryOf, labelOf, type Entry } from '../domain/entries.js';
 import { classesOf, columns, entryColumns, tableSource } from '../table/rows.js';
 import { modelColumns, stateColumns, monitorColumns } from '../table/columns.js';

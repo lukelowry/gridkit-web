@@ -6,7 +6,7 @@ import { isTerminal, type ResultReader, type RowsQuery, type RunState } from '@g
 import { RunResults, type ResultsMessage, type ResultsReply } from './results.js';
 import { batches, valueReader, ResultHost, type Followed, type Plan, type ResultBatch } from './results.worker.js';
 import { DerivedReader } from './derived-reader.js';
-import type { DerivedContext } from './derived.js';
+import type { DerivedContext } from '../domain/derived.js';
 
 beforeAll(loadTestLatkit);
 afterEach(() => vi.unstubAllGlobals());
