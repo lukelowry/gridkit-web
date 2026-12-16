@@ -90,23 +90,25 @@ export function pickedCases(items: readonly Item[]): LibraryCase[] {
 }
 
 /** List case resources without downloading them. Only their designated directories supply states and partitions. */
-async function readFolder(library: Library, path: string, signal?: AbortSignal): Promise<Folder> {
-  const items = await library.list(path, signal), folders: string[] = [];
+async function readFolder(path: string, list: (path: string) => Promise<readonly Item[]>): Promise<Folder> {
+  const items = await list(path), folders: string[] = [];
   const files = items.flatMap(item => {
     const file = fileOf(path, item);
     return file?.kind === 'case' ? [file] : [];
   });
-  for (const item of items) {
-    if (!item.folder || !visible.test(item.name)) continue;
-    const child = path + item.name + '/';
-    if (caseFolder(item.name)) {
-      if (!files.length) continue;
-      for (const itemFile of await library.list(child, signal)) {
-        const file = fileOf(child, itemFile);
-        if (file?.kind === caseFolders[item.name]) files.push(file);
-      }
-    } else if (child !== geographyFolder) folders.push(child);
-  }
+  const resources = items.filter(item => item.folder && visible.test(item.name));
+  await Promise.all(resources.map(async ({ name }) => {
+    const child = path + name + '/';
+    if (!caseFolder(name)) {
+      if (child !== geographyFolder) folders.push(child);
+      return;
+    }
+    if (!files.length) return;
+    for (const item of await list(child)) {
+      const file = fileOf(child, item);
+      if (file?.kind === caseFolders[name]) files.push(file);
+    }
+  }));
   return { path, folders: folders.sort(order.compare), cases: casesOfFiles(path, files, true) };
 }
 
@@ -118,13 +120,26 @@ function shownIn(path: string, stem: string) {
 
 interface WalkOptions { readonly signal?: AbortSignal; readonly width?: number }
 /** Walk case folders concurrently, listing their states and partitions. */
-export async function* walk(library: Library, { signal, width = 6 }: WalkOptions = {}): AsyncGenerator<Folder> {
+export async function* walk(library: Pick<Library, 'list'>, { signal, width = 6 }: WalkOptions = {}): AsyncGenerator<Folder> {
   if (!Number.isInteger(width) || width < 1) throw new RangeError('Walk width must be a positive integer.');
+  // All listings share the same limit, including sibling states/ and partitions/ reads.
+  const queued: (() => void)[] = [];
+  let slots = width;
+  async function list(path: string) {
+    if (slots) slots--;
+    else await new Promise<void>(resume => queued.push(resume));
+    try { return await library.list(path, signal); }
+    finally {
+      const resume = queued.shift();
+      if (resume) resume();
+      else slots++;
+    }
+  }
   const waiting = [''], reading = new Map<string, Promise<Folder>>();
   while (waiting.length || reading.size) {
     while (waiting.length && reading.size < width) {
       const path = waiting.shift()!;
-      reading.set(path, readFolder(library, path, signal));
+      reading.set(path, readFolder(path, list));
     }
     const folder = await Promise.race(reading.values());
     reading.delete(folder.path);

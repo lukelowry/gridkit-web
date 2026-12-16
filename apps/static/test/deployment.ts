@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { verifyGeography } from '../../../services/library/test/geography.ts';
+import { verifyLibrary } from '../../../services/library/test/reads.ts';
 
-const site = new URL('/', process.argv[2]);
+const site = new URL(process.argv[2]!);
 const read = (path: string, init?: RequestInit) => fetch(new URL(path, site), init);
 
 const page = await read('');
@@ -32,17 +32,7 @@ assert.equal(wasm.status, 200, 'GridKit WASM');
 assert.match(wasm.headers.get('Content-Type') ?? '', /^application\/wasm\b/);
 assert.ok(WebAssembly.validate(await wasm.arrayBuffer()), 'invalid GridKit WASM');
 
-const listing = await read(config.library);
-assert.equal(listing.status, 200, 'library service binding');
-assert.ok(Array.isArray(await listing.json()), 'expected a library listing');
-await verifyGeography(new URL(config.library, site));
-const file = 'api/library/IEEE39/IEEE39.case.json';
-const head = await read(file, { method: 'HEAD' });
-assert.equal(head.status, 200, file);
-assert.match(head.headers.get('Content-Type') ?? '', /^application\/json/);
-const tag = head.headers.get('ETag');
-assert.ok(tag, 'missing R2 validator');
-assert.equal((await read(file, { headers: { 'If-None-Match': tag } })).status, 304, 'conditional read');
+await verifyLibrary(new URL(config.library, site));
 assert.equal((await read('assets/nonexistent.js')).status, 404, 'missing asset');
 assert.equal((await read('api/nonexistent')).status, 404, 'unknown API route');
 

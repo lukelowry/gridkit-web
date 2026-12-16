@@ -102,7 +102,7 @@ it('starts runs from the state it opens with, its own by default, reading its va
   expect(session.stateIssues).toEqual([]);
   session.selectInputs({ states: [states[0]!] });
   // Opened from no state, it starts flat until one is chosen.
-  await session.open(opened, { states, state: null });
+  await session.open(opened, { states, study: defaultStudy(opened.name) });
   expect(session.state).toBeNull();
   await session.close();
   expect(session.states).toEqual([]);
@@ -251,7 +251,7 @@ it('selects, runs and downloads a library study using the full paths of its inpu
     const items = await picked([model, initial, solver, files.get(auxPath)!]).list('');
     const reopened = await openSolverFile(solver, items);
     expect(reopened.study).toEqual({ ...study, system_model_file: session.caseDownload.file, state_file: inputDownload(state).file, partition_file: 'one.json' });
-    expect(reopened.state).toBe(initial.name);
+    expect(reopened.entry.path).toBe(model.name);
     expect(session.study).toEqual(study);
   } finally { session.destroy(); }
 });
@@ -381,7 +381,8 @@ it('uses an explicitly requested partition on open and reset, including a relati
   const bytes = new File(['{"name":"A","internal":[1,2]}'], 'a.partition.json');
   const partition = studyInput('partition', { list: async () => [], read: async () => bytes }, path, 'example/example.case.json');
   try {
-    await session.open(file(), { path: 'example/example.case.json', partition });
+    await session.open(file(), { path: 'example/example.case.json', partitions: [partition],
+      study: defaultStudy('example.case.json', undefined, partition.reference) });
     await vi.waitFor(() => expect(session.membership?.leaves[0]?.label).toBe('A'));
     expect(session.study.partition_file).toBe('partitions/a.partition.json');
     session.setStudyField('partition_file', null);

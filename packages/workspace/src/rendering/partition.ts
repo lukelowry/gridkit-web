@@ -1,8 +1,21 @@
 import type { ElementTarget, FieldInfo } from '@gridkit/library';
 import type { Partition } from '@gridkit/library/gridkit';
 import type { Fields, Values } from 'latkit';
+import { categoryColor } from '../color.js';
 
-const member = 'partition.member.';
+const member = 'partition.member.', shared = 'External';
+const colors = ['#2685d3', '#e37832', '#009e85', '#9662ce', '#c34473', '#b49a22', '#38aacc', '#8a6742'];
+
+/** A shared bus has no single region's hue. */
+export function partitionColor(label: string, index: number) {
+  return label === shared ? '#788493' : colors[index] ?? categoryColor(index);
+}
+
+export function partitionDescription({ ids, external, leaves, group }: Partition, index: number) {
+  const members = external.get(ids[index]!);
+  return members ? shared + ', ' + members.map(i => leaves[i]!.label).join(', ')
+    : 'Internal, ' + leaves[group[index]!]!.label;
+}
 
 /** A shared bus has no single owner. Its visibility in each partition includes every membership. */
 export function partitionFields({ leaves, external }: Partition, target: ElementTarget, total: number): FieldInfo[] {
@@ -10,7 +23,7 @@ export function partitionFields({ leaves, external }: Partition, target: Element
   if (!buses && !(target.collection === 'devices' && target.class === 'Branch')) return [];
   const presence = { present: total, total };
   const categories = leaves.map(leaf => leaf.label);
-  if (external.size) categories.push('External');
+  if (external.size) categories.push(shared);
   const fields: FieldInfo[] = [
     { id: 'partition.internal', kind: 'bool', label: 'Internal buses', presence },
     { id: 'partition.external', kind: 'bool', label: 'External buses', presence },
@@ -26,7 +39,7 @@ export function partitionFields({ leaves, external }: Partition, target: Element
 export function partitionColumns({ ids, leaves, group, external }: Partition, names: ReadonlySet<string>): Fields {
   const fields: Record<string, Values> = {};
   for (const name of names) {
-    if (name === 'partition.name') fields[name] = Array.from(group, i => leaves[i]?.label ?? 'External');
+    if (name === 'partition.name') fields[name] = Array.from(group, i => leaves[i]?.label ?? shared);
     else if (name === 'partition.external') fields[name] = Uint8Array.from(group, i => Number(i === leaves.length));
     else if (name === 'partition.internal') fields[name] = Uint8Array.from(group, i => Number(i < leaves.length));
     else if (name.startsWith(member)) {

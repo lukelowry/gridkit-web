@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import small from '../../library/test/small.case.json' with { type: 'json' };
 import { completedRun } from './fixtures/completed-run.js';
-import { json, mappingMenu, openFiles, scalePanel, stateMenu } from './app.js';
+import { caseCommand, json, mappingMenu, openFiles, scalePanel, stateMenu } from './app.js';
 
 /** Every service's first answer is in, so the welcome page shows what is there. */
 const settled = (page: Page) => page.waitForFunction(() => performance.getEntriesByName('gridkit:services').length);
@@ -124,6 +124,14 @@ test('chooses the partition file once and maps its buses without changing the st
   expect(reads).not.toContain(path);
   await menu.getByRole('menuitemradio', { name: 'Default Partition' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Partition loaded' })).toBeVisible();
+  await caseCommand(page, 'Case information');
+  const info = page.getByRole('dialog', { name: 'Case information', exact: true });
+  await info.getByRole('button', { name: 'Partition', exact: true }).click();
+  const table = info.getByRole('table', { name: 'Partition membership' });
+  await expect(table.getByRole('rowheader')).toHaveText(['East', 'West']);
+  await expect(table.getByRole('cell')).toHaveText(['1', '1', '0', '1']);
+  await expect(table.locator('caption')).toHaveText('2 buses, 1 shared bus');
+  await info.getByRole('button', { name: 'Close', exact: true }).click();
   const panel = await scalePanel(page, 'Bus', 'Color');
   await expect(panel.getByLabel('Category 1 label')).toHaveValue('East');
   await expect(panel.getByLabel('Category 3 label')).toHaveValue('External');
@@ -138,6 +146,10 @@ test('chooses the partition file once and maps its buses without changing the st
   await expect(editor).toHaveValue(/partitions\/IEEE39\.partition\.json/);
   await (await files()).getByRole('menuitemradio', { name: 'None', exact: true }).click();
   await expect(editor).not.toHaveValue(/partition_file/);
+  await caseCommand(page, 'Case information');
+  await expect(info).toBeVisible();
+  await expect(info.getByRole('button', { name: 'Partition', exact: true })).toHaveCount(0);
+  await expect(table).toHaveCount(0);
   expect(reads.filter(read => read === path)).toHaveLength(1);
 });
 

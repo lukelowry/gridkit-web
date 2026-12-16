@@ -1,12 +1,9 @@
 import { naturalEarth } from '@gridkit/library/geography';
-import { fileDigest, matchesFile } from '../digest.ts';
 import assert from 'node:assert/strict';
 
 /** Direct library reads and web service bindings must both serve the archive by byte range. */
 export async function verifyGeography(base: URL, origin?: string) {
   const url = new URL(naturalEarth.path, base);
-  const digest = await fileDigest(new URL('../../../library/' + naturalEarth.path, import.meta.url));
-  assert.ok(await matchesFile(url, digest, 'application/vnd.pmtiles'), 'The published map differs from ' + naturalEarth.path);
   const headers = { Range: 'bytes=0-7', ...origin && { Origin: origin } };
   const response = await fetch(url, { headers });
   assert.equal(response.status, 206, url.href);

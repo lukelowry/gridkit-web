@@ -1,9 +1,9 @@
 import {
-  fileOf, pickedCases, named, targetKey, targetOf,
+  basename, fileOf, pickedCases, named, relative, targetKey, targetOf,
   type ElementRecord, type ElementRef, type Library, type LibraryCase, type LibraryFile, type Reading,
 } from '@gridkit/library';
 import { picked } from '@gridkit/library/file';
-import { openSolverFile, studyInput, type SolverFile } from '@gridkit/library/gridkit';
+import { defaultStudy, openSolverFile, studyInput, type SolverFile, type StudyInput } from '@gridkit/library/gridkit';
 import type { Solver } from '@gridkit/solver';
 import type { CaseSession } from './case/session.svelte.js';
 import { Connection } from './connection.svelte.js';
@@ -31,13 +31,7 @@ export const isTable = (view: ViewName): view is TableName => (tableNames as rea
 export type MenuOrigin = ElementViewName | 'monitor';
 /** The class the tables show as a case opens, where it has plain buses. */
 const buses = targetKey({ collection: 'buses', class: 'Bus' });
-/** A case with its selected inputs and settings when the user opens a local solver file. */
-interface Opening {
-  readonly entry: LibraryCase;
-  readonly state: string | null;
-  readonly partition: string | null;
-  readonly study?: SolverFile;
-}
+type Opening = { entry: LibraryCase; study: SolverFile };
 
 /** Connects to a service, or answers null where there is none. A failure is asked again, later and less often. */
 export type Connect<T> = (signal: AbortSignal) => Promise<T | null>;
@@ -272,7 +266,10 @@ export class Workspace {
   openCase = (library: Library, entry: LibraryCase, {
     state = entry.states[0] ?? null, partition = null, ...reading
   }: Reading & { state?: LibraryFile | null; partition?: LibraryFile | null } = {}) =>
-    this.#open(library, () => ({ entry, state: state?.path ?? null, partition: partition?.path ?? null }), reading);
+    this.#open(library, () => ({
+      entry, study: defaultStudy(basename(entry.path), state ? relative(entry.path, state.path) : undefined,
+        partition ? relative(entry.path, partition.path) : undefined),
+    }), reading);
   /**
    * Opens files picked or dropped together, as a library of them: a solver file opens what it names among them, else a case
    * opens with the states beside it; states or partitions alone are offered to the open case.
@@ -290,11 +287,12 @@ export class Workspace {
       if (solvers.length === 1) return await this.#open(library, () => openSolverFile(solvers[0]!, items), {});
       const cases = pickedCases(items);
       if (cases.length === 1) return await this.openCase(library, cases[0]!);
-      const states = items.flatMap(item => { const file = fileOf('', item); return file?.kind === 'state' ? [studyInput('state', library, file.path)] : []; });
-      const partitions = items.flatMap(item => {
+      const states: StudyInput<'state'>[] = [], partitions: StudyInput<'partition'>[] = [];
+      for (const item of items) {
         const file = fileOf('', item);
-        return file?.kind === 'partition' ? [studyInput('partition', library, file.path)] : [];
-      });
+        if (file?.kind === 'state') states.push(studyInput('state', library, file.path));
+        if (file?.kind === 'partition') partitions.push(studyInput('partition', library, file.path));
+      }
       if (!cases.length && (states.length || partitions.length) && this.#session?.case) {
         if (this.#session.studyJsonError) throw new Error('Finish editing Solver JSON before opening inputs.');
         this.#session.selectInputs({ states, partitions });
@@ -316,16 +314,13 @@ export class Workspace {
         const opening = await choose();
         return { ...opening, file: await library.read(opening.entry.path, { signal, progress }) };
       })();
-      const [session, { entry, state, partition, study, file }] = await Promise.all([this.#load(), read]);
+      const [session, { entry, study, file }] = await Promise.all([this.#load(), read]);
       signal?.throwIfAborted();
-      const states = entry.states.map(item => studyInput('state', library, item.path, entry.path));
-      // An uploaded solver file may name a state with a different stem.
-      const start = state === null ? null : states.find(item => item.path === state) ?? studyInput('state', library, state, entry.path);
-      const partitions = entry.partitions.map(item => studyInput('partition', library, item.path, entry.path));
-      const selected = partition === null ? null : partitions.find(item => item.path === partition)
-        ?? studyInput('partition', library, partition, entry.path);
-      if (!await session.open(file, { ...signal && { signal }, states, state: start, partitions, partition: selected,
-        study, path: entry.path, library })) return false;
+      if (!await session.open(file, {
+        ...signal && { signal }, study, path: entry.path, library,
+        states: entry.states.map(item => studyInput('state', library, item.path, entry.path)),
+        partitions: entry.partitions.map(item => studyInput('partition', library, item.path, entry.path)),
+      })) return false;
       this.#reset(session.document.size ? 'network' : 'model');
       void this.notices.announce('Case opened.');
       this.focusView();

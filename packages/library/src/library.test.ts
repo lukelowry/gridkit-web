@@ -68,6 +68,18 @@ describe('walk', () => {
     expect(cases.find(entry => entry.stem === 'IEEE39')!.states.map(state => state.path)).toEqual(['IEEE/IEEE39/states/IEEE39.state.json', 'IEEE/IEEE39/states/peak.state.json']);
     expect(cases.find(entry => entry.stem === 'IEEE39')!.partitions.map(file => file.path)).toEqual(['IEEE/IEEE39/partitions/west.partition.json']);
   });
+  it.each([1, 2])('shares a limit of %i across state and partition listings', async width => {
+    const source = library({
+      '': [file('Grid.case.json'), folder('states'), folder('partitions')],
+      'states/': [file('Grid.state.json')], 'partitions/': [file('Grid.partition.json')],
+    });
+    const cases = [];
+    for await (const folder of walk(source.value, { width })) cases.push(...folder.cases);
+    expect(source.most()).toBe(width);
+    expect(cases[0]?.states[0]?.stem).toBe('Grid');
+    expect(cases[0]?.partitions[0]?.stem).toBe('Grid');
+  });
+
   it('keeps a separately named partition with the only case picked', () => {
     const [entry] = pickedCases([file('A.case.json'), file('west.partition.json')]);
     expect(entry?.partitions.map(file => file.stem)).toEqual(['west']);

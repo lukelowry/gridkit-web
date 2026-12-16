@@ -2,7 +2,8 @@ import { sampledName } from '../domain/signals.js';
 import { field, type CustomColormap, type Size, type Theme } from 'latkit';
 import { portsOf, record, type CaseDocument, type ElementTarget, type FieldInfo, type Position, type Space } from '@gridkit/library';
 import type { Preferences } from '../preferences/definitions.js';
-import { categoryColor, isDark, rgbOf } from '../color.js';
+import { isDark, rgbOf } from '../color.js';
+import { partitionColor } from '../rendering/partition.js';
 import { focusOf } from '../rendering/controls.js';
 import { tableRows } from '../rendering/data.js';
 import { defaultMarks, mergeTheme, representation, scaleInput, type MarkDefinition } from '../domain/views.js';
@@ -84,10 +85,7 @@ export function reading({ path, control, range }: Pick<MappedProperty, 'path' | 
       if (signal.kind === 'text') {
         const values = signal.categories ?? [], colormap = categoryMap(values);
         if (signal.id !== 'partition.name') return { colormap, value };
-        // A shared bus has no single region's hue.
-        const colors = ['#2685d3', '#e37832', '#009e85', '#9662ce', '#c34473', '#b49a22', '#38aacc', '#8a6742'];
-        return { value, colormap: { ...colormap, colors: values.map((label, i) =>
-          label === 'External' ? '#788493' : colors[i] ?? categoryColor(i)) } };
+        return { value, colormap: { ...colormap, colors: values.map(partitionColor) } };
       }
       if (signal.id === 'params.kv' && !magnitude) return { colormap: voltagePalette(false), value, domain: [...voltageDomain] };
       const map = magnitude ? 'sequential' : deviates(measure) ? 'diverging' : known?.map ?? 'sequential';

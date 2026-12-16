@@ -58,22 +58,20 @@ export function parseSolverFile(text: string): SolverFile {
 }
 
 /** Opens an uploaded solver file against the files selected with it. */
-export async function openSolverFile(file: File, items: readonly Item[]):
-  Promise<{ readonly entry: LibraryCase; readonly state: string | null; readonly partition: string | null; readonly study: SolverFile }> {
+export async function openSolverFile(file: File, items: readonly Item[]): Promise<{ entry: LibraryCase; study: SolverFile }> {
   const study = parseSolverFile(await file.text());
   const { system_model_file: model } = study;
   if (typeof model !== 'string') throw new Error(`${file.name} names no case.`);
   const casePath = resolve(file.name, model);
   const entry = pickedCases(items).find(entry => entry.path === casePath);
   if (!entry) throw new LibraryError('missing', `${model} was not opened with ${file.name}.`);
-  function input(key: 'state_file' | 'partition_file') {
+  for (const key of ['state_file', 'partition_file']) {
     const reference = study[key];
-    if (reference === undefined) return null;
-    if (typeof reference !== 'string' || !reference) throw new Error(`The ${key} must name a file.`);
+    if (reference === undefined) continue;
+    if (typeof reference !== 'string' || !reference.trim()) throw new Error(`The ${key} must name a file.`);
     const path = resolve(file.name, reference);
     if (!items.some(item => item.name === path && !item.folder))
       throw new LibraryError('missing', `${reference} was not opened with ${file.name}.`);
-    return path;
   }
-  return { entry, state: input('state_file'), partition: input('partition_file'), study };
+  return { entry, study };
 }
