@@ -2,7 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { test, expect, type Page } from '@playwright/test';
 import fixture from '../../library/test/small.case.json' with { type: 'json' };
 import { completedRun } from './fixtures/completed-run.js';
-import { json, openFiles, scalePanel } from './app.js';
+import { json, openFiles, scalePanel, showSection } from './app.js';
 
 async function accessible(page: Page, surface: string) {
   const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
@@ -26,7 +26,9 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await expect(page.getByRole('region', { name: 'State', exact: true })).toBeVisible();
     await accessible(page, 'Library');
     await page.getByRole('button', { name: 'Close library', exact: true }).click();
-    await openFiles(page, json('example.case.json', fixture));
+    await openFiles(page, json('example.case.json', fixture), json('example.partition.json', {
+      name: 'Grid', partitions: [{ name: 'North', internal: [1], external: [2] }, { name: 'South', external: [2] }],
+    }));
     await accessible(page, 'Network');
     await page.getByRole('button', { name: 'State', exact: true }).click();
     await accessible(page, 'State');
@@ -46,7 +48,19 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await page.getByRole('menuitem', { name: /^State/ }).click();
     await accessible(page, 'State choices');
     await page.keyboard.press('Escape');
+    await page.getByRole('menuitem', { name: /^Partition/ }).press('ArrowRight');
+    const menu = page.getByRole('menu', { name: 'Partition', exact: true });
+    await expect(menu.getByRole('menuitemradio', { name: 'None' })).toBeFocused();
+    await accessible(page, 'Partition choices');
+    await page.keyboard.press('ArrowDown');
+    await expect(menu.getByRole('menuitemradio', { name: 'Default Partition' })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('status').filter({ hasText: 'Partition loaded' })).toBeVisible();
+    await page.getByRole('button', { name: /^Case menu, / }).click();
     await page.getByRole('menuitem', { name: 'Case information', exact: true }).click();
+    const info = page.getByRole('dialog', { name: 'Case information' });
+    await showSection(info, 'Partition');
+    await expect(info.getByRole('table', { name: 'Partition membership' })).toHaveAccessibleDescription('2 buses, 1 shared bus');
     await accessible(page, 'Case properties');
     await page.getByRole('button', { name: 'Close case information', exact: true }).click();
     await page.getByRole('button', { name: 'Settings', exact: true }).click();

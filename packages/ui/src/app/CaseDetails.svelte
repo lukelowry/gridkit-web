@@ -20,7 +20,7 @@
 
 <Dialog label="Case information" closeLabel="Close case information" {onclose}>
   <div class="dialog-form">
-    <PropertySections label="Case sections" {sections}>
+    <PropertySections label="Case section" {sections}>
       <fieldset disabled={workspace.busy}>
         <legend class="sr-only">Case details</legend>
         <section data-section="details" aria-labelledby={`${id}-details`}>
@@ -50,8 +50,8 @@
         {#if partition}
           <section data-section="partition" aria-labelledby={`${id}-partition`}>
             <h3 id={`${id}-partition`}>Partition</h3>
-            <table aria-label="Partition membership">
-              <caption>{partition.ids.length.toLocaleString()} {partition.ids.length === 1 ? 'bus' : 'buses'}, {shared.toLocaleString()} shared {shared === 1 ? 'bus' : 'buses'}</caption>
+            <table aria-label="Partition membership" aria-describedby={`${id}-totals`}>
+              <caption id={`${id}-totals`}>{partition.ids.length.toLocaleString()} {partition.ids.length === 1 ? 'bus' : 'buses'}, {shared.toLocaleString()} shared {shared === 1 ? 'bus' : 'buses'}</caption>
               <thead>
                 <tr><th scope="col">Name</th><th scope="col">Internal buses</th><th scope="col">External buses</th></tr>
               </thead>
@@ -91,7 +91,8 @@
   th, td { padding-block: var(--spacing-sm); border-bottom: 1px solid var(--color-divider); text-align: end; }
   th { text-align: start; font-weight: inherit; }
   thead, caption { color: var(--color-text-3); font: var(--type-caption); }
-  thead th:not(:first-child) { padding-inline-start: var(--spacing-sm); text-align: end; }
-  caption { caption-side: bottom; text-align: start; padding-top: var(--spacing-sm); }
+  thead th:not(:first-child), td { padding-inline-start: var(--spacing-sm); text-align: end; overflow-wrap: normal; }
+  td { white-space: nowrap; }
+  caption { caption-side: bottom; text-align: start; padding-top: var(--spacing-sm); text-wrap: balance; }
   .text-row { grid-template-columns: minmax(0, 1fr); gap: var(--spacing-sm); padding-block: var(--spacing-md); }
 </style>

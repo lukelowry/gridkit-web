@@ -87,11 +87,10 @@
   @media (max-width: 767px) {
     .app-shell:not(.app-shell--welcome) { grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto minmax(0, 1fr) auto; padding: 0; }
     /* The header owns top/side insets; the bottom rail's controls sit directly against the viewport edge. */
-    .app-header { grid-template-columns: minmax(0, 1fr) calc(3 * var(--control-height) + 8px);
+    .app-header { grid-template-columns: minmax(0, 1fr) auto;
       padding: calc(var(--spacing-xs) + var(--safe-top)) calc(var(--spacing-sm) + var(--safe-right))
         var(--spacing-xs) calc(var(--spacing-sm) + var(--safe-left)); gap: var(--spacing-xs); }
-    .app-header:has(:global(.header-solver)) { grid-template-columns: minmax(0, 1fr) auto; }
-    .app-header :global(.header-search) { grid-column: 2; width: 44px; flex: none; }
+    .app-header :global(.header-search) { width: var(--control-height); flex: none; }
     .app-header :global(.header-table) { gap: var(--spacing-xs); }
     .rail :global(.mobile-action-label) { display: block; }
     .rail {
@@ -106,10 +105,6 @@
     .app-shell > :global(.app-dock.bottom) { grid-column: 1 / -1; }
     /* Without the frame's insets, the side dock keeps its own, as the header does. */
     .app-shell > :global(.app-dock.right) { padding: var(--safe-top) var(--safe-right) 0 0; background: var(--color-surface-1); }
-  }
-  @media (max-width: 440px) {
-    .app-header { grid-template-columns: minmax(0, 1fr); row-gap: 0; }
-    .app-header :global(.header-solver) { justify-self: end; }
   }
   @media (min-width: 768px) and (max-height: 480px) {
     .rail :global(button) { min-block-size: var(--spacing-touch-h); padding-block: var(--spacing-2xs); }

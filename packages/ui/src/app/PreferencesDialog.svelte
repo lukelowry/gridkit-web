@@ -8,6 +8,7 @@
   import { getSession, getWorkspace } from '../context.js';
   import Dialog from '../ui/Dialog.svelte';
   import SearchField from '../ui/SearchField.svelte';
+  import SectionNav from '../ui/SectionNav.svelte';
   import PreferenceControl from '../preferences/PreferenceControl.svelte';
   import Icon from '../ui/Icon.svelte';
   import NetworkAppearance from '../preferences/NetworkAppearance.svelte';
@@ -74,18 +75,7 @@
     </SearchField>
   </div>
   <div class="property-layout">
-    <div class="section-picker">
-      <Icon name={pages.find(page => page.id === active)!.icon} />
-      <select aria-label="Settings section" value={active} onchange={event => showPage(event.currentTarget.value)}>
-        {#each pages as page (page.id)}<option value={page.id}>{page.label}</option>{/each}
-      </select>
-    </div>
-    <nav class="property-nav" aria-label="Preference categories">
-      {#each pages as page (page.id)}
-        <button class="category-link" aria-current={!words.length && active === page.id ? 'true' : undefined}
-          onclick={() => showPage(page.id)}><Icon name={page.icon} /><span>{page.label}</span></button>
-      {/each}
-    </nav>
+    <SectionNav label="Settings section" sections={pages} active={words.length ? undefined : active} onselect={showPage} />
     {#if showingAbout}
       <!-- svelte-ignore a11y_no_noninteractive_tabindex (This read-only region needs focus for keyboard scrolling.) -->
       <div class="settings-sheet c-scroll-region" role="region" aria-label="Versions" tabindex="0"><AboutPanel {engine} /></div>
@@ -142,12 +132,4 @@
   .found { color: var(--color-text-2); font: var(--type-caption); white-space: nowrap; }
   .preferences-empty { color: var(--color-text-2); padding-block: var(--spacing-lg); }
   .settings-result { display: flex; align-items: center; gap: var(--spacing-sm); width: 100%; text-align: left; }
-  .section-picker { display: none; }
-  @media (max-width: 767px) {
-    .property-nav { display: none; }
-    .section-picker { display: flex; flex: none; align-items: center; gap: var(--spacing-sm); padding: var(--spacing-xs) var(--spacing-md); border-bottom: 1px solid var(--color-border); background: var(--color-surface-2); }
-    .section-picker select { flex: 1; min-width: 0; }
-    .section-picker :global(svg) { width: 14px; height: 14px; flex: none; }
-  }
-
 </style>

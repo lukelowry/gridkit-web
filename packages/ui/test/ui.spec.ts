@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import fixture from '../../library/test/small.case.json' with { type: 'json' };
 import emptyFixture from './fixtures/empty.case.json' with { type: 'json' };
-import { caseCommand, geographyFixture, json, mappingMenu, openFiles, ranged, scalePanel, stateMenu } from './app.js';
+import { caseCommand, geographyFixture, inputMenu, json, mappingMenu, openFiles, ranged, scalePanel, showSection } from './app.js';
 
 async function openCase(page: Page, value: { readonly header: { readonly case_name: string }; readonly [key: string]: unknown } = fixture) {
   await openFiles(page, json('example.case.json', value));
@@ -22,14 +22,6 @@ async function selectClass(page: Page, key: string) {
   await page.getByRole('button', { name: 'Filter by class', exact: true }).click();
   const name = key ? JSON.parse(key)[1] as string : 'All classes';
   await page.getByRole('dialog', { name: 'Filter by class', exact: true }).getByRole('button', { name, exact: true }).click();
-}
-
-async function preferenceSection(page: Page, label: string) {
-  const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
-  await expect(dialog).toBeVisible();
-  const selector = dialog.getByRole('combobox', { name: 'Settings section', exact: true });
-  if (await selector.isVisible()) await selector.selectOption({ label });
-  else await dialog.getByRole('button', { name: label, exact: true }).click();
 }
 
 async function navigate(page: Page, section: string) {
@@ -585,6 +577,27 @@ test('a phone-width layout keeps every control in view without sideways scrollin
   await expect(page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true })).toBeInViewport();
 });
 
+test('keeps the case controls and partition details usable on narrow and short screens', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await openFiles(page, json('example.case.json', fixture), json('example.partition.json', {
+    name: 'Grid', partitions: [{ name: 'Region'.repeat(12), internal: [1], external: [2] }, { name: 'South', external: [2] }],
+  }));
+  await (await inputMenu(page, 'Partition')).getByRole('menuitemradio', { name: 'Default Partition' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Partition loaded' })).toBeVisible();
+  const header = page.locator('.app-header');
+  expect(await header.evaluate(el => el.scrollWidth <= el.clientWidth && el.clientHeight < 80)).toBe(true);
+  await showCaseInfo(page);
+  const info = page.getByRole('dialog', { name: 'Case information' });
+  const picker = info.getByRole('combobox', { name: 'Case section' });
+  await picker.selectOption('partition');
+  for (const size of [{ width: 320, height: 568 }, { width: 390, height: 844 }, { width: 660, height: 360 }]) {
+    await page.setViewportSize(size);
+    await expect(picker).toHaveValue('partition');
+    await expect(info.getByRole('columnheader', { name: 'External buses' })).toBeInViewport();
+    expect(await info.locator('.property-list').evaluate(el => el.scrollWidth <= el.clientWidth && el.clientHeight > 160)).toBe(true);
+  }
+});
+
 test('context menus select what they open over and run its commands', async ({ page, browserName }) => {
   test.skip(browserName === 'webkit', 'An iPad has no right-click.');
   const failures: string[] = [];
@@ -746,7 +759,7 @@ test('state mappings survive changes of saved state', async ({ page }) => {
   await (await mappingMenu(page, 'Bus', 'Color')).getByRole('group', { name: 'State', exact: true }).getByRole('menuitemradio', { name: 'Vr', exact: true }).click();
   await page.keyboard.press('Escape');
   for (const choice of ['peak', 'Default State']) {
-    await (await stateMenu(page)).getByRole('menuitemradio', { name: choice, exact: true }).click();
+    await (await inputMenu(page, 'State')).getByRole('menuitemradio', { name: choice, exact: true }).click();
     await page.getByRole('button', { name: 'Network', exact: true }).click();
     await expect(page.getByLabel('Network view', { exact: true })).toHaveAttribute('data-ready', 'true');
     await expect(page.getByRole('alert')).toHaveCount(0);
@@ -849,7 +862,7 @@ test('case mappings are independent in two tabs and reset on closing the same ca
 test('applies branch symbols and drawing coordinates', async ({ page }) => {
   await openCase(page);
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  await preferenceSection(page, 'Network');
+  await showSection(page.getByRole('dialog', { name: 'Settings', exact: true }), 'Network');
   await page.getByLabel('Coordinates', { exact: true }).selectOption('plane');
   await page.getByLabel('Drawing Y axis').selectOption('down');
   const resetBranches = page.getByRole('button', { name: 'Reset branches', exact: true });

@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { expect, type Page, type Route } from '@playwright/test';
+import { expect, type Locator, type Page, type Route } from '@playwright/test';
 
 /** `value` as the JSON file `name`, as a file picker gives it. */
 export const json = (name: string, value: unknown) => ({ name, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(value)) });
@@ -28,13 +28,19 @@ export async function caseCommand(page: Page, name: string) {
   await page.getByRole('menu', { name: 'Case menu', exact: true }).getByRole('menuitem', { name, exact: true }).click();
 }
 
-/** Opens the State menu within the Case menu. */
-export async function stateMenu(page: Page) {
+export async function inputMenu(page: Page, name: 'State' | 'Partition') {
   await page.getByRole('button', { name: /^Case menu, / }).click();
-  await page.getByRole('menuitem', { name: /^State/ }).click();
-  const menu = page.getByRole('menu', { name: 'State', exact: true });
+  await page.getByRole('menuitem', { name: new RegExp('^' + name) }).click();
+  const menu = page.getByRole('menu', { name, exact: true });
   await expect(menu).toBeVisible();
   return menu;
+}
+
+export async function showSection(dialog: Locator, label: string) {
+  await expect(dialog).toBeVisible();
+  const selector = dialog.getByRole('combobox', { name: / section$/ });
+  if (await selector.isVisible()) await selector.selectOption({ label });
+  else await dialog.getByRole('button', { name: label, exact: true }).click();
 }
 
 /** The network's Mappings row for `property` of `mark`, opened on the signals it can read. */

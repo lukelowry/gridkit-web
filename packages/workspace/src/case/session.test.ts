@@ -396,10 +396,25 @@ it('uses available states as choices when an explicit study has no state', async
   const session = caseSession({ solver: solverWith(testModels) });
   const { file, states } = await opening(own());
   try {
-    await session.open(file, { states, study: { tmax: 2 } });
+    await session.open(file, { states, study: { tmax: 2, events: [] } });
     expect(session.state).toBeNull();
     expect(session.states).toEqual(states);
     expect(Reflect.set(session.study, 'state_file', states[0]!.reference)).toBe(false);
+    expect(session.canRun).toBe(true);
+  } finally { session.destroy(); }
+});
+
+it('requires an event list before running and preserves the supplied solver JSON', async () => {
+  const session = caseSession({ solver: solverWith(testModels) });
+  try {
+    await session.open(file());
+    for (const text of ['{}', '{"events":null}', '{"events":{}}']) {
+      session.studyJson = text;
+      expect(session.runBlocker).toContain('"events"');
+      expect(session.runStudy()).toBe(false);
+      expect(session.study).toEqual(JSON.parse(text));
+    }
+    session.studyJson = '{"events":[]}';
     expect(session.canRun).toBe(true);
   } finally { session.destroy(); }
 });
@@ -409,11 +424,11 @@ it.each(['state_file', 'partition_file'])('distinguishes omitted and broken %s',
   try {
     await session.open(file());
     for (const value of [42, null, '', '   ', 'missing.json']) {
-      session.studyJson = JSON.stringify({ [key]: value });
+      session.studyJson = JSON.stringify({ events: [], [key]: value });
       expect(session.runBlocker).toBeTruthy();
       expect(session.runStudy()).toBe(false);
     }
-    session.studyJson = '{}';
+    session.studyJson = '{"events":[]}';
     expect(session.canRun).toBe(true);
   } finally { session.destroy(); }
 });

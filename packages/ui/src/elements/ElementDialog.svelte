@@ -50,7 +50,7 @@
 
 <Dialog label={kind + ' ' + identifier} closeLabel="Close element" {onclose}>
   <div class="dialog-form">
-    <PropertySections label="Element sections" {sections}>
+    <PropertySections label="Element section" {sections}>
       <section data-section="details" aria-label="Details">
         <h3>Details</h3>
         {#if completion.length}
@@ -61,9 +61,7 @@
         <div class="property-row"><label for={id + '-identifier'}>{collection === 'devices' ? 'ID' : 'Number'}</label><div class="property-control"><input id={id + '-identifier'} readonly value={identifier} /></div></div>
         <div class="property-row"><label for={id + '-class'}>Class</label><div class="property-control"><input id={id + '-class'} readonly value={kind} /></div></div>
         {#if membership}
-          <div class="property-row"><label for={id + '-partition'}>Partition</label>
-            <div class="property-control"><input id={id + '-partition'} readonly value={membership} title={membership} /></div>
-          </div>
+          <dl class="property-row"><dt class="property-label">Partition</dt><dd>{membership}</dd></dl>
         {/if}
         {#if name !== undefined}<div class="property-row"><label for={id + '-name'}>Name</label><div class="property-control"><input id={id + '-name'} aria-label="Element name" readonly value={name} /></div></div>{/if}
       </section>
@@ -79,5 +77,7 @@
   {#snippet footer()}<button type="button" onclick={onclose}>Close</button>{/snippet}
 </Dialog>
 <style>
+  dl { margin-block: 0; }
+  dt { color: inherit; }
   .completion { color: var(--color-text-3); font: var(--type-compact); margin-bottom: var(--spacing-md); }
 </style>

@@ -461,6 +461,10 @@ export class CaseSession {
 
   get studyJson() { return this.#typed?.text ?? JSON.stringify(this.#study, null, 2); }
   get studyJsonError() { return this.#typed?.error ?? ''; }
+  /** GridKit reads the event list even when the study schedules nothing. */
+  get eventScheduleError() {
+    return Array.isArray(this.#study.events) ? '' : 'Set "events" to an array in Solver JSON. Use [] for no events.';
+  }
   set studyJson(text: string) {
     try {
       this.#applyStudy(parseSolverFile(text));
@@ -530,6 +534,7 @@ export class CaseSession {
     if (this.#state && !this.#inspected) return 'Reading the starting state…';
     if (this.#partitionError) return this.#partitionError;
     if (this.#partition && !this.#membership) return 'Reading the partition…';
+    if (this.eventScheduleError) return this.eventScheduleError;
     if (!solver.value) return solver.error || (solver.status === 'connecting' ? 'Connecting to solver…' : 'Simulation unavailable.');
     if (this.document.models !== solver.value.models) return 'Loading solver models…';
     return '';

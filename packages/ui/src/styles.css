@@ -281,10 +281,6 @@ dd { margin: 0; overflow-wrap: anywhere; }
 }
 
 .property-layout { display: grid; flex: 1; grid-template-columns: 11.5rem minmax(0, 1fr); width: 100%; min-height: 0; font: var(--type-compact); }
-.property-nav { overflow: auto; padding: var(--spacing-sm) var(--spacing-xs); border-right: 1px solid var(--color-border); background: var(--color-surface-2); }
-.category-link { display: flex; align-items: center; gap: var(--spacing-sm); width: 100%; min-height: var(--control-height); padding: 0 var(--spacing-sm); text-align: left; color: var(--color-text-2); font: var(--type-compact); }
-.category-link svg { width: var(--option-icon-size); height: var(--option-icon-size); flex-shrink: 0; }
-.category-link[aria-current], .category-link[aria-pressed="true"] { color: var(--color-primary-text); background: var(--color-selected); border-color: var(--color-selection-border); font-weight: 500; }
 .property-list { position: relative; container: property-sheet / inline-size; padding: 0 var(--spacing-lg) var(--spacing-xl); overflow-wrap: anywhere; }
 .property-list section + section { margin-top: var(--spacing-md); }
 .property-list h3 { padding: var(--spacing-md) 0 var(--spacing-2xs); }
@@ -300,10 +296,9 @@ dd { margin: 0; overflow-wrap: anywhere; }
 [aria-invalid="true"] { border-color: var(--color-error); }
 @media (max-width: 767px) {
   .property-layout { display: flex; flex-direction: column; }
-  .property-nav { display: flex; flex: none; gap: var(--spacing-2xs); padding: var(--spacing-xs); border-right: 0; border-bottom: 1px solid var(--color-border); }
-  .property-nav .category-link { flex: none; width: auto; white-space: nowrap; }
   .property-list { flex: 1; min-height: 0; padding: 0 var(--spacing-md) var(--spacing-md); }
-  .property-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: var(--spacing-sm); padding-block: var(--spacing-2xs); }
+  .property-row { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--spacing-sm); padding-block: var(--spacing-2xs); }
+  .property-row > label { text-wrap: balance; }
 }
 @media (forced-colors: active) {
   /* The browser forces the page's colors but not the canvases', which draw from these. */

@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import fixture from '../../../library/IEEE39/IEEE39.case.json' with { type: 'json' };
 import small from '../../library/test/small.case.json' with { type: 'json' };
 import { completedRun, runningRun } from './fixtures/completed-run.js';
-import { caseCommand, json, mappingMenu, openFiles, scalePanel, stateMenu, traceAxisMenu } from './app.js';
+import { caseCommand, inputMenu, json, mappingMenu, openFiles, scalePanel, traceAxisMenu } from './app.js';
 
 async function openCase(page: Page, value: unknown = fixture) {
   await page.goto('/');
@@ -97,6 +97,9 @@ test('solver fields and JSON take effect immediately, persist across navigation 
   await expect.poll(run.submitted).toBe(1);
   expect(run.taken[0]).toEqual({ ...settings, system_model_file: expect.any(String) });
   expect(saved.events[0]).toMatchObject({ time: 3, type: 'fault_on' });
+  await editor.fill('{"tmax":1}');
+  await expect(editor).toHaveAccessibleDescription(/Use \[\] for no events/);
+  await expect(page.getByRole('button', { name: 'Run simulation', exact: true })).toBeDisabled();
   await editor.fill('{ invalid');
   await expect(editor).toHaveAttribute('aria-invalid', 'true');
   await expect(page.getByRole('region', { name: 'Notifications' }).getByRole('alert')).toContainText('Enter valid JSON');
@@ -316,7 +319,7 @@ test('replacing a state with matching metadata sends its new bytes once', async 
         input.dispatchEvent(new Event('change', { bubbles: true }));
       }, voltage);
     }
-    const states = await stateMenu(page);
+    const states = await inputMenu(page, 'State');
     await expect(states.getByRole('menuitemradio')).toHaveText(['Default State']);
     await expect(states.getByRole('menuitemradio', { checked: true })).toHaveText('Default State');
     await page.keyboard.press('Escape');

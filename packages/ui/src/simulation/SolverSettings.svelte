@@ -12,7 +12,8 @@
   const opened = $derived(session.case!);
   const model = $derived(opened.document), value = $derived(session.study);
   const events: unknown[] = $derived(Array.isArray(value.events) ? value.events : []);
-  const canAdd = $derived(value.events === undefined || Array.isArray(value.events));
+  const canAdd = $derived(value.events === undefined || !session.eventScheduleError);
+  const jsonError = $derived(session.studyJsonError || session.eventScheduleError);
   const busChoices = $derived(opened.table({ name: 'events', group: 'buses' }));
   const branchChoices = $derived(opened.table({ name: 'events', group: 'branches' }));
   const result = $derived(session.studyCheck);
@@ -46,7 +47,7 @@
     target?.scrollIntoView({ block: 'nearest' });
   }
   export function focusIssue() {
-    return focusField(session.studyJsonError ? 'json' : issues[0]?.path.join('.') ?? 'tmax');
+    return focusField(jsonError ? 'json' : issues[0]?.path.join('.') ?? 'tmax');
   }
 </script>
 
@@ -84,7 +85,7 @@
       <button type="button" class="c-icon-btn" aria-label="Add line closing" title="Add line closing" disabled={!result?.branch || !canAdd} onclick={() => add('in_service')}><Icon name="line-close" /></button>
       <button type="button" class="c-icon-btn" aria-label="Order events by time" title="Order events by time" disabled={!events.length || !events.every(editableEvent)} onclick={() => session.sortEvents()}><Icon name="sort" /></button>
     </div></div>
-    {#if !canAdd}<p class="property-empty">Edit this event schedule in Solver JSON.</p>
+    {#if session.eventScheduleError}<p role="alert">{session.eventScheduleError}</p>
     {:else if !events.length}<p class="property-empty">No scheduled events.</p>{/if}
     {#each events as item, index (index)}
       {@const event = record(item)}
@@ -168,9 +169,9 @@
       <div class="json-content" class:open={jsonOpen} id={controlId('json-content')}>
       <label class="sr-only" for={controlId('json')}>Solver JSON</label>
       <textarea class="solver-json" id={controlId('json')} rows="12" maxlength={1 << 20} spellcheck="false" value={session.studyJson}
-        aria-invalid={!!session.studyJsonError || undefined} aria-describedby={session.studyJsonError ? controlId('json-error') : undefined}
+        aria-invalid={!!jsonError || undefined} aria-describedby={jsonError ? controlId('json-error') : undefined}
         oninput={event => { session.studyJson = event.currentTarget.value; }} onblur={() => session.formatStudy()}></textarea>
-      <span class="sr-only" id={controlId('json-error')}>{session.studyJsonError}</span>
+      <span class="sr-only" id={controlId('json-error')}>{jsonError}</span>
       </div>
     </section>
   </fieldset>
