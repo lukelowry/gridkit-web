@@ -25,8 +25,12 @@ docker compose up --build
 Then open [gridkit.localhost:8080](http://gridkit.localhost:8080). Its library is the `library/` folder: add a folder per
 case. Put `Hawaii.case.json` in `library/Hawaii/`, its default `Hawaii.state.json` and any additional
 `.state.json` files in `states/`, and its GridKit `.partition.json` files in `partitions/`.
-The library lists these files for each case and reads their original bytes by path. Put additional vector PMTiles in
-`library/geography/` to make them available under **Network options → Geography → Custom tiles**.
+Choose **Partition** below **State** in the case menu to set the study's `partition_file`. **None** clears it.
+The case colors buses by partition unless you mapped their color. Playback defaults to voltage magnitude.
+Use **Mappings** for bus color, labels and visibility, and **Scales** for colors. Branches follow the bus
+visibility filter unless mapped separately.
+
+Put additional vector PMTiles in `library/geography/` to make them available under **Network options → Geography → Custom tiles**.
 
 ## Citation
 

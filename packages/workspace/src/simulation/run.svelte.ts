@@ -10,7 +10,7 @@ import { derivedInput } from './derived.js';
 import { switching } from './branches.js';
 import { runFiles, type ReadInput } from './compile.js';
 import type { OpenCase } from '../case/open-case.js';
-import { editableEvent, placeFiles, studyDownload, type Channel, type SimulationEvent, type StateFile, type SolverFile, type WantedOutput } from '@gridkit/library/gridkit';
+import { editableEvent, placeFiles, studyDownload, type Channel, type SimulationEvent, type StudyInput, type SolverFile, type WantedOutput } from '@gridkit/library/gridkit';
 import type { RecordedOutput, SampledField } from './sampled.js';
 import { PlotFeed } from './plot-feed.svelte.js';
 import { defaultMonitorOptions, type MonitorOptions, type PlotViewport } from './plot.js';
@@ -23,7 +23,7 @@ import { ValuesAt, type RunValues } from './values.svelte.js';
 import { Trace, type TraceSelection } from './trace.svelte.js';
 
 /** The state a run starts from: its file, which the solver is given, and its values, which the views read. */
-export interface InitialState { readonly file: StateFile; readonly offline: readonly string[] }
+export interface InitialState { readonly file: StudyInput<'state'>; readonly offline: readonly string[] }
 /** What one run's viewer carries into the next, so runs compare as they replace each other. */
 export interface RunPreferences { readonly basis: Basis; readonly speed: number; readonly selection?: TraceSelection | undefined }
 /** A run of the open case's `study`, from `initial` or what the case itself holds, recording what the views read of it (`wanted`). */
@@ -32,6 +32,7 @@ export interface RunRequest {
   /** The open case's full path within its library. */
   readonly casePath: string;
   readonly initial: InitialState | null;
+  readonly partition?: StudyInput<'partition'> | null;
   readonly study: SolverFile;
   readonly wanted: readonly WantedOutput[];
   /** Where it reads the inputs beside its case, when it was opened from a library. */
@@ -58,7 +59,8 @@ export class RunSession {
   timeline = $state.raw<TimeRange>([0, 0]);
   /** The study it ran, as a solver file to keep beside its case. */
   readonly solverDownload: Download;
-  readonly state: StateFile | null;
+  readonly state: StudyInput<'state'> | null;
+  readonly partition: StudyInput<'partition'> | null;
   readonly study: SolverFile;
   /** The submitted events, as the scrubber marks them. */
   readonly events: readonly SimulationEvent[];
@@ -137,7 +139,8 @@ export class RunSession {
     // The study as it is now: later settings never change what runs.
     const document = this.document = opened.document, state = this.state = initial?.file ?? null;
     const study: SolverFile = this.study = $state.snapshot(request.study);
-    this.solverDownload = studyDownload(study, casePath, state);
+    const partition = this.partition = request.partition ?? null;
+    this.solverDownload = studyDownload(study, casePath, state, partition);
     // Compiled now, so a case GridKit cannot take fails the run, not the click that asked for it.
     const compiled = (async () => {
       if (document.models !== client.models) throw new Error('This case belongs to a different solver connection.');
@@ -160,7 +163,7 @@ export class RunSession {
       const { channels, file, branches, tables } = await compiled;
       // A solver file that names no case runs the open one.
       signal.throwIfAborted();
-      const { settings, files } = await placeFiles({ system_model_file: basename(casePath), ...study }, runFiles(casePath, file, state, readInput));
+      const { settings, files } = await placeFiles({ system_model_file: basename(casePath), ...study }, runFiles(casePath, file, state, partition, readInput));
       signal.throwIfAborted();
       const run = this.#execution = client.start(settings, files);
       this.channels = channels;

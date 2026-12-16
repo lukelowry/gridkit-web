@@ -2,7 +2,7 @@ import type { RunValues } from '../simulation/values.svelte.js';
 import { collections, parseState, stateFields, stateIssues, stateOf, targetKey, targetOf, type CaseDocument, type State } from '@gridkit/library';
 import { catalogOf, indexFile } from '@gridkit/library/case-file';
 import { compileRun } from '../simulation/compile.js';
-import { editableEvent, monitoredOutputs, studyIssues, studyTargets, type NamedFile } from '@gridkit/library/gridkit';
+import { editableEvent, monitoredOutputs, parsePartition, studyIssues, studyTargets, type NamedFile } from '@gridkit/library/gridkit';
 import { Models } from '@gridkit/library/models';
 import { sampledName } from '../domain/signals.js';
 import { categoryExamples } from '../mappings/numeric.js';
@@ -135,6 +135,11 @@ export function serveCase(scope: Endpoint) {
         const compiled = compileRun(document, request.args.wanted);
         file = compiled.file;
         return { name: file.name, channels: compiled.channels, branches: compiled.branches, tables: compiled.tables };
+      }
+      case 'partition': {
+        const partition = parsePartition(await request.args.file.text(), document);
+        transfer.push(partition.group.buffer as ArrayBuffer);
+        return partition;
       }
       case 'state': {
         const { id, file: given } = request.args;

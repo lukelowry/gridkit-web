@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { LibraryCase, LibraryFile } from '@gridkit/library';
-import { favoritesIn, geographyFiles, grouped, matches, sizeOf, sorted, stateName, wordsOf } from './choices.js';
+import { favoritesIn, geographyFiles, grouped, matches, sizeOf, sorted, inputName, wordsOf } from './choices.js';
 
 it('offers additional library archives in natural order', async () => {
   const names = ['district10.pmtiles', 'natural-earth-50m.pmtiles', 'district2.pmtiles', '.scratch.pmtiles', 'notes.txt'];
@@ -14,7 +14,7 @@ it('offers additional library archives in natural order', async () => {
   expect(files).toEqual(['district2.pmtiles', 'district10.pmtiles']);
 });
 
-const file = (path: string): LibraryFile => ({ path, stem: path.slice(path.lastIndexOf('/') + 1).replace(/\.(case|state)\.json$/, ''), size: 1 });
+const file = (path: string): LibraryFile => ({ path, stem: path.slice(path.lastIndexOf('/') + 1).replace(/\.(case|state|partition)\.json$/, ''), size: 1 });
 function entry(folder: string, stem: string, states: readonly string[] = []): LibraryCase {
   const at = `${folder}${stem}/`;
   return { ...file(`${at}${stem}.case.json`), folder, partitions: [], states: states.map(name => file(`${at}states/${name}.state.json`)) };
@@ -47,10 +47,17 @@ it('finds favorite cases in the library, in their order, leaving out what it doe
 });
 
 it('names states beside their case: by what qualifies its name, else by their stem', () => {
-  expect([...ieee39.states, file('Other/TwoArea.state.json')].map(state => stateName(state, 'IEEE39')))
+  expect([...ieee39.states, file('Other/TwoArea.state.json')].map(state => inputName(state, 'IEEE39', 'State')))
     .toEqual(['Default State', 'peak', 'TwoArea']);
 });
 
 it('says sizes as people read them', () => {
   expect([0, 999, 1_000, 52_644, 3_071_958, 13_471_818, 90e6, 4.2e9].map(sizeOf)).toEqual(['0 B', '999 B', '1.0 KB', '53 KB', '3.1 MB', '13 MB', '90 MB', '4.2 GB']);
+});
+
+it('finds a case by its partition file without downloading that file', () => {
+  const partition = file('IEEE/IEEE39/partitions/IEEE39.north.partition.json');
+  const item = { ...ieee39, partitions: [partition] };
+  expect(inputName(partition, item.stem, 'Partition')).toBe('north');
+  expect(matches(item, wordsOf('IEEE north'))).toBe(true);
 });

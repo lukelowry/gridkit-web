@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy, tick, untrack } from 'svelte';
   import type { LibraryCase, LibraryFile } from '@gridkit/library';
-  import { favoritesIn, grouped, matches, sizeOf, stateName, wordsOf } from '@gridkit/workspace';
+  import { favoritesIn, grouped, matches, sizeOf, inputName, wordsOf } from '@gridkit/workspace';
   import { getWorkspace } from '../context.js';
   import Dialog from '../ui/Dialog.svelte';
   import Icon from '../ui/Icon.svelte';
@@ -28,7 +28,7 @@
       heading: !!(group.folder || favorites.length), cases: group.cases,
     })),
   ]);
-  let entry = $state.raw<LibraryCase<'states'> | null>(null);
+  let entry = $state.raw<LibraryCase | null>(null);
   let detail = $state(false);
   let search: SearchField;
   let list = $state<LibraryList>();
@@ -47,7 +47,7 @@
   });
   function retry() { if (library.status === 'unreachable') void library.connect(); else cases?.refresh(); }
 
-  function browseCase(next: LibraryCase<'states'>) {
+  function browseCase(next: LibraryCase) {
     if (!next.states.length) { void openEntry(next); return; }
     entry = next;
     optionsPage.scrollTop = 0;
@@ -58,11 +58,11 @@
     await tick();
     if (!entry || !await list?.focusCase(entry.path)) search.focus();
   }
-  async function openEntry(entry: LibraryCase<'states'>, state = entry.states[0] ?? null) {
+  async function openEntry(entry: LibraryCase, state = entry.states[0] ?? null) {
     if (opening || !library.value) return;
     const trigger = document.activeElement;
     opening = entry.path; received = 0; total = entry.size;
-    try { await workspace.openCase(library.value, entry, state, { signal: request.signal, progress: bytes => { received = bytes; } }); }
+    try { await workspace.openCase(library.value, entry, { state, signal: request.signal, progress: bytes => { received = bytes; } }); }
     finally {
       opening = '';
       await tick();
@@ -76,10 +76,10 @@
   <span class="library__progress" role="status">Opening… {sizeOf(received)} of {sizeOf(total)}</span>
 {/snippet}
 
-{#snippet stateRow(item: LibraryCase<'states'>, state: LibraryFile)}
+{#snippet stateRow(item: LibraryCase, state: LibraryFile)}
   <button type="button" class="c-action library__entry" disabled={!!opening}
     onclick={() => void openEntry(item, state)}>
-    <Icon name="reference" /><span>{stateName(state, item.stem)}</span>
+    <Icon name="reference" /><span>{inputName(state, item.stem, 'State')}</span>
   </button>
 {/snippet}
 
@@ -88,7 +88,7 @@
   <div class="library">
     <div class="library__pages" class:detail>
       <div class="library__page" inert={detail} aria-hidden={detail}>
-        <SearchField bind:this={search} label="Find a case or state" placeholder="Find cases" bind:value={query} disabled={!!opening}
+        <SearchField bind:this={search} label="Find a case, state or partition" placeholder="Find cases" bind:value={query} disabled={!!opening}
           onkeydown={event => {
             const first = favorites[0] ?? shown[0];
             if (event.key === 'Enter' && first) { event.preventDefault(); void openEntry(first); }
@@ -106,6 +106,11 @@
       <div class="library__page" inert={!detail} aria-hidden={!detail}>
         <div class="library__content c-scroll-region" bind:this={optionsPage}>
           {#if entry}
+            {@const base = entry.stem}
+            {#if entry.partitions.length}
+              <p class="library__state">After opening the case, use the Partition menu to select
+                {entry.partitions.map(file => inputName(file, base, 'Partition')).join(', ')}.</p>
+            {/if}
             <section aria-labelledby={id + '-states'}>
               <h3 class="c-choice-label" id={id + '-states'}>State</h3>
               {#each entry.states as file (file.path)}{@render stateRow(entry, file)}{/each}

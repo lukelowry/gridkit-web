@@ -68,13 +68,9 @@ describe('walk', () => {
     expect(cases.find(entry => entry.stem === 'IEEE39')!.states.map(state => state.path)).toEqual(['IEEE/IEEE39/states/IEEE39.state.json', 'IEEE/IEEE39/states/peak.state.json']);
     expect(cases.find(entry => entry.stem === 'IEEE39')!.partitions.map(file => file.path)).toEqual(['IEEE/IEEE39/partitions/west.partition.json']);
   });
-  it('lists only the requested case resources', async () => {
-    const source = library({ '': [file('A.case.json'), folder('states'), folder('partitions')], 'states/': [file('A.state.json')] });
-    const entries = [];
-    for await (const folder of walk(source.value, { resources: ['states'] })) entries.push(...folder.cases);
-    expect(source.listed).toEqual(['', 'states/']);
-    expect(entries[0]?.states[0]?.stem).toBe('A');
-    expect(entries[0]).not.toHaveProperty('partitions');
+  it('keeps a separately named partition with the only case picked', () => {
+    const [entry] = pickedCases([file('A.case.json'), file('west.partition.json')]);
+    expect(entry?.partitions.map(file => file.stem)).toEqual(['west']);
   });
   it('ends with the failure of a folder it cannot read', async () => {
     const source = library({ '': [folder('Gone')] });

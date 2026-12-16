@@ -14,7 +14,7 @@ import { Connection } from '../connection.svelte.js';
 import { RunResults, type ResultsMessage, type ResultsReply } from './results.js';
 import { ResultHost, transferOf } from './results.worker.js';
 import { Simulation } from './simulation.svelte.js';
-import { defaultStudy, stateFile, switchable, type SimulationEvent, type SolverFile } from '@gridkit/library/gridkit';
+import { defaultStudy, studyInput, switchable, type SimulationEvent, type SolverFile } from '@gridkit/library/gridkit';
 import { picked } from '@gridkit/library/file';
 import * as gridkit from '@gridkit/library/gridkit';
 import { defaultMonitorOptions, groupTable, type MonitorOptions } from './plot.js';
@@ -139,7 +139,7 @@ it('refreshes the solver metadata after a schema change and leaves the rejected 
 });
 
 it('runs a solver file that names its case and the state it starts from, and offers its solver both', async () => {
-  const state = stateFile(picked([new File(['{"header":{}}'], 'a.state.json')]), 'a.state.json');
+  const state = studyInput('state', picked([new File(['{"header":{}}'], 'a.state.json')]), 'a.state.json');
   const start = vi.fn<Solver['start']>(() => { throw new Error('Nothing runs here.'); });
   const run = new RunSession({ engine: {}, models: testModels, start, close() {} },
     await ieee39Run({ ...defaultStudy('IEEE39.case.json', state.reference), tmax: 3 }, { file: state, offline: [] }),
@@ -248,7 +248,7 @@ it('keeps playback and downloads on the submitted run if the next state cannot b
   const previous = simulation.run!;
   advance(200, 2, 1, 'completed');
   await vi.waitFor(() => expect(previous.playhead.time).toBe(2));
-  const broken = stateFile(picked([]), 'missing.state.json');
+  const broken = studyInput('state', picked([]), 'missing.state.json');
   simulation.start(await ieee39Run({ ...study, state_file: broken.reference }, { file: broken, offline: [] }, opened));
   await vi.waitFor(() => expect(simulation.preparationError).toBeTruthy());
   expect(simulation.busy).toBe(false);

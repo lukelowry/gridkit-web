@@ -5,7 +5,8 @@ import type { InspectedState } from '../case/protocol.js';
 import type { MarkDefinition } from '../domain/views.js';
 import { mapFieldReads, mapOptionExpressions, optionReads } from '../domain/expressions.js';
 import { derivedInput, derivedOutput, derivedOutputs, frequencyOffset, recordedField } from './derived.js';
-import { recordableOutputs, type WantedOutput } from '@gridkit/library/gridkit';
+import { partitionFields } from '../rendering/partition.js';
+import { recordableOutputs, type Partition, type WantedOutput } from '@gridkit/library/gridkit';
 import { defaultBand, deviates, measureOf, referenceField, type Measure } from '../domain/measure.js';
 
 /** A sampled field the network reads, of the elements `target` names: `Vm` or `Vm~change`. */
@@ -63,15 +64,19 @@ export function monitorFields(document: CaseDocument): FieldLookup {
   return lookup;
 }
 
-/** Fields a mark can read from the case, selected state and a recording. */
-export function networkFields(document: CaseDocument, state: InspectedState | null): FieldLookup {
+/** Fields a mark can read from the case, selected state, partition and a recording. */
+export function networkFields(document: CaseDocument, state: InspectedState | null, partition: Partition | null): FieldLookup {
   const fields = monitorFields(document);
-  if (!state) return fields;
+  if (!state && !partition) return fields;
   const combined = new Map<string, readonly FieldInfo[]>();
   return target => {
     const key = targetKey(target);
     let list = combined.get(key);
-    if (!list) combined.set(key, list = [...fields(target), ...state.fields.get(key) ?? []]);
+    if (!list) {
+      const own = fields(target);
+      const membership = partition ? partitionFields(partition, target, own.find(field => field.id === 'uuid')?.presence.total ?? 0) : [];
+      combined.set(key, list = [...own, ...state?.fields.get(key) ?? [], ...membership]);
+    }
     return list;
   };
 }
@@ -103,6 +108,7 @@ export function wantedOutputs(fields: readonly SampledField[]): WantedOutput[] {
 
 interface SampleTable {
   readonly table: string;
+  readonly ends?: readonly [string, string] | null | undefined;
   readonly baseHz: number;
   readonly available: ReadonlySet<string>;
 }
@@ -156,6 +162,11 @@ export function networkOption(value: unknown, samples: SampleTable, fallback: Ex
   return mapOptionExpressions(value, property ?? '', (expr, slot, nested, baseSlot) => {
     let sampled = false, missing = false, readsState = false;
     const mapped = mapFieldReads(expr, (id, original) => {
+      if (id.startsWith('partition.')) {
+        const bus = field(id).from(['partition', 'Bus']);
+        // A branch belongs to the visible subnetwork when both of its buses do.
+        return samples.ends ? bus.of(samples.ends[0]).and(bus.of(samples.ends[1])).toJSON() : bus.toJSON();
+      }
       if (id.startsWith('state.') && record(original)?.of == null) {
         readsState = true;
         return field(id).from(['state', samples.table]).toJSON();
@@ -169,7 +180,7 @@ export function networkOption(value: unknown, samples: SampleTable, fallback: Ex
       const sample = record(original)?.step === true ? read.step() : read;
       return sample.toJSON();
     });
-    if (!sampled && !readsState) return expr;
+    if (!sampled && !readsState) return mapped;
     // An inherited length in drawing units is bounded in pixels. Expressions here return pixel sizes.
     const length = record(baseSlot);
     const inheritedValue = length && 'units' in length ? length.atMost : baseSlot;

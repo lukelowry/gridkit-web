@@ -2,10 +2,10 @@ import { sampledName } from '../domain/signals.js';
 import { field, type CustomColormap, type Size, type Theme } from 'latkit';
 import { portsOf, record, type CaseDocument, type ElementTarget, type FieldInfo, type Position, type Space } from '@gridkit/library';
 import type { Preferences } from '../preferences/definitions.js';
-import { isDark, rgbOf } from '../color.js';
+import { categoryColor, isDark, rgbOf } from '../color.js';
 import { focusOf } from '../rendering/controls.js';
 import { tableRows } from '../rendering/data.js';
-import { defaultMarks, mergeTheme, representation, type MarkDefinition } from '../domain/views.js';
+import { defaultMarks, mergeTheme, representation, scaleInput, type MarkDefinition } from '../domain/views.js';
 import { resolveMappings, type NetworkLayers } from './resolve.js';
 import { categoryMap, propertiesOf, type MappedProperty } from './mappings.js';
 import { defaultBand, deviates, flowReach, flowSign, outputMeasure, readings } from '../domain/measure.js';
@@ -81,7 +81,14 @@ export function reading({ path, control, range }: Pick<MappedProperty, 'path' | 
     case 'speed': return nodeOf({ kind: 'scale', ...reads, scale: flowSign(measure.output) < 0 ? [range[1], range[0]] : range });
     case 'number': return nodeOf({ kind: 'scale', ...reads, scale: range });
     case 'color': {
-      if (signal.kind === 'text') return { colormap: categoryMap(signal.categories ?? []), value };
+      if (signal.kind === 'text') {
+        const values = signal.categories ?? [], colormap = categoryMap(values);
+        if (signal.id !== 'partition.name') return { colormap, value };
+        // A shared bus has no single region's hue.
+        const colors = ['#2685d3', '#e37832', '#009e85', '#9662ce', '#c34473', '#b49a22', '#38aacc', '#8a6742'];
+        return { value, colormap: { ...colormap, colors: values.map((label, i) =>
+          label === 'External' ? '#788493' : colors[i] ?? categoryColor(i)) } };
+      }
       if (signal.id === 'params.kv' && !magnitude) return { colormap: voltagePalette(false), value, domain: [...voltageDomain] };
       const map = magnitude ? 'sequential' : deviates(measure) ? 'diverging' : known?.map ?? 'sequential';
       return nodeOf({ kind: 'colormap', ...reads, colormap: map === 'sequential' || map === 'diverging' ? { kind: map } : map });
@@ -208,17 +215,17 @@ export function resolveNetwork({ source, preferences: v, theme = networkTheme(v)
   const background = String(theme.background), dark = rgbOf(background) ? isDark(background) : theme.base === 'dark';
   const byId = new Map(catalog.map(mark => [mark.id, mark]));
   const levels = source.fields({ collection: 'buses' }).some(({ id, kind }) => id === 'params.kv' && kind === 'number');
-  /**
-   * Network buses read their voltage, as choosing it reads it: while results play its magnitude, sagging below 1 p.u. and rising
-   * above, else its level. The network lies flat, where priority alone decides what draws on top, so the higher kV does; a
-   * transformer would otherwise stand on end between its levels.
-   */
-  function voltage(mark: MarkDefinition): Record<string, unknown> {
-    const has = (id: string) => mark.target.collection === 'buses' && source.fields(mark.target).some(info => info.id === id && info.kind === 'number');
-    const kv = has('params.kv'), signal = source.simulation && has('mon.Vm') ? 'mon.Vm' : kv ? 'params.kv' : null;
+  /** On the case, a selected partition supplies the bus colors. A recording still starts on voltage magnitude.
+   * Both are ordinary mappings. Voltage level keeps the higher lines above the lower ones in either view. */
+  function busDefaults(mark: MarkDefinition): Record<string, unknown> {
+    if (mark.target.collection !== 'buses') return {};
+    const fields = source.fields(mark.target);
+    const kv = fields.find(info => info.id === 'params.kv' && info.kind === 'number');
+    const signal = (source.simulation && fields.find(info => info.id === 'mon.Vm' && info.kind === 'number'))
+      || fields.find(info => info.id === 'partition.name' && info.categories?.length) || kv;
     if (!signal) return {};
     const property = propertiesOf(mark).find(property => property.path === 'color')!;
-    const color = reading(property, { id: signal, kind: 'number' }, magnitudeOf(property, signal, v.changeColor));
+    const color = reading(property, signal, magnitudeOf(property, signal.id, v.changeColor));
     return { color, ...kv && { priority: '$params.kv' } };
   }
   /** A branch draws by its higher end's level, as its buses do: the backbone over what it feeds. */
@@ -228,13 +235,16 @@ export function resolveNetwork({ source, preferences: v, theme = networkTheme(v)
     const [from, to] = ends.map(end => field('params.kv').of(end));
     return { priority: from!.max(to!).toJSON() };
   }
+  // The default branch visibility follows a partition filter on buses. Its own mapping still wins.
+  const filter = resolved.marks.find(mark => mark.id === 'buses')?.options.visible;
+  const visibility = scaleInput(filter)?.field.startsWith('partition.') ? { visible: filter } : {};
   /** The defaults under every layer's options, with their colors as drawn. */
   function fill(mark: MarkDefinition) {
     const base = byId.get(mark.id);
     const options = !base || base.kind !== mark.kind || base.target.collection !== mark.target.collection
       || (base.target.class !== undefined && base.target.class !== mark.target.class) ? mark.options
-      : mark.kind === 'vertices' ? { position, marker: 'ellipse', ...radius ? { radius } : {}, ...voltage(mark), label: null, ...mark.options }
-      : { label: null, dash: false, ...width ? { width } : {}, ...level(mark), ...mark.options };
+      : mark.kind === 'vertices' ? { position, marker: 'ellipse', ...radius ? { radius } : {}, ...busDefaults(mark), label: null, ...mark.options }
+      : { label: null, dash: false, ...width ? { width } : {}, ...level(mark), ...visibility, ...mark.options };
     const color = record(options.color);
     const drawn = { ...mark, options: color && 'colormap' in color ? { ...options, color: { ...color, colormap: drawnColormap(color.colormap, v, dark) } } : options } as MarkDefinition;
     return { ...drawn, mappingColor: options.color };

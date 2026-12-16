@@ -1,4 +1,3 @@
-import { caseFolder, caseFolders, named } from '@gridkit/library/layout';
 import type { ListingEntry } from '@gridkit/library/http/listing';
 
 interface LibraryObject {
@@ -38,18 +37,8 @@ export async function readLibrary(pathname: string, requestHeaders: Headers, buc
   try { key = decodeURIComponent(pathname.slice(1)); } catch { return failure('invalid', 'Invalid path.', 400); }
   if (key === '' || key.endsWith('/')) {
     const entries = await listing(bucket, key);
-    if (entries.some(entry => !entry.is_dir && named(entry.name)?.kind === 'case')) {
-      for (const folder of Object.keys(caseFolders)) {
-        if (!entries.some(entry => entry.name === folder + '/')) entries.push({ name: folder + '/', size: 0, is_dir: true });
-      }
-    } else if (key && !entries.length) {
-      // R2 only stores objects. An empty resource directory still belongs to its case.
-      const parts = key.slice(0, -1).split('/'), folder = parts.pop()!;
-      const parent = parts.length ? parts.join('/') + '/' : '';
-      if (!caseFolder(folder) || !(await listing(bucket, parent)).some(entry => !entry.is_dir && named(entry.name)?.kind === 'case')) {
-        return failure('missing', 'The library has no such folder.', 404);
-      }
-    }
+    // List only prefixes with objects. An invented directory costs a round trip for every case.
+    if (key && !entries.length) return failure('missing', 'The library has no such folder.', 404);
     return Response.json(entries, { headers });
   }
   // R2 can skip the transfer for ETags. Compare dates below at HTTP's whole-second precision.

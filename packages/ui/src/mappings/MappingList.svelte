@@ -32,11 +32,11 @@
   }
   /** What the next run monitors of `outputs`, which the run has not recorded: `Vi monitored from the next run`. */
   const monitoredNext = (outputs: readonly string[]) => outputs.map(output => signalLabel(output)).join(', ') + ' monitored from the next run';
-  /** The signals `row` can read, the case's, then the state's, then a run's, with any it reads that none has. */
+  /** Signals available to this property, including any it already reads. */
   function choices(mark: MarkDefinition, row: PropertyRow, later: (id: string) => boolean): MenuGroups {
     const current = row.reads.map(read => read.output);
     const ids = [...new Set([...row.signals.map(field => field.id), ...current])];
-    return signalChoices(ids, id => id, id => ({ checked: current.includes(id), muted: later(id),
+    return signalChoices(ids, id => id, id => ({ label: row.signalLabel(id), checked: current.includes(id), muted: later(id),
       description: [row.signals.find(field => field.id === id)?.label, later(id) && monitoredNext([id])].filter(Boolean).join('\n') || undefined,
       run: () => choose(mark, row, id) }));
   }
@@ -45,8 +45,8 @@
 
 {#snippet detail(row: PropertyRow)}
   {#if row.reads.length}
-    <small class="c-action__detail" title={row.reads.map(read => signalLabel(read.output)).join(', ')}>
-      {#each row.reads as read, index (index)}{#if index}, {/if}{signalLabel(read.output)}{#if read.basis !== 'value'}<Icon name={basisIcons[read.basis]} /><span class="sr-only">{basisNames[read.basis]}</span>{/if}{/each}
+    <small class="c-action__detail" title={row.reads.map(read => row.signalLabel(read.output)).join(', ')}>
+      {#each row.reads as read, index (index)}{#if index}, {/if}{row.signalLabel(read.output)}{#if read.basis !== 'value'}<Icon name={basisIcons[read.basis]} /><span class="sr-only">{basisNames[read.basis]}</span>{/if}{/each}
     </small>
   {/if}
 {/snippet}

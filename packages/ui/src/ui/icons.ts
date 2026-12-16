@@ -3,6 +3,7 @@ import type { IconName } from '@gridkit/workspace';
 type Shape = string | readonly [number, number, number];
 
 export const glyphs = {
+  partition: ['M2 2h12v12H2zM7 2v12m0-7h7'],
   solver: ['M12 2.5H4l4.5 5.5L4 13.5h8'],
   fault: ['M9 1.5 3.5 9H8l-1 5.5L12.5 7H8z'],
   // A flag planted where a run's deviations are measured from.

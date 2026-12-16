@@ -4,7 +4,7 @@ import type { CaseSummary } from '../case/protocol.js';
 import type { MarkDefinition } from '../domain/views.js';
 import { optionReads } from '../domain/expressions.js';
 import { flowReach, measureOf, outputMeasure, type Basis, type Measure } from '../domain/measure.js';
-import { sampledName, signalAvailable } from '../domain/signals.js';
+import { sampledName, signalAvailable, signalLabel } from '../domain/signals.js';
 import { type IconName } from '../icons.js';
 import { encodingOf, type Encoding, type OptionControl } from './encoding.js';
 import type { MarkOptions } from './resolve.js';
@@ -74,7 +74,7 @@ export function propertiesOf(mark: MarkDefinition): MappedProperty[] {
 /** What `property` of `mark` is called beside its mark's: Bus color. */
 export const propertyLabel = (mark: MarkDefinition, property: Pick<MappedProperty, 'title'>) => markName(mark) + ' ' + property.title;
 /** A signal is what a table shows of an element: its ID and name, its parameters, its state, and what a run records. */
-const signal = (id: string) => ['number', 'id', 'signal_id', 'name'].includes(id) || (id.startsWith('params.') || id.startsWith('state.') || sampledName(id) !== null);
+const signal = (id: string) => ['number', 'id', 'signal_id', 'name'].includes(id) || (id.startsWith('params.') || id.startsWith('state.') || id.startsWith('partition.') || sampledName(id) !== null);
 /** The signals of `fields` that `property` can read: those it takes that any element has. */
 export function signalsFor(property: MappedProperty, fields: readonly FieldInfo[]): FieldInfo[] {
   return fields.filter(field => signal(field.id) && field.presence.present > 0 && property.takes(field));
@@ -98,6 +98,7 @@ export interface PropertyRow extends MappedProperty {
   /** The outputs it reads without a mapping of its own. */
   inherits: string[];
   signals: FieldInfo[];
+  signalLabel(id: string): string;
   /** The outputs it reads that have no values yet, neither recorded nor monitored by the case: the next run monitors them. */
   nextRun: string[];
 }
@@ -114,6 +115,8 @@ export function propertyGroups({ summary, marks, inherited, fields }: {
   return marks.toReversed().map(mark => {
     const mine = own[mark.id], outputs = recorded?.get(targetKey(mark.target));
     const signals = fields(mark.target).filter(field => signalAvailable(field.id, outputs));
+    const labels = new Map(signals.filter(field => field.id.startsWith('partition.')).map(field => [field.id, field.label]));
+    const nameOf = (id: string) => labels.get(id) ?? signalLabel(id);
     const base = inherited.find(each => each.id === mark.id) ?? mark;
     // What has values: what the run recorded, else, before one, what the case itself monitors.
     const available = monitored.get(targetKey(mark.target));
@@ -124,7 +127,7 @@ export function propertyGroups({ summary, marks, inherited, fields }: {
       const reads = readsAt(property.path, value).filter(read => signalAvailable(read.output, outputs));
       return { ...property, key: mark.id + '/' + property.path, name: property.title[0]!.toUpperCase() + property.title.slice(1),
         label: propertyLabel(mark, property), value, reads, nextRun: reads.map(read => read.output).filter(later),
-        inherits: readsAt(property.path, optionAt(base, property.path)).map(read => read.output), signals: signalsFor(property, signals) };
+        inherits: readsAt(property.path, optionAt(base, property.path)).map(read => read.output), signals: signalsFor(property, signals), signalLabel: nameOf };
     });
     return { mark, name: markName(mark), rows, later };
   });

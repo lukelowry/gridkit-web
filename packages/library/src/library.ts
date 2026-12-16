@@ -44,12 +44,13 @@ export interface LibraryFile {
   readonly stem: string;
   readonly size: number;
 }
-type Resource = keyof typeof caseFolders;
-/** A case and the requested resource lists, with its default state first. */
-export type LibraryCase<R extends Resource = Resource> = LibraryFile & {
+/** Resources are metadata. Their bytes are read only on selection. */
+export interface LibraryCase extends LibraryFile {
   readonly folder: string;
-} & { readonly [K in R]: readonly LibraryFile[] };
-export interface Folder<R extends Resource = Resource> { readonly path: string; readonly folders: readonly string[]; readonly cases: readonly LibraryCase<R>[] }
+  readonly states: readonly LibraryFile[];
+  readonly partitions: readonly LibraryFile[];
+}
+export interface Folder { readonly path: string; readonly folders: readonly string[]; readonly cases: readonly LibraryCase[] }
 
 /** `item`, in `folder`, as a GridKit file; null where it is none. */
 export function fileOf(folder: string, item: Item): (LibraryFile & Named) | null {
@@ -64,7 +65,7 @@ function casesOfFiles(path: string, files: readonly (LibraryFile & Named)[], sin
   const byStem = new Map(cases.map(entry => [entry.stem, entry]));
   for (const { kind, stem, path, size } of files) {
     if (kind !== 'state' && kind !== 'partition') continue;
-    let owner = singleOwner && cases.length === 1 ? cases[0] : undefined;
+    let owner = (singleOwner || kind === 'partition') && cases.length === 1 ? cases[0] : undefined;
     let candidate = stem;
     while (!owner) {
       owner = byStem.get(candidate);
@@ -89,7 +90,7 @@ export function pickedCases(items: readonly Item[]): LibraryCase[] {
 }
 
 /** List case resources without downloading them. Only their designated directories supply states and partitions. */
-async function readFolder<R extends Resource>(library: Library, path: string, resources: readonly R[], signal?: AbortSignal): Promise<Folder<R>> {
+async function readFolder(library: Library, path: string, signal?: AbortSignal): Promise<Folder> {
   const items = await library.list(path, signal), folders: string[] = [];
   const files = items.flatMap(item => {
     const file = fileOf(path, item);
@@ -99,19 +100,14 @@ async function readFolder<R extends Resource>(library: Library, path: string, re
     if (!item.folder || !visible.test(item.name)) continue;
     const child = path + item.name + '/';
     if (caseFolder(item.name)) {
-      if (!files.length || !resources.some(kind => kind === item.name)) continue;
+      if (!files.length) continue;
       for (const itemFile of await library.list(child, signal)) {
         const file = fileOf(child, itemFile);
         if (file?.kind === caseFolders[item.name]) files.push(file);
       }
     } else if (child !== geographyFolder) folders.push(child);
   }
-  const cases = casesOfFiles(path, files, true).map(({ states, partitions, ...entry }) => {
-    const all = { states, partitions };
-    const selected = Object.fromEntries(resources.map(key => [key, all[key]])) as Pick<LibraryCase, R>;
-    return { ...entry, ...selected };
-  });
-  return { path, folders: folders.sort(order.compare), cases };
+  return { path, folders: folders.sort(order.compare), cases: casesOfFiles(path, files, true) };
 }
 
 /** A folder named for its case, as in GridKit's cases folder, shows the case in its parent. */
@@ -121,16 +117,14 @@ function shownIn(path: string, stem: string) {
 }
 
 interface WalkOptions { readonly signal?: AbortSignal; readonly width?: number }
-/** Walk case folders concurrently. The default includes both resource lists. */
-export function walk(library: Library, options?: WalkOptions): AsyncGenerator<Folder>;
-export function walk<R extends Resource>(library: Library, options: WalkOptions & { resources: readonly R[] }): AsyncGenerator<Folder<R>>;
-export async function* walk(library: Library, { signal, width = 6, resources = ['states', 'partitions'] }: WalkOptions & { resources?: readonly Resource[] } = {}) {
+/** Walk case folders concurrently, listing their states and partitions. */
+export async function* walk(library: Library, { signal, width = 6 }: WalkOptions = {}): AsyncGenerator<Folder> {
   if (!Number.isInteger(width) || width < 1) throw new RangeError('Walk width must be a positive integer.');
   const waiting = [''], reading = new Map<string, Promise<Folder>>();
   while (waiting.length || reading.size) {
     while (waiting.length && reading.size < width) {
       const path = waiting.shift()!;
-      reading.set(path, readFolder(library, path, resources, signal));
+      reading.set(path, readFolder(library, path, signal));
     }
     const folder = await Promise.race(reading.values());
     reading.delete(folder.path);

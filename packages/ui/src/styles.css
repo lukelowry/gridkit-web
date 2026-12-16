@@ -184,6 +184,7 @@ select > button { display: none; }
 /* A choice drawn by its own icon fills once chosen, as a pressed icon button does. */
 .c-action[data-picker-choice][data-icon][aria-pressed="true"] { background: var(--color-selected); border-color: var(--color-selection-border); }
 .c-action__label { flex: 1; min-width: 0; }
+.c-action__label:has(+ .c-action__detail) { min-width: min(8ch, 50%); }
 .c-action__detail { min-width: 0; margin-inline-start: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-text-3); font: var(--type-caption); font-variant-numeric: tabular-nums; }
 /* A row that opens a menu beside it. */
 .c-action__chevron { display: inline-flex; flex: none; color: var(--color-text-3); transform: rotate(-90deg); }

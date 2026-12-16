@@ -1,5 +1,5 @@
 import { percentable, type Basis } from '../domain/measure.js';
-import { sampledField } from '../domain/signals.js';
+import { sampledField, signalLabel } from '../domain/signals.js';
 import { signalChoices } from '../mappings/signal-choices.js';
 import { canColorChannels, overlap, quantityKey, type Quantity } from './channels.js';
 import { derivedInput, derivedOutputs, recordedField } from './derived.js';
@@ -52,7 +52,7 @@ export class Trace {
     const axisChange = (q: Quantity | null) => target === 'timeSeries' ? { x: null, y: q } : target === 'x' ? { x: q } : { y: q };
     const selected = target === 'color' ? this.color : target === 'timeSeries' ? (this.axes.x ? null : this.axes.y) : this.axes[target];
     const groups = signalChoices(quantities, q => sampledField(q.output), q => ({
-      description: q.label,
+      label: signalLabel(q.output), description: q.label,
       ...quantities.some(other => other !== q && other.output === q.output) && { detail: [q.scope, q.unit].filter(Boolean).join(', ') },
       checked: q === selected,
       disabled: target === 'color' ? !this.canColor(q) : !this.canMap(axisChange(q)),

@@ -1,6 +1,6 @@
 import { pickedCases, type Library } from '@gridkit/library';
 import { picked } from '@gridkit/library/file';
-import { stateFile } from '@gridkit/library/gridkit';
+import { studyInput } from '@gridkit/library/gridkit';
 import type { Models } from '@gridkit/library/models';
 import type { Solver } from '@gridkit/solver';
 import fixture from '../../library/test/small.case.json';
@@ -42,5 +42,5 @@ export const caseSession = (options: Partial<SessionOptions> = {}) => new CaseSe
 /** The small case and the states beside it, as files picked together give them. */
 export async function opening(...states: File[]) {
   const library = picked([smallCase(), ...states]), [entry] = pickedCases(await library.list(''));
-  return { file: await library.read(entry!.path), states: entry!.states.map(item => stateFile(library, item.path)) };
+  return { file: await library.read(entry!.path), states: entry!.states.map(item => studyInput('state', library, item.path)) };
 }

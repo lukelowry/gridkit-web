@@ -78,11 +78,11 @@
     <div class="identity">
       <Menu label="Case menu" groups={workspace.caseCommands(openActions)}>
         {#snippet trigger(popup, expanded)}
-          {@const issues = session.stateIssues}
+          {@const issues = session.partitionError ? [...session.stateIssues, session.partitionError] : session.stateIssues}
           <button type="button" class="case-button" aria-label={`Case menu, ${session.caseName}`} title={[session.caseName, ...issues].join('\n')}
             aria-describedby={`${popup}-issues`} aria-haspopup="menu" aria-expanded={expanded} popovertarget={popup}>
             <img src={leaf} alt="" width="20" height="20" />
-            {#if issues.length}<span class={['state-warning', { error: !!session.stateError }]}><Icon name="warning" /></span>{/if}
+            {#if issues.length}<span class={['state-warning', { error: !!session.stateError || !!session.partitionError }]}><Icon name="warning" /></span>{/if}
             <span class="case-name">{session.caseName}</span><Icon name="chevron" />
           </button>
           <span class="sr-only" id={`${popup}-issues`} role="status">{issues.join(' ')}</span>

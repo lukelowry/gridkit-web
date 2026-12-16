@@ -4,8 +4,8 @@
   import Icon from '../ui/Icon.svelte';
 
   let { groups, opening, onchoose }: {
-    groups: { label: string; heading: boolean; cases: readonly LibraryCase<'states'>[] }[];
-    opening: string; onchoose: (entry: LibraryCase<'states'>) => void;
+    groups: { label: string; heading: boolean; cases: readonly LibraryCase[] }[];
+    opening: string; onchoose: (entry: LibraryCase) => void;
   } = $props();
   let viewport: HTMLDivElement;
   let height = $state(0), rowHeight = $state(32), offset = $state(0);
@@ -72,6 +72,11 @@
               <button type="button" class="c-action library__entry" data-row={index} title={entry.path}
                 aria-busy={opening === entry.path} disabled={!!opening} onkeydown={event => navigate(event, index)} onclick={() => onchoose(entry)}>
                 <Icon name="network" /><span class="library__title">{entry.stem}</span>
+                {#if entry.partitions.length}
+                  <small><Icon name="partition" />{entry.partitions.length}
+                    <span class="sr-only">{entry.partitions.length === 1 ? 'partition file' : 'partition files'}</span>
+                  </small>
+                {/if}
                 {#if entry.states.length}<span class="next"><Icon name="next" /></span>{/if}
               </button>
             </li>
@@ -90,5 +95,6 @@
   h3 { margin: 0; align-content: center; padding-inline: var(--spacing-sm); color: var(--color-text-3); font: var(--type-caption); }
   h3, .library__title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .library__title { min-width: 0; color: var(--color-text-1); }
+  small { display: flex; gap: var(--spacing-xs); align-items: center; color: var(--color-text-2); }
   .next { display: flex; margin-inline-start: auto; }
 </style>

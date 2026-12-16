@@ -1,7 +1,7 @@
 import { field, when, type Camera, type ExprInput, type LatkitError, type Mark, type Reach, type Scene, type Size } from 'latkit';
 import { record, type CaseDocument } from '@gridkit/library';
 import { earthSpace, fittedSizes, oceanOf } from '../mappings/defaults.js';
-import type { Diagnostic, MarkDefinition } from '../domain/views.js';
+import { scaleInput, type Diagnostic, type MarkDefinition } from '../domain/views.js';
 import type { NetworkPlan } from '../mappings/plan.js';
 import { legible, rgbOf } from '../color.js';
 import { controlsOf, resolveControls } from './controls.js';
@@ -20,6 +20,7 @@ export interface SceneMark { readonly mark: MarkDefinition; readonly path: strin
 export interface NetworkScene {
   readonly scene: Scene;
   readonly stateId?: number | undefined;
+  readonly partition?: NetworkPlan['partition'];
   readonly camera?: Partial<Camera>;
   /** One per scene mark, in order. */
   readonly entries: readonly (SceneMark | null)[];
@@ -100,7 +101,7 @@ export function networkScene(resolved: NetworkPlan, { globe, recorded = [], geog
     const { table, structure } = mark, path = 'network.marks.' + mark.id;
     const fallback: Record<string, ExprInput> = { elevation: 0, color: resolved.theme.missing ?? '#808080',
       radius: resolved.theme.vertex?.radius ?? 4, width: 1, visible: false, label: null };
-    const samples = { table, available: byTable.get(table) ?? empty, baseHz: resolved.document.info.params.freq_base };
+    const samples = { table, ends: 'ends' in structure ? structure.ends : undefined, available: byTable.get(table) ?? empty, baseHz: resolved.document.info.params.freq_base };
     const options: Record<string, unknown> = {};
     for (const [property, value] of Object.entries(mark.options)) {
       const inherited = resolved.state && mark.stateProperties.has(property)
@@ -118,7 +119,8 @@ export function networkScene(resolved: NetworkPlan, { globe, recorded = [], geog
       options.visible = (options.visible === undefined ? rows : rows.and(options.visible as ExprInput)).toJSON();
     }
     const palette = record(record(mark.options.color)?.colormap);
-    const categoryLegend = palette?.kind === 'categorical' && options.legend === undefined ? { legend: { title: mark.target.class ?? table } } : {};
+    const title = scaleInput(record(mark.options.color)?.value)?.field === 'partition.name' ? 'Partition' : mark.target.class ?? table;
+    const categoryLegend = palette?.kind === 'categorical' && options.legend === undefined ? { legend: { title } } : {};
     const base: Record<string, unknown> = { name: mark.id, ...categoryLegend, ...options, ...structure, pick: true, select: true };
     const glow = record(base.glow), opacity = record(mark.options.glow)?.opacity;
     if (glow && (opacity === undefined || typeof opacity === 'number') && !mark.mappedGlowOpacity) {
@@ -154,7 +156,7 @@ export function networkScene(resolved: NetworkPlan, { globe, recorded = [], geog
     controls: resolveControls({ ...controls, reach }, custom, motion === 'reduce'),
     ease: simulation || motion === 'reduce' ? 0 : resolved.ease ?? v.animationMs / 1000,
   };
-  return { scene, entries, diagnostics, stateId: resolved.state?.id, ...resolved.camera && { camera: resolved.camera } };
+  return { scene, entries, diagnostics, stateId: resolved.state?.id, partition: resolved.partition, ...resolved.camera && { camera: resolved.camera } };
 }
 
 const drawn = new WeakMap<NetworkScene, ReadonlySet<string>>();
@@ -172,6 +174,7 @@ export function sceneTables(input: NetworkScene): ReadonlySet<string> {
 
 /** Case columns required by the resolved marks, including the far side of a reference. */
 export function sceneFields(input: NetworkScene, document: CaseDocument) {
+  const partition = new Set<string>();
   const fields = new Map<string, Set<string>>(), state = new Map<string, Set<string>>();
   const need = (table: string, source = fields) => {
     let names = source.get(table);
@@ -192,6 +195,7 @@ export function sceneFields(input: NetworkScene, document: CaseDocument) {
       }
       if (Array.isArray(node.from) && node.from[0] === dataset) need(String(node.from[1])).add(node.field);
       else if (Array.isArray(node.from) && node.from[0] === 'state') need(String(node.from[1]), state).add(node.field);
+      else if (Array.isArray(node.from) && node.from[0] === 'partition') partition.add(node.field);
       else if (node.from == null && node.of == null) need(table).add(node.field);
       return;
     }
@@ -224,7 +228,7 @@ export function sceneFields(input: NetworkScene, document: CaseDocument) {
     const names = fields.get(table);
     if (names) ordered.set(table, names);
   }
-  return { case: ordered, state };
+  return { case: ordered, state, partition };
 }
 
 /** Keep native steps intact, including names that contain a dot or look like an index. A geography's failed tiles are its own. */

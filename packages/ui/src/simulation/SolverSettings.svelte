@@ -79,7 +79,7 @@
     onchange={event => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; if (file) void session.importStudy(file); }} />
   <fieldset class="solver-columns">
     <legend class="sr-only">Simulation settings</legend>
-    <div class="solver-fields">
+    <fieldset class="solver-fields" disabled={!!session.studyJsonError}>
     <h3>Simulation</h3>
     {#each basicFields as field (field.key)}{@render numberField(field)}{/each}
 
@@ -166,7 +166,7 @@
         </select>
       </div></div>
     </section>
-    </div>
+    </fieldset>
     <section class="solver-json-panel" aria-label="Solver JSON panel">
       <h3 class="json-title">JSON</h3>
       <button type="button" class="json-toggle" aria-expanded={jsonOpen} aria-controls={controlId('json-content')} onclick={() => { jsonOpen = !jsonOpen; }}><Icon name={jsonOpen ? 'chevron' : 'next'} />JSON</button>
@@ -232,7 +232,7 @@
   .initialization select { text-overflow: ellipsis; }
   .solver-settings { display: flex; flex-direction: column; flex: 1; min-width: 0; }
   .solver-columns { display: block; flex: 1; }
-  .solver-fields { min-width: 0; }
+  .solver-fields { display: block; min-width: 0; }
   .json-title { display: none; }
   .json-content { display: none; }
   .json-content.open { display: block; }

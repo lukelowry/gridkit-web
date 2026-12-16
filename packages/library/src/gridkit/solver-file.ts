@@ -1,5 +1,5 @@
 import { basename, pickedCases, LibraryError, resolve, type Item, type LibraryCase } from '../library.js';
-import type { StateFile } from './state-file.js';
+import type { StudyInput } from './study-input.js';
 import { record } from '../fields.js';
 /** The portable JSON document. GridKit defines its settings. */
 export type SolverFile = Record<string, unknown>;
@@ -36,8 +36,8 @@ export async function placeFiles(study: SolverFile, read: (key: string, referenc
   return { settings, files };
 }
 
-/** Save the solver beside the separately downloaded case and state, which have plain filenames. */
-export function studyDownload(study: SolverFile, casePath: string, state?: StateFile | null) {
+/** Save the solver beside the separately downloaded case and inputs, which have plain filenames. */
+export function studyDownload(study: SolverFile, casePath: string, state?: StudyInput<'state'> | null, partition?: StudyInput<'partition'> | null) {
   const stem = basename(casePath).replace(/\.case\.json$/, '');
   const saved = { ...study };
   function beside(key: string, path: string) {
@@ -47,7 +47,7 @@ export function studyDownload(study: SolverFile, casePath: string, state?: State
     if (resolve(casePath, reference) === path) saved[key] = name;
   }
   beside('system_model_file', casePath);
-  if (state) beside('state_file', resolve(casePath, state.reference));
+  for (const input of [state, partition]) if (input) beside(input.kind + '_file', resolve(casePath, input.reference));
   return { file: `${stem}.solver.json` as const, write: JSON.stringify(saved, null, 2) };
 }
 
@@ -59,16 +59,21 @@ export function parseSolverFile(text: string): SolverFile {
 
 /** Opens an uploaded solver file against the files selected with it. */
 export async function openSolverFile(file: File, items: readonly Item[]):
-  Promise<{ readonly entry: LibraryCase; readonly state: string | null; readonly study: SolverFile }> {
+  Promise<{ readonly entry: LibraryCase; readonly state: string | null; readonly partition: string | null; readonly study: SolverFile }> {
   const study = parseSolverFile(await file.text());
-  const { system_model_file: model, state_file: state } = study;
+  const { system_model_file: model } = study;
   if (typeof model !== 'string') throw new Error(`${file.name} names no case.`);
   const casePath = resolve(file.name, model);
   const entry = pickedCases(items).find(entry => entry.path === casePath);
   if (!entry) throw new LibraryError('missing', `${model} was not opened with ${file.name}.`);
-  if (state === undefined) return { entry, state: null, study };
-  if (typeof state !== 'string') throw new Error('The state_file must name a file.');
-  const statePath = resolve(file.name, state), item = items.find(item => item.name === statePath);
-  if (!item || item.folder) throw new LibraryError('missing', `${state} was not opened with ${file.name}.`);
-  return { entry, state: statePath, study };
+  function input(key: 'state_file' | 'partition_file') {
+    const reference = study[key];
+    if (reference === undefined) return null;
+    if (typeof reference !== 'string' || !reference) throw new Error(`The ${key} must name a file.`);
+    const path = resolve(file.name, reference);
+    if (!items.some(item => item.name === path && !item.folder))
+      throw new LibraryError('missing', `${reference} was not opened with ${file.name}.`);
+    return path;
+  }
+  return { entry, state: input('state_file'), partition: input('partition_file'), study };
 }

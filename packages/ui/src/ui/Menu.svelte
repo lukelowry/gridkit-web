@@ -36,7 +36,13 @@
   }
   /** Moves focus into the menu: onto what is chosen in it, else its first item. */
   export function focus() {
-    (popup.querySelector<HTMLButtonElement>(':scope > [role="group"] > [aria-checked="true"]') ?? items()[0])?.focus({ preventScroll: true });
+    const item = popup.querySelector<HTMLButtonElement>(':scope > [role="group"] > [aria-checked="true"]') ?? items()[0];
+    item?.focus({ preventScroll: true });
+    // Floating menus acquire their height after opening. Reveal the checked row inside the menu only.
+    queueMicrotask(() => {
+      if (item && document.activeElement === item && popup.scrollHeight > popup.clientHeight)
+        item.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    });
   }
   /** Leaves the menu this one opened from as well. */
   function leave() { if ('parent' in anchor) anchor.onleave?.(); }

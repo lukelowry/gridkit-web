@@ -1,3 +1,4 @@
+import type { Partition } from '@gridkit/library/gridkit';
 import type { CaseDocument } from '@gridkit/library';
 import type { CaseSummary, InspectedState } from '../case/protocol.js';
 import type { PreferencesState } from '../preferences/state.svelte.js';
@@ -8,19 +9,19 @@ import { networkTheme, resolveNetwork, type Palette } from './defaults.js';
 import type { NetworkLayers } from './resolve.js';
 
 interface PlanOptions {
-  document: CaseDocument; summary: Pick<CaseSummary, 'geographic' | 'drawing' | 'monitored'>; state?: InspectedState | null;
+  document: CaseDocument; summary: Pick<CaseSummary, 'geographic' | 'drawing' | 'monitored'>; state?: InspectedState | null; partition?: Partition | null;
   preferences: PreferencesState; palette?: Palette; simulation?: boolean; layers: NetworkLayers;
 }
 
 /** Resolve the case's marks, fields and native recording request together, independently of the playhead. */
-export function networkPlan({ document, summary, state = null, preferences, palette, simulation = false, layers }: PlanOptions) {
+export function networkPlan({ document, summary, state = null, partition = null, preferences, palette, simulation = false, layers }: PlanOptions) {
   const settings = preferences.value, motion = preferences.motion, highContrast = preferences.contrast === 'high';
   const theme = networkTheme(settings, palette, preferences.theme);
   if (highContrast) {
     theme.vertex = { ...theme.vertex, radius: 7 };
     theme.edge = { ...theme.edge, width: 2.5 };
   }
-  const fields = networkFields(document, state);
+  const fields = networkFields(document, state, partition);
   const resolve = (lookup: typeof fields) => resolveNetwork({ source: { geographic: summary.geographic, drawing: summary.drawing, simulation, fields: lookup },
     preferences: settings, theme, layers });
   const resolved = resolve(fields);
@@ -38,10 +39,10 @@ export function networkPlan({ document, summary, state = null, preferences, pale
       mappedGlowOpacity: Object.hasOwn(layers.mappings?.[mark.id] ?? {}, 'glow.opacity') }];
   });
   const sampled = marks.flatMap(mark => mark.sampled);
-  return { ...resolved, marks, diagnostics, document, summary, state, settings, motion, highContrast, palette, simulation, fields, sampled,
+  return { ...resolved, marks, diagnostics, document, summary, state, partition, settings, motion, highContrast, palette, simulation, fields, sampled,
     usesState: marks.some(mark => mark.stateProperties.size > 0), wanted: wantedOutputs(sampled),
     withoutState(id: string) {
-      base ??= new Map(resolve(networkFields(document, null)).marks.map(mark => [mark.id, mark]));
+      base ??= new Map(resolve(networkFields(document, null, partition)).marks.map(mark => [mark.id, mark]));
       return base.get(id);
     } };
 }

@@ -1,6 +1,6 @@
 import { Data, View, type Camera, type Gpu, type Source } from 'latkit';
 import {
-  batchSize, dataset, failuresOf, sceneFields, targetOfTable, type Diagnostic, type NetworkScene, type OpenCase,
+  batchSize, dataset, failuresOf, partitionColumns, sceneFields, targetOfTable, type Diagnostic, type NetworkScene, type OpenCase,
 } from '@gridkit/workspace';
 import { Pace } from '../ui/pace.js';
 
@@ -11,6 +11,9 @@ export class CaseView {
   #extra: readonly Source[] = [];
   #input: NetworkScene | undefined;
   #state = new Data('state');
+  #partition = new Data('partition');
+  #membership: NetworkScene['partition'];
+  #mapped = new Set<string>();
   #stateId: number | undefined;
   #stateInstalled = new Map<string, Set<string>>();
   #installed = new Map<string, Set<string>>();
@@ -44,8 +47,16 @@ export class CaseView {
       this.#state = new Data('state');
       this.#stateId = input.stateId;
       this.#stateInstalled.clear();
-      if (this.#view) this.#view.sources = [this.data, this.#state, ...this.#extra];
+      if (this.#view) this.#view.sources = [this.data, this.#state, this.#partition, ...this.#extra];
       previous.destroy();
+    }
+    const { partition } = input;
+    const names = wanted.partition;
+    if (partition !== this.#membership || names.size !== this.#mapped.size || [...names].some(name => !this.#mapped.has(name))) {
+      if (partition && names.size) this.#partition.replace('Bus', partition.ids, partitionColumns(partition, names));
+      else if (this.#mapped.size) this.#partition.replace('Bus', [], {});
+      this.#membership = partition;
+      this.#mapped = names;
     }
     await this.#write(wanted.case, this.data, this.#installed, signal);
     if (input.stateId !== undefined) await this.#write(wanted.state, this.#state, this.#stateInstalled, signal, input.stateId);
@@ -80,7 +91,7 @@ export class CaseView {
     signal?.throwIfAborted();
     // Dense networks spend most of a zoom frame filling pixels. Latkit restores the display ratio at rest.
     const interactivePixelRatio = (this.opened.summary.counts.get('Bus') ?? 0) >= 10_000 ? 1 : 1.5;
-    this.#view = await View.create(canvas, input.scene, { interactivePixelRatio, sources: [this.data, this.#state, ...extra], ...camera && { camera }, ...signal && { signal }, ...gpu && { gpu } });
+    this.#view = await View.create(canvas, input.scene, { interactivePixelRatio, sources: [this.data, this.#state, this.#partition, ...extra], ...camera && { camera }, ...signal && { signal }, ...gpu && { gpu } });
     this.#extra = extra; this.#input = input;
   }
 
@@ -88,7 +99,7 @@ export class CaseView {
   draw(extra: readonly Source[]) {
     if (extra.length === this.#extra.length && extra.every((source, index) => source === this.#extra[index])) return false;
     this.#extra = extra;
-    this.view.sources = [this.data, this.#state, ...extra];
+    this.view.sources = [this.data, this.#state, this.#partition, ...extra];
     return true;
   }
 
@@ -103,6 +114,7 @@ export class CaseView {
   destroy() {
     this.#view?.destroy();
     this.#state.destroy();
+    this.#partition.destroy();
     this.data.destroy();
   }
 }

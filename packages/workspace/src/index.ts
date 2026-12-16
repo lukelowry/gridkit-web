@@ -31,6 +31,7 @@ export { eventActions, initialization, issueLabel, solverFields } from './simula
 
 // The network
 export type { NetworkPlan } from './mappings/plan.js';
+export { partitionColumns } from './rendering/partition.js';
 export { failuresOf, networkScene, sceneFields, sceneTables, spaceOf, themeOf, type NetworkScene } from './rendering/scene.js';
 export { dataset, refOf, rowsOf, targetOfTable } from './rendering/data.js';
 export { controlsOf, focusOf, resolveControls } from './rendering/controls.js';
@@ -58,7 +59,7 @@ export { columnWidth, displayCell, type TableColumn, type TableSort, type TableS
 
 // The library
 export type { LibraryCases } from './library/cases.svelte.js';
-export { favoritesIn, geographyFiles, grouped, matches, sizeOf, stateName, wordsOf } from './library/choices.js';
+export { favoritesIn, geographyFiles, grouped, matches, sizeOf, inputName, wordsOf } from './library/choices.js';
 
 // Elements, measures, colors
 export { fieldsOf, type FieldValue } from './elements/fields.js';

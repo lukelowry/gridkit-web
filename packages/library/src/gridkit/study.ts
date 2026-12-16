@@ -8,13 +8,14 @@ export type SimulationEvent =
   | { type: 'in_service' | 'out_of_service'; time: number; device: string };
 export type EventType = SimulationEvent['type'];
 
-export function defaultStudy(caseFile?: string, stateFile?: string): SolverFile {
+export function defaultStudy(caseFile?: string, stateFile?: string, partitionFile?: string): SolverFile {
   const stem = caseFile?.replace(/\.case\.json$/, '');
   return {
     tmax: 10, dt_monitor: 0.01, rel_tol: 1e-3, abs_tol: 1e-5, dt_fixed: 0,
     max_steps: -1, max_order: 5, consistent_ic_type: 'ya_ydp', events: [],
     ...(caseFile && { system_model_file: caseFile, output_file: `${stem}.results.csv`, output_format: 'csv' }),
     ...(stateFile && { state_file: stateFile }),
+    ...(partitionFile && { partition_file: partitionFile }),
   };
 }
 

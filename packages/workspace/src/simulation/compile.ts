@@ -1,5 +1,5 @@
 import { resolve, type CaseDocument, type Library } from '@gridkit/library';
-import { compile, fileTag, switchable, type NamedFile, type StateFile, type WantedOutput } from '@gridkit/library/gridkit';
+import { compile, fileTag, switchable, type NamedFile, type StudyInput, type WantedOutput } from '@gridkit/library/gridkit';
 import { tableCounts, tableRows, targetOfTable } from '../rendering/data.js';
 import { tableOfChannel } from './channels.js';
 
@@ -36,17 +36,19 @@ export function caseInputs(library: Library): ReadInput {
   };
 }
 
-/** Resolve solver inputs beside the open case. Use its compiled bytes and the selected state's bytes. */
-export function runFiles(casePath: string, file: NamedFile, state: StateFile | null, readInput?: ReadInput) {
+/** Resolve solver inputs beside the open case. Use its compiled bytes and the selected inputs' bytes. */
+export function runFiles(casePath: string, file: NamedFile, state: StudyInput<'state'> | null, partition: StudyInput<'partition'> | null, readInput?: ReadInput) {
   return async (key: string, reference: string): Promise<NamedFile> => {
     const path = resolve(casePath, reference);
     if (key === 'system_model_file') {
       if (path !== casePath) throw new Error(`Open the case named by system_model_file: ${reference}.`);
       return file;
     }
-    if (key === 'state_file' && state) {
-      if (path !== resolve(casePath, state.reference)) throw new Error(`The selected state does not match ${reference}.`);
-      return { name: await state.name(), open: state.open };
+    if (key === 'state_file' || key === 'partition_file') {
+      const input = key === 'state_file' ? state : partition;
+      if (!input || path !== resolve(casePath, input.reference))
+        throw new Error(`The selected ${key.slice(0, -5)} does not match ${reference}.`);
+      return { name: await input.name(), open: input.open };
     }
     if (!readInput) throw new Error(`Open ${reference} with the solver file.`);
     return readInput(path);

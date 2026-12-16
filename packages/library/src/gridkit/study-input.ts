@@ -1,8 +1,9 @@
 import { basename, relative, type Library } from '../library.js';
 import { fileTag } from './solver-file.js';
 
-/** A state file runs start from: a file a solver is given, read once, and only when something asks. */
-export interface StateFile {
+/** A single lazy read shared by inspection, download and every run that uses this input. */
+export interface StudyInput<K extends 'state' | 'partition'> {
+  readonly kind: K;
   readonly path: string;
   readonly stem: string;
   /**
@@ -15,15 +16,15 @@ export interface StateFile {
   open(): Promise<File>;
 }
 
-/** `file`, a state in `library`, as runs of the case at `casePath` start from it. */
-export function stateFile(library: Library, path: string, casePath = ''): StateFile {
-  const stem = basename(path).replace(/\.state\.json$/, '');
-  const plain = stem.replace(/[^A-Za-z0-9._-]/g, '-').replace(/^[^A-Za-z0-9]+/, '').slice(0, 96) || 'state';
+export function studyInput<K extends 'state' | 'partition'>(kind: K, library: Library, path: string, casePath = ''): StudyInput<K> {
+  const suffix = '.' + kind + '.json', file = basename(path);
+  const stem = file.endsWith(suffix) ? file.slice(0, -suffix.length) : file;
+  const plain = stem.replace(/[^A-Za-z0-9._-]/g, '-').replace(/^[^A-Za-z0-9]+/, '').slice(0, 128 - suffix.length - 17) || kind;
   const open = once(() => library.read(path));
   return {
-    path, stem, open,
+    kind, path, stem, open,
     // A solver keeps only plain names: letters and digits first, then those, dots, dashes and underscores.
-    name: once(async () => `${plain}.${await fileTag(await open())}.state.json`),
+    name: once(async () => `${plain}.${await fileTag(await open())}${suffix}`),
     reference: relative(casePath, path),
   };
 }

@@ -7,6 +7,7 @@
   let form = $state<SolverSettings>(), region: HTMLElement;
   /** Why a run cannot start, while none runs. */
   const unavailable = $derived(session.stateError || (session.state && !session.inspected ? 'Reading the starting state…' : '')
+    || session.partitionError || (session.partition && !session.membership ? 'Reading the partition…' : '')
     || solver.error || (solver.status === 'connecting' ? 'Connecting to solver…' : ''));
   workspace.notices.watch(() => solver.error, () => ({ action: { label: 'Retry connection', run: () => {
     if (solver.status === 'unreachable' && !solver.pending) void solver.connect();

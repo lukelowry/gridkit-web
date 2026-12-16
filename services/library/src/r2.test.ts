@@ -51,8 +51,9 @@ it("lists each folder as the library image's file server lists one, across pages
   expect(await (await ask('/IEEE39/states/')).json()).toEqual([
     { name: 'IEEE39.state.json', size: 2, mod_time: uploaded.toISOString(), is_dir: false },
   ]);
-  expect(await (await ask('/WECC240/partitions/')).json()).toEqual([]);
-  expect(await (await ask('/WECC240/states/')).json()).toEqual([]);
+  expect((await (await ask('/WECC240/')).json() as { name: string }[]).map(entry => entry.name)).toEqual(['WECC240.case.json']);
+  expect((await ask('/WECC240/partitions/')).status).toBe(404);
+  expect((await ask('/WECC240/states/')).status).toBe(404);
   expect((await ask('/missing/partitions/')).status).toBe(404);
   expect((await ask('/missing/')).status).toBe(404);
 });

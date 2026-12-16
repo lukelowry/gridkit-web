@@ -64,7 +64,9 @@
     const row = ref && typeof ref !== 'string' ? document.get(ref) : null;
     if (!row) return [];
     const entry = entryOf(document, row);
-    return [verb + ': ' + entry.class + ' ' + entry.label + (entry.name ? ' (' + entry.name + ')' : '')];
+    const membership = row.ref.collection === 'buses' ? session.partitionOf(row.ref.id) : '';
+    return [verb + ': ' + entry.class + ' ' + entry.label + (entry.name ? ' (' + entry.name + ')' : '') +
+      (membership ? ', ' + membership : '')];
   }).join('. '));
   const categoryLabels = $derived(scene.entries.flatMap(entry => {
     const mark = entry?.mark, color = mark?.options.color;

@@ -14,6 +14,8 @@ it('reads and downloads the whole solver file including omissions and unfamiliar
   const opened = await open(study);
   expect(opened.entry.path).toBe(model);
   expect(opened.state).toBe('peak.state.json');
+  expect(opened.partition).toBe('p.json');
+  await expect(open({ ...study, partition_file: 'missing.json' })).rejects.toThrow('missing.json');
   expect(opened.study).toEqual(study);
   const saved = studyDownload(opened.study, model);
   expect(saved.file).toBe('IEEE39.solver.json');

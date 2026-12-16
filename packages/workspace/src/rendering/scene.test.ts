@@ -3,6 +3,9 @@ import { expect, it } from 'vitest';
 import { field, when } from 'latkit';
 import input from '../../../library/test/small.case.json';
 import { CaseDocument, parseCase, parseState, record, type State } from '@gridkit/library';
+import { parsePartition } from '@gridkit/library/gridkit';
+import { partitionColumns } from './partition.js';
+import { propertyGroups, scaled } from '../mappings/mappings.js';
 import { drawingOf, positionOf, resolveNetwork, voltagePalette } from '../mappings/defaults.js';
 import { createPreferences, type PreferencesState } from '../preferences/state.svelte.js';
 import type { RendererSettings } from '../preferences/renderer.js';
@@ -494,4 +497,64 @@ it('requests only drawn fields, referenced rows and explicit joins, in reference
   expect(fields.case.get('Branch')).toEqual(new Set(['ports.bus1', 'ports.bus2']));
   expect(fields.case.get('LoadZ')).toEqual(new Set(['params.R']));
   expect(fields.state.get('Branch')).toEqual(new Set(['state.tap']));
+});
+
+it('maps partition membership on the existing buses and lets branches take their endpoint colors', () => {
+  const document = new CaseDocument(fixture(), testModels);
+  const partition = parsePartition(JSON.stringify({ name: 'Network', partitions: [
+    { name: 'East', internal: [1], external: [2] }, { name: 'West', external: [2] },
+  ] }), document);
+  const options = { document, partition, geographic: true, preferences: createPreferences('{}') };
+  const plan = networkPlan(options), input = resolveScene(plan);
+  expect(input.diagnostics).toEqual([]);
+  expect(input.scene.marks!.map(mark => mark.name)).toEqual(['branches', 'buses']);
+  expect(mark(input, 'branches')!.color).toBeUndefined();
+  expect(mark(input, 'buses')).toMatchObject({
+    legend: { title: 'Partition' },
+    color: { value: { field: 'partition.name', from: ['partition', 'Bus'] },
+      colormap: { kind: 'categorical', categories: ['East', 'West', 'External'] } },
+  });
+  const fields = sceneFields(input, document);
+  expect(fields.partition).toEqual(new Set(['partition.name']));
+  expect(fields.case.get('Bus')).not.toContain('partition.name');
+  expect(partitionColumns(partition, fields.partition)).toEqual({ 'partition.name': ['East', 'External'] });
+  expect(plan.sampled).toEqual([]);
+  expect(plan.fields({ collection: 'devices', class: 'Branch' }).filter(field => field.id.startsWith('partition.')).map(field => field.kind))
+    .toEqual(['bool', 'bool', 'bool', 'bool']);
+  const buses = propertyGroups(plan, {}, null).find(group => group.mark.id === 'buses')!;
+  const color = buses.rows.find(row => row.path === 'color')!;
+  expect(color.inherits).toEqual(['partition.name']);
+  expect(scaled(color, color.value)).toMatchObject({ kind: 'colormap', field: 'partition.name' });
+  const visible = buses.rows.find(row => row.path === 'visible')!;
+  expect(visible.signals.filter(field => field.id.startsWith('partition.member.')).map(field => field.label)).toEqual(['East', 'West']);
+  const mappings = { buses: { visible: '$partition.member.1', 'label.text': '$partition.name', color: '#123456' } };
+  const chosen = networkScene({ ...options, mappings });
+  expect(mark(chosen, 'buses')).toMatchObject({ color: '#123456', visible: { field: 'partition.member.1', from: ['partition', 'Bus'] } });
+  const member = field('partition.member.1').from(['partition', 'Bus']);
+  expect(mark(chosen, 'branches')!.visible).toEqual(member.of('ports.bus1').and(member.of('ports.bus2')).toJSON());
+  const override = networkScene({ ...options, mappings: { ...mappings, branches: { visible: true } } });
+  expect(mark(override, 'branches')!.visible).toBe(true);
+  expect(mark(chosen, 'buses')!.legend).toBeUndefined();
+  expect(sceneFields(chosen, document).partition).toEqual(new Set(['partition.member.1', 'partition.name']));
+  const flags = partitionColumns(partition, new Set(['partition.member.0', 'partition.member.1', 'partition.internal', 'partition.external']));
+  expect(flags).toEqual({ 'partition.member.0': new Uint8Array([1, 1]), 'partition.member.1': new Uint8Array([0, 1]),
+    'partition.internal': new Uint8Array([1, 0]), 'partition.external': new Uint8Array([0, 1]) });
+  const run = networkPlan({ ...options, simulation: true });
+  expect(run.wanted).toEqual(networkPlan({ ...options, simulation: true, partition: null }).wanted);
+  const mapped = networkScene({ ...options, simulation: true, mappings: { buses: { color: color.value } } });
+  expect(mark(mapped, 'buses')!.color).toEqual(mark(input, 'buses')!.color);
+});
+
+it('keeps labels and membership filters available beyond the categorical color limit', () => {
+  const document = new CaseDocument(fixture(), testModels);
+  const partition = parsePartition(JSON.stringify({ name: 'Network', partitions: Array.from({ length: 256 }, (_, i) =>
+    ({ name: String(i), external: [1, 2] })) }), document);
+  const options = { document, partition, geographic: false, preferences: createPreferences('{}') };
+  const plan = networkPlan(options), input = resolveScene(plan);
+  expect(mark(input, 'buses')!.color).toEqual(mark(networkScene({ ...options, partition: null }), 'buses')!.color);
+  const rows = propertyGroups(plan, {}, null).find(group => group.mark.id === 'buses')!.rows;
+  const signals = (path: string) => rows.find(row => row.path === path)!.signals.map(({ id }) => id);
+  expect(signals('color')).not.toContain('partition.name');
+  expect(signals('label.text')).toContain('partition.name');
+  expect(signals('visible')).toContain('partition.member.255');
 });

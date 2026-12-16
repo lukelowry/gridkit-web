@@ -26,6 +26,7 @@
   });
   const definitions = untrack(() => document.ports({ collection, class: kind }));
   const metadata = untrack(() => document.fields({ collection, class: kind }));
+  const membership = $derived(collection === 'buses' ? session.partitionOf(row.ref.id) : '');
   const identifier = String(collection === 'buses' ? value.number : collection === 'signals' ? value.signal_id : value.id);
   const name = collection !== 'devices' || typeof value.name === 'string' ? String(value.name ?? '') : undefined;
   const params = collection !== 'signals' ? fieldsOf(value.params, metadata, 'params.') : undefined;
@@ -59,6 +60,11 @@
         {/if}
         <div class="property-row"><label for={id + '-identifier'}>{collection === 'devices' ? 'ID' : 'Number'}</label><div class="property-control"><input id={id + '-identifier'} readonly value={identifier} /></div></div>
         <div class="property-row"><label for={id + '-class'}>Class</label><div class="property-control"><input id={id + '-class'} readonly value={kind} /></div></div>
+        {#if membership}
+          <div class="property-row"><label for={id + '-partition'}>Partition</label>
+            <div class="property-control"><input id={id + '-partition'} readonly value={membership} title={membership} /></div>
+          </div>
+        {/if}
         {#if name !== undefined}<div class="property-row"><label for={id + '-name'}>Name</label><div class="property-control"><input id={id + '-name'} aria-label="Element name" readonly value={name} /></div></div>{/if}
       </section>
       {#if ports.length}

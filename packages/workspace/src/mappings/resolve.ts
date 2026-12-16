@@ -111,7 +111,7 @@ export function resolveMappings(defaults: readonly MarkDefinition[], layers: Net
         if (issue) { report(`${at}.options.${key}`, issue); continue; }
         if (!simulation && read.sampledRoot) continue;
         const missing = [...read.fields].filter(id => !available.has(measureOf(id).output));
-        if (missing.some(id => id.startsWith('state.'))) continue;
+        if (missing.some(id => id.startsWith('state.') || id.startsWith('partition.'))) continue;
         if (missing.length) { report(`${at}.options.${key}`, `Unknown field: ${missing.join(', ')}.`, 'missing-field'); continue; }
         options[key] = value;
       }

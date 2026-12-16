@@ -4,11 +4,11 @@ import ieee39 from '../../../../library/IEEE39/IEEE39.case.json';
 import { networkPlan } from '../mappings/plan.js';
 import { createPreferences } from '../preferences/state.svelte.js';
 import { caseSession, opening, smallCase as file, solverWith } from '../../test/cases.js';
-import { stateDownload } from '../downloads.js';
+import { inputDownload } from '../downloads.js';
 import type { Command } from '../menu.js';
 import { Notices } from '../notices.svelte.js';
 import { picked } from '@gridkit/library/file';
-import { compile, defaultStudy, openSolverFile, stateFile } from '@gridkit/library/gridkit';
+import { compile, defaultStudy, openSolverFile, studyInput } from '@gridkit/library/gridkit';
 import { caseInputs, runFiles } from '../simulation/compile.js';
 import fixture from '../../../library/test/small.case.json';
 
@@ -206,7 +206,7 @@ it('follows a state named by the editor and restores the imported references on 
   await session.importStudy(new File([JSON.stringify(study)], 'example.solver.json'));
   await session.readState();
   expect(session.state?.path).toBe(initial.name);
-  expect(stateDownload(session.state!).file).toBe(initial.name);
+  expect(inputDownload(session.state!).file).toBe(initial.name);
   expect(session.inspected).not.toBeNull();
   session.chooseState(null);
   expect(session.study).toEqual({ future: { mode: 'A' } });
@@ -220,13 +220,13 @@ it('selects, runs and downloads a library study using the full paths of its inpu
   const session = caseSession(), model = file(), initial = own();
   const casePath = 'region/' + model.name, statePath = 'region/states/' + initial.name;
   const auxPath = 'region/partitions/one.json';
-  const files = new Map([[casePath, model], [statePath, initial], [auxPath, new File(['{}'], 'one.json')]]);
+  const files = new Map([[casePath, model], [statePath, initial], [auxPath, new File(['{"name":"All","internal":[1,2]}'], 'one.json')]]);
   const library = { list: async () => [], read: vi.fn(async (path: string) => {
     const file = files.get(path);
     if (!file) throw new Error(path);
     return file;
   }) };
-  const state = stateFile(library, statePath, casePath);
+  const state = studyInput('state', library, statePath, casePath);
   try {
     await session.open(model, { library, path: casePath, states: [state] });
     const study = { system_model_file: '/' + casePath, state_file: '../' + statePath, partition_file: 'partitions/one.json', future: null };
@@ -234,10 +234,12 @@ it('selects, runs and downloads a library study using the full paths of its inpu
     await session.readState();
     expect(session.state).toBe(state);
     const compiled = { name: 'compiled.case.json', open: () => model };
-    const input = runFiles(casePath, compiled, session.state, caseInputs(library));
+    await vi.waitFor(() => expect(session.membership?.leaves).toHaveLength(1));
+    const input = runFiles(casePath, compiled, session.state, session.partition, caseInputs(library));
     expect(await input('system_model_file', study.system_model_file)).toBe(compiled);
     expect(await (await input('state_file', study.state_file)).open()).toBe(initial);
-    expect(await input('partition_file', '/' + auxPath)).toBe(await input('partition_file', study.partition_file));
+    expect(await (await input('partition_file', '/' + auxPath)).open()).toBe(files.get(auxPath));
+    await expect(input('partition_file', 'other.json')).rejects.toThrow('selected partition');
     expect(library.read.mock.calls.filter(([path]) => path === auxPath)).toHaveLength(1);
     await expect(input('system_model_file', '../' + model.name)).rejects.toThrow('Open the case');
     await expect(input('state_file', '/states/' + initial.name)).rejects.toThrow('selected state');
@@ -245,9 +247,9 @@ it('selects, runs and downloads a library study using the full paths of its inpu
     const download = session.solverDownload;
     if (!('write' in download) || typeof download.write !== 'string') throw new Error('Expected solver JSON');
     const solver = new File([download.write], download.file);
-    const items = await picked([model, initial, solver]).list('');
+    const items = await picked([model, initial, solver, files.get(auxPath)!]).list('');
     const reopened = await openSolverFile(solver, items);
-    expect(reopened.study).toEqual({ ...study, system_model_file: session.caseDownload.file, state_file: stateDownload(state).file });
+    expect(reopened.study).toEqual({ ...study, system_model_file: session.caseDownload.file, state_file: inputDownload(state).file, partition_file: 'one.json' });
     expect(reopened.state).toBe(initial.name);
     expect(session.study).toEqual(study);
   } finally { session.destroy(); }
@@ -306,4 +308,83 @@ it('chooses the state runs start from: the case\'s saved states', async () => {
   choices()[0]![1]!.run();
   expect(session.stateCommands().detail).toBe('peak');
   await vi.waitFor(() => expect(session.stateCommands()).toMatchObject({ icon: 'warning', description: '1 bus has no state.' }));
+});
+
+it('changes partition independently of state, ignores a late read, and clears on reset and close', async () => {
+  const session = caseSession(), { file, states } = await opening(own());
+  const bytes = new File([JSON.stringify({ name: 'Example', partitions: [
+    { name: 'East', internal: [1], external: [2] }, { name: 'West', external: [2] },
+  ] })], 'example.partition.json');
+  let release!: (file: File) => void;
+  const slow = new Promise<File>(resolve => { release = resolve; });
+  const first = studyInput('partition', { list: async () => [], read: () => slow }, 'slow.partition.json');
+  const good = studyInput('partition', picked([bytes]), bytes.name);
+  try {
+    await session.open(file, { states, partitions: [first, good] });
+    expect(session.partition).toBeNull();
+    session.choosePartition(first);
+    session.choosePartition(good);
+    await vi.waitFor(() => expect(session.membership?.leaves).toHaveLength(2));
+    release(new File(['{'], 'slow.partition.json'));
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(session.partitionError).toBe('');
+    expect(session.partition).toBe(good);
+    expect(session.study.partition_file).toBe(bytes.name);
+    expect(session.state).toBe(states[0]);
+    const before = session.studyJson;
+    expect((session.partitionCommands().groups as Command[][]).map(group => group.map(item => item.label))).toEqual([
+      ['None', 'slow', 'Default Partition'], ['Download partition'],
+    ]);
+    session.mappings.set('buses', 'visible', '$partition.member.1');
+    session.mappings.set('buses', 'color', { colormap: { kind: 'categorical', values: ['East'], colors: ['#123456'] }, value: '$partition.name' });
+    session.mappings.set('buses', 'radius', 7);
+    session.choosePartition(good);
+    expect(session.mappings.options.buses!.visible).toBe('$partition.member.1');
+    expect(session.partitionOf(session.document.rows('buses')[1]!.ref.id)).toBe('External, East, West');
+    expect(session.studyJson).toBe(before);
+    session.resetStudy();
+    expect(session.mappings.options).toEqual({ buses: { radius: 7 } });
+    expect(session.membership).toBeNull();
+    expect(session.study).not.toHaveProperty('partition_file');
+    session.studyJson = before;
+    await vi.waitFor(() => expect(session.membership).not.toBeNull());
+    session.studyJson = '{"tmax":';
+    session.chooseState(null);
+    session.choosePartition(null);
+    expect(session.studyJson).toBe('{"tmax":');
+    await session.close();
+    expect(session.partitions).toEqual([]);
+    expect(session.membership).toBeNull();
+  } finally { session.destroy(); }
+});
+
+it('keeps a failed selection visible and blocks runs until repaired or cleared', async () => {
+  const session = caseSession({ solver: solverWith(testModels) });
+  try {
+    const name = 'other.partition.json', invalid = new File(['{"name":"cut","internal":[1]}'], name);
+    await session.open(file());
+    session.offerPartitions([studyInput('partition', picked([invalid]), name)]);
+    await vi.waitFor(() => expect(session.partitionError).toContain('Bus 2'));
+    expect(session.canRun).toBe(false);
+    expect(session.study.partition_file).toBe(name);
+    session.choosePartition(null);
+    expect(session.partitionError).toBe('');
+    expect(session.membership).toBeNull();
+    expect(session.study).not.toHaveProperty('partition_file');
+  } finally { session.destroy(); }
+});
+
+it('uses an explicitly requested partition on open and reset, including a relative path', async () => {
+  const session = caseSession(), path = 'example/partitions/a.partition.json';
+  const bytes = new File(['{"name":"A","internal":[1,2]}'], 'a.partition.json');
+  const partition = studyInput('partition', { list: async () => [], read: async () => bytes }, path, 'example/example.case.json');
+  try {
+    await session.open(file(), { path: 'example/example.case.json', partition });
+    await vi.waitFor(() => expect(session.membership?.leaves[0]?.label).toBe('A'));
+    expect(session.study.partition_file).toBe('partitions/a.partition.json');
+    session.setStudyField('partition_file', null);
+    expect(session.partition).toBeNull();
+    session.resetStudy();
+    expect(session.partition).toBe(partition);
+  } finally { session.destroy(); }
 });

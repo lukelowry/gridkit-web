@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import small from '../../library/test/small.case.json' with { type: 'json' };
 import { completedRun } from './fixtures/completed-run.js';
-import { json, openFiles, stateMenu } from './app.js';
+import { json, mappingMenu, openFiles, scalePanel, stateMenu } from './app.js';
 
 /** Every service's first answer is in, so the welcome page shows what is there. */
 const settled = (page: Page) => page.waitForFunction(() => performance.getEntriesByName('gridkit:services').length);
@@ -60,7 +60,7 @@ test('lists every case of the library by folder, finds one by what it starts fro
   // Nothing but the listings is read until a case opens.
   expect(reads.filter(path => !path.endsWith('/') && path !== '' && path !== 'library.json')).toEqual([]);
 
-  const search = dialog.getByRole('searchbox', { name: 'Find a case or state' });
+  const search = dialog.getByRole('searchbox', { name: 'Find a case, state or partition' });
   await search.fill('fault');
   await expect(rows).toHaveCount(0);
   await search.fill('Default State');
@@ -98,6 +98,43 @@ test('lists every case of the library by folder, finds one by what it starts fro
   expect(reads).not.toContain('IEEE/IEEE39/states/IEEE39.peak.state.json');
   expect(reads).toContain('IEEE/IEEE39/states/IEEE39.state.json');
   expect(reads).not.toContain('IEEE/IEEE39/IEEE39.fault.solver.json');
+});
+
+test('chooses the partition file once and maps its buses without changing the study', async ({ page }) => {
+  const path = 'IEEE/IEEE39/partitions/IEEE39.partition.json';
+  const reads = await library(page, { ...kept, [path]: { name: 'Grid', partitions: [
+    { name: 'East', internal: [1], external: [2] }, { name: 'West', external: [2] },
+  ] } });
+  const dialog = await openLibrary(page);
+  await dialog.getByRole('searchbox').fill('partition');
+  await dialog.getByRole('button', { name: /^IEEE39/ }).click();
+  await page.getByRole('button', { name: 'Default State', exact: true }).click();
+  const files = async () => {
+    await page.getByRole('button', { name: /^Case menu/ }).click();
+    await page.getByRole('menuitem', { name: /^Partition/ }).click();
+    return page.getByRole('menu', { name: 'Partition', exact: true });
+  };
+  const menu = await files();
+  await expect(menu.getByRole('menuitemradio')).toHaveText(['None', 'Default Partition']);
+  await expect(menu.getByRole('menuitem')).toHaveText(['Download partition']);
+  expect(reads).not.toContain(path);
+  await menu.getByRole('menuitemradio', { name: 'Default Partition' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Partition loaded' })).toBeVisible();
+  const panel = await scalePanel(page, 'Bus', 'Color');
+  await expect(panel.getByLabel('Category 1 label')).toHaveValue('East');
+  await expect(panel.getByLabel('Category 3 label')).toHaveValue('External');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  const visible = await mappingMenu(page, 'Bus', 'Visibility');
+  await visible.getByRole('menuitemradio', { name: 'East', exact: true }).click();
+  await expect(page.getByRole('group', { name: 'Branch Mappings' })).toContainText('East');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Solver', exact: true }).click();
+  const editor = page.getByLabel('Solver JSON', { exact: true });
+  await expect(editor).toHaveValue(/partitions\/IEEE39\.partition\.json/);
+  await (await files()).getByRole('menuitemradio', { name: 'None', exact: true }).click();
+  await expect(editor).not.toHaveValue(/partition_file/);
+  expect(reads.filter(read => read === path)).toHaveLength(1);
 });
 
 test('downloaded case, state and solver files reopen together under their original names', async ({ page }) => {
@@ -197,7 +234,7 @@ test('a folder that cannot be read says so, and is read again when asked, keepin
     : route.fulfill({ json: [{ name: 'example.case.json', is_dir: false, size: 100 }] }));
   const dialog = await openLibrary(page);
   await expect(dialog.getByRole('alert')).toHaveText(/Temporarily unavailable\./);
-  const search = dialog.getByRole('searchbox', { name: 'Find a case or state' });
+  const search = dialog.getByRole('searchbox', { name: 'Find a case, state or partition' });
   await search.fill('example');
   await dialog.getByRole('button', { name: 'Try again', exact: true }).click();
   await expect(dialog.locator('.library__title')).toHaveText(['example']);
@@ -221,7 +258,7 @@ test('a large library stays within the dialog, and opens the first match with En
   await page.keyboard.press('Home');
   await expect(rows.first()).toBeFocused();
   expect(await dialog.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
-  const search = dialog.getByRole('searchbox', { name: 'Find a case or state' });
+  const search = dialog.getByRole('searchbox', { name: 'Find a case, state or partition' });
   await search.fill('Case2499');
   await expect(rows.locator('.library__title')).toHaveText(['Case2499']);
   await search.press('Enter');

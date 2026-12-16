@@ -4,7 +4,7 @@ import type { RunValues } from '../simulation/values.svelte.js';
 import type { ElementTarget, FieldInfo, JsonObject } from '@gridkit/library';
 import type { Catalog, FileIndex } from '@gridkit/library/case-file';
 import type { Model } from '@gridkit/library/models';
-import type { Channel, SolverFile, StudyIssue, WantedOutput } from '@gridkit/library/gridkit';
+import type { Channel, Partition, SolverFile, StudyIssue, WantedOutput } from '@gridkit/library/gridkit';
 import type { Fields } from 'latkit';
 import type { Drawing } from '../mappings/defaults.js';
 import type { TableSort, TableWindow } from '../table/source.js';
@@ -40,6 +40,7 @@ export interface CaseRequests {
   columns: { args: { table: string; names: string[]; offset: number; state?: number }; result: Batch };
   compile: { args: { wanted: readonly WantedOutput[] }; result: { name: string; channels: readonly Channel[]; branches: Map<string, string>; tables: RecordingTables } };
   file: { args: { name: string }; result: Blob };
+  partition: { args: { file: File }; result: Partition };
   state: { args: { file: File; id: number }; result: InspectedState };
   elementState: { args: { state: number; id: string }; result: JsonObject | undefined };
   categories: { args: { state: number | null; target: ElementTarget; field: string }; result: (number | string)[] };
