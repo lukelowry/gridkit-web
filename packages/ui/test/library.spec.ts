@@ -58,8 +58,8 @@ test('lists every case of the library by folder, finds one by what it starts fro
   await expect(rows).toHaveText(['TwoArea', 'IEEE39']);
   await expect(dialog.getByRole('heading', { name: 'IEEE', exact: true })).toBeVisible();
   await expect(dialog.getByRole('status').filter({ hasText: '2 cases' })).toBeVisible();
-  // Only the listings and favorites are read until a case opens.
-  expect(reads.filter(path => !path.endsWith('/') && path !== '')).toEqual(['favorites.yml']);
+  // Only the listings and configuration are read until a case opens.
+  expect(reads.filter(path => !path.endsWith('/') && path !== '')).toEqual(['library.yml']);
 
   const search = dialog.getByRole('searchbox', { name: 'Find a case, state or partition' });
   await search.fill('fault');
@@ -184,8 +184,9 @@ test('downloaded case, state and solver files reopen together under their origin
 });
 
 test('favorite cases open with their default state', async ({ page }) => {
-  await library(page, { ...kept, 'favorites.yml': '- IEEE/IEEE39\n- TwoArea\n- gone\n- TwoArea\n' });
+  await library(page, { ...kept, 'library.yml': 'favorites: [IEEE/IEEE39, TwoArea, gone, TwoArea]\n' });
   const dialog = await openLibrary(page);
+  await expect(dialog.getByRole('button', { name: /^Collection,/ })).toHaveCount(0);
   const favorites = dialog.getByRole('list', { name: 'Favorites', exact: true });
   await expect(favorites.locator('.library__title')).toHaveText(['IEEE39', 'TwoArea']);
   await expect(dialog.locator('.library__entry')).toHaveCount(2);
@@ -203,14 +204,55 @@ test('favorite cases open with their default state', async ({ page }) => {
   await expect(page.getByLabel('Duration', { exact: true })).toHaveValue('10');
 });
 
-test('invalid favorites leave browsing usable, and a later opening reads corrected ones', async ({ page }) => {
-  const files = { ...kept, 'favorites.yml': '- ../TwoArea\n' };
+test('collections keep their order, scope search and retain the selection when returning from a case', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  const reads = await library(page, { ...kept, 'library.yml': [
+    'favorites: [TwoArea]', 'collections:', '  IEEE: [IEEE/IEEE39]', '  Missing: [gone]',
+    '  Mixed Systems: [IEEE/IEEE39, gone, TwoArea, IEEE/IEEE39]',
+  ].join('\n') });
+  const dialog = await openLibrary(page);
+  const button = dialog.getByRole('button', { name: /^Collection,/ });
+  const rows = dialog.locator('.library__title');
+  const search = dialog.getByRole('searchbox');
+  await expect(button).toHaveAccessibleName('Collection, All cases');
+  await expect(rows).toHaveText(['TwoArea', 'IEEE39']);
+  await button.press('ArrowDown');
+  const menu = dialog.getByRole('menu', { name: 'Collection' });
+  await expect(menu.getByRole('menuitemradio')).toHaveText(['All cases', 'Favorites', 'IEEE', 'Mixed Systems']);
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  await expect(button).toHaveAccessibleName('Collection, Mixed Systems');
+  await expect(rows).toHaveText(['IEEE39', 'TwoArea']);
+  expect(await dialog.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+  await search.fill('peak');
+  await expect(rows).toHaveText(['IEEE39']);
+  await button.click();
+  await expect(menu.getByRole('menuitemradio', { checked: true })).toHaveText('Mixed Systems');
+  await menu.getByRole('menuitemradio', { name: 'Favorites' }).click();
+  await expect(dialog.getByText('No matching cases.')).toBeVisible();
+  await search.clear();
+  await expect(rows).toHaveText(['TwoArea']);
+  await button.click();
+  await menu.getByRole('menuitemradio', { name: 'IEEE', exact: true }).click();
+  await expect(rows).toHaveText(['IEEE39']);
+  await rows.first().click();
+  await page.getByRole('button', { name: 'Back to library' }).click();
+  await expect(button).toHaveAccessibleName('Collection, IEEE');
+  await expect(dialog.getByRole('button', { name: 'IEEE39' })).toBeFocused();
+  await button.click();
+  await menu.getByRole('menuitemradio', { name: 'All cases' }).click();
+  await expect(rows).toHaveText(['TwoArea', 'IEEE39']);
+  expect(reads.filter(path => path && !path.endsWith('/'))).toEqual(['library.yml']);
+});
+
+test('invalid configuration leaves browsing usable, and a later opening reads corrections', async ({ page }) => {
+  const files = { ...kept, 'library.yml': 'collections: {IEEE: [../TwoArea]}\n' };
   await library(page, files);
   const dialog = await openLibrary(page);
-  await expect(dialog.getByRole('alert')).toContainText('Favorites could not be read from favorites.yml.');
+  await expect(dialog.getByRole('alert')).toContainText('Could not read library.yml.');
   await expect(dialog.locator('.library__title')).toHaveText(['TwoArea', 'IEEE39']);
   await dialog.getByRole('button', { name: 'Close library' }).click();
-  files['favorites.yml'] = '- TwoArea\n';
+  files['library.yml'] = 'favorites: [TwoArea]\n';
   await page.getByRole('button', { name: 'Open from library…', exact: true }).click();
   await expect(dialog.getByRole('list', { name: 'Favorites', exact: true }).locator('.library__title')).toHaveText(['TwoArea']);
   await expect(dialog.getByRole('alert')).toHaveCount(0);
@@ -225,7 +267,7 @@ test('a UI without a library offers none', async ({ page }) => {
 
 test('shows a library that cannot be reached in the words given, and lists it once it answers', async ({ page }) => {
   let reachable = false;
-  await page.route('**/api/library/favorites.yml', route => route.fulfill({ status: 404 }));
+  await page.route('**/api/library/library.yml', route => route.fulfill({ status: 404 }));
   await page.route('**/api/library/', route => reachable ? route.fulfill({ json: [] })
     : route.fulfill({ status: 502, json: { code: 'unavailable', message: 'Cannot reach the library service at https://library.example.' } }));
   const dialog = await openLibrary(page);
@@ -239,7 +281,7 @@ test('shows a library that cannot be reached in the words given, and lists it on
 
 test('a folder that cannot be read says so, and is read again when asked, keeping the search', async ({ page }) => {
   let attempts = 0;
-  await page.route('**/api/library/favorites.yml', route => route.fulfill({ status: 404 }));
+  await page.route('**/api/library/library.yml', route => route.fulfill({ status: 404 }));
   await page.route('**/api/library/', route => route.fulfill({ json: [{ name: 'Nested/', is_dir: true, size: 0 }] }));
   await page.route('**/api/library/Nested/', route => ++attempts === 1
     ? route.fulfill({ status: 503, json: { message: 'Temporarily unavailable.' } })
@@ -279,7 +321,7 @@ test('a large library stays within the dialog, and opens the first match with En
 });
 
 test('closing the library while a case downloads opens nothing later', async ({ page }) => {
-  await page.route('**/api/library/favorites.yml', route => route.fulfill({ status: 404 }));
+  await page.route('**/api/library/library.yml', route => route.fulfill({ status: 404 }));
   await page.route('**/api/library/', route => route.fulfill({ json: [{ name: 'example.case.json', size: 1426, is_dir: false }] }));
   let release!: () => void;
   const waiting = new Promise<void>(resolve => { release = resolve; });

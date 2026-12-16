@@ -7,7 +7,7 @@ For additional states and partitions, add a label such as `peak` or `regions` af
 
 ```text
 library/
-├── favorites.yml
+├── library.yml
 ├── IEEE39/
 │   └── IEEE39.case.json
 └── WECC240/
@@ -24,9 +24,14 @@ library/
 
 ## Config
 
-The optional [favorites.yml](favorites.yml) lists case folders in the order they appear under **Favorites**.
+In [library.yml](library.yml), list case folders in display order. Both sections are optional.
 
 ```yaml
-- WECC240
-- IEEE39
+favorites:
+  - WECC240
+  - IEEE39
+
+collections:
+  IEEE:
+    - IEEE39
 ```

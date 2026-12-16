@@ -104,14 +104,14 @@ it('distinguishes a failed precondition from a cache hit for the same R2 object'
   }
 });
 
-it('serves shared favorites through the same conditional file route', async () => {
-  const text = '- IEEE39\n- WECC240\n';
-  const source = bucket({ 'favorites.yml': text });
-  const response = await ask('/favorites.yml', {}, source);
+it('serves library configuration through the same conditional file route', async () => {
+  const text = 'favorites: [IEEE39, WECC240]\ncollections:\n  IEEE: [IEEE39]\n';
+  const source = bucket({ 'library.yml': text });
+  const response = await ask('/library.yml', {}, source);
   expect(response.status).toBe(200);
   expect(await response.text()).toBe(text);
   expect(response.headers.get('content-type')).toBe('application/yaml');
-  const unchanged = await ask('/favorites.yml', { 'If-None-Match': response.headers.get('etag')! }, source);
+  const unchanged = await ask('/library.yml', { 'If-None-Match': response.headers.get('etag')! }, source);
   expect(unchanged.status).toBe(304);
 });
 

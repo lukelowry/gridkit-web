@@ -18,10 +18,14 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await page.route('**/api/library/**', route => route.fulfill({ json: route.request().url().endsWith('/states/')
       ? [{ name: 'Example.state.json', is_dir: false, size: 512 }]
       : [{ name: 'Example.case.json', is_dir: false, size: 1024 }, { name: 'states/', is_dir: true, size: 0 }] }));
-    await page.route('**/api/library/favorites.yml', route => route.fulfill({ status: 404 }));
+    await page.route('**/api/library/', route => route.fulfill({ json: [{ name: 'Example/', is_dir: true, size: 0 }] }));
+    await page.route('**/api/library/library.yml', route => route.fulfill({ contentType: 'application/yaml', body: 'collections: {IEEE: [Example]}' }));
     await page.goto('/');
     await accessible(page, 'Welcome');
     await page.getByRole('button', { name: /Open from library/ }).click();
+    await page.getByRole('button', { name: 'Collection, All cases' }).click();
+    await accessible(page, 'Library collections');
+    await page.getByRole('menuitemradio', { name: 'IEEE' }).click();
     await page.getByRole('button', { name: /^Example/ }).click();
     await expect(page.getByRole('region', { name: 'State', exact: true })).toBeVisible();
     await accessible(page, 'Library');
@@ -107,7 +111,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await results.getByRole('button', { name: 'Trace scales', exact: true }).click();
     await accessible(page, 'Trace scales');
     const scales = results.getByRole('dialog', { name: 'Trace scales', exact: true });
-    await scales.getByRole('button', { name: 'Y Auto', exact: true }).press('ArrowRight');
+    await scales.getByRole('button', { name: 'Y Whole simulation', exact: true }).press('ArrowRight');
     const value = scales.getByRole('dialog', { name: 'Trace Y scale', exact: true });
     await value.getByRole('radio', { name: 'Fixed', exact: true }).check();
     await value.getByRole('spinbutton', { name: 'Minimum' }).fill('0');

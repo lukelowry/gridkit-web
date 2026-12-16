@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { LibraryCase, LibraryFile } from '@gridkit/library';
-import { favoritesIn, geographyFiles, grouped, matches, sizeOf, sorted, inputName, wordsOf } from './choices.js';
+import { caseLists, geographyFiles, grouped, matches, sizeOf, sorted, inputName, wordsOf } from './choices.js';
 
 it('offers additional library archives in natural order', async () => {
   const names = ['district10.pmtiles', 'natural-earth-50m.pmtiles', 'district2.pmtiles', '.scratch.pmtiles', 'notes.txt'];
@@ -41,9 +41,13 @@ describe('search', () => {
   });
 });
 
-it('finds favorite cases in the library, in their order, leaving out what it does not hold', () => {
-  const favorites = favoritesIn([ieee39, texas], ['IEEE/IEEE39/IEEE39.case.json', 'gone.case.json', 'Synthetic/ACTIVSg2000/ACTIVSg2000.case.json']);
-  expect(favorites.map(entry => entry.stem)).toEqual(['IEEE39', 'ACTIVSg2000']);
+it('preserves independent list orders and skips missing cases and empty collections', () => {
+  const lists = caseLists([ieee39, texas], {
+    favorites: [texas.path, twoArea.path, ieee39.path],
+    collections: { IEEE: [ieee39.path], Missing: [twoArea.path], Mixed: [ieee39.path, twoArea.path, texas.path] },
+  });
+  expect(lists.favorites).toEqual([texas, ieee39]);
+  expect(lists.collections).toEqual([{ label: 'IEEE', cases: [ieee39] }, { label: 'Mixed', cases: [ieee39, texas] }]);
 });
 
 it('names states beside their case: by what qualifies its name, else by their stem', () => {

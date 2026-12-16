@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { favoritesOf, LibraryError } from '../index.js';
+import { libraryConfigOf, LibraryError } from '../index.js';
 import { connect } from './index.js';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -89,16 +89,16 @@ it('reads only the requested bytes and rejects a service that ignores the range'
   expect(await (await library.read('short.pmtiles', { range: [8, 16] })).text()).toBe('89');
 });
 
-it('reads just favorites.yml for favorites, and none where the service has no such file', async () => {
-  let info = new Response('- IEEE/IEEE39\n', { headers: { 'Content-Type': 'application/yaml' } });
-  const fetch = service(path => path === '/api/library/favorites.yml' ? info : []);
+it('reads favorites and collections together, with an optional library.yml', async () => {
+  let info = new Response('favorites: [TwoArea]\ncollections:\n  IEEE: [IEEE/IEEE39]\n', { headers: { 'Content-Type': 'application/yaml' } });
+  const fetch = service(path => path === '/api/library/library.yml' ? info : []);
   const library = (await connect({ base: '/api/library/' }))!;
-  expect(await favoritesOf(library)).toEqual(['IEEE/IEEE39/IEEE39.case.json']);
-  expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/api/library/', '/api/library/favorites.yml']);
+  expect(await libraryConfigOf(library)).toEqual({ favorites: ['TwoArea/TwoArea.case.json'], collections: { IEEE: ['IEEE/IEEE39/IEEE39.case.json'] } });
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/api/library/', '/api/library/library.yml']);
   info = new Response(null, { status: 404 });
-  expect(await favoritesOf(library)).toEqual([]);
+  expect(await libraryConfigOf(library)).toEqual({});
   info = Response.json({ code: 'authentication', message: 'Library authentication required.' }, { status: 401 });
-  await expect(favoritesOf(library)).rejects.toMatchObject({ code: 'authentication' });
+  await expect(libraryConfigOf(library)).rejects.toMatchObject({ code: 'authentication' });
 });
 
 it('validates the root on connect and serves it once before revalidating', async () => {

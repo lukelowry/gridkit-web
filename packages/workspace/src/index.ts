@@ -53,7 +53,7 @@ export { classesOf, columnsOf, entryColumns, type ElementColumn } from './table/
 export { columnWidth, displayCell, type TableColumn, type TableSort, type TableSource, type TableWindow } from './table/source.js';
 
 // The library
-export { favoritesIn, geographyFiles, grouped, matches, sizeOf, inputName, wordsOf } from './library/choices.js';
+export { geographyFiles, grouped, matches, sizeOf, inputName, wordsOf } from './library/choices.js';
 
 // Elements, measures, colors
 export { fieldsOf, type FieldValue } from './elements/fields.js';

@@ -1,24 +1,25 @@
-import { favoritesOf, walk, type Library, type LibraryCase } from '@gridkit/library';
+import { libraryConfigOf, walk, type Library, type LibraryCase } from '@gridkit/library';
 import { errorMessage } from '../errors.js';
-import { sorted } from './choices.js';
+import { caseLists, sorted } from './choices.js';
 
 /** How long a first reading may take before the list shows what it has so far. */
 const slowRead = 600;
 
 /**
  * A library's cases, read whole behind the dialog and kept for the page: shown at once when the library opens again, while it
- * is read again behind them. Each reading replaces the list at once, with its favorites, so nothing moves under the pointer;
+ * is read again behind them. Each reading replaces the list at once, with its collections, so nothing moves under the pointer;
  * only a first reading slower than a moment shows the cases it has found so far.
  */
 export class LibraryCases {
   cases = $state.raw<readonly LibraryCase[]>([]);
-  favorites = $state.raw<readonly string[]>([]);
+  favorites = $state.raw<readonly LibraryCase[]>([]);
+  collections = $state.raw<readonly { label: string; cases: readonly LibraryCase[] }[]>([]);
   /** Whether it is being read. */
   reading = $state(false);
   /** Whether it has been read whole. */
   read = $state(false);
   error = $state('');
-  favoritesError = $state('');
+  configError = $state('');
   #current: AbortController | undefined;
 
   constructor(private readonly library: Library) {}
@@ -28,8 +29,11 @@ export class LibraryCases {
     this.#current?.abort();
     const current = this.#current = new AbortController(), { signal } = current;
     const mine = () => this.#current === current && !signal.aborted;
-    this.reading = true; this.error = ''; this.favoritesError = '';
-    const favorites = favoritesOf(this.library, signal).then(paths => ({ paths }), (cause: unknown) => ({ cause }));
+    this.reading = true; this.error = ''; this.configError = '';
+    const config = libraryConfigOf(this.library, signal).catch((cause: unknown) => {
+      if (mine()) this.configError = errorMessage(cause, 'Could not read the library configuration.');
+      return {};
+    });
     void (async () => {
       const found: LibraryCase[] = [], first = !this.read;
       // A library read within a moment shows whole, so nothing moves while it is read; a slower one shows what it has meanwhile.
@@ -41,11 +45,11 @@ export class LibraryCases {
           for (const entry of folder.cases) found.push(entry);
           if (streaming) this.cases = sorted(found);
         }
-        // The cases and their favorites show together, so neither moves the other.
-        const read = await favorites;
+        const settings = await config;
         if (!mine()) return;
-        if ('paths' in read) this.favorites = read.paths;
-        else this.favoritesError = errorMessage(read.cause, 'Favorites could not be read.');
+        const lists = caseLists(found, settings);
+        this.favorites = lists.favorites;
+        this.collections = lists.collections;
         this.cases = sorted(found);
         this.read = true;
       } catch (cause) {

@@ -16,7 +16,7 @@
 	}
 	@write not method GET HEAD
 	@tiles path /geography/*.pmtiles
-	@favorites path /favorites.yml
+	@config path /library.yml
 
 	route {
 		respond /health 204
@@ -27,7 +27,7 @@
 		respond @write `{"code":"read-only","message":"The library is read-only."}` 405
 		request_header Accept application/json
 		header @tiles Content-Type application/vnd.pmtiles
-		header @favorites Content-Type application/yaml
+		header @config Content-Type application/yaml
 		encode gzip
 		file_server browse {
 			hide .*

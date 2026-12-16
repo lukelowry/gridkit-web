@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { favoritesOf, pickedCases, LibraryError, relative, resolve, walk, type Item, type Library } from './library.js';
+import { libraryConfigOf, pickedCases, LibraryError, relative, resolve, walk, type Item, type Library } from './library.js';
 import { named } from './layout.js';
 
 const file = (name: string, size = 1): Item => ({ name, folder: false, size });
@@ -13,7 +13,7 @@ describe('named', () => {
     expect(named('WECC240.partition.json')).toEqual({ stem: 'WECC240', kind: 'partition' });
     expect(named('IEEE 39.case.json')).toEqual({ stem: 'IEEE 39', kind: 'case' });
   });
-  it.each(['IEEE39.json', 'favorites.yml', '.hidden.case.json', '.case.json', 'a/b.case.json', 'a\\b.state.json',
+  it.each(['IEEE39.json', 'library.yml', '.hidden.case.json', '.case.json', 'a/b.case.json', 'a\\b.state.json',
     'IEEE39.case.json.bak', 'README.md'])('is no GridKit file: %s', name => expect(named(name)).toBeNull());
 });
 
@@ -117,25 +117,33 @@ describe('relative', () => {
   });
 });
 
-describe('favoritesOf', () => {
+describe('libraryConfigOf', () => {
   const holding = (text: string | null): Library => ({
     list: async () => [],
-    read: async () => { if (text === null) throw new LibraryError('missing', 'The library has no such file.'); return new File([text], 'favorites.yml'); },
+    read: async () => { if (text === null) throw new LibraryError('missing', 'The library has no such file.'); return new File([text], 'library.yml'); },
   });
   it('resolves folders in order, keeping the first occurrence of each', async () => {
-    const text = '- WECC240\n- "IEEE/IEEE39" # nested\n- WECC240\n';
-    expect(await favoritesOf(holding(text))).toEqual(['WECC240/WECC240.case.json', 'IEEE/IEEE39/IEEE39.case.json']);
+    const text = 'favorites:\n  - WECC240\n  - "IEEE/IEEE39" # nested\n  - WECC240\n';
+    expect(await libraryConfigOf(holding(text))).toEqual({ favorites: ['WECC240/WECC240.case.json', 'IEEE/IEEE39/IEEE39.case.json'] });
   });
-  it.each([null, '', '# no favorites', '[]'])('allows missing or empty favorites: %s', async text => {
-    expect(await favoritesOf(holding(text))).toEqual([]);
+  it('supports collections without favorites, including shared cases', async () => {
+    const text = 'collections:\n  IEEE: [IEEE39, IEEE39]\n  Small Systems: [TwoArea, IEEE39]\n';
+    expect(await libraryConfigOf(holding(text))).toEqual({ collections: {
+      IEEE: ['IEEE39/IEEE39.case.json'], 'Small Systems': ['TwoArea/TwoArea.case.json', 'IEEE39/IEEE39.case.json'],
+    } });
   });
-  it.each(['[', 'null', 'favorites: [IEEE39]', '- 42', '- [IEEE39]', '- IEEE39\n---\n- TwoArea',
+  it.each([null, '', '# no configuration', '{}'])('allows missing or empty configuration: %s', async text => {
+    expect(await libraryConfigOf(holding(text))).toEqual({});
+  });
+  it.each(['[', 'null', '- IEEE39', 'unknown: []', 'favorites: [42]', 'favorites: [[IEEE39]]', 'favorites: []\n---\n{}',
+    'collections: []', 'collections: {IEEE: ../IEEE39}', 'collections: {IEEE: [../IEEE39]}', 'collections: {IEEE: [], IEEE: []}',
+    'collections: {" ": []}', 'collections: {All cases: []}', 'collections: {Favorites: []}',
     ...['', '/a', '../a', 'IEEE/../a', 'IEEE/./a', 'IEEE//a', 'IEEE\\a', '.hidden/a', 'a/a.case.json',
-      'a.state.json', 'folder/', 'https://example.test/a'].map(folder => '- ' + JSON.stringify(folder))])('refuses %s', async text => {
-    await expect(favoritesOf(holding(text))).rejects.toEqual(new LibraryError('protocol', 'Favorites could not be read from favorites.yml.'));
+      'a.state.json', 'folder/', 'https://example.test/a'].map(folder => 'favorites: ' + JSON.stringify([folder]))])('refuses %s', async text => {
+    await expect(libraryConfigOf(holding(text))).rejects.toEqual(new LibraryError('protocol', 'Could not read library.yml.'));
   });
   it('says why it could not read them', async () => {
     const denied: Library = { list: async () => [], read: async () => { throw new LibraryError('authentication', 'Sign in.'); } };
-    await expect(favoritesOf(denied)).rejects.toMatchObject({ code: 'authentication' });
+    await expect(libraryConfigOf(denied)).rejects.toMatchObject({ code: 'authentication' });
   });
 });

@@ -1,4 +1,4 @@
-import { caseFolder, caseFolders, favoritesFile, named, parseFavorites, visibleName, type Named } from './layout.js';
+import { caseFolder, caseFolders, libraryConfigFile, named, parseLibraryConfig, visibleName, type LibraryConfig, type Named } from './layout.js';
 import { geographyFolder } from './geography.js';
 
 /** What went wrong, as a library says it: missing, read-only, authentication, unavailable, protocol, or a service's own. */
@@ -163,14 +163,14 @@ export function relative(at: string, path: string): string {
   return [...from.slice(common).map(() => '..'), ...to.slice(common)].join('/');
 }
 
-/** Favorite case paths in the order their folders appear in favorites.yml. */
-export async function favoritesOf(library: Library, signal?: AbortSignal): Promise<readonly string[]> {
+/** The optional library configuration, independent of case discovery. */
+export async function libraryConfigOf(library: Library, signal?: AbortSignal): Promise<LibraryConfig> {
   let text: string;
-  try { text = await (await library.read(favoritesFile, { signal })).text(); }
+  try { text = await (await library.read(libraryConfigFile, { signal })).text(); }
   catch (cause) {
-    if (cause instanceof LibraryError && cause.code === 'missing') return [];
+    if (cause instanceof LibraryError && cause.code === 'missing') return {};
     throw cause;
   }
-  try { return await parseFavorites(text); }
-  catch { throw new LibraryError('protocol', 'Favorites could not be read from ' + favoritesFile + '.'); }
+  try { return await parseLibraryConfig(text); }
+  catch { throw new LibraryError('protocol', 'Could not read ' + libraryConfigFile + '.'); }
 }

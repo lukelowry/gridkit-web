@@ -59,7 +59,7 @@ test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => Object.defineProperty(window, 'showSaveFilePicker', { value: undefined }));
   // A library holding only its geography.
   await page.route('**/api/library/', route => route.fulfill({ json: [] }));
-  await page.route('**/api/library/favorites.yml', route => route.fulfill({ status: 404 }));
+  await page.route('**/api/library/library.yml', route => route.fulfill({ status: 404 }));
   await page.route('**/api/library/geography/natural-earth-50m.pmtiles', ranged(await geographyFixture()));
   await page.goto('./');
 });

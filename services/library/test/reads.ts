@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { favoritesFile, parseFavorites } from '@gridkit/library/layout';
+import { libraryConfigFile, parseLibraryConfig } from '@gridkit/library/layout';
 import { requiredFiles, served } from '../inventory.ts';
 import { verifyGeography } from './geography.ts';
 
@@ -11,11 +11,11 @@ export async function verifyLibrary(base: URL, origin?: string) {
   assert.ok(sample, 'No case lists both a default state and a default partition at ' + base);
   const headers = new Headers();
   if (origin) headers.set('Origin', origin);
-  if (files.has(favoritesFile)) {
-    const response = await fetch(new URL(favoritesFile, base), { headers });
-    assert.equal(response.status, 200, favoritesFile);
+  if (files.has(libraryConfigFile)) {
+    const response = await fetch(new URL(libraryConfigFile, base), { headers });
+    assert.equal(response.status, 200, libraryConfigFile);
     assert.match(response.headers.get('Content-Type') ?? '', /^application\/yaml/);
-    await parseFavorites(await response.text());
+    await parseLibraryConfig(await response.text());
   }
   const [head] = await Promise.all(sample.map(async path => {
     const response = await fetch(new URL(path, base), { method: 'HEAD', headers });

@@ -1,3 +1,5 @@
+import { z } from 'zod';
+
 /** GridKit's files, by what they hold. */
 export type Kind = 'case' | 'state' | 'partition' | 'solver';
 /**
@@ -25,21 +27,21 @@ export const visibleName = /^[^./\\\0][^/\\\0]*$/;
 /** A case folder and its main file share a name, including in nested libraries. */
 export const casePath = (folder: string) => folder + '/' + folder.split('/').at(-1) + '.case.json';
 
-export const favoritesFile = 'favorites.yml';
+export const libraryConfigFile = 'library.yml';
 
-/** Read the ordered folder list without loading YAML for libraries that omit it. */
-export async function parseFavorites(text: string): Promise<string[]> {
-  const { parseDocument, isSeq, isScalar } = await import('yaml');
-  const { contents, errors, warnings } = parseDocument(text);
-  if (errors.length || warnings.length) throw new Error('Invalid YAML in ' + favoritesFile);
-  if (contents === null) return [];
-  if (!isSeq(contents)) throw new Error('Expected a list of case folders in ' + favoritesFile);
-  const paths = new Set<string>();
-  for (const item of contents.items) {
-    const folder = isScalar(item) && item.value;
-    if (typeof folder !== 'string' || folder.endsWith('.json') || !folder.split('/').every(part => visibleName.test(part)))
-      throw new Error('Invalid case folder in ' + favoritesFile);
-    paths.add(casePath(folder));
-  }
-  return [...paths];
+const folder = z.string().refine(path => !path.endsWith('.json') && path.split('/').every(part => visibleName.test(part)));
+const caseList = z.array(folder).transform(folders => [...new Set(folders.map(casePath))]);
+const collectionName = z.string().min(1).refine(name => name === name.trim() && !/^(all cases|favorites)$/i.test(name));
+const config = z.strictObject({
+  favorites: caseList.optional(),
+  collections: z.record(collectionName, caseList).optional(),
+});
+export type LibraryConfig = z.infer<typeof config>;
+
+/** Both favorites and collections name case folders in display order. */
+export async function parseLibraryConfig(text: string): Promise<LibraryConfig> {
+  const { parseDocument } = await import('yaml');
+  const doc = parseDocument(text);
+  if (doc.errors.length || doc.warnings.length) throw new Error('Invalid YAML in ' + libraryConfigFile);
+  return config.parse(doc.contents === null ? {} : doc.toJS({ maxAliasCount: 0 }));
 }

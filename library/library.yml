@@ -1,0 +1,19 @@
+favorites:
+  - WECC240
+  - ACTIVSg2000
+  - IEEE39
+
+collections:
+  IEEE:
+    - IEEE39
+
+  Synthetic Grids:
+    - ACTIVSg200
+    - ACTIVSg500
+    - ACTIVSg2000
+    - ACTIVSg10k
+    - ACTIVSg70k
+
+  Large Systems:
+    - ACTIVSg10k
+    - ACTIVSg70k

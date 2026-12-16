@@ -1,4 +1,4 @@
-import type { Library, LibraryCase, LibraryFile } from '@gridkit/library';
+import type { Library, LibraryCase, LibraryConfig, LibraryFile } from '@gridkit/library';
 import { geographyFilename, geographyFolder, naturalEarth } from '@gridkit/library/geography';
 
 const order = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
@@ -25,10 +25,13 @@ export const matches = (entry: LibraryCase, words: readonly string[]) => words.e
   lower(entry.stem).includes(word) || lower(entry.folder).includes(word) ||
   matchesInput(entry.states, entry.stem, 'State', word) || matchesInput(entry.partitions, entry.stem, 'Partition', word));
 
-/** Favorite cases in the order listed by the library. */
-export function favoritesIn(cases: readonly LibraryCase[], paths: readonly string[]): LibraryCase[] {
+/** Resolve all lists against the same inventory. A local checkout may have only some cases. */
+export function caseLists(cases: readonly LibraryCase[], config: LibraryConfig) {
+  if (!config.favorites && !config.collections) return { favorites: [], collections: [] };
   const byPath = new Map(cases.map(entry => [entry.path, entry]));
-  return paths.flatMap(path => byPath.get(path) ?? []);
+  const resolve = (paths: readonly string[]) => paths.flatMap(path => byPath.get(path) ?? []);
+  const collections = Object.entries(config.collections ?? {}).map(([label, paths]) => ({ label, cases: resolve(paths) }));
+  return { favorites: resolve(config.favorites ?? []), collections: collections.filter(group => group.cases.length) };
 }
 
 /** The cases of each folder, in the order given. */

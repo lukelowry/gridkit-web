@@ -2,7 +2,7 @@ import { requiredFiles, served } from './inventory.ts';
 import { geographyFilename, geographyFolder, naturalEarth } from '@gridkit/library/geography';
 import { execFileSync } from 'node:child_process';
 import { fileDigest, matchesFile } from './digest.ts';
-import { caseFolders, favoritesFile, named, parseFavorites } from '@gridkit/library/layout';
+import { caseFolders, libraryConfigFile, named, parseLibraryConfig } from '@gridkit/library/layout';
 import { contentType } from './src/r2.ts';
 import { readdir, readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -22,9 +22,9 @@ const archives = (await readdir(join(root, geographyFolder), { withFileTypes: tr
   .filter(entry => entry.isFile() && geographyFilename.test(entry.name)).map(entry => geographyFolder + entry.name).sort();
 if (!archives.includes(naturalEarth.path)) throw new Error('Build the library geography with pnpm build:geography.');
 const files = [...archives];
-if ((await readdir(root)).includes(favoritesFile)) {
-  await parseFavorites(await readFile(join(root, favoritesFile), 'utf8'));
-  files.push(favoritesFile);
+if ((await readdir(root)).includes(libraryConfigFile)) {
+  await parseLibraryConfig(await readFile(join(root, libraryConfigFile), 'utf8'));
+  files.push(libraryConfigFile);
 }
 for (const name of cases) {
   const [model, ...defaults] = requiredFiles(name);

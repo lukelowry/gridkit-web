@@ -1,10 +1,11 @@
 <script lang="ts">
   import { onDestroy, tick, untrack } from 'svelte';
   import type { LibraryCase, LibraryFile } from '@gridkit/library';
-  import { favoritesIn, grouped, matches, sizeOf, inputName, wordsOf } from '@gridkit/workspace';
+  import { grouped, matches, sizeOf, inputName, wordsOf } from '@gridkit/workspace';
   import { getWorkspace } from '../context.js';
   import Dialog from '../ui/Dialog.svelte';
   import Icon from '../ui/Icon.svelte';
+  import Menu from '../ui/Menu.svelte';
   import SearchField from '../ui/SearchField.svelte';
   import LibraryList from './LibraryList.svelte';
 
@@ -16,18 +17,29 @@
   const request = new AbortController();
   onDestroy(() => request.abort());
   const cases = $derived(workspace.cases);
-  let query = $state('');
+  let query = $state(''), selected = $state('');
+  const all = $derived({ label: 'All cases', cases: cases?.cases ?? [] });
+  const favorites = $derived(cases?.favorites.length ? { label: 'Favorites', cases: cases.favorites } : undefined);
+  const collections = $derived(cases?.collections ?? []);
+  const choices = $derived([favorites ? [all, favorites] : [all], collections]);
+  const current = $derived(collections.length ? choices.flat().find(group => group.label === selected) ?? all : all);
+  const menu = $derived(choices.map(group => group.map(({ label }) => ({
+    label, checked: current.label === label, run: () => { selected = label; },
+  }))));
   const words = $derived(wordsOf(query));
-  const shown = $derived(cases ? cases.cases.filter(entry => matches(entry, words)) : []);
-  const favorites = $derived(cases && !words.length ? favoritesIn(cases.cases, cases.favorites) : []);
-  const pinned = $derived(new Set(favorites.map(entry => entry.path)));
-  const groups = $derived([
-    ...(favorites.length ? [{ label: 'Favorites', heading: true, cases: favorites }] : []),
-    ...grouped(shown.filter(entry => !pinned.has(entry.path))).map(group => ({
-      label: group.folder.replace(/\/$/, '') || (favorites.length ? 'Other cases' : label),
-      heading: !!(group.folder || favorites.length), cases: group.cases,
-    })),
-  ]);
+  const shown = $derived(words.length ? current.cases.filter(entry => matches(entry, words)) : current.cases);
+  const groups = $derived.by(() => {
+    if (current !== all) return [{ label: current.label, heading: false, cases: shown }];
+    const first = !words.length && favorites;
+    const pinned = first && new Set(first.cases.map(entry => entry.path));
+    return [
+      ...(first ? [{ ...first, heading: true }] : []),
+      ...grouped(pinned ? shown.filter(entry => !pinned.has(entry.path)) : shown).map(group => ({
+        label: group.folder.replace(/\/$/, '') || (first ? 'Other cases' : label),
+        heading: !!(group.folder || first), cases: group.cases,
+      })),
+    ];
+  });
   let entry = $state.raw<LibraryCase | null>(null);
   let detail = $state(false);
   let search: SearchField;
@@ -37,7 +49,7 @@
   let opening = $state(''), received = $state(0), total = $state(0);
 
   notices.watch(() => library.status === 'unreachable' ? library.error : cases?.error ?? '', () => ({ action: { label: 'Try again', run: retry } }));
-  notices.watch(() => cases?.favoritesError ?? '');
+  notices.watch(() => cases?.configError ?? '');
   // Read again each time it is shown; what was read before shows meanwhile. Only the library showing reads it again.
   $effect(() => {
     const current = cases;
@@ -91,20 +103,32 @@
   <div class="library">
     <div class="library__pages" class:detail>
       <div class="library__page" inert={detail} aria-hidden={detail}>
-        <SearchField bind:this={search} label="Find a case, state or partition" placeholder="Find cases" bind:value={query} disabled={!!opening}
-          onkeydown={event => {
-            const first = favorites[0] ?? shown[0];
-            if (event.key === 'Enter' && first) { event.preventDefault(); void openEntry(first); }
-          }} />
-        <span class="sr-only" role="status">{#if cases && !cases.reading}{shown.length} {shown.length === 1 ? 'case' : 'cases'}{/if}</span>
-          {#if !cases || !cases.cases.length && cases.reading}
-            <p class="library__state" role="status">{library.status === 'unreachable' ? '' : 'Loading…'}</p>
-          {:else if !shown.length}
-            <p class="library__state">{words.length ? 'No matching cases.' : 'No cases here.'}</p>
-          {:else}
-            {#key query}<LibraryList bind:this={list} {groups} {opening} onchoose={browseCase} />{/key}
-            {#if opening && !detail}{@render progress()}{/if}
+        <div class="library__filters">
+          {#if collections.length}
+            <Menu label="Collection" groups={menu}>
+              {#snippet trigger(popup, expanded)}
+                <button type="button" class="c-select" aria-label={'Collection, ' + current.label} title={current.label}
+                  aria-haspopup="menu" aria-expanded={expanded} aria-controls={popup} popovertarget={popup} disabled={!!opening}>
+                  <span>{current.label}</span>
+                </button>
+              {/snippet}
+            </Menu>
           {/if}
+          <SearchField bind:this={search} label="Find a case, state or partition" placeholder="Find cases" bind:value={query} disabled={!!opening}
+            onkeydown={event => {
+              const first = groups[0]?.cases[0];
+              if (event.key === 'Enter' && first) { event.preventDefault(); void openEntry(first); }
+            }} />
+        </div>
+        <span class="sr-only" role="status">{#if cases && !cases.reading}{shown.length} {shown.length === 1 ? 'case' : 'cases'}{/if}</span>
+        {#if !cases || !cases.cases.length && cases.reading}
+          <p class="library__state" role="status">{library.status === 'unreachable' ? '' : 'Loading…'}</p>
+        {:else if !shown.length}
+          <p class="library__state">{words.length ? 'No matching cases.' : 'No cases here.'}</p>
+        {:else}
+          {#key [current.label, query]}<LibraryList bind:this={list} {groups} {opening} onchoose={browseCase} />{/key}
+          {#if opening && !detail}{@render progress()}{/if}
+        {/if}
       </div>
       <div class="library__page" inert={!detail} aria-hidden={!detail}>
         <div class="library__content c-scroll-region" bind:this={optionsPage}>
@@ -127,6 +151,9 @@
   .library__pages.detail { transform: translateX(-100%); }
   .library__page { flex: 0 0 100%; min-width: 0; box-sizing: border-box; display: flex; flex-direction: column; gap: var(--spacing-sm); padding: var(--spacing-md); }
   .library__content { flex: 1; min-block-size: 0; }
+  .library__filters { display: flex; flex-wrap: wrap; gap: var(--spacing-sm); }
+  .library__filters > :global(.popover-anchor) { flex: 2 1 8rem; }
+  .library__filters > :global(.search-field) { flex: 3 1 11rem; }
   .library__progress { margin-inline-start: var(--spacing-lg); color: var(--color-text-3); font: var(--type-caption); font-variant-numeric: tabular-nums; }
   .library__state { margin: var(--spacing-sm); color: var(--color-text-2); font: var(--type-compact); overflow-wrap: anywhere; }
   :global(:root[data-motion="reduce"]) .library__pages { transition: none; }
