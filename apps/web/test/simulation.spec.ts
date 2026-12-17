@@ -287,9 +287,9 @@ test('an offline solver leaves its peers runnable, and one that cannot read the 
   const time = page.getByRole('slider', { name: 'Simulation time' });
   await expect(time).toHaveValue('1');
   const notice = page.getByRole('alert').filter({ hasText: 'ANDES offline.' });
-  await expect(notice).toBeVisible();
+  await expect(notice.getByRole('button', { name: 'Retry connection' })).toBeVisible();
   online = true;
-  await notice.getByRole('button', { name: 'Retry connection' }).click();
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
   await expect(notice).toHaveCount(0);
   await expect(page.getByRole('img', { name: 'Unavailable. This solver cannot read this case format.', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Run ANDES', exact: true })).toBeDisabled();
