@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
 import { contentType, inventoryFile, libraryFileUrl, libraryPath, type Inventory } from 'library';
 import { mapFiles, scan } from 'library/node';
-import { deploymentUrl } from '../../url.ts';
+import { libraryUrl } from '../../url.ts';
 import { metadata, publicPaths, readIndex, verifyLibrary } from './verify.ts';
 import deployment from './wrangler.json' with { type: 'json' };
 
@@ -47,11 +47,10 @@ export function checkRemovals(current: Inventory | null, paths: ReadonlySet<stri
 if (import.meta.main) {
   const { values } = parseArgs({ options: { plan: { type: 'boolean' }, prune: { type: 'string', multiple: true } } });
   const prune = new Set(values.prune);
-  const base = deploymentUrl('LIBRARY_URL');
   if (!process.env.LIBRARY_ROOT) throw new Error('Set LIBRARY_ROOT to the directory prepared for publication.');
   const root = await realpath(process.env.LIBRARY_ROOT);
   const inventory = await scan(root), paths = publicPaths(inventory);
-  const current = await readIndex(base);
+  const current = await readIndex(libraryUrl);
   checkRemovals(current, paths, prune);
 
   // Finish every comparison before writing. Keep the index unchanged until all uploads pass.
@@ -59,7 +58,7 @@ if (import.meta.main) {
     const file = join(root, path);
     if (await realpath(file) !== file) throw new Error('Expected a regular file at ' + path);
     const local = await digest(createReadStream(file));
-    return await matches(base, path, local) ? null : { path, local };
+    return await matches(libraryUrl, path, local) ? null : { path, local };
   });
   for (const change of changes) {
     if (!change) continue;
@@ -67,18 +66,18 @@ if (import.meta.main) {
     console.log('Upload ' + path);
     if (values.plan) continue;
     r2(['put', bucket + '/' + path, '--file', join(root, path), '--content-type', contentType(path)]);
-    if (!await matches(base, path, local)) throw new Error('Uploaded file could not be verified: ' + path);
+    if (!await matches(libraryUrl, path, local)) throw new Error('Uploaded file could not be verified: ' + path);
   }
   if (!isDeepStrictEqual(inventory, current)) {
     console.log('Upload ' + inventoryFile);
     if (!values.plan) r2(['put', bucket + '/' + inventoryFile, '--pipe', '--content-type', contentType(inventoryFile)], JSON.stringify(inventory));
   }
-  if (!values.plan) await verifyLibrary(base, inventory);
+  if (!values.plan) await verifyLibrary(libraryUrl, inventory);
   for (const key of prune) {
     console.log('Remove ' + key);
     if (values.plan) continue;
     r2(['delete', bucket + '/' + key]);
-    const response = await fetch(libraryFileUrl(base, key), { method: 'HEAD', cache: 'no-store' });
+    const response = await fetch(libraryFileUrl(libraryUrl, key), { method: 'HEAD', cache: 'no-store' });
     if (response.status !== 404) throw new Error('File is still accessible: ' + key);
   }
   console.log(`${values.plan ? 'Compared' : 'Verified'} ${inventory.files.length} library files.`);

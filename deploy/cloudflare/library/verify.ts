@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { casePath, contentType, inventorySchema, inventoryFile, libraryFileUrl, type Inventory } from 'library';
 import { mapFiles } from 'library/node';
-import { deploymentUrl } from '../../url.ts';
+import { libraryUrl, webUrl } from '../../url.ts';
 
-const origin = 'https://example.org';
+const origin = webUrl.origin;
 
 export function publicPaths({ files, cases, configError }: Inventory) {
   assert.ok(!configError, configError);
@@ -89,6 +89,5 @@ async function verifyGeography(url: string) {
 }
 
 if (import.meta.main) {
-  const base = deploymentUrl('LIBRARY_URL');
-  console.log(`Verified ${await verifyLibrary(base)} library files at ${base}`);
+  console.log(`Verified ${await verifyLibrary(libraryUrl)} library files at ${libraryUrl}`);
 }

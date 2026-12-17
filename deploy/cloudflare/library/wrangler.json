@@ -4,7 +4,8 @@
   "compatibility_date": "2026-10-20",
   "main": "worker.ts",
   "r2_buckets": [{ "binding": "LIBRARY", "bucket_name": "gridkit-library" }],
-  "workers_dev": true,
+  "route": { "pattern": "library.gridkit.us", "custom_domain": true },
+  "workers_dev": false,
   "preview_urls": false,
   "observability": { "enabled": true }
 }

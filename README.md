@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://gridkit-web.lukel.workers.dev/">
+  <a href="https://app.gridkit.us/">
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="docs/media/banner-dark.png">
       <img src="docs/media/banner-light.png" width="100%" alt="ACTIVSg2000, the synthetic Texas grid, during a fault at THOMPSONS 500 kV: the network rises with each bus's voltage sag, and the rotor speeds of its 334 machines swing and settle over ten seconds, warmest nearest the fault">
@@ -9,11 +9,11 @@
 
 # GridKit Web
 
-[![Click me](https://img.shields.io/badge/click_me-7b2f6b)](https://gridkit-web.lukel.workers.dev/)
+[![Launch GridKit](https://img.shields.io/badge/Launch_GridKit-7b2f6b)](https://app.gridkit.us/)
 [![GridKit develop](https://img.shields.io/badge/GridKit-develop-brightgreen)](https://github.com/ORNL/GridKit/tree/develop)
 [![BSD-3-Clause license](https://img.shields.io/badge/license-BSD--3--Clause-blue)](LICENSE)
 
-Run [GridKit](https://github.com/ORNL/GridKit) simulations [online](https://gridkit-web.lukel.workers.dev/) or locally with Docker.
+Run [GridKit](https://github.com/ORNL/GridKit) simulations [online](https://app.gridkit.us/) or locally with Docker.
 
 ```sh
 docker compose up --build

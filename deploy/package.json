@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "check": "tsc --noEmit",
-    "build": "pnpm -F web run build --outDir ../../deploy/static/dist --emptyOutDir && node static/build.ts",
+    "build": "pnpm -F web run build --config ../../deploy/static/vite.config.ts --outDir ../../deploy/static/dist --emptyOutDir && node static/build.ts",
     "serve": "pnpm -F web exec vite preview ../../deploy/static --outDir dist --base /preview/ --host 127.0.0.1 --port 4174 --strictPort"
   },
   "devDependencies": {
