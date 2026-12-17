@@ -81,7 +81,10 @@ test('solver fields and JSON take effect immediately, persist across navigation 
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
   await expect(page.getByLabel('Duration', { exact: true })).toHaveValue('12');
   const editor = page.getByLabel('Solver JSON', { exact: true });
-  if (!await editor.isVisible()) await form.getByRole('button', { name: 'JSON', exact: true }).click();
+  async function showEditor() {
+    if (!await editor.isVisible()) await form.getByRole('button', { name: 'JSON', exact: true }).click();
+  }
+  await showEditor();
   const current = JSON.parse(await editor.inputValue());
   await editor.fill(JSON.stringify({ ...current, tmax: 15 }));
   await expect(page.getByLabel('Duration', { exact: true })).toHaveValue('15');
@@ -96,6 +99,8 @@ test('solver fields and JSON take effect immediately, persist across navigation 
   await expect.poll(run.submitted).toBe(1);
   expect(run.taken[0]).toEqual({ ...settings, system_model_file: expect.any(String) });
   expect(saved.events[0]).toMatchObject({ time: 3, type: 'fault_on' });
+  // Opening results on the right can switch the solver to its narrow layout.
+  await showEditor();
   await editor.fill('{"tmax":1}');
   await expect(editor).toHaveAccessibleDescription(/Use \[\] for no events/);
   await expect(page.getByRole('button', { name: 'Run simulation', exact: true })).toBeDisabled();
@@ -227,6 +232,8 @@ test('browsing keeps the simulation running until the replacement opens', async 
 
 test('Run becomes Stop at a fixed width and cancels the run', async ({ page }) => {
   const { submitted, cancellations, finish } = await runningRun(page);
+  // Keep the solver pane at the same width when results open.
+  await page.addInitScript(() => localStorage.setItem('gridkit.preferences', JSON.stringify({ resultsDock: 'bottom' })));
   await page.setViewportSize({ width: 1440, height: 900 });
   await openCase(page, small);
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
@@ -280,9 +287,9 @@ test('an offline solver leaves its peers runnable, and one that cannot read the 
   const time = page.getByRole('slider', { name: 'Simulation time' });
   await expect(time).toHaveValue('1');
   const notice = page.getByRole('alert').filter({ hasText: 'ANDES offline.' });
-  await expect(notice).toBeVisible();
+  await expect(notice.getByRole('button', { name: 'Retry connection' })).toBeVisible();
   online = true;
-  await notice.getByRole('button', { name: 'Retry connection' }).click();
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
   await expect(notice).toHaveCount(0);
   await expect(page.getByRole('img', { name: 'Unavailable. This solver cannot read this case format.', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Run ANDES', exact: true })).toBeDisabled();
@@ -494,7 +501,7 @@ test('replacing a state with matching metadata sends its new bytes once', async 
       }, voltage);
     }
     const states = await inputMenu(page, 'State');
-    await expect(states.getByRole('menuitemradio')).toHaveText(['Default State']);
+    await expect(states.getByRole('menuitemradio')).toHaveText(['None', 'Default State']);
     await expect(states.getByRole('menuitemradio', { checked: true })).toHaveText('Default State');
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');

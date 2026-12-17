@@ -30,19 +30,39 @@ test.describe('startup before JavaScript', () => {
   });
 });
 
-test('Library is primary, files are available, and closing the case restores focus', async ({ page }) => {
+test('the welcome page leads with the library, links to the project and restores focus after closing a case', async ({ page, isMobile }) => {
   await page.route('**/api/library/index.json', route => route.fulfill({ json: { files: [{ path: 'cases/example/example.case.json', size: 1426 }] } }));
   await page.route('**/api/library/cases/example/example.case.json', route => route.fulfill({ json: fixture }));
   await page.goto('/');
   const actions = page.getByRole('group', { name: 'Get started' });
   const library = actions.getByRole('button', { name: 'Open from library…', exact: true });
   await expect(library).toBeEnabled();
-  await expect(actions.getByRole('button')).toHaveText(['Open from library…', 'Open files…']);
+  await expect(actions.getByRole('button')).toHaveText(['Open from library…', 'Tutorial']);
   await expect(library).toHaveClass(/primary/);
-  await expect(actions.getByRole('button', { name: 'Open files…', exact: true })).not.toHaveClass(/primary/);
+  const tutorial = actions.getByRole('button', { name: 'Tutorial' });
+  await expect(tutorial).toBeDisabled();
+  const docs = actions.getByRole('link', { name: 'Docs', exact: true });
+  await expect(docs).toHaveAttribute('href', 'https://gridkit.readthedocs.io/en/latest/');
+  const left = await tutorial.boundingBox(), right = await docs.boundingBox();
+  expect(left).toMatchObject({ width: right!.width, height: right!.height, y: right!.y });
+  expect(left!.x).toBeLessThan(right!.x);
+  if (!isMobile) {
+    await library.press('Tab');
+    await expect(docs).toBeFocused();
+  }
+  const links = page.getByRole('navigation', { name: 'GridKit links' });
+  await expect(links.getByRole('link', { name: 'Home' })).toHaveAttribute('href', 'https://gridkit.us/');
+  await expect(links.getByRole('link', { name: 'GitHub (GridKit)' })).toHaveAttribute('href', 'https://github.com/ORNL/GridKit');
+  await expect(links.getByRole('link', { name: 'GitHub (Web)' })).toHaveAttribute('href', 'https://github.com/lukelowry/gridkit-web');
   await expect(page.getByRole('button', { name: 'New case', exact: true })).toHaveCount(0);
   await library.press('Enter');
-  await page.getByRole('dialog', { name: 'Library', exact: true }).getByRole('button', { name: /^example/ }).click();
+  const dialog = page.getByRole('dialog', { name: 'Library', exact: true });
+  const upload = dialog.locator('header').getByRole('button', { name: 'Open files…' });
+  await expect(upload).toBeEnabled();
+  await expect(upload).toHaveAttribute('title', 'Open files…');
+  await expect(upload).toHaveText('');
+  await expect(dialog.locator('footer')).toHaveCount(0);
+  await dialog.getByRole('button', { name: /^example/ }).click();
   await caseCommand(page, 'Case information');
   await expect(page.getByLabel('Name', { exact: true })).toHaveValue(fixture.header.case_name);
   await page.getByRole('button', { name: 'Close case information', exact: true }).click();
@@ -54,8 +74,9 @@ test('file commands work without storage or site settings and an invalid file pr
   await page.route('**/config.json', route => route.fulfill({ status: 503 }));
   await page.addInitScript(() => Object.defineProperty(window, 'indexedDB', { get() { throw new Error('Storage unavailable'); } }));
   await page.goto('/');
+  await page.getByRole('button', { name: 'Open from library…', exact: true }).click();
   const first = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: 'Open files…', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Library' }).getByRole('button', { name: 'Open files…' }).press('Enter');
   await (await first).setFiles(json('example.case.json', fixture));
   const current = page.getByRole('button', { name: `Case menu, ${fixture.header.case_name}`, exact: true });
   await current.click();

@@ -1,14 +1,16 @@
 <script lang="ts">
   import { onDestroy, tick, untrack } from 'svelte';
   import type { LibraryCase, LibraryFile } from 'library';
-  import { grouped, matches, sizeOf, inputName, wordsOf } from 'workspace';
+  import { grouped, matches, sizeOf, inputName, wordsOf, type Command } from 'workspace';
   import { getWorkspace } from '../context.js';
   import Dialog from '../ui/Dialog.svelte';
   import Icon from '../ui/Icon.svelte';
+  import IconButton from '../ui/IconButton.svelte';
   import Menu from '../ui/Menu.svelte';
   import SearchField from '../ui/SearchField.svelte';
   import LibraryList from './LibraryList.svelte';
 
+  let { openFiles }: { openFiles: Command } = $props();
   const workspace = getWorkspace(), { library, notices } = workspace, label = 'Library';
   const id = $props.id();
   // A case being read keeps it open.
@@ -98,7 +100,11 @@
   </button>
 {/snippet}
 
-<Dialog label={detail && entry ? entry.stem : label} closeLabel="Close library" compact busy={!!opening}
+{#snippet upload()}
+  <IconButton icon="upload" label={openFiles.label} disabled={openFiles.disabled} onclick={openFiles.run} />
+{/snippet}
+
+<Dialog label={detail && entry ? entry.stem : label} titleControls={detail ? undefined : upload} closeLabel="Close library" compact busy={!!opening}
   back={detail ? { label: 'Back to library', run: back } : undefined} {onclose}>
   <div class="library">
     <div class="library__pages" class:detail>

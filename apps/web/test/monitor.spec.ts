@@ -6,7 +6,7 @@ import type { MonitorOptions } from 'workspace';
 
 async function startRun(page: Page, edge = false, plot: Partial<MonitorOptions> = {}) {
   await page.addInitScript(plot => {
-    localStorage.setItem('gridkit.preferences', JSON.stringify({ theme: 'light', resultsDock: 'right' }));
+    localStorage.setItem('gridkit.preferences', JSON.stringify({ theme: 'light' }));
     localStorage.setItem('gridkit.renderer', JSON.stringify({ geography: 'none', plot }));
   }, plot);
   await completedRun(page);

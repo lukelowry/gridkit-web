@@ -15,9 +15,10 @@ import { compiled, initialPower, libraryCase, libraryState, wholeReals } from '.
 
 const configUrl = new URL('../../../deploy/static/dist/config.json', import.meta.url);
 const config = JSON.parse(await readFile(configUrl, 'utf8'));
-const [solver] = config.solvers;
-if (solver?.name !== 'GridKit' || solver.kind !== 'wasm' || typeof solver.module !== 'string') throw new Error('The portable site must use GridKit WASM.');
-const url = new URL(solver.module, configUrl);
+expect(config.solvers, 'The static site must ship only GridKit WASM').toEqual([{
+  name: 'GridKit', kind: 'wasm', module: expect.stringMatching(/^engines\/gridkit\/[0-9a-f]{64}\/DynamicSimulation\.mjs$/),
+}]);
+const url = new URL(config.solvers[0].module, configUrl);
 
 const read = async (file: string) => JSON.parse(await readFile(new URL(file, url), 'utf8')) as unknown;
 const models = new Models(modelsSchema.parse(await read('component-manifest.json')));

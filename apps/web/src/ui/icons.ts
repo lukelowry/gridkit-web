@@ -41,6 +41,7 @@ export const glyphs = {
   more: [[3, 8, 0.5], [8, 8, 0.5], [13, 8, 0.5]],
   file: ['M3.5 1.75h6l3 3v9.5h-9zM9.5 1.75v3h3'],
   library: ['M2.5 2.5v11M6 2.5v11M9.5 3l2.5-.5 2 10.5-2.5.5z'],
+  book: ['M8 3.5Q5 1.5 1.5 2.75v10Q5 11.5 8 13.5q3-2 6.5-.75v-10Q11 1.5 8 3.5v10'],
   chevron: ['m5 6.5 3 3 3-3'],
   up: ['m5 9.5 3-3 3 3'],
   previous: ['m9.5 5-3 3 3 3'],
@@ -48,6 +49,7 @@ export const glyphs = {
   sort: ['M4 2.5v11M1.5 11 4 13.5 6.5 11M9 4h5M9 8h3M9 12h1'],
   bus: ['M3 4h10v8H3z'],
   open: ['M2 7V3.5h4l1.5 2H14M2 7h12l-2 6H2z'],
+  upload: ['M2.5 11v2.5h11V11M8 9.5v-7M5 5.5l3-3 3 3'],
   download: ['M2.5 11v2.5h11V11M8 2.5v7M5 6.5l3 3 3-3'],
   // A video frame: the same export glyph in navigation and preferences.
   export: ['M2 3.5h8.5v9H2zM10.5 6 14 4v8l-3.5-2'],

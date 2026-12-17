@@ -2,7 +2,7 @@ import {
   targetKey, targetOf, type ElementRecord, type ElementRef, studyFormat, type SolverFile,
 } from 'solver';
 import { openSolverFile } from './study/files.js';
-import { studyInput, type StudyInput } from './study/inputs.js';
+import { studyInput, studyInputKinds, type StudyInput, type StudyInputKind } from './study/inputs.js';
 import { basename, fileOf, named, pickedCases, pickedFiles, relative, type Library, type LibraryCase,
   type LibraryFile, type Reading, } from 'library';
 import type { CaseSession } from './case/session.svelte.js';
@@ -236,7 +236,7 @@ export class Workspace {
    * The open case's menu: `opening` another, the case itself, the study's state and partition, and closing it. While a case is read or
    * closed it offers none, its trigger still holding focus for what asks.
    */
-  caseCommands(opening: readonly Command[]): MenuGroups {
+  caseCommands(opening: readonly Command[], pickInput: (kind: StudyInputKind) => void): MenuGroups {
     const disabled = this.busy, session = this.#session;
     return [
       opening,
@@ -248,8 +248,7 @@ export class Workspace {
             this.notices.clear('solver');
             this.open({ kind: 'solver' });
           } } as const,
-          { ...session.stateCommands(), disabled },
-          { ...session.partitionCommands(), disabled: disabled || (!session.partitions.length && !session.partition && !session.partitionError) },
+          ...studyInputKinds.map(kind => ({ ...session.inputCommands(kind, pickInput), disabled })),
         ] : [],
       ],
       [{ label: 'Close case', icon: 'close', disabled, run: this.closeCase }],
@@ -286,11 +285,15 @@ export class Workspace {
   /**
    * Opens files picked or dropped together, as a library of them: a solver file opens what it names among them, else a case
    * opens with the states beside it; states or partitions alone are offered to the open case.
+   * A submenu accepts only inputs of the requested kind.
    */
-  openFiles = async (files: readonly File[]) => {
+  openFiles = async (files: readonly File[], expected?: StudyInputKind) => {
     if (this.busy || !files.length) return false;
     this.notices.clear('open');
     try {
+      // Check the entire selection before a plain JSON file can be interpreted as a case.
+      if (expected && files.some(file => named(file.name)?.kind !== expected))
+        throw new Error(`Choose only .${expected}.json files.`);
       const library = pickedFiles(files), items = library.inventory.files;
       const solvers = files.filter(file => named(file.name)?.kind === 'solver');
       if (solvers.length > 1) {
