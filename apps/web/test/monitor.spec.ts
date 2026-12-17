@@ -256,9 +256,9 @@ test('a Network rerun keeps the mapped values, clock and plot canvas until its r
 
   let release!: () => void;
   const waiting = new Promise<void>(resolve => { release = resolve; });
-  await page.route('**/api/solvers/gridkit/runs/*/rows?*', async route => { await waiting; await route.fallback(); });
+  await page.route('**/api/solvers/gridkit/runs/*?from=*', async route => { await waiting; await route.fallback(); });
   try {
-    const firstRead = page.waitForRequest('**/api/solvers/gridkit/runs/*/rows?*');
+    const firstRead = page.waitForRequest('**/api/solvers/gridkit/runs/*?from=*');
     await page.getByRole('menuitem', { name: 'Simulate fault', exact: true }).click();
     await firstRead;
     await expect(dock.getByText('Preparing results. Showing previous run.')).toBeVisible();
@@ -393,7 +393,7 @@ test('the monitor options set how the plot draws over the deployment defaults, a
 
 test('the plot records the run from its first row, and playback speed opens once the run has ended', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  const transfer = page.waitForRequest('**/api/solvers/gridkit/runs/*/rows?*');
+  const transfer = page.waitForRequest('**/api/solvers/gridkit/runs/*?from=*');
   const panel = await openResults(page);
   expect(new URL((await transfer).url()).searchParams.get('from')).toBe('0');
   const speed = panel.getByRole('combobox', { name: 'Playback speed' });
@@ -405,7 +405,7 @@ test('the plot records the run from its first row, and playback speed opens once
 test('the plot measures each series from its value at the reference, without fetching more rows', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const reads: string[] = [];
-  page.on('request', request => { if (request.url().includes('/rows?')) reads.push(request.url()); });
+  page.on('request', request => { if (request.url().includes('?from=')) reads.push(request.url()); });
   const panel = await openResults(page), plot = panel.locator('canvas'), readout = panel.getByLabel('Hovered series', { exact: true });
   const options = page.getByRole('dialog', { name: 'Trace scales', exact: true });
   const choose = async (role: 'radio' | 'button', name: string) => {

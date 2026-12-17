@@ -1,5 +1,5 @@
 import { openLibrary } from 'library';
-import { connectService, connectWasm } from 'solver';
+import { openSolver } from 'solver';
 import type { Services, SolverChoice } from 'workspace';
 import { siteSettings, siteSolver, type SiteSolver } from './config.js';
 
@@ -7,9 +7,7 @@ import { siteSettings, siteSolver, type SiteSolver } from './config.js';
 export function services(base: URL): Services {
   const config = siteSettings(new URL('config.json', base));
   function choice({ name, kind, address }: SiteSolver): SolverChoice {
-    if (kind === 'wasm')
-      return { name, address, open: signal => connectWasm({ module: address }, signal) };
-    return { name, address, open: signal => connectService({ base: address }, signal) };
+    return { name, address, open: signal => openSolver({ kind, address }, signal) };
   }
   return {
     caseWorker: () => new Worker(new URL('./case.worker.ts', import.meta.url), { type: 'module' }),
@@ -24,8 +22,8 @@ export function services(base: URL): Services {
       return openLibrary(new URL(library, base), signal);
     },
     async solvers() { return (await config()).solvers.map(choice); },
-    service(name, address) {
-      return choice(siteSolver(name, 'service', new URL(address), base));
+    httpSolver(name, address) {
+      return choice(siteSolver(name, 'http', new URL(address), base));
     },
   };
 }

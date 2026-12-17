@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { rowFiles, sessionStorageBytes } from '../../src/index.js';
+import { rowFiles, sessionStorageBytes } from '../../src/recording.js';
 
 it('stores rows across memory blocks and releases a removed recording', async () => {
   vi.stubGlobal('FileSystemFileHandle', undefined);

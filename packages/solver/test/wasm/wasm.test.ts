@@ -371,7 +371,7 @@ it('opens the packaged solver from its image sidecars and reports an unavailable
   vi.stubGlobal('FileSystemFileHandle', class { createSyncAccessHandle() {} });
   try {
     await import('../../src/wasm/worker.js');
-    const solver = await client(port1, { module: 'https://example.test/engine/DynamicSimulation.mjs' });
+    const solver = await client(port1, { kind: 'wasm', address: 'https://example.test/engine/DynamicSimulation.mjs' });
     expect(solver.engine).toEqual(testInfo.engine);
     expect(read.mock.calls.map(([url]) => url.href).sort()).toEqual([
       'https://example.test/engine/component-manifest.json',

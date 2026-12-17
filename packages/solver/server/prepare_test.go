@@ -13,9 +13,9 @@ import (
 
 func TestPrepareReservesInputsWithoutReplacingRecording(t *testing.T) {
 	app := testApp
-	app.Preparation = true
+	app.info.Preparation = true
 	var selected, state string
-	app.Prepare = func(_ context.Context, study Study) (Run, error) {
+	app.prepare = func(_ context.Context, study Study) (Run, error) {
 		if study.PrepareOnly {
 			selected = filepath.Base(study.Settings["system_model_file"].(string))
 			if path, ok := study.Settings["state_file"].(string); ok {
@@ -34,12 +34,12 @@ func TestPrepareReservesInputsWithoutReplacingRecording(t *testing.T) {
 			return err
 		}, nil
 	}
-	svc, err := newServer(t.TempDir(), app)
+	svc, err := New(app)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer svc.runtime.shutdown()
-	api := svc.routes()
+	defer svc.Close()
+	api := svc
 	send := func(path, body string, code int) {
 		t.Helper()
 		r := httptest.NewRequest("PUT", path, strings.NewReader(body))

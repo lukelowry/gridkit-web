@@ -8,9 +8,20 @@
   import Toasts from '../ui/Toasts.svelte';
   import { reload, replaced } from '../ui/errors.js';
   import Welcome from './Welcome.svelte';
+  import AddSolver from './AddSolver.svelte';
+  import { solverLink } from '../solver-link.js';
 
   let props: { workspace: Workspace } = $props();
   const workspace = setWorkspace(untrack(() => props.workspace)), { dialogs, library, notices, preferences } = workspace;
+  let suggestion = $state('');
+  function openSolverLink() {
+    const linked = solverLink(new URL(location.href));
+    if (!linked) return;
+    history.replaceState(history.state, '', location.pathname + location.search);
+    suggestion = linked.href;
+    dialogs.open({ kind: 'solver' });
+  }
+  openSolverLink();
   let picker: HTMLInputElement;
   let CaseApp = $state.raw<typeof App>();
   const openFiles: Command = $derived({
@@ -57,7 +68,8 @@
   });
 </script>
 
-<svelte:window ondragover={event => { if (event.dataTransfer?.types.includes('Files')) event.preventDefault(); }}
+<svelte:window onhashchange={openSolverLink}
+  ondragover={event => { if (event.dataTransfer?.types.includes('Files')) event.preventDefault(); }}
   ondrop={event => {
     if (!event.dataTransfer?.files.length) return;
     event.preventDefault();
@@ -77,6 +89,11 @@
 {/if}
 {#if CaseApp && workspace.session}
   <CaseApp openActions={fromLibrary ? [fromLibrary, openFiles] : [openFiles]} />
+{/if}
+{#if dialogs.showing('solver')}
+  {#key suggestion}
+    <AddSolver {suggestion} onclose={() => { suggestion = ''; dialogs.close('solver'); }} />
+  {/key}
 {/if}
 {#if dialogs.showing('library')}
   <LibraryDialog {openFiles} />

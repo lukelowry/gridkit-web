@@ -16,9 +16,9 @@ import { compiled, initialPower, libraryCase, libraryState, wholeReals } from '.
 const configUrl = new URL('../../../deploy/static/dist/config.json', import.meta.url);
 const config = JSON.parse(await readFile(configUrl, 'utf8'));
 expect(config.solvers, 'The static site must ship only GridKit WASM').toEqual([{
-  name: 'GridKit', kind: 'wasm', module: expect.stringMatching(/^engines\/gridkit\/[0-9a-f]{64}\/DynamicSimulation\.mjs$/),
+  name: 'GridKit', kind: 'wasm', address: expect.stringMatching(/^engines\/gridkit\/[0-9a-f]{64}\/DynamicSimulation\.mjs$/),
 }]);
-const url = new URL(config.solvers[0].module, configUrl);
+const url = new URL(config.solvers[0].address, configUrl);
 
 const read = async (file: string) => JSON.parse(await readFile(new URL(file, url), 'utf8')) as unknown;
 const models = new Models(modelsSchema.parse(await read('component-manifest.json')));

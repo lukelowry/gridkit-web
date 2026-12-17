@@ -3,10 +3,7 @@ import { z } from 'zod';
 
 const name = z.string().trim().min(1).max(48);
 const location = z.string().trim().min(1);
-const solver = z.discriminatedUnion('kind', [
-  z.strictObject({ name, kind: z.literal('service'), base: location }),
-  z.strictObject({ name, kind: z.literal('wasm'), module: location }),
-]);
+const solver = z.strictObject({ name, kind: z.enum(['http', 'wasm']), address: location });
 
 const siteSchema = z.strictObject({
   solvers: z.array(solver).min(1),
@@ -15,8 +12,8 @@ const siteSchema = z.strictObject({
 });
 
 export type Config = Omit<z.infer<typeof siteSchema>, 'renderer'> & { renderer?: RendererSettings };
-export type SiteSolver = { name: string; kind: Config['solvers'][number]['kind']; address: string };
-type LoadedConfig = Omit<Config, 'solvers'> & { solvers: SiteSolver[]; rendererIssue?: string };
+export type SiteSolver = Config['solvers'][number];
+type LoadedConfig = Config & { rendererIssue?: string };
 
 /** Only deployment settings can supply executable code, always from this site. */
 export function siteSolver(name: string, kind: SiteSolver['kind'], url: URL, site: URL): SiteSolver {
@@ -47,8 +44,7 @@ export function siteSettings(url: URL, request = fetch, timeoutMs = 5_000): () =
       const { renderer, library, solvers } = result.data;
       const names = new Set<string>(), addresses = new Set<string>();
       const resolved = solvers.map(item => {
-        const path = item.kind === 'service' ? item.base : item.module;
-        const solver = siteSolver(item.name, item.kind, new URL(path, url), url);
+        const solver = siteSolver(item.name, item.kind, new URL(item.address, url), url);
         const key = item.name.toLowerCase(), { address } = solver;
         if (names.has(key) || addresses.has(address)) throw new Error('Duplicate solver name or address.');
         names.add(key);

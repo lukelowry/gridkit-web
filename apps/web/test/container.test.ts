@@ -22,11 +22,11 @@ it('keeps GridKit first and uses the same route for the proxy and the UI', () =>
   `);
   expect(routes).toEqual([
     { id: 'gridkit', address: 'gridkit:8080', activation: 'always',
-      solver: { name: 'GridKit', kind: 'service', base: 'api/solvers/gridkit/' } },
+      solver: { name: 'GridKit', kind: 'http', address: 'api/solvers/gridkit/' } },
     { id: 'lab', address: 'lab:8080', activation: 'service',
-      solver: { name: 'Research Solver', kind: 'service', base: 'api/solvers/lab/' } },
+      solver: { name: 'Research Solver', kind: 'http', address: 'api/solvers/lab/' } },
     { id: 'powerworld', address: 'host.docker.internal:8090', activation: 'host',
-      solver: { name: 'PowerWorld', kind: 'service', base: 'api/solvers/powerworld/' } },
+      solver: { name: 'PowerWorld', kind: 'http', address: 'api/solvers/powerworld/' } },
   ]);
 });
 

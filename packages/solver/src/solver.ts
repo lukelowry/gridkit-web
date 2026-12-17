@@ -77,7 +77,7 @@ export class SolverError extends Error {
 /** What a run has recorded so far, and the times it covers. */
 export interface Progress { readonly rows: number; readonly range: TimeRange }
 export type RunUpdate =
-  | { readonly state: 'preparing' | 'running' | 'cancelled'; readonly progress: Progress | null }
+  | { readonly state: 'preparing' | 'running' | 'receiving' | 'reconnecting' | 'cancelled'; readonly progress: Progress | null }
   | { readonly state: 'completed'; readonly progress: Progress; readonly solveSeconds?: number }
   | { readonly state: 'failed'; readonly progress: Progress | null; readonly error: Failure };
 

@@ -7,7 +7,7 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
 COPY --parents apps/*/package.json packages/*/package.json ./
 # Only the UI and what it uses; nothing it uses needs an install script.
 RUN --mount=type=cache,target=/root/.local/share/pnpm/store pnpm install --frozen-lockfile --filter web... --ignore-scripts
-COPY --parents packages/*/src packages/*/tsconfig.json apps/web/src apps/web/public ./
+COPY --parents packages/*/src packages/*/tsconfig.json packages/solver/engines/gridkit/format.json apps/web/src apps/web/public ./
 COPY apps/web/index.html apps/web/*.json apps/web/svelte.config.js apps/web/vite.config.ts apps/web/
 RUN pnpm -F web build
 COPY --parents compose.yaml apps/web/container.ts ./

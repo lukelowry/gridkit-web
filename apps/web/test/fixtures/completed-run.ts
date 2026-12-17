@@ -5,6 +5,13 @@ import example from '../../../../packages/solver/test/small.case.json' with { ty
 // The case parser fixture includes an unknown device for inspection tests.
 export const small = { ...example, devices: example.devices.filter(device => device.class === 'Branch'), signals: [] };
 
+export function pageReply(header: object, data = Buffer.alloc(0)) {
+  const json = Buffer.from(JSON.stringify({ first: 0, count: 0, rows: 0, range: null, ...header }));
+  const size = Buffer.alloc(4);
+  size.writeUInt32LE(json.length);
+  return { contentType: 'application/octet-stream', body: Buffer.concat([size, json, data]) };
+}
+
 /**
  * A completed run with real binary rows; no runtime service required. As the service does, it holds no file until it is sent one,
  * and says which files a solver file names that it lacks. Answers the solver files it took, and how many files it was sent.
@@ -30,18 +37,16 @@ export async function completedRun(page: Page, service = 'gridkit', offset = 0) 
       taken.push(solver);
       return route.fulfill({ status: 201 });
     }
-    if (/\/runs\/[^/]+$/.test(path)) return route.fulfill({ json: { sequence: 1, state: 'completed', rows: 2, range: [0, 1], solveSeconds: 0.125 } });
     if (path.endsWith('/log')) return route.fulfill({ contentType: 'text/plain', body: 'Solver log' });
-    if (path.endsWith('/rows')) {
-      const header = Buffer.from(JSON.stringify([...initial.keys()]));
-      const size = Buffer.alloc(4); size.writeUInt32LE(header.length);
+    if (path.includes('/runs/')) {
       const data = Buffer.alloc(16 * (1 + initial.size));
       let at = 0;
       for (const time of [0, 1]) {
         at = data.writeDoubleLE(time, at);
         for (const start of initial.values()) at = data.writeDoubleLE(start + offset - time * .3, at);
       }
-      return route.fulfill({ contentType: 'application/octet-stream', body: Buffer.concat([size, header, data]) });
+      return route.fulfill(pageReply({ state: 'completed', rows: 2, count: 2, range: [0, 1],
+        columns: [...initial.keys()], solveSeconds: 0.125 }, data));
     }
     return route.fulfill({ json: testInfo, headers: { 'Solver-Manifest': testDigest } });
   });
@@ -58,11 +63,9 @@ export async function runningRun(page: Page) {
     cancellations++;
     return route.fulfill({ status: 204 });
   });
-  await page.route('**/api/solvers/gridkit/runs/*?*', async route => {
-    const first = new URL(route.request().url()).searchParams.get('after') === '-1';
-    const state = first ? 'running' : await terminal;
-    await route.fulfill({ json: { sequence: first ? 1 : 2, state,
-      rows: state === 'completed' ? 2 : 0, range: state === 'completed' ? [0, 1] : null } });
+  await page.route('**/api/solvers/gridkit/runs/*?from=*', async route => {
+    if (await terminal === 'completed') return route.fallback();
+    await route.fulfill(pageReply({ state: 'cancelled' }));
   });
   return { ...run, finish, cancellations: () => cancellations };
 }

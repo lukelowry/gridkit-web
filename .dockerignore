@@ -1,9 +1,10 @@
 **
 !go.mod
+!go.sum
 !packages/solver/server
-!packages/solver/python/*.go
-!packages/solver/python/*.py
-!apps/solver/*/*.go
-!apps/solver/*/requirements.txt
-!apps/solver/*/python/*.py
+!packages/solver/engines/gridkit/format.json
+!packages/solver/engines/**/*.go
+!packages/solver/engines/*/*.py
+!packages/solver/engines/*/requirements.txt
+!apps/gconnect/*.go
 **/*_test.go

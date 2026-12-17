@@ -8,13 +8,7 @@ export { openReader, serveReader } from './transport/reader.js';
 export { Models, type Model } from './model/models.js';
 export { caseReader } from './model/reader.js';
 export { studyFormat } from './study/study.js';
-export { connectWasm } from './wasm/index.js';
-export { connectService } from './http/index.js';
-export { maxReadBytes } from './transport/protocol.js';
-export { sessionStorageBytes } from './storage/memory.js';
-export { rowFiles, sessionDirectories, storageUnavailable } from './storage/opfs.js';
-export { LiveRows } from './storage/recording.js';
-export { RowStore, timeRange, type RowFile } from './storage/rows.js';
+export { openSolver, type SolverSource } from './open.js';
 export { inputOf, parseSolverFile, withInputs } from './study/files.js';
 export type { StudyFiles, EventEdit, StudyEvent, StudyIssue, StudyTargets, InputKind, ReadInput } from './study/study.js';
 

@@ -1,4 +1,5 @@
 import { untrack } from 'svelte';
+import { SvelteMap } from 'svelte/reactivity';
 import type { StudyInput, StudyInputKind } from '../study/inputs.js';
 import { basename, type Library } from 'library';
 import {
@@ -38,7 +39,7 @@ type Input = StudyInput<'state'> | StudyInput<'partition'>;
 
 /** What a session works with besides its case. */
 export interface SessionOptions {
-  readonly solvers: Pick<Solvers, 'all' | 'adding'>;
+  readonly solvers: Pick<Solvers, 'all' | 'added' | 'adding'>;
   /** The library, whose geography a map draws on. */
   cases(): LibraryCases | null;
   readonly preferences: PreferencesState;
@@ -113,6 +114,10 @@ export class CaseSession {
     this.geography = new Geography(cases, preferences);
     this.#stop = $effect.root(() => {
       this.study.watch();
+      $effect(() => {
+        const { all } = this.#options.solvers;
+        for (const target of this.#selection.keys()) if (!all.includes(target)) this.#selection.delete(target);
+      });
       // A case can precede its solver. Keep the same worker, selections and run when metadata arrives.
       $effect(() => {
         const opened = this.#case, client = inspection();
@@ -363,7 +368,7 @@ export class CaseSession {
     const action = schedule.actions[type];
     if (!action?.command) return [];
     return [
-      { label: action.command, icon: action.icon, disabled: !!this.#blocker(next),
+      { label: action.command, icon: action.icon, disabled: !!this.#blocker(next) || !this.#solvers.length,
         run: () => { if (this.runStudy({ study: next })) void this.#options.notices.announce('Simulation started.'); } },
       { label: 'More…', icon: 'solver', disabled: !!this.study.jsonError, run: () => edit(next) },
     ];
@@ -426,13 +431,22 @@ export class CaseSession {
       return reason ? [[target, reason] as const] : [];
     }));
   });
-  readonly #solvers = $derived.by(() => this.#options.solvers.all.filter(target => !this.unsupported.has(target)));
+  // Deployment solvers participate by default. Adding an endpoint only discovers its manifest.
+  #selection = new SvelteMap<SolverTarget, boolean>();
+  included(target: SolverTarget) {
+    return this.#selection.get(target) ?? !this.#options.solvers.added.includes(target);
+  }
+  include(target: SolverTarget, enabled: boolean) {
+    if (this.#options.solvers.all.includes(target)) this.#selection.set(target, enabled);
+  }
+  readonly #solvers = $derived.by(() => this.#options.solvers.all.filter(target =>
+    this.included(target) && !this.unsupported.has(target)));
   /** A quick action replaces the schedule. Check the events it will actually submit. */
   #blocker(next?: SolverFile): string {
     if (!this.#case) return 'Open a case.';
     if (this.busy || this.simulation.busy && (next || !this.simulation.latest?.matches(this.#runRequest(this.#case)))) return 'Busy.';
     if (!this.#options.solvers.all.length || this.#options.solvers.adding) return 'Connecting to solver…';
-    if (!this.#solvers.length) return 'No solver supports this case.';
+    if (this.unsupported.size === this.#options.solvers.all.length) return 'No solver supports this case.';
     if (this.study.jsonError) return this.study.jsonError;
     if (this.#stateError) return this.#stateError;
     if (this.#state && !this.#inspected) return 'Reading the starting state…';
@@ -445,7 +459,9 @@ export class CaseSession {
     return '';
   }
   readonly studyBlocker = $derived(this.#blocker());
-  get runBlocker() { return this.simulation.busy ? 'Busy.' : this.studyBlocker; }
+  get runBlocker() {
+    return this.simulation.busy ? 'Busy.' : this.studyBlocker || (this.#solvers.length ? '' : 'Select a solver in Validation.');
+  }
   get canRun() { return !this.runBlocker; }
   #runRequest(opened: OpenCase): RunRequest {
     const state = this.#state, inspected = this.#inspected, { wanted } = this.runNetwork;
@@ -453,10 +469,11 @@ export class CaseSession {
       partition: this.#partition, study: this.study.value, wanted, readInput: this.#readInput };
   }
 
-  /** The toolbar and case actions run every solver that supports the case. A row submits just its own solver. */
+  /** The toolbar and quick actions run the selection. A row explicitly submits just that solver. */
   runStudy({ study, solver }: { study?: SolverFile; solver?: SolverTarget } = {}) {
     const opened = this.#case;
     if (!opened) return false;
+    if (solver ? !this.#options.solvers.all.includes(solver) || this.unsupported.has(solver) : !this.#solvers.length) return false;
     if (study) {
       if (this.#blocker(study)) return false;
       this.study.update(study);
@@ -484,6 +501,7 @@ export class CaseSession {
       if (active.aborted) { next?.close(); active.throwIfAborted(); }
       if (this.#case) this.simulation.close();
       this.#case?.close();
+      this.#selection.clear();
       this.#case = next;
       this.#modelError = null;
       this.mappings = this.#newMappings();

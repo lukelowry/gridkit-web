@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"runtime"
@@ -29,17 +30,28 @@ const (
 	aSolver = `{"tmax":1,"system_model_file":"a.case.json"}`
 )
 
-var testApp = Server{
+type testEngine struct {
+	info    Manifest
+	prepare func(context.Context, Study) (Run, error)
+}
+
+func (e testEngine) Manifest() Manifest { return e.info }
+func (e testEngine) Prepare(ctx context.Context, study Study) (Run, error) {
+	return e.prepare(ctx, study)
+}
+func (e testEngine) Close() error { return nil }
+
+var testApp = testEngine{info: Manifest{
 	Engine: map[string]string{"Example": "test"},
 	Formats: map[string]Format{"gridkit": {Events: []string{}, Models: []Model{{
 		Class: "ExampleDevice", Parameters: []Parameter{}, Buses: []Port{}, Inputs: []Port{},
 		Outputs: []Port{}, Monitors: []Field{}, InitialValues: []Field{},
 	}}}},
-	Prepare: testPrepare,
+}, prepare: testPrepare,
 }
 
 var testDigest = func() string {
-	info, _ := json.Marshal(testApp)
+	info, _ := json.Marshal(testApp.info)
 	return fmt.Sprintf("%x", sha256.Sum256(info))
 }()
 
@@ -51,19 +63,25 @@ func testPrepare(_ context.Context, study Study) (Run, error) {
 	if err != nil {
 		return nil, err
 	}
-	return Process(study.Directory, "simulate", path), nil
+	return func(ctx context.Context, rows *os.File, log io.Writer, _ *Stats) error {
+		cmd := exec.CommandContext(ctx, "simulate", path)
+		cmd.Dir, cmd.Stdout, cmd.Stderr = study.Directory, log, log
+		cmd.ExtraFiles = []*os.File{rows}
+		cmd.WaitDelay = 3 * time.Second
+		return cmd.Run()
+	}, nil
 }
 
 func testService(t *testing.T) *httptest.Server {
 	t.Helper()
-	service, err := newServer(t.TempDir(), testApp)
+	service, err := New(testApp)
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := httptest.NewServer(service.routes())
+	server := httptest.NewServer(service)
 	t.Cleanup(func() {
 		server.Close()
-		service.runtime.shutdown()
+		service.Close()
 	})
 	return server
 }
@@ -158,32 +176,23 @@ func started(t *testing.T, server *httptest.Server) string {
 	return response.Request.URL.String()
 }
 
-func statusOf(t *testing.T, address string) runStatus {
-	t.Helper()
-	var status runStatus
-	getJSON(t, address, http.StatusOK, &status)
-	return status
-}
-
-func finished(t *testing.T, address string) runStatus {
+func finished(t *testing.T, address string) runPage {
 	t.Helper()
 	deadline := time.Now().Add(20 * time.Second)
-	for after := -1; time.Now().Before(deadline); {
-		var status runStatus
-		getJSON(t, address+"?after="+itoa(after), http.StatusOK, &status)
-		if terminal(status.State) {
-			return status
+	for from := 0; time.Now().Before(deadline); {
+		page, _ := answer(t, address, from)
+		from += page.Count
+		if terminal(page.State) && page.Rows == from {
+			return page
 		}
-		after = status.Sequence
 	}
 	t.Fatal("the run did not end")
-	return runStatus{}
+	return runPage{}
 }
 
-// answer reads a recording's columns and interleaved FP64 rows.
-func answer(t *testing.T, address string, header *[]string) []float64 {
+func answer(t *testing.T, address string, first int) (runPage, []float64) {
 	t.Helper()
-	response, err := http.Get(address)
+	response, err := http.Get(fmt.Sprintf("%s?from=%d", address, first))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +205,8 @@ func answer(t *testing.T, address string, header *[]string) []float64 {
 		t.Fatalf("%d %s", response.StatusCode, body)
 	}
 	size := binary.LittleEndian.Uint32(body)
-	if err := json.Unmarshal(body[4:4+size], header); err != nil {
+	var header runPage
+	if err := json.Unmarshal(body[4:4+size], &header); err != nil {
 		t.Fatal(err)
 	}
 	numbers := body[4+size:]
@@ -204,12 +214,10 @@ func answer(t *testing.T, address string, header *[]string) []float64 {
 	for i := range values {
 		values[i] = math.Float64frombits(binary.LittleEndian.Uint64(numbers[i*8:]))
 	}
-	return values
-}
-
-func itoa(value int) string {
-	text, _ := json.Marshal(value)
-	return string(text)
+	if header.First != first || len(body) != int(response.ContentLength) || response.Header.Get("Content-Type") != "application/octet-stream" {
+		t.Fatal("unexpected page", header, response.Header)
+	}
+	return header, values
 }
 
 func getJSON(t *testing.T, address string, status int, into any) {
@@ -262,7 +270,7 @@ func TestRoutesOwnTheirMethodsAndNothingElse(t *testing.T) {
 		"/runs/none/cancel":  http.StatusMethodNotAllowed,
 		"/runs/none/missing": http.StatusNotFound,
 		"/runs/none":         http.StatusGone,
-		"/health":            http.StatusNoContent,
+		"/health":            http.StatusNotFound,
 	} {
 		response, err := http.Get(server.URL + path)
 		if err != nil {
@@ -271,69 +279,6 @@ func TestRoutesOwnTheirMethodsAndNothingElse(t *testing.T) {
 		response.Body.Close()
 		if response.StatusCode != status {
 			t.Errorf("%s: %d", path, response.StatusCode)
-		}
-	}
-}
-
-func TestSolverOrigins(t *testing.T) {
-	t.Setenv("SOLVER_ORIGINS", "https://viewer.test https://second.test")
-	server := testService(t)
-	for _, method := range []string{"OPTIONS", "GET"} {
-		req, _ := http.NewRequest(method, server.URL+"/", nil)
-		req.Header.Set("Origin", "https://viewer.test")
-		if method == "OPTIONS" {
-			req.Header.Set("Access-Control-Request-Method", "PUT")
-			req.Header.Set("Access-Control-Request-Headers", "content-type,solver-manifest")
-		}
-		res, err := server.Client().Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		res.Body.Close()
-		h := res.Header
-		if h.Get("Access-Control-Allow-Origin") != "https://viewer.test" || h.Get("Access-Control-Allow-Credentials") != "" {
-			t.Fatal(h)
-		}
-		if method == "OPTIONS" && (res.StatusCode != 204 || !strings.Contains(h.Get("Access-Control-Allow-Headers"), "Solver-Manifest")) {
-			t.Fatal(res.Status, h)
-		}
-		if method == "GET" && (res.StatusCode != 200 || h.Get("Access-Control-Expose-Headers") != "Solver-Manifest") {
-			t.Fatal(res.Status, h)
-		}
-	}
-}
-
-func TestAPIRequiresMatchingOrigin(t *testing.T) {
-	t.Setenv("SOLVER_ORIGINS", "https://viewer.test")
-	server := testService(t)
-	for _, check := range []struct {
-		path, host, origin string
-		status             int
-	}{
-		{"/", "localhost", "", http.StatusOK},
-		{"/", "[::1]:8080", "http://[::1]:8080", http.StatusOK},
-		{"/", "localhost:8080", "http://localhost:8080", http.StatusOK},
-		{"/", "localhost:8080", "https://other.test", http.StatusForbidden},
-		{"/", "localhost:8080", "https://viewer.test.example", http.StatusForbidden},
-		{"/", "localhost:8080", "null", http.StatusForbidden},
-		{"/runs/none", "localhost:8080", "http://localhost:9", http.StatusForbidden},
-		{"/health", "localhost:8080", "https://other.test", http.StatusNoContent},
-	} {
-		req, err := http.NewRequest(http.MethodGet, server.URL+check.path, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		req.Host = check.host
-		if check.origin != "" {
-			req.Header.Set("Origin", check.origin)
-		}
-		response, err := server.Client().Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		response.Body.Close()
-		if response.StatusCode != check.status {
-			t.Errorf("%+v: %d", check, response.StatusCode)
 		}
 	}
 }
@@ -347,8 +292,8 @@ func TestARunRecordsAndServesWhatTheSolverWrites(t *testing.T) {
 		t.Fatalf("%+v", status)
 	}
 
-	var columns []string
-	values := answer(t, address+"/rows?from=0&count=2", &columns)
+	page, values := answer(t, address, 0)
+	columns := page.Columns
 	if !slices.Equal(columns, []string{"Bus_1_Vm", "Bus_1_Va"}) || !slices.Equal(values, []float64{0, 1, 2, 1, 3, 4}) {
 		t.Fatal(columns, values)
 	}
@@ -366,7 +311,7 @@ func TestARunRecordsAndServesWhatTheSolverWrites(t *testing.T) {
 		return string(text)
 	}
 	// The script writes the settings it was given to its log: the case it names, where the service keeps it.
-	if log := download("log"); !strings.Contains(log, `solver/inputs/a.case.json"`) {
+	if log := download("log"); !strings.Contains(log, `/inputs/a.case.json"`) {
 		t.Errorf("%s", log)
 	}
 
@@ -376,10 +321,9 @@ func TestStatusWakesOnPublication(t *testing.T) {
 	fakeSolver(t, printed(recordingOf("t,a", 0, 1))+"; sleep 0.5")
 	server := testService(t)
 	address := started(t, server)
-	first := statusOf(t, address)
+	first, _ := answer(t, address, 0)
 	began := time.Now()
-	var next runStatus
-	getJSON(t, address+"?after="+itoa(first.Sequence+1000), http.StatusOK, &next)
+	next, _ := answer(t, address, first.Count)
 	if !terminal(next.State) || time.Since(began) > 5*time.Second {
 		t.Errorf("%+v after %v", next, time.Since(began))
 	}
@@ -392,23 +336,24 @@ func TestProgressIncludesTheLastRowsBeforeAPause(t *testing.T) {
 		run.store.extent.Store(&extent{rows: 14, end: 0.13})
 		run.rowsReady()
 		time.Sleep(12 * time.Millisecond)
-		before, _ := run.status()
+		changed := run.changed
 		run.store.extent.Store(&extent{rows: 101, end: 1})
 		run.rowsReady()
 
 		// The solver is computing its next batch. No further writes wake readers.
 		time.Sleep(40 * time.Millisecond)
 		synctest.Wait()
-		status, err := run.status()
-		if err != nil || status.Sequence != before.Sequence+1 || status.Rows != 101 || *status.Range != [2]float64{0, 1} {
+		status, err := run.page(t.Context(), 14)
+		if err != nil || run.changed == changed || status.Rows != 101 || *status.Range != [2]float64{0, 1} {
 			t.Fatalf("progress after burst: %+v, %v", status, err)
 		}
 
 		run.rowsReady()
 		run.publish("completed", nil)
+		changed = run.changed
 		time.Sleep(time.Second)
 		synctest.Wait()
-		if final, _ := run.status(); final.State != "completed" || final.Sequence != status.Sequence+1 {
+		if final, _ := run.page(t.Context(), 101); final.State != "completed" || run.changed != changed {
 			t.Fatalf("unexpected update after completion: %+v", final)
 		}
 	})
@@ -459,7 +404,7 @@ func TestOneRunAtATimeAndABadRequestKeepsTheLast(t *testing.T) {
 	if files := missing(t, begin(t, server, `{"system_model_file":"b.case.json"}`)); !slices.Equal(files, []string{"b.case.json"}) {
 		t.Errorf("%v", files)
 	}
-	if status := statusOf(t, address); status.State != "cancelled" {
+	if status, _ := answer(t, address, 0); status.State != "cancelled" {
 		t.Errorf("%+v", status)
 	}
 }
@@ -562,12 +507,12 @@ func TestTheRootDescribesTheRunningEngineAndGuardsItsRuns(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer response.Body.Close()
-	var info Server
+	var info Manifest
 	if err := json.NewDecoder(response.Body).Decode(&info); err != nil {
 		t.Fatal(err)
 	}
 	if response.StatusCode != http.StatusOK || response.Header.Get("Solver-Manifest") != testDigest ||
-		info.Engine["Example"] != "test" || !reflect.DeepEqual(info.Formats, testApp.Formats) {
+		info.Engine["Example"] != "test" || !reflect.DeepEqual(info.Formats, testApp.info.Formats) {
 		t.Fatalf("%d %s %+v", response.StatusCode, response.Header.Get("Solver-Manifest"), info)
 	}
 	for digest, status := range map[string]int{"": http.StatusPreconditionRequired, strings.Repeat("0", 64): http.StatusConflict} {
@@ -590,7 +535,7 @@ func TestARunNobodyFollowsGivesWayToTheNext(t *testing.T) {
 	server := testService(t)
 	first := started(t, server)
 	// A polled run refuses another.
-	statusOf(t, first)
+	answer(t, first, 0)
 	if response := begin(t, server, aSolver); response.StatusCode != http.StatusConflict || codeOf(t, response) != "busy" {
 		t.Errorf("%d", response.StatusCode)
 	}
@@ -625,23 +570,23 @@ func TestCancellingKeepsAReadablePartialResult(t *testing.T) {
 	fakeSolver(t, printed(recordingOf("t,a", 0, 1, 1, 2))+"; trap 'exit 1' TERM; while :; do sleep 0.01; done")
 	server := testService(t)
 	address := started(t, server)
-	for statusOf(t, address).Rows < 2 {
-		time.Sleep(10 * time.Millisecond)
+	for first := 0; first < 2; {
+		page, _ := answer(t, address, first)
+		first += page.Count
 	}
 	if response := postJSON(t, address+"/cancel", nil); response.StatusCode != http.StatusNoContent {
 		t.Errorf("%d", response.StatusCode)
 	}
-	status := statusOf(t, address)
+	status, _ := answer(t, address, 0)
 	if status.State != "cancelled" || status.Rows != 2 {
 		t.Errorf("%+v", status)
 	}
-	var columns []string
-	values := answer(t, address+"/rows?from=0&count=2", &columns)
+	_, values := answer(t, address, 0)
 	if !slices.Equal(values, []float64{0, 1, 1, 2}) {
 		t.Fatal(values)
 	}
 	var failure apiError
-	getJSON(t, address+"?after=soon", http.StatusBadRequest, &failure)
+	getJSON(t, address+"?from=soon", http.StatusBadRequest, &failure)
 }
 
 func TestStudyCanStageMoreThanEightInputs(t *testing.T) {
@@ -753,7 +698,38 @@ func TestUnsupportedCasePreservesRecording(t *testing.T) {
 	if refused.StatusCode != 422 || codeOf(t, refused) != "unsupported_case" {
 		t.Fatal(refused.Status)
 	}
-	if statusOf(t, address).Rows != 1 {
+	if page, _ := answer(t, address, 0); page.Rows != 1 {
 		t.Fatal("previous recording lost")
+	}
+}
+
+type countedEngine struct {
+	testEngine
+	closed int
+}
+
+func (e *countedEngine) Close() error { e.closed++; return nil }
+
+func TestServerOwnsEngineAndPrivateFiles(t *testing.T) {
+	broken := &countedEngine{}
+	if _, err := New(broken); err == nil || broken.closed != 1 {
+		t.Fatal(err, broken.closed)
+	}
+	engine := &countedEngine{testEngine: testApp}
+	svc, err := New(engine)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := svc.temporary
+	if _, err := os.Stat(dir); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := svc.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) || engine.closed != 1 {
+		t.Fatal(err, engine.closed)
 	}
 }

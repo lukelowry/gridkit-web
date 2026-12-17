@@ -26,7 +26,7 @@ export class Solvers {
   #adding = $state.raw<AbortController>();
   #closed = false;
 
-  constructor(private services: Pick<Services, 'solvers' | 'service'>, private locked: () => boolean) {
+  constructor(private services: Pick<Services, 'solvers' | 'httpSolver'>, private locked: () => boolean) {
     this.#catalog = new Connection<readonly SolverTarget[]>(async signal => {
       const choices = await services.solvers();
       signal.throwIfAborted();
@@ -58,8 +58,8 @@ export class Solvers {
     if (this.disabled) throw new Error('Wait for the current operation to finish.');
     name = name.trim();
     if (!name || name.length > 48) throw new Error('Enter a name of up to 48 characters.');
-    const choice = this.services.service(name, address.trim());
-    if (this.all.some(({ choice: other }) => other.address === choice.address || other.name.toLowerCase() === name.toLowerCase()))
+    const choice = this.services.httpSolver(name, address.trim());
+    if (this.all.some(({ choice: other }) => other.address === choice.address || other.name.toLowerCase() === choice.name.toLowerCase()))
       throw new Error('That solver name or address is already in use.');
     const item = solverTarget(choice), attempt = this.#adding = new AbortController();
     const life = AbortSignal.any([attempt.signal, signal]);
@@ -67,13 +67,17 @@ export class Solvers {
     life.addEventListener('abort', cancel, { once: true });
     try {
       life.throwIfAborted();
-      await item.connection.connect();
+      // A manually added solver may wait up to 90 seconds for operator approval.
+      await item.connection.connect(120_000);
       life.throwIfAborted();
       if (!item.connection.value) throw new Error(item.connection.error);
       if (this.locked()) throw new Error('The case is busy.');
       this.#added = [...this.#added, item];
     } catch (cause) { cancel(); throw cause; }
-    finally { life.removeEventListener('abort', cancel); this.#adding = undefined; }
+    finally {
+      life.removeEventListener('abort', cancel);
+      this.#adding = undefined;
+    }
   }
 
   remove(target: SolverTarget) {

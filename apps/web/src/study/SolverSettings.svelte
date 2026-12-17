@@ -191,13 +191,20 @@
         {@const complete = status?.state === 'completed' && !issue}
         {@const label = unsupported ? 'Unavailable. ' + unsupported
           : issue ? (execution ? 'Failed. ' : 'Offline. ') + issue
+          : status?.state === 'reconnecting' ? 'Reconnecting'
+          : status?.state === 'receiving' ? 'Receiving results'
           : busy ? (status?.state === 'preparing' ? 'Preparing' : 'Running')
           : complete ? 'Completed' : status?.state === 'cancelled' ? 'Cancelled'
           : connection.pending ? 'Connecting' : 'Not simulated'}
         {@const time = execution?.elapsed !== undefined ? runtime(execution.elapsed)
           : busy && status?.progress?.rows ? status.progress.range[1].toFixed(2) + ' s' : null}
         <div class={['property-row solver-row', { unsupported }]}>
-          <bdi title={choice.address}>{choice.name}</bdi>
+          <label title={choice.address}>
+            <input type="checkbox" aria-label={'Include ' + choice.name + ' in Run'}
+              checked={session.included(target)} disabled={!!unsupported || session.simulation.busy}
+              onchange={event => session.include(target, event.currentTarget.checked)} />
+            <bdi>{choice.name}</bdi>
+          </label>
           <span class={['solver-status', { complete, issue }]} id={id + '-status'} role="img" aria-label={label} title={label}>
             <Icon name={busy ? 'timer' : complete ? 'check' : 'missing'} />
           </span>
@@ -279,8 +286,9 @@
     gap: var(--spacing-sm);
   }
   .solver-heading span { font: var(--type-caption); color: var(--color-text-2); }
+  .solver-row label { display: flex; min-width: 0; align-items: center; gap: var(--spacing-xs); }
   .solver-row bdi { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-  .unsupported > :is(bdi, span) { opacity: var(--opacity-disabled); }
+  .unsupported > :is(label, span) { opacity: var(--opacity-disabled); }
   .solver-status { display: grid; place-items: center; color: var(--color-text-2); }
   .solver-status.complete { color: var(--color-success); }
   .solver-status.issue { color: var(--color-error); }

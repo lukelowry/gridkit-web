@@ -14,7 +14,6 @@ export interface HostDeps {
 }
 
 class HostRun extends Recording {
-  sequence = 1;
   failure: Failure | undefined;
   #log: string[] = [];
   #launched: { stop(): void } | undefined;
@@ -76,7 +75,6 @@ class HostRun extends Recording {
   /** Says what changed: readers hear at once, and the page with each status. */
   #publish(state?: RunState) {
     this.publish(state);
-    this.sequence++;
     if (this.ended) {
       this.log = Promise.resolve(new Blob(this.#log.map(line => `${line}\n`), { type: 'text/plain' }));
       this.#log = [];
@@ -86,7 +84,7 @@ class HostRun extends Recording {
 
   status(): RunStatus {
     const view = this.extent;
-    return { sequence: this.sequence, state: this.state, rows: view?.rows ?? 0, range: view ? timeRange(view) : null,
+    return { state: this.state, rows: view?.rows ?? 0, range: view ? timeRange(view) : null,
       ...this.failure && { error: this.failure } };
   }
 

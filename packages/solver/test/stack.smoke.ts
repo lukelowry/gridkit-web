@@ -1,11 +1,11 @@
-import { connectService, openReader, type Solver } from 'solver';
+import { openSolver, openReader, type Solver } from 'solver';
 import { defaultStudy } from '../src/study/study.js';
 import { expect, it } from 'vitest';
 import { conformance } from './conformance.js';
 import { compiled, initialPower, libraryCase, wholeReals } from './studies.js';
 
-// The running local stack's solver service, held to the contract through the UI container that mounts it: `pnpm smoke`.
-const base = new URL('/api/solvers/gridkit/', process.env.GRIDKIT_SMOKE_ORIGIN).href;
+// Run exactly the same contract through Compose and through an approved Connect session.
+const base = process.env.GRIDKIT_SMOKE_SOLVER!;
 
 /** A study of IEEE39 under a name the service has never been given, so each asks for the case once. */
 const study = (tmax: number, dt_monitor: number) => async (solver: Solver) => {
@@ -18,13 +18,13 @@ const study = (tmax: number, dt_monitor: number) => async (solver: Solver) => {
 };
 
 conformance('The solver service', {
-  connect: () => connectService({ base }),
+  connect: () => openSolver({ kind: 'http', address: base }),
   quick: study(0.2, 0.002),
   long: study(10_000, 0.0001),
 });
 
 it('preserves signed and large whole real parameters in the native engine', async () => {
-  const solver = await connectService({ base });
+  const solver = await openSolver({ kind: 'http', address: base });
   try {
     const { file } = compiled(wholeReals, solver.formats.get('gridkit')!.models);
     const run = solver.start({ ...defaultStudy({ case: file.name }), tmax: 0.1 }, [file]);

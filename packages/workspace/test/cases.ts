@@ -33,12 +33,12 @@ export function connectedSolver(...others: string[]) {
     connection.value = { ...testSolver, start() { throw new Error('Unexpected run'); }, close() {} };
     return { choice, connection };
   });
-  return { all, adding: false };
+  return { all, added: [] as typeof all, adding: false };
 }
 
 /** A session with no solver, opening its cases in this thread; `options` replaces any of what it works with. */
 export const caseSession = (options: Partial<SessionOptions> = {}) => new CaseSession({
-  solvers: { all: [], adding: false },
+  solvers: { all: [], added: [], adding: false },
   cases: () => null, preferences: createPreferences('{}'), notices: new Notices(),
   colors: tokens => Object.fromEntries(Object.keys(tokens).map(role => [role, '#808080'])) as never,
   download: async () => {}, caseWorker, ...options,

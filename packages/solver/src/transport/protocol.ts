@@ -8,9 +8,8 @@ import { SolverError, type ArtifactName, type Failure, type RunId, type RunState
 
 /** What a solver says of a run each time it changes. */
 export interface RunStatus {
-  readonly sequence: number;
   readonly solveSeconds?: number;
-  readonly state: RunState;
+  readonly state: RunState | 'receiving' | 'reconnecting';
   readonly rows: number;
   readonly range: TimeRange | null;
   readonly error?: Failure;

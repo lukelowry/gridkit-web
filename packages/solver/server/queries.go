@@ -1,54 +1,124 @@
 package server
 
 import (
+	"context"
 	"encoding/binary"
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
+	"time"
 )
 
-// Transfer committed rows in file order. Only the first range needs the column names.
-// Readers select columns, seek by time and export CSV from their local recording.
-func (s *service) rows(w http.ResponseWriter, r *http.Request) error {
-	run, err := s.runtime.run(r.PathValue("id"))
+const (
+	pageBytes      = 8 << 20
+	maxHeaderBytes = 16 << 20
+	maxRowBytes    = 16 << 20
+)
+
+// Rows and Range describe the committed snapshot. Only [First, First+Count) follows the header.
+type runPage struct {
+	Stats
+	State   string      `json:"state"`
+	Rows    int         `json:"rows"`
+	Range   *[2]float64 `json:"range"`
+	Error   *apiError   `json:"error,omitempty"`
+	First   int         `json:"first"`
+	Count   int         `json:"count"`
+	Columns []string    `json:"columns,omitempty"`
+}
+
+// Wait for the requested row, termination, or a heartbeat. The file is pinned by acquire.
+func (r *simulation) page(ctx context.Context, first int) (runPage, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for {
+		if r.expired {
+			return runPage{}, errExpired
+		}
+		var view extent
+		if r.store != nil {
+			view = *r.store.extent.Load()
+		}
+		if first < 0 || first > view.rows {
+			return runPage{}, invalid("Invalid first row.")
+		}
+		if first < view.rows || terminal(r.state) || ctx.Err() != nil {
+			page := runPage{First: first, Rows: view.rows, Range: view.timeRange(), State: r.state, Error: r.failure}
+			if r.state == "completed" {
+				page.Stats = r.stats
+			}
+			if first < view.rows {
+				stride := 8 * (1 + len(r.store.columns))
+				page.Count = min(view.rows-first, max(1, pageBytes/stride))
+				if first == 0 {
+					page.Columns = r.store.columns
+				}
+			}
+			return page, nil
+		}
+		changed := r.changed
+		r.mu.Unlock()
+		select {
+		case <-changed:
+		case <-ctx.Done():
+		}
+		r.mu.Lock()
+	}
+}
+
+func (s *Server) read(w http.ResponseWriter, r *http.Request) error {
+	run, err := s.runtime.acquire(r.PathValue("id"))
 	if err != nil {
 		return err
 	}
-	run.mu.Lock()
-	store := run.store
-	run.mu.Unlock()
-	if store == nil {
-		return failure("unavailable", "Nothing is recorded yet.", http.StatusConflict)
+	defer run.release()
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil || len(query) != 1 || len(query["from"]) != 1 {
+		return invalid("Expected a single first row.")
 	}
-	query := r.URL.Query()
-	from, err := strconv.Atoi(query.Get("from"))
-	if err != nil || from < 0 {
+	first, err := strconv.Atoi(query.Get("from"))
+	if err != nil {
 		return invalid("Invalid first row.")
 	}
-	count, err := strconv.Atoi(query.Get("count"))
-	if err != nil || count <= 0 || count > store.extent.Load().rows-from {
-		return invalid("Invalid row count.")
+	ctx, cancel := context.WithTimeout(r.Context(), hold)
+	defer cancel()
+	page, err := run.page(ctx, first)
+	if err != nil || r.Context().Err() != nil {
+		return err
 	}
-
-	var header []byte
-	if from == 0 {
-		names, err := json.Marshal(store.columns)
-		if err != nil {
-			return err
-		}
-		header = append(binary.LittleEndian.AppendUint32(nil, uint32(len(names))), names...)
+	header, err := json.Marshal(page)
+	if err != nil {
+		return err
 	}
-	stride := int64(len(store.columns)+1) * 8
-	length := int64(count) * stride
+	if len(header) > maxHeaderBytes {
+		return failure("output", "The recording header is too large.", http.StatusUnprocessableEntity)
+	}
+	var stride int64
+	if page.Count > 0 {
+		stride = int64(len(run.store.columns)+1) * 8
+	}
+	length := int64(page.Count) * stride
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/octet-stream")
-	w.Header().Set("Content-Length", strconv.FormatInt(int64(len(header))+length, 10))
-	if len(header) > 0 {
-		if _, err := w.Write(header); err != nil {
-			return err
+	w.Header().Set("Content-Length", strconv.FormatInt(4+int64(len(header))+length, 10))
+	controller := http.NewResponseController(w)
+	if controller.SetWriteDeadline(time.Now().Add(time.Minute)) == nil {
+		defer controller.SetWriteDeadline(time.Time{})
+	}
+	// A partial response must end as a transport failure. Never append JSON after the prefix.
+	if _, err := w.Write(binary.LittleEndian.AppendUint32(nil, uint32(len(header)))); err != nil {
+		panic(http.ErrAbortHandler)
+	}
+	if _, err := w.Write(header); err != nil {
+		panic(http.ErrAbortHandler)
+	}
+	if length > 0 {
+		src := io.NewSectionReader(run.store.file, int64(first)*stride, length)
+		if _, err := io.CopyN(w, src, length); err != nil {
+			panic(http.ErrAbortHandler)
 		}
 	}
-	_, err = io.Copy(w, io.NewSectionReader(store.file, int64(from)*stride, length))
-	return err
+	return nil
 }

@@ -1,4 +1,5 @@
-import { isTerminal, LiveRows, type ResultReader, type RowFile, type RowsQuery, type RowsReply } from 'solver';
+import { isTerminal, type ResultReader, type RowsQuery, type RowsReply } from 'solver';
+import { LiveRows, type RowFile } from 'solver/recording';
 import { clock, continuous, eventTimes, sameTime, type Instant } from './time.js';
 import { rowReader } from './derived-reader.js';
 import { errorMeasures, type ErrorMeasure } from '../domain/signals.js';
