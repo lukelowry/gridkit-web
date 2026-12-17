@@ -5,6 +5,7 @@
   import { getWorkspace } from '../context.js';
   import Dialog from '../ui/Dialog.svelte';
   import Icon from '../ui/Icon.svelte';
+  import IconButton from '../ui/IconButton.svelte';
   import Menu from '../ui/Menu.svelte';
   import SearchField from '../ui/SearchField.svelte';
   import LibraryList from './LibraryList.svelte';
@@ -99,7 +100,11 @@
   </button>
 {/snippet}
 
-<Dialog label={detail && entry ? entry.stem : label} closeLabel="Close library" compact busy={!!opening}
+{#snippet upload()}
+  <IconButton icon="upload" label={openFiles.label} disabled={openFiles.disabled} onclick={openFiles.run} />
+{/snippet}
+
+<Dialog label={detail && entry ? entry.stem : label} titleControls={detail ? undefined : upload} closeLabel="Close library" compact busy={!!opening}
   back={detail ? { label: 'Back to library', run: back } : undefined} {onclose}>
   <div class="library">
     <div class="library__pages" class:detail>
@@ -144,16 +149,10 @@
       </div>
     </div>
   </div>
-  {#snippet leading()}
-    <button type="button" class="library__open" disabled={openFiles.disabled} onclick={openFiles.run}>
-      {#if openFiles.icon}<Icon name={openFiles.icon} />{/if}{openFiles.label}
-    </button>
-  {/snippet}
 </Dialog>
 
 <style>
   .library { block-size: 32rem; min-block-size: 0; overflow: clip; }
-  .library__open { display: inline-flex; align-items: center; gap: var(--spacing-sm); }
   .library__pages { display: flex; block-size: 100%; transition: transform 180ms cubic-bezier(.2,.7,.2,1); }
   .library__pages.detail { transform: translateX(-100%); }
   .library__page { flex: 0 0 100%; min-width: 0; box-sizing: border-box; display: flex; flex-direction: column; gap: var(--spacing-sm); padding: var(--spacing-md); }

@@ -4,14 +4,14 @@
   import Icon from './Icon.svelte';
   import { observeViewport, viewportBounds } from './viewport.js';
 
-  let { label, closeLabel = 'Close', compact = false, busy = false, back, onclose, children, footer, leading, tabs }: {
+  let { label, closeLabel = 'Close', compact = false, busy = false, back, onclose, children, footer, leading, titleControls }: {
     label: string; closeLabel?: string; compact?: boolean;
     /** While busy, a press outside the dialog leaves it open; Esc and Close still ask `onclose`. */
     busy?: boolean;
     back?: { label: string; run(): void } | undefined;
     onclose: () => void; children: Snippet; footer?: Snippet | undefined; leading?: Snippet;
-    /** Tabs beside the title, choosing what the whole dialog shows. */
-    tabs?: Snippet;
+    /** Controls beside the title, before the close button. */
+    titleControls?: Snippet | undefined;
   } = $props();
   const heading = $props.id();
   let backdropPress = false;
@@ -78,8 +78,8 @@
       <button type="button" class="c-icon-btn dialog-back" aria-label={back.label} title={back.label}
         disabled={busy} onclick={back.run} {@attach node => { node.focus({ preventScroll: true }); }}><Icon name="previous" /></button>
     {/if}
-    <h2 id={heading} class:fill={!tabs}>{label}</h2>
-    {#if tabs}<div class="tabs">{@render tabs()}</div>{/if}
+    <h2 id={heading} class:fill={!titleControls}>{label}</h2>
+    {#if titleControls}<div class="title-controls">{@render titleControls()}</div>{/if}
     <button type="button" class="c-icon-btn" aria-label={closeLabel} title={closeLabel} onclick={onclose}><Icon name="close" /></button>
   </header>
   <div class="dialog-content">
@@ -110,7 +110,7 @@
   h2 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .fill { flex: 1; }
   header > .dialog-back { margin-inline: calc(-1 * var(--spacing-sm)) var(--spacing-xs); }
-  .tabs { display: flex; flex: 1; align-items: center; min-width: 0; margin-left: var(--spacing-md); }
+  .title-controls { display: flex; flex: 1; align-items: center; min-width: 0; margin-inline-start: var(--spacing-md); }
   footer { position: relative; display: flex; flex-wrap: wrap; flex-shrink: 0; align-items: center; justify-content: flex-end; gap: var(--spacing-sm); padding: var(--spacing-sm) var(--spacing-md); border-top: 1px solid var(--color-border); background: var(--color-surface-2); }
   footer :global(button:not(.c-icon-btn):not(.primary)) { border-color: var(--color-border); background: var(--color-surface-1); }
   footer :global(button:not(.c-icon-btn):not(.primary):hover:not(:disabled)) { background: var(--color-row-hover); }
@@ -122,7 +122,7 @@
   @media (max-width: 767px) {
     dialog:not(.compact) { inline-size: var(--dialog-viewport-width, 100vw); block-size: var(--dialog-viewport-height, 100dvh); margin: 0; padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left); border: 0; border-radius: 0; }
     header > button { margin-inline-start: auto; }
-    .tabs { overflow-x: auto; }
+    .title-controls { overflow-x: auto; }
   }
   @media (forced-colors: active) { dialog { border: 2px solid CanvasText; } }
 </style>

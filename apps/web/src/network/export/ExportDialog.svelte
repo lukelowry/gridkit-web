@@ -152,7 +152,7 @@
 {/snippet}
 
 <Dialog label="Export" closeLabel="Close export" {busy} onclose={close}>
-  {#snippet tabs()}
+  {#snippet titleControls()}
     <div class="kinds" role="tablist" aria-label="Export as">
       {#each kinds as option (option.id)}
         <button type="button" role="tab" id="{id}-{option.id}" aria-selected={kind === option.id} aria-controls="{id}-panel"

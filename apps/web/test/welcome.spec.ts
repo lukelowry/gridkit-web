@@ -57,7 +57,11 @@ test('the welcome page leads with the library, links to the project and restores
   await expect(page.getByRole('button', { name: 'New case', exact: true })).toHaveCount(0);
   await library.press('Enter');
   const dialog = page.getByRole('dialog', { name: 'Library', exact: true });
-  await expect(dialog.getByRole('button', { name: 'Open files…' })).toBeEnabled();
+  const upload = dialog.locator('header').getByRole('button', { name: 'Open files…' });
+  await expect(upload).toBeEnabled();
+  await expect(upload).toHaveAttribute('title', 'Open files…');
+  await expect(upload).toHaveText('');
+  await expect(dialog.locator('footer')).toHaveCount(0);
   await dialog.getByRole('button', { name: /^example/ }).click();
   await caseCommand(page, 'Case information');
   await expect(page.getByLabel('Name', { exact: true })).toHaveValue(fixture.header.case_name);
@@ -72,7 +76,7 @@ test('file commands work without storage or site settings and an invalid file pr
   await page.goto('/');
   await page.getByRole('button', { name: 'Open from library…', exact: true }).click();
   const first = page.waitForEvent('filechooser');
-  await page.getByRole('dialog', { name: 'Library' }).getByRole('button', { name: 'Open files…' }).click();
+  await page.getByRole('dialog', { name: 'Library' }).getByRole('button', { name: 'Open files…' }).press('Enter');
   await (await first).setFiles(json('example.case.json', fixture));
   const current = page.getByRole('button', { name: `Case menu, ${fixture.header.case_name}`, exact: true });
   await current.click();

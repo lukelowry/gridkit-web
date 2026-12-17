@@ -49,6 +49,7 @@ export const glyphs = {
   sort: ['M4 2.5v11M1.5 11 4 13.5 6.5 11M9 4h5M9 8h3M9 12h1'],
   bus: ['M3 4h10v8H3z'],
   open: ['M2 7V3.5h4l1.5 2H14M2 7h12l-2 6H2z'],
+  upload: ['M2.5 11v2.5h11V11M8 9.5v-7M5 5.5l3-3 3 3'],
   download: ['M2.5 11v2.5h11V11M8 2.5v7M5 6.5l3 3 3-3'],
   // A video frame: the same export glyph in navigation and preferences.
   export: ['M2 3.5h8.5v9H2zM10.5 6 14 4v8l-3.5-2'],
