@@ -1,5 +1,6 @@
 import { Patch } from 'latkit';
-import { isTerminal, openReader, serveReader, rowFiles, type ResultReader, type RowFile } from 'solver';
+import { isTerminal, openReader, serveReader, type ResultReader } from 'solver';
+import { rowFiles, type RowFile } from 'solver/recording';
 import { compare, PairRows, type Statistics } from './compare.js';
 import { affine } from '../domain/measure.js';
 import type { Followed, ResultBatch, ResultsCommand, ResultsMessage, ResultsReply, RowOf } from './protocol.js';

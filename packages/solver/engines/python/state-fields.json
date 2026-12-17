@@ -1,0 +1,20 @@
+{
+  "Branch": ["ii1","ii2","in_service","ir1","ir2","phase","tap"],
+  "ConstantSignalSource": ["si","sr"],
+  "Esdc1a": ["efd","speed","vref","vs","vuel"],
+  "FunctionSignalSource": ["si","sr"],
+  "GastPti": ["pmech","pref","speed"],
+  "GenClassical": ["efd","ii","in_service","ir","pmech","speed"],
+  "Genrou": ["efd","ii","in_service","ir","pmech","speed"],
+  "Gensal": ["efd","ii","in_service","ir","pmech","speed"],
+  "Hygov": ["paux","pmech","pref","speed"],
+  "Ieeest": ["input","output"],
+  "Ieeet1": ["efd","speed","voel","vref","vs","vuel"],
+  "LoadZ": ["ii","in_service","ir"],
+  "LoadZIP": ["ii","in_service","ir"],
+  "Reecb": ["ipcmd","iqcmd","pe","pfaref","pref","qext","qgen"],
+  "Regca": ["ii","in_service","ipcmd","iqcmd","ir","pbranch","qbranch"],
+  "Repca": ["freq","freqref","ii","ir","p","pext","pref","q","qext","qref","vref"],
+  "SexsPti": ["efd","voel","vref","vs","vuel"],
+  "Tgov1": ["pmech","pref","speed"]
+}

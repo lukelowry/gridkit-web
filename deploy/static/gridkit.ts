@@ -32,5 +32,5 @@ export async function packageSolver(dist: URL): Promise<Config['solvers'][number
   });
   for (const file of Object.keys(engineFiles))
     await access(new URL(`${engine}/${file}`, dist));
-  return { name: 'GridKit', kind: 'wasm', module: `${engine}/DynamicSimulation.mjs` };
+  return { name: 'GridKit', kind: 'wasm', address: `${engine}/DynamicSimulation.mjs` };
 }

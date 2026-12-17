@@ -7,6 +7,10 @@ x-service: &service
   tmpfs: [/tmp]
   restart: unless-stopped
 
+x-gconnect: &gconnect
+  dockerfile: deploy/gconnect/Dockerfile
+  pull: true
+
 services:
   web:
     <<: *service
@@ -35,7 +39,7 @@ services:
     x-solver: GridKit
     pull_policy: build
     image: *native
-    build: {dockerfile: apps/solver/gridkit/Dockerfile, pull: true}
+    build: {<<: *gconnect, target: gridkit}
     volumes: [gridkit:/data]
 
   andes:
@@ -43,7 +47,7 @@ services:
     container_name: ${COMPOSE_PROJECT_NAME}-andes
     profiles: [andes]
     x-solver: ANDES
-    build: {dockerfile: packages/solver/python/Dockerfile, args: {SOLVER: andes}, pull: true}
+    build: {<<: *gconnect, target: andes}
     volumes: [andes:/data]
 
 x-host-solvers:

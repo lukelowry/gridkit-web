@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest';
 import { testInfo } from '../models.js';
 import { client } from '../../src/transport/client.js';
 import type { RunUpdate } from '../../src/solver.js';
-import { serve, type Backend } from '../../src/transport/server.js';
+import { inThread, serve, type Backend } from '../../src/transport/server.js';
 
 /** A solver whose backend starts a run as each test says, served to its page through a channel as a worker serves one. */
 async function connected(start: Backend['start'], cancel = vi.fn(async () => {})) {
@@ -10,6 +10,14 @@ async function connected(start: Backend['start'], cancel = vi.fn(async () => {})
   serve(async () => ({ info: { ...testInfo, revision: 'test' }, start, cancel, close() {} }) as unknown as Backend, port2);
   return { solver: await client(port1, {}), cancel };
 }
+it('releases the in-process backend when its solver closes', async () => {
+  const close = vi.fn();
+  const port = inThread(async () => ({ info: { ...testInfo, revision: 'test' }, close }) as unknown as Backend);
+  const solver = await client(port, {});
+  solver.close();
+  await vi.waitFor(() => expect(close).toHaveBeenCalledOnce());
+});
+
 async function last(updates: AsyncIterable<RunUpdate>) {
   let final: RunUpdate | undefined;
   for await (const update of updates) final = update;

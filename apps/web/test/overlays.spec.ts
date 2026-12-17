@@ -50,6 +50,8 @@ test('header command menus share arrow navigation, typeahead, disabled actions a
   const row = menu.getByRole('menuitem', { name: /^State/ }), states = page.getByRole('menu', { name: 'State', exact: true });
   await brand.press('ArrowDown');
   await page.keyboard.press('s');
+  await expect(menu.getByRole('menuitem', { name: 'Solvers', exact: true })).toBeFocused();
+  await page.keyboard.press('s');
   await expect(row).toBeFocused();
   await expect(row).toHaveAttribute('aria-haspopup', 'menu');
   await page.keyboard.press('ArrowRight');

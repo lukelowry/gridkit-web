@@ -2,7 +2,7 @@ import { network } from '../src/model/network.js';
 import { createCase, parseCase } from '../src/model/case.js';
 import { readFile } from 'node:fs/promises';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { CaseDocument, connectService, openReader, type RunUpdate, type Solver } from 'solver';
+import { CaseDocument, openSolver, openReader, type RunUpdate, type Solver } from 'solver';
 import { compile } from '../src/model/compile.js';
 import { defaultStudy } from '../src/study/study.js';
 
@@ -25,7 +25,7 @@ async function finish(updates: AsyncIterable<RunUpdate>, each: (update: RunUpdat
 describe('studies GridKit runs', { timeout: 300_000 }, () => {
   let solver: Solver;
   const open = async (name: string) => new CaseDocument(network, parseCase(await readFile(new URL(`${name}/${name}.case.json`, library), 'utf8')), solver.formats.get('gridkit')!.models);
-  beforeAll(async () => { solver = await connectService({ base }); });
+  beforeAll(async () => { solver = await openSolver({ kind: 'http', address: base }); });
   afterAll(() => solver?.close());
 
   for (const [name, faulted] of [['IEEE39', 16], ['WECC240', 4005]] as const) it(`${name}: a fault runs, streams, and reads back exactly`, async () => {

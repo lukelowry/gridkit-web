@@ -90,7 +90,7 @@ test('file commands work without storage or site settings and an invalid file pr
 test('welcome loads shared styles and what a case opens into, and defers results workers and optional panels', async ({ page }) => {
   const requests: string[] = [];
   page.on('request', request => requests.push(new URL(request.url()).pathname));
-  await page.route('**/config.json', route => route.fulfill({ json: { solvers: [{ name: 'GridKit', kind: 'service', base: 'api/solvers/gridkit/' }], library: null } }));
+  await page.route('**/config.json', route => route.fulfill({ json: { solvers: [{ name: 'GridKit', kind: 'http', address: 'api/solvers/gridkit/' }], library: null } }));
   await page.route('**/api/**', route => route.fulfill({ status: 404 }));
   await page.goto('/');
   await page.waitForFunction(() => performance.getEntriesByName('gridkit:services').length > 0);
@@ -110,7 +110,7 @@ test('welcome loads shared styles and what a case opens into, and defers results
 });
 
 test('a page whose files were replaced since it opened says so, and offers the page that has them', async ({ page }) => {
-  await page.route('**/config.json', route => route.fulfill({ json: { solvers: [{ name: 'GridKit', kind: 'service', base: 'api/solvers/gridkit/' }], library: null } }));
+  await page.route('**/config.json', route => route.fulfill({ json: { solvers: [{ name: 'GridKit', kind: 'http', address: 'api/solvers/gridkit/' }], library: null } }));
   await page.route('**/api/**', route => route.fulfill({ status: 404 }));
   await page.goto('/');
   await openFiles(page, json('example.case.json', fixture));

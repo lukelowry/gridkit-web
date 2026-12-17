@@ -1,0 +1,5 @@
+{
+  "states": true,
+  "partitions": true,
+  "events": ["fault_on", "fault_off", "in_service", "out_of_service"]
+}

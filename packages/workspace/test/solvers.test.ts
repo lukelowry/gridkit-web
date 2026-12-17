@@ -11,7 +11,7 @@ function fixture() {
   let busy = false;
   const services = {
     solvers: async () => [first, second],
-    service: (name: string, address: string): SolverChoice => ({ name, address, open: async () => client() }),
+    httpSolver: (name: string, address: string): SolverChoice => ({ name, address, open: async () => client() }),
   };
   const solvers = new Solvers(services, () => busy);
   return { solvers, first, second, gridkit, andes, lock: () => { busy = true; } };
@@ -71,6 +71,20 @@ it('removes a session solver while keeping its recording alive until released', 
   release();
   expect(client.close).toHaveBeenCalledOnce();
   solvers.dispose();
+});
+
+it('allows time for approval on first add while keeping automatic connections short', async () => {
+  const { solvers } = fixture();
+  const timeout = vi.spyOn(AbortSignal, 'timeout');
+  try {
+    await solvers.connect();
+    expect(timeout).toHaveBeenLastCalledWith(8_000);
+    await solvers.add('Lab', '/lab/', new AbortController().signal);
+    expect(timeout).toHaveBeenLastCalledWith(120_000);
+  } finally {
+    timeout.mockRestore();
+    solvers.dispose();
+  }
 });
 
 it('leaves no connection or menu entry behind when adding a solver is cancelled', async () => {

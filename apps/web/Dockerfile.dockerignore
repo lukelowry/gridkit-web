@@ -12,5 +12,7 @@ apps/web/test
 **/dist
 **/test-results
 packages/solver/server
+packages/solver/engines
+!packages/solver/engines/gridkit/format.json
 packages/*/test
 **/*.test.ts

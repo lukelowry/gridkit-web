@@ -2,7 +2,7 @@ import { testInfo, testDigest } from '../../../packages/solver/test/models.js';
 import { test, expect, type Page, type Locator } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import fixture from '../../../library/cases/IEEE39/IEEE39.case.json' with { type: 'json' };
-import { small, completedRun, runningRun } from './fixtures/completed-run.js';
+import { small, completedRun, runningRun, pageReply } from './fixtures/completed-run.js';
 import { caseCommand, inputMenu, json, mappingMenu, openFiles, scalePanel, traceAxisMenu } from './app.js';
 
 async function openCase(page: Page, value: unknown = fixture) {
@@ -277,8 +277,8 @@ test('an offline solver leaves its peers runnable, and one that cannot read the 
       headers: { 'Solver-Manifest': 'b'.repeat(64) } });
   });
   await page.route('**/config.json', route => route.fulfill({ json: { library: null, solvers: [
-    { name: 'GridKit', kind: 'service', base: 'api/solvers/gridkit/' },
-    { name: 'ANDES', kind: 'service', base: 'api/solvers/andes/' },
+    { name: 'GridKit', kind: 'http', address: 'api/solvers/gridkit/' },
+    { name: 'ANDES', kind: 'http', address: 'api/solvers/andes/' },
   ] } }));
   await openCase(page, small);
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
@@ -315,8 +315,8 @@ test('compares independent recordings in the same monitor, changes reference and
   await page.addInitScript(() => Object.defineProperty(window, 'showSaveFilePicker', { value: undefined }));
   const a = await completedRun(page), b = await completedRun(page, 'lab', 0.125);
   await page.route('**/config.json', route => route.fulfill({ json: { library: null, solvers: [
-    { name: 'GridKit', kind: 'service', base: 'api/solvers/gridkit/' },
-    { name: 'Lab', kind: 'service', base: 'api/solvers/lab/' },
+    { name: 'GridKit', kind: 'http', address: 'api/solvers/gridkit/' },
+    { name: 'Lab', kind: 'http', address: 'api/solvers/lab/' },
   ] } }));
   await openCase(page, small);
   const button = (name: string) => page.getByRole('button', { name, exact: true });
@@ -416,7 +416,35 @@ test('compares independent recordings in the same monitor, changes reference and
   expect(errors).toEqual([]);
 });
 
-test('add solver checks a URL and adds a session solver from the case menu', async ({ page }) => {
+test('a solver link prefills an ordinary URL and only Add reads its manifest', async ({ page }) => {
+  await completedRun(page);
+  const requests: string[] = [];
+  await page.route('**/example/solver/**', route => {
+    requests.push(route.request().method());
+    if (requests.length === 1) return route.fulfill({ status: 202, headers: { 'Retry-After': '1' } });
+    return route.fulfill({ json: testInfo, headers: { 'Solver-Manifest': testDigest } });
+  });
+  await page.goto('/#solver=/example/solver/first/');
+  const dialog = page.getByRole('dialog', { name: 'Add solver' });
+  await expect(dialog.getByLabel('Solver URL')).toHaveValue(new URL('/example/solver/first/', page.url()).href);
+  await page.goto('/#solver=/example/solver/');
+  await expect(dialog.getByLabel('Solver URL')).toHaveValue(new URL('/example/solver/', page.url()).href);
+  expect(new URL(page.url()).hash).toBe('');
+  await dialog.getByLabel('Name', { exact: true }).fill('GridKit');
+  await dialog.getByRole('button', { name: 'Add solver' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('already');
+  expect(requests).toEqual([]);
+  await dialog.getByLabel('Name', { exact: true }).fill('Lab');
+  await dialog.getByRole('button', { name: 'Add solver' }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(requests).toEqual(['GET', 'GET']);
+  await openFiles(page, json('example.case.json', small));
+  await page.getByRole('button', { name: 'Solver', exact: true }).click();
+  await expect(page.getByRole('checkbox', { name: 'Include Lab in Run' })).not.toBeChecked();
+  expect(requests).toEqual(['GET', 'GET']);
+});
+
+test('add solver checks the URL and shares the case menu selection with Validation', async ({ page }) => {
   await completedRun(page);
   const prepared: string[] = [];
   await page.route('**/other/**', route => {
@@ -429,7 +457,10 @@ test('add solver checks a URL and adds a session solver from the case menu', asy
   await page.goto('/');
   const state = { header: {}, buses: { 1: { Vr: 1, Vi: 0 }, 2: { Vr: 1, Vi: 0 } } };
   await openFiles(page, json('example.case.json', small), json('example.state.json', state), json('example.peak.state.json', state));
-  await caseCommand(page, 'Add solver…');
+  const menu = await inputMenu(page, 'Solvers');
+  await expect(menu.getByRole('menuitemcheckbox', { name: 'GridKit' })).toBeChecked();
+  const add = menu.getByRole('menuitem', { name: 'Add solver…' });
+  await add.click();
   const dialog = page.getByRole('dialog', { name: 'Add solver' });
   await dialog.getByLabel('Name', { exact: true }).fill('Lab');
   await dialog.getByLabel('Solver URL').fill('http://untrusted.example/');
@@ -438,12 +469,28 @@ test('add solver checks a URL and adds a session solver from the case menu', asy
   await dialog.getByLabel('Solver URL').fill(new URL('/other/', page.url()).href);
   await dialog.getByRole('button', { name: 'Add solver' }).click();
   await expect(dialog).toHaveCount(0);
-  await expect.poll(() => prepared).toEqual(['/other/prepare']);
+  await inputMenu(page, 'Solvers');
+  const lab = menu.getByRole('menuitemcheckbox', { name: 'Lab' });
+  await expect(lab).not.toBeChecked();
+  await add.click();
+  await expect(dialog.locator('form')).toHaveText('Name Solver URL');
+  await page.keyboard.press('Escape');
   const states = await inputMenu(page, 'State');
   await states.getByRole('menuitemradio', { name: 'peak' }).click();
-  await expect.poll(() => prepared).toEqual(['/other/prepare', '/other/prepare']);
+  expect(prepared).toEqual([]);
+  await inputMenu(page, 'Solvers');
+  await lab.click();
+  await expect.poll(() => prepared).toEqual(['/other/prepare']);
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Run Lab', exact: true })).toBeEnabled();
+  const include = page.getByRole('checkbox', { name: 'Include Lab in Run' });
+  await expect(include).toBeChecked();
+  await include.uncheck();
+  await inputMenu(page, 'Solvers');
+  await expect(lab).not.toBeChecked();
+  await menu.getByRole('menuitem', { name: 'Remove solver' }).click();
+  await page.getByRole('menu', { name: 'Remove solver' }).getByRole('menuitem', { name: 'Lab' }).click();
+  await expect(include).toHaveCount(0);
 });
 
 test('solver connection recovery retries from its notice and keeps Run in place', async ({ page }) => {
@@ -469,10 +516,10 @@ test('solver connection recovery retries from its notice and keeps Run in place'
 test('a failed run offers its log, and a new run clears the failure even when started from the header', async ({ page }) => {
   await completedRun(page);
   let failed = false;
-  await page.route('**/api/solvers/gridkit/runs/*?*', route => {
+  await page.route('**/api/solvers/gridkit/runs/*?from=*', route => {
     if (failed) return route.fallback();
     failed = true;
-    return route.fulfill({ json: { sequence: 1, state: 'failed', rows: 0, range: null, error: { code: 'simulation', message: 'Test run failed.' } } });
+    return route.fulfill(pageReply({ state: 'failed', error: { code: 'simulation', message: 'Test run failed.' } }));
   });
   await openCase(page, small);
   await page.getByRole('button', { name: 'Solver', exact: true }).click();

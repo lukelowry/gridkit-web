@@ -9,13 +9,18 @@ import (
 	"path/filepath"
 )
 
-// Server runs one solver and retains its most recent recording.
-type Server struct {
+// Engine validates and prepares a study before the previous run is retired.
+// A Server owns exactly one engine.
+type Engine interface {
+	Manifest() Manifest
+	Prepare(context.Context, Study) (Run, error)
+	Close() error
+}
+
+type Manifest struct {
 	Preparation bool              `json:"preparation,omitempty"`
 	Engine      map[string]string `json:"engine"`
 	Formats     map[string]Format `json:"formats"`
-	// Prepare validates and translates the study before the previous run is retired.
-	Prepare func(context.Context, Study) (Run, error) `json:"-"`
 }
 
 // Stats reports the solver's own timing when the engine exposes it.

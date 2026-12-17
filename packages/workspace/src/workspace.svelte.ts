@@ -13,7 +13,7 @@ import { entryOf, sameReference } from './domain/entries.js';
 import { representation } from './network/marks.js';
 import type { Download } from './downloads.js';
 import { errorMessage } from './errors.js';
-import { shortcutHint, type Command, type MenuGroups } from './menu.js';
+import { shortcutHint, type Command, type MenuGroups, type MenuItem, type Submenu } from './menu.js';
 import { LibraryCases } from './library/cases.svelte.js';
 import { Notices } from './notices.svelte.js';
 import { tableNames, type TableName } from './preferences/definitions.js';
@@ -40,7 +40,7 @@ export interface Services {
   caseWorker(): Worker | MessagePort;
   /** Solvers in display and submission order. */
   solvers(): Promise<readonly SolverChoice[]>;
-  service(name: string, address: string): SolverChoice;
+  httpSolver(name: string, address: string): SolverChoice;
   /** Cases to open. */
   readonly library: Connect<Library | null>;
   /** The deployment's renderer settings, under each browser's own. */
@@ -232,10 +232,30 @@ export class Workspace {
       [{ label: 'Properties', icon: 'settings', keys: shortcutHint('open'), run: () => this.openElement(ref) }],
     ];
   }
-  /**
-   * The open case's menu: `opening` another, the case itself, the study's state and partition, and closing it. While a case is read or
-   * closed it offers none, its trigger still holding focus for what asks.
-   */
+  #solverCommands(session: CaseSession): Submenu {
+    const { solvers } = this;
+    const choices = solvers.all.map(target => ({
+      label: target.choice.name,
+      description: session.unsupported.get(target) || target.connection.error || target.choice.address,
+      checked: session.included(target), toggles: true, disabled: session.unsupported.has(target),
+      run: () => session.include(target, !session.included(target)),
+    }));
+    const actions: MenuItem[] = [{
+      label: 'Add solver…', icon: 'add', popup: 'dialog', run: () => {
+        this.notices.clear('solver');
+        this.open({ kind: 'solver' });
+      },
+    }];
+    if (solvers.added.length) actions.push({
+      label: 'Remove solver', icon: 'remove',
+      groups: [solvers.added.map(target => ({
+        label: target.choice.name, description: target.choice.address, run: () => solvers.remove(target),
+      }))],
+    });
+    return { label: 'Solvers', icon: 'solver', disabled: solvers.disabled, groups: [choices, actions] };
+  }
+
+  /** The open case's menu, including its solvers and study inputs. */
   caseCommands(opening: readonly Command[], pickInput: (kind: StudyInputKind) => void): MenuGroups {
     const disabled = this.busy, session = this.#session;
     return [
@@ -244,10 +264,7 @@ export class Workspace {
         { label: 'Case information', icon: 'info', popup: 'dialog', disabled, run: () => this.open({ kind: 'case' }) },
         { label: 'Download case', icon: 'download', disabled, run: this.downloadCase },
         ...session ? [
-          { label: 'Add solver…', icon: 'solver', popup: 'dialog', disabled: this.solvers.disabled, run: () => {
-            this.notices.clear('solver');
-            this.open({ kind: 'solver' });
-          } } as const,
+          this.#solverCommands(session),
           ...studyInputKinds.map(kind => ({ ...session.inputCommands(kind, pickInput), disabled })),
         ] : [],
       ],

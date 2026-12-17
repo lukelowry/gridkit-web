@@ -1,7 +1,5 @@
-import {
-  isTerminal, maxReadBytes, RowStore, timeRange, type ResultReader, type RowFile, type RowsQuery, type RowsReply,
-  type RunState,
-} from 'solver';
+import { isTerminal, type ResultReader, type RowsQuery, type RowsReply, type RunState } from 'solver';
+import { maxReadBytes, RowStore, timeRange, type RowFile } from 'solver/recording';
 import { clock, continuous, eventTimes, sameTime, type Instant } from './time.js';
 import { derivedColumn, derivedRead, frequencyLagSeconds, frequencyOffset, type DerivedContext } from '../domain/derived.js';
 

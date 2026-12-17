@@ -610,6 +610,32 @@ it('keeps compound expressions intact until the user replaces them', async () =>
   expect(mappings.options).toEqual({});
 });
 
+it('keeps added solvers out of group runs until selected for this case', async () => {
+  const solvers = connectedSolver('Lab'), local = solvers.all[0]!, lab = solvers.all[1]!;
+  solvers.added.push(lab);
+  const primary = vi.spyOn(local.connection.value!, 'start'), remote = vi.spyOn(lab.connection.value!, 'start');
+  const session = caseSession({ solvers });
+  try {
+    await session.open(file());
+    expect(session.included(lab)).toBe(false);
+    expect(session.runStudy()).toBe(true);
+    await vi.waitFor(() => expect(primary).toHaveBeenCalledOnce());
+    expect(remote).not.toHaveBeenCalled();
+    session.include(local, false);
+    expect(session.canRun).toBe(false);
+    expect(session.runStudy()).toBe(false);
+    expect(session.runStudy({ solver: lab })).toBe(true);
+    await vi.waitFor(() => expect(remote).toHaveBeenCalledOnce());
+    session.include(lab, true);
+    expect(session.runStudy()).toBe(true);
+    await vi.waitFor(() => expect(remote).toHaveBeenCalledTimes(2));
+    expect(primary).toHaveBeenCalledOnce();
+    await session.open(file());
+    expect(session.included(local)).toBe(true);
+    expect(session.included(lab)).toBe(false);
+  } finally { await session.close(); }
+});
+
 it('runs one solver from its row and all solvers from the header, with the same study checks', async () => {
   const solvers = connectedSolver('Other'), first = solvers.all[0]!, second = solvers.all[1]!;
   const primary = vi.spyOn(first.connection.value!, 'start'), other = vi.spyOn(second.connection.value!, 'start');

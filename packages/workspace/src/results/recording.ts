@@ -1,4 +1,4 @@
-import { sessionDirectories, sessionStorageBytes, storageUnavailable } from 'solver';
+import { sessionDirectories, sessionStorageBytes, storageUnavailable } from 'solver/recording';
 import { TileStore, TileWriter, type Patch } from 'latkit';
 import type { ResultSource } from './client.js';
 import type { Plan } from './protocol.js';

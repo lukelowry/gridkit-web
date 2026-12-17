@@ -111,8 +111,14 @@ class Link {
     const results = async () => {
       await accepted;
       const { port1, port2 } = new MessageChannel();
-      await this.command({ op: 'results', run, port: port1 }, [port1]);
-      return port2;
+      try {
+        await this.command({ op: 'results', run, port: port1 }, [port1]);
+        return port2;
+      } catch (cause) {
+        // Closing a solver can race the reply to a transferred results port.
+        port2.close();
+        throw cause;
+      }
     };
     const artifacts = updates.ended.then(() => artifactsOf(results));
     // A run that never ends offers nothing; whoever asks hears why.

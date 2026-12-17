@@ -5,37 +5,10 @@ import (
 	"errors"
 	"io"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 )
-
-func TestRestartOnlyClearsSolverData(t *testing.T) {
-	root := t.TempDir()
-	for _, name := range []string{"other", "solver/other", "solver/inputs", "solver/runs"} {
-		dir := filepath.Join(root, name)
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, "data"), nil, 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	rt, err := newSimulations(root, testPrepare)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, dir := range []string{rt.dir, rt.files.dir} {
-		if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
-			t.Fatal(entries, err)
-		}
-	}
-	for _, name := range []string{"other", "solver/other"} {
-		if _, err := os.Stat(filepath.Join(root, name, "data")); err != nil {
-			t.Fatal(err)
-		}
-	}
-}
 
 func TestShutdownRefusesPendingAndNewStarts(t *testing.T) {
 	rt, err := newSimulations(t.TempDir(), testPrepare)
@@ -154,5 +127,89 @@ func TestShutdownReleasesLastRecording(t *testing.T) {
 	}
 	if _, err := os.Stat(run.dir); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("run directory retained", err)
+	}
+}
+
+func TestIdenticalStartsSharePreparationAndRejectConflictingSettings(t *testing.T) {
+	const id = "7bf14e6f-fcad-4fb3-85ee-ea8f91ce210c"
+	const study = `{"tmax":1,"events":[]}`
+	const retry = `{ "events": [], "tmax": 1 }`
+	const changed = `{"tmax":2,"events":[]}`
+	root := t.TempDir()
+	synctest.Test(t, func(t *testing.T) {
+		entered, release := make(chan struct{}), make(chan struct{})
+		rt, err := newSimulations(root, func(_ context.Context, s Study) (Run, error) {
+			close(entered)
+			s.Settings["tmax"] = 42 // The original request owns its digest.
+			<-release
+			return func(ctx context.Context, _ *os.File, _ io.Writer, _ *Stats) error { <-ctx.Done(); return ctx.Err() }, nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rt.shutdown()
+		submit := func(body string, created bool) error {
+			ok, err := rt.submit(t.Context(), startRun, id, strings.NewReader(body))
+			if ok != created {
+				t.Errorf("created %v, expected %v: %v", ok, created, err)
+			}
+			return err
+		}
+		conflict := func(err error) {
+			var api *apiError
+			if !errors.As(err, &api) || api.status != 409 || api.Code != "conflict" {
+				t.Errorf("expected conflict, got %v", err)
+			}
+		}
+		first, second, other := make(chan error, 1), make(chan error, 1), make(chan error, 1)
+		go func() { first <- submit(study, true) }()
+		<-entered
+		go func() { second <- submit(retry, false) }()
+		go func() { other <- submit(changed, false) }()
+		synctest.Wait()
+		if len(second)+len(other) != 0 {
+			t.Error("a retry answered before the preparation outcome")
+		}
+		close(release)
+		if err := <-first; err != nil {
+			t.Fatal(err)
+		}
+		if err := <-second; err != nil {
+			t.Fatal(err)
+		}
+		conflict(<-other)
+		if err := submit(retry, false); err != nil {
+			t.Fatal(err)
+		}
+		conflict(submit(changed, false))
+	})
+}
+
+func TestCancelledRetryDoesNotCancelOriginal(t *testing.T) {
+	const id = "7bf14e6f-fcad-4fb3-85ee-ea8f91ce210c"
+	reader, writer := io.Pipe()
+	defer reader.Close()
+	defer writer.Close()
+	rt, err := newSimulations(t.TempDir(), func(context.Context, Study) (Run, error) { return nil, ErrUnsupportedCase })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rt.shutdown()
+	result := make(chan error, 1)
+	go func() { _, err := rt.submit(t.Context(), startRun, id, reader); result <- err }()
+	if _, err := io.WriteString(writer, "{"); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := rt.submit(ctx, startRun, id, strings.NewReader("{}")); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	if _, err := io.WriteString(writer, "}"); err != nil {
+		t.Fatal(err)
+	}
+	writer.Close()
+	if err := <-result; !errors.Is(err, ErrUnsupportedCase) {
+		t.Fatal(err)
 	}
 }

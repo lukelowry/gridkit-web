@@ -30,5 +30,5 @@ export default defineConfig({
   optimizeDeps: { exclude: ['latkit'] },
   // The solver in the page starts the engine's worker from its own, which imports the engine module at run time.
   worker: { format: 'es' as const },
-  test: { include: ['test/**/*.test.ts'] },
+  test: { include: ['src/**/*.test.ts', 'test/**/*.test.ts'] },
 });

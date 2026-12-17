@@ -28,6 +28,9 @@ func readRecording(source io.Reader, begin func(columns []string) error, commit 
 	if len(columns) < 2 || columns[0] != "t" {
 		return errors.New("the recording has no time column")
 	}
+	if len(columns) > maxRowBytes/8 {
+		return errors.New("the recording row is too wide")
+	}
 	if err := begin(columns[1:]); err != nil {
 		return err
 	}

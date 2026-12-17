@@ -52,12 +52,13 @@ export function serve<Options>(open: Open<Options>, scope = self as unknown as E
     signal.addEventListener('abort', abandon, { once: true });
     send({ kind: 'need', run, name });
   });
-  let backend: Backend | null = null;
+  let backend: Backend | null = null, closed = false;
   scope.onmessage = async ({ data }: MessageEvent<Command>) => {
     try {
       if (data.op === 'open') {
         backend?.close();
         backend = await open(data.options as Options, report);
+        if (closed) { backend.close(); return; }
         send({ kind: 'answer', id: data.id, info: backend.info });
         return;
       }
@@ -105,11 +106,18 @@ export function serve<Options>(open: Open<Options>, scope = self as unknown as E
       send({ kind: 'answer', id: data.id });
     } catch (cause) { send({ kind: 'answer', id: data.id, error: SolverError.of(cause) }); }
   };
+  return () => {
+    closed = true;
+    for (const { abandoned } of starting.values()) abandoned.abort();
+    for (const pending of awaited.values()) pending.reject(new DOMException('The solver closed.', 'AbortError'));
+    backend?.close();
+  };
 }
 
 /** A solver served in this thread, where there are no workers: the page's end of a channel to it. */
 export function inThread<Options>(open: Open<Options>): MessagePort {
   const { port1, port2 } = new MessageChannel();
-  serve(open, port2);
+  const close = serve(open, port2);
+  port2.addEventListener('close', close, { once: true });
   return port1;
 }

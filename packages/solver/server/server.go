@@ -1,7 +1,6 @@
 package server
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -10,8 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strconv"
-	"strings"
+	"sync"
 	"time"
 )
 
@@ -52,8 +50,8 @@ func fail(w http.ResponseWriter, err error) {
 	case errors.As(err, &failure):
 		reply(w, failure.status, failure)
 	case errors.Is(err, ErrUnsupportedCase):
-		reply(w, http.StatusUnprocessableEntity, &apiError{Code: "unsupported_case", Message: ErrUnsupportedCase.Error()})
-	case errors.Is(err, errBusy):
+		reply(w, http.StatusUnprocessableEntity, &apiError{Code: "unsupported_case", Message: err.Error()})
+	case errors.Is(err, ErrBusy):
 		reply(w, http.StatusConflict, &apiError{Code: "busy", Message: err.Error()})
 	case errors.Is(err, errClosing):
 		reply(w, http.StatusServiceUnavailable, &apiError{Code: "unavailable", Message: err.Error()})
@@ -65,15 +63,32 @@ func fail(w http.ResponseWriter, err error) {
 	}
 }
 
-type service struct {
+// Server owns one engine and its recording. It can be served directly or over Connect.
+type Server struct {
+	http.Handler
+	engine      Engine
+	temporary   string
+	closeOnce   sync.Once
+	closeErr    error
 	preparation bool
 	info        []byte
 	manifest    string
 	runtime     *simulations
 }
 
-func newServer(directory string, app Server) (*service, error) {
-	if app.Prepare == nil || len(app.Engine) == 0 || len(app.Formats) == 0 {
+// New owns one engine and its private recording directory, including on startup failure.
+func New(engine Engine) (_ *Server, err error) {
+	if engine == nil {
+		return nil, errors.New("missing solver engine")
+	}
+	s := &Server{engine: engine}
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, s.Close())
+		}
+	}()
+	app := engine.Manifest()
+	if len(app.Engine) == 0 || len(app.Formats) == 0 {
 		return nil, errors.New("missing solver configuration")
 	}
 	for name, format := range app.Formats {
@@ -92,15 +107,36 @@ func newServer(directory string, app Server) (*service, error) {
 	if err != nil {
 		return nil, err
 	}
-	rt, err := newSimulations(directory, app.Prepare)
+	s.temporary, err = os.MkdirTemp("", "gridkit-")
 	if err != nil {
 		return nil, err
 	}
-	return &service{preparation: app.Preparation, info: info, manifest: fmt.Sprintf("%x", sha256.Sum256(info)), runtime: rt}, nil
+	rt, err := newSimulations(s.temporary, engine.Prepare)
+	if err != nil {
+		return nil, err
+	}
+	s.preparation, s.runtime = app.Preparation, rt
+	s.info, s.manifest = info, fmt.Sprintf("%x", sha256.Sum256(info))
+	s.Handler = s.routes()
+	return s, nil
+}
+
+// Close stops the last run and releases engine resources after requests drain.
+func (s *Server) Close() error {
+	s.closeOnce.Do(func() {
+		if s.runtime != nil {
+			s.closeErr = s.runtime.shutdown()
+		}
+		s.closeErr = errors.Join(s.closeErr, s.engine.Close())
+		if s.temporary != "" {
+			s.closeErr = errors.Join(s.closeErr, os.RemoveAll(s.temporary))
+		}
+	})
+	return s.closeErr
 }
 
 // routes serves the API at this solver’s root.
-func (s *service) routes() http.Handler {
+func (s *Server) routes() *http.ServeMux {
 	api := http.NewServeMux()
 	route := func(pattern string, handler func(http.ResponseWriter, *http.Request) error) {
 		api.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
@@ -120,53 +156,14 @@ func (s *service) routes() http.Handler {
 		route("PUT /prepare", s.begin(prepareStudy))
 	}
 	route("PUT /runs/{id}", s.begin(startRun))
-	route("GET /runs/{id}", s.status)
-	route("GET /runs/{id}/rows", s.rows)
+	route("GET /runs/{id}", s.read)
 	route("POST /runs/{id}/cancel", s.cancel)
 	route("GET /runs/{id}/log", s.file("run.log", "text/plain"))
-	root := http.NewServeMux()
-	root.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
-	root.Handle("/", allowOrigins(api, os.Getenv("SOLVER_ORIGINS")))
-	return root
-}
-
-// Browsers from other sites may use only explicitly configured origins.
-// This is a browser policy. The deployment owns network access and authentication.
-func allowOrigins(next http.Handler, origins string) http.Handler {
-	allowed := make(map[string]bool)
-	for _, origin := range strings.Fields(origins) {
-		if strings.HasPrefix(origin, "https://") || strings.HasPrefix(origin, "http://") {
-			allowed[origin] = true
-		}
-	}
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Add("Vary", "Origin")
-		origin := r.Header.Get("Origin")
-		scheme := "http://"
-		if r.TLS != nil {
-			scheme = "https://"
-		}
-		if origin != "" && origin != scheme+r.Host {
-			if !allowed[origin] {
-				fail(w, failure("origin", "This site cannot use this solver.", http.StatusForbidden))
-				return
-			}
-			h := w.Header()
-			h.Set("Access-Control-Allow-Origin", origin)
-			h.Set("Access-Control-Expose-Headers", "Solver-Manifest")
-			if r.Method == http.MethodOptions {
-				h.Set("Access-Control-Allow-Methods", "GET, PUT, POST")
-				h.Set("Access-Control-Allow-Headers", "Content-Type, Solver-Manifest")
-				w.WriteHeader(http.StatusNoContent)
-				return
-			}
-		}
-		next.ServeHTTP(w, r)
-	})
+	return api
 }
 
 // put keeps a file under the name solver files call it by.
-func (s *service) put(w http.ResponseWriter, r *http.Request) error {
+func (s *Server) put(w http.ResponseWriter, r *http.Request) error {
 	name := r.PathValue("name")
 	if !fileName.MatchString(name) {
 		return invalid("Invalid file name.")
@@ -178,7 +175,7 @@ func (s *service) put(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-func (s *service) begin(op operation) func(http.ResponseWriter, *http.Request) error {
+func (s *Server) begin(op operation) func(http.ResponseWriter, *http.Request) error {
 	return func(w http.ResponseWriter, r *http.Request) error {
 		if r.Header.Get("Solver-Manifest") == "" {
 			return failure("schema_changed", "Connect to the solver before starting a simulation.", http.StatusPreconditionRequired)
@@ -199,30 +196,7 @@ func (s *service) begin(op operation) func(http.ResponseWriter, *http.Request) e
 	}
 }
 
-// status holds until the run moves past `after`, for at most a hold.
-func (s *service) status(w http.ResponseWriter, r *http.Request) error {
-	run, err := s.runtime.run(r.PathValue("id"))
-	if err != nil {
-		return err
-	}
-	after := -1
-	if text := r.URL.Query().Get("after"); text != "" {
-		if after, err = strconv.Atoi(text); err != nil {
-			return invalid("Expected an integer after.")
-		}
-	}
-	ctx, cancel := context.WithTimeout(r.Context(), hold)
-	defer cancel()
-	run.waitUntil(ctx, func() bool { return run.sequence > after })
-	status, err := run.status()
-	if err != nil {
-		return err
-	}
-	reply(w, http.StatusOK, status)
-	return nil
-}
-
-func (s *service) cancel(w http.ResponseWriter, r *http.Request) error {
+func (s *Server) cancel(w http.ResponseWriter, r *http.Request) error {
 	if err := s.runtime.cancel(r.Context(), r.PathValue("id")); err != nil {
 		return err
 	}
@@ -236,12 +210,13 @@ func attach(w http.ResponseWriter, name, kind string) {
 	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
 }
 
-func (s *service) file(name, kind string) func(http.ResponseWriter, *http.Request) error {
+func (s *Server) file(name, kind string) func(http.ResponseWriter, *http.Request) error {
 	return func(w http.ResponseWriter, r *http.Request) error {
-		run, err := s.runtime.run(r.PathValue("id"))
+		run, err := s.runtime.acquire(r.PathValue("id"))
 		if err != nil {
 			return err
 		}
+		defer run.release()
 		file, err := os.Open(filepath.Join(run.dir, name))
 		if err != nil {
 			return failure("unavailable", "This download is not available.", http.StatusNotFound)

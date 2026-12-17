@@ -1,6 +1,5 @@
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
-import { openReader, type Solver } from 'solver';
-import { connectService } from '../../src/http/index.js';
+import { openSolver, openReader, type Solver } from 'solver';
 import { testDigest, testInfo } from '../models.js';
 
 const id = 'a0b264c0-f46b-4a95-848b-9819460d723a';
@@ -12,7 +11,7 @@ const root = (info = testInfo) => Response.json(info, { headers: { 'Solver-Manif
 const study = { tmax: 1, dt_monitor: .1, system_model_file: 'a.case.json' };
 const files = () => [{ name: 'a.case.json', open: vi.fn(() => new Blob(['{"buses":[]}'])) }];
 const missing = () => Response.json({ code: 'missing', message: 'The solver does not hold a file this run names.', files: ['a.case.json'] }, { status: 409 });
-const completed = { sequence: 2, state: 'completed', rows: 10, range: [0, .9] };
+const completed = { state: 'completed', rows: 10, range: [0, .9] };
 /** The first range starts with the ordered column names. */
 function frame(header: unknown, values = new Float64Array()) {
   const json = new TextEncoder().encode(JSON.stringify(header)), bytes = new Uint8Array(4 + json.length + values.byteLength);
@@ -25,24 +24,24 @@ function solver(answer: (path: string, init?: RequestInit) => unknown, info: typ
   const fetch = vi.fn(async (url: string, init?: RequestInit) => {
     const { pathname, searchParams } = new URL(url, 'http://local');
     if (pathname === address + '/log') return new Response('Solver log');
-    if (pathname === address + '/rows') {
-      const first = Number(searchParams.get('from')), count = Number(searchParams.get('count'));
-      const data = new Float64Array(3 * count);
-      for (let i = 0; i < count; i++) {
-        const row = first + i;
-        data.set([row / 10, row + 5, row + 1e-12], 3 * i);
-      }
-      return new Response(first ? data.buffer : frame(['v', 'a'], data));
+    if (pathname === '/api/solvers/gridkit/') return root(info);
+    const value = await answer(pathname, init);
+    if (value instanceof Response) return value;
+    const first = Number(searchParams.get('from')), status = value as typeof completed;
+    const count = status.rows - first;
+    const data = new Float64Array(3 * count);
+    for (let i = 0; i < count; i++) {
+      const row = first + i;
+      data.set([row / 10, row + 5, row + 1e-12], 3 * i);
     }
-    const value = pathname === '/api/solvers/gridkit/' ? root(info) : await answer(pathname, init);
-    return value instanceof Response ? value : Response.json(value);
+    return new Response(frame({ ...status, first, count, ...!first && count > 0 && { columns: ['v', 'a'] } }, data));
   });
   vi.stubGlobal('fetch', fetch);
   return fetch;
 }
 const opened: Solver[] = [];
 async function connected(base = '/api/solvers/gridkit/') {
-  const solver = await connectService({ base });
+  const solver = await openSolver({ kind: 'http', address: base });
   opened.push(solver);
   return solver;
 }
@@ -93,7 +92,7 @@ it('prepares a case or full study with explicit inputs without starting a run', 
 
 it('rejects malformed state and reports a solver that cannot confirm cancellation', async () => {
   solver((path, init) => init?.method === 'PUT' && path === address ? new Response(null, { status: 201 }) : path.endsWith('/cancel') ? Response.json({ code: 'unavailable', message: 'Still going.' }, { status: 503 })
-    : { sequence: 1, state: 'completed', rows: 0, range: null });
+    : { state: 'completed', rows: 0, range: null });
   const run = (await connected()).start(study, files());
   const observe = async () => { for await (const _update of run.updates()) { /* Drain metadata. */ } };
   await expect(observe()).rejects.toMatchObject({ code: 'protocol' });
@@ -133,26 +132,26 @@ it('delivers terminal state to a slow observer, with its solver time, including 
 });
 
 it('shows no progress until a row is recorded', async () => {
-  const statuses = [{ sequence: 1, state: 'running', rows: 0, range: null }, { sequence: 2, state: 'running', rows: 3, range: [0, .2] }, completed];
+  const statuses = [{ state: 'running', rows: 0, range: null }, { state: 'running', rows: 3, range: [0, .2] }, completed];
   const fetch = solver((path, init) => init?.method === 'PUT' && path === address ? new Response(null, { status: 201 }) : statuses.shift());
   const updates = [];
   for await (const update of (await connected()).start(study, files()).updates()) updates.push(update.progress);
   expect(updates.at(-3)).toBeNull();
   expect(updates.slice(-2)).toEqual([{ rows: 3, range: [0, .2] }, { rows: 10, range: [0, .9] }]);
-  // Each wait resumes after the last state it heard.
-  expect(fetch.mock.calls.map(([url]) => url).filter(url => url.includes('?after='))).toEqual([address + '?after=-1', address + '?after=1', address + '?after=2']);
+  // A heartbeat never advances the cursor.
+  expect(fetch.mock.calls.map(([url]) => url).filter(url => url.includes('?from='))).toEqual([address + '?from=0', address + '?from=0', address + '?from=3']);
 });
 
 it('asks again what a dropped connection or a gateway left unanswered, and follows the run to its end', async () => {
   const statuses = [() => { throw new TypeError('Failed to fetch'); }, () => new Response(null, { status: 502 }),
-    () => ({ sequence: 1, state: 'running', rows: 3, range: [0, .2] }), () => new Response(null, { status: 504 }), () => completed];
+    () => ({ state: 'running', rows: 3, range: [0, .2] }), () => new Response(null, { status: 504 }), () => completed];
   const fetch = solver((path, init) => init?.method === 'PUT' && path === address ? new Response(null, { status: 201 }) : statuses.shift()!());
   const states = [];
   for await (const update of (await connected()).start(study, files()).updates()) states.push(update.state);
-  expect(states.slice(-2)).toEqual(['running', 'completed']);
-  // A lost poll is retried from the last sequence it saw.
-  expect(fetch.mock.calls.map(([url]) => url).filter(url => url.includes('?after=')))
-    .toEqual([address + '?after=-1', address + '?after=-1', address + '?after=-1', address + '?after=1', address + '?after=1']);
+  expect(states.slice(-2)).toEqual(['reconnecting', 'completed']);
+  // Reconnection uses the last local commit.
+  expect(fetch.mock.calls.map(([url]) => url).filter(url => url.includes('?from=')))
+    .toEqual([address + '?from=0', address + '?from=0', address + '?from=0', address + '?from=3', address + '?from=3']);
 });
 
 it('tells what the service itself answers at once, and never sends a solver file twice for one answer', async () => {
@@ -212,7 +211,7 @@ it('waits for a dispatched start and confirms cancellation at its address', asyn
   const started = new Promise<Response>(resolve => { accept = resolve; });
   const stopped = new Promise<Response>(resolve => { confirm = resolve; });
   const fetch = solver((path, init) => init?.method === 'PUT' ? started : path.endsWith('/cancel') ? stopped :
-    stopped.then(() => ({sequence: 2, state: 'cancelled', rows: 0, range: null})));
+    stopped.then(() => ({state: 'cancelled', rows: 0, range: null})));
   const run = (await connected()).start(study, files());
   await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
   let ended = false;
@@ -229,9 +228,9 @@ it('stops a run through its address once it is accepted', async () => {
   const fetch = solver((path, init) => {
     if (init?.method === 'PUT' && path === address) return new Response(null, { status: 201 });
     if (path.endsWith('/cancel')) { cancelled = true; return new Response(null, { status: 204 }); }
-    if (cancelled) return { sequence: 2, state: 'cancelled', rows: 4, range: [0, .3] };
+    if (cancelled) return { state: 'cancelled', rows: 4, range: [0, .3] };
     // A long-poll answers when something changes, never at once with what was already heard.
-    return new Promise<Response>(resolve => setTimeout(() => resolve(Response.json({ sequence: 1, state: 'running', rows: 4, range: [0, .3] })), 5));
+    return new Promise(resolve => setTimeout(() => resolve({ state: 'running', rows: 4, range: [0, .3] }), 5));
   });
   const run = (await connected()).start(study, files());
   for await (const update of run.updates()) if (update.state === 'running') break;
@@ -243,14 +242,14 @@ it('stops a run through its address once it is accepted', async () => {
 });
 
 it('keeps all channels, time queries and CSV available locally after the solver disappears', async () => {
-  const statuses = [{ sequence: 1, state: 'running', rows: 3, range: [0, .2] }, { ...completed, solveSeconds: 0.125 }];
+  const statuses = [{ state: 'running', rows: 3, range: [0, .2] }, { ...completed, solveSeconds: 0.125 }];
   const fetch = solver((_, init) => init?.method === 'PUT' ? new Response(null, { status: 201 }) : statuses.shift());
   const run = (await connected()).start(study, files());
   let last;
   for await (const update of run.updates()) last = update;
   expect(last).toMatchObject({ state: 'completed', solveSeconds: 0.125 });
-  expect(fetch.mock.calls.map(([url]) => url).filter(url => url.includes('/rows?')))
-    .toEqual([address + '/rows?from=0&count=3', address + '/rows?from=3&count=7']);
+  expect(fetch.mock.calls.map(([url]) => url).filter(url => url.includes('?from=')))
+    .toEqual([address + '?from=0', address + '?from=3']);
   fetch.mockClear().mockRejectedValue(new Error('Solver offline'));
   const reader = openReader(await run.results());
   const { samples } = await reader.rows({ columns: ['v'], from: 5, count: 2, wait: true, maxBytes: 64 });
@@ -271,13 +270,98 @@ it('keeps all channels, time queries and CSV available locally after the solver 
   expect(fetch).not.toHaveBeenCalled();
 });
 
-it('cancels the known run if the service accepted it but its receipt was lost', async () => {
+it('retries the same run ID after losing a start receipt', async () => {
+  let attempts = 0;
   const fetch = solver((path, init) => {
-    if (init?.method === 'PUT') throw new TypeError('Connection lost');
-    if (path === address + '/cancel') return new Response(null, { status: 204 });
+    if (init?.method === 'PUT') {
+      if (!attempts++) throw new TypeError('Connection lost');
+      return new Response(null, { status: 204 });
+    }
+    if (path === address) return completed;
     throw new Error(path);
   });
   const run = (await connected()).start(study, files());
-  await expect(async () => { for await (const _ of run.updates()) { /* Drain updates. */ } }).rejects.toThrow('Connection lost');
-  expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/api/solvers/gridkit/', address, address + '/cancel']);
+  const states = [];
+  for await (const update of run.updates()) states.push(update.state);
+  expect(states.at(-1)).toBe('completed');
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/api/solvers/gridkit/', address, address, address + '?from=0', address + '/log']);
+});
+
+it('keeps partial results available for export when the remote run expires', async () => {
+  let sent = false;
+  solver((_, init) => {
+    if (init?.method === 'PUT') return new Response(null, { status: 201 });
+    if (sent) return Response.json({ code: 'expired', message: 'Expired.' }, { status: 410 });
+    sent = true;
+    return { state: 'running', rows: 3, range: [0, .2] };
+  });
+  const run = (await connected()).start(study, files());
+  let last;
+  for await (const update of run.updates()) last = update;
+  expect(last).toMatchObject({ state: 'failed', error: { code: 'expired' }, progress: { rows: 3 } });
+  expect((await run.artifacts).map(item => item.name)).toEqual(['results']);
+  const reader = openReader(await run.results());
+  expect((await reader.rows({ columns: ['v'], maxBytes: 64 })).samples.times.length).toBe(3);
+  reader.close();
+});
+
+it('recovers a mid-body reset from the committed row without starting or cancelling again', async () => {
+  const first = 1 << 16, rows = first + 1;
+  const status = { ...completed, rows, range: [0, first] };
+  const data = new Float64Array(rows * 2);
+  for (let i = 0; i < rows; i++) data.set([i, i * 2], 2 * i);
+  let attempts = 0;
+  const fetch = solver((path, init) => {
+    if (init?.method === 'PUT') return new Response(null, { status: 201 });
+    if (path !== address) throw new Error(path);
+    if (attempts++) return new Response(frame({ ...status, first, count: 1 }, Float64Array.of(first, first * 2)));
+    const bytes = frame({ ...status, first: 0, count: rows, columns: ['v'] }, data);
+    let sent = false;
+    return new Response(new ReadableStream({ pull(controller) {
+      if (sent) { controller.error(new TypeError('Reset')); return; }
+      controller.enqueue(bytes.subarray(0, bytes.length - 8));
+      sent = true;
+    } }, { highWaterMark: 0 }));
+  });
+  const run = (await connected()).start(study, files()), updates = [];
+  for await (const update of run.updates()) updates.push(update);
+  expect(updates).toContainEqual({ state: 'reconnecting', progress: { rows: first, range: [0, first - 1] } });
+  expect(updates.at(-1)).toMatchObject({ state: 'completed', progress: { rows } });
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/api/solvers/gridkit/', address,
+    address + '?from=0', address + '?from=' + first, address + '/log']);
+  const reader = openReader(await run.results());
+  const { samples } = await reader.rows({ columns: ['v'], from: first - 1, maxBytes: 32 });
+  expect([...samples.values]).toEqual([2 * (first - 1), 2 * first]);
+  reader.close();
+});
+
+it.each(['completed', 'cancelled', 'failed'])('drains all pages of a %s run before finishing', async state => {
+  const status = { state, rows: 2, range: [0, .1], ...state === 'failed' && { error: { code: 'output', message: 'Failed.' } } };
+  let first = 0;
+  solver((_, init) => {
+    if (init?.method === 'PUT') return new Response(null, { status: 201 });
+    const bytes = frame({ ...status, first, count: 1, ...!first && { columns: ['v'] } }, Float64Array.of(first / 10, first));
+    first++;
+    return new Response(bytes);
+  });
+  const run = (await connected()).start(study, files()), updates = [];
+  for await (const update of run.updates()) updates.push(update);
+  expect(updates.at(-2)).toMatchObject({ state: 'receiving', progress: { rows: 1 } });
+  expect(updates.at(-1)).toMatchObject({ state, progress: { rows: 2 } });
+});
+
+it('opens a delayed manifest by repeating only the same read', async () => {
+  const base = 'https://solver.test/lab/';
+  const fetch = vi.fn().mockResolvedValueOnce(new Response(null, { status: 202, headers: { 'Retry-After': '1' } }))
+    .mockResolvedValueOnce(root());
+  vi.stubGlobal('fetch', fetch);
+  expect((await connected(base)).revision).toBe(testDigest);
+  expect(fetch.mock.calls.map(([url, init]) => [url, init.method ?? 'GET'])).toEqual([[base, 'GET'], [base, 'GET']]);
+});
+
+it('refuses an unbounded wait for a manifest', async () => {
+  const fetch = vi.fn().mockResolvedValue(new Response(null, { status: 202, headers: { 'Retry-After': '999999' } }));
+  vi.stubGlobal('fetch', fetch);
+  await expect(connected()).rejects.toThrow('retry interval');
+  expect(fetch).toHaveBeenCalledOnce();
 });

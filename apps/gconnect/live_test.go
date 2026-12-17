@@ -1,0 +1,117 @@
+package main
+
+import (
+	"context"
+	"flag"
+	"io"
+	"net/http"
+	"net/http/cookiejar"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+)
+
+var live = flag.Bool("live", false, "exercise a deployed Connect relay")
+var site = flag.String("site", defaultSite().String(), "relay origin for the live check")
+
+// TestLiveRelay exercises the actual CLI transport without opening an engine or
+// passing any files to the relay. Never log the private URL or its credentials.
+func TestLiveRelay(t *testing.T) {
+	if !*live {
+		t.Skip("run pnpm verify:connect to check a live relay")
+	}
+	origin, err := originOf(*site)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	terminal, keys := io.Pipe()
+	defer terminal.Close()
+	defer keys.Close()
+	output := make(notices, 16)
+	done := make(chan error, 1)
+	digest := strings.Repeat("a", 64)
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Solver-Manifest", digest)
+		io.WriteString(w, "{}")
+	})
+	go func() { done <- connect(ctx, origin, handler, terminal, output) }()
+
+	var path string
+	select {
+	case line := <-output:
+		path = regexp.MustCompile(`/api/connect/[a-f0-9]{32}/`).FindString(line)
+		if path == "" {
+			t.Fatal("missing solver link")
+		}
+	case err := <-done:
+		t.Fatal("could not register a host:", err)
+	case <-ctx.Done():
+		t.Fatal("registration timed out")
+	}
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	browser := &http.Client{Jar: jar, CheckRedirect: client.CheckRedirect}
+	read := func(want int) {
+		t.Helper()
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, origin.String()+path, nil)
+		if err != nil {
+			t.Fatal("invalid solver URL")
+		}
+		req.Header.Set("Origin", origin.String())
+		res, err := browser.Do(req)
+		if err != nil {
+			t.Fatal("relay did not answer the browser")
+		}
+		defer res.Body.Close()
+		if res.StatusCode != want {
+			t.Fatalf("expected HTTP %d, got %d", want, res.StatusCode)
+		}
+		if want == http.StatusOK {
+			body, err := io.ReadAll(io.LimitReader(res.Body, 3))
+			if err != nil || string(body) != "{}" || res.Header.Get("Solver-Manifest") != digest {
+				t.Fatal("manifest did not reach the approved browser")
+			}
+		}
+	}
+	read(http.StatusAccepted)
+	go func() {
+		for _, answer := range []string{"\n", "yes\n"} {
+		wait:
+			for {
+				select {
+				case line := <-output:
+					if strings.Contains(line, "Type yes") {
+						io.WriteString(keys, answer)
+						break wait
+					}
+				case <-ctx.Done():
+					return
+				}
+			}
+		}
+	}()
+	read(http.StatusForbidden)
+	read(http.StatusOK)
+	read(http.StatusOK)
+	browser.Jar = nil
+	read(http.StatusForbidden)
+	keys.Close()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-ctx.Done():
+		t.Fatal("host did not disconnect")
+	}
+	read(http.StatusNotFound)
+}

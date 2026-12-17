@@ -117,7 +117,6 @@ export class Execution {
         this.#release = undefined;
         if (client) connection.reconnect(client);
       }
-      else if (this.results) void this.#cancel().catch(() => {});
       session.advance();
     });
   }

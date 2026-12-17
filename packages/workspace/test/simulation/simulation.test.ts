@@ -328,7 +328,7 @@ it('skips solver submission when the run closes during compilation', async () =>
   expect(start).not.toHaveBeenCalled();
 });
 
-it('asks a run it can no longer hear to stop, so it does not hold the solver', async () => {
+it('reports a lost connection without cancelling the remote simulation', async () => {
   vi.stubGlobal('Worker', WorkerStub);
   const cancel = vi.fn(async () => {});
   const client: Solver = { ...testSolver, close() {}, start: () => ({ cancel, results: async () => new MessageChannel().port1, accepted: Promise.resolve(), artifacts: Promise.resolve([]),
@@ -338,7 +338,7 @@ it('asks a run it can no longer hear to stop, so it does not hold the solver', a
     await vi.waitFor(() => expect(run.failed).toBe(true));
     expect(run.error).toBe('Failed to fetch');
     expect(run.busy).toBe(false);
-    expect(cancel).toHaveBeenCalledOnce();
+    expect(cancel).not.toHaveBeenCalled();
   } finally { run.close(); }
 });
 

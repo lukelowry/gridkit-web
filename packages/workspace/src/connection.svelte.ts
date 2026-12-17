@@ -36,18 +36,18 @@ export class Connection<T> {
     return this.value ? 'ready' : this.#absent ? 'absent' : this.error ? 'unreachable' : 'connecting';
   }
 
-  connect(): Promise<void> {
+  connect(timeoutMs = 8_000): Promise<void> {
     if (this.#disposed || this.value !== null) return Promise.resolve();
     if (this.#attempt) return this.#attempt;
-    const attempt = this.#connect().finally(() => { if (this.#attempt === attempt) this.#attempt = undefined; });
+    const attempt = this.#connect(timeoutMs).finally(() => { if (this.#attempt === attempt) this.#attempt = undefined; });
     return this.#attempt = attempt;
   }
 
-  async #connect() {
+  async #connect(timeoutMs: number) {
     clearTimeout(this.#retry);
     const abort = this.#abort = new AbortController();
     try {
-      const value = await this.#open(AbortSignal.any([abort.signal, AbortSignal.timeout(8_000)]));
+      const value = await this.#open(AbortSignal.any([abort.signal, AbortSignal.timeout(timeoutMs)]));
       if (abort !== this.#abort || this.#disposed) { if (value !== null) this.#release?.(value); return; }
       this.value = value;
       this.#absent = this.value === null; this.error = ''; this.#wait = firstRetry; this.#unsupported = false;

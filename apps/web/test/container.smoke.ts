@@ -24,8 +24,8 @@ describe('the UI container', () => {
       expect((await fetch(mounted('solvers/' + route.id))).status).toBe(404);
     expect((await fetch(new URL('assets/missing.js', page))).status).toBe(404);
     expect((await fetch(new URL('api/missing/', page))).status).toBe(404);
-    for (const { base } of config.solvers) {
-      const root = new URL(base, page);
+    for (const { address } of config.solvers) {
+      const root = new URL(address, page);
       expect((await fetch(new URL('runs/missing', root), { headers: { Origin: 'https://foreign.test' } })).status).toBe(403);
       expect((await fetch(root)).headers.get('Solver-Manifest')).toMatch(/^[a-f0-9]{64}$/);
     }

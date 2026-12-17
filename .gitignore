@@ -12,5 +12,5 @@ library/index.json
 .env.local
 AGENTS.md
 CLAUDE.md
-/solver
-/solver.exe
+/gconnect
+/gconnect.exe

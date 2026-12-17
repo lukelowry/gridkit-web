@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
-	"sync/atomic"
 	"time"
 )
 
@@ -16,47 +15,36 @@ const hold = 20 * time.Second
 // unwatched is how long a run may go unpolled before the next study replaces it: a hold plus the page's 30 s of retries.
 var unwatched = 3 * hold
 
-// runStatus is what a run's address answers.
-type runStatus struct {
-	Stats
-	Sequence int         `json:"sequence"`
-	State    string      `json:"state"`
-	Rows     int         `json:"rows"`
-	Range    *[2]float64 `json:"range"`
-	Error    *apiError   `json:"error,omitempty"`
-}
-
 // A simulation owns its recording and the waiters for its next update.
 type simulation struct {
-	id, dir string
-	cancel  context.CancelFunc
-	done    chan struct{}
-	// Last request for this run, Unix nanoseconds.
-	heard atomic.Int64
-
-	mu       sync.Mutex
-	state    string
-	stats    Stats
-	sequence int
-	failure  *apiError
-	store    *rowStore
-	expired  bool
-	pending  *time.Timer
+	submission *submission
+	id, dir    string
+	cancel     context.CancelFunc
+	done       chan struct{}
+	mu         sync.Mutex
+	heard      time.Time
+	readers    int
+	state      string
+	stats      Stats
+	failure    *apiError
+	store      *rowStore
+	expired    bool
+	pending    *time.Timer
 	// Closed and replaced on every publication: every waiter wakes, and none holds a thread.
 	changed chan struct{}
 }
 
 func newRun(dir string) *simulation {
-	run := &simulation{id: filepath.Base(dir), dir: dir, state: "running", sequence: 1, changed: make(chan struct{}), done: make(chan struct{})}
-	run.hear()
+	run := &simulation{id: filepath.Base(dir), dir: dir, state: "running", heard: time.Now(), changed: make(chan struct{}), done: make(chan struct{})}
 	return run
 }
 
-// hear notes that a request named this run.
-func (r *simulation) hear() { r.heard.Store(time.Now().UnixNano()) }
-
-// watched reports whether its page still polls it.
-func (r *simulation) watched() bool { return time.Since(time.Unix(0, r.heard.Load())) < unwatched }
+// An active response keeps the run watched, including a slow transfer.
+func (r *simulation) watched() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.readers != 0 || time.Since(r.heard) < unwatched
+}
 
 func terminal(state string) bool {
 	return state == "completed" || state == "failed" || state == "cancelled"
@@ -91,26 +79,8 @@ func (r *simulation) publish(state string, failure *apiError) {
 		r.state = state
 	}
 	r.failure = failure
-	r.sequence++
 	close(r.changed)
 	r.changed = make(chan struct{})
-}
-
-// waitUntil checks ready under the run lock on each publication.
-func (r *simulation) waitUntil(ctx context.Context, ready func() bool) {
-	for {
-		r.mu.Lock()
-		finished, changed := terminal(r.state) || r.expired || ready(), r.changed
-		r.mu.Unlock()
-		if finished {
-			return
-		}
-		select {
-		case <-changed:
-		case <-ctx.Done():
-			return
-		}
-	}
 }
 
 func (r *simulation) start(execute Run) {
@@ -158,7 +128,6 @@ func (r *simulation) simulate(ctx context.Context, execute Run) *apiError {
 		r.mu.Lock()
 		r.store = store
 		r.mu.Unlock()
-		r.publish("", nil)
 		return nil
 	}, func(rows []float64) error {
 		if err := store.append(rows); err != nil {
@@ -185,23 +154,6 @@ func (r *simulation) simulate(ctx context.Context, execute Run) *apiError {
 	return nil
 }
 
-func (r *simulation) status() (runStatus, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.expired {
-		return runStatus{}, errExpired
-	}
-	status := runStatus{Sequence: r.sequence, State: r.state, Error: r.failure}
-	if r.state == "completed" {
-		status.Stats = r.stats
-	}
-	if r.store != nil {
-		view := r.store.extent.Load()
-		status.Rows, status.Range = view.rows, view.timeRange()
-	}
-	return status, nil
-}
-
 // stop ends a run and confirms it.
 func (r *simulation) stop() error {
 	r.cancel()
@@ -213,16 +165,32 @@ func (r *simulation) stop() error {
 	}
 }
 
-// retire expires a finished run and removes what it recorded.
+// Retirement wakes waiters immediately. The last reader owns file cleanup.
 func (r *simulation) retire() {
 	r.mu.Lock()
 	r.expired = true
-	store := r.store
 	close(r.changed)
-	r.changed = make(chan struct{})
+	remove := r.readers == 0
 	r.mu.Unlock()
-	if store != nil {
-		store.file.Close()
+	if remove {
+		r.remove()
+	}
+}
+
+func (r *simulation) release() {
+	r.mu.Lock()
+	r.readers--
+	r.heard = time.Now()
+	remove := r.expired && r.readers == 0
+	r.mu.Unlock()
+	if remove {
+		r.remove()
+	}
+}
+
+func (r *simulation) remove() {
+	if r.store != nil {
+		r.store.file.Close()
 	}
 	os.RemoveAll(r.dir)
 }

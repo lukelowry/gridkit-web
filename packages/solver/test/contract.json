@@ -1,0 +1,28 @@
+{
+  "files": ["a.case.json","A_4-2.txt","AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"],
+  "badFiles": [".secret","foo%2fbar","a+b","../file","AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"],
+  "paths": [
+    ["GET",""],
+    ["PUT","files/a.case.json"],
+    ["PUT","prepare"],
+    ["PUT","runs/a0b264c0-f46b-4a95-848b-9819460d723a"],
+    ["GET","runs/a0b264c0-f46b-4a95-848b-9819460d723a?from=9"],
+    ["GET","runs/a0b264c0-f46b-4a95-848b-9819460d723a/log"],
+    ["POST","runs/a0b264c0-f46b-4a95-848b-9819460d723a/cancel"]
+  ],
+  "denied": [
+    ["GET","health"],
+    ["GET","http://localhost/"],
+    ["GET","files/a"],
+    ["GET","runs/a0b264c0-f46b-4a95-848b-9819460d723a"],
+    ["GET","runs/a0b264c0-f46b-4a95-848b-9819460d723a?from=1&from=2"],
+    ["GET","runs/a0b264c0-f46b-4a95-848b-9819460d723a/cancel"],
+    ["POST","runs/a0b264c0-f46b-4a95-848b-9819460d723a/log"],
+    ["PUT","runs/not-a-uuid"]
+  ],
+  "frameBytes": 65536,
+  "window": 8,
+  "pageBytes": 8388608,
+  "maxHeaderBytes": 16777216,
+  "maxRowBytes": 16777216
+}

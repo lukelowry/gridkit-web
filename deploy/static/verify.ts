@@ -25,9 +25,9 @@ assert.equal(config.solvers.length, 1, 'The static site must ship only GridKit W
 const [solver] = config.solvers;
 assert.equal(solver.name, 'GridKit');
 assert.equal(solver.kind, 'wasm');
-const module = new URL(solver.module, webUrl);
+const module = new URL(solver.address, webUrl);
 assert.equal(module.origin, webUrl.origin, 'same-origin WASM module');
-const local = new URL(solver.module, new URL('./dist/', import.meta.url));
+const local = new URL(solver.address, new URL('./dist/', import.meta.url));
 await Promise.all(Object.entries(engineFiles).map(async ([file, type]) => {
   const response = await fetch(new URL(file, module));
   assert.equal(response.status, 200, file);
