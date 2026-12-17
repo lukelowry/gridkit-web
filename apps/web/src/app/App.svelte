@@ -6,7 +6,8 @@
 
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { errorMessage, isTable, viewLabels as labels, views, type Command, type Dock, type TableName } from 'workspace';
+  import { errorMessage, isTable, viewLabels as labels, views, studyInputKinds,
+    type Command, type Dock, type StudyInputKind, type TableName } from 'workspace';
   import { getSession, getWorkspace } from '../context.js';
   import { shortcutKey } from './shortcuts.js';
   import Lazy from '../ui/Lazy.svelte';
@@ -35,6 +36,7 @@
 
   let { openActions }: { openActions: readonly Command[] } = $props();
   const workspace = getWorkspace(), session = getSession(), { preferences, dialogs } = workspace, { simulation } = session;
+  const pickers: Partial<Record<StudyInputKind, HTMLInputElement>> = {};
   /** The narrowest workspace with room for the results at its side: their least width, and a view's beside them. */
   const sideDockMin = 720;
   let table = $state<ElementTable>();
@@ -75,9 +77,18 @@
 
 <svelte:window onkeydowncapture={event => shortcutKey(workspace, event)} />
 
+{#each studyInputKinds as kind (kind)}
+  <input hidden type="file" multiple accept={`.${kind}.json`} aria-label={`Open ${kind} files`} bind:this={pickers[kind]}
+    onchange={event => {
+      const files = [...event.currentTarget.files ?? []];
+      event.currentTarget.value = '';
+      void workspace.openFiles(files, kind);
+    }} />
+{/each}
+
 {#snippet appHeader()}
     <div class="identity">
-      <Menu label="Case menu" groups={workspace.caseCommands(openActions)}>
+      <Menu label="Case menu" groups={workspace.caseCommands(openActions, kind => pickers[kind]?.click())}>
         {#snippet trigger(popup, expanded)}
           {@const issues = session.partitionError ? [...session.stateIssues, session.partitionError] : session.stateIssues}
           <button type="button" class="case-button" aria-label={`Case menu, ${session.caseName}`} title={[session.caseName, ...issues].join('\n')}

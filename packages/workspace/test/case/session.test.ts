@@ -7,7 +7,7 @@ import { caseSession, opening, smallCase as file, connectedSolver } from '../cas
 import { inputDownload } from '../../src/downloads.js';
 import type { Command } from '../../src/menu.js';
 import { Notices } from '../../src/notices.svelte.js';
-import { studyInput } from '../../src/study/inputs.js';
+import { studyInput, studyInputKinds } from '../../src/study/inputs.js';
 import { pickedFiles } from 'library';
 import { openSolverFile } from '../../src/study/files.js';
 import { caseInputs, runFiles } from '../../src/study/compile.js';
@@ -294,24 +294,48 @@ it('reads a solver file into Solver, and keeps JSON that does not read until the
   expect(session.study.json).toBe(JSON.stringify({ tmax: 4 }, null, 2));
 });
 
+it.each(studyInputKinds)('offers the first %s file and protects an unfinished solver JSON draft', async kind => {
+  const session = caseSession(), pick = vi.fn();
+  try {
+    await session.open(file());
+    const menu = () => session.inputCommands(kind, pick);
+    expect(menu().groups).toMatchObject([
+      [{ label: 'None', checked: true, disabled: false }],
+      [{ label: `Open ${kind}…`, disabled: false }, { label: `Download ${kind}`, disabled: true }],
+    ]);
+    session.study.json = '{';
+    expect(menu().groups).toMatchObject([[{ disabled: true }], [{ disabled: true }, { disabled: true }]]);
+    expect(menu().description).toBe('Finish editing Solver JSON first.');
+    expect(session.study.json).toBe('{');
+  } finally { session.destroy(); }
+});
+
 it('chooses the state runs start from: the case\'s saved states', async () => {
   const session = caseSession();
   const { file, states } = await opening(
     new File(['{"header":{},"buses":{"1":{"Vr":1,"Vi":0},"2":{"Vr":1,"Vi":0}}}'], 'example.state.json'),
     new File(['{"header":{},"buses":{"1":{"Vr":1,"Vi":0}}}'], 'example.peak.state.json'));
   await session.open(file, { states });
-  const choices = () => session.stateCommands().groups as Command[][];
+  const pick = vi.fn();
+  const menu = () => session.inputCommands('state', pick);
+  const choices = () => menu().groups as Command[][];
   const checked = () => choices()[0]!.map(item => [item.label, item.checked]);
 
-  expect(session.stateCommands()).toMatchObject({ label: 'State', icon: 'state', detail: 'Default State' });
-  expect(session.stateCommands().description).toBeUndefined();
-  expect(checked()).toEqual([['Default State', true], ['peak', false]]);
-  expect(choices()[1]!.map(item => [item.label, !!item.disabled])).toEqual([['Download state', false]]);
+  expect(menu()).toMatchObject({ label: 'State', icon: 'state', detail: 'Default State' });
+  expect(menu().description).toBeUndefined();
+  expect(checked()).toEqual([['None', false], ['Default State', true], ['peak', false]]);
+  expect(choices()[1]!.map(item => [item.label, !!item.disabled])).toEqual([['Open state…', false], ['Download state', false]]);
+  choices()[1]![0]!.run();
+  expect(pick).toHaveBeenCalledWith('state');
 
   // A state that leaves a bus flat warns on its row, and says why in its tooltip.
-  choices()[0]![1]!.run();
-  expect(session.stateCommands().detail).toBe('peak');
-  await vi.waitFor(() => expect(session.stateCommands()).toMatchObject({ icon: 'warning', description: '1 bus has no state.' }));
+  choices()[0]![2]!.run();
+  expect(menu().detail).toBe('peak');
+  await vi.waitFor(() => expect(menu()).toMatchObject({ icon: 'warning', description: '1 bus has no state.' }));
+  choices()[0]![0]!.run();
+  expect(menu()).toMatchObject({ icon: 'state', detail: 'None' });
+  expect(session.study.value).not.toHaveProperty('state_file');
+  expect(choices()[1]![1]!.disabled).toBe(true);
 });
 
 it('changes partition independently of state, ignores a late read, and clears on reset and close', async () => {
@@ -337,8 +361,8 @@ it('changes partition independently of state, ignores a late read, and clears on
     expect(session.study.value.partition_file).toBe(bytes.name);
     expect(session.state).toBe(states[0]);
     const before = session.study.json;
-    expect((session.partitionCommands().groups as Command[][]).map(group => group.map(item => item.label))).toEqual([
-      ['None', 'slow', 'Default Partition'], ['Download partition'],
+    expect((session.inputCommands('partition', vi.fn()).groups as Command[][]).map(group => group.map(item => item.label))).toEqual([
+      ['None', 'slow', 'Default Partition'], ['Open partition…', 'Download partition'],
     ]);
     session.mappings.set({ mark: 'buses', path: 'visible' }, { kind: 'field', field: 'partition.member.1' });
     session.mappings.set({ mark: 'buses', path: 'color' }, { kind: 'colormap', colormap: { kind: 'categorical', values: ['East'], colors: ['#123456'] }, field: 'partition.name', magnitude: false, domain: 'shown', center: null });

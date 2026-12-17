@@ -1,11 +1,9 @@
-import { studyInput, type StudyInput } from '../study/inputs.js';
+import { studyInput, type StudyInput, type StudyInputKind } from '../study/inputs.js';
 import { resolve, type Library } from 'library';
 import { inputOf, type SolverFile } from 'solver';
 
-type Kind = 'state' | 'partition';
-
 /** A newly offered file replaces an earlier one at the same resolved path. */
-export function choices<K extends Kind>(
+export function choices<K extends StudyInputKind>(
   path: string, known: readonly StudyInput<K>[], added: readonly StudyInput<K>[],
 ) {
   if (!added.length) return known;
@@ -15,7 +13,7 @@ export function choices<K extends Kind>(
 }
 
 /** Resolve only metadata here. Inspection and submission share the same lazy file read. */
-export function bindInput<K extends Kind>(
+export function bindInput<K extends StudyInputKind>(
   kind: K, study: SolverFile, path: string, library: Library | undefined,
   files: readonly StudyInput<K>[], current: StudyInput<K> | null,
 ) {

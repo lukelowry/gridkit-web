@@ -494,7 +494,7 @@ test('replacing a state with matching metadata sends its new bytes once', async 
       }, voltage);
     }
     const states = await inputMenu(page, 'State');
-    await expect(states.getByRole('menuitemradio')).toHaveText(['Default State']);
+    await expect(states.getByRole('menuitemradio')).toHaveText(['None', 'Default State']);
     await expect(states.getByRole('menuitemradio', { checked: true })).toHaveText('Default State');
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');

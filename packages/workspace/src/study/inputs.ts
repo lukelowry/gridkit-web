@@ -1,5 +1,8 @@
 import { basename, relative, type Library } from 'library';
 
+export const studyInputKinds = ['state', 'partition'] as const;
+export type StudyInputKind = typeof studyInputKinds[number];
+
 /** The first 64 bits of the bytes' SHA-256: a name, not a checksum. */
 export async function fileTag(bytes: Blob) {
   const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', await bytes.arrayBuffer()));
@@ -7,7 +10,7 @@ export async function fileTag(bytes: Blob) {
 }
 
 /** A single lazy read shared by inspection, download and every run that uses this input. */
-export interface StudyInput<K extends 'state' | 'partition'> {
+export interface StudyInput<K extends StudyInputKind> {
   readonly kind: K;
   readonly path: string;
   readonly stem: string;
@@ -21,7 +24,7 @@ export interface StudyInput<K extends 'state' | 'partition'> {
   open(): Promise<File>;
 }
 
-export function studyInput<K extends 'state' | 'partition'>(kind: K, library: Library, path: string, casePath = ''): StudyInput<K> {
+export function studyInput<K extends StudyInputKind>(kind: K, library: Library, path: string, casePath = ''): StudyInput<K> {
   const suffix = '.' + kind + '.json', file = basename(path);
   const stem = file.endsWith(suffix) ? file.slice(0, -suffix.length) : file;
   const plain = stem.replace(/[^A-Za-z0-9._-]/g, '-').replace(/^[^A-Za-z0-9]+/, '').slice(0, 128 - suffix.length - 17) || kind;

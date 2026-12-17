@@ -1,5 +1,5 @@
 import { untrack } from 'svelte';
-import { type StudyInput } from '../study/inputs.js';
+import type { StudyInput, StudyInputKind } from '../study/inputs.js';
 import { basename, type Library } from 'library';
 import {
   CaseDocument, Models, caseFormat, caseStem, equal, freezeJson, withInputs, type ElementRecord, type Partition, type Solver,
@@ -266,30 +266,6 @@ export class CaseSession {
       if (this.#stateId === id) this.#stateError = errorMessage(cause, 'The state could not be read.');
     });
   };
-  #inputChoices(files: readonly Input[], selected: Input | null): Command[] {
-    const choices = selected && !files.includes(selected) ? [...files, selected] : files;
-    const disabled = !!this.study.jsonError;
-    return choices.map(file => ({
-      label: inputName(file, this.stem, file.kind === 'state' ? 'State' : 'Partition'),
-      ...file.kind === 'partition' && { description: file.reference },
-      checked: file === selected, disabled,
-      run: () => this.selectInputs(file.kind === 'state' ? { states: [file] } : { partitions: [file] }),
-    }));
-  }
-  /** The saved starting states to choose from, and the download of the one chosen. */
-  stateCommands(): Submenu {
-    const { state: chosen, stem, stateIssues } = this;
-    return {
-      label: 'State', icon: stateIssues.length ? 'warning' : 'state', ...chosen && { detail: inputName(chosen, stem, 'State') },
-      description: this.study.jsonError ? 'Finish editing Solver JSON first.' : stateIssues.join('\n') || undefined,
-      groups: [
-        this.#inputChoices(this.#states, chosen),
-        [{ label: 'Download state', icon: 'download', disabled: !chosen,
-          run: () => { if (chosen) void this.#options.download(inputDownload(chosen), 'State'); } }],
-      ],
-    };
-  }
-
   get partitions() { return this.#partitions; }
   get partition() { return this.#partition; }
   get partitionError() { return this.#partitionError; }
@@ -323,19 +299,41 @@ export class CaseSession {
       } finally { if (request === this.#readingPartition) this.#readingPartition = undefined; }
     })();
   }
-  partitionCommands(): Submenu {
-    const file = this.#partition, membership = this.#membership;
+  /** The inputs offered for this case and the one the study currently names. */
+  inputCommands(kind: StudyInputKind, pick: (kind: StudyInputKind) => void): Submenu {
+    const state = kind === 'state', label = state ? 'State' : 'Partition';
+    const selected = state ? this.#state : this.#partition;
+    const known: readonly Input[] = state ? this.#states : this.#partitions;
+    const files = selected && !known.includes(selected) ? [...known, selected] : known;
+    const error = state ? this.#stateError : this.#partitionError;
+    const warning = state ? this.stateIssues.join('\n') : error;
+    const loading = !state && !!selected && !this.#membership;
     const disabled = !!this.study.jsonError;
-    const selected = file && inputName(file, this.stem, 'Partition');
-    const detail = this.#partitionError ? 'Check file' : file && !membership ? 'Loading…' : selected ?? 'None';
+
+    // A picked file and a library file may have the same short name but distinct study references.
+    const counts = new Map<string, number>([['None', 1]]);
+    const named = files.map(file => {
+      const name = inputName(file, this.stem, label);
+      counts.set(name, (counts.get(name) ?? 0) + 1);
+      return { file, name };
+    });
+    const options: Command[] = named.map(({ file, name }) => ({
+      label: counts.get(name) === 1 ? name : file.reference, description: file.reference,
+      checked: file === selected, disabled,
+      run: () => this.selectInputs(file.kind === 'state' ? { states: [file] } : { partitions: [file] }),
+    }));
+    const detail = error ? 'Check file' : loading ? 'Loading…' : options.find(item => item.checked)?.label ?? 'None';
     return {
-      label: 'Partition', icon: this.#partitionError ? 'warning' : 'partition', detail,
-      description: this.#partitionError || (disabled ? 'Finish editing Solver JSON first.' : undefined),
+      label, icon: warning ? 'warning' : kind, detail,
+      description: warning || (disabled ? 'Finish editing Solver JSON first.' : undefined),
       groups: [
-        [{ label: 'None', disabled, checked: !file && !this.#partitionError, run: () => this.selectInputs({ partitions: null }) },
-          ...this.#inputChoices(this.#partitions, file)],
-        [{ label: 'Download partition', icon: 'download', disabled: !file || !membership,
-          run: () => { if (file) void this.#options.download(inputDownload(file), 'Partition'); } }],
+        [{ label: 'None', disabled, checked: !selected && !error,
+          run: () => this.selectInputs(state ? { states: null } : { partitions: null }) }, ...options],
+        [
+          { label: `Open ${kind}…`, icon: 'open', disabled, run: () => pick(kind) },
+          { label: `Download ${kind}`, icon: 'download', disabled: !selected || !!error || loading,
+            run: () => { if (selected) void this.#options.download(inputDownload(selected), label); } },
+        ],
       ],
     };
   }

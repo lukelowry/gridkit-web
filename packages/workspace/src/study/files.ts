@@ -1,4 +1,4 @@
-import { type StudyInput } from './inputs.js';
+import { studyInputKinds, type StudyInput } from './inputs.js';
 import { basename, pickedCases, LibraryError, resolve, type LibraryCase, type LibraryEntry } from 'library';
 import { caseStem, inputOf, parseSolverFile, withInputs, type StudyFiles, type SolverFile, type InputKind } from 'solver';
 
@@ -28,7 +28,7 @@ export async function openSolverFile(file: File, items: readonly LibraryEntry[])
   const casePath = resolve(file.name, model);
   const entry = pickedCases(items).find(entry => entry.path === casePath);
   if (!entry) throw new LibraryError('missing', `${model} was not opened with ${file.name}.`);
-  for (const key of ['state', 'partition'] as const) {
+  for (const key of studyInputKinds) {
     const reference = inputOf(study, key);
     if (reference === undefined) continue;
     const path = resolve(file.name, reference);

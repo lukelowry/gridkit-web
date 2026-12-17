@@ -13,15 +13,13 @@
   const workspace = setWorkspace(untrack(() => props.workspace)), { dialogs, library, notices, preferences } = workspace;
   let picker: HTMLInputElement;
   let CaseApp = $state.raw<typeof App>();
-  const actions = $derived.by(() => {
-    const items: Command[] = [], busy = workspace.busy;
-    if (library.status !== 'absent') {
-      const connecting = library.status === 'connecting';
-      items.push({ label: 'Open from library…', icon: 'library', popup: 'dialog', busy: connecting,
-        disabled: busy || connecting, run: () => dialogs.open({ kind: 'library' }) });
-    }
-    items.push({ label: 'Open files…', icon: 'open', disabled: busy, run: () => picker.click() });
-    return items;
+  const openFiles: Command = $derived({
+    label: 'Open files…', icon: 'open', disabled: workspace.busy, run: () => picker.click(),
+  });
+  const connecting = $derived(library.status === 'connecting');
+  const fromLibrary: Command | undefined = $derived(library.status === 'absent' ? undefined : {
+    label: 'Open from library…', icon: 'library', popup: 'dialog', busy: connecting,
+    disabled: workspace.busy || connecting, run: () => dialogs.open({ kind: 'library' }),
   });
   let loading: Promise<void> | undefined;
   const views = () => loading ??= import('./App.svelte').then(module => { CaseApp = module.default; }, (cause: unknown) => {
@@ -74,12 +72,12 @@
 <!-- The welcome page stays until the case's views can show it. -->
 {#if !(CaseApp && workspace.session?.case)}
   <AppShell busy={workspace.busy}>
-    <div class="view-area"><Welcome {actions} /><Toasts /></div>
+    <div class="view-area"><Welcome action={fromLibrary ?? openFiles} /><Toasts /></div>
   </AppShell>
 {/if}
 {#if CaseApp && workspace.session}
-  <CaseApp openActions={actions} />
+  <CaseApp openActions={fromLibrary ? [fromLibrary, openFiles] : [openFiles]} />
 {/if}
 {#if dialogs.showing('library')}
-  <LibraryDialog />
+  <LibraryDialog {openFiles} />
 {/if}

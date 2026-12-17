@@ -20,21 +20,20 @@ const config = await settings.json();
 const built = JSON.parse(await readFile(new URL('./dist/config.json', import.meta.url), 'utf8'));
 assert.deepEqual(config, built, 'deployed settings match this build');
 assert.equal(config.library, libraryUrl.href, 'public library URL');
-assert.equal(config.solvers[0].name, 'GridKit');
-assert.equal(config.solvers[0].kind, 'wasm');
-for (const solver of config.solvers) {
-  if (solver.kind !== 'wasm') continue;
-  const module = new URL(solver.module, webUrl);
-  assert.equal(module.origin, webUrl.origin, 'same-origin WASM module');
-  const local = new URL(solver.module, new URL('./dist/', import.meta.url));
-  await Promise.all(Object.entries(engineFiles).map(async ([file, type]) => {
-    const response = await fetch(new URL(file, module));
-    assert.equal(response.status, 200, file);
-    assert.match(response.headers.get('Cache-Control') ?? '', /immutable/, file);
-    assert.match(response.headers.get('Content-Type')?.split(';')[0] ?? '', type, file);
-    const bytes = await readFile(new URL(file, local));
-    assert.ok(bytes.equals(await response.bytes()), file + ' differs from this build');
-  }));
-}
+assert.equal(config.solvers.length, 1, 'The static site must ship only GridKit WASM');
+const [solver] = config.solvers;
+assert.equal(solver.name, 'GridKit');
+assert.equal(solver.kind, 'wasm');
+const module = new URL(solver.module, webUrl);
+assert.equal(module.origin, webUrl.origin, 'same-origin WASM module');
+const local = new URL(solver.module, new URL('./dist/', import.meta.url));
+await Promise.all(Object.entries(engineFiles).map(async ([file, type]) => {
+  const response = await fetch(new URL(file, module));
+  assert.equal(response.status, 200, file);
+  assert.match(response.headers.get('Cache-Control') ?? '', /immutable/, file);
+  assert.match(response.headers.get('Content-Type')?.split(';')[0] ?? '', type, file);
+  const bytes = await readFile(new URL(file, local));
+  assert.ok(bytes.equals(await response.bytes()), file + ' differs from this build');
+}));
 assert.equal((await read('assets/nonexistent.js')).status, 404, 'missing asset');
 console.log(`Verified the application at ${webUrl}`);
