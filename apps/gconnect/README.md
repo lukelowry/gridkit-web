@@ -16,11 +16,11 @@ Only approve a request you just initiated. The approved browser can submit studi
 
 ## Local deployment
 
-`gconnect --local gridkit /opt/gridkit` serves the solver at `127.0.0.1:8090` without a relay or approval prompt. [Compose](../../deploy/connect/README.md) uses `--local=:8080` inside the private container network. Keep the listener behind the web proxy. On Windows, `gconnect --local powerworld` uses registered SimAuto.
+`gconnect --local gridkit /opt/gridkit` serves the solver at `127.0.0.1:8090` without a relay or approval prompt. [Compose](../../deploy/gconnect/README.md) uses `--local=:8080` inside the private container network. Keep the listener behind the web proxy. On Windows, `gconnect --local powerworld` uses registered SimAuto.
 
 ## Development
 
-Run `pnpm build:connect` for Windows, Linux and macOS binaries and checksums in `deploy/connect/dist`. To serve the web app and relay locally, run `pnpm build:web` and then `pnpm connect:local`.
+Run `pnpm build:connect` for Windows, Linux and macOS binaries and checksums in `deploy/gconnect/dist`. To serve the web app and relay locally, run `pnpm build:web` and then `pnpm connect:local`.
 
 ```sh
 gconnect --site http://127.0.0.1:8787 gridkit /opt/gridkit

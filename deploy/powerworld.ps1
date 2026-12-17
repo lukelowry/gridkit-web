@@ -6,7 +6,7 @@ try {
     $compose = docker compose config --format json | ConvertFrom-Json
     if ($LASTEXITCODE) { throw 'Could not read compose.yaml.' }
     if ($compose.services.web.environment.COMPOSE_PROFILES -split ',' -notcontains 'powerworld') {
-        throw 'Add powerworld to COMPOSE_PROFILES in .env first. See deploy/connect/README.md.'
+        throw 'Add powerworld to COMPOSE_PROFILES in .env first. See deploy/gconnect/README.md.'
     }
     if (Get-NetTCPConnection -LocalAddress 127.0.0.1 -LocalPort 8090 -State Listen -ErrorAction SilentlyContinue) {
         throw 'Port 8090 is already in use. Stop the running solver before restarting.'

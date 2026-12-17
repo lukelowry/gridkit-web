@@ -10,7 +10,7 @@
     "smoke": "vitest run --mode smoke",
     "smoke:connect": "vitest run --mode connect --disableConsoleIntercept",
     "smoke:wasm": "vitest run --mode wasm",
-    "build:connect": "node deploy/connect/build.ts",
+    "build:connect": "node deploy/gconnect/build.ts",
     "connect:local": "pnpm -F deploy exec wrangler dev --local -c cloudflare/connect/wrangler.json --port 8787 --ip 127.0.0.1 --assets static/dist",
     "build:web": "pnpm -F deploy build",
     "preview:static": "pnpm build:web && pnpm -F deploy run serve --open",
