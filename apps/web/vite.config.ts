@@ -12,17 +12,7 @@ export default defineConfig({
   root: fileURLToPath(new URL('.', import.meta.url)),
   // Relative, so one build serves from any path; the UI finds config.json, and its services, beside it.
   base: './',
-  plugins: [svelte(), documentPolicyPlugin, {
-    name: 'site-url',
-    transformIndexHtml() {
-      if (!process.env.WEB_URL) return [];
-      const url = new URL(process.env.WEB_URL).href;
-      return [
-        { tag: 'link', attrs: { rel: 'canonical', href: url } },
-        { tag: 'meta', attrs: { property: 'og:url', content: url } },
-      ];
-    },
-  }],
+  plugins: [svelte(), documentPolicyPlugin],
   define: { 'import.meta.env.BUILD_ID': JSON.stringify(buildId) },
   build: {
     // Load workspace styles at startup so opening a panel needs no additional stylesheet.

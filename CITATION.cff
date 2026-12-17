@@ -7,7 +7,7 @@ authors:
     given-names: Luke
     orcid: "https://orcid.org/0009-0000-0029-3403"
 repository-code: "https://github.com/lukelowry/gridkit-web"
-url: "https://gridkit-web.lukel.workers.dev/"
+url: "https://app.gridkit.us/"
 license: BSD-3-Clause
 preferred-citation:
   type: article

@@ -26,4 +26,4 @@ In [library.yml](library.yml), use folder names relative to `cases/` for favorit
 
 ## Publishing
 
-Set `LIBRARY_ROOT` to the full library and `LIBRARY_URL` to its public URL. Run `pnpm deploy:library --plan` to review changes, then `pnpm deploy:library`. Removing a file requires `--prune` with its exact path.
+Set `LIBRARY_ROOT` to the full library. Run `pnpm deploy:library --plan` to review changes to the [public library](https://library.gridkit.us/index.json), then `pnpm deploy:library` to publish. Removing a file requires `--prune` with its exact path.
