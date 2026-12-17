@@ -53,7 +53,7 @@ export const preferenceFields = {
   // The most frames a second each view draws while only time or comets move it, as results play or are scrubbed; anything else
   // that changes draws on the next frame.
   frameRate: choice('appearance', '', 'Animation frame rate', ['15', '30', '60'], '60', { 15: '15 fps', 30: '30 fps', 60: '60 fps' }),
-  resultsDock: choice('appearance', '', 'Results panel', ['bottom', 'right'], 'bottom'),
+  resultsDock: choice('appearance', '', 'Results panel', ['bottom', 'right'], 'right'),
   resultsPinned: bool('appearance', '', 'Pin results panel', false),
   networkGrid: bool('network', 'Layers', 'Grid', true),
   networkGridSpacing: num('network', 'Layers', 'Minimum grid spacing', 24, 4, 200, 1, 'px'),
