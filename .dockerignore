@@ -5,6 +5,7 @@
 !packages/solver/engines/gridkit/format.json
 !packages/solver/engines/**/*.go
 !packages/solver/engines/*/*.py
+!packages/solver/engines/python/state-fields.json
 !packages/solver/engines/*/requirements.txt
 !apps/gconnect/*.go
 **/*_test.go

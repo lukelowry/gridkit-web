@@ -12,7 +12,7 @@ import (
 	"workspace/packages/solver/server"
 )
 
-//go:embed *.py
+//go:embed *.py state-fields.json
 var common embed.FS
 
 func Open(ctx context.Context, adapter fs.FS, interpreter func(string) (string, error), args ...string) (_ server.Engine, err error) {

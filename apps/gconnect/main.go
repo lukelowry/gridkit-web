@@ -34,6 +34,10 @@ type options struct {
 	local                string
 }
 
+func defaultSite() *url.URL {
+	return &url.URL{Scheme: "https", Host: "app.gridkit.us"}
+}
+
 func parse(args []string) (options, error) {
 	var opts options
 	flags := flag.NewFlagSet("gconnect", flag.ContinueOnError)
@@ -65,7 +69,7 @@ func parse(args []string) (options, error) {
 		return opts, errors.New("choose either --site or --local")
 	}
 	if opts.local == "" && opts.site == nil {
-		opts.site = &url.URL{Scheme: "https", Host: "app.gridkit.us"}
+		opts.site = defaultSite()
 	}
 	return opts, nil
 }

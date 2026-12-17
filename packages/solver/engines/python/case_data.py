@@ -3,8 +3,9 @@
 import json
 from collections import defaultdict
 from dataclasses import dataclass
-from functools import cache, cached_property
+from functools import cached_property
 from math import isfinite
+from pathlib import Path
 
 
 class StudyError(ValueError):
@@ -39,25 +40,9 @@ def power(voltage, initial):
 # The study events every Python solver accepts, with the fields each one carries.
 EVENTS = {"fault_on": {"bus", "R", "X"}, "fault_off": {"bus"}, "in_service": {"device"}, "out_of_service": {"device"}}
 
-# A GridKit operating point can also record terminal currents, service flags and
-# controller references. The native engines initialize the signals from the solved
-# network. These fields are valid in a state, not additional case connections.
-STATE_FIELDS = {
-    "Branch": "ir1 ii1 ir2 ii2 in_service",
-    "LoadZ": "ir ii in_service",
-    "LoadZIP": "in_service",
-    "Genrou": "in_service",
-    "Gensal": "in_service",
-    "Regca": "in_service",
-    "Tgov1": "pref",
-    "GastPti": "pref",
-    "Hygov": "pref paux",
-    "Ieeet1": "vref vuel voel",
-    "Esdc1a": "vref vuel",
-    "SexsPti": "vref vuel voel",
-    "Reecb": "pfaref",
-    "Repca": "freq vref pref qref freqref",
-}
+# GridKit records initial values and signal ports. Each adapter consumes the
+# subset in Device.state and initializes the other signals from the network.
+STATE_FIELDS = load(Path(__file__).with_name("state-fields.json"))
 
 
 def pairs(text):
@@ -95,10 +80,6 @@ class Device:
     @cached_property
     def names(self):
         return [*self.targets, *self.reads.split(), *self.limits]
-
-    @cache
-    def state_fields(self, kind):
-        return frozenset(f"{self.state} {self.inputs} {self.outputs} {STATE_FIELDS.get(kind, '')}".split())
 
     def assign(self, params):
         """The engine inputs, by the engine's names."""
@@ -205,7 +186,7 @@ class Case:
         require(not initial.keys() - self.types.keys(), "Unresolved reference")
         for key, values in initial.items():
             kind = self.types[key]
-            fields = self.models[kind].state_fields(kind)
+            fields = STATE_FIELDS[kind]
             for name, value in values.items():
                 if name not in fields:
                     raise StudyError(f"{kind} {key}: unsupported state field {name}."[:200])

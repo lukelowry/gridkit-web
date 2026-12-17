@@ -1,5 +1,7 @@
 # gconnect
 
+Download the `gconnect` archive for your OS and processor from [Releases](https://github.com/lukelowry/gridkit-web/releases). Check its SHA-256 against `SHA256SUMS`, extract it and put the executable on your PATH.
+
 Run one of these commands on the computer with the engine installed.
 
 ```sh
@@ -18,14 +20,4 @@ Only approve a request you just initiated. The approved browser can submit studi
 
 `gconnect --local gridkit /opt/gridkit` serves the solver at `127.0.0.1:8090` without a relay or approval prompt. [Compose](../../deploy/gconnect/README.md) uses `--local=:8080` inside the private container network. Keep the listener behind the web proxy. On Windows, `gconnect --local powerworld` uses registered SimAuto.
 
-## Development
-
-Run `pnpm build:connect` for Windows, Linux and macOS binaries and checksums in `deploy/gconnect/dist`. To serve the web app and relay locally, run `pnpm build:web` and then `pnpm connect:local`.
-
-```sh
-gconnect --site http://127.0.0.1:8787 gridkit /opt/gridkit
-```
-
-The default site is `https://app.gridkit.us`. Its `/api/connect/*` route requires the separate Worker in `deploy/cloudflare/connect`.
-
-To run the native GridKit solver tests through Connect, set `GRIDKIT_SMOKE_ORIGIN` to the printed local link, including `#solver=…`. Run `pnpm smoke:connect` and approve the browser request in the CLI.
+See [packaging and relay deployment](../../deploy/gconnect/README.md#releases) to build the CLI or test against a local relay.
