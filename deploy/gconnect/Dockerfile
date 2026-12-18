@@ -15,7 +15,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
 FROM ghcr.io/birchfieldresearchgroup/gridkit:develop AS gridkit
 ENTRYPOINT ["/usr/local/bin/gconnect", "--local=:8080", "gridkit", "/opt/gridkit"]
 
-FROM python:3.14-slim AS andes
+FROM python:3.15-slim AS andes
 ENV HOME=/opt/solver PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=1 MPLCONFIGDIR=/tmp/matplotlib
 COPY packages/solver/engines/andes/requirements.txt /opt/solver/
 RUN python -m pip install --no-cache-dir -r /opt/solver/requirements.txt
