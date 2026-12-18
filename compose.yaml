@@ -1,58 +1,33 @@
 name: gridkit
 
-x-service: &service
-  read_only: true
-  cap_drop: [ALL]
-  security_opt: [no-new-privileges:true]
-  tmpfs: [/tmp]
-  restart: unless-stopped
-
-x-gconnect: &gconnect
-  dockerfile: deploy/gconnect/Dockerfile
-  pull: true
-
 services:
   web:
-    <<: *service
-    container_name: ${COMPOSE_PROJECT_NAME}-web
+    extends: {file: deploy/runtime.yaml, service: service}
     build: {dockerfile: apps/web/Dockerfile}
-    environment:
-      COMPOSE_PROFILES: "${COMPOSE_PROFILES:-}"
+    ports: ["127.0.0.1:8080:8080"]
+    configs:
+      - {source: gridkit, target: /etc/solvers/00}
     depends_on:
-      andes: {condition: service_started, required: false}
-    ports: ["127.0.0.1:${WEB_PORT:-8080}:8080"]
+      library: {condition: service_healthy}
 
   library:
-    <<: *service
-    container_name: ${COMPOSE_PROJECT_NAME}-library
+    extends: {file: deploy/runtime.yaml, service: service}
     build: {dockerfile: apps/library/Dockerfile}
     volumes:
       - type: bind
-        source: ${LIBRARY_ROOT:-./library}
+        source: ./library
         target: /data
         read_only: true
         bind: {create_host_path: false}
 
   gridkit:
-    <<: *service
-    container_name: &native ${COMPOSE_PROJECT_NAME}-solver
-    x-solver: GridKit
-    pull_policy: build
-    image: *native
-    build: {<<: *gconnect, target: gridkit}
+    extends: {file: deploy/runtime.yaml, service: solver}
+    build: {args: {ENGINE: gridkit}}
     volumes: [gridkit:/data]
 
-  andes:
-    <<: *service
-    container_name: ${COMPOSE_PROJECT_NAME}-andes
-    profiles: [andes]
-    x-solver: ANDES
-    build: {<<: *gconnect, target: andes}
-    volumes: [andes:/data]
-
-x-host-solvers:
-  PowerWorld: host.docker.internal:8090
+configs:
+  gridkit:
+    file: ./deploy/solvers/gridkit.conf
 
 volumes:
   gridkit:
-  andes:

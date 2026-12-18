@@ -52,7 +52,8 @@ it('gives the table each model\'s state as fields, and how many of its elements 
     ['state.Vi', 'Voltage, imaginary', 'number', 'p.u.', { present: 39, total: 39 }]]);
   expect(stateFields(document, state, { collection: 'buses', class: 'Bus' })).toBe(fields);
   const branch = stateFields(document, state, { collection: 'devices', class: 'Branch' });
-  expect(branch.find(field => field.id === 'state.in_service')).toMatchObject({ kind: null, presence: { present: 0 } });
-  expect(branch.find(field => field.id === 'state.tap')?.presence.present).toBe(document.rows('devices').filter(row => row.value.class === 'Branch').length);
+  const count = document.rows('devices').filter(row => row.value.class === 'Branch').length;
+  expect(branch.find(field => field.id === 'state.in_service')).toMatchObject({ kind: 'bool', presence: { present: count } });
+  expect(branch.find(field => field.id === 'state.tap')?.presence.present).toBe(count);
   expect(stateFields(document, state, { collection: 'signals', class: 'Signal' })).toEqual([]);
 });

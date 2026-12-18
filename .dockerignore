@@ -7,5 +7,7 @@
 !packages/solver/engines/*/*.py
 !packages/solver/engines/python/state-fields.json
 !packages/solver/engines/*/requirements.txt
+!apps/version.go
+!apps/web/package.json
 !apps/gconnect/*.go
 **/*_test.go

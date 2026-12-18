@@ -21,7 +21,7 @@ async function connected() {
   });
   const storage = { get: vi.fn(), put: vi.fn(), setAlarm: vi.fn(), deleteAll: vi.fn() };
   let ready: Promise<void> | undefined;
-  const session = new Session({ storage, blockConcurrencyWhile: (task: () => Promise<void>) => { ready = task(); } } as unknown as DurableObjectState);
+  const session = new Session({ storage, waitUntil: vi.fn(), blockConcurrencyWhile: (task: () => Promise<void>) => { ready = task(); } } as unknown as DurableObjectState);
   await ready;
   const send = (path: string, method = 'POST', headers = {}) => session.fetch(request(path, method, headers));
   const message = (data: object) => host.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(data) }));
@@ -53,7 +53,9 @@ it('binds the browser only after the CLI accepts the normal manifest request', a
   message({ op: 'headers', id: 1, status: 200, manifest: 'a'.repeat(64) });
   message({ op: 'end', id: 1 });
   expect((await first).headers.get('Solver-Manifest')).toBe('a'.repeat(64));
-  expect((await send('', 'GET', origin)).status).toBe(403);
+  const unauthorized = await send('', 'GET', origin);
+  expect(unauthorized.status).toBe(403);
+  expect(await unauthorized.json()).toMatchObject({ code: 'session_ended' });
   expect((await send('host', 'DELETE', browser)).status).toBe(403);
   host.dispatchEvent(new Event('close'));
   expect((await send('', 'GET', browser)).status).toBe(502);
@@ -67,7 +69,28 @@ it('binds the browser only after the CLI accepts the normal manifest request', a
   expect((await retry).status).toBe(200);
   expect((await send('host', 'DELETE', { Authorization: key })).status).toBe(204);
   expect(storage.deleteAll).toHaveBeenCalledOnce();
-  expect((await send('', 'GET', browser)).status).toBe(404);
+  const revoked = await send('', 'GET', browser);
+  expect(revoked.status).toBe(404);
+  expect(await revoked.json()).toMatchObject({ code: 'session_ended' });
+});
+
+it('expires an abandoned link but keeps the original lifetime after reconnecting', async () => {
+  vi.useFakeTimers();
+  const { send, session, host, storage } = await connected();
+  const expires = Date.now() + 8 * 3600000;
+  host.dispatchEvent(new Event('close'));
+  expect(storage.setAlarm).toHaveBeenLastCalledWith(Date.now() + 60_000);
+  expect((await send('', 'GET', origin)).status).toBe(502);
+  await session.fetch(attach());
+  vi.advanceTimersByTime(60_000);
+  await session.alarm();
+  expect(storage.setAlarm).toHaveBeenLastCalledWith(expires);
+  expect((await send('', 'GET', origin)).status).toBe(202);
+
+  host.dispatchEvent(new Event('close'));
+  vi.advanceTimersByTime(60_000);
+  await session.alarm();
+  expect(await (await send('', 'GET', origin)).json()).toMatchObject({ code: 'session_ended' });
 });
 
 it('leaves the host available after a declined open and revokes it at expiration', async () => {
@@ -80,6 +103,9 @@ it('leaves the host available after a declined open and revokes it at expiration
   expect((await pending).status).toBe(403);
   expect((await send('', 'GET', origin)).status).toBe(202);
   vi.advanceTimersByTime(8 * 3600000);
+  const expired = await send('', 'GET', origin);
+  expect(expired.status).toBe(410);
+  expect(await expired.json()).toMatchObject({ code: 'session_ended' });
   await session.alarm();
   expect(host.close).toHaveBeenCalledWith(4001, 'Session ended');
   expect((await send('', 'GET', origin)).status).toBe(404);

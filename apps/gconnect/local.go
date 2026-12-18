@@ -4,11 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"log"
 	"net"
 	"net/http"
-	"os"
 	"time"
 )
 
@@ -24,16 +22,6 @@ func health() error {
 		return fmt.Errorf("solver health check: %s", res.Status)
 	}
 	return nil
-}
-
-// The Windows launcher holds this pipe open while the web container is running.
-func stopOnPipeClose(in *os.File, stop func()) {
-	if info, err := in.Stat(); err == nil && info.Mode()&os.ModeNamedPipe != 0 {
-		go func() {
-			io.Copy(io.Discard, in)
-			stop()
-		}()
-	}
 }
 
 // Caddy checks the browser origin and strips it before proxying a local request.

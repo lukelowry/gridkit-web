@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	jitter "math/rand/v2"
 	"net"
 	"net/http"
 	"net/url"
@@ -64,10 +65,12 @@ func connect(ctx context.Context, origin *url.URL, solver http.Handler, in io.Re
 	path := "/api/connect/" + hex.EncodeToString(id[:]) + "/"
 	endpoint := origin.JoinPath(path, "host")
 	session := session{solver: solver, input: input, out: out}
-	var disconnected time.Time
+	const window = 30 * time.Second
+	const initial = 250 * time.Millisecond
+	until, backoff := time.Now().Add(window), initial
 	connected := false
 	for {
-		dial, cancel := context.WithTimeout(ctx, 10*time.Second)
+		dial, cancel := context.WithTimeout(ctx, min(time.Until(until), 10*time.Second))
 		socket, res, err := websocket.Dial(dial, endpoint.String(), &websocket.DialOptions{
 			HTTPHeader: http.Header{"Authorization": {"Bearer " + key}},
 			HTTPClient: client,
@@ -82,7 +85,7 @@ func connect(ctx context.Context, origin *url.URL, solver http.Handler, in io.Re
 			}
 			connected = true
 			err = session.serve(ctx, socket)
-			disconnected = time.Now()
+			until, backoff = time.Now().Add(window), initial
 			if ctx.Err() != nil || errors.Is(err, errClosed) {
 				return nil
 			}
@@ -90,13 +93,20 @@ func connect(ctx context.Context, origin *url.URL, solver http.Handler, in io.Re
 				return errors.New("session expired, start gconnect again")
 			}
 			fmt.Fprintln(out, "Connection interrupted. Reconnecting...")
-		} else if !connected || res != nil && res.StatusCode < 500 || time.Since(disconnected) > 30*time.Second {
+		} else if ctx.Err() != nil {
+			return nil
+		} else if res != nil && res.StatusCode < 500 && res.StatusCode != http.StatusTooManyRequests {
 			return fmt.Errorf("connecting to %s: %w", origin, err)
 		}
+		delay := backoff/2 + jitter.N(backoff/2)
+		if delay >= time.Until(until) {
+			return fmt.Errorf("connecting to %s: %w", origin, err)
+		}
+		backoff = min(2*backoff, 4*time.Second)
 		select {
 		case <-ctx.Done():
 			return nil
-		case <-time.After(time.Second):
+		case <-time.After(delay):
 		}
 	}
 }

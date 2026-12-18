@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"io"
 	"net/http"
@@ -74,6 +75,12 @@ func TestLiveRelay(t *testing.T) {
 		defer res.Body.Close()
 		if res.StatusCode != want {
 			t.Fatalf("expected HTTP %d, got %d", want, res.StatusCode)
+		}
+		if want == http.StatusNotFound {
+			var failure struct{ Code string }
+			if json.NewDecoder(res.Body).Decode(&failure) != nil || failure.Code != "session_ended" {
+				t.Fatal("the relay did not report a terminated solver link")
+			}
 		}
 		if want == http.StatusOK {
 			body, err := io.ReadAll(io.LimitReader(res.Body, 3))

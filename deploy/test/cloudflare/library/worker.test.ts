@@ -1,8 +1,10 @@
 import { hash } from 'node:crypto';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { Bucket } from '../../../cloudflare/library/r2.ts';
-import { checkRemovals, matches } from '../../../cloudflare/library/publish.ts';
-import { publicPaths, verifyLibrary } from '../../../cloudflare/library/verify.ts';
+import checksums from '../../../cloudflare/library/checksums.json' with { type: 'json' };
+import deployment from '../../../cloudflare/library/wrangler.json' with { type: 'json' };
+import { candidateName } from '../../../cloudflare/library/publish.ts';
+import { publicPaths, verifyContents, verifyLibrary } from '../../../cloudflare/library/verify.ts';
 import worker from '../../../cloudflare/library/worker.ts';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -175,21 +177,27 @@ it('checks the full object for multipart uploads and reads map ranges through th
   const env = { LIBRARY: bucket(data) };
   vi.stubGlobal('fetch', (url: URL, init: RequestInit) => worker.fetch(new Request(url, init), env));
   await verifyLibrary(base, index);
-  const digest = hash('md5', bytes);
-  expect(await matches(base, map, digest)).toBe(true);
+  const digests = { [map]: hash('sha256', bytes) };
+  await verifyContents(base, digests);
   data[map] = 'PMTiles\x03abd';
-  expect(await matches(base, map, digest)).toBe(false);
+  await expect(verifyContents(base, digests)).rejects.toThrow('Unexpected library content');
   data[map] = 'X' + bytes.slice(1);
   await expect(verifyLibrary(base)).rejects.toThrow('Invalid PMTiles header');
 });
 
-it('requires configured cases and explicit removals, including individual state files', () => {
-  const paths = publicPaths(inventory), state = 'cases/case file/states/case file.state.json';
-  const published = { files: [...inventory.files, { path: state, size: 2 }] };
+it('requires every configured case', () => {
   expect(() => publicPaths({ files: [] })).toThrow('contain a case');
   expect(() => publicPaths({ ...inventory, cases: { favorites: ['B'] } })).toThrow('Missing configured case B');
   expect(() => publicPaths({ ...inventory, cases: { collections: { Study: ['C'] } } })).toThrow('Missing configured case C');
-  expect(() => checkRemovals(published, paths, new Set())).toThrow(state);
-  expect(() => checkRemovals(published, paths, new Set([path]))).toThrow('Cannot prune');
-  checkRemovals(published, paths, new Set([state]));
+});
+
+it('binds the Worker to the reviewed library', () => {
+  expect(deployment.r2_buckets).toEqual([{ binding: 'LIBRARY', bucket_name: candidateName(checksums) }]);
+});
+
+it('isolates added or changed files in a separate bucket', () => {
+  const files = { [path]: hash('sha256', 'case') };
+  const bucket = candidateName(files);
+  expect(candidateName({ ...files, 'index.json': hash('sha256', 'index') })).not.toBe(bucket);
+  expect(candidateName({ [path]: hash('sha256', 'changed') })).not.toBe(bucket);
 });

@@ -1,5 +1,8 @@
 {
+  "native": true,
   "states": true,
+  "positiveBusNumbers": false,
+  "synchronousReference": false,
   "partitions": true,
   "events": ["fault_on", "fault_off", "in_service", "out_of_service"]
 }

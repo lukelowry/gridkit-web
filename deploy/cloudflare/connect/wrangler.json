@@ -4,7 +4,7 @@
   "compatibility_date": "2026-10-20",
   "compatibility_flags": ["enable_request_signal"],
   "main": "worker.ts",
-  "route": { "pattern": "app.gridkit.us/api/connect/*", "zone_name": "gridkit.us" },
+  "route": { "pattern": "https://app.gridkit.us/api/connect/*", "zone_name": "gridkit.us" },
   "durable_objects": { "bindings": [{ "name": "SESSIONS", "class_name": "Session" }] },
   "migrations": [{ "tag": "connect", "new_sqlite_classes": ["Session"] }],
   "workers_dev": false,

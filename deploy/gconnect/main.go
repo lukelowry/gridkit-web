@@ -36,7 +36,7 @@ func build() error {
 	for _, system := range []string{"windows", "linux", "darwin"} {
 		for _, arch := range []string{"amd64", "arm64"} {
 			binary := filepath.Join(tmp, "gconnect")
-			cmd := exec.Command("go", "build", "-trimpath", "-buildvcs=false", "-ldflags=-s -w", "-o", binary, "./apps/gconnect")
+			cmd := exec.Command("go", "build", "-trimpath", "-buildvcs=true", "-ldflags=-s -w", "-o", binary, "./apps/gconnect")
 			cmd.Env = append(os.Environ(), "CGO_ENABLED=0", "GOOS="+system, "GOARCH="+arch)
 			cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 			if err := cmd.Run(); err != nil {

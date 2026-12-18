@@ -59,6 +59,12 @@ it('reports unavailable for missing routes and static pages', async () => {
   await expect(connected()).rejects.toMatchObject({ code: 'unavailable' });
 });
 
+it('preserves the relay explanation when a link no longer exists', async () => {
+  const error = { code: 'session_ended', message: 'Start gconnect again.' };
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json(error, { status: 404 })));
+  await expect(connected()).rejects.toMatchObject(error);
+});
+
 it('reports a solver that fails instead of editing without one', async () => {
   vi.stubGlobal('fetch', vi.fn(async () => Response.json({ code: 'unavailable', message: 'Starting.' }, { status: 503 })));
   await expect(connected()).rejects.toMatchObject({ code: 'unavailable', message: 'Starting.' });
@@ -194,6 +200,24 @@ it('reports a manifest change before uploading files or retrying the run', async
   expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/api/solvers/gridkit/', address]);
 });
 
+it('bounds a stalled retry and keeps its original run ID', async () => {
+  const recovery = new AbortController();
+  const timeout = vi.spyOn(AbortSignal, 'timeout');
+  let attempts = 0;
+  const fetch = solver((_path, init) => {
+    if (++attempts === 1) {
+      timeout.mockReturnValueOnce(recovery.signal);
+      return new Response(null, { status: 502 });
+    }
+    return new Promise<Response>((_, reject) => init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason)));
+  });
+  const run = (await connected()).start(study, files());
+  await vi.waitFor(() => expect(attempts).toBe(2));
+  recovery.abort();
+  await expect(run.accepted).rejects.toMatchObject({ code: 'unavailable' });
+  expect(fetch.mock.calls.slice(1).map(([url]) => url)).toEqual([address, address]);
+});
+
 it('abandons an upload before a run exists', async () => {
   const fetch = solver((path, init) => path === address ? missing() : new Promise<Response>((_, reject) =>
     init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason))));
@@ -287,18 +311,18 @@ it('retries the same run ID after losing a start receipt', async () => {
   expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/api/solvers/gridkit/', address, address, address + '?from=0', address + '/log']);
 });
 
-it('keeps partial results available for export when the remote run expires', async () => {
+it.each(['expired', 'session_ended'])('keeps partial results available for export after %s', async code => {
   let sent = false;
   solver((_, init) => {
     if (init?.method === 'PUT') return new Response(null, { status: 201 });
-    if (sent) return Response.json({ code: 'expired', message: 'Expired.' }, { status: 410 });
+    if (sent) return Response.json({ code, message: 'Expired.' }, { status: 410 });
     sent = true;
     return { state: 'running', rows: 3, range: [0, .2] };
   });
   const run = (await connected()).start(study, files());
   let last;
   for await (const update of run.updates()) last = update;
-  expect(last).toMatchObject({ state: 'failed', error: { code: 'expired' }, progress: { rows: 3 } });
+  expect(last).toMatchObject({ state: 'failed', error: { code }, progress: { rows: 3 } });
   expect((await run.artifacts).map(item => item.name)).toEqual(['results']);
   const reader = openReader(await run.results());
   expect((await reader.rows({ columns: ['v'], maxBytes: 64 })).samples.times.length).toBe(3);

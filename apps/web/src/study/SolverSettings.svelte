@@ -188,7 +188,7 @@
         {@const busy = execution?.busy}
         {@const status = execution?.status}
         {@const issue = execution ? execution.error : connection.error}
-        {@const complete = status?.state === 'completed' && !issue}
+        {@const complete = status?.state === 'completed' && !issue && !unsupported}
         {@const label = unsupported ? 'Unavailable. ' + unsupported
           : issue ? (execution ? 'Failed. ' : 'Offline. ') + issue
           : status?.state === 'reconnecting' ? 'Reconnecting'
@@ -211,11 +211,16 @@
           <span class="runtime" id={id + '-runtime'} title={time ? (busy ? 'Simulation time' : 'Solver runtime') : undefined}>
             {time ?? '—'}
           </span>
-          <IconButton label={(busy ? 'Stop ' : 'Run ') + choice.name} icon={busy ? 'stop' : 'play'}
-            aria-describedby={id + '-status' + (time ? ' ' + id + '-runtime' : '')}
-            title={busy ? 'Stop ' + choice.name : unsupported || session.studyBlocker || 'Run only ' + choice.name}
-            disabled={!busy && !!(unsupported || session.studyBlocker)}
-            onclick={() => { if (execution?.busy) void execution.cancel(); else session.runStudy({ solver: target }); }} />
+          {#if connection.status === 'ended' && solvers.added.includes(target)}
+            <IconButton label={'Remove ' + choice.name} icon="remove" title="Remove solver"
+              disabled={solvers.disabled} onclick={() => solvers.remove(target)} />
+          {:else}
+            <IconButton label={(busy ? 'Stop ' : 'Run ') + choice.name} icon={busy ? 'stop' : 'play'}
+              aria-describedby={id + '-status' + (time ? ' ' + id + '-runtime' : '')}
+              title={busy ? 'Stop ' + choice.name : unsupported || session.studyBlocker || 'Run only ' + choice.name}
+              disabled={!busy && !!(unsupported || session.studyBlocker)}
+              onclick={() => { if (execution?.busy) void execution.cancel(); else session.runStudy({ solver: target }); }} />
+          {/if}
         </div>
       {/each}
     </section>
@@ -223,7 +228,7 @@
     <section class="solver-json-panel" aria-label="Solver JSON panel">
       <h3 class="json-title">JSON</h3>
       <button type="button" class="json-toggle" aria-expanded={jsonOpen} aria-controls={controlId('json-content')} onclick={() => { jsonOpen = !jsonOpen; }}><Icon name={jsonOpen ? 'chevron' : 'next'} />JSON</button>
-      <div class="json-content" class:open={jsonOpen} id={controlId('json-content')}>
+      <div class={['json-content', { open: jsonOpen }]} id={controlId('json-content')}>
       <label class="sr-only" for={controlId('json')}>Solver JSON</label>
       <textarea class="solver-json" id={controlId('json')} rows="12" maxlength={1 << 20} spellcheck="false" value={study.json}
         aria-invalid={!!jsonError || undefined} aria-describedby={jsonError ? controlId('json-error') : undefined}

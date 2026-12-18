@@ -9,7 +9,7 @@ import { Feed, RunResults } from '../results/client.js';
 import type { RunFeed } from '../results/feed.svelte.js';
 import type { RecordingTables } from '../study/compile.js';
 import type { TableReader } from '../results/values.svelte.js';
-import type { SolverTarget } from '../solvers.svelte.js';
+import { handleSolverFailure, type SolverTarget } from '../solvers.svelte.js';
 import { derivedChannels, outputsByTarget, quantitiesOf, type Quantity } from './channels.js';
 import { recordingName } from './sampled.js';
 import type { RunSession, Prepared } from './run.svelte.js';
@@ -52,6 +52,13 @@ export class Execution {
     this.data = recordingName(index);
     const { connection } = target;
     let client = connection.value;
+    const failed = (error: unknown) => {
+      if (!this.recorded) {
+        this.#release?.();
+        this.#release = undefined;
+      }
+      if (client) handleSolverFailure(target, client, error);
+    };
     this.#observer.start(async signal => {
       if (!client) {
         await connection.connect();
@@ -62,6 +69,7 @@ export class Execution {
       this.revision = client.revision;
       if (target.loading) await target.loading;
       signal.throwIfAborted();
+      if (connection.value !== client) throw new Error(connection.error || 'The solver changed. Run the study again.');
       const { channels, settings, files, tables, branches } = await inputsFor(client, this.solver.address);
       signal.throwIfAborted();
       const started = performance.now();
@@ -100,6 +108,7 @@ export class Execution {
         const previous = this.status.progress;
         if (update.state === 'completed') this.elapsed = update.solveSeconds === undefined ? performance.now() - started : update.solveSeconds * 1000;
         this.status = update;
+        if (update.state === 'failed') failed(update.error);
         if (!previous?.rows && this.recorded) {
           this.channels = channels;
           this.quantities = quantitiesOf(channels);
@@ -112,11 +121,7 @@ export class Execution {
       const error = SolverError.of(cause);
       this.status = error.code === 'cancelled' ? { state: 'cancelled', progress: this.status.progress }
         : { state: 'failed', error, progress: this.status.progress };
-      if (error.code === 'schema_changed') {
-        this.#release?.();
-        this.#release = undefined;
-        if (client) connection.reconnect(client);
-      }
+      failed(error);
       session.advance();
     });
   }

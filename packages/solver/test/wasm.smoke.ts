@@ -2,6 +2,7 @@ import { modelsSchema, Models } from '../src/model/models.js';
 import { network } from '../src/model/network.js';
 import { parsePartition } from '../src/model/partition.js';
 import { parseCase } from '../src/model/case.js';
+import { parseState, stateIssues, type State } from '../src/model/state.js';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Worker } from 'node:worker_threads';
@@ -59,17 +60,45 @@ async function run({ files, columns }: Awaited<ReturnType<typeof prepare>>, stud
   return result;
 }
 
+/** Public cases must carry the complete operating point for this exact engine. */
+function checkLibraryFiles(model: Case, state: State) {
+  for (const header of [model.header, state.header])
+    expect(header).toMatchObject({ format_version: 0.2, format_revision: 0 });
+  expect(Object.keys(state.header).sort()).toEqual(['description', 'format_revision', 'format_version']);
+  expect(model).not.toHaveProperty('monitors');
+  const document = new CaseDocument(network, model, models);
+  expect(stateIssues(document, state)).toEqual([]);
+  expect(Object.keys(state.devices).length).toBe(model.devices.length);
+  for (const { number } of model.buses) {
+    const bus = state.buses[number]!;
+    assert(Object.keys(bus).length === 2 && Number.isFinite(bus.Vr) && Number.isFinite(bus.Vi), 'Invalid bus state ' + number);
+  }
+  const fields = new Map([...models].map(m =>
+    [m.class, new Set([...m.initial_values, ...m.inputs, ...m.outputs].map(field => field.name))]));
+  for (const device of model.devices) {
+    const names = fields.get(device.class), entry = state.devices[device.id];
+    assert(names && entry && Object.keys(entry).length === names.size, 'Incomplete state for ' + device.id);
+    for (const key of names) {
+      assert(key === 'in_service' ? typeof entry[key] === 'boolean' : Number.isFinite(entry[key]), device.id + '.' + key);
+    }
+    for (const key of Object.keys(device.params))
+      assert(models.get(device.class)!.parameters.some(field => field.name === key), device.id + ' has unknown parameter ' + key);
+  }
+  return document;
+}
+
 it.each(cases)('starts $path from its default state and checks every partition', async ({ path, stem, states, partitions }) => {
   const model = parseCase(await readFile(join(library, path), 'utf8'));
   const start = states.find(file => file.stem === stem);
   assert(start, 'Missing default state for ' + path);
-  const state = JSON.parse(await readFile(join(library, start.path), 'utf8'));
+  const state = parseState(await readFile(join(library, start.path), 'utf8'));
+  const document = checkLibraryFiles(model, state);
   const input = await prepare(model, state);
   const { last } = await run(input);
   expect(last.t).toBeCloseTo(0.1);
   for (const { path: file } of partitions) {
     const partition = await readFile(join(library, file), 'utf8');
-    parsePartition(partition, new CaseDocument(network, model, models));
+    parsePartition(partition, document);
     const result = await run(input, undefined, partition);
     expect(result.last.t, file).toBeCloseTo(last.t!);
     let maxError = 0;

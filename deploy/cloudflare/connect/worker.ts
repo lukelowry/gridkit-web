@@ -1,5 +1,5 @@
 import type { DurableObjectState, WebSocket } from '@cloudflare/workers-types';
-import { denied, empty, headers, reject, route, routeRequest, unknown } from './http.ts';
+import { denied, empty, ended, headers, reject, route, routeRequest, unknown } from './http.ts';
 import { Relay } from './relay.ts';
 
 declare const WebSocketPair: new () => { 0: WebSocket; 1: WebSocket };
@@ -18,7 +18,11 @@ export class Session {
   }
 
   async alarm() {
-    if (this.#lease && this.#lease.expires > Date.now()) return;
+    if (this.#host && this.#lease && this.#lease.expires > Date.now()) {
+      // The host came back before the disconnect alarm. Keep the original session limit.
+      await this.state.storage.setAlarm(this.#lease.expires);
+      return;
+    }
     await this.#revoke();
   }
 
@@ -57,7 +61,12 @@ export class Session {
     const relay = this.#relay = new Relay(host);
     host.binaryType = 'arraybuffer';
     host.accept();
-    const lost = () => { if (this.#host === host) this.#disconnect(); };
+    const lost = () => {
+      if (this.#host !== host || !this.#lease) return;
+      this.#disconnect();
+      // Allow heartbeat detection and the CLI's 30-second retry window even after an abrupt exit.
+      this.state.waitUntil(this.state.storage.setAlarm(Math.min(this.#lease.expires, Date.now() + 60_000)));
+    };
     host.addEventListener('close', lost);
     host.addEventListener('error', lost);
     host.addEventListener('message', event => {
@@ -76,15 +85,15 @@ export class Session {
   async fetch(request: Request) {
     const url = new URL(request.url);
     const [, , path] = route.exec(url.pathname)!;
-    if (this.#lease && this.#lease.expires <= Date.now()) return reject(410, 'The solver session expired.');
+    if (this.#lease && this.#lease.expires <= Date.now()) return ended(410);
     if (path === 'host') return this.#attach(request);
     const lease = this.#lease;
-    if (!lease) return unknown();
+    if (!lease) return ended(404);
     if (!this.#host || !this.#relay) return reject(502, 'The solver is disconnected. Check the gconnect terminal.');
     const browser = request.headers.get('Cookie')?.match(/(?:^|;\s*)gridkit=([a-f0-9-]{36})(?:;|$)/)?.[1];
     const relay = this.#relay;
     if (lease.browser) {
-      if (browser !== lease.browser) return denied();
+      if (browser !== lease.browser) return ended(403);
       return relay.forward(request, path! + url.search);
     }
 

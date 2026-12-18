@@ -30,6 +30,9 @@
     <label>Name<input required maxlength="48" bind:value={name} disabled={busy} /></label>
     <label>Solver URL<input required type="url" autocapitalize="off" placeholder="https://solver.example.org/" spellcheck="false"
       bind:value={address} disabled={busy} /></label>
+    {#if busy && address.includes('/api/connect/')}
+      <p role="status">Approve this browser in the gconnect terminal within 90 seconds.</p>
+    {/if}
     {#if error}<p role="alert">{error}</p>{/if}
   </form>
   {#snippet footer()}

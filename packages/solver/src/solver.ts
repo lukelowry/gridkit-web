@@ -17,9 +17,13 @@ export type RunId = string;
 export type Engine = Readonly<Record<string, string>>;
 
 export interface CaseFormat {
+  /** The engine defines the case format and its models for inspection. */
+  readonly native: boolean;
   readonly models: Models;
   readonly states: boolean;
   readonly partitions: boolean;
+  readonly positiveBusNumbers: boolean;
+  readonly synchronousReference: boolean;
   readonly events: readonly string[];
 }
 

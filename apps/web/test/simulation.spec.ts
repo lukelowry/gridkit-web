@@ -220,9 +220,19 @@ test('browsing keeps the simulation running until the replacement opens', async 
     expect(submitted()).toBe(1);
     expect(cancellations()).toBe(0);
 
+    let release!: () => void;
+    const refresh = new Promise<void>(resolve => { release = resolve; });
+    await page.route('**/api/library/index.json', async route => {
+      await refresh;
+      await route.fallback();
+    }, { times: 1 });
     await trigger.click();
     await page.getByRole('menuitem', { name: 'Open from library…' }).click();
-    await next.press('Enter');
+    await next.focus();
+    release();
+    await expect(library.getByText('1 case', { exact: true })).toBeAttached();
+    await expect(next).toBeFocused();
+    await page.keyboard.press('Enter');
     await expect(library).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Case menu, Next', exact: true })).toBeVisible();
     await expect(page.getByRole('region', { name: 'Simulation', exact: true })).toHaveCount(0);
@@ -440,8 +450,21 @@ test('a solver link prefills an ordinary URL and only Add reads its manifest', a
   expect(requests).toEqual(['GET', 'GET']);
   await openFiles(page, json('example.case.json', small));
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
-  await expect(page.getByRole('checkbox', { name: 'Include Lab in Run' })).not.toBeChecked();
+  const include = page.getByRole('checkbox', { name: 'Include Lab in Run' });
+  await expect(include).not.toBeChecked();
   expect(requests).toEqual(['GET', 'GET']);
+
+  await page.route('**/example/solver/runs/**', route => route.fulfill({
+    status: 404, json: { code: 'session_ended', message: 'Start gconnect again.' },
+  }));
+  await include.check();
+  await page.getByRole('button', { name: 'Run Lab', exact: true }).click();
+  await expect(include).toBeDisabled();
+  await expect(include).not.toBeChecked();
+  await expect(page.getByRole('img', { name: /Start gconnect again/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Remove Lab', exact: true }).click();
+  await expect(include).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Run GridKit', exact: true })).toBeEnabled();
 });
 
 test('add solver checks the URL and shares the case menu selection with Validation', async ({ page }) => {

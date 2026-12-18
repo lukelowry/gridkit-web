@@ -2,10 +2,13 @@ package server
 
 // Format describes the device vocabulary and study inputs of one case format.
 type Format struct {
-	Models     []Model  `json:"models"`
-	States     bool     `json:"states"`
-	Partitions bool     `json:"partitions"`
-	Events     []string `json:"events"`
+	Native               bool     `json:"native"`
+	PositiveBusNumbers   bool     `json:"positiveBusNumbers"`
+	SynchronousReference bool     `json:"synchronousReference"`
+	Models               []Model  `json:"models"`
+	States               bool     `json:"states"`
+	Partitions           bool     `json:"partitions"`
+	Events               []string `json:"events"`
 }
 
 // Model describes a device as it appears in an input case.

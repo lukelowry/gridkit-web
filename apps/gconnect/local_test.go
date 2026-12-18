@@ -1,12 +1,9 @@
 package main
 
 import (
-	"context"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"testing"
-	"time"
 )
 
 func TestLaunchModes(t *testing.T) {
@@ -63,24 +60,5 @@ func TestLocalListener(t *testing.T) {
 		if w.Code != check.want {
 			t.Errorf("%v: %d", check, w.Code)
 		}
-	}
-}
-
-func TestSupervisorShutdown(t *testing.T) {
-	in, out, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer in.Close()
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	stopOnPipeClose(in, cancel)
-	if err := out.Close(); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case <-ctx.Done():
-	case <-time.After(2 * time.Second):
-		t.Fatal("closing the launcher pipe did not stop the solver")
 	}
 }

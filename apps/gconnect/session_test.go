@@ -11,6 +11,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -74,6 +75,25 @@ func (p peer) control(op string, id uint32) {
 	var m message
 	if err := json.Unmarshal(data, &m); err != nil || m.Op != op || m.ID != id {
 		p.t.Fatalf("wanted %s/%d, got %s", op, id, data)
+	}
+}
+
+func TestRegistrationRetriesTransientErrorsOnly(t *testing.T) {
+	var attempts atomic.Int32
+	relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if attempts.Add(1) == 1 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	origin, _ := originOf(relay.URL)
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	err := connect(ctx, origin, http.NotFoundHandler(), strings.NewReader(""), io.Discard)
+	relay.Close()
+	if err == nil || attempts.Load() != 2 {
+		t.Fatalf("expected one retry followed by rejection, got %d attempts and %v", attempts.Load(), err)
 	}
 }
 

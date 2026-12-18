@@ -132,7 +132,9 @@
         {:else if !shown.length}
           <p class="library__state">{words.length ? 'No matching cases.' : 'No cases here.'}</p>
         {:else}
-          {#key [current.label, query]}<LibraryList bind:this={list} {groups} {opening} onchoose={browseCase} />{/key}
+          {#key current.label}
+            {#key query}<LibraryList bind:this={list} {groups} {opening} onchoose={browseCase} />{/key}
+          {/key}
           {#if opening && !detail}{@render progress()}{/if}
         {/if}
       </div>

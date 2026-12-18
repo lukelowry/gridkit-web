@@ -29,13 +29,24 @@ jobs:
         with: { node-version-file: .node-version, cache: pnpm }
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with: { go-version-file: go.mod, cache: false }
+      - name: Check the release version and main branch
+        run: |
+          version=$(node -p "require('./apps/web/package.json').version")
+          test "$GITHUB_REF_NAME" = "v$version"
+          git fetch --no-tags origin main
+          test "$(git rev-parse FETCH_HEAD)" = "$GITHUB_SHA"
       - run: pnpm install --frozen-lockfile
       - name: Verify the complete public library
         run: pnpm verify:library
       - run: pnpm check && pnpm test
       - run: go vet ./... && go test -race ./...
       - run: pnpm build:connect
-      - run: cd deploy/gconnect/dist && sha256sum --check SHA256SUMS
+      - name: Verify gconnect archives and version
+        working-directory: deploy/gconnect/dist
+        run: |
+          sha256sum --check SHA256SUMS
+          tar -xzf gconnect-linux-amd64.tar.gz
+          test "$(./gconnect --version)" = "gconnect ${GITHUB_REF_NAME#v}+${GITHUB_SHA:0:12}"
       - run: pnpm build:web
       - name: Test the packaged GridKit WASM engine
         run: pnpm smoke:wasm
