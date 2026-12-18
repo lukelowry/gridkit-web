@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
 	"workspace/apps"
@@ -18,16 +19,16 @@ import (
 	"workspace/packages/solver/server"
 )
 
-const usage = `Usage: gconnect [--site URL | --local] <engine> <installation>
+const usage = `Usage: gconnect [--site URL | --local] <engine> [installation]
 
   gconnect --version
   gconnect gridkit /opt/gridkit
   gconnect andes /path/to/andes-venv
-  gconnect powerworld "C:\Program Files\PowerWorld\Simulator 24"
+  gconnect powerworld
 
-The default prints a private GridKit Web link. --site selects the relay origin.
+The default prints a private solver URL to paste into GridKit Web. --site selects the relay origin.
 --local serves on 127.0.0.1:8090 without a relay. Containers use --local=:8080.
-Local PowerWorld can use registered SimAuto without an installation path.
+PowerWorld uses registered SimAuto. Supply a path to verify the installation.
 `
 
 type options struct {
@@ -63,7 +64,7 @@ func parse(args []string) (options, error) {
 		return opts, err
 	}
 	opts.engine, opts.installation = flags.Arg(0), flags.Arg(1)
-	registered := opts.local != "" && opts.engine == "powerworld" && flags.NArg() == 1
+	registered := opts.engine == "powerworld" && flags.NArg() == 1
 	if !registered && (flags.NArg() != 2 || opts.installation == "") {
 		return opts, errors.New(usage)
 	}
@@ -115,6 +116,11 @@ func run(ctx context.Context, opts options) (result error) {
 	if opts.local != "" {
 		return serve(ctx, opts.local, handler)
 	}
-	fmt.Println("Solver ", opts.engine)
+	for name, version := range app.Manifest().Engine {
+		if strings.EqualFold(name, opts.engine) {
+			fmt.Println(name, version)
+			break
+		}
+	}
 	return connect(ctx, opts.site, handler, os.Stdin, os.Stdout)
 }

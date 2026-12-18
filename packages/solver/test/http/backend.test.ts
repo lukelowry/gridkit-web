@@ -59,7 +59,7 @@ it('reports unavailable for missing routes and static pages', async () => {
   await expect(connected()).rejects.toMatchObject({ code: 'unavailable' });
 });
 
-it('preserves the relay explanation when a link no longer exists', async () => {
+it('preserves the relay explanation when a session no longer exists', async () => {
   const error = { code: 'session_ended', message: 'Start gconnect again.' };
   vi.stubGlobal('fetch', vi.fn(async () => Response.json(error, { status: 404 })));
   await expect(connected()).rejects.toMatchObject(error);

@@ -42,7 +42,7 @@ export class Session {
   async #attach(request: Request) {
     const key = request.headers.get('Authorization');
     if (!key || !/^Bearer [0-9a-f]{64}$/.test(key)) return denied();
-    if (this.#lease && this.#lease.key !== key) return reject(409, 'Solver link already registered.');
+    if (this.#lease && this.#lease.key !== key) return reject(409, 'Solver session already registered.');
     if (request.method === 'DELETE') {
       if (!this.#lease) return unknown();
       await this.#revoke();

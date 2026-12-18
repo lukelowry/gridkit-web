@@ -12,7 +12,7 @@
     "smoke:wasm": "vitest run --mode wasm",
     "build:connect": "go run ./deploy/gconnect",
     "sync:state-fields": "node deploy/gconnect/state.ts",
-    "connect:local": "pnpm -F deploy exec wrangler dev --local -c cloudflare/connect/wrangler.json --port 8787 --ip 127.0.0.1 --assets static/dist",
+    "connect:local": "pnpm -F deploy exec wrangler dev --local -c cloudflare/connect/wrangler.json --port 8787 --ip 127.0.0.1",
     "deploy:connect": "pnpm -F deploy exec wrangler deploy -c cloudflare/connect/wrangler.json && pnpm verify:connect",
     "verify:connect": "go test -count=1 -run TestLiveRelay ./apps/gconnect -args -live",
     "build:web": "pnpm -F deploy build",

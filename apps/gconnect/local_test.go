@@ -11,6 +11,10 @@ func TestLaunchModes(t *testing.T) {
 	if err != nil || remote.local != "" || remote.site == nil || remote.site.String() != "https://app.gridkit.us" {
 		t.Fatal(remote, err)
 	}
+	powerworld, err := parse([]string{"powerworld"})
+	if err != nil || powerworld.installation != "" || powerworld.local != "" || powerworld.site == nil || *powerworld.site != *remote.site {
+		t.Fatal(powerworld, err)
+	}
 	for _, check := range []struct {
 		args []string
 		want string
@@ -25,7 +29,7 @@ func TestLaunchModes(t *testing.T) {
 		}
 	}
 	for _, args := range [][]string{
-		{"powerworld"}, {"--local", "andes"}, {"gridkit", ""},
+		{"powerworld", ""}, {"andes"}, {"--local", "andes"}, {"gridkit", ""},
 		{"--local", "--site", "https://example.org", "gridkit", "/opt/gridkit"},
 		{"--local=", "gridkit", "/opt/gridkit"}, {"--site=", "gridkit", "/opt/gridkit"},
 	} {

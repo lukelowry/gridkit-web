@@ -3,7 +3,7 @@ import { defineConfig } from 'vitest/config';
 
 export default defineConfig(({ mode }) => {
   if (mode === 'connect') {
-    if (!process.env.GRIDKIT_SMOKE_ORIGIN) throw new Error('Set GRIDKIT_SMOKE_ORIGIN to the local gconnect link.');
+    if (!process.env.GRIDKIT_SMOKE_SOLVER) throw new Error('Set GRIDKIT_SMOKE_SOLVER to the local gconnect solver URL.');
     return { test: { include: ['packages/solver/test/stack.smoke.ts'], setupFiles: ['apps/web/test/connect.setup.ts'] } };
   }
   if (mode === 'smoke') {

@@ -7,12 +7,12 @@ Run one of these commands on the computer with the engine installed.
 ```sh
 gconnect gridkit /opt/gridkit
 gconnect andes /path/to/andes-venv
-gconnect powerworld "C:\Program Files\PowerWorld\Simulator 24"
+gconnect powerworld
 ```
 
-GridKit needs a matching `bin/DynamicSimulation` and `share/gridkit` installation. For ANDES use a Python environment with ANDES 2 installed, its Python interpreter or its ANDES command. PowerWorld requires Windows, registered SimAuto, Transient Stability and uv. The first launch downloads the Python adapter dependencies.
+GridKit needs a matching `bin/DynamicSimulation` and `share/gridkit` installation. For ANDES use a Python environment with ANDES 2 installed, its Python interpreter or its ANDES command. PowerWorld requires Windows, registered SimAuto, Transient Stability and uv. It uses the registered Simulator installation. The first launch downloads the Python adapter dependencies.
 
-Open the private link printed by `gconnect`. In GridKit Web, name the solver and click **Add solver**. Return to the terminal and type `yes` within 90 seconds. Press Enter to decline.
+With a case open in [GridKit Web](https://app.gridkit.us/), choose **Case → Solvers → Add solver**. Paste the private URL printed by `gconnect` into **Solver URL** and click **Add solver**. Leave **Name** blank to use the engine name. At the terminal, type `y` or `yes` and press Enter within 90 seconds. Press Enter without typing to decline.
 
 Only approve a request you just initiated. The approved browser can submit studies and read results through the relay for up to eight hours. Press Ctrl+C to disconnect.
 

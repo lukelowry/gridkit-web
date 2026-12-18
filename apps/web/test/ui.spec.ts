@@ -264,7 +264,38 @@ test('a map shows its case while geography loads and reports a missing map file'
   } finally { release(); }
   await expect(network).toHaveAttribute('data-ready', 'true');
   await expect(exportButton).toBeEnabled();
-  await expect(page.getByRole('alert').filter({ hasText: 'Geography unavailable.' })).toContainText('The library has no such file.');
+  const issue = page.getByRole('status').filter({ hasText: 'Map background incomplete.' });
+  await expect(issue).toBeVisible({ timeout: 8_000 });
+  await expect(issue).toHaveAttribute('title', /The library has no such file/);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await navigate(page, 'Model');
+  await expect(issue).toBeHidden();
+});
+
+test('a transient tile failure recovers without interrupting the network', async ({ page }) => {
+  const url = '**/api/library/geography/map.pmtiles';
+  const bytes = await geographyFixture();
+  let failed = '', recovered = false;
+  await page.route(url, route => {
+    const range = route.request().headers().range!;
+    if (!failed) {
+      failed = range;
+      return route.fulfill({ status: 503, json: { code: 'unavailable', message: 'Tile interrupted.' } });
+    }
+    if (range === failed) recovered = true;
+    return ranged(bytes)(route);
+  });
+  await openCase(page);
+  await page.evaluate(() => {
+    const observer = new MutationObserver(() => {
+      if (document.querySelector('[role="alert"], .map-issue')) document.body.dataset.interrupted = 'true';
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+  });
+  await navigate(page, 'Network');
+  await expect.poll(() => recovered, { timeout: 8_000 }).toBe(true);
+  await expect(page.getByLabel('Network view')).toHaveAttribute('data-ready', 'true');
+  await expect(page.locator('body')).not.toHaveAttribute('data-interrupted', 'true');
 });
 
 test('loads configured geography on a visible map, retries and reopens a replaced map file', async ({ page }) => {
@@ -287,7 +318,7 @@ test('loads configured geography on a visible map, retries and reopens a replace
   await openCase(page);
   await navigate(page, 'Network');
   const retry = page.getByRole('button', { name: 'Try map again' });
-  await expect(retry).toBeVisible();
+  await expect(retry).toBeVisible({ timeout: 8_000 });
   online = true;
   await retry.click();
   await expect.poll(() => requests.includes('"after"')).toBe(true);

@@ -610,7 +610,7 @@ it('keeps compound expressions intact until the user replaces them', async () =>
   expect(mappings.options).toEqual({});
 });
 
-it('excludes an ended solver link from subsequent runs and keeps the local solver usable', async () => {
+it('excludes an ended solver session from subsequent runs and keeps the local solver usable', async () => {
   const solvers = connectedSolver('Lab'), local = solvers.all[0]!, lab = solvers.all[1]!;
   solvers.added.push(lab);
   const remote = vi.spyOn(lab.connection.value!, 'start').mockImplementation(() => {

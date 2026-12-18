@@ -6,10 +6,14 @@ site=http://127.0.0.1:8787
 image=$(docker compose images -q gridkit)
 archive=$PWD/deploy/gconnect/dist/gconnect-linux-amd64.tar.gz
 
+# The local relay uses HTTP, so also check the runtime includes certificate roots.
+docker compose exec -T gridkit sh -c 'grep -q "^-----BEGIN CERTIFICATE-----" /etc/ssl/certs/ca-certificates.crt'
+
 setsid pnpm connect:local &
 relay=$!
 trap 'kill -- "-$relay" 2>/dev/null || true' EXIT
-curl --silent --show-error --fail --retry 20 --retry-delay 1 --retry-connrefused --max-time 3 "$site/" -o /dev/null
+# An API-only relay has no homepage. Wait for HTTP, then exercise its actual protocol.
+curl --silent --show-error --retry 20 --retry-delay 1 --retry-connrefused --max-time 3 "$site/" -o /dev/null
 pnpm verify:connect -site "$site"
 
 # Keep stdin open for the approval prompt. EOF disconnects the host at exit.
@@ -17,14 +21,14 @@ coproc HOST {
   docker run --rm -i --network host --entrypoint /bin/sh -v "$archive:/tmp/cli.tar.gz:ro" "$image" \
     -c 'tar -xzf /tmp/cli.tar.gz -C /tmp && exec /tmp/gconnect --site "$1" gridkit /opt/gridkit' sh "$site"
 }
-while read -r -t 30 action link <&"${HOST[0]}"; do
-  if [[ $action == Open ]]; then break; fi
+while :; do
+  read -r -t 30 solver <&"${HOST[0]}"
+  if [[ $solver == "$site/api/connect/"* ]]; then break; fi
 done
-[[ $action == Open && $link == "$site/#solver=/api/connect/"* ]]
-GRIDKIT_SMOKE_ORIGIN="$link" pnpm smoke:connect &
+GRIDKIT_SMOKE_SOLVER="$solver" pnpm smoke:connect &
 suite=$!
 while read -r -t 30 line <&"${HOST[0]}"; do
-  if [[ $line == *"Type yes to approve"* ]]; then
+  if [[ $line == *"Type y or yes to approve"* ]]; then
     echo yes >&"${HOST[1]}"
     break
   fi

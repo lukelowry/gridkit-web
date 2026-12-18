@@ -43,7 +43,7 @@ type session struct {
 	approved bool
 }
 
-// connect never listens on a port. A new CLI invocation always gets a private link and a separate host credential.
+// connect never listens on a port. A new CLI invocation always gets a private solver URL and a separate host credential.
 func connect(ctx context.Context, origin *url.URL, solver http.Handler, in io.Reader, out io.Writer) error {
 	input := make(chan string)
 	go func() {
@@ -79,7 +79,10 @@ func connect(ctx context.Context, origin *url.URL, solver http.Handler, in io.Re
 		if err == nil {
 			if !connected {
 				defer revoke(endpoint.String(), key)
-				fmt.Fprintf(out, "Open    %s/#solver=%s\n\nName the solver, click Add solver, then return here to approve the browser.\nKeep this link private. Press Ctrl+C to disconnect.\n", origin, path)
+				fmt.Fprintf(out, "%s%s\n\n"+
+					"In GridKit Web, open a case and choose Case > Solvers > Add solver.\n"+
+					"Paste this private URL into Solver URL and click Add solver.\n"+
+					"Return here to approve your browser. Press Ctrl+C to disconnect.\n", origin, path)
 			} else {
 				fmt.Fprintln(out, "Reconnected.")
 			}
@@ -211,9 +214,14 @@ func (s *session) serve(parent context.Context, socket *websocket.Conn) error {
 				fmt.Fprintln(s.out, "No browser is waiting for approval.")
 				continue
 			}
-			if !strings.EqualFold(line, "yes") {
+			switch strings.ToLower(line) {
+			case "y", "yes":
+			case "", "n", "no":
 				decline("Access declined at the solver terminal.")
 				fmt.Fprintln(s.out, "Access declined.")
+				continue
+			default:
+				fmt.Fprintln(s.out, "Enter y or yes to approve, or press Enter to decline.")
 				continue
 			}
 			job := opening
@@ -261,7 +269,7 @@ func (s *session) serve(parent context.Context, socket *websocket.Conn) error {
 					}
 					opening = job
 					deadline = time.After(90 * time.Second)
-					fmt.Fprintln(s.out, "Allow this browser to submit studies and read results? Type yes to approve, or press Enter to decline.")
+					fmt.Fprintln(s.out, "Allow this browser to submit studies and read results? Type y or yes to approve, or press Enter to decline.")
 				} else {
 					dispatch(job, m)
 				}

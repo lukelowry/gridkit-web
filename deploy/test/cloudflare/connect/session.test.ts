@@ -74,7 +74,7 @@ it('binds the browser only after the CLI accepts the normal manifest request', a
   expect(await revoked.json()).toMatchObject({ code: 'session_ended' });
 });
 
-it('expires an abandoned link but keeps the original lifetime after reconnecting', async () => {
+it('expires an abandoned session but keeps the original lifetime after reconnecting', async () => {
   vi.useFakeTimers();
   const { send, session, host, storage } = await connected();
   const expires = Date.now() + 8 * 3600000;

@@ -24,8 +24,6 @@
   // A stopped runtime draws again only in a new page; anything else is worth another try in this one.
   notices.watch(() => active && fault ? 'Rendering is unavailable. ' + fault : '',
     () => ({ action: host.stopped ? reload : { label: 'Try rendering again', run: () => host.retry(canvas) } }));
-  notices.watch(() => !fault && geographyIssue ? 'Geography unavailable. ' + geographyIssue.message : '',
-    () => ({ action: { label: 'Try map again', run: () => session.geography.retry() } }));
   notices.watch(() => caseIssues.length ? caseIssues.map(issue => issue.path + ': ' + issue.message).join('\n') : '');
   const tilt = 45;
   let canvas = $state<HTMLCanvasElement>();
@@ -65,6 +63,14 @@
   const mapVisible = $derived(active && earth && revealed);
   const geographyIssue = $derived(issues.find(issue => issue.path === 'geography'));
   const caseIssues = $derived(issues.filter(issue => issue.path !== 'geography'));
+  // Latkit retries individual tiles. Give a transient failure time to recover before showing it.
+  const failedMap = $derived(mapVisible && layers && !fault && geographyIssue ? opened : null);
+  let showMapIssue = $state(false);
+  $effect(() => {
+    if (!failedMap) return;
+    const timer = setTimeout(() => { showMapIssue = true; }, 3_000);
+    return () => { clearTimeout(timer); showMapIssue = false; };
+  });
   $effect(() => { if (revealed || fault || plan.usesState) void session.readState(); });
   const drawn = $derived(host.drawn && revealed);
   const fittable = $derived(active && !host.stopped && !fault && revealed && !empty);
@@ -169,6 +175,12 @@
 <div class="network-view">
   <span class="sr-only" id={inspectionId}>{inspection} {categoryLabels}</span>
   <canvas bind:this={canvas} hidden={!active} class:revealed aria-busy={active && !fault && !revealed} aria-label="Network view" aria-describedby={inspectionId} data-ready={drawn} tabindex="0"></canvas>
+  {#if showMapIssue && failedMap && geographyIssue}
+    <div class="map-issue">
+      <span role="status" title={geographyIssue.message}>Map background incomplete.</span>
+      <button type="button" onclick={() => session.geography.retry()}>Try map again</button>
+    </div>
+  {/if}
   {#if mapVisible && session.geography.attribution}
     <small class="attribution">{session.geography.attribution}</small>
   {/if}
@@ -187,6 +199,11 @@
   canvas.revealed { opacity: 1; }
   :global(:root[data-motion="reduce"]) canvas { transition: none; }
   canvas:focus-visible { outline-offset: calc(-1 * var(--focus-width)); }
+  .map-issue { position: absolute; top: var(--spacing-sm); left: var(--spacing-sm); right: var(--spacing-sm);
+    display: flex; flex-wrap: wrap; align-items: center; gap: var(--spacing-sm); width: fit-content;
+    max-width: calc(100% - 2 * var(--spacing-sm)); padding: var(--spacing-xs) var(--spacing-sm);
+    background: var(--color-bg); font: var(--type-caption); }
+  .map-issue button { font: inherit; text-decoration: underline; }
   .attribution { position: absolute; bottom: var(--spacing-xs); right: var(--spacing-xs); max-width: 65%; overflow-wrap: anywhere;
     background: var(--color-bg); padding: 2px 5px; font: var(--type-caption); pointer-events: none; }
   .empty-message { pointer-events: none; }

@@ -172,12 +172,16 @@ func TestConnect(t *testing.T) {
 	}
 	select {
 	case text := <-output:
-		link := relay.URL + "/#solver=" + strings.TrimSuffix(first.path, "host")
-		if !strings.Contains(text, link) || strings.Contains(text, first.key) || !regexp.MustCompile("^/api/connect/[0-9a-f]{32}/host$").MatchString(first.path) {
-			t.Fatal(text)
+		want := relay.URL + strings.TrimSuffix(first.path, "host")
+		line, rest, _ := strings.Cut(text, "\n")
+		if line != want || strings.Contains(rest, relay.URL) || strings.Contains(text, strings.TrimPrefix(first.key, "Bearer ")) {
+			t.Fatal("expected only the direct solver URL and no host credential")
+		}
+		if !regexp.MustCompile("^/api/connect/[0-9a-f]{32}/host$").MatchString(first.path) {
+			t.Fatal("invalid host registration path")
 		}
 	case <-ctx.Done():
-		t.Fatal("link missing")
+		t.Fatal("solver URL missing")
 	}
 	ask := func(id uint32) {
 		p.send(map[string]any{"op": "request", "method": "GET", "path": "", "approval": true, "id": id})
@@ -185,7 +189,7 @@ func TestConnect(t *testing.T) {
 		for {
 			select {
 			case line := <-output:
-				if strings.Contains(line, "Type yes") {
+				if strings.Contains(line, "Type y or yes") {
 					return
 				}
 			case <-ctx.Done():
@@ -206,7 +210,18 @@ func TestConnect(t *testing.T) {
 	}
 	p.control("end", 41)
 	ask(42)
-	if _, err := io.WriteString(keys, "yes\n"); err != nil {
+	if _, err := io.WriteString(keys, "maybe\n"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case line := <-output:
+		if !strings.Contains(line, "Enter y or yes") {
+			t.Fatal("expected a correction without declining the request")
+		}
+	case <-ctx.Done():
+		t.Fatal("approval correction missing")
+	}
+	if _, err := io.WriteString(keys, " Y \n"); err != nil {
 		t.Fatal(err)
 	}
 	p.control("headers", 42)
