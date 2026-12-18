@@ -1,4 +1,4 @@
-import type { Solver } from 'solver';
+import { SolverError, type Solver } from 'solver';
 import { Connection } from './connection.svelte.js';
 import type { Connect, Services } from './workspace.svelte.js';
 
@@ -17,6 +17,12 @@ export interface SolverTarget {
 
 function solverTarget(choice: SolverChoice): SolverTarget {
   return { choice, connection: new Connection(choice.open, client => client.close()) };
+}
+
+export function handleSolverFailure({ connection }: SolverTarget, client: Solver, cause: unknown) {
+  const error = SolverError.of(cause);
+  if (error.code === 'session_ended') connection.end(client, error.message);
+  if (error.code === 'schema_changed') connection.reconnect(client);
 }
 
 /** Configuration order determines the initial reference, regardless of connection order. */
@@ -42,7 +48,7 @@ export class Solvers {
   get adding() { return !!this.#adding; }
   get disabled() { return this.#closed || this.locked() || this.adding || !this.#catalog.value; }
   get status() { return this.all.some(item => item.connection.value) ? 'ready' : this.all[0]?.connection.status ?? this.#catalog.status; }
-  get error() { return this.#catalog.error || this.all.find(item => item.connection.error)?.connection.error || ''; }
+  get error() { return this.#catalog.error || this.all.find(item => item.connection.status === 'unreachable')?.connection.error || ''; }
 
   async connect() {
     const retry = !!this.#catalog.value;

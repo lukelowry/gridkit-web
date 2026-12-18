@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import metadata from '../../apps/web/package.json' with { type: 'json' };
 import { libraryUrl, webUrl } from '../url.ts';
 import { engineFiles } from './gridkit.ts';
 
@@ -14,7 +15,8 @@ assert.ok(html.includes('<meta property="og:title" content="GridKit Web"'), 'Ope
 assert.ok(html.includes(`<link rel="canonical" href="${webUrl.href}">`), 'canonical URL');
 assert.ok(html.includes(`<meta property="og:url" content="${webUrl.href}">`), 'Open Graph URL');
 const revision = process.env.BUILD_REVISION;
-if (revision) assert.ok(html.includes('+' + revision.slice(0, 12) + '</code>'), 'deployed build revision');
+const version = metadata.version + (revision ? '+' + revision.slice(0, 12) : '');
+assert.ok(html.includes(version + '</code>'), 'deployed GridKit Web version ' + version);
 const settings = await read('config.json');
 assert.equal(settings.status, 200, 'settings');
 const config = await settings.json();

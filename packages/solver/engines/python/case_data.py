@@ -115,9 +115,10 @@ def plain(_, key):
     return {"name": key, "description": key, "units": "", "symbol": key}
 
 
-def gridkit_format(devices, parameter=plain):
+def gridkit_format(devices, parameter=plain, *, synchronous_reference=False):
     return {"models": [spec.describe(name, [parameter(name, key) for key in spec.names])
                        for name, spec in devices.items()],
+            "native": False, "positiveBusNumbers": True, "synchronousReference": synchronous_reference,
             "states": True, "partitions": False, "events": list(EVENTS)}
 
 
@@ -138,7 +139,8 @@ class Case:
         for row in case["buses"]:
             require(not row.keys() - {"number", "class", "name", "params", "mon", "extension"}, "Unsupported bus")
             bus, kv = row["number"], row["params"]["kv"]
-            require(type(bus) is int and bus > 0 and bus not in self.buses and kv > 0, "Invalid bus")
+            require(type(bus) is int and bus > 0, "Bus numbers must be positive integers.")
+            require(bus not in self.buses and kv > 0, "Invalid bus")
             require(
                 row["class"] in ("Bus", "BusInfinite") and row["params"].keys() == {"kv"}, "Unsupported bus model"
             )

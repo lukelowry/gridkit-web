@@ -1,6 +1,5 @@
 **
 !package.json
-!compose.yaml
 !pnpm-lock.yaml
 !pnpm-workspace.yaml
 !tsconfig.base.json

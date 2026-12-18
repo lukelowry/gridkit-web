@@ -32,11 +32,19 @@ function parameterRanges(document: CaseDocument): CaseSummary['parameters'] {
 
 /** What the case's worker reads of `document`'s every row, once, for the page to keep. */
 export function summaryOf(document: CaseDocument, monitored: CaseSummary['monitored']): CaseSummary {
+  let positiveBusNumbers = true, infiniteBus = false;
   function* members() {
-    for (const collection of collections) for (const row of document.rows(collection))
+    for (const collection of collections) for (const row of document.rows(collection)) {
+      if (collection === 'buses') {
+        const { number } = row.value;
+        positiveBusNumbers &&= typeof number === 'number' && Number.isInteger(number) && number > 0;
+        infiniteBus ||= row.value.class === 'BusInfinite';
+      }
       yield { collection, class: targetOf(row).class ?? 'Signal', name: String(row.value.name ?? '') };
+    }
   }
-  return { classes: classesOf(members()), monitored, counts: tableCounts(document), parameters: parameterRanges(document), geographic: isGeographic(document),
+  const classes = classesOf(members());
+  return { classes, positiveBusNumbers, infiniteBus, monitored, counts: tableCounts(document), parameters: parameterRanges(document), geographic: isGeographic(document),
     drawing: { network: drawingOf(document, 'network'), geographic: drawingOf(document, 'geographic') } };
 }
 

@@ -10,17 +10,17 @@ RUN --mount=type=cache,target=/root/.local/share/pnpm/store pnpm install --froze
 COPY --parents packages/*/src packages/*/tsconfig.json packages/solver/engines/gridkit/format.json apps/web/src apps/web/public ./
 COPY apps/web/index.html apps/web/*.json apps/web/svelte.config.js apps/web/vite.config.ts apps/web/
 RUN pnpm -F web build
-COPY --parents compose.yaml apps/web/container.ts ./
+COPY apps/web/container.ts apps/web/
 RUN node apps/web/container.ts
 
 FROM alpine:3.24.4
 COPY --from=caddy:2.11.9-alpine /usr/bin/caddy /usr/bin/caddy
 COPY apps/web/Caddyfile apps/web/start.sh /etc/caddy/
-COPY --from=build /build/apps/web/headers.caddy /build/apps/web/solvers /etc/caddy/
+COPY --from=build /build/apps/web/headers.caddy /etc/caddy/
 COPY --from=build /build/apps/web/dist/ /srv/
 ENV XDG_DATA_HOME=/tmp/caddy/data XDG_CONFIG_HOME=/tmp/caddy/config
 USER 10001:10001
-RUN --network=none sh /etc/caddy/start.sh caddy validate --config /etc/caddy/Caddyfile
+RUN --network=none touch /tmp/services.caddy && caddy validate --config /etc/caddy/Caddyfile
 ENTRYPOINT ["sh", "/etc/caddy/start.sh"]
 CMD ["caddy", "run", "--config", "/etc/caddy/Caddyfile"]
 EXPOSE 8080

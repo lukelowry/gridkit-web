@@ -117,4 +117,4 @@ def describe(version):
         for target in spec.targets.values():
             if not spec.model.schema.field(target).role & Role.ENTERABLE:
                 raise RuntimeError(f"{spec.model.__name__}.{target} cannot be assigned")
-    return {"engine": {"PowerWorld": version}, "formats": {"gridkit": gridkit_format(devices)}}
+    return {"engine": {"PowerWorld": version}, "formats": {"gridkit": gridkit_format(devices, synchronous_reference=True)}}

@@ -10,6 +10,7 @@ const solverInfoSchema = z.strictObject({
   revision: z.string().min(1),
   preparation: z.boolean().optional(),
   formats: z.record(z.string().min(1), z.strictObject({
+    native: z.boolean(), positiveBusNumbers: z.boolean(), synchronousReference: z.boolean(),
     models: modelsSchema, states: z.boolean(), partitions: z.boolean(), events: z.array(z.string()).readonly(),
   })).refine(formats => Object.keys(formats).length > 0),
   engine: z.record(z.string(), z.string()).refine(value => Object.keys(value).length > 0).readonly(),

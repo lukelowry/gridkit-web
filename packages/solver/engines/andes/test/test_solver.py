@@ -50,6 +50,10 @@ class SolverTests(unittest.TestCase):
             self.assertEqual({p["name"] for p in item["parameters"] + item["buses"]},
                              {key for key, field in model.params.items() if field.export})
         translated = {item["class"]: item for item in formats["gridkit"]["models"]}
+        self.assertTrue(formats["andes"]["native"])
+        self.assertFalse(formats["gridkit"]["native"])
+        self.assertTrue(formats["gridkit"]["positiveBusNumbers"])
+        self.assertFalse(formats["gridkit"]["synchronousReference"])
         self.assertTrue(translated["Genrou"]["requiresState"])
         speed = next(item for item in translated["Genrou"]["monitors"] if item["name"] == "omega")
         self.assertEqual(speed["description"], "Rotor speed deviation from nominal")

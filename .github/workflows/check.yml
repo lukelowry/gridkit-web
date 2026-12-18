@@ -33,5 +33,7 @@ jobs:
       - run: cd deploy/gconnect/dist && sha256sum --check SHA256SUMS
       - run: docker compose up --build -d --wait
       - run: pnpm smoke
+      - name: Test the packaged gconnect through the local relay
+        run: bash deploy/gconnect/smoke.sh
       - if: failure()
         run: docker compose logs

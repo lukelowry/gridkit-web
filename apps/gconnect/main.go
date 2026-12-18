@@ -13,12 +13,14 @@ import (
 	"os/signal"
 	"syscall"
 
+	"workspace/apps"
 	"workspace/packages/solver/engines"
 	"workspace/packages/solver/server"
 )
 
 const usage = `Usage: gconnect [--site URL | --local] <engine> <installation>
 
+  gconnect --version
   gconnect gridkit /opt/gridkit
   gconnect andes /path/to/andes-venv
   gconnect powerworld "C:\Program Files\PowerWorld\Simulator 24"
@@ -76,6 +78,10 @@ func parse(args []string) (options, error) {
 
 func main() {
 	log.SetFlags(0)
+	if len(os.Args) == 2 && os.Args[1] == "--version" {
+		fmt.Println("gconnect", apps.Version())
+		return
+	}
 	if len(os.Args) == 2 && os.Args[1] == "health" {
 		if err := health(); err != nil {
 			log.Fatal(err)
@@ -91,9 +97,6 @@ func main() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if opts.local != "" && opts.engine == "powerworld" {
-		stopOnPipeClose(os.Stdin, stop)
-	}
 	if err := run(ctx, opts); err != nil && ctx.Err() == nil {
 		log.Fatal(err)
 	}

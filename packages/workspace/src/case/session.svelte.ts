@@ -3,10 +3,10 @@ import { SvelteMap } from 'svelte/reactivity';
 import type { StudyInput, StudyInputKind } from '../study/inputs.js';
 import { basename, type Library } from 'library';
 import {
-  CaseDocument, Models, caseFormat, caseStem, equal, freezeJson, withInputs, type ElementRecord, type Partition, type Solver,
+  CaseDocument, caseFormat, caseStem, equal, freezeJson, withInputs, type ElementRecord, type Partition, type Solver,
   caseReader, studyFormat, type StudyFiles, type SolverFile,
 } from 'solver';
-import type { SolverTarget, Solvers } from '../solvers.svelte.js';
+import { handleSolverFailure, type SolverTarget, type Solvers } from '../solvers.svelte.js';
 import { fileName, inputDownload, type Download } from '../downloads.js';
 import { errorMessage } from '../errors.js';
 import type { LibraryCases } from '../library/cases.svelte.js';
@@ -98,6 +98,14 @@ export class CaseSession {
   /** The geography a map of the case draws on. */
   readonly geography: Geography;
   readonly #options: SessionOptions;
+
+  // A translator may support only a subset of the models in a case.
+  #inspection(format: string) {
+    for (const { connection } of this.#options.solvers.all) {
+      const client = connection.value;
+      if (client?.formats.get(format)?.native) return client;
+    }
+  }
   readonly #closed: CaseDocument;
   readonly #closedSummary: ReturnType<typeof summaryOf>;
   readonly #stop: () => void;
@@ -108,7 +116,7 @@ export class CaseSession {
     this.#closed = new CaseDocument(caseReader.network, caseReader.network.createCase());
     this.#closedSummary = summaryOf(this.#closed, new Map());
     const { cases, preferences, notices } = options;
-    const inspection = () => options.solvers.all[0]?.connection.value;
+    const inspection = () => this.#case && this.#inspection(this.#case.format);
     this.study = new StudyEditor(() => this.#case, notices, (study, inspect) => this.#bindInputs(study, inspect));
     this.simulation = new Simulation(() => this.#solvers, () => resultPolicy(preferences.site));
     this.geography = new Geography(cases, preferences);
@@ -122,7 +130,7 @@ export class CaseSession {
       $effect(() => {
         const opened = this.#case, client = inspection();
         if (!opened || !client || this.#refreshing || this.simulation.busy || this.#modelError?.solver === client) return;
-        const models = client.formats.get(opened.format)?.models ?? Models.empty;
+        const models = client.formats.get(opened.format)!.models;
         if (opened.document.models.equals(models)) return;
         this.#modelError = null;
         this.#refreshing = true;
@@ -158,8 +166,11 @@ export class CaseSession {
               await client.prepare!(selection, files);
               prepared.set(client, key);
             };
-            // A speculative rejection must never veto a submission. The actual run reports its own error.
-            target.loading = (target.loading ?? Promise.resolve()).then(load).catch(() => { prepared.delete(client); });
+            // Only a lost session or a changed manifest invalidates the client during preparation.
+            target.loading = (target.loading ?? Promise.resolve()).then(load).catch(cause => {
+              prepared.delete(client);
+              handleSolverFailure(target, client, cause);
+            });
           }
         }, 100);
         return () => { current = false; clearTimeout(timer); };
@@ -427,14 +438,15 @@ export class CaseSession {
   readonly unsupported: ReadonlyMap<SolverTarget, string> = $derived.by(() => {
     const opened = this.#case;
     return new Map(this.#options.solvers.all.flatMap(target => {
-      const client = target.connection.value, reason = opened && client && unsupportedReason(opened, client);
+      const { connection } = target, client = connection.value;
+      const reason = connection.status === 'ended' ? connection.error : opened && client && unsupportedReason(opened, client);
       return reason ? [[target, reason] as const] : [];
     }));
   });
   // Deployment solvers participate by default. Adding an endpoint only discovers its manifest.
   #selection = new SvelteMap<SolverTarget, boolean>();
   included(target: SolverTarget) {
-    return this.#selection.get(target) ?? !this.#options.solvers.added.includes(target);
+    return target.connection.status !== 'ended' && (this.#selection.get(target) ?? !this.#options.solvers.added.includes(target));
   }
   include(target: SolverTarget, enabled: boolean) {
     if (this.#options.solvers.all.includes(target)) this.#selection.set(target, enabled);
@@ -497,7 +509,7 @@ export class CaseSession {
         .filter(item => /\.(csv|xlsx)$/i.test(item.path)).map(item => library.read(item.path, { signal: active }))) : [];
       active.throwIfAborted();
       const next = file && format ? await openCase(file, active, this.#options.caseWorker(),
-        this.#options.solvers.all[0]?.connection.value?.formats.get(format)?.models, sources) : null;
+        this.#inspection(format)?.formats.get(format)?.models, sources) : null;
       if (active.aborted) { next?.close(); active.throwIfAborted(); }
       if (this.#case) this.simulation.close();
       this.#case?.close();

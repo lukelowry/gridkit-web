@@ -1,4 +1,4 @@
-import { caseReader, Models, studyFormat, type Model } from 'solver';
+import { caseReader, Models, SolverError, studyFormat, type Model } from 'solver';
 import { expect, it, vi } from 'vitest';
 import ieee39 from '../../../../library/cases/IEEE39/IEEE39.case.json';
 import { networkPlan } from '../../src/network/plan.js';
@@ -610,6 +610,26 @@ it('keeps compound expressions intact until the user replaces them', async () =>
   expect(mappings.options).toEqual({});
 });
 
+it('excludes an ended solver link from subsequent runs and keeps the local solver usable', async () => {
+  const solvers = connectedSolver('Lab'), local = solvers.all[0]!, lab = solvers.all[1]!;
+  solvers.added.push(lab);
+  const remote = vi.spyOn(lab.connection.value!, 'start').mockImplementation(() => {
+    throw new SolverError('session_ended', 'Start gconnect again.');
+  });
+  const session = caseSession({ solvers });
+  try {
+    await session.open(file());
+    session.include(lab, true);
+    expect(session.runStudy({ solver: lab })).toBe(true);
+    await vi.waitFor(() => expect(session.unsupported.get(lab)).toBe('Start gconnect again.'));
+    expect(session.included(lab)).toBe(false);
+    expect(session.runStudy({ solver: lab })).toBe(false);
+    expect(session.runStudy()).toBe(true);
+    expect(session.simulation.latest?.executions.map(e => e.solver)).toEqual([local.choice]);
+    expect(remote).toHaveBeenCalledOnce();
+  } finally { await session.close(); }
+});
+
 it('keeps added solvers out of group runs until selected for this case', async () => {
   const solvers = connectedSolver('Lab'), local = solvers.all[0]!, lab = solvers.all[1]!;
   solvers.added.push(lab);
@@ -668,6 +688,36 @@ it('allows another solver row to join a pending submission but blocks duplicate 
     expect(session.simulation.latest?.executions.map(e => e.solver.name)).toEqual(['Test', 'Second']);
     session.study.update({ ...session.study.value, tmax: 12 });
     expect(session.studyBlocker).toBe('Busy.');
+  } finally { await session.close(); }
+});
+
+it('inspects the native model catalog even when a translator connects first', async () => {
+  const solvers = connectedSolver('Native'), translator = solvers.all[0]!.connection;
+  const client = translator.value!, format = client.formats.get('gridkit')!;
+  translator.value = { ...client, formats: new Map([['gridkit', { ...format, native: false, models: Models.empty }]]) };
+  const session = caseSession({ solvers });
+  try {
+    await session.open(file());
+    expect(session.document.models.get('FutureDevice')).toBeDefined();
+    expect(session.unsupported.has(solvers.all[0]!)).toBe(true);
+    expect(session.unsupported.has(solvers.all[1]!)).toBe(false);
+  } finally { await session.close(); }
+});
+
+it('checks bus and reference requirements before submitting to a solver', async () => {
+  const solvers = connectedSolver('Other'), other = solvers.all[1]!, client = other.connection.value!;
+  const format = { ...client.formats.get('gridkit')!, positiveBusNumbers: true, synchronousReference: true };
+  other.connection.value = { ...client, formats: new Map([['gridkit', format]]) };
+  const session = caseSession({ solvers });
+  try {
+    await session.open(file());
+    expect(session.unsupported.get(other)).toContain('reference machine');
+    for (const number of [1, 0]) {
+      const buses = [{ ...fixture.buses[0], number, class: 'BusInfinite' }, fixture.buses[1]];
+      await session.open(new File([JSON.stringify({ ...fixture, buses })], 'test.case.json'));
+      expect(session.unsupported.get(other)).toContain(number ? 'infinite bus' : 'positive integers');
+      expect(session.unsupported.has(solvers.all[0]!)).toBe(false);
+    }
   } finally { await session.close(); }
 });
 

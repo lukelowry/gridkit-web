@@ -9,9 +9,14 @@ import type { Compilation } from '../case/protocol.js';
 
 /** Why the solver cannot simulate the models of the open case. Empty when it can. */
 export function unsupportedReason({ format, summary }: OpenCase, client: Solver): string {
-  const registry = client.formats.get(format)?.models;
-  if (!registry) return 'This solver cannot read this case format.';
-  const models = caseModels(format, registry);
+  const offer = client.formats.get(format);
+  if (!offer) return 'This solver cannot read this case format.';
+  if (offer.positiveBusNumbers && !summary.positiveBusNumbers) return 'Bus numbers must be positive integers.';
+  if (offer.synchronousReference) {
+    if (summary.infiniteBus) return 'This solver needs a synchronous reference machine instead of an infinite bus.';
+    if (!summary.parameters.has('Genrou') && !summary.parameters.has('Gensal')) return 'This solver needs a Genrou or Gensal reference machine.';
+  }
+  const models = caseModels(format, offer.models);
   for (const [kind, ranges] of summary.parameters) {
     const model = models.get(kind);
     if (!model) return `Unsupported model: ${kind}.`;

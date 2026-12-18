@@ -33,7 +33,8 @@ def read(name):
 def test_metadata_uses_the_same_models_as_translation():
     config = describe("24")["formats"]["gridkit"]
     assert {m["class"] for m in config["models"]} == devices.keys()
-    assert config["states"] and not config["partitions"]
+    assert not config["native"] and config["states"] and not config["partitions"]
+    assert config["positiveBusNumbers"] and config["synchronousReference"]
     assert {"Regca", "Reecb", "Repca"} <= devices.keys()
 
 

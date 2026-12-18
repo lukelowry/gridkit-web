@@ -1,5 +1,4 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
 import { defineConfig } from 'vitest/config';
 
 export default defineConfig(({ mode }) => {
@@ -8,7 +7,6 @@ export default defineConfig(({ mode }) => {
     return { test: { include: ['packages/solver/test/stack.smoke.ts'], setupFiles: ['apps/web/test/connect.setup.ts'] } };
   }
   if (mode === 'smoke') {
-    if (existsSync('.env')) process.loadEnvFile();
     const origin = process.env.GRIDKIT_SMOKE_ORIGIN;
     const compose = (...args: string[]) => execFileSync('docker', ['compose', ...args], { encoding: 'utf8' }).trim();
     const site = origin ?? `http://${compose('port', 'web', '8080')}`;
@@ -20,9 +18,6 @@ export default defineConfig(({ mode }) => {
       env: {
         GRIDKIT_SMOKE_ORIGIN: site,
         GRIDKIT_SMOKE_SOLVER: new URL('/api/solvers/gridkit/', site).href,
-        GRIDKIT_SMOKE_SERVICES: origin
-          ? (process.env.COMPOSE_PROFILES ?? '').replaceAll(',', ' ')
-          : compose('--profile', '*', 'ps', '--status', 'running', '--services'),
       },
     } };
   }

@@ -14,6 +14,8 @@ import type { TableSort, TableWindow } from '../table/source.js';
 /** What the case's worker reads of every row once, for the page to keep while the case is open. */
 export interface CaseSummary {
   readonly classes: ReturnType<typeof classesOf>;
+  readonly positiveBusNumbers: boolean;
+  readonly infiniteBus: boolean;
   readonly geographic: boolean;
   readonly monitored: ReadonlyMap<string, ReadonlySet<string>>;
   readonly drawing: { readonly network: Drawing; readonly geographic: Drawing };

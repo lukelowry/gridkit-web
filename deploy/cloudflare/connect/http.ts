@@ -18,6 +18,11 @@ export function allowed(method: string, path: string, search: string) {
 export const route = /^\/api\/connect\/([a-f0-9]{32})\/(.*)$/;
 export const denied = () => reject(403, 'Approve this browser in the gconnect terminal.');
 export const unknown = () => reject(404, 'Unknown solver link or request.');
+export const ended = (status: 403 | 404 | 410) => Response.json({
+  code: 'session_ended',
+  message: (status === 403 ? 'This browser is not authorized.' : 'This solver link has ended.')
+    + ' Start gconnect again and add the new link.',
+}, { status, headers });
 export const empty = () => new Response(null, { status: 204, headers });
 
 export function routeRequest(request: WorkerRequest, env: { SESSIONS: DurableObjectNamespace }) {

@@ -1,6 +1,6 @@
 # gconnect
 
-Download the `gconnect` archive for your OS and processor from [Releases](https://github.com/lukelowry/gridkit-web/releases). Check its SHA-256 against `SHA256SUMS`, extract it and put the executable on your PATH.
+Download the `gconnect` archive for your OS and processor from [Releases](https://github.com/lukelowry/gridkit-web/releases). Check its SHA-256 against `SHA256SUMS`, extract it and put the executable on your PATH. Check the release and revision with `gconnect --version`.
 
 Run one of these commands on the computer with the engine installed.
 

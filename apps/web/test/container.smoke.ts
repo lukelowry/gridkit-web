@@ -1,7 +1,5 @@
 import { casesIn, libraryFileUrl, openLibrary } from 'library';
-import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
-import { solverRoutes } from '../container.ts';
 import headers from '../headers.json' with { type: 'json' };
 
 /** The running stack's UI container, as its Caddyfile serves the UI and mounts each service beside it: `pnpm smoke`. */
@@ -14,17 +12,14 @@ describe('the UI container', () => {
     expect(answer.status).toBe(200);
     for (const [name, value] of Object.entries(headers)) expect(answer.headers.get(name)).toBe(value);
     const config = await (await fetch(new URL('config.json', page))).json();
-    const source = await readFile(new URL('../../../compose.yaml', import.meta.url), 'utf8');
-    const routes = solverRoutes(source);
-    const profiles = new Set(process.env.COMPOSE_PROFILES?.split(','));
-    const running = new Set(process.env.GRIDKIT_SMOKE_SERVICES?.split(/\s+/));
-    const enabled = routes.filter(({ id, activation }) => activation === 'always' || (activation === 'host' ? profiles : running).has(id));
-    expect(config).toEqual({ library: 'api/library/', solvers: enabled.map(route => route.solver) });
-    for (const route of routes) if (!enabled.includes(route))
-      expect((await fetch(mounted('solvers/' + route.id))).status).toBe(404);
+    expect(config).toEqual({ library: 'api/library/', solvers: expect.arrayContaining([
+      { name: 'GridKit', kind: 'http', address: 'api/solvers/gridkit/' },
+    ]) });
     expect((await fetch(new URL('assets/missing.js', page))).status).toBe(404);
     expect((await fetch(new URL('api/missing/', page))).status).toBe(404);
-    for (const { address } of config.solvers) {
+    for (const { address, kind, name } of config.solvers) {
+      expect(kind, name).toBe('http');
+      expect(address, name).toMatch(/^api\/solvers\/[a-z][a-z0-9-]*\/$/);
       const root = new URL(address, page);
       expect((await fetch(new URL('runs/missing', root), { headers: { Origin: 'https://foreign.test' } })).status).toBe(403);
       expect((await fetch(root)).headers.get('Solver-Manifest')).toMatch(/^[a-f0-9]{64}$/);

@@ -1,0 +1,8 @@
+services:
+  web:
+    configs:
+      - {source: powerworld, target: /etc/solvers/20}
+
+configs:
+  powerworld:
+    file: ./deploy/solvers/powerworld.conf

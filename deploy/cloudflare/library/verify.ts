@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import checksums from './checksums.json' with { type: 'json' };
 import { casePath, contentType, inventorySchema, inventoryFile, libraryFileUrl, type Inventory } from 'library';
 import { mapFiles } from 'library/node';
 import { libraryUrl, webUrl } from '../../url.ts';
@@ -88,6 +90,21 @@ async function verifyGeography(url: string) {
   assert.equal(changed.status, 412, 'a replaced map must invalidate outstanding range reads');
 }
 
-if (import.meta.main) {
-  console.log(`Verified ${await verifyLibrary(libraryUrl)} library files at ${libraryUrl}`);
+export async function verifyContents(base: URL, files: Record<string, string>) {
+  await mapFiles(Object.entries(files), async ([path, expected]) => {
+    const response = await fetch(libraryFileUrl(base, path), { cache: 'no-store', redirect: 'error' });
+    assert.equal(response.status, 200, path);
+    assert.ok(response.body, path);
+    const digest = createHash('sha256');
+    for await (const chunk of response.body) digest.update(chunk);
+    assert.equal(digest.digest('hex'), expected, 'Unexpected library content at ' + path);
+  });
 }
+
+export async function verifyRelease() {
+  const count = await verifyLibrary(libraryUrl);
+  await verifyContents(libraryUrl, checksums);
+  console.log(`Verified ${count} library files and the index at ${libraryUrl}`);
+}
+
+if (import.meta.main) await verifyRelease();

@@ -19,10 +19,8 @@
     "preview:static": "pnpm build:web && pnpm -F deploy run serve --open",
     "deploy:web": "pnpm verify:library && pnpm build:web && pnpm smoke:wasm && pnpm -F deploy exec wrangler deploy -c cloudflare/web/wrangler.json && pnpm verify:web",
     "verify:web": "node deploy/static/verify.ts",
-    "deploy:library-worker": "pnpm -F deploy exec wrangler deploy -c cloudflare/library/wrangler.json && pnpm verify:library",
     "verify:library": "node deploy/cloudflare/library/verify.ts",
-    "build:library": "node packages/library/src/node.ts",
-    "deploy:library": "node deploy/cloudflare/library/publish.ts"
+    "build:library": "node packages/library/src/node.ts"
   },
   "devDependencies": {
     "@types/node": "^24.19.4",

@@ -87,5 +87,6 @@ def describe():
     return {"engine": {"ANDES": andes.__version__}, "formats": {
         "gridkit": gridkit_format(devices, translated),
         "andes": dict(models=[native_model(k, model) for k, model in models.items()],
+                      native=True, positiveBusNumbers=False, synchronousReference=False,
                       states=False, partitions=False, events=list(EVENTS)),
     }}

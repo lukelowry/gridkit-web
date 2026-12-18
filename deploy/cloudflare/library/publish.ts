@@ -1,84 +1,83 @@
+import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { createReadStream } from 'node:fs';
-import { realpath } from 'node:fs/promises';
+import { hash } from 'node:crypto';
+import { readFile, realpath } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isDeepStrictEqual, parseArgs } from 'node:util';
-import { contentType, inventoryFile, libraryFileUrl, libraryPath, type Inventory } from 'library';
-import { mapFiles, scan } from 'library/node';
-import { libraryUrl } from '../../url.ts';
-import { metadata, publicPaths, readIndex, verifyLibrary } from './verify.ts';
+import { contentType, inventoryFile } from 'library';
+import { scan } from 'library/node';
+import { publicPaths, verifyRelease } from './verify.ts';
+import checksums from './checksums.json' with { type: 'json' };
 import deployment from './wrangler.json' with { type: 'json' };
 
 const bucket = deployment.r2_buckets.find(binding => binding.binding === 'LIBRARY')!.bucket_name;
 const wrangler = join(dirname(createRequire(import.meta.url).resolve('wrangler/package.json')), 'bin', 'wrangler.js');
 const config = fileURLToPath(new URL('wrangler.json', import.meta.url));
+const root = fileURLToPath(new URL('../../../', import.meta.url));
 
-function r2(args: string[], input?: string) {
-  execFileSync(process.execPath, [wrangler, 'r2', 'object', ...args, '--config', config, '--remote'],
-    { input, stdio: ['pipe', 'inherit', 'inherit'] });
+function run(...args: string[]) {
+  execFileSync(process.execPath, [wrangler, ...args, '--config', config], { stdio: 'inherit', cwd: root });
 }
 
-async function digest(bytes: AsyncIterable<Uint8Array>) {
-  const hash = createHash('md5');
-  for await (const chunk of bytes) hash.update(chunk);
-  return hash.digest('hex');
+export function candidateName(files: Record<string, string>) {
+  return 'gridkit-library-' + hash('sha256', JSON.stringify(files)).slice(0, 16);
 }
 
-/** Only multipart objects need a full download. R2 gives single-part files their MD5 as ETag. */
-export async function matches(base: URL, path: string, expected: string) {
-  const etag = (await metadata(base, path))?.get('ETag');
-  if (!etag) return false;
-  if (/^"[a-f0-9]{32}"$/i.test(etag)) return etag.toLowerCase() === `"${expected}"`;
-  const response = await fetch(libraryFileUrl(base, path), { cache: 'no-store', headers: { 'If-Match': etag } });
-  if (!response.ok || !response.body) throw new Error('Could not verify ' + path);
-  return await digest(response.body) === expected;
+export async function candidate(directory: string) {
+  const library = await realpath(directory);
+  const inventory = await scan(library);
+  const paths = publicPaths(inventory);
+  const index = JSON.stringify(inventory);
+  const files: Record<string, string> = {};
+  for (const path of paths) {
+    const file = join(library, path);
+    assert.equal(await realpath(file), file, 'Expected a regular library file at ' + path);
+    files[path] = hash('sha256', await readFile(file));
+  }
+  files[inventoryFile] = hash('sha256', index);
+  return { library, files, index };
 }
 
-export function checkRemovals(current: Inventory | null, paths: ReadonlySet<string>, prune: ReadonlySet<string>) {
-  for (const key of prune) if (!libraryPath(key) || paths.has(key)) throw new Error('Cannot prune ' + key);
-  const missing = current?.files.filter(({ path }) => !paths.has(path) && !prune.has(path));
-  if (missing?.length) throw new Error('Missing from staging. Restore these files or explicitly --prune them:\n' +
-    missing.map(file => file.path).join('\n'));
+// A new bucket isolates partial uploads from readers. Never modify the serving bucket.
+async function stage({ library, files, index }: Awaited<ReturnType<typeof candidate>>) {
+  execFileSync(process.execPath, ['node_modules/vitest/vitest.mjs', 'run', '--mode', 'wasm'], { cwd: root, stdio: 'inherit' });
+  run('r2', 'bucket', 'create', bucket, '--update-config=false');
+  for (const [path, expected] of Object.entries(files)) {
+    const bytes = path === inventoryFile ? Buffer.from(index) : await readFile(join(library, path));
+    assert.equal(hash('sha256', bytes), expected, 'Changed during staging: ' + path);
+    execFileSync(process.execPath, [wrangler, 'r2', 'object', 'put', bucket + '/' + path,
+      '--pipe', '--content-type', contentType(path), '--remote', '--config', config],
+    { cwd: root, input: bytes, stdio: ['pipe', 'inherit', 'inherit'] });
+  }
+}
+
+function verifyBucket() {
+  for (const [path, expected] of Object.entries(checksums)) {
+    const bytes = execFileSync(process.execPath, [wrangler, 'r2', 'object', 'get', bucket + '/' + path,
+      '--pipe', '--remote', '--config', config], { cwd: root, maxBuffer: 128 << 20 });
+    assert.equal(hash('sha256', bytes), expected, 'Incorrect staged object: ' + path);
+  }
 }
 
 if (import.meta.main) {
-  const { values } = parseArgs({ options: { plan: { type: 'boolean' }, prune: { type: 'string', multiple: true } } });
-  const prune = new Set(values.prune);
-  if (!process.env.LIBRARY_ROOT) throw new Error('Set LIBRARY_ROOT to the directory prepared for publication.');
-  const root = await realpath(process.env.LIBRARY_ROOT);
-  const inventory = await scan(root), paths = publicPaths(inventory);
-  const current = await readIndex(libraryUrl);
-  checkRemovals(current, paths, prune);
-
-  // Finish every comparison before writing. Keep the index unchanged until all uploads pass.
-  const changes = await mapFiles(inventory.files, async ({ path }) => {
-    const file = join(root, path);
-    if (await realpath(file) !== file) throw new Error('Expected a regular file at ' + path);
-    const local = await digest(createReadStream(file));
-    return await matches(libraryUrl, path, local) ? null : { path, local };
-  });
-  for (const change of changes) {
-    if (!change) continue;
-    const { path, local } = change;
-    console.log('Upload ' + path);
-    if (values.plan) continue;
-    r2(['put', bucket + '/' + path, '--file', join(root, path), '--content-type', contentType(path)]);
-    if (!await matches(libraryUrl, path, local)) throw new Error('Uploaded file could not be verified: ' + path);
+  const [mode, ...extra] = process.argv.slice(2);
+  assert.ok(!extra.length && (mode === '--plan' || mode === '--stage' || mode === '--activate'),
+    'Choose --plan, --stage or --activate.');
+  if (mode === '--activate') {
+    assert.equal(bucket, candidateName(checksums));
+    verifyBucket();
+    run('deploy');
+    await verifyRelease();
+  } else {
+    const plan = await candidate(join(root, 'library'));
+    console.log(JSON.stringify(plan.files, null, 2));
+    console.log(candidateName(plan.files), Object.keys(plan.files).length, 'objects');
+    assert.deepEqual(plan.files, checksums, 'Review all changed files and the index before staging.');
+    assert.equal(bucket, candidateName(plan.files), 'The Worker must bind the reviewed candidate.');
+    if (mode === '--stage') {
+      await stage(plan);
+      verifyBucket();
+    }
   }
-  if (!isDeepStrictEqual(inventory, current)) {
-    console.log('Upload ' + inventoryFile);
-    if (!values.plan) r2(['put', bucket + '/' + inventoryFile, '--pipe', '--content-type', contentType(inventoryFile)], JSON.stringify(inventory));
-  }
-  if (!values.plan) await verifyLibrary(libraryUrl, inventory);
-  for (const key of prune) {
-    console.log('Remove ' + key);
-    if (values.plan) continue;
-    r2(['delete', bucket + '/' + key]);
-    const response = await fetch(libraryFileUrl(libraryUrl, key), { method: 'HEAD', cache: 'no-store' });
-    if (response.status !== 404) throw new Error('File is still accessible: ' + key);
-  }
-  console.log(`${values.plan ? 'Compared' : 'Verified'} ${inventory.files.length} library files.`);
 }

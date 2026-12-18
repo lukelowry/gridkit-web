@@ -23,31 +23,37 @@ async function failureOf(response: Response) {
     : new SolverError(typeof code === 'string' ? code : 'unavailable', said);
 }
 /** Retry window and backoff for requests safe to repeat. */
-const patience = 30_000, waits = [250, 500, 1_000, 2_000];
+const patience = 30_000, approval = 120_000, transfer = 240_000;
+const waits = [250, 500, 1_000, 2_000];
 const wait = (ms: number, signal: AbortSignal) => new Promise<void>((resolve, reject) => {
+  signal.throwIfAborted();
   const abort = () => { clearTimeout(timer); reject(signal.reason); };
   const timer = setTimeout(() => { signal.removeEventListener('abort', abort); resolve(); }, ms);
   signal.addEventListener('abort', abort, { once: true });
 });
 /** Retry only interrupted transfers. A valid reply, protocol failure or storage error is definitive. */
-async function retry<T>(operation: () => Promise<T>, signal: AbortSignal, reconnecting?: () => void): Promise<T> {
-  let since: number | undefined;
+async function retry<T>(operation: (deadline: AbortSignal) => Promise<T>, signal: AbortSignal,
+  { reconnecting, dispatched = signal }: { reconnecting?: () => void; dispatched?: AbortSignal } = {}): Promise<T> {
+  // The first interruption starts one recovery window, including all subsequent requests and waits.
+  let recovery: AbortSignal | undefined;
   for (let tries = 0; ; tries++) {
     signal.throwIfAborted();
-    try { return await operation(); }
-    catch (cause) {
+    try {
+      if (recovery) await wait(waits[Math.min(tries - 1, waits.length - 1)]!, AbortSignal.any([signal, recovery]));
+      return await operation(recovery ? AbortSignal.any([dispatched, recovery]) : dispatched);
+    } catch (cause) {
       signal.throwIfAborted();
+      if (recovery?.aborted) throw new SolverError('unavailable', 'The solver did not reconnect in time.');
       if (!(cause instanceof Interrupted)) throw cause;
-      since ??= Date.now();
-      if (Date.now() - since >= patience) throw new SolverError('unavailable', cause.message);
+      recovery ??= AbortSignal.timeout(patience);
       reconnecting?.();
-      await wait(waits[Math.min(tries, waits.length - 1)]!, signal);
     }
   }
 }
 
-async function call(url: string, init: RequestInit) {
-  const response = await request(url, { ...init, cache: 'no-store' }).catch((cause: unknown) => {
+async function call(url: string, init: RequestInit & { signal: AbortSignal }, timeout = patience) {
+  const signal = AbortSignal.any([init.signal, AbortSignal.timeout(timeout)]);
+  const response = await request(url, { ...init, signal, cache: 'no-store' }).catch((cause: unknown) => {
     throw new Interrupted('Lost connection to the solver.', { cause });
   });
   if (response.ok) return response;
@@ -59,12 +65,13 @@ async function call(url: string, init: RequestInit) {
 }
 
 const cancel = (at: string, signal: AbortSignal) =>
-  retry(() => call(at + '/cancel', { method: 'POST', signal }), signal);
+  retry(deadline => call(at + '/cancel', { method: 'POST', signal: deadline }), signal);
 
 /** The service keeps one run and requests only the input files it lacks. */
 export async function open({ address: base }: SolverSource, report: Report): Promise<Backend> {
   base = base.replace(/\/*$/, '/');
-  const read = () => request(base, { cache: 'no-store' });
+  const discovery = AbortSignal.timeout(approval);
+  const read = () => request(base, { cache: 'no-store', signal: discovery });
   let root = await read();
   // An accepted request may need one more read before returning the manifest.
   if (root.status === 202) {
@@ -72,14 +79,15 @@ export async function open({ address: base }: SolverSource, report: Report): Pro
     const seconds = Number(root.headers.get('Retry-After'));
     if (!Number.isInteger(seconds) || seconds < 1 || seconds * 1000 > patience)
       throw new SolverError('protocol', 'Invalid solver retry interval.');
-    await new Promise(resolve => setTimeout(resolve, seconds * 1000));
+    await wait(seconds * 1000, discovery);
     root = await read();
     if (root.status === 202) {
       void root.body?.cancel();
       throw new SolverError('unavailable', 'The solver did not return its capabilities. Check browser cookies and try again.');
     }
   }
-  if (root.status === 404 || (root.ok && root.headers.get('content-type')?.startsWith('text/html'))) {
+  const type = root.headers.get('content-type');
+  if ((root.status === 404 && !type?.startsWith('application/json')) || (root.ok && type?.startsWith('text/html'))) {
     void root.body?.cancel();
     throw new SolverError('unavailable', 'No solver is available at this address.');
   }
@@ -107,14 +115,13 @@ export async function open({ address: base }: SolverSource, report: Report): Pro
     try {
       progress('running');
       while (!recording.retired) {
-        const status = await retry(async () => {
+        const status = await retry(async deadline => {
           const from = recording.extent?.rows ?? 0;
-          const read = AbortSignal.any([signal, AbortSignal.timeout(patience)]);
-          const response = await call(`${at}?from=${from}`, { signal: read });
+          const response = await call(`${at}?from=${from}`, { signal: deadline });
           return pages.receive(response, ended => progress(ended ? 'receiving' : 'running'));
-        }, signal, () => progress('reconnecting'));
+        }, signal, { reconnecting: () => progress('reconnecting') });
         if (isTerminal(status.state)) {
-          recording.log ??= call(`${at}/log`, { signal: AbortSignal.any([signal, AbortSignal.timeout(patience)]) })
+          recording.log ??= call(`${at}/log`, { signal })
             .then(response => response.blob()).then(blob => blob.slice(0, blob.size, 'text/plain')).catch(() => null);
         }
         if ((recording.extent?.rows ?? 0) < status.rows) {
@@ -130,7 +137,7 @@ export async function open({ address: base }: SolverSource, report: Report): Pro
         recording.publish('failed');
         const view = recording.extent, error = SolverError.of(cause);
         // An expired or unreachable host cannot take away rows already kept for analysis and CSV.
-        if (view?.rows && (error.code === 'expired' || error.code === 'unavailable')) {
+        if (view?.rows && (error.code === 'expired' || error.code === 'session_ended' || error.code === 'unavailable')) {
           report.status(run, { state: 'failed', error, rows: view.rows, range: timeRange(view) });
         } else report.lost(run, cause);
       }
@@ -142,12 +149,13 @@ export async function open({ address: base }: SolverSource, report: Report): Pro
     const begin = async () => {
       signal.throwIfAborted();
       // PUT uses the same run ID on retry. An accepted run returns 204 without starting twice.
-      const send = () => call(at, {
+      const send = (deadline: AbortSignal) => call(at, {
         method: 'PUT', body, headers: { 'Content-Type': 'application/json', 'Solver-Manifest': digest },
-        signal: starting ? AbortSignal.any([life.signal, AbortSignal.timeout(patience)]) : signal,
-      });
+        signal: deadline,
+      }, starting ? patience : transfer);
       try {
-        const response = starting ? await retry(send, signal) : await send();
+        // Stop interrupts backoff, but wait for any dispatched receipt before cancelling that run.
+        const response = starting ? await retry(send, signal, { dispatched: life.signal }) : await send(signal);
         if (response.status !== 201 && response.status !== 204)
           throw new SolverError('protocol', 'The solver did not confirm the request.');
       } catch (cause) {
@@ -164,7 +172,7 @@ export async function open({ address: base }: SolverSource, report: Report): Pro
       if (!(cause instanceof Missing)) throw cause;
       for (const name of cause.files) {
         const body = await file(name);
-        await retry(() => call(`${base}files/${encodeURIComponent(name)}`, { method: 'PUT', body, signal }), signal);
+        await retry(deadline => call(`${base}files/${encodeURIComponent(name)}`, { method: 'PUT', body, signal: deadline }, transfer), signal);
       }
       await begin();
     }

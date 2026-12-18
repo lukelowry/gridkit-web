@@ -56,8 +56,6 @@ export function missing(cause: unknown) {
 }
 
 if (import.meta.main) {
-  const folder = process.argv[2] || process.env.LIBRARY_ROOT;
-  if (!folder) throw new Error('Supply the directory of library files to serve.');
-  const root = await realpath(folder);
-  await writeFile(join(root, inventoryFile), JSON.stringify(await scan(root)) + '\n');
+  const root = await realpath(new URL('../../../library/', import.meta.url));
+  await writeFile(join(root, inventoryFile), JSON.stringify(await scan(root)));
 }
