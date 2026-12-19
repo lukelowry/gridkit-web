@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
-import { indexFile, indexedDocument, type CaseReader } from '../../src/model/case-file.js';
-import { caseReader } from 'solver';
+import { openDocument, indexFile, indexedDocument, type CaseReader } from '../../src/model/case-file.js';
+import { caseReader, Models } from 'solver';
 import fixture from '../small.case.json';
 import type { Bus, Case } from '../../src/model/case.js';
 
@@ -46,10 +46,10 @@ it('indexes UTF-8 rows after a BOM and keeps the original numeric tokens', async
     buses: fixture.buses.map(bus => ({ ...bus, name: '𝛅' + bus.number })),
   }).replace('"R":0.01', '"R":1.00e-2');
   const bytes = new TextEncoder().encode('\uFEFF' + input);
-  const { index, document } = indexFile(caseReader, bytes);
+  const { index, document, input: original } = await openDocument(caseReader, new File([bytes], 'case.case.json'), Models.empty);
+  expect(new TextDecoder().decode(original)).toBe(input);
+  expect(original).toBe(index.bytes);
   const page = indexedDocument(caseReader, structuredClone(index, { transfer: [index.bytes.buffer] }));
   for (const collection of ['buses', 'devices', 'signals'] as const)
     expect(page.rows(collection)).toEqual(document.rows(collection));
-  const { file } = caseReader.compile(page, []);
-  expect(await (await file.open()).text()).toContain('"R":1.00e-2');
 });

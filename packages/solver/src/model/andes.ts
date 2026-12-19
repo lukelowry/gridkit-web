@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import type { Channel } from './recording.js';
 import type { Model } from './models.js';
 
 const tables = z.record(z.string(), z.array(z.record(z.string(), z.unknown())));
@@ -31,7 +30,7 @@ export function networkModel(model: Model): Model {
 }
 
 /** Keep the native tables for the engine. Only the indexed view uses network row identities. */
-export function andesCase(bytes: Uint8Array, title: string, sources: readonly File[]) {
+export async function andesCase(bytes: Uint8Array<ArrayBuffer>, title: string, sources: readonly File[]) {
   const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
   // The ANDES JSON exporter emits bare NaN for missing optional values. Leave quoted names intact.
   const json = text.includes('NaN') ? text.replace(/"(?:[^"\\]|\\.)*"|\bNaN\b/g, token => token === 'NaN' ? 'null' : token) : text;
@@ -55,13 +54,13 @@ export function andesCase(bytes: Uint8Array, title: string, sources: readonly Fi
     outputs.set(key, names);
   }
   const devices = [];
-  const ids = new Map<string, { model: string; dev: string | number }>();
+  const ids = new Set<string>();
   for (const [model, rows] of Object.entries(data)) {
     if (['Bus', 'Output', '_config', 'Summary'].includes(model)) continue;
     for (const row of rows) {
       const dev = index.parse(row.idx), id = model + ':' + dev;
       if (ids.has(id)) throw new Error('Duplicate ANDES device identifier.');
-      ids.set(id, { model, dev });
+      ids.add(id);
       const ports: Record<string, number> = {}, params: Record<string, unknown> = Object.create(null);
       for (const [key, value] of Object.entries(row)) {
         if (busFields.has(key) && value != null) {
@@ -80,16 +79,8 @@ export function andesCase(bytes: Uint8Array, title: string, sources: readonly Fi
   const view = { header: { case_name: title, case_description: '', case_comments: '' },
     params: { freq_base: Number(settings.get('freq') ?? 60), va_base: Number(settings.get('mva') ?? 100) * 1e6 },
     buses, devices };
-  return {
-    bytes: new TextEncoder().encode(JSON.stringify(view)),
-    async write(channels: readonly Channel[]) {
-      const Output = channels.flatMap(c => {
-        if (c.element.collection === 'devices') return [{ ...ids.get(c.label)!, varname: c.output }];
-        if (c.output !== 'Vr' && c.output !== 'Vi') return [];
-        return [{ model: 'Bus', dev: index.parse(data.Bus![Number(c.label) - 1]!.idx), varname: c.output }];
-      });
-      const series = paths.size ? { _files: await seriesFiles(paths, sources) } : {};
-      return new Blob([JSON.stringify({ ...data, Output, ...series })], { type: 'application/json' });
-    },
-  };
+  const encode = new TextEncoder();
+  const input = paths.size ? encode.encode(JSON.stringify({ ...data, _files: await seriesFiles(paths, sources) }))
+    : json === text ? bytes : encode.encode(json);
+  return { bytes: encode.encode(JSON.stringify(view)), input };
 }

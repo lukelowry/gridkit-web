@@ -43,6 +43,5 @@
     }
   ],
   "signals": [{ "signal_id": 0, "name": "control", "extension": { "keep": true } }],
-  "monitors": [{ "format": "CSV", "file_name": "output.csv" }],
   "extension": { "project": "preserve me", "ordered": [3, 1, 2] }
 }

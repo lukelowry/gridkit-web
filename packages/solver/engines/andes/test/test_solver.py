@@ -68,9 +68,10 @@ class SolverTests(unittest.TestCase):
     def test_native_device_output_and_line_switch(self):
         case = export("kundur/kundur_full.xlsx")
         idx = case["GENROU"][0]["idx"]
-        case["Output"] = [dict(model="GENROU", dev=idx, varname="omega")]
+        selection = {"GENROU": {f"GENROU:{idx}": ["omega"]}, "Bus": {"1": ["Vr"]}}
         event = dict(time=0.05, type="out_of_service", device="Line:" + str(case["Line"][-1]["idx"]))
-        data = simulate(case, tmax=0.1, events=[event])
+        data = simulate(case, tmax=0.1, events=[event], monitored_variables=selection)
+        self.assertIn("Bus_1_Vr", data)
         self.assertAlmostEqual(data[f"GENROU_GENROU:{idx}_omega"][0], 1.0)
         self.assertEqual(sum(key.endswith("_omega") for key in data), 1)
 
@@ -78,8 +79,7 @@ class SolverTests(unittest.TestCase):
         case = export("ieee14/ieee14_plbvfu1.xlsx")
         workbook = Path(andes.get_case("ieee14/plbvf.xlsx")).read_bytes()
         case["_files"] = {"plbvf.xlsx": base64.b64encode(workbook).decode()}
-        case["Output"] = [dict(model="PLBVFU1", varname="omega")]
-        data = simulate(case, tmax=0.1)
+        data = simulate(case, tmax=0.1, monitored_variables={"PLBVFU1": {"*": ["omega"]}})
         self.assertTrue(any(key.startswith("PLBVFU1_") for key in data))
 
     def test_time_series_cannot_read_other_files(self):
@@ -95,9 +95,7 @@ class SolverTests(unittest.TestCase):
                 case = load(path / f"{name}.case.json")
                 state = path / "states" / f"{name}.state.json"
                 voltages = load(state)["buses"]
-                for bus in case["buses"]:
-                    bus["mon"] = ["Vm"]
-                data = simulate(case, state_file=state, tmax=0.05)
+                data = simulate(case, state_file=state, tmax=0.05, monitored_variables={"Bus": {"*": ["Vm"]}})
                 for bus, value in voltages.items():
                     expected = abs(complex(value["Vr"], value["Vi"]))
                     self.assertAlmostEqual(data[f"Bus_{bus}_Vm"][0], expected, delta=1e-4)

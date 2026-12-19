@@ -1,5 +1,6 @@
 import json
 import os
+from contextlib import ExitStack, nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -12,7 +13,7 @@ from esapp import grid as g
 from esapp.testing import FakeSimAuto
 from models import describe, devices
 from recording import Recording
-from run import schedule, session, write
+from run import Session, revision, schedule, session, write
 
 cases = Path(__file__).resolve().parents[5] / "library" / "cases"
 
@@ -176,9 +177,33 @@ def test_no_substitution_and_no_dropped_options():
         PowerWorldCase(case, state)
 
 
+def test_new_selection_replaces_only_the_watches(monkeypatch):
+    watches, validated = [], []
+
+    def watch(fields, every):
+        watches.append((fields, every))
+        return nullcontext()
+
+    monkeypatch.setattr("run.validate", lambda pw, ctg: validated.append(ctg))
+    with ExitStack() as scope:
+        solver = Session(SimpleNamespace(ts=SimpleNamespace(recording=watch)), scope)
+        inputs = files("IEEE39")
+        solver.case = PowerWorldCase(*read("IEEE39"))
+        solver.model_key = revision(inputs["system_model_file"])
+        solver.state_key = revision(inputs["state_file"])
+        first = {**inputs, "tmax": 1, "monitored_variables": {"Bus": {"1": ["Vm"]}}}
+        solver.warm(first)
+        solver.warm(first)
+        assert solver.recording.header == b"t,Bus_1_Vm\n"
+        assert len(watches) == len(validated) == 1
+        solver.warm({**first, "monitored_variables": {"Bus": {"2": ["Va"]}}})
+        assert solver.recording.header == b"t,Bus_2_Va\n"
+        assert len(watches) == 2 and len(validated) == 1
+
+
 def test_failed_study_and_invalid_times():
     case = PowerWorldCase(*read("IEEE39"))
-    rec = Recording(case)
+    rec = Recording(case, case.monitors({"Bus": {"*": ["Vm"]}}))
     with pytest.raises(StudyError, match="did not solve"):
         rec.write(SimpleNamespace(solved=False, summary={}), bytes)
     with pytest.raises(StudyError, match="invalid time"):
@@ -201,7 +226,7 @@ def transient():
 
 @pytest.mark.parametrize("steps, batches", [(100, [101]), (1000, [101] + [100] * 9)])
 def test_streams_bounded_batches_without_losing_samples(transient, steps, batches):
-    case = SimpleNamespace(monitors=[("Bus", 1, "Vm", "Bus_1_Vm")], buses={1: 1}, rows={"Branch": []})
+    case = SimpleNamespace(buses={1: 1}, rows={"Branch": []})
     ctg, every, interval = schedule(case, {"tmax": steps / 100, "dt_fixed": 0.01})
     times = [i / 100 for i in range(steps + 1)]
     transient.add(g.Bus, {"BusNum": [1]})
@@ -216,7 +241,7 @@ def test_streams_bounded_batches_without_losing_samples(transient, steps, batche
     with PowerWorld(transport=transient) as pw:
         pw.ts.define(ctg)
         transient.tables["TSContingency"]["TSTimeInSeconds"] = 0.125
-        rec = Recording(case)
+        rec = Recording(case, [("Bus", 1, "Vm", "Bus_1_Vm")])
         rec.capacity = 100
         with pw.ts.recording(rec.watches, every=every):
             assert rec.solve(pw, ctg, interval, lambda data: parts.append(bytes(data))) == 0.125
@@ -228,12 +253,10 @@ def test_streams_bounded_batches_without_losing_samples(transient, steps, batche
 
 @pytest.mark.parametrize("split", [False, True])
 def test_esapp_recording_and_events(transient, monkeypatch, split):
-    source, state = read("IEEE39")
-    next(b for b in source["buses"] if b["number"] == 1)["mon"] = ["Vr", "Vi"]
-    next(d for d in source["devices"] if d["class"] == "Genrou")["mon"] = ["omega", "delta"]
-    next(d for d in source["devices"] if d["class"] == "Branch")["mon"] = ["p1"]
-    case = PowerWorldCase(source, state)
+    case = PowerWorldCase(*read("IEEE39"))
     key = case.rows["Branch"][0]["id"]
+    monitors = case.monitors({"Bus": {"1": ["Vr", "Vi"]}, "Branch": {key: ["p1"]},
+                              "Genrou": {case.rows["Genrou"][0]["id"]: ["omega", "delta"]}})
     sequence = [
         {"type": "fault_on", "bus": 1, "time": 0.01, "R": 0, "X": 0.02},
         {"type": "fault_off", "bus": 1, "time": 0.02},
@@ -243,8 +266,8 @@ def test_esapp_recording_and_events(transient, monkeypatch, split):
     ctg, every, interval = schedule(case, {"tmax": 0.04, "dt_fixed": 0.01, "events": sequence})
     if split:
         # Force two transfers with a switching event at their common boundary.
-        monkeypatch.setattr("recording.MAX_CELLS", 3 * (len(case.monitors) + 1))
-    rec = Recording(case)
+        monkeypatch.setattr("recording.MAX_CELLS", 3 * (len(monitors) + 1))
+    rec = Recording(case, monitors)
 
     def dynamics(name, elements):
         assert name == "Study" and len(elements) == 4
@@ -300,7 +323,7 @@ def test_live_library_in_one_session():
         for path in studies:
             name = path.parent.name
             output = bytearray()
-            settings = dict(**files(name), tmax=0.05, dt_monitor=0.01)
+            settings = dict(**files(name), tmax=0.05, dt_monitor=0.01, monitored_variables={"Bus": {"*": ["Vm"]}})
             rows = json.loads(path.read_bytes())["devices"]
             if any(row["class"] == "Ieeet1" and row["params"]["Te"] == 0 for row in rows):
                 # Simulator forbids zero Te. The case must be refused, not changed.
@@ -324,12 +347,8 @@ def test_preparation_reuse_and_streaming(tmp_path):
     from cmath import exp
 
     inputs = files("IEEE39")
-    case, state = read("IEEE39")
-    bus = next(b for b in case["buses"] if b["number"] == 7)
-    bus["mon"] = ["Vr", "Vi"]
-    monitored = tmp_path / "monitored.case.json"
-    monitored.write_text(json.dumps(case))
-    inputs["system_model_file"] = str(monitored)
+    _, state = read("IEEE39")
+    inputs["monitored_variables"] = {"Bus": {"7": ["Vr", "Vi"]}}
     with session() as (_, prepare, solver):
         with pytest.raises(StudyError, match="Load a case"):
             solver.load_state(inputs["state_file"])
@@ -374,11 +393,10 @@ def test_preparation_reuse_and_streaming(tmp_path):
         changed = simulate({**inputs, "state_file": str(alternate)})
         assert not np.allclose(baseline, changed)
         np.testing.assert_allclose(simulate(inputs), baseline, atol=1e-5)
-        bus["mon"] = ["Vm"]
-        revised = tmp_path / "monitors.case.json"
-        revised.write_text(json.dumps(case))
-        solver.load_case(str(revised))
-        assert solver.case is model
+        previous = solver.recording
+        solver.warm({**inputs, "tmax": 0.25, "monitored_variables": {"Bus": {"7": ["Vm"]}}})
+        assert solver.case is model and solver.recording is not previous
+        assert solver.recording.header == b"t,Bus_7_Vm\n"
 
 @pytest.mark.skipif(os.environ.get("POWERWORLD_LIVE") != "1", reason="Needs licensed Simulator")
 def test_resident_session(monkeypatch):
@@ -410,11 +428,12 @@ def test_resident_session(monkeypatch):
 
         def simulate(**changes):
             output = bytearray()
-            settings = {**files("IEEE39"), "tmax": 0.2, **changes}
+            settings = {**inputs, **changes}
             assert prepare(settings, output.extend)() >= 0
             return output
 
-        solver.warm({**files("IEEE39"), "tmax": 0.2})
+        inputs = {**files("IEEE39"), "tmax": 0.2, "monitored_variables": {"Bus": {"*": ["Vm"]}}}
+        solver.warm(inputs)
         assert counts == [1, 1, 0]
         baseline = simulate()
         assert simulate() == baseline

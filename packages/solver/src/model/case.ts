@@ -99,6 +99,7 @@ const paramsSchema = z.object({
 }).catchall(z.unknown());
 
 const busSchema = z.object({
+  mon: z.array(z.string()).optional(),
   init: z.never({ error: 'Move bus initial values to the state file.' }).optional(),
   number: identifier,
   class: z.string(),
@@ -108,6 +109,7 @@ const busSchema = z.object({
 
 const deviceSchema = z.object({
   class: z.string(),
+  mon: z.array(z.string()).optional(),
   id: z.string(),
   ports: z.record(z.string(), identifier),
   params: jsonObject,
@@ -122,6 +124,7 @@ const signalSchema = z.object({
 }).catchall(z.unknown());
 
 const caseSchema = z.object({
+  monitors: z.never({ error: 'A case cannot specify output files.' }).optional(),
   header: headerSchema,
   params: paramsSchema,
   buses: z.array(busSchema),
@@ -170,25 +173,20 @@ export function readCase(text: string): { value: Case; offsets: RowOffsets } {
 
   const value = freezeJson(result.data);
   const offsets = {
-    buses: new Uint32Array(4 * value.buses.length), devices: new Uint32Array(4 * value.devices.length),
-    signals: new Uint32Array(4 * (value.signals?.length ?? 0)),
+    buses: new Uint32Array(2 * value.buses.length), devices: new Uint32Array(2 * value.devices.length),
+    signals: new Uint32Array(2 * (value.signals?.length ?? 0)),
   };
-  rememberParams(text, value, offsets);
+  indexRows(text, offsets);
   return { value, offsets };
 }
 
-// A case parameter's spelling selects its native numeric type. Keep the imported object text against the immutable params
-// shared by the document and its compiled rows. Only JSON.parse and the case schema judge the input.
-const sourceParams = new WeakMap<JsonObject, string>();
 const decoder = new TextDecoder();
 export function readRow(bytes: Uint8Array, offsets: Uint32Array, index: number): Bus | Device | Signal {
-  const i = index * 4;
-  const row = JSON.parse(decoder.decode(bytes.subarray(offsets[i], offsets[i + 1]))) as Bus | Device | Signal;
-  if (offsets[i + 2]) sourceParams.set(row.params as JsonObject, decoder.decode(bytes.subarray(offsets[i + 2], offsets[i + 3])));
-  return freeze(row);
+  const i = index * 2;
+  return freeze(JSON.parse(decoder.decode(bytes.subarray(offsets[i], offsets[i + 1]))) as Bus | Device | Signal);
 }
 
-function rememberParams(text: string, value: Case, offsets: RowOffsets) {
+function indexRows(text: string, offsets: RowOffsets) {
   // Convert the parser's UTF-16 indices to byte offsets in one forward pass.
   let cursor = 0, bytes = 0;
   const ascii = !/[^\x00-\x7f]/.test(text);
@@ -203,34 +201,18 @@ function rememberParams(text: string, value: Case, offsets: RowOffsets) {
   }
   let span: { offsets: Uint32Array; index: number } | undefined;
   let depth = 0;
-  let current: { params: JsonObject; depth: number; start: number } | undefined;
   visit(text, {
     onObjectBegin(start, _length, _line, _column, path) {
-      // A row's params open three objects deep: the case, the row, its params.
       depth++;
       if (depth === 2) {
         const [collection, row, ...tail] = path();
         if (!tail.length && typeof row === 'number' && (collection === 'buses' || collection === 'devices' || collection === 'signals')) {
-          span = { offsets: offsets[collection], index: row * 4 };
+          span = { offsets: offsets[collection], index: row * 2 };
           span.offsets[span.index] = byteOffset(start);
         }
       }
-      if (depth !== 3 || current) return;
-      const parts = path();
-      const [collection, index, key] = parts;
-      if (parts.length !== 3 || (collection !== 'buses' && collection !== 'devices') || typeof index !== 'number' || key !== 'params') return;
-      const row = value[collection][index];
-      if (row) current = { params: row.params, depth, start };
     },
     onObjectEnd(offset, length) {
-      if (current && current.depth === depth) {
-        sourceParams.set(current.params, text.slice(current.start, offset + length));
-        if (span) {
-          span.offsets[span.index + 2] = byteOffset(current.start);
-          span.offsets[span.index + 3] = byteOffset(offset + length);
-        }
-        current = undefined;
-      }
       if (depth === 2 && span) {
         span.offsets[span.index + 1] = byteOffset(offset + length);
         span = undefined;
@@ -238,10 +220,4 @@ function rememberParams(text: string, value: Case, offsets: RowOffsets) {
       depth--;
     },
   });
-}
-
-/** Preserve native parameter tokens when compiling a row for GridKit. */
-export function serializeCaseRow(row: Bus | Device): string {
-  const { params, ...rest } = row;
-  return JSON.stringify(rest).slice(0, -1) + ',"params":' + (sourceParams.get(params) ?? JSON.stringify(params)) + '}';
 }

@@ -103,26 +103,17 @@ class Session:
         key = revision(path)
         if key == self.model_key:
             return
-        data = load(path)
-        if self.case is not None and self.case.matches(data):
-            previous = self.case.monitors
-            self.case.read_monitors(data)
-            if self.case.monitors != previous:
-                self.release_recording()
-                self.recording = None
-        else:
-            case = PowerWorldCase(data, {})
-            self.invalidate()
-            self.pw.run(NewCase())
-            # Make the operating point repeatable across state changes.
-            self.pw[g.Sim_Solution_Options.ConvergenceTol] = 1e-5
-            write(self.pw, case.network, create=True)
-            write(self.pw, case.dynamics, create=True)
-            options = g.Transient_Options
-            self.pw[options.TSODefaultLoadModel] = "ZIP"
-            self.pw[options.TSOAngleReferenceOption] = "Synchronous"
-            self.case = case
-        self.model_key = key
+        case = PowerWorldCase(load(path), {})
+        self.invalidate()
+        self.pw.run(NewCase())
+        # Make the operating point repeatable across state changes.
+        self.pw[g.Sim_Solution_Options.ConvergenceTol] = 1e-5
+        write(self.pw, case.network, create=True)
+        write(self.pw, case.dynamics, create=True)
+        options = g.Transient_Options
+        self.pw[options.TSODefaultLoadModel] = "ZIP"
+        self.pw[options.TSOAngleReferenceOption] = "Synchronous"
+        self.case, self.model_key = case, key
 
     def load_state(self, path):
         require(self.case is not None, "Load a case before selecting a state.")
@@ -148,7 +139,7 @@ class Session:
         self.recording_scope.close()
 
     def invalidate(self):
-        self.case = self.model_key = self.state_key = self.recording = self.validated = None
+        self.case = self.model_key = self.state_key = self.selection = self.recording = self.validated = None
         self.release_recording()
 
     def warm(self, settings):
@@ -168,8 +159,11 @@ class Session:
         self.load_case(settings["system_model_file"])
         self.load_state(settings["state_file"])
         ctg, every, interval = schedule(self.case, settings)
-        if self.recording is None:
-            self.recording = Recording(self.case)
+        selection = settings.get("monitored_variables")
+        if self.recording is None or selection != self.selection:
+            recording = Recording(self.case, self.case.monitors(selection))
+            self.release_recording()
+            self.selection, self.recording = selection, recording
         if self.validated != ctg:
             # define() mutates Simulator even if the new contingency fails validation.
             self.validated = None

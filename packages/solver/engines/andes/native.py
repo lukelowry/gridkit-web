@@ -6,7 +6,7 @@ from zipfile import ZipFile
 
 from andes.core.param import NumParam
 
-from case_data import require
+from case_data import monitors, require
 from models import variables
 
 
@@ -45,7 +45,7 @@ def writable(model, key):
     return (isinstance(field, NumParam) and field.export) or key in model.services
 
 
-def add_native(system, case, directory):
+def add_native(system, case, directory, selection):
     require(not case.keys() - system.models.keys() - {"_config", "_files"}, "Unknown ANDES model")
     files = series_files(directory, case)
     for item in case.get("_config", []):
@@ -87,27 +87,15 @@ def add_native(system, case, directory):
                         require(key in signals, "Missing playback data")
                 row["filename"] = next(iter(signals.values()), "")
             system.add(name, param_dict=row)
-    return outputs(system, case.get("Output", []))
 
+    def groups():
+        buses = ((str(number), idx) for number, idx in enumerate(system.Bus.idx.v, 1))
+        yield "Bus", "Bus", buses, ("Vm", "Va", "Vr", "Vi")
+        for name in case:
+            if name in ("Bus", "Output", "_config", "_files"):
+                continue
+            model = system.models[name]
+            ids = ((f"{name}:{idx}", idx) for idx in model.idx.v)
+            yield "Branch" if name == "Line" else name, name, ids, variables(model)
 
-def outputs(system, selected):
-    buses = {idx: i for i, idx in enumerate(system.Bus.idx.v, 1)}
-    monitors = [("Bus", idx, key, f"Bus_{number}_{key}") for idx, number in buses.items() for key in ("Vm", "Va")]
-    for output in selected:
-        if not output.get("u", 1):
-            continue
-        name = output["model"]
-        model = system.models[name]
-        fields = variables(model)
-        selection, dev = output.get("varname"), output.get("dev")
-        if dev is not None:
-            require(dev in model.uid, "Unknown ANDES device")
-        for idx in model.idx.v if dev is None else [dev]:
-            for key in fields if selection is None else [selection]:
-                if name == "Bus" and key in ("Vr", "Vi"):
-                    monitors.append((name, idx, key, f"Bus_{buses[idx]}_{key}"))
-                else:
-                    require(key in fields, "Unknown ANDES output")
-                    if name != "Bus":
-                        monitors.append((name, idx, key, f"{name}_{name}:{idx}_{key}"))
-    return monitors
+    return monitors(selection, groups())

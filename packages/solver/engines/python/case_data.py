@@ -122,6 +122,28 @@ def gridkit_format(devices, parameter=plain, *, synchronous_reference=False):
             "states": True, "partitions": False, "events": list(EVENTS)}
 
 
+def monitors(selection, groups):
+    """Resolve class defaults and ID overrides to engine variables and GridKit columns."""
+    require(isinstance(selection, dict), "Expected monitored_variables.")
+    result = []
+    for kind, model, ids, fields in groups:
+        if kind not in selection:
+            continue
+        by_id = selection[kind]
+        require(isinstance(by_id, dict), "Invalid monitor selection.")
+        variables = {}
+        for label, names in by_id.items():
+            require(isinstance(names, list) and all(isinstance(key, str) and key in fields for key in names),
+                    f"Unsupported {kind} monitor.")
+            variables[label] = tuple(dict.fromkeys(names))
+        defaults = variables.get("*", ())
+        for label, idx in ids:
+            for key in variables.get(label, defaults):
+                result.append((model, idx, key, f"{kind}_{label}_{key}"))
+    require(result, "Select variables to record.")
+    return result
+
+
 class Case:
     def __init__(self, case, state, devices):
         require(
@@ -180,7 +202,6 @@ class Case:
             self.rows[kind].append(row)
         require(not self.consumers.keys() - self.producers.keys(), "Unresolved reference")
         self.read_state(state)
-        self.read_monitors(case)
 
     def read_state(self, state):
         initial = state.get("devices", {})
@@ -206,20 +227,14 @@ class Case:
             voltages[bus] = voltage
         self.voltages, self.initial = voltages, initial
 
-    def read_monitors(self, case):
-        monitors = []
-        for row in case["buses"]:
-            bus = row["number"]
-            for name in row.get("mon", []):
-                require(name in ("Vm", "Va", "Vr", "Vi"), "Unsupported bus monitor")
-                monitors.append(("Bus", bus, name, f"Bus_{bus}_{name}"))
-        for row in case["devices"]:
-            kind, idx = row["class"], row["id"]
-            spec = self.models[kind]
-            for name in row.get("mon", []):
-                require(name in spec.monitors.split(), "Unsupported monitor")
-                monitors.append((spec.model, idx, name, f"{kind}_{idx}_{name}"))
-        self.monitors = monitors
+    def monitors(self, selection):
+        def groups():
+            yield "Bus", "Bus", ((str(bus), bus) for bus in self.buses), ("Vm", "Va", "Vr", "Vi")
+            for kind, rows in self.rows.items():
+                spec = self.models[kind]
+                yield kind, spec.model, ((row["id"], row["id"]) for row in rows), spec.monitors.split()
+
+        return monitors(selection, groups())
 
     def source(self, signal, kind, port):
         row, name = self.producers[signal]

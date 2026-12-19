@@ -1,8 +1,7 @@
 import { caseFormat, caseStem } from './filenames.js';
 import { andesCase, networkModel } from './andes.js';
 import { Models } from './models.js';
-import type { NamedFile } from '../solver.js';
-import type { Channel, WantedOutput } from './recording.js';
+import type { recordingOf } from './recording.js';
 import type { State, StateIssue } from './state.js';
 import type { Partition } from './partition.js';
 import { collections, freeze, type Bus, type Case, type Collection, type Device, type ElementRef, type Signal } from './case.js';
@@ -28,7 +27,7 @@ export interface CaseReader {
   parsePartition(text: string, document: CaseDocument): Partition;
   caseIssues(document: CaseDocument): CaseIssue[];
   monitoredOutputs(document: CaseDocument): ReadonlyMap<string, ReadonlySet<string>>;
-  compile(document: CaseDocument, wanted: readonly WantedOutput[]): { channels: readonly Channel[]; file: NamedFile };
+  recording: typeof recordingOf;
 }
 
 export type FileIndex = CaseKeys & CaseFields & { bytes: Uint8Array; offsets: RowOffsets };
@@ -47,16 +46,17 @@ export function caseModels(format: string, models: Models) {
 
 export async function openDocument(caseReader: CaseReader, file: File, models: Models, sources: readonly File[] = []) {
   const bytes = new Uint8Array(await file.arrayBuffer());
-  const native = caseFormat(file.name) === 'andes' ? andesCase(bytes, caseStem(file.name), sources) : undefined;
-  return { ...indexFile(caseReader, native?.bytes ?? bytes, models), write: native?.write };
+  const native = caseFormat(file.name) === 'andes' ? await andesCase(bytes, caseStem(file.name), sources) : undefined;
+  const indexed = indexFile(caseReader, native?.bytes ?? bytes, models);
+  return { ...indexed, input: native?.input ?? indexed.index.bytes };
 }
 
 /** Open once in the worker. Both views use the same identities, fields and connections. */
-export function indexFile(reader: Pick<CaseReader, 'network' | 'readCase'>, bytes: Uint8Array, models?: Models) {
+export function indexFile(reader: Pick<CaseReader, 'network' | 'readCase'>, bytes: Uint8Array<ArrayBuffer>, models?: Models) {
   if (bytes[0] === 239 && bytes[1] === 187 && bytes[2] === 191) bytes = bytes.subarray(3);
   const { value, offsets } = reader.readCase(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
   const rows = CaseRows.from(value), document = new CaseDocument(reader.network, rows, models);
-  const index: FileIndex = { ...rows.data, bytes, offsets, ...caseFields(document) };
+  const index = { ...rows.data, bytes, offsets, ...caseFields(document) };
   return { index, document };
 }
 

@@ -2,39 +2,48 @@ import { testModels } from '../../../solver/test/models.js';
 import { caseReader, Models, targetKey } from 'solver';
 import { expect, it, vi } from 'vitest';
 import fixture from '../../../solver/test/small.case.json';
-import { caseFile, openCase } from '../../src/case/open.svelte.js';
+import { openCase } from '../../src/case/open.svelte.js';
 import { caseWorker, smallCase, openTestCase } from '../cases.js';
 
-it('keeps the prepared case file across state selections and study compilation', async () => {
-  const opened = await openTestCase(fixture);
+it('reuses the exact case bytes across recordings, state changes and case reopens', async () => {
+  const file = smallCase();
+  const open = (source: File) => openCase(source, new AbortController().signal, caseWorker(), testModels);
+  const opened = await open(file);
   try {
-    const first = opened.compile('one', { wanted: [] });
-    expect(opened.compile('two', { wanted: [] })).toBe(first);
-    const { name } = await first;
-    const model = caseFile(opened, name);
+    const first = opened.recording('one', { wanted: [] });
+    expect(opened.recording('two', { wanted: [] })).toBe(first);
+    const model = opened.file;
     const bytes = await (await model.open()).text();
+    expect(bytes).toBe(await file.text());
+    const next = await opened.recording('one', { wanted: [{ collection: 'buses', output: 'Vr' }] });
+    expect(next.monitored_variables.Bus).not.toEqual((await first).monitored_variables.Bus);
     for (const id of [1, 2]) {
       const file = new File([JSON.stringify({ header: {}, buses: { 1: { Vr: 1 + id / 100, Vi: 0 } } })], 'example.state.json');
       await opened.ask('state', { file, id });
-      expect((await opened.compile('one', { wanted: [] })).name).toBe(name);
+      expect(opened.file).toBe(model);
     }
     expect(await (await model.open()).text()).toBe(bytes);
+    const same = await open(file), changed = await open(new File([bytes + ' '], file.name));
+    try {
+      expect(same.file.name).toBe(model.name);
+      expect(changed.file.name).not.toBe(model.name);
+    } finally { same.close(); changed.close(); }
   } finally { opened.close(); }
 });
 
-it('keeps independent lazy files for two registries without replacing the inspection document', async () => {
+it('uses one input for two registries with independent recording selections', async () => {
   const opened = await openTestCase(fixture);
   try {
     const document = opened.document;
     const wanted = [{ collection: 'devices', class: 'Branch', output: 'p1' }] as const;
     const [full, limited] = await Promise.all([
-      opened.compile('one', { wanted }),
-      opened.compile('other', { wanted, registry: { revision: 'limited', models: [{ ...testModels.get('Branch')!, monitors: [] }] } }),
+      opened.recording('one', { wanted }),
+      opened.recording('other', { wanted, registry: { revision: 'limited', models: [{ ...testModels.get('Branch')!, monitors: [] }] } }),
     ]);
     expect(full.channels.some(channel => channel.output === 'p1')).toBe(true);
     expect(limited.channels.some(channel => channel.output === 'p1')).toBe(false);
-    const read = async (name: string) => (await caseFile(opened, name).open()).text();
-    expect(await read(full.name)).not.toEqual(await read(limited.name));
+    expect(full.monitored_variables.Branch).toEqual({ '*': ['p1'] });
+    expect(limited.monitored_variables.Branch).toBeUndefined();
     expect(opened.document).toBe(document);
   } finally { opened.close(); }
 });
@@ -69,8 +78,8 @@ it('refreshes fields, connections, issues and recording on the same case and sta
     expect(state.fields.get(branch)?.some(field => field.id === 'state.phase')).toBe(false);
     expect(device.value.ports.input).toBe(0);
     expect(await opened.ask('issues', {})).toEqual([]);
-    const compile = () => opened.compile('one', { wanted: [] });
-    const offline = await compile();
+    const recording = () => opened.recording('one', { wanted: [] });
+    const offline = await recording();
     expect(offline.channels.some(channel => channel.output === 'output')).toBe(false);
 
     const updated = await opened.setModels(testModels);
@@ -78,9 +87,9 @@ it('refreshes fields, connections, issues and recording on the same case and sta
     expect(updated?.fields.get(branch)?.some(field => field.id === 'state.phase')).toBe(true);
     expect(opened.document.get(device.ref)?.value.ports.input).toEqual(before.find('signals', 0));
     expect(await opened.ask('issues', {})).toMatchObject([{ field: 'ports.input' }]);
-    const online = await compile();
+    const online = await recording();
     expect(online.channels.find(channel => channel.output === 'output')?.element).toEqual(device.ref);
-    expect(online.name).not.toBe(offline.name);
+    expect(online.monitored_variables).toEqual(offline.monitored_variables);
 
     await opened.setModels(new Models([testModels.get('Branch')!]));
     expect(opened.document.get(device.ref)?.value.ports.input).toBe(0);

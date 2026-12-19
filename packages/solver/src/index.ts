@@ -33,4 +33,4 @@ export type { State } from './model/state.js';
 
 export { openDocument, caseModels, caseFields, indexFile, indexedDocument, type StateReader, type CaseIssue, type FileIndex } from './model/case-file.js';
 export type { Partition } from './model/partition.js';
-export { outputIds, recordableOutputs, type Channel, type WantedOutput } from './model/recording.js';
+export { outputIds, recordableOutputs, type Channel, type Recording, type WantedOutput } from './model/recording.js';

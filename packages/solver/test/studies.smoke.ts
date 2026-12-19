@@ -1,9 +1,8 @@
-import { network } from '../src/model/network.js';
-import { createCase, parseCase } from '../src/model/case.js';
+import { createCase } from '../src/model/case.js';
 import { readFile } from 'node:fs/promises';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { CaseDocument, openSolver, openReader, type RunUpdate, type Solver } from 'solver';
-import { compile } from '../src/model/compile.js';
+import { caseReader, openSolver, openReader, type RunUpdate, type Solver } from 'solver';
+import { libraryCase, studyCase } from './studies.js';
 import { defaultStudy } from '../src/study/study.js';
 
 // Run the library cases through the same service as the web app.
@@ -24,17 +23,17 @@ async function finish(updates: AsyncIterable<RunUpdate>, each: (update: RunUpdat
 
 describe('studies GridKit runs', { timeout: 300_000 }, () => {
   let solver: Solver;
-  const open = async (name: string) => new CaseDocument(network, parseCase(await readFile(new URL(`${name}/${name}.case.json`, library), 'utf8')), solver.formats.get('gridkit')!.models);
   beforeAll(async () => { solver = await openSolver({ kind: 'http', address: base }); });
   afterAll(() => solver?.close());
 
   for (const [name, faulted] of [['IEEE39', 16], ['WECC240', 4005]] as const) it(`${name}: a fault runs, streams, and reads back exactly`, async () => {
-    const document = await open(name), state = await stateOf(name), duration = 2;
+    const state = await stateOf(name), duration = 2;
     const study = { tmax: duration, dt_monitor: 0.002, events: [
       { type: 'fault_on', time: 0.5, bus: faulted, R: 0.001, X: 0.02 }, { type: 'fault_off', time: 0.65, bus: faulted }] };
     // The branches' real power, as a flow mapped to it asks every run to record.
-    const { channels, file } = compile(document, [{ collection: 'devices', class: 'Branch', output: 'p1' }]);
-    const run = solver.start({ ...defaultStudy({ case: file.name, state: state.name }), ...study }, [file, state]);
+    const { document, channels, file, monitored_variables } = studyCase(await libraryCase(name),
+      solver.formats.get('gridkit')!.models, [{ collection: 'devices', class: 'Branch', output: 'p1' }]);
+    const run = solver.start({ ...defaultStudy({ case: file.name, state: state.name }), ...study, monitored_variables }, [file, state]);
     const voltages = channels.filter(channel => channel.output === 'Vm'), ids = voltages.map(channel => channel.column);
     for await (const update of run.updates()) if (update.progress) break;
     // Rows wait for what is still to come, and end with the run.
@@ -51,7 +50,7 @@ describe('studies GridKit runs', { timeout: 300_000 }, () => {
     expect(voltages).toHaveLength(document.rows('buses').length);
     expect(await streamed).toBe(final.progress!.rows);
 
-    // Every column this UI compiled is one GridKit recorded, the branches' power among them, which carries the case's flows.
+    // Every column the UI requested is one GridKit recorded, the branches' power among them, which carries the case's flows.
     const everything = channels.map(channel => channel.column), powers = channels.filter(channel => channel.output === 'p1').map(channel => channel.column);
     await reader.rows({ columns: everything, at: 0, count: 1, maxBytes: 8*1024*1024 });
     expect(powers).toHaveLength(document.rows('devices').filter(row => row.value.class === 'Branch').length);
@@ -80,7 +79,7 @@ describe('studies GridKit runs', { timeout: 300_000 }, () => {
   });
 
   it('simulates exported function sources and signal buses', async () => {
-    const document = new CaseDocument(network, parseCase(JSON.stringify({ ...createCase(),
+    const { file, monitored_variables } = studyCase(JSON.stringify({ ...createCase(),
       buses: [
         { number: 1, class: 'BusInfinite', name: 'Infinite', params: { kv: 230 } },
         { number: 2, class: 'SignalVoltageIn', name: 'Input', params: { kv: 230 }, ports_in: { vr: 0, vi: 1 }, ports_out: { ir: 2, ii: 3 } },
@@ -96,19 +95,28 @@ describe('studies GridKit runs', { timeout: 300_000 }, () => {
         { signal_id: 0, name: 'Voltage real' }, { signal_id: 1, name: 'Voltage imaginary' },
         { signal_id: 2, name: 'Current real' }, { signal_id: 3, name: 'Current imaginary' },
       ],
-    })), solver.formats.get('gridkit')!.models);
-    const { file } = compile(document, []);
-    const final = await finish(solver.start({ ...defaultStudy({ case: file.name }), tmax: 0.1 }, [file]).updates());
+    }), solver.formats.get('gridkit')!.models, []);
+    const final = await finish(solver.start({ ...defaultStudy({ case: file.name }), monitored_variables, tmax: 0.1 }, [file]).updates());
     expect(final.state, final.state === 'failed' ? final.error.message : '').toBe('completed');
   });
 
-  it('IEEE39: runs from the state file its solver file names, and sends neither file again', async () => {
-    const document = await open('IEEE39'), { file } = compile(document, []), state = await stateOf('IEEE39');
-    for (const tmax of [0.1, 0.2]) {
-      const run = solver.start({ ...defaultStudy({ case: file.name, state: state.name }), tmax }, [file, state]);
+  it('IEEE39: changing outputs reuses the case and state uploads', async () => {
+    const { document, file } = studyCase(await libraryCase('IEEE39'), solver.formats.get('gridkit')!.models, []);
+    const state = await stateOf('IEEE39');
+    let sent = 0;
+    const model = { name: file.name, open: () => { sent++; return file.open(); } };
+    for (const output of ['Vr', 'Vi']) {
+      const { monitored_variables } = caseReader.recording(document, [{ collection: 'buses', output }]);
+      const run = solver.start({ ...defaultStudy({ case: file.name, state: state.name }), tmax: 0.1, monitored_variables }, [model, state]);
       const final = await finish(run.updates());
       expect(final.state, final.state === 'failed' ? final.error.message : '').toBe('completed');
+      const reader = openReader(await run.results());
+      try {
+        const { samples } = await reader.rows({ columns: [`Bus_1_${output}`], from: 0, count: 1, maxBytes: 16 });
+        expect(samples.values).toHaveLength(1);
+      } finally { reader.close(); }
     }
+    expect(sent).toBe(1);
     expect(state.sent).toBe(1);
   });
 });

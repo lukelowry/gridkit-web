@@ -13,7 +13,7 @@ Switching = namedtuple("Switching", "device time closed")
 class Study:
     def __init__(self, settings, buses, branches, honors=()):
         """`branches` gives each switchable device its initial status. `honors` names the options the engine applies."""
-        settings = {k: v for k, v in settings.items() if k not in ("system_model_file", "state_file")}
+        settings = {k: v for k, v in settings.items() if k not in ("system_model_file", "state_file", "monitored_variables")}
         require("partition_file" not in settings, "Clear the partition to use this solver.")
         self.duration, self.interval = settings.pop("tmax"), settings.pop("dt_monitor", 0.01)
         events, self.dt_fixed = settings.pop("events", []), settings.get("dt_fixed", 0)

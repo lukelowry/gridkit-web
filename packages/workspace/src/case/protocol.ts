@@ -1,8 +1,7 @@
 import type { classesOf } from '../table/rows.js';
-import type { RecordingTables } from '../study/compile.js';
 import type { RunValues } from '../results/values.svelte.js';
 import type {
-  CaseFields, CaseIssue, Channel, Model, ElementTarget, FieldInfo, FileIndex, JsonObject, Partition, SolverFile, StudyIssue,
+  CaseFields, CaseIssue, Recording, Model, ElementTarget, FieldInfo, FileIndex, JsonObject, Partition, SolverFile, StudyIssue,
   WantedOutput,
 } from 'solver';
 import type { Fields } from 'latkit';
@@ -38,20 +37,22 @@ export interface ScheduleCheck {
   readonly bus?: string | undefined;
   readonly branch?: string | undefined;
 }
-export interface Compilation {
+export type RecordingTables = ReadonlyMap<string, { readonly ids: readonly string[]; readonly first: number }>;
+
+export interface RecordingRequest {
+  selection?: unknown;
   wanted: readonly WantedOutput[];
   registry?: { revision: string; models: readonly Model[] };
 }
 export interface CaseRequests {
-  open: { args: { file: File; sources: readonly File[]; models: readonly Model[] }; result: { index: FileIndex; summary: CaseSummary } };
+  open: { args: { file: File; sources: readonly File[]; models: readonly Model[] }; result: { index: FileIndex; summary: CaseSummary; name: string; input: Blob } };
   models: {
     args: { models: readonly Model[] };
     result: { fields: CaseFields; monitored: CaseSummary['monitored']; state: InspectedState | undefined };
   };
   issues: { args: { id?: string }; result: readonly CaseIssue[] };
   columns: { args: { table: string; names: string[]; offset: number; state?: number }; result: Batch };
-  compile: { args: Compilation & { key: string; keep: string[] }; result: { name: string; channels: readonly Channel[]; branches: Map<string, string>; tables: RecordingTables } };
-  file: { args: { name: string }; result: Blob };
+  recording: { args: RecordingRequest; result: Recording & { branches: Map<string, string>; tables: RecordingTables } };
   partition: { args: { file: File }; result: Partition };
   state: { args: { file: File; id: number }; result: InspectedState };
   elementState: { args: { state: number; id: string }; result: JsonObject | undefined };

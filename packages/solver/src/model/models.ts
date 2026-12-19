@@ -20,7 +20,7 @@ const model = z.strictObject({
 export type Model = z.infer<typeof model>;
 export const modelsSchema = z.array(model).min(1).refine(rows => unique(rows.map(row => row.class)), 'Duplicate model class.').readonly();
 
-/** Device metadata for inspecting and compiling case files. */
+/** Device metadata for case inspection and recording selection. */
 export class Models implements Iterable<Model> {
   static readonly empty = new Models([]);
   readonly #byClass: Map<string, Model>;

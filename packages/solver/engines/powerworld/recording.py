@@ -27,9 +27,9 @@ channels = {
 
 
 class Recording:
-    def __init__(self, case):
-        self.header, groups = columns(case.monitors)
-        self.width, watches = len(case.monitors) + 1, defaultdict(dict)
+    def __init__(self, case, monitors):
+        self.header, groups = columns(monitors)
+        self.width, watches = len(monitors) + 1, defaultdict(dict)
         groups = [(channel, positions, [g.Bus(key) if model == "Bus" else case.refs[key] for key in keys])
                   for (model, channel), (positions, keys) in groups.items()]
         for channel, _, refs in groups:

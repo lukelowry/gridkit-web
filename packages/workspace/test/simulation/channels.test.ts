@@ -1,6 +1,6 @@
 import { caseReader, CaseDocument, recordableOutputs, type Channel } from 'solver';
 import { parseCase } from '../cases.js';
-const { compile } = caseReader;
+const { recording } = caseReader;
 import { testModels } from '../../../solver/test/models.js';
 import { expect, it } from 'vitest';
 import ieee39 from '../../../../library/cases/IEEE39/IEEE39.case.json';
@@ -28,7 +28,7 @@ for (const fixture of [ieee39, wecc240]) it(`${fixture.header.case_name}: groups
 
 it('derives both frequencies of every bus whose angle a run records, each column named after the angle', () => {
   const document = new CaseDocument(caseReader.network, parseCase(JSON.stringify(ieee39)), testModels);
-  const { channels } = compile(document, []);
+  const { channels } = recording(document, []);
   const derived = derivedChannels(channels);
   expect(derived).toHaveLength(2 * channels.filter(c => c.element.collection === 'buses' && c.output === 'Va').length);
   const bus = document.rows('buses')[0]!, angle = channels.find(channel => channel.element.id === bus.ref.id && channel.output === 'Va')!;

@@ -55,15 +55,16 @@ def prepare(settings, send):
     # Release the previous system and its cyclic references before allocating another.
     gc.collect()
     system = andes.System(no_output=True)
+    selection = settings.get("monitored_variables")
     native = "Bus" in case
     with TemporaryDirectory() as directory:
         if native:
             require(not path, "Native cases include their own operating point")
-            monitors = add_native(system, case, directory)
+            monitors = add_native(system, case, directory, selection)
         else:
             translated = AndesCase(case, load(path) if path else {})
             translated.build(system)
-            monitors = translated.monitors
+            monitors = translated.monitors(selection)
         study, tds = schedule(system, settings, native), system.TDS
         tds.config.tf, tds.config.tstep = study.duration, study.interval
         tds.config.reltol, tds.config.abstol = study.rel_tol, study.abs_tol

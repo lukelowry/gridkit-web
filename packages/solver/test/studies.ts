@@ -2,12 +2,11 @@ import { network } from '../src/model/network.js';
 import { parseCase } from '../src/model/case.js';
 import { parseState } from '../src/model/state.js';
 import { readFile } from 'node:fs/promises';
-import { CaseDocument, type Case, type Models } from 'solver';
-import { compile } from '../src/model/compile.js';
+import { caseReader, CaseDocument, type Models, type WantedOutput } from 'solver';
 
 const at = new URL('../../../library/cases/', import.meta.url);
 export async function libraryCase(name: string) {
-  return parseCase(await readFile(new URL(`${name}/${name}.case.json`, at), 'utf8'));
+  return readFile(new URL(`${name}/${name}.case.json`, at), 'utf8');
 }
 export async function libraryState(name: string) {
   return parseState(await readFile(new URL(`${name}/states/${name}.state.json`, at), 'utf8'));
@@ -17,16 +16,17 @@ export async function libraryPartition(name: string) {
   return readFile(new URL(`${name}/partitions/${name}.partition.json`, at), 'utf8');
 }
 
-/** Compile the study exactly as the UI does, asking for every advertised device monitor in this case. */
-export function compiled(model: Case, models: Models) {
-  const document = new CaseDocument(network, model, models);
-  const wanted = [...document.models].flatMap(model => model.monitors.map(({ name }) => ({
+/** Use the original input and ask for every advertised monitor unless the study picks its own. */
+export function studyCase(text: string, models: Models, outputs?: readonly WantedOutput[]) {
+  const document = new CaseDocument(network, parseCase(text), models);
+  const wanted = outputs ?? [...models].flatMap(model => model.monitors.map(({ name }) => ({
     collection: 'devices' as const, class: model.class, output: name,
   })));
-  return compile(document, wanted);
+  const file = { name: `${crypto.randomUUID()}.case.json`, open: () => new Blob([text]) };
+  return { document, file, ...caseReader.recording(document, wanted) };
 }
 /** Both loads sit at a fixed 1 p.u. Their initial active powers must be -1/R on both engines. */
-export const wholeReals = parseCase(`{
+export const wholeReals = `{
   "header":{"format_version":0.2,"format_revision":0,"case_name":"Whole reals","case_description":"","case_comments":""},
   "params":{"freq_base":60,"va_base":100000000},
   "buses":[
@@ -39,5 +39,5 @@ export const wholeReals = parseCase(`{
     {"class":"LoadZ","id":"signed","ports":{"bus":1},"params":{"R":-1.0,"X":0}},
     {"class":"LoadZ","id":"large","ports":{"bus":1},"params":{"R":4294967297.0,"X":0}}
   ]
-}`);
+}`;
 export const initialPower = { LoadZ_signed_p: 1, LoadZ_large_p: -1 / 4294967297 };

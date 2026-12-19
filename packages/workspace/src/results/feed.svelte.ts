@@ -1,4 +1,4 @@
-import type { RecordingTables } from '../study/compile.js';
+import type { RecordingTables } from '../case/protocol.js';
 import type { Channel, ElementRef } from 'solver';
 import { Data, Patch, type Fields, type Source, type Tiles } from 'latkit';
 import { measureOf, referenced, referenceField } from '../domain/measure.js';

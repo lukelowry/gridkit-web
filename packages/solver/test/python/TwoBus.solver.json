@@ -1,5 +1,6 @@
 {
   "system_model_file": "TwoBus.case.json",
+  "monitored_variables": { "Bus": { "*": ["Vm", "Va"] }, "Branch": { "*": ["p1", "p2"] } },
   "tmax": 1,
   "dt_monitor": 0.01,
   "events": [

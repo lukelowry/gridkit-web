@@ -1,7 +1,7 @@
-import { createCase, freeze, type Bus, type Device, type Signal } from './case.js';
+import { createCase, freeze } from './case.js';
 import { outputIds } from './recording.js';
-import { branch, portsOf, type NetworkModel, type PortDefinition, type Ports } from './connections.js';
-import type { Connection, ElementRecord } from './document.js';
+import { branch, type NetworkModel, type PortDefinition, type Ports } from './connections.js';
+import type { ElementRecord } from './document.js';
 import type { ElementTarget } from './fields.js';
 import type { Models } from './models.js';
 
@@ -64,18 +64,6 @@ function readPorts(row: ElementRecord<'buses' | 'devices'>, definition: Ports) {
     else delete value[group];
   }
   return { ...value, ports };
-}
-
-export function writePorts(row: ElementRecord, number: (connection: Connection) => number, definition: Ports) {
-  if (row.ref.collection === 'signals') return row.value;
-  const { ports: _ports, ...value }: Record<string, unknown> = row.value;
-  if (row.ref.collection === 'devices') value.ports = {};
-  for (const [name, connection] of Object.entries(portsOf(row))) {
-    const direction: PortDefinition['direction'] | undefined = row.ref.collection === 'buses' ? definition[name]?.direction : undefined;
-    const group = direction === 'in' ? 'ports_in' : direction === 'out' ? 'ports_out' : 'ports';
-    value[group] = { ...value[group] as Record<string, number> | undefined, [name]: number(connection) };
-  }
-  return value as Bus | Device | Signal;
 }
 
 export const network: NetworkModel = {

@@ -97,7 +97,7 @@ test('solver fields and JSON take effect immediately, persist across navigation 
   expect(saved).toEqual(settings);
   await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
   await expect.poll(run.submitted).toBe(1);
-  expect(run.taken[0]).toEqual({ ...settings, system_model_file: expect.any(String) });
+  expect(run.taken[0]).toEqual({ ...settings, system_model_file: expect.any(String), monitored_variables: expect.objectContaining({ Bus: { '*': ['Va', 'Vm'] } }) });
   expect(saved.events[0]).toMatchObject({ time: 3, type: 'fault_on' });
   // Opening results on the right can switch the solver to its narrow layout.
   await showEditor();
@@ -111,7 +111,7 @@ test('solver fields and JSON take effect immediately, persist across navigation 
   await editor.fill(JSON.stringify(saved));
   await expect(editor).not.toHaveAttribute('aria-invalid', 'true');
   await expect(page.getByRole('button', { name: /Apply JSON|Discard JSON/ })).toHaveCount(0);
-  const imported = { tmax: 7, dt_monitor: 0.01, max_steps: 0, future: { nested: [null, false] },
+  const imported = { tmax: 7, dt_monitor: 0.01, max_steps: 0, monitored_variables: { Bus: { '*': ['Va', 'Vm', 'Vr'] } }, future: { nested: [null, false] },
     events: [{ type: 'fault_off', bus: 1, time: 1, extra: { value: 0 } }, { type: 'future', time: 3, args: [1, 2] }] };
   await page.locator('input[type="file"][aria-label="Import solver file"]').setInputFiles(json('settings.json', imported));
   await expect(tolerance).toHaveAttribute('placeholder', 'Unspecified');
@@ -124,7 +124,8 @@ test('solver fields and JSON take effect immediately, persist across navigation 
   expect(JSON.parse(await readFile((await (await exported).path())!, 'utf8'))).toEqual(changed);
   await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
   await expect.poll(run.submitted).toBe(2);
-  expect(run.taken[1]).toEqual({ ...changed, system_model_file: expect.any(String) });
+  expect(run.taken[1]).toEqual({ ...changed, system_model_file: run.taken[0]!.system_model_file });
+  expect(run.sent()).toBe(1);
   const eventTime = page.getByLabel('Event 1 time (s)', { exact: true });
   await eventTime.fill('');
   await expect.poll(async () => 'time' in JSON.parse(await editor.inputValue()).events[0]).toBe(false);
@@ -191,7 +192,7 @@ test('context simulations use current settings without confirmations, preserve t
   await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
   await expect.poll(submitted).toBe(2);
   expect(studies[1]).toMatchObject({ tmax: 5 });
-  // The compiled case and its auxiliary input are each sent once across both runs.
+  // The case and its auxiliary input are each sent once across both runs.
   expect(studies[1]!.system_model_file).toBe(studies[0]!.system_model_file);
   expect(sent()).toBe(2);
   expect(prompts).toEqual([]);

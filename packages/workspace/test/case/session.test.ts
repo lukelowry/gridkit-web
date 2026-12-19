@@ -10,10 +10,10 @@ import { Notices } from '../../src/notices.svelte.js';
 import { studyInput, studyInputKinds } from '../../src/study/inputs.js';
 import { selectedFiles, type FileSource } from 'library';
 import { openSolverFile } from '../../src/study/files.js';
-import { caseInputs, runFiles } from '../../src/study/compile.js';
+import { caseInputs, runFiles } from '../../src/study/prepare.js';
 import fixture from '../../../solver/test/small.case.json';
 
-const { compile } = caseReader;
+const { recording } = caseReader;
 
 it('preserves native export formatting after a file opens', async () => {
   const original = JSON.stringify({ ...fixture, devices: [
@@ -134,17 +134,17 @@ it('records branch power only for the IEEE39 case that requested it', async () =
   const file = new File([JSON.stringify(ieee39)], 'IEEE39.case.json');
   const session = await caseSession(file, { solvers: connectedSolver() });
   const preferences = createPreferences('{}');
-  const compiled = () => compile(session.document, networkPlan({ document: session.document, layers: { mappings: session.mappings.options },
+  const selection = () => recording(session.document, networkPlan({ document: session.document, layers: { mappings: session.mappings.options },
     summary: session.summary, preferences, simulation: true }).wanted());
-  const baseline = compiled();
+  const baseline = selection();
   expect(baseline.channels).toHaveLength(88);
   session.mappings.set({ mark: 'branches', path: 'color' }, { kind: 'colormap', colormap: 'viridis', field: 'mon.p1', magnitude: false, domain: 'shown', center: null });
-  const mapped = compiled();
+  const mapped = selection();
   expect(mapped.channels).toHaveLength(134);
   expect(mapped.channels.filter(channel => channel.output === 'p1')).toHaveLength(46);
-  expect(compiled()).toBe(mapped);
+  expect(mapped.monitored_variables.Branch).toEqual({ '*': ['p1'] });
   const next = await caseSession(file, { solvers: connectedSolver() });
-  expect(compile(next.document, next.runNetwork.wanted()).channels.map(channel => channel.column))
+  expect(recording(next.document, next.runNetwork.wanted()).channels.map(channel => channel.column))
     .toEqual(baseline.channels.map(channel => channel.column));
 });
 
@@ -181,10 +181,10 @@ it('selects, runs and downloads a library study using the full paths of its inpu
   session.study.update(study);
   await session.readState();
   expect(session.state).toBe(state);
-  const compiled = { name: 'compiled.case.json', open: () => model };
+  const selection = { name: 'selection.case.json', open: () => model };
   await vi.waitFor(() => expect(session.membership?.leaves).toHaveLength(1));
-  const input = runFiles(casePath, compiled, session.state, session.partition, caseInputs(library));
-  expect(await input('case', study.system_model_file)).toBe(compiled);
+  const input = runFiles(casePath, selection, session.state, session.partition, caseInputs(library));
+  expect(await input('case', study.system_model_file)).toBe(selection);
   expect(await (await input('state', study.state_file)).open()).toBe(initial);
   expect(await (await input('partition', '/' + auxPath)).open()).toBe(files.get(auxPath));
   await expect(input('partition', 'other.json')).rejects.toThrow('selected partition');

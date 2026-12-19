@@ -2,7 +2,7 @@ import { CaseDocument, indexedDocument, indexFile, caseReader } from 'solver';
 import { network } from '../../src/model/network.js';
 import { expect, it } from 'vitest';
 import fixture from '../small.case.json';
-import { createCase, parseCase, serializeCaseRow } from '../../src/model/case.js';
+import { createCase, parseCase } from '../../src/model/case.js';
 import { testModels } from '../models.js';
 
 const input = () => parseCase(JSON.stringify(fixture));
@@ -141,6 +141,5 @@ it('inspects indexed file slices with the same identities, connections and exact
   expect(page.get(branch.ref)).toEqual(branch);
   expect(page.get(bus.id)).toEqual(document.get(bus));
   expect(page.dependents(bus)).toEqual(document.dependents(bus));
-  expect(serializeCaseRow(page.get(bus)!.value)).toContain('"kv":230.00');
   expect(Object.isFrozen(page.info.header)).toBe(true);
 });

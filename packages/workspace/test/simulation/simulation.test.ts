@@ -410,26 +410,26 @@ it('starts a ready peer during a pending connection and replaces a rejected refe
   }
 });
 
-it('reports compilation failures before starting the solver or renderer', async () => {
-  vi.spyOn(caseReader, 'compile').mockImplementationOnce(() => { throw new Error('Case cannot be compiled'); });
+it('reports recording selection failures before starting the solver or renderer', async () => {
+  vi.spyOn(caseReader, 'recording').mockImplementationOnce(() => { throw new Error('Invalid recording selection'); });
   const start = vi.fn(() => { throw new Error('Unexpected solver start'); });
   const run = new RunSession([target({ ...testSolver, start, close() {} })], await ieee39Run(), carried, defaultResultPolicy);
   try {
-    await vi.waitFor(() => expect(run.error).toBe('Case cannot be compiled'));
+    await vi.waitFor(() => expect(run.error).toBe('Invalid recording selection'));
     expect(run.failed).toBe(true);
     expect(run.busy).toBe(false);
     expect(start).not.toHaveBeenCalled();
   } finally { run.close(); }
 });
 
-it('skips solver submission when the run closes during compilation', async () => {
+it('skips solver submission when the run closes during recording selection', async () => {
   const start = vi.fn(() => { throw new Error('Unexpected solver start'); });
   const request = await ieee39Run();
-  const compile = vi.spyOn(request.opened, 'compile');
+  const recording = vi.spyOn(request.opened, 'recording');
   const run = new RunSession([target({ ...testSolver, start, close() {} })], request, carried, defaultResultPolicy);
-  expect(compile).toHaveBeenCalledOnce();
+  expect(recording).toHaveBeenCalledOnce();
   run.close();
-  await compile.mock.results[0]!.value;
+  await recording.mock.results[0]!.value;
   await settled();
   expect(run.error).toBe('');
   expect(run.busy).toBe(false);

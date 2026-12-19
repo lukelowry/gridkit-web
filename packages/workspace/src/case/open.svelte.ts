@@ -2,14 +2,15 @@ import { caseFormat } from 'solver/filenames';
 import { targetKey, caseModels, indexedDocument, type CaseDocument, type NamedFile, caseReader, Models } from 'solver';
 import type { RunValues } from '../results/values.svelte.js';
 import type { TableSource } from '../table/source.js';
-import type { Compilation, Answer, CaseRequests, CaseSummary, InspectedState, Request, TableSelection } from './protocol.js';
+import type { RecordingRequest, Answer, CaseRequests, CaseSummary, InspectedState, Request, TableSelection } from './protocol.js';
 
 /** A case open in its worker: the document this page reads, what the worker read of it once, and what the page asks it. */
 export interface OpenCase {
   readonly format: string;
   readonly document: CaseDocument;
   readonly summary: CaseSummary;
-  compile(endpoint: string, request: Compilation): Promise<CaseRequests['compile']['result']>;
+  readonly file: NamedFile;
+  recording(endpoint: string, request: RecordingRequest): Promise<CaseRequests['recording']['result']>;
   setModels(models: Models): Promise<InspectedState | undefined>;
   ask<K extends keyof CaseRequests>(kind: K, args: CaseRequests[K]['args'], signal?: AbortSignal): Promise<CaseRequests[K]['result']>;
   frame(value: RunValues | null): Promise<void>;
@@ -19,15 +20,7 @@ export interface OpenCase {
   close(): void;
 }
 
-/** Keep only the worker request function while the solver can ask for this file. */
-export function caseFile({ ask }: OpenCase, name: string): NamedFile {
-  return { name, open: () => ask('file', { name }) };
-}
-
-/**
- * `file`, open in a worker of its own: it indexes the case, then answers rendering reads, table queries, state and study checks,
- * and compiles for the solver until the case closes. `worker` is where it is served; tests give a port to one in their thread.
- */
+/** The case stays open while the worker answers queries about the same immutable input. */
 export async function openCase(file: File, signal: AbortSignal, worker: Worker | MessagePort, models = Models.empty, sources: readonly File[] = []): Promise<OpenCase> {
   const life = new AbortController();
   const close = (reason?: unknown) => {
@@ -60,33 +53,32 @@ export async function openCase(file: File, signal: AbortSignal, worker: Worker |
     signal.throwIfAborted();
     let document = $state.raw(indexedDocument(caseReader, opened.index, view));
     let summary = $state.raw(opened.summary);
-    // Share a pending compilation across preload and Run. Keep the latest choice of each endpoint.
-    const requests = new Map<string, string>();
-    const compiled = new Map<string, Promise<CaseRequests['compile']['result']>>();
+    // Share each active selection across preparations and runs.
+    const recordings = new Map<string, { key: string; data: Promise<CaseRequests['recording']['result']> }>();
     let rows: RunValues['rows'] | undefined;
     return {
-      format, close, ask,
+      format, close, ask, file: { name: opened.name, open: () => opened.input },
       get document() { return document; },
       get summary() { return summary; },
-      compile(endpoint, request) {
-        const inputs = new Map(request.wanted.map(item => [JSON.stringify([targetKey(item), item.output]), item]));
-        const names = [...inputs.keys()].sort();
-        const key = JSON.stringify([request.registry?.revision, names]);
-        requests.set(endpoint, key);
-        const retained = new Set(requests.values());
-        for (const old of compiled.keys()) if (!retained.has(old)) compiled.delete(old);
-        const cached = compiled.get(key);
-        if (cached) return cached;
-        const pending = ask('compile', { ...request, wanted: names.map(name => inputs.get(name)!), key, keep: [...retained] });
-        compiled.set(key, pending);
-        void pending.catch(() => { if (compiled.get(key) === pending) compiled.delete(key); });
-        return pending;
+      recording(endpoint, request) {
+        const outputs = request.wanted.map(item => JSON.stringify([targetKey(item), item.output]));
+        const key = JSON.stringify([request.registry?.revision, request.selection === undefined
+          ? [...new Set(outputs)].sort() : { selection: request.selection }]);
+        let entry = [...recordings.values()].find(value => value.key === key);
+        if (!entry) {
+          const data = ask('recording', request);
+          entry = { key, data };
+          void data.catch(() => {
+            for (const [address, value] of recordings) if (value.data === data) recordings.delete(address);
+          });
+        }
+        recordings.set(endpoint, entry);
+        return entry.data;
       },
       async setModels(registry) {
         const models = caseModels(format, registry);
         const next = await ask('models', { models: [...models] });
-        requests.clear();
-        compiled.clear();
+        recordings.clear();
         document = document.withModels(models, next.fields);
         summary = { ...summary, monitored: next.monitored };
         return next.state;

@@ -20,9 +20,8 @@ import type { TableName } from '../preferences/definitions.js';
 import { monitorOptions, resultPolicy } from '../preferences/renderer.js';
 import type { PreferencesState } from '../preferences/state.svelte.js';
 import { partitionDescription } from '../network/partition.js';
-import { caseInputs, unsupportedReason, type ReadFile } from '../study/compile.js';
 import { studyDownload } from '../study/files.js';
-import { prepare, type RunRequest } from '../study/prepare.js';
+import { caseInputs, prepare, unsupportedReason, type ReadFile, type RunRequest } from '../study/prepare.js';
 import { Simulation } from '../simulation/simulation.svelte.js';
 import { modelColumns, monitorColumns, stateColumns } from '../table/columns.js';
 import type { Columns } from '../table/rows.js';
@@ -154,14 +153,14 @@ export class CaseSession {
             if (!client?.prepare) continue;
             const load = async () => {
               if (!current) return;
-              const { settings, files } = await prepare(client, target.choice.address, request);
+              const { settings, files } = client.formats.get(opened.format)?.states && !request.initial
+                ? { settings: { system_model_file: opened.file.name }, files: [opened.file] }
+                : await prepare(client, target.choice.address, request);
               if (!current) return;
-              const selection = client.formats.get(opened.format)?.states && !request.initial
-                ? { system_model_file: settings.system_model_file } : settings;
-              const key = JSON.stringify(selection);
+              const key = JSON.stringify(settings);
               if (prepared.get(client) === key) return;
               prepared.delete(client);
-              await client.prepare!(selection, files);
+              await client.prepare!(settings, files);
               prepared.set(client, key);
             };
             // Only a lost session or a changed manifest invalidates the client during preparation.

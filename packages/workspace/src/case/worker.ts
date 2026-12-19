@@ -1,9 +1,9 @@
 import { recordedValue, type RunValues } from '../results/values.svelte.js';
 import {
   caseFields, caseReader, Models, studyFormat, collections, openDocument, stateFields, stateOf, targetKey, targetOf,
-  type CaseDocument, type CaseIssue, type JsonObject, type NamedFile, type State, type StateReader, type StudyTargets,
+  type CaseDocument, type CaseIssue, type JsonObject, type State, type StateReader, type StudyTargets,
 } from 'solver';
-import { compileRun } from '../study/compile.js';
+import { fileTag } from '../study/inputs.js';
 import { sampledName } from '../domain/signals.js';
 import { categoryExamples } from '../network/numeric.js';
 import { drawingOf } from '../network/defaults.js';
@@ -11,7 +11,7 @@ import { fieldsOf, isGeographic, stateColumns as renderStateColumns, tableColumn
 import { entriesOf, entryOf, labelOf, type Entry } from '../domain/entries.js';
 import { classesOf, columns, entryColumns, tableSource } from '../table/rows.js';
 import { modelColumns, stateColumns } from '../table/columns.js';
-import { batchSize, type Compilation, type Answer, type CaseSummary, type InspectedState, type Request, type TableRead } from './protocol.js';
+import { batchSize, type Answer, type CaseSummary, type InspectedState, type RecordingRequest, type Request, type TableRead } from './protocol.js';
 
 function parameterRanges(document: CaseDocument): CaseSummary['parameters'] {
   const classes = new Map<string, Map<string, [number, number]>>();
@@ -55,6 +55,23 @@ export function inspectState(reader: StateReader, document: CaseDocument, values
   return { id, offline: reader.offlineDevices(values), fields, issues: reader.issues(document, values).map(issue => issue.message) };
 }
 
+/** The solver input and the row identities the views need to display its recording. */
+function recordingFor(document: CaseDocument, { wanted, selection, registry }: RecordingRequest) {
+  const models = registry ? new Models(registry.models, registry.revision) : document.models;
+  const recording = caseReader.recording(document, wanted, selection, models);
+  if (!recording.channels.length) throw new Error('Select at least one output to record.');
+  const tables = new Map<string, { ids: string[]; first: number }>();
+  const places = new Map<string, number>();
+  for (const [table, count] of tableCounts(document)) {
+    const collection = targetOfTable(table).collection, first = places.get(collection) ?? 0;
+    places.set(collection, first + count);
+    if (Object.hasOwn(recording.monitored_variables, table)) tables.set(table, { first, ids: tableRows(document, table).map(row => row.ref.id) });
+  }
+  const branches = new Map<string, string>();
+  for (const row of tableRows(document, 'Branch')) branches.set(String(row.value.id), row.ref.id);
+  return { ...recording, branches, tables };
+}
+
 /** Where a case's worker hears its page: the worker's own scope, or a port to it in the page's thread. */
 interface Endpoint { onmessage: ((event: MessageEvent<Request>) => unknown) | null }
 
@@ -62,23 +79,10 @@ interface Endpoint { onmessage: ((event: MessageEvent<Request>) => unknown) | nu
 export function serveCase(scope: Endpoint) {
   const { schedule } = studyFormat;
   let document: CaseDocument;
-  let write: Awaited<ReturnType<typeof openDocument>>['write'];
   let issues: { all: CaseIssue[]; byId: Map<string, CaseIssue[]> } | undefined;
   let state: (InspectedState & { values: State }) | undefined;
   let frame: RunValues | null = null;
   let sampleVersion = 0;
-  // The page retains one lazy input per distinct active compilation.
-  const inputs = new Map<string, NamedFile>();
-  const views = new Map<string, CaseDocument>();
-  function view({ registry }: Compilation) {
-    if (!registry) return document;
-    let next = views.get(registry.revision);
-    if (!next) {
-      next = document.withModels(new Models(registry.models, registry.revision));
-      views.set(registry.revision, next);
-    }
-    return next;
-  }
   let targets: StudyTargets | undefined;
   const groups = new Map<string, readonly Entry[]>();
   const eventTables = new Map<'buses' | 'branches', ReturnType<typeof tableSource>>();
@@ -134,17 +138,13 @@ export function serveCase(scope: Endpoint) {
     if (request.kind === 'open') {
       const { file, sources, models } = request.args;
       const opened = await openDocument(caseReader, file, new Models(models), sources);
-      write = opened.write;
+      const name = `${await fileTag(opened.input)}.case.json`;
+      const input = opened.input === opened.index.bytes ? file.slice(opened.input.byteOffset) : new Blob([opened.input]);
       transfer.push(opened.index.bytes.buffer as ArrayBuffer);
       document = opened.document;
       issues = undefined;
       for (const offsets of Object.values(opened.index.offsets)) transfer.push(offsets.buffer);
-      return { index: opened.index, summary: summaryOf(document, caseReader.monitoredOutputs(document)) };
-    }
-    if (request.kind === 'file') {
-      const file = [...inputs.values()].find(item => item.name === request.args.name);
-      if (!file) throw new Error('This compiled case has expired.');
-      return file.open();
+      return { index: opened.index, name, input, summary: summaryOf(document, caseReader.monitoredOutputs(document)) };
     }
     switch (request.kind) {
       case 'models': {
@@ -153,8 +153,6 @@ export function serveCase(scope: Endpoint) {
         const inspected = state && inspectState(caseReader.state, next, state.values, state.id);
         document = next;
         if (state && inspected) state = { ...inspected, values: state.values };
-        inputs.clear();
-        views.clear();
         issues = targets = lastColumns = lastTable = undefined;
         groups.clear();
         eventTables.clear();
@@ -193,13 +191,7 @@ export function serveCase(scope: Endpoint) {
           branch: branches.values().next().value?.ref.id,
         };
       }
-      case 'compile': {
-        const { key, keep, wanted } = request.args;
-        const { file, channels, branches, tables } = compileRun(view(request.args), wanted);
-        for (const old of inputs.keys()) if (!keep.includes(old)) inputs.delete(old);
-        inputs.set(key, write ? { name: file.name, open: () => write!(channels) } : file);
-        return { name: file.name, channels, branches, tables };
-      }
+      case 'recording': return recordingFor(document, request.args);
       case 'partition': {
         const partition = caseReader.parsePartition(await request.args.file.text(), document);
         transfer.push(partition.group.buffer as ArrayBuffer);

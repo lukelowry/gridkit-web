@@ -124,7 +124,6 @@ def dynamic(row, machine, unit):
 
 class PowerWorldCase(Case):
     def __init__(self, case, state):
-        self.source_data = case
         super().__init__(case, state, devices)
         machines = self.rows["Genrou"] + self.rows["Gensal"]
         require(self.infinite is None and machines, "Supply a synchronous reference machine.")
@@ -183,22 +182,6 @@ class PowerWorldCase(Case):
                 machine = self.owner(row)
                 unit = self.refs[machine["id"]]
                 self.dynamics[spec.model].append(dynamic(row, machine, unit))
-
-    def matches(self, data):
-        # A new compilation may only have changed the requested channels.
-        def model(raw):
-            for key, value in raw.items():
-                if key != "mon":
-                    yield key, value
-
-        old = self.source_data
-        return {k: v for k, v in old.items() if k not in ("buses", "devices")} == {
-            k: v for k, v in data.items() if k not in ("buses", "devices")
-        } and all(
-            len(old[k]) == len(data[k])
-            and all(dict(model(a)) == dict(model(b)) for a, b in zip(old[k], data[k], strict=True))
-            for k in ("buses", "devices")
-        )
 
     def read_state(self, state):
         require(not state.keys() - {"header", "buses", "devices"}, "Unknown state fields.")

@@ -69,6 +69,11 @@ class Contract(unittest.TestCase):
         self.assertAlmostEqual(rows["Branch_line_p2"][0], voltage[0] ** 2, places=5)
         self.assertLess(rows["Branch_line_p1"][0], -rows["Branch_line_p2"][0])
 
+    def test_solver_selection_replaces_case_outputs(self):
+        selection = {"Bus": {"*": ["Va"], "2": ["Vr", "Vi"]}, "Branch": {"*": ["p1"], "line": []}}
+        _, rows = self.simulate(monitored_variables=selection)
+        self.assertEqual(set(rows), {"t", "Bus_1_Va", "Bus_2_Vr", "Bus_2_Vi"})
+
     def test_fault_with_a_machine(self):
         self.check_fault(infinite=False)
 

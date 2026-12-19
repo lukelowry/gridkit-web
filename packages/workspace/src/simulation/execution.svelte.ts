@@ -7,7 +7,7 @@ import { renderSignal } from '../preferences/renderer.js';
 import type { PlotFeed, PlotChoice } from '../plot/plot-feed.svelte.js';
 import { Feed, RunResults } from '../results/client.js';
 import type { RunFeed } from '../results/feed.svelte.js';
-import type { RecordingTables } from '../study/compile.js';
+import type { RecordingTables } from '../case/protocol.js';
 import type { TableReader } from '../results/values.svelte.js';
 import { handleSolverFailure, type SolverTarget } from '../solvers.svelte.js';
 import { derivedChannels, outputsByTarget, quantitiesOf, type Quantity } from './channels.js';

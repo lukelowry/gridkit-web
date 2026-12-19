@@ -4,8 +4,8 @@ export const studyInputKinds = ['state', 'partition'] as const;
 export type StudyInputKind = typeof studyInputKinds[number];
 
 /** The first 64 bits of the bytes' SHA-256: a name, not a checksum. */
-export async function fileTag(bytes: Blob) {
-  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', await bytes.arrayBuffer()));
+export async function fileTag(bytes: Blob | Uint8Array<ArrayBuffer>) {
+  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes instanceof Blob ? await bytes.arrayBuffer() : bytes));
   return Array.from(hash.subarray(0, 8), byte => byte.toString(16).padStart(2, '0')).join('');
 }
 

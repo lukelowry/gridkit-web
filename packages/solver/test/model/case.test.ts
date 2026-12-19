@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import fixture from '../small.case.json';
-import { createCase, parseCase, serializeCaseRow } from '../../src/model/case.js';
+import { createCase, parseCase } from '../../src/model/case.js';
 
 
 describe('case files', () => {
@@ -17,14 +17,8 @@ describe('case files', () => {
     expect(restored).toEqual(original);
   });
 
-  it('preserves the native tokens in imported parameters for every class', () => {
-    const params = '{"negative":-1.0,"integer":1,"exponent":1e0,"large":4294967297.0,"zero":-0.0,"nested":[{"text":"-1.0"}]}';
-    const source = JSON.stringify({ ...fixture, devices: [
-      { class: 'NewModel', id: 'd', params: 'PARAMS', ports: {} },
-    ] }).replace('"PARAMS"', params);
-    const value = parseCase(source);
-    expect(serializeCaseRow(value.devices[0]!)).toContain(params);
-    expect(value).toEqual(JSON.parse(source));
+  it('refuses output paths in the model before sending the original bytes to a solver', () => {
+    expect(() => parseCase(JSON.stringify({ ...fixture, monitors: [{ file_name: 'output.csv' }] }))).toThrow('output files');
   });
 
   it('rejects retired locations for bus and Branch state', () => {

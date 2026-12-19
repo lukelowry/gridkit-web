@@ -4,11 +4,10 @@ import { readCase, readRow } from './case.js';
 import { parsePartition } from './partition.js';
 import { parseState, stateIssues, offlineDevices } from './state.js';
 import { caseIssues } from './readiness.js';
-import { monitoredOutputs } from './recording.js';
-import { compile } from './compile.js';
+import { monitoredOutputs, recordingOf } from './recording.js';
 
 export const caseReader = {
   network, readCase, readRow,
   state: { parse: parseState, issues: stateIssues, offlineDevices },
-  parsePartition, caseIssues, monitoredOutputs, compile,
+  parsePartition, caseIssues, monitoredOutputs, recording: recordingOf,
 } satisfies CaseReader;
