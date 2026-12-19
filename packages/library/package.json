@@ -8,7 +8,7 @@
     "check": "tsc --noEmit"
   },
   "dependencies": {
-    "solver": "workspace:*",
+    "formats": "workspace:*",
     "zod": "^4.0.0"
   }
 }

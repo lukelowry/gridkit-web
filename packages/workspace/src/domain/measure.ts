@@ -1,4 +1,4 @@
-import { outputIds } from 'solver';
+import { outputIds } from 'formats';
 import { sampledName, originOf } from './signals.js';
 import { derivedOutput, recordedField } from './derived.js';
 

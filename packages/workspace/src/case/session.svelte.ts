@@ -1,13 +1,12 @@
 import { untrack } from 'svelte';
 import { SvelteMap } from 'svelte/reactivity';
 import { studyInput, type StudyInput, type StudyInputKind } from '../study/inputs.js';
-import { portableFile, type CompiledFile } from 'solver/messagepack';
-import { caseStem, named } from 'solver/filenames';
-import { basename, selectedFiles, type FileSource } from 'library';
 import {
-  equal, withInputs, type ElementRecord, type Partition, type Solver,
-  studyFormat, type StudyFiles, type SolverFile,
-} from 'solver';
+  portableFile, type CompiledFile, caseStem, named, equal, withInputs, type ElementRecord, type Partition, studyFormat, type StudyFiles,
+  type SolverFile,
+} from 'formats';
+import type { Solver } from 'solver';
+import { basename, selectedFiles, type FileSource } from 'library';
 import { type SolverTarget, type Solvers } from '../solvers.svelte.js';
 import { fileName, inputDownload, type Download } from '../downloads.js';
 import { errorMessage } from '../errors.js';

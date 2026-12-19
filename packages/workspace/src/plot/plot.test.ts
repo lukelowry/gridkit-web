@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import type { Channel } from 'solver';
+import type { Channel } from 'formats';
 import { quantitiesOf } from '../simulation/channels.js';
 import { colorDomain, traceColorSource } from './plot.js';
 

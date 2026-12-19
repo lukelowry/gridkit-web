@@ -1,4 +1,4 @@
-import { outputIds } from 'solver';
+import { outputIds } from 'formats';
 import { percentable, referenced, type Basis } from '../domain/measure.js';
 import { sampledField, signalLabel } from '../domain/signals.js';
 import { signalChoices } from '../domain/signal-choices.js';

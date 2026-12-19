@@ -1,5 +1,4 @@
-import type { CompiledFile } from 'solver/messagepack';
-import { inputOf, type SolverFile } from 'solver';
+import { type CompiledFile, inputOf, type SolverFile } from 'formats';
 import { basename, resolve, type FileSource } from 'library';
 import { studyInput, type Inspection, type StudyInput, type StudyInputKind } from '../study/inputs.js';
 import { errorMessage } from '../errors.js';

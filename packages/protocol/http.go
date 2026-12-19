@@ -35,7 +35,6 @@ type routes struct {
 }
 
 var (
-	Inputs         map[string]string
 	ManifestHeader string
 	ApprovalHeader string
 	Timing         timing
@@ -51,7 +50,7 @@ func init() {
 		ManifestHeader, ManifestPattern string
 		ApprovalHeader, ApprovalPattern string
 		Timing                          timing
-		Inputs, Parameters              map[string]string
+		Parameters                      map[string]string
 		Operations                      routes
 		Relay                           relayLimits
 		Recording                       recordingLimits
@@ -62,7 +61,7 @@ func init() {
 		panic(err)
 	}
 	ManifestHeader, Routes, Relay = spec.ManifestHeader, spec.Operations, spec.Relay
-	Inputs, Recording = spec.Inputs, spec.Recording
+	Recording = spec.Recording
 	ApprovalHeader, Timing = spec.ApprovalHeader, spec.Timing
 	approval = regexp.MustCompile("^(" + spec.ApprovalPattern + ")$")
 	if Timing.HoldSeconds <= 0 || Timing.PatienceSeconds <= 0 || Relay.ApprovalSeconds <= 0 {

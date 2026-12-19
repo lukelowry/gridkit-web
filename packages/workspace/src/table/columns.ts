@@ -1,5 +1,5 @@
 import { pinnedName, sampledName, signalName, signalSource } from '../domain/signals.js';
-import { type JsonObject, targetKey, type CaseDocument, type ElementTarget, type FieldInfo } from 'solver';
+import { type JsonObject, targetKey, type CaseDocument, type ElementTarget, type FieldInfo } from 'formats';
 import type { InspectedState } from '../case/protocol.js';
 import { derivedOutput } from '../domain/derived.js';
 import { monitorFields } from '../simulation/sampled.js';

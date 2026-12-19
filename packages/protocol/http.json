@@ -3,7 +3,6 @@
   "manifestPattern": "[0-9a-f]{64}",
   "approvalHeader": "Solver-Approval",
   "approvalPattern": "[0-9]{6}",
-  "inputs": { "case": "system_model_file", "state": "state_file", "partition": "partition_file" },
   "recording": { "pageBytes": 33554432, "maxHeaderBytes": 16777216, "maxRowBytes": 16777216 },
   "relay": { "frameBytes": 65536, "window": 8, "maxTransfers": 12, "timeoutSeconds": 300, "approvalSeconds": 90 },
   "timing": { "holdSeconds": 20, "patienceSeconds": 30 },

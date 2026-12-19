@@ -1,9 +1,6 @@
-import {
-  targetKey, targetOf, type ElementRecord, type ElementRef, studyFormat, type SolverFile,
-} from 'solver';
+import { targetKey, targetOf, type ElementRecord, type ElementRef, studyFormat, type SolverFile, named } from 'formats';
 import { openSolverFile } from './study/files.js';
 import { studyInput, studyInputKinds, type StudyInputKind } from './study/inputs.js';
-import { named } from 'solver/filenames';
 import { basename, selectedCases, selectedFiles, relative, type Library, type LibraryCase,
   type LibraryFile, type Reading } from 'library';
 import type { CaseSession } from './case/session.svelte.js';

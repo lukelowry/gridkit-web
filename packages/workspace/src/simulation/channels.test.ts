@@ -1,8 +1,8 @@
-import { testDocument } from '../../../solver/test/inputs.js';
-import { caseReader, type Channel } from 'solver';
+import { testDocument } from '../../../formats/test/inputs.js';
+import { caseReader, type Channel } from 'formats';
 import { parseCase } from '../../test/cases.js';
 const { monitors } = caseReader;
-import { testModels } from '../../../solver/test/models.js';
+import { testModels } from '../../../formats/test/models.js';
 import { expect, it } from 'vitest';
 import ieee39 from '../../../../library/cases/IEEE39/IEEE39.case.json';
 import wecc240 from '../../../../library/cases/WECC240/WECC240.case.json';

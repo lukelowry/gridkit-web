@@ -1,8 +1,8 @@
 import { testDocument } from '../../test/inputs.js';
-import { network } from '../model/network.js';
+import { network } from '../network.js';
 import { parseCase } from '../../test/compile.js';
 import { describe, expect, it } from 'vitest';
-import { branch } from 'solver';
+import { branch } from 'formats';
 import ieee39 from '../../../../library/cases/IEEE39/IEEE39.case.json';
 import wecc240 from '../../../../library/cases/WECC240/WECC240.case.json';
 import { actionTime, checkEvents, defaultStudy, editableEvent, faultable, studyIssues, studyTargets, withEvent, withOnlyEvent } from './study.js';

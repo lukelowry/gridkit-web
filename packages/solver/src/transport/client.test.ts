@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { testInfo } from '../../test/models.js';
+import { testInfo } from '../../test/solver.js';
 import { client } from './client.js';
 import type { RunUpdate } from '../solver.js';
 import { inThread, serve, type Backend } from './server.js';

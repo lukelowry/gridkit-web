@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import type { Solver } from 'solver';
-import { testSolver } from '../../solver/test/models.js';
+import { testSolver } from '../../solver/test/solver.js';
 import { Solvers } from './solvers.svelte.js';
 
 function fixture() {

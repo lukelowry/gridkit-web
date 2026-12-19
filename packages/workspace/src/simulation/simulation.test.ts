@@ -1,9 +1,14 @@
-import { testDocument } from '../../../solver/test/inputs.js';
+import { testDocument } from '../../../formats/test/inputs.js';
 import { settled } from 'svelte';
-import { answerRequests, caseReader, studyFormat, branch, openReader, serveReader, SolverError, type Answering, type Progress, type ResultReader, type RowsQuery, type RunState, type RunUpdate, type Solver, type SolverFile } from 'solver';
+import { caseReader, studyFormat, branch, type SolverFile } from 'formats';
+import {
+  answerRequests, openReader, serveReader, SolverError, type Answering, type Progress, type ResultReader, type RowsQuery, type RunState,
+  type RunUpdate, type Solver,
+} from 'solver';
 import { openTestCase, parseCase, testChoice } from '../../test/cases.js';
 import { recordedValue } from '../results/values.svelte.js';
-import { testModels, testSolver } from '../../../solver/test/models.js';
+import { testModels } from '../../../formats/test/models.js';
+import { testSolver } from '../../../solver/test/solver.js';
 import { MemoryTileFolder } from '../../test/tiles.js';
 import { loadTestLatkit } from '../../test/latkit.js';
 import { memoryRowFile } from '../../test/row-file.js';

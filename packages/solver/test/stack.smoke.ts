@@ -1,5 +1,5 @@
+import { studyFormat } from 'formats';
 import { openSolver } from 'solver';
-import { defaultStudy } from '../src/study/study.js';
 import { conformance } from './conformance.js';
 import { studyCase, libraryCase } from './studies.js';
 
@@ -11,7 +11,7 @@ conformance('The solver service', {
   async quick(solver) {
     const { channels, file, monitored_variables } = studyCase(await libraryCase('IEEE39'), solver.models);
     return {
-      solver: { ...defaultStudy({ case: file.name }), monitored_variables, tmax: 0.2, dt_monitor: 0.002, rel_tol: 1e-5 },
+      solver: { ...studyFormat.create({ case: file.name }), monitored_variables, tmax: 0.2, dt_monitor: 0.002, rel_tol: 1e-5 },
       files: [file],
       columns: channels.map(channel => channel.column),
     };
@@ -20,7 +20,7 @@ conformance('The solver service', {
     // Cancellation drains rows already recorded. Time and one voltage stay under 46 MiB even for the full study.
     const { file } = studyCase(await libraryCase('IEEE39'), solver.models, []);
     return {
-      solver: { ...defaultStudy({ case: file.name }), monitored_variables: { Bus: { '1': ['Vm'] } }, tmax: 300, dt_monitor: 0.0001 },
+      solver: { ...studyFormat.create({ case: file.name }), monitored_variables: { Bus: { '1': ['Vm'] } }, tmax: 300, dt_monitor: 0.0001 },
       files: [file],
       columns: ['Bus_1_Vm'],
     };

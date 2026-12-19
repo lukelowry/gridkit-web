@@ -5,7 +5,7 @@ import { answer } from '../transport/reply.js';
 import type { RunStatus } from '../transport/protocol.js';
 import { RowStore, type Blocks, type RowFile } from '../storage/rows.js';
 import { afterEach, expect, it, vi } from 'vitest';
-import { testInfo } from '../../test/models.js';
+import { testInfo } from '../../test/solver.js';
 import fixture from '../../test/stream.json';
 import { conformance } from '../../test/conformance.js';
 import { wasmBackend } from './backend.js';

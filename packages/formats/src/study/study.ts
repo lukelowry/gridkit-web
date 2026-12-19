@@ -1,14 +1,9 @@
-import type { NamedFile, SolverFile } from '../solver.js';
-import type { CaseDocument, ElementRecord } from '../model/document.js';
+import type { CaseDocument, ElementRecord } from '../document.js';
 import { eventActions, initialization, issueLabel, solverFields } from './fields.js';
-import { placeFiles } from './files.js';
-import { branch } from '../model/connections.js';
-import { caseStem } from '../model/filenames.js';
-import { record } from '../model/fields.js';
-
-export type InputKind = 'case' | 'state' | 'partition';
-export type StudyFiles = Partial<Record<InputKind, string | null | undefined>>;
-export type ReadInput = (kind: InputKind | 'other', reference: string) => Promise<NamedFile>;
+import { placeFiles, type NamedFile, type ReadInput, type SolverFile, type StudyFiles } from '../solver-file.js';
+import { branch } from '../connections.js';
+import { caseStem, inputs } from '../filenames.js';
+import { record } from '../fields.js';
 
 export interface StudyIssue {
   readonly path: readonly (string | number)[];
@@ -90,9 +85,9 @@ export function defaultStudy({ case: caseFile, state: stateFile, partition: part
   return {
     tmax: 10, dt_monitor: 0.01, rel_tol: 1e-3, abs_tol: 1e-5, dt_fixed: 0,
     max_steps: -1, max_order: 5, consistent_ic_type: 'ya_ydp', events: [],
-    ...(caseFile && { system_model_file: caseFile, output_file: `${caseStem(caseFile)}.results.csv`, output_format: 'csv' }),
-    ...(stateFile && { state_file: stateFile }),
-    ...(partitionFile && { partition_file: partitionFile }),
+    ...(caseFile && { [inputs.case]: caseFile, output_file: `${caseStem(caseFile)}.results.csv`, output_format: 'csv' }),
+    ...(stateFile && { [inputs.state]: stateFile }),
+    ...(partitionFile && { [inputs.partition]: partitionFile }),
   };
 }
 

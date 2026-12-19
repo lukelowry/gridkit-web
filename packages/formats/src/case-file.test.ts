@@ -1,8 +1,8 @@
 import { encode } from '@msgpack/msgpack';
 import { expect, it } from 'vitest';
-import { caseReader, indexFile, indexedDocument } from 'solver';
-import { compiledFile } from '../../test/compile.js';
-import fixture from '../../test/small.case.json';
+import { caseReader, indexFile, indexedDocument } from 'formats';
+import { compiledFile } from '../test/compile.js';
+import fixture from '../test/small.case.json';
 import { unpack } from './messagepack.js';
 
 it('opens indexed cases without decoding any elements and reads rows by compiled offsets', async () => {

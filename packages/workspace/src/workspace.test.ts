@@ -1,6 +1,6 @@
 import { expect, it, onTestFinished, vi } from 'vitest';
 import { selectedCases, selectedFiles, type Library } from 'library';
-import { testSolver } from '../../solver/test/models.js';
+import { testSolver } from '../../solver/test/solver.js';
 import { Workspace } from './workspace.svelte.js';
 import { caseWorker, smallCase, testChoice } from '../test/cases.js';
 import { testHost } from '../test/host.js';

@@ -1,5 +1,4 @@
-import { outputIds } from 'solver';
-import { targetKey, type Channel } from 'solver';
+import { outputIds, targetKey, type Channel } from 'formats';
 
 import { tableOf } from '../domain/data.js';
 import { derivedColumn, derivedOutputs } from '../domain/derived.js';

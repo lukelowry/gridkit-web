@@ -1,8 +1,8 @@
-import { caseReader, SolverError, studyFormat } from 'solver';
+import { caseReader, studyFormat, unpack } from 'formats';
+import { SolverError } from 'solver';
 import { expect, it, vi } from 'vitest';
 import ieee39 from '../../../../library/cases/IEEE39/IEEE39.case.json';
-import { compiledFile } from '../../../solver/test/compile.js';
-import { unpack } from 'solver/messagepack';
+import { compiledFile } from '../../../formats/test/compile.js';
 import { networkPlan } from '../network/plan.js';
 import { createPreferences } from '../preferences/state.svelte.js';
 import { testHost } from '../../test/host.js';
@@ -14,7 +14,7 @@ import { studyInput, studyInputKinds } from '../study/inputs.js';
 import { selectedFiles, type FileSource } from 'library';
 import { openSolverFile } from '../study/files.js';
 import { caseInputs, runFiles } from '../study/prepare.js';
-import fixture from '../../../solver/test/small.case.json';
+import fixture from '../../../formats/test/small.case.json';
 
 const { monitors } = caseReader;
 

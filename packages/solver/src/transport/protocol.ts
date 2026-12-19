@@ -1,5 +1,6 @@
 import type { RowsWindow } from '../results.js';
-import type { ArtifactName, Failure, RunId, RunState, SolverFile, TimeRange } from '../solver.js';
+import type { SolverFile } from 'formats';
+import type { ArtifactName, Failure, RunId, RunState, TimeRange } from '../solver.js';
 
 // The one protocol every implementation speaks: the page commands its solver's worker, which says what each run does and asks for
 // the files it lacks; a reader asks through a port of its own, and hears a header, then the numbers or bytes it asked for, moved

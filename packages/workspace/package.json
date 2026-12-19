@@ -8,6 +8,7 @@
     "check": "tsc --noEmit"
   },
   "dependencies": {
+    "formats": "workspace:*",
     "library": "workspace:*",
     "solver": "workspace:*",
     "latkit": "0.20.0",

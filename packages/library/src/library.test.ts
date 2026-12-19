@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { selectedCases, relative, resolve } from './index.ts';
-import { named } from 'solver/filenames';
+import { named } from 'formats';
 
 const file = (name: string) => new File(['{}'], name);
 

@@ -24,7 +24,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/lukelowry/gridkit-web/packages/protocol"
+	"github.com/lukelowry/gridkit-web/packages/formats"
 )
 
 // A case, and a solver file that names it.
@@ -676,7 +676,7 @@ func TestFilesStayTheServicesChoice(t *testing.T) {
 	if err != nil || !slices.Equal(missing, []string{"absent.state.msgpack"}) || len(named) != 2 {
 		t.Errorf("%v %v %v", named, missing, err)
 	}
-	for kind, key := range protocol.Inputs {
+	for kind, key := range formats.Inputs {
 		for _, bad := range []string{"input." + kind + ".json", "wrong.msgpack"} {
 			if _, _, err := solverSettings(map[string]any{key: bad}, held); err == nil {
 				t.Errorf("%s accepted %s", key, bad)

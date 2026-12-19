@@ -8,7 +8,7 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import { symbol, type ExprInput, type Label, type Marker, type Place, type StrokeMarker } from 'latkit';
-  import { record } from 'solver';
+  import { record } from 'formats';
   import type { InputIssue, PreferencesState } from 'workspace';
   import AppearanceValue from './AppearanceValue.svelte';
   import MarkValue from './MarkValue.svelte';

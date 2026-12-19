@@ -1,10 +1,9 @@
-import type { CompiledFile } from 'solver/messagepack';
+import type {
+  CompiledFile, CaseFields, CaseIssue, Model, ElementTarget, FieldInfo, FileIndex, JsonObject, Partition, SolverFile, StudyIssue,
+} from 'formats';
 import type { Inspection } from '../study/inputs.js';
 import type { classesOf } from '../table/rows.js';
 import type { RunValues } from '../results/values.svelte.js';
-import type {
-  CaseFields, CaseIssue, Model, ElementTarget, FieldInfo, FileIndex, JsonObject, Partition, SolverFile, StudyIssue,
-} from 'solver';
 import type { Fields } from 'latkit';
 import type { Drawing } from '../network/defaults.js';
 import type { TableSort, TableWindow } from '../table/source.js';

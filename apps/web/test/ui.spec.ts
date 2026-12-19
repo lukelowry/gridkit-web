@@ -1,7 +1,7 @@
 import config from '../public/config.json' with { type: 'json' };
 import { readFile } from 'node:fs/promises';
 import { test, expect, type Locator, type Page } from '@playwright/test';
-import fixture from '../../../packages/solver/test/small.case.json' with { type: 'json' };
+import fixture from '../../../packages/formats/test/small.case.json' with { type: 'json' };
 import emptyFixture from './fixtures/empty.case.json' with { type: 'json' };
 import { caseCommand, inputMenu, json, mappingMenu, openFiles, scalePanel, showSection } from './app.js';
 

@@ -1,4 +1,4 @@
-import { targetKey, type FieldInfo, type ElementTarget } from 'solver';
+import { targetKey, type FieldInfo, type ElementTarget } from 'formats';
 import { collectionLabel, type TableEntry, type EntryLabel } from '../domain/entries.js';
 import type { TableColumn, TableSort, TableSource } from './source.js';
 

@@ -1,8 +1,8 @@
-import { testDocument, testState } from '../../../solver/test/inputs.js';
-import { caseReader } from 'solver';
+import { testDocument, testState } from '../../../formats/test/inputs.js';
+import { caseReader } from 'formats';
 import { parseCase } from '../../test/cases.js';
 import { expect, it, vi } from 'vitest';
-import fixture from '../../../solver/test/small.case.json';
+import fixture from '../../../formats/test/small.case.json';
 import { entriesOf } from '../domain/entries.js';
 import type { RunValues } from '../results/values.svelte.js';
 import { modelColumns, monitorColumns, stateColumns } from './columns.js';

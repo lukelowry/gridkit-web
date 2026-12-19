@@ -14,7 +14,7 @@ RUN --mount=type=bind,target=/src --mount=type=cache,target=/go/pkg/mod --mount=
     go run ./apps/gconnect compile -o /library library
 
 FROM dependencies AS build
-COPY --parents packages/*/src packages/*/tsconfig.json packages/protocol/http.ts packages/protocol/http.json apps/web/src apps/web/public ./
+COPY --parents packages/*/src packages/*/tsconfig.json packages/protocol/http.ts packages/protocol/http.json packages/formats/formats.json apps/web/src apps/web/public ./
 COPY apps/version.ts apps/VERSION apps/
 COPY apps/web/build/headers.ts apps/web/build/
 COPY apps/web/index.html apps/web/*.json apps/web/svelte.config.js apps/web/vite.config.ts apps/web/

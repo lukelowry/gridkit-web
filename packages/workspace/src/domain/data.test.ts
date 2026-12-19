@@ -1,11 +1,11 @@
-import { testDocument, testState } from '../../../solver/test/inputs.js';
-import { caseReader, busName, type CaseDocument, elementFields, stateFields } from 'solver';
+import { testDocument, testState } from '../../../formats/test/inputs.js';
+import { caseReader, busName, type CaseDocument, elementFields, stateFields } from 'formats';
 import { parseCase } from '../../test/cases.js';
-import { testModels } from '../../../solver/test/models.js';
+import { testModels } from '../../../formats/test/models.js';
 import { loadTestLatkit } from '../../test/latkit.js';
 import { beforeAll, expect, it } from 'vitest';
 import { Data, field } from 'latkit';
-import input from '../../../solver/test/small.case.json';
+import input from '../../../formats/test/small.case.json';
 import { dataset, refOf, rowsOf, stateColumns, tableColumns, tableOf, targetOfTable, fieldsOf } from './data.js';
 import { entriesOf } from './entries.js';
 import { columns, tableSource } from '../table/rows.js';

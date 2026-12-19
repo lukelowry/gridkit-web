@@ -1,5 +1,5 @@
 import type { Edges, Vertices, Scene, Theme, LatkitError, Camera } from 'latkit';
-import { branch, record, type ElementTarget } from 'solver';
+import { branch, record, type ElementTarget } from 'formats';
 
 /**
  * How the network draws. Mark options remain opaque until resolved, so options latkit adds are kept.

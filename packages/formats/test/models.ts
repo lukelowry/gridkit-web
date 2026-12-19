@@ -1,6 +1,6 @@
-import { Models, modelsSchema, type Model } from '../src/model/models.js';
+import { Models, modelsSchema, type Model } from '../src/models.js';
 
-// Small solver double for case and UI tests. Engine smoke tests use the complete manifest from each image.
+// A few device models for case and UI tests. Engine smoke tests use the complete manifest from each image.
 const port = (name: string) => ({ name, description: name });
 const field = (name: string, description = name, units = 'p.u.') => ({ name, description, units });
 const model = (name: string, fields: Partial<Model> = {}): Model => ({
@@ -15,6 +15,3 @@ export const testModels = new Models(modelsSchema.parse([
   model('FutureDevice', { inputs: [port('input')], monitors: [field('output')] }),
   ...['LoadZIP', 'Tgov1', 'SexsPti', 'GastPti', 'Regca', 'Reecb', 'Repca', 'Hygov', 'Ieeest', 'Esdc1a'].map(name => model(name)),
 ]));
-export const testDigest = 'a'.repeat(64);
-export const testInfo = { engine: { GridKit: 'test' }, models: [...testModels] };
-export const testSolver = { engine: testInfo.engine, revision: testDigest, models: testModels };

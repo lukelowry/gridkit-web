@@ -3,7 +3,7 @@ import {
   preferenceFields, preferenceKeys, defaults, tableSchema,
   type Preferences, type PreferenceKey,
 } from './definitions.js';
-import { record, type CaseDocument } from 'solver';
+import { record, type CaseDocument } from 'formats';
 import { TableSettings } from '../table/settings.svelte.js';
 import { defaultMarks, type MarkDefinition } from '../network/marks.js';
 import { resolveMappings, styleEditor, changedStyle, type MarkOptions } from '../network/options.js';

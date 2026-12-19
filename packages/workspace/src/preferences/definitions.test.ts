@@ -1,5 +1,5 @@
-import { testDocument } from '../../../solver/test/inputs.js';
-import { caseReader } from 'solver';
+import { testDocument } from '../../../formats/test/inputs.js';
+import { caseReader } from 'formats';
 import { parseCase } from '../../test/cases.js';
 import { expect, it, vi } from 'vitest';
 import { entriesOf } from '../domain/entries.js';
@@ -13,7 +13,7 @@ import { monitorOptions, rendererSchema, resultPolicy } from './renderer.js';
 import { defaultResultPolicy } from '../results/result-policy.js';
 import { defaults, preferenceFields, type PreferenceKey } from './definitions.js';
 import { networkThemes } from './themes.js';
-import fixture from '../../../solver/test/small.case.json';
+import fixture from '../../../formats/test/small.case.json';
 
 it('keeps preference drafts local until Apply and saves appearance on Apply', () => {
   const host = testHost(), save = vi.spyOn(host.storage, 'setItem');

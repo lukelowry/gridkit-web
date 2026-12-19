@@ -1,6 +1,6 @@
 import { recordedValue } from './values.svelte.js';
 import { expect, it, vi } from 'vitest';
-import type { Channel } from 'solver';
+import type { Channel } from 'formats';
 import type { ResultSource } from './client.js';
 import type { RowOf } from './protocol.js';
 import { ValuesAt, type TableReader } from './values.svelte.js';

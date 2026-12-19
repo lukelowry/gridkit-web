@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import fixture from './small.case.json' with { type: 'json' };
-import type { Case } from 'solver';
+import type { Case } from 'formats';
 
 export const parseCase = (text: string): Case => JSON.parse(text);
 const root = join(import.meta.dirname, '../../..');

@@ -1,4 +1,4 @@
-import { elementFields, type State, type CaseDocument, type ElementTarget } from 'solver';
+import { elementFields, type State, type CaseDocument, type ElementTarget } from 'formats';
 import { recognize } from './marks.js';
 
 export type NumericConstraint = 'nonnegative';

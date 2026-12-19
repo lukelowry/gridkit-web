@@ -1,6 +1,6 @@
 import { field, type Colormap } from 'latkit';
 import { recognize, scaleInput } from './marks.js';
-import { record } from 'solver';
+import { record } from 'formats';
 import { themeKind, type ThemeColormap } from '../ramps.js';
 import { numericIssue, type NumericConstraint } from './numeric.js';
 

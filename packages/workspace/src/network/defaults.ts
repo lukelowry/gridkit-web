@@ -1,6 +1,6 @@
 import { sampledField } from '../domain/signals.js';
 import { field, type Size, type Theme } from 'latkit';
-import { nominalVoltage, outputIds, record, type CaseDocument, type ElementTarget, type FieldInfo, type Position, type Space } from 'solver';
+import { nominalVoltage, outputIds, record, type CaseDocument, type ElementTarget, type FieldInfo, type Position, type Space } from 'formats';
 import type { Preferences } from '../preferences/definitions.js';
 import { isDark, rgbOf } from '../color.js';
 import { focusOf } from './controls.js';

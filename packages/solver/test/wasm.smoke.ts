@@ -1,10 +1,8 @@
 import { Worker } from 'node:worker_threads';
 import type { EngineInput, EngineResult } from './wasm-run.ts';
-import { modelsSchema, Models } from '../src/model/models.js';
 import { readFile } from 'node:fs/promises';
 import { assert, expect, it } from 'vitest';
-import { type SolverFile } from 'solver';
-import { defaultStudy } from '../src/study/study.js';
+import { Models, modelsSchema, studyFormat, type SolverFile } from 'formats';
 import { engineStudy } from '../src/wasm/engine.js';
 import { nativeBytes, studyCase, libraryCase, libraryPartition, libraryState } from './studies.js';
 
@@ -33,7 +31,7 @@ function prepare(text: string, from?: unknown) {
   return { owner, monitored_variables, files, columns: channels.map(channel => channel.column).sort() };
 }
 
-async function run({ owner, files, columns, monitored_variables }: ReturnType<typeof prepare>, study: SolverFile = { ...defaultStudy(), tmax: 0.1 }, partition?: string) {
+async function run({ owner, files, columns, monitored_variables }: ReturnType<typeof prepare>, study: SolverFile = { ...studyFormat.create(), tmax: 0.1 }, partition?: string) {
   const settings = { ...study, monitored_variables, system_model_file: 'a.case.msgpack', ...files['a.state.msgpack'] && { state_file: 'a.state.msgpack' },
     ...partition !== undefined && { partition_file: 'a.partition.msgpack' } };
   const result = await runWasm({

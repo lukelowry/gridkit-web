@@ -1,4 +1,9 @@
-type Kind = 'case' | 'state' | 'partition' | 'solver';
+import contract from '../formats.json' with { type: 'json' };
+
+/** The solver-file key that names each input. */
+export const inputs = contract.inputs;
+export type InputKind = keyof typeof inputs;
+type Kind = InputKind | 'solver';
 interface Named { readonly stem: string; readonly kind: Kind }
 
 /** Only compiled inputs and GridKit solver settings may be opened. */

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { portsOf, type CaseIssue, type JsonObject, targetKey, type ElementRef } from 'solver';
+  import { portsOf, type CaseIssue, type JsonObject, targetKey, type ElementRef } from 'formats';
   import { fieldsOf } from './fields.js';
   import { labelOf, type IconName } from 'workspace';
   import { getSession, getWorkspace } from '../context.js';

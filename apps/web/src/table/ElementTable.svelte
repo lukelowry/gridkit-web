@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte';
-  import { targetKey } from 'solver';
+  import { targetKey } from 'formats';
   import {
     columnsOf, derivedOutput, entryOf, outputMeasure, pinnedName, sampledName, viewLabels, type Derived, type ElementColumn, type TableName, type TableSort,
   } from 'workspace';

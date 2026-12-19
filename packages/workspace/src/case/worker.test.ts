@@ -1,8 +1,8 @@
-import { compiledFile } from '../../../solver/test/compile.js';
-import { testModels } from '../../../solver/test/models.js';
-import { caseReader, Models, targetKey } from 'solver';
+import { compiledFile } from '../../../formats/test/compile.js';
+import { testModels } from '../../../formats/test/models.js';
+import { caseReader, Models, targetKey } from 'formats';
 import { expect, it, vi } from 'vitest';
-import fixture from '../../../solver/test/small.case.json';
+import fixture from '../../../formats/test/small.case.json';
 import { batchSize } from './protocol.js';
 import { openCase } from './open.svelte.js';
 import { caseWorker, smallCase, openTestCase } from '../../test/cases.js';

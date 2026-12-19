@@ -1,8 +1,7 @@
 <script lang="ts">
-  import type { CaseDocument } from 'solver';
+  import { type CaseDocument, outputIds } from 'formats';
   import Dialog from '../ui/Dialog.svelte';
   import Menu from '../ui/Menu.svelte';
-  import { outputIds } from 'solver';
   import type { Derived } from 'workspace';
 
   // A derived column's menu: how it is calculated.

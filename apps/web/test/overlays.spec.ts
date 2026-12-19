@@ -1,5 +1,5 @@
 import { test, expect, type Locator } from '@playwright/test';
-import fixture from '../../../packages/solver/test/small.case.json' with { type: 'json' };
+import fixture from '../../../packages/formats/test/small.case.json' with { type: 'json' };
 import { json, openFiles } from './app.js';
 
 test.beforeEach(async ({ page }) => {

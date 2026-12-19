@@ -1,6 +1,7 @@
 import { reportCleanupFailure, type Recordings } from '../storage/recording.js';
 import { answerRequests, type Answering } from '../requests.js';
-import { SolverError, type SolverFile, type RunId } from '../solver.js';
+import type { SolverFile } from 'formats';
+import { SolverError, type RunId } from '../solver.js';
 import type { Command, Event, RunStatus } from './protocol.js';
 import { answer } from './reply.js';
 

@@ -1,4 +1,4 @@
-import { named } from 'solver/filenames';
+import { named } from 'formats';
 import { caseEntry, LibraryError, sortedCases, type FileSource, type LibraryCase } from './library.ts';
 
 export function selectedFiles(files: readonly File[]): FileSource {

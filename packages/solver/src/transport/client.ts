@@ -1,6 +1,5 @@
-import type { NamedFile, SolverFile } from '../solver.js';
 import { z } from 'zod';
-import { Models, modelsSchema } from '../model/models.js';
+import { Models, modelsSchema, type NamedFile, type SolverFile } from 'formats';
 import { artifactFiles, isTerminal, SolverError, type Artifact, type ArtifactName, type Run, type RunId, type Solver } from '../solver.js';
 import type { ArtifactHeader } from '../results.js';
 import { Requests } from '../requests.js';

@@ -1,6 +1,4 @@
-import { nativePayload, portableFile, type CompiledFile } from 'solver/messagepack';
-import { named } from 'solver/filenames';
-import type { NamedFile } from 'solver';
+import { nativePayload, portableFile, type CompiledFile, named, type NamedFile } from 'formats';
 import { basename, relative, type FileSource } from 'library';
 
 export const studyInputKinds = ['state', 'partition'] as const;

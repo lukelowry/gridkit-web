@@ -1,4 +1,4 @@
-import { named } from 'solver/filenames';
+import { named } from 'formats';
 
 /** The folder holding `path`: '' at the root, else ending in a slash. */
 const parentOf = (path: string) => path.slice(0, path.lastIndexOf('/') + 1);

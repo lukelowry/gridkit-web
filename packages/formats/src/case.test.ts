@@ -1,7 +1,7 @@
 import { decode } from '@msgpack/msgpack';
 import { describe, expect, it } from 'vitest';
-import fixture from '../../test/small.case.json';
-import { compile } from '../../test/compile.js';
+import fixture from '../test/small.case.json';
+import { compile } from '../test/compile.js';
 
 describe('case files', () => {
   it('preserves native values and does not emit 64-bit integer tags', () => {

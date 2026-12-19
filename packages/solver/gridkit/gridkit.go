@@ -12,7 +12,7 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/lukelowry/gridkit-web/packages/protocol"
+	"github.com/lukelowry/gridkit-web/packages/formats"
 	"github.com/lukelowry/gridkit-web/packages/solver/server"
 )
 
@@ -77,7 +77,7 @@ func Open(path string) (*server.Server, error) {
 	}
 	app.Engine["Build"] = build
 	return server.New(app, func(_ context.Context, study server.Study) (server.Run, error) {
-		if _, present := study.Settings[protocol.Inputs["case"]]; !present {
+		if _, present := study.Settings[formats.Inputs["case"]]; !present {
 			return nil, server.ErrUnsupportedCase
 		}
 		study.Settings["output_format"] = "binary"

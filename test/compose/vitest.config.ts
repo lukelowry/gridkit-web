@@ -6,7 +6,7 @@ const site = process.env.GRIDKIT_SMOKE_ORIGIN ?? `http://${compose('port', 'web'
 
 /** `pnpm smoke`: the running stack, through its UI container. */
 export default defineConfig({ test: {
-  globalSetup: ['packages/solver/test/compile.ts'],
+  globalSetup: ['packages/formats/test/compile.ts'],
   // A running service owns one simulation at a time.
   fileParallelism: false,
   include: ['packages/solver/test/{stack,studies}.smoke.ts', 'test/compose/*.smoke.ts'],

@@ -1,10 +1,10 @@
-import { emptyCase, testDocument } from '../../test/inputs.js';
-import { indexedDocument, indexFile, caseReader } from 'solver';
+import { emptyCase, testDocument } from '../test/inputs.js';
+import { indexedDocument, indexFile, caseReader } from 'formats';
 import { network } from './network.js';
 import { expect, it } from 'vitest';
-import fixture from '../../test/small.case.json';
-import { compiledFile, parseCase } from '../../test/compile.js';
-import { testModels } from '../../test/models.js';
+import fixture from '../test/small.case.json';
+import { compiledFile, parseCase } from '../test/compile.js';
+import { testModels } from '../test/models.js';
 
 const input = () => parseCase(JSON.stringify(fixture));
 

@@ -1,5 +1,5 @@
 import type { MonitoredTables } from '../case/protocol.js';
-import type { Channel, ElementRef } from 'solver';
+import type { Channel, ElementRef } from 'formats';
 import { Data, Patch, type Fields, type Source, type Tiles } from 'latkit';
 import { measureOf, referenced, referenceField } from '../domain/measure.js';
 import { tableOf } from '../domain/data.js';

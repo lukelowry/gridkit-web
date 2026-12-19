@@ -1,4 +1,5 @@
-import { openReader, withInputs, type NamedFile, type ResultReader, type RunUpdate, type Solver, type SolverFile } from 'solver';
+import { withInputs, type NamedFile, type SolverFile } from 'formats';
+import { openReader, type ResultReader, type RunUpdate, type Solver } from 'solver';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 /** A study for the solver under test: its solver file, the files it names, and some columns it records. */

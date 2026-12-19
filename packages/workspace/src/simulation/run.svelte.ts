@@ -1,4 +1,5 @@
-import { equal, studyFormat, type Channel, type ElementTarget, type SolverFile, type TimeRange } from 'solver';
+import { equal, studyFormat, type Channel, type ElementTarget, type SolverFile } from 'formats';
+import type { TimeRange } from 'solver';
 import { basename } from 'library';
 import type { Data, Source } from 'latkit';
 import type { StudyInput } from '../study/inputs.js';

@@ -1,6 +1,5 @@
-import {
-  isTerminal, outputIds, SolverError, type Artifact, type Channel, type Run, type RunUpdate,
-} from 'solver';
+import { outputIds, type Channel } from 'formats';
+import { isTerminal, SolverError, type Artifact, type Run, type RunUpdate } from 'solver';
 import { load } from 'latkit';
 import { errorMessage } from '../errors.js';
 import { renderSignal } from '../preferences/renderer.js';

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { named } from 'solver/filenames';
+import { named } from 'formats';
 import { basename, type LibraryCase, type LibraryFile } from 'library';
 import { grouped, matches, sizeOf, inputName, wordsOf } from './choices.js';
 

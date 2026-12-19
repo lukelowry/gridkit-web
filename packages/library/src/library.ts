@@ -1,4 +1,4 @@
-import type { CompiledFile } from 'solver/messagepack';
+import type { CompiledFile } from 'formats';
 
 export interface Reading {
   readonly signal?: AbortSignal | undefined;

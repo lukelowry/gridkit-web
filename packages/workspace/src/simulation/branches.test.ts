@@ -1,5 +1,5 @@
-import { testDocument } from '../../../solver/test/inputs.js';
-import { caseReader, studyFormat, branch } from 'solver';
+import { testDocument } from '../../../formats/test/inputs.js';
+import { caseReader, studyFormat, branch } from 'formats';
 import { parseCase } from '../../test/cases.js';
 import { loadTestLatkit } from '../../test/latkit.js';
 import { beforeAll, expect, it } from 'vitest';

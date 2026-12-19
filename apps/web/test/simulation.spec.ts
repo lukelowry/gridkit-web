@@ -1,4 +1,4 @@
-import { testInfo, testDigest } from '../../../packages/solver/test/models.js';
+import { testInfo, testDigest } from '../../../packages/solver/test/solver.js';
 import { test, expect, type Page, type Locator } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import fixture from '../../../library/cases/IEEE39/IEEE39.case.json' with { type: 'json' };

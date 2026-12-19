@@ -3,7 +3,8 @@ package main
 import (
 	"flag"
 	"fmt"
-	"github.com/lukelowry/gridkit-web/packages/library/compiler"
+	"github.com/lukelowry/gridkit-web/packages/formats/compiler"
+	"github.com/lukelowry/gridkit-web/packages/library"
 	"os"
 )
 
@@ -24,7 +25,7 @@ func compile(args []string) error {
 		if flags.NArg() != 1 {
 			return fmt.Errorf("choose one library directory")
 		}
-		return compiler.CompileLibrary(flags.Arg(0), *output)
+		return library.Compile(flags.Arg(0), *output)
 	}
 	return compiler.CompileFiles(flags.Args(), *output)
 }

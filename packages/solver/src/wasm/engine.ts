@@ -1,7 +1,24 @@
-import type { SolverFile } from '../solver.js';
-import { namedFiles } from '../study/files.js';
+import { fileReferences, inputKind, inputs, type SolverFile } from 'formats';
+import { fileNamePattern } from 'protocol';
+import { SolverError } from '../solver.js';
 import { paths } from './paths.js';
 // What the host says to the engine's own worker, and hears back from it, and the worker readied for each run.
+
+/**
+ * The files a solver file names, each by the key that names it. A name that is not a plain file name is refused, so no solver
+ * file reaches outside what its solver keeps.
+ */
+function namedFiles(solver: SolverFile): Map<string, string> {
+  const named = new Map<string, string>();
+  for (const [key, name] of fileReferences(solver)) {
+    if (typeof name !== 'string' || !fileNamePattern.test(name)) throw new SolverError('invalid', `The solver file names no plain file as its ${key}.`);
+    const kind = inputKind(key);
+    if (kind && !name.endsWith('.' + kind + '.msgpack')) throw new SolverError('invalid', 'Expected a packed GridKit ' + kind + '.');
+    named.set(key, name);
+  }
+  if (!named.has(inputs.case)) throw new SolverError('invalid', 'Expected a packed GridKit case.');
+  return named;
+}
 
 /** A solver file as GridKit is given it here: each file it names where the engine keeps it, and its recording where the host reads it, as numbers. */
 export function engineStudy(solver: SolverFile) {

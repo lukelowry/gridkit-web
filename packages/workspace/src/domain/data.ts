@@ -1,5 +1,8 @@
 import { reference, type Fields, type Row, type Rows } from 'latkit';
-import { type FileIndex, busDisplayLabel, portsOf, record, targetOf, type CaseDocument, type Connection, type ElementRecord, type ElementRef, type ElementTarget, type FieldInfo, type PortDefinition, type State } from 'solver';
+import {
+  type FileIndex, busDisplayLabel, portsOf, record, targetOf, type CaseDocument, type Connection, type ElementRecord, type ElementRef,
+  type ElementTarget, type FieldInfo, type PortDefinition, type State,
+} from 'formats';
 
 /** The dataset each view draws, a dataset of its own. Row ids are element identities, so a hit names its element directly. */
 export const dataset = 'case';

@@ -1,10 +1,10 @@
-import { testDocument, testState, testPartition } from '../../../solver/test/inputs.js';
-import { caseReader, type CaseDocument, record, type State } from 'solver';
+import { testDocument, testState, testPartition } from '../../../formats/test/inputs.js';
+import { caseReader, type CaseDocument, record, type State } from 'formats';
 import { parseCase } from '../../test/cases.js';
-import { testModels } from '../../../solver/test/models.js';
+import { testModels } from '../../../formats/test/models.js';
 import { expect, it } from 'vitest';
 import { field, when } from 'latkit';
-import input from '../../../solver/test/small.case.json';
+import input from '../../../formats/test/small.case.json';
 import { partitionColumns } from './partition.js';
 import { propertyGroups } from './properties.js';
 import { drawingOf, positionOf, resolveNetwork } from './defaults.js';

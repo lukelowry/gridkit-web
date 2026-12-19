@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import type { FieldInfo } from 'solver';
+import type { FieldInfo } from 'formats';
 import type { MarkDefinition } from './marks.js';
 import type { Preferences } from '../preferences/definitions.js';
 import { isVoltage, defaultEncoding, voltagePalette } from './scales.js';

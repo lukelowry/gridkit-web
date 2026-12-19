@@ -1,9 +1,9 @@
-import { testDocument } from '../../../solver/test/inputs.js';
-import { caseReader } from 'solver';
+import { testDocument } from '../../../formats/test/inputs.js';
+import { caseReader } from 'formats';
 import { parseCase } from '../../test/cases.js';
 import { expect, it } from 'vitest';
 import { field } from 'latkit';
-import fixture from '../../../solver/test/small.case.json';
+import fixture from '../../../formats/test/small.case.json';
 import { defaultMarks, type MarkDefinition } from './marks.js';
 import { createPreferences } from '../preferences/state.svelte.js';
 import { testHost } from '../../test/host.js';

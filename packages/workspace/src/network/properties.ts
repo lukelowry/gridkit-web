@@ -1,4 +1,4 @@
-import { record, targetKey, type FieldInfo } from 'solver';
+import { record, targetKey, type FieldInfo } from 'formats';
 import type { NetworkPlan } from './plan.js';
 import type { MarkDefinition } from './marks.js';
 import { optionReads } from './expressions.js';

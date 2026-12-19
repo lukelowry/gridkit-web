@@ -1,9 +1,9 @@
 import { network } from './network.js';
 import { expect, it } from 'vitest';
-import { compile, parseCase } from '../../test/compile.js';
-import { testDocument, testPartition } from '../../test/inputs.js';
-import wecc from '../../../../library/cases/WECC240/WECC240.case.json';
-import file from '../../../../library/cases/WECC240/partitions/WECC240.partition.json';
+import { compile, parseCase } from '../test/compile.js';
+import { testDocument, testPartition } from '../test/inputs.js';
+import wecc from '../../../library/cases/WECC240/WECC240.case.json';
+import file from '../../../library/cases/WECC240/partitions/WECC240.partition.json';
 
 it('joins file numbers to bus identities, keeping every external membership in file order', async () => {
   const model = testDocument(network, parseCase(JSON.stringify(wecc)));

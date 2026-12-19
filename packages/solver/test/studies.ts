@@ -1,10 +1,9 @@
-import { testDocument } from './inputs.js';
-import { network } from '../src/model/network.js';
+import { testDocument } from '../../formats/test/inputs.js';
 import { decode } from '@msgpack/msgpack';
-import { compile, parseCase } from './compile.js';
+import { compile, parseCase } from '../../formats/test/compile.js';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { caseReader, type Models, type WantedOutput } from 'solver';
+import { caseReader, type Models, type WantedOutput } from 'formats';
 
 const at = join(import.meta.dirname, '../../../library/cases');
 export async function libraryCase(name: string) {
@@ -25,7 +24,7 @@ export function nativeBytes(kind: string, value: unknown, owner?: unknown) {
 
 /** Use the original input and ask for every advertised monitor unless the study picks its own. */
 export function studyCase(text: string, models: Models, outputs?: readonly WantedOutput[]) {
-  const document = testDocument(network, parseCase(text), models), packed = document.layout.bytes;
+  const document = testDocument(caseReader.network, parseCase(text), models), packed = document.layout.bytes;
   const wanted = outputs ?? [...models].flatMap(model => model.monitors.map(({ name }) => ({
     collection: 'devices' as const, class: model.class, output: name,
   })));

@@ -1,8 +1,8 @@
-import { emptyCase } from './inputs.js';
+import { emptyCase } from '../../formats/test/inputs.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { caseReader, openSolver, openReader, type RunUpdate, type Solver } from 'solver';
+import { caseReader, studyFormat } from 'formats';
+import { openSolver, openReader, type RunUpdate, type Solver } from 'solver';
 import { libraryCase, libraryState, libraryPartition, nativeBytes, studyCase } from './studies.js';
-import { defaultStudy } from '../src/study/study.js';
 
 // Run the library cases through the same service as the web app.
 const base = process.env.GRIDKIT_SMOKE_SOLVER!;
@@ -33,7 +33,7 @@ describe('studies GridKit runs', { timeout: 300_000 }, () => {
       solver.models, [{ collection: 'devices', class: 'Branch', output: 'p1' }]);
     const bytes = nativeBytes('partition', JSON.parse(await libraryPartition(name)), JSON.parse(await libraryCase(name)));
     const partition = { name: `${crypto.randomUUID()}.partition.msgpack`, open: () => new Blob([bytes]) };
-    const run = solver.start({ ...defaultStudy({ case: file.name, state: state.name }), partition_file: partition.name,
+    const run = solver.start({ ...studyFormat.create({ case: file.name, state: state.name }), partition_file: partition.name,
       ...study, monitored_variables }, [file, state, partition]);
     const voltages = channels.filter(channel => channel.output === 'Vm'), ids = voltages.map(channel => channel.column);
     for await (const update of run.updates()) if (update.progress) break;
@@ -97,7 +97,7 @@ describe('studies GridKit runs', { timeout: 300_000 }, () => {
         { signal_id: 2, name: 'Current real' }, { signal_id: 3, name: 'Current imaginary' },
       ],
     }), solver.models, []);
-    const final = await finish(solver.start({ ...defaultStudy({ case: file.name }), monitored_variables, tmax: 0.1 }, [file]).updates());
+    const final = await finish(solver.start({ ...studyFormat.create({ case: file.name }), monitored_variables, tmax: 0.1 }, [file]).updates());
     expect(final.state, final.state === 'failed' ? final.error.message : '').toBe('completed');
   });
 
@@ -108,7 +108,7 @@ describe('studies GridKit runs', { timeout: 300_000 }, () => {
     const model = { name: file.name, open: () => { sent++; return file.open(); } };
     for (const output of ['Vr', 'Vi']) {
       const { monitored_variables } = caseReader.monitors(document, [{ collection: 'buses', output }]);
-      const run = solver.start({ ...defaultStudy({ case: file.name, state: state.name }), tmax: 0.1, monitored_variables }, [model, state]);
+      const run = solver.start({ ...studyFormat.create({ case: file.name, state: state.name }), tmax: 0.1, monitored_variables }, [model, state]);
       const final = await finish(run.updates());
       expect(final.state, final.state === 'failed' ? final.error.message : '').toBe('completed');
       const reader = openReader(await run.results());

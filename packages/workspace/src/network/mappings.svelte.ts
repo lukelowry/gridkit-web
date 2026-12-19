@@ -1,4 +1,4 @@
-import { equal } from 'solver';
+import { equal } from 'formats';
 import { fieldOf, type Basis } from '../domain/measure.js';
 import { nodeOf, type Encoding } from './encoding.js';
 import { propertyGroups, readsAt, type PropertyRow, type ScaledProperty } from './properties.js';

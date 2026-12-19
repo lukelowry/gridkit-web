@@ -1,7 +1,7 @@
-import { indexFile, indexedDocument, readPartition, readState, caseReader, type Models, type NetworkModel } from 'solver';
-import { caseIndex } from '../src/model/case-file.js';
-import { unpack } from '../src/model/messagepack.js';
-import type { Case } from '../src/model/case.js';
+import { indexFile, indexedDocument, readPartition, readState, caseReader, type Models, type NetworkModel } from 'formats';
+import { caseIndex } from '../src/case-file.js';
+import { unpack } from '../src/messagepack.js';
+import type { Case } from '../src/case.js';
 import { compile, compiledFile } from './compile.js';
 import fixture from './small.case.json';
 

@@ -1,4 +1,4 @@
-import type { JsonObject, FieldInfo } from 'solver';
+import type { JsonObject, FieldInfo } from 'formats';
 export interface FieldValue { key: string; label: string; unit?: string | undefined; multiline: boolean; text: string }
 
 /** Display native values without coercing numbers, booleans, or unknown JSON fields. */

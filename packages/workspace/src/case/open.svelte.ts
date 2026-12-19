@@ -1,7 +1,8 @@
-import type { CompiledFile } from 'solver/messagepack';
+import {
+  type CompiledFile, caseReader, indexedDocument, Models, targetKey, type CaseDocument, type Monitors, type NamedFile, type WantedOutput,
+} from 'formats';
+import { Requests } from 'solver';
 import { nativeFile } from '../study/inputs.js';
-import { caseReader, indexedDocument, Models, Requests, targetKey,
-  type CaseDocument, type Monitors, type NamedFile, type WantedOutput } from 'solver';
 import type { RunValues } from '../results/values.svelte.js';
 import type { TableSource } from '../table/source.js';
 import { indexedColumns, targetOfTable } from '../domain/data.js';

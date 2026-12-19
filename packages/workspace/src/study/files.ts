@@ -1,7 +1,6 @@
 import { studyInputKinds, type StudyInput } from './inputs.js';
 import { basename, selectedCases, LibraryError, resolve, type LibraryCase } from 'library';
-import { caseStem } from 'solver/filenames';
-import { inputOf, parseSolverFile, withInputs, type StudyFiles, type SolverFile, type InputKind } from 'solver';
+import { caseStem, inputOf, parseSolverFile, withInputs, type StudyFiles, type SolverFile, type InputKind } from 'formats';
 
 /** A study may omit its case reference, but cannot change the open case. */
 export function checkCase(casePath: string, reference: string | undefined) {

@@ -3,7 +3,8 @@ import type { Axis, Colormap, Controls, Data, Follow, Glow, Interpolation, Theme
 import type { Quantity } from '../simulation/channels.js';
 import { derivedOutput } from '../domain/derived.js';
 import { measureUnit, type Basis } from '../domain/measure.js';
-import type { ElementRef, TimeRange } from 'solver';
+import type { ElementRef } from 'formats';
+import type { TimeRange } from 'solver';
 
 export const traceDisplays = ['auto', 'lines', 'range'] as const;
 /** How a quantity's series group into bands: all of its scope together, or each class. */

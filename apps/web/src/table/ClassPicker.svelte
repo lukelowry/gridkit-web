@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { collections } from 'solver';
+  import { collections } from 'formats';
   import { collectionLabel, type classesOf } from 'workspace';
   import Popover from '../ui/Popover.svelte';
   import PickerPanel from '../ui/PickerPanel.svelte';

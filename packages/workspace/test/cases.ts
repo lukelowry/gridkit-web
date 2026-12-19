@@ -1,11 +1,12 @@
-import type { CompiledFile } from 'solver/messagepack';
+import type { CompiledFile } from 'formats';
+import type { Solver } from 'solver';
 import { onTestFinished } from 'vitest';
-import { testModels, testSolver } from '../../solver/test/models.js';
-import { compiledFile } from '../../solver/test/compile.js';
-import { type Solver } from 'solver';
+import { testModels } from '../../formats/test/models.js';
+import { testSolver } from '../../solver/test/solver.js';
+import { compiledFile } from '../../formats/test/compile.js';
 import { studyInput } from '../src/study/inputs.js';
 import { selectedCases, selectedFiles } from 'library';
-import fixture from '../../solver/test/small.case.json';
+import fixture from '../../formats/test/small.case.json';
 import { CaseSession, type Opening, type SessionOptions } from '../src/case/session.svelte.js';
 import { openCase } from '../src/case/open.svelte.js';
 import { serveCase } from '../src/case/worker.js';
@@ -58,4 +59,4 @@ export async function opening(...states: File[]) {
   return { file: await library.read(entry!.path), states: entry!.states.map(item => studyInput('state', library, item.path)) };
 }
 
-export const parseCase = (text: string): import('solver').Case => JSON.parse(text);
+export const parseCase = (text: string): import('formats').Case => JSON.parse(text);

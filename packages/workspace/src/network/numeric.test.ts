@@ -1,8 +1,8 @@
-import { testDocument } from '../../../solver/test/inputs.js';
-import { caseReader } from 'solver';
+import { testDocument } from '../../../formats/test/inputs.js';
+import { caseReader } from 'formats';
 import { parseCase } from '../../test/cases.js';
 import { expect, it } from 'vitest';
-import fixture from '../../../solver/test/small.case.json';
+import fixture from '../../../formats/test/small.case.json';
 import { categoryExamples } from './numeric.js';
 
 it('samples a device class even when its first row is beyond the collection sample limit', () => {

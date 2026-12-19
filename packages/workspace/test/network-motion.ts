@@ -1,6 +1,6 @@
 import { Data } from 'latkit';
-import { caseReader, indexedDocument, indexFile } from 'solver';
-import { testModels } from '../../solver/test/models.js';
+import { caseReader, indexedDocument, indexFile } from 'formats';
+import { testModels } from '../../formats/test/models.js';
 import { summaryOf } from '../src/case/worker.js';
 import { paletteTokens, type Palette } from '../src/network/defaults.js';
 import { networkPlan } from '../src/network/plan.js';

@@ -1,5 +1,5 @@
 import { field, when, type Camera, type ExprInput, type LatkitError, type Mark, type Reach, type Scene, type Size } from 'latkit';
-import { branch, record, type CaseDocument } from 'solver';
+import { branch, record, type CaseDocument } from 'formats';
 import { earthSpace, fittedSizes, oceanOf } from './defaults.js';
 import { categoryNames, type ColorScale } from '../ramps.js';
 import { colorScaleOf } from './encoding.js';

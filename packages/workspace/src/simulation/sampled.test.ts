@@ -1,5 +1,5 @@
-import { testDocument } from '../../../solver/test/inputs.js';
-import { caseReader } from 'solver';
+import { testDocument } from '../../../formats/test/inputs.js';
+import { caseReader } from 'formats';
 import { parseCase } from '../../test/cases.js';
 import { pinnedField, pinnedName, originOf, sampledName } from '../domain/signals.js';
 import { networkPlan } from '../network/plan.js';
@@ -7,7 +7,7 @@ import { summaryOf } from '../case/worker.js';
 import type { NetworkLayers } from '../network/options.js';
 import { createPreferences } from '../preferences/state.svelte.js';
 import { testHost } from '../../test/host.js';
-import { testModels } from '../../../solver/test/models.js';
+import { testModels } from '../../../formats/test/models.js';
 import { loadTestLatkit } from '../../test/latkit.js';
 import { beforeAll, expect, it } from 'vitest';
 import { Data } from 'latkit';

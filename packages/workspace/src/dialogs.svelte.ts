@@ -1,4 +1,4 @@
-import type { CaseIssue, ElementRef } from 'solver';
+import type { CaseIssue, ElementRef } from 'formats';
 import type { TableInput, View } from 'latkit';
 import type { RunSession } from './simulation/run.svelte.js';
 

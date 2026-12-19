@@ -1,4 +1,6 @@
-import { collections, elementFields, identifierOf, type CaseDocument, type ConnectedDevice, type ElementRecord, type ElementRef, type ElementTarget } from 'solver';
+import {
+  collections, elementFields, identifierOf, type CaseDocument, type ConnectedDevice, type ElementRecord, type ElementRef, type ElementTarget,
+} from 'formats';
 
 /** An element as people find it: its native number or id, its name and class, and what its case gives it. */
 export interface EntryLabel extends ElementRef {

@@ -1,7 +1,7 @@
 import { gzipSync } from 'node:zlib';
-import { testInfo, testDigest } from '../../../../packages/solver/test/models.js';
+import { testInfo, testDigest } from '../../../../packages/solver/test/solver.js';
 import type { Page } from '@playwright/test';
-import example from '../../../../packages/solver/test/small.case.json' with { type: 'json' };
+import example from '../../../../packages/formats/test/small.case.json' with { type: 'json' };
 
 // The case parser fixture includes an unknown device for inspection tests.
 export const small = { ...example, devices: example.devices.filter(device => device.class === 'Branch'), signals: [] };

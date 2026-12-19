@@ -1,6 +1,6 @@
 import contract from './http.json' with { type: 'json' };
 
-export const { manifestHeader, approvalHeader, inputs, recording, relay, timing } = contract;
+export const { manifestHeader, approvalHeader, recording, relay, timing } = contract;
 export const fileNamePattern = new RegExp('^' + contract.parameters.name + '$');
 export const manifestPattern = new RegExp('^' + contract.manifestPattern + '$');
 export const approvalPattern = new RegExp('^' + contract.approvalPattern + '$');

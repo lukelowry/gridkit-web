@@ -1,5 +1,5 @@
 import type { CustomColormap } from 'latkit';
-import { nominalVoltage, outputIds, equal, type FieldInfo } from 'solver';
+import { nominalVoltage, outputIds, equal, type FieldInfo } from 'formats';
 import type { Preferences } from '../preferences/definitions.js';
 import type { MappedProperty } from './properties.js';
 import type { Domain, Encoding } from './encoding.js';

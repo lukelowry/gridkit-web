@@ -1,9 +1,9 @@
-import { testDocument } from '../../test/inputs.js';
+import { testDocument } from '../test/inputs.js';
 import { network } from './network.js';
 import { expect, it } from 'vitest';
-import fixture from '../../test/small.case.json';
-import { parseCase } from '../../test/compile.js';
-import { testModels } from '../../test/models.js';
+import fixture from '../test/small.case.json';
+import { parseCase } from '../test/compile.js';
+import { testModels } from '../test/models.js';
 import { baseIssues, caseIssues } from './readiness.js';
 
 it('accepts the supported fields in a valid fixture without changing it', () => {

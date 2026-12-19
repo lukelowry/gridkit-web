@@ -1,4 +1,4 @@
-import type { ElementRef } from 'solver';
+import type { ElementRef } from 'formats';
 import type { Row, View } from 'latkit';
 
 type TraceMenu = (ref: ElementRef, at: { x: number; y: number }) => void;

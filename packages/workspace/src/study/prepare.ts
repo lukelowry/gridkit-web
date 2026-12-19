@@ -1,8 +1,8 @@
-import { inputOf, studyFormat, withInputs, type NamedFile, type ReadInput, type Solver, type SolverFile, type WantedOutput } from 'solver';
+import { inputOf, studyFormat, withInputs, type NamedFile, type ReadInput, type SolverFile, type WantedOutput, digest } from 'formats';
+import type { Solver } from 'solver';
 import { basename, resolve, type FileSource } from 'library';
 import type { OpenCase } from '../case/open.svelte.js';
 import { checkCase } from './files.js';
-import { digest } from 'solver/messagepack';
 import type { StudyInput } from './inputs.js';
 
 /** The state a run starts from: its file, which the solver is given, and its values, which the views read. */

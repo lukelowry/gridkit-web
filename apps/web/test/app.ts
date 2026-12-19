@@ -1,4 +1,4 @@
-import { compile } from '../../../packages/solver/test/compile.js';
+import { compile } from '../../../packages/formats/test/compile.js';
 import { expect, type Locator, type Page } from '@playwright/test';
 
 export function packed(value: unknown, kind = 'case', owner?: unknown) {

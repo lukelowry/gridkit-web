@@ -16,6 +16,7 @@ import (
 	"github.com/go-json-experiment/json/jsontext"
 	"github.com/tinylib/msgp/msgp"
 
+	"github.com/lukelowry/gridkit-web/packages/formats"
 	"github.com/lukelowry/gridkit-web/packages/protocol"
 )
 
@@ -126,9 +127,9 @@ func (f *inputs) held() []string {
 func solverSettings(settings map[string]any, held func(string) (string, bool)) (named, missing []string, err error) {
 	delete(settings, "output_file")
 	delete(settings, "output_format")
-	for kind, key := range protocol.Inputs {
+	for kind, key := range formats.Inputs {
 		if value, present := settings[key]; present {
-			if name, _ := value.(string); !strings.HasSuffix(name, "."+kind+".msgpack") {
+			if name, _ := value.(string); formats.Kind(name, ".msgpack") != kind {
 				return nil, nil, invalid("Expected a packed GridKit " + kind + ".")
 			}
 		}

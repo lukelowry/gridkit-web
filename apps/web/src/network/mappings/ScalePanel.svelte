@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  import { nominalVoltage } from 'solver';
+  import { nominalVoltage } from 'formats';
   import {
     categoryMap, drawnColormap, errorMessage, isVoltage, paletteLabel, themeKind, voltagePalette,
     type Domain, type Encoding, type Preferences, type ScaledProperty, type ThemeColormap,

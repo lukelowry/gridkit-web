@@ -1,4 +1,4 @@
-import { studyFormat, parseSolverFile, type NamedFile } from 'solver';
+import { studyFormat, parseSolverFile, type NamedFile } from 'formats';
 import { expect, it } from 'vitest';
 import { openSolverFile, studyDownload } from './files.js';
 

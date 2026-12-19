@@ -1,14 +1,14 @@
 import { network } from './network.js';
-import { emptyCase, testDocument, testState } from '../../test/inputs.js';
+import { emptyCase, testDocument, testState } from '../test/inputs.js';
 import { monitoredOutputs, monitorsOf } from './monitors.js';
-import { parseCase } from '../../test/compile.js';
+import { parseCase } from '../test/compile.js';
 import { expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { testModels } from '../../test/models.js';
-import { stateFields, targetKey } from 'solver';
+import { testModels } from '../test/models.js';
+import { stateFields, targetKey } from 'formats';
 import { Models, modelsSchema } from './models.js';
 
-const loadCase = (name: string) => parseCase(readFileSync(new URL(`../../../../library/cases/${name}/${name}.case.json`, import.meta.url), 'utf8'));
+const loadCase = (name: string) => parseCase(readFileSync(new URL(`../../../library/cases/${name}/${name}.case.json`, import.meta.url), 'utf8'));
 const ieee39 = loadCase('IEEE39');
 
 for (const fixture of [ieee39, loadCase('WECC240')]) it(`${fixture.header.case_name}: records each bus once`, () => {

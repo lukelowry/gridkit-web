@@ -1,9 +1,9 @@
 import { gzipSync } from 'node:zlib';
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
 import { encode } from '@msgpack/msgpack';
-import { emptyCase } from '../../test/inputs.js';
+import { emptyCase } from '../../../formats/test/inputs.js';
 import { openSolver, openReader, type Solver } from 'solver';
-import { testDigest, testInfo } from '../../test/models.js';
+import { testDigest, testInfo } from '../../test/solver.js';
 
 const id = 'a0b264c0-f46b-4a95-848b-9819460d723a';
 const address = '/api/solvers/gridkit/runs/' + id;

@@ -4,7 +4,7 @@ if (!process.env.GRIDKIT_SMOKE_SOLVER) throw new Error('Set GRIDKIT_SMOKE_SOLVER
 
 /** `pnpm smoke:connect`: the solver contract through an approved Connect session. */
 export default defineConfig({ test: {
-  globalSetup: ['packages/solver/test/compile.ts'],
+  globalSetup: ['packages/formats/test/compile.ts'],
   include: ['packages/solver/test/stack.smoke.ts'],
   setupFiles: ['test/connect/setup.ts'],
 } });

@@ -1,13 +1,13 @@
 import { network } from './network.js';
 import { expect, it } from 'vitest';
-import ieee39 from '../../../../library/cases/IEEE39/IEEE39.case.json';
-import ieee39State from '../../../../library/cases/IEEE39/states/IEEE39.state.json';
-import wecc240 from '../../../../library/cases/WECC240/WECC240.case.json';
-import wecc240State from '../../../../library/cases/WECC240/states/WECC240.state.json';
-import { compile, compiledFile, parseCase } from '../../test/compile.js';
-import { testModels } from '../../test/models.js';
-import { stateFields, indexFile, readState, readPartition } from 'solver';
-import { testDocument, testState } from '../../test/inputs.js';
+import ieee39 from '../../../library/cases/IEEE39/IEEE39.case.json';
+import ieee39State from '../../../library/cases/IEEE39/states/IEEE39.state.json';
+import wecc240 from '../../../library/cases/WECC240/WECC240.case.json';
+import wecc240State from '../../../library/cases/WECC240/states/WECC240.state.json';
+import { compile, compiledFile, parseCase } from '../test/compile.js';
+import { testModels } from '../test/models.js';
+import { stateFields, indexFile, readState, readPartition } from 'formats';
+import { testDocument, testState } from '../test/inputs.js';
 
 const open = (value: unknown) => testDocument(network, parseCase(JSON.stringify(value)), testModels);
 

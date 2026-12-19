@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { createServer } from 'vite';
-import { compile } from '../../../packages/solver/test/compile.js';
-import small from '../../../packages/solver/test/small.case.json' with { type: 'json' };
+import { compile } from '../../../packages/formats/test/compile.js';
+import small from '../../../packages/formats/test/small.case.json' with { type: 'json' };
 
 test('bus height follows subthreshold samples independently of the color mapping', async ({ page }) => {
   // Serve the actual scene builder and latkit to a canvas with a known recording and camera.

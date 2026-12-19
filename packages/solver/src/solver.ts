@@ -1,13 +1,4 @@
-import type { Models } from './model/models.js';
-
-/** Each study defines the contents of its solver file. */
-export type SolverFile = Record<string, unknown>;
-
-/** A file a solver file names. Its name is unique to its content; its bytes are made only when a solver asks for them. */
-export interface NamedFile {
-  readonly name: string;
-  open(): Blob | Promise<Blob>;
-}
+import type { Models, NamedFile, SolverFile } from 'formats';
 
 export type TimeRange = readonly [number, number];
 /** A run's name, which the page gives it. */
