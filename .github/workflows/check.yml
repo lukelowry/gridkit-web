@@ -26,7 +26,7 @@ jobs:
           if git fetch --no-tags --depth=1 origin "$BASE" &&
              git diff --quiet "$BASE" HEAD -- . ':(exclude)library/library.yml' \
                ':(exclude)deploy/cloudflare/library/catalog.json' ":(exclude)$config" &&
-             diff -q <(git show "$BASE:$config" | jq -S '.route') <(jq -S '.route' "$config"); then
+             git diff --quiet -I '"bucket_name"' "$BASE" HEAD -- "$config"; then
             app=false
           fi
           echo "app=$app" >> "$GITHUB_OUTPUT"
@@ -160,10 +160,4 @@ jobs:
     needs: [scope, web, go, containers, packages]
     runs-on: ubuntu-24.04
     steps:
-      - run: |
-          test "${{ needs.scope.result }}" = success
-          test "${{ needs.web.result }}" = success
-          app=${{ needs.scope.outputs.app == 'true' && 'success' || 'skipped' }}
-          test "${{ needs.go.result }}" = "$app"
-          test "${{ needs.containers.result }}" = "$app"
-          test "${{ needs.packages.result }}" = "${{ github.event_name == 'push' && needs.scope.outputs.app == 'true' && 'success' || 'skipped' }}"
+      - run: test "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}" = false

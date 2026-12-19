@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import type { Bucket } from '../../../cloudflare/library/r2.ts';
 import deployment from '../../../cloudflare/library/wrangler.json' with { type: 'json' };
 import { candidateName, catalog, publicPaths, reviewed } from '../../../cloudflare/library/catalog.ts';
-import { verifyContents, verifyLibrary } from '../../../cloudflare/library/verify.ts';
+import { verifyLibrary } from '../../../cloudflare/library/verify.ts';
 import worker from '../../../cloudflare/library/worker.ts';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -140,11 +140,13 @@ it('verifies complete case contents through the Worker', async () => {
   const data = { ...files };
   const env = { LIBRARY: bucket(data) };
   vi.stubGlobal('fetch', (url: URL, init: RequestInit) => worker.fetch(new Request(url, init), env));
-  await verifyLibrary(base, inventory);
-  const digests = { [path]: hash('sha256', data[path]!) };
-  await verifyContents(base, digests);
+  const digests = { [path]: hash('sha256', data[path]!), 'index.json': hash('sha256', data['index.json']!) };
+  expect(await verifyLibrary(base)).toBe(1);
+  expect(await verifyLibrary(base, digests)).toBe(1);
   data[path] = '[]';
-  await expect(verifyContents(base, digests)).rejects.toThrow('Unexpected library content');
+  await expect(verifyLibrary(base, digests)).rejects.toThrow('Unexpected library content');
+  data['index.json'] += ' ';
+  await expect(verifyLibrary(base, digests)).rejects.toThrow('Unexpected library index');
 });
 
 it('requires every configured case', () => {

@@ -20,12 +20,7 @@ for worker in "$@"; do
   pnpm -F deploy exec wrangler versions deploy -c "$config" "${versions[$worker]}@100%" --yes
   deadline=$((SECONDS + 120))
   until env -u CLOUDFLARE_API_TOKEN timeout 60s pnpm "verify:$worker"; do
-    if (( SECONDS >= deadline )); then
-      if [[ $worker == library ]]; then
-        pnpm -F deploy exec wrangler rollback -c "$config" --yes --message "Library verification failed"
-      fi
-      exit 1
-    fi
+    if (( SECONDS >= deadline )); then exit 1; fi
     sleep 5
   done
 done

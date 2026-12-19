@@ -1,8 +1,8 @@
-import { readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
+import { readdir, readFile, realpath, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { libraryConfigFile, parseLibraryConfig } from './config.ts';
 import { inventoryOf } from './inventory.ts';
-import { inventoryFile, libraryPath, visibleName } from './paths.ts';
+import { libraryPath, visibleName } from './paths.ts';
 
 /** Bound open files and network requests while preserving the input order. */
 export async function mapFiles<T, R>(files: readonly T[], read: (file: T) => Promise<R>) {
@@ -18,7 +18,6 @@ export async function mapFiles<T, R>(files: readonly T[], read: (file: T) => Pro
   return results;
 }
 
-/** Both a mounted directory and a static build produce the same inventory. */
 export async function scan(root: string, signal?: AbortSignal, live = false) {
   const paths: string[] = [];
   const waiting = [''];
@@ -53,9 +52,4 @@ export async function scan(root: string, signal?: AbortSignal, live = false) {
 
 export function missing(cause: unknown) {
   return ['ENOENT', 'ENOTDIR', 'ELOOP'].includes((cause as NodeJS.ErrnoException).code ?? '');
-}
-
-if (import.meta.main) {
-  const root = await realpath(new URL('../../../library/', import.meta.url));
-  await writeFile(join(root, inventoryFile), JSON.stringify(await scan(root)));
 }

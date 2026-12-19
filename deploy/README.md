@@ -23,11 +23,11 @@ flowchart TD
 
 ## Publishing
 
-Wait for **Check** to pass on the latest commit on `main`. Publish cases first if the app needs a new library format.
+Publish from a commit that passed **Check** on `main`. Publish cases first if the app needs a new library format.
 
 **Cases** — [Stage the approved files](../library/README.md#publishing) in a fresh R2 bucket. Run [Publish library](../.github/workflows/library.yml) on `main` to test the cases and switch the library.
 
-**App and solvers** — Tag the checked commit with `v` followed by the [app version](../apps/web/package.json). [Release](../.github/workflows/release.yml) checks the live library, deploys Connect and the app, then publishes the static ZIP, gconnect downloads and checksums.
+**App and solvers** — Tag the tested app build with `v` followed by the [app version](../apps/web/package.json). [Release](../.github/workflows/release.yml) checks the live library, deploys Connect and the app, then publishes the static ZIP, gconnect downloads and checksums.
 
 ### GitHub settings
 

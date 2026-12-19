@@ -1,7 +1,5 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { createReadStream } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -9,8 +7,9 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { catalog, directory, plan, reviewed } from './cloudflare/library/catalog.ts';
-import { pull, remote, stage } from './cloudflare/library/publish.ts';
-import { verifyRelease } from './cloudflare/library/verify.ts';
+import { cloudflare, pull, readStaged, stage } from './cloudflare/library/publish.ts';
+import { verifyLibrary } from './cloudflare/library/verify.ts';
+import { libraryUrl } from './url.ts';
 import deployment from './cloudflare/library/wrangler.json' with { type: 'json' };
 
 const config = fileURLToPath(new URL('./cloudflare/library/wrangler.json', import.meta.url));
@@ -38,24 +37,29 @@ async function prepare(args: string[]) {
   console.log(bucket, changed, 'changed,', Object.keys(files).length - changed, 'unchanged');
 }
 
-// Read the candidate with production's read-only R2 permission. Test only its verified files.
+function wrangler() {
+  const cli = join(dirname(createRequire(import.meta.url).resolve('wrangler/package.json')), 'bin', 'wrangler.js');
+  const read = (...args: string[]) => JSON.parse(execFileSync(process.execPath, [cli, ...args, '--json'], { encoding: 'utf8' }));
+  const { accounts } = read('whoami');
+  assert.equal(accounts?.length, 1, 'Sign in to the GridKit account with Wrangler.');
+  return cloudflare(accounts[0].id, read('auth', 'token').token);
+}
+
 async function verify() {
-  assert.ok(process.env.CLOUDFLARE_ACCOUNT_ID && process.env.CLOUDFLARE_API_TOKEN,
-    'Set CLOUDFLARE_ACCOUNT_ID and supply an R2 read token in CLOUDFLARE_API_TOKEN.');
+  const { CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_R2_READ_TOKEN } = process.env;
+  assert.ok(CLOUDFLARE_ACCOUNT_ID && CLOUDFLARE_R2_READ_TOKEN, 'Missing R2 read credentials.');
+  delete process.env.CLOUDFLARE_R2_READ_TOKEN;
+  const api = cloudflare(CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_R2_READ_TOKEN);
   const { bucket, checksums } = await reviewed();
-  const wrangler = join(dirname(createRequire(import.meta.url).resolve('wrangler/package.json')), 'bin', 'wrangler.js');
   const stagedLibrary = await mkdtemp(join(tmpdir(), 'gridkit-library-'));
   try {
     for (const [path, expected] of Object.entries(checksums)) {
       const file = join(stagedLibrary, path);
       await mkdir(dirname(file), { recursive: true });
-      execFileSync(process.execPath, [wrangler, 'r2', 'object', 'get', bucket + '/' + path,
-        '--file', file, '--remote', '--config', config], { stdio: ['ignore', 'ignore', 'inherit'] });
-      const digest = createHash('sha256');
-      for await (const bytes of createReadStream(file)) digest.update(bytes);
-      assert.equal(digest.digest('hex'), expected, 'Incorrect staged object: ' + path);
+      const bytes = await readStaged(api, bucket, path, expected);
+      assert.ok(bytes, 'Missing staged file ' + path);
+      await writeFile(file, bytes);
     }
-    delete process.env.CLOUDFLARE_API_TOKEN;
     const { startVitest } = await import('vitest/node');
     const tests = await startVitest('test', [], { mode: 'wasm', run: true, watch: false, provide: { stagedLibrary } });
     await tests.close();
@@ -71,9 +75,10 @@ if (command === 'plan') await prepare(args);
 else if (command === 'pull' && args.length === 1) await pull(directory, catalog, args[0]!);
 else if (command === 'stage' && !args.length) {
   const target = await reviewed();
-  const { source, store } = await remote();
-  const { copied, uploaded } = await stage(directory, target, source, store);
-  console.log(target.bucket, copied, 'copied,', uploaded, 'uploaded');
+  const uploaded = await stage(directory, target, wrangler());
+  console.log(target.bucket, uploaded, 'uploaded');
 } else if (command === 'verify' && !args.length) await verify();
-else if (command === 'live' && !args.length) await verifyRelease();
-else throw new Error('Use pull <case>, plan [case ...] [--remove case-or-input], stage, verify or live.');
+else if (command === 'live' && !args.length) {
+  const count = await verifyLibrary(libraryUrl, (await reviewed()).checksums);
+  console.log(`Verified ${count} library files and the index at ${libraryUrl}`);
+} else throw new Error('Use pull <case>, plan [case ...] [--remove case-or-input], stage, verify or live.');

@@ -21,7 +21,7 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with: { node-version-file: .node-version, cache: pnpm }
-      - name: Require a successful Check at the tip of main
+      - name: Find the checked build
         id: checked
         env: { GH_TOKEN: '${{ github.token }}' }
         run: bash deploy/checked.sh
@@ -37,7 +37,7 @@ jobs:
           unzip -q "$RUNNER_TEMP"/gridkit-web-*.zip -d deploy/static/dist
       - name: Verify all staged bytes and run every case before activation
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_R2_READ_TOKEN }}
+          CLOUDFLARE_R2_READ_TOKEN: ${{ secrets.CLOUDFLARE_R2_READ_TOKEN }}
         run: node deploy/library.ts verify
       - name: Activate and verify the library
         env:
