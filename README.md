@@ -13,7 +13,7 @@
 [![GridKit develop](https://img.shields.io/badge/GridKit-develop-brightgreen)](https://github.com/ORNL/GridKit/tree/develop)
 [![BSD-3-Clause license](https://img.shields.io/badge/license-BSD--3--Clause-blue)](LICENSE)
 
-Run [GridKit](https://github.com/ORNL/GridKit) simulations [online](https://app.gridkit.us/) or locally with Docker.
+Run [GridKit](https://github.com/ORNL/GridKit) simulations [online](https://app.gridkit.us/), [host the static app](deploy/README.md) or run locally with Docker.
 
 ```sh
 docker compose up --build

@@ -37,4 +37,6 @@ Plan updates only named cases. Use `plan` alone for `library.yml` edits. Missing
 
 Run `node deploy/library.ts stage` from the checkout containing the changed files. This needs `CLOUDFLARE_ACCOUNT_ID`, a Workers read token in `CLOUDFLARE_API_TOKEN` and R2 S3 credentials (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`) with bucket creation and object access. Stage copies unchanged objects in R2, uploads changed inputs and verifies the new bucket. Rerun to resume.
 
-After **Check** passes on `main`, run **Publish library** in GitHub Actions. It verifies the staged snapshot with the released WASM engine and switches just the library Worker. Keep the previous bucket for rollback. Retire older buckets once unneeded.
+After **Check** passes on `main`, run [Publish library](../.github/workflows/library.yml). It checks every file and runs each case with the released GridKit engine before switching the library Worker. If the live check fails, the Worker rolls back.
+
+After a successful switch, keep the live bucket and its immediate predecessor for rollback. Delete older library buckets after confirming neither deployment uses them.

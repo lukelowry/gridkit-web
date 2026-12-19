@@ -20,4 +20,4 @@ Only approve a request you just initiated. The approved browser can submit studi
 
 `gconnect --local gridkit /opt/gridkit` serves the solver at `127.0.0.1:8090` without a relay or approval prompt. [Compose](../../deploy/gconnect/README.md) uses `--local=:8080` inside the private container network. Keep the listener behind the web proxy. On Windows, `gconnect --local powerworld` uses registered SimAuto.
 
-See [packaging and relay deployment](../../deploy/gconnect/README.md#releases) to build the CLI or test against a local relay.
+See [Build gconnect](../../deploy/gconnect/README.md#build-gconnect) or [Test Connect locally](../../deploy/gconnect/README.md#test-connect-locally).

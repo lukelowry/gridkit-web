@@ -40,6 +40,8 @@ async function prepare(args: string[]) {
 
 // Read the candidate with production's read-only R2 permission. Test only its verified files.
 async function verify() {
+  assert.ok(process.env.CLOUDFLARE_ACCOUNT_ID && process.env.CLOUDFLARE_API_TOKEN,
+    'Set CLOUDFLARE_ACCOUNT_ID and supply an R2 read token in CLOUDFLARE_API_TOKEN.');
   const { bucket, checksums } = await reviewed();
   const wrangler = join(dirname(createRequire(import.meta.url).resolve('wrangler/package.json')), 'bin', 'wrangler.js');
   const stagedLibrary = await mkdtemp(join(tmpdir(), 'gridkit-library-'));
@@ -53,6 +55,7 @@ async function verify() {
       for await (const bytes of createReadStream(file)) digest.update(bytes);
       assert.equal(digest.digest('hex'), expected, 'Incorrect staged object: ' + path);
     }
+    delete process.env.CLOUDFLARE_API_TOKEN;
     const { startVitest } = await import('vitest/node');
     const tests = await startVitest('test', [], { mode: 'wasm', run: true, watch: false, provide: { stagedLibrary } });
     await tests.close();

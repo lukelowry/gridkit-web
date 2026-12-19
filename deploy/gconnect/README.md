@@ -20,17 +20,13 @@ Requires Windows, uv and PowerWorld Simulator with Automation and Transient Stab
 
 Run `gconnect --local powerworld` on Windows. In another terminal, run `docker compose -f compose.yaml -f deploy/powerworld.yaml up --build`. The overlay only registers the Windows listener. Both overlays can be included in the same Compose command. Stop the listener separately with Ctrl+C.
 
-## Releases
+## Build gconnect
 
-`pnpm build:connect` packages Windows, Linux and macOS for amd64 and arm64 in `deploy/gconnect/dist`. Use `gconnect --version` to check the packaged version and revision. To release, wait for **Check** on the application commit at the tip of `main`. Tag it `v<version>` from `apps/web/package.json`. Rerun **Check** if its artifacts expired.
-
-The tag checks public library compatibility, promotes Connect and the web app, then publishes the static ZIP, six CLI archives, `release.json` and `SHA256SUMS`. [Publish cases independently](../../library/README.md#publishing).
-
-The production environment needs `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` with Workers Scripts edit and R2 read access. Routes, domains and the Session Durable Object must already exist.
+`pnpm build:connect` packages Windows, Linux and macOS for amd64 and arm64 in `deploy/gconnect/dist`. Check the version and revision with `gconnect --version`. [Release gconnect with the app](../README.md#publishing).
 
 If GridKit changes its state fields, run `pnpm build:web` then `pnpm sync:state-fields`. Review and commit the generated JSON. `pnpm smoke:wasm` checks it against the packaged component manifest.
 
-### Connect relay
+## Test Connect locally
 
 Run `pnpm build:web` and `pnpm connect:local --assets static/dist` from the repository root. In another terminal run:
 
