@@ -17,6 +17,30 @@ export interface Quantity {
 /** The case table that holds `channel`'s element: a table of the run's recording too. */
 export const tableOfChannel = ({ element, class: type }: Channel) =>
   tableOf({ collection: element.collection, ...type && { class: type } });
+
+/** Keep the union of monitored rows in case order. Series colors still use the original case positions. */
+export function recordingTables(tables: ReadonlyMap<string, { ids: readonly string[]; first: number }>, channels: readonly Channel[]) {
+  const selected = new Map<string, Int32Array>();
+  for (const channel of channels) {
+    const name = tableOfChannel(channel);
+    if (!name) continue;
+    let rows = selected.get(name);
+    if (!rows) selected.set(name, rows = new Int32Array(tables.get(name)!.ids.length).fill(-1));
+    rows[channel.row] = 0;
+  }
+  const recording = new Map<string, { ids: readonly string[]; series: Float32Array; rows: Int32Array }>();
+  for (const [name, rows] of selected) {
+    const { ids, first } = tables.get(name)!;
+    let count = 0;
+    for (let i = 0; i < rows.length; i++) if (rows[i] === 0) rows[i] = count++;
+    const kept = count === ids.length ? ids : ids.filter((_, i) => rows[i]! >= 0);
+    const series = new Float32Array(count);
+    for (let i = 0; i < rows.length; i++) if (rows[i]! >= 0) series[rows[i]!] = first + i;
+    recording.set(name, { ids: kept, series, rows });
+  }
+  return recording;
+}
+
 /** The case tables `quantity`'s elements lie in. */
 const tables = new WeakMap<Quantity, string[]>();
 export function tablesOf(quantity: Quantity) {

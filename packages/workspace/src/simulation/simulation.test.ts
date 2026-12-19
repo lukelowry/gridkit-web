@@ -182,7 +182,7 @@ it.each(['cancelled', 'failed'] as const)('shows only the partial results of a %
     const next = simulation.start(request, target)!;
     expect(next.reference).not.toBe(original);
     expect(next.plot).toBeUndefined();
-    expect(run.closed).toBe(true);
+    expect(simulation.drawn).toBe(run);
     await vi.waitFor(() => expect(next.plot).toBeDefined());
     expect(next.plot).not.toBe(plot);
     stop();
@@ -210,6 +210,7 @@ it('preserves the chosen reference and validation settings across whole-study re
     const failed = simulation.start(request)!;
     await vi.waitFor(() => expect(failed.busy).toBe(false));
     expect(simulation.run).toBe(failed);
+    simulation.handOver();
     expect(first.closed).toBe(true);
     expect(failed.comparison.results[0]?.verdict).toBe('Failed');
     const retry = simulation.start(request)!;
@@ -591,6 +592,7 @@ it('clears playback and downloads when the new state cannot be read', async () =
   simulation.start(await ieee39Run({ ...study, state_file: broken.reference }, { file: broken, offline: [] }, opened));
   await vi.waitFor(() => expect(simulation.run?.error).toBeTruthy());
   expect(simulation.busy).toBe(false);
+  simulation.handOver();
   expect(previous.closed).toBe(true);
   expect(simulation.run?.recorded).toBe(false);
   expect(simulation.run?.playhead.time).toBe(0);
@@ -611,13 +613,14 @@ it('leaves the failed submission current when the solver rejects it', async () =
   await vi.waitFor(() => expect(simulation.run?.error).toBe('This solver cannot simulate this case.'));
   expect(results).not.toHaveBeenCalled();
   expect(simulation.busy).toBe(false);
+  simulation.handOver();
   expect(previous.closed).toBe(true);
   expect(simulation.run?.recorded).toBe(false);
   expect(simulation.run?.playhead.time).toBe(0);
   expect(simulation.run?.reference.artifacts).toEqual([]);
 });
 
-it('clears the plot, clock and network before the new run draws its first sample', async () => {
+it('clears the plot and clock, and leaves the network on the replaced run until the new one has a sample to draw', async () => {
   const { simulation, advance, start, rows } = await setup(ieee39);
   const previous = simulation.run!;
   advance(200, 2, 1, 'completed');
@@ -642,11 +645,16 @@ it('clears the plot, clock and network before the new run draws its first sample
   expect(next.busy).toBe(false);
   expect([next.plot, next.outputs]).toEqual([undefined, []]);
   expect(simulation.run).toBe(next);
-  expect(previous.closed).toBe(true);
+  simulation.handOver();
+  expect([simulation.drawn, previous.closed, previous.playhead.playing]).toEqual([previous, false, false]);
+  expect(previous.outputs).toHaveLength(1);
   expect(next.playhead.time).toBe(0);
   release();
   await vi.waitFor(() => expect(next.plot).toBeDefined());
   await vi.waitFor(() => expect(next.networkReady).toBe(true));
+  expect(simulation.drawn).toBe(next);
+  simulation.handOver();
+  expect(previous.closed).toBe(true);
   expect(next.range).toEqual([0, 0]);
   expect(next.outputs).toEqual([{ table: 'Bus', output: 'Vm', name: 'Vm', data: runDataset }]);
   expect(referenceOf(next).describe().tables).toEqual([]);
@@ -688,6 +696,7 @@ it('releases old recordings even when a rerun fails and keeps the selected signa
   const broken = start([0], 'completed');
   await vi.waitFor(() => expect(broken.error).toContain('Unable to read the replacement.'));
   expect(simulation.run).toBe(broken);
+  simulation.handOver();
   await vi.waitFor(() => expect(retained.removals).toBe(1));
 
   const retry = start([0], 'completed');
@@ -956,6 +965,7 @@ it('reopens a completed run after storage fails while replacing the displayed re
   const next = start([0, 1], 'completed');
   await vi.waitFor(() => expect(next.openingError).toBe('Storage temporarily unavailable'));
   expect(simulation.run).toBe(next);
+  simulation.handOver();
   expect(previous.closed).toBe(true);
   next.retryOpening();
   next.retryOpening();

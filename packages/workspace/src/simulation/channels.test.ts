@@ -6,7 +6,19 @@ import { testModels } from '../../../formats/test/models.js';
 import { expect, it } from 'vitest';
 import ieee39 from '../../../../library/cases/IEEE39/IEEE39.case.json';
 import wecc240 from '../../../../library/cases/WECC240/WECC240.case.json';
-import { canColorChannels, derivedChannels, overlap, quantitiesOf, tablesOf } from './channels.js';
+import { canColorChannels, derivedChannels, overlap, quantitiesOf, recordingTables, tablesOf } from './channels.js';
+
+it('keeps sparse outputs on common rows in case order with their original series colors', () => {
+  const tables = new Map([['Bus', { ids: ['a', 'b', 'c', 'd'], first: 10 }]]);
+  const bus = (row: number, output: string): Channel => ({
+    row, output, column: row + output, element: { collection: 'buses', id: tables.get('Bus')!.ids[row]! }, unit: '', label: '',
+  });
+  const channels = [bus(3, 'Vm'), bus(1, 'Va'), bus(3, 'Va')];
+  const { ids, rows, series } = recordingTables(tables, channels).get('Bus')!;
+  expect(ids).toEqual(['b', 'd']);
+  expect(channels.map(c => rows[c.row])).toEqual([1, 0, 1]);
+  expect([...series]).toEqual([11, 13]);
+});
 
 for (const fixture of [ieee39, wecc240]) it(`${fixture.header.case_name}: groups channel metadata without native column names`, () => {
   const document = testDocument(caseReader.network, parseCase(JSON.stringify(fixture)), testModels);

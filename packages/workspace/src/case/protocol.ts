@@ -31,7 +31,7 @@ export interface ScheduleCheck {
   readonly bus?: string | undefined;
   readonly branch?: string | undefined;
 }
-export type MonitoredTables = ReadonlyMap<string, { readonly ids: readonly string[]; readonly first: number }>;
+export type MonitoredTables = ReadonlyMap<string, { readonly ids: readonly string[]; readonly series: Float32Array; readonly rows: Int32Array }>;
 
 export interface CaseRequests {
   open: { args: { file: CompiledFile; models: readonly Model[] }; result: { index: FileIndex; summary: CaseSummary } };

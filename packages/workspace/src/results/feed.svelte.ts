@@ -108,8 +108,7 @@ export class RunFeed {
     }
     for (const [table, { ids, outputs }] of placed) this.#tables.set(table, { ids, outputs: new Map(outputs) });
     const base = new Patch(this.data).axis('Time', 's');
-    for (const [table, { ids, first }] of this.tables)
-      base.replace(table, ids, { series: Float32Array.from(ids, (_, i) => first + i) });
+    for (const [table, { ids, series }] of this.tables) base.replace(table, ids, { series });
     for (const { table, ids } of groupTables(quantities))
       base.replace(table, ids, { series: Float32Array.from(ids, (_, i) => i) });
     const recording = this.#recording = RunTiles.open(base, { ...this.options, updated: this.#updated });
@@ -128,24 +127,23 @@ export class RunFeed {
     if (this.#recording && [...this.#wanted.values()].some(output => this.#records(output) && !this.#recorded.has(nameOf(output))))
       this.#install();
   }
-  /** Places each of `channels` on its element's row of its case table. */
+  /** Places each channel on its element's row in the recording. */
   #place(channels: readonly Channel[]) {
     const placed = new Map<string, Recorded>();
     for (const channel of channels) {
       if (recordedField(channel.output) !== channel.output) continue;
       const table = tableOfChannel(channel);
       if (!table) continue;
+      const layout = this.tables.get(table);
+      if (!layout) continue;
       let recorded = placed.get(table);
       if (!recorded) {
-        const rows = this.tables.get(table);
-        if (!rows) continue;
-        const { ids } = rows;
-        recorded = { ids, outputs: new Map() };
+        recorded = { ids: layout.ids, outputs: new Map() };
         placed.set(table, recorded);
       }
       let columns = recorded.outputs.get(channel.output);
       if (!columns) recorded.outputs.set(channel.output, columns = new Array<string | null>(recorded.ids.length).fill(null));
-      columns[channel.row] = channel.column;
+      columns[layout.rows[channel.row]!] = channel.column;
     }
     return placed;
   }

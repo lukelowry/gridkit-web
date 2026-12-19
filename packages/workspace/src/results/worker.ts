@@ -46,7 +46,7 @@ interface Field {
   readonly columns: readonly string[];
   readonly cells: number;
   from: number;
-  write(raw: Float64Array, count: number, stride: number, index: Int32Array): Record<string, Float32Array>;
+  write(raw: Float64Array, count: number, stride: number, index: Int32Array, single: boolean): Record<string, Float32Array>;
 }
 
 /**
@@ -63,7 +63,9 @@ async function fieldOf(reader: Reader, { name, plan, from }: Followed, maxBytes:
   if (!columns.length) return null;
   const target = Int32Array.from(targets), across = columns.length, size = plan.kind === 'value' ? plan.columns.length : plan.groups.length;
   const field = { name, table: plan.table, columns, from, cells: plan.kind === 'value' ? size : size * 3 };
-  if (plan.kind === 'value') return { ...field, write(raw, count, stride, index) {
+  if (plan.kind === 'value') return { ...field, write(raw, count, stride, index, single) {
+    // A single field with no gaps or repeated columns is already in recording order.
+    if (single && across === size && stride === size) return { [plan.field]: new Float32Array(raw) };
     const values = new Float32Array(count * size);
     if (across < size) values.fill(NaN);
     for (let t = 0; t < count; t++) for (let c = 0; c < across; c++) values[t * size + target[c]!] = raw[t * stride + index[c]!]!;
@@ -138,7 +140,7 @@ export async function* batches(reader: Reader, followed: readonly Followed[], ma
       return { field, index };
     });
     const read = rowReader(reader, columns, maxBytes), names = due.map(field => field.name);
-    // A sparse recording expands to every element in the table. Bound the output as well as the input.
+    // Outputs can cover different subsets of the recorded rows. Bound the output as well as the input.
     const bytes = 8 + 4 * due.reduce((sum, field) => sum + field.cells, 0);
     const limit = bytes > 8 * (columns.length + 1) ? Math.max(1, Math.floor(maxBytes / bytes)) : Infinity;
     while (from < ahead) {
@@ -151,7 +153,7 @@ export async function* batches(reader: Reader, followed: readonly Followed[], ma
         for (const { field, index } of writes) {
           let fields = tables.get(field.table);
           if (!fields) tables.set(field.table, fields = Object.create(null) as Record<string, Float32Array>);
-          Object.assign(fields, field.write(values, times.length, columns.length, index));
+          Object.assign(fields, field.write(values, times.length, columns.length, index, writes.length === 1));
         }
         const patch = new Patch();
         for (const [table, written] of tables) patch.append(table, times, written);

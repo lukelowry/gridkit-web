@@ -19,7 +19,7 @@
   const onhover = (ref: ElementRef | null) => workspace.hover('network', ref);
   // The network shows only while a case is open.
   const opened = session.case;
-  const run = $derived(session.simulation.run?.networkReady ? session.simulation.run : null);
+  const run = $derived(session.simulation.drawn);
 
   // A stopped runtime draws again only in a new page; anything else is worth another try in this one.
   notices.watch(() => active && fault ? 'Rendering is unavailable. ' + fault : '',

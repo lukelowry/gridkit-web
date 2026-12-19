@@ -141,6 +141,7 @@ export class CaseSession {
         const run = this.simulation.run, monitor = this.monitor;
         untrack(() => run?.configureMonitor(monitor));
       });
+      $effect(() => this.simulation.handOver());
       // A run says when it starts and when it ends, however it was started; one that failed says why instead.
       let running = false;
       $effect(() => {

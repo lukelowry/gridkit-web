@@ -174,6 +174,11 @@ export class RunSession {
     return [...this.networkSources.flatMap(source => source.feed?.sources ?? []), ...this.#switching ? [this.#switching] : []];
   }
   get networkReady() { return this.networkSources.some(s => s.range && s.feed?.ready); }
+  /** Whether the network has frames still to come: the reference runs or has recorded, and its recording has not failed to open. */
+  get networkPending() {
+    const { busy, recorded, openingError } = this.reference;
+    return !this.networkReady && !openingError && (busy || recorded);
+  }
   covers(source: SourceOfRun) {
     const range = source.range;
     return !!range && this.playhead.time >= range[0] && this.playhead.time <= range[1];
