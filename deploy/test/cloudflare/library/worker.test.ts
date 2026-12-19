@@ -1,10 +1,9 @@
 import { hash } from 'node:crypto';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { Bucket } from '../../../cloudflare/library/r2.ts';
-import checksums from '../../../cloudflare/library/checksums.json' with { type: 'json' };
 import deployment from '../../../cloudflare/library/wrangler.json' with { type: 'json' };
-import { candidateName } from '../../../cloudflare/library/publish.ts';
-import { publicPaths, verifyContents, verifyLibrary } from '../../../cloudflare/library/verify.ts';
+import { candidateName, catalog, publicPaths, reviewed } from '../../../cloudflare/library/catalog.ts';
+import { verifyContents, verifyLibrary } from '../../../cloudflare/library/verify.ts';
 import worker from '../../../cloudflare/library/worker.ts';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -23,7 +22,7 @@ function bucket(files: Record<string, string>): Bucket {
   };
 }
 const base = new URL('https://library.test/');
-const path = 'cases/case file/case file.case.json';
+const path = Object.keys(catalog).find(name => name.endsWith('.case.json'))!;
 const inventory = { files: [{ path, size: 2 }] };
 const files = { 'index.json': JSON.stringify(inventory), [path]: '{}' };
 const library = bucket(files);
@@ -36,6 +35,8 @@ it('serves only public inputs and the inventory', async () => {
   expect(await index.json()).toEqual(inventory);
   expect(index.headers.get('Access-Control-Allow-Origin')).toBe('*');
   expect((await ask('/library.yml')).status).toBe(404);
+  const extra = 'cases/Extra/Extra.case.json';
+  expect((await ask('/' + extra, {}, bucket({ [extra]: '{}' }))).status).toBe(404);
   expect((await ask('/bad%')).status).toBe(400);
   const missing = await ask('/missing');
   expect(missing.status).toBe(404);
@@ -44,7 +45,7 @@ it('serves only public inputs and the inventory', async () => {
 
 it('serves conditional reads and HEAD', async () => {
   const env = { LIBRARY: bucket(files) };
-  const file = '/cases/case%20file/case%20file.case.json?download';
+  const file = '/' + path.replace('cases', '%63ases') + '?download';
   const read = vi.spyOn(env.LIBRARY, 'get');
   const get = await worker.fetch(request(file), env);
   expect(get.headers.get('content-type')).toBe('application/json');
@@ -80,7 +81,7 @@ it('permits public preflights and exposes validators and errors to portable buil
   const write = await worker.fetch(request('/IEEE39/', { method: 'PUT', body: '{}' }), env);
   expect(write.status).toBe(405);
   expect(write.headers.get('Allow')).toBe('GET, HEAD, OPTIONS');
-  const file = await worker.fetch(request('/cases/case%20file/case%20file.case.json'), env);
+  const file = await worker.fetch(request('/' + path), env);
   expect(file.headers.get('Access-Control-Expose-Headers')).toBe('ETag');
   const missing = await worker.fetch(request('/missing'), env);
   for (const response of [preflight, file, write, missing]) expect(response.headers.get('Access-Control-Allow-Origin')).toBe('*');
@@ -140,7 +141,7 @@ it('verifies complete case contents through the Worker', async () => {
   const env = { LIBRARY: bucket(data) };
   vi.stubGlobal('fetch', (url: URL, init: RequestInit) => worker.fetch(new Request(url, init), env));
   await verifyLibrary(base, inventory);
-  const digests = { [path]: hash('sha256', data[path]) };
+  const digests = { [path]: hash('sha256', data[path]!) };
   await verifyContents(base, digests);
   data[path] = '[]';
   await expect(verifyContents(base, digests)).rejects.toThrow('Unexpected library content');
@@ -152,7 +153,8 @@ it('requires every configured case', () => {
   expect(() => publicPaths({ ...inventory, cases: { collections: { Study: ['C'] } } })).toThrow('Missing configured case C');
 });
 
-it('binds the Worker to the reviewed library', () => {
+it('binds the Worker to the reviewed library', async () => {
+  const { checksums } = await reviewed();
   expect(deployment.r2_buckets).toEqual([{ binding: 'LIBRARY', bucket_name: candidateName(checksums) }]);
 });
 

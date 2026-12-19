@@ -30,23 +30,14 @@ jobs:
         with: { node-version-file: .node-version, cache: pnpm }
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with: { go-version-file: go.mod, cache: true }
-      - name: Check the release version and main branch
+      - name: Check the release version
         run: |
           version=$(node -p "require('./apps/web/package.json').version")
           test "$GITHUB_REF_NAME" = "v$version"
-          git fetch --no-tags origin main
-          test "$(git rev-parse FETCH_HEAD)" = "$GITHUB_SHA"
-      - name: Find the successful main build for this commit
+      - name: Require a successful Check at the tip of main
         id: checked
         env: { GH_TOKEN: '${{ github.token }}' }
-        run: |
-          run=$(gh run list --workflow check.yml --event push --branch main --commit "$GITHUB_SHA" --limit 1 \
-            --json databaseId,conclusion --jq '.[0] | select(.conclusion == "success") | .databaseId')
-          if [[ -z $run ]]; then
-            echo "::error::Wait for Check to pass on this main commit before releasing."
-            exit 1
-          fi
-          echo "run=$run" >> "$GITHUB_OUTPUT"
+        run: bash deploy/checked.sh
       - run: pnpm install --frozen-lockfile
       - name: Verify and unpack the tested release artifacts
         env:
@@ -80,32 +71,12 @@ jobs:
           sha256sum --check --strict SHA256SUMS
           tar -xzf gconnect-linux-amd64.tar.gz -C "$RUNNER_TEMP"
           test "$("$RUNNER_TEMP/gconnect" --version)" = "gconnect ${GITHUB_REF_NAME#v}+${GITHUB_SHA:0:12}"
-      - name: Verify the staged library, then promote and check each Worker
+      - name: Check public library compatibility
+        run: node deploy/cloudflare/library/verify.ts
+      - name: Promote Connect and the web app
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-        run: |
-          set -euo pipefail
-          node deploy/cloudflare/library/publish.ts --verify
-          workers=(connect library web)
-          declare -A versions
-          for worker in "${workers[@]}"; do
-            args=()
-            if [[ $worker != web ]]; then
-              args=("$RUNNER_TEMP/checked/release-web/$worker.js" --no-bundle)
-            fi
-            output="$(mktemp)"
-            WRANGLER_OUTPUT_FILE_PATH="$output" pnpm -F deploy exec wrangler versions upload "${args[@]}" \
-              -c "cloudflare/$worker/wrangler.json" --message "$GITHUB_REF_NAME"
-            versions[$worker]=$(jq -er 'select(.type == "version-upload") | .version_id' "$output")
-          done
-          for worker in "${workers[@]}"; do
-            pnpm -F deploy exec wrangler versions deploy -c "cloudflare/$worker/wrangler.json" "${versions[$worker]}@100%" --yes
-            deadline=$((SECONDS + 120))
-            until env -u CLOUDFLARE_API_TOKEN timeout 60s pnpm "verify:$worker"; do
-              if (( SECONDS >= deadline )); then exit 1; fi
-              sleep 5
-            done
-          done
+        run: bash deploy/cloudflare/promote.sh "$RUNNER_TEMP/checked/release-web" connect web
       - name: Publish GridKit Web and gconnect
         run: gh release create "$GITHUB_REF_NAME" "$RUNNER_TEMP/public/"* --verify-tag --generate-notes
         env: { GH_TOKEN: '${{ github.token }}' }

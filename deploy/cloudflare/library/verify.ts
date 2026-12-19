@@ -1,20 +1,11 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import checksums from './checksums.json' with { type: 'json' };
-import { casePath, contentType, inventorySchema, inventoryFile, libraryFileUrl, type Inventory } from 'library';
+import { publicPaths, reviewed } from './catalog.ts';
+import { contentType, inventorySchema, inventoryFile, libraryFileUrl, type Inventory } from 'library';
 import { mapFiles } from 'library/node';
 import { libraryUrl, webUrl } from '../../url.ts';
 
 const origin = webUrl.origin;
-
-export function publicPaths({ files, cases, configError }: Inventory) {
-  assert.ok(!configError, configError);
-  assert.ok(files.some(file => file.path.endsWith('.case.json')), 'The public library must contain a case.');
-  const paths = new Set(files.map(file => file.path));
-  for (const folder of [...cases?.favorites ?? [], ...Object.values(cases?.collections ?? {}).flat()])
-    assert.ok(paths.has(casePath(folder)), 'Missing configured case ' + folder);
-  return paths;
-}
 
 function publicHeaders(headers: Headers) {
   assert.equal(headers.get('Access-Control-Allow-Origin'), '*');
@@ -82,9 +73,10 @@ export async function verifyContents(base: URL, files: Record<string, string>) {
 }
 
 export async function verifyRelease() {
-  const count = await verifyLibrary(libraryUrl);
+  const { inventory, checksums } = await reviewed();
+  const count = await verifyLibrary(libraryUrl, inventory);
   await verifyContents(libraryUrl, checksums);
   console.log(`Verified ${count} library files and the index at ${libraryUrl}`);
 }
 
-if (import.meta.main) await verifyRelease();
+if (import.meta.main) await verifyLibrary(libraryUrl);

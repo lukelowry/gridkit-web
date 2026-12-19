@@ -17,7 +17,7 @@ assert.ok(html.includes(`<link rel="canonical" href="${webUrl.href}">`), 'canoni
 assert.ok(html.includes(`<meta property="og:url" content="${webUrl.href}">`), 'Open Graph URL');
 const revision = process.env.BUILD_REVISION;
 const version = metadata.version + (revision ? '+' + revision.slice(0, 12) : '');
-assert.ok(html.includes(version + '</code>'), 'deployed GridKit Web version ' + version);
+assert.ok(html.includes(`<meta name="gridkit-build" content="${version}"`), 'deployed GridKit Web version ' + version);
 const map = await geography();
 const background = await read(map.path);
 assert.equal(background.status, 200, map.path);

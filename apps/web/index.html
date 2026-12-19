@@ -5,6 +5,7 @@
     <meta name="color-scheme" content="light dark" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>GridKit Web</title>
+    <meta name="gridkit-build" content="%BUILD_ID%" />
     <meta name="description" content="Run GridKit power system simulations in your browser with WebAssembly. Plot results live and replay changes across the network." />
     <meta property="og:type" content="website" />
     <meta property="og:title" content="GridKit Web" />
@@ -30,17 +31,12 @@
     <link rel="icon" type="image/svg+xml" href="/src/assets/leaf.svg" />
   </head>
   <body>
-    <section id="startup" aria-labelledby="startup-title">
-      <h1 id="startup-title">GridKit Web</h1>
-      <p id="startup-status" role="status">Opening the workspace…</p>
-      <details>
-        <summary>Workspace hasn’t opened?</summary>
-        <p>Check that JavaScript is enabled for this site. <a href="">Reload this page</a>.</p>
-        <p>When reporting a problem, include this page’s URL and your browser version.</p>
-        <p>Build <code>%BUILD_ID%</code></p>
-      </details>
+    <section id="startup">
+      <noscript>Enable JavaScript to open GridKit Web.</noscript>
+      <p id="startup-status" role="status">Loading…</p>
+      <a href="">Reload</a>
     </section>
     <div id="app"></div>
-    <script type="module" src="/src/bootstrap.ts"></script>
+    <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

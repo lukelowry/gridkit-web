@@ -1,4 +1,5 @@
-import { fileResponse, type Storage } from 'library';
+import { fileResponse, inventoryFile, type Storage } from 'library';
+import catalog from './catalog.json' with { type: 'json' };
 
 interface LibraryObject {
   readonly httpEtag: string;
@@ -16,6 +17,7 @@ export interface Bucket {
 export function r2(bucket: Bucket): Storage {
   return {
     async read(key, request) {
+      if (key !== inventoryFile && !Object.hasOwn(catalog, key)) return null;
       const onlyIf = new Headers();
       for (const name of ['If-Match', 'If-None-Match']) {
         const value = request.headers.get(name);

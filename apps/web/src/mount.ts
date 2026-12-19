@@ -2,7 +2,6 @@ import { mount, unmount } from 'svelte';
 import { Workspace, type Services } from 'workspace';
 import Launcher from './app/Launcher.svelte';
 import { page } from './page.js';
-import './styles.css';
 
 /** The UI, in `target`, whatever runs its studies and wherever it runs. Returns what removes it. */
 export function mountUi(target: Element, services: Services): () => void {

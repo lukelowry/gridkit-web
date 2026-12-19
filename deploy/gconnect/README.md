@@ -22,11 +22,11 @@ Run `gconnect --local powerworld` on Windows. In another terminal, run `docker c
 
 ## Releases
 
-`pnpm build:connect` packages Windows, Linux and macOS for amd64 and arm64 in `deploy/gconnect/dist`. Use `gconnect --version` to check the packaged version and revision. For production, wait for **Check** on `main`, [stage any changed library](../../library/README.md#publishing), then tag that commit `v<version>` from `apps/web/package.json`. Rerun **Check** first if its artifacts expired.
+`pnpm build:connect` packages Windows, Linux and macOS for amd64 and arm64 in `deploy/gconnect/dist`. Use `gconnect --version` to check the packaged version and revision. To release, wait for **Check** on the application commit at the tip of `main`. Tag it `v<version>` from `apps/web/package.json`. Rerun **Check** if its artifacts expired.
 
-The tag verifies the checked artifacts and R2 contents before uploading Worker versions. It switches traffic to Connect, the library and then the web app, checking each before continuing. GitHub publishes the static ZIP, six CLI archives, `release.json` and `SHA256SUMS` after all checks pass.
+The tag checks public library compatibility, promotes Connect and the web app, then publishes the static ZIP, six CLI archives, `release.json` and `SHA256SUMS`. [Publish cases independently](../../library/README.md#publishing).
 
-The production environment needs `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` with Workers Scripts edit and R2 read access. Routes, domains and the Session Durable Object must already exist. Keep the previous library bucket for rollback.
+The production environment needs `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` with Workers Scripts edit and R2 read access. Routes, domains and the Session Durable Object must already exist.
 
 If GridKit changes its state fields, run `pnpm build:web` then `pnpm sync:state-fields`. Review and commit the generated JSON. `pnpm smoke:wasm` checks it against the packaged component manifest.
 

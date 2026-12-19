@@ -4,6 +4,6 @@ export { casesIn, pickedCases, fileOf, basename, relative, resolve, LibraryError
 export type { Library, LibraryFile, LibraryCase, Reading } from './library.ts';
 export { createLibrary, type Storage } from './http/handler.ts';
 export { contentType, fileResponse } from './http/response.ts';
-export { named, libraryPath, casePath, visibleName, inventoryFile } from './paths.ts';
+export { named, libraryPath, owner, casePath, visibleName, inventoryFile } from './paths.ts';
 export { inventorySchema, inventoryOf, type Inventory, type LibraryEntry } from './inventory.ts';
 export { libraryConfigFile, parseLibraryConfig, type LibraryConfig } from './config.ts';

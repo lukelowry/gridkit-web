@@ -17,10 +17,9 @@
   const openFiles: Command = $derived({
     label: 'Open files…', icon: 'open', disabled: workspace.opening, run: () => picker.click(),
   });
-  const connecting = $derived(library.status === 'connecting');
   const action: Command = $derived(library.status === 'absent' ? openFiles : {
-    label: 'Open from library…', icon: 'library', popup: 'dialog', busy: connecting,
-    disabled: workspace.opening || connecting, run: () => { browsing = true; },
+    label: 'Open from library…', icon: 'library', popup: 'dialog',
+    disabled: workspace.opening, run: () => { browsing = true; },
   });
   let primary: HTMLButtonElement;
   focusable('welcome', () => primary.focus());
@@ -45,7 +44,7 @@
         <p>Power system simulator</p>
         <div class="welcome__commands" role="group" aria-label="Get started">
           <button type="button" class="welcome__command primary" bind:this={primary} disabled={action.disabled}
-            aria-busy={action.busy || undefined} aria-haspopup={action.popup} onclick={action.run}>
+            aria-haspopup={action.popup} onclick={action.run}>
             {#if action.icon}<Icon name={action.icon} />{/if}{action.label}
           </button>
           <button type="button" class="welcome__command" disabled><Icon name="play" />Tutorial</button>

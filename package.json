@@ -17,7 +17,7 @@
     "build:web": "pnpm -F deploy build",
     "preview:static": "pnpm build:web && pnpm -F deploy run serve --open",
     "verify:web": "node deploy/static/verify.ts",
-    "verify:library": "node deploy/cloudflare/library/verify.ts",
+    "verify:library": "node deploy/library.ts live",
     "build:library": "node packages/library/src/node.ts"
   },
   "devDependencies": {

@@ -3,7 +3,7 @@ import type { Config } from 'web';
 import { libraryUrl } from '../url.ts';
 import { geography } from './geography.ts';
 import { packageSolver } from './gridkit.ts';
-import headers from '../../apps/web/headers.json' with { type: 'json' };
+import { headers } from '../../apps/web/src/document-policy.ts';
 
 const dist = new URL('dist/', import.meta.url);
 const map = await geography();
