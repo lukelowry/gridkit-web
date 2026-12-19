@@ -197,7 +197,7 @@ export class CaseSession {
       const states: StudyInput<'state'>[] = [], partitions: StudyInput<'partition'>[] = [];
       for (const { name: path } of files) {
         const kind = named(path)?.kind;
-        if (expected && kind !== expected) throw new Error(`Choose only .${expected}.json files.`);
+        if (expected && kind !== expected) throw new Error(`Choose .${expected}.json or .${expected}.msgpack files.`);
         if (kind === 'state') states.push(studyInput(kind, source, path));
         else if (kind === 'partition') partitions.push(studyInput(kind, source, path));
         else return;

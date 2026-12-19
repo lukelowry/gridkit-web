@@ -46,7 +46,7 @@ async function chooseCase(source: CaseSource) {
     if (solvers.length > 1) throw new Error('Choose one solver file.');
     if (solvers.length) return openSolverFile(solvers[0]!, items);
     const cases = selectedCases(items);
-    if (cases.length !== 1) throw new Error(cases.length ? 'Choose one case.' : 'Choose a .case.json file.');
+    if (cases.length !== 1) throw new Error(cases.length ? 'Choose one case.' : 'Choose a .case.json or .case.msgpack file.');
     entry = cases[0]!;
   } else entry = source.entry;
   const state = source.kind === 'library' && source.state !== undefined ? source.state : entry.states[0];

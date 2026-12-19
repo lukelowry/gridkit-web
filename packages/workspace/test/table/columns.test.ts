@@ -20,7 +20,7 @@ it('tables the case: connections by number, then parameters, in the model order,
 });
 
 it('tables the state by element, and nothing without one', () => {
-  const state = caseReader.state.parse(JSON.stringify({ header: {}, buses: { 1: { Vr: 1.02, Vi: -0.01 } }, devices: {} }));
+  const state = caseReader.state.parse({ header: {}, buses: { 1: { Vr: 1.02, Vi: -0.01 } }, devices: {} });
   const columns = stateColumns(inspectState(caseReader.state, document, state, 0), entry => stateOf(state, document.get(entry)!))(bus);
   expect(columns.map(column => [column.key, column.group])).toEqual([['state.Vr', 'State'], ['state.Vi', 'State']]);
   expect(columns.map(column => column.read(north!))).toEqual([1.02, -0.01]);

@@ -1,6 +1,6 @@
 import { inputOf, type SolverFile } from 'solver';
 import { basename, resolve, type FileSource } from 'library';
-import { studyInput, type StudyInput, type StudyInputKind } from '../study/inputs.js';
+import { studyInput, type Inspection, type StudyInput, type StudyInputKind } from '../study/inputs.js';
 import { errorMessage } from '../errors.js';
 
 /** One selection owns both the file read and its worker request. */
@@ -43,7 +43,7 @@ export class InputSelection<K extends StudyInputKind, T> {
     return true;
   }
 
-  read(inspect: (file: File, signal: AbortSignal) => Promise<T>, loaded?: (value: T) => void) {
+  read(inspect: (file: File, signal: AbortSignal) => Promise<Inspection<T>>, loaded?: (value: T) => void) {
     const file = this.file;
     if (!file || this.value !== null || this.error) return;
     if (this.#pending) return this.#pending;
@@ -51,9 +51,7 @@ export class InputSelection<K extends StudyInputKind, T> {
     const { signal } = this.#request;
     return this.#pending = (async () => {
       try {
-        const source = await file.open(signal);
-        signal.throwIfAborted();
-        const value = await inspect(source, signal);
+        const value = await file.inspect(inspect, signal);
         if (signal.aborted) return;
         this.value ??= value;
         if (!this.files.includes(file)) this.files = [...this.files, file];

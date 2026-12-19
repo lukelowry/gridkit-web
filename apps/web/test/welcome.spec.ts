@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import fixture from '../../../packages/solver/test/small.case.json' with { type: 'json' };
-import { caseCommand, json, openFiles } from './app.js';
+import { caseCommand, json, packed, openFiles } from './app.js';
 
 for (const capability of ['hidePopover', 'any'] as const) {
   test(`startup explains missing ${capability} support`, async ({ page }) => {
@@ -31,8 +31,8 @@ test.describe('startup before JavaScript', () => {
 });
 
 test('the welcome page leads with the library, links to the project and restores focus after closing a case', async ({ page, isMobile }) => {
-  await page.route('**/api/library/index.json', route => route.fulfill({ json: { files: [{ path: 'cases/example/example.case.json', size: 1426 }] } }));
-  await page.route('**/api/library/cases/example/example.case.json', route => route.fulfill({ json: fixture }));
+  await page.route('**/api/library/index.json', route => route.fulfill({ json: { files: [{ path: 'cases/example/example.case.msgpack', size: packed(fixture).length }] } }));
+  await page.route('**/api/library/cases/example/example.case.msgpack', route => route.fulfill({ body: packed(fixture), contentType: 'application/msgpack' }));
   await page.goto('/');
   const actions = page.getByRole('group', { name: 'Get started' });
   const library = actions.getByRole('button', { name: 'Open from library…', exact: true });
@@ -78,7 +78,7 @@ test('an invalid file leaves the landing page usable without storage or site set
   const first = page.waitForEvent('filechooser');
   await page.getByRole('dialog', { name: 'Library' }).getByRole('button', { name: 'Open files…' }).press('Enter');
   await (await first).setFiles({ name: 'invalid.case.json', mimeType: 'application/json', buffer: Buffer.from('{') });
-  const invalid = page.getByRole('alert').filter({ hasText: 'The file does not contain valid JSON.' });
+  const invalid = page.getByRole('alert').filter({ hasText: 'The case file does not contain valid JSON.' });
   await expect(invalid).toBeVisible();
   await openFiles(page, json('example.case.json', fixture));
   await expect(page.getByRole('button', { name: `Case menu, ${fixture.header.case_name}`, exact: true })).toBeEnabled();

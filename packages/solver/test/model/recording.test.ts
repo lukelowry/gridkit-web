@@ -97,7 +97,7 @@ it('reads the fields, native connections and recording of a newly declared devic
   expect(document.ports(target).result?.direction).toBe('out');
   expect(document.signalOutputCount(signal)).toBe(1);
   expect(document.fields(target).find(field => field.id === 'params.gain')).toMatchObject({ label: 'Input gain', kind: 'number', unit: 'V/A' });
-  const state = parseState('{"header":{},"devices":{"probe":{"offset":0.25}}}');
+  const state = parseState({ header: {}, devices: { probe: { offset: 0.25 } } });
   expect(stateFields(document, state, target)).toMatchObject([{ id: 'state.offset', label: 'Starting offset', kind: 'number', unit: 'V' }]);
   const recording = recordingOf(document, [{ ...target, output: 'reading' }]);
   expect(recording.channels.at(-1)).toMatchObject({ column: 'SensorForTest_probe_reading', element: record.ref, unit: 'V', description: 'Observed reading' });

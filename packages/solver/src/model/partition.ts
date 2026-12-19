@@ -9,7 +9,7 @@ export interface Partition {
 }
 
 /** Check the file and bus membership. GridKit itself assigns devices and signals. */
-export function parsePartition(text: string, document: CaseDocument): Partition {
+export function parsePartition(root: unknown, document: CaseDocument): Partition {
   const rows = document.rows('buses'), ids: string[] = [], index = new Map<number, number>();
   for (const row of rows) {
     const number = row.value.number;
@@ -19,7 +19,6 @@ export function parsePartition(text: string, document: CaseDocument): Partition 
   }
   const group = new Int32Array(ids.length).fill(-1);
   const external = new Map<string, number[]>(), leaves: { label: string; internal: number; external: number }[] = [];
-  const root: unknown = JSON.parse(text);
   const stack: { node: unknown; parent: string }[] = [{ node: root, parent: '' }];
   while (stack.length) {
     const { node, parent } = stack.pop()!, part = record(node);

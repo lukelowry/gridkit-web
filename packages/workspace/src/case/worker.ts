@@ -1,9 +1,11 @@
 import { recordedValue, type RunValues } from '../results/values.svelte.js';
 import {
-  caseFields, caseReader, packCase, Models, studyFormat, collections, indexFile, stateFields, stateOf, targetKey, targetOf,
-  type Case, type CaseDocument, type CaseIssue, type State, type StateReader, type StudyTargets,
+  caseFields, caseReader, Models, studyFormat, collections, indexFile, stateFields, stateOf, targetKey, targetOf,
+  type CaseDocument, type CaseIssue, type State, type StateReader, type StudyTargets,
 } from 'solver';
-import { fileTag } from '../study/inputs.js';
+import { decodeInput } from 'solver/messagepack';
+import { isPacked } from 'solver/filenames';
+import { fileTag, type StudyInputKind } from '../study/inputs.js';
 import { sampledName } from '../domain/signals.js';
 import { categoryExamples } from '../network/numeric.js';
 import { drawingOf } from '../network/defaults.js';
@@ -32,13 +34,23 @@ export function inspectState(reader: StateReader, document: CaseDocument, values
   return { id, offline: reader.offlineDevices(values), fields, issues: reader.issues(document, values).map(issue => issue.message) };
 }
 
+const utf8 = new TextDecoder('utf-8', { fatal: true });
+const sourceOf = (file: File, bytes: Uint8Array<ArrayBuffer>) => isPacked(file.name) ? bytes : utf8.decode(bytes);
+
 /** Where a case's worker hears its page: the worker's own scope, or a port to it in the page's thread. */
 interface Endpoint { onmessage: ((event: MessageEvent<Request>) => unknown) | null }
 
 /** A case's worker: opens the case its page sends, then answers each request about it on the port that came with the request. */
 export function serveCase(scope: Endpoint) {
   const { schedule } = studyFormat;
-  let document: CaseDocument, source: Case;
+  let document: CaseDocument;
+  // GridKit takes JSON for these two inputs. Retain only the current decoded values until a solver needs them.
+  const inputs = new Map<StudyInputKind, { tag: string; value: unknown }>();
+  async function input(kind: StudyInputKind, file: File) {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const value = decodeInput(sourceOf(file, bytes), kind);
+    return { tag: await fileTag(bytes), value };
+  }
   let issues: { all: CaseIssue[]; byId: Map<string, CaseIssue[]> } | undefined;
   let state: (InspectedState & { values: State }) | undefined;
   let frame: RunValues | null = null;
@@ -97,10 +109,10 @@ export function serveCase(scope: Endpoint) {
   async function answer(request: Request, transfer: Transferable[]) {
     if (request.kind === 'open') {
       const { file, models } = request.args;
-      const opened = indexFile(caseReader, new Uint8Array(await file.arrayBuffer()), new Models(models));
+      const source = sourceOf(file, new Uint8Array(await file.arrayBuffer()));
+      const opened = indexFile(caseReader, source, new Models(models));
       const name = `${await fileTag(opened.index.bytes)}.case.msgpack`;
-      transfer.push(opened.index.bytes.buffer as ArrayBuffer);
-      source = opened.value;
+      transfer.push(opened.index.bytes.buffer);
       document = opened.document;
       issues = undefined;
       for (const offsets of Object.values(opened.index.offsets)) transfer.push(offsets.buffer);
@@ -151,17 +163,31 @@ export function serveCase(scope: Endpoint) {
           branch: branches.values().next().value?.ref.id,
         };
       }
-      case 'pack': return new Blob([packCase(source)], { type: 'application/msgpack' });
+      case 'json': {
+        const { kind, tag, file } = request.args;
+        const current = inputs.get(kind);
+        // A run may still need its original selection after the user opens another file.
+        const value = current?.tag === tag ? current.value : decodeInput(new Uint8Array(await file.arrayBuffer()), kind);
+        return new Blob([JSON.stringify(value)], { type: 'application/json' });
+      }
       case 'partition': {
-        const partition = caseReader.parsePartition(await request.args.file.text(), document);
+        const { tag, value } = await input('partition', request.args.file);
+        const partition = caseReader.parsePartition(value, document);
+        inputs.set('partition', { tag, value });
         transfer.push(partition.group.buffer as ArrayBuffer);
-        return partition;
+        return { tag, value: partition };
       }
       case 'state': {
-        const { id, file: given } = request.args;
-        const values = caseReader.state.parse(await given.text()), inspected = inspectState(caseReader.state, document, values, id);
-        if (!state || state.id <= id) { state = { ...inspected, values }; lastTable = undefined; }
-        return inspected;
+        const { id, file } = request.args;
+        const { tag, value } = await input('state', file);
+        const values = caseReader.state.parse(value);
+        const inspected = inspectState(caseReader.state, document, values, id);
+        if (!state || state.id <= id) {
+          inputs.set('state', { tag, value: values });
+          state = { ...inspected, values };
+          lastTable = undefined;
+        }
+        return { tag, value: inspected };
       }
       case 'elementState': {
         if (request.args.state !== state?.id) throw new DOMException('State changed.', 'AbortError');

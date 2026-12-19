@@ -1,3 +1,4 @@
+import { isPacked } from 'solver/filenames';
 import { caseReader, indexedDocument, Models, targetKey,
   type CaseDocument, type NamedFile, type Recording, type WantedOutput } from 'solver';
 import type { RunValues } from '../results/values.svelte.js';
@@ -64,10 +65,10 @@ export async function openCase(file: File, signal: AbortSignal, worker: Worker |
     let summary = $state.raw(opened.summary);
     // Share each active selection across runs.
     const recordings = new Map<string, { key: string; models: Models; data: CaseRecording }>();
-    let bytes: Promise<Blob> | undefined;
-    const input = {
+    let packed: Blob | undefined;
+    const input: NamedFile = {
       name: opened.name,
-      open: () => bytes ??= ask('pack', undefined).catch(error => { bytes = undefined; throw error; }),
+      open: () => packed ??= isPacked(file.name) ? file : new Blob([opened.index.bytes], { type: 'application/msgpack' }),
     };
     const { buses, devices } = opened.index.keys;
     const tables = new Map<string, { first: number; ids: readonly string[] }>();

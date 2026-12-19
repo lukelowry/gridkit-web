@@ -8,7 +8,7 @@ declare global {
 }
 
 /** The files the UI makes, by extension. */
-const types = { json: 'application/json', csv: 'text/csv', log: 'text/plain', png: 'image/png', jpeg: 'image/jpeg', webp: 'image/webp', mp4: 'video/mp4' } as const;
+const types = { msgpack: 'application/msgpack', json: 'application/json', csv: 'text/csv', log: 'text/plain', png: 'image/png', jpeg: 'image/jpeg', webp: 'image/webp', mp4: 'video/mp4' } as const;
 /** A file's name, ending in an extension the UI makes. */
 export type FileName = `${string}.${keyof typeof types}`;
 

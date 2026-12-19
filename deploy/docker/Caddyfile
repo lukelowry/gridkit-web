@@ -27,6 +27,13 @@
 			handle_path /api/library/* {
 				root * /library
 				header Cache-Control no-cache
+				@packed path *.msgpack
+				header @packed Content-Type application/msgpack
+				encode zstd gzip {
+					match {
+						header Content-Type application/*
+					}
+				}
 				file_server
 			}
 			handle_path /api/solvers/gridkit/* {

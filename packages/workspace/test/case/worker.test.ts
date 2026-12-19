@@ -25,7 +25,7 @@ it('reuses the exact case bytes across recordings, state changes and case reopen
       await opened.ask('state', { file, id });
       expect(await opened.input.open()).toBe(one);
     }
-    const same = await open(file), changed = await open(new File([file, ' '], file.name));
+    const same = await open(file), changed = await open(new File([JSON.stringify({ ...fixture, header: { case_name: 'changed' } })], file.name));
     try {
       expect(same.input.name).toBe(packed.name);
       expect(changed.input.name).not.toBe(packed.name);
@@ -74,7 +74,7 @@ it('refreshes fields, connections, issues and recording on the same case and sta
   const opened = await openCase(smallCase(), new AbortController().signal, caseWorker());
   try {
     const file = new File(['{"header":{},"devices":{"line-1":{"tap":1}}}'], 'example.state.json');
-    const state = await opened.ask('state', { file, id: 1 });
+    const { value: state } = await opened.ask('state', { file, id: 1 });
     const before = opened.document, device = before.rows('devices')[1]!;
     const branch = targetKey({ collection: 'devices', class: 'Branch' });
     expect(state.fields.get(branch)?.some(field => field.id === 'state.phase')).toBe(false);

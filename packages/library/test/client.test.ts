@@ -8,7 +8,7 @@ it.each([
   new Response(null, { status: 404 }),
   new Response('<html>', { headers: { 'Content-Type': 'text/html' } }),
   new Response('{'),
-  Response.json({ files: [{ path: '../example.case.json', size: 1 }] }),
+  Response.json({ files: [{ path: '../example.case.msgpack', size: 1 }] }),
 ])('keeps a configured library retryable after a bad response', async response => {
   const fetch = vi.fn().mockResolvedValueOnce(response).mockResolvedValueOnce(Response.json({ files: [] }));
   vi.stubGlobal('fetch', fetch);
@@ -22,16 +22,18 @@ it.each([
 });
 
 it('rejects invalid paths before fetching, encodes segments and counts decoded bytes', async () => {
-  const fetch = vi.fn().mockResolvedValueOnce(Response.json({ header: {} }))
+  const bytes = new Uint8Array([0x81, 0xa6, ...new TextEncoder().encode('header'), 0x80]);
+  const fetch = vi.fn().mockResolvedValueOnce(new Response(bytes))
     .mockResolvedValueOnce(Response.json({ message: 'File missing.' }, { status: 404 }));
   vi.stubGlobal('fetch', fetch);
   const library = createLibrary(base), progress = vi.fn();
-  await expect(library.read('cases/../A/A.case.json')).rejects.toMatchObject({ code: 'invalid' });
+  await expect(library.read('cases/A/A.case.json')).rejects.toMatchObject({ code: 'invalid' });
+  await expect(library.read('cases/../A/A.case.msgpack')).rejects.toMatchObject({ code: 'invalid' });
   expect(fetch).not.toHaveBeenCalled();
-  const file = await library.read('cases/IEEE/IEEE 14/IEEE 14.case.json', { progress });
-  expect(file.name).toBe('IEEE 14.case.json');
-  expect(await file.text()).toBe('{"header":{}}');
-  expect(progress).toHaveBeenLastCalledWith(13);
-  expect(fetch.mock.calls[0]![0]).toBe(base.href + 'cases/IEEE/IEEE%2014/IEEE%2014.case.json');
-  await expect(library.read('cases/A/A.case.json')).rejects.toMatchObject({ code: 'missing', message: 'File missing.' });
+  const file = await library.read('cases/IEEE/IEEE 14/IEEE 14.case.msgpack', { progress });
+  expect(file.name).toBe('IEEE 14.case.msgpack');
+  expect(new Uint8Array(await file.arrayBuffer())).toEqual(bytes);
+  expect(progress).toHaveBeenLastCalledWith(bytes.length);
+  expect(fetch.mock.calls[0]![0]).toBe(base.href + 'cases/IEEE/IEEE%2014/IEEE%2014.case.msgpack');
+  await expect(library.read('cases/A/A.case.msgpack')).rejects.toMatchObject({ code: 'missing', message: 'File missing.' });
 });

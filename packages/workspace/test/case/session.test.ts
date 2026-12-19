@@ -1,6 +1,7 @@
 import { caseReader, SolverError, studyFormat } from 'solver';
 import { expect, it, vi } from 'vitest';
 import ieee39 from '../../../../library/cases/IEEE39/IEEE39.case.json';
+import { packInput } from 'solver/messagepack';
 import { networkPlan } from '../../src/network/plan.js';
 import { createPreferences } from '../../src/preferences/state.svelte.js';
 import { caseSession, opening, smallCase as file, connectedSolver } from '../cases.js';
@@ -25,6 +26,41 @@ it('preserves native export formatting after a file opens', async () => {
   if (!('write' in download) || typeof download.write === 'string') throw new Error('Expected a stream');
   await download.write(new WritableStream({ write: chunk => { chunks.push(chunk as Uint8Array<ArrayBuffer>); } }));
   expect(await new Blob(chunks).text()).toBe(original);
+});
+
+it('serves original library bytes and converts only requested solver inputs, once each', async () => {
+  const input = (kind: string, data: unknown) =>
+    new File([packInput(data)], `example.${kind}.msgpack`, { type: 'application/msgpack' });
+  const values = { header: {}, buses: { 1: { Vr: 1, Vi: 0 }, 2: { Vr: 0.98, Vi: 0 } }, devices: {} };
+  const membership = { name: 'All', internal: [1, 2] };
+  const model = input('case', fixture), initial = input('state', values), cut = input('partition', membership);
+  const files = selectedFiles([initial, cut]);
+  const state = studyInput('state', files, initial.name), partition = studyInput('partition', files, cut.name);
+  const session = await caseSession(model, { files, states: [state], partitions: [partition],
+    study: studyFormat.create({ case: model.name, state: initial.name, partition: cut.name }) });
+  await session.readState();
+  await vi.waitFor(() => expect(session.membership).not.toBeNull());
+  expect(session.stem).toBe('example');
+  expect(session.stateIssues).toEqual([]);
+  const ask = vi.spyOn(session.case, 'ask');
+  const read = runFiles(model.name, session.case, state, partition);
+  expect(await (await read('case', model.name)).open()).toBe(model);
+  const from = await read('state', initial.name), parts = await read('partition', cut.name);
+  expect(from.name).toMatch(/\.state\.json$/);
+  expect(parts.name).toMatch(/\.partition\.json$/);
+  expect(ask).not.toHaveBeenCalled();
+  const [first, second] = await Promise.all([parts.open(), parts.open()]);
+  expect(second).toBe(first);
+  expect(JSON.parse(await first.text())).toEqual(membership);
+  expect(ask).toHaveBeenCalledOnce();
+  // A queued run still owns the prior state.
+  session.importInputs([own()], 'state');
+  await session.readState();
+  const previous = await from.open();
+  expect(JSON.parse(await previous.text())).toEqual(values);
+  expect(await (await read('state', initial.name)).open()).toBe(previous);
+  expect(await state.open()).toBe(initial);
+  expect(await partition.open()).toBe(cut);
 });
 
 it('rejects malformed case files and invalid study values before publishing a session', async () => {
@@ -131,7 +167,7 @@ it('isolates mappings and State edits across sessions of the same file', async (
 });
 
 it('records branch power only for the IEEE39 case that requested it', async () => {
-  const file = new File([JSON.stringify(ieee39)], 'IEEE39.case.json');
+  const file = new File([packInput(ieee39)], 'IEEE39.case.msgpack');
   const session = await caseSession(file, { solvers: connectedSolver() });
   const preferences = createPreferences('{}');
   const selection = () => recording(session.document, networkPlan({ document: session.document, layers: { mappings: session.mappings.options },
@@ -181,10 +217,9 @@ it('selects, runs and downloads a library study using the full paths of its inpu
   session.study.update(study);
   await session.readState();
   expect(session.state).toBe(state);
-  const selection = { name: 'selection.case.json', open: () => model };
   await vi.waitFor(() => expect(session.membership?.leaves).toHaveLength(1));
-  const input = runFiles(casePath, selection, session.state, session.partition, caseInputs(library));
-  expect(await input('case', study.system_model_file)).toBe(selection);
+  const input = runFiles(casePath, session.case, session.state, session.partition, caseInputs(library));
+  expect(await input('case', study.system_model_file)).toBe(session.case.input);
   expect(await (await input('state', study.state_file)).open()).toBe(initial);
   expect(await (await input('partition', '/' + auxPath)).open()).toBe(files.get(auxPath));
   await expect(input('partition', 'other.json')).rejects.toThrow('selected partition');
@@ -563,7 +598,7 @@ it('keeps valid typed formatting until blur without changing the accepted study'
 });
 
 it('shares property rows and preserves the signal and basis when resetting a scale', async () => {
-  const session = await caseSession(new File([JSON.stringify(ieee39)], 'IEEE39.case.json'), { solvers: connectedSolver() });
+  const session = await caseSession(new File([packInput(ieee39)], 'IEEE39.case.msgpack'), { solvers: connectedSolver() });
   const { mappings } = session;
   const buses = () => mappings.groups.find(group => group.mark.id === 'buses')!;
   const color = () => buses().rows.find(row => row.path === 'color')!;
@@ -589,7 +624,7 @@ it('shares property rows and preserves the signal and basis when resetting a sca
 });
 
 it('keeps compound expressions intact until the user replaces them', async () => {
-  const session = await caseSession(new File([JSON.stringify(ieee39)], 'IEEE39.case.json'), { solvers: connectedSolver() });
+  const session = await caseSession(new File([packInput(ieee39)], 'IEEE39.case.msgpack'), { solvers: connectedSolver() });
   const { mappings } = session;
   const node = { add: ['$mon.Vm', '$mon.Va'] };
   mappings.set({ mark: 'buses', path: 'radius' }, { kind: 'formula', node });

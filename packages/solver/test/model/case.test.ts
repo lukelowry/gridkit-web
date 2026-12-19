@@ -1,7 +1,8 @@
 import { decode } from '@msgpack/msgpack';
 import { describe, expect, it } from 'vitest';
 import fixture from '../small.case.json';
-import { createCase, packCase, parseCase } from '../../src/model/case.js';
+import { packInput } from 'solver/messagepack';
+import { createCase, parseCase } from '../../src/model/case.js';
 
 describe('case files', () => {
   it('preserves native data', () => {
@@ -11,7 +12,7 @@ describe('case files', () => {
 
   it('packs signed and large whole parameters without changing their values or using 64-bit integer tags', () => {
     const value = { ...createCase(), params: { signed: -1, large: 4294967297 } };
-    expect(decode(packCase(value), { useBigInt64: true })).toEqual(value);
+    expect(decode(packInput(value), { useBigInt64: true })).toEqual(value);
   });
 
   it('preserves absent fields', () => {

@@ -5,19 +5,26 @@ import { named } from 'solver/filenames';
 const file = (name: string) => new File(['{}'], name);
 
 describe('named', () => {
-  it('reads Base[.qualifier].kind.json', () => {
+  it('recognizes JSON and MessagePack inputs and JSON solver settings', () => {
+    expect(named('IEEE39.case.msgpack')).toEqual({ stem: 'IEEE39', kind: 'case' });
+    expect(named('IEEE39.peak.state.msgpack')).toEqual({ stem: 'IEEE39.peak', kind: 'state' });
+    expect(named('IEEE39.partition.msgpack')).toEqual({ stem: 'IEEE39', kind: 'partition' });
     expect(named('IEEE39.case.json')).toEqual({ stem: 'IEEE39', kind: 'case' });
     expect(named('ACTIVSg2000.summer.state.json')).toEqual({ stem: 'ACTIVSg2000.summer', kind: 'state' });
     expect(named('WECC240.integrator.solver.json')).toEqual({ stem: 'WECC240.integrator', kind: 'solver' });
     expect(named('WECC240.partition.json')).toEqual({ stem: 'WECC240', kind: 'partition' });
     expect(named('IEEE 39.case.json')).toEqual({ stem: 'IEEE 39', kind: 'case' });
   });
-  it.each(['IEEE39.json', 'library.yml', '.hidden.case.json', '.case.json', 'a/b.case.json', 'a\\b.state.json',
+  it.each(['IEEE39.solver.msgpack', 'IEEE39.json', 'library.yml', '.hidden.case.json', '.case.json', 'a/b.case.json', 'a\\b.state.json',
     'IEEE39.case.json.bak', 'README.md'])('is no GridKit file: %s', name => expect(named(name)).toBeNull());
 });
 
+it('rejects an ambiguous pair of cases with the same stem', () => {
+  expect(() => selectedCases([file('A.case.json'), file('A.case.msgpack')])).toThrow('Choose one case');
+});
+
 it('associates files selected together by the longest matching case stem', () => {
-  const cases = selectedCases(['WECC240.case.json', 'WECC240.Simple.case.json', 'WECC240.Simple.peak.state.json',
+  const cases = selectedCases(['WECC240.case.msgpack', 'WECC240.Simple.case.json', 'WECC240.Simple.peak.state.msgpack',
     'WECC240.state.json', 'WECC240.cut.partition.json', 'Other.state.json'].map(name => file(name)));
   expect(cases.map(entry => [entry.stem, entry.states.map(f => f.stem), entry.partitions.map(f => f.stem)])).toEqual([
     ['WECC240', ['WECC240'], ['WECC240.cut']], ['WECC240.Simple', ['WECC240.Simple.peak'], []],

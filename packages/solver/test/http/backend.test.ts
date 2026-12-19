@@ -1,7 +1,8 @@
 import { gzipSync } from 'node:zlib';
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
+import { packInput } from 'solver/messagepack';
 import { createCase } from '../../src/model/case.js';
-import { packCase, openSolver, openReader, type Solver } from 'solver';
+import { openSolver, openReader, type Solver } from 'solver';
 import { testDigest, testInfo } from '../models.js';
 
 const id = 'a0b264c0-f46b-4a95-848b-9819460d723a';
@@ -11,7 +12,7 @@ const root = (info = testInfo) => Response.json(info, { headers: { 'Solver-Manif
 
 /** A study of one case: its solver file names it, and its bytes are made only if the service asks for them. */
 const study = { tmax: 1, dt_monitor: .1, system_model_file: 'a.case.msgpack' };
-const packed = packCase(createCase());
+const packed = packInput(createCase());
 const files = () => [{ name: 'a.case.msgpack', open: vi.fn(() => new Blob([packed], { type: 'application/msgpack' })) }];
 const missing = () => Response.json({ code: 'missing', message: 'The solver does not hold a file this run names.', files: ['a.case.msgpack'] }, { status: 409 });
 const completed = { state: 'completed', rows: 10, range: [0, .9] };

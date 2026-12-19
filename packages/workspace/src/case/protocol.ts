@@ -1,3 +1,4 @@
+import type { Inspection, StudyInputKind } from '../study/inputs.js';
 import type { classesOf } from '../table/rows.js';
 import type { RunValues } from '../results/values.svelte.js';
 import type {
@@ -42,9 +43,9 @@ export interface CaseRequests {
   };
   issues: { args: { id?: string }; result: readonly CaseIssue[] };
   columns: { args: { table: string; names: string[]; offset: number; state?: number }; result: Batch };
-  pack: { args: undefined; result: Blob };
-  partition: { args: { file: File }; result: Partition };
-  state: { args: { file: File; id: number }; result: InspectedState };
+  json: { args: { kind: StudyInputKind; tag: string; file: File }; result: Blob };
+  partition: { args: { file: File }; result: Inspection<Partition> };
+  state: { args: { file: File; id: number }; result: Inspection<InspectedState> };
   elementState: { args: { state: number; id: string }; result: JsonObject | undefined };
   categories: { args: { state: number | null; target: ElementTarget; field: string }; result: (number | string)[] };
   schedule: { args: { study: SolverFile }; result: ScheduleCheck };

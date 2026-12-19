@@ -1,4 +1,7 @@
+import { packInput } from 'solver/messagepack';
 import { expect, type Locator, type Page } from '@playwright/test';
+
+export const packed = (value: unknown) => Buffer.from(packInput(value));
 
 /** `value` as the JSON file `name`, as a file picker gives it. */
 export const json = (name: string, value: unknown) => ({ name, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(value)) });

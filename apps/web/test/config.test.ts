@@ -62,20 +62,21 @@ it.each([
   ['api/library/', 'https://example.test/viewer/api/library/'],
   ['https://data.test/grid', 'https://data.test/grid/'],
 ])('opens the same index and files at %s', async (library, root) => {
-  const path = 'cases/IEEE/Case 1/Case 1.case.json';
+  const bytes = new Uint8Array([0x80]);
+  const path = 'cases/IEEE/Case 1/Case 1.case.msgpack';
   const fetch = vi.fn()
     .mockResolvedValueOnce(Response.json({ ...defaults, library }))
-    .mockResolvedValueOnce(Response.json({ files: [{ path, size: 2 }] }))
-    .mockResolvedValueOnce(Response.json({}));
+    .mockResolvedValueOnce(Response.json({ files: [{ path, size: bytes.length }] }))
+    .mockResolvedValueOnce(new Response(bytes));
   vi.stubGlobal('fetch', fetch);
   try {
     const site = services(new URL('https://example.test/viewer/'));
     const opened = await site.library(new AbortController().signal);
     expect(fetch).toHaveBeenCalledTimes(1);
-    expect((await opened!.list()).cases).toMatchObject([{ path, size: 2 }]);
-    expect(await (await opened!.read(path)).text()).toBe('{}');
+    expect((await opened!.list()).cases).toMatchObject([{ path, size: bytes.length }]);
+    expect(new Uint8Array(await (await opened!.read(path)).arrayBuffer())).toEqual(bytes);
     expect(fetch.mock.calls.map(([url]) => String(url))).toEqual([
-      'https://example.test/viewer/config.json', root + 'index.json', root + 'cases/IEEE/Case%201/Case%201.case.json',
+      'https://example.test/viewer/config.json', root + 'index.json', root + 'cases/IEEE/Case%201/Case%201.case.msgpack',
     ]);
   } finally {
     vi.unstubAllGlobals();

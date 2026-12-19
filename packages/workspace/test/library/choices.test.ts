@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import type { LibraryCase, LibraryFile } from 'library';
+import { named } from 'solver/filenames';
+import { basename, type LibraryCase, type LibraryFile } from 'library';
 import { grouped, matches, sizeOf, inputName, wordsOf } from '../../src/library/choices.js';
 
-const file = (path: string): LibraryFile => ({ path, stem: path.slice(path.lastIndexOf('/') + 1).replace(/\.(case|state|partition)\.json$/, ''), size: 1 });
+const file = (path: string): LibraryFile => ({ path, stem: named(basename(path))!.stem, size: 1 });
 function entry(folder: string, stem: string, states: readonly string[] = []): LibraryCase {
   const at = `cases/${folder}${stem}/`;
-  return { ...file(`${at}${stem}.case.json`), folder, partitions: [], states: states.map(name => file(`${at}states/${name}.state.json`)) };
+  return { ...file(`${at}${stem}.case.msgpack`), folder, partitions: [], states: states.map(name => file(`${at}states/${name}.state.msgpack`)) };
 }
 const ieee39 = entry('IEEE/', 'IEEE39', ['IEEE39', 'IEEE39.peak']);
 const texas = entry('Synthetic/', 'ACTIVSg2000', ['ACTIVSg2000', 'ACTIVSg2000.summer', 'ACTIVSg2000.winter']);
@@ -29,7 +30,7 @@ describe('search', () => {
 });
 
 it('names states beside their case: by what qualifies its name, else by their stem', () => {
-  expect([...ieee39.states, file('Other/TwoArea.state.json')].map(state => inputName(state, 'IEEE39', 'State')))
+  expect([...ieee39.states, file('Other/TwoArea.state.msgpack')].map(state => inputName(state, 'IEEE39', 'State')))
     .toEqual(['Default State', 'peak', 'TwoArea']);
 });
 
@@ -38,7 +39,7 @@ it('says sizes as people read them', () => {
 });
 
 it('finds a case by its partition file without downloading that file', () => {
-  const partition = file('IEEE/IEEE39/partitions/IEEE39.north.partition.json');
+  const partition = file('IEEE/IEEE39/partitions/IEEE39.north.partition.msgpack');
   const item = { ...ieee39, partitions: [partition] };
   expect(inputName(partition, item.stem, 'Partition')).toBe('north');
   expect(matches(item, wordsOf('IEEE peak nor'))).toBe(true);

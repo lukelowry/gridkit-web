@@ -72,10 +72,8 @@ export function stateFields(document: CaseDocument, state: State, target: Elemen
   }));
 }
 
-/** A state file's text as a state: checked, and deeply frozen where it lies, never copied. */
-export function parseState(text: string): State {
-  let value: unknown;
-  try { value = JSON.parse(text); } catch { throw new Error('The state file does not contain valid JSON.'); }
+/** Check and freeze the decoded state in place. */
+export function parseState(value: unknown): State {
   const state = record(value);
   if (!state) throw new Error('state: Expected an object.');
   if (!record(state.header)) throw new Error('header: Expected an object.');

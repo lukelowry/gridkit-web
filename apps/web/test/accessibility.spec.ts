@@ -17,7 +17,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await page.route('**/api/library/index.json', route => route.fulfill({ json: {
       cases: { collections: { IEEE: ['Example'] } },
       files: [
-        { path: 'cases/Example/Example.case.json', size: 1024 }, { path: 'cases/Example/states/Example.state.json', size: 512 },
+        { path: 'cases/Example/Example.case.msgpack', size: 1024 }, { path: 'cases/Example/states/Example.state.msgpack', size: 512 },
       ],
     } }));
     await page.goto('/');

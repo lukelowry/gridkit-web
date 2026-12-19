@@ -50,7 +50,7 @@ it.each(['IEEE39', 'WECC240'])('runs %s from its default state with and without 
   const input = prepare(model, state), { document } = input;
   expect(stateIssues(document, state)).toEqual([]);
   const partition = await libraryPartition(name);
-  parsePartition(partition, document);
+  parsePartition(JSON.parse(partition), document);
   expect((await run(input)).last.t).toBeCloseTo(0.1);
   expect((await run(input, undefined, partition)).last.t).toBeCloseTo(0.1);
 }, 180_000);

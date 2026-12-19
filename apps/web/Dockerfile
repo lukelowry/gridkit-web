@@ -9,7 +9,7 @@ COPY --parents apps/web/package.json packages/*/package.json ./
 RUN --mount=type=cache,target=/root/.local/share/pnpm/store pnpm install --frozen-lockfile --filter web... --ignore-scripts
 
 FROM dependencies AS library
-COPY --parents packages/library/build.ts packages/library/src packages/solver/src/model/filenames.ts ./
+COPY --parents packages/library/build.ts packages/library/src packages/solver/src/model/filenames.ts packages/solver/src/model/messagepack.ts ./
 RUN --mount=type=bind,source=library,target=/data node packages/library/build.ts /data /library
 
 FROM dependencies AS build

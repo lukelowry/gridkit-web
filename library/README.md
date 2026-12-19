@@ -2,6 +2,8 @@
 
 Set `library` in the site's `config.json` to a base URL relative to the site, an absolute HTTPS URL or `null` to disable the library. Use a directory URL without credentials, a query or a fragment.
 
+Keep case, state and partition sources in `library/` as JSON. Docker packs them at build time. Both local and remote HTTP libraries serve MessagePack. Users can open either format directly. Solver settings stay in `.solver.json`.
+
 ## HTTP contract
 
 When you open the library, the app requests `index.json` under that URL. The index lists unique relative paths and sizes in bytes. An empty library returns `{"files":[]}`.
@@ -9,8 +11,8 @@ When you open the library, the app requests `index.json` under that URL. The ind
 ```json
 {
   "files": [
-    { "path": "cases/Example/Example.case.json", "size": 12800 },
-    { "path": "cases/Example/states/Example.state.json", "size": 6400 }
+    { "path": "cases/Example/Example.case.msgpack", "size": 12800 },
+    { "path": "cases/Example/states/Example.state.msgpack", "size": 6400 }
   ],
   "cases": {
     "favorites": ["Example"],
@@ -19,7 +21,7 @@ When you open the library, the app requests `index.json` under that URL. The ind
 }
 ```
 
-Serve each listed file with `GET` under the same base URL. The client encodes each path segment. Allow cross-origin reads when the app and library have different origins.
+Encode each input as a single MessagePack document with GridKit’s field names, string keys and double precision for real numbers. Serve each listed file with `GET` under the same base URL as `application/msgpack`. Sizes refer to the original bytes before HTTP compression. The client encodes each path segment. Allow cross-origin reads when the app and library have different origins.
 
 `cases`, `favorites` and `collections` are optional. Entries name case folders relative to `cases/` in display order. See the [index schema](../packages/library/src/catalog.ts) and [path rules](../packages/library/src/paths.ts).
 

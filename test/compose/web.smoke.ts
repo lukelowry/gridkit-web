@@ -32,15 +32,16 @@ describe('the UI container', () => {
     const base = new URL(config.library, page);
     const library = createLibrary(base);
     const { cases } = await library.list();
-    const example = cases.find(entry => entry.path === 'cases/IEEE39/IEEE39.case.json')!;
+    const example = cases.find(entry => entry.path === 'cases/IEEE39/IEEE39.case.msgpack')!;
     expect((await library.read(example.path)).size).toBe(example.size);
     const url = new URL(example.path, base);
     const file = await fetch(url);
+    expect(file.headers.get('content-type')).toBe('application/msgpack');
     expect(file.headers.get('cache-control')).toBe('no-cache');
     expect((await fetch(url, { headers: { 'If-None-Match': file.headers.get('etag')! } })).status).toBe(304);
     const write = await fetch(url, { method: 'PUT', body: '{}' });
     expect(write.status).toBe(405);
-    for (const path of ['library.yml', 'README.md', 'missing.case.json'])
+    for (const path of ['library.yml', 'README.md', 'missing.case.msgpack', 'cases/IEEE39/IEEE39.case.json'])
       expect((await fetch(new URL(path, base))).status).toBe(404);
     expect((await fetch(new URL('index.json', base), { headers: { Origin: 'https://foreign.test' } })).status).toBe(403);
   });

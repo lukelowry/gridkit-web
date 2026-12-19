@@ -1,4 +1,5 @@
 import { inputOf, studyFormat, withInputs, type NamedFile, type ReadInput, type Solver, type SolverFile, type WantedOutput } from 'solver';
+import { isPacked } from 'solver/filenames';
 import { basename, resolve, type FileSource } from 'library';
 import type { OpenCase } from '../case/open.svelte.js';
 import { checkCase } from './files.js';
@@ -27,7 +28,7 @@ export function caseInputs(source: FileSource, signal?: AbortSignal): ReadFile {
   return path => {
     let input = inputs.get(path);
     if (!input) {
-      input = source.read(path, { signal }).then(async file => ({ name: `${await fileTag(file)}.json`, open: () => file }));
+      input = source.read(path, { signal }).then(async file => ({ name: `${await fileTag(file)}.${isPacked(file.name) ? 'msgpack' : 'json'}`, open: () => file }));
       inputs.set(path, input);
       void input.catch(() => inputs.delete(path));
     }
@@ -36,18 +37,18 @@ export function caseInputs(source: FileSource, signal?: AbortSignal): ReadFile {
 }
 
 /** Resolve solver inputs beside the open case. Keep the original case and selected inputs. */
-export function runFiles(casePath: string, file: NamedFile, state: StudyInput<'state'> | null, partition: StudyInput<'partition'> | null, readInput?: ReadFile): ReadInput {
+export function runFiles(casePath: string, opened: OpenCase, state: StudyInput<'state'> | null, partition: StudyInput<'partition'> | null, readInput?: ReadFile): ReadInput {
   return async (key, reference) => {
     if (key === 'case') {
       checkCase(casePath, reference);
-      return file;
+      return opened.input;
     }
     const path = resolve(casePath, reference);
     if (key !== 'other') {
       const input = key === 'state' ? state : partition;
       if (!input || path !== resolve(casePath, input.reference))
         throw new Error(`The selected ${key} does not match ${reference}.`);
-      return { name: await input.name(), open: input.open };
+      return input.solverFile((tag, file) => opened.ask('json', { kind: key, tag, file }));
     }
     if (!readInput) throw new Error(`Open ${reference} with the solver file.`);
     return readInput(path);
@@ -62,7 +63,7 @@ export async function prepare(client: Solver, endpoint: string, { opened, wanted
   });
   const inputs = await studyFormat.prepare(
     inputOf(study, 'case') === undefined ? withInputs(study, { case: basename(casePath) }) : study,
-    runFiles(casePath, opened.input, initial?.file ?? null, partition ?? null, readInput));
+    runFiles(casePath, opened, initial?.file ?? null, partition ?? null, readInput));
   inputs.settings.monitored_variables = layout.recording.monitored_variables;
   return { ...layout, ...inputs };
 }

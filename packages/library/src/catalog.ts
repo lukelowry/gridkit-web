@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { libraryFile, visibleName } from './paths.ts';
 import { caseEntry, LibraryError, sortedCases, type Catalog } from './library.ts';
 
-const folder = z.string().refine(path => !path.endsWith('.json') && path.split('/').every(part => visibleName.test(part)));
+const folder = z.string().refine(path => !/\.(json|msgpack)$/.test(path) && path.split('/').every(part => visibleName.test(part)));
 const caseList = z.array(folder).transform(folders => [...new Set(folders)]);
 const collectionName = z.string().min(1).refine(name => name === name.trim() && !/^(all cases|favorites)$/i.test(name));
 export const settings = z.strictObject({

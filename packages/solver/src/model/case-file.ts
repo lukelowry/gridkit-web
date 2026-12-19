@@ -12,23 +12,23 @@ export interface ReadinessIssue { readonly field: string; readonly message: stri
 export interface CaseIssue extends ReadinessIssue { readonly ref: ElementRef | null }
 
 export interface StateReader {
-  parse(text: string): State;
+  parse(value: unknown): State;
   issues(document: CaseDocument, state: State): StateIssue[];
   offlineDevices(state: State): readonly string[];
 }
 
 export interface CaseReader {
   readonly network: NetworkModel;
-  readCase(bytes: Uint8Array): { value: Case; offsets: RowOffsets };
+  readCase(source: string | Uint8Array<ArrayBuffer>): { value: Case; bytes: Uint8Array<ArrayBuffer>; offsets: RowOffsets };
   readRow(bytes: Uint8Array, offsets: Uint32Array, index: number): Bus | Device | Signal;
   readonly state: StateReader;
-  parsePartition(text: string, document: CaseDocument): Partition;
+  parsePartition(value: unknown, document: CaseDocument): Partition;
   caseIssues(document: CaseDocument): CaseIssue[];
   monitoredOutputs(document: CaseDocument): ReadonlyMap<string, ReadonlySet<string>>;
   recording: typeof recordingOf;
 }
 
-export type FileIndex = CaseKeys & CaseFields & { bytes: Uint8Array; offsets: RowOffsets };
+export type FileIndex = CaseKeys & CaseFields & { bytes: Uint8Array<ArrayBuffer>; offsets: RowOffsets };
 
 export function caseFields(document: CaseDocument): CaseFields {
   const fields = new Map<string, readonly FieldInfo[]>();
@@ -38,12 +38,11 @@ export function caseFields(document: CaseDocument): CaseFields {
 }
 
 /** Open once in the worker. Both views use the same identities, fields and connections. */
-export function indexFile(reader: Pick<CaseReader, 'network' | 'readCase'>, bytes: Uint8Array<ArrayBuffer>, models?: Models) {
-  if (bytes[0] === 239 && bytes[1] === 187 && bytes[2] === 191) bytes = bytes.subarray(3);
-  const { value, offsets } = reader.readCase(bytes);
+export function indexFile(reader: Pick<CaseReader, 'network' | 'readCase'>, source: string | Uint8Array<ArrayBuffer>, models?: Models) {
+  const { value, bytes, offsets } = reader.readCase(source);
   const rows = CaseRows.from(value), document = new CaseDocument(reader.network, rows, models);
   const index = { ...rows.data, bytes, offsets, ...caseFields(document) };
-  return { index, document, value };
+  return { index, document };
 }
 
 /** A synchronous view of the worker's index over the same immutable file. */

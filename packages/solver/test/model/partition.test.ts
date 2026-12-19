@@ -8,11 +8,11 @@ import wecc from '../../../../library/cases/WECC240/WECC240.case.json';
 import file from '../../../../library/cases/WECC240/partitions/WECC240.partition.json';
 
 const document = new CaseDocument(network, parseCase(JSON.stringify(fixture)));
-const read = (input: unknown) => parsePartition(JSON.stringify(input), document);
+const read = (input: unknown) => parsePartition(input, document);
 
 it('joins file numbers to bus identities, keeping every external membership in file order', () => {
   const model = new CaseDocument(network, parseCase(JSON.stringify(wecc)));
-  const { leaves, external, ids, group } = parsePartition(JSON.stringify(file), model);
+  const { leaves, external, ids, group } = parsePartition(file, model);
   expect(leaves.map(leaf => [leaf.label, leaf.internal, leaf.external])).toEqual([
     ['SoCal', 58, 4], ['NorCal', 83, 4], ['Southwest', 57, 9], ['Northwest', 33, 7],
   ]);

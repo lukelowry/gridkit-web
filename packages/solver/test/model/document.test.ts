@@ -46,7 +46,7 @@ it('indexes native identifiers, storage order and incoming connections without a
 });
 
 it('materializes only the requested class in the indexed view', () => {
-  const { index } = indexFile(caseReader, new TextEncoder().encode(JSON.stringify(input())), testModels);
+  const { index } = indexFile(caseReader, JSON.stringify(input()), testModels);
   const read: number[] = [];
   const document = indexedDocument({ ...caseReader, readRow(bytes, offsets, i) {
     read.push(i);
@@ -148,7 +148,7 @@ it('indexes observed string parameter categories across classes', () => {
 
 it('inspects indexed file slices with the same identities, connections and exact parameters as the worker', () => {
   const text = JSON.stringify(fixture).replace('North', 'North \u26a1').replace(/"kv":230/, '"kv":230.00');
-  const { index, document } = indexFile(caseReader, new TextEncoder().encode(text));
+  const { index, document } = indexFile(caseReader, text);
   const page = indexedDocument(caseReader, structuredClone(index, { transfer: Object.values(index.offsets).map(value => value.buffer) }));
   const branch = document.rows('devices')[0]!, bus = document.find('buses', 1)!;
   expect(page.get(branch.ref)).toEqual(branch);

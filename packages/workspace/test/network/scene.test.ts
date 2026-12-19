@@ -472,7 +472,7 @@ it('uses the state for a color and inherits the site color when a state or a row
   const document = new CaseDocument(caseReader.network, fixture());
   const preferences = mapped({ marks: [busMark({ color: '#112233' })] });
   const mappings = { buses: { color: { colormap: 'viridis', value: '$state.Vr' } } };
-  const state = caseReader.state.parse(JSON.stringify({ header: {}, buses: { 1: { Vr: 0.95 } } }));
+  const state = caseReader.state.parse({ header: {}, buses: { 1: { Vr: 0.95 } } });
   const options = { document, preferences, mappings, geographic: false };
   expect(mark(networkScene({ ...options, state }), 'buses')?.color).toEqual({
     fallback: [{ colormap: 'viridis', value: { field: 'state.Vr', from: ['state', 'Bus'] } }, '#112233'],
@@ -498,9 +498,9 @@ it('requests only drawn fields, referenced rows and explicit joins, in reference
 
 it('maps partition membership on the existing buses and lets branches take their endpoint colors', () => {
   const document = new CaseDocument(caseReader.network, fixture(), testModels);
-  const partition = caseReader.parsePartition(JSON.stringify({ name: 'Network', partitions: [
+  const partition = caseReader.parsePartition({ name: 'Network', partitions: [
     { name: 'East', internal: [1], external: [2] }, { name: 'West', external: [2] },
-  ] }), document);
+  ] }, document);
   const options = { document, partition, geographic: true, preferences: createPreferences('{}') };
   const plan = networkPlan(options), input = resolveScene(plan);
   expect(input.diagnostics).toEqual([]);
@@ -546,8 +546,8 @@ it('maps partition membership on the existing buses and lets branches take their
 
 it('keeps labels and membership filters available beyond the categorical color limit', () => {
   const document = new CaseDocument(caseReader.network, fixture(), testModels);
-  const partition = caseReader.parsePartition(JSON.stringify({ name: 'Network', partitions: Array.from({ length: 256 }, (_, i) =>
-    ({ name: String(i), external: [1, 2] })) }), document);
+  const partition = caseReader.parsePartition({ name: 'Network', partitions: Array.from({ length: 256 }, (_, i) =>
+    ({ name: String(i), external: [1, 2] })) }, document);
   const options = { document, partition, geographic: false, preferences: createPreferences('{}') };
   const plan = networkPlan(options), input = resolveScene(plan);
   expect(mark(input, 'buses')!.color).toEqual(mark(networkScene({ ...options, partition: null }), 'buses')!.color);

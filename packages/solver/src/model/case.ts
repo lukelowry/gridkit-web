@@ -1,5 +1,5 @@
-import { Encoder } from '@msgpack/msgpack';
-import type { RowOffsets } from './case-file.js';
+import { decode } from '@msgpack/msgpack';
+import { decodeInput, packInput, rowOffsets } from './messagepack.js';
 
 /** The GridKit case format. */
 export type JsonObject = Readonly<Record<string, unknown>>;
@@ -99,52 +99,20 @@ export function createCase(): Case {
   };
 }
 
-export function parseCase(text: string): Case {
-  let value: Case;
-  try { value = JSON.parse(text); }
-  catch { throw new Error('The file does not contain valid JSON.'); }
+export function parseCase(source: string | Uint8Array): Case {
+  const value = decodeInput(source, 'case') as Case;
   if (!Array.isArray(value?.buses) || !Array.isArray(value.devices)) throw new Error('Expected a GridKit case.');
   if (Object.hasOwn(value, 'monitors')) throw new Error('A case cannot specify output files.');
   return value;
 }
 
-export function packCase(value: Case) {
-  // Reserve 64-bit integer tags for BigInt. Larger JS numbers are reals, never 32-bit WASM indices.
-  const initialBufferSize = Math.max(2048, 144 * (value.buses.length + value.devices.length));
-  return new Encoder({ useBigInt64: true, initialBufferSize }).encodeSharedRef(value);
-}
-
-const decoder = new TextDecoder('utf-8', { fatal: true });
-
 export function readRow(bytes: Uint8Array, offsets: Uint32Array, index: number): Bus | Device | Signal {
-  return JSON.parse(decoder.decode(bytes.subarray(offsets[index * 2], offsets[index * 2 + 1])));
+  return decode(bytes.subarray(offsets[index], offsets[index + 1])) as Bus | Device | Signal;
 }
 
-/** JSON.parse owns syntax. Locate direct row objects in the original UTF-8 for lazy page reads. */
-export function readCase(bytes: Uint8Array): { value: Case; offsets: RowOffsets } {
-  const value = parseCase(decoder.decode(bytes));
-  const offsets = {
-    buses: new Uint32Array(value.buses.length * 2), devices: new Uint32Array(value.devices.length * 2),
-    signals: new Uint32Array((value.signals?.length ?? 0) * 2),
-  };
-  let depth = 0, slot = 0, rows: Uint32Array | undefined;
-  for (let i = 0; i < bytes.length; i++) {
-    const ch = bytes[i];
-    if (ch === 34) { // string
-      const start = i;
-      while (bytes[++i] !== 34) if (bytes[i] === 92) i++;
-      if (depth === 1) {
-        const key: string = JSON.parse(decoder.decode(bytes.subarray(start, i + 1)));
-        rows = key === 'buses' || key === 'devices' || key === 'signals' ? offsets[key] : undefined;
-        slot = 0;
-      }
-    } else if (ch === 123 || ch === 91) { // { or [
-      if (depth === 2 && rows && ch === 123) rows[slot++] = i;
-      depth++;
-    } else if (ch === 125 || ch === 93) {
-      depth--;
-      if (depth === 2 && rows && ch === 125) rows[slot++] = i + 1;
-    }
-  }
-  return { value, offsets };
+/** Only uploaded JSON needs encoding. The page and solver share the same packed representation. */
+export function readCase(source: string | Uint8Array<ArrayBuffer>) {
+  const value = parseCase(source);
+  const bytes = typeof source === 'string' ? packInput(value, source.length) : source;
+  return { value, bytes, offsets: rowOffsets(bytes) };
 }

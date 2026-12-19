@@ -25,6 +25,7 @@ export function selectedCases(files: readonly File[]): LibraryCase[] {
     const file = named(path);
     if (!file) continue;
     if (file.kind === 'case') {
+      if (cases.has(file.stem)) throw new LibraryError('invalid', 'Choose one case for ' + file.stem + '.');
       cases.set(file.stem, caseEntry({ path, size, stem: file.stem }, ''));
     } else if (file.kind !== 'solver') inputs.push({ ...file, path, size });
   }

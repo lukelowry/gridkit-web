@@ -25,7 +25,7 @@
   focusable('welcome', () => primary.focus());
 </script>
 
-<input hidden type="file" multiple accept=".json" aria-label="Open case files" bind:this={picker}
+<input hidden type="file" multiple accept=".json,.msgpack" aria-label="Open case files" bind:this={picker}
   onchange={event => {
     const files = [...event.currentTarget.files ?? []];
     event.currentTarget.value = '';

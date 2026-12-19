@@ -107,7 +107,7 @@ it('joins the selected state by element identity and replaces missing values on 
   const document = new CaseDocument(caseReader.network, fixture);
   const [north, south] = document.rows('buses');
   for (const [number, value, present, absent] of [[1, 0.95, north!, south!], [2, 1.05, south!, north!]] as const) {
-    const state = caseReader.state.parse(JSON.stringify({ header: {}, buses: { [number]: { Vr: value } } }));
+    const state = caseReader.state.parse({ header: {}, buses: { [number]: { Vr: value } } });
     const data = new Data('state');
     const rows = document.rows('buses');
     data.replace('Bus', rows.map(row => row.ref.id), fieldsOf(stateColumns(state, stateFields(document, state, { collection: 'buses', class: 'Bus' }), new Set(['state.Vr'])), rows));
