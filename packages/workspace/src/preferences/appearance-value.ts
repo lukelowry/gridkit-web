@@ -1,17 +1,13 @@
-export type InputKind = 'index' | 'fraction' | 'size' | 'offset' | 'color' | 'visible';
+export type InputKind = 'index' | 'fraction' | 'size' | 'offset' | 'color';
 export type InputIssue = (key: string, message?: string) => void;
 
 /** The value `input` gives a setting of `kind`. `color` says whether a text is a color the page can draw. */
-export function parseAppearanceValue(input: string, kind: InputKind, color: (text: string) => boolean): string | number | boolean | undefined {
+export function parseAppearanceValue(input: string, kind: InputKind, color: (text: string) => boolean): string | number | undefined {
   const raw = input.trim();
   if (!raw) return undefined;
   if (kind === 'color') {
     if (color(raw)) return raw;
     throw new Error('Enter a CSS color.');
-  }
-  if (kind === 'visible') {
-    if (raw === 'true' || raw === 'false') return raw === 'true';
-    throw new Error('Enter true or false.');
   }
   const value = Number(raw);
   if (!Number.isFinite(value)) throw new Error('Enter a finite number.');

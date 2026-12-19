@@ -976,7 +976,7 @@ it('keeps solver progress, terminal status and its results when the renderer can
     expect(run.range).toEqual([0, 1]);
     expect(run.busy).toBe(false);
     expect(run.failed).toBe(false);
-    expect(run.reference.artifacts).toEqual(artifacts);
+    expect(run.reference.artifacts).toEqual([{ ...artifacts[0], file: 'IEEE39.run.log' }]);
     // The State table reads a run's results without the views.
     expect(results).toHaveBeenCalledOnce();
     expect(cancel).not.toHaveBeenCalled();

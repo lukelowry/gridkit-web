@@ -1,4 +1,4 @@
-import { outputIds, type Channel } from 'formats';
+import { caseStem, outputIds, type Channel } from 'formats';
 import { isTerminal, SolverError, type Artifact, type Run, type RunUpdate } from 'solver';
 import { load } from 'latkit';
 import { errorMessage } from '../errors.js';
@@ -78,7 +78,9 @@ export class Execution {
       await run.accepted;
       signal.throwIfAborted();
       this.#releaseConnection = connection.retain(client);
-      void run.artifacts.then(items => { if (!signal.aborted) this.artifacts = items; }, () => {});
+      // What a run made is named for its case, as the solver file it ran is.
+      const stem = caseStem(session.caseName);
+      void run.artifacts.then(items => { if (!signal.aborted) this.artifacts = items.map(item => ({ ...item, file: `${stem}.${item.file}` })); }, () => {});
       this.tables = tables;
       this.#branches = branches;
       this.retryOpening();

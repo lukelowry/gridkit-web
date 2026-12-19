@@ -330,6 +330,10 @@ it('draws geography under the case and applies the globe, grid, and pole choices
   const flat = networkScene({ document, preferences, geographic: false, geography });
   expect(flat.scene.space).toEqual({ plane: { grid: 'off' } });
   expect(flat.scene.marks![0]).toMatchObject({ edges: ['case', 'Bus'], poles: true });
+  // Nor does asking for the earth give it one: without coordinates there, the case stays on its drawing.
+  const asked = networkScene({ document, preferences: mapped({ space: 'earth' }, { networkPoles: true, networkGrid: false }), geographic: false, geography });
+  expect(asked.scene.space).toEqual(flat.scene.space);
+  expect(mark(asked, 'buses')!.position).toEqual(mark(flat, 'buses')!.position);
 });
 
 it('draws from the ground up, buses over the branches and poles that meet them', () => {

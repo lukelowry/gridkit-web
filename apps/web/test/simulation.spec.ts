@@ -170,7 +170,7 @@ test('context simulations use current settings without confirmations, preserve t
   // What the run made downloads beside what it was given.
   const log = page.waitForEvent('download');
   await options(page, 'Download log');
-  expect((await log).suggestedFilename()).toBe('run.log');
+  expect((await log).suggestedFilename()).toBe('example.run.log');
   const editorFile = page.waitForEvent('download');
   await options(page, 'Download solver file');
   const edited = await readFile((await (await editorFile).path())!);
@@ -214,7 +214,7 @@ test('a file drop cannot replace a running case or apply part of a mixed selecti
     expect(prevented).toBe(true);
     await expect(editor).toHaveValue(before);
     await expect(page.getByRole('button', { name: 'Stop simulation' })).toBeEnabled();
-    await expect(page.getByRole('alert')).toHaveCount(0);
+    await expect(page.getByRole('alert')).toContainText('Choose compiled .state.msgpack or .partition.msgpack files.');
     expect(cancellations()).toBe(0);
     await caseCommand(page, 'Close case');
     await expect.poll(cancellations).toBe(1);

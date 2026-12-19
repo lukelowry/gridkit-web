@@ -20,10 +20,11 @@ func recordingPath(string) string { return "/dev/fd/3" }
 func simulationProcess(directory, executable, settings string) server.Run {
 	return func(ctx context.Context, recording *os.File, log io.Writer) error {
 		cmd := exec.CommandContext(ctx, executable, settings)
-		cmd.Dir, cmd.Stdout, cmd.Stderr = directory, log, log
+		logged := &engineLog{out: log}
+		cmd.Dir, cmd.Stdout, cmd.Stderr = directory, logged, logged
 		cmd.ExtraFiles = []*os.File{recording}
 		cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
 		cmd.WaitDelay = 3 * time.Second
-		return cmd.Run()
+		return logged.end(cmd.Run())
 	}
 }

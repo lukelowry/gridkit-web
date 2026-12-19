@@ -119,31 +119,53 @@ export function studyTargets(document: CaseDocument) {
   return { buses: ids<number>(buses, 'Bus'), branches: ids<string>(devices, branch.target.class) };
 }
 
+const positive: ReadonlySet<string> = new Set(['tmax', 'dt_monitor', 'rel_tol', 'abs_tol']);
+
+/** What GridKit cannot read of the settings: a run needs `tmax`, and every setting it is given must be of its own kind. */
 export function studyIssues(study: SolverFile): StudyIssue[] {
   const issues: StudyIssue[] = [];
-  for (const key of ['tmax', 'dt_monitor', 'rel_tol', 'abs_tol']) {
-    const value = study[key];
-    if (typeof value === 'number' && value <= 0) issues.push({ path: [key], message: 'Use a positive value.' });
+  for (const { key, min = -Infinity, max = Infinity, step } of solverFields as readonly Field[]) {
+    const value = study[key], add = (message: string) => issues.push({ path: [key], message });
+    if (value === undefined) { if (key === 'tmax') add('Enter a duration.'); }
+    else if (typeof value !== 'number') add('Enter a number.');
+    else if (positive.has(key) && value <= 0) add('Use a positive value.');
+    else if (step === '1' && !Number.isInteger(value)) add('Use a whole number.');
+    else if (value < min || value > max) add(max === Infinity ? `Use ${min} or more.` : `Use a value from ${min} to ${max}.`);
   }
+  const initial = study[initialization.key];
+  if (initial !== undefined && typeof initial !== 'string')
+    issues.push({ path: [initialization.key], message: `Use ${initialization.options.join(' or ')}.` });
   if (typeof study.dt_fixed === 'number' && study.dt_fixed > 0 && typeof study.max_order === 'number' && study.max_order > 2)
     issues.push({ path: ['max_order'], message: 'Fixed stepping supports a maximum order of 2 in this engine.' });
   return issues;
 }
 
+/**
+ * What GridKit cannot read of the events this file format's actions give, and the element each acts on: an event needs a time
+ * and its target, and a fault its impedance. An event of another type is the solver's to read.
+ */
 export function checkEvents(study: SolverFile, targets: StudyTargets) {
   const issues: StudyIssue[] = [];
   const events = eventsOf(study), selected = new Array<string | undefined>(events.length);
   let previous = 0;
-  for (const [index, event] of events.entries()) {
-    if (!editableEvent(event)) continue;
+  for (const [index, value] of events.entries()) {
     const add = (field: string, message: string) => issues.push({ path: ['events', index, field], message });
-    if (event.time < previous) add('time', 'Events must be ordered by time.');
-    if (typeof study.tmax === 'number' && event.time > study.tmax) add('time', 'Time exceeds the simulation duration.');
-    const target = 'bus' in event ? targets.buses.get(event.bus) : targets.branches.get(event.device);
+    const event = record(value) ?? {};
+    if (typeof event.type !== 'string' || !Object.hasOwn(eventActions, event.type)) continue;
+    const type = event.type as EventType;
+    if (typeof event.time !== 'number') add('time', 'Enter a time.');
+    else {
+      if (event.time < previous) add('time', 'Events must be ordered by time.');
+      if (typeof study.tmax === 'number' && event.time > study.tmax) add('time', 'Time exceeds the simulation duration.');
+      previous = event.time;
+    }
+    const bus = eventActions[type].target === 'bus';
+    const target = bus ? targets.buses.get(event.bus as number) : targets.branches.get(event.device as string);
     selected[index] = target;
-    if (!target) add('target', 'bus' in event ? 'Choose an existing bus that supports faults.' : 'Choose an existing line.');
-    if (event.type === 'fault_on' && event.R === 0 && event.X === 0) add('impedance', 'Resistance and reactance cannot both be zero.');
-    previous = event.time;
+    if (!target) add('target', bus ? 'Choose an existing bus that supports faults.' : 'Choose an existing line.');
+    if (type !== 'fault_on') continue;
+    for (const { key } of eventActions.fault_on.fields) if (typeof event[key] !== 'number') add(key, 'Enter a number.');
+    if (event.R === 0 && event.X === 0) add('impedance', 'Resistance and reactance cannot both be zero.');
   }
   return { issues, selected };
 }

@@ -1,14 +1,17 @@
 package gridkit
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 
@@ -122,4 +125,52 @@ func fingerprint(root, executable string) (string, error) {
 		}
 	}
 	return fmt.Sprintf("%x", hash.Sum(nil)), nil
+}
+
+var (
+	colour = regexp.MustCompile("\x1b\\[[0-9;]*m")
+	// The tags and source location before an error's text.
+	tags = regexp.MustCompile(`^(\[[^\]]*\])+\s*(DynamicSimulation failed: (\[[^\]]*\] )?)?`)
+)
+
+// An engineLog writes what GridKit prints to the run's log without the colours of its tags, a line at a time, and keeps
+// the first error among them: why the run stopped.
+type engineLog struct {
+	out    io.Writer
+	line   []byte
+	reason string
+}
+
+func (l *engineLog) Write(p []byte) (int, error) {
+	l.line = append(l.line, p...)
+	for {
+		end := bytes.IndexByte(l.line, '\n')
+		if end < 0 {
+			return len(p), nil
+		}
+		if err := l.flush(end + 1); err != nil {
+			return 0, err
+		}
+	}
+}
+
+func (l *engineLog) flush(end int) error {
+	line := colour.ReplaceAll(l.line[:end], nil)
+	l.line = l.line[end:]
+	if l.reason == "" && bytes.HasPrefix(line, []byte("[ERROR]")) {
+		l.reason = string(bytes.TrimSpace(tags.ReplaceAll(line, nil)))
+	}
+	_, err := l.out.Write(line)
+	return err
+}
+
+// end writes a last line GridKit left unfinished, and gives a run that failed its reason.
+func (l *engineLog) end(exit error) error {
+	if len(l.line) > 0 {
+		l.flush(len(l.line))
+	}
+	if exit != nil && l.reason != "" {
+		return errors.New(l.reason)
+	}
+	return exit
 }

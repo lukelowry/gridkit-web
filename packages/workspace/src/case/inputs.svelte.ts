@@ -11,6 +11,8 @@ export class InputSelection<K extends StudyInputKind, T> {
   error = $state('');
   #request: AbortController | undefined;
   #pending: Promise<void> | undefined;
+  /** The files offered since the case opened and not yet read: one that does not read is no choice. */
+  #unread = new Set<StudyInput<K>>();
 
   constructor(readonly kind: K) {}
 
@@ -18,6 +20,7 @@ export class InputSelection<K extends StudyInputKind, T> {
     const files = new Map<string, StudyInput<K>>();
     for (const file of [...this.files, ...added]) files.set(resolve(path, file.reference), file);
     this.files = [...files.values()];
+    for (const file of added) this.#unread.add(file);
     if (this.error) this.#select(null);
   }
 
@@ -54,11 +57,13 @@ export class InputSelection<K extends StudyInputKind, T> {
         const value = await file.inspect(inspect, signal);
         if (signal.aborted) return;
         this.value ??= value;
+        this.#unread.delete(file);
         if (!this.files.includes(file)) this.files = [...this.files, file];
         loaded?.(value);
       } catch (cause) {
         if (signal.aborted) return;
         file.discard();
+        if (this.#unread.delete(file)) this.files = this.files.filter(item => item !== file);
         this.error = errorMessage(cause, 'Could not read ' + basename(file.path) + '.');
       } finally {
         if (!signal.aborted) {

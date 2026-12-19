@@ -147,7 +147,7 @@
       {/if}
       <Lazy load={() => import('../results/ResultsDock.svelte')}>
         {#snippet children({ default: ResultsDock })}<ResultsDock {side} bind:collapsed={resultsCollapsed}
-        onclose={() => { simulation.close(); workspace.focusView(); }}
+        onclose={() => { simulation.close(); workspace.focusView(); void workspace.notices.announce('Monitor closed.'); }}
         ondock={areaWidth >= sideDockMin ? next => preferences.set('resultsDock', next) : undefined} />{/snippet}
       </Lazy>
     </div>

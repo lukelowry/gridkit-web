@@ -40,7 +40,11 @@
   {#each mappings.groups as group, i (group.mark.id)}
     <MappingSection title={group.name + ' Mappings'}>
       {#snippet actions()}
-        {#if i === 0}<IconButton label="Reset case mappings" icon="undo" disabled={!mappings.customized} onclick={() => mappings.reset()} />{/if}
+        <!-- The reset then has nothing to reset, so focus moves on to the mappings it reset. -->
+        {#if i === 0}<IconButton label="Reset case mappings" icon="undo" disabled={!mappings.customized} onclick={({ currentTarget }) => {
+          mappings.reset();
+          currentTarget.closest('[role=group]')?.querySelector<HTMLElement>('[data-picker-choice]')?.focus();
+        }} />{/if}
       {/snippet}
       {#each group.rows as row (row.key)}
         {@const blocked = unavailable(row)}

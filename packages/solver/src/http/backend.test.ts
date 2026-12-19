@@ -419,6 +419,11 @@ it('says the code a waiting solver asks its operator about, and reads again with
   ]);
 });
 
+it('says no solver answered where the browser says only that a request failed', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
+  await expect(connected()).rejects.toMatchObject({ code: 'unavailable', message: 'No solver answered at this address.' });
+});
+
 it('refuses an unbounded wait for a manifest', async () => {
   const fetch = vi.fn().mockResolvedValue(new Response(null, { status: 202, headers: { 'Retry-After': '999999' } }));
   vi.stubGlobal('fetch', fetch);

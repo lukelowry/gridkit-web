@@ -3,7 +3,7 @@
   import { parseAppearanceValue, type InputIssue, type InputKind } from 'workspace';
   let { label, value, kind, placeholder, onissue, onchange }: {
     label: string; value: unknown; kind: InputKind; placeholder: string; onissue: InputIssue;
-    onchange: (value: string | number | boolean | undefined) => void;
+    onchange: (value: string | number | undefined) => void;
   } = $props();
   const key = $props.id();
   const text = $derived(value == null ? '' : typeof value === 'string' ? value : JSON.stringify(value));

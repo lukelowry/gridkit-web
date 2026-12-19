@@ -69,5 +69,5 @@ export type RunUpdate =
 export const artifactFiles = { results: 'results.csv', log: 'run.log' } as const;
 export type ArtifactName = keyof typeof artifactFiles;
 /** A file a run offers: a link the browser downloads itself, or one made as it is written into `output`, which it closes. */
-export type Artifact = { readonly name: ArtifactName; readonly file: typeof artifactFiles[ArtifactName] }
+export type Artifact = { readonly name: ArtifactName; readonly file: string }
   & ({ readonly href: string } | { write(output: WritableStream<Uint8Array>): Promise<void> });

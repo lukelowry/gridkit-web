@@ -141,6 +141,16 @@ export class CaseSession {
         const run = this.simulation.run, monitor = this.monitor;
         untrack(() => run?.configureMonitor(monitor));
       });
+      // A run says when it starts and when it ends, however it was started; one that failed says why instead.
+      let running = false;
+      $effect(() => {
+        const run = this.simulation.run, busy = !!run?.busy;
+        untrack(() => {
+          if (busy !== running && (busy || run && !run.error))
+            void notices.announce(busy ? 'Simulation started.' : run!.cancelled ? 'Simulation stopped.' : 'Simulation completed.');
+          running = busy;
+        });
+      });
       notices.watch(() => this.#modelError && this.#modelError.solver === clientForCase() ? this.#modelError.message : '');
       notices.watch(() => this.stateError);
       notices.watch(() => this.partitionError);
@@ -188,7 +198,7 @@ export class CaseSession {
   get stateError() { return this.#states.error; }
   /** What is wrong with that state: why it could not be read, or where it would not start the case as it says. */
   readonly stateIssues = $derived(this.stateError ? [this.stateError] : this.inspected?.issues ?? []);
-  /** Pickers require the requested kind. Ignore drops containing anything other than study inputs. */
+  /** Offers the states and partitions among `files`, all of them or none: a picker takes only its own kind, a drop either. */
   importInputs(files: readonly File[], expected?: StudyInputKind) {
     if (!files.length) return;
     const { notices } = this.#options;
@@ -200,7 +210,7 @@ export class CaseSession {
         if (expected && kind !== expected) throw new Error(`Choose compiled .${expected}.msgpack files.`);
         if (kind === 'state') states.push(studyInput(kind, source, path));
         else if (kind === 'partition') partitions.push(studyInput(kind, source, path));
-        else return;
+        else throw new Error('Choose compiled .state.msgpack or .partition.msgpack files.');
       }
       if (this.study.jsonError) throw new Error('Finish editing Solver JSON before opening inputs.');
       notices.clear('inputs');
@@ -311,7 +321,7 @@ export class CaseSession {
     if (!action?.command) return [];
     return [
       { label: action.command, icon: action.icon, disabled: !!this.#blocker(next) || !this.#solvers.length,
-        run: () => { if (this.runStudy({ study: next })) void this.#options.notices.announce('Simulation started.'); } },
+        run: () => { this.runStudy({ study: next }); } },
       { label: 'More…', icon: 'solver', disabled: !!this.study.jsonError, run: () => edit(next) },
     ];
   }

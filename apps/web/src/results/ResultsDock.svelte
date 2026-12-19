@@ -189,6 +189,15 @@
   });
   // Every frame while time moves, so it writes only the value.
   $effect(() => { if (scrubber) scrubber.value = String(time); });
+  /** The rail spans what the plot draws, which may end at the playhead: keys step through everything recorded. */
+  function stepTime(event: KeyboardEvent) {
+    const [from, to] = run.range, step = (to - from) / 100;
+    const at = { ArrowRight: time + step, ArrowUp: time + step, ArrowLeft: time - step, ArrowDown: time - step,
+      PageUp: time + 10 * step, PageDown: time - 10 * step, Home: from, End: to }[event.key];
+    if (at === undefined) return;
+    event.preventDefault();
+    run.seek(at);
+  }
 </script>
 
 {#snippet picker(label: string, value: string, compact: string, groups: MenuGroups, disabled: boolean)}
@@ -305,7 +314,7 @@
           <div class="scrubber__marks" aria-hidden="true">
             {#each marks as event, index (index)}<span style:left={percent(event.time)} title={`${event.label} at ${event.time} s`}></span>{/each}
           </div>
-          <input bind:this={scrubber} aria-label="Simulation time" aria-valuetext={`${seconds(time)} seconds`} type="range" step="any" disabled={!canSeek} oninput={event => {
+          <input bind:this={scrubber} aria-label="Simulation time" aria-valuetext={`${seconds(time)} seconds`} type="range" step="any" disabled={!canSeek} onkeydown={stepTime} oninput={event => {
             const input = event.currentTarget;
             const at = Math.max(run.range[0], Math.min(run.range[1], input.valueAsNumber));
             input.valueAsNumber = at;

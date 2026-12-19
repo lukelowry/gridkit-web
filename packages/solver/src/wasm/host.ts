@@ -12,6 +12,11 @@ export interface HostDeps {
   status(run: string, status: RunStatus): void;
 }
 
+/** Why GridKit stopped, as the first error in its log says it: the line without the tags and source location before its text. */
+function failureReason(log: readonly string[]) {
+  return log.find(line => line.startsWith('[ERROR]'))?.replace(/^(\[[^\]]*\])+\s*(DynamicSimulation failed: (\[[^\]]*\] )?)?/, '');
+}
+
 class HostRun extends Recording {
   failure: Failure | undefined;
   #log: string[] = [];
@@ -37,11 +42,12 @@ class HostRun extends Recording {
         this.#publish();
         break;
       case 'log':
-        this.#log.push(event.text);
+        // GridKit colours its tags wherever it writes.
+        this.#log.push(event.text.replace(/\x1b\[[0-9;]*m/g, ''));
         break;
       case 'exit':
         this.#end(event.status === 0 ? this.#recorded()
-          : { code: 'simulation', message: `DynamicSimulation exited with code ${event.status}.` });
+          : { code: 'simulation', message: failureReason(this.#log) || `DynamicSimulation exited with code ${event.status}.` });
         break;
       case 'error':
         this.#end({ code: event.code, message: event.message || 'DynamicSimulation stopped.' });

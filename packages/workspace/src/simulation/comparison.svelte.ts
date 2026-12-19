@@ -9,7 +9,7 @@ import { projectionColumn, type ComparisonPlan, type Statistics, type Tolerance 
 import type { RunFeed } from '../results/feed.svelte.js';
 import type { TableReader } from '../results/values.svelte.js';
 import { comparisonLabel, errorMeasures, pinnedField, signalLabel, type ErrorMeasure, type Origin } from '../domain/signals.js';
-import { byElement, matches, quantitiesOf, quantityKey, type Quantity } from './channels.js';
+import { byElement, channelLabel, matches, quantitiesOf, quantityKey, type Quantity } from './channels.js';
 import type { Execution } from './execution.svelte.js';
 import type { RunSession } from './run.svelte.js';
 
@@ -316,7 +316,8 @@ export class Comparisons {
       results: this.results.map(({ candidate, row, verdict, error, incomplete }) => ({
         solver: candidate.solver.name, revision: candidate.revision, state: candidate.status.state,
         range: candidate.status.progress?.range, verdict, error, matched: row?.channels.length ?? 0, total: row?.total,
-        incomplete, durationSeconds: row?.duration, ...row?.stats, worst: row?.worst?.element,
+        // The element furthest off, as the case and the table beside this report name it.
+        incomplete, durationSeconds: row?.duration, ...row?.stats, worst: row?.worst && channelLabel(row.worst),
       })) };
   }
   close() { return Promise.all(this.active.map(row => row.close())); }

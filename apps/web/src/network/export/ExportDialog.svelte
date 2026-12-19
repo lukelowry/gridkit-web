@@ -9,6 +9,7 @@
     applies, errorMessage, fileName, pictureSizes, preferenceFields, speeds, type ExportRequest, type PreferenceKey,
     type Preferences,
   } from 'workspace';
+  import { reasonOf } from '../../ui/errors.js';
   import { getWorkspace } from '../../context.js';
   import { canCopyPng, copy, downloadBlob, generatedBlob } from '../../ui/files.js';
   import PreferenceControl from '../../preferences/PreferenceControl.svelte';
@@ -93,7 +94,7 @@
       preview = previewUrl = URL.createObjectURL(blob);
       previewError = '';
     } catch (cause) {
-      if (!signal.aborted) previewError = errorMessage(cause, 'The preview could not be drawn.');
+      if (!signal.aborted) previewError = reasonOf(cause, 'The preview could not be drawn.');
     } finally { if (!signal.aborted) drawing = false; }
   }
 
@@ -126,7 +127,7 @@
         onclose();
       }
     } catch (cause) {
-      if (!signal.aborted) error = errorMessage(cause, 'Could not export.');
+      if (!signal.aborted) error = reasonOf(cause, 'Could not export.');
     } finally {
       working = undefined;
       progress = null;
@@ -144,7 +145,7 @@
       copiedTimer = setTimeout(() => { copied = false; }, 1600);
     }, (cause: unknown) => {
       if (!signal.aborted) {
-        error = errorMessage(cause, 'Could not copy the picture.');
+        error = reasonOf(cause, 'Could not copy the picture.');
         abort.abort();
       }
     })

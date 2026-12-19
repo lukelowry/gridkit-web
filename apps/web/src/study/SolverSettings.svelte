@@ -163,13 +163,15 @@
       <h3>{integrationFields[0]?.group ?? 'Settings'}</h3>
       {#each integrationFields as field (field.key)}{@render numberField(field)}{/each}
       <div class="property-row initialization"><label for={controlId(initialization.key)}>{initialization.label}</label><div class="property-control property-field">
-        <select id={controlId(initialization.key)} value={typeof initial === 'string' ? initial : ''} onchange={e => study.setField(initialization.key, e.currentTarget.value)}>
+        <select id={controlId(initialization.key)} value={typeof initial === 'string' ? initial : ''}
+          aria-invalid={errors.has(initialization.key) || undefined} aria-describedby={description(initialization.key)} onchange={e => study.setField(initialization.key, e.currentTarget.value)}>
           <option value="">{initialization.key in value && typeof initial !== 'string' ? 'See JSON' : 'Unspecified'}</option>
           {#if typeof initial === 'string' && initial && !initialization.options.includes(initial)}
             <option value={initial}>{initial}</option>
           {/if}
           {#each initialization.options as option (option)}<option value={option}>{option}</option>{/each}
         </select>
+        {@render errorFor(initialization.key)}
       </div></div>
     </section>
 

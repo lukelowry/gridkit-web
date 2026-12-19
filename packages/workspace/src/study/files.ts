@@ -26,14 +26,19 @@ export function studyDownload(study: SolverFile, casePath: string, state?: Study
   return { file: `${stem}.solver.json` as const, blob: new Blob([JSON.stringify(withInputs(study, names), null, 2)], { type: 'application/json' }) };
 }
 
-/** Opens an uploaded solver file against the files selected with it. */
+/** The solver file `file` holds, or why it holds none, by name. */
+export async function readSolverFile(file: File): Promise<SolverFile> {
+  if (file.size > 1 << 20) throw new Error('A solver file must be smaller than 1 MiB.');
+  try { return parseSolverFile(await file.text()); }
+  catch (cause) { throw cause instanceof SyntaxError ? new Error(`${file.name} is not valid JSON.`) : cause; }
+}
+
+/** Opens an uploaded solver file against the files selected with it: the case it names, or the only one where it names none. */
 export async function openSolverFile(file: File, items: readonly File[]): Promise<{ entry: LibraryCase; study: SolverFile }> {
-  const study = parseSolverFile(await file.text());
-  const model = inputOf(study, 'case');
-  if (typeof model !== 'string') throw new Error(`${file.name} names no case.`);
-  const casePath = resolve(file.name, model);
-  const entry = selectedCases(items).find(entry => entry.path === casePath);
-  if (!entry) throw new LibraryError('missing', `${model} was not opened with ${file.name}.`);
+  const study = await readSolverFile(file);
+  const model = inputOf(study, 'case'), cases = selectedCases(items);
+  const entry = model === undefined ? cases.length === 1 ? cases[0] : undefined : cases.find(entry => entry.path === resolve(file.name, model));
+  if (!entry) throw model === undefined ? new Error(`${file.name} names no case.`) : new LibraryError('missing', `${model} was not opened with ${file.name}.`);
   for (const key of studyInputKinds) {
     const reference = inputOf(study, key);
     if (reference === undefined) continue;

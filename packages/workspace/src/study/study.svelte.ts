@@ -1,5 +1,5 @@
 import { freezeJson, inputOf, parseSolverFile, studyFormat, type EventEdit, type SolverFile } from 'formats';
-import { checkCase } from './files.js';
+import { checkCase, readSolverFile } from './files.js';
 import type { OpenCase } from '../case/open.svelte.js';
 import type { ScheduleCheck } from '../case/protocol.js';
 import { errorMessage } from '../errors.js';
@@ -21,8 +21,8 @@ export class StudyEditor {
   readonly events = $derived(this.format.events(this.#value));
   get value(): Readonly<SolverFile> { return this.#value; }
 
-  #parse(text: string) {
-    const study = parseSolverFile(text);
+  /** `study`, where it names no case but the open one. */
+  #own(study: SolverFile) {
     checkCase(this.casePath, inputOf(study, 'case'));
     return study;
   }
@@ -92,8 +92,7 @@ export class StudyEditor {
     this.cancelImport();
     const importing = this.#importing = new AbortController(), { notices } = this;
     try {
-      if (file.size > 1 << 20) throw new Error('A solver file must be smaller than 1 MiB.');
-      const study = this.#parse(await file.text());
+      const study = this.#own(await readSolverFile(file));
       if (importing.signal.aborted) return;
       this.#original = freezeJson(study);
       this.#accept(this.#original);
@@ -122,7 +121,7 @@ export class StudyEditor {
   get eventScheduleError() { return this.format.schedule.error(this.#value); }
   set json(text: string) {
     try {
-      this.#accept(this.#parse(text));
+      this.#accept(this.#own(parseSolverFile(text)));
       this.#typed = { text, error: '' };
     } catch (error) {
       this.#typed = { text, error: error instanceof SyntaxError

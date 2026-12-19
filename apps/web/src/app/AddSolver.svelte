@@ -4,7 +4,7 @@
   import { getWorkspace } from '../context.js';
   import Dialog from '../ui/Dialog.svelte';
 
-  const { solvers, dialogs } = getWorkspace();
+  const { solvers, dialogs, notices } = getWorkspace();
   const onclose = () => dialogs.close('solver');
   const form = $props.id();
   const life = new AbortController();
@@ -17,8 +17,9 @@
     if (busy) return;
     error = '';
     try {
-      await solvers.add(address, life.signal);
+      const name = await solvers.add(address, life.signal);
       onclose();
+      void notices.announce(`${name} added.`);
     } catch (cause) {
       if (!life.signal.aborted) error = errorMessage(cause);
     }
