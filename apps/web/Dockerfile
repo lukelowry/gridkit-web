@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # Caddy serves the UI, library and configured solvers.
-FROM node:24.23.0-alpine AS build
+FROM node:26.14.0-alpine AS build
 WORKDIR /build
 RUN corepack enable
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
