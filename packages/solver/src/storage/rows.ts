@@ -1,3 +1,4 @@
+import { maxReadBytes } from '../transport/protocol.js';
 import { SolverError, type TimeRange } from '../solver.js';
 
 // OPFS's synchronous access, which the DOM library leaves to workers.
@@ -38,6 +39,9 @@ function real(value: number) {
   return `${Object.is(value, -0) ? '-' : ''}${mantissa}e${exponent[0]}${exponent.slice(1).padStart(2, '0')}`;
 }
 
+// Keep a sparse lookup from monopolizing the solver worker between cancellation checks.
+const maxReads = 64;
+
 function projection(columns: readonly number[], stride: number) {
   // Merge adjacent requests up to a page apart, preserving the caller's column order.
   const c = columns.length;
@@ -48,12 +52,14 @@ function projection(columns: readonly number[], stride: number) {
     const begin = i, low = columns[order[i++]!]!;
     while (i < c && columns[order[i]!]! - columns[order[i - 1]!]! <= 512) i++;
     const width = columns[order[i - 1]!]! - low + 1;
+    if (spans.length === maxReads) return null;
     spans.push({ low, width, begin, end: i });
     cost += width + 512;
     longest = Math.max(longest, width);
   }
   if (cost >= stride && (spans.length > 1 || longest * 2 >= stride)) return null;
-  return { order, spans, longest };
+  const capacity = Math.max(1, Math.floor(Math.min(maxReads / spans.length, maxReadBytes / (8 * cost))));
+  return { order, spans, longest, capacity };
 }
 
 /** Interleaved FP64 rows of [t, columns…] for both recorded and derived samples. */
@@ -66,7 +72,7 @@ export class RowStore {
   #times = new Float64Array(0);
   // Only the last narrow projection is kept. Appends do not invalidate committed rows.
   #slice: { first: number; count: number; columns: readonly number[]; data: Float64Array } | undefined;
-  #selection: { names: readonly string[]; columns: readonly number[] } | undefined;
+  #selections = new WeakMap<readonly string[], readonly number[]>();
   #plans = new WeakMap<readonly number[], ReturnType<typeof projection>>();
   #shut = false;
 
@@ -74,6 +80,8 @@ export class RowStore {
     this.columns = columns;
     this.#width = columns.length;
     columns.forEach((name, index) => this.#index.set(name, index));
+    if (this.#index.size !== columns.length || this.#index.has('') || this.#index.has('t'))
+      throw new SolverError('protocol', 'Invalid recording columns.');
     this.#file = file;
   }
 
@@ -115,7 +123,8 @@ export class RowStore {
 
   /** Each named column once, by index; an unknown or repeated name is refused by name. */
   selection(names: readonly string[]): readonly number[] {
-    if (this.#selection?.names === names) return this.#selection.columns;
+    const cached = this.#selections.get(names);
+    if (cached) return cached;
     const seen = new Set<string>();
     const columns = names.map(name => {
       const column = this.column(name);
@@ -123,8 +132,25 @@ export class RowStore {
       seen.add(name);
       return column;
     });
-    this.#selection = { names, columns };
+    this.#selections.set(names, columns);
     return columns;
+  }
+
+  #plan(columns: readonly number[]) {
+    if (columns.length * 2 >= this.#width) return null;
+    let plan = this.#plans.get(columns);
+    if (plan === undefined) {
+      plan = projection(columns, this.#width + 1);
+      this.#plans.set(columns, plan);
+    }
+    return plan;
+  }
+
+  /** Bound synchronous work by storage reads and bytes touched, even for sparse projections. */
+  readCapacity(columns: readonly number[]) {
+    const plan = this.#plan(columns);
+    if (plan) return plan.capacity;
+    return Math.max(1, Math.floor(maxReadBytes / (8 * (1 + this.#width))));
   }
 
   /** `count` rows from `first`: their times, then their values of `columns`, time-major. Whole rows are read a batch at a time. */
@@ -133,7 +159,8 @@ export class RowStore {
     const stride = this.#width + 1, c = columns.length, out = new Float64Array(count * (1 + c));
     out.set(this.#times.subarray(first, first + count));
     if (!c || !count) return out;
-    if (c * 2 < this.#width) {
+    const plan = this.#plan(columns);
+    if (plan) {
       const kept = this.#slice;
       if (kept && first >= kept.first && first + count <= kept.first + kept.count &&
           kept.columns.length === c && columns.every((col, i) => kept.columns[i] === col)) {
@@ -141,28 +168,22 @@ export class RowStore {
         out.set(kept.data.subarray(start, start + count * c), count);
         return out;
       }
-      let plan = this.#plans.get(columns);
-      if (plan === undefined) {
-        plan = projection(columns, stride);
-        this.#plans.set(columns, plan);
-      }
-      if (plan) {
-        const { order, spans, longest } = plan;
-        const scratch = new Float64Array(longest);
-        for (const { low, width, begin, end } of spans) {
-          const slice = scratch.subarray(0, width);
-          for (let i = 0, at = count; i < count; i++, at += c) {
-            this.#load(slice, first + i, low + 1);
-            for (let j = begin; j < end; j++) {
-              const index = order[j]!;
-              out[at + index] = slice[columns[index]! - low]!;
-            }
+
+      const { order, spans, longest } = plan;
+      const scratch = new Float64Array(longest);
+      for (const { low, width, begin, end } of spans) {
+        const slice = scratch.subarray(0, width);
+        for (let i = 0, at = count; i < count; i++, at += c) {
+          this.#load(slice, first + i, low + 1);
+          for (let j = begin; j < end; j++) {
+            const index = order[j]!;
+            out[at + index] = slice[columns[index]! - low]!;
           }
         }
-        if (count > 1 && out.byteLength <= 1 << 20)
-          this.#slice = { first, count, columns, data: out.slice(count) };
-        return out;
       }
+      if (count > 1 && out.byteLength <= 1 << 20)
+        this.#slice = { first, count, columns, data: out.slice(count) };
+      return out;
     }
     const batch = Math.max(1, Math.floor((1 << 20) / (8 * stride))), buffer = new Float64Array(Math.min(batch, count) * stride);
     for (let done = 0; done < count;) {

@@ -196,7 +196,7 @@ export class DerivedReader implements ResultReader {
     }
     if (!split) return this.reader.rows(query, signal);
     const { store, state } = this.#derived!, { recorded, reads, index, offsets } = split;
-    const budget = Math.min(query.count || Infinity, Math.floor(query.maxBytes / (8 * (1 + width))));
+    const budget = Math.min(store.readCapacity(reads), query.count || Infinity, Math.floor(query.maxBytes / (8 * (1 + width))));
     if (budget < 1) throw new Error('The budget cannot fit a complete row.');
     const reply = recorded.length ? await this.reader.rows({ ...query, columns: recorded, count: budget,
       maxBytes: budget * 8 * (1 + recorded.length) }, signal) : undefined;

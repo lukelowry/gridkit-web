@@ -78,7 +78,10 @@ export function channelLabel(channel: Channel) {
 /** A quantity never combines different units or bus/device scopes. */
 export const quantityKey = (collection: string, output: string, unit: string) => JSON.stringify([collection, output, unit]);
 
-export function quantitiesOf(channels: readonly Channel[]): Quantity[] {
+const quantitiesByChannels = new WeakMap<readonly Channel[], readonly Quantity[]>();
+export function quantitiesOf(channels: readonly Channel[]): readonly Quantity[] {
+  const cached = quantitiesByChannels.get(channels);
+  if (cached) return cached;
   const keys = new Map<string, Map<string, string>>();
   const quantities = new Map<string, Omit<Quantity, 'key' | 'channels' | 'label'> & { label: string; channels: Channel[] }>();
   for (const channel of channels) {
@@ -96,20 +99,34 @@ export function quantitiesOf(channels: readonly Channel[]): Quantity[] {
     if (quantity.label !== (channel.description || output)) quantity.label = output;
     quantity.channels.push(channel);
   }
-  return [...quantities].map(([key, quantity]) => ({ key, ...quantity }));
+  const result = [...quantities].map(([key, quantity]) => ({ key, ...quantity }));
+  quantitiesByChannels.set(channels, result);
+  return result;
 }
 
+const targetsByChannels = new WeakMap<readonly Channel[], ReadonlyMap<string, ReadonlySet<string>>>();
 /** Recorded output names by collection and model class, including derived channels. */
 export function outputsByTarget(channels: readonly Channel[]): ReadonlyMap<string, ReadonlySet<string>> {
+  const cached = targetsByChannels.get(channels);
+  if (cached) return cached;
   const byTarget = new Map<string, Set<string>>();
-  const add = (key: string, output: string) => {
+  function names(key: string) {
     let fields = byTarget.get(key);
     if (!fields) byTarget.set(key, fields = new Set());
-    fields.add(output);
-  };
-  for (const { element, class: kind, output } of channels) {
-    add(targetKey({ collection: element.collection }), output);
-    if (kind) add(targetKey({ collection: element.collection, class: kind }), output);
+    return fields;
   }
+  // Channels are grouped by class. Resolve the two sets once per group.
+  let previous: Channel | undefined, all: Set<string>, group: Set<string>;
+  for (const channel of channels) {
+    const { element: { collection }, class: kind, output } = channel;
+    if (!previous || previous.class !== kind || previous.element.collection !== collection) {
+      all = names(targetKey({ collection }));
+      group = kind ? names(targetKey({ collection, class: kind })) : all;
+      previous = channel;
+    }
+    all!.add(output);
+    group!.add(output);
+  }
+  targetsByChannels.set(channels, byTarget);
   return byTarget;
 }

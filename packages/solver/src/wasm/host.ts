@@ -28,7 +28,7 @@ class HostRun extends Recording {
     if (this.ended || this.retired) return;
     switch (event.kind) {
       case 'columns':
-        this.begin(event.columns);
+        try { this.begin(event.columns); } catch (cause) { this.#fail(cause); break; }
         this.#publish();
         break;
       case 'rows':

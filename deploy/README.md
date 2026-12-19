@@ -24,6 +24,7 @@ flowchart TD
 ## Local builds
 
 - `pnpm build:web` builds the static site in `apps/web/dist/static`. Run `pnpm smoke:wasm` to check it.
+- With Compose running and the static site built, `pnpm smoke:parity` compares native and WASM fault traces.
 - `go run ./deploy/release` packages [gconnect](../apps/gconnect/README.md) in `deploy/release/dist/gconnect`. Append a [target](release/targets.json) to build one archive.
 - `pnpm relay:local --assets ../web/dist/static` serves the site and [relay](../apps/relay/src/worker.ts) together at [localhost](http://127.0.0.1:8787/). Run `pnpm verify:relay -site http://127.0.0.1:8787` in another terminal.
 

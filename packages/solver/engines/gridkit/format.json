@@ -1,5 +1,6 @@
 {
   "native": true,
+  "caseEncoding": "msgpack",
   "states": true,
   "positiveBusNumbers": false,
   "synchronousReference": false,

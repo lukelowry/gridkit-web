@@ -71,8 +71,10 @@ export class Execution {
       if (target.loading) await target.loading;
       signal.throwIfAborted();
       if (connection.value !== client) throw new Error(connection.error || 'The solver changed. Run the study again.');
-      const { channels, settings, files, tables, branches } = await prepare(client, this.solver.address, { ...request, study: session.study });
+      const { recording, settings, files, tables, branches } = await prepare(client, this.solver.address, { ...request, study: session.study });
       signal.throwIfAborted();
+      const { channels } = recording;
+      if (!channels.length) throw new Error('Select at least one output to record.');
       const started = performance.now();
       const run = this.#run = client.start(settings, files);
       await run.accepted;

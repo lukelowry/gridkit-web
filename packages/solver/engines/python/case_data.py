@@ -118,7 +118,7 @@ def plain(_, key):
 def gridkit_format(devices, parameter=plain, *, synchronous_reference=False):
     return {"models": [spec.describe(name, [parameter(name, key) for key in spec.names])
                        for name, spec in devices.items()],
-            "native": False, "positiveBusNumbers": True, "synchronousReference": synchronous_reference,
+            "native": False, "caseEncoding": "json", "positiveBusNumbers": True, "synchronousReference": synchronous_reference,
             "states": True, "partitions": False, "events": list(EVENTS)}
 
 

@@ -21,8 +21,8 @@ for (const fixture of [ieee39, loadCase('WECC240')]) it(`${fixture.header.case_n
 
 it('names each recorded output as GridKit names its column, under Bus for every bus class', () => {
   const document = new CaseDocument(network, { ...createCase(), buses: [
-    { class: 'Bus', number: 1, name: '', params: {} },
-    { class: 'BusInfinite', number: 2, name: '', params: {} },
+    { class: 'Bus', number: 1, name: 'same, display name', params: {} },
+    { class: 'BusInfinite', number: 2, name: 'same, display name', params: {} },
   ] }, testModels);
   const { channels, monitored_variables } = recordingOf(document, []);
   expect(channels.map(channel => channel.column)).toEqual(['Bus_1_Va', 'Bus_1_Vm', 'Bus_2_Va', 'Bus_2_Vm']);
@@ -67,7 +67,9 @@ it('refuses identifiers a recording cannot hold', () => {
   const value = ieee39;
   const document = new CaseDocument(network, { ...value, devices: value.devices.map(row =>
     row.class === 'Genrou' ? { ...row, id: 'a,b' } : row) }, testModels);
-  expect(() => recordingOf(document, [])).toThrow('a,b');
+  const recording = recordingOf(document, []);
+  expect(recording.monitored_variables.Genrou).toEqual({ '*': ['omega'] });
+  expect(() => recording.channels).toThrow('a,b');
 });
 
 it('keeps explicit solver settings even when the model registry is unavailable', () => {

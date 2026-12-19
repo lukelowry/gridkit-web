@@ -1,4 +1,4 @@
-"""Every Python solver passes this in its own image."""
+"""Shared studies for a resident Python solver."""
 
 import json
 import unittest
@@ -13,11 +13,19 @@ fixtures = Path(__file__).resolve().parent
 
 
 class Contract(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.engine = cls.enterClassContext(session())
+
     def simulate(self, infinite=False, **changes):
         settings = load(fixtures / "TwoBus.solver.json")
         out = []
         source = fixtures / "TwoBus.case.json"
-        with TemporaryDirectory() as folder, session() as (_, prepare, *_rest):
+        _, prepare, *_ = self.engine
+        with TemporaryDirectory() as folder:
+            # V1 = 1, Zline = 0.01 + j0.1, Zload = 1. Thus Igen = V2.
+            v = 1 / complex(1.01, 0.1)
+            state = {"buses": {"1": {"Vr": 1, "Vi": 0}, "2": {"Vr": v.real, "Vi": v.imag}}, "devices": {}}
             if not infinite:
                 # A real machine lets every engine exercise the same study and error paths.
                 case = load(source)
@@ -25,24 +33,22 @@ class Contract(unittest.TestCase):
                 machine = dict(mva=200, H=5, D=0, Ra=0, Tdop=8, Tdopp=0.03, Tqop=0.5, Tqopp=0.05,
                                Xd=1.8, Xdp=0.3, Xdpp=0.2, Xq=1.7, Xqp=0.55, Xqpp=0.2, Xl=0.15, S10=0, S12=0)
                 case["devices"].append({"class": "Genrou", "id": "g", "ports": {"bus": 1}, "params": machine})
-                # V1 = 1, Zline = 0.01 + j0.1, Zload = 1. Thus Igen = V2.
-                v = 1 / complex(1.01, 0.1)
-                state = {"buses": {"1": {"Vr": 1, "Vi": 0}, "2": {"Vr": v.real, "Vi": v.imag}},
-                         "devices": {"g": {"ir": v.real, "ii": v.imag}}}
+                state["devices"]["g"] = {"ir": v.real, "ii": v.imag}
                 source = Path(folder) / "machine.case.json"
-                point = Path(folder) / "machine.state.json"
                 source.write_text(json.dumps(case))
-                point.write_text(json.dumps(state))
-                settings["state_file"] = str(point)
+            point = Path(folder) / "initial.state.json"
+            point.write_text(json.dumps(state))
+            settings["state_file"] = str(point)
             prepare({**settings, "system_model_file": str(source), **changes}, out.append)()
         names = out[0].decode().strip().split(",")
         return settings, dict(zip(names, np.frombuffer(b"".join(out[1:]), "<f8").reshape(-1, len(names)).T))
 
     def test_describes_itself(self):
-        with session() as (info, *_):
-            json.dumps(info, allow_nan=False)
-            self.assertEqual(info["formats"]["gridkit"]["events"],
-                             ["fault_on", "fault_off", "in_service", "out_of_service"])
+        info = self.engine[0]
+        json.dumps(info, allow_nan=False)
+        gridkit = info["formats"]["gridkit"]
+        self.assertEqual(gridkit["caseEncoding"], "json")
+        self.assertEqual(gridkit["events"], ["fault_on", "fault_off", "in_service", "out_of_service"])
 
     def test_publishes_the_limits_it_enforces(self):
         devices = {"Branch": Device("Line", reads="R X", buses="bus1 bus2", monitors="p1 p2"),
@@ -78,7 +84,11 @@ class Contract(unittest.TestCase):
         self.check_fault(infinite=False)
 
     def test_infinite_bus(self):
-        self.check_fault(infinite=True)
+        if self.engine[0]["formats"]["gridkit"]["synchronousReference"]:
+            with self.assertRaisesRegex(StudyError, "synchronous reference"):
+                self.simulate(infinite=True)
+        else:
+            self.check_fault(infinite=True)
 
     def test_refuses_the_same_studies(self):
         fault = {"type": "fault_on", "time": 0.1, "bus": 2, "R": 0, "X": 0.1}

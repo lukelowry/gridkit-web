@@ -33,22 +33,9 @@ export function tableCounts(document: CaseDocument): ReadonlyMap<string, number>
   return counts;
 }
 
-const devices = new WeakMap<CaseDocument, Map<string, readonly ElementRecord[]>>();
 export function tableRows(document: CaseDocument, table: string): readonly ElementRecord[] {
   const target = targetOfTable(table);
-  if (target.collection !== 'devices') return document.rows(target.collection);
-  let cache = devices.get(document);
-  if (!cache) {
-    const grouped = new Map<string, ElementRecord[]>();
-    for (const row of document.rows('devices')) {
-      const name = row.value.class;
-      let rows = grouped.get(name);
-      if (!rows) grouped.set(name, rows = []);
-      rows.push(row);
-    }
-    devices.set(document, cache = grouped);
-  }
-  return cache.get(table) ?? [];
+  return target.collection === 'devices' ? document.devicesOf(table) : document.rows(target.collection);
 }
 
 const id = (connection: Connection | undefined) => connection !== undefined && typeof connection !== 'number' ? connection.id : null;

@@ -52,6 +52,8 @@ class SolverTests(unittest.TestCase):
         translated = {item["class"]: item for item in formats["gridkit"]["models"]}
         self.assertTrue(formats["andes"]["native"])
         self.assertFalse(formats["gridkit"]["native"])
+        self.assertEqual(formats["gridkit"]["caseEncoding"], "json")
+        self.assertEqual(formats["andes"]["caseEncoding"], "json")
         self.assertTrue(formats["gridkit"]["positiveBusNumbers"])
         self.assertFalse(formats["gridkit"]["synchronousReference"])
         self.assertTrue(translated["Genrou"]["requiresState"])

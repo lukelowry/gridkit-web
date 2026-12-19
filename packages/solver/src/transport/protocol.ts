@@ -64,14 +64,19 @@ export type ArtifactHeader = { readonly href?: string } | null;
 
 /** Maximum payload of a local row query. */
 export const maxReadBytes = 16 << 20;
+const checkedColumns = new WeakSet<readonly string[]>();
 /** Validate the query and bound the number of rows before allocating. */
 export function checkRows(query: RowsQuery) {
   const { columns, from = 0, at, count = 0, maxBytes } = query;
   if (at !== undefined && (query.from !== undefined || query.wait !== undefined))
     throw new SolverError('invalid', 'A time read cannot also specify a row or wait.');
-  if (!Array.isArray(columns) || !columns.length || columns.some(name => typeof name !== 'string') ||
+  if (!Array.isArray(columns) || !columns.length ||
       (query.wait !== undefined && typeof query.wait !== 'boolean') || !Number.isSafeInteger(from) || from < 0 || (at !== undefined && !Number.isFinite(at)) || !Number.isSafeInteger(count) || count < 0
     || !Number.isInteger(maxBytes) || maxBytes <= 0 || maxBytes > maxReadBytes) throw new SolverError('invalid', 'Invalid read.');
+  if (!checkedColumns.has(columns)) {
+    if (columns.some(name => typeof name !== 'string')) throw new SolverError('invalid', 'Invalid read.');
+    checkedColumns.add(columns);
+  }
   const capacity = Math.min(Math.floor(maxBytes / (8 * (1 + columns.length))), count || Infinity);
   if (!capacity) throw new SolverError('invalid', 'The budget cannot fit a complete row.');
   return { from, at, capacity };

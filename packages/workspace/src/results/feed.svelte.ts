@@ -16,6 +16,7 @@ import { referenceName, type RecordedOutput, type SampledField } from '../simula
 type Wanted = RecordedOutput & { readonly reference: boolean; readonly network: boolean };
 /** A case table as the run records it: its rows, and each output's column for each row, or `null` where it records none. */
 interface Recorded { readonly ids: readonly string[]; readonly outputs: Map<string, (string | null)[]> }
+const placements = new WeakMap<readonly Channel[], Map<string, Recorded>>();
 /** A plot's groups as one measure: a field of their table for each of their least, greatest and mean. */
 export interface Band { readonly name: string; readonly plan: Extract<Plan, { kind: 'band' }> }
 
@@ -100,7 +101,12 @@ export class RunFeed {
 
   /** Starts on `channels`, the run's outputs, and the groups of `quantities`, measuring deviations from `reference`. */
   start(channels: readonly Channel[], quantities: readonly Quantity[], reference: number | null) {
-    this.#place(channels);
+    let placed = placements.get(channels);
+    if (!placed) {
+      placed = this.#place(channels);
+      placements.set(channels, placed);
+    }
+    for (const [table, { ids, outputs }] of placed) this.#tables.set(table, { ids, outputs: new Map(outputs) });
     const base = new Patch(this.data).axis('Time', 's');
     for (const [table, { ids, first }] of this.tables)
       base.replace(table, ids, { series: Float32Array.from(ids, (_, i) => first + i) });
@@ -113,28 +119,34 @@ export class RunFeed {
   }
   /** Adds `channels` to the outputs the run offers, as the frequencies it derives once it has ended. */
   add(channels: readonly Channel[]) {
-    this.#place(channels);
+    for (const [table, recorded] of this.#place(channels)) {
+      const current = this.#tables.get(table);
+      if (current) for (const [name, columns] of recorded.outputs) current.outputs.set(name, columns);
+      else this.#tables.set(table, recorded);
+    }
     if (this.#recording && [...this.#wanted.values()].some(output => this.#records(output) && !this.#recorded.has(nameOf(output))))
       this.#install();
   }
   /** Places each of `channels` on its element's row of its case table. */
   #place(channels: readonly Channel[]) {
+    const placed = new Map<string, Recorded>();
     for (const channel of channels) {
       if (recordedField(channel.output) !== channel.output) continue;
       const table = tableOfChannel(channel);
       if (!table) continue;
-      let recorded = this.#tables.get(table);
+      let recorded = placed.get(table);
       if (!recorded) {
         const rows = this.tables.get(table);
         if (!rows) continue;
         const { ids } = rows;
         recorded = { ids, outputs: new Map() };
-        this.#tables.set(table, recorded);
+        placed.set(table, recorded);
       }
       let columns = recorded.outputs.get(channel.output);
       if (!columns) recorded.outputs.set(channel.output, columns = new Array<string | null>(recorded.ids.length).fill(null));
       columns[channel.row] = channel.column;
     }
+    return placed;
   }
   #records = ({ table, output }: RecordedOutput) => !!this.#tables.get(table)?.outputs.has(output);
 

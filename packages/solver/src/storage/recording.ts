@@ -1,3 +1,4 @@
+import { recording } from '../../protocol/http.js';
 import { checkRows, type ArtifactHeader, type Reply, type SampleWindow } from '../transport/protocol.js';
 import { expired, RowStore, timeRange, type RowFile } from './rows.js';
 import { isTerminal, SolverError, type ArtifactName, type RunId, type RunState } from '../solver.js';
@@ -77,6 +78,12 @@ export class Recording extends LiveRows {
   #link: string | undefined;
   #owners = 1;
 
+  override begin(columns: readonly string[]) {
+    if (this.store || !columns.length || 8 * (1 + columns.length) > recording.maxRowBytes)
+      throw new SolverError('protocol', 'Invalid recording width.');
+    super.begin(columns);
+  }
+
   retain() { this.#owners++; }
   release() {
     if (--this.#owners === 0) return this.retire();
@@ -85,6 +92,7 @@ export class Recording extends LiveRows {
   async rows(query: RowsQuery, signal: AbortSignal): Promise<Reply<SampleWindow>> {
     const store = this.recording(), columns = store.selection(query.columns);
     const header = await this.window(query, signal);
+    header.count = Math.min(header.count, store.readCapacity(columns));
     return { header, parts: [store.read(header.first, header.count, columns).buffer] };
   }
 

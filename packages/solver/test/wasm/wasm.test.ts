@@ -73,6 +73,13 @@ it('reads a narrow window from a wide row without fetching the rest and refuses 
   expect(store.extent.rows).toBe(3);
 });
 
+it('bounds synchronous storage reads for narrow queries even with a large reply budget', () => {
+  const store = storeOf(names(10_000));
+  expect(store.readCapacity([7])).toBe(64);
+  expect(store.readCapacity([7, 5000])).toBe(32);
+  expect(store.readCapacity(Array.from({ length: 5000 }, (_, i) => 2 * i))).toBeLessThan(220);
+});
+
 it('reads around a time, keeping equal times and gaps', () => {
   const store = storeOf(['c']);
   store.append(Float64Array.of(0, 1, 1, 2, 1, 3, 2, NaN));
@@ -215,6 +222,8 @@ it('stops holding a read for more rows as soon as its reader leaves', async () =
 
 it('fails a run that exits badly, records nothing or what cannot be trusted, as the solver service says it', async () => {
   for (const [events, error] of [
+    [[{ kind: 'columns', columns: ['Bus_1_Va', 'Bus_1_Va'] }], { code: 'output', message: 'Invalid recording columns.' }],
+    [[{ kind: 'columns', columns: [''] }], { code: 'output', message: 'Invalid recording columns.' }],
     [[{ kind: 'columns', columns: ['v'] }, { kind: 'exit', status: 1 }], { code: 'simulation', message: 'DynamicSimulation exited with code 1.' }],
     [[{ kind: 'columns', columns: ['v'] }, { kind: 'exit', status: 0 }], { code: 'output', message: 'DynamicSimulation recorded no samples.' }],
     [[{ kind: 'columns', columns: ['v'] }, { kind: 'rows', rows: Float64Array.of(1, 0, 0, 0) }], { code: 'output', message: 'The recording\'s times are not ordered.' }],
@@ -327,6 +336,19 @@ it('reads a header however it is split, and transfers exactly the completed rows
   expect(sent.slice(2).map(({ event }) => event)).toEqual([{ kind: 'rows', rows: Float64Array.of(2, 5, 6) }, exited]);
 });
 
+it('keeps complete batches row-aligned across writes wider than the target', () => {
+  const { output, sent } = outputOf();
+  output.write(recordingOf('t,a,b'));
+  const input = rowsOf(0, 100_000, 2, 1, (row, column) => row + column);
+  output.write(new Uint8Array(input.buffer));
+  output.end(exited);
+  const rows = sent.map(({ event }) => event).filter(event => event.kind === 'rows');
+  expect(rows).toHaveLength(3);
+  expect(rows.reduce((sum, event) => sum + event.rows.length, 0)).toBe(input.length);
+  expect(rows.every(event => event.rows.length % 3 === 0 && event.rows.buffer.byteLength <= 1 << 20)).toBe(true);
+  expect([...rows.at(-1)!.rows.slice(-3)]).toEqual([99999, 99999, 100000]);
+});
+
 it('refuses a recording it cannot trust from a GridKit that succeeded, as the solver service does, and reads none of it after', () => {
   for (const [bytes, said] of [
     [recordingOf('a,b', 0, 1), [untrusted('The recording has no time column.')]],
@@ -404,6 +426,7 @@ it('points a solver file at where the engine keeps its files and its recording, 
   expect(settingsOf({ ...settings, system_model_file: 'a.case.msgpack', state_file: 'b.state.json', partition_file: 'p.json', output_file: 'custom.csv' }))
     .toEqual({ ...settings, system_model_file: '/files/a.case.msgpack', state_file: '/files/b.state.json',
       partition_file: '/files/p.json', output_file: '/run/rows', output_format: 'binary' });
+  expect(() => settingsOf({})).toThrow('packed GridKit case');
   expect(() => settingsOf({ system_model_file: 'a.case.json' })).toThrow('packed GridKit case');
   for (const name of ['../a.case.msgpack', '/etc/passwd', 'a/b.json', '.hidden', '', 7])
     expect(() => settingsOf({ system_model_file: name }), String(name)).toThrow('names no plain file');

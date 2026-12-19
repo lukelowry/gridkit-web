@@ -7,7 +7,7 @@ import { paths } from './paths.js';
 export function settingsOf(solver: SolverFile): object {
   const names = namedFiles(solver);
   const model = names.get('system_model_file');
-  if (model && !model.endsWith('.case.msgpack')) throw new SolverError('invalid', 'Expected a packed GridKit case.');
+  if (!model?.endsWith('.case.msgpack')) throw new SolverError('invalid', 'Expected a packed GridKit case.');
   const placed = [...names].map(([key, name]) => [key, `${paths.files}/${name}`]);
   return { ...solver, ...Object.fromEntries(placed), output_file: paths.output, output_format: 'binary' };
 }

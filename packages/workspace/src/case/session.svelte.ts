@@ -155,7 +155,7 @@ export class CaseSession {
               if (!current) return;
               const format = client.formats.get(opened.format);
               if (!format) return;
-              const model = opened.input(format.native);
+              const model = opened.input(format.caseEncoding);
               const { settings, files } = format.states && !request.initial
                 ? { settings: { system_model_file: model.name }, files: [model] }
                 : await prepare(client, target.choice.address, request);

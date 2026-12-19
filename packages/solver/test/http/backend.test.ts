@@ -1,6 +1,7 @@
 import { gzipSync } from 'node:zlib';
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
-import { openSolver, openReader, type Solver } from 'solver';
+import { createCase } from '../../src/model/case.js';
+import { packCase, openSolver, openReader, type Solver } from 'solver';
 import { testDigest, testInfo } from '../models.js';
 
 const id = 'a0b264c0-f46b-4a95-848b-9819460d723a';
@@ -9,16 +10,17 @@ beforeEach(() => { vi.spyOn(crypto, 'randomUUID').mockReturnValue(id); });
 const root = (info = testInfo) => Response.json(info, { headers: { 'Solver-Manifest': testDigest } });
 
 /** A study of one case: its solver file names it, and its bytes are made only if the service asks for them. */
-const study = { tmax: 1, dt_monitor: .1, system_model_file: 'a.case.json' };
-const files = () => [{ name: 'a.case.json', open: vi.fn(() => new Blob(['{"buses":[]}'])) }];
-const missing = () => Response.json({ code: 'missing', message: 'The solver does not hold a file this run names.', files: ['a.case.json'] }, { status: 409 });
+const study = { tmax: 1, dt_monitor: .1, system_model_file: 'a.case.msgpack' };
+const packed = packCase(createCase());
+const files = () => [{ name: 'a.case.msgpack', open: vi.fn(() => new Blob([packed], { type: 'application/msgpack' })) }];
+const missing = () => Response.json({ code: 'missing', message: 'The solver does not hold a file this run names.', files: ['a.case.msgpack'] }, { status: 409 });
 const completed = { state: 'completed', rows: 10, range: [0, .9] };
 /** The first range starts with the ordered column names. */
 function frame(header: unknown, values = new Float64Array()) {
   const json = new TextEncoder().encode(JSON.stringify(header)), bytes = new Uint8Array(4 + json.length + values.byteLength);
   new DataView(bytes.buffer).setUint32(0, json.length, true);
   bytes.set(json, 4); bytes.set(new Uint8Array(values.buffer), 4 + json.length);
-  return new Uint8Array(gzipSync(bytes));
+  return new Response(new Uint8Array(gzipSync(bytes)), { headers: { 'Content-Type': 'application/gzip' } });
 }
 /** A solver mounted at /api/solvers/gridkit/, answering by what is asked of it. */
 function solver(answer: (path: string, init?: RequestInit) => unknown, info: typeof testInfo & { preparation?: boolean } = testInfo) {
@@ -35,7 +37,7 @@ function solver(answer: (path: string, init?: RequestInit) => unknown, info: typ
       const row = first + i;
       data.set([row / 10, row + 5, row + 1e-12], 3 * i);
     }
-    return new Response(frame({ ...status, first, count, ...!first && count > 0 && { columns: ['v', 'a'] } }, data));
+    return frame({ ...status, first, count, ...!first && count > 0 && { columns: ['v', 'a'] } }, data);
   });
   vi.stubGlobal('fetch', fetch);
   return fetch;
@@ -51,6 +53,14 @@ afterEach(() => {
   for (const solver of opened.splice(0)) solver.close();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+});
+
+it('rejects a successful HTML response immediately without retrying a recording', async () => {
+  const fetch = solver((_, init) => init?.method === 'PUT' ? new Response(null, { status: 201 })
+    : new Response('<html></html>', { headers: { 'Content-Type': 'text/html' } }));
+  const run = (await connected()).start(study, files());
+  await expect(run.artifacts).rejects.toMatchObject({ code: 'protocol' });
+  expect(fetch.mock.calls.filter(([url]) => url.includes('?from='))).toHaveLength(1);
 });
 
 it('reports unavailable for missing routes and static pages', async () => {
@@ -107,9 +117,13 @@ it('rejects malformed state and reports a solver that cannot confirm cancellatio
 });
 
 it('sends a solver file alone, and a file it names only where the service says it lacks it', async () => {
-  const posted: unknown[] = [], put: string[] = [];
+  const posted: unknown[] = [], put: Uint8Array[] = [];
   solver(async (path, init) => {
-    if (path === '/api/solvers/gridkit/files/a.case.json') { put.push(`${init!.method} ${await (init!.body as Blob).text()}`); return new Response(null, { status: 204 }); }
+    if (path === '/api/solvers/gridkit/files/a.case.msgpack') {
+      expect(init!.method).toBe('PUT');
+      put.push(new Uint8Array(await (init!.body as Blob).arrayBuffer()));
+      return new Response(null, { status: 204 });
+    }
     if (init?.method !== 'PUT') return completed;
     expect(new Headers(init!.headers).get('Solver-Manifest')).toBe(testDigest);
     posted.push(JSON.parse(init!.body as string));
@@ -118,7 +132,7 @@ it('sends a solver file alone, and a file it names only where the service says i
   const service = await connected(), given = files(), run = service.start(study, given);
   for await (const _update of run.updates()) { /* Until it completes. */ }
   expect(posted).toEqual([study, study]);
-  expect(put).toEqual(['PUT {"buses":[]}']);
+  expect(put).toEqual([packed]);
   // The service holds the case now: another study of it goes up as its solver file alone.
   const next = { ...study, tmax: 2 };
   vi.mocked(crypto.randomUUID).mockReturnValue('8d623d74-3e07-422e-b55b-556d67827374');
@@ -349,9 +363,9 @@ it('recovers a mid-body reset from the committed row without starting or cancell
   const fetch = solver((path, init) => {
     if (init?.method === 'PUT') return new Response(null, { status: 201 });
     if (path !== address) throw new Error(path);
-    if (attempts++) return new Response(frame({ ...status, first, count: 1 }, Float64Array.of(first, first * 2)));
+    if (attempts++) return frame({ ...status, first, count: 1 }, Float64Array.of(first, first * 2));
     // The compressed stream ends in the middle of the last row.
-    return new Response(frame({ ...status, first: 0, count: rows, columns: ['v'] }, data.slice(0, -1)));
+    return frame({ ...status, first: 0, count: rows, columns: ['v'] }, data.slice(0, -1));
   });
   const run = (await connected()).start(study, files()), updates = [];
   for await (const update of run.updates()) updates.push(update);
@@ -372,7 +386,7 @@ it.each(['completed', 'cancelled', 'failed'])('drains all pages of a %s run befo
     if (init?.method === 'PUT') return new Response(null, { status: 201 });
     const bytes = frame({ ...status, first, count: 1, ...!first && { columns: ['v'] } }, Float64Array.of(first / 10, first));
     first++;
-    return new Response(bytes);
+    return bytes;
   });
   const run = (await connected()).start(study, files()), updates = [];
   for await (const update of run.updates()) updates.push(update);

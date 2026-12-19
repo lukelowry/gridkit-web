@@ -3,13 +3,11 @@ import { modelsSchema, Models } from '../src/model/models.js';
 import { parsePartition } from '../src/model/partition.js';
 import { stateIssues } from '../src/model/state.js';
 import { readFile } from 'node:fs/promises';
-import { Worker } from 'node:worker_threads';
 import { assert, expect, it } from 'vitest';
 import { type SolverFile } from 'solver';
 import { defaultStudy } from '../src/study/study.js';
 import { settingsOf } from '../src/wasm/engine.js';
-import type { EngineInput, EngineResult } from './wasm-run.ts';
-import { studyCase, initialPower, libraryCase, libraryPartition, libraryState, wholeReals } from './studies.js';
+import { runWasm, studyCase, initialPower, libraryCase, libraryPartition, libraryState, wholeReals } from './studies.js';
 import { adapterFields } from '../tools/state-fields.ts';
 
 const url = new URL(process.env.GRIDKIT_SMOKE_SOLVER!);
@@ -32,19 +30,9 @@ function prepare(text: string, from?: unknown) {
 async function run({ files, columns, monitored_variables }: ReturnType<typeof prepare>, study: SolverFile = { ...defaultStudy(), tmax: 0.1 }, partition?: string) {
   const settings = { ...study, monitored_variables, system_model_file: 'a.case.msgpack', ...files['a.state.json'] && { state_file: 'a.state.json' },
     ...partition !== undefined && { partition_file: 'a.partition.json' } };
-  const input: EngineInput = {
+  const result = await runWasm({
     module: url.href, solver: JSON.stringify(settingsOf(settings)),
     files: { ...files, ...partition !== undefined && { 'a.partition.json': partition } },
-  };
-  const result = await new Promise<EngineResult>((resolve, reject) => {
-    const worker = new Worker(new URL('./wasm-run.ts', import.meta.url), { workerData: input });
-    let output: EngineResult | undefined;
-    worker.once('message', (message: EngineResult) => { output = message; });
-    worker.once('error', reject);
-    worker.once('exit', code => {
-      if (code === 0 && output) resolve(output);
-      else reject(new Error(`GridKit worker exited with code ${code} before completing its run.`));
-    });
   });
   expect(result.columns.slice(1).sort()).toEqual(columns);
   return result;

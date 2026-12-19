@@ -1,8 +1,7 @@
 import type { classesOf } from '../table/rows.js';
 import type { RunValues } from '../results/values.svelte.js';
 import type {
-  CaseFields, CaseIssue, Recording, Model, ElementTarget, FieldInfo, FileIndex, JsonObject, Partition, SolverFile, StudyIssue,
-  WantedOutput,
+  CaseFields, CaseIssue, Model, ElementTarget, FieldInfo, FileIndex, JsonObject, Partition, SolverFile, StudyIssue,
 } from 'solver';
 import type { Fields } from 'latkit';
 import type { Drawing } from '../network/defaults.js';
@@ -38,13 +37,6 @@ export interface ScheduleCheck {
   readonly branch?: string | undefined;
 }
 export type RecordingTables = ReadonlyMap<string, { readonly ids: readonly string[]; readonly first: number }>;
-
-export interface RecordingRequest {
-  selection?: unknown;
-  wanted: readonly WantedOutput[];
-  registry?: { revision: string; models: readonly Model[] };
-}
-export type CaseRecording = Recording & { branches: Map<string, string>; tables: RecordingTables };
 
 export interface CaseRequests {
   open: { args: { file: File; sources: readonly File[]; models: readonly Model[] }; result: { index: FileIndex; summary: CaseSummary; name: string; input: Blob } };

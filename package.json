@@ -10,6 +10,7 @@
     "smoke": "vitest run --mode smoke",
     "smoke:connect": "vitest run --mode connect --disableConsoleIntercept",
     "smoke:wasm": "vitest run --mode wasm",
+    "smoke:parity": "vitest run --mode parity",
     "build:gconnect": "go run ./deploy/release",
     "sync:state-fields": "node packages/solver/tools/state-fields.ts",
     "relay:local": "pnpm -F relay exec wrangler dev --local -c ../../deploy/cloudflare/relay.json --port 8787 --ip 127.0.0.1",

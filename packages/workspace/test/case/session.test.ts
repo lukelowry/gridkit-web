@@ -673,7 +673,7 @@ it('allows another solver row to join a pending submission but blocks duplicate 
 it('inspects the native model catalog even when a translator connects first', async () => {
   const solvers = connectedSolver('Native'), translator = solvers.all[0]!.connection;
   const client = translator.value!, format = client.formats.get('gridkit')!;
-  translator.value = { ...client, formats: new Map([['gridkit', { ...format, native: false, models: Models.empty }]]) };
+  translator.value = { ...client, formats: new Map([['gridkit', { ...format, native: false, caseEncoding: 'json', models: Models.empty }]]) };
   const session = await caseSession(file(), { solvers });
   expect(session.document.models.get('FutureDevice')).toBeDefined();
   expect(session.unsupported.has(solvers.all[0]!)).toBe(true);

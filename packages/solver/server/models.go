@@ -3,6 +3,7 @@ package server
 // Format describes the device vocabulary and study inputs of one case format.
 type Format struct {
 	Native               bool     `json:"native"`
+	CaseEncoding         string   `json:"caseEncoding"`
 	PositiveBusNumbers   bool     `json:"positiveBusNumbers"`
 	SynchronousReference bool     `json:"synchronousReference"`
 	Models               []Model  `json:"models"`

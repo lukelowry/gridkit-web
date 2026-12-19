@@ -3,12 +3,12 @@ import type { Recording } from '../storage/recording.js';
 import { z } from 'zod';
 import { recording } from '../../protocol/http.js';
 
-const { pageBytes, maxHeaderBytes, maxRowBytes } = recording;
+const { pageBytes, maxHeaderBytes } = recording;
 
 const index = z.int().nonnegative();
 const page = z.strictObject({
   first: index, count: index, rows: index,
-  columns: z.array(z.string().min(1)).nonempty().optional(),
+  columns: z.array(z.string()).optional(),
   state: z.enum(runStates), range: z.tuple([z.number(), z.number()]).nullable(),
   solveSeconds: z.number().nonnegative().optional(),
   error: z.object({ code: z.string(), message: z.string() }).optional(),
@@ -96,7 +96,6 @@ export class Pages {
           (first === 0 && count > 0) !== !!columns) throw invalid();
       this.#available = rows;
       if (columns) {
-        if (8 * (1 + columns.length) > maxRowBytes || new Set(columns).size !== columns.length) throw invalid();
         // A dropped first page may already have installed the columns without committing a row.
         const known = recording.store?.columns;
         if (!known) recording.begin(columns);

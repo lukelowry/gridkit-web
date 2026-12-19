@@ -56,7 +56,13 @@ async function call(base: string, op: Operation, init: RequestInit & { signal: A
   const response = await request(base, op, { ...init, signal }).catch((cause: unknown) => {
     throw new Interrupted('Lost connection to the solver.', { cause });
   });
-  if (response.ok) return response;
+  if (response.ok) {
+    if (op.name === 'page' && response.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase() !== op.media) {
+      void response.body?.cancel();
+      throw new SolverError('protocol', 'Unexpected solver recording format.');
+    }
+    return response;
+  }
   if (response.status === 502 || response.status === 504) {
     void response.body?.cancel();
     throw new Interrupted(`The solver gateway answered ${response.status}.`);
@@ -110,7 +116,7 @@ export async function open({ address: base }: SolverSource, report: Report): Pro
       while (!recording.retired) {
         const status = await retry(async deadline => {
           const from = recording.extent?.rows ?? 0;
-          const response = await call(base, operation('page', { id: run, from }), { signal: deadline });
+          const response = await call(base, operation('page', { id: run, from }), { signal: deadline }, transfer);
           return pages.receive(response, ended => progress(ended ? 'receiving' : 'running'));
         }, signal, { reconnecting: () => progress('reconnecting') });
         if (isTerminal(status.state)) {

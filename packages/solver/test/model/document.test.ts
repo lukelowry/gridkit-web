@@ -45,6 +45,19 @@ it('indexes native identifiers, storage order and incoming connections without a
   expect(document.identifierTaken('buses', 1)).toBe(true);
 });
 
+it('materializes only the requested class in the indexed view', () => {
+  const { index } = indexFile(caseReader, new TextEncoder().encode(JSON.stringify(input())), testModels);
+  const read: number[] = [];
+  const document = indexedDocument({ ...caseReader, readRow(bytes, offsets, i) {
+    read.push(i);
+    return caseReader.readRow(bytes, offsets, i);
+  } }, index, testModels);
+  const rows = document.devicesOf('Branch');
+  expect(rows).toBe(document.devicesOf('Branch'));
+  expect(read).toEqual([0]);
+  expect(document.devicesOf('Missing')).toEqual([]);
+});
+
 it('does not connect ambiguous imports or invent meanings for unknown device ports', () => {
   const value = input();
   const document = new CaseDocument(network, { ...value, buses: [value.buses[0]!, ...value.buses] });
@@ -52,6 +65,16 @@ it('does not connect ambiguous imports or invent meanings for unknown device por
   expect(document.rows('devices')[0]!.value.ports.bus1).toBe(1);
   expect(document.rows('devices')[1]!.value.ports.input).toBe(0);
   expect(document.identifierTaken('buses', 1, document.rows('buses')[0]!.ref)).toBe(true);
+});
+
+it('keeps supplied identities even when they coincide with generated IDs across collections', () => {
+  const value = input();
+  const source = { ...value, devices: [{ ...value.devices[0]!, $ui: { id: 'b0' } },
+    { ...value.devices[1]!, $ui: { id: 'b1' } }] };
+  const first = new CaseDocument(network, source);
+  expect(first.get('b0')?.ref.collection).toBe('devices');
+  expect(first.layout.keys.buses.ids).toEqual(['b2', 'b3']);
+  expect(new CaseDocument(network, source).layout.keys.buses.ids).toEqual(first.layout.keys.buses.ids);
 });
 
 it('reads past metadata it does not know, and rejects duplicate stable IDs', () => {

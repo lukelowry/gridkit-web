@@ -1,3 +1,5 @@
+import { Worker } from 'node:worker_threads';
+import type { EngineInput, EngineResult } from './wasm-run.ts';
 import { network } from '../src/model/network.js';
 import { packCase, parseCase } from '../src/model/case.js';
 import { parseState } from '../src/model/state.js';
@@ -25,6 +27,20 @@ export function studyCase(text: string, models: Models, outputs?: readonly Wante
   const file = { name: `${crypto.randomUUID()}.case.msgpack`, open: () => new Blob([packCase(value)]) };
   return { document, file, ...caseReader.recording(document, wanted) };
 }
+
+export function runWasm(input: EngineInput) {
+  return new Promise<EngineResult>((resolve, reject) => {
+    const worker = new Worker(new URL('./wasm-run.ts', import.meta.url), { workerData: input });
+    let output: EngineResult | undefined;
+    worker.once('message', (message: EngineResult) => { output = message; });
+    worker.once('error', reject);
+    worker.once('exit', code => {
+      if (code === 0 && output) resolve(output);
+      else reject(new Error(`GridKit worker exited with code ${code} before completing its run.`));
+    });
+  });
+}
+
 /** Both loads sit at a fixed 1 p.u. Their initial active powers must be -1/R on both engines. */
 export const wholeReals = `{
   "header":{"format_version":0.2,"format_revision":0,"case_name":"Whole reals","case_description":"","case_comments":""},

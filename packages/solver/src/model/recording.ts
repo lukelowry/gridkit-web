@@ -64,60 +64,41 @@ export function monitoredOutputs(document: CaseDocument): ReadonlyMap<string, Re
   return targets;
 }
 
-/** Resolve class defaults once. Explicit selections replace them, including empty per-ID overrides. */
-export function recordingOf(document: CaseDocument, wanted: readonly WantedOutput[], selection?: unknown, models = document.models): Recording {
-  const explicit = selection === undefined ? undefined : selectionSchema.safeParse(selection);
-  if (explicit && !explicit.success) throw new Error('Invalid monitored_variables.');
-  const selected = explicit?.data, monitored_variables: Selection = selected ?? Object.create(null);
-  const { keys, outputs } = document.layout;
-  const channels: Channel[] = [];
+/** Choose a common set per solver scope and write only per-ID exceptions. */
+function selectionOf(document: CaseDocument, wanted: readonly WantedOutput[], models: CaseDocument['models']) {
+  const selection: Selection = Object.create(null), { keys, outputs } = document.layout;
   for (const collection of ['buses', 'devices'] as const) {
-    const bus = collection === 'buses', { classes, nativeIds, ids } = keys[collection];
-    // All bus classes share one solver scope. Keep class indices intact until an exception needs an ID.
+    const bus = collection === 'buses', { classes, nativeIds } = keys[collection];
     const choices = new Map<string, { names: string[]; indices: Uint32Array | number[] }[]>();
     for (const [kind, indices] of classes) {
-      if (bus && !document.network.busClasses.has(kind)) throw new Error(`Unknown model: ${kind}.`);
       const scope = bus ? 'Bus' : kind;
-      const byId = selected && Object.hasOwn(selected, scope) ? selected[scope] : undefined;
-      if (selected && !byId) continue;
+      if (bus && !document.network.busClasses.has(kind)) throw new Error(`Unknown model: ${kind}.`);
       const available = recordableOutputs({ network: document.network, models }, { collection, class: kind });
       const names = new Set<string>(defaults(collection, outputs !== null, available));
       for (const item of wanted) if (item.collection === collection && (!item.class || item.class === kind))
         names.add(item.output);
-      const standard = selected ? byId?.['*'] ?? [] : [...names];
-      const fields = [...available].sort((a, b) => a.name < b.name ? -1 : 1);
-      const common = fields.filter(field => standard.includes(field.name));
-      const native = !selected && !bus && outputs;
       let groups = choices.get(scope);
       if (!groups) choices.set(scope, groups = []);
-      if (!selected && !native) groups.push({ names: common.map(f => f.name), indices });
-      if (!selected && !native && !common.length) continue;
+      const fields = available.map(field => field.name).sort();
+      if (bus || !outputs) {
+        groups.push({ names: fields.filter(name => names.has(name)), indices });
+        continue;
+      }
+      // Native ANDES tables may supply different defaults per device.
       const variants = new Map<string, number[]>();
-      for (let j = 0; j < indices.length; j++) {
-        const i = indices[j]!, label = String(nativeIds[i]);
-        if (/[,\r\n]/.test(label) || label === '*') throw new Error(`GridKit cannot record ${label}.`);
-        const override = selected && byId && Object.hasOwn(byId, label) ? byId[label] : undefined;
-        const extra = native && native.get(label);
-        const chosen = override ? fields.filter(f => override.includes(f.name)) : extra
-          ? fields.filter(f => names.has(f.name) || extra.includes(null) || extra.includes(f.name)) : common;
-        if (native) {
-          const names = chosen.map(f => f.name), key = JSON.stringify(names);
-          let rows = variants.get(key);
-          if (!rows) {
-            variants.set(key, rows = []);
-            groups.push({ names, indices: rows });
-          }
-          rows.push(i);
+      for (const i of indices) {
+        const extra = outputs.get(String(nativeIds[i]));
+        const chosen = fields.filter(name => names.has(name) || extra?.includes(null) || extra?.includes(name));
+        const key = JSON.stringify(chosen);
+        let rows = variants.get(key);
+        if (!rows) {
+          variants.set(key, rows = []);
+          groups.push({ names: chosen, indices: rows });
         }
-        if (!chosen.length) continue;
-        const element = { collection, id: ids[i]! };
-        if (document.identifierTaken(collection, nativeIds[i]!, element))
-          throw new Error('GridKit cannot record two elements under one identifier.');
-        for (const { name, units, description } of chosen)
-          channels.push({ column: `${scope}_${label}_${name}`, row: bus ? i : j, element, output: name, unit: units, description, class: kind, label });
+        rows.push(i);
       }
     }
-    if (!selected) for (const [scope, groups] of choices) {
+    for (const [scope, groups] of choices) {
       const common = groups.reduce((a, b) => a.indices.length >= b.indices.length ? a : b);
       const byId: Record<string, string[]> = Object.create(null);
       if (common.names.length) byId['*'] = common.names;
@@ -125,8 +106,48 @@ export function recordingOf(document: CaseDocument, wanted: readonly WantedOutpu
         if (group.names.length === common.names.length && group.names.every((name, i) => name === common.names[i])) continue;
         for (const i of group.indices) byId[String(nativeIds[i])] = group.names;
       }
-      if (Object.keys(byId).length) monitored_variables[scope] = byId;
+      if (Object.keys(byId).length) selection[scope] = byId;
     }
   }
-  return { channels, monitored_variables };
+  return selection;
+}
+
+function channelsOf(document: CaseDocument, selection: Selection, models: CaseDocument['models']) {
+  const channels: Channel[] = [];
+  for (const collection of ['buses', 'devices'] as const) {
+    const bus = collection === 'buses', { classes, nativeIds, ids } = document.layout.keys[collection];
+    const ambiguous = document.hasDuplicateIdentifiers(collection);
+    for (const [kind, indices] of classes) {
+      const scope = bus ? 'Bus' : kind;
+      if (!Object.hasOwn(selection, scope)) continue;
+      const byId = selection[scope]!, standard = byId['*'] ?? [];
+      const overrides = Object.keys(byId).length > Number(Object.hasOwn(byId, '*'));
+      const available = recordableOutputs({ network: document.network, models }, { collection, class: kind });
+      const fields = [...available].sort((a, b) => a.name < b.name ? -1 : 1);
+      const common = fields.filter(field => standard.includes(field.name));
+      if (!common.length && !overrides) continue;
+      for (let j = 0; j < indices.length; j++) {
+        const i = indices[j]!, label = String(nativeIds[i]);
+        const chosen = overrides && Object.hasOwn(byId, label) ? fields.filter(f => byId[label]!.includes(f.name)) : common;
+        if (!chosen.length) continue;
+        if (!bus && (/[,\r\n]/.test(label) || label === '*')) throw new Error(`GridKit cannot record ${label}.`);
+        const element = { collection, id: ids[i]! };
+        if (ambiguous && document.identifierTaken(collection, nativeIds[i]!, element))
+          throw new Error('GridKit cannot record two elements under one identifier.');
+        const prefix = scope + '_' + label + '_';
+        for (const { name, units, description } of chosen)
+          channels.push({ column: prefix + name, row: bus ? i : j, element, output: name, unit: units, description, class: kind, label });
+      }
+    }
+  }
+  return channels;
+}
+
+/** Background preparation needs only the solver settings. Expand the layout once, on the first run. */
+export function recordingOf(document: CaseDocument, wanted: readonly WantedOutput[], selection?: unknown, models = document.models): Recording {
+  const explicit = selection === undefined ? undefined : selectionSchema.safeParse(selection);
+  if (explicit && !explicit.success) throw new Error('Invalid monitored_variables.');
+  const monitored_variables = explicit?.data ?? selectionOf(document, wanted, models);
+  let channels: Channel[] | undefined;
+  return { monitored_variables, get channels() { return channels ??= channelsOf(document, monitored_variables, models); } };
 }

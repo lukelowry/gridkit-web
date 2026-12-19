@@ -72,15 +72,26 @@ export class CaseRows {
   }
   static from(value: Case, outputs: CaseKeys['outputs'] = null) {
     const { header, params } = value;
+    // User-supplied identities span every collection and may occur after a generated one.
+    const reserved = new Set<string>();
+    for (const collection of collections) for (const row of value[collection] ?? []) {
+      if (row.$ui !== undefined) reserved.add(metadataSchema.parse(row.$ui).id);
+    }
     const keys = (collection: Collection): RowKeys => {
       const ids: string[] = [], nativeIds: (string | number)[] = [];
       const groups = new Map<string, number[]>();
+      const prefix = collection.charAt(0);
+      let next = 0;
       for (const row of value[collection] ?? []) {
         const kind = String(row.class ?? 'Signal');
         let group = groups.get(kind);
         if (!group) groups.set(kind, group = []);
         group.push(ids.length);
-        ids.push(row.$ui === undefined ? collection.charAt(0) + ids.length : metadataSchema.parse(row.$ui).id);
+        if (row.$ui === undefined) {
+          let id = prefix + next++;
+          while (reserved.size && reserved.has(id)) id = prefix + next++;
+          ids.push(id);
+        } else ids.push((row.$ui as { id: string }).id);
         nativeIds.push(identifierOf(collection, row));
       }
       return { ids, nativeIds, classes: new Map([...groups].map(([kind, rows]) => [kind, Uint32Array.from(rows)])) };
@@ -96,6 +107,7 @@ export class CaseDocument {
   readonly #source: CaseRows;
   readonly #elements = new Map<string, ElementRecord>();
   readonly #rows: Partial<Record<Collection, readonly ElementRecord[]>> = {};
+  readonly #devices = new Map<string, readonly ElementRecord[]>();
   #incoming: Map<string, Set<string>> | undefined;
   readonly #signalOutputs = new Map<string, number>();
   readonly #possibleOutputs = new Set<number>();
@@ -188,9 +200,23 @@ export class CaseDocument {
     const rows = this.#rows[collection] ??= Object.freeze(this.#source.data.keys[collection].ids.map((_, index) => this.#row(collection, index)));
     return rows as readonly ElementRecord<C>[];
   }
+  devicesOf(kind: string): readonly ElementRecord[] {
+    let rows = this.#devices.get(kind);
+    if (!rows) {
+      const indices = this.layout.keys.devices.classes.get(kind);
+      if (!indices) return [];
+      const all = this.#rows.devices;
+      rows = Array.from(indices, i => all ? all[i]! : this.#row('devices', i));
+      this.#devices.set(kind, rows);
+    }
+    return rows;
+  }
   find<C extends Collection>(collection: C, identifier: string | number): ElementRef<C> | undefined {
     const index = this.#source.identifiers[collection].get(identifier);
     if (index !== undefined && index >= 0) return freeze({ collection, id: this.#source.data.keys[collection].ids[index]! });
+  }
+  hasDuplicateIdentifiers(collection: Collection) {
+    return this.#source.identifiers[collection].size !== this.layout.keys[collection].ids.length;
   }
   identifierTaken(collection: Collection, identifier: string | number, except?: ElementRef): boolean {
     const index = this.#source.identifiers[collection].get(identifier);
