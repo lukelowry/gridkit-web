@@ -7,7 +7,7 @@ import { compile } from '../src/model/compile.js';
 import { defaultStudy } from '../src/study/study.js';
 
 // Run the library cases through the same service as the web app.
-const base = new URL('/api/solvers/gridkit/', process.env.GRIDKIT_SMOKE_ORIGIN).href;
+const base = process.env.GRIDKIT_SMOKE_SOLVER!;
 const library = new URL('../../../library/cases/', import.meta.url);
 /** A case's own state as a solver is given it, sent as it is kept, counting each time it is sent. */
 async function stateOf(name: string) {

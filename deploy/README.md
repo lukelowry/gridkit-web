@@ -19,11 +19,19 @@ flowchart TD
 
 - **Hosted** — Run [gconnect](../apps/gconnect/README.md) on the solver machine. Paste its private URL into **Case → Solvers → Add solver** and approve in the terminal.
 - **Self-hosted** — Extract the ZIP and serve it over HTTP or HTTPS. Set `library` in `config.json` to any [library URL](../library/README.md) or `null`.
-- **Docker** — Run `docker compose up --build` and open [gridkit.localhost:8080](http://gridkit.localhost:8080/). `/api/library/` reads `library/`. `/api/solvers/` routes to GridKit and optionally [ANDES or PowerWorld](gconnect/README.md).
+- **Docker** — Run `docker compose up --build` and open [gridkit.localhost:8080](http://gridkit.localhost:8080/). `/api/library/` reads `library/`. `/api/solvers/` routes to GridKit and optionally [ANDES or PowerWorld](docker/README.md).
+
+## Local builds
+
+- `pnpm build:web` builds the static site in `apps/web/dist/static`. Run `pnpm smoke:wasm` to check it.
+- `go run ./deploy/release` packages [gconnect](../apps/gconnect/README.md) in `deploy/release/dist/gconnect`. Append a [target](release/targets.json) to build one archive.
+- `pnpm relay:local --assets ../web/dist/static` serves the site and [relay](../apps/relay/src/worker.ts) together at [localhost](http://127.0.0.1:8787/). Run `pnpm verify:relay -site http://127.0.0.1:8787` in another terminal.
 
 ## Publishing
 
-After **Check** passes on `main`, tag that commit with `v` followed by the [app version](../apps/web/package.json). [Release](../.github/workflows/release.yml) deploys the tested Connect and web builds, then publishes the static ZIP, gconnect downloads and checksums. Manage library content separately.
+After **Check** passes on `main`, tag that commit with `v` followed by the [release version](../apps/VERSION). [Release](../.github/workflows/release.yml) deploys the tested Connect and web builds, then publishes the static ZIP, gconnect downloads and checksums. Manage library content separately.
+
+Check a published build with `pnpm verify:web <release.json> <extracted site>` from the matching checkout. `pnpm verify:relay` checks the hosted relay with a temporary session.
 
 ### GitHub settings
 

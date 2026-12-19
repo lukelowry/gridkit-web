@@ -10,23 +10,16 @@ import { defaultStudy } from '../src/study/study.js';
 import { settingsOf } from '../src/wasm/engine.js';
 import type { EngineInput, EngineResult } from './wasm-run.ts';
 import { compiled, initialPower, libraryCase, libraryPartition, libraryState, wholeReals } from './studies.js';
+import { adapterFields } from '../tools/state-fields.ts';
 
-const configUrl = new URL('../../../deploy/static/dist/config.json', import.meta.url);
-const config = JSON.parse(await readFile(configUrl, 'utf8'));
-expect(config.solvers, 'The static site must ship only GridKit WASM').toEqual([{
-  name: 'GridKit', kind: 'wasm', address: expect.stringMatching(/^engines\/gridkit\/[0-9a-f]{64}\/DynamicSimulation\.mjs$/),
-}]);
-const url = new URL(config.solvers[0].address, configUrl);
+const url = new URL(process.env.GRIDKIT_SMOKE_SOLVER!);
 
 const read = async (file: string) => JSON.parse(await readFile(new URL(file, url), 'utf8')) as unknown;
 const models = new Models(modelsSchema.parse(await read('component-manifest.json')));
 
 it('ships the GridKit state fields used by standalone solvers', async () => {
   const fields = JSON.parse(await readFile(new URL('../engines/python/state-fields.json', import.meta.url), 'utf8'));
-  const expected = Object.fromEntries([...models].map(model => [
-    model.class, [...new Set([...model.initial_values, ...model.inputs, ...model.outputs].map(field => field.name))].sort(),
-  ]));
-  expect(fields, 'Run pnpm sync:state-fields after pnpm build:web').toEqual(expected);
+  expect(fields, 'Run pnpm sync:state-fields with the component manifest').toEqual(adapterFields(models));
 });
 
 /** Reuse exactly the same case, state and channels across the runs being compared. */

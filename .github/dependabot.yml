@@ -8,7 +8,7 @@ updates:
       npm:
         patterns: ['*']
   - package-ecosystem: docker
-    directories: [/apps/web, /apps/library, /deploy/gconnect]
+    directories: [/apps/web, /apps/library, /apps/gconnect]
     schedule:
       interval: weekly
   - package-ecosystem: github-actions

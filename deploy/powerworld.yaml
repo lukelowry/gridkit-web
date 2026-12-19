@@ -1,8 +1,4 @@
 services:
   web:
-    configs:
-      - {source: powerworld, target: /etc/solvers/20}
-
-configs:
-  powerworld:
-    file: ./deploy/solvers/powerworld.conf
+    environment:
+      SOLVER_20: "powerworld PowerWorld host.docker.internal:8090"

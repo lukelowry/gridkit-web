@@ -1,0 +1,12 @@
+{
+  "$schema": "../../apps/relay/node_modules/wrangler/config-schema.json",
+  "name": "gridkit-connect",
+  "compatibility_date": "2026-10-20",
+  "compatibility_flags": ["enable_request_signal"],
+  "main": "../../apps/relay/src/worker.ts",
+  "route": { "pattern": "https://app.gridkit.us/api/connect/*", "zone_name": "gridkit.us" },
+  "durable_objects": { "bindings": [{ "name": "SESSIONS", "class_name": "Session" }] },
+  "migrations": [{ "tag": "connect", "new_sqlite_classes": ["Session"] }],
+  "workers_dev": false,
+  "preview_urls": false
+}

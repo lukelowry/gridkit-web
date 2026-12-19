@@ -22,4 +22,6 @@ To select an installation explicitly, run `gconnect gridkit /opt/gridkit` or `gc
 
 `gconnect --local powerworld` serves at `127.0.0.1:8090` without a relay or approval prompt. The same option works with any engine. Keep the listener private.
 
-See [Docker and local development](../../deploy/gconnect/README.md).
+See [Docker solvers](../../deploy/docker/README.md) and [local builds](../../deploy/README.md#local-builds).
+
+When GridKit changes its state fields, run `pnpm sync:state-fields <path/to/component-manifest.json>` from the repository root. Review the generated [adapter fields](../../packages/solver/engines/python/state-fields.json) and check them with `pnpm build:web` and `pnpm smoke:wasm`.

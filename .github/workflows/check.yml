@@ -32,11 +32,11 @@ jobs:
           pnpm smoke:wasm
           out="$RUNNER_TEMP/release-web"
           mkdir "$out"
-          pnpm -F deploy exec wrangler versions upload -c cloudflare/web/wrangler.json --dry-run
-          pnpm -F deploy exec wrangler versions upload -c cloudflare/connect/wrangler.json --dry-run --outdir "$RUNNER_TEMP/connect"
+          pnpm -F relay exec wrangler versions upload -c ../../deploy/cloudflare/web.json --dry-run
+          pnpm -F relay exec wrangler versions upload -c ../../deploy/cloudflare/relay.json --dry-run --outdir "$RUNNER_TEMP/connect"
           cp "$RUNNER_TEMP/connect/worker.js" "$out/connect.js"
-          (cd deploy/static/dist && zip -qr "$out/gridkit-web.zip" .)
-          node deploy/release.ts "$out" > "$out/release.json"
+          (cd apps/web/dist/static && zip -qr "$out/gridkit-web.zip" .)
+          node deploy/release/manifest.ts "$out" apps/web/dist/static "$GITHUB_SHA" > "$out/release.json"
       - if: github.event_name == 'push'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -47,6 +47,8 @@ jobs:
           overwrite: true
 
   go:
+    outputs:
+      targets: ${{ steps.packages.outputs.targets }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -55,6 +57,10 @@ jobs:
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with: { go-version-file: go.mod, cache: true }
       - run: go vet ./... && go test -race ./...
+      - id: packages
+        if: github.event_name == 'push'
+        # The container job already builds and exercises linux-amd64.
+        run: echo "targets=$(jq -c '. - ["linux-amd64"]' deploy/release/targets.json)" >> "$GITHUB_OUTPUT"
 
   containers:
     runs-on: ubuntu-24.04
@@ -81,17 +87,21 @@ jobs:
             library.cache-to=type=gha,scope=library,mode=max,ignore-error=true
             web.cache-from=type=gha,scope=web
             web.cache-to=type=gha,scope=web,mode=max,ignore-error=true
-      - run: docker compose up --no-build -d --wait
+      - name: Start Compose and package the Linux CLI
+        run: |
+          docker compose up --no-build -d --wait &
+          stack=$!
+          go run ./deploy/release linux-amd64
+          (cd deploy/release/dist/gconnect && sha256sum -c SHA256SUMS)
+          wait "$stack"
       - run: pnpm smoke
-      - run: go run ./deploy/gconnect linux-amd64
-      - run: cd deploy/gconnect/dist && sha256sum -c SHA256SUMS
       - name: Test the packaged gconnect through the local relay
-        run: bash deploy/gconnect/smoke.sh
+        run: bash test/connect/smoke.sh
       - if: github.event_name == 'push'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-linux-amd64
-          path: deploy/gconnect/dist/
+          path: deploy/release/dist/gconnect/
           if-no-files-found: error
           compression-level: 0
           overwrite: true
@@ -99,21 +109,22 @@ jobs:
         run: docker compose logs
 
   packages:
+    needs: go
     if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     strategy:
       matrix:
-        target: [linux-arm64, darwin-amd64, darwin-arm64, windows-amd64, windows-arm64]
+        target: ${{ fromJSON(needs.go.outputs.targets) }}
     steps:
       - *checkout
       - *go
-      - run: go run ./deploy/gconnect ${{ matrix.target }}
-      - run: cd deploy/gconnect/dist && sha256sum -c SHA256SUMS
+      - run: go run ./deploy/release ${{ matrix.target }}
+      - run: cd deploy/release/dist/gconnect && sha256sum -c SHA256SUMS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-${{ matrix.target }}
-          path: deploy/gconnect/dist/
+          path: deploy/release/dist/gconnect/
           if-no-files-found: error
           compression-level: 0
           overwrite: true

@@ -20,7 +20,7 @@ var site = flag.String("site", defaultSite().String(), "relay origin for the liv
 // passing any files to the relay. Never log the private URL or its credentials.
 func TestLiveRelay(t *testing.T) {
 	if !*live {
-		t.Skip("run pnpm verify:connect to check a live relay")
+		t.Skip("run pnpm verify:relay to check a live relay")
 	}
 	origin, err := originOf(*site)
 	if err != nil {

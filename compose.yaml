@@ -5,10 +5,8 @@ services:
     extends: {file: deploy/runtime.yaml, service: service}
     build: {dockerfile: apps/web/Dockerfile}
     ports: ["127.0.0.1:8080:8080"]
-    configs:
-      - {source: gridkit, target: /etc/solvers/00}
-    depends_on:
-      library: {condition: service_healthy}
+    environment:
+      SOLVER_00: "gridkit GridKit gridkit:8080"
 
   library:
     extends: {file: deploy/runtime.yaml, service: service}
@@ -24,10 +22,6 @@ services:
     extends: {file: deploy/runtime.yaml, service: solver}
     build: {args: {ENGINE: gridkit}}
     volumes: [gridkit:/data]
-
-configs:
-  gridkit:
-    file: ./deploy/solvers/gridkit.conf
 
 volumes:
   gridkit:

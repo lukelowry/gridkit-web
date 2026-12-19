@@ -10,5 +10,5 @@ services:
     <<: *service
     build:
       context: ..
-      dockerfile: deploy/gconnect/Dockerfile
+      dockerfile: apps/gconnect/Dockerfile
       pull: true

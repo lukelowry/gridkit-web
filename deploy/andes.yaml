@@ -5,12 +5,8 @@ services:
     volumes: [andes:/data]
 
   web:
-    configs:
-      - {source: andes, target: /etc/solvers/10}
-
-configs:
-  andes:
-    file: ./deploy/solvers/andes.conf
+    environment:
+      SOLVER_10: "andes ANDES andes:8080"
 
 volumes:
   andes:

@@ -1,20 +1,28 @@
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
-import metadata from './package.json' with { type: 'json' };
-import { documentPolicyPlugin } from './src/document-policy.ts';
+import { version, buildId } from '../version.ts';
+import { documentPolicyPlugin } from './build/headers.ts';
 
-const { version } = metadata;
+const canonical = 'https://app.gridkit.us/';
 const revision = process.env.BUILD_REVISION ?? '';
-const buildId = /^[a-f0-9]{7,40}$/i.test(revision) ? `${version}+${revision.slice(0, 12)}` : version;
+const build = revision ? buildId(revision) : version;
 
 export default defineConfig({
   root: fileURLToPath(new URL('.', import.meta.url)),
   // Relative, so one build serves from any path; the UI finds config.json, and its services, beside it.
   base: './',
-  plugins: [svelte(), documentPolicyPlugin],
-  define: { 'import.meta.env.BUILD_ID': JSON.stringify(buildId) },
+  plugins: [svelte(), documentPolicyPlugin, {
+    name: 'site-url',
+    apply: (_, env) => env.mode === 'static',
+    transformIndexHtml: () => [
+      { tag: 'link', attrs: { rel: 'canonical', href: canonical } },
+      { tag: 'meta', attrs: { property: 'og:url', content: canonical } },
+    ],
+  }],
+  define: { 'import.meta.env.BUILD_ID': JSON.stringify(build) },
   build: {
+    outDir: 'dist/web',
     // Load workspace styles at startup so opening a panel needs no additional stylesheet.
     cssCodeSplit: false,
     // Keep small worker scripts as files: data URLs are blocked by the browser's connection policy.

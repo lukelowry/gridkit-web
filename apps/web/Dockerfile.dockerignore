@@ -4,7 +4,10 @@
 !pnpm-workspace.yaml
 !tsconfig.base.json
 !packages
-!apps/*/package.json
+!apps/version.ts
+!apps/VERSION
+!deploy/docker/Caddyfile
+!deploy/docker/start.sh
 !apps/web
 apps/web/test
 **/node_modules

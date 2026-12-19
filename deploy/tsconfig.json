@@ -1,5 +1,0 @@
-{
-  "extends": "../tsconfig.base.json",
-  "include": ["*.ts", "cloudflare", "gconnect", "static", "test"],
-  "exclude": ["**/dist", "**/node_modules"]
-}
