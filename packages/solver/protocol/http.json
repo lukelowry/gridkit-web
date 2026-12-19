@@ -1,6 +1,7 @@
 {
   "manifestHeader": "Solver-Manifest",
   "manifestPattern": "[0-9a-f]{64}",
+  "relay": { "frameBytes": 65536, "window": 8, "maxTransfers": 12, "timeoutSeconds": 300 },
   "parameters": {
     "id": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
     "name": "[A-Za-z0-9][A-Za-z0-9._-]{0,127}",

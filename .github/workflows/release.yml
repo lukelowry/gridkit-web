@@ -47,6 +47,7 @@ jobs:
             exit 1
           fi
           echo "run=$run" >> "$GITHUB_OUTPUT"
+      - run: pnpm install --frozen-lockfile
       - name: Verify and unpack the tested release artifacts
         env:
           GH_TOKEN: ${{ github.token }}
@@ -55,12 +56,15 @@ jobs:
           set -euo pipefail
           checked="$RUNNER_TEMP/checked"
           gh run download "$RUN_ID" --pattern 'release-*' --dir "$checked"
-          mv "$checked/release-web/gridkit-web.zip" "gridkit-web-$GITHUB_REF_NAME.zip"
-          mkdir -p deploy/static/dist deploy/gconnect/dist
-          unzip -q "gridkit-web-$GITHUB_REF_NAME.zip" -d deploy/static/dist
-          grep -Fq "${GITHUB_REF_NAME#v}+${GITHUB_SHA:0:12}</code>" deploy/static/dist/index.html
+          web="$checked/release-web"
+          mkdir -p deploy/static/dist "$RUNNER_TEMP/public"
+          unzip -q "$web/gridkit-web.zip" -d deploy/static/dist
+          node deploy/release.ts "$web" | diff -u "$web/release.json" -
 
-          cd deploy/gconnect/dist
+          cd "$RUNNER_TEMP/public"
+          cp "$web/release.json" .
+          mv "$web/gridkit-web.zip" "gridkit-web-$GITHUB_REF_NAME.zip"
+          sha256sum "gridkit-web-$GITHUB_REF_NAME.zip" release.json > SHA256SUMS
           for os in windows linux darwin; do
             ext=tar.gz
             if [[ $os == windows ]]; then ext=zip; fi
@@ -68,39 +72,40 @@ jobs:
               target="$os-$arch"
               archive="gconnect-$target.$ext"
               cp "$checked/release-$target/$archive" .
-              cat "$checked/release-$target/SHA256SUMS" >> SHA256SUMS
+              read -r digest name < "$checked/release-$target/SHA256SUMS"
+              test "$name" = "$archive"
+              printf '%s  %s\n' "$digest" "$archive" >> SHA256SUMS
             done
           done
-          test "$(wc -l < SHA256SUMS)" -eq 6
-          sha256sum -c SHA256SUMS
-          tar -xzf gconnect-linux-amd64.tar.gz
-          test "$(./gconnect --version)" = "gconnect ${GITHUB_REF_NAME#v}+${GITHUB_SHA:0:12}"
-      - run: pnpm install --frozen-lockfile
-      - name: Verify the complete public library
-        run: pnpm verify:library
-      - name: Verify the independently deployed Connect relay
-        run: pnpm verify:connect
-      - name: Deploy gridkit-web
-        # Publish the build without changing custom domains or granting CI zone access.
-        run: |
-          config=cloudflare/web/wrangler.json
-          output="$(mktemp)"
-          WRANGLER_OUTPUT_FILE_PATH="$output" pnpm -F deploy exec wrangler versions upload -c "$config" --message "$GITHUB_REF_NAME"
-          version="$(jq -er 'select(.type == "version-upload") | .version_id' "$output")"
-          pnpm -F deploy exec wrangler versions deploy -c "$config" "$version@100%" --yes
+          sha256sum --check --strict SHA256SUMS
+          tar -xzf gconnect-linux-amd64.tar.gz -C "$RUNNER_TEMP"
+          test "$("$RUNNER_TEMP/gconnect" --version)" = "gconnect ${GITHUB_REF_NAME#v}+${GITHUB_SHA:0:12}"
+      - name: Verify the staged library, then promote and check each Worker
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      - name: Verify Cloudflare deployment
-        timeout-minutes: 3
         run: |
-          deadline=$((SECONDS + 120))
-          until timeout 20s pnpm verify:web; do
-            if (( SECONDS >= deadline )); then exit 1; fi
-            sleep 5
+          set -euo pipefail
+          node deploy/cloudflare/library/publish.ts --verify
+          workers=(connect library web)
+          declare -A versions
+          for worker in "${workers[@]}"; do
+            args=()
+            if [[ $worker != web ]]; then
+              args=("$RUNNER_TEMP/checked/release-web/$worker.js" --no-bundle)
+            fi
+            output="$(mktemp)"
+            WRANGLER_OUTPUT_FILE_PATH="$output" pnpm -F deploy exec wrangler versions upload "${args[@]}" \
+              -c "cloudflare/$worker/wrangler.json" --message "$GITHUB_REF_NAME"
+            versions[$worker]=$(jq -er 'select(.type == "version-upload") | .version_id' "$output")
+          done
+          for worker in "${workers[@]}"; do
+            pnpm -F deploy exec wrangler versions deploy -c "cloudflare/$worker/wrangler.json" "${versions[$worker]}@100%" --yes
+            deadline=$((SECONDS + 120))
+            until env -u CLOUDFLARE_API_TOKEN timeout 60s pnpm "verify:$worker"; do
+              if (( SECONDS >= deadline )); then exit 1; fi
+              sleep 5
+            done
           done
       - name: Publish GridKit Web and gconnect
-        run: |
-          gh release create "$GITHUB_REF_NAME" "gridkit-web-$GITHUB_REF_NAME.zip" \
-            deploy/gconnect/dist/gconnect-*.zip deploy/gconnect/dist/gconnect-*.tar.gz \
-            deploy/gconnect/dist/SHA256SUMS --verify-tag --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" "$RUNNER_TEMP/public/"* --verify-tag --generate-notes
         env: { GH_TOKEN: '${{ github.token }}' }

@@ -1,10 +1,9 @@
 import type { WebSocket } from '@cloudflare/workers-types';
-import { manifestHeader, manifestPattern, type Operation } from 'solver/protocol';
+import { manifestHeader, manifestPattern, relay, type Operation } from 'solver/protocol';
 import { headers, reject } from './http.ts';
 
-// Binary messages contain a big-endian request ID and up to 64 KiB of unmodified HTTP body.
-// Eight frames can be outstanding per direction. A credit is returned on consumption.
-const window = 8, chunk = 64 << 10;
+// Frames start with a big-endian request ID. Consuming a frame returns one credit.
+const { window, frameBytes, maxTransfers, timeoutSeconds } = relay;
 type Control = { op: string; id: number; status: number; manifest: string };
 type Transfer = {
   data(bytes: Uint8Array): void;
@@ -22,7 +21,7 @@ export class Relay {
   }
 
   receive(data: ArrayBuffer) {
-    if (data.byteLength < 5 || data.byteLength > 4 + chunk) throw new Error('Invalid frame');
+    if (data.byteLength < 5 || data.byteLength > 4 + frameBytes) throw new Error('Invalid frame');
     this.#pending.get(new DataView(data).getUint32(0))?.data(new Uint8Array(data, 4));
   }
 
@@ -31,7 +30,7 @@ export class Relay {
   }
 
   forward(request: Request, operation: Operation, approval = false): Promise<Response> | Response {
-    if (this.#pending.size >= 12) return reject(429, 'Too many pending solver requests.');
+    if (this.#pending.size >= maxTransfers) return reject(429, 'Too many pending solver requests.');
     const id = ++this.#next;
     const send = (op: string) => this.socket.send(JSON.stringify({ op, id }));
     const input = request.body?.getReader();
@@ -53,7 +52,7 @@ export class Relay {
       if (writer) void writer.abort(new Error('Solver transfer interrupted.')).catch(() => {});
       else finish(reject(502, 'Connection to the solver interrupted.'));
     };
-    const timer = setTimeout(abort, 300_000);
+    const timer = setTimeout(abort, timeoutSeconds * 1000);
     this.#pending.set(id, {
       abort,
       data: bytes => {
@@ -94,10 +93,10 @@ export class Relay {
       if (input) for (;;) {
         const part = await input.read();
         if (part.done) break;
-        for (let offset = 0; offset < part.value.length; offset += chunk) {
+        for (let offset = 0; offset < part.value.length; offset += frameBytes) {
           if (!credits) await new Promise<void>(resolve => { resume = resolve; });
           if (!this.#pending.has(id)) return;
-          const bytes = part.value.subarray(offset, offset + chunk);
+          const bytes = part.value.subarray(offset, offset + frameBytes);
           const frame = new Uint8Array(4 + bytes.length);
           new DataView(frame.buffer).setUint32(0, id);
           frame.set(bytes, 4);

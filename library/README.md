@@ -28,4 +28,4 @@ Compose, tests and publishing use the repository's `library/` directory. Only th
 
 Run `node deploy/cloudflare/library/publish.ts --plan` from the repository root. Review the proposed SHA-256 checksums, including the generated index. The complete set must match `deploy/cloudflare/library/checksums.json` and its bucket name in `wrangler.json`.
 
-After building the web app, use `node deploy/cloudflare/library/publish.ts --stage` to test all cases and upload a fresh bucket. It leaves the live library untouched. At cutover, `node deploy/cloudflare/library/publish.ts --activate` verifies the staged bytes before switching the Worker, then verifies the public library.
+When the library changes, extract `gridkit-web.zip` from the successful main build's `release-web` artifact into an empty `deploy/static/dist/`. Run `node deploy/cloudflare/library/publish.ts --stage` to test all cases with that build, upload a fresh bucket and verify every object. The [release tag](../deploy/gconnect/README.md#releases) rechecks the bucket before switching traffic.

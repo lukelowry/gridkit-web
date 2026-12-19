@@ -1,7 +1,7 @@
 import type { WebSocket } from '@cloudflare/workers-types';
 import { expect, it } from 'vitest';
 import contract from '../../../../packages/solver/test/contract.json' with { type: 'json' };
-import { match, operation } from 'solver/protocol';
+import { match, operation, relay as limits } from 'solver/protocol';
 import { resolve } from '../../../cloudflare/connect/http.ts';
 import { Relay } from '../../../cloudflare/connect/relay.ts';
 
@@ -52,12 +52,12 @@ it('streams binary pages without forwarding browser credentials or arbitrary hea
 
 it('bounds uploads until the host consumes data and releases the reader on cancellation', async () => {
   const { relay, messages, control } = channel(), abort = new AbortController();
-  const path = 'files/a.case.json', body = new Uint8Array((contract.window + 4) * contract.frameBytes);
+  const path = 'files/a.case.json', body = new Uint8Array((limits.window + 4) * limits.frameBytes);
   const response = relay.forward(new Request(root + path, { method: 'PUT', body, signal: abort.signal }), match('PUT', path)!);
-  await expect.poll(() => messages.length).toBe(contract.window + 1);
-  expect(messages[1]).toHaveLength(contract.frameBytes + 4);
+  await expect.poll(() => messages.length).toBe(limits.window + 1);
+  expect(messages[1]).toHaveLength(limits.frameBytes + 4);
   control('credit');
-  await expect.poll(() => messages.length).toBe(contract.window + 2);
+  await expect.poll(() => messages.length).toBe(limits.window + 2);
   abort.abort();
   expect((await response).status).toBe(502);
   expect(JSON.parse(String(messages.at(-1)))).toEqual({ op: 'abort', id: 1 });

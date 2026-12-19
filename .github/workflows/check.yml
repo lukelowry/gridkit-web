@@ -28,16 +28,22 @@ jobs:
       - run: pnpm build:web
         env: { BUILD_REVISION: '${{ github.sha }}' }
       - run: pnpm smoke:wasm
-      - run: pnpm -F deploy exec wrangler versions upload -c cloudflare/web/wrangler.json --dry-run
-      - run: pnpm -F deploy exec wrangler deploy -c cloudflare/library/wrangler.json --dry-run
-      - run: pnpm -F deploy exec wrangler deploy -c cloudflare/connect/wrangler.json --dry-run
-      - if: github.event_name == 'push'
-        run: cd deploy/static/dist && zip -qr "$GITHUB_WORKSPACE/gridkit-web.zip" .
+      - name: Package the static site and Workers
+        run: |
+          out="$RUNNER_TEMP/release-web"
+          mkdir "$out"
+          pnpm -F deploy exec wrangler versions upload -c cloudflare/web/wrangler.json --dry-run
+          for worker in connect library; do
+            pnpm -F deploy exec wrangler versions upload -c "cloudflare/$worker/wrangler.json" --dry-run --outdir "$RUNNER_TEMP/$worker"
+            cp "$RUNNER_TEMP/$worker/worker.js" "$out/$worker.js"
+          done
+          (cd deploy/static/dist && zip -qr "$out/gridkit-web.zip" .)
+          node deploy/release.ts "$out" > "$out/release.json"
       - if: github.event_name == 'push'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-web
-          path: gridkit-web.zip
+          path: ${{ runner.temp }}/release-web/
           if-no-files-found: error
           compression-level: 0
           overwrite: true

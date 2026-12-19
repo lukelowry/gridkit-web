@@ -139,7 +139,7 @@ func (s *session) serve(parent context.Context, socket *websocket.Conn) error {
 	ctx, cancel := context.WithCancel(parent)
 	var tasks sync.WaitGroup
 	defer func() { cancel(); socket.CloseNow(); tasks.Wait() }()
-	socket.SetReadLimit(chunk + 4)
+	socket.SetReadLimit(int64(protocol.Relay.FrameBytes) + 4)
 	pending := make(map[uint32]*exchange)
 	var opening *exchange
 	var deadline <-chan time.Time
@@ -181,6 +181,8 @@ func (s *session) serve(parent context.Context, socket *websocket.Conn) error {
 			}
 		}
 	}()
+	// Allow a few finished handlers to drain after the relay closes their transfers.
+	limit := protocol.Relay.MaxTransfers + 4
 	finished := make(chan uint32, limit)
 	dispatch := func(job *exchange, m message) {
 		tasks.Go(func() {

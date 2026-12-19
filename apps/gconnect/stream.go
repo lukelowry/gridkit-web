@@ -13,17 +13,10 @@ import (
 	"github.com/coder/websocket/wsjson"
 )
 
-// Each request has its own bounded window in both directions. A blocked read
-// never occupies the socket reader, so cancellation can overtake result data.
-const (
-	chunk  = 64 << 10
-	window = 8
-	// The relay allows 12 transfers. A few finished handlers can still be draining.
-	limit = 16
-)
-
 func frameID(data []byte) uint32 { return binary.BigEndian.Uint32(data) }
 
+// Each request has its own bounded window in both directions. A blocked read
+// never occupies the socket reader, so cancellation can overtake result data.
 type exchange struct {
 	link    context.Context
 	ctx     context.Context
@@ -40,7 +33,8 @@ type exchange struct {
 }
 
 func newExchange(ctx context.Context, c *websocket.Conn, id uint32) *exchange {
-	request, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	request, cancel := context.WithTimeout(ctx, time.Duration(protocol.Relay.TimeoutSeconds)*time.Second)
+	window := protocol.Relay.Window
 	e := &exchange{link: ctx, ctx: request, stop: cancel, conn: c, id: id, headers: make(http.Header), upload: make(chan []byte, window+1), credits: make(chan struct{}, window)}
 	for range window {
 		e.credits <- struct{}{}
@@ -130,7 +124,7 @@ func (e *exchange) Write(p []byte) (int, error) {
 			return written, e.ctx.Err()
 		case <-e.credits:
 		}
-		n := min(chunk, len(p))
+		n := min(protocol.Relay.FrameBytes, len(p))
 		data := make([]byte, 4+n)
 		binary.BigEndian.PutUint32(data, e.id)
 		copy(data[4:], p[:n])

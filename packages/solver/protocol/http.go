@@ -17,6 +17,10 @@ type Operation struct {
 	Method, Path, Query, Media string
 }
 
+type relayLimits struct {
+	FrameBytes, Window, MaxTransfers, TimeoutSeconds int
+}
+
 type routes struct {
 	Manifest, Upload, Prepare, Start, Page, Cancel, Log Operation
 }
@@ -24,6 +28,7 @@ type routes struct {
 var (
 	ManifestHeader string
 	Routes         routes
+	Relay          relayLimits
 	parameters     = make(map[string]*regexp.Regexp)
 )
 
@@ -32,13 +37,17 @@ func init() {
 		ManifestHeader, ManifestPattern string
 		Parameters                      map[string]string
 		Operations                      routes
+		Relay                           relayLimits
 	}
 	decoder := json.NewDecoder(bytes.NewReader(document))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&spec); err != nil {
 		panic(err)
 	}
-	ManifestHeader, Routes = spec.ManifestHeader, spec.Operations
+	ManifestHeader, Routes, Relay = spec.ManifestHeader, spec.Operations, spec.Relay
+	if Relay.FrameBytes <= 0 || Relay.Window <= 0 || Relay.MaxTransfers <= 0 || Relay.TimeoutSeconds <= 0 {
+		panic("invalid solver relay limits")
+	}
 	for key, pattern := range spec.Parameters {
 		parameters[key] = regexp.MustCompile("^(" + pattern + ")$")
 	}

@@ -41,8 +41,6 @@
     ["GET","runs/a0b264c0-f46b-4a95-848b-9819460d723a?from=%30"],
     ["GET","runs/a0b264c0-f46b-4a95-848b-9819460d723a?from="]
   ],
-  "frameBytes": 65536,
-  "window": 8,
   "pageBytes": 8388608,
   "maxHeaderBytes": 16777216,
   "maxRowBytes": 16777216

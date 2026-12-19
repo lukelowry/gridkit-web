@@ -8,18 +8,19 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"regexp"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"workspace/packages/solver/protocol"
+
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 )
 
-func TestOriginAndFraming(t *testing.T) {
+func TestOrigin(t *testing.T) {
 	for _, raw := range []string{"file:///tmp", "http://example.org", "https://user:pass@example.org", "https://site.example/path", "https://site.example/?u=a"} {
 		if _, err := originOf(raw); err == nil {
 			t.Errorf("accepted %q", raw)
@@ -29,19 +30,6 @@ func TestOriginAndFraming(t *testing.T) {
 		if _, err := originOf(raw); err != nil {
 			t.Error(err)
 		}
-	}
-	data, err := os.ReadFile("../../packages/solver/test/contract.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var spec struct {
-		FrameBytes, Window int
-	}
-	if err = json.Unmarshal(data, &spec); err != nil {
-		t.Fatal(err)
-	}
-	if spec.FrameBytes != chunk || spec.Window != window {
-		t.Fatal("relay framing differs")
 	}
 }
 
@@ -117,7 +105,7 @@ func TestConnect(t *testing.T) {
 			t.Error(err)
 			return
 		}
-		c.SetReadLimit(chunk + 4)
+		c.SetReadLimit(int64(protocol.Relay.FrameBytes) + 4)
 		event.conn = c
 		events <- event
 	}))
@@ -137,7 +125,8 @@ func TestConnect(t *testing.T) {
 	output := make(chan string, 16)
 	defer keys.Close()
 	defer terminal.Close()
-	payload := bytes.Repeat([]byte("0123456789abcdef"), 65536)
+	chunk := protocol.Relay.FrameBytes
+	payload := bytes.Repeat([]byte("0123456789abcdef"), chunk)
 	waiting, stopped := make(chan struct{}), make(chan struct{})
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {

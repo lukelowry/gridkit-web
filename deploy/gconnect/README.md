@@ -22,7 +22,11 @@ Run `gconnect --local powerworld` on Windows. In another terminal, run `docker c
 
 ## Releases
 
-`pnpm build:connect` packages Windows, Linux and macOS for amd64 and arm64 in `deploy/gconnect/dist`. Use `gconnect --version` to check the packaged version and revision. Wait for **Check** to pass on `main` before tagging its tip as `v<version>` from `apps/web/package.json`. The tag publishes the web ZIP and six checked CLI archives for that commit alongside `SHA256SUMS`. If the artifacts have expired, rerun **Check** on that commit first.
+`pnpm build:connect` packages Windows, Linux and macOS for amd64 and arm64 in `deploy/gconnect/dist`. Use `gconnect --version` to check the packaged version and revision. For production, wait for **Check** on `main`, [stage any changed library](../../library/README.md#publishing), then tag that commit `v<version>` from `apps/web/package.json`. Rerun **Check** first if its artifacts expired.
+
+The tag verifies the checked artifacts and R2 contents before uploading Worker versions. It switches traffic to Connect, the library and then the web app, checking each before continuing. GitHub publishes the static ZIP, six CLI archives, `release.json` and `SHA256SUMS` after all checks pass.
+
+The production environment needs `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` with Workers Scripts edit and R2 read access. Routes, domains and the Session Durable Object must already exist. Keep the previous library bucket for rollback.
 
 If GridKit changes its state fields, run `pnpm build:web` then `pnpm sync:state-fields`. Review and commit the generated JSON. `pnpm smoke:wasm` checks it against the packaged component manifest.
 
@@ -37,7 +41,7 @@ gconnect --site http://127.0.0.1:8787 gridkit /opt/gridkit
 
 Open a case at `http://127.0.0.1:8787/` and paste the private solver URL into **Case → Solvers → Add solver**. Approve the browser at the terminal. CI runs `bash deploy/gconnect/smoke.sh` with the packaged Linux CLI and local relay. For a manual check, set `GRIDKIT_SMOKE_SOLVER` to a fresh local solver URL and run `pnpm smoke:connect`.
 
-The [Worker](../cloudflare/connect/wrangler.json) owns `https://app.gridkit.us/api/connect/*` and its session storage. It forwards solver requests without reading GridKit models. Deploy it separately before the first release and when the relay changes. Check the intended account with `pnpm -F deploy exec wrangler whoami`, then run `pnpm deploy:connect`. This publishes the route and verifies it. Release tags run `pnpm verify:connect` against the live relay before publishing the web app and CLI. The check uses a temporary session without an engine or case files.
+The [Worker](../cloudflare/connect/wrangler.json) owns `https://app.gridkit.us/api/connect/*` and its session storage. It forwards solver requests without reading GridKit models. The release check uses a temporary session without an engine or case files.
 
 ## ANDES tests
 
