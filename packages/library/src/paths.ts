@@ -1,43 +1,41 @@
-/** Recognized inputs. */
-export type Kind = 'case' | 'state' | 'partition' | 'solver';
-/**
- * What a name says a file is: `Base[.qualifier].kind.json`, by convention. Its stem is all before
- * the kind: `IEEE39`, `IEEE39.peak`.
- */
-export interface Named { readonly stem: string; readonly kind: Kind }
+import { named } from 'solver/filenames';
 
-const filePattern = /^([A-Za-z0-9][^/\\\0]*)\.(case|state|partition|solver)\.json$/;
-/** What `name` says the file is, or null where it is unrecognized. */
-export function named(name: string): Named | null {
-  const match = filePattern.exec(name);
-  return match ? { stem: match[1]!, kind: match[2] as Kind } : null;
-}
+/** The folder holding `path`: '' at the root, else ending in a slash. */
+const parentOf = (path: string) => path.slice(0, path.lastIndexOf('/') + 1);
 
-export const caseFolders = { states: 'state', partitions: 'partition' } as const;
-
-export function caseFolder(name: string): name is keyof typeof caseFolders {
-  return Object.hasOwn(caseFolders, name);
-}
+/** The filename within its library folder. */
+export const basename = (path: string) => path.slice(path.lastIndexOf('/') + 1);
 
 /** One visible folder name, never a path. */
 export const visibleName = /^[^./\\\x00-\x1f][^/\\\x00-\x1f]*$/;
 
-/** A case folder and its main file share a name, including in nested libraries. */
-export const casePath = (folder: string) => 'cases/' + folder + '/' + folder.split('/').at(-1) + '.case.json';
-
-/** A path is relative to the library and cannot address hidden files or service routes. */
-export const inventoryFile = 'index.json';
-/** Return the owning case file for a case or one of its inputs. */
-export function owner(path: string): string | undefined {
+/** A published file belongs to one case, identified by its directory below cases/. */
+export function libraryFile(path: string) {
   const parts = path.split('/');
   if (parts.shift() !== 'cases' || parts.length < 2 || !parts.every(part => visibleName.test(part))) return;
   const file = named(parts.pop()!);
   if (!file || file.kind === 'solver') return;
   if (file.kind !== 'case' && parts.pop() !== file.kind + 's') return;
   const base = parts.at(-1);
-  if (!base || parts.some(caseFolder)) return;
+  if (!base || parts.includes('states') || parts.includes('partitions')) return;
   if (file.stem !== base && (file.kind === 'case' || !file.stem.startsWith(base + '.'))) return;
-  return casePath(parts.join('/'));
+  return { id: parts.join('/'), kind: file.kind, stem: file.stem };
 }
 
-export const libraryPath = (path: string) => owner(path) !== undefined;
+/** Where `name`, as the file at `at` names it, is in the library: beside that file, and never above the root. */
+export function resolve(at: string, name: string): string {
+  const parts = name.startsWith('/') ? [] : parentOf(at).split('/').filter(Boolean);
+  for (const part of name.split('/')) {
+    if (part === '..') parts.pop();
+    else if (part && part !== '.') parts.push(part);
+  }
+  return parts.join('/');
+}
+
+/** How the file at `at` names the file at `path`, both beneath the root: what `resolve` reads back as `path`. */
+export function relative(at: string, path: string): string {
+  const from = parentOf(at).split('/').filter(Boolean), to = path.split('/');
+  let common = 0;
+  while (common < from.length && common < to.length - 1 && from[common] === to[common]) common++;
+  return [...from.slice(common).map(() => '..'), ...to.slice(common)].join('/');
+}

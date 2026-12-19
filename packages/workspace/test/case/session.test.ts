@@ -8,7 +8,7 @@ import { inputDownload } from '../../src/downloads.js';
 import type { Command } from '../../src/menu.js';
 import { Notices } from '../../src/notices.svelte.js';
 import { studyInput, studyInputKinds } from '../../src/study/inputs.js';
-import { pickedFiles, type Library } from 'library';
+import { selectedFiles, type FileSource } from 'library';
 import { openSolverFile } from '../../src/study/files.js';
 import { caseInputs, runFiles } from '../../src/study/compile.js';
 import fixture from '../../../solver/test/small.case.json';
@@ -150,8 +150,8 @@ it('records branch power only for the IEEE39 case that requested it', async () =
 
 it('follows a state named by the editor and restores the imported references on reset', async () => {
   const model = file(), initial = new File(['{"header":{}}'], 'initial.json');
-  const library = pickedFiles([model, initial]);
-  const session = await caseSession(model, { library, path: model.name });
+  const library = selectedFiles([model, initial]);
+  const session = await caseSession(model, { files: library, path: model.name });
   const study = { state_file: './initial.json', future: { mode: 'A' } };
   await session.study.importFile(new File([JSON.stringify(study)], 'example.solver.json'));
   await session.readState();
@@ -170,13 +170,13 @@ it('selects, runs and downloads a library study using the full paths of its inpu
   const casePath = 'region/' + model.name, statePath = 'region/states/' + initial.name;
   const auxPath = 'region/partitions/one.json';
   const files = new Map([[casePath, model], [statePath, initial], [auxPath, new File(['{"name":"All","internal":[1,2]}'], 'one.json')]]);
-  const library = { inventory: { files: [] }, refresh: async () => ({ files: [] }), read: vi.fn(async (path: string) => {
+  const library = { read: vi.fn(async (path: string) => {
     const file = files.get(path);
     if (!file) throw new Error(path);
     return file;
   }) };
   const state = studyInput('state', library, statePath, casePath);
-  const session = await caseSession(model, { library, path: casePath, states: [state] });
+  const session = await caseSession(model, { files: library, path: casePath, states: [state] });
   const study = { system_model_file: '/' + casePath, state_file: '../' + statePath, partition_file: 'partitions/one.json', future: null };
   session.study.update(study);
   await session.readState();
@@ -195,7 +195,7 @@ it('selects, runs and downloads a library study using the full paths of its inpu
   const download = session.solverDownload;
   if (!('write' in download) || typeof download.write !== 'string') throw new Error('Expected solver JSON');
   const solver = new File([download.write], download.file);
-  const items = pickedFiles([model, initial, solver, files.get(auxPath)!]).inventory.files;
+  const items = [model, initial, solver, files.get(auxPath)!];
   const reopened = await openSolverFile(solver, items);
   expect(reopened.study).toEqual({ ...study, system_model_file: session.caseDownload.file, state_file: inputDownload(state).file, partition_file: 'one.json' });
   expect(reopened.entry.path).toBe(model.name);
@@ -305,8 +305,8 @@ it('chooses the state runs start from: the case\'s saved states', async () => {
 it('cancels superseded state reads and ignores a late result even after reselecting the same input', async () => {
   let resolve!: (file: File) => void;
   const slow = new Promise<File>(done => { resolve = done; });
-  const read = vi.fn<Library['read']>().mockReturnValueOnce(slow).mockResolvedValueOnce(own());
-  const state = studyInput('state', { ...pickedFiles([]), read }, 'example.state.json');
+  const read = vi.fn<FileSource['read']>().mockReturnValueOnce(slow).mockResolvedValueOnce(own());
+  const state = studyInput('state', { read }, 'example.state.json');
   const session = await caseSession(file());
   session.selectInputs({ states: [state] });
   const first = session.readState();
@@ -325,11 +325,11 @@ it('cancels superseded state reads and ignores a late result even after reselect
 it('retries corrected state and partition files at the same paths', async () => {
   const cut = new File(['{"name":"A","internal":[1,2]}'], 'example.partition.json');
   let fixed = false;
-  const read = vi.fn<Library['read']>(async path => {
+  const read = vi.fn<FileSource['read']>(async path => {
     if (!fixed) return new File(['[]'], path);
     return path === cut.name ? cut : own();
   });
-  const library = { ...pickedFiles([]), read };
+  const library = { read };
   const states = [studyInput('state', library, own().name)];
   const partitions = [studyInput('partition', library, cut.name)];
   const session = await caseSession(file());
@@ -348,10 +348,10 @@ it('retries corrected state and partition files at the same paths', async () => 
 });
 
 it('aborts both pending input downloads when the case closes', async () => {
-  const read = vi.fn<Library['read']>((_, { signal } = {}) => new Promise((_, reject) => {
+  const read = vi.fn<FileSource['read']>((_, { signal } = {}) => new Promise((_, reject) => {
     signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
   }));
-  const library = { ...pickedFiles([]), read };
+  const library = { read };
   const session = await caseSession(file());
   session.selectInputs({
     states: [studyInput('state', library, 'example.state.json')],
@@ -372,9 +372,9 @@ it('changes partition independently of state, ignores a late read, and clears on
   ] })], 'example.partition.json');
   let release!: (file: File) => void;
   const slow = new Promise<File>(resolve => { release = resolve; });
-  const read = vi.fn<Library['read']>(() => slow);
-  const first = studyInput('partition', { ...pickedFiles([]), read }, 'slow.partition.json');
-  const good = studyInput('partition', pickedFiles([bytes]), bytes.name);
+  const read = vi.fn<FileSource['read']>(() => slow);
+  const first = studyInput('partition', { read }, 'slow.partition.json');
+  const good = studyInput('partition', selectedFiles([bytes]), bytes.name);
   const session = await caseSession(file, { states, partitions: [first, good] });
   expect(session.partition).toBeNull();
   session.selectInputs({ partitions: [first] });
@@ -414,7 +414,7 @@ it('changes partition independently of state, ignores a late read, and clears on
 it('keeps a failed selection visible and blocks runs until repaired or cleared', async () => {
   const name = 'other.partition.json', invalid = new File(['{"name":"cut","internal":[1]}'], name);
   const session = await caseSession(file(), { solvers: connectedSolver() });
-  session.selectInputs({ partitions: [studyInput('partition', pickedFiles([invalid]), name)] });
+  session.selectInputs({ partitions: [studyInput('partition', selectedFiles([invalid]), name)] });
   await vi.waitFor(() => expect(session.partitionError).toContain('Bus 2'));
   expect(session.canRun).toBe(false);
   expect(session.study.value.partition_file).toBe(name);
@@ -427,7 +427,7 @@ it('keeps a failed selection visible and blocks runs until repaired or cleared',
 it('uses an explicitly requested partition on open and reset, including a relative path', async () => {
   const path = 'example/partitions/a.partition.json';
   const bytes = new File(['{"name":"A","internal":[1,2]}'], 'a.partition.json');
-  const partition = studyInput('partition', { inventory: { files: [] }, refresh: async () => ({ files: [] }), read: async () => bytes }, path, 'example/example.case.json');
+  const partition = studyInput('partition', { read: async () => bytes }, path, 'example/example.case.json');
   const session = await caseSession(file(), { path: 'example/example.case.json', partitions: [partition],
     study: studyFormat.create({ case: 'example.case.json', partition: partition.reference }) });
   await vi.waitFor(() => expect(session.membership?.leaves[0]?.label).toBe('A'));
@@ -529,7 +529,7 @@ it('selects both inputs together and replaces a partition at the same path witho
   const { file, states } = await opening(own());
   const partition = (name: string) => {
     const bytes = new File([JSON.stringify({ name, internal: [1, 2] })], 'example.partition.json');
-    return studyInput('partition', pickedFiles([bytes]), bytes.name);
+    return studyInput('partition', selectedFiles([bytes]), bytes.name);
   };
   const session = await caseSession(file, { solvers: connectedSolver() });
   const first = partition('First'), second = partition('Second');

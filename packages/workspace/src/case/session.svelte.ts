@@ -1,9 +1,10 @@
 import { untrack } from 'svelte';
 import { SvelteMap } from 'svelte/reactivity';
 import { studyInput, type StudyInput, type StudyInputKind } from '../study/inputs.js';
-import { basename, named, pickedFiles, type Library } from 'library';
+import { caseFormat, caseStem, named } from 'solver/filenames';
+import { basename, selectedFiles, type FileSource } from 'library';
 import {
-  caseFormat, caseStem, equal, withInputs, type ElementRecord, type Partition, type Solver,
+  equal, withInputs, type ElementRecord, type Partition, type Solver,
   studyFormat, type StudyFiles, type SolverFile,
 } from 'solver';
 import { handleSolverFailure, type SolverTarget, type Solvers } from '../solvers.svelte.js';
@@ -50,7 +51,8 @@ export interface SessionOptions {
 export interface Opening {
   readonly signal?: AbortSignal;
   readonly path?: string;
-  readonly library?: Library;
+  readonly files?: FileSource;
+  readonly sources?: readonly File[];
   readonly partitions?: readonly StudyInput<'partition'>[];
   readonly states?: readonly StudyInput<'state'>[];
   readonly study?: SolverFile;
@@ -73,7 +75,7 @@ export class CaseSession {
   #refreshing = $state(false);
   #modelError = $state.raw<{ solver: Solver; message: string } | null>(null);
   readonly #path: string;
-  readonly #library: Library | undefined;
+  readonly #files: FileSource | undefined;
   readonly #source: File;
   readonly #states = new InputSelection<'state', InspectedState>('state');
   readonly #partitions = new InputSelection<'partition', Partition>('partition');
@@ -89,14 +91,12 @@ export class CaseSession {
   readonly #stop: () => void;
 
   static async create(file: File, options: SessionOptions, opening: Opening = {}) {
-    const { signal = new AbortController().signal, library } = opening;
+    const { signal = new AbortController().signal, sources = [] } = opening;
     signal.throwIfAborted();
     const format = caseFormat(file.name);
-    const sources = format === 'andes' && library ? await Promise.all(library.inventory.files
-      .filter(item => /\.(csv|xlsx)$/i.test(item.path)).map(item => library.read(item.path, { signal }))) : [];
-    signal.throwIfAborted();
+    const extra = format === 'andes' ? sources.filter(file => /\.(csv|xlsx)$/i.test(file.name)) : [];
     const models = inspection(options.solvers, format)?.formats.get(format)?.models;
-    const opened = await openCase(file, signal, options.caseWorker(), models, sources);
+    const opened = await openCase(file, signal, options.caseWorker(), models, extra);
     try {
       signal.throwIfAborted();
       return new CaseSession(opened, file, options, opening);
@@ -106,13 +106,13 @@ export class CaseSession {
     }
   }
 
-  private constructor(opened: OpenCase, file: File, options: SessionOptions, { library, path, states = [], partitions = [], study }: Opening) {
+  private constructor(opened: OpenCase, file: File, options: SessionOptions, { files, path, states = [], partitions = [], study }: Opening) {
     this.case = opened;
     this.#options = options;
     this.#source = file;
     this.#path = path ?? (file.name || `${fileName(opened.document.details.name)}.case.json`);
-    this.#library = library;
-    this.#readInput = library ? caseInputs(library, this.#life.signal) : undefined;
+    this.#files = files;
+    this.#readInput = files ? caseInputs(files, this.#life.signal) : undefined;
     this.#states.files = states;
     this.#partitions.files = partitions;
     const { preferences, notices, solvers } = options;
@@ -236,13 +236,13 @@ export class CaseSession {
     if (!files.length) return;
     const { notices } = this.#options;
     try {
-      const library = pickedFiles(files);
+      const source = selectedFiles(files);
       const states: StudyInput<'state'>[] = [], partitions: StudyInput<'partition'>[] = [];
-      for (const { path } of library.inventory.files) {
+      for (const { name: path } of files) {
         const kind = named(path)?.kind;
         if (expected && kind !== expected) throw new Error(`Choose only .${expected}.json files.`);
-        if (kind === 'state') states.push(studyInput(kind, library, path));
-        else if (kind === 'partition') partitions.push(studyInput(kind, library, path));
+        if (kind === 'state') states.push(studyInput(kind, source, path));
+        else if (kind === 'partition') partitions.push(studyInput(kind, source, path));
         else return;
       }
       if (this.study.jsonError) throw new Error('Finish editing Solver JSON before opening inputs.');
@@ -330,10 +330,10 @@ export class CaseSession {
   get solverDownload(): Download { return studyDownload(this.study.value, this.#path, this.state, this.partition); }
   /** Resolve inputs from the accepted study. Opening defers the state read until a view needs it. */
   #bindInputs(study: SolverFile, inspectState: boolean) {
-    if (this.#states.bind(study, this.#path, this.#library)) this.#stateId++;
+    if (this.#states.bind(study, this.#path, this.#files)) this.#stateId++;
     if (inspectState) void this.readState();
     const previous = this.membership;
-    if (this.#partitions.bind(study, this.#path, this.#library)) {
+    if (this.#partitions.bind(study, this.#path, this.#files)) {
       if (previous) this.mappings.clearPartition();
       void this.#partitions.read((file, signal) => this.case.ask('partition', { file }, signal), result => {
         void this.#options.notices.announce(`Partition loaded. ${result.leaves.length} partitions, ${result.external.size} external buses.`);

@@ -8,16 +8,6 @@ services:
     environment:
       SOLVER_00: "gridkit GridKit gridkit:8080"
 
-  library:
-    extends: {file: deploy/runtime.yaml, service: service}
-    build: {dockerfile: apps/library/Dockerfile}
-    volumes:
-      - type: bind
-        source: ./library
-        target: /data
-        read_only: true
-        bind: {create_host_path: false}
-
   gridkit:
     extends: {file: deploy/runtime.yaml, service: solver}
     build: {args: {ENGINE: gridkit}}

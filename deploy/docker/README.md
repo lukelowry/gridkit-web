@@ -1,6 +1,6 @@
 # Local solvers
 
-Run `docker compose up --build` and open [GridKit Web](http://gridkit.localhost:8080/). GridKit runs through [gconnect](../../apps/gconnect/README.md). The library serves the repository's [cases](../../library/README.md) read-only.
+Run `docker compose up --build` and open [GridKit Web](http://gridkit.localhost:8080/). GridKit runs through [gconnect](../../apps/gconnect/README.md). The web image includes the [local cases](../../library/README.md). Rebuild it after changing them.
 
 Each Compose file declares the route ID, display name and upstream together. The web container generates its Caddy routes and `config.json` from those entries. Stop the stack with `docker compose down --remove-orphans` before changing solvers.
 

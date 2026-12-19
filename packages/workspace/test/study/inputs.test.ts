@@ -1,10 +1,10 @@
 import { expect, it, vi } from 'vitest';
-import { LibraryError, type Library } from 'library';
+import { LibraryError, type FileSource } from 'library';
 import { studyInput } from '../../src/study/inputs.js';
 
 const holding = (text: string) => {
-  const read = vi.fn<Library['read']>(async path => new File([text], path));
-  return { library: { inventory: { files: [] }, refresh: async () => ({ files: [] }), read } satisfies Library, read };
+  const read = vi.fn<FileSource['read']>(async path => new File([text], path));
+  return { library: { read } satisfies FileSource, read };
 };
 const plain = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
@@ -33,9 +33,9 @@ it('reads its file once, only when asked', async () => {
 });
 
 it('reads again after a failed read', async () => {
-  const read = vi.fn<Library['read']>().mockRejectedValueOnce(new LibraryError('unavailable', 'Offline.'))
+  const read = vi.fn<FileSource['read']>().mockRejectedValueOnce(new LibraryError('unavailable', 'Offline.'))
     .mockResolvedValue(new File(['{}'], 'IEEE39.state.json'));
-  const state = studyInput('state', { inventory: { files: [] }, refresh: async () => ({ files: [] }), read }, 'IEEE39.state.json');
+  const state = studyInput('state', { read }, 'IEEE39.state.json');
   await expect(state.open()).rejects.toMatchObject({ code: 'unavailable' });
   expect(await (await state.open()).text()).toBe('{}');
   expect(read).toHaveBeenCalledTimes(2);
@@ -43,8 +43,8 @@ it('reads again after a failed read', async () => {
 
 it('keeps a shared download alive when its inspection is cancelled', async () => {
   let complete!: (file: File) => void;
-  const read = vi.fn<Library['read']>(() => new Promise(resolve => { complete = resolve; }));
-  const state = studyInput('state', { ...holding('{}').library, read }, 'example.state.json');
+  const read = vi.fn<FileSource['read']>(() => new Promise(resolve => { complete = resolve; }));
+  const state = studyInput('state', { read }, 'example.state.json');
   const controller = new AbortController();
   const inspection = state.open(controller.signal);
   const download = state.open();

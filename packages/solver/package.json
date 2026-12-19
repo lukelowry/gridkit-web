@@ -4,6 +4,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./filenames": "./src/model/filenames.ts",
     "./protocol": "./protocol/http.ts",
     "./recording": "./src/recording.ts"
   },

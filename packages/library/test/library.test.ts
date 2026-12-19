@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { pickedCases, relative, resolve, casesIn } from '../src/library.ts';
-import { named } from '../src/paths.ts';
+import { selectedCases, relative, resolve } from '../src/index.ts';
+import { named } from 'solver/filenames';
 
-const file = (path: string, size = 1) => ({ path, size });
+const file = (name: string) => new File(['{}'], name);
 
 describe('named', () => {
   it('reads Base[.qualifier].kind.json', () => {
@@ -17,26 +17,15 @@ describe('named', () => {
 });
 
 it('associates files selected together by the longest matching case stem', () => {
-  const cases = pickedCases(['WECC240.case.json', 'WECC240.Simple.case.json', 'WECC240.Simple.peak.state.json',
+  const cases = selectedCases(['WECC240.case.json', 'WECC240.Simple.case.json', 'WECC240.Simple.peak.state.json',
     'WECC240.state.json', 'WECC240.cut.partition.json', 'Other.state.json'].map(name => file(name)));
   expect(cases.map(entry => [entry.stem, entry.states.map(f => f.stem), entry.partitions.map(f => f.stem)])).toEqual([
     ['WECC240', ['WECC240'], ['WECC240.cut']], ['WECC240.Simple', ['WECC240.Simple.peak'], []],
   ]);
 });
 
-it('joins cases with their own inputs in any inventory order', () => {
-  const cases = casesIn([
-    'IEEE/IEEE39/states/IEEE39.peak.state.json', 'IEEE/IEEE39/states/IEEE39.state.json', 'IEEE/IEEE39/partitions/IEEE39.west.partition.json',
-    'IEEE/IEEE39/IEEE39.case.json', 'IEEE/IEEE39/loose.state.json', 'IEEE/IEEE39/states/wrong.partition.json',
-    'IEEE/IEEE39/partitions/wrong.state.json', 'geography/hidden.case.json', 'TwoArea/TwoArea.case.json', 'states/hidden.case.json',
-  ].map(path => file('cases/' + path)));
-  expect(cases.map(entry => entry.folder + entry.stem)).toEqual(['IEEE/IEEE39', 'TwoArea']);
-  expect(cases[0]?.states.map(input => input.stem)).toEqual(['IEEE39', 'IEEE39.peak']);
-  expect(cases[0]?.partitions.map(input => input.stem)).toEqual(['IEEE39.west']);
-});
-
 it('keeps a separately named partition with the only case picked', () => {
-  const [entry] = pickedCases([file('A.case.json'), file('west.partition.json')]);
+  const [entry] = selectedCases([file('A.case.json'), file('west.partition.json')]);
   expect(entry?.partitions.map(file => file.stem)).toEqual(['west']);
 });
 

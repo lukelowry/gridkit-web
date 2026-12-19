@@ -87,7 +87,7 @@ test('an invalid file leaves the landing page usable without storage or site set
 });
 
 test('a case whose views fail to load can be closed back to the landing page', async ({ page }) => {
-  await page.route('**/api/library/index.json', route => route.fulfill({ status: 404 }));
+  await page.route('**/config.json', route => route.fulfill({ json: { solvers: [{ name: 'GridKit', kind: 'http', address: 'api/solvers/gridkit/' }], library: null } }));
   await page.route('**/assets/App-*.js', route => route.abort());
   await page.goto('/');
   await openFiles(page, json('example.case.json', fixture));

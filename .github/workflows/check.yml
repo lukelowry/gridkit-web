@@ -79,12 +79,9 @@ jobs:
           load: true
           set: |
             gridkit.tags=gridkit-gridkit
-            library.tags=gridkit-library
             web.tags=gridkit-web
             gridkit.cache-from=type=gha,scope=gridkit
             gridkit.cache-to=type=gha,scope=gridkit,mode=max,ignore-error=true
-            library.cache-from=type=gha,scope=library
-            library.cache-to=type=gha,scope=library,mode=max,ignore-error=true
             web.cache-from=type=gha,scope=web
             web.cache-to=type=gha,scope=web,mode=max,ignore-error=true
       - name: Start Compose and package the Linux CLI

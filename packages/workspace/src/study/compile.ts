@@ -1,7 +1,7 @@
 import { caseModels, type Solver, branch, type CaseDocument, type NamedFile, caseReader, type WantedOutput, type ReadInput } from 'solver';
 import { checkCase } from './files.js';
 import { fileTag, type StudyInput } from './inputs.js';
-import { resolve, type Library } from 'library';
+import { resolve, type FileSource } from 'library';
 import { tableCounts, tableRows, targetOfTable } from '../domain/data.js';
 import { tableOfChannel } from '../simulation/channels.js';
 
@@ -59,13 +59,13 @@ export function compileRun(document: CaseDocument, wanted: readonly WantedOutput
 
 export type ReadFile = (path: string) => Promise<NamedFile>;
 
-/** Cache library files by resolved path across runs of the same case. */
-export function caseInputs(library: Library, signal?: AbortSignal): ReadFile {
+/** Cache input files by resolved path across runs of the same case. */
+export function caseInputs(source: FileSource, signal?: AbortSignal): ReadFile {
   const inputs = new Map<string, Promise<NamedFile>>();
   return path => {
     let input = inputs.get(path);
     if (!input) {
-      input = library.read(path, { signal }).then(async file => ({ name: `${await fileTag(file)}.json`, open: () => file }));
+      input = source.read(path, { signal }).then(async file => ({ name: `${await fileTag(file)}.json`, open: () => file }));
       inputs.set(path, input);
       void input.catch(() => inputs.delete(path));
     }

@@ -1,4 +1,4 @@
-import { LibraryError, openLibrary } from 'library';
+import { LibraryError, createLibrary } from 'library';
 import { openSolver } from 'solver';
 import type { Services } from 'workspace';
 import { siteSettings, solverAddress } from './config.js';
@@ -13,10 +13,10 @@ export function services(base: URL): Services {
       if (site.rendererIssue) throw new Error(site.rendererIssue);
       return site.renderer ?? {};
     },
-    async library(signal) {
+    async library() {
       const { library, libraryIssue } = await config();
       if (libraryIssue) throw new LibraryError('unsupported', libraryIssue);
-      return library === null ? null : openLibrary(library, signal);
+      return library === null ? null : createLibrary(new URL(library));
     },
     async solvers() {
       return (await config()).solvers.map(({ name, kind, address }) => ({

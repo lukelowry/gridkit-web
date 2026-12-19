@@ -1,4 +1,5 @@
-import { targetKey, caseFormat, caseModels, indexedDocument, type CaseDocument, type NamedFile, caseReader, Models } from 'solver';
+import { caseFormat } from 'solver/filenames';
+import { targetKey, caseModels, indexedDocument, type CaseDocument, type NamedFile, caseReader, Models } from 'solver';
 import type { RunValues } from '../results/values.svelte.js';
 import type { TableSource } from '../table/source.js';
 import type { Compilation, Answer, CaseRequests, CaseSummary, InspectedState, Request, TableSelection } from './protocol.js';

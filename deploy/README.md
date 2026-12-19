@@ -19,7 +19,7 @@ flowchart TD
 
 - **Hosted** — Run [gconnect](../apps/gconnect/README.md) on the solver machine. Paste its private URL into **Case → Solvers → Add solver** and approve in the terminal.
 - **Self-hosted** — Extract the ZIP and serve it over HTTP or HTTPS. Set `library` in `config.json` to any [library URL](../library/README.md) or `null`.
-- **Docker** — Run `docker compose up --build` and open [gridkit.localhost:8080](http://gridkit.localhost:8080/). `/api/library/` reads `library/`. `/api/solvers/` routes to GridKit and optionally [ANDES or PowerWorld](docker/README.md).
+- **Docker** — Run `docker compose up --build` and open [gridkit.localhost:8080](http://gridkit.localhost:8080/). The web image serves a snapshot of [`library/`](../library/README.md) at `/api/library/`. `/api/solvers/` routes to GridKit and optionally [ANDES or PowerWorld](docker/README.md).
 
 ## Local builds
 

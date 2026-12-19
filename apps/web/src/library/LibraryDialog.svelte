@@ -17,10 +17,11 @@
   const request = new AbortController();
   onDestroy(() => request.abort());
   const cases = $derived(workspace.cases);
+  const catalog = $derived(cases?.catalog);
   let query = $state(''), selected = $state('');
-  const all = $derived({ label: 'All cases', cases: cases?.cases ?? [] });
-  const favorites = $derived(cases?.favorites.length ? { label: 'Favorites', cases: cases.favorites } : undefined);
-  const collections = $derived(cases?.collections ?? []);
+  const all = $derived({ label: 'All cases', cases: catalog?.cases ?? [] });
+  const favorites = $derived(catalog?.favorites.length ? { label: 'Favorites', cases: catalog.favorites } : undefined);
+  const collections = $derived(catalog?.collections ?? []);
   const choices = $derived([favorites ? [all, favorites] : [all], collections]);
   const current = $derived(collections.length ? choices.flat().find(group => group.label === selected) ?? all : all);
   const menu = $derived(choices.map(group => group.map(({ label }) => ({
@@ -49,8 +50,6 @@
   let opening = $state(''), received = $state(0), total = $state(0);
 
   notices.watch(() => library.status === 'unreachable' ? library.error : cases?.error ?? '', () => ({ action: { label: 'Try again', run: retry } }));
-  notices.watch(() => cases?.configError ?? '');
-  // Read again each time it is shown; what was read before shows meanwhile. Only the library showing reads it again.
   $effect(() => {
     const current = cases;
     if (!current) return;
@@ -124,11 +123,11 @@
               if (event.key === 'Enter' && first) { event.preventDefault(); void openEntry(first); }
             }} />
         </div>
-        <span class="sr-only" role="status">{#if cases && !cases.reading}{shown.length} {shown.length === 1 ? 'case' : 'cases'}{/if}</span>
+        <span class="sr-only" role="status">{#if catalog && !cases?.reading}{shown.length} {shown.length === 1 ? 'case' : 'cases'}{/if}</span>
         {#if library.status === 'absent'}
           <p class="library__state">Open files from your device.</p>
-        {:else if !cases || !cases.cases.length && (!cases.read || cases.reading)}
-          <p class="library__state" role="status">{library.status === 'unreachable' ? '' : 'Loading…'}</p>
+        {:else if !catalog}
+          <p class="library__state" role="status">{library.status === 'unreachable' || cases?.error ? '' : 'Loading…'}</p>
         {:else if !shown.length}
           <p class="library__state">{words.length ? 'No matching cases.' : 'No cases here.'}</p>
         {:else}

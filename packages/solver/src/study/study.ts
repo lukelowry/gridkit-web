@@ -3,7 +3,7 @@ import type { CaseDocument, ElementRecord } from '../model/document.js';
 import { eventActions, initialization, issueLabel, solverFields } from './fields.js';
 import { placeFiles } from './files.js';
 import { branch } from '../model/connections.js';
-import { caseStem } from '../model/case-file.js';
+import { caseStem } from '../model/filenames.js';
 import { record } from '../model/fields.js';
 
 export type InputKind = 'case' | 'state' | 'partition';

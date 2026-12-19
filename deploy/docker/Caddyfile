@@ -44,6 +44,11 @@
 			header @foreign Content-Type application/json
 			respond @foreign `{"code":"forbidden","message":"Use this UI's own page."}` 403
 			request_header -Authorization
+			handle_path /api/library/* {
+				root * /library
+				header Cache-Control no-cache
+				file_server
+			}
 			import /tmp/services.caddy
 			header Content-Type application/json
 			respond `{"code":"missing","message":"This UI has no such service."}` 404

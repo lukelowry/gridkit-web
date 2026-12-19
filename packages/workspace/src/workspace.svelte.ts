@@ -3,8 +3,9 @@ import {
 } from 'solver';
 import { openSolverFile } from './study/files.js';
 import { studyInput, studyInputKinds, type StudyInputKind } from './study/inputs.js';
-import { basename, named, pickedCases, pickedFiles, relative, type Library, type LibraryCase,
-  type LibraryFile, type Reading, } from 'library';
+import { named } from 'solver/filenames';
+import { basename, selectedCases, selectedFiles, relative, type Library, type LibraryCase,
+  type LibraryFile, type Reading } from 'library';
 import type { CaseSession } from './case/session.svelte.js';
 import { Solvers, type SolverChoice } from './solvers.svelte.js';
 import { Connection } from './connection.svelte.js';
@@ -37,14 +38,14 @@ export type CaseSource =
   | { kind: 'files'; files: readonly File[] };
 
 /** A solver file names its own case and inputs. Otherwise use the first state unless explicitly selected. */
-async function chooseCase(source: CaseSource, library: Library) {
+async function chooseCase(source: CaseSource) {
   let entry: LibraryCase;
   if (source.kind === 'files') {
-    const items = library.inventory.files;
-    const solvers = source.files.filter(file => named(file.name)?.kind === 'solver');
+    const items = source.files;
+    const solvers = items.filter(file => named(file.name)?.kind === 'solver');
     if (solvers.length > 1) throw new Error('Choose one solver file.');
     if (solvers.length) return openSolverFile(solvers[0]!, items);
-    const cases = pickedCases(items);
+    const cases = selectedCases(items);
     if (cases.length !== 1) throw new Error(cases.length ? 'Choose one case.' : 'Choose a GridKit case or ANDES JSON file.');
     entry = cases[0]!;
   } else entry = source.entry;
@@ -149,7 +150,7 @@ export class Workspace {
     this.library.dispose();
   }
 
-  /** The library's cases, once it answers. */
+  /** Browse cases only while the library is open. */
   readonly cases = $derived.by(() => {
     const library = this.library.value;
     return library ? new LibraryCases(library) : null;
@@ -307,12 +308,12 @@ export class Workspace {
     void this.notices.announce('Opening case…');
     try {
       signal.throwIfAborted();
-      const library = source.kind === 'files' ? pickedFiles(source.files) : this.library.value;
-      if (!library) throw new Error('Library unavailable.');
+      const files = source.kind === 'files' ? selectedFiles(source.files) : this.library.value;
+      if (!files) throw new Error('Library unavailable.');
       const read = async () => {
-        const { entry, study } = await chooseCase(source, library);
+        const { entry, study } = await chooseCase(source);
         signal.throwIfAborted();
-        const file = await library.read(entry.path, { signal, progress: reading.progress });
+        const file = await files.read(entry.path, { signal, progress: reading.progress });
         return { entry, study, file };
       };
       const [{ CaseSession }, { entry, study, file }] = await Promise.all([this.#sessionCode(), read()]);
@@ -322,9 +323,10 @@ export class Workspace {
         colors: tokens => this.#host.colors(tokens),
         download: (item, what) => this.download(item, what),
       }, {
-        signal, study, path: entry.path, library,
-        states: entry.states.map(item => studyInput('state', library, item.path, entry.path)),
-        partitions: entry.partitions.map(item => studyInput('partition', library, item.path, entry.path)),
+        signal, study, path: entry.path, files,
+        sources: source.kind === 'files' ? source.files : [],
+        states: entry.states.map(item => studyInput('state', files, item.path, entry.path)),
+        partitions: entry.partitions.map(item => studyInput('partition', files, item.path, entry.path)),
       });
       if (signal.aborted) { session.destroy(); return false; }
       this.#setSession(session);

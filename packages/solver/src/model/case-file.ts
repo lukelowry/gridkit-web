@@ -1,3 +1,4 @@
+import { caseFormat, caseStem } from './filenames.js';
 import { andesCase, networkModel } from './andes.js';
 import { Models } from './models.js';
 import type { NamedFile } from '../solver.js';
@@ -38,10 +39,6 @@ export function caseFields(document: CaseDocument): CaseFields {
     fields.set(targetKey(target), document.fields(target));
   return { targets: document.targets, fields };
 }
-
-export const caseFormat = (filename: string) => /\.case\.json$/i.test(filename) ? 'gridkit' : 'andes';
-
-export const caseStem = (filename: string) => filename.replace(/(?:\.(?:case|andes))?\.json$/i, '');
 
 /** Only the network view normalizes native line definitions. Keep the solver registry intact. */
 export function caseModels(format: string, models: Models) {

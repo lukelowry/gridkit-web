@@ -1,4 +1,4 @@
-import { basename, relative, type Library } from 'library';
+import { basename, relative, type FileSource } from 'library';
 
 export const studyInputKinds = ['state', 'partition'] as const;
 export type StudyInputKind = typeof studyInputKinds[number];
@@ -25,7 +25,7 @@ export interface StudyInput<K extends StudyInputKind> {
   discard(): void;
 }
 
-export function studyInput<K extends StudyInputKind>(kind: K, library: Library, path: string, casePath = ''): StudyInput<K> {
+export function studyInput<K extends StudyInputKind>(kind: K, source: FileSource, path: string, casePath = ''): StudyInput<K> {
   const suffix = '.' + kind + '.json', file = basename(path);
   const stem = file.endsWith(suffix) ? file.slice(0, -suffix.length) : file;
   const plain = stem.replace(/[^A-Za-z0-9._-]/g, '-').replace(/^[^A-Za-z0-9]+/, '').slice(0, 128 - suffix.length - 17) || kind;
@@ -37,7 +37,7 @@ export function studyInput<K extends StudyInputKind>(kind: K, library: Library, 
     if (cached) return cached;
     if (!pending) {
       const controller = new AbortController();
-      pending = { controller, readers: 0, data: library.read(path, { signal: controller.signal }) };
+      pending = { controller, readers: 0, data: source.read(path, { signal: controller.signal }) };
     }
     const read = pending;
     read.readers++;

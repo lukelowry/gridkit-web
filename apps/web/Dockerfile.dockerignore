@@ -8,6 +8,10 @@
 !apps/VERSION
 !deploy/docker/Caddyfile
 !deploy/docker/start.sh
+!library/library.yml
+!library/cases/**/*.case.json
+!library/cases/**/*.state.json
+!library/cases/**/*.partition.json
 !apps/web
 apps/web/test
 **/node_modules

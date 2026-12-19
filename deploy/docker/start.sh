@@ -5,7 +5,6 @@ set -eu
 env | LC_ALL=C sort | awk '
   BEGIN {
     routes = "/tmp/services.caddy"
-    print "import service api/library/ library:8080" > routes
     printf "{\"library\":\"api/library/\",\"solvers\":["
   }
   !sub(/^SOLVER_[0-9][0-9]=/, "") { next }

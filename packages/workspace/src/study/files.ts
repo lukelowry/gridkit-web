@@ -1,6 +1,7 @@
 import { studyInputKinds, type StudyInput } from './inputs.js';
-import { basename, pickedCases, LibraryError, resolve, type LibraryCase, type LibraryEntry } from 'library';
-import { caseStem, inputOf, parseSolverFile, withInputs, type StudyFiles, type SolverFile, type InputKind } from 'solver';
+import { basename, selectedCases, LibraryError, resolve, type LibraryCase } from 'library';
+import { caseStem } from 'solver/filenames';
+import { inputOf, parseSolverFile, withInputs, type StudyFiles, type SolverFile, type InputKind } from 'solver';
 
 /** A study may omit its case reference, but cannot change the open case. */
 export function checkCase(casePath: string, reference: string | undefined) {
@@ -27,18 +28,18 @@ export function studyDownload(study: SolverFile, casePath: string, state?: Study
 }
 
 /** Opens an uploaded solver file against the files selected with it. */
-export async function openSolverFile(file: File, items: readonly LibraryEntry[]): Promise<{ entry: LibraryCase; study: SolverFile }> {
+export async function openSolverFile(file: File, items: readonly File[]): Promise<{ entry: LibraryCase; study: SolverFile }> {
   const study = parseSolverFile(await file.text());
   const model = inputOf(study, 'case');
   if (typeof model !== 'string') throw new Error(`${file.name} names no case.`);
   const casePath = resolve(file.name, model);
-  const entry = pickedCases(items).find(entry => entry.path === casePath);
+  const entry = selectedCases(items).find(entry => entry.path === casePath);
   if (!entry) throw new LibraryError('missing', `${model} was not opened with ${file.name}.`);
   for (const key of studyInputKinds) {
     const reference = inputOf(study, key);
     if (reference === undefined) continue;
     const path = resolve(file.name, reference);
-    if (!items.some(item => item.path === path))
+    if (!items.some(item => item.name === path))
       throw new LibraryError('missing', `${reference} was not opened with ${file.name}.`);
   }
   return { entry, study };

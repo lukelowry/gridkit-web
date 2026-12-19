@@ -2,7 +2,7 @@ import { onTestFinished } from 'vitest';
 import { testModels, testSolver } from '../../solver/test/models.js';
 import { caseReader, type Solver } from 'solver';
 import { studyInput } from '../src/study/inputs.js';
-import { pickedCases, pickedFiles } from 'library';
+import { selectedCases, selectedFiles } from 'library';
 import fixture from '../../solver/test/small.case.json';
 import { CaseSession, type Opening, type SessionOptions } from '../src/case/session.svelte.js';
 import { openCase } from '../src/case/open.svelte.js';
@@ -51,7 +51,7 @@ export async function caseSession(file: File, { solvers, notices, ...opening }: 
 
 /** The small case and the states beside it, as files picked together give them. */
 export async function opening(...states: File[]) {
-  const library = pickedFiles([smallCase(), ...states]), [entry] = pickedCases(library.inventory.files);
+  const files = [smallCase(), ...states], library = selectedFiles(files), [entry] = selectedCases(files);
   return { file: await library.read(entry!.path), states: entry!.states.map(item => studyInput('state', library, item.path)) };
 }
 

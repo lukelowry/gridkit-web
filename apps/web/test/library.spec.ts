@@ -1,4 +1,3 @@
-import { inventoryOf, type Inventory } from 'library';
 import { test, expect, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { small, completedRun } from './fixtures/completed-run.js';
@@ -19,19 +18,17 @@ const kept = {
   'cases/IEEE/IEEE39/IEEE39.case.json': ieee39,
   'cases/IEEE/IEEE39/states/IEEE39.state.json': state(1.02),
   'cases/IEEE/IEEE39/states/IEEE39.peak.state.json': state(0.97),
-  'cases/IEEE/IEEE39/IEEE39.fault.solver.json': { ...fault, state_file: 'states/IEEE39.state.json' },
-  'cases/IEEE/IEEE39/README.md': 'Notes',
 };
 
-/** A library service with a flat inventory and lazy file downloads. */
-async function library(page: Page, files: Record<string, unknown>, settings: Omit<Inventory, 'files'> = {}) {
+type Settings = { cases?: { favorites?: string[]; collections?: Record<string, string[]> } };
+async function library(page: Page, files: Record<string, unknown>, settings: Settings = {}) {
   const reads: string[] = [];
   await page.route('**/api/library/**', async route => {
     const path = decodeURIComponent(new URL(route.request().url()).pathname.slice('/api/library/'.length));
     reads.push(path);
     if (path === 'index.json') {
       const entries = Object.entries(files).map(([path, file]) => ({ path, size: JSON.stringify(file).length }));
-      return route.fulfill({ json: inventoryOf(entries, settings) });
+      return route.fulfill({ json: { ...settings, files: entries } });
     }
     if (!(path in files)) return route.fulfill({ status: 404, json: { code: 'missing', message: 'The library has no such file.' } });
     const file = files[path];
@@ -128,7 +125,7 @@ test('lists every case of the library by folder, finds one by what it starts fro
   await expect(rows).toHaveText(['TwoArea', 'IEEE39']);
   await expect(dialog.getByRole('heading', { name: 'IEEE', exact: true })).toBeVisible();
   await expect(dialog.getByRole('status').filter({ hasText: '2 cases' })).toBeVisible();
-  // Only the inventory and configuration are read until a case opens.
+  // Only the index is read until a case opens.
   expect(reads).toEqual(['index.json']);
 
   const search = dialog.getByRole('searchbox', { name: 'Find a case, state or partition' });
@@ -168,7 +165,6 @@ test('lists every case of the library by folder, finds one by what it starts fro
   expect(run.sent()).toBe(2);
   expect(reads).not.toContain('cases/IEEE/IEEE39/states/IEEE39.peak.state.json');
   expect(reads).toContain('cases/IEEE/IEEE39/states/IEEE39.state.json');
-  expect(reads).not.toContain('cases/IEEE/IEEE39/IEEE39.fault.solver.json');
 });
 
 test('chooses the partition file once and maps its buses without changing the study', async ({ page }) => {
@@ -317,21 +313,25 @@ test('collections keep their order, scope search and retain the selection when r
   expect(reads).toEqual(['index.json']);
 });
 
-test('invalid configuration leaves browsing usable, and a later opening reads corrections', async ({ page }) => {
-  const settings: Omit<Inventory, 'files'> = { configError: 'Could not read collections.' };
-  await library(page, kept, settings);
-  const dialog = await openLibrary(page);
-  await expect(dialog.getByRole('alert')).toContainText('Could not read collections.');
+test('loads one index per visit and none on startup', async ({ page }) => {
+  const settings: Settings = {};
+  const reads = await library(page, kept, settings);
+  await page.goto('/');
+  await settled(page);
+  expect(reads).toEqual([]);
+  await page.getByRole('button', { name: 'Open from library…', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Library', exact: true });
   await expect(dialog.locator('.library__title')).toHaveText(['TwoArea', 'IEEE39']);
   await dialog.getByRole('button', { name: 'Close library' }).click();
-  delete settings.configError;
+  expect(reads).toEqual(['index.json']);
   settings.cases = { favorites: ['TwoArea'] };
   await page.getByRole('button', { name: 'Open from library…', exact: true }).click();
   await expect(dialog.getByRole('list', { name: 'Favorites', exact: true }).locator('.library__title')).toHaveText(['TwoArea']);
-  await expect(dialog.getByRole('alert')).toHaveCount(0);
+  expect(reads).toEqual(['index.json', 'index.json']);
 });
 
 test('a UI without a library offers none', async ({ page }) => {
+  await page.route('**/config.json', route => route.fulfill({ json: { solvers: [{ name: 'GridKit', kind: 'http', address: 'api/solvers/gridkit/' }], library: null } }));
   await page.goto('/');
   await settled(page);
   await expect(page.getByRole('button', { name: 'Open files…', exact: true })).toBeVisible();
@@ -351,7 +351,7 @@ test('shows a library that cannot be reached in the words given, and lists it on
   await expect(page.getByRole('button', { name: 'Open from library…', exact: true })).toBeFocused();
 });
 
-test('an inventory that cannot be read says so, and is read again when asked, keeping the search', async ({ page }) => {
+test('an index that cannot be read says so, and is read again when asked, keeping the search', async ({ page }) => {
   let attempts = 0;
   await page.route('**/api/library/index.json', route => ++attempts === 1
     ? route.fulfill({ status: 503, json: { message: 'Temporarily unavailable.' } })

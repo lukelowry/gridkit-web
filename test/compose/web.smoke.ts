@@ -1,4 +1,4 @@
-import { casesIn, libraryFileUrl, openLibrary } from 'library';
+import { createLibrary } from 'library';
 import { describe, expect, it } from 'vitest';
 import { headers } from '../../apps/web/build/headers.ts';
 
@@ -30,19 +30,18 @@ describe('the UI container', () => {
   it('serves the bundled examples through the configured read-only library', async () => {
     const config = await (await fetch(new URL('config.json', page))).json();
     const base = new URL(config.library, page);
-    const library = (await openLibrary(base))!;
-    expect(library).not.toBeNull();
-    const cases = casesIn(library.inventory.files);
+    const library = createLibrary(base);
+    const { cases } = await library.list();
     const example = cases.find(entry => entry.path === 'cases/IEEE39/IEEE39.case.json')!;
     expect((await library.read(example.path)).size).toBe(example.size);
-    const url = libraryFileUrl(base, example.path);
+    const url = new URL(example.path, base);
     const file = await fetch(url);
     expect(file.headers.get('cache-control')).toBe('no-cache');
     expect((await fetch(url, { headers: { 'If-None-Match': file.headers.get('etag')! } })).status).toBe(304);
     const write = await fetch(url, { method: 'PUT', body: '{}' });
     expect(write.status).toBe(405);
-    expect(await write.json()).toMatchObject({ code: 'read-only' });
-    expect(await (await fetch(new URL('missing.case.json', base))).json()).toMatchObject({ code: 'missing' });
-    expect((await fetch(base, { headers: { Origin: 'https://foreign.test' } })).status).toBe(403);
+    for (const path of ['library.yml', 'README.md', 'missing.case.json'])
+      expect((await fetch(new URL(path, base))).status).toBe(404);
+    expect((await fetch(new URL('index.json', base), { headers: { Origin: 'https://foreign.test' } })).status).toBe(403);
   });
 });

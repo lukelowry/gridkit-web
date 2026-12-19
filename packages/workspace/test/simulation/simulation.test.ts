@@ -19,7 +19,7 @@ import { type ResultsMessage, type ResultsReply } from '../../src/results/protoc
 import { ResultHost, transferOf } from '../../src/results/worker.js';
 import { Simulation } from '../../src/simulation/simulation.svelte.js';
 import { studyInput } from '../../src/study/inputs.js';
-import { pickedFiles } from 'library';
+import { selectedFiles } from 'library';
 
 import { defaultMonitorOptions, groupTable, type MonitorOptions } from '../../src/plot/plot.js';
 import { defaultResultPolicy } from '../../src/results/result-policy.js';
@@ -474,7 +474,7 @@ it('refreshes the solver metadata after a schema change and leaves the rejected 
 });
 
 it('runs a solver file that names its case and the state it starts from, and offers its solver both', async () => {
-  const state = studyInput('state', pickedFiles([new File(['{"header":{}}'], 'a.state.json')]), 'a.state.json');
+  const state = studyInput('state', selectedFiles([new File(['{"header":{}}'], 'a.state.json')]), 'a.state.json');
   const start = vi.fn<Solver['start']>(() => { throw new Error('Nothing runs here.'); });
   const run = new RunSession([target({ ...testSolver, start, close() {} })],
     await ieee39Run({ ...studyFormat.create({ case: 'IEEE39.case.json', state: state.reference }), tmax: 3 }, { file: state, offline: [] }),
@@ -585,7 +585,7 @@ it('clears playback and downloads when the new state cannot be read', async () =
   const previous = simulation.run!;
   advance(200, 2, 1, 'completed');
   await vi.waitFor(() => expect(previous.playhead.time).toBe(2));
-  const broken = studyInput('state', pickedFiles([]), 'missing.state.json');
+  const broken = studyInput('state', selectedFiles([]), 'missing.state.json');
   simulation.start(await ieee39Run({ ...study, state_file: broken.reference }, { file: broken, offline: [] }, opened));
   await vi.waitFor(() => expect(simulation.run?.error).toBeTruthy());
   expect(simulation.busy).toBe(false);

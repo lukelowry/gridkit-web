@@ -24,15 +24,6 @@ importers:
         specifier: workspace:*
         version: link:apps/web
 
-  apps/library:
-    dependencies:
-      library:
-        specifier: workspace:*
-        version: link:../../packages/library
-      yaml:
-        specifier: ^2.9.1
-        version: 2.9.1
-
   apps/relay:
     dependencies:
       solver:
@@ -88,9 +79,16 @@ importers:
 
   packages/library:
     dependencies:
+      solver:
+        specifier: workspace:*
+        version: link:../solver
       zod:
         specifier: ^4.0.0
         version: 4.6.7
+    devDependencies:
+      yaml:
+        specifier: ^2.9.1
+        version: 2.9.1
 
   packages/solver:
     dependencies:

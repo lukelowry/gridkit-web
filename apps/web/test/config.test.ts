@@ -71,7 +71,8 @@ it.each([
   try {
     const site = services(new URL('https://example.test/viewer/'));
     const opened = await site.library(new AbortController().signal);
-    expect(opened?.inventory.files).toEqual([{ path, size: 2 }]);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect((await opened!.list()).cases).toMatchObject([{ path, size: 2 }]);
     expect(await (await opened!.read(path)).text()).toBe('{}');
     expect(fetch.mock.calls.map(([url]) => String(url))).toEqual([
       'https://example.test/viewer/config.json', root + 'index.json', root + 'cases/IEEE/Case%201/Case%201.case.json',

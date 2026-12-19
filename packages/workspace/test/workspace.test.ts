@@ -1,5 +1,5 @@
 import { expect, it, onTestFinished, vi } from 'vitest';
-import { pickedCases, pickedFiles, type Library } from 'library';
+import { selectedCases, selectedFiles, type Library } from 'library';
 import { testSolver } from '../../solver/test/models.js';
 import { Workspace } from '../src/workspace.svelte.js';
 import { caseWorker, smallCase, testChoice } from './cases.js';
@@ -64,10 +64,11 @@ it('returns to the landing page after a failed open and allows retry', async () 
 });
 
 it.each(['cancel', 'dispose'])('discards a late library response after %s', async action => {
-  const library = pickedFiles([smallCase()]);
+  const files = [smallCase()];
+  const library = { ...selectedFiles(files), list: vi.fn() };
   const { app, worker } = workspace(library);
   await app.library.connect();
-  const entry = pickedCases(library.inventory.files)[0]!;
+  const entry = selectedCases(files)[0]!;
   const request = new AbortController();
   let finish!: (file: File) => void;
   const read = vi.spyOn(library, 'read').mockImplementation(() => new Promise(resolve => { finish = resolve; }));

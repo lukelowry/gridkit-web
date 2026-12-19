@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { LibraryCase, LibraryFile } from 'library';
-import { caseLists, grouped, matches, sizeOf, sorted, inputName, wordsOf } from '../../src/library/choices.js';
+import { grouped, matches, sizeOf, inputName, wordsOf } from '../../src/library/choices.js';
 
 const file = (path: string): LibraryFile => ({ path, stem: path.slice(path.lastIndexOf('/') + 1).replace(/\.(case|state|partition)\.json$/, ''), size: 1 });
 function entry(folder: string, stem: string, states: readonly string[] = []): LibraryCase {
@@ -11,9 +11,8 @@ const ieee39 = entry('IEEE/', 'IEEE39', ['IEEE39', 'IEEE39.peak']);
 const texas = entry('Synthetic/', 'ACTIVSg2000', ['ACTIVSg2000', 'ACTIVSg2000.summer', 'ACTIVSg2000.winter']);
 const twoArea = entry('', 'TwoArea');
 
-it('shows the root\'s cases first, then each folder\'s, in natural order', () => {
-  const cases = sorted([texas, entry('Synthetic/', 'ACTIVSg200'), ieee39, twoArea, entry('Synthetic/', 'ACTIVSg10k')]);
-  expect(cases.map(item => item.stem)).toEqual(['TwoArea', 'IEEE39', 'ACTIVSg10k', 'ACTIVSg200', 'ACTIVSg2000']);
+it('groups cases by folder in display order', () => {
+  const cases = [twoArea, ieee39, entry('Synthetic/', 'ACTIVSg10k'), entry('Synthetic/', 'ACTIVSg200'), texas];
   expect(grouped(cases).map(group => [group.folder, group.cases.length])).toEqual([['', 1], ['IEEE/', 1], ['Synthetic/', 3]]);
 });
 
@@ -27,15 +26,6 @@ describe('search', () => {
     expect(find('ieee peak')).toEqual(['IEEE39']);
     expect(find('ieee summer')).toEqual([]);
   });
-});
-
-it('preserves independent list orders and skips missing cases and empty collections', () => {
-  const lists = caseLists([ieee39, texas], {
-    favorites: ['Synthetic/ACTIVSg2000', 'TwoArea', 'IEEE/IEEE39'],
-    collections: { IEEE: ['IEEE/IEEE39'], Missing: ['TwoArea'], Mixed: ['IEEE/IEEE39', 'TwoArea', 'Synthetic/ACTIVSg2000'] },
-  });
-  expect(lists.favorites).toEqual([texas, ieee39]);
-  expect(lists.collections).toEqual([{ label: 'IEEE', cases: [ieee39] }, { label: 'Mixed', cases: [ieee39, texas] }]);
 });
 
 it('names states beside their case: by what qualifies its name, else by their stem', () => {

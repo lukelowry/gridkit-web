@@ -31,6 +31,6 @@ export type { ElementTarget, FieldInfo } from './model/fields.js';
 export { stateFields, stateOf } from './model/state.js';
 export type { State } from './model/state.js';
 
-export { openDocument, caseFormat, caseStem, caseModels, caseFields, indexFile, indexedDocument, type StateReader, type CaseIssue, type FileIndex } from './model/case-file.js';
+export { openDocument, caseModels, caseFields, indexFile, indexedDocument, type StateReader, type CaseIssue, type FileIndex } from './model/case-file.js';
 export type { Partition } from './model/partition.js';
 export { outputIds, recordableOutputs, type Channel, type WantedOutput } from './model/recording.js';
