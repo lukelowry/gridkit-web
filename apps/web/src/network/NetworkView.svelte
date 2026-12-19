@@ -18,9 +18,9 @@
   const selected = $derived(workspace.selected), hovered = $derived(workspace.hovered);
   const onhover = (ref: ElementRef | null) => workspace.hover('network', ref);
   // The network shows only while a case is open.
-  const opened = $derived(session.case!);
+  const opened = session.case;
   // The run whose results are shown.
-  const run = $derived(session.shown);
+  const run = $derived(session.simulation.shown);
 
   // A stopped runtime draws again only in a new page; anything else is worth another try in this one.
   notices.watch(() => active && fault ? 'Rendering is unavailable. ' + fault : '',

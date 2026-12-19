@@ -6,40 +6,67 @@
   import tamWhite from '../assets/tam-white.svg';
   import type { Command } from 'workspace';
   import { getWorkspace } from '../context.js';
+  import AppShell from '../ui/AppShell.svelte';
+  import Toasts from '../ui/Toasts.svelte';
+  import LibraryDialog from '../library/LibraryDialog.svelte';
   import { focusable } from '../page.js';
 
-  let { action }: { action: Command } = $props();
-  const { preferences } = getWorkspace();
+  const workspace = getWorkspace(), { library, preferences } = workspace;
+  let picker: HTMLInputElement;
+  let browsing = $state(false);
+  const openFiles: Command = $derived({
+    label: 'Open files…', icon: 'open', disabled: workspace.opening, run: () => picker.click(),
+  });
+  const connecting = $derived(library.status === 'connecting');
+  const action: Command = $derived(library.status === 'absent' ? openFiles : {
+    label: 'Open from library…', icon: 'library', popup: 'dialog', busy: connecting,
+    disabled: workspace.opening || connecting, run: () => { browsing = true; },
+  });
   let primary: HTMLButtonElement;
   focusable('welcome', () => primary.focus());
 </script>
 
-<section class="welcome c-scroll-region" aria-label="Welcome">
-  <div class="welcome__start">
-    <div class="welcome__identity">
-      <img class="welcome__leaf" src={leaf} alt="Oak Ridge National Laboratory" width="60" height="60" />
-      <img src={preferences.theme === 'dark' ? tamWhite : tamBox} alt="Texas A&amp;M University" width="72" height="72" />
-    </div>
-    <h1>GridKit Web</h1>
-    <p>Power system simulator</p>
-    <div class="welcome__commands" role="group" aria-label="Get started">
-      <button type="button" class="welcome__command primary" bind:this={primary} disabled={action.disabled}
-        aria-busy={action.busy || undefined} aria-haspopup={action.popup} onclick={action.run}>
-        {#if action.icon}<Icon name={action.icon} />{/if}{action.label}
-      </button>
-      <button type="button" class="welcome__command" disabled><Icon name="play" />Tutorial</button>
-      <a class="welcome__command" href="https://gridkit.readthedocs.io/en/latest/" title="GridKit on Read the Docs"><Icon name="book" />Docs</a>
-    </div>
+<input hidden type="file" multiple accept=".json,.csv,.xlsx" aria-label="Open case files" bind:this={picker}
+  onchange={event => {
+    const files = [...event.currentTarget.files ?? []];
+    event.currentTarget.value = '';
+    void workspace.openCase({ kind: 'files', files });
+  }} />
+
+<AppShell busy={workspace.opening}>
+  <div class="view-area">
+    <section class="welcome c-scroll-region" aria-label="Welcome">
+      <div class="welcome__start">
+        <div class="welcome__identity">
+          <img class="welcome__leaf" src={leaf} alt="Oak Ridge National Laboratory" width="60" height="60" />
+          <img src={preferences.theme === 'dark' ? tamWhite : tamBox} alt="Texas A&amp;M University" width="72" height="72" />
+        </div>
+        <h1>GridKit Web</h1>
+        <p>Power system simulator</p>
+        <div class="welcome__commands" role="group" aria-label="Get started">
+          <button type="button" class="welcome__command primary" bind:this={primary} disabled={action.disabled}
+            aria-busy={action.busy || undefined} aria-haspopup={action.popup} onclick={action.run}>
+            {#if action.icon}<Icon name={action.icon} />{/if}{action.label}
+          </button>
+          <button type="button" class="welcome__command" disabled><Icon name="play" />Tutorial</button>
+          <a class="welcome__command" href="https://gridkit.readthedocs.io/en/latest/" title="GridKit on Read the Docs"><Icon name="book" />Docs</a>
+        </div>
+      </div>
+      <footer>
+        <nav aria-label="GridKit links">
+          <a href="https://gridkit.us/">Home</a>
+          <a href="https://github.com/ORNL/GridKit">GitHub (GridKit)</a>
+          <a href="https://github.com/lukelowry/gridkit-web">GitHub (Web)</a>
+        </nav>
+        <span>By <a href="https://lukelowry.github.io/">Luke Lowery</a></span>
+      </footer>
+    </section>
+    <Toasts />
   </div>
-  <footer>
-    <nav aria-label="GridKit links">
-      <a href="https://gridkit.us/">Home</a>
-      <a href="https://github.com/ORNL/GridKit">GitHub (GridKit)</a>
-      <a href="https://github.com/lukelowry/gridkit-web">GitHub (Web)</a>
-    </nav>
-    <span>By <a href="https://lukelowry.github.io/">Luke Lowery</a></span>
-  </footer>
-</section>
+</AppShell>
+{#if browsing}
+  <LibraryDialog {openFiles} onclose={() => { browsing = false; }} />
+{/if}
 
 <style>
   .welcome {

@@ -20,7 +20,7 @@
   $effect(() => {
     const opened = session.case, abort = new AbortController();
     starting = undefined;
-    if (opened && inspected) opened.ask('elementState', { state: inspected.id, id: row.ref.id }, abort.signal)
+    if (inspected) opened.ask('elementState', { state: inspected.id, id: row.ref.id }, abort.signal)
       .then(values => { if (!abort.signal.aborted) starting = values; })
       .catch(error => { if (!abort.signal.aborted && error.name !== 'AbortError') notices.notify(error.message); });
     return () => abort.abort();
@@ -42,7 +42,7 @@
   $effect(() => {
     const opened = session.case, abort = new AbortController();
     completion = [];
-    opened?.ask('issues', { id: row.ref.id }, abort.signal)
+    opened.ask('issues', { id: row.ref.id }, abort.signal)
       .then(issues => { if (!abort.signal.aborted) completion = issues; })
       .catch(error => { if (!abort.signal.aborted && error.name !== 'AbortError') notices.notify(error.message); });
     return () => abort.abort();

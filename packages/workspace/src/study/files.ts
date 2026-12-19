@@ -2,6 +2,12 @@ import { studyInputKinds, type StudyInput } from './inputs.js';
 import { basename, pickedCases, LibraryError, resolve, type LibraryCase, type LibraryEntry } from 'library';
 import { caseStem, inputOf, parseSolverFile, withInputs, type StudyFiles, type SolverFile, type InputKind } from 'solver';
 
+/** A study may omit its case reference, but cannot change the open case. */
+export function checkCase(casePath: string, reference: string | undefined) {
+  if (reference !== undefined && resolve(casePath, reference) !== casePath)
+    throw new Error(`Open the case named in the study: ${reference}.`);
+}
+
 /** Save the solver beside the separately downloaded case and inputs, which have plain filenames. */
 export function studyDownload(study: SolverFile, casePath: string, state?: StudyInput<'state'> | null, partition?: StudyInput<'partition'> | null) {
   const stem = caseStem(basename(casePath));

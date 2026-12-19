@@ -10,11 +10,9 @@
   import SearchField from '../ui/SearchField.svelte';
   import LibraryList from './LibraryList.svelte';
 
-  let { openFiles }: { openFiles: Command } = $props();
+  let { openFiles, onclose }: { openFiles: Command; onclose: () => void } = $props();
   const workspace = getWorkspace(), { library, notices } = workspace, label = 'Library';
   const id = $props.id();
-  // A case being read keeps it open.
-  const onclose = () => { if (!workspace.session?.busy) workspace.dialogs.close('library'); };
   // Closed while a case downloads, the library opens nothing later.
   const request = new AbortController();
   onDestroy(() => request.abort());
@@ -77,8 +75,8 @@
     const trigger = document.activeElement;
     opening = entry.path; received = 0; total = entry.size;
     try {
-      await workspace.openCase(library.value, entry, {
-        ...state && { state }, signal: request.signal, progress: bytes => { received = bytes; },
+      await workspace.openCase({ kind: 'library', entry, ...state && { state } }, {
+        signal: request.signal, progress: bytes => { received = bytes; },
       });
     } finally {
       opening = '';

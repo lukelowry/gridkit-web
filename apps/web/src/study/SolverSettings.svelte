@@ -13,7 +13,7 @@
   const eventActions = schedule.actions;
   const additions = Object.entries(eventActions).filter(([, action]) => action.add);
   const duration = $derived(study.format.duration(study.value));
-  const opened = $derived(session.case!);
+  const opened = session.case;
   const model = $derived(opened.document), value = $derived(study.value);
   const initial = $derived(value[initialization.key]);
   const events = $derived(study.events);

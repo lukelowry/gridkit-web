@@ -7,11 +7,12 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { errorMessage, isTable, viewLabels as labels, views, studyInputKinds,
-    type Command, type Dock, type StudyInputKind, type TableName } from 'workspace';
+    type Dock, type StudyInputKind, type TableName } from 'workspace';
   import { getSession, getWorkspace } from '../context.js';
   import { shortcutKey } from './shortcuts.js';
   import Lazy from '../ui/Lazy.svelte';
   import CaseIssues from './CaseIssues.svelte';
+  import AddSolver from './AddSolver.svelte';
   import CaseDetails from './CaseDetails.svelte';
   import TableActions from '../table/TableActions.svelte';
   import ElementTable from '../table/ElementTable.svelte';
@@ -33,7 +34,6 @@
   import ResizeHandle from '../ui/ResizeHandle.svelte';
   import { undocked } from '../network/network-host.svelte.js';
 
-  let { openActions }: { openActions: readonly Command[] } = $props();
   const workspace = getWorkspace(), session = getSession(), { preferences, dialogs } = workspace, { simulation } = session;
   const pickers: Partial<Record<StudyInputKind, HTMLInputElement>> = {};
   /** The narrowest workspace with room for the results at its side: their least width, and a view's beside them. */
@@ -55,8 +55,6 @@
   const view = $derived(workspace.view);
   /** The table the pane shows: State's, or Model's while any other view is shown. */
   const tableName = $derived<TableName>(view === 'state' ? 'state' : 'model');
-  const opened = $derived(session.case);
-  const busy = $derived(workspace.busy);
   // The results dock where they were put, at the side only while a view keeps room beside them.
   const side = $derived(preferences.value.resultsDock === 'right' && areaWidth >= sideDockMin ? 'right' : 'bottom');
   $effect(() => {
@@ -71,7 +69,7 @@
   const resultsSize = $derived(dockPreview ?? Math.round(side === 'right'
     ? Math.min(maxDockWidth, Math.max(320, resultsWidth ?? Math.min(560, areaWidth * .32)))
     : Math.min(maxDockHeight, Math.max(minDockHeight, resultsHeight ?? 400))));
-  const dock = $derived<Dock>(!opened || !run ? undocked : side === 'right' ? { right: dockWidth, bottom: 0 } : { right: 0, bottom: dockHeight });
+  const dock = $derived<Dock>(!run ? undocked : side === 'right' ? { right: dockWidth, bottom: 0 } : { right: 0, bottom: dockHeight });
 </script>
 
 <svelte:window onkeydowncapture={event => shortcutKey(workspace, event)} />
@@ -81,13 +79,13 @@
     onchange={event => {
       const files = [...event.currentTarget.files ?? []];
       event.currentTarget.value = '';
-      void workspace.openFiles(files, kind);
+      session.importInputs(files, kind);
     }} />
 {/each}
 
 {#snippet appHeader()}
     <div class="identity">
-      <Menu label="Case menu" groups={workspace.caseCommands(openActions, kind => pickers[kind]?.click())}>
+      <Menu label="Case menu" groups={workspace.caseCommands(kind => pickers[kind]?.click())}>
         {#snippet trigger(popup, expanded)}
           {@const issues = session.partitionError ? [...session.stateIssues, session.partitionError] : session.stateIssues}
           <button type="button" class="case-button" aria-label={`Case menu, ${session.caseName}`} title={[session.caseName, ...issues].join('\n')}
@@ -103,10 +101,8 @@
     <div class="header-network" hidden={view !== 'network'}>
       {#if networkView && network}
         <div class="c-toolbar__group" role="group" aria-label="Network controls">
-          {#key session.mappings}
-            <ScaleList ready={network.ready} scale={network.scale} />
-            <MappingList />
-          {/key}
+          <ScaleList ready={network.ready} scale={network.scale} />
+          <MappingList />
           <NetworkOptions projection={network.projection} earth={network.earth} ready={network.ready} onproject={networkView.project} />
         </div>
       {/if}
@@ -125,12 +121,12 @@
 {#snippet appNavigation()}
     {#each views as item (item)}
       <button aria-label={labels[item]} title={labels[item]} aria-current={view === item ? 'page' : undefined}
-        disabled={busy} onclick={() => workspace.changeView(item)}>
+        onclick={() => workspace.changeView(item)}>
         <Icon name={item} /><span>{labels[item]}</span>
       </button>
     {/each}
     <button class="export-trigger" aria-label="Export" title="Export" aria-haspopup="dialog" aria-expanded={dialogs.showing('export')}
-      disabled={busy || !network?.exportable} onclick={() => networkView?.exportShown()}><Icon name="export" /><span class="mobile-action-label">Export</span></button>
+      disabled={!network?.exportable} onclick={() => networkView?.exportShown()}><Icon name="export" /><span class="mobile-action-label">Export</span></button>
     <button class="preferences-trigger" aria-label="Settings" title="Settings" aria-haspopup="dialog"
       aria-expanded={dialogs.showing('preferences')} onclick={workspace.openPreferences}><Icon name="settings" /><span class="mobile-action-label">Settings</span></button>
 {/snippet}
@@ -157,40 +153,38 @@
     </div>
   {/if}
 {/snippet}
-{#if opened}
-<AppShell header={appHeader} navigation={appNavigation} dock={run ? appDock : undefined} {busy}>
-    <div class="view-area" bind:clientWidth={areaWidth} bind:clientHeight={areaHeight} style:--dock-height="{dock.bottom}px" style:--dock-width="{dock.right}px">
-        {#key session.mappings}
-          <div class="view-pane" class:behind-results={!preferences.value.resultsPinned} hidden={view !== 'network'}>
-            <!-- Rendering that fails stays in its views: the tables, dialogs, and files keep working. -->
-            <svelte:boundary>
-              <Lazy load={networkModule}>
-                {#snippet children({ default: NetworkView })}<NetworkView bind:this={networkView} active={view === 'network'} {dock} />{/snippet}
-              </Lazy>
-              {#snippet failed(error)}
-                <Notice message={'Rendering is unavailable. ' + errorMessage(error)} />
-              {/snippet}
-            </svelte:boundary>
-          </div>
-          {#if isTable(view)}
-          <div class="view-pane table-pane">
-            <ElementTable bind:this={table} name={tableName} onresults={total => { tableMatches = total; }} />
-          </div>
-          {/if}
-          <div class="view-pane" hidden={view !== 'solver'}>
-            {#if workspace.solverVisited}<SolverView bind:this={solver} />{/if}
-          </div>
-        {/key}
-      <Toasts />
+<AppShell header={appHeader} navigation={appNavigation} dock={run ? appDock : undefined}>
+  <div class="view-area" bind:clientWidth={areaWidth} bind:clientHeight={areaHeight} style:--dock-height="{dock.bottom}px" style:--dock-width="{dock.right}px">
+    <div class="view-pane" class:behind-results={!preferences.value.resultsPinned} hidden={view !== 'network'}>
+      <!-- Rendering that fails stays in its views: the tables, dialogs, and files keep working. -->
+      <svelte:boundary>
+        <Lazy load={networkModule}>
+          {#snippet children({ default: NetworkView })}<NetworkView bind:this={networkView} active={view === 'network'} {dock} />{/snippet}
+        </Lazy>
+        {#snippet failed(error)}
+          <Notice message={'Rendering is unavailable. ' + errorMessage(error)} />
+        {/snippet}
+      </svelte:boundary>
     </div>
+    {#if isTable(view)}
+      <div class="view-pane table-pane">
+        <ElementTable bind:this={table} name={tableName} onresults={total => { tableMatches = total; }} />
+      </div>
+    {/if}
+    <div class="view-pane" hidden={view !== 'solver'}>
+      {#if workspace.solverVisited}<SolverView bind:this={solver} />{/if}
+    </div>
+    <Toasts />
+  </div>
 </AppShell>
-{/if}
 {#each dialogs.shown as dialog (dialog)}
   {#if dialog.kind === 'preferences'}
     <Lazy load={() => import('./PreferencesDialog.svelte')} dialog={{ label: 'Settings', onclose: () => dialogs.close('preferences') }}>
       {#snippet children({ default: PreferencesDialog })}<PreferencesDialog onclose={() => dialogs.close('preferences')} />{/snippet}
     </Lazy>
-  {:else if dialog.kind === 'case' && opened}
+  {:else if dialog.kind === 'solver'}
+    <AddSolver />
+  {:else if dialog.kind === 'case'}
     <CaseDetails onclose={() => dialogs.close('case')} />
   {:else if dialog.kind === 'element'}
     {#key current}<ElementDialog ref={dialog.ref} onclose={() => dialogs.close('element')} />{/key}

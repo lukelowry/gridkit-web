@@ -1,4 +1,5 @@
 import { caseModels, type Solver, branch, type CaseDocument, type NamedFile, caseReader, type WantedOutput, type ReadInput } from 'solver';
+import { checkCase } from './files.js';
 import { fileTag, type StudyInput } from './inputs.js';
 import { resolve, type Library } from 'library';
 import { tableCounts, tableRows, targetOfTable } from '../domain/data.js';
@@ -75,11 +76,11 @@ export function caseInputs(library: Library): ReadFile {
 /** Resolve solver inputs beside the open case. Use its compiled bytes and the selected inputs' bytes. */
 export function runFiles(casePath: string, file: NamedFile, state: StudyInput<'state'> | null, partition: StudyInput<'partition'> | null, readInput?: ReadFile): ReadInput {
   return async (key, reference) => {
-    const path = resolve(casePath, reference);
     if (key === 'case') {
-      if (path !== casePath) throw new Error(`Open the case named in the study: ${reference}.`);
+      checkCase(casePath, reference);
       return file;
     }
+    const path = resolve(casePath, reference);
     if (key !== 'other') {
       const input = key === 'state' ? state : partition;
       if (!input || path !== resolve(casePath, input.reference))

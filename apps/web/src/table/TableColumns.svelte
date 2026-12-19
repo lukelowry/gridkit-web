@@ -24,7 +24,7 @@
   const shown = $derived(filterChoices(grouped ? columns.filter(column => column.visible || !sampledName(column.key)) : columns, query, name));
   const signals = $derived(grouped ? signalChoices(columns.filter(column => sampledName(column.key)), column => column.key,
     column => ({ label: column.label, checked: column.visible, toggles: true, run: () => onshow(column.key, !column.visible) }),
-    session.run?.solverNames) : []);
+    session.simulation.run?.solverNames) : []);
   const index = $derived(Math.max(0, shown.findIndex(column => column.key === selected)));
   const current = $derived(shown[index]);
   async function place(key: string, target: string, after: boolean) {

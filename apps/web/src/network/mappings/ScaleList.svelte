@@ -37,7 +37,7 @@
           <ScaleRow name={row.name} label={row.label} title={shown.title} detail={shown.span}
             swatch={shown.map ? colormapCss(shown.map, fit) : undefined}>
             <ScalePanel {row} {settings} {fit} {dark}
-              samples={() => session.case!.ask('categories', { target: group.mark.target, field: row.scale.measure.output, state: state?.id ?? null })} />
+              samples={() => session.case.ask('categories', { target: group.mark.target, field: row.scale.measure.output, state: state?.id ?? null })} />
           </ScaleRow>
         {/each}
       </MappingSection>

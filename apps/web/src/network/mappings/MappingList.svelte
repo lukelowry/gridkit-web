@@ -23,7 +23,7 @@
       return { label: row.signalLabel(id), checked: current.has(id), muted,
         description: [row.descriptions.get(id), muted && monitoredNext([id])].filter(Boolean).join('\n') || undefined,
         run: () => mappings.choose(row, id) };
-    }, session.run?.solverNames);
+    }, session.simulation.run?.solverNames);
   }
   const unavailable = (row: PropertyRow) => !row.signals.length && !row.reads.length;
 </script>

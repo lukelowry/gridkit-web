@@ -297,6 +297,7 @@ test('one map archive serves multiple cases without a library', async ({ page })
   await expect(page.getByLabel('Network view')).toHaveAttribute('aria-busy', 'false');
   expect(requests).toBe(0);
   for (const name of ['First', 'Second']) {
+    await caseCommand(page, 'Close case');
     await openCase(page, { ...fixture, header: { ...fixture.header, case_name: name } });
     await navigate(page, 'Network');
     await expect(page.getByText('Made with Natural Earth')).toBeVisible();
@@ -361,6 +362,7 @@ test('renderer selection and view switching', async ({ page }) => {
   await navigate(page, 'Model');
   await expect(page.getByRole('row', { selected: true })).toContainText('North');
   await navigate(page, 'Network');
+  await caseCommand(page, 'Close case');
   await openCase(page, { ...fixture, buses: fixture.buses.map(bus => ({
     ...bus, extension: { ...bus.extension, latitude: 200 },
   })) });

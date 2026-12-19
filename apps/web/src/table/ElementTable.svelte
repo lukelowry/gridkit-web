@@ -19,7 +19,7 @@
   const settings = $derived(name === 'state' ? session.stateTable : preferences.modelTable);
   const selected = $derived(workspace.lookup(workspace.selected) ?? null);
   // The tables show only while a case is open.
-  const opened = $derived(session.case!);
+  const opened = session.case;
   let table = $state<VirtualTable>();
   const document = $derived(opened.document);
   export function classes() { return opened.summary.classes; }
@@ -46,7 +46,7 @@
   const calculation = (column: ElementColumn) => derivedOutput(outputMeasure(column.field?.id ?? column.key).output);
   const visible = $derived([...available.filter(column => column.key === 'class'), ...ordered.filter(column => column.visible)]
     .map(column => calculation(column) ? { ...column, menu: true } : column));
-  const installed = $derived(name === 'state' ? opened.frame(session.run?.values ?? null) : undefined);
+  const installed = $derived(name === 'state' ? opened.frame(session.simulation.run?.values ?? null) : undefined);
   const source = $derived(opened.table({ name, target, keys: visible.map(column => column.key),
     state: session.inspected?.id ?? null }, installed));
   function lookup(id: string) {

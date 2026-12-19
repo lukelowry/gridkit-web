@@ -20,7 +20,7 @@
 <Dialog label="Case information" closeLabel="Close case information" {onclose}>
   <div class="dialog-form">
     <PropertySections label="Case section" {sections}>
-      <fieldset disabled={workspace.busy}>
+      <fieldset>
         <legend class="sr-only">Case details</legend>
         <section data-section="details" aria-labelledby={`${id}-details`}>
           <h3 id={`${id}-details`}>Details</h3>
@@ -77,7 +77,7 @@
     </PropertySections>
   </div>
   {#snippet leading()}
-    <button type="button" class="c-icon-btn" aria-label="Download case" title="Download case" disabled={workspace.busy} onclick={workspace.downloadCase}><Icon name="download" /></button>
+    <button type="button" class="c-icon-btn" aria-label="Download case" title="Download case" onclick={workspace.downloadCase}><Icon name="download" /></button>
   {/snippet}
   {#snippet footer()}
     <button type="button" onclick={onclose}>Close</button>

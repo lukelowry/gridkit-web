@@ -1,9 +1,10 @@
+import { onTestFinished } from 'vitest';
 import { testModels, testSolver } from '../../solver/test/models.js';
 import { caseReader, type Solver } from 'solver';
 import { studyInput } from '../src/study/inputs.js';
 import { pickedCases, pickedFiles } from 'library';
 import fixture from '../../solver/test/small.case.json';
-import { CaseSession, type SessionOptions } from '../src/case/session.svelte.js';
+import { CaseSession, type Opening, type SessionOptions } from '../src/case/session.svelte.js';
 import { openCase } from '../src/case/open.svelte.js';
 import { serveCase } from '../src/case/worker.js';
 import { Connection } from '../src/connection.svelte.js';
@@ -36,13 +37,17 @@ export function connectedSolver(...others: string[]) {
   return { all, added: [] as typeof all, adding: false };
 }
 
-/** A session with no solver, opening its cases in this thread; `options` replaces any of what it works with. */
-export const caseSession = (options: Partial<SessionOptions> = {}) => new CaseSession({
-  solvers: { all: [], added: [], adding: false },
-  preferences: createPreferences('{}'), notices: new Notices(),
-  colors: tokens => Object.fromEntries(Object.keys(tokens).map(role => [role, '#808080'])) as never,
-  download: async () => {}, caseWorker, ...options,
-});
+/** A fresh session served in this thread, closed with the test. */
+export async function caseSession(file: File, { solvers, notices, ...opening }: Opening & Partial<Pick<SessionOptions, 'solvers' | 'notices'>> = {}) {
+  const session = await CaseSession.create(file, {
+    solvers: solvers ?? { all: [], added: [], adding: false },
+    preferences: createPreferences('{}'), notices: notices ?? new Notices(),
+    colors: tokens => Object.fromEntries(Object.keys(tokens).map(role => [role, '#808080'])) as never,
+    download: async () => {}, caseWorker,
+  }, opening);
+  onTestFinished(() => session.destroy());
+  return session;
+}
 
 /** The small case and the states beside it, as files picked together give them. */
 export async function opening(...states: File[]) {
