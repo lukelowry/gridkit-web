@@ -126,8 +126,11 @@
     return x ? vertical + ' vs ' + signalLabel(x.output, x.unit, compact) : y ? vertical : 'Results';
   }
   const requested = $derived(plotTitle(run.trace.axes, run.trace.basis));
-  const title = $derived(mode === 'values' ? (plot ? plotTitle(plot, plot.basis) : requested) :
-    signalLabel(run.trace.axes.y!.output, mode === 'error' && run.comparison.measure === 'relative' ? '%' : run.trace.axes.y!.unit));
+  const title = $derived.by(() => {
+    if (mode === 'values') return plot ? plotTitle(plot, plot.basis) : requested;
+    const q = comparison.quantity;
+    return q ? signalLabel(q.output, mode === 'error' && comparison.measure === 'relative' ? '%' : q.unit) : requested;
+  });
   const compactTitle = $derived(mode !== 'values' ? title : plot ? plotTitle(plot, plot.basis, true) : plotTitle(run.trace.axes, run.trace.basis, true));
   const signals = $derived([...run.trace.choices('timeSeries'), compute]);
   const viewerReady = $derived(!run.openingError && !run.openingResults);

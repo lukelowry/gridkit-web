@@ -404,10 +404,28 @@ test('compares independent recordings in the same monitor, changes reference and
   expect(attempts).toEqual([]);
   await page.unroute(services);
   await button('Solver').click();
-  await button('Run simulation').click();
+  await view.click();
+  await page.getByRole('menuitemradio', { name: 'Validation', exact: true }).click();
+  await expect(reportView.getByText('Pass', { exact: true })).toBeVisible();
+  const rows = '**/api/solvers/*/runs/*?from=*';
+  let release!: () => void;
+  const waiting = new Promise<void>(resolve => { release = resolve; });
+  await page.route(rows, async route => { await waiting; await route.fallback(); });
+  try {
+    const reading = page.waitForRequest(rows);
+    await button('Run simulation').click();
+    await reading;
+    expect(errors.map(e => e.message)).toEqual([]);
+    await expect(panel.getByRole('button', { name: /^Plot signal:/ })).toBeDisabled();
+    await expect(tolerance).toBeDisabled();
+    await expect(reportView.getByText('Pending', { exact: true })).toBeVisible();
+    await expect(reportView.getByRole('definition')).toHaveCount(0);
+  } finally { release(); }
   await expect.poll(() => [a.submitted(), b.submitted()]).toEqual([2, 2]);
   await expect(validation.getByText('125 ms', { exact: true })).toHaveCount(2);
-  await expect(panel.locator('canvas[aria-busy=false]')).toHaveCount(2);
+  await expect(reportView.getByText('Pass', { exact: true })).toBeVisible();
+  await expect(tolerance).toHaveValue('0.2');
+  await expect(panel.getByRole('combobox', { name: 'Reference' })).toHaveValue(new URL('/api/solvers/lab/', page.url()).href);
   expect(errors).toEqual([]);
 });
 

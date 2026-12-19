@@ -38,7 +38,7 @@
       <label title="Limit = absolute tolerance + relative tolerance × |reference|">
         <span>{label}{#if key === 'absolute' && unit}<span class="field-unit">{unit}</span>{/if}</span>
         <input aria-label={label} type="number" min="0" step="any" required
-          value={comparison.tolerance[key]} onchange={event => setTolerance(key, event.currentTarget)} />
+          disabled={!comparison.quantity} value={comparison.quantity ? comparison.tolerance[key] : undefined} onchange={event => setTolerance(key, event.currentTarget)} />
       </label>
     {/each}
   </section>
