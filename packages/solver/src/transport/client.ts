@@ -8,13 +8,8 @@ import { RunUpdates, updateOf } from './updates.js';
 
 const solverInfoSchema = z.strictObject({
   revision: z.string().min(1),
-  preparation: z.boolean().optional(),
-  formats: z.record(z.string().min(1), z.strictObject({
-    native: z.boolean(), caseEncoding: z.enum(['json', 'msgpack']),
-    positiveBusNumbers: z.boolean(), synchronousReference: z.boolean(),
-    models: modelsSchema, states: z.boolean(), partitions: z.boolean(), events: z.array(z.string()).readonly(),
-  })).refine(formats => Object.keys(formats).length > 0),
-  engine: z.record(z.string(), z.string()).refine(value => Object.keys(value).length > 0).readonly(),
+  models: modelsSchema,
+  engine: z.record(z.string(), z.string()).refine(value => !!value.GridKit).readonly(),
 });
 
 type Commanding = Command extends infer C ? C extends Command ? Omit<C, 'id'> : never : never;
@@ -28,11 +23,8 @@ export async function client<Options>(worker: Worker | MessagePort, options: Opt
     const answer = await link.command({ op: 'open', options }, [], signal);
     const info = solverInfoSchema.safeParse(answer.info);
     if (!info.success) throw new SolverError('protocol', 'The solver returned invalid engine or model information.');
-    const { engine, revision } = info.data;
-    const formats = new Map(Object.entries(info.data.formats).map(([name, { models, ...format }]) =>
-      [name, { ...format, models: new Models(models, `${revision}/${name}`) }] as const));
-    return { engine, revision, formats,
-      ...info.data.preparation && { prepare: link.prepare.bind(link) },
+    const { engine, revision, models } = info.data;
+    return { engine, revision, models: new Models(models, revision),
       start: (solver, files) => link.start(solver, files), close: () => link.close() };
   } catch (cause) { link.close(); throw cause; }
 }
@@ -42,7 +34,7 @@ class Link {
   #answers = new Map<number, { resolve(answer: Answered): void; reject(error: unknown): void }>();
   /** Each run still going, by the name this page gave it. */
   #runs = new Map<RunId, RunUpdates>();
-  /** Inputs a pending selection or run may request by name. */
+  /** Inputs a pending run may request by name. */
   #files = new Map<RunId, readonly NamedFile[]>();
   #closed: Error | undefined;
 
@@ -91,13 +83,6 @@ class Link {
       return;
     }
     this.command({ op: 'give', run, name, file }).catch(() => {});
-  }
-
-  async prepare(solver: SolverFile, files: readonly NamedFile[]) {
-    const request = crypto.randomUUID();
-    this.#files.set(request, files);
-    try { await this.command({ op: 'prepare', solver, request }); }
-    finally { this.#files.delete(request); }
   }
 
   start(solver: SolverFile, files: readonly NamedFile[]): Run {

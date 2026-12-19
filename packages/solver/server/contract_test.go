@@ -40,7 +40,7 @@ func TestSolverContract(t *testing.T) {
 	// requests must never enter a handler, including GET's implicit HEAD alias.
 	mux := http.NewServeMux()
 	r := protocol.Routes
-	for _, op := range []protocol.Operation{r.Manifest, r.Upload, r.Prepare, r.Start, r.Page, r.Log, r.Cancel} {
+	for _, op := range []protocol.Operation{r.Manifest, r.Upload, r.Start, r.Page, r.Log, r.Cancel} {
 		op.Bind(mux, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) },
 			func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadRequest) })
 	}
@@ -49,7 +49,7 @@ func TestSolverContract(t *testing.T) {
 		mux.ServeHTTP(response, httptest.NewRequest(pair[0], "/"+pair[1], nil))
 		return response.Code == http.StatusNoContent
 	}
-	api := (&Server{preparation: true}).routes()
+	api := (&Server{}).routes()
 	for _, pair := range spec.Paths {
 		_, pattern := api.Handler(httptest.NewRequest(pair[0], "/"+pair[1], nil))
 		if pattern == "" || !accepts(pair) {
@@ -60,9 +60,5 @@ func TestSolverContract(t *testing.T) {
 		if accepts(pair) {
 			t.Errorf("accepted %v", pair)
 		}
-	}
-	withoutPrepare := (&Server{}).routes()
-	if _, pattern := withoutPrepare.Handler(httptest.NewRequest("PUT", "/prepare", nil)); pattern != "" {
-		t.Fatal("registered preparation on an engine without it")
 	}
 }

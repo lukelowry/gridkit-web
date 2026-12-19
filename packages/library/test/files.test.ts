@@ -9,6 +9,7 @@ it('rejects duplicate names instead of silently replacing a file', () => {
 });
 
 it('opens selected files by name', async () => {
+  expect(selectedCases([text('notes.json', '{}'), state])).toEqual([]);
   const files = [ieee39, state, notes], library = selectedFiles(files);
   const cases = selectedCases(files);
   expect(cases.map(entry => [entry.path, entry.states.map(item => item.path)])).toEqual([['IEEE39.case.json', ['IEEE39.state.json']]]);

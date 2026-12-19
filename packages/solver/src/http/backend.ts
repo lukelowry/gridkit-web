@@ -86,7 +86,7 @@ export async function open({ address: base }: SolverSource, report: Report): Pro
     root = await read();
     if (root.status === 202) {
       void root.body?.cancel();
-      throw new SolverError('unavailable', 'The solver did not return its capabilities. Check browser cookies and try again.');
+      throw new SolverError('unavailable', 'The solver did not respond. Check browser cookies and try again.');
     }
   }
   const type = root.headers.get('content-type');
@@ -143,23 +143,23 @@ export async function open({ address: base }: SolverSource, report: Report): Pro
       }
     }
   };
-  const submit = async (id: RunId | null, settings: unknown, file: (name: string) => Promise<Blob>, signal: AbortSignal) => {
-    const op = id === null ? operation('prepare') : operation('start', { id });
+  const submit = async (id: RunId, settings: unknown, file: (name: string) => Promise<Blob>, signal: AbortSignal) => {
+    const op = operation('start', { id });
     const body = JSON.stringify(settings);
     const begin = async () => {
       signal.throwIfAborted();
       // PUT uses the same run ID on retry. An accepted run returns 204 without starting twice.
       const send = (deadline: AbortSignal) => call(base, op, {
         body, headers: { 'Content-Type': 'application/json', [manifestHeader]: digest }, signal: deadline,
-      }, id === null ? transfer : patience);
+      }, patience);
       try {
         // Stop interrupts backoff, but wait for any dispatched receipt before cancelling that run.
-        const response = id !== null ? await retry(send, signal, { dispatched: life.signal }) : await send(signal);
+        const response = await retry(send, signal, { dispatched: life.signal });
         if (response.status !== 201 && response.status !== 204)
           throw new SolverError('protocol', 'The solver did not confirm the request.');
       } catch (cause) {
         // Only explicit cancellation may stop a run whose receipt was lost.
-        if (id !== null && signal.aborted && !life.signal.aborted) {
+        if (signal.aborted && !life.signal.aborted) {
           try { await cancel(id); }
           catch (error) { if (!(error instanceof SolverError && error.code === 'expired')) throw error; }
         }
@@ -179,7 +179,6 @@ export async function open({ address: base }: SolverSource, report: Report): Pro
   };
   return {
     info: { ...info as object, revision: digest },
-    prepare: (settings, file) => submit(null, settings, file, life.signal),
     recordings: held,
     start: (run, solver, file, signal) => held.start(run, async recording => {
       await submit(run, solver, file, AbortSignal.any([signal, life.signal]));

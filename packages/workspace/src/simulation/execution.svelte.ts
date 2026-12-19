@@ -68,11 +68,10 @@ export class Execution {
       }
       if (!client) throw new Error(connection.error || 'Solver unavailable.');
       this.revision = client.revision;
-      if (target.loading) await target.loading;
       signal.throwIfAborted();
-      if (connection.value !== client) throw new Error(connection.error || 'The solver changed. Run the study again.');
       const { recording, settings, files, tables, branches } = await prepare(client, this.solver.address, { ...request, study: session.study });
       signal.throwIfAborted();
+      if (connection.value !== client) throw new Error(connection.error || 'The solver changed. Run the study again.');
       const { channels } = recording;
       if (!channels.length) throw new Error('Select at least one output to record.');
       const started = performance.now();
@@ -87,7 +86,7 @@ export class Execution {
       for await (const update of run.updates(signal)) {
         signal.throwIfAborted();
         const previous = this.status.progress;
-        if (update.state === 'completed') this.elapsed = update.solveSeconds === undefined ? performance.now() - started : update.solveSeconds * 1000;
+        if (update.state === 'completed') this.elapsed = performance.now() - started;
         this.status = update;
         if (update.state === 'failed') failed(update.error);
         if (!previous?.rows && this.recorded) {

@@ -32,7 +32,7 @@ describe('studies GridKit runs', { timeout: 300_000 }, () => {
       { type: 'fault_on', time: 0.5, bus: faulted, R: 0.001, X: 0.02 }, { type: 'fault_off', time: 0.65, bus: faulted }] };
     // The branches' real power, as a flow mapped to it asks every run to record.
     const { document, channels, file, monitored_variables } = studyCase(await libraryCase(name),
-      solver.formats.get('gridkit')!.models, [{ collection: 'devices', class: 'Branch', output: 'p1' }]);
+      solver.models, [{ collection: 'devices', class: 'Branch', output: 'p1' }]);
     const run = solver.start({ ...defaultStudy({ case: file.name, state: state.name }), ...study, monitored_variables }, [file, state]);
     const voltages = channels.filter(channel => channel.output === 'Vm'), ids = voltages.map(channel => channel.column);
     for await (const update of run.updates()) if (update.progress) break;
@@ -95,13 +95,13 @@ describe('studies GridKit runs', { timeout: 300_000 }, () => {
         { signal_id: 0, name: 'Voltage real' }, { signal_id: 1, name: 'Voltage imaginary' },
         { signal_id: 2, name: 'Current real' }, { signal_id: 3, name: 'Current imaginary' },
       ],
-    }), solver.formats.get('gridkit')!.models, []);
+    }), solver.models, []);
     const final = await finish(solver.start({ ...defaultStudy({ case: file.name }), monitored_variables, tmax: 0.1 }, [file]).updates());
     expect(final.state, final.state === 'failed' ? final.error.message : '').toBe('completed');
   });
 
   it('IEEE39: changing outputs reuses the case and state uploads', async () => {
-    const { document, file } = studyCase(await libraryCase('IEEE39'), solver.formats.get('gridkit')!.models, []);
+    const { document, file } = studyCase(await libraryCase('IEEE39'), solver.models, []);
     const state = await stateOf('IEEE39');
     let sent = 0;
     const model = { name: file.name, open: () => { sent++; return file.open(); } };

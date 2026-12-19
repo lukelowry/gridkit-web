@@ -4,7 +4,6 @@
   "paths": [
     ["GET",""],
     ["PUT","files/a.case.json"],
-    ["PUT","prepare"],
     ["PUT","runs/a0b264c0-f46b-4a95-848b-9819460d723a"],
     ["GET","runs/a0b264c0-f46b-4a95-848b-9819460d723a?from=9"],
     ["GET","runs/a0b264c0-f46b-4a95-848b-9819460d723a/log"],
@@ -22,8 +21,6 @@
     ["HEAD",""],
     ["GET","?unexpected=1"],
     ["GET","?"],
-    ["POST","prepare"],
-    ["PUT","prepare?x=1"],
     ["PUT","files/file.json?x=1"],
     ["PUT","files/%61.json"],
     ["PUT","files/.hidden"],

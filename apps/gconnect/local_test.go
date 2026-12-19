@@ -3,51 +3,32 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 )
 
 func TestLaunchModes(t *testing.T) {
-	remote, err := parse([]string{"gridkit", "/opt/gridkit"})
-	if err != nil || remote.local != "" || remote.site == nil || remote.site.String() != "https://app.gridkit.us" {
-		t.Fatal(remote, err)
-	}
-	for _, engine := range []string{"gridkit", "powerworld", "andes"} {
-		opts, err := parse([]string{engine})
-		if err != nil || opts.engine != engine || opts.installation != "" || opts.local != "" || opts.site == nil || *opts.site != *remote.site {
-			t.Fatal(opts, err)
-		}
-	}
 	for _, check := range []struct {
-		args []string
-		want string
+		args        []string
+		local, path string
 	}{
-		{[]string{"--local", "powerworld"}, "127.0.0.1:8090"},
-		{[]string{"--local", "gridkit", "/opt/gridkit"}, "127.0.0.1:8090"},
-		{[]string{"--local=:8080", "andes", "/usr/local"}, ":8080"},
+		{nil, "", ""},
+		{[]string{"/opt/gridkit"}, "", "/opt/gridkit"},
+		{[]string{"--local"}, "127.0.0.1:8090", ""},
+		{[]string{"--local=:8080", "/usr/local"}, ":8080", "/usr/local"},
 	} {
 		opts, err := parse(check.args)
-		if err != nil || opts.local != check.want || opts.site != nil {
+		if err != nil || opts.local != check.local || opts.installation != check.path {
 			t.Errorf("%v: %v, %v", check.args, opts, err)
+		}
+		if check.local == "" && (opts.site == nil || *opts.site != *defaultSite()) || check.local != "" && opts.site != nil {
+			t.Errorf("unexpected site for %v: %v", check.args, opts.site)
 		}
 	}
 	for _, args := range [][]string{
-		{}, {"powerworld", ""}, {"gridkit", ""}, {"--local"}, {"andes", "a", "b"},
-		{"--local", "--site", "https://example.org", "gridkit", "/opt/gridkit"},
-		{"--local=", "gridkit", "/opt/gridkit"}, {"--site=", "gridkit", "/opt/gridkit"},
+		{""}, {"a", "b"}, {"--local", "--site", "https://example.org"}, {"--local="}, {"--site="},
 	} {
 		if _, err := parse(args); err == nil {
 			t.Errorf("accepted %v", args)
-		}
-	}
-}
-
-func TestChooseEngine(t *testing.T) {
-	for input, want := range map[string]string{"1": "gridkit", "2": "powerworld", "bad\n3": "andes", "": ""} {
-		var output strings.Builder
-		got, err := choose(strings.NewReader(input+"\n"), &output)
-		if got != want || err != nil {
-			t.Fatalf("input %q: got %q, %v", input, got, err)
 		}
 	}
 }

@@ -22,7 +22,6 @@ var compressors = sync.Pool{New: func() any {
 
 // Rows and Range describe the committed snapshot. Only [First, First+Count) follows the header.
 type runPage struct {
-	Stats
 	State   string      `json:"state"`
 	Rows    int         `json:"rows"`
 	Range   *[2]float64 `json:"range"`
@@ -49,9 +48,6 @@ func (r *simulation) page(ctx context.Context, first int) (runPage, error) {
 		}
 		if first < view.rows || terminal(r.state) || ctx.Err() != nil {
 			page := runPage{First: first, Rows: view.rows, Range: view.timeRange(), State: r.state, Error: r.failure}
-			if r.state == "completed" {
-				page.Stats = r.stats
-			}
 			if first < view.rows {
 				stride := 8 * (1 + len(r.store.columns))
 				page.Count = min(view.rows-first, max(1, protocol.Recording.PageBytes/stride))

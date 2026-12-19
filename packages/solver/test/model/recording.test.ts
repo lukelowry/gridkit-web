@@ -67,9 +67,7 @@ it('refuses identifiers a recording cannot hold', () => {
   const value = ieee39;
   const document = new CaseDocument(network, { ...value, devices: value.devices.map(row =>
     row.class === 'Genrou' ? { ...row, id: 'a,b' } : row) }, testModels);
-  const recording = recordingOf(document, []);
-  expect(recording.monitored_variables.Genrou).toEqual({ '*': ['omega'] });
-  expect(() => recording.channels).toThrow('a,b');
+  expect(() => recordingOf(document, [])).toThrow('a,b');
 });
 
 it('keeps explicit solver settings even when the model registry is unavailable', () => {

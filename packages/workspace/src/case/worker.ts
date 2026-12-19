@@ -1,7 +1,7 @@
 import { recordedValue, type RunValues } from '../results/values.svelte.js';
 import {
-  caseFields, caseReader, packCase, Models, studyFormat, collections, openDocument, stateFields, stateOf, targetKey, targetOf,
-  type Case, type CaseDocument, type CaseIssue, type JsonObject, type State, type StateReader, type StudyTargets,
+  caseFields, caseReader, packCase, Models, studyFormat, collections, indexFile, stateFields, stateOf, targetKey, targetOf,
+  type Case, type CaseDocument, type CaseIssue, type State, type StateReader, type StudyTargets,
 } from 'solver';
 import { fileTag } from '../study/inputs.js';
 import { sampledName } from '../domain/signals.js';
@@ -13,38 +13,15 @@ import { classesOf, columns, entryColumns, tableSource } from '../table/rows.js'
 import { modelColumns, stateColumns } from '../table/columns.js';
 import { batchSize, type Answer, type CaseSummary, type InspectedState, type Request, type TableRead } from './protocol.js';
 
-function parameterRanges(document: CaseDocument): CaseSummary['parameters'] {
-  const classes = new Map<string, Map<string, [number, number]>>();
-  for (const { value } of document.rows('devices')) {
-    const kind = String(value.class);
-    let ranges = classes.get(kind);
-    if (!ranges) classes.set(kind, ranges = new Map());
-    for (const [name, given] of Object.entries(value.params as JsonObject)) {
-      if (typeof given !== 'number') continue;
-      const range = ranges.get(name);
-      if (!range) ranges.set(name, [given, given]);
-      else if (given < range[0]) range[0] = given;
-      else if (given > range[1]) range[1] = given;
-    }
-  }
-  return classes;
-}
-
 /** What the case's worker reads of `document`'s every row, once, for the page to keep. */
 export function summaryOf(document: CaseDocument, monitored: CaseSummary['monitored']): CaseSummary {
-  let positiveBusNumbers = true, infiniteBus = false;
   function* members() {
     for (const collection of collections) for (const row of document.rows(collection)) {
-      if (collection === 'buses') {
-        const { number } = row.value;
-        positiveBusNumbers &&= typeof number === 'number' && Number.isInteger(number) && number > 0;
-        infiniteBus ||= row.value.class === 'BusInfinite';
-      }
       yield { collection, class: targetOf(row).class ?? 'Signal', name: String(row.value.name ?? '') };
     }
   }
   const classes = classesOf(members());
-  return { classes, positiveBusNumbers, infiniteBus, monitored, counts: tableCounts(document), parameters: parameterRanges(document), geographic: isGeographic(document),
+  return { classes, monitored, counts: tableCounts(document), geographic: isGeographic(document),
     drawing: { network: drawingOf(document, 'network'), geographic: drawingOf(document, 'geographic') } };
 }
 
@@ -119,16 +96,15 @@ export function serveCase(scope: Endpoint) {
 
   async function answer(request: Request, transfer: Transferable[]) {
     if (request.kind === 'open') {
-      const { file, sources, models } = request.args;
-      const opened = await openDocument(caseReader, file, new Models(models), sources);
-      const name = `${await fileTag(opened.input)}.case.json`;
-      const input = opened.input === opened.index.bytes ? file.slice(opened.input.byteOffset) : new Blob([opened.input]);
+      const { file, models } = request.args;
+      const opened = indexFile(caseReader, new Uint8Array(await file.arrayBuffer()), new Models(models));
+      const name = `${await fileTag(opened.index.bytes)}.case.msgpack`;
       transfer.push(opened.index.bytes.buffer as ArrayBuffer);
       source = opened.value;
       document = opened.document;
       issues = undefined;
       for (const offsets of Object.values(opened.index.offsets)) transfer.push(offsets.buffer);
-      return { index: opened.index, name, input, summary: summaryOf(document, caseReader.monitoredOutputs(document)) };
+      return { index: opened.index, name, summary: summaryOf(document, caseReader.monitoredOutputs(document)) };
     }
     switch (request.kind) {
       case 'models': {

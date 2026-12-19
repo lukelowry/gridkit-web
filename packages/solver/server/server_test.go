@@ -31,28 +31,13 @@ const (
 	aSolver = `{"tmax":1,"system_model_file":"a.case.json"}`
 )
 
-type testEngine struct {
-	info    Manifest
-	prepare func(context.Context, Study) (Run, error)
-}
-
-func (e testEngine) Manifest() Manifest { return e.info }
-func (e testEngine) Prepare(ctx context.Context, study Study) (Run, error) {
-	return e.prepare(ctx, study)
-}
-func (e testEngine) Close() error { return nil }
-
-var testApp = testEngine{info: Manifest{
-	Engine: map[string]string{"Example": "test"},
-	Formats: map[string]Format{"gridkit": {Events: []string{}, Models: []Model{{
-		Class: "ExampleDevice", Parameters: []Parameter{}, Buses: []Port{}, Inputs: []Port{},
-		Outputs: []Port{}, Monitors: []Field{}, InitialValues: []Field{},
-	}}}},
-}, prepare: testPrepare,
+var testApp = Manifest{
+	Engine: map[string]string{"GridKit": "test"},
+	Models: []json.RawMessage{json.RawMessage(`{"class":"ExampleDevice","parameters":[],"buses":[],"inputs":[],"outputs":[],"monitors":[],"initial_values":[]}`)},
 }
 
 var testDigest = func() string {
-	info, _ := json.Marshal(testApp.info)
+	info, _ := json.Marshal(testApp)
 	return fmt.Sprintf("%x", sha256.Sum256(info))
 }()
 
@@ -60,11 +45,11 @@ func testPrepare(_ context.Context, study Study) (Run, error) {
 	if study.Settings["incompatible"] == true {
 		return nil, ErrUnsupportedCase
 	}
-	path, err := study.Write("solver.json", study.Settings)
+	path, err := study.WriteSettings()
 	if err != nil {
 		return nil, err
 	}
-	return func(ctx context.Context, rows *os.File, log io.Writer, _ *Stats) error {
+	return func(ctx context.Context, rows *os.File, log io.Writer) error {
 		cmd := exec.CommandContext(ctx, "simulate", path)
 		cmd.Dir, cmd.Stdout, cmd.Stderr = study.Directory, log, log
 		cmd.ExtraFiles = []*os.File{rows}
@@ -75,7 +60,7 @@ func testPrepare(_ context.Context, study Study) (Run, error) {
 
 func testService(t *testing.T) *httptest.Server {
 	t.Helper()
-	service, err := New(testApp)
+	service, err := New(testApp, testPrepare)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -522,7 +507,7 @@ func TestTheRootDescribesTheRunningEngineAndGuardsItsRuns(t *testing.T) {
 		t.Fatal(err)
 	}
 	if response.StatusCode != http.StatusOK || response.Header.Get("Content-Type") != "application/json" || response.Header.Get("Solver-Manifest") != testDigest ||
-		info.Engine["Example"] != "test" || !reflect.DeepEqual(info.Formats, testApp.info.Formats) {
+		info.Engine["GridKit"] != "test" || !reflect.DeepEqual(info.Models, testApp.Models) {
 		t.Fatalf("%d %s %+v", response.StatusCode, response.Header.Get("Solver-Manifest"), info)
 	}
 	for digest, status := range map[string]int{"": http.StatusPreconditionRequired, strings.Repeat("0", 64): http.StatusConflict} {
@@ -713,20 +698,11 @@ func TestUnsupportedCasePreservesRecording(t *testing.T) {
 	}
 }
 
-type countedEngine struct {
-	testEngine
-	closed int
-}
-
-func (e *countedEngine) Close() error { e.closed++; return nil }
-
-func TestServerOwnsEngineAndPrivateFiles(t *testing.T) {
-	broken := &countedEngine{}
-	if _, err := New(broken); err == nil || broken.closed != 1 {
-		t.Fatal(err, broken.closed)
+func TestServerOwnsPrivateFiles(t *testing.T) {
+	if _, err := New(Manifest{}, testPrepare); err == nil {
+		t.Fatal("accepted empty manifest")
 	}
-	engine := &countedEngine{testEngine: testApp}
-	svc, err := New(engine)
+	svc, err := New(testApp, testPrepare)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -739,7 +715,7 @@ func TestServerOwnsEngineAndPrivateFiles(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := os.Stat(dir); !os.IsNotExist(err) || engine.closed != 1 {
-		t.Fatal(err, engine.closed)
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatal(err)
 	}
 }

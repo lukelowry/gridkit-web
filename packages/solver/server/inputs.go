@@ -112,7 +112,7 @@ func solverSettings(settings map[string]any, held func(string) (string, bool)) (
 	return
 }
 
-// Reserve the inputs together before doing any potentially expensive translation.
+// Keep inputs immutable from submission until the run takes ownership.
 func (f *inputs) reserve(settings map[string]any) ([]string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

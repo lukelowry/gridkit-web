@@ -7,14 +7,14 @@ export default defineConfig(({ mode }) => {
     if (!process.env.GRIDKIT_SMOKE_SOLVER) throw new Error('Set GRIDKIT_SMOKE_SOLVER to the local gconnect solver URL.');
     return { test: { include: ['packages/solver/test/stack.smoke.ts'], setupFiles: ['test/connect/setup.ts'] } };
   }
-  if (mode === 'smoke' || mode === 'parity') {
+  if (mode === 'smoke') {
     const origin = process.env.GRIDKIT_SMOKE_ORIGIN;
     const compose = (...args: string[]) => execFileSync('docker', ['compose', ...args], { encoding: 'utf8' }).trim();
     const site = origin ?? `http://${compose('port', 'web', '8080')}`;
     // A running service owns one simulation at a time.
     return { test: {
       fileParallelism: false,
-      include: mode === 'parity' ? ['packages/solver/test/parity.ts'] : ['packages/solver/test/*.smoke.ts', 'test/compose/*.smoke.ts'],
+      include: ['packages/solver/test/*.smoke.ts', 'test/compose/*.smoke.ts'],
       exclude: ['**/wasm.smoke.ts'],
       env: {
         GRIDKIT_SMOKE_ORIGIN: site,

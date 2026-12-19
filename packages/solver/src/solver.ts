@@ -16,24 +16,10 @@ export type RunId = string;
 /** Versions of the connected solver, by component. */
 export type Engine = Readonly<Record<string, string>>;
 
-export interface CaseFormat {
-  /** The engine defines the case format and its models for inspection. */
-  readonly native: boolean;
-  readonly caseEncoding: 'json' | 'msgpack';
-  readonly models: Models;
-  readonly states: boolean;
-  readonly partitions: boolean;
-  readonly positiveBusNumbers: boolean;
-  readonly synchronousReference: boolean;
-  readonly events: readonly string[];
-}
-
 export interface Solver {
   readonly engine: Engine;
   readonly revision: string;
-  readonly formats: ReadonlyMap<string, CaseFormat>;
-  /** Warm the resident model or study without starting a run or retiring results. */
-  prepare?(solver: SolverFile, files: readonly NamedFile[]): Promise<void>;
+  readonly models: Models;
   /**
    * Runs a solver file and answers at once; what the solver lacks is sent, and the run started, behind it. `files` are the files
    * the solver file names: each is opened only if the solver asks for it.
@@ -85,7 +71,7 @@ export class SolverError extends Error {
 export interface Progress { readonly rows: number; readonly range: TimeRange }
 export type RunUpdate =
   | { readonly state: 'preparing' | 'running' | 'receiving' | 'reconnecting' | 'cancelled'; readonly progress: Progress | null }
-  | { readonly state: 'completed'; readonly progress: Progress; readonly solveSeconds?: number }
+  | { readonly state: 'completed'; readonly progress: Progress }
   | { readonly state: 'failed'; readonly progress: Progress | null; readonly error: Failure };
 
 /** What every run offers to download, and the file each is. */

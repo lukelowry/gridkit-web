@@ -55,5 +55,4 @@ export async function opening(...states: File[]) {
   return { file: await library.read(entry!.path), states: entry!.states.map(item => studyInput('state', library, item.path)) };
 }
 
-/** Decode a fixture with the integration tests' formats. */
 export const parseCase = (text: string) => caseReader.readCase(new TextEncoder().encode(text)).value;

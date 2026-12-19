@@ -13,26 +13,22 @@ it('reuses the exact case bytes across recordings, state changes and case reopen
     const first = opened.recording('one', { wanted: [] });
     expect(opened.recording('two', { wanted: [] })).toBe(first);
     expect(first.recording.channels).toBe(opened.recording('two', { wanted: [] }).recording.channels);
-    const packed = opened.input('msgpack');
+    const packed = opened.input;
     expect(packed.name).toMatch(/\.case\.msgpack$/);
     const [one, two] = await Promise.all([packed.open(), packed.open()]);
     expect(one).toBe(two);
     expect(one.type).toBe('application/msgpack');
-    const model = opened.input('json');
-    const bytes = await (await model.open()).text();
-    expect(bytes).toBe(await file.text());
     const next = opened.recording('one', { wanted: [{ collection: 'buses', output: 'Vr' }] });
     expect(next.recording.monitored_variables.Bus).not.toEqual(first.recording.monitored_variables.Bus);
     for (const id of [1, 2]) {
       const file = new File([JSON.stringify({ header: {}, buses: { 1: { Vr: 1 + id / 100, Vi: 0 } } })], 'example.state.json');
       await opened.ask('state', { file, id });
-      expect(opened.input('json')).toBe(model);
+      expect(await opened.input.open()).toBe(one);
     }
-    expect(await (await model.open()).text()).toBe(bytes);
-    const same = await open(file), changed = await open(new File([bytes + ' '], file.name));
+    const same = await open(file), changed = await open(new File([file, ' '], file.name));
     try {
-      expect(same.input('json').name).toBe(model.name);
-      expect(changed.input('json').name).not.toBe(model.name);
+      expect(same.input.name).toBe(packed.name);
+      expect(changed.input.name).not.toBe(packed.name);
     } finally { same.close(); changed.close(); }
   } finally { opened.close(); }
 });

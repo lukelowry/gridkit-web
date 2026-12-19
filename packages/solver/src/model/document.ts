@@ -46,7 +46,6 @@ interface RowKeys {
 }
 export interface CaseKeys {
   readonly info: CaseInfo;
-  readonly outputs: ReadonlyMap<string, readonly (string | null)[]> | null;
   readonly keys: Record<Collection, RowKeys>;
 }
 export interface CaseFields {
@@ -70,7 +69,7 @@ export class CaseRows {
       });
     }
   }
-  static from(value: Case, outputs: CaseKeys['outputs'] = null) {
+  static from(value: Case) {
     const { header, params } = value;
     // User-supplied identities span every collection and may occur after a generated one.
     const reserved = new Set<string>();
@@ -96,7 +95,7 @@ export class CaseRows {
       }
       return { ids, nativeIds, classes: new Map([...groups].map(([kind, rows]) => [kind, Uint32Array.from(rows)])) };
     };
-    return new CaseRows({ outputs, info: { header, params },
+    return new CaseRows({ info: { header, params },
       keys: { buses: keys('buses'), devices: keys('devices'), signals: keys('signals') } },
       (collection, index) => value[collection]![index]!);
   }

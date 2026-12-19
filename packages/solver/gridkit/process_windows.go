@@ -15,7 +15,7 @@ import (
 func recordingPath(directory string) string { return filepath.Join(directory, "recording.bin") }
 
 func simulationProcess(directory, executable, settings string) server.Run {
-	return func(ctx context.Context, recording *os.File, log io.Writer, _ *server.Stats) error {
+	return func(ctx context.Context, recording *os.File, log io.Writer) error {
 		path := recordingPath(directory)
 		source, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_RDONLY, 0600)
 		if err != nil {

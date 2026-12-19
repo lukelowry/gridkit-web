@@ -1,16 +1,21 @@
 name: gridkit
 
+x-service: &service
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  tmpfs: [/tmp]
+  restart: unless-stopped
+
 services:
   web:
-    extends: {file: deploy/runtime.yaml, service: service}
+    <<: *service
     build: {dockerfile: apps/web/Dockerfile}
     ports: ["127.0.0.1:8080:8080"]
-    environment:
-      SOLVER_00: "gridkit GridKit gridkit:8080"
 
   gridkit:
-    extends: {file: deploy/runtime.yaml, service: solver}
-    build: {args: {ENGINE: gridkit}}
+    <<: *service
+    build: {dockerfile: apps/gconnect/Dockerfile, pull: true}
     volumes: [gridkit:/data]
 
 volumes:

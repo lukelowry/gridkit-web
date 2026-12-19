@@ -3,11 +3,11 @@ package gridkit
 import (
 	"context"
 	"crypto/sha256"
-	_ "embed"
 	"encoding/json"
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -15,16 +15,24 @@ import (
 	"workspace/packages/solver/server"
 )
 
-//go:embed format.json
-var capabilities []byte
-
-type engine struct {
-	executable string
-	manifest   server.Manifest
+func installationPath(path string) (string, error) {
+	if path != "" {
+		return filepath.Abs(path)
+	}
+	const program = "DynamicSimulation"
+	path, err := exec.LookPath(program)
+	if err != nil {
+		return "", fmt.Errorf("%s not found on PATH. Specify the installation path", program)
+	}
+	return filepath.EvalSymlinks(path)
 }
 
 // Open loads both the executable and its manifest from the same installation.
-func Open(root string) (server.Engine, error) {
+func Open(path string) (*server.Server, error) {
+	root, err := installationPath(path)
+	if err != nil {
+		return nil, err
+	}
 	var app server.Manifest
 	selected, err := os.Stat(root)
 	if err != nil {
@@ -53,23 +61,32 @@ func Open(root string) (server.Engine, error) {
 		}
 		return nil
 	}
-	var format server.Format
-	if err := json.Unmarshal(capabilities, &format); err != nil {
-		return nil, err
-	}
 	if err := read("versions.json", &app.Engine); err != nil {
 		return nil, err
 	}
-	if err := read("component-manifest.json", &format.Models); err != nil {
+	if err := read("component-manifest.json", &app.Models); err != nil {
 		return nil, err
+	}
+	if app.Engine == nil {
+		return nil, fmt.Errorf("missing GridKit versions")
 	}
 	build, err := fingerprint(root, executable)
 	if err != nil {
 		return nil, err
 	}
 	app.Engine["Build"] = build
-	app.Formats = map[string]server.Format{"gridkit": format}
-	return &engine{executable, app}, nil
+	return server.New(app, func(_ context.Context, study server.Study) (server.Run, error) {
+		if name, _ := study.Settings["system_model_file"].(string); !strings.HasSuffix(name, ".case.msgpack") {
+			return nil, server.ErrUnsupportedCase
+		}
+		study.Settings["output_format"] = "binary"
+		study.Settings["output_file"] = recordingPath(study.Directory)
+		path, err := study.WriteSettings()
+		if err != nil {
+			return nil, err
+		}
+		return simulationProcess(study.Directory, executable, path), nil
+	})
 }
 
 // The upstream version alone does not identify patches in the executable and its shared libraries.
@@ -104,19 +121,4 @@ func fingerprint(root, executable string) (string, error) {
 		}
 	}
 	return fmt.Sprintf("%x", hash.Sum(nil)), nil
-}
-
-func (e *engine) Manifest() server.Manifest { return e.manifest }
-func (e *engine) Close() error              { return nil }
-func (e *engine) Prepare(_ context.Context, study server.Study) (server.Run, error) {
-	if name, _ := study.Settings["system_model_file"].(string); !strings.HasSuffix(name, ".case.msgpack") {
-		return nil, fmt.Errorf("expected a packed GridKit case")
-	}
-	study.Settings["output_format"] = "binary"
-	study.Settings["output_file"] = recordingPath(study.Directory)
-	path, err := study.Write("solver.json", study.Settings)
-	if err != nil {
-		return nil, err
-	}
-	return simulationProcess(study.Directory, e.executable, path), nil
 }

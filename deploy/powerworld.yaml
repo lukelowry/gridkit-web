@@ -1,4 +1,0 @@
-services:
-  web:
-    environment:
-      SOLVER_20: "powerworld PowerWorld host.docker.internal:8090"

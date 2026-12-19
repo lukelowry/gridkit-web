@@ -47,7 +47,7 @@ export async function completedRun(page: Page, service = 'gridkit', offset = 0) 
         for (const start of initial.values()) at = data.writeDoubleLE(start + offset - time * .3, at);
       }
       return route.fulfill(pageReply({ state: 'completed', rows: 2, count: 2, range: [0, 1],
-        columns: [...initial.keys()], solveSeconds: 0.125 }, data));
+        columns: [...initial.keys()] }, data));
     }
     return route.fulfill({ json: testInfo, headers: { 'Solver-Manifest': testDigest } });
   });

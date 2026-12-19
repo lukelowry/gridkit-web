@@ -2,8 +2,6 @@ node_modules/
 dist/
 test-results/
 .wrangler/
-__pycache__/
-.pytest_cache/
 .env
 library/cases/*
 !library/cases/IEEE39/

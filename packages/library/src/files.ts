@@ -1,4 +1,4 @@
-import { caseStem, named } from 'solver/filenames';
+import { named } from 'solver/filenames';
 import { caseEntry, LibraryError, sortedCases, type FileSource, type LibraryCase } from './library.ts';
 
 export function selectedFiles(files: readonly File[]): FileSource {
@@ -21,18 +21,12 @@ export function selectedFiles(files: readonly File[]): FileSource {
 export function selectedCases(files: readonly File[]): LibraryCase[] {
   const cases = new Map<string, ReturnType<typeof caseEntry>>();
   const inputs = [];
-  const native = [];
   for (const { name: path, size } of files) {
     const file = named(path);
-    if (!file) {
-      if (/\.json$/i.test(path)) native.push({ path, size });
-    } else if (file.kind === 'case') {
+    if (!file) continue;
+    if (file.kind === 'case') {
       cases.set(file.stem, caseEntry({ path, size, stem: file.stem }, ''));
     } else if (file.kind !== 'solver') inputs.push({ ...file, path, size });
-  }
-  if (!cases.size && native.length === 1) {
-    const file = native[0]!, stem = caseStem(file.path);
-    cases.set(stem, caseEntry({ ...file, stem }, ''));
   }
   for (const { kind, stem, path, size } of inputs) {
     let owner = kind === 'partition' && cases.size === 1 ? cases.values().next().value : cases.get(stem);

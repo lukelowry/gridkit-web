@@ -11,8 +11,6 @@ export interface SolverChoice {
 export interface SolverTarget {
   readonly choice: SolverChoice;
   readonly connection: Connection<Solver>;
-  /** Only this solver waits for its resident case or state to finish loading. */
-  loading?: Promise<void>;
 }
 
 function connectionFor(open: Connect<Solver>) {
@@ -23,17 +21,6 @@ export function handleSolverFailure({ connection }: SolverTarget, client: Solver
   const error = SolverError.of(cause);
   if (error.code === 'session_ended') connection.end(client, error.message);
   if (error.code === 'schema_changed') connection.reconnect(client);
-}
-
-/** A single engine identifies itself directly. For a component list use the native format owner. */
-function solverName(solver: Solver, used: Set<string>) {
-  const components = Object.keys(solver.engine);
-  const engine = components.length === 1 ? components[0]
-    : components.find(key => solver.formats.get(key.toLowerCase())?.native);
-  const base = engine?.trim().slice(0, 44) || 'Solver';
-  let name = base;
-  for (let i = 2; used.has(name.toLowerCase()); i++) name = base + ' ' + i;
-  return name;
 }
 
 /** Configuration order determines the initial reference, regardless of connection order. */
@@ -87,7 +74,8 @@ export class Solvers {
       if (!connection.value) throw new Error(connection.error);
       if (this.locked()) throw new Error('The case is busy.');
       const used = new Set(this.all.map(item => item.choice.name.toLowerCase()));
-      const name = solverName(connection.value, used);
+      let name = 'GridKit';
+      for (let i = 2; used.has(name.toLowerCase()); i++) name = 'GridKit ' + i;
       this.#added = [...this.#added, { choice: { name, ...endpoint }, connection }];
     } catch (cause) { cancel(); throw cause; }
     finally {

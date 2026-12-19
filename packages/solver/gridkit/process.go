@@ -18,7 +18,7 @@ func recordingPath(string) string { return "/dev/fd/3" }
 // The child connects fd 3 to the recording pipe. The run has its own lifetime
 // independent of the HTTP request that prepared it.
 func simulationProcess(directory, executable, settings string) server.Run {
-	return func(ctx context.Context, recording *os.File, log io.Writer, _ *server.Stats) error {
+	return func(ctx context.Context, recording *os.File, log io.Writer) error {
 		cmd := exec.CommandContext(ctx, executable, settings)
 		cmd.Dir, cmd.Stdout, cmd.Stderr = directory, log, log
 		cmd.ExtraFiles = []*os.File{recording}

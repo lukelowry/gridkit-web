@@ -7,7 +7,6 @@
 !apps/version.ts
 !apps/VERSION
 !deploy/docker/Caddyfile
-!deploy/docker/start.sh
 !library/library.yml
 !library/cases/**/*.case.json
 !library/cases/**/*.state.json
@@ -18,7 +17,6 @@ apps/web/test
 **/dist
 **/test-results
 packages/solver/server
-packages/solver/engines
-!packages/solver/engines/gridkit/format.json
+packages/solver/gridkit
 packages/*/test
 **/*.test.ts

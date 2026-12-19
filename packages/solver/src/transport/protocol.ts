@@ -8,7 +8,6 @@ import { SolverError, type ArtifactName, type Failure, type RunId, type RunState
 
 /** What a solver says of a run each time it changes. */
 export interface RunStatus {
-  readonly solveSeconds?: number;
   readonly state: RunState | 'receiving' | 'reconnecting';
   readonly rows: number;
   readonly range: TimeRange | null;
@@ -21,7 +20,6 @@ export interface RunStatus {
  */
 export type Command =
   | { readonly id: number; readonly op: 'open'; readonly options: unknown }
-  | { readonly id: number; readonly op: 'prepare'; readonly request: string; readonly solver: SolverFile }
   | { readonly id: number; readonly op: 'start'; readonly run: RunId; readonly solver: SolverFile }
   | { readonly id: number; readonly op: 'give'; readonly run: RunId; readonly name: string; readonly file: Blob }
   | { readonly id: number; readonly op: 'give'; readonly run: RunId; readonly name: string; readonly error: Failure }

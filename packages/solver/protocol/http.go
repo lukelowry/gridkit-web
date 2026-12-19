@@ -26,7 +26,7 @@ type recordingLimits struct {
 }
 
 type routes struct {
-	Manifest, Upload, Prepare, Start, Page, Cancel, Log Operation
+	Manifest, Upload, Start, Page, Cancel, Log Operation
 }
 
 var (

@@ -264,17 +264,17 @@ test('closing a running case requests cancellation once even before terminal sta
   } finally { finish('cancelled'); }
 });
 
-test('an offline solver leaves its peers runnable, and one that cannot read the case stays out of the run', async ({ page }) => {
+test('an offline solver leaves its peers runnable and can reconnect', async ({ page }) => {
   const gridkit = await completedRun(page);
   let online = false;
-  await page.route('**/api/solvers/andes/**', route => {
-    if (!online) return route.fulfill({ status: 503, json: { message: 'ANDES offline.' } });
-    return route.fulfill({ json: { engine: { ANDES: 'test' }, formats: { andes: testInfo.formats.gridkit }, preparation: true },
+  await page.route('**/api/solvers/lab/**', route => {
+    if (!online) return route.fulfill({ status: 503, json: { message: 'Lab offline.' } });
+    return route.fulfill({ json: testInfo,
       headers: { 'Solver-Manifest': 'b'.repeat(64) } });
   });
   await page.route('**/config.json', route => route.fulfill({ json: { library: null, solvers: [
     { name: 'GridKit', kind: 'http', address: 'api/solvers/gridkit/' },
-    { name: 'ANDES', kind: 'http', address: 'api/solvers/andes/' },
+    { name: 'Lab', kind: 'http', address: 'api/solvers/lab/' },
   ] } }));
   await openCase(page, small);
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
@@ -282,23 +282,15 @@ test('an offline solver leaves its peers runnable, and one that cannot read the 
   await page.getByRole('button', { name: 'Run GridKit', exact: true }).click();
   const time = page.getByRole('slider', { name: 'Simulation time' });
   await expect(time).toHaveValue('1');
-  const notice = page.getByRole('alert').filter({ hasText: 'ANDES offline.' });
+  const notice = page.getByRole('alert').filter({ hasText: 'Lab offline.' });
   await expect(notice.getByRole('button', { name: 'Retry connection' })).toBeVisible();
   online = true;
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
   await expect(notice).toHaveCount(0);
-  await expect(page.getByRole('img', { name: 'Unavailable. This solver cannot read this case format.', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Run ANDES', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Run Lab', exact: true })).toBeEnabled();
   await expect(run).toBeEnabled();
   await expect(time).toHaveValue('1');
-  await run.click();
-  await expect.poll(gridkit.submitted).toBe(2);
-  const panel = page.getByRole('region', { name: 'Simulation', exact: true });
-  await expect(panel.locator('canvas')).toHaveCount(1);
-  await expect(panel.getByRole('button', { name: /^Results view:/ })).toHaveCount(0);
-  await expect(page.getByRole('alert')).toHaveCount(0);
-  await expect(run).toBeEnabled();
-  expect(gridkit.submitted()).toBe(2);
+  expect(gridkit.submitted()).toBe(1);
   await page.getByRole('button', { name: 'Network', exact: true }).click();
   const colors = await mappingMenu(page, 'Bus', 'Color');
   await expect(colors.getByRole('group', { name: 'Monitor' }).getByRole('menuitemradio', { name: 'Vm', exact: true })).toBeVisible();
@@ -321,7 +313,7 @@ test('compares independent recordings in the same monitor, changes reference and
   await page.getByLabel('Duration', { exact: true }).fill('1');
   await page.getByLabel('Output interval', { exact: true }).fill('1');
   await button('Run GridKit').click();
-  await expect(validation.getByText('125 ms', { exact: true })).toHaveCount(1);
+  await expect(validation.getByTitle('Solver runtime', { exact: true })).toHaveCount(1);
   await button('Run Lab').click();
   const panel = page.getByRole('region', { name: 'Simulation', exact: true });
   const view = panel.getByRole('button', { name: /^Results view:/ });
@@ -331,7 +323,7 @@ test('compares independent recordings in the same monitor, changes reference and
   await expect(plots.last()).toHaveAccessibleName(/^Lab, /);
   const [top, bottom] = await Promise.all([plots.first().boundingBox(), plots.last().boundingBox()]);
   expect(bottom!.y).toBeGreaterThanOrEqual(top!.y + top!.height);
-  await expect(validation.getByText('125 ms', { exact: true })).toHaveCount(2);
+  await expect(validation.getByTitle('Solver runtime', { exact: true })).toHaveCount(2);
   await expect(panel.getByText(/^Completed in /)).toHaveCount(0);
   const attempts: string[] = [];
   const services = '**/api/solvers/**';
@@ -423,7 +415,7 @@ test('compares independent recordings in the same monitor, changes reference and
     await expect(reportView.getByRole('definition')).toHaveCount(0);
   } finally { release(); }
   await expect.poll(() => [a.submitted(), b.submitted()]).toEqual([2, 2]);
-  await expect(validation.getByText('125 ms', { exact: true })).toHaveCount(2);
+  await expect(validation.getByTitle('Solver runtime', { exact: true })).toHaveCount(2);
   await expect(reportView.getByText('Pass', { exact: true })).toBeVisible();
   await expect(tolerance).toHaveValue('0.2');
   await expect(panel.getByRole('combobox', { name: 'Reference' })).toHaveValue(new URL('/api/solvers/lab/', page.url()).href);
@@ -475,12 +467,12 @@ test('a pasted solver URL is read only on Add and removed when the session ends'
 
 test('add solver checks the URL and shares the case menu selection with Validation', async ({ page }) => {
   await completedRun(page);
-  const prepared: string[] = [];
+  const requests: string[] = [];
   await page.route('**/other/**', route => {
     const path = new URL(route.request().url()).pathname;
-    if (path === '/other/') return route.fulfill({ json: { ...testInfo, engine: { Lab: '1' }, preparation: true },
+    if (path === '/other/') return route.fulfill({ json: testInfo,
       headers: { 'Solver-Manifest': 'c'.repeat(64) } });
-    prepared.push(path);
+    requests.push(path);
     return route.fulfill({ status: 204 });
   });
   await page.goto('/');
@@ -498,26 +490,26 @@ test('add solver checks the URL and shares the case menu selection with Validati
   await dialog.getByRole('button', { name: 'Add', exact: true }).click();
   await expect(dialog).toHaveCount(0);
   await inputMenu(page, 'Solvers');
-  const lab = menu.getByRole('menuitemcheckbox', { name: 'Lab' });
+  const lab = menu.getByRole('menuitemcheckbox', { name: 'GridKit 2' });
   await expect(lab).not.toBeChecked();
   await add.click();
   await expect(dialog.locator('form')).toHaveText('Solver URL');
   await page.keyboard.press('Escape');
   const states = await inputMenu(page, 'State');
   await states.getByRole('menuitemradio', { name: 'peak' }).click();
-  expect(prepared).toEqual([]);
+  expect(requests).toEqual([]);
   await inputMenu(page, 'Solvers');
   await lab.click();
-  await expect.poll(() => prepared).toEqual(['/other/prepare']);
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Run Lab', exact: true })).toBeEnabled();
-  const include = page.getByRole('checkbox', { name: 'Include Lab in Run' });
+  await expect(page.getByRole('button', { name: 'Run GridKit 2', exact: true })).toBeEnabled();
+  const include = page.getByRole('checkbox', { name: 'Include GridKit 2 in Run' });
   await expect(include).toBeChecked();
+  expect(requests).toEqual([]);
   await include.uncheck();
   await inputMenu(page, 'Solvers');
   await expect(lab).not.toBeChecked();
   await menu.getByRole('menuitem', { name: 'Remove solver' }).click();
-  await page.getByRole('menu', { name: 'Remove solver' }).getByRole('menuitem', { name: 'Lab' }).click();
+  await page.getByRole('menu', { name: 'Remove solver' }).getByRole('menuitem', { name: 'GridKit 2' }).click();
   await expect(include).toHaveCount(0);
 });
 

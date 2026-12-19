@@ -10,7 +10,6 @@ const page = z.strictObject({
   first: index, count: index, rows: index,
   columns: z.array(z.string()).optional(),
   state: z.enum(runStates), range: z.tuple([z.number(), z.number()]).nullable(),
-  solveSeconds: z.number().nonnegative().optional(),
   error: z.object({ code: z.string(), message: z.string() }).optional(),
 });
 const invalid = () => new SolverError('protocol', 'Invalid solver recording.');
@@ -87,7 +86,7 @@ export class Pages {
   async receive(response: Response, progress: (finished: boolean) => void) {
     const body = new Body(response.body);
     try {
-      const { first, count, columns, rows, state, range, solveSeconds, error } = await body.header();
+      const { first, count, columns, rows, state, range, error } = await body.header();
       const recording = this.recording;
       if (first !== (recording.extent?.rows ?? 0) || rows < this.#available ||
           count > rows - first || (!count && first !== rows) ||
@@ -119,7 +118,7 @@ export class Pages {
       if (range && (recording.extent?.start !== range[0] ||
           (first + count === rows ? recording.extent.end !== range[1] : recording.extent.end > range[1])))
         throw new SolverError('protocol', 'The recording does not match the reported time range.');
-      return { rows, state, range, ...error && { error }, ...solveSeconds !== undefined && { solveSeconds } };
+      return { rows, state, range, ...error && { error } };
     } finally { await body.close(); }
   }
 }

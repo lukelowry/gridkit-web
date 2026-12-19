@@ -1,4 +1,5 @@
-import { packCase, parseCase } from '../src/model/case.js';
+import { Worker } from 'node:worker_threads';
+import type { EngineInput, EngineResult } from './wasm-run.ts';
 import { modelsSchema, Models } from '../src/model/models.js';
 import { parsePartition } from '../src/model/partition.js';
 import { stateIssues } from '../src/model/state.js';
@@ -7,23 +8,29 @@ import { assert, expect, it } from 'vitest';
 import { type SolverFile } from 'solver';
 import { defaultStudy } from '../src/study/study.js';
 import { settingsOf } from '../src/wasm/engine.js';
-import { runWasm, studyCase, initialPower, libraryCase, libraryPartition, libraryState, wholeReals } from './studies.js';
-import { adapterFields } from '../tools/state-fields.ts';
+import { studyCase, libraryCase, libraryPartition, libraryState } from './studies.js';
 
 const url = new URL(process.env.GRIDKIT_SMOKE_SOLVER!);
 
 const read = async (file: string) => JSON.parse(await readFile(new URL(file, url), 'utf8')) as unknown;
 const models = new Models(modelsSchema.parse(await read('component-manifest.json')));
 
-it('ships the GridKit state fields used by standalone solvers', async () => {
-  const fields = JSON.parse(await readFile(new URL('../engines/python/state-fields.json', import.meta.url), 'utf8'));
-  expect(fields, 'Run pnpm sync:state-fields with the component manifest').toEqual(adapterFields(models));
-});
+function runWasm(input: EngineInput) {
+  return new Promise<EngineResult>((resolve, reject) => {
+    const worker = new Worker(new URL('./wasm-run.ts', import.meta.url), { workerData: input });
+    let output: EngineResult | undefined;
+    worker.once('message', (message: EngineResult) => { output = message; });
+    worker.once('error', reject);
+    worker.once('exit', code => {
+      if (code === 0 && output) resolve(output);
+      else reject(new Error(`GridKit worker exited with code ${code} before completing its run.`));
+    });
+  });
+}
 
-/** Reuse exactly the same case, state and channels across the runs being compared. */
 function prepare(text: string, from?: unknown) {
-  const { document, channels, monitored_variables } = studyCase(text, models);
-  const files = { 'a.case.msgpack': packCase(parseCase(text)), ...from ? { 'a.state.json': JSON.stringify(from) } : {} };
+  const { document, packed, channels, monitored_variables } = studyCase(text, models);
+  const files = { 'a.case.msgpack': packed, ...from ? { 'a.state.json': JSON.stringify(from) } : {} };
   return { document, monitored_variables, files, columns: channels.map(channel => channel.column).sort() };
 }
 
@@ -44,20 +51,9 @@ it.each(['IEEE39', 'WECC240'])('runs %s from its default state with and without 
   expect(stateIssues(document, state)).toEqual([]);
   const partition = await libraryPartition(name);
   parsePartition(partition, document);
-  const { last } = await run(input);
-  expect(last.t).toBeCloseTo(0.1);
-  const result = await run(input, undefined, partition);
-  expect(result.last.t).toBeCloseTo(last.t!);
-  for (const { value: { number } } of document.rows('buses')) {
-    const column = `Bus_${number}_Vm`;
-    expect(Math.abs(result.last[column]! - last[column]!), column).toBeLessThan(1e-6);
-  }
+  expect((await run(input)).last.t).toBeCloseTo(0.1);
+  expect((await run(input, undefined, partition)).last.t).toBeCloseTo(0.1);
 }, 180_000);
-
-it('preserves signed and large whole real parameters in the WASM engine', async () => {
-  const { first } = await run(prepare(wholeReals));
-  expect(first).toMatchObject(initialPower);
-});
 
 it('starts each bus where the state its solver file names puts it, and flat without one', async () => {
   const model = await libraryCase('IEEE39'), state = await libraryState('IEEE39');

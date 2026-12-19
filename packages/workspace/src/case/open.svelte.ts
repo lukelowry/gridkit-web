@@ -1,6 +1,5 @@
-import { caseFormat } from 'solver/filenames';
-import { caseModels, caseReader, indexedDocument, Models, targetKey,
-  type CaseDocument, type CaseFormat, type NamedFile, type Recording, type WantedOutput } from 'solver';
+import { caseReader, indexedDocument, Models, targetKey,
+  type CaseDocument, type NamedFile, type Recording, type WantedOutput } from 'solver';
 import type { RunValues } from '../results/values.svelte.js';
 import type { TableSource } from '../table/source.js';
 import { targetOfTable } from '../domain/data.js';
@@ -19,10 +18,9 @@ interface CaseRecording {
 
 /** A case open in its worker: the document this page reads, what the worker read of it once, and what the page asks it. */
 export interface OpenCase {
-  readonly format: string;
   readonly document: CaseDocument;
   readonly summary: CaseSummary;
-  input(encoding: CaseFormat['caseEncoding']): NamedFile;
+  readonly input: NamedFile;
   recording(endpoint: string, request: RecordingRequest): CaseRecording;
   setModels(models: Models): Promise<InspectedState | undefined>;
   ask<K extends keyof CaseRequests>(kind: K, args: CaseRequests[K]['args'], signal?: AbortSignal): Promise<CaseRequests[K]['result']>;
@@ -34,7 +32,7 @@ export interface OpenCase {
 }
 
 /** The case stays open while the worker answers queries about the same immutable input. */
-export async function openCase(file: File, signal: AbortSignal, worker: Worker | MessagePort, models = Models.empty, sources: readonly File[] = []): Promise<OpenCase> {
+export async function openCase(file: File, signal: AbortSignal, worker: Worker | MessagePort, models = Models.empty): Promise<OpenCase> {
   const life = new AbortController();
   const close = (reason?: unknown) => {
     life.abort(reason);
@@ -60,18 +58,15 @@ export async function openCase(file: File, signal: AbortSignal, worker: Worker |
     });
   }
   try {
-    const format = caseFormat(file.name);
-    const view = caseModels(format, models);
-    const opened = await ask('open', { file, sources, models: [...view] }, signal);
+    const opened = await ask('open', { file, models: [...models] }, signal);
     signal.throwIfAborted();
-    let document = $state.raw(indexedDocument(caseReader, opened.index, view));
+    let document = $state.raw(indexedDocument(caseReader, opened.index, models));
     let summary = $state.raw(opened.summary);
-    // Share each active selection across preparations and runs.
+    // Share each active selection across runs.
     const recordings = new Map<string, { key: string; models: Models; data: CaseRecording }>();
-    const source = { name: opened.name, open: () => opened.input };
     let bytes: Promise<Blob> | undefined;
-    const packed = {
-      name: opened.name.replace(/\.json$/, '.msgpack'),
+    const input = {
+      name: opened.name,
       open: () => bytes ??= ask('pack', undefined).catch(error => { bytes = undefined; throw error; }),
     };
     const { buses, devices } = opened.index.keys;
@@ -89,7 +84,7 @@ export async function openCase(file: File, signal: AbortSignal, worker: Worker |
     }
     let rows: RunValues['rows'] | undefined;
     return {
-      format, close, ask, input: encoding => encoding === 'msgpack' ? packed : source,
+      close, ask, input,
       get document() { return document; },
       get summary() { return summary; },
       recording(endpoint, request) {
@@ -106,8 +101,7 @@ export async function openCase(file: File, signal: AbortSignal, worker: Worker |
         recordings.set(endpoint, entry);
         return entry.data;
       },
-      async setModels(registry) {
-        const models = caseModels(format, registry);
+      async setModels(models) {
         const next = await ask('models', { models: [...models] });
         recordings.clear();
         document = document.withModels(models, next.fields);

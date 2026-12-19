@@ -1,4 +1,4 @@
-import { caseReader, Models, SolverError, studyFormat, type Model } from 'solver';
+import { caseReader, SolverError, studyFormat } from 'solver';
 import { expect, it, vi } from 'vitest';
 import ieee39 from '../../../../library/cases/IEEE39/IEEE39.case.json';
 import { networkPlan } from '../../src/network/plan.js';
@@ -231,7 +231,7 @@ it('rejects references to another case without changing the current study or res
 it('accepts only whole batches of state and partition inputs in an open case', async () => {
   const session = await caseSession(file());
   const cut = new File(['{"name":"cut","internal":[1,2]}'], 'example.partition.json');
-  for (const name of ['other.case.json', 'other.solver.json', 'andes.json', 'data.csv']) {
+  for (const name of ['other.case.json', 'other.solver.json', 'unknown.json', 'data.csv']) {
     session.importInputs([own(), cut, new File(['{}'], name)]);
     expect(session.states).toEqual([]);
     expect(session.partitions).toEqual([]);
@@ -610,7 +610,7 @@ it('excludes an ended solver session from subsequent runs and keeps the local so
   const session = await caseSession(file(), { solvers });
   session.include(lab, true);
   expect(session.runStudy({ solver: lab })).toBe(true);
-  await vi.waitFor(() => expect(session.unsupported.get(lab)).toBe('Start gconnect again.'));
+  await vi.waitFor(() => expect(lab.connection.error).toBe('Start gconnect again.'));
   expect(session.included(lab)).toBe(false);
   expect(session.runStudy({ solver: lab })).toBe(false);
   expect(session.runStudy()).toBe(true);
@@ -670,70 +670,9 @@ it('allows another solver row to join a pending submission but blocks duplicate 
   expect(session.studyBlocker).toBe('Busy.');
 });
 
-it('inspects the native model catalog even when a translator connects first', async () => {
-  const solvers = connectedSolver('Native'), translator = solvers.all[0]!.connection;
-  const client = translator.value!, format = client.formats.get('gridkit')!;
-  translator.value = { ...client, formats: new Map([['gridkit', { ...format, native: false, caseEncoding: 'json', models: Models.empty }]]) };
-  const session = await caseSession(file(), { solvers });
-  expect(session.document.models.get('FutureDevice')).toBeDefined();
-  expect(session.unsupported.has(solvers.all[0]!)).toBe(true);
-  expect(session.unsupported.has(solvers.all[1]!)).toBe(false);
-});
-
-it('checks bus and reference requirements before submitting to a solver', async () => {
-  const solvers = connectedSolver('Other'), other = solvers.all[1]!, client = other.connection.value!;
-  const format = { ...client.formats.get('gridkit')!, positiveBusNumbers: true, synchronousReference: true };
-  other.connection.value = { ...client, formats: new Map([['gridkit', format]]) };
-  const session = await caseSession(file(), { solvers });
-  expect(session.unsupported.get(other)).toContain('reference machine');
-  for (const number of [1, 0]) {
-    const buses = [{ ...fixture.buses[0], number, class: 'BusInfinite' }, fixture.buses[1]];
-    const otherCase = await caseSession(new File([JSON.stringify({ ...fixture, buses })], 'test.case.json'), { solvers });
-    expect(otherCase.unsupported.get(other)).toContain(number ? 'infinite bus' : 'positive integers');
-    expect(otherCase.unsupported.has(solvers.all[0]!)).toBe(false);
-  }
-});
-
-it('leaves out the solvers that cannot simulate the case', async () => {
-  const solvers = connectedSolver('Other'), first = solvers.all[0]!, second = solvers.all[1]!.connection;
-  const current = second.value!, format = current.formats.get('gridkit')!, models = [...format.models];
-  const offer = (models: readonly Model[]) => { second.value = { ...current, formats: new Map([['gridkit', { ...format, models: new Models(models) }]]) }; };
-  const limit = (name: string, limits: Partial<Model['parameters'][number]>) => offer(models.map(model =>
-    ({ ...model, parameters: model.parameters.map(item => item.name === name ? { ...item, ...limits } : item) })));
-  let session = await caseSession(file(), { solvers });
-  const reason = () => session.unsupported.get(solvers.all[1]!);
-  expect(session.unsupported.size).toBe(0);
-  offer(models.filter(model => model.class !== 'FutureDevice'));
-  expect(reason()).toBe('Unsupported model: FutureDevice.');
-  limit('R', { only: 0.01 });
-  expect(reason()).toBeUndefined();
-  limit('X', { positive: true });
-  expect(reason()).toBeUndefined();
-  limit('R', { only: 0 });
-  expect(reason()).toBe('Branch needs R = 0.');
-  expect(session.runStudy()).toBe(true);
-  expect(session.simulation.run?.executions.map(e => e.solver.name)).toEqual(['Test']);
-  await session.simulation.cancel();
-
-  const open = (R: number, X: number) => caseSession(new File([JSON.stringify({ ...fixture,
-    devices: [{ ...fixture.devices[0]!, params: { R, X } }] })], 'branch.case.json'), { solvers });
-  session = await open(0, 0.1);
-  expect(reason()).toBeUndefined();
-  limit('X', { positive: true });
-  session = await open(0.01, 0);
-  expect(reason()).toBe('Branch needs X > 0.');
-  first.connection.value = { ...current, formats: new Map() };
-  expect(session.unsupported.get(first)).toBe('This solver cannot read this case format.');
-  expect(session.runBlocker).toBe('No solver supports this case.');
-  expect(session.runStudy()).toBe(false);
-});
-
-it('lets the solver reject a missing starting state without blocking submission', async () => {
+it('submits a case without an explicit starting state', async () => {
   const solvers = connectedSolver(), solver = solvers.all[0]!.connection;
-  const current = solver.value!, format = current.formats.get('gridkit')!;
-  const models = new Models([{ ...format.models.get('Branch')!, requiresState: true }]);
-  solver.value = { ...current, formats: new Map([['gridkit', { ...format, models }]]) };
-  const start = vi.spyOn(solver.value, 'start');
+  const start = vi.spyOn(solver.value!, 'start');
   const branch = JSON.stringify({ ...fixture, devices: fixture.devices.slice(0, 1) });
   const session = await caseSession(new File([branch], 'branch.case.json'), { solvers });
   expect(session.runStudy()).toBe(true);

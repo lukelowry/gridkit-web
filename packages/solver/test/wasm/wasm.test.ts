@@ -388,7 +388,7 @@ it('opens the packaged solver from its image sidecars and reports an unavailable
   const request = vi.fn().mockRejectedValue(new Error('Recording lock refused'));
   const read = vi.fn(async (url: URL) => {
     const name = url.pathname.split('/').at(-1);
-    if (name === 'component-manifest.json') return Response.json(testInfo.formats.gridkit.models);
+    if (name === 'component-manifest.json') return Response.json(testInfo.models);
     if (name === 'versions.json') return Response.json(testInfo.engine);
     throw new Error(`Unexpected engine download: ${url}`);
   });

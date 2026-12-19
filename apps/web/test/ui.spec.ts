@@ -436,7 +436,7 @@ test('Settings retries a failed panel download without closing the case', async 
   await details.locator('summary').click();
   await expect(details.locator('p')).toBeVisible();
   const retry = dialog.getByRole('button', { name: 'Try again' });
-  const reload = dialog.getByRole('button', { name: 'Reload formats' });
+  const reload = dialog.getByRole('button', { name: 'Reload page' });
   await retry.click();
   await expect(reload).toBeVisible();
   await expect(dialog.getByText('Reloading closes the current case.')).toBeVisible();

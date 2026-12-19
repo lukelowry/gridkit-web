@@ -20,9 +20,8 @@ it('rejects an empty inventory, duplicate classes and ambiguous native ports', (
 });
 
 it('only treats separate registries as equal with the same known revision', () => {
-  const first = new Models([model], 'a/gridkit');
-  expect(first.equals(new Models([model], 'a/gridkit'))).toBe(true);
-  expect(first.equals(new Models([model], 'a/andes'))).toBe(false);
-  expect(first.equals(new Models([model], 'b/gridkit'))).toBe(false);
+  const first = new Models([model], 'a');
+  expect(first.equals(new Models([model], 'a'))).toBe(true);
+  expect(first.equals(new Models([model], 'b'))).toBe(false);
   expect(new Models([model]).equals(new Models([model]))).toBe(false);
 });

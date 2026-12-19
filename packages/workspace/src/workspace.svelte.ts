@@ -46,7 +46,7 @@ async function chooseCase(source: CaseSource) {
     if (solvers.length > 1) throw new Error('Choose one solver file.');
     if (solvers.length) return openSolverFile(solvers[0]!, items);
     const cases = selectedCases(items);
-    if (cases.length !== 1) throw new Error(cases.length ? 'Choose one case.' : 'Choose a GridKit case or ANDES JSON file.');
+    if (cases.length !== 1) throw new Error(cases.length ? 'Choose one case.' : 'Choose a .case.json file.');
     entry = cases[0]!;
   } else entry = source.entry;
   const state = source.kind === 'library' && source.state !== undefined ? source.state : entry.states[0];
@@ -244,8 +244,8 @@ export class Workspace {
     const { solvers } = this;
     const choices = solvers.all.map(target => ({
       label: target.choice.name,
-      description: session.unsupported.get(target) || target.connection.error || target.choice.address,
-      checked: session.included(target), toggles: true, disabled: session.unsupported.has(target),
+      description: target.connection.error || target.choice.address,
+      checked: session.included(target), toggles: true, disabled: target.connection.status === 'ended',
       run: () => session.include(target, !session.included(target)),
     }));
     const actions: MenuItem[] = [{
@@ -324,7 +324,6 @@ export class Workspace {
         download: (item, what) => this.download(item, what),
       }, {
         signal, study, path: entry.path, files,
-        sources: source.kind === 'files' ? source.files : [],
         states: entry.states.map(item => studyInput('state', files, item.path, entry.path)),
         partitions: entry.partitions.map(item => studyInput('partition', files, item.path, entry.path)),
       });

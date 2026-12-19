@@ -183,13 +183,13 @@
       {#each solvers.all as target, i (target.choice.address)}
         {@const { choice, connection } = target}
         {@const id = controlId('solver-' + i)}
-        {@const unsupported = session.unsupported.get(target)}
+        {@const ended = connection.status === 'ended'}
         {@const execution = session.simulation.run?.executions.find(e => e.solver.address === choice.address)}
         {@const busy = execution?.busy}
         {@const status = execution?.status}
-        {@const issue = execution ? execution.error : connection.error}
-        {@const complete = status?.state === 'completed' && !issue && !unsupported}
-        {@const label = unsupported ? 'Unavailable. ' + unsupported
+        {@const issue = execution && !ended ? execution.error : connection.error}
+        {@const complete = status?.state === 'completed' && !issue}
+        {@const label = ended ? 'Unavailable. ' + issue
           : issue ? (execution ? 'Failed. ' : 'Offline. ') + issue
           : status?.state === 'reconnecting' ? 'Reconnecting'
           : status?.state === 'receiving' ? 'Receiving results'
@@ -198,10 +198,10 @@
           : connection.pending ? 'Connecting' : 'Not simulated'}
         {@const time = execution?.elapsed !== undefined ? runtime(execution.elapsed)
           : busy && status?.progress?.rows ? status.progress.range[1].toFixed(2) + ' s' : null}
-        <div class={['property-row solver-row', { unsupported }]}>
+        <div class={['property-row solver-row', { ended }]}>
           <label title={choice.address}>
             <input type="checkbox" aria-label={'Include ' + choice.name + ' in Run'}
-              checked={session.included(target)} disabled={!!unsupported || session.simulation.busy}
+              checked={session.included(target)} disabled={ended || session.simulation.busy}
               onchange={event => session.include(target, event.currentTarget.checked)} />
             <bdi>{choice.name}</bdi>
           </label>
@@ -211,14 +211,14 @@
           <span class="runtime" id={id + '-runtime'} title={time ? (busy ? 'Simulation time' : 'Solver runtime') : undefined}>
             {time ?? '—'}
           </span>
-          {#if connection.status === 'ended' && solvers.added.includes(target)}
+          {#if ended && solvers.added.includes(target)}
             <IconButton label={'Remove ' + choice.name} icon="remove" title="Remove solver"
               disabled={solvers.disabled} onclick={() => solvers.remove(target)} />
           {:else}
             <IconButton label={(busy ? 'Stop ' : 'Run ') + choice.name} icon={busy ? 'stop' : 'play'}
               aria-describedby={id + '-status' + (time ? ' ' + id + '-runtime' : '')}
-              title={busy ? 'Stop ' + choice.name : unsupported || session.studyBlocker || 'Run only ' + choice.name}
-              disabled={!busy && !!(unsupported || session.studyBlocker)}
+              title={busy ? 'Stop ' + choice.name : (ended && connection.error) || session.studyBlocker || 'Run only ' + choice.name}
+              disabled={!busy && (ended || !!session.studyBlocker)}
               onclick={() => { if (execution?.busy) void execution.cancel(); else session.runStudy({ solver: target }); }} />
           {/if}
         </div>
@@ -293,7 +293,7 @@
   .solver-heading span { font: var(--type-caption); color: var(--color-text-2); }
   .solver-row label { display: flex; min-width: 0; align-items: center; gap: var(--spacing-xs); }
   .solver-row bdi { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-  .unsupported > :is(label, span) { opacity: var(--opacity-disabled); }
+  .ended > :is(label, span) { opacity: var(--opacity-disabled); }
   .solver-status { display: grid; place-items: center; color: var(--color-text-2); }
   .solver-status.complete { color: var(--color-success); }
   .solver-status.issue { color: var(--color-error); }

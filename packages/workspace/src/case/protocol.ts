@@ -12,14 +12,10 @@ import type { TableSort, TableWindow } from '../table/source.js';
 /** What the case's worker reads of every row once, for the page to keep while the case is open. */
 export interface CaseSummary {
   readonly classes: ReturnType<typeof classesOf>;
-  readonly positiveBusNumbers: boolean;
-  readonly infiniteBus: boolean;
   readonly geographic: boolean;
   readonly monitored: ReadonlyMap<string, ReadonlySet<string>>;
   readonly drawing: { readonly network: Drawing; readonly geographic: Drawing };
   readonly counts: ReadonlyMap<string, number>;
-  /** The least and greatest value each device class gives each of its parameters. */
-  readonly parameters: ReadonlyMap<string, ReadonlyMap<string, readonly [number, number]>>;
 }
 /** State metadata used by the page. The case worker owns the parsed values. */
 export interface InspectedState {
@@ -39,7 +35,7 @@ export interface ScheduleCheck {
 export type RecordingTables = ReadonlyMap<string, { readonly ids: readonly string[]; readonly first: number }>;
 
 export interface CaseRequests {
-  open: { args: { file: File; sources: readonly File[]; models: readonly Model[] }; result: { index: FileIndex; summary: CaseSummary; name: string; input: Blob } };
+  open: { args: { file: File; models: readonly Model[] }; result: { index: FileIndex; summary: CaseSummary; name: string } };
   models: {
     args: { models: readonly Model[] };
     result: { fields: CaseFields; monitored: CaseSummary['monitored']; state: InspectedState | undefined };

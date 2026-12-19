@@ -51,7 +51,7 @@ it('refuses malformed metadata, gaps, duplicate columns and excess data before c
   for (const bytes of [
     new Uint8Array([255, 255, 255, 255]), reply([]), reply(completed, new Float64Array(7)),
     ...[{ first: 1 }, { count: 3 }, { count: 0 }, { columns: [] }, { columns: ['v', 'v'] }, { columns: [''] }, { columns: ['t'] }, { columns: [1] },
-      { range: null }, { state: 'failed' }, { solveSeconds: -1 }, { solveSeconds: '0.1' }, { rows: 1 << 24, count: 1 << 24 }]
+      { range: null }, { state: 'failed' }, { rows: 1 << 24, count: 1 << 24 }]
       .map(change => reply({ ...completed, ...change }, data)),
   ]) {
     const destination = recording();

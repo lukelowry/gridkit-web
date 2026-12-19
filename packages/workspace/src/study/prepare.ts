@@ -1,4 +1,4 @@
-import { caseModels, inputOf, studyFormat, withInputs, type NamedFile, type ReadInput, type Solver, type SolverFile, type WantedOutput } from 'solver';
+import { inputOf, studyFormat, withInputs, type NamedFile, type ReadInput, type Solver, type SolverFile, type WantedOutput } from 'solver';
 import { basename, resolve, type FileSource } from 'library';
 import type { OpenCase } from '../case/open.svelte.js';
 import { checkCase } from './files.js';
@@ -17,29 +17,6 @@ export interface RunRequest {
   wanted(endpoint: string): readonly WantedOutput[];
   /** Where it reads the inputs beside its case, when it was opened from a library. */
   readonly readInput?: ReadFile | undefined;
-}
-
-/** Why the solver cannot simulate the models of the open case. Empty when it can. */
-export function unsupportedReason({ format, summary }: OpenCase, client: Solver): string {
-  const offer = client.formats.get(format);
-  if (!offer) return 'This solver cannot read this case format.';
-  if (offer.positiveBusNumbers && !summary.positiveBusNumbers) return 'Bus numbers must be positive integers.';
-  if (offer.synchronousReference) {
-    if (summary.infiniteBus) return 'This solver needs a synchronous reference machine instead of an infinite bus.';
-    if (!summary.parameters.has('Genrou') && !summary.parameters.has('Gensal')) return 'This solver needs a Genrou or Gensal reference machine.';
-  }
-  const models = caseModels(format, offer.models);
-  for (const [kind, ranges] of summary.parameters) {
-    const model = models.get(kind);
-    if (!model) return `Unsupported model: ${kind}.`;
-    for (const { name, only, positive } of model.parameters) {
-      const range = ranges.get(name);
-      if (!range) continue;
-      if (only !== undefined && range.some(value => value !== only)) return `${kind} needs ${name} = ${only}.`;
-      if (positive && range[0] <= 0) return `${kind} needs ${name} > 0.`;
-    }
-  }
-  return '';
 }
 
 export type ReadFile = (path: string) => Promise<NamedFile>;
@@ -78,16 +55,14 @@ export function runFiles(casePath: string, file: NamedFile, state: StudyInput<'s
 }
 
 export async function prepare(client: Solver, endpoint: string, { opened, wanted, study, casePath, initial, partition, readInput }: RunRequest) {
-  const format = client.formats.get(opened.format);
-  if (!format) throw new Error('This solver cannot read this case format.');
   const selection = study.monitored_variables;
   const layout = opened.recording(endpoint, {
     selection, wanted: selection === undefined ? wanted(endpoint) : [],
-    models: opened.document.models.equals(format.models) ? opened.document.models : caseModels(opened.format, format.models),
+    models: client.models,
   });
   const inputs = await studyFormat.prepare(
     inputOf(study, 'case') === undefined ? withInputs(study, { case: basename(casePath) }) : study,
-    runFiles(casePath, opened.input(format.caseEncoding), initial?.file ?? null, partition ?? null, readInput));
+    runFiles(casePath, opened.input, initial?.file ?? null, partition ?? null, readInput));
   inputs.settings.monitored_variables = layout.recording.monitored_variables;
   return { ...layout, ...inputs };
 }

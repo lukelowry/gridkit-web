@@ -1,13 +1,13 @@
 import { untrack } from 'svelte';
 import { SvelteMap } from 'svelte/reactivity';
 import { studyInput, type StudyInput, type StudyInputKind } from '../study/inputs.js';
-import { caseFormat, caseStem, named } from 'solver/filenames';
+import { caseStem, named } from 'solver/filenames';
 import { basename, selectedFiles, type FileSource } from 'library';
 import {
   equal, withInputs, type ElementRecord, type Partition, type Solver,
   studyFormat, type StudyFiles, type SolverFile,
 } from 'solver';
-import { handleSolverFailure, type SolverTarget, type Solvers } from '../solvers.svelte.js';
+import { type SolverTarget, type Solvers } from '../solvers.svelte.js';
 import { fileName, inputDownload, type Download } from '../downloads.js';
 import { errorMessage } from '../errors.js';
 import { inputName } from '../library/choices.js';
@@ -21,7 +21,7 @@ import { monitorOptions, resultPolicy } from '../preferences/renderer.js';
 import type { PreferencesState } from '../preferences/state.svelte.js';
 import { partitionDescription } from '../network/partition.js';
 import { studyDownload } from '../study/files.js';
-import { caseInputs, prepare, unsupportedReason, type ReadFile, type RunRequest } from '../study/prepare.js';
+import { caseInputs, type ReadFile, type RunRequest } from '../study/prepare.js';
 import { Simulation } from '../simulation/simulation.svelte.js';
 import { modelColumns, monitorColumns, stateColumns } from '../table/columns.js';
 import type { Columns } from '../table/rows.js';
@@ -51,18 +51,13 @@ export interface Opening {
   readonly signal?: AbortSignal;
   readonly path?: string;
   readonly files?: FileSource;
-  readonly sources?: readonly File[];
   readonly partitions?: readonly StudyInput<'partition'>[];
   readonly states?: readonly StudyInput<'state'>[];
   readonly study?: SolverFile;
 }
 
-// A translator may support only a subset of the models in a case.
-function inspection(solvers: SessionOptions['solvers'], format: string) {
-  for (const { connection } of solvers.all) {
-    const client = connection.value;
-    if (client?.formats.get(format)?.native) return client;
-  }
+function connectedSolver(solvers: SessionOptions['solvers']) {
+  return solvers.all.find(target => target.connection.value)?.connection.value;
 }
 
 /**
@@ -90,12 +85,9 @@ export class CaseSession {
   readonly #stop: () => void;
 
   static async create(file: File, options: SessionOptions, opening: Opening = {}) {
-    const { signal = new AbortController().signal, sources = [] } = opening;
+    const { signal = new AbortController().signal } = opening;
     signal.throwIfAborted();
-    const format = caseFormat(file.name);
-    const extra = format === 'andes' ? sources.filter(file => /\.(csv|xlsx)$/i.test(file.name)) : [];
-    const models = inspection(options.solvers, format)?.formats.get(format)?.models;
-    const opened = await openCase(file, signal, options.caseWorker(), models, extra);
+    const opened = await openCase(file, signal, options.caseWorker(), connectedSolver(options.solvers)?.models);
     try {
       signal.throwIfAborted();
       return new CaseSession(opened, file, options, opening);
@@ -115,7 +107,7 @@ export class CaseSession {
     this.#states.files = states;
     this.#partitions.files = partitions;
     const { preferences, notices, solvers } = options;
-    const clientForCase = () => inspection(solvers, opened.format);
+    const clientForCase = () => connectedSolver(solvers);
     this.study = new StudyEditor(opened, this.#path, study ?? studyFormat.create({ case: this.file, state: states[0]?.reference }),
       notices, (study, inspect) => this.#bindInputs(study, inspect));
     this.simulation = new Simulation(() => this.#solvers, () => resultPolicy(preferences.site));
@@ -128,7 +120,7 @@ export class CaseSession {
       $effect(() => {
         const client = clientForCase();
         if (!client || this.#refreshing || this.simulation.busy || this.#modelError?.solver === client) return;
-        const models = client.formats.get(opened.format)!.models;
+        const models = client.models;
         if (opened.document.models.equals(models)) return;
         this.#modelError = null;
         this.#refreshing = true;
@@ -137,43 +129,6 @@ export class CaseSession {
         }, (cause: unknown) => {
           if (client === clientForCase()) this.#modelError = { solver: client, message: errorMessage(cause, 'Could not load solver models.') };
         }).finally(() => { this.#refreshing = false; });
-      });
-      // Coalesce edits while an endpoint is busy. A foreground run waits only for its own active preparation.
-      const prepared = new WeakMap<Solver, string>();
-      $effect(() => {
-        if (this.#refreshing || this.simulation.busy || this.study.jsonError) return;
-        const targets = this.#solvers.filter(item => item.connection.value?.prepare);
-        if (!targets.length) return;
-        if (this.state && !this.inspected) { void untrack(this.readState); return; }
-        const request = this.#runRequest();
-        let current = true;
-        const timer = setTimeout(() => {
-          for (const target of targets) {
-            const client = target.connection.value;
-            if (!client?.prepare) continue;
-            const load = async () => {
-              if (!current) return;
-              const format = client.formats.get(opened.format);
-              if (!format) return;
-              const model = opened.input(format.caseEncoding);
-              const { settings, files } = format.states && !request.initial
-                ? { settings: { system_model_file: model.name }, files: [model] }
-                : await prepare(client, target.choice.address, request);
-              if (!current) return;
-              const key = JSON.stringify(settings);
-              if (prepared.get(client) === key) return;
-              prepared.delete(client);
-              await client.prepare!(settings, files);
-              prepared.set(client, key);
-            };
-            // Only a lost session or a changed manifest invalidates the client during preparation.
-            target.loading = (target.loading ?? Promise.resolve()).then(load).catch(cause => {
-              prepared.delete(client);
-              handleSolverFailure(target, client, cause);
-            });
-          }
-        }, 100);
-        return () => { current = false; clearTimeout(timer); };
       });
       $effect.pre(() => {
         const run = this.simulation.run;
@@ -399,14 +354,6 @@ export class CaseSession {
     const state = run.state === this.state && !settings ? '' : run.state ? inputName(run.state, this.stem, 'State') : 'case initialization';
     return solver || state ? { solver, state, settings } : null;
   });
-  /** The solvers that cannot simulate the open case's models, and why. */
-  readonly unsupported: ReadonlyMap<SolverTarget, string> = $derived.by(() => {
-    return new Map(this.#options.solvers.all.flatMap(target => {
-      const { connection } = target, client = connection.value;
-      const reason = connection.status === 'ended' ? connection.error : client && unsupportedReason(this.case, client);
-      return reason ? [[target, reason] as const] : [];
-    }));
-  });
   // Deployment solvers participate by default. Adding an endpoint only discovers its manifest.
   #selection = new SvelteMap<SolverTarget, boolean>();
   included(target: SolverTarget) {
@@ -415,13 +362,12 @@ export class CaseSession {
   include(target: SolverTarget, enabled: boolean) {
     if (this.#options.solvers.all.includes(target)) this.#selection.set(target, enabled);
   }
-  readonly #solvers = $derived.by(() => this.#options.solvers.all.filter(target =>
-    this.included(target) && !this.unsupported.has(target)));
+  readonly #solvers = $derived.by(() => this.#options.solvers.all.filter(target => this.included(target)));
   /** A quick action replaces the schedule. Check the events it will actually submit. */
   #blocker(next?: SolverFile): string {
     if (this.simulation.busy && (next || !this.simulation.run?.matches(this.#runRequest()))) return 'Busy.';
     if (!this.#options.solvers.all.length || this.#options.solvers.adding) return 'Connecting to solver…';
-    if (this.unsupported.size === this.#options.solvers.all.length) return 'No solver supports this case.';
+    if (this.#options.solvers.all.every(target => target.connection.status === 'ended')) return 'No solver connected.';
     if (this.study.jsonError) return this.study.jsonError;
     if (this.stateError) return this.stateError;
     if (this.state && !this.inspected) return 'Reading the starting state…';
@@ -446,7 +392,7 @@ export class CaseSession {
 
   /** The toolbar and quick actions run the selection. A row explicitly submits just that solver. */
   runStudy({ study, solver }: { study?: SolverFile; solver?: SolverTarget } = {}) {
-    if (solver ? !this.#options.solvers.all.includes(solver) || this.unsupported.has(solver) : !this.#solvers.length) return false;
+    if (solver ? !this.#options.solvers.all.includes(solver) || solver.connection.status === 'ended' : !this.#solvers.length) return false;
     if (study) {
       if (this.#blocker(study)) return false;
       this.study.update(study);

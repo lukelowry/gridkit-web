@@ -3,38 +3,38 @@ import type { Solver } from 'solver';
 import { testSolver } from '../../solver/test/models.js';
 import { Solvers } from '../src/solvers.svelte.js';
 
-function fixture(engine: Solver['engine'] = testSolver.engine) {
+function fixture() {
   const client = (): Solver => ({ ...testSolver, close: vi.fn(), start: vi.fn() });
-  const gridkit = client(), andes = client();
+  const gridkit = client(), remote = client();
   const first = { name: 'GridKit', address: '/a/', open: vi.fn(async () => gridkit) };
-  const second = { name: 'ANDES', address: '/b/', open: vi.fn(async () => andes) };
+  const second = { name: 'Lab', address: '/b/', open: vi.fn(async () => remote) };
   let busy = false;
   const services = {
     solvers: async () => [first, second],
-    httpSolver: (address: string) => ({ address, open: async () => ({ ...client(), engine }) }),
+    httpSolver: (address: string) => ({ address, open: async () => client() }),
   };
   const solvers = new Solvers(services, () => busy);
-  return { solvers, first, second, gridkit, andes, lock: () => { busy = true; } };
+  return { solvers, first, second, gridkit, remote, lock: () => { busy = true; } };
 }
 
 it('connects every solver once in configuration order', async () => {
-  const { solvers, first, second, gridkit, andes } = fixture();
+  const { solvers, first, second, gridkit, remote } = fixture();
   await solvers.connect();
   expect(solvers.all.map(item => item.choice)).toEqual([first, second]);
-  expect(solvers.all.map(item => item.connection.value)).toEqual([gridkit, andes]);
+  expect(solvers.all.map(item => item.connection.value)).toEqual([gridkit, remote]);
   expect(first.open).toHaveBeenCalledOnce();
   expect(second.open).toHaveBeenCalledOnce();
   solvers.dispose();
   expect(gridkit.close).toHaveBeenCalledOnce();
-  expect(andes.close).toHaveBeenCalledOnce();
+  expect(remote.close).toHaveBeenCalledOnce();
 });
 
 it('makes a ready solver available while another is still connecting', async () => {
-  const { solvers, first, second, gridkit, andes } = fixture();
+  const { solvers, first, second, gridkit, remote } = fixture();
   let resume!: (client: Solver) => void;
   first.open.mockReturnValueOnce(new Promise<Solver>(resolve => { resume = resolve; }));
   const startup = solvers.connect();
-  await vi.waitFor(() => expect(solvers.all[1]?.connection.value).toBe(andes));
+  await vi.waitFor(() => expect(solvers.all[1]?.connection.value).toBe(remote));
   expect(solvers.all[0]?.connection.pending).toBe(true);
   expect(solvers.status).toBe('ready');
   expect(second.open).toHaveBeenCalledOnce();
@@ -45,13 +45,13 @@ it('makes a ready solver available while another is still connecting', async () 
 });
 
 it('retries an offline solver without reopening its peers', async () => {
-  const { solvers, first, second, andes } = fixture();
+  const { solvers, first, second, remote } = fixture();
   second.open.mockRejectedValueOnce(new Error('Offline'));
   await solvers.connect();
   expect(solvers.error).toBe('Offline');
   await solvers.connect();
   expect(solvers.error).toBe('');
-  expect(solvers.all[1]?.connection.value).toBe(andes);
+  expect(solvers.all[1]?.connection.value).toBe(remote);
   expect(first.open).toHaveBeenCalledOnce();
   expect(second.open).toHaveBeenCalledTimes(2);
   solvers.dispose();
@@ -101,21 +101,13 @@ it('leaves no connection or menu entry behind when adding a solver is cancelled'
   solvers.dispose();
 });
 
-it('names approved solvers from their engine and distinguishes repeated names', async () => {
-  const { solvers } = fixture({ PowerWorld: '24' });
+it('distinguishes added GridKit instances', async () => {
+  const { solvers } = fixture();
   await solvers.connect();
   const { signal } = new AbortController();
   await solvers.add('/one/', signal);
   await solvers.add('/two/', signal);
-  expect(solvers.added.map(item => item.choice.name)).toEqual(['PowerWorld', 'PowerWorld 2']);
-  solvers.dispose();
-});
-
-it('uses the native engine name even when other components appear first', async () => {
-  const { solvers } = fixture({ SUNDIALS: '7', GridKit: 'develop' });
-  await solvers.connect();
-  await solvers.add('/other/', new AbortController().signal);
-  expect(solvers.added[0]?.choice.name).toBe('GridKit 2');
+  expect(solvers.added.map(item => item.choice.name)).toEqual(['GridKit 2', 'GridKit 3']);
   solvers.dispose();
 });
 

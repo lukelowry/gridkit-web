@@ -1,6 +1,4 @@
-import { caseFormat, caseStem } from './filenames.js';
-import { andesCase, networkModel } from './andes.js';
-import { Models } from './models.js';
+import type { Models } from './models.js';
 import type { recordingOf } from './recording.js';
 import type { State, StateIssue } from './state.js';
 import type { Partition } from './partition.js';
@@ -39,23 +37,11 @@ export function caseFields(document: CaseDocument): CaseFields {
   return { targets: document.targets, fields };
 }
 
-/** Only the network view normalizes native line definitions. Keep the solver registry intact. */
-export function caseModels(format: string, models: Models) {
-  return format === 'andes' && models.get('Line') ? new Models([...models].map(networkModel), models.revision) : models;
-}
-
-export async function openDocument(caseReader: CaseReader, file: File, models: Models, sources: readonly File[] = []) {
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  const native = caseFormat(file.name) === 'andes' ? await andesCase(bytes, caseStem(file.name), sources) : undefined;
-  const indexed = indexFile(caseReader, native?.bytes ?? bytes, models, native?.defaults);
-  return { ...indexed, input: native?.input ?? indexed.index.bytes };
-}
-
 /** Open once in the worker. Both views use the same identities, fields and connections. */
-export function indexFile(reader: Pick<CaseReader, 'network' | 'readCase'>, bytes: Uint8Array<ArrayBuffer>, models?: Models, outputs?: CaseKeys['outputs']) {
+export function indexFile(reader: Pick<CaseReader, 'network' | 'readCase'>, bytes: Uint8Array<ArrayBuffer>, models?: Models) {
   if (bytes[0] === 239 && bytes[1] === 187 && bytes[2] === 191) bytes = bytes.subarray(3);
   const { value, offsets } = reader.readCase(bytes);
-  const rows = CaseRows.from(value, outputs), document = new CaseDocument(reader.network, rows, models);
+  const rows = CaseRows.from(value), document = new CaseDocument(reader.network, rows, models);
   const index = { ...rows.data, bytes, offsets, ...caseFields(document) };
   return { index, document, value };
 }

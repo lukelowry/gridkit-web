@@ -25,7 +25,6 @@ type simulation struct {
 	heard      time.Time
 	readers    int
 	state      string
-	stats      Stats
 	failure    *apiError
 	store      *rowStore
 	expired    bool
@@ -117,7 +116,7 @@ func (r *simulation) simulate(ctx context.Context, execute Run) *apiError {
 	done := make(chan error, 1)
 	go func() {
 		defer write.Close()
-		done <- execute(runCtx, write, logged, &r.stats)
+		done <- execute(runCtx, write, logged)
 	}()
 
 	var store *rowStore

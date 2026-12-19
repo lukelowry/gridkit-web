@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { openDocument, indexFile, indexedDocument, type CaseReader } from '../../src/model/case-file.js';
+import { indexFile, indexedDocument, type CaseReader } from '../../src/model/case-file.js';
 import { caseReader, Models } from 'solver';
 import fixture from '../small.case.json';
 import type { Bus, Case } from '../../src/model/case.js';
@@ -41,15 +41,14 @@ it('opens an application-defined text format and decodes the same row lazily on 
   expect(page.details).toMatchObject({ name: 'North', baseHz: 50 });
 });
 
-it('indexes UTF-8 rows after a BOM and keeps the original numeric tokens', async () => {
+it('indexes UTF-8 rows after a BOM and keeps the original numeric tokens', () => {
   const input = JSON.stringify({ ...fixture,
     header: { ...fixture.header, case_name: 'Río 北' },
     buses: fixture.buses.map(bus => ({ ...bus, name: '𝛅' + bus.number })),
   }).replace('"R":0.01', '"R":1.00e-2');
   const bytes = new TextEncoder().encode('\uFEFF' + input);
-  const { index, document, input: original } = await openDocument(caseReader, new File([bytes], 'case.case.json'), Models.empty);
-  expect(new TextDecoder().decode(original)).toBe(input);
-  expect(original).toBe(index.bytes);
+  const { index, document } = indexFile(caseReader, bytes, Models.empty);
+  expect(new TextDecoder().decode(index.bytes)).toBe(input);
   const page = indexedDocument(caseReader, structuredClone(index, { transfer: [index.bytes.buffer] }));
   for (const collection of ['buses', 'devices', 'signals'] as const)
     expect(page.rows(collection)).toEqual(document.rows(collection));

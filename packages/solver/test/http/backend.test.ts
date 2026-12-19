@@ -23,11 +23,11 @@ function frame(header: unknown, values = new Float64Array()) {
   return new Response(new Uint8Array(gzipSync(bytes)), { headers: { 'Content-Type': 'application/gzip' } });
 }
 /** A solver mounted at /api/solvers/gridkit/, answering by what is asked of it. */
-function solver(answer: (path: string, init?: RequestInit) => unknown, info: typeof testInfo & { preparation?: boolean } = testInfo) {
+function solver(answer: (path: string, init?: RequestInit) => unknown) {
   const fetch = vi.fn(async (url: string, init?: RequestInit) => {
     const { pathname, searchParams } = new URL(url, 'http://local');
     if (pathname.endsWith('/log')) return new Response('Solver log');
-    if (pathname === '/api/solvers/gridkit/') return root(info);
+    if (pathname === '/api/solvers/gridkit/') return root(testInfo);
     const value = await answer(pathname, init);
     if (value instanceof Response) return value;
     const first = Number(searchParams.get('from')), status = value as typeof completed;
@@ -87,26 +87,6 @@ it('finds a solver by its answer at its root', async () => {
   expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/api/solvers/gridkit/']);
 });
 
-it('prepares a case or full study with explicit inputs without starting a run', async () => {
-  const sent: unknown[] = [];
-  const info = { ...testInfo, preparation: true };
-  solver((path, init) => {
-    expect(init?.method).toBe('PUT');
-    sent.push([path, JSON.parse(init!.body as string)]);
-    return new Response(null, { status: 204 });
-  }, info);
-  const service = await connected();
-  const point = { name: 'a.state.json', open: vi.fn(() => new Blob(['{}'])) };
-  const model = files()[0]!;
-  await service.prepare!({ system_model_file: model.name }, [model]);
-  await service.prepare!({ system_model_file: model.name, state_file: point.name, tmax: 1 }, [model, point]);
-  expect(sent).toEqual([
-    ['/api/solvers/gridkit/prepare', { system_model_file: model.name }],
-    ['/api/solvers/gridkit/prepare', { system_model_file: model.name, state_file: point.name, tmax: 1 }],
-  ]);
-  expect(point.open).not.toHaveBeenCalled();
-});
-
 it('rejects malformed state and reports a solver that cannot confirm cancellation', async () => {
   solver((path, init) => init?.method === 'PUT' && path === address ? new Response(null, { status: 201 }) : path.endsWith('/cancel') ? Response.json({ code: 'unavailable', message: 'Still going.' }, { status: 503 })
     : { state: 'completed', rows: 0, range: null });
@@ -142,12 +122,12 @@ it('sends a solver file alone, and a file it names only where the service says i
   expect(given[0]!.open).toHaveBeenCalledOnce();
 });
 
-it('delivers terminal state to a slow observer, with its solver time, including zero', async () => {
-  solver((path, init) => init?.method === 'PUT' && path === address ? new Response(null, { status: 201 }) : { ...completed, solveSeconds: 0 });
+it('delivers terminal state to a slow observer', async () => {
+  solver((path, init) => init?.method === 'PUT' && path === address ? new Response(null, { status: 201 }) : completed);
   const run = (await connected()).start(study, files()), observer = run.updates()[Symbol.asyncIterator]();
   expect((await observer.next()).value.state).toBe('preparing');
   for await (const update of run.updates()) if (update.state === 'completed') break;
-  expect((await observer.next()).value).toEqual({ state: 'completed', progress: { rows: 10, range: [0, .9] }, solveSeconds: 0 });
+  expect((await observer.next()).value).toEqual({ state: 'completed', progress: { rows: 10, range: [0, .9] } });
   expect((await observer.next()).done).toBe(true);
   expect((await run.artifacts).map(artifact => 'href' in artifact && artifact.href))
     .toEqual([false, expect.stringMatching(/^blob:/)]);
@@ -190,7 +170,7 @@ it('discovers the engine and indexes its model metadata with a single request', 
   vi.stubGlobal('fetch', fetch);
   const solver = await connected();
   expect(solver.engine).toEqual(testInfo.engine);
-  expect([...solver.formats.get('gridkit')!.models]).toEqual(testInfo.formats.gridkit.models);
+  expect([...solver.models]).toEqual(testInfo.models);
   expect(solver.revision).toBe(testDigest);
   expect(fetch).toHaveBeenCalledTimes(1);
 });
@@ -199,7 +179,7 @@ it('rejects missing digest and malformed metadata at discovery', async () => {
   for (const response of [
     Response.json(testInfo),
     Response.json({ engine: testInfo.engine }, { headers: { 'Solver-Manifest': testDigest } }),
-    Response.json({ ...testInfo, formats: { gridkit: { ...testInfo.formats.gridkit, models: Array(2).fill(testInfo.formats.gridkit.models[0]) } } }, { headers: { 'Solver-Manifest': testDigest } }),
+    Response.json({ ...testInfo, models: Array(2).fill(testInfo.models[0]) }, { headers: { 'Solver-Manifest': testDigest } }),
     Response.json({ ...testInfo, engine: {} }, { headers: { 'Solver-Manifest': testDigest } }),
   ]) {
     vi.stubGlobal('fetch', vi.fn(async () => response));
@@ -282,12 +262,12 @@ it('stops a run through its address once it is accepted', async () => {
 });
 
 it('keeps all channels, time queries and CSV available locally after the solver disappears', async () => {
-  const statuses = [{ state: 'running', rows: 3, range: [0, .2] }, { ...completed, solveSeconds: 0.125 }];
+  const statuses = [{ state: 'running', rows: 3, range: [0, .2] }, completed];
   const fetch = solver((_, init) => init?.method === 'PUT' ? new Response(null, { status: 201 }) : statuses.shift());
   const run = (await connected()).start(study, files());
   let last;
   for await (const update of run.updates()) last = update;
-  expect(last).toMatchObject({ state: 'completed', solveSeconds: 0.125 });
+  expect(last).toMatchObject({ state: 'completed' });
   expect(fetch.mock.calls.map(([url]) => url).filter(url => url.includes('?from=')))
     .toEqual([address + '?from=0', address + '?from=3']);
   fetch.mockClear().mockRejectedValue(new Error('Solver offline'));

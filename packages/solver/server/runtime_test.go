@@ -21,7 +21,7 @@ func TestShutdownRefusesPendingAndNewStarts(t *testing.T) {
 	result := make(chan error, 1)
 	go func() {
 		defer reader.Close()
-		_, err := rt.submit(t.Context(), startRun, id, reader)
+		_, err := rt.submit(t.Context(), id, reader)
 		result <- err
 	}()
 	if _, err := io.WriteString(writer, "{"); err != nil {
@@ -37,7 +37,7 @@ func TestShutdownRefusesPendingAndNewStarts(t *testing.T) {
 	if err := <-result; !errors.Is(err, errClosing) || rt.current != nil {
 		t.Fatal(err, rt.current)
 	}
-	if _, err := rt.submit(t.Context(), startRun, id, strings.NewReader("{}")); !errors.Is(err, errClosing) {
+	if _, err := rt.submit(t.Context(), id, strings.NewReader("{}")); !errors.Is(err, errClosing) {
 		t.Fatal(err)
 	}
 }
@@ -54,7 +54,7 @@ func TestShutdownInterruptsPreparation(t *testing.T) {
 	}
 	result := make(chan error, 1)
 	go func() {
-		_, err := rt.submit(t.Context(), startRun, "7bf14e6f-fcad-4fb3-85ee-ea8f91ce210c", strings.NewReader("{}"))
+		_, err := rt.submit(t.Context(), "7bf14e6f-fcad-4fb3-85ee-ea8f91ce210c", strings.NewReader("{}"))
 		result <- err
 	}()
 	<-entered
@@ -99,7 +99,7 @@ func TestReservedInputsAreImmutableOnlyDuringPreparationAndUse(t *testing.T) {
 
 func TestShutdownReleasesLastRecording(t *testing.T) {
 	rt, err := newSimulations(t.TempDir(), func(context.Context, Study) (Run, error) {
-		return func(_ context.Context, out *os.File, _ io.Writer, _ *Stats) error {
+		return func(_ context.Context, out *os.File, _ io.Writer) error {
 			if _, err := io.WriteString(out, "t,Bus_1_Vm\n"); err != nil {
 				return err
 			}
@@ -111,7 +111,7 @@ func TestShutdownReleasesLastRecording(t *testing.T) {
 		t.Fatal(err)
 	}
 	const id = "b6e48257-ec96-4d9b-9628-562c150e0d0a"
-	if _, err := rt.submit(t.Context(), startRun, id, strings.NewReader("{}")); err != nil {
+	if _, err := rt.submit(t.Context(), id, strings.NewReader("{}")); err != nil {
 		t.Fatal(err)
 	}
 	run := rt.current
@@ -142,14 +142,14 @@ func TestIdenticalStartsSharePreparationAndRejectConflictingSettings(t *testing.
 			close(entered)
 			s.Settings["tmax"] = 42 // The original request owns its digest.
 			<-release
-			return func(ctx context.Context, _ *os.File, _ io.Writer, _ *Stats) error { <-ctx.Done(); return ctx.Err() }, nil
+			return func(ctx context.Context, _ *os.File, _ io.Writer) error { <-ctx.Done(); return ctx.Err() }, nil
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer rt.shutdown()
 		submit := func(body string, created bool) error {
-			ok, err := rt.submit(t.Context(), startRun, id, strings.NewReader(body))
+			ok, err := rt.submit(t.Context(), id, strings.NewReader(body))
 			if ok != created {
 				t.Errorf("created %v, expected %v: %v", ok, created, err)
 			}
@@ -196,13 +196,13 @@ func TestCancelledRetryDoesNotCancelOriginal(t *testing.T) {
 	}
 	defer rt.shutdown()
 	result := make(chan error, 1)
-	go func() { _, err := rt.submit(t.Context(), startRun, id, reader); result <- err }()
+	go func() { _, err := rt.submit(t.Context(), id, reader); result <- err }()
 	if _, err := io.WriteString(writer, "{"); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := rt.submit(ctx, startRun, id, strings.NewReader("{}")); !errors.Is(err, context.Canceled) {
+	if _, err := rt.submit(ctx, id, strings.NewReader("{}")); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
 	if _, err := io.WriteString(writer, "}"); err != nil {

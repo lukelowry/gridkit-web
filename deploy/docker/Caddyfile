@@ -8,32 +8,12 @@
 	}
 }
 
-(service) {
-	handle_path /{args[0]}* {
-		reverse_proxy {args[1]} {
-			header_up Host {upstream_hostport}
-			header_up -Origin
-			header_up -Cookie
-			transport http {
-				keepalive 4s
-				compression off
-			}
-		}
-	}
-}
-
 :8080 {
 	root * /srv
 	import /etc/caddy/headers.caddy
 
 	handle /health {
 		respond 204
-	}
-
-	handle /config.json {
-		root * /tmp
-		header Cache-Control no-cache
-		file_server
 	}
 
 	# Mount the bundled services under the UI origin.
@@ -49,7 +29,17 @@
 				header Cache-Control no-cache
 				file_server
 			}
-			import /tmp/services.caddy
+			handle_path /api/solvers/gridkit/* {
+				reverse_proxy gridkit:8080 {
+					header_up Host {upstream_hostport}
+					header_up -Origin
+					header_up -Cookie
+					transport http {
+						keepalive 4s
+						compression off
+					}
+				}
+			}
 			header Content-Type application/json
 			respond `{"code":"missing","message":"This UI has no such service."}` 404
 		}

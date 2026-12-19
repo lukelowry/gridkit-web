@@ -13,6 +13,4 @@ export function named(name: string): Named | null {
   return match ? { stem: match[1]!, kind: match[2] as Kind } : null;
 }
 
-export const caseFormat = (filename: string) => /\.case\.json$/i.test(filename) ? 'gridkit' : 'andes';
-
-export const caseStem = (filename: string) => filename.replace(/(?:\.(?:case|andes))?\.json$/i, '');
+export const caseStem = (filename: string) => filename.replace(/\.case\.json$/, '');

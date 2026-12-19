@@ -19,7 +19,7 @@ pnpm verify:relay -site "$site"
 # Keep stdin open for the approval prompt. EOF disconnects the host at exit.
 coproc HOST {
   docker run --rm -i --network host --entrypoint /bin/sh -v "$archive:/tmp/cli.tar.gz:ro" "$image" \
-    -c 'tar -xzf /tmp/cli.tar.gz -C /tmp && exec /tmp/gconnect --site "$1" gridkit' sh "$site"
+    -c 'tar -xzf /tmp/cli.tar.gz -C /tmp && exec /tmp/gconnect --site "$1"' sh "$site"
 }
 while :; do
   read -r -t 30 solver <&"${HOST[0]}"
