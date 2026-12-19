@@ -96,7 +96,7 @@ func TestLiveRelay(t *testing.T) {
 			for {
 				select {
 				case line := <-output:
-					if strings.Contains(line, "Type y or yes") {
+					if strings.TrimSpace(line) == approvalPrompt {
 						io.WriteString(keys, answer)
 						break wait
 					}

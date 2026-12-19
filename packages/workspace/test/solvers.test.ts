@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import type { Solver } from 'solver';
 import { testSolver } from '../../solver/test/models.js';
-import { Solvers, type SolverChoice } from '../src/solvers.svelte.js';
+import { Solvers } from '../src/solvers.svelte.js';
 
 function fixture(engine: Solver['engine'] = testSolver.engine) {
   const client = (): Solver => ({ ...testSolver, close: vi.fn(), start: vi.fn() });
@@ -11,7 +11,7 @@ function fixture(engine: Solver['engine'] = testSolver.engine) {
   let busy = false;
   const services = {
     solvers: async () => [first, second],
-    httpSolver: (name: string, address: string): SolverChoice => ({ name, address, open: async () => ({ ...client(), engine }) }),
+    httpSolver: (address: string) => ({ address, open: async () => ({ ...client(), engine }) }),
   };
   const solvers = new Solvers(services, () => busy);
   return { solvers, first, second, gridkit, andes, lock: () => { busy = true; } };
@@ -60,7 +60,7 @@ it('retries an offline solver without reopening its peers', async () => {
 it('removes a session solver while keeping its recording alive until released', async () => {
   const { solvers, first, second } = fixture();
   await solvers.connect();
-  await solvers.add('Lab', '/lab/', new AbortController().signal);
+  await solvers.add('/lab/', new AbortController().signal);
   const lab = solvers.added[0]!, client = lab.connection.value!;
   expect(solvers.all.map(item => item.choice)).toEqual([first, second, lab.choice]);
   const release = lab.connection.retain(client);
@@ -79,7 +79,7 @@ it('allows time for approval on first add while keeping automatic connections sh
   try {
     await solvers.connect();
     expect(timeout).toHaveBeenLastCalledWith(8_000);
-    await solvers.add('Lab', '/lab/', new AbortController().signal);
+    await solvers.add('/lab/', new AbortController().signal);
     expect(timeout).toHaveBeenLastCalledWith(120_000);
   } finally {
     timeout.mockRestore();
@@ -91,7 +91,7 @@ it('leaves no connection or menu entry behind when adding a solver is cancelled'
   const { solvers, gridkit, first, second } = fixture();
   await solvers.connect();
   const controller = new AbortController();
-  const adding = solvers.add('Lab', '/other/', controller.signal);
+  const adding = solvers.add('/other/', controller.signal);
   expect(solvers.adding).toBe(true);
   controller.abort();
   await expect(adding).rejects.toMatchObject({ name: 'AbortError' });
@@ -105,8 +105,8 @@ it('names approved solvers from their engine and distinguishes repeated names', 
   const { solvers } = fixture({ PowerWorld: '24' });
   await solvers.connect();
   const { signal } = new AbortController();
-  await solvers.add('', '/one/', signal);
-  await solvers.add('  ', '/two/', signal);
+  await solvers.add('/one/', signal);
+  await solvers.add('/two/', signal);
   expect(solvers.added.map(item => item.choice.name)).toEqual(['PowerWorld', 'PowerWorld 2']);
   solvers.dispose();
 });
@@ -114,7 +114,7 @@ it('names approved solvers from their engine and distinguishes repeated names', 
 it('uses the native engine name even when other components appear first', async () => {
   const { solvers } = fixture({ SUNDIALS: '7', GridKit: 'develop' });
   await solvers.connect();
-  await solvers.add('', '/other/', new AbortController().signal);
+  await solvers.add('/other/', new AbortController().signal);
   expect(solvers.added[0]?.choice.name).toBe('GridKit 2');
   solvers.dispose();
 });
@@ -123,9 +123,8 @@ it('refuses duplicate endpoints and additions during a study', async () => {
   const { solvers, second, lock } = fixture();
   await solvers.connect();
   const signal = new AbortController().signal;
-  await expect(solvers.add('Lab', second.address, signal)).rejects.toThrow('already');
-  await expect(solvers.add('gridkit', '/other/', signal)).rejects.toThrow('already');
+  await expect(solvers.add(second.address, signal)).rejects.toThrow('already');
   lock();
-  await expect(solvers.add('Lab', '/other/', signal)).rejects.toThrow('Wait');
+  await expect(solvers.add('/other/', signal)).rejects.toThrow('Wait');
   solvers.dispose();
 });

@@ -3,6 +3,7 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -11,9 +12,11 @@ func TestLaunchModes(t *testing.T) {
 	if err != nil || remote.local != "" || remote.site == nil || remote.site.String() != "https://app.gridkit.us" {
 		t.Fatal(remote, err)
 	}
-	powerworld, err := parse([]string{"powerworld"})
-	if err != nil || powerworld.installation != "" || powerworld.local != "" || powerworld.site == nil || *powerworld.site != *remote.site {
-		t.Fatal(powerworld, err)
+	for _, engine := range []string{"gridkit", "powerworld", "andes"} {
+		opts, err := parse([]string{engine})
+		if err != nil || opts.engine != engine || opts.installation != "" || opts.local != "" || opts.site == nil || *opts.site != *remote.site {
+			t.Fatal(opts, err)
+		}
 	}
 	for _, check := range []struct {
 		args []string
@@ -29,12 +32,22 @@ func TestLaunchModes(t *testing.T) {
 		}
 	}
 	for _, args := range [][]string{
-		{"powerworld", ""}, {"andes"}, {"--local", "andes"}, {"gridkit", ""},
+		{}, {"powerworld", ""}, {"gridkit", ""}, {"--local"}, {"andes", "a", "b"},
 		{"--local", "--site", "https://example.org", "gridkit", "/opt/gridkit"},
 		{"--local=", "gridkit", "/opt/gridkit"}, {"--site=", "gridkit", "/opt/gridkit"},
 	} {
 		if _, err := parse(args); err == nil {
 			t.Errorf("accepted %v", args)
+		}
+	}
+}
+
+func TestChooseEngine(t *testing.T) {
+	for input, want := range map[string]string{"1": "gridkit", "2": "powerworld", "bad\n3": "andes", "": ""} {
+		var output strings.Builder
+		got, err := choose(strings.NewReader(input+"\n"), &output)
+		if got != want || err != nil {
+			t.Fatalf("input %q: got %q, %v", input, got, err)
 		}
 	}
 }

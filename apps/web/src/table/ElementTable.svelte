@@ -65,11 +65,11 @@
   }
   const fullSort = $derived(sort?.column != null && !!sampledName(visible[sort.column]?.key ?? ''));
   $effect(() => {
-    const views = session.simulation.views, shown = name === 'state' ? target : null, ids = fullSort ? null : rows;
+    const run = session.simulation.run, shown = name === 'state' ? target : null, ids = fullSort ? null : rows;
     const fields = visible.flatMap(column => pinnedName(column.key) ?? []);
-    untrack(() => { for (const run of views) run.showValues(shown, ids, fields); });
+    untrack(() => run?.showValues(shown, ids, fields));
   });
-  onDestroy(() => { for (const run of session.simulation.views) run.showValues(null); });
+  onDestroy(() => session.simulation.run?.showValues(null));
   let menu = $state.raw<{ label: string; output: Derived; at: { x: number; y: number } } | null>(null);
   function columnMenu(key: string, at: { x: number; y: number }) {
     const column = visible.find(item => item.key === key), output = column && calculation(column);

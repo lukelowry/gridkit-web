@@ -34,14 +34,14 @@ function siteLibrary(value: unknown, site: URL) {
 }
 
 /** Only deployment settings can supply executable code, always from this site. */
-export function siteSolver(name: string, kind: SiteSolver['kind'], url: URL, site: URL): SiteSolver {
+export function solverAddress(kind: SiteSolver['kind'], url: URL, site: URL) {
   serviceUrl(url, site, 'solver');
   if (kind === 'wasm') {
     if (url.origin !== site.origin) throw new Error('Solver modules must use this site’s origin.');
   } else {
     url.pathname = url.pathname.replace(/\/*$/, '/');
   }
-  return { name, kind, address: url.href };
+  return url.href;
 }
 
 export function siteSettings(url: URL, request = fetch, timeoutMs = 5_000): () => Promise<LoadedConfig> {
@@ -59,12 +59,11 @@ export function siteSettings(url: URL, request = fetch, timeoutMs = 5_000): () =
       const { renderer, library, solvers } = result.data;
       const names = new Set<string>(), addresses = new Set<string>();
       const resolved = solvers.map(item => {
-        const solver = siteSolver(item.name, item.kind, new URL(item.address, url), url);
-        const key = item.name.toLowerCase(), { address } = solver;
+        const key = item.name.toLowerCase(), address = solverAddress(item.kind, new URL(item.address, url), url);
         if (names.has(key) || addresses.has(address)) throw new Error('Duplicate solver name or address.');
         names.add(key);
         addresses.add(address);
-        return solver;
+        return { ...item, address };
       });
       const services = { ...siteLibrary(library, url), solvers: resolved };
       if (renderer === undefined) return services;

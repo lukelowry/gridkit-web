@@ -60,7 +60,7 @@ export interface Services {
   caseWorker(): Worker | MessagePort;
   /** Solvers in display and submission order. */
   solvers(): Promise<readonly SolverChoice[]>;
-  httpSolver(name: string, address: string): SolverChoice;
+  httpSolver(address: string): Omit<SolverChoice, 'name'>;
   /** Cases to open. */
   readonly library: Connect<Library | null>;
   /** The deployment's renderer settings, under each browser's own. */

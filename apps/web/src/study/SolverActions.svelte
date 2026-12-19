@@ -14,20 +14,14 @@
   // What the run made, and what it was given, which the solver settings may since have left: a solver file to keep beside its case.
   const downloads = $derived.by((): Command[] => {
     if (!run) return [];
-    const latest = session.simulation.latest!;
-    const shown = run.recordings.current;
-    const extra = latest.recordings.attempts.filter(e => !shown.includes(e));
-    const downloads = [...shown, ...extra].flatMap(e => e.artifacts.map((artifact): Command => {
-      const label = labels[artifact.name], name = run.multiple || latest.multiple ? e.solver.name + ' ' : '';
+    const downloads = run.executions.flatMap(e => e.artifacts.map((artifact): Command => {
+      const label = labels[artifact.name], name = run.multiple ? e.solver.name + ' ' : '';
       const kind = artifact.name === 'results' && e.status.state !== 'completed' ? 'partial ' : '';
-      const prefix = name + (extra.includes(e) ? 'latest ' : '') + kind;
+      const prefix = name + kind;
       const item = prefix ? { ...artifact, file: fileName(prefix.trim() + '-' + artifact.file) } : artifact;
       return { label: 'Download ' + prefix + label.toLowerCase(), icon: 'download', run: () => workspace.download(item, label) };
     }));
     downloads.push({ label: "Download run's solver file", icon: 'download', run: () => { void workspace.download(run.solverDownload, 'Solver file'); } });
-    if (latest !== run && extra.some(e => e.recorded)) downloads.push({
-      label: "Download latest run's solver file", icon: 'download', run: () => { void workspace.download(latest.solverDownload, 'Solver file'); },
-    });
     return downloads;
   });
 </script>

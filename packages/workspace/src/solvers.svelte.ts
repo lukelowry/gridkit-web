@@ -15,8 +15,8 @@ export interface SolverTarget {
   loading?: Promise<void>;
 }
 
-function solverTarget(choice: SolverChoice): SolverTarget {
-  return { choice, connection: new Connection(choice.open, client => client.close()) };
+function connectionFor(open: Connect<Solver>) {
+  return new Connection(open, client => client.close());
 }
 
 export function handleSolverFailure({ connection }: SolverTarget, client: Solver, cause: unknown) {
@@ -48,7 +48,7 @@ export class Solvers {
       const choices = await services.solvers();
       signal.throwIfAborted();
       if (!choices.length) throw new Error('No solver configured.');
-      const targets = choices.map(solverTarget);
+      const targets = choices.map(choice => ({ choice, connection: connectionFor(choice.open) }));
       for (const { connection } of targets) void connection.connect();
       return targets;
     }, targets => { for (const { connection } of targets) connection.dispose(); });
@@ -71,27 +71,24 @@ export class Solvers {
     for (const { connection } of this.all) connection.recover();
   }
 
-  async add(name: string, address: string, signal: AbortSignal) {
+  async add(address: string, signal: AbortSignal) {
     if (this.disabled) throw new Error('Wait for the current operation to finish.');
-    name = name.trim();
-    if (name.length > 48) throw new Error('Enter a name of up to 48 characters.');
-    const choice = { ...this.services.httpSolver(name, address.trim()) };
-    const used = new Set(this.all.map(item => item.choice.name.toLowerCase()));
-    if (used.has(name.toLowerCase()) || this.all.some(item => item.choice.address === choice.address))
-      throw new Error('That solver name or address is already in use.');
-    const item = solverTarget(choice), attempt = this.#adding = new AbortController();
+    const endpoint = this.services.httpSolver(address.trim());
+    if (this.all.some(item => item.choice.address === endpoint.address)) throw new Error('Solver already added.');
+    const connection = connectionFor(endpoint.open), attempt = this.#adding = new AbortController();
     const life = AbortSignal.any([attempt.signal, signal]);
-    const cancel = () => item.connection.dispose();
+    const cancel = () => connection.dispose();
     life.addEventListener('abort', cancel, { once: true });
     try {
       life.throwIfAborted();
       // A manually added solver may wait up to 90 seconds for operator approval.
-      await item.connection.connect(120_000);
+      await connection.connect(120_000);
       life.throwIfAborted();
-      if (!item.connection.value) throw new Error(item.connection.error);
+      if (!connection.value) throw new Error(connection.error);
       if (this.locked()) throw new Error('The case is busy.');
-      if (!name) choice.name = solverName(item.connection.value, used);
-      this.#added = [...this.#added, item];
+      const used = new Set(this.all.map(item => item.choice.name.toLowerCase()));
+      const name = solverName(connection.value, used);
+      this.#added = [...this.#added, { choice: { name, ...endpoint }, connection }];
     } catch (cause) { cancel(); throw cause; }
     finally {
       life.removeEventListener('abort', cancel);

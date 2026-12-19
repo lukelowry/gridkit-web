@@ -4,7 +4,7 @@
   import MappingSection from '../network/mappings/MappingSection.svelte';
   import SubmenuRow from '../ui/SubmenuRow.svelte';
 
-  let { run, previous }: { run: RunSession; previous: boolean } = $props();
+  let { run }: { run: RunSession } = $props();
   const { preferences } = getWorkspace(), session = getSession();
   const monitor = $derived(session.monitor);
   const colors = $derived([Object.entries(traceColors).map(([key, label]) => ({
@@ -15,11 +15,11 @@
 
 <MappingSection title="Trace Mappings">
   {#each ['y', 'x'] as const as axis (axis)}
-    <SubmenuRow label={'Trace ' + axis.toUpperCase()} data-picker-choice disabled={previous || !run.quantities.length} groups={run.trace.choices(axis)}>
+    <SubmenuRow label={'Trace ' + axis.toUpperCase()} data-picker-choice disabled={!run.quantities.length} groups={run.trace.choices(axis)}>
       <span class="c-action__label">{axis.toUpperCase()}</span><small class="c-action__detail">{signalLabel(run.trace.axes[axis]?.output ?? 'Time')}</small>
     </SubmenuRow>
   {/each}
-  <SubmenuRow label="Trace color" data-picker-choice disabled={previous} groups={colors}>
+  <SubmenuRow label="Trace color" data-picker-choice groups={colors}>
     <span class="c-action__label">Color</span><small class="c-action__detail">{run.trace.color ? signalLabel(run.trace.color.output) : traceColors[monitor.colorBy]}</small>
   </SubmenuRow>
 </MappingSection>

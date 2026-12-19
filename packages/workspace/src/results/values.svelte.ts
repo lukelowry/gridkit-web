@@ -83,8 +83,7 @@ export class ValuesAt {
   #reading = false;
   #life = new AbortController();
 
-  get ready() { return !this.#window || this.current?.rows === this.#window.rows; }
-  constructor(private time: () => number, private updated: () => void) {}
+  constructor(private time: () => number) {}
 
   show(target: ElementTarget | null, columns: Map<TableReader, readonly Channel[]>, ids: readonly string[] | null = null) {
     if (target === this.#target && columns.size === this.#shown.size && [...columns].every(([reader, channels]) => {
@@ -147,7 +146,6 @@ export class ValuesAt {
           }
         }
         this.current = { target, outputs, rows, at, values };
-        this.updated();
         if (this.#all.length !== parts.length) this.#window = windowOfParts(this.#all, this.#ids);
         // At most four reads a second, always sampling the newest requested time.
         await new Promise(resolve => setTimeout(resolve, Math.max(0, started + 250 - performance.now())));

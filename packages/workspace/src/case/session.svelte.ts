@@ -22,7 +22,6 @@ import { partitionDescription } from '../network/partition.js';
 import { caseInputs, unsupportedReason, type ReadFile } from '../study/compile.js';
 import { studyDownload } from '../study/files.js';
 import { prepare, type RunRequest } from '../study/prepare.js';
-import type { RunSession } from '../simulation/run.svelte.js';
 import { Simulation } from '../simulation/simulation.svelte.js';
 import { modelColumns, monitorColumns, stateColumns } from '../table/columns.js';
 import type { Columns } from '../table/rows.js';
@@ -174,27 +173,24 @@ export class CaseSession {
         }, 100);
         return () => { current = false; clearTimeout(timer); };
       });
-      // A run records what the network's marks read of it, and draws them once its network is ready.
       $effect.pre(() => {
-        const shown = this.simulation.shown, views = this.simulation.views;
-        if (!views.length) { this.#installed = undefined; return; }
-        const requested = this.runNetwork, fields = requested.sampled;
-        untrack(() => { for (const run of views) run.sample(fields); });
-        if (shown?.networkReady) this.#installed = { run: shown, plan: requested };
+        const run = this.simulation.run;
+        if (!run) return;
+        const fields = this.runNetwork.sampled;
+        untrack(() => run.sample(fields));
       });
       $effect(() => {
-        const views = this.simulation.views, monitor = this.monitor;
-        untrack(() => { for (const run of views) run.configureMonitor(monitor); });
+        const run = this.simulation.run, monitor = this.monitor;
+        untrack(() => run?.configureMonitor(monitor));
       });
       notices.watch(() => this.#modelError && this.#modelError.solver === clientForCase() ? this.#modelError.message : '');
       notices.watch(() => this.stateError);
       notices.watch(() => this.partitionError);
-      // Show the latest failure independently of the recordings still available for analysis.
       $effect(() => {
-        const run = this.simulation.latest, message = run?.error;
+        const run = this.simulation.run, message = run?.error;
         if (run && (!message || message === run.openingError)) { untrack(() => notices.clear('simulation')); return; }
         if (!run || !message) return;
-        const log = run.recordings.attempts.find(item => item.error)?.artifacts.find(artifact => artifact.name === 'log');
+        const log = run.executions.find(item => item.error)?.artifacts.find(artifact => artifact.name === 'log');
         untrack(() => {
           notices.notify(message, { key: 'simulation', ...log && 'href' in log && { link: { label: 'Download log', href: log.href, file: log.file } } });
         });
@@ -377,12 +373,6 @@ export class CaseSession {
   readonly runNetwork = $derived.by(() => networkPlan({ ...this.#network, simulation: true, signals: this.simulation.run?.signals }));
   /** The plan mappings edit: the run's while one is shown, else the case's. */
   get plan(): NetworkPlan { return this.simulation.run ? this.runNetwork : this.caseNetwork; }
-  #installed = $state.raw<{ run: RunSession; plan: NetworkPlan }>();
-  /** What the network draws: the run's plan once the shown run's network has recorded it, else the case's. */
-  get drawnPlan(): NetworkPlan {
-    const shown = this.simulation.shown, installed = this.#installed;
-    return shown && installed?.run === shown ? installed.plan : this.caseNetwork;
-  }
   /** How the results plot draws: the site's settings, then the browser's. */
   readonly monitor = $derived.by(() => monitorOptions(this.#options.preferences.site.plot, this.#options.preferences.plot));
 
@@ -401,7 +391,7 @@ export class CaseSession {
   readonly runSource = $derived.by(() => {
     const run = this.simulation.run;
     if (!run?.recorded) return null;
-    const solver = run.recordings.current.filter(e => !this.#options.solvers.all.some(s => s.choice.address === e.solver.address))
+    const solver = run.executions.filter(e => !this.#options.solvers.all.some(s => s.choice.address === e.solver.address))
       .map(e => e.solver.name).join(', ');
     const settings = !equal(this.study.value, run.study) || this.partition !== run.partition;
     const state = run.state === this.state && !settings ? '' : run.state ? inputName(run.state, this.stem, 'State') : 'case initialization';
@@ -427,7 +417,7 @@ export class CaseSession {
     this.included(target) && !this.unsupported.has(target)));
   /** A quick action replaces the schedule. Check the events it will actually submit. */
   #blocker(next?: SolverFile): string {
-    if (this.simulation.busy && (next || !this.simulation.latest?.matches(this.#runRequest()))) return 'Busy.';
+    if (this.simulation.busy && (next || !this.simulation.run?.matches(this.#runRequest()))) return 'Busy.';
     if (!this.#options.solvers.all.length || this.#options.solvers.adding) return 'Connecting to solver…';
     if (this.unsupported.size === this.#options.solvers.all.length) return 'No solver supports this case.';
     if (this.study.jsonError) return this.study.jsonError;

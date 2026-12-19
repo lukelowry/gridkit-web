@@ -2,15 +2,17 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"flag"
 	"fmt"
-	"log"
+	"io"
 	"net"
 	"net/url"
 	"os"
 	"os/signal"
+	"runtime"
 	"strings"
 	"syscall"
 
@@ -19,17 +21,28 @@ import (
 	"workspace/packages/solver/server"
 )
 
-const usage = `Usage: gconnect [--site URL | --local] <engine> [installation]
-
-  gconnect --version
-  gconnect gridkit /opt/gridkit
-  gconnect andes /path/to/andes-venv
-  gconnect powerworld
-
-The default prints a private solver URL to paste into GridKit Web. --site selects the relay origin.
---local serves on 127.0.0.1:8090 without a relay. Containers use --local=:8080.
-PowerWorld uses registered SimAuto. Supply a path to verify the installation.
+const usage = `gconnect [--local[=host:port] | --site URL] <gridkit|powerworld|andes> [path]
+gconnect --version
 `
+
+func choose(in io.Reader, out io.Writer) (string, error) {
+	fmt.Fprint(out, "1  GridKit\n2  PowerWorld\n3  ANDES\n\nSolver: ")
+	reader := bufio.NewScanner(in)
+	for reader.Scan() {
+		switch strings.TrimSpace(reader.Text()) {
+		case "1":
+			return "gridkit", nil
+		case "2":
+			return "powerworld", nil
+		case "3":
+			return "andes", nil
+		case "":
+			return "", nil
+		}
+		fmt.Fprint(out, "Choose 1, 2 or 3: ")
+	}
+	return "", reader.Err()
+}
 
 type options struct {
 	engine, installation string
@@ -44,7 +57,7 @@ func defaultSite() *url.URL {
 func parse(args []string) (options, error) {
 	var opts options
 	flags := flag.NewFlagSet("gconnect", flag.ContinueOnError)
-	flags.Usage = func() { fmt.Fprint(flags.Output(), usage) }
+	flags.SetOutput(io.Discard)
 	flags.Func("site", "GridKit Web origin", func(value string) error {
 		var err error
 		opts.site, err = originOf(value)
@@ -64,9 +77,8 @@ func parse(args []string) (options, error) {
 		return opts, err
 	}
 	opts.engine, opts.installation = flags.Arg(0), flags.Arg(1)
-	registered := opts.engine == "powerworld" && flags.NArg() == 1
-	if !registered && (flags.NArg() != 2 || opts.installation == "") {
-		return opts, errors.New(usage)
+	if opts.engine == "" || flags.NArg() > 2 || (flags.NArg() == 2 && opts.installation == "") {
+		return opts, errors.New(strings.TrimSpace(usage))
 	}
 	if opts.local != "" && opts.site != nil {
 		return opts, errors.New("choose either --site or --local")
@@ -78,35 +90,53 @@ func parse(args []string) (options, error) {
 }
 
 func main() {
-	log.SetFlags(0)
-	if len(os.Args) == 2 && os.Args[1] == "--version" {
+	args := os.Args[1:]
+	if len(args) == 1 && args[0] == "--version" {
 		fmt.Println("gconnect", apps.Version())
 		return
 	}
-	if len(os.Args) == 2 && os.Args[1] == "health" {
-		if err := health(); err != nil {
-			log.Fatal(err)
+	if err := launch(args); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		if len(args) == 0 && runtime.GOOS == "windows" {
+			fmt.Fprint(os.Stderr, "Press Enter to close.")
+			bufio.NewScanner(os.Stdin).Scan()
 		}
-		return
+		os.Exit(1)
 	}
-	opts, err := parse(os.Args[1:])
+}
+
+func launch(args []string) error {
+	if len(args) == 1 && args[0] == "health" {
+		return health()
+	}
+	if len(args) == 0 {
+		engine, err := choose(os.Stdin, os.Stdout)
+		if err != nil || engine == "" {
+			return err
+		}
+		args = []string{engine}
+	}
+	opts, err := parse(args)
 	if errors.Is(err, flag.ErrHelp) {
-		return
+		fmt.Print(usage)
+		return nil
 	}
 	if err != nil {
-		log.Fatal(err)
+		return err
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := run(ctx, opts); err != nil && ctx.Err() == nil {
-		log.Fatal(err)
+	err = run(ctx, opts)
+	if ctx.Err() != nil {
+		return nil
 	}
+	return err
 }
 
 func run(ctx context.Context, opts options) (result error) {
 	app, err := engines.Open(ctx, opts.engine, opts.installation)
 	if err != nil {
-		return fmt.Errorf("opening %s: %w", opts.engine, err)
+		return err
 	}
 	handler, err := server.New(app)
 	if err != nil {

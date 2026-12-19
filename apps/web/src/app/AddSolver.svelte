@@ -9,7 +9,7 @@
   const form = $props.id();
   const life = new AbortController();
   onDestroy(() => life.abort());
-  let name = $state(''), address = $state(''), error = $state('');
+  let address = $state(''), error = $state('');
   const busy = $derived(solvers.adding);
 
   async function add(event: SubmitEvent) {
@@ -17,7 +17,7 @@
     if (busy) return;
     error = '';
     try {
-      await solvers.add(name, address, life.signal);
+      await solvers.add(address, life.signal);
       onclose();
     } catch (cause) {
       if (!life.signal.aborted) error = errorMessage(cause);
@@ -29,16 +29,15 @@
   <form id={form} onsubmit={add} class="c-scroll-region">
     <label>Solver URL<input required type="url" autocapitalize="off" placeholder="Paste the solver URL" spellcheck="false"
       bind:value={address} disabled={busy} /></label>
-    <label>Name<input maxlength="48" placeholder="Use the engine name" bind:value={name} disabled={busy} /></label>
     {#if busy && address.includes('/api/connect/')}
-      <p role="status">Type <code>y</code> or <code>yes</code> in the gconnect terminal and press Enter within 90 seconds.</p>
+      <p role="status">Approve in gconnect.</p>
     {/if}
     {#if error}<p role="alert">{error}</p>{/if}
   </form>
   {#snippet footer()}
     <button type="button" onclick={onclose}>Cancel</button>
     <button class="primary" type="submit" {form} disabled={solvers.disabled}>
-      {busy ? 'Connecting…' : 'Add solver'}
+      {busy ? 'Connecting…' : 'Add'}
     </button>
   {/snippet}
 </Dialog>

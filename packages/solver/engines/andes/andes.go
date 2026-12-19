@@ -38,5 +38,5 @@ func Open(ctx context.Context, path string) (server.Engine, error) {
 			path = filepath.Join(path, "bin", "python")
 		}
 	}
-	return python.Open(ctx, adapter, func(string) (string, error) { return path, nil })
+	return python.Open(ctx, adapter, path)
 }

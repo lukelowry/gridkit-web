@@ -4,6 +4,7 @@ package engines
 import (
 	"context"
 	"fmt"
+	"os/exec"
 	"path/filepath"
 
 	"workspace/packages/solver/engines/andes"
@@ -12,22 +13,33 @@ import (
 	"workspace/packages/solver/server"
 )
 
+func installationPath(name, path string) (string, error) {
+	if path != "" {
+		return filepath.Abs(path)
+	}
+	program := map[string]string{"gridkit": "DynamicSimulation", "andes": "andes"}[name]
+	if program == "" {
+		return "", nil
+	}
+	path, err := exec.LookPath(program)
+	if err != nil {
+		return "", fmt.Errorf("%s not found on PATH. Specify the installation path", program)
+	}
+	return filepath.EvalSymlinks(path)
+}
+
 func Open(ctx context.Context, name, installation string) (server.Engine, error) {
-	// An omitted path selects registered SimAuto. Abs("") would select the working directory.
-	if installation != "" {
-		var err error
-		installation, err = filepath.Abs(installation)
-		if err != nil {
-			return nil, err
-		}
+	path, err := installationPath(name, installation)
+	if err != nil {
+		return nil, err
 	}
 	switch name {
 	case "gridkit":
-		return gridkit.Open(installation)
+		return gridkit.Open(path)
 	case "andes":
-		return andes.Open(ctx, installation)
+		return andes.Open(ctx, path)
 	case "powerworld":
-		return powerworld.Open(ctx, installation)
+		return powerworld.Open(ctx, path)
 	default:
 		return nil, fmt.Errorf("unknown engine %q", name)
 	}
