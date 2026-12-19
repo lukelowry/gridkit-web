@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"net/url"
 	"strconv"
 	"time"
 )
@@ -69,19 +68,15 @@ func (r *simulation) page(ctx context.Context, first int) (runPage, error) {
 }
 
 func (s *Server) read(w http.ResponseWriter, r *http.Request) error {
+	first, err := strconv.Atoi(r.PathValue("from"))
+	if err != nil {
+		return invalid("Invalid first row.")
+	}
 	run, err := s.runtime.acquire(r.PathValue("id"))
 	if err != nil {
 		return err
 	}
 	defer run.release()
-	query, err := url.ParseQuery(r.URL.RawQuery)
-	if err != nil || len(query) != 1 || len(query["from"]) != 1 {
-		return invalid("Expected a single first row.")
-	}
-	first, err := strconv.Atoi(query.Get("from"))
-	if err != nil {
-		return invalid("Invalid first row.")
-	}
 	ctx, cancel := context.WithTimeout(r.Context(), hold)
 	defer cancel()
 	page, err := run.page(ctx, first)
@@ -100,8 +95,6 @@ func (s *Server) read(w http.ResponseWriter, r *http.Request) error {
 		stride = int64(len(run.store.columns)+1) * 8
 	}
 	length := int64(page.Count) * stride
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Content-Length", strconv.FormatInt(4+int64(len(header))+length, 10))
 	controller := http.NewResponseController(w)
 	if controller.SetWriteDeadline(time.Now().Add(time.Minute)) == nil {

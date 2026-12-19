@@ -11,11 +11,11 @@ import (
 
 func TestPagesTransferEachRangeOnceInFileOrder(t *testing.T) {
 	store := newTestStore(t, []string{"v", "a"})
-	run := newRun("run")
+	run := newRun("a0b264c0-f46b-4a95-848b-9819460d723a")
 	run.store = store
 	server := httptest.NewServer((&Server{runtime: &simulations{current: run}}).routes())
 	defer server.Close()
-	address := server.URL + "/runs/run"
+	address := server.URL + "/runs/" + run.id
 	first := []float64{0, 1.000000000000001, 3, 0.5, 4, 5}
 	if err := store.append(first); err != nil {
 		t.Fatal(err)
@@ -47,7 +47,7 @@ func TestPagesTransferEachRangeOnceInFileOrder(t *testing.T) {
 }
 
 func TestPageBoundsAndHeartbeat(t *testing.T) {
-	run := newRun("run")
+	run := newRun("a0b264c0-f46b-4a95-848b-9819460d723a")
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	page, err := run.page(ctx, 0)

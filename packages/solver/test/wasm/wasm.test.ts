@@ -127,7 +127,8 @@ function host() {
   /** A reader of `run`, answered by the host as a solver's worker answers one. */
   const reader = (run: string) => {
     const { port1, port2 } = new MessageChannel();
-    answer(port1, async (question, signal) => question.op === 'rows' ? local.rows(run, question.query, signal) : local.artifact(run, question.name));
+    const source = local.recordings.get(run);
+    answer(port1, (question, signal) => question.op === 'rows' ? source.rows(question.query, signal) : source.artifact(question.name));
     return openReader(port2);
   };
   const start = async (): Promise<EngineRun> => ({ solver: {}, files: {} });
@@ -152,7 +153,7 @@ it('reads and rejects queries according to the shared fixture', async () => {
   const local = await recorded(), signal = new AbortController().signal;
   for (const read of fixture.reads) {
     const { query, code, first = 0, count = 0 } = read as { query: RowsQuery; code?: string; first?: number; count?: number };
-    const answered = local.rows('a', query, signal);
+    const answered = local.recordings.get('a').rows(query, signal);
     if (code) { await expect(answered, JSON.stringify(query)).rejects.toMatchObject({ code }); continue; }
     const { header, parts } = await answered, rows = fixture.rows.slice(first, first + count);
     expect({ ...header, values: [...new Float64Array((parts as ArrayBuffer[])[0]!)] }, JSON.stringify(query)).toEqual({
@@ -178,7 +179,7 @@ it('runs a study and reads it back through the page\'s reader as the solver serv
   expect([...rows.samples.values]).toEqual([1.1, 0.7]);
   await settle();
   expect(statuses.at(-1)).toMatchObject({ run: 'a', status: { state: 'completed', rows: 2, range: [0, 1] } });
-  const log = await local.artifact('a', 'log');
+  const log = await local.recordings.get('a').artifact('log');
   expect(await (await fetch(log.header!.href!)).text()).toBe('Hygov: effective Hdam raised\n');
   const { state, samples } = await results.rows({ columns: ['v'], at: 0.5, maxBytes: 4096 }, signal);
   expect({ state, first: samples.first, values: [...samples.values] }).toEqual({ state: 'completed', first: 0, values: [1.1, 0.7] });
@@ -186,7 +187,7 @@ it('runs a study and reads it back through the page\'s reader as the solver serv
   results.close();
 
   const chunks: string[] = [];
-  for await (const chunk of (await local.artifact('a', 'results')).parts) chunks.push(new TextDecoder().decode(chunk));
+  for await (const chunk of (await local.recordings.get('a').artifact('results')).parts) chunks.push(new TextDecoder().decode(chunk));
   expect(chunks.join('')).toBe('t,v\n0.0000000000000000e+00,1.1000000000000001e+00\n1.0000000000000000e+00,6.9999999999999996e-01\n');
 });
 
@@ -195,7 +196,7 @@ it('publishes every batch the engine delivers, even when two arrive together', a
   await local.start('a', signal, start);
   emit({ kind: 'columns', columns: ['v'] });
   emit({ kind: 'rows', rows: Float64Array.of(0, 1) });
-  const waiting = local.rows('a', { columns: ['v'], from: 1, wait: true, maxBytes: 4096 }, signal);
+  const waiting = local.recordings.get('a').rows({ columns: ['v'], from: 1, wait: true, maxBytes: 4096 }, signal);
   emit({ kind: 'rows', rows: Float64Array.of(1, 2, 2, 3) });
   try {
     expect(last(statuses)).toMatchObject({ state: 'running', rows: 3, range: [0, 2] });
@@ -207,7 +208,7 @@ it('stops holding a read for more rows as soon as its reader leaves', async () =
   const { local, start, emit } = host(), leaving = new AbortController();
   await local.start('a', new AbortController().signal, start);
   emit({ kind: 'columns', columns: ['v'] });
-  const held = local.rows('a', { columns: ['v'], from: 0, wait: true, maxBytes: 4096 }, leaving.signal);
+  const held = local.recordings.get('a').rows({ columns: ['v'], from: 0, wait: true, maxBytes: 4096 }, leaving.signal);
   leaving.abort();
   await expect(held).rejects.toMatchObject({ name: 'AbortError' });
 });
@@ -228,7 +229,7 @@ it('fails a run that exits badly, records nothing or what cannot be trusted, as 
   }
 });
 
-it('cancels at once, refuses a second study while one runs, and retires the last for the next', async () => {
+it('cancels at once, refuses a second study while one runs, and retains results until release', async () => {
   const { local, statuses, removed, start, reader, emit, stopped } = host(), signal = new AbortController().signal;
   await local.start('a', new AbortController().signal, start);
   emit({ kind: 'columns', columns: ['v'] });
@@ -239,6 +240,9 @@ it('cancels at once, refuses a second study while one runs, and retires the last
   expect(last(statuses)).toMatchObject({ state: 'cancelled', rows: 1 });
   const results = reader('a');
   await local.start('b', new AbortController().signal, start);
+  expect(removed).toEqual([]);
+  expect((await results.rows({ columns: ['v'], maxBytes: 4096 }, signal)).samples.values[0]).toBe(1);
+  await local.recordings.release('a');
   expect(removed).toEqual(['a']);
   await expect(results.rows({ columns: ['v'], maxBytes: 4096 }, signal)).rejects.toMatchObject({ code: 'expired' });
   await expect(reader('b').rows({ columns: ['v'], maxBytes: 4096 }, signal)).rejects.toMatchObject({ code: 'unavailable' });
@@ -279,8 +283,10 @@ it('preserves the previous recording on abort during allocation and on launch fa
   await expect(local.start('aborted', cancelled.signal, input)).rejects.toMatchObject({ name: 'AbortError' });
   await expect(local.start('failed', signal, async () => ({ solver: { fail: true }, files: {} }))).rejects.toThrow('Engine unavailable');
   expect(removed).toEqual(['aborted', 'failed']);
-  expect((await local.rows('original', { columns: ['v'], maxBytes: 4096 }, signal)).header.rows).toBe(1);
+  expect((await local.recordings.get('original').rows({ columns: ['v'], maxBytes: 4096 }, signal)).header.rows).toBe(1);
   await local.start('retry', signal, input);
+  expect(removed).not.toContain('original');
+  local.close();
   expect(removed).toContain('original');
 });
 

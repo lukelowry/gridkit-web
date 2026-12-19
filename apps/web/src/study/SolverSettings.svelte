@@ -13,7 +13,7 @@
   const eventActions = schedule.actions;
   const additions = Object.entries(eventActions).filter(([, action]) => action.add);
   const duration = $derived(study.format.duration(study.value));
-  const opened = $derived(session.case!);
+  const opened = session.case;
   const model = $derived(opened.document), value = $derived(study.value);
   const initial = $derived(value[initialization.key]);
   const events = $derived(study.events);
@@ -184,7 +184,7 @@
         {@const { choice, connection } = target}
         {@const id = controlId('solver-' + i)}
         {@const unsupported = session.unsupported.get(target)}
-        {@const execution = session.simulation.latest?.executions.find(e => e.solver.address === choice.address)}
+        {@const execution = session.simulation.latest?.recordings.attempts.find(e => e.solver.address === choice.address)}
         {@const busy = execution?.busy}
         {@const status = execution?.status}
         {@const issue = execution ? execution.error : connection.error}

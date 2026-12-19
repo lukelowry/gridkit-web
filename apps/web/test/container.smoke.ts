@@ -1,6 +1,6 @@
 import { casesIn, libraryFileUrl, openLibrary } from 'library';
 import { describe, expect, it } from 'vitest';
-import headers from '../headers.json' with { type: 'json' };
+import { headers } from '../src/document-policy.ts';
 
 /** The running stack's UI container, as its Caddyfile serves the UI and mounts each service beside it: `pnpm smoke`. */
 const page = new URL('/', process.env.GRIDKIT_SMOKE_ORIGIN).href;

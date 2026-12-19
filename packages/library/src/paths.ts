@@ -40,5 +40,4 @@ export function owner(path: string): string | undefined {
   return casePath(parts.join('/'));
 }
 
-export const libraryPath = (path: string) =>
-  owner(path) !== undefined || (path.startsWith('geography/') && path.endsWith('.pmtiles') && visibleName.test(path.slice(10)));
+export const libraryPath = (path: string) => owner(path) !== undefined;

@@ -7,11 +7,12 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
 	"time"
+
+	"workspace/packages/solver/protocol"
 )
 
 const (
@@ -20,9 +21,6 @@ const (
 	// maxFiles bounds what pages leave here without running it.
 	maxFiles = 8
 )
-
-// fileName is a file's name as the service keeps it: a plain name, never a path.
-var fileName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 
 // inputs holds the files named by studies. The service keeps the ones its last run named, so a page sends a case once however
 // many studies it runs of it, and hears which files a run names that are not here.
@@ -80,7 +78,7 @@ func (f *inputs) held() []string {
 	arrived := map[string]time.Time{}
 	var names []string
 	for _, entry := range entries {
-		if info, err := entry.Info(); err == nil && fileName.MatchString(entry.Name()) {
+		if info, err := entry.Info(); err == nil && protocol.ValidFileName(entry.Name()) {
 			arrived[entry.Name()] = info.ModTime()
 			names = append(names, entry.Name())
 		}
@@ -98,7 +96,7 @@ func solverSettings(settings map[string]any, held func(string) (string, bool)) (
 			continue
 		}
 		name, _ := settings[key].(string)
-		if !fileName.MatchString(name) {
+		if !protocol.ValidFileName(name) {
 			return nil, nil, invalid("Expected a plain input filename.")
 		}
 		named = append(named, name)

@@ -1,7 +1,7 @@
 // The workspace
 export { Workspace, isTable, viewLabels, views } from './workspace.svelte.js';
 export type { SolverChoice } from './solvers.svelte.js';
-export type { Focus, Host, Services } from './workspace.svelte.js';
+export type { CaseSource, Focus, Host, Services } from './workspace.svelte.js';
 export type { Dock, ExportRequest } from './dialogs.svelte.js';
 export type { Notice } from './notices.svelte.js';
 export { shortcuts, type Command, type MenuGroups, type MenuItem, type ShortcutId } from './menu.js';
@@ -31,7 +31,7 @@ export { serveCase } from './case/worker.js';
 // The network
 export { mergeTheme, type Diagnostic, type MarkDefinition } from './network/marks.js';
 export { partitionColumns } from './network/partition.js';
-export { failuresOf, networkScene, sceneFields, sceneTables, spaceOf, themeOf, type NetworkScene } from './network/scene.js';
+export { failuresOf, networkScene, sceneFields, sceneTables, spaceOf, themeOf, type GeographyLayer, type NetworkScene } from './network/scene.js';
 export { dataset, refOf, rowsOf, targetOfTable } from './domain/data.js';
 export { controlsOf, focusOf, resolveControls } from './network/controls.js';
 export type { Domain, Encoding } from './network/encoding.js';
@@ -55,7 +55,6 @@ export { classesOf, columnsOf, entryColumns, type ElementColumn } from './table/
 export { columnWidth, displayCell, type TableColumn, type TableSort, type TableSource, type TableWindow } from './table/source.js';
 
 // The library
-export { geographyOptions } from './network/geography.svelte.js';
 export { grouped, matches, sizeOf, inputName, wordsOf } from './library/choices.js';
 
 // Elements, measures, colors

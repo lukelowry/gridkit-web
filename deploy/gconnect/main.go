@@ -1,4 +1,4 @@
-// Package the six standalone gconnect binaries from the repository root.
+// Package all gconnect binaries, or one OS-architecture target for a CI job.
 package main
 
 import (
@@ -24,6 +24,9 @@ func main() {
 }
 
 func build() error {
+	if len(os.Args) > 2 {
+		return fmt.Errorf("usage: go run ./deploy/gconnect [os-arch]")
+	}
 	tmp, err := os.MkdirTemp("", "gconnect-build-")
 	if err != nil {
 		return err
@@ -35,6 +38,10 @@ func build() error {
 	var sums bytes.Buffer
 	for _, system := range []string{"windows", "linux", "darwin"} {
 		for _, arch := range []string{"amd64", "arm64"} {
+			target := system + "-" + arch
+			if len(os.Args) == 2 && os.Args[1] != target {
+				continue
+			}
 			binary := filepath.Join(tmp, "gconnect")
 			cmd := exec.Command("go", "build", "-trimpath", "-buildvcs=true", "-ldflags=-s -w", "-o", binary, "./apps/gconnect")
 			cmd.Env = append(os.Environ(), "CGO_ENABLED=0", "GOOS="+system, "GOARCH="+arch)
@@ -47,7 +54,7 @@ func build() error {
 				return err
 			}
 			var archive bytes.Buffer
-			name := "gconnect-" + system + "-" + arch
+			name := "gconnect-" + target
 			if system == "windows" {
 				name += ".zip"
 				err = windowsZip(&archive, data)
@@ -64,6 +71,9 @@ func build() error {
 			fmt.Fprintf(&sums, "%x  %s\n", sha256.Sum256(archive.Bytes()), name)
 			fmt.Println(name)
 		}
+	}
+	if sums.Len() == 0 {
+		return fmt.Errorf("unknown gconnect target %q", os.Args[1])
 	}
 	return os.WriteFile(filepath.Join(output, "SHA256SUMS"), sums.Bytes(), 0644)
 }

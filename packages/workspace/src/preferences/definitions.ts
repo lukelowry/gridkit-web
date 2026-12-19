@@ -59,7 +59,7 @@ export const preferenceFields = {
   networkGridSpacing: num('network', 'Layers', 'Minimum grid spacing', 24, 4, 200, 1, 'px'),
   networkPoles: bool('network', 'Layers', 'Height poles', false),
   networkAtmosphere: bool('network', 'Layers', 'Atmosphere', false),
-  geography: { category: 'network', group: 'Layers', label: 'Geography', kind: 'geography', schema: z.string().default('') } as const,
+  geography: { category: 'network', group: 'Layers', label: 'Geography', kind: 'geography', schema: z.string().min(1).default('states') } as const,
   networkOcean: bool('network', 'Layers', 'Ocean', true),
   networkMinRadius: num('network', 'Geometry', 'Minimum bus radius', .5, 0, 10, .5, 'px'),
   edgeHalo: length('Geometry', 'Branch crossing halo', 0, 0, 32),

@@ -1,15 +1,15 @@
 <script lang="ts">
-  import { onDestroy, untrack } from 'svelte';
+  import { onDestroy } from 'svelte';
   import { errorMessage } from 'workspace';
   import { getWorkspace } from '../context.js';
   import Dialog from '../ui/Dialog.svelte';
 
-  let { suggestion, onclose }: { suggestion: string; onclose(): void } = $props();
-  const { solvers } = getWorkspace();
+  const { solvers, dialogs } = getWorkspace();
+  const onclose = () => dialogs.close('solver');
   const form = $props.id();
   const life = new AbortController();
   onDestroy(() => life.abort());
-  let name = $state(''), address = $state(untrack(() => suggestion)), error = $state('');
+  let name = $state(''), address = $state(''), error = $state('');
   const busy = $derived(solvers.adding);
 
   async function add(event: SubmitEvent) {
@@ -27,11 +27,11 @@
 
 <Dialog label="Add solver" compact {busy} {onclose}>
   <form id={form} onsubmit={add} class="c-scroll-region">
-    <label>Name<input required maxlength="48" bind:value={name} disabled={busy} /></label>
-    <label>Solver URL<input required type="url" autocapitalize="off" placeholder="https://solver.example.org/" spellcheck="false"
+    <label>Solver URL<input required type="url" autocapitalize="off" placeholder="Paste the solver URL" spellcheck="false"
       bind:value={address} disabled={busy} /></label>
+    <label>Name<input maxlength="48" placeholder="Use the engine name" bind:value={name} disabled={busy} /></label>
     {#if busy && address.includes('/api/connect/')}
-      <p role="status">Approve this browser in the gconnect terminal within 90 seconds.</p>
+      <p role="status">Type <code>y</code> or <code>yes</code> in the gconnect terminal and press Enter within 90 seconds.</p>
     {/if}
     {#if error}<p role="alert">{error}</p>{/if}
   </form>

@@ -53,6 +53,10 @@ it('binds the browser only after the CLI accepts the normal manifest request', a
   message({ op: 'headers', id: 1, status: 200, manifest: 'a'.repeat(64) });
   message({ op: 'end', id: 1 });
   expect((await first).headers.get('Solver-Manifest')).toBe('a'.repeat(64));
+  const sent = host.send.mock.calls.length;
+  expect((await send('runs/not-a-uuid?from=0', 'GET', browser)).status).toBe(404);
+  expect((await send('health', 'GET', browser)).status).toBe(404);
+  expect(host.send.mock.calls).toHaveLength(sent);
   const unauthorized = await send('', 'GET', origin);
   expect(unauthorized.status).toBe(403);
   expect(await unauthorized.json()).toMatchObject({ code: 'session_ended' });
@@ -74,7 +78,7 @@ it('binds the browser only after the CLI accepts the normal manifest request', a
   expect(await revoked.json()).toMatchObject({ code: 'session_ended' });
 });
 
-it('expires an abandoned link but keeps the original lifetime after reconnecting', async () => {
+it('expires an abandoned session but keeps the original lifetime after reconnecting', async () => {
   vi.useFakeTimers();
   const { send, session, host, storage } = await connected();
   const expires = Date.now() + 8 * 3600000;

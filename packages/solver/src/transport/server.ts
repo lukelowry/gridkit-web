@@ -1,7 +1,6 @@
-import type { RowsQuery } from '../results.js';
-import type { SolverFile } from '../solver.js';
-import { SolverError, type ArtifactName, type RunId } from '../solver.js';
-import type { ArtifactHeader, Command, Event, Reply, SampleWindow, RunStatus } from './protocol.js';
+import { reportCleanupFailure, type Recordings } from '../storage/recording.js';
+import { SolverError, type SolverFile, type RunId } from '../solver.js';
+import type { Command, Event, RunStatus } from './protocol.js';
 import { answer } from './reply.js';
 
 /** What an implementation does in its worker. serve() does the rest: the page, each reader, aborts, and moving every part. */
@@ -15,8 +14,7 @@ export interface Backend {
    */
   start(run: RunId, solver: SolverFile, file: (name: string) => Promise<Blob>, signal: AbortSignal): Promise<void>;
   cancel(run: RunId): Promise<void>;
-  rows(run: RunId, query: RowsQuery, signal: AbortSignal): Promise<Reply<SampleWindow>>;
-  artifact(run: RunId, name: ArtifactName, signal: AbortSignal): Promise<Reply<ArtifactHeader>>;
+  readonly recordings: Pick<Recordings, 'get' | 'release'>;
   close(): void;
 }
 /** How a backend says what its runs do, as they do it. */
@@ -100,8 +98,15 @@ export function serve<Options>(open: Open<Options>, scope = self as unknown as E
           if (pending) { pending.abandoned.abort(); await pending.done; } else await opened.cancel(data.run);
           break;
         }
-        case 'results': answer(data.port, (question, signal) => question.op === 'rows'
-          ? opened.rows(data.run, question.query, signal) : opened.artifact(data.run, question.name, signal)); break;
+        case 'release': await opened.recordings.release(data.run); break;
+        case 'results': {
+          const recording = opened.recordings.get(data.run);
+          recording.retain();
+          answer(data.port, (question, signal) => question.op === 'rows'
+            ? recording.rows(question.query, signal) : recording.artifact(question.name),
+            () => void recording.release()?.catch(reportCleanupFailure));
+          break;
+        }
       }
       send({ kind: 'answer', id: data.id });
     } catch (cause) { send({ kind: 'answer', id: data.id, error: SolverError.of(cause) }); }

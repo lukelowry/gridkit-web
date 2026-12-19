@@ -3,7 +3,7 @@ import { errorMessage } from './errors.js';
 /** The first wait before trying a failed connection again, and the longest, doubling between them. */
 const firstRetry = 2_000, lastRetry = 30_000;
 
-/** An unreachable service may recover. An ended session needs a new link. */
+/** An unreachable service may recover. An ended session needs a new solver URL. */
 type ConnectionStatus = 'absent' | 'connecting' | 'ready' | 'unreachable' | 'ended';
 
 /**

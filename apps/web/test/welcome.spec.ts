@@ -70,21 +70,31 @@ test('the welcome page leads with the library, links to the project and restores
   await expect(library).toBeFocused();
 });
 
-test('file commands work without storage or site settings and an invalid file preserves the case', async ({ page }) => {
+test('an invalid file leaves the landing page usable without storage or site settings', async ({ page }) => {
   await page.route('**/config.json', route => route.fulfill({ status: 503 }));
   await page.addInitScript(() => Object.defineProperty(window, 'indexedDB', { get() { throw new Error('Storage unavailable'); } }));
   await page.goto('/');
   await page.getByRole('button', { name: 'Open from library…', exact: true }).click();
   const first = page.waitForEvent('filechooser');
   await page.getByRole('dialog', { name: 'Library' }).getByRole('button', { name: 'Open files…' }).press('Enter');
-  await (await first).setFiles(json('example.case.json', fixture));
-  const current = page.getByRole('button', { name: `Case menu, ${fixture.header.case_name}`, exact: true });
-  await current.click();
-  const second = page.waitForEvent('filechooser');
-  await page.getByRole('menuitem', { name: 'Open files…', exact: true }).click();
-  await (await second).setFiles({ name: 'invalid.case.json', mimeType: 'application/json', buffer: Buffer.from('{') });
-  await expect(page.getByRole('alert').filter({ hasText: 'The file does not contain valid JSON.' })).toBeVisible();
-  await expect(current).toBeEnabled();
+  await (await first).setFiles({ name: 'invalid.case.json', mimeType: 'application/json', buffer: Buffer.from('{') });
+  const invalid = page.getByRole('alert').filter({ hasText: 'The file does not contain valid JSON.' });
+  await expect(invalid).toBeVisible();
+  await openFiles(page, json('example.case.json', fixture));
+  await expect(page.getByRole('button', { name: `Case menu, ${fixture.header.case_name}`, exact: true })).toBeEnabled();
+  await expect(page.getByLabel('Open case files', { exact: true })).toHaveCount(0);
+  await expect(invalid).toHaveCount(0);
+});
+
+test('a case whose views fail to load can be closed back to the landing page', async ({ page }) => {
+  await page.route('**/api/library/index.json', route => route.fulfill({ status: 404 }));
+  await page.route('**/assets/App-*.js', route => route.abort());
+  await page.goto('/');
+  await openFiles(page, json('example.case.json', fixture));
+  const dialog = page.getByRole('dialog', { name: 'Case', exact: true });
+  await expect(dialog.getByRole('button', { name: 'Try again' })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Close case' }).click();
+  await expect(page.getByRole('button', { name: 'Open files…' })).toBeFocused();
 });
 
 test('welcome loads shared styles and what a case opens into, and defers results workers and optional panels', async ({ page }) => {

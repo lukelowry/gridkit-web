@@ -1,5 +1,5 @@
 import {
-  isTerminal, outputIds, SolverError, type Artifact, type Channel, type Run, type RunUpdate, type Solver,
+  isTerminal, outputIds, SolverError, type Artifact, type Channel, type Run, type RunUpdate,
 } from 'solver';
 import { load } from 'latkit';
 import { errorMessage } from '../errors.js';
@@ -12,7 +12,8 @@ import type { TableReader } from '../results/values.svelte.js';
 import { handleSolverFailure, type SolverTarget } from '../solvers.svelte.js';
 import { derivedChannels, outputsByTarget, quantitiesOf, type Quantity } from './channels.js';
 import { recordingName } from './sampled.js';
-import type { RunSession, Prepared } from './run.svelte.js';
+import { prepare, type RunRequest } from '../study/prepare.js';
+import type { RunSession } from './run.svelte.js';
 
 /** One independent execution. A slow, failed or cancelled peer cannot block its recording. */
 export class Execution {
@@ -26,6 +27,8 @@ export class Execution {
   elapsed = $state<number>();
   status = $state.raw<RunUpdate>({ state: 'preparing', progress: null });
   get busy() { return !isTerminal(this.status.state); }
+  get complete() { return this.status.state === 'completed' && this.recorded && !this.error; }
+  get ready() { return this.complete && !!this.feed?.ready && !!this.plot?.ready; }
   get recorded() { return !!this.status.progress?.rows; }
   get error() { return this.status.state === 'failed' ? this.status.error.message : this.openingError || this.#readError; }
   artifacts = $state.raw<readonly Artifact[]>([]);
@@ -44,18 +47,18 @@ export class Execution {
   #run: Run | undefined;
   #observer = new Feed();
   #viewer = new Feed();
-  #release: (() => void) | undefined;
+  #releaseConnection: (() => void) | undefined;
   #cancellation: Promise<void> | undefined;
 
-  constructor(private session: RunSession, target: SolverTarget, index: number, inputsFor: (client: Solver, address: string) => Promise<Prepared>) {
+  constructor(private session: RunSession, target: SolverTarget, index: number, request: RunRequest) {
     this.solver = target.choice;
     this.data = recordingName(index);
     const { connection } = target;
     let client = connection.value;
     const failed = (error: unknown) => {
       if (!this.recorded) {
-        this.#release?.();
-        this.#release = undefined;
+        this.#releaseConnection?.();
+        this.#releaseConnection = undefined;
       }
       if (client) handleSolverFailure(target, client, error);
     };
@@ -70,38 +73,16 @@ export class Execution {
       if (target.loading) await target.loading;
       signal.throwIfAborted();
       if (connection.value !== client) throw new Error(connection.error || 'The solver changed. Run the study again.');
-      const { channels, settings, files, tables, branches } = await inputsFor(client, this.solver.address);
+      const { channels, settings, files, tables, branches } = await prepare(client, this.solver.address, { ...request, study: session.study });
       signal.throwIfAborted();
       const started = performance.now();
       const run = this.#run = client.start(settings, files);
       await run.accepted;
       signal.throwIfAborted();
-      this.#release = connection.retain(client);
-      session.accept();
+      this.#releaseConnection = connection.retain(client);
       void run.artifacts.then(items => { if (!signal.aborted) this.artifacts = items; }, () => {});
-      const results = this.results = new RunResults(run.results(), session.policy.packetBytes, session.context);
       this.tables = tables;
-      this.table = { results: results.recorded, range: () => this.range, failed: this.#report };
-      this.retryOpening = () => {
-        if (session.frozen) return;
-        this.#viewer.stop();
-        void this.#closeRecording()?.catch(cause => console.error('Could not release recording.', cause));
-        this.openingError = '';
-        this.opening = true;
-        this.#viewer.start(async life => {
-          await load({ signal: renderSignal(life) });
-          life.throwIfAborted();
-          const { feed, plot } = await session.openSource(this, this.data, results.recorded,
-            cause => { if (!life.aborted) this.#recordingFailed(cause); });
-          if (life.aborted) { await feed.close(); return; }
-          session.initialize(branches);
-          this.feed = feed;
-          this.plot = plot;
-          this.opening = false;
-          if (this.recorded) session.install(this);
-          session.advance();
-        }, this.#recordingFailed);
-      };
+      this.#branches = branches;
       this.retryOpening();
       for await (const update of run.updates(signal)) {
         signal.throwIfAborted();
@@ -126,7 +107,30 @@ export class Execution {
     });
   }
 
-  retryOpening = () => {};
+  #branches: Map<string, string> | undefined;
+  retryOpening = () => {
+    const session = this.session, run = this.#run;
+    if (session.closed || !run || !this.#branches) return;
+    this.#viewer.stop();
+    void this.#closeRecording()?.catch(cause => console.error('Could not release recording.', cause));
+    this.openingError = '';
+    this.opening = true;
+    this.#viewer.start(async signal => {
+      const results = this.results ??= new RunResults(run.results(), session.policy.packetBytes, session.context);
+      this.table ??= { results: results.recorded, range: () => this.range, failed: this.#report };
+      await load({ signal: renderSignal(signal) });
+      signal.throwIfAborted();
+      const { feed, plot } = await session.recordings.open(this, this.data, results.recorded,
+        cause => { if (!signal.aborted) this.#recordingFailed(cause); });
+      if (signal.aborted) { await feed.close(); return; }
+      session.initialize(this.#branches!);
+      this.feed = feed;
+      this.plot = plot;
+      this.opening = false;
+      if (this.recorded) session.install(this);
+      session.advance();
+    }, this.#recordingFailed);
+  };
   #report = (cause: unknown) => { this.#readError = errorMessage(cause); this.session.advance(); };
   #recordingFailed = (cause: unknown) => {
     this.opening = false;
@@ -153,14 +157,14 @@ export class Execution {
     this.#readError = '';
     try {
       await this.results.derive(this.angles.map(channel => channel.column));
-      if (this.session.frozen) return;
+      if (this.session.closed) return;
       const added = derivedChannels(this.angles);
       this.channels = [...this.channels, ...added];
       this.quantities = [...this.quantities, ...quantitiesOf(added)];
       this.feed?.add(added);
       this.derivation = 'ready';
     } catch (cause) {
-      if (!this.session.frozen) { this.derivation = 'idle'; this.#report(cause); }
+      if (!this.session.closed) { this.derivation = 'idle'; this.#report(cause); }
     }
   }
 
@@ -184,19 +188,18 @@ export class Execution {
     this.feed = this.plot = undefined;
     return closed;
   }
-  freeze() {
-    this.#viewer.stop();
-    this.results?.close();
-  }
   close() {
     this.#observer.stop();
     if (this.busy) {
       void this.#cancel().catch(() => {});
       this.status = { state: 'cancelled', progress: this.status.progress };
     }
-    this.freeze();
-    this.#release?.();
-    this.#release = undefined;
+    this.#viewer.stop();
+    this.results?.close();
+    const release = this.#releaseConnection;
+    this.#releaseConnection = undefined;
+    if (this.#run) void this.#run.release().catch(cause => console.error('Could not release results.', cause)).finally(release);
+    else release?.();
     return this.#closeRecording();
   }
 }

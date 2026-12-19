@@ -1,8 +1,7 @@
 import type { RunStatus } from '../transport/protocol.js';
-import { expired, timeRange, type RowFile } from '../storage/rows.js';
-import { Recording, reportCleanupFailure } from '../storage/recording.js';
-import { SolverError, type ArtifactName, type Failure, type RunState } from '../solver.js';
-import type { RowsQuery } from '../results.js';
+import { timeRange, type RowFile } from '../storage/rows.js';
+import { Recording, Recordings } from '../storage/recording.js';
+import type { Failure, RunState } from '../solver.js';
 import type { EngineEvent, EngineRun, Launch } from './engine.js';
 /** What the solver needs of where it runs: somewhere to keep each run's recording, GridKit for each run, and the page to tell. */
 export interface HostDeps {
@@ -95,46 +94,19 @@ class HostRun extends Recording {
 }
 
 export class Host {
-  #current: HostRun | undefined;
-  #starting = false;
+  readonly recordings = new Recordings(async id => new HostRun(id, await this.deps.recording(id), this.deps));
 
   constructor(private deps: HostDeps) {}
 
-  /** Starts a run; only a good request retires the run before it. */
-  async start(address: string, signal: AbortSignal, prepare: () => Promise<EngineRun>) {
-    const previous = this.#current;
-    if (this.#starting || (previous && !previous.ended)) throw new SolverError('busy', 'A simulation is already active.');
-    this.#starting = true;
-    let next: HostRun | undefined;
-    try {
+  start(address: string, signal: AbortSignal, prepare: () => Promise<EngineRun>) {
+    return this.recordings.start(address, async recording => {
       signal.throwIfAborted();
       const input = await prepare();
       signal.throwIfAborted();
-      next = new HostRun(address, await this.deps.recording(address), this.deps);
-      signal.throwIfAborted();
-      next.start(input);
-      this.#current = next;
-    } catch (cause) {
-      if (next) await next.retire().catch(reportCleanupFailure);
-      throw cause;
-    } finally {
-      this.#starting = false;
-    }
-    if (previous) void previous.retire().catch(reportCleanupFailure);
+      recording.start(input);
+    });
   }
 
-  async cancel(address: string) { this.#run(address).cancel(); }
-
-  #run(address: string) {
-    const run = this.#current;
-    if (!run || run.address !== address || run.retired) throw expired();
-    return run;
-  }
-
-  rows(address: string, query: RowsQuery, signal: AbortSignal) { return this.#run(address).rows(query, signal); }
-  artifact(address: string, name: ArtifactName) { return this.#run(address).artifact(name); }
-  close() {
-    if (this.#current) void this.#current.retire().catch(reportCleanupFailure);
-    this.#current = undefined;
-  }
+  async cancel(address: string) { this.recordings.get(address).cancel(); }
+  close() { this.recordings.close(); }
 }

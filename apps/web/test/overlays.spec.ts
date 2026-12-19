@@ -22,7 +22,11 @@ test('case commands and state choices follow the same row styles', async ({ page
     await page.setViewportSize({ width, height: 844 });
     await page.getByRole('button', { name: /^Case menu,/ }).click();
     await expect(caseMenu).toHaveAttribute('data-positioned', '');
-    const command = await measure(caseMenu.getByRole('menuitem', { name: 'Open files…', exact: true }));
+    const groups = caseMenu.getByRole('group');
+    await expect(groups).toHaveCount(2);
+    await expect(groups.first().getByRole('menuitem')).toHaveText(['Solvers', 'State Default State', 'Partition None']);
+    await expect(groups.last().getByRole('menuitem')).toHaveText(['Case information', 'Download case', 'Close case']);
+    const command = await measure(caseMenu.getByRole('menuitem', { name: 'Download case', exact: true }));
     await caseMenu.getByRole('menuitem', { name: /^State/ }).click();
     await expect(states).toHaveAttribute('data-positioned', '');
     expect(await measure(states.getByRole('menuitemradio', { checked: true }))).toEqual(command);
@@ -49,7 +53,6 @@ test('header command menus share arrow navigation, typeahead, disabled actions a
   // A menu within it opens on what is chosen and returns to its row; Tab leaves both.
   const row = menu.getByRole('menuitem', { name: /^State/ }), states = page.getByRole('menu', { name: 'State', exact: true });
   await brand.press('ArrowDown');
-  await page.keyboard.press('s');
   await expect(menu.getByRole('menuitem', { name: 'Solvers', exact: true })).toBeFocused();
   await page.keyboard.press('s');
   await expect(row).toBeFocused();

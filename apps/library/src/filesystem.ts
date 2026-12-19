@@ -2,7 +2,7 @@ import { constants } from 'node:fs';
 import { open, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
-import { fileResponse, inventoryFile, unsatisfied, type Storage } from 'library';
+import { fileResponse, inventoryFile, type Storage } from 'library';
 import { missing, scan } from 'library/node';
 
 export function filesystem(root: string): Storage {
@@ -21,14 +21,11 @@ export function filesystem(root: string): Storage {
           if (!info.isFile()) return null;
           const size = Number(info.size);
           const etag = `"${info.dev}-${info.ino}-${info.size}-${info.mtimeNs}-${info.ctimeNs}"`;
-          const range = request.headers.has('If-Range') ? null : request.headers.get('Range');
-          const part = range ? byteRange(range, size) : undefined;
-          if (part === null) return unsatisfied(size);
           return fileResponse(key, request, { size, etag, modified: info.mtime }, () => {
-            const stream = file.createReadStream(part ? { start: part.start, end: part.start + part.length - 1 } : {});
+            const stream = file.createReadStream();
             streaming = true;
             return Readable.toWeb(stream) as ReadableStream<Uint8Array>;
-          }, part);
+          });
         } finally { if (!streaming) await file.close(); }
       } catch (cause) {
         if (missing(cause)) return null;
@@ -36,13 +33,4 @@ export function filesystem(root: string): Storage {
       }
     },
   };
-}
-
-/** Single byte ranges, including suffixes. Ignore unsupported range units and multiple ranges. */
-function byteRange(value: string, size: number) {
-  const match = /^bytes=(\d*)-(\d*)$/.exec(value);
-  if (!match || (!match[1] && !match[2])) return;
-  const start = match[1] ? Number(match[1]) : Math.max(0, size - Number(match[2]));
-  const end = match[1] && match[2] ? Math.min(Number(match[2]), size - 1) : size - 1;
-  return start > end ? null : { start, length: end - start + 1 };
 }

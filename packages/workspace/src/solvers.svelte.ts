@@ -25,6 +25,17 @@ export function handleSolverFailure({ connection }: SolverTarget, client: Solver
   if (error.code === 'schema_changed') connection.reconnect(client);
 }
 
+/** A single engine identifies itself directly. For a component list use the native format owner. */
+function solverName(solver: Solver, used: Set<string>) {
+  const components = Object.keys(solver.engine);
+  const engine = components.length === 1 ? components[0]
+    : components.find(key => solver.formats.get(key.toLowerCase())?.native);
+  const base = engine?.trim().slice(0, 44) || 'Solver';
+  let name = base;
+  for (let i = 2; used.has(name.toLowerCase()); i++) name = base + ' ' + i;
+  return name;
+}
+
 /** Configuration order determines the initial reference, regardless of connection order. */
 export class Solvers {
   #catalog: Connection<readonly SolverTarget[]>;
@@ -63,9 +74,10 @@ export class Solvers {
   async add(name: string, address: string, signal: AbortSignal) {
     if (this.disabled) throw new Error('Wait for the current operation to finish.');
     name = name.trim();
-    if (!name || name.length > 48) throw new Error('Enter a name of up to 48 characters.');
-    const choice = this.services.httpSolver(name, address.trim());
-    if (this.all.some(({ choice: other }) => other.address === choice.address || other.name.toLowerCase() === choice.name.toLowerCase()))
+    if (name.length > 48) throw new Error('Enter a name of up to 48 characters.');
+    const choice = { ...this.services.httpSolver(name, address.trim()) };
+    const used = new Set(this.all.map(item => item.choice.name.toLowerCase()));
+    if (used.has(name.toLowerCase()) || this.all.some(item => item.choice.address === choice.address))
       throw new Error('That solver name or address is already in use.');
     const item = solverTarget(choice), attempt = this.#adding = new AbortController();
     const life = AbortSignal.any([attempt.signal, signal]);
@@ -78,6 +90,7 @@ export class Solvers {
       life.throwIfAborted();
       if (!item.connection.value) throw new Error(item.connection.error);
       if (this.locked()) throw new Error('The case is busy.');
+      if (!name) choice.name = solverName(item.connection.value, used);
       this.#added = [...this.#added, item];
     } catch (cause) { cancel(); throw cause; }
     finally {

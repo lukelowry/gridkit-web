@@ -3,7 +3,7 @@ import type { Solver } from 'solver';
 import { testSolver } from '../../solver/test/models.js';
 import { Solvers, type SolverChoice } from '../src/solvers.svelte.js';
 
-function fixture() {
+function fixture(engine: Solver['engine'] = testSolver.engine) {
   const client = (): Solver => ({ ...testSolver, close: vi.fn(), start: vi.fn() });
   const gridkit = client(), andes = client();
   const first = { name: 'GridKit', address: '/a/', open: vi.fn(async () => gridkit) };
@@ -11,7 +11,7 @@ function fixture() {
   let busy = false;
   const services = {
     solvers: async () => [first, second],
-    httpSolver: (name: string, address: string): SolverChoice => ({ name, address, open: async () => client() }),
+    httpSolver: (name: string, address: string): SolverChoice => ({ name, address, open: async () => ({ ...client(), engine }) }),
   };
   const solvers = new Solvers(services, () => busy);
   return { solvers, first, second, gridkit, andes, lock: () => { busy = true; } };
@@ -98,6 +98,24 @@ it('leaves no connection or menu entry behind when adding a solver is cancelled'
   expect(solvers.all.map(item => item.choice)).toEqual([first, second]);
   expect(solvers.all[0]?.connection.value).toBe(gridkit);
   expect(solvers.disabled).toBe(false);
+  solvers.dispose();
+});
+
+it('names approved solvers from their engine and distinguishes repeated names', async () => {
+  const { solvers } = fixture({ PowerWorld: '24' });
+  await solvers.connect();
+  const { signal } = new AbortController();
+  await solvers.add('', '/one/', signal);
+  await solvers.add('  ', '/two/', signal);
+  expect(solvers.added.map(item => item.choice.name)).toEqual(['PowerWorld', 'PowerWorld 2']);
+  solvers.dispose();
+});
+
+it('uses the native engine name even when other components appear first', async () => {
+  const { solvers } = fixture({ SUNDIALS: '7', GridKit: 'develop' });
+  await solvers.connect();
+  await solvers.add('', '/other/', new AbortController().signal);
+  expect(solvers.added[0]?.choice.name).toBe('GridKit 2');
   solvers.dispose();
 });
 

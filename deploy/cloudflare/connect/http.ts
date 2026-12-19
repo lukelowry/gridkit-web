@@ -1,41 +1,40 @@
 import type { DurableObjectNamespace, Request as WorkerRequest } from '@cloudflare/workers-types';
+import { match } from 'solver/protocol';
 
 export const headers = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
 export const reject = (status: number, message: string) =>
   Response.json({ code: status === 403 ? 'forbidden' : 'unavailable', message }, { status, headers });
 
-// Only solver API operations cross the socket. The path is relative to an in-process Go mux.
-const run = /^runs\/[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}(?:\/(log|cancel))?$/;
-export function allowed(method: string, path: string, search: string) {
-  const match = run.exec(path);
-  if (match && !match[1] && method === 'GET') return /^\?from=\d+$/.test(search);
-  if (search) return false;
-  if (match) return method === (match[1] === 'log' ? 'GET' : match[1] === 'cancel' ? 'POST' : 'PUT');
-  if (method === 'GET') return !path;
-  return method === 'PUT' && (path === 'prepare' || /^files\/[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(path));
-}
-
-export const route = /^\/api\/connect\/([a-f0-9]{32})\/(.*)$/;
+const route = /^\/api\/connect\/([a-f0-9]{32})\/(.*)$/;
 export const denied = () => reject(403, 'Approve this browser in the gconnect terminal.');
-export const unknown = () => reject(404, 'Unknown solver link or request.');
+export const unknown = () => reject(404, 'Unknown solver session or request.');
 export const ended = (status: 403 | 404 | 410) => Response.json({
   code: 'session_ended',
-  message: (status === 403 ? 'This browser is not authorized.' : 'This solver link has ended.')
-    + ' Start gconnect again and add the new link.',
+  message: (status === 403 ? 'This browser is not authorized.' : 'This solver session has ended.')
+    + ' Restart gconnect and paste the new URL into Add solver.',
 }, { status, headers });
 export const empty = () => new Response(null, { status: 204, headers });
 
-export function routeRequest(request: WorkerRequest, env: { SESSIONS: DurableObjectNamespace }) {
-  const url = new URL(request.url), match = route.exec(url.pathname);
-  if (!match) return unknown();
-  const origin = request.headers.get('Origin');
-  if (match[2] === 'host') {
-    if (origin || url.search || !(request.method === 'DELETE' ||
+// Validate again at the session boundary. Only the host endpoint bypasses the solver contract.
+export function resolve(request: { url: string; method: string; headers: Pick<Headers, 'get'> }) {
+  const url = new URL(request.url);
+  const parts = route.exec(url.href.slice(url.origin.length));
+  if (!parts) return unknown();
+  const id = parts[1]!, target = parts[2]!, origin = request.headers.get('Origin');
+  if (target === 'host') {
+    if (origin || !(request.method === 'DELETE' ||
         request.method === 'GET' && request.headers.get('Upgrade')?.toLowerCase() === 'websocket')) return denied();
-  } else {
-    if ((origin || request.method !== 'GET') && origin !== url.origin) return denied();
-    if (!allowed(request.method, match[2]!, url.search)) return unknown();
+    return { id, url, operation: null };
   }
+  if ((origin || request.method !== 'GET') && origin !== url.origin) return denied();
+  const operation = match(request.method, target);
+  if (!operation) return unknown();
+  return { id, url, operation };
+}
+
+export function routeRequest(request: WorkerRequest, env: { SESSIONS: DurableObjectNamespace }) {
+  const result = resolve(request);
+  if (!('operation' in result)) return result;
   const sessions = env.SESSIONS;
-  return sessions.get(sessions.idFromName(match[1]!)).fetch(request, { signal: request.signal });
+  return sessions.get(sessions.idFromName(result.id)).fetch(request, { signal: request.signal });
 }

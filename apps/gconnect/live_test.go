@@ -44,12 +44,12 @@ func TestLiveRelay(t *testing.T) {
 	})
 	go func() { done <- connect(ctx, origin, handler, terminal, output) }()
 
-	var path string
+	var solverURL string
 	select {
 	case line := <-output:
-		path = regexp.MustCompile(`/api/connect/[a-f0-9]{32}/`).FindString(line)
-		if path == "" {
-			t.Fatal("missing solver link")
+		solverURL, _, _ = strings.Cut(line, "\n")
+		if !regexp.MustCompile("^" + regexp.QuoteMeta(origin.String()) + "/api/connect/[a-f0-9]{32}/$").MatchString(solverURL) {
+			t.Fatal("expected a direct solver URL")
 		}
 	case err := <-done:
 		t.Fatal("could not register a host:", err)
@@ -63,7 +63,7 @@ func TestLiveRelay(t *testing.T) {
 	browser := &http.Client{Jar: jar, CheckRedirect: client.CheckRedirect}
 	read := func(want int) {
 		t.Helper()
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, origin.String()+path, nil)
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, solverURL, nil)
 		if err != nil {
 			t.Fatal("invalid solver URL")
 		}
@@ -79,7 +79,7 @@ func TestLiveRelay(t *testing.T) {
 		if want == http.StatusNotFound {
 			var failure struct{ Code string }
 			if json.NewDecoder(res.Body).Decode(&failure) != nil || failure.Code != "session_ended" {
-				t.Fatal("the relay did not report a terminated solver link")
+				t.Fatal("the relay did not report an ended solver session")
 			}
 		}
 		if want == http.StatusOK {
@@ -96,7 +96,7 @@ func TestLiveRelay(t *testing.T) {
 			for {
 				select {
 				case line := <-output:
-					if strings.Contains(line, "Type yes") {
+					if strings.Contains(line, "Type y or yes") {
 						io.WriteString(keys, answer)
 						break wait
 					}

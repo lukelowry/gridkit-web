@@ -10,7 +10,7 @@ type Questioning = Question extends infer Q ? Q extends Question ? Omit<Q, 'id'>
  * Answers each question asked through `port` with `respond`: parts at hand go with their header in one message, the rest one at a
  * time as the reader asks for them, so a slow reader holds back whatever makes them. Every part is moved, never copied.
  */
-export function answer(port: MessagePort, respond: (question: Question, signal: AbortSignal) => Promise<Reply<unknown>>) {
+export function answer(port: MessagePort, respond: (question: Question, signal: AbortSignal) => Promise<Reply<unknown>>, release?: () => void) {
   // The port delivers requests in order, even when their replies arrive out of order.
   let columns: readonly string[] = [];
   const open = new Map<number, { abort: AbortController; parts?: AsyncIterator<ArrayBuffer> }>();
@@ -21,8 +21,15 @@ export function answer(port: MessagePort, respond: (question: Question, signal: 
     held?.abort.abort();
     void held?.parts?.return?.()?.catch(() => {});
   };
+  const close = () => {
+    port.removeEventListener('close', close);
+    for (const id of [...open.keys()]) stop(id);
+    port.close();
+    release?.();
+  };
+  port.addEventListener('close', close);
   port.onmessage = async ({ data }: MessageEvent<Ask>) => {
-    if (data.op === 'close') { for (const id of [...open.keys()]) stop(id); port.close(); return; }
+    if (data.op === 'close') { close(); return; }
     if (data.op === 'abort') { stop(data.id); return; }
     if (data.op === 'next') {
       const parts = open.get(data.id)?.parts;

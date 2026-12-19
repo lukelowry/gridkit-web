@@ -3,8 +3,9 @@
     dataset, earthSpace, entryOf, networkScene, refOf, rowsOf, sameReference, sceneTables, type Dock,
   } from 'workspace';
   import LoadingBar from '../ui/LoadingBar.svelte';
-  import { onDestroy, untrack } from 'svelte';
-  import type { Source } from 'latkit';
+  import { getAbortSignal, onDestroy, untrack } from 'svelte';
+  import type { Source, Tiles } from 'latkit';
+  import { geographyLayers, geographyOptions, loadGeography } from './geography.js';
   import type { ElementRef } from 'solver';
   import { getSession, getWorkspace } from '../context.js';
   import { focusable } from '../page.js';
@@ -17,16 +18,14 @@
   const selected = $derived(workspace.selected), hovered = $derived(workspace.hovered);
   const onhover = (ref: ElementRef | null) => workspace.hover('network', ref);
   // The network shows only while a case is open.
-  const opened = $derived(session.case!);
+  const opened = session.case;
   // The run whose results are shown.
-  const run = $derived(session.shown);
+  const run = $derived(session.simulation.shown);
 
   // A stopped runtime draws again only in a new page; anything else is worth another try in this one.
   notices.watch(() => active && fault ? 'Rendering is unavailable. ' + fault : '',
     () => ({ action: host.stopped ? reload : { label: 'Try rendering again', run: () => host.retry(canvas) } }));
-  notices.watch(() => !fault && geographyIssue ? 'Geography unavailable. ' + geographyIssue.message : '',
-    () => ({ action: { label: 'Try map again', run: () => session.geography.retry() } }));
-  notices.watch(() => caseIssues.length ? caseIssues.map(issue => issue.path + ': ' + issue.message).join('\n') : '');
+  notices.watch(() => issues.map(issue => issue.path + ': ' + issue.message).join('\n'));
   const tilt = 45;
   let canvas = $state<HTMLCanvasElement>();
   let projectionOverride = $state<boolean>();
@@ -34,9 +33,19 @@
   let picked: ElementRef | null | undefined;
 
   const plan = $derived(session.drawnPlan);
-  // Show the case at its fitted camera, then ask for the geography under that camera.
   const revealed = $derived.by((): boolean => host.presented && host.ready);
-  const layers = $derived(earthSpace(plan.space) && revealed && session.geography.layers.length ? session.geography.layers : undefined);
+  const style = $derived(geographyOptions(preferences.site, preferences.value.geography).style);
+  const url = $derived(earthSpace(plan.space) && revealed ? style?.url : undefined);
+  let archive = $state.raw<Tiles>();
+  // Export borrows the live scene. Keep its background fixed until the dialog closes.
+  const exporting = $derived(workspace.dialogs.showing('export'));
+  $effect(() => {
+    if (!active || !url || exporting) return;
+    const signal = getAbortSignal();
+    loadGeography(url).then(tiles => { if (!signal.aborted) archive = tiles; });
+  });
+  const background = $derived(archive?.url === url ? archive : undefined);
+  const layers = $derived(background && style && geographyLayers(background, style, preferences.value.networkOcean));
   const scene = $derived(networkScene(plan, { globe: projectionOverride, recorded: run?.outputs ?? [], ...layers && { geography: layers } }));
   const space = $derived(scene.scene.space);
   const earth = $derived(earthSpace(space));
@@ -53,7 +62,7 @@
       (membership ? ', ' + membership : '')];
   }).join('. '));
   const categoryLabels = $derived(scene.categories.map(group => group.title + ': ' + group.names.join(', ')).join('. '));
-  const sources = $derived<Source[]>([...layers ? session.geography.sources : [], ...run?.sources ?? []]);
+  const sources = $derived<Source[]>([...background ? [background] : [], ...run?.sources ?? []]);
   const pinned = $derived(preferences.value.resultsPinned);
   const host = new NetworkHost({
     case: () => opened, scene: () => scene, extra: () => sources, dock: () => pinned ? undocked : dock,
@@ -62,9 +71,6 @@
   });
   const fault = $derived(active ? host.fault : '');
   const issues = $derived(active && host.opened ? [...scene.diagnostics, ...host.diagnostics] : []);
-  const mapVisible = $derived(active && earth && revealed);
-  const geographyIssue = $derived(issues.find(issue => issue.path === 'geography'));
-  const caseIssues = $derived(issues.filter(issue => issue.path !== 'geography'));
   $effect(() => { if (revealed || fault || plan.usesState) void session.readState(); });
   const drawn = $derived(host.drawn && revealed);
   const fittable = $derived(active && !host.stopped && !fault && revealed && !empty);
@@ -169,8 +175,8 @@
 <div class="network-view">
   <span class="sr-only" id={inspectionId}>{inspection} {categoryLabels}</span>
   <canvas bind:this={canvas} hidden={!active} class:revealed aria-busy={active && !fault && !revealed} aria-label="Network view" aria-describedby={inspectionId} data-ready={drawn} tabindex="0"></canvas>
-  {#if mapVisible && session.geography.attribution}
-    <small class="attribution">{session.geography.attribution}</small>
+  {#if active && background && style?.attribution}
+    <small class="attribution">{style.attribution}</small>
   {/if}
   <LoadingBar busy={active && !fault && !empty && !revealed} label="Loading network" />
   {#if active && empty}

@@ -115,11 +115,20 @@ body { margin: 0; font: var(--type-body); }
   position: fixed;
   inset: 0;
   z-index: 1;
-  overflow: auto;
-  padding: clamp(1rem, 5vw, 3rem);
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: var(--spacing-sm);
   background: var(--color-bg);
   color: var(--color-text-1);
 }
+#startup p { margin: 0; }
+#startup a { color: inherit; }
+:root:not([data-theme]) #startup :is(p, a) { display: none; }
+/* Delay feedback, never the app. Keep recovery available even if the module never arrives. */
+@keyframes pending { from, to { visibility: hidden; } }
+#startup:not([data-failed]) p { animation: pending 700ms; }
+#startup:not([data-failed]) a { animation: pending 8s; }
 button, input, textarea, select { color: inherit; }
 button { cursor: pointer; font: var(--type-label); }
 /* Touch gestures on controls activate or scroll; their labels are not document text. */

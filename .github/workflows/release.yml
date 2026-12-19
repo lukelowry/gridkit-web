@@ -16,6 +16,7 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: write
+      actions: read
     steps:
       - name: Check production settings
         run: |
@@ -24,55 +25,59 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with: { node-version-file: .node-version, cache: pnpm }
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with: { go-version-file: go.mod, cache: false }
-      - name: Check the release version and main branch
+        with: { go-version-file: go.mod, cache: true }
+      - name: Check the release version
         run: |
           version=$(node -p "require('./apps/web/package.json').version")
           test "$GITHUB_REF_NAME" = "v$version"
-          git fetch --no-tags origin main
-          test "$(git rev-parse FETCH_HEAD)" = "$GITHUB_SHA"
+      - name: Require a successful Check at the tip of main
+        id: checked
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: bash deploy/checked.sh
       - run: pnpm install --frozen-lockfile
-      - name: Verify the complete public library
-        run: pnpm verify:library
-      - run: pnpm check && pnpm test
-      - run: go vet ./... && go test -race ./...
-      - run: pnpm build:connect
-      - name: Verify gconnect archives and version
-        working-directory: deploy/gconnect/dist
+      - name: Verify and unpack the tested release artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ steps.checked.outputs.run }}
         run: |
-          sha256sum --check SHA256SUMS
-          tar -xzf gconnect-linux-amd64.tar.gz
-          test "$(./gconnect --version)" = "gconnect ${GITHUB_REF_NAME#v}+${GITHUB_SHA:0:12}"
-      - run: pnpm build:web
-      - name: Test the packaged GridKit WASM engine
-        run: pnpm smoke:wasm
-      - run: cd deploy/static/dist && zip -qr "$GITHUB_WORKSPACE/gridkit-web-$GITHUB_REF_NAME.zip" .
-      - name: Verify the independently deployed Connect relay
-        run: pnpm verify:connect
-      - name: Deploy gridkit-web
-        # Publish the build without changing custom domains or granting CI zone access.
-        run: |
-          config=cloudflare/web/wrangler.json
-          output="$(mktemp)"
-          WRANGLER_OUTPUT_FILE_PATH="$output" pnpm -F deploy exec wrangler versions upload -c "$config" --message "$GITHUB_REF_NAME"
-          version="$(jq -er 'select(.type == "version-upload") | .version_id' "$output")"
-          pnpm -F deploy exec wrangler versions deploy -c "$config" "$version@100%" --yes
+          set -euo pipefail
+          checked="$RUNNER_TEMP/checked"
+          gh run download "$RUN_ID" --pattern 'release-*' --dir "$checked"
+          web="$checked/release-web"
+          mkdir -p deploy/static/dist "$RUNNER_TEMP/public"
+          unzip -q "$web/gridkit-web.zip" -d deploy/static/dist
+          node deploy/release.ts "$web" | diff -u "$web/release.json" -
+
+          cd "$RUNNER_TEMP/public"
+          cp "$web/release.json" .
+          mv "$web/gridkit-web.zip" "gridkit-web-$GITHUB_REF_NAME.zip"
+          sha256sum "gridkit-web-$GITHUB_REF_NAME.zip" release.json > SHA256SUMS
+          for os in windows linux darwin; do
+            ext=tar.gz
+            if [[ $os == windows ]]; then ext=zip; fi
+            for arch in amd64 arm64; do
+              target="$os-$arch"
+              archive="gconnect-$target.$ext"
+              cp "$checked/release-$target/$archive" .
+              read -r digest name < "$checked/release-$target/SHA256SUMS"
+              test "$name" = "$archive"
+              printf '%s  %s\n' "$digest" "$archive" >> SHA256SUMS
+            done
+          done
+          sha256sum --check --strict SHA256SUMS
+          tar -xzf gconnect-linux-amd64.tar.gz -C "$RUNNER_TEMP"
+          test "$("$RUNNER_TEMP/gconnect" --version)" = "gconnect ${GITHUB_REF_NAME#v}+${GITHUB_SHA:0:12}"
+      - name: Check public library compatibility
+        run: node deploy/cloudflare/library/verify.ts
+      - name: Promote Connect and the web app
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      - name: Verify Cloudflare deployment
-        run: |
-          for attempt in 1 2 3 4; do
-            pnpm verify:web && exit 0
-            if [ "$attempt" -lt 4 ]; then sleep 5; fi
-          done
-          exit 1
+        run: bash deploy/cloudflare/promote.sh "$RUNNER_TEMP/checked/release-web" connect web
       - name: Publish GridKit Web and gconnect
-        run: |
-          gh release create "$GITHUB_REF_NAME" "gridkit-web-$GITHUB_REF_NAME.zip" \
-            deploy/gconnect/dist/gconnect-*.zip deploy/gconnect/dist/gconnect-*.tar.gz \
-            deploy/gconnect/dist/SHA256SUMS --verify-tag --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" "$RUNNER_TEMP/public/"* --verify-tag --generate-notes
         env: { GH_TOKEN: '${{ github.token }}' }

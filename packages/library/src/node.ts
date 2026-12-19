@@ -28,7 +28,7 @@ export async function scan(root: string, signal?: AbortSignal, live = false) {
     for (const item of await readdir(join(root, folder), { withFileTypes: true })) {
       if (!visibleName.test(item.name)) continue;
       const path = folder + item.name;
-      if (item.isDirectory() && (path === 'cases' || path === 'geography' || folder.startsWith('cases/'))) waiting.push(path + '/');
+      if (item.isDirectory() && (path === 'cases' || folder.startsWith('cases/'))) waiting.push(path + '/');
       if (!item.isFile() || !libraryPath(path)) continue;
       paths.push(path);
     }

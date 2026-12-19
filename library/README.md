@@ -5,29 +5,38 @@
 ```text
 library/
 ├── library.yml
-├── cases/
-│   └── Example/
-│       ├── Example.case.json
-│       ├── states/
-│       │   ├── Example.state.json
-│       │   └── Example.peak.state.json
-│       └── partitions/
-│           ├── Example.partition.json
-│           └── Example.regions.partition.json
-└── geography/
-    └── map.pmtiles
+└── cases/
+    └── Example/
+        ├── Example.case.json
+        ├── states/
+        │   ├── Example.state.json
+        │   └── Example.peak.state.json
+        └── partitions/
+            ├── Example.partition.json
+            └── Example.regions.partition.json
 ```
 
 Match the case filename to its folder. States and partitions are optional. Omit the qualifier for the default.
 
 ## Config
 
-In [library.yml](library.yml), use folder names relative to `cases/` for favorites and collections. Map views select layers by source. Each source names a file in `geography/` or a public HTTPS tile URL.
+In [library.yml](library.yml), use folder names relative to `cases/` for favorites and collections.
 
 ## Publishing
 
-Compose, tests and publishing use the repository's `library/` directory. Only the IEEE39 and WECC240 examples are checked in.
+R2 holds the published cases. Git tracks the approved paths, sizes and SHA-256 hashes in [catalog.json](../deploy/cloudflare/library/catalog.json), plus the IEEE39 and WECC240 test cases.
 
-Run `node deploy/cloudflare/library/publish.ts --plan` from the repository root. Review the proposed SHA-256 checksums, including the generated index. The complete set must match `deploy/cloudflare/library/checksums.json` and its bucket name in `wrangler.json`.
+From the repository root, pull a case before editing it. Pull checks each hash and preserves local changes. Put new cases in `library/cases/`.
 
-After building the web app, use `node deploy/cloudflare/library/publish.ts --stage` to test all cases and upload a fresh bucket. It leaves the live library untouched. At cutover, `node deploy/cloudflare/library/publish.ts --activate` verifies the staged bytes before switching the Worker, then verifies the public library.
+```sh
+node deploy/library.ts pull ACTIVSg2000
+node deploy/library.ts plan ACTIVSg2000
+```
+
+Plan updates only named cases. Use `plan` alone for `library.yml` edits. Missing files stay published. Use `plan --remove Folder` for a whole case or `plan --remove cases/Folder/states/Folder.peak.state.json` for one input. Review the catalog and Worker binding together.
+
+Run `node deploy/library.ts stage` from the checkout containing the changed files. This needs `CLOUDFLARE_ACCOUNT_ID`, a Workers read token in `CLOUDFLARE_API_TOKEN` and R2 S3 credentials (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`) with bucket creation and object access. Stage copies unchanged objects in R2, uploads changed inputs and verifies the new bucket. Rerun to resume.
+
+After **Check** passes on `main`, run [Publish library](../.github/workflows/library.yml). It checks every file and runs each case with the released GridKit engine before switching the library Worker. If the live check fails, the Worker rolls back.
+
+After a successful switch, keep the live bucket and its immediate predecessor for rollback. Delete older library buckets after confirming neither deployment uses them.

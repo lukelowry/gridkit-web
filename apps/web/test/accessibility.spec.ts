@@ -129,9 +129,12 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await expect(page.getByRole('region', { name: 'State', exact: true }).getByRole('columnheader', { name: 'Monitor Vm', exact: true })).toBeVisible();
     await accessible(page, 'State with results');
     await page.getByRole('button', { name: 'Network', exact: true }).click();
+    await expect(page.getByLabel('Network view', { exact: true })).toHaveAttribute('data-ready', 'true');
     await page.getByRole('button', { name: 'Export', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Export', exact: true });
+    await expect(dialog.getByRole('tab', { name: 'Image' })).toBeVisible();
     await accessible(page, 'Image export');
-    await page.getByRole('tab', { name: 'Video', exact: true }).click();
+    await dialog.getByRole('tab', { name: 'Video', exact: true }).click();
     await accessible(page, 'Video export');
   });
 }

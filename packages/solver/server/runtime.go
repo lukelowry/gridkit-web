@@ -8,7 +8,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sync"
 )
 
@@ -16,8 +15,6 @@ var (
 	ErrBusy    = errors.New("A simulation is already active.")
 	errClosing = errors.New("The solver is shutting down.")
 )
-
-var runID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
 type missingFiles []string
 
@@ -109,9 +106,6 @@ const (
 
 // Preparing alone shares the exclusive preparation slot, without retiring the last run.
 func (rt *simulations) submit(ctx context.Context, op operation, id string, body io.Reader) (created bool, result error) {
-	if op == startRun && !runID.MatchString(id) {
-		return false, invalid("Expected a UUID for the run.")
-	}
 	rt.mu.Lock()
 	previous := rt.current
 	switch {

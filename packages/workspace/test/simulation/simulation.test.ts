@@ -24,7 +24,8 @@ import { defaultMonitorOptions, groupTable, type MonitorOptions } from '../../sr
 import { defaultResultPolicy } from '../../src/results/result-policy.js';
 import { openRecordingFolder, Recording } from '../../src/results/recording.js';
 import { recordingName, referenceName } from '../../src/simulation/sampled.js';
-import { RunSession, type InitialState, type RunRequest } from '../../src/simulation/run.svelte.js';
+import type { InitialState, RunRequest } from '../../src/study/prepare.js';
+import { RunSession } from '../../src/simulation/run.svelte.js';
 import type { OpenCase } from '../../src/case/open.svelte.js';
 
 const runDataset = recordingName(0), referenceDataset = referenceName(runDataset);
@@ -90,7 +91,7 @@ const referenceOf = (run: { sources: readonly Source[] }) => run.sources.find(so
 
 function submit(name: string, level: number, ready = Promise.resolve()) {
   const start = vi.fn<Solver['start']>(() => ({
-    cancel: async () => {}, accepted: Promise.resolve(), artifacts: Promise.resolve([]),
+    cancel: async () => {}, release: async () => {}, accepted: Promise.resolve(), artifacts: Promise.resolve([]),
     async results() {
       const { port1, port2 } = new MessageChannel();
       serveReader(port1, { close() {}, async rows({ columns, from = 0, count = 2 }) {
@@ -109,6 +110,104 @@ function submit(name: string, level: number, ready = Promise.resolve()) {
   const connection = target({ ...testSolver, start, close() {} }).connection;
   return { choice: { ...testChoice, name, address: name }, connection, start };
 }
+
+it.each(['busy', 'cancelled'] as const)('keeps the chosen reference and verdicts after a %s rerun', async code => {
+  vi.stubGlobal('Worker', WorkerStub);
+  delete workers.reader;
+  const a = submit('A', 1.002), b = submit('B', 1), c = submit('C', 1.00225);
+  const simulation = new Simulation(() => [a, b, c], () => defaultResultPolicy);
+  const request = await ieee39Run({ ...studyFormat.create(), tmax: 1, dt_monitor: 1 });
+  try {
+    const run = simulation.start(request)!;
+    await vi.waitFor(() => expect(simulation.shown?.plot?.subplots).toHaveLength(3));
+    const reference = run.recordings.current[1]!, retained = await memory.named(reference.data);
+    run.comparison.configure({ mode: 'validation', reference });
+    await vi.waitFor(() => expect(run.comparison.rows.filter(row => row.done)).toHaveLength(2));
+    const report = run.comparison.report();
+    expect(report.reference).toBe('B');
+    expect(report.results[1]).toMatchObject({ solver: 'C', verdict: 'Fail' });
+    const release = vi.fn(async () => {});
+    b.start.mockImplementationOnce(() => ({
+      accepted: Promise.reject(new SolverError(code, 'Cannot start.')),
+      async *updates() {}, cancel: async () => {}, results: vi.fn(), release, artifacts: Promise.resolve([]),
+    }));
+    simulation.start(request, b);
+    await vi.waitFor(() => expect(run.busy).toBe(false));
+    expect(run.recordings.attempts[1]?.status.state).toBe(code === 'busy' ? 'failed' : 'cancelled');
+    expect(run.reference).toBe(reference);
+    expect(run.comparison.report()).toEqual(report);
+    expect(retained.removals).toBe(0);
+    simulation.start(request, b);
+    await vi.waitFor(() => expect(run.reference).not.toBe(reference));
+    expect(run.reference.solver.name).toBe('B');
+    await vi.waitFor(() => expect(run.comparison.report()).toEqual(report));
+    await vi.waitFor(() => expect(retained.removals).toBe(1));
+    expect(release).toHaveBeenCalledOnce();
+    expect([a, b, c].map(s => s.start.mock.calls.length)).toEqual([1, 3, 1]);
+  } finally { simulation.close(); }
+});
+
+it.each(['cancelled', 'failed'] as const)('keeps a partial %s attempt separate from the last complete recording', async state => {
+  vi.stubGlobal('Worker', WorkerStub);
+  delete workers.reader;
+  const target = submit('GridKit', 1);
+  const simulation = new Simulation(() => [target], () => defaultResultPolicy);
+  const request = await ieee39Run();
+  try {
+    const run = simulation.start(request)!;
+    await vi.waitFor(() => expect(simulation.shown?.plot).toBeDefined());
+    const original = run.reference, plot = run.plot;
+    let stop!: () => void;
+    const stopped = new Promise<void>(resolve => { stop = resolve; }), release = vi.fn(async () => {});
+    const start = target.start.getMockImplementation()!;
+    target.start.mockImplementationOnce((...args) => ({
+      ...start(...args), release,
+      artifacts: Promise.resolve([{ name: 'results', file: 'results.csv', write: async () => {} }]),
+      async *updates() {
+        const progress = { rows: 1, range: [0, 0] as const };
+        yield { state: 'running', progress };
+        await stopped;
+        yield state === 'cancelled' ? { state, progress } : { state, progress, error: { code: 'simulation', message: 'Stopped' } };
+      },
+    }));
+    simulation.start(request, target);
+    const attempt = run.recordings.attempts[0]!;
+    await vi.waitFor(() => expect(attempt.feed?.ready).toBe(true));
+    expect(run.reference).toBe(original);
+    stop();
+    await vi.waitFor(() => expect(attempt.status.state).toBe(state));
+    expect(attempt.artifacts[0]?.name).toBe('results');
+    expect(run.reference).toBe(original);
+    expect(run.plot).toBe(plot);
+    expect(release).not.toHaveBeenCalled();
+    simulation.close();
+    await vi.waitFor(() => expect(release).toHaveBeenCalledOnce());
+  } finally { simulation.close(); }
+});
+
+it('preserves the chosen reference and validation settings across whole-study reruns', async () => {
+  vi.stubGlobal('Worker', WorkerStub);
+  delete workers.reader;
+  const a = submit('A', 1.25), b = submit('B', 1);
+  const simulation = new Simulation(() => [a, b], () => defaultResultPolicy);
+  const request = await ieee39Run({ ...studyFormat.create(), tmax: 1, dt_monitor: 1 });
+  try {
+    const first = simulation.start(request)!;
+    await vi.waitFor(() => expect(first.plot?.subplots).toHaveLength(2));
+    first.comparison.configure({ mode: 'validation', reference: first.recordings.current[1]!, tolerance: { absolute: 0.3, relative: 0 } });
+    await vi.waitFor(() => expect(first.comparison.results[0]?.verdict).toBe('Pass'));
+    const report = first.comparison.report();
+    b.start.mockImplementationOnce(() => { throw new Error('Unavailable'); });
+    const failed = simulation.start(request)!;
+    await vi.waitFor(() => expect(failed.busy).toBe(false));
+    expect(simulation.run).toBe(first);
+    expect(first.comparison.report()).toEqual(report);
+    const retry = simulation.start(request)!;
+    await vi.waitFor(() => expect(simulation.shown).toBe(retry));
+    expect(retry.comparison.mode).toBe('validation');
+    await vi.waitFor(() => expect(retry.comparison.report()).toEqual(report));
+  } finally { simulation.close(); }
+});
 
 it('keeps earlier recordings, mappings and comparisons as individual solvers join or rerun', async () => {
   vi.stubGlobal('Worker', WorkerStub);
@@ -136,28 +235,29 @@ it('keeps earlier recordings, mappings and comparisons as individual solvers joi
     expect(simulation.start(request, c)).toBe(run);
     await vi.waitFor(() => expect(run.comparison.rows[1]?.stats?.bias).toBe(-0.25));
     expect(run.comparison.rows[0]).toBe(pair);
-    const third = run.executions[2]!, other = run.comparison.rows[1]!;
-    const second = run.executions[1]!;
+    const third = run.recordings.current[2]!, other = run.comparison.rows[1]!;
+    const second = run.recordings.current[1]!;
     expect(simulation.start(request, b)).toBe(run);
+    expect(run.comparison.rows[0]).toBe(pair);
+    await vi.waitFor(() => expect(run.comparison.rows[0]).not.toBe(pair));
     await vi.waitFor(() => expect(run.comparison.rows[0]?.stats?.bias).toBe(0.25));
-    expect(run.comparison.rows[0]).not.toBe(pair);
     expect(run.comparison.rows[1]).toBe(other);
-    expect(run.executions).toHaveLength(3);
-    expect(run.executions[2]).toBe(third);
-    expect(run.executions[1]!.data).not.toBe(second.data);
-    await vi.waitFor(() => expect(run.outputs.find(o => o.name === pinned)?.data).toBe(run.executions[1]!.data));
+    expect(run.recordings.current).toHaveLength(3);
+    expect(run.recordings.current[2]).toBe(third);
+    expect(run.recordings.current[1]!.data).not.toBe(second.data);
+    await vi.waitFor(() => expect(run.outputs.find(o => o.name === pinned)?.data).toBe(run.recordings.current[1]!.data));
     expect(simulation.start(request, a)).toBe(run);
+    await vi.waitFor(() => expect(run.reference).not.toBe(first));
     await vi.waitFor(() => expect(run.comparison.rows.map(row => row.stats?.bias)).toEqual([0.25, -0.25]));
-    expect(run.reference).toBe(run.executions[0]);
-    expect(run.reference).not.toBe(first);
-    expect(run.executions[2]).toBe(third);
+    expect(run.reference).toBe(run.recordings.current[0]);
+    expect(run.recordings.current[2]).toBe(third);
     run.comparison.configure({ mode: 'values' });
     await vi.waitFor(() => expect(run.plot?.subplots.map(p => p.solver)).toEqual(['a', 'b', 'c']));
     expect(run.plot!.camera).toBe(camera);
     expect([a, b, c].map(solver => solver.start.mock.calls.length)).toEqual([2, 2, 1]);
     const changed = simulation.start({ ...request, study: { ...request.study, tmax: 2 } }, b)!;
     expect(changed).not.toBe(run);
-    expect(changed.executions.map(e => e.solver.address)).toEqual(['b']);
+    expect(changed.recordings.current.map(e => e.solver.address)).toEqual(['b']);
   } finally { simulation.close(); }
 });
 
@@ -177,10 +277,10 @@ it('starts another solver during preparation and leaves its successful result av
     expect(run.busy).toBe(true);
     expect(simulation.start({ ...request, study: { ...request.study, tmax: 2 } }, failed)).toBeUndefined();
     expect(simulation.start(request, failed)).toBe(run);
-    await vi.waitFor(() => expect(run.executions[2]?.error).toContain('Unavailable'));
+    await vi.waitFor(() => expect(run.recordings.current[2]?.error).toContain('Unavailable'));
     release();
     await vi.waitFor(() => expect(run.plot?.subplots.map(p => p.solver)).toEqual(['first', 'second']));
-    expect(run.executions[1]!.elapsed).toBeDefined();
+    expect(run.recordings.current[1]!.elapsed).toBeDefined();
     for (const item of [a, b, failed]) expect(item.start).toHaveBeenCalledOnce();
   } finally { release(); simulation.close(); }
 });
@@ -238,7 +338,7 @@ it('draws the first available solver, adds a late reference, and isolates a fail
     expect(originOf(signed)?.solver).toBe('fast');
     run.sample(reads);
     run.showValues(target, null, [signed, pinned]);
-    await vi.waitFor(() => expect(run.outputs.map(o => o.data)).toEqual([row.data, run.executions[1]!.data]));
+    await vi.waitFor(() => expect(run.outputs.map(o => o.data)).toEqual([row.data, run.recordings.current[1]!.data]));
     await vi.waitFor(() => expect(run.values?.outputs).toContain(signed));
     const id = row.channels[0]!.element.id;
     expect(recordedValue(run.values!, id, run.values!.outputs.indexOf(signed))).toBe(0.25);
@@ -258,7 +358,7 @@ it('draws the first available solver, adds a late reference, and isolates a fail
     run.configureMonitor(defaultMonitorOptions);
     run.comparison.configure({ mode: 'validation' });
     expect(run.comparison.rows[0]).toBe(row);
-    run.comparison.configure({ reference: run.executions[1]! });
+    run.comparison.configure({ reference: run.recordings.current[1]! });
     await vi.waitFor(() => expect(run.comparison.rows[0]?.stats?.bias).toBe(-0.25));
     expect(run.reference.solver.name).toBe('fast');
     expect(run.comparison.plot).toBeUndefined();
@@ -297,8 +397,8 @@ it('starts a ready peer during a pending connection and replaces a rejected refe
     await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
     expect(pending.pending).toBe(true);
     reject(new Error('No connection'));
-    await vi.waitFor(() => expect(run.reference).toBe(run.executions[1]));
-    expect(run.executions[0]!.error).toContain('No connection');
+    await vi.waitFor(() => expect(run.reference).toBe(run.recordings.current[1]));
+    expect(run.recordings.current[0]!.error).toContain('No connection');
     expect(run.failed).toBe(false);
   } finally {
     submitted.close();
@@ -331,7 +431,7 @@ it('skips solver submission when the run closes during compilation', async () =>
 it('reports a lost connection without cancelling the remote simulation', async () => {
   vi.stubGlobal('Worker', WorkerStub);
   const cancel = vi.fn(async () => {});
-  const client: Solver = { ...testSolver, close() {}, start: () => ({ cancel, results: async () => new MessageChannel().port1, accepted: Promise.resolve(), artifacts: Promise.resolve([]),
+  const client: Solver = { ...testSolver, close() {}, start: () => ({ cancel, results: async () => new MessageChannel().port1, release: async () => {}, accepted: Promise.resolve(), artifacts: Promise.resolve([]),
     async *updates() { yield { state: 'running', progress: null }; throw new Error('Failed to fetch'); } }) };
   const run = new RunSession([target(client)], await ieee39Run(), carried, defaultResultPolicy);
   try {
@@ -345,7 +445,7 @@ it('reports a lost connection without cancelling the remote simulation', async (
 it('refreshes the solver metadata after a schema change and leaves the rejected study for the user to retry', async () => {
   vi.stubGlobal('Worker', WorkerStub);
   const staleStart = vi.fn<Solver['start']>(() => ({
-    cancel: async () => {}, results: async () => new MessageChannel().port1, accepted: Promise.resolve(), artifacts: Promise.resolve([]),
+    cancel: async () => {}, results: async () => new MessageChannel().port1, release: async () => {}, accepted: Promise.resolve(), artifacts: Promise.resolve([]),
     async *updates() { throw new SolverError('schema_changed', 'The solver manifest changed.'); },
   }));
   const stale: Solver = { ...testSolver, start: staleStart, close: vi.fn() };
@@ -433,7 +533,7 @@ async function setup(fixture: unknown, study: SolverFile = { ...studyFormat.crea
   const client: Solver = {
     ...testSolver,
     start: () => ({ cancel: async () => {},
-      results: async () => new MessageChannel().port1, accepted: Promise.resolve(), artifacts: Promise.resolve([]),
+      results: async () => new MessageChannel().port1, release: async () => {}, accepted: Promise.resolve(), artifacts: Promise.resolve([]),
       async *updates(signal) { watch = inbox(signal!); yield { state: state === 'completed' ? 'completed' : 'running', progress }; yield* watch; },
     }),
     close() {},
@@ -468,7 +568,7 @@ async function setup(fixture: unknown, study: SolverFile = { ...studyFormat.crea
       progress = { rows: times.length, range: [0, next] };
       watch.send(nextState === 'failed' ? { state: nextState, progress, error: { code: 'test', message: 'Stopped' } } : { state: nextState, progress } as RunUpdate);
     },
-    restart() { study.tmax = 5; start(); },
+    restart() { study.tmax = 5; start([0, 1], 'completed'); },
   };
 }
 
@@ -479,7 +579,7 @@ it('keeps playback and downloads on the submitted run if the next state cannot b
   await vi.waitFor(() => expect(previous.playhead.time).toBe(2));
   const broken = studyInput('state', pickedFiles([]), 'missing.state.json');
   simulation.start(await ieee39Run({ ...study, state_file: broken.reference }, { file: broken, offline: [] }, opened));
-  await vi.waitFor(() => expect(simulation.preparationError).toBeTruthy());
+  await vi.waitFor(() => expect(simulation.latest?.error).toBeTruthy());
   expect(simulation.busy).toBe(false);
   expect(simulation.run).toBe(previous);
   expect(simulation.shown).toBe(previous);
@@ -494,11 +594,11 @@ it('keeps the previous recording live when the solver cannot model the new study
   await vi.waitFor(() => expect(previous.playhead.time).toBe(2));
   const results = vi.fn();
   solver.value!.start = () => ({
-    accepted: Promise.reject(new SolverError('unsupported_case', 'This solver cannot simulate this case.')),
+    release: async () => {}, accepted: Promise.reject(new SolverError('unsupported_case', 'This solver cannot simulate this case.')),
     async *updates() {}, cancel: async () => {}, results, artifacts: Promise.resolve([]),
   });
   simulation.start(await ieee39Run(study, null, opened));
-  await vi.waitFor(() => expect(simulation.preparationError).toBe('This solver cannot simulate this case.'));
+  await vi.waitFor(() => expect(simulation.latest?.error).toBe('This solver cannot simulate this case.'));
   expect(results).not.toHaveBeenCalled();
   expect(simulation.busy).toBe(false);
   expect(simulation.shown).toBe(previous);
@@ -855,7 +955,7 @@ it('keeps solver progress, terminal status and its results when the renderer can
   vi.mocked(load).mockRejectedValueOnce(new Error('Renderer unavailable'));
   const cancel = vi.fn(async () => {}), results = vi.fn(async () => new MessageChannel().port1);
   const artifacts = [{ name: 'log', file: 'run.log', href: '/runs/test/run.log' }] as const;
-  const client: Solver = { ...testSolver, close() {}, start: () => ({ results, cancel, accepted: Promise.resolve(), artifacts: Promise.resolve(artifacts),
+  const client: Solver = { ...testSolver, close() {}, start: () => ({ results, cancel, release: async () => {}, accepted: Promise.resolve(), artifacts: Promise.resolve(artifacts),
     async *updates() { yield { state: 'completed', progress: { rows: 2, range: [0, 1] } }; } }) };
   const run = new RunSession([target(client)], await ieee39Run(), carried, defaultResultPolicy);
   try {

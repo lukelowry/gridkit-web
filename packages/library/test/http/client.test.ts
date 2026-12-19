@@ -50,24 +50,6 @@ it('reads a file beneath a folder, counting its bytes as they arrive, and says w
   await expect(library.read('cases/missing/missing.case.json')).rejects.toEqual(new LibraryError('missing', 'The library has no such file.'));
 });
 
-it('reads only the requested bytes and rejects a service that ignores the range', async () => {
-  const bytes = '0123456789';
-  const fetch = vi.fn(async (url: string, init?: RequestInit) => {
-    if (new URL(url, 'http://local').pathname === '/api/library/index.json') return Response.json({ files: [] });
-    const [, from, to] = /^bytes=(\d+)-(\d+)$/.exec(new Headers(init?.headers).get('Range') ?? '')!;
-    return url.includes('whole') ? new Response(bytes) : new Response(bytes.slice(Number(from), Number(to) + 1), { status: 206,
-      headers: { 'Content-Type': 'application/vnd.pmtiles', 'Content-Range': `bytes ${url.includes('wrong') ? 0 : from}-${Math.min(Number(to), bytes.length - 1)}/${bytes.length}` } });
-  });
-  vi.stubGlobal('fetch', fetch);
-  const library = (await openLibrary('/api/library/'))!;
-  const part = await library.read('geography/regions.pmtiles', { range: [2, 6] });
-  expect(new Headers(fetch.mock.calls.at(-1)![1]!.headers).get('Range')).toBe('bytes=2-5');
-  expect([part.type, await part.text()]).toEqual(['application/vnd.pmtiles', '2345']);
-  await expect(library.read('geography/whole.pmtiles', { range: [2, 6] })).rejects.toMatchObject({ code: 'protocol' });
-  await expect(library.read('geography/wrong.pmtiles', { range: [2, 6] })).rejects.toMatchObject({ code: 'protocol' });
-  expect(await (await library.read('geography/short.pmtiles', { range: [8, 16] })).text()).toBe('89');
-});
-
 it('loads settings with the inventory and refreshes in one request', async () => {
   const fetch = service(() => ({ files: [], cases: { favorites: ['Example'] } }));
   const library = (await openLibrary('/api/library/'))!;
@@ -75,23 +57,4 @@ it('loads settings with the inventory and refreshes in one request', async () =>
   expect(fetch).toHaveBeenCalledTimes(1);
   await library.refresh();
   expect(fetch).toHaveBeenCalledTimes(2);
-});
-
-it('pins range reads to one revision and rejects changed or unvalidated bytes', async () => {
-  let tag = '"first"', status = 206;
-  const fetch = service(path => path.endsWith('/index.json') ? { files: [] } : new Response('x', {
-    status, headers: { ETag: tag, 'Content-Range': 'bytes 0-0/10' },
-  }));
-  const library = (await openLibrary('/api/library/'))!;
-  const revision = {}, read = () => library.read('geography/map.pmtiles', { revision, range: [0, 1] });
-  expect(await (await read()).text()).toBe('x');
-  expect(revision).toEqual({ etag: tag });
-  status = 412;
-  await expect(read()).rejects.toMatchObject({ code: 'changed' });
-  expect(new Headers(fetch.mock.calls.at(-1)![1]?.headers).get('If-Match')).toBe('"first"');
-  status = 206;
-  tag = '"second"';
-  await expect(read()).rejects.toMatchObject({ code: 'changed' });
-  tag = 'W/"second"';
-  await expect(read()).rejects.toMatchObject({ code: 'protocol' });
 });

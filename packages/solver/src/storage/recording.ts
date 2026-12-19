@@ -1,6 +1,6 @@
 import { checkRows, type ArtifactHeader, type Reply, type SampleWindow } from '../transport/protocol.js';
 import { expired, RowStore, timeRange, type RowFile } from './rows.js';
-import { isTerminal, SolverError, type ArtifactName, type RunState } from '../solver.js';
+import { isTerminal, SolverError, type ArtifactName, type RunId, type RunState } from '../solver.js';
 import type { RowsQuery } from '../results.js';
 
 const holdMs = 20_000;
@@ -75,6 +75,12 @@ export class LiveRows {
 export class Recording extends LiveRows {
   log: Promise<Blob | null> | undefined;
   #link: string | undefined;
+  #owners = 1;
+
+  retain() { this.#owners++; }
+  release() {
+    if (--this.#owners === 0) return this.retire();
+  }
 
   async rows(query: RowsQuery, signal: AbortSignal): Promise<Reply<SampleWindow>> {
     const store = this.recording(), columns = store.selection(query.columns);
@@ -98,6 +104,53 @@ export class Recording extends LiveRows {
   override retire() {
     if (this.#link) URL.revokeObjectURL(this.#link);
     return super.retire();
+  }
+}
+
+/** One engine slot. Finished recordings live until their owner and open readers release them. */
+export class Recordings<T extends Recording = Recording> {
+  #held = new Map<RunId, T>();
+  #starting = false;
+  #closed = false;
+
+  constructor(private create: (id: RunId) => Promise<T>) {}
+
+  async start(id: RunId, launch: (recording: T) => Promise<void>) {
+    if (this.#closed) throw expired();
+    if (this.#starting || this.#held.has(id) || [...this.#held.values()].some(r => !r.ended))
+      throw new SolverError('busy', 'A simulation is already active.');
+    this.#starting = true;
+    let recording: T | undefined;
+    try {
+      recording = await this.create(id);
+      if (this.#closed) throw expired();
+      await launch(recording);
+      if (this.#closed) throw expired();
+      this.#held.set(id, recording);
+    } catch (cause) {
+      if (recording) await recording.retire().catch(reportCleanupFailure);
+      throw cause;
+    } finally {
+      this.#starting = false;
+    }
+  }
+
+  get(id: RunId) {
+    const recording = this.#held.get(id);
+    if (!recording) throw expired();
+    return recording;
+  }
+
+  release(id: RunId) {
+    const recording = this.#held.get(id);
+    this.#held.delete(id);
+    return recording?.release();
+  }
+
+  close() {
+    this.#closed = true;
+    for (const recording of this.#held.values()) void recording.retire().catch(reportCleanupFailure);
+    this.#held.clear();
   }
 }
 

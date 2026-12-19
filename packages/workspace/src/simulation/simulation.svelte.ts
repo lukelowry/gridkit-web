@@ -1,79 +1,58 @@
 import type { SolverTarget } from '../solvers.svelte.js';
 import type { ResultPolicy } from '../results/result-policy.js';
-import { RunSession, type RunPreferences, type RunRequest } from './run.svelte.js';
+import type { RunRequest } from '../study/prepare.js';
+import { RunSession, type RunPreferences } from './run.svelte.js';
 
-/** The latest solver submission and the run whose recordings the views are drawing. */
+/** The latest submission drives solver controls. Only displayed recordings drive analysis and export. */
 export class Simulation {
-  #submitted = $state.raw<RunSession | null>(null);
-  #preparing = $state.raw<RunSession | null>(null);
+  latest = $state.raw<RunSession | null>(null);
   shown = $state.raw<RunSession | null>(null);
-  #releasePrevious: (() => void) | undefined;
   #carried: RunPreferences = { basis: 'value', speed: 1 };
 
   constructor(private solvers: () => readonly SolverTarget[], private resultPolicy: () => ResultPolicy) {}
 
-  get run() { return this.#submitted ?? this.#preparing; }
-  /** Includes a new submission before the first solver accepts it. */
-  get latest() { return this.#preparing ?? this.#submitted; }
-  get busy() { return !!(this.#preparing?.busy || this.#submitted?.busy); }
-  get preparationError() { return this.#submitted ? this.#preparing?.error ?? '' : ''; }
+  get run() { return this.shown ?? this.latest; }
+  get busy() { return !!this.latest?.busy; }
+  readonly views = $derived(!this.latest ? [] : this.shown && this.shown !== this.latest ? [this.shown, this.latest] : [this.latest]);
 
   start(request: RunRequest, only?: SolverTarget) {
-    const current = this.latest;
+    const current = only && !this.busy && this.shown?.matches(request) ? this.shown : this.latest;
     if (only && current && (current.recorded || current.busy) && current.matches(request)) {
-      const previous = current.executions.find(e => e.solver.address === only.choice.address);
-      if (previous?.busy) return;
-      // Keep the existing scene swap for a complete replacement of a single-solver run.
-      if (!previous || current.multiple) {
-        current.submit(only, request, previous);
-        return current;
+      if (this.latest !== current) {
+        this.latest?.close();
+        this.latest = current;
       }
+      return current.submit(only, request) ? current : undefined;
     }
     const targets = only ? [only] : this.solvers();
     if (this.busy || !targets.length) return;
     if (this.run && this.run.opened !== request.opened) this.close();
+    if (this.latest !== this.shown) this.latest?.close();
     const previous = this.shown;
-    this.#preparing?.close();
     if (previous) this.#remember(previous);
-    // The solver still holds the old run while the next one's inputs are read.
-    const next = new RunSession(targets, request, { ...this.#carried, selection: previous?.trace.selection }, this.resultPolicy(), {
-      present: run => this.#present(run),
-      submitted: () => {
-        if (this.#submitted !== previous) this.#submitted?.close();
-        previous?.freeze();
-        this.#submitted = next;
-        this.#preparing = null;
-      },
-    });
-    this.#preparing = next;
-    return next;
+    const reference = previous?.reference.solver.address;
+    this.latest = new RunSession(targets, request, {
+      ...this.#carried, selection: previous?.trace.selection,
+      reference: targets.some(t => t.choice.address === reference) ? reference : undefined,
+    }, this.resultPolicy(), run => this.#present(run));
+    if (previous?.matches(request) && this.latest.multiple) this.latest.comparison.restore(previous.comparison);
+    return this.latest;
   }
 
   #present(next: RunSession) {
-    if (next !== this.run || (this.shown && (next.failed || next.cancelled || !next.plot && next.error))) return;
+    if (next !== this.latest || this.shown === next) return;
     const previous = this.shown;
+    if (previous && !next.recordings.current.every(e => e.ready)) return;
     this.shown = next;
-    if (!previous) return;
-    this.#releasePrevious?.();
-    const life = new AbortController();
-    const release = this.#releasePrevious = () => {
-      life.abort();
-      previous.close();
-      this.#releasePrevious = undefined;
-    };
-    void previous.playhead.swapped(next.playhead, life.signal).then(() => { if (!life.signal.aborted) release(); });
+    if (previous) next.playhead.afterSwap(previous.playhead, () => previous.close());
   }
 
   #remember(run: RunSession) { this.#carried = { basis: run.trace.basis, speed: run.playhead.speed }; }
 
   close() {
-    this.#releasePrevious?.();
-    this.#preparing?.close();
-    this.#preparing = null;
     if (this.shown) this.#remember(this.shown);
-    if (this.run !== this.shown) this.run?.close();
-    this.shown?.close();
-    this.#submitted = this.shown = null;
+    for (const run of this.views) run.close();
+    this.latest = this.shown = null;
   }
   cancel() { return this.latest?.cancel(); }
 }

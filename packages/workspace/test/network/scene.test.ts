@@ -247,12 +247,10 @@ it('hands latkit mappings it cannot read, names each by its mapping where latkit
   expect(preferences.site.network).toEqual(own);
 });
 
-it('tells a geography\'s tiles that fail to fetch from the drawing\'s own failures', () => {
+it('preserves failed result reads as network diagnostics', () => {
   const network = scene(new CaseDocument(caseReader.network, fixture()), createPreferences('{}'));
-  const failure = (reason: string) => Object.assign(new Error('io: ' + reason), { code: 'io' as const, reason });
-  expect(failuresOf(network, [failure('geography-base: map file missing'), failure('geography-custom: offline'),
-    failure('run: offline')])).toEqual([{ path: 'geography', code: 'io', message: 'map file missing' },
-    { path: 'geography', code: 'io', message: 'offline' }, { path: 'network', code: 'io', message: 'run: offline' }]);
+  const failure = Object.assign(new Error(), { code: 'io' as const, reason: 'run: offline' });
+  expect(failuresOf(network, [failure])).toEqual([{ path: 'network', code: 'io', message: 'run: offline' }]);
 });
 
 it('rejects unsafe radii in favor of inherited values and accepts a valid scale', () => {

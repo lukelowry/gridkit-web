@@ -2,8 +2,8 @@ import {
   targetKey, targetOf, type ElementRecord, type ElementRef, studyFormat, type SolverFile,
 } from 'solver';
 import { openSolverFile } from './study/files.js';
-import { studyInput, studyInputKinds, type StudyInput, type StudyInputKind } from './study/inputs.js';
-import { basename, fileOf, named, pickedCases, pickedFiles, relative, type Library, type LibraryCase,
+import { studyInput, studyInputKinds, type StudyInputKind } from './study/inputs.js';
+import { basename, named, pickedCases, pickedFiles, relative, type Library, type LibraryCase,
   type LibraryFile, type Reading, } from 'library';
 import type { CaseSession } from './case/session.svelte.js';
 import { Solvers, type SolverChoice } from './solvers.svelte.js';
@@ -32,7 +32,27 @@ export const isTable = (view: ViewName): view is TableName => (tableNames as rea
 export type MenuOrigin = ElementViewName | 'monitor';
 /** The class the tables show as a case opens, where it has plain buses. */
 const buses = targetKey({ collection: 'buses', class: 'Bus' });
-type Opening = { entry: LibraryCase; study: SolverFile };
+export type CaseSource =
+  | { kind: 'library'; entry: LibraryCase; state?: LibraryFile | null }
+  | { kind: 'files'; files: readonly File[] };
+
+/** A solver file names its own case and inputs. Otherwise use the first state unless explicitly selected. */
+async function chooseCase(source: CaseSource, library: Library) {
+  let entry: LibraryCase;
+  if (source.kind === 'files') {
+    const items = library.inventory.files;
+    const solvers = source.files.filter(file => named(file.name)?.kind === 'solver');
+    if (solvers.length > 1) throw new Error('Choose one solver file.');
+    if (solvers.length) return openSolverFile(solvers[0]!, items);
+    const cases = pickedCases(items);
+    if (cases.length !== 1) throw new Error(cases.length ? 'Choose one case.' : 'Choose a GridKit case or ANDES JSON file.');
+    entry = cases[0]!;
+  } else entry = source.entry;
+  const state = source.kind === 'library' && source.state !== undefined ? source.state : entry.states[0];
+  return { entry, study: studyFormat.create({
+    case: basename(entry.path), state: state ? relative(entry.path, state.path) : undefined,
+  }) };
+}
 
 export type Connect<T> = (signal: AbortSignal) => Promise<T>;
 /** What the workspace works with besides the case it shows. It shows without waiting for any of them. */
@@ -69,8 +89,7 @@ export class Workspace {
   readonly configured: Promise<void> | undefined;
   #session = $state.raw<CaseSession | null>(null);
   #code: Promise<typeof import('./case/session.svelte.js')> | undefined;
-  #loading: Promise<CaseSession> | undefined;
-  #opening = $state(false);
+  #opening = $state.raw<AbortController | null>(null);
   view = $state<ViewName>('model');
   selected = $state<ElementRef | null>(null);
   /** The class both tables show, by its key; '' shows every class. Selecting an element of another class turns them to its. */
@@ -88,7 +107,7 @@ export class Workspace {
 
   constructor(services: Services, host: Host) {
     this.#services = services; this.#host = host;
-    this.solvers = new Solvers(services, () => this.busy || !!this.#session?.simulation.busy);
+    this.solvers = new Solvers(services, () => this.opening || !!this.#session?.simulation.busy);
     this.library = new Connection(services.library);
     this.configured = this.#configure();
     this.#stop = $effect.root(() => { this.notices.watch(() => this.preferences.issue); });
@@ -123,7 +142,9 @@ export class Workspace {
     if (this.#disposed) return;
     this.#disposed = true;
     this.#stop();
+    this.#opening?.abort();
     this.#session?.destroy();
+    this.#session = null;
     this.solvers.dispose();
     this.library.dispose();
   }
@@ -133,29 +154,15 @@ export class Workspace {
     const library = this.library.value;
     return library ? new LibraryCases(library) : null;
   });
-  /** The case session, from the first case opened on; null until then. */
+  /** One session per open case. The landing page has none. */
   get session() { return this.#session; }
   /** Loads the case session's code before any case is chosen, so opening the first waits only for its file. */
   prepare() { void this.#sessionCode().catch(() => {}); }
   #sessionCode() {
     return this.#code ??= import('./case/session.svelte.js').catch((cause: unknown) => { this.#code = undefined; throw cause; });
   }
-  // The session is made with the first case, beside its file; a workspace disposed meanwhile makes none.
-  #load() {
-    return this.#loading ??= this.#sessionCode().then(({ CaseSession }) => {
-      if (this.#disposed) throw new Error('The workspace was closed.');
-      return this.#session = new CaseSession({
-        caseWorker: this.#services.caseWorker,
-        solvers: this.solvers, cases: () => this.cases, preferences: this.preferences, notices: this.notices,
-        colors: tokens => this.#host.colors(tokens),
-        download: (item, what) => this.download(item, what),
-      });
-    }, (cause: unknown) => { this.#loading = undefined; throw cause; });
-  }
-  /** Whether a case is being opened. */
-  get opening() { return this.#opening; }
-  get busy() { return this.#opening || !!this.#session?.busy; }
-  get interactive() { return !this.busy && !this.dialogs.shown.length; }
+  get opening() { return this.#opening !== null; }
+  get interactive() { return !!this.#session && !this.dialogs.shown.length; }
   /** The class both tables show, or null for every class. */
   readonly tableTarget = $derived(this.#session?.document.targets.find(target => targetKey(target) === this.tableClass) ?? null);
 
@@ -256,112 +263,80 @@ export class Workspace {
   }
 
   /** The open case's menu, including its solvers and study inputs. */
-  caseCommands(opening: readonly Command[], pickInput: (kind: StudyInputKind) => void): MenuGroups {
-    const disabled = this.busy, session = this.#session;
+  caseCommands(pickInput: (kind: StudyInputKind) => void): MenuGroups {
+    const session = this.#session;
+    if (!session) return [];
     return [
-      opening,
       [
-        { label: 'Case information', icon: 'info', popup: 'dialog', disabled, run: () => this.open({ kind: 'case' }) },
-        { label: 'Download case', icon: 'download', disabled, run: this.downloadCase },
-        ...session ? [
-          this.#solverCommands(session),
-          ...studyInputKinds.map(kind => ({ ...session.inputCommands(kind, pickInput), disabled })),
-        ] : [],
+        this.#solverCommands(session),
+        ...studyInputKinds.map(kind => session.inputCommands(kind, pickInput)),
       ],
-      [{ label: 'Close case', icon: 'close', disabled, run: this.closeCase }],
+      [
+        { label: 'Case information', icon: 'info', popup: 'dialog', run: () => this.open({ kind: 'case' }) },
+        { label: 'Download case', icon: 'download', run: this.downloadCase },
+        { label: 'Close case', icon: 'close', run: this.closeCase },
+      ],
     ];
   }
 
-  #reset(next: ViewName) {
+  #setSession(session: CaseSession | null) {
+    this.#session = session;
+    this.menu = null;
     this.dialogs.clear();
     this.selected = null; this.hovered = null; this.#hoverSource = null;
-    this.tableClass = this.#session?.document.targets.some(target => target.collection === 'buses' && target.class === 'Bus') ? buses : '';
+    this.tableClass = session?.document.targets.some(target => target.collection === 'buses' && target.class === 'Bus') ? buses : '';
     this.solverVisited = false;
     this.query = '';
-    this.view = next;
+    this.view = session?.document.size ? 'network' : 'model';
   }
-  closeCase = async () => {
+
+  closeCase = () => {
     const session = this.#session;
-    if (this.busy || !session) return;
-    try {
-      if (!await session.close()) return;
-      this.#reset('model'); void this.notices.announce('Case closed.');
-      this.#host.focus('welcome');
-    } catch (cause) { this.notices.notify(errorMessage(cause)); }
+    if (!session) return;
+    this.#setSession(null);
+    session.destroy();
+    void this.notices.announce('Case closed.');
+    this.#host.focus('welcome');
   };
-  /** An ordinary open uses the first state. A partition changes the study only by explicit choice. */
-  openCase = (library: Library, entry: LibraryCase, {
-    state = entry.states[0] ?? null, partition = null, ...reading
-  }: Reading & { state?: LibraryFile | null; partition?: LibraryFile | null } = {}) =>
-    this.#open(library, () => ({
-      entry, study: studyFormat.create({
-        case: basename(entry.path), state: state ? relative(entry.path, state.path) : undefined,
-        partition: partition ? relative(entry.path, partition.path) : undefined,
-      }),
-    }), reading);
-  /**
-   * Opens files picked or dropped together, as a library of them: a solver file opens what it names among them, else a case
-   * opens with the states beside it; states or partitions alone are offered to the open case.
-   * A submenu accepts only inputs of the requested kind.
-   */
-  openFiles = async (files: readonly File[], expected?: StudyInputKind) => {
-    if (this.busy || !files.length) return false;
-    this.notices.clear('open');
-    try {
-      // Check the entire selection before a plain JSON file can be interpreted as a case.
-      if (expected && files.some(file => named(file.name)?.kind !== expected))
-        throw new Error(`Choose only .${expected}.json files.`);
-      const library = pickedFiles(files), items = library.inventory.files;
-      const solvers = files.filter(file => named(file.name)?.kind === 'solver');
-      if (solvers.length > 1) {
-        this.notices.notify('Choose one solver file.', { key: 'open' });
-        return false;
-      }
-      if (solvers.length === 1) return await this.#open(library, () => openSolverFile(solvers[0]!, items), {});
-      const cases = pickedCases(items);
-      if (cases.length === 1) return await this.openCase(library, cases[0]!);
-      const states: StudyInput<'state'>[] = [], partitions: StudyInput<'partition'>[] = [];
-      for (const item of items) {
-        const file = fileOf(item);
-        if (file?.kind === 'state') states.push(studyInput('state', library, file.path));
-        if (file?.kind === 'partition') partitions.push(studyInput('partition', library, file.path));
-      }
-      if (!cases.length && (states.length || partitions.length) && this.#session?.case) {
-        if (this.#session.study.jsonError) throw new Error('Finish editing Solver JSON before opening inputs.');
-        this.#session.selectInputs({ states, partitions });
-        if (states.length) void this.notices.announce(states.length === 1 ? 'State opened.' : 'States opened.');
-        return true;
-      }
-      this.notices.notify(cases.length ? 'Choose one case.' : 'Choose a GridKit case or ANDES JSON file.', { key: 'open' });
-    } catch (cause) { this.notices.notify(errorMessage(cause, 'Could not open the case.'), { key: 'open' }); }
-    return false;
-  };
-  async #open(library: Library, choose: () => Opening | Promise<Opening>, { signal, progress }: Reading) {
-    if (this.busy) return false;
-    this.#opening = true;
+
+  async openCase(source: CaseSource, reading: Reading = {}) {
+    if (this.#disposed || this.#opening || this.#session || (source.kind === 'files' && !source.files.length)) return false;
+    const request = this.#opening = new AbortController();
+    const signal = reading.signal ? AbortSignal.any([request.signal, reading.signal]) : request.signal;
     this.notices.clear('open');
     void this.notices.announce('Opening case…');
     try {
-      // The session loads while the case is read.
-      const read = (async () => {
-        const opening = await choose();
-        return { ...opening, file: await library.read(opening.entry.path, { signal, progress }) };
-      })();
-      const [session, { entry, study, file }] = await Promise.all([this.#load(), read]);
-      signal?.throwIfAborted();
-      if (!await session.open(file, {
-        ...signal && { signal }, study, path: entry.path, library,
+      signal.throwIfAborted();
+      const library = source.kind === 'files' ? pickedFiles(source.files) : this.library.value;
+      if (!library) throw new Error('Library unavailable.');
+      const read = async () => {
+        const { entry, study } = await chooseCase(source, library);
+        signal.throwIfAborted();
+        const file = await library.read(entry.path, { signal, progress: reading.progress });
+        return { entry, study, file };
+      };
+      const [{ CaseSession }, { entry, study, file }] = await Promise.all([this.#sessionCode(), read()]);
+      const session = await CaseSession.create(file, {
+        caseWorker: this.#services.caseWorker,
+        solvers: this.solvers, preferences: this.preferences, notices: this.notices,
+        colors: tokens => this.#host.colors(tokens),
+        download: (item, what) => this.download(item, what),
+      }, {
+        signal, study, path: entry.path, library,
         states: entry.states.map(item => studyInput('state', library, item.path, entry.path)),
         partitions: entry.partitions.map(item => studyInput('partition', library, item.path, entry.path)),
-      })) return false;
-      this.#reset(session.document.size ? 'network' : 'model');
+      });
+      if (signal.aborted) { session.destroy(); return false; }
+      this.#setSession(session);
       void this.notices.announce('Case opened.');
       this.focusView();
       return true;
     } catch (cause) {
-      if (!signal?.aborted) this.notices.notify(errorMessage(cause, 'Could not open the case.'), { key: 'open' });
+      if (!signal.aborted) this.notices.notify(errorMessage(cause, 'Could not open the case.'), { key: 'open' });
       return false;
-    } finally { this.#opening = false; }
+    } finally {
+      this.#opening = null;
+    }
   }
 
   /**
@@ -378,15 +353,15 @@ export class Workspace {
   }
   /** Downloads the case, unchanged, or first shows why it is unfinished. */
   downloadCase = async () => {
-    const session = this.#session, opened = session?.case;
-    if (!session || !opened) return;
+    const session = this.#session;
+    if (!session) return;
     try {
-      const issues = await opened.ask('issues', {});
-      if (session !== this.#session || session.case !== opened) return;
+      const issues = await session.case.ask('issues', {});
+      if (session !== this.#session) return;
       if (issues.length) { this.dialogs.close('case'); this.open({ kind: 'issues', issues }); }
       else await this.download(session.caseDownload, 'Case');
     } catch (cause) {
-      if (session === this.#session && session.case === opened) this.notices.notify(errorMessage(cause));
+      if (session === this.#session) this.notices.notify(errorMessage(cause));
     }
   };
 }

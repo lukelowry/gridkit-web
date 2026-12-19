@@ -5,6 +5,7 @@ WORKDIR /build
 COPY go.mod go.sum ./
 RUN go mod download
 COPY packages/solver/server packages/solver/server
+COPY packages/solver/protocol packages/solver/protocol
 COPY packages/solver/engines packages/solver/engines
 COPY apps/version.go apps/
 COPY apps/web/package.json apps/web/
@@ -26,6 +27,7 @@ ENTRYPOINT ["/usr/local/bin/gconnect", "--local=:8080", "andes", "/usr/local"]
 
 FROM ${ENGINE} AS runtime
 COPY --from=build /usr/local/bin/gconnect /usr/local/bin/gconnect
+COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 RUN useradd --uid 10001 --create-home --user-group app && install -d -o app -g app /data
 USER 10001:10001
 ENV TMPDIR=/data

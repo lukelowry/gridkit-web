@@ -249,10 +249,11 @@ test('downloaded case, state and solver files reopen together under their origin
   expect([model.name, from.name, solver.name]).toEqual(['regional.case.json', 'regional.state.json', 'regional.solver.json']);
   expect(JSON.parse(from.buffer.toString())).toEqual(state(0.97));
   expect(JSON.parse(solver.buffer.toString()).state_file).toBe(from.name);
+  await caseCommand(page, 'Close case');
   const picker = page.getByLabel('Open case files', { exact: true });
   await picker.setInputFiles([model, from, solver, { ...solver, name: 'another.solver.json' }]);
   await expect(page.getByRole('alert')).toContainText('Choose one solver file');
-  await expect(duration).toHaveValue('7');
+  await expect(duration).toHaveCount(0);
   await picker.setInputFiles([model, from, solver]);
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
   await expect(duration).toHaveValue('7');
@@ -429,7 +430,7 @@ test('files picked together open as a library opens them, and states picked late
   await expect(page.getByRole('menuitem', { name: /^State/ })).toContainText('Default State');
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
-  await openFiles(page, json('IEEE39.winter.state.json', { header: {}, buses: { 99: { Vr: 1, Vi: 0 } } }));
+  await pickInputs(page, 'State', json('IEEE39.winter.state.json', { header: {}, buses: { 99: { Vr: 1, Vi: 0 } } }));
   await expect(page.getByRole('status').filter({ hasText: '2 buses have no state.' })).toContainText('such as bus 99.');
   await expect(page.getByRole('button', { name: 'Case menu, IEEE39', exact: true })).toHaveAttribute('title', /2 buses have no state\./);
   await inputMenu(page, 'State');
@@ -441,7 +442,8 @@ test('files picked together open as a library opens them, and states picked late
   await expect((await inputMenu(page, 'State')).getByRole('menuitem', { name: 'Download state', exact: true })).toBeEnabled();
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
-  // A solver file opens what it names among the files picked with it, in place of the case whose state was changed.
+  await caseCommand(page, 'Close case');
+  // A solver file opens what it names among the files picked with it.
   await openFiles(page, json('IEEE39.fault.solver.json', { ...fault, state_file: 'IEEE39.peak.state.json' }),
     json('IEEE39.case.json', ieee39), json('IEEE39.peak.state.json', state(0.97)));
   await page.getByRole('button', { name: 'Solver', exact: true }).click();

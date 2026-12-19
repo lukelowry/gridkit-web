@@ -12,14 +12,12 @@
     "smoke:wasm": "vitest run --mode wasm",
     "build:connect": "go run ./deploy/gconnect",
     "sync:state-fields": "node deploy/gconnect/state.ts",
-    "connect:local": "pnpm -F deploy exec wrangler dev --local -c cloudflare/connect/wrangler.json --port 8787 --ip 127.0.0.1 --assets static/dist",
-    "deploy:connect": "pnpm -F deploy exec wrangler deploy -c cloudflare/connect/wrangler.json && pnpm verify:connect",
+    "connect:local": "pnpm -F deploy exec wrangler dev --local -c cloudflare/connect/wrangler.json --port 8787 --ip 127.0.0.1",
     "verify:connect": "go test -count=1 -run TestLiveRelay ./apps/gconnect -args -live",
     "build:web": "pnpm -F deploy build",
     "preview:static": "pnpm build:web && pnpm -F deploy run serve --open",
-    "deploy:web": "pnpm verify:library && pnpm build:web && pnpm smoke:wasm && pnpm -F deploy exec wrangler deploy -c cloudflare/web/wrangler.json && pnpm verify:web",
     "verify:web": "node deploy/static/verify.ts",
-    "verify:library": "node deploy/cloudflare/library/verify.ts",
+    "verify:library": "node deploy/library.ts live",
     "build:library": "node packages/library/src/node.ts"
   },
   "devDependencies": {

@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+
+	"workspace/packages/solver/protocol"
 )
 
 const maxSolverBytes = 1 << 20
@@ -138,36 +140,39 @@ func (s *Server) Close() error {
 // routes serves the API at this solver’s root.
 func (s *Server) routes() *http.ServeMux {
 	api := http.NewServeMux()
-	route := func(pattern string, handler func(http.ResponseWriter, *http.Request) error) {
-		api.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
-			if err := handler(w, r); err != nil {
+	reject := func(w http.ResponseWriter, _ *http.Request) { fail(w, invalid("Invalid solver request.")) }
+	bind := func(op protocol.Operation, handle func(http.ResponseWriter, *http.Request) error) {
+		op.Bind(api, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Cache-Control", "no-store")
+			if op.Media != "" {
+				w.Header().Set("Content-Type", op.Media)
+			}
+			if err := handle(w, r); err != nil {
 				fail(w, err)
 			}
-		})
+		}, reject)
 	}
-	api.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("Content-Type", "application/json")
-		w.Header().Set("Solver-Manifest", s.manifest)
-		w.Write(s.info)
-	})
-	route("PUT /files/{name}", s.put)
+	bind(protocol.Routes.Manifest, s.describe)
+	bind(protocol.Routes.Upload, s.put)
 	if s.preparation {
-		route("PUT /prepare", s.begin(prepareStudy))
+		bind(protocol.Routes.Prepare, s.begin(prepareStudy))
 	}
-	route("PUT /runs/{id}", s.begin(startRun))
-	route("GET /runs/{id}", s.read)
-	route("POST /runs/{id}/cancel", s.cancel)
-	route("GET /runs/{id}/log", s.file("run.log", "text/plain"))
+	bind(protocol.Routes.Start, s.begin(startRun))
+	bind(protocol.Routes.Page, s.read)
+	bind(protocol.Routes.Cancel, s.cancel)
+	bind(protocol.Routes.Log, s.log)
 	return api
+}
+
+func (s *Server) describe(w http.ResponseWriter, _ *http.Request) error {
+	w.Header().Set(protocol.ManifestHeader, s.manifest)
+	w.Write(s.info)
+	return nil
 }
 
 // put keeps a file under the name solver files call it by.
 func (s *Server) put(w http.ResponseWriter, r *http.Request) error {
 	name := r.PathValue("name")
-	if !fileName.MatchString(name) {
-		return invalid("Invalid file name.")
-	}
 	if err := s.runtime.files.put(name, http.MaxBytesReader(w, r.Body, maxFileBytes)); err != nil {
 		return err
 	}
@@ -177,10 +182,10 @@ func (s *Server) put(w http.ResponseWriter, r *http.Request) error {
 
 func (s *Server) begin(op operation) func(http.ResponseWriter, *http.Request) error {
 	return func(w http.ResponseWriter, r *http.Request) error {
-		if r.Header.Get("Solver-Manifest") == "" {
+		if r.Header.Get(protocol.ManifestHeader) == "" {
 			return failure("schema_changed", "Connect to the solver before starting a simulation.", http.StatusPreconditionRequired)
 		}
-		if r.Header.Get("Solver-Manifest") != s.manifest {
+		if r.Header.Get(protocol.ManifestHeader) != s.manifest {
 			return failure("schema_changed", "The solver has changed. Reconnect before starting a simulation.", http.StatusConflict)
 		}
 		created, err := s.runtime.submit(r.Context(), op, r.PathValue("id"), http.MaxBytesReader(w, r.Body, maxSolverBytes))
@@ -204,26 +209,18 @@ func (s *Server) cancel(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-func attach(w http.ResponseWriter, name, kind string) {
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Content-Type", kind)
-	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
-}
-
-func (s *Server) file(name, kind string) func(http.ResponseWriter, *http.Request) error {
-	return func(w http.ResponseWriter, r *http.Request) error {
-		run, err := s.runtime.acquire(r.PathValue("id"))
-		if err != nil {
-			return err
-		}
-		defer run.release()
-		file, err := os.Open(filepath.Join(run.dir, name))
-		if err != nil {
-			return failure("unavailable", "This download is not available.", http.StatusNotFound)
-		}
-		defer file.Close()
-		attach(w, name, kind)
-		http.ServeContent(w, r, name, time.Time{}, file)
-		return nil
+func (s *Server) log(w http.ResponseWriter, r *http.Request) error {
+	run, err := s.runtime.acquire(r.PathValue("id"))
+	if err != nil {
+		return err
 	}
+	defer run.release()
+	file, err := os.Open(filepath.Join(run.dir, "run.log"))
+	if err != nil {
+		return failure("unavailable", "This download is not available.", http.StatusNotFound)
+	}
+	defer file.Close()
+	w.Header().Set("Content-Disposition", `attachment; filename="run.log"`)
+	http.ServeContent(w, r, "run.log", time.Time{}, file)
+	return nil
 }

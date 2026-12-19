@@ -56,7 +56,7 @@ class Comparison {
         this.stats = stats;
         if (retained && !this.feed) {
           const results = worker.source(data);
-          const { feed, plot } = await run.openSource(candidate, data, results, this.#fail);
+          const { feed, plot } = await run.recordings.open(candidate, data, results, this.#fail);
           if (signal.aborted) { await feed.close(); return; }
           this.table = { results, range: () => this.range, failed: this.#fail };
           this.feed = feed;
@@ -220,7 +220,7 @@ export class Comparisons {
   get quantity() { return this.run.trace.axes.x ? null : this.run.trace.axes.y; }
   get tolerance() { return this.quantity && this.#tolerances.get(this.quantity.key) || defaults; }
   get angles() { return this.quantity?.output === outputIds.angle && this.quantity.channels[0]?.element.collection === 'buses'; }
-  get peers() { return this.run.executions.filter(e => e !== this.run.reference); }
+  get peers() { return this.run.recordings.current.filter(e => e !== this.run.reference); }
   /** The display and the downloaded report share one verdict, also for solvers without any comparable rows. */
   readonly results = $derived(this.peers.map(candidate => {
     const row = this.rows.find(r => r.candidate === candidate), reference = this.run.reference;
@@ -240,8 +240,15 @@ export class Comparisons {
       camera: { ...this.run.plotOpening, y: null } };
   });
 
+  restore(previous: Comparisons) {
+    this.measure = previous.measure;
+    this.anchor = previous.anchor;
+    this.#tolerances = new SvelteMap(previous.#tolerances);
+    this.mode = previous.mode;
+  }
+
   configure(options: { mode?: Mode; reference?: Execution; measure?: ErrorMeasure; anchor?: string | null; tolerance?: Tolerance }) {
-    if (this.run.frozen) return;
+    if (this.run.closed) return;
     if (options.reference) this.run.setReference(options.reference);
     if (options.mode) this.mode = options.mode;
     if (options.measure) this.measure = options.measure;
@@ -254,7 +261,7 @@ export class Comparisons {
   /** Resolve exactly the demanded pairs. A report can reuse a mapped reader even with a different grouping. */
   refresh(pinned: readonly Origin[], by: Grouping | undefined) {
     const { run, quantity } = this;
-    if (!quantity) this.mode = 'values';
+    if (!quantity && run.recorded) this.mode = 'values';
     const next = new Map<string, Comparison>();
     const need = (candidate: Execution, reference: Execution, id: string, anchor: string | null, retain: boolean) => {
       const a = candidate.quantities.find(q => q.key === id), b = reference.quantities.find(q => q.key === id);
@@ -272,8 +279,8 @@ export class Comparisons {
     };
     this.#pinned.clear();
     for (const origin of pinned) if (origin.kind === 'error') {
-      const a = run.executions.find(e => e.solver.address === origin.solver);
-      const b = run.executions.find(e => e.solver.address === origin.reference);
+      const a = run.recordings.current.find(e => e.solver.address === origin.solver);
+      const b = run.recordings.current.find(e => e.solver.address === origin.reference);
       if (!a || !b) continue;
       const pair = need(a, b, quantityKey(origin.collection, origin.output, origin.unit), origin.anchor, true);
       if (pair) this.#pinned.set(origin, pair);
@@ -295,8 +302,7 @@ export class Comparisons {
     this.active = [...next.values()];
     if (removed.length) {
       for (const pair of removed) pair.freeze();
-      void run.playhead.swapped(run.playhead).then(() => Promise.all(removed.map(pair => pair.close())))
-        .catch(cause => console.error('Could not release comparison.', cause));
+      run.playhead.afterSwap(run.playhead, () => Promise.all(removed.map(pair => pair.close())));
     }
   }
   resolve(origin: ErrorOrigin) { return this.#pinned.get(origin); }
@@ -313,6 +319,5 @@ export class Comparisons {
         incomplete, durationSeconds: row?.duration, ...row?.stats, worst: row?.worst?.element,
       })) };
   }
-  freeze() { for (const row of this.active) row.freeze(); }
   close() { return Promise.all(this.active.map(row => row.close())); }
 }

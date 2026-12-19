@@ -30,12 +30,13 @@
   } = $props();
   const workspace = getWorkspace(), { preferences } = workspace, session = getSession(), { simulation } = session;
   // The results show while a run does.
-  const shown = $derived(simulation.shown), latest = $derived(simulation.busy ? simulation.latest! : simulation.run!);
+  const latest = $derived(simulation.latest!);
   /** Where the results shown ran from, while a run would now start elsewhere. */
   const source = $derived(session.runSource);
   const monitor = $derived(session.monitor);
-  const run = $derived(shown ?? latest);
-  const previous = $derived(run !== latest);
+  const run = $derived(simulation.run!);
+  const previous = $derived(run !== latest && latest.busy);
+  const replacements = $derived(run.recordings.replacements.map(s => s.current.solver.name));
   const compute = $derived<Command[]>(run.hasFrequencyInput && run.derivation !== 'ready' && !previous ? [{
     label: 'Compute derived signals', icon: 'solver', busy: run.derivation === 'deriving', disabled: run.busy || run.derivation === 'deriving',
     description: run.busy ? 'Available when the run ends' : undefined, run: () => { void run.computeDerivedSignals(); },
@@ -91,14 +92,14 @@
   });
   const origin = $derived(source && [source.solver, source.state].filter(Boolean).join(', '));
   const from = $derived(origin ? `Results from ${origin}${source?.settings ? ' with earlier solver settings' : ''}.` : '');
-  const preparing = $derived(shown !== latest && (latest.busy || latest.recorded && !latest.failed && !latest.cancelled));
+  const preparing = $derived(run !== latest && (latest.busy || latest.recordings.attempts.every(e => e.complete)));
   const comparison = $derived(run.comparison), mode = $derived(comparison.mode);
   const modes = { values: 'Values', error: 'Error', validation: 'Validation' };
   const views = $derived.by<MenuGroups>(() => {
     const settings: MenuItem[] = mode === 'validation' ? [] : [{
       label: 'Reference', icon: 'reference', detail: run.reference.solver.name,
       description: 'Used for comparisons, Network and State',
-      groups: [run.executions.map(e => ({ label: e.solver.name, checked: e === run.reference, disabled: !e.recorded,
+      groups: [run.recordings.current.map(e => ({ label: e.solver.name, checked: e === run.reference, disabled: !e.recorded,
         run: () => comparison.configure({ reference: e }) }))],
     }];
     if (mode === 'error') settings.push({
@@ -117,7 +118,7 @@
       run: () => comparison.configure({ mode: value as keyof typeof modes }),
     })), settings];
   });
-  const executions = $derived(mode === 'error' ? comparison.peers : run.executions);
+  const executions = $derived(mode === 'error' ? comparison.peers : run.recordings.current);
   function caption(solver: string) {
     if (mode === 'values') return solver;
     const pair = comparisonLabel(solver, run.reference.solver.name);
@@ -221,7 +222,7 @@
           {#snippet children(close)}
             <TraceScale {run} {previous} ends={colorEnds} onclose={close} />
             <div class="plot-actions" role="group" aria-label="Plot controls">
-              <IconButton label="Follow live" icon="play" disabled={!run.busy || run.live} onclick={() => { close(); run.follow(); }} />
+              <IconButton label="Follow live" icon="play" disabled={!run.running || run.live} onclick={() => { close(); run.follow(); }} />
               <IconButton label="Fit plot" icon="fit" disabled={!plot} onclick={() => { close(); run.fit(); }} />
             </div>
           {/snippet}
@@ -245,7 +246,7 @@
       <LoadingBar busy={!previous && run.derivation === 'deriving'} label="Computing frequencies" />
       {#if latest.openingError}
         <div class="results-recovery">
-          <p role="status">{!latest.busy && !latest.failed && !latest.cancelled ? 'Simulation completed. ' : ''}Could not open {previous ? 'the new run’s results' : 'the results'}. {latest.openingError}</p>
+          <p role="status">{!latest.busy && !latest.failed && !latest.cancelled ? 'Simulation completed. ' : ''}Could not open {run !== latest ? 'the new run’s results' : 'the results'}. {latest.openingError}</p>
           <button type="button" onclick={() => latest.retryOpening()}>Retry opening results</button>
         </div>
       {/if}
@@ -317,8 +318,10 @@
           disabled={!canPlay} onclick={() => run.play(!run.playing)} />
         <div class="playback-meta">
           <output class="time" aria-label="Current simulation time" aria-live="off"><span class="time-label">Time</span> {seconds(time)} <span class="time-duration">/ {seconds(run.timeline[1])}</span> <span>s</span></output>
-          {#if previous}
+          {#if run !== latest}
             <span class="trace-detail" role="status">{preparing ? 'Preparing results. Showing previous run.' : 'Showing previous run.'}</span>
+          {:else if replacements.length}
+            <span class="trace-detail" role="status">Showing previous results for {replacements.join(', ')}.</span>
           {:else if run.derivation === 'deriving' || run.trace.awaitingFrequency && run.busy}
             <span class="trace-detail" role="status">{run.busy ? 'Waiting for frequencies' : 'Computing frequencies'}</span>
           {:else}

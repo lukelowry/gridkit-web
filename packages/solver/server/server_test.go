@@ -269,7 +269,7 @@ func TestRoutesOwnTheirMethodsAndNothingElse(t *testing.T) {
 		"/files":             http.StatusNotFound,
 		"/runs/none/cancel":  http.StatusMethodNotAllowed,
 		"/runs/none/missing": http.StatusNotFound,
-		"/runs/none":         http.StatusGone,
+		"/runs/none":         http.StatusBadRequest,
 		"/health":            http.StatusNotFound,
 	} {
 		response, err := http.Get(server.URL + path)
@@ -304,7 +304,7 @@ func TestARunRecordsAndServesWhatTheSolverWrites(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer response.Body.Close()
-		if !strings.HasPrefix(response.Header.Get("Content-Disposition"), "attachment") {
+		if response.Header.Get("Content-Type") != "text/plain" || !strings.HasPrefix(response.Header.Get("Content-Disposition"), "attachment") {
 			t.Errorf("%s: %v", name, response.Header)
 		}
 		text, _ := io.ReadAll(response.Body)
@@ -511,7 +511,7 @@ func TestTheRootDescribesTheRunningEngineAndGuardsItsRuns(t *testing.T) {
 	if err := json.NewDecoder(response.Body).Decode(&info); err != nil {
 		t.Fatal(err)
 	}
-	if response.StatusCode != http.StatusOK || response.Header.Get("Solver-Manifest") != testDigest ||
+	if response.StatusCode != http.StatusOK || response.Header.Get("Content-Type") != "application/json" || response.Header.Get("Solver-Manifest") != testDigest ||
 		info.Engine["Example"] != "test" || !reflect.DeepEqual(info.Formats, testApp.info.Formats) {
 		t.Fatalf("%d %s %+v", response.StatusCode, response.Header.Get("Solver-Manifest"), info)
 	}
@@ -543,7 +543,7 @@ func TestARunNobodyFollowsGivesWayToTheNext(t *testing.T) {
 	time.Sleep(2 * unwatched)
 	second := started(t, server)
 	var failure apiError
-	getJSON(t, first, http.StatusGone, &failure)
+	getJSON(t, first+"?from=0", http.StatusGone, &failure)
 	if failure.Code != "expired" {
 		t.Errorf("%+v", failure)
 	}
@@ -560,7 +560,7 @@ func TestStartingARunRetiresTheLast(t *testing.T) {
 	second := started(t, server)
 	finished(t, second)
 	var failure apiError
-	getJSON(t, first, http.StatusGone, &failure)
+	getJSON(t, first+"?from=0", http.StatusGone, &failure)
 	if failure.Code != "expired" {
 		t.Errorf("%+v", failure)
 	}

@@ -8,18 +8,19 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"regexp"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"workspace/packages/solver/protocol"
+
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 )
 
-func TestOriginAndFraming(t *testing.T) {
+func TestOrigin(t *testing.T) {
 	for _, raw := range []string{"file:///tmp", "http://example.org", "https://user:pass@example.org", "https://site.example/path", "https://site.example/?u=a"} {
 		if _, err := originOf(raw); err == nil {
 			t.Errorf("accepted %q", raw)
@@ -29,19 +30,6 @@ func TestOriginAndFraming(t *testing.T) {
 		if _, err := originOf(raw); err != nil {
 			t.Error(err)
 		}
-	}
-	data, err := os.ReadFile("../../packages/solver/test/contract.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var spec struct {
-		FrameBytes, Window int
-	}
-	if err = json.Unmarshal(data, &spec); err != nil {
-		t.Fatal(err)
-	}
-	if spec.FrameBytes != chunk || spec.Window != window {
-		t.Fatal("relay framing differs")
 	}
 }
 
@@ -117,7 +105,7 @@ func TestConnect(t *testing.T) {
 			t.Error(err)
 			return
 		}
-		c.SetReadLimit(chunk + 4)
+		c.SetReadLimit(int64(protocol.Relay.FrameBytes) + 4)
 		event.conn = c
 		events <- event
 	}))
@@ -137,7 +125,8 @@ func TestConnect(t *testing.T) {
 	output := make(chan string, 16)
 	defer keys.Close()
 	defer terminal.Close()
-	payload := bytes.Repeat([]byte("0123456789abcdef"), 65536)
+	chunk := protocol.Relay.FrameBytes
+	payload := bytes.Repeat([]byte("0123456789abcdef"), chunk)
 	waiting, stopped := make(chan struct{}), make(chan struct{})
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -149,12 +138,12 @@ func TestConnect(t *testing.T) {
 				t.Error("wrong file bytes", err)
 			}
 			w.WriteHeader(204)
-		case "/runs/one":
+		case "/runs/a0b264c0-f46b-4a95-848b-9819460d723a":
 			if r.URL.Query().Get("from") != "42" {
 				t.Error("lost row cursor")
 			}
 			w.Write(payload)
-		case "/wait":
+		case "/runs/a0b264c0-f46b-4a95-848b-9819460d723a/log":
 			close(waiting)
 			<-r.Context().Done()
 			close(stopped)
@@ -172,12 +161,16 @@ func TestConnect(t *testing.T) {
 	}
 	select {
 	case text := <-output:
-		link := relay.URL + "/#solver=" + strings.TrimSuffix(first.path, "host")
-		if !strings.Contains(text, link) || strings.Contains(text, first.key) || !regexp.MustCompile("^/api/connect/[0-9a-f]{32}/host$").MatchString(first.path) {
-			t.Fatal(text)
+		want := relay.URL + strings.TrimSuffix(first.path, "host")
+		line, rest, _ := strings.Cut(text, "\n")
+		if line != want || strings.Contains(rest, relay.URL) || strings.Contains(text, strings.TrimPrefix(first.key, "Bearer ")) {
+			t.Fatal("expected only the direct solver URL and no host credential")
+		}
+		if !regexp.MustCompile("^/api/connect/[0-9a-f]{32}/host$").MatchString(first.path) {
+			t.Fatal("invalid host registration path")
 		}
 	case <-ctx.Done():
-		t.Fatal("link missing")
+		t.Fatal("solver URL missing")
 	}
 	ask := func(id uint32) {
 		p.send(map[string]any{"op": "request", "method": "GET", "path": "", "approval": true, "id": id})
@@ -185,7 +178,7 @@ func TestConnect(t *testing.T) {
 		for {
 			select {
 			case line := <-output:
-				if strings.Contains(line, "Type yes") {
+				if strings.Contains(line, "Type y or yes") {
 					return
 				}
 			case <-ctx.Done():
@@ -206,7 +199,18 @@ func TestConnect(t *testing.T) {
 	}
 	p.control("end", 41)
 	ask(42)
-	if _, err := io.WriteString(keys, "yes\n"); err != nil {
+	if _, err := io.WriteString(keys, "maybe\n"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case line := <-output:
+		if !strings.Contains(line, "Enter y or yes") {
+			t.Fatal("expected a correction without declining the request")
+		}
+	case <-ctx.Done():
+		t.Fatal("approval correction missing")
+	}
+	if _, err := io.WriteString(keys, " Y \n"); err != nil {
 		t.Fatal(err)
 	}
 	p.control("headers", 42)
@@ -225,7 +229,7 @@ func TestConnect(t *testing.T) {
 	p.control("end", 1)
 
 	// One stalled query must not prevent a second request or its cancellation.
-	p.send(map[string]any{"op": "request", "id": 2, "method": "GET", "path": "wait"})
+	p.send(map[string]any{"op": "request", "id": 2, "method": "GET", "path": "runs/a0b264c0-f46b-4a95-848b-9819460d723a/log"})
 	select {
 	case <-waiting:
 	case <-ctx.Done():
@@ -244,7 +248,7 @@ func TestConnect(t *testing.T) {
 	}
 	p.socket = next.conn
 	defer p.socket.CloseNow()
-	p.send(map[string]any{"op": "request", "id": 3, "method": "GET", "path": "runs/one?from=42"})
+	p.send(map[string]any{"op": "request", "id": 3, "method": "GET", "path": "runs/a0b264c0-f46b-4a95-848b-9819460d723a?from=42"})
 	p.control("headers", 3)
 	var result bytes.Buffer
 	for result.Len() < len(payload) {

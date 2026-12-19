@@ -1,5 +1,5 @@
 import type { DurableObjectState, WebSocket } from '@cloudflare/workers-types';
-import { denied, empty, ended, headers, reject, route, routeRequest, unknown } from './http.ts';
+import { denied, empty, ended, headers, reject, resolve, routeRequest, unknown } from './http.ts';
 import { Relay } from './relay.ts';
 
 declare const WebSocketPair: new () => { 0: WebSocket; 1: WebSocket };
@@ -42,7 +42,7 @@ export class Session {
   async #attach(request: Request) {
     const key = request.headers.get('Authorization');
     if (!key || !/^Bearer [0-9a-f]{64}$/.test(key)) return denied();
-    if (this.#lease && this.#lease.key !== key) return reject(409, 'Solver link already registered.');
+    if (this.#lease && this.#lease.key !== key) return reject(409, 'Solver session already registered.');
     if (request.method === 'DELETE') {
       if (!this.#lease) return unknown();
       await this.#revoke();
@@ -83,10 +83,11 @@ export class Session {
   }
 
   async fetch(request: Request) {
-    const url = new URL(request.url);
-    const [, , path] = route.exec(url.pathname)!;
+    const result = resolve(request);
+    if (!('operation' in result)) return result;
+    const { url, operation } = result;
     if (this.#lease && this.#lease.expires <= Date.now()) return ended(410);
-    if (path === 'host') return this.#attach(request);
+    if (operation === null) return this.#attach(request);
     const lease = this.#lease;
     if (!lease) return ended(404);
     if (!this.#host || !this.#relay) return reject(502, 'The solver is disconnected. Check the gconnect terminal.');
@@ -94,11 +95,11 @@ export class Session {
     const relay = this.#relay;
     if (lease.browser) {
       if (browser !== lease.browser) return ended(403);
-      return relay.forward(request, path! + url.search);
+      return relay.forward(request, operation);
     }
 
     // No files or study operations reach the host before it accepts this browser.
-    if (path || request.method !== 'GET' || url.search) return denied();
+    if (operation.name !== 'manifest') return denied();
     const sameSiteFetch = request.headers.get('Sec-Fetch-Site') === 'same-origin'
       && request.headers.get('Sec-Fetch-Dest') === 'empty';
     if (!sameSiteFetch && request.headers.get('Origin') !== url.origin) return denied();
@@ -117,7 +118,7 @@ export class Session {
     this.#opening = { browser, abort };
     const signal = AbortSignal.any([request.signal, abort.signal]);
     try {
-      const manifest = await relay.forward(new Request(request, { signal }), '', true);
+      const manifest = await relay.forward(new Request(request, { signal }), operation, true);
       if (manifest.status === 200 && !signal.aborted && this.#lease === lease && this.#relay === relay) {
         lease.browser = browser;
         await this.state.storage.put('lease', lease);

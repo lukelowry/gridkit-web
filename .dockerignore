@@ -2,6 +2,8 @@
 !go.mod
 !go.sum
 !packages/solver/server
+!packages/solver/protocol/http.go
+!packages/solver/protocol/http.json
 !packages/solver/engines/gridkit/format.json
 !packages/solver/engines/**/*.go
 !packages/solver/engines/*/*.py

@@ -10,11 +10,9 @@
   import SearchField from '../ui/SearchField.svelte';
   import LibraryList from './LibraryList.svelte';
 
-  let { openFiles }: { openFiles: Command } = $props();
+  let { openFiles, onclose }: { openFiles: Command; onclose: () => void } = $props();
   const workspace = getWorkspace(), { library, notices } = workspace, label = 'Library';
   const id = $props.id();
-  // A case being read keeps it open.
-  const onclose = () => { if (!workspace.session?.busy) workspace.dialogs.close('library'); };
   // Closed while a case downloads, the library opens nothing later.
   const request = new AbortController();
   onDestroy(() => request.abort());
@@ -77,8 +75,8 @@
     const trigger = document.activeElement;
     opening = entry.path; received = 0; total = entry.size;
     try {
-      await workspace.openCase(library.value, entry, {
-        ...state && { state }, signal: request.signal, progress: bytes => { received = bytes; },
+      await workspace.openCase({ kind: 'library', entry, ...state && { state } }, {
+        signal: request.signal, progress: bytes => { received = bytes; },
       });
     } finally {
       opening = '';
@@ -127,7 +125,9 @@
             }} />
         </div>
         <span class="sr-only" role="status">{#if cases && !cases.reading}{shown.length} {shown.length === 1 ? 'case' : 'cases'}{/if}</span>
-        {#if !cases || !cases.cases.length && cases.reading}
+        {#if library.status === 'absent'}
+          <p class="library__state">Open files from your device.</p>
+        {:else if !cases || !cases.cases.length && (!cases.read || cases.reading)}
           <p class="library__state" role="status">{library.status === 'unreachable' ? '' : 'Loading…'}</p>
         {:else if !shown.length}
           <p class="library__state">{words.length ? 'No matching cases.' : 'No cases here.'}</p>
