@@ -6,14 +6,14 @@ const url = new URL('https://example.test/config.json');
 const gridkit = { name: 'GridKit', kind: 'http', address: 'api/solvers/gridkit/' };
 
 const defaults = { solvers: [gridkit], library: 'api/library/' };
-const resolved = { library: defaults.library, solvers: [{ name: 'GridKit', kind: 'http', address: new URL(gridkit.address, url).href }] };
+const resolved = { library: new URL(defaults.library, url).href, solvers: [{ name: 'GridKit', kind: 'http', address: new URL(gridkit.address, url).href }] };
 
 it('shares one request and caches its successful result', async () => {
   const fetch = vi.fn().mockResolvedValue(Response.json({ ...defaults, library: 'cases/' }));
   const settings = siteSettings(url, fetch);
   const first = settings();
   expect(settings()).toBe(first);
-  await expect(first).resolves.toEqual({ ...resolved, library: 'cases/' });
+  await expect(first).resolves.toEqual({ ...resolved, library: 'https://example.test/cases/' });
   expect(settings()).toBe(first);
   expect(fetch).toHaveBeenCalledOnce();
 });
@@ -55,7 +55,7 @@ it('keeps the solver and library available when deployment renderer settings are
 it('loads the WASM solver with valid deployment renderer settings', async () => {
   const config = { library: 'cases/', solvers: [{ name: 'GridKit', kind: 'wasm', address: 'engine.mjs' }], renderer: { deadlineMs: 5000 } };
   const load = siteSettings(url, vi.fn().mockResolvedValue(Response.json(config)));
-  await expect(load()).resolves.toEqual({ ...config, solvers: [{ name: 'GridKit', kind: 'wasm', address: 'https://example.test/engine.mjs' }] });
+  await expect(load()).resolves.toEqual({ ...config, library: 'https://example.test/cases/', solvers: [{ name: 'GridKit', kind: 'wasm', address: 'https://example.test/engine.mjs' }] });
 });
 
 it.each([
@@ -81,13 +81,14 @@ it.each([
   }
 });
 
-it.each(['http://data.test/', 'https://user@data.test/', 'files/?x=1', 'files/#case', 'file:///cases/'])(
+it.each(['', '   ', 1, false, {}, [], 'https://[', 'http://data.test/', 'https://user@data.test/', 'files/?x=1', 'files/#case', 'file:///cases/'])(
   'keeps solvers available when the library URL is invalid (%s)', async library => {
     const fetch = vi.fn().mockResolvedValue(Response.json({ ...defaults, library }));
     vi.stubGlobal('fetch', fetch);
     try {
       const site = services(new URL('https://example.test/'));
-      await expect(site.library(new AbortController().signal)).rejects.toThrow('library');
+      await expect(site.library(new AbortController().signal)).rejects.toMatchObject({ code: 'unsupported', message: expect.stringContaining('library') });
+      await expect(site.renderer!()).resolves.toEqual({});
       expect((await site.solvers())[0]?.name).toBe('GridKit');
       expect(fetch).toHaveBeenCalledOnce();
     } finally {

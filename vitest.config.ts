@@ -21,6 +21,6 @@ export default defineConfig(({ mode }) => {
       },
     } };
   }
-  if (mode === 'wasm') return { test: { include: [`packages/solver/test/wasm.smoke.ts`] } };
+  if (mode === 'wasm') return { test: { include: ['packages/solver/test/wasm.smoke.ts', 'deploy/test/static.smoke.ts'] } };
   return { test: { projects: ['packages/*', 'apps/*/vit{e,est}.config.ts', 'deploy'] } };
 });

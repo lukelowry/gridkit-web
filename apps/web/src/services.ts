@@ -1,7 +1,7 @@
-import { openLibrary } from 'library';
+import { LibraryError, openLibrary } from 'library';
 import { openSolver } from 'solver';
 import type { Services, SolverChoice } from 'workspace';
-import { serviceUrl, siteSettings, siteSolver, type SiteSolver } from './config.js';
+import { siteSettings, siteSolver, type SiteSolver } from './config.js';
 
 /** All connections share a single site settings request. A disabled service starts no work. */
 export function services(base: URL): Services {
@@ -17,9 +17,9 @@ export function services(base: URL): Services {
       return site.renderer ?? {};
     },
     async library(signal) {
-      const { library } = await config();
-      if (!library) return null;
-      return openLibrary(serviceUrl(new URL(library, base), base, 'library'), signal);
+      const { library, libraryIssue } = await config();
+      if (libraryIssue) throw new LibraryError('unsupported', libraryIssue);
+      return library === null ? null : openLibrary(library, signal);
     },
     async solvers() { return (await config()).solvers.map(choice); },
     httpSolver(name, address) {

@@ -1,6 +1,6 @@
 import { readdir, readFile, realpath, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { inventoryOf, libraryConfigSchema, libraryPath, visibleName } from 'library';
+import { inventoryOf, libraryConfigSchema, libraryPath, visibleName, type LibraryEntry } from 'library';
 import { parseDocument } from 'yaml';
 
 const libraryConfigFile = 'library.yml';
@@ -11,40 +11,41 @@ export function parseLibraryConfig(text: string) {
   return libraryConfigSchema.parse(doc.contents === null ? {} : doc.toJS({ maxAliasCount: 0 }));
 }
 
-/** Bound open files while preserving the input order. */
-async function mapFiles<T, R>(files: readonly T[], read: (file: T) => Promise<R>) {
-  const results = new Array<R>(files.length);
+/** Limit concurrent filesystem calls on a mounted directory. */
+async function each(paths: string[], visit: (path: string) => Promise<void>) {
   let next = 0;
   async function worker() {
-    while (next < files.length) {
-      const i = next++;
-      results[i] = await read(files[i]!);
-    }
+    while (next < paths.length) await visit(paths[next++]!);
   }
-  await Promise.all(Array.from({ length: Math.min(8, files.length) }, worker));
-  return results;
+  await Promise.all(Array.from({ length: Math.min(8, paths.length) }, worker));
 }
 
-export async function scan(root: string, signal: AbortSignal) {
+export async function scan(root: string) {
   const paths: string[] = [];
-  const waiting = [''];
-  while (waiting.length) {
-    const folder = waiting.pop()!;
-    signal.throwIfAborted();
-    for (const item of await readdir(join(root, folder), { withFileTypes: true })) {
-      if (!visibleName.test(item.name)) continue;
-      const path = folder + item.name;
-      if (item.isDirectory() && (path === 'cases' || folder.startsWith('cases/'))) waiting.push(path + '/');
-      if (!item.isFile() || !libraryPath(path)) continue;
-      paths.push(path);
-    }
+  let folders = [''];
+  while (folders.length) {
+    const level = folders;
+    folders = [];
+    await each(level, async folder => {
+      let items;
+      try { items = await readdir(join(root, folder), { withFileTypes: true }); }
+      catch (cause) {
+        if (folder && missing(cause)) return;
+        throw cause;
+      }
+      for (const item of items) {
+        if (!visibleName.test(item.name)) continue;
+        const path = folder + item.name;
+        if (item.isDirectory() && (folder || path === 'cases')) folders.push(path + '/');
+        if (item.isFile() && libraryPath(path)) paths.push(path);
+      }
+    });
   }
-  const measured = await mapFiles(paths, async path => {
-    signal.throwIfAborted();
-    try { return { path, size: (await stat(join(root, path))).size }; }
+  const entries: LibraryEntry[] = [];
+  await each(paths, async path => {
+    try { entries.push({ path, size: (await stat(join(root, path))).size }); }
     catch (cause) { if (!missing(cause)) throw cause; }
   });
-  const entries = measured.filter(file => file !== undefined);
   const path = join(root, libraryConfigFile);
   try {
     if (await realpath(path) !== path) throw new Error('Expected a regular configuration file.');

@@ -2,14 +2,10 @@ import { constants } from 'node:fs';
 import { open, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
-import { inventoryFile } from 'library';
 import { fileResponse } from './response.ts';
-import { missing, scan } from './inventory.ts';
+import { missing } from './inventory.ts';
 
 export async function readFile(root: string, key: string, request: Request) {
-  if (key === inventoryFile) return Response.json(await scan(root, request.signal), {
-    headers: { 'Cache-Control': 'no-store' },
-  });
   try {
     const path = join(root, key);
     if (await realpath(path) !== path) return null;

@@ -1,3 +1,4 @@
+import { settled } from 'svelte';
 import { caseReader, studyFormat, branch, CaseDocument, openReader, serveReader, SolverError, type Progress, type ResultReader, type RowsQuery, type RunState, type RunUpdate, type Solver, type SolverFile } from 'solver';
 import { openTestCase, parseCase, testChoice } from '../cases.js';
 import { recordedValue } from '../../src/results/values.svelte.js';
@@ -420,9 +421,13 @@ it('reports compilation failures before starting the solver or renderer', async 
 
 it('skips solver submission when the run closes during compilation', async () => {
   const start = vi.fn(() => { throw new Error('Unexpected solver start'); });
-  const run = new RunSession([target({ ...testSolver, start, close() {} })], await ieee39Run(), carried, defaultResultPolicy);
+  const request = await ieee39Run();
+  const compile = vi.spyOn(request.opened, 'compile');
+  const run = new RunSession([target({ ...testSolver, start, close() {} })], request, carried, defaultResultPolicy);
+  expect(compile).toHaveBeenCalledOnce();
   run.close();
-  await new Promise(resolve => setTimeout(resolve, 0));
+  await compile.mock.results[0]!.value;
+  await settled();
   expect(run.error).toBe('');
   expect(run.busy).toBe(false);
   expect(start).not.toHaveBeenCalled();
@@ -744,14 +749,14 @@ for (const fixture of [ieee39, wecc240]) {
     await vi.waitFor(() => expect(run.range[1]).toBe(3));
     const recorded = await (await memory.named(runDataset)).data();
     expect(run.playhead.time).toBe(3);
-    await new Promise(resolve => setTimeout(resolve, 60));
+    await vi.waitFor(() => expect(run.busy).toBe(false));
     const asked = rowsCalls();
     // Back and forth over everything recorded: every time shows at once.
     for (const time of [0.5, 2.5, 0, 3, 1, 99, -5]) {
       run.seek(time);
       expect(run.playhead.time).toBe(Math.max(0, Math.min(3, time)));
     }
-    await new Promise(resolve => setTimeout(resolve, 60));
+    await settled();
     expect(rowsCalls()).toBe(asked);
     try {
       expect(recorded.describe().span).toEqual([0, 3]);
@@ -919,19 +924,22 @@ it('reads what the State table shows at the time shown, in full precision, only 
   const reads = () => rows.mock.calls.filter(([query]) => query.at !== undefined).length;
   advance(100, 2, 0.987654321, 'completed');
   await vi.waitFor(() => expect(run.range[1]).toBe(2));
-  run.showValues({ collection: 'buses', class: String(bus.value.class) });
-  await vi.waitFor(() => expect(run.values?.at).toBe(2));
-  const vm = run.values!.outputs.indexOf('Vm');
-  expect(recordedValue(run.values!, bus.ref.id, vm)).toBe(0.987654321);
-  run.seek(0);
-  await vi.waitFor(() => expect(run.values?.at).toBe(0));
-  expect(recordedValue(run.values!, bus.ref.id, vm)).toBe(1);
-  run.showValues(null);
-  expect(run.values).toBeNull();
-  const asked = reads();
-  run.seek(1);
-  await new Promise(resolve => setTimeout(resolve, 300));
-  expect(reads()).toBe(asked);
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    run.showValues({ collection: 'buses', class: String(bus.value.class) });
+    await vi.waitFor(() => expect(run.values?.at).toBe(2));
+    const vm = run.values!.outputs.indexOf('Vm');
+    expect(recordedValue(run.values!, bus.ref.id, vm)).toBe(0.987654321);
+    run.seek(0);
+    await vi.waitFor(() => expect(run.values?.at).toBe(0));
+    expect(recordedValue(run.values!, bus.ref.id, vm)).toBe(1);
+    run.showValues(null);
+    expect(run.values).toBeNull();
+    const asked = reads();
+    run.seek(1);
+    await vi.runOnlyPendingTimersAsync();
+    expect(reads()).toBe(asked);
+  } finally { vi.useRealTimers(); }
 });
 
 it('reopens a completed run after storage fails while replacing the displayed results', async () => {
