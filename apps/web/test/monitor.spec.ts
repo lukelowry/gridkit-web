@@ -11,8 +11,8 @@ async function startRun(page: Page, edge = false, plot: Partial<MonitorOptions> 
   }, plot);
   await completedRun(page);
   await page.goto('/');
-  const files = [json('monitor.case.json', small)];
-  if (edge) files.push(json('monitor.solver.json', { tmax: 1, dt_monitor: 0.01, events: [], system_model_file: 'monitor.case.json',
+  const files = [json('monitor.case.msgpack', small)];
+  if (edge) files.push(json('monitor.solver.json', { tmax: 1, dt_monitor: 0.01, events: [], system_model_file: 'monitor.case.msgpack',
     monitored_variables: { Bus: { '*': ['Va', 'Vm'] }, Branch: { '*': ['p1'] } } }));
   await openFiles(page, ...files);
   await page.getByRole('button', { name: 'Solver', exact: true }).click();

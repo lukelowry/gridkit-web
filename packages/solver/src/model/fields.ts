@@ -62,9 +62,6 @@ export function elementFields(row: ElementRecord): Record<string, unknown> {
   }
   return result;
 }
-export const valueKind = (id: string, value: unknown): FieldKind | null => id.startsWith('ports.') ? 'reference'
-  : typeof value === 'number' && Number.isFinite(value) ? 'number'
-  : typeof value === 'string' ? 'text' : typeof value === 'boolean' ? 'bool' : null;
 type Metadata = Omit<FieldInfo, 'presence'>;
 function declared(document: CaseDocument, target: ElementTarget): Metadata[] {
   const result: Metadata[] = [
@@ -89,32 +86,17 @@ function declared(document: CaseDocument, target: ElementTarget): Metadata[] {
   }
   return result;
 }
-interface Counts { target: ElementTarget; total: number; fields: Map<string, Map<FieldKind | null, number>>; categories: Map<string, Set<string>>; cache?: readonly FieldInfo[] }
+export interface Observed { kind: FieldKind | null; present: number; categories?: string[] }
+export interface FieldGroup { target: ElementTarget; total: number; fields: Record<string, Observed> }
+interface Counts extends FieldGroup { cache?: readonly FieldInfo[] }
 /** Field presence and kinds indexed once from the imported case. */
 export class FieldIndex {
   #groups = new Map<string, Counts>();
   #collections = new Map<Collection, readonly FieldInfo[]>();
   #targets: readonly ElementTarget[] | undefined;
 
-  constructor(rows: Iterable<ElementRecord>, private readonly document: CaseDocument) {
-    for (const row of rows) {
-      const target = targetOf(row), key = targetKey(target);
-      let group = this.#groups.get(key);
-      if (!group) { group = { target, total: 0, fields: new Map(), categories: new Map() }; this.#groups.set(key, group); }
-      group.total++;
-      const fields = elementFields(row);
-      for (const id in fields) {
-        const value = fields[id], kind = valueKind(id, value);
-        let counts = group.fields.get(id);
-        if (!counts) group.fields.set(id, counts = new Map());
-        counts.set(kind, (counts.get(kind) ?? 0) + 1);
-        if (id.startsWith('params.') && typeof value === 'string') {
-          let categories = group.categories.get(id);
-          if (!categories) group.categories.set(id, categories = new Set());
-          categories.add(value);
-        }
-      }
-    }
+  constructor(private readonly document: CaseDocument) {
+    for (const group of document.layout.observed) this.#groups.set(targetKey(group.target), { ...group });
   }
   targets(): readonly ElementTarget[] { return this.#targets ??= freeze([...this.#groups.values()].map(group => group.target)); }
   fields(target: ElementTarget): readonly FieldInfo[] {
@@ -147,17 +129,15 @@ export class FieldIndex {
     const group = this.#groups.get(targetKey(target));
     if (group?.cache) return group.cache;
     const metadata = new Map(declared(this.document, target).map(field => [field.id, field]));
-    for (const id of group?.fields.keys() ?? []) if (!metadata.has(id)) metadata.set(id, { id, label: id.slice(id.indexOf('.') + 1), kind: null });
+    for (const id of Object.keys(group?.fields ?? {})) if (!metadata.has(id)) metadata.set(id, { id, label: id.slice(id.indexOf('.') + 1), kind: null });
     const fields = [...metadata.values()].map(field => {
-      const counts = group?.fields.get(field.id);
-      const present = [...counts?.values() ?? []].reduce((sum, count) => sum + count, 0);
-      const kinds = [...counts?.keys() ?? []];
-      const kind = kinds.length > 1 ? null : kinds.length === 1 ? kinds[0]! : field.kind;
-      const categories = kind === 'text' && group?.categories.get(field.id);
-      return { ...field, kind, ...(categories ? { categories: [...categories] } : {}),
-        presence: { present, total: group?.total ?? 0 } };
+      const actual = group?.fields[field.id];
+      const kind = actual ? actual.kind : field.kind;
+      const categories = kind === 'text' && actual?.categories;
+      return { ...field, kind, ...(categories ? { categories } : {}),
+        presence: { present: actual?.present ?? 0, total: group?.total ?? 0 } };
     });
-    if (group) group.cache = freeze(fields);
+    if (group) group.cache = fields;
     return freeze(fields);
   }
 }

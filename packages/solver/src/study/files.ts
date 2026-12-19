@@ -1,9 +1,9 @@
 import { SolverError, type SolverFile, type NamedFile } from '../solver.js';
 import type { ReadInput, InputKind, StudyFiles } from './study.js';
 import { record } from '../model/fields.js';
-import { fileNamePattern } from '../../protocol/http.js';
+import { named as fileName } from '../model/filenames.js';
+import { inputs, fileNamePattern } from '../../protocol/http.js';
 
-const inputs = { case: 'system_model_file', state: 'state_file', partition: 'partition_file' } as const;
 const kinds = new Map<string, InputKind>(Object.entries(inputs).map(([kind, key]) => [key, kind as InputKind]));
 
 /** The files a solver file names, by the key naming each: every key ending in `_file` but `output_file`, which is the solver's own. */
@@ -34,8 +34,11 @@ export function namedFiles(solver: SolverFile): Map<string, string> {
   const named = new Map<string, string>();
   for (const [key, name] of inputReferences(solver)) {
     if (typeof name !== 'string' || !fileNamePattern.test(name)) throw new SolverError('invalid', `The solver file names no plain file as its ${key}.`);
+    const kind = kinds.get(key);
+    if (kind && !name.endsWith('.' + kind + '.msgpack')) throw new SolverError('invalid', 'Expected a packed GridKit ' + kind + '.');
     named.set(key, name);
   }
+  if (!named.has(inputs.case)) throw new SolverError('invalid', 'Expected a packed GridKit case.');
   return named;
 }
 
@@ -50,6 +53,7 @@ export function inputOf(file: SolverFile, kind: InputKind) {
   if (file[key] === undefined) return;
   const value = file[key];
   if (typeof value !== 'string' || !value.trim()) throw new Error(key + ' must name a file.');
+  if (fileName(value.slice(value.lastIndexOf('/') + 1))?.kind !== kind) throw new Error(`${key} must name a .${kind}.msgpack file.`);
   return value;
 }
 

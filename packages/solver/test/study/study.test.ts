@@ -1,7 +1,8 @@
+import { testDocument } from '../inputs.js';
 import { network } from '../../src/model/network.js';
-import { parseCase } from '../../src/model/case.js';
+import { parseCase } from '../compile.js';
 import { describe, expect, it } from 'vitest';
-import { branch, CaseDocument } from 'solver';
+import { branch } from 'solver';
 import ieee39 from '../../../../library/cases/IEEE39/IEEE39.case.json';
 import wecc240 from '../../../../library/cases/WECC240/WECC240.case.json';
 import { actionTime, checkEvents, defaultStudy, editableEvent, faultable, studyIssues, studyTargets, withEvent, withOnlyEvent } from '../../src/study/study.js';
@@ -14,7 +15,7 @@ it('schedules an action at 1 s, or two steps in where steps are longer, never pa
 });
 
 describe.each([ieee39, wecc240])('$header.case_name study settings', fixture => {
-  const document = new CaseDocument(network, parseCase(JSON.stringify(fixture)));
+  const document = testDocument(network, parseCase(JSON.stringify(fixture)));
   const targets = studyTargets(document);
   it('schedules a matched bus fault without changing the source study or case', () => {
     const original = defaultStudy(), bus = document.rows('buses').find(faultable)!;
@@ -50,7 +51,7 @@ it('takes settings in range, and fixed stepping only at the orders it supports',
   expect(studyIssues({...value,dt_fixed:0.001})).toContainEqual({ path: ['max_order'], message: 'Fixed stepping supports a maximum order of 2 in this engine.' });
 });
 it('preserves unknown settings and existing event order when scheduling a fault', () => {
-  const bus = new CaseDocument(network, parseCase(JSON.stringify(ieee39))).rows('buses').find(faultable)!;
+  const bus = testDocument(network, parseCase(JSON.stringify(ieee39))).rows('buses').find(faultable)!;
   const original = { future: { flags: [0] }, events: [null, { type: 'custom', time: 2, state: { v: 1 } }] };
   const next = withEvent(original, 'fault_on', bus);
   expect(next.events).toEqual([null, expect.objectContaining({ type: 'fault_on' }),
@@ -60,7 +61,7 @@ it('preserves unknown settings and existing event order when scheduling a fault'
   expect(next).toMatchObject({ future: original.future });
 });
 it('replaces every scheduled event, known or not, with one action and keeps the other settings', () => {
-  const document = new CaseDocument(network, parseCase(JSON.stringify(ieee39)));
+  const document = testDocument(network, parseCase(JSON.stringify(ieee39)));
   const [first, second] = document.rows('buses').filter(faultable), line = document.rows('devices').find(branch.matches)!;
   const original = { tmax: 10, future: { flags: [0] }, events: [null, { type: 'custom', time: 2, state: { v: 1 } }] };
   const fault = withOnlyEvent(original, 'fault_on', first!);

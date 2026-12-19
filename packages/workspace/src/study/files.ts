@@ -24,7 +24,7 @@ export function studyDownload(study: SolverFile, casePath: string, state?: Study
   }
   beside('case', casePath);
   for (const input of [state, partition]) if (input) beside(input.kind, resolve(casePath, input.reference));
-  return { file: `${stem}.solver.json` as const, write: JSON.stringify(withInputs(study, names), null, 2) };
+  return { file: `${stem}.solver.json` as const, blob: new Blob([JSON.stringify(withInputs(study, names), null, 2)], { type: 'application/json' }) };
 }
 
 /** Opens an uploaded solver file against the files selected with it. */

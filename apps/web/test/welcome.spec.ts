@@ -31,8 +31,9 @@ test.describe('startup before JavaScript', () => {
 });
 
 test('the welcome page leads with the library, links to the project and restores focus after closing a case', async ({ page, isMobile }) => {
-  await page.route('**/api/library/index.json', route => route.fulfill({ json: { files: [{ path: 'cases/example/example.case.msgpack', size: packed(fixture).length }] } }));
-  await page.route('**/api/library/cases/example/example.case.msgpack', route => route.fulfill({ body: packed(fixture), contentType: 'application/msgpack' }));
+  await page.route('**/api/library/index.json', route => route.fulfill({ json: { files: [{ path: 'cases/example/example.case.msgpack', size: packed(fixture).data.length, indexSize: packed(fixture).index.length }] } }));
+  await page.route('**/api/library/cases/example/example.case.index.msgpack', route => route.fulfill({ body: packed(fixture).index }));
+  await page.route('**/api/library/cases/example/example.case.msgpack', route => route.fulfill({ body: packed(fixture).data, contentType: 'application/msgpack' }));
   await page.goto('/');
   const actions = page.getByRole('group', { name: 'Get started' });
   const library = actions.getByRole('button', { name: 'Open from library…', exact: true });
@@ -77,10 +78,12 @@ test('an invalid file leaves the landing page usable without storage or site set
   await page.getByRole('button', { name: 'Open from library…', exact: true }).click();
   const first = page.waitForEvent('filechooser');
   await page.getByRole('dialog', { name: 'Library' }).getByRole('button', { name: 'Open files…' }).press('Enter');
-  await (await first).setFiles({ name: 'invalid.case.json', mimeType: 'application/json', buffer: Buffer.from('{') });
-  const invalid = page.getByRole('alert').filter({ hasText: 'The case file does not contain valid JSON.' });
+  await (await first).setFiles({ name: 'invalid.case.msgpack', mimeType: 'application/msgpack', buffer: Buffer.from('{') });
+  const invalid = page.getByRole('alert').filter({ hasText: 'Choose a compiled .case.msgpack file.' });
   await expect(invalid).toBeVisible();
   await openFiles(page, json('example.case.json', fixture));
+  await expect(page.getByRole('alert').filter({ hasText: 'Compile these files with gconnect first.' })).toBeVisible();
+  await openFiles(page, json('example.case.msgpack', fixture));
   await expect(page.getByRole('button', { name: `Case menu, ${fixture.header.case_name}`, exact: true })).toBeEnabled();
   await expect(page.getByLabel('Open case files', { exact: true })).toHaveCount(0);
   await expect(invalid).toHaveCount(0);
@@ -90,7 +93,7 @@ test('a case whose views fail to load can be closed back to the landing page', a
   await page.route('**/config.json', route => route.fulfill({ json: { solvers: [{ name: 'GridKit', kind: 'http', address: 'api/solvers/gridkit/' }], library: null } }));
   await page.route('**/assets/App-*.js', route => route.abort());
   await page.goto('/');
-  await openFiles(page, json('example.case.json', fixture));
+  await openFiles(page, json('example.case.msgpack', fixture));
   const dialog = page.getByRole('dialog', { name: 'Case', exact: true });
   await expect(dialog.getByRole('button', { name: 'Try again' })).toBeVisible();
   await dialog.getByRole('button', { name: 'Close case' }).click();
@@ -112,7 +115,7 @@ test('welcome loads shared styles and what a case opens into, and defers results
   const stylesAtStartup = requests.filter(path => path.endsWith('.css'));
   expect(stylesAtStartup).toHaveLength(1);
   await page.route(url => url.pathname.endsWith('.css'), route => route.abort('failed'));
-  await openFiles(page, json('example.case.json', fixture));
+  await openFiles(page, json('example.case.msgpack', fixture));
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
   await expect(page.getByLabel('Duration', { exact: true })).toBeVisible();
   expect(requests.filter(path => path.endsWith('.css'))).toEqual(stylesAtStartup);
@@ -123,7 +126,7 @@ test('a page whose files were replaced since it opened says so, and offers the p
   await page.route('**/config.json', route => route.fulfill({ json: { solvers: [{ name: 'GridKit', kind: 'http', address: 'api/solvers/gridkit/' }], library: null } }));
   await page.route('**/api/**', route => route.fulfill({ status: 404 }));
   await page.goto('/');
-  await openFiles(page, json('example.case.json', fixture));
+  await openFiles(page, json('example.case.msgpack', fixture));
   // Redeploy: the index names a new entry script and old chunks 404.
   await page.route(url => url.pathname === '/', route => route.request().isNavigationRequest() ? route.continue()
     : route.fulfill({ contentType: 'text/html', body: '<!doctype html><script type="module" src="./assets/index-next.js"></script>' }));

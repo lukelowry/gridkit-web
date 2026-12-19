@@ -1,3 +1,4 @@
+import { memoryRows } from '../../src/storage/memory.js';
 import { expect, it, vi } from 'vitest';
 import { RowStore, rowFiles, sessionStorageBytes } from '../../src/recording.js';
 
@@ -40,4 +41,20 @@ it('reads sparse spans in caller order and searches times without reading the fi
   structuredClone(out, { transfer: [out.buffer] });
   expect([...store.read(1, 1, [4095, 1, 0])]).toEqual([1, 8193, 4099, 4098]);
   expect(bytes).toBe(4 * 3 * 8);
+});
+
+it('projects live data at commit and still serves older rows after the writer reuses its buffer', () => {
+  const file = memoryRows({ used: 0 }).file;
+  const read = vi.spyOn(file, 'read');
+  const store = new RowStore(['a', 'b'], file);
+  const selected = store.selection(['b', 'a']);
+  store.append(Float64Array.of(0, 1, 2));
+  store.follow(selected);
+  const scratch = Float64Array.of(1, 3, 4, 2, 5, 6);
+  store.append(scratch);
+  scratch.fill(0);
+  expect([...store.read(1, 2, selected)]).toEqual([1, 2, 4, 3, 6, 5]);
+  expect(read).not.toHaveBeenCalled();
+  expect([...store.read(0, 1, selected)]).toEqual([0, 2, 1]);
+  expect(read).toHaveBeenCalledOnce();
 });

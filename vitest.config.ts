@@ -1,8 +1,10 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { buildCompiler } from './packages/solver/test/compile.ts';
 import { defineConfig } from 'vitest/config';
 
 export default defineConfig(({ mode }) => {
+  buildCompiler();
   if (mode === 'connect') {
     if (!process.env.GRIDKIT_SMOKE_SOLVER) throw new Error('Set GRIDKIT_SMOKE_SOLVER to the local gconnect solver URL.');
     return { test: { include: ['packages/solver/test/stack.smoke.ts'], setupFiles: ['test/connect/setup.ts'] } };

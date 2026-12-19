@@ -1,18 +1,17 @@
-import { SolverError, type SolverFile } from '../solver.js';
+import type { SolverFile } from '../solver.js';
 import { namedFiles } from '../study/files.js';
 import { paths } from './paths.js';
 // What the host says to the engine's own worker, and hears back from it, and the worker readied for each run.
 
 /** A solver file as GridKit is given it here: each file it names where the engine keeps it, and its recording where the host reads it, as numbers. */
-export function settingsOf(solver: SolverFile): object {
+export function engineStudy(solver: SolverFile) {
   const names = namedFiles(solver);
-  const model = names.get('system_model_file');
-  if (!model?.endsWith('.case.msgpack')) throw new SolverError('invalid', 'Expected a packed GridKit case.');
   const placed = [...names].map(([key, name]) => [key, `${paths.files}/${name}`]);
-  return { ...solver, ...Object.fromEntries(placed), output_file: paths.output, output_format: 'binary' };
+  const settings = { ...solver, ...Object.fromEntries(placed), output_file: paths.output, output_format: 'binary' };
+  return { settings, names: new Set(names.values()) };
 }
 
-/** One run for the engine: its solver file as settingsOf gives it, and the files it names, by name. */
+/** One run for the engine: its solver file as engineStudy gives it, and the files it names, by name. */
 export interface EngineRun { readonly solver: object; readonly files: Readonly<Record<string, Blob>> }
 /** Each run gets its own worker and an instance of the shared compiled module. */
 export type EngineCommand =

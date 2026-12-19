@@ -1,11 +1,10 @@
-import { caseReader } from 'solver';
 import { Playhead, View, load } from 'latkit';
 import { motionFixture } from '../../../../packages/workspace/test/network-motion.js';
 import { themeColors } from '../../src/ui/theme.js';
 
-export async function busPositions(canvas: HTMLCanvasElement) {
+export async function busPositions(canvas: HTMLCanvasElement, file: File) {
   await load();
-  const { scene, sources, id, times } = motionFixture(caseReader.network, themeColors);
+  const { scene, sources, id, times } = await motionFixture(file, themeColors);
   const playhead = new Playhead({ span: [0, 3], at: 0 });
   const camera = { center: [0, 0] as [number, number], zoom: 2, pitch: 55, bearing: 0 };
   const view = await View.create(canvas, scene, { sources, playhead, camera, signal: AbortSignal.timeout(10000) });

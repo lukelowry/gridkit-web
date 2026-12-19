@@ -221,7 +221,7 @@
       title={copyAvailable ? 'Copy as PNG' : 'Clipboard unavailable. Save the image instead.'}
       disabled={busy || !recordable || !copyAvailable} onclick={copyPicture}><span class:inactive={copied}>Copy</span><span class:inactive={!copied}>Copied</span></button>
     <button type="button" class="primary export-action" disabled={!busy && !recordable} onclick={() => { if (busy) working?.abort(); else saveFile(); }}>
-      <span class:inactive={busy}>{picks ? 'Save' : 'Download'}</span><span class:inactive={!busy}>Stop</span>
+      <span class:inactive={busy}>{kind === 'video' && picks ? 'Save' : 'Download'}</span><span class:inactive={!busy}>Stop</span>
     </button>
     <span class="sr-only" role="status">{copied ? 'Picture copied' : ''}</span>
   {/snippet}

@@ -75,7 +75,7 @@
 <svelte:window onkeydowncapture={event => shortcutKey(workspace, event)} />
 
 {#each studyInputKinds as kind (kind)}
-  <input hidden type="file" multiple accept={`.${kind}.json,.${kind}.msgpack`} aria-label={`Open ${kind} files`} bind:this={pickers[kind]}
+  <input hidden type="file" multiple accept={`.${kind}.msgpack`} aria-label={`Open ${kind} files`} bind:this={pickers[kind]}
     onchange={event => {
       const files = [...event.currentTarget.files ?? []];
       event.currentTarget.value = '';

@@ -1,5 +1,6 @@
 **
 !go.mod
+!packages/library/compiler/*.go
 !go.sum
 !packages/solver/server
 !packages/solver/protocol/http.go

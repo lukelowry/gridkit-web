@@ -232,7 +232,7 @@
         <IconButton label="Fit plot" icon="fit" disabled={!plot} onclick={() => run.fit()} />
       {:else}
         <IconButton label="Download report" icon="download" disabled={comparison.results.some(r => r.verdict === 'Pending')} onclick={() => workspace.download({
-          file: 'validation.json', write: JSON.stringify(comparison.report(), null, 2),
+          file: 'validation.json', blob: new Blob([JSON.stringify(comparison.report(), null, 2)], { type: 'application/json' }),
         }, 'Validation report')} />
       {/if}
       <OptionsMenu label="Monitor options" groups={menu} />

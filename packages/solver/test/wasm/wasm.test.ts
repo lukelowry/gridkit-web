@@ -9,7 +9,7 @@ import { testInfo } from '../models.js';
 import fixture from '../stream.json';
 import { conformance } from '../conformance.js';
 import { wasmBackend } from '../../src/wasm/backend.js';
-import { launcher, settingsOf, type EngineCommand, type EngineEvent, type EngineRun, type EngineWorker } from '../../src/wasm/engine.js';
+import { launcher, engineStudy, type EngineCommand, type EngineEvent, type EngineRun, type EngineWorker } from '../../src/wasm/engine.js';
 import { Host } from '../../src/wasm/host.js';
 import { Output } from '../../src/wasm/output.js';
 
@@ -423,13 +423,15 @@ it('opens the packaged solver from its image sidecars and reports an unavailable
 it('points a solver file at where the engine keeps its files and its recording, and refuses a name that is a path', () => {
   const settings = { tmax: 1, dt_monitor: 0.02, max_steps: 0, future: { flags: [false, null] },
     events: [{ type: 'future_event', payload: [1, 2] }] };
-  expect(settingsOf({ ...settings, system_model_file: 'a.case.msgpack', state_file: 'b.state.json', partition_file: 'p.json', output_file: 'custom.csv' }))
-    .toEqual({ ...settings, system_model_file: '/files/a.case.msgpack', state_file: '/files/b.state.json',
-      partition_file: '/files/p.json', output_file: '/run/rows', output_format: 'binary' });
-  expect(() => settingsOf({})).toThrow('packed GridKit case');
-  expect(() => settingsOf({ system_model_file: 'a.case.json' })).toThrow('packed GridKit case');
+  expect(engineStudy({ ...settings, system_model_file: 'a.case.msgpack', state_file: 'b.state.msgpack', partition_file: 'p.partition.msgpack', output_file: 'custom.csv' }).settings)
+    .toEqual({ ...settings, system_model_file: '/files/a.case.msgpack', state_file: '/files/b.state.msgpack',
+      partition_file: '/files/p.partition.msgpack', output_file: '/run/rows', output_format: 'binary' });
+  expect(() => engineStudy({})).toThrow('packed GridKit case');
+  expect(() => engineStudy({ system_model_file: 'a.case.json' })).toThrow('packed GridKit case');
+  expect(() => engineStudy({ system_model_file: 'a.case.msgpack', state_file: 'b.state.json' })).toThrow('packed GridKit state');
+  expect(() => engineStudy({ system_model_file: 'a.case.msgpack', partition_file: 'p.state.msgpack' })).toThrow('packed GridKit partition');
   for (const name of ['../a.case.msgpack', '/etc/passwd', 'a/b.json', '.hidden', '', 7])
-    expect(() => settingsOf({ system_model_file: name }), String(name)).toThrow('names no plain file');
+    expect(() => engineStudy({ system_model_file: name }), String(name)).toThrow('names no plain file');
 });
 
 /** An engine worker as the solver sees one: its script loads or does not, then GridKit is readied in it or is not. */

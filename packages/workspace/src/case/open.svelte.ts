@@ -1,10 +1,10 @@
-import { isPacked } from 'solver/filenames';
+import { nativeFile } from '../study/inputs.js';
 import { caseReader, indexedDocument, Models, targetKey,
   type CaseDocument, type NamedFile, type Recording, type WantedOutput } from 'solver';
 import type { RunValues } from '../results/values.svelte.js';
 import type { TableSource } from '../table/source.js';
-import { targetOfTable } from '../domain/data.js';
-import type { RecordingTables, Answer, CaseRequests, CaseSummary, InspectedState, Request, TableSelection } from './protocol.js';
+import { indexedColumns, targetOfTable } from '../domain/data.js';
+import { batchSize, type Batch, type RecordingTables, type Answer, type CaseRequests, type CaseSummary, type InspectedState, type Request, type TableSelection } from './protocol.js';
 
 interface RecordingRequest {
   selection?: unknown;
@@ -22,6 +22,7 @@ export interface OpenCase {
   readonly document: CaseDocument;
   readonly summary: CaseSummary;
   readonly input: NamedFile;
+  columns(table: string, names: string[], offset: number, signal: AbortSignal, state?: number): Promise<Batch>;
   recording(endpoint: string, request: RecordingRequest): CaseRecording;
   setModels(models: Models): Promise<InspectedState | undefined>;
   ask<K extends keyof CaseRequests>(kind: K, args: CaseRequests[K]['args'], signal?: AbortSignal): Promise<CaseRequests[K]['result']>;
@@ -65,11 +66,7 @@ export async function openCase(file: File, signal: AbortSignal, worker: Worker |
     let summary = $state.raw(opened.summary);
     // Share each active selection across runs.
     const recordings = new Map<string, { key: string; models: Models; data: CaseRecording }>();
-    let packed: Blob | undefined;
-    const input: NamedFile = {
-      name: opened.name,
-      open: () => packed ??= isPacked(file.name) ? file : new Blob([opened.index.bytes], { type: 'application/msgpack' }),
-    };
+    const input = nativeFile(file, 'case', { digest: opened.index.digest, size: opened.index.bytes.byteLength });
     const { buses, devices } = opened.index.keys;
     const tables = new Map<string, { first: number; ids: readonly string[] }>();
     const branches = new Map<string, string>();
@@ -86,6 +83,10 @@ export async function openCase(file: File, signal: AbortSignal, worker: Worker |
     let rows: RunValues['rows'] | undefined;
     return {
       close, ask, input,
+      async columns(table, names, offset, signal, state) {
+        const direct = state === undefined && indexedColumns(opened.index, table, names, offset, batchSize);
+        return direct || ask('columns', { table, names, offset, ...state !== undefined && { state } }, signal);
+      },
       get document() { return document; },
       get summary() { return summary; },
       recording(endpoint, request) {

@@ -1,4 +1,4 @@
-import { isPacked, named } from 'solver/filenames';
+import { named } from 'solver/filenames';
 
 /** The folder holding `path`: '' at the root, else ending in a slash. */
 const parentOf = (path: string) => path.slice(0, path.lastIndexOf('/') + 1);
@@ -14,7 +14,6 @@ export function libraryFile(path: string) {
   const parts = path.split('/');
   if (parts.shift() !== 'cases' || parts.length < 2 || !parts.every(part => visibleName.test(part))) return;
   const name = parts.pop()!;
-  if (!isPacked(name)) return;
   const file = named(name);
   if (!file || file.kind === 'solver') return;
   if (file.kind !== 'case' && parts.pop() !== file.kind + 's') return;

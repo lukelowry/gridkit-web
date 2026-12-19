@@ -12,6 +12,7 @@ import (
 	"runtime"
 	"strings"
 
+	"workspace/packages/solver/protocol"
 	"workspace/packages/solver/server"
 )
 
@@ -76,7 +77,7 @@ func Open(path string) (*server.Server, error) {
 	}
 	app.Engine["Build"] = build
 	return server.New(app, func(_ context.Context, study server.Study) (server.Run, error) {
-		if name, _ := study.Settings["system_model_file"].(string); !strings.HasSuffix(name, ".case.msgpack") {
+		if _, present := study.Settings[protocol.Inputs["case"]]; !present {
 			return nil, server.ErrUnsupportedCase
 		}
 		study.Settings["output_format"] = "binary"

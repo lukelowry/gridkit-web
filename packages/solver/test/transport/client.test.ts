@@ -27,19 +27,19 @@ async function last(updates: AsyncIterable<RunUpdate>) {
 it('opens a file only when its solver asks for it, and fails a run that names one it was not given', async () => {
   const open = vi.fn(() => new Blob(['{}']));
   const { solver } = await connected(async (_run, _solver, file) => {
-    expect(await (await file('a.case.json')).text()).toBe('{}');
-    await file('b.state.json');
+    expect(await (await file('a.case.msgpack')).text()).toBe('{}');
+    await file('b.state.msgpack');
   });
-  const run = solver.start({}, [{ name: 'a.case.json', open }, { name: 'unasked.json', open: () => { throw new Error('Never asked for.'); } }]);
+  const run = solver.start({}, [{ name: 'a.case.msgpack', open }, { name: 'unasked.json', open: () => { throw new Error('Never asked for.'); } }]);
   await expect(run.accepted).rejects.toMatchObject({ code: 'missing' });
-  await expect(last(run.updates())).rejects.toMatchObject({ code: 'missing', message: 'The run names a file it was not given: b.state.json.' });
+  await expect(last(run.updates())).rejects.toMatchObject({ code: 'missing', message: 'The run names a file it was not given: b.state.msgpack.' });
   expect(open).toHaveBeenCalledOnce();
   solver.close();
 });
 
 it('says why a file could not be made, as the failure of the run that names it', async () => {
-  const { solver } = await connected(async (_run, _solver, file) => { await file('a.case.json'); });
-  const run = solver.start({}, [{ name: 'a.case.json', open: () => { throw new Error('The case cannot be written.'); } }]);
+  const { solver } = await connected(async (_run, _solver, file) => { await file('a.case.msgpack'); });
+  const run = solver.start({}, [{ name: 'a.case.msgpack', open: () => { throw new Error('The case cannot be written.'); } }]);
   await expect(last(run.updates())).rejects.toMatchObject({ message: 'The case cannot be written.' });
   solver.close();
 });
@@ -48,9 +48,9 @@ it('abandons a run still waiting on a file: nothing starts, and nothing is left 
   let abandoned = false;
   const { solver, cancel } = await connected(async (_run, _solver, file, signal) => {
     signal.addEventListener('abort', () => { abandoned = true; });
-    await file('a.case.json');
+    await file('a.case.msgpack');
   });
-  const run = solver.start({}, [{ name: 'a.case.json', open: () => new Promise<Blob>(() => {}) }]);
+  const run = solver.start({}, [{ name: 'a.case.msgpack', open: () => new Promise<Blob>(() => {}) }]);
   await run.cancel();
   await expect(run.accepted).rejects.toMatchObject({ code: 'cancelled' });
   await expect(run.results()).rejects.toMatchObject({ code: 'cancelled' });

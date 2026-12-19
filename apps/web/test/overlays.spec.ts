@@ -4,7 +4,7 @@ import { json, openFiles } from './app.js';
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
-  await openFiles(page, json('example.case.json', fixture), json('example.state.json', { header: {}, buses: {} }));
+  await openFiles(page, json('example.case.msgpack', fixture), json('example.state.msgpack', { header: {}, buses: {} }));
   await page.getByRole('button', { name: 'Model', exact: true }).click();
 });
 

@@ -1,9 +1,9 @@
 import { inputOf, studyFormat, withInputs, type NamedFile, type ReadInput, type Solver, type SolverFile, type WantedOutput } from 'solver';
-import { isPacked } from 'solver/filenames';
 import { basename, resolve, type FileSource } from 'library';
 import type { OpenCase } from '../case/open.svelte.js';
 import { checkCase } from './files.js';
-import { fileTag, type StudyInput } from './inputs.js';
+import { digest } from 'solver/messagepack';
+import type { StudyInput } from './inputs.js';
 
 /** The state a run starts from: its file, which the solver is given, and its values, which the views read. */
 export interface InitialState { readonly file: StudyInput<'state'>; readonly offline: readonly string[] }
@@ -28,7 +28,7 @@ export function caseInputs(source: FileSource, signal?: AbortSignal): ReadFile {
   return path => {
     let input = inputs.get(path);
     if (!input) {
-      input = source.read(path, { signal }).then(async file => ({ name: `${await fileTag(file)}.${isPacked(file.name) ? 'msgpack' : 'json'}`, open: () => file }));
+      input = source.read(path, { signal }).then(async file => ({ name: `${await digest(new Uint8Array(await file.arrayBuffer()))}.json`, open: () => file }));
       inputs.set(path, input);
       void input.catch(() => inputs.delete(path));
     }
@@ -48,7 +48,7 @@ export function runFiles(casePath: string, opened: OpenCase, state: StudyInput<'
       const input = key === 'state' ? state : partition;
       if (!input || path !== resolve(casePath, input.reference))
         throw new Error(`The selected ${key} does not match ${reference}.`);
-      return input.solverFile((tag, file) => opened.ask('json', { kind: key, tag, file }));
+      return input.solverFile();
     }
     if (!readInput) throw new Error(`Open ${reference} with the solver file.`);
     return readInput(path);

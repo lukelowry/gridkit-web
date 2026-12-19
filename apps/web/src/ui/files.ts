@@ -18,17 +18,20 @@ export async function write(output: WritableStream<Uint8Array>, bytes: Uint8Arra
   try { await writer.write(bytes); await writer.close(); } finally { writer.releaseLock(); }
 }
 
-/**
- * Saves text, or what `make` makes, as `name`: into the file the user chooses where the browser lets a page write one, so it
- * streams to disk as it is made; elsewhere as a download once whole. Call it from the click that asks, before any other await:
- * the picker needs that click. Answers whether it saved; nothing is made until the user has chosen, and a failure leaves no file.
- */
-export async function save(name: string, content: string | Make): Promise<boolean> {
+export function downloadBlob(name: string, blob: Blob) {
+  const url = URL.createObjectURL(blob);
+  saveLink(url, name);
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+/** Only large generated files need direct access to a destination. */
+export async function save(name: string, make: Make): Promise<boolean> {
   const output = await destination(name);
   if (!output) return false;
-  try { await (typeof content === 'string' ? write(output, new TextEncoder().encode(content)) : content(output)); }
+  try { await make(output); }
   catch (cause) {
     await output.abort(cause).catch(() => {});
+    if (cause instanceof DOMException) throw new Error('Could not save the file. Choose another location.');
     throw cause;
   }
   return true;
@@ -55,31 +58,39 @@ export async function copy(make: Make): Promise<void> {
 async function destination(name: string): Promise<WritableStream<Uint8Array> | null> {
   const extension = name.split('.').at(-1)!.toLowerCase();
   const type = Object.hasOwn(types, extension) ? types[extension as keyof typeof types] : undefined;
-  if (window.showSaveFilePicker) {
+  const large = extension === 'csv' || extension === 'mp4';
+  if (large && window.showSaveFilePicker) {
+    let file: FileSystemFileHandle;
     try {
-      const file = await window.showSaveFilePicker({ suggestedName: name, ...(type && { types: [{ accept: { [type]: [`.${extension}`] } }] }) });
-      return await file.createWritable();
+      file = await window.showSaveFilePicker({ suggestedName: name, ...(type && { types: [{ accept: { [type]: [`.${extension}`] } }] }) });
     } catch (cause) {
       if (cause instanceof DOMException && cause.name === 'AbortError') return null;
-      throw cause;
+      throw new Error('Could not open the save dialog. Try again.');
     }
+    try { return await file.createWritable(); }
+    catch { throw new Error('Cannot write here. Choose another location.'); }
   }
-  const { output, file } = held(type ?? 'application/octet-stream');
-  void file.then(blob => {
-    const url = URL.createObjectURL(blob);
-    saveLink(url, name);
-    setTimeout(() => URL.revokeObjectURL(url), 1_000);
-  }, () => {});
+  const { output, file } = held(type ?? 'application/octet-stream', large ? 128 * 1024 * 1024 : Infinity);
+  void file.then(blob => downloadBlob(name, blob), () => {});
   return output;
 }
 
 /** A stream that holds what is written, and the file it makes once closed: what downloads, the clipboard, and previews take. */
-export function held(type: string) {
+export function held(type: string, limit = Infinity) {
+  let size = 0;
   const parts: Uint8Array<ArrayBuffer>[] = [];
   let made!: (file: Blob) => void, failed!: (cause: unknown) => void;
   const file = new Promise<Blob>((resolve, reject) => { made = resolve; failed = reject; });
   // A writer hands its chunks over; this page shares no memory, so each is an ArrayBuffer's.
-  const output = new WritableStream<Uint8Array>({ write: chunk => { parts.push(chunk as Uint8Array<ArrayBuffer>); },
+  const output = new WritableStream<Uint8Array>({ write: chunk => {
+      size += chunk.byteLength;
+      if (size > limit) {
+        const error = new Error('This export is too large for this browser. Choose a shorter duration.');
+        failed(error);
+        throw error;
+      }
+      parts.push(chunk as Uint8Array<ArrayBuffer>);
+    },
     close: () => made(new Blob(parts, { type })), abort: failed });
   return { output, file };
 }

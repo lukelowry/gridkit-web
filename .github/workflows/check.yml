@@ -23,6 +23,9 @@ jobs:
         with: { node-version-file: .node-version, cache: pnpm }
       - &install
         run: pnpm install --frozen-lockfile
+      - &go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: { go-version-file: go.mod, cache: true }
       - run: pnpm check
       - run: pnpm test
       - name: Build and check the static site and Connect
@@ -53,9 +56,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - *checkout
-      - &go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with: { go-version-file: go.mod, cache: true }
+      - *go
       - run: go vet ./... && go test -race ./...
       - id: packages
         if: github.event_name == 'push'

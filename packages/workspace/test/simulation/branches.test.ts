@@ -1,4 +1,5 @@
-import { caseReader, studyFormat, branch, CaseDocument } from 'solver';
+import { testDocument } from '../../../solver/test/inputs.js';
+import { caseReader, studyFormat, branch } from 'solver';
 import { parseCase } from '../cases.js';
 import { loadTestLatkit } from '../latkit.js';
 import { beforeAll, expect, it } from 'vitest';
@@ -13,7 +14,7 @@ beforeAll(loadTestLatkit);
 const inService = (data: Data, id: string, time: number) => data.get(branchStateTable, id, 'inService', { at: time });
 
 for (const input of [ieee39, wecc240]) it(`${input.header.case_name}: switches each branch by snapshot identity at its events' times`, () => {
-  const document = new CaseDocument(caseReader.network, parseCase(JSON.stringify(input)));
+  const document = testDocument(caseReader.network, parseCase(JSON.stringify(input)));
   const rows = document.rows('devices').filter(branch.matches), [a, b] = rows;
   const branches = new Map(rows.map(row => [String(row.value.id), row.ref.id]));
   const events = [
@@ -35,7 +36,7 @@ for (const input of [ieee39, wecc240]) it(`${input.header.case_name}: switches e
 });
 
 it('starts a branch its state takes out of service out of service, and closes it as an event does', () => {
-  const document = new CaseDocument(caseReader.network, parseCase(JSON.stringify(ieee39)));
+  const document = testDocument(caseReader.network, parseCase(JSON.stringify(ieee39)));
   const rows = document.rows('devices').filter(branch.matches), [a, b] = rows;
   const branches = new Map(rows.map(row => [String(row.value.id), row.ref.id]));
   const data = switching(branches, studyFormat.events({ events: [{ type: 'in_service', time: 1, device: String(a!.value.id) }] }), new Set([a!.ref.id]));

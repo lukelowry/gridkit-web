@@ -74,6 +74,8 @@ export class RowStore {
   #slice: { first: number; count: number; columns: readonly number[]; data: Float64Array } | undefined;
   #selections = new WeakMap<readonly string[], readonly number[]>();
   #plans = new WeakMap<readonly number[], ReturnType<typeof projection>>();
+  // One bounded projection of the newest samples. Historical reads always have the FP64 file.
+  #live: { columns: readonly number[]; capacity: number; first: number; values: Float64Array } | undefined;
   #shut = false;
 
   constructor(columns: readonly string[], file: Blocks) {
@@ -83,6 +85,13 @@ export class RowStore {
     if (this.#index.size !== columns.length || this.#index.has('') || this.#index.has('t'))
       throw new SolverError('protocol', 'Invalid recording columns.');
     this.#file = file;
+  }
+
+  /** A follower reuses its column selection until a mapping changes. */
+  follow(columns: readonly number[]) {
+    if (!columns.length || this.#live?.columns === columns) return;
+    const capacity = Math.min(2048, Math.floor((4 << 20) / (8 * columns.length)));
+    this.#live = capacity ? { columns, capacity, first: this.extent.rows, values: new Float64Array(capacity * columns.length) } : undefined;
   }
 
   /** Commits whole rows: a reader sees them all, or none. */
@@ -106,6 +115,15 @@ export class RowStore {
       this.#times[previous.rows + i / stride] = end = t;
     }
     if (this.#file.write(bytes(rows), previous.rows * stride * 8) !== rows.byteLength) throw new SolverError('output', 'The recording could not be kept.');
+    const live = this.#live;
+    if (live) {
+      const { columns, values, capacity } = live;
+      live.first = Math.max(live.first, total - capacity);
+      for (let row = Math.max(previous.rows, live.first); row < total; row++) {
+        const at = (row - previous.rows) * stride + 1, dest = (row % capacity) * columns.length;
+        for (let i = 0; i < columns.length; i++) values[dest + i] = rows[at + columns[i]!]!;
+      }
+    }
     this.extent = { rows: total, start, end };
   }
 
@@ -159,6 +177,13 @@ export class RowStore {
     const stride = this.#width + 1, c = columns.length, out = new Float64Array(count * (1 + c));
     out.set(this.#times.subarray(first, first + count));
     if (!c || !count) return out;
+    const live = this.#live;
+    if (live && live.columns === columns && first >= live.first && first + count <= this.extent.rows) {
+      const start = first % live.capacity, n = Math.min(count, live.capacity - start);
+      out.set(live.values.subarray(start * c, (start + n) * c), count);
+      if (n < count) out.set(live.values.subarray(0, (count - n) * c), count + n * c);
+      return out;
+    }
     const plan = this.#plan(columns);
     if (plan) {
       const kept = this.#slice;
@@ -232,5 +257,6 @@ export class RowStore {
     this.#shut = true;
     this.#times = new Float64Array(0);
     this.#slice = undefined;
+    this.#live = undefined;
   }
 }

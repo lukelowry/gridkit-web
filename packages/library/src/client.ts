@@ -25,8 +25,22 @@ export function createLibrary(base: URL): Library {
     },
     async read(path, { signal, progress } = {}) {
       if (!libraryFile(path)) throw new LibraryError('invalid', 'Invalid library path.');
-      const found = await get(path, signal);
-      return new File(await bytesOf(found, progress), basename(path), { type: found.headers.get('Content-Type') ?? '' });
+      const loaded = [0, 0];
+      const part = async (name: string, i: number) => {
+        const response = await get(name, signal);
+        const parts = await bytesOf(response, progress && (n => {
+          loaded[i] = n;
+          progress(loaded[0]! + loaded[1]!);
+        }));
+        return new Blob(parts);
+      };
+      const [index, data] = await Promise.all([part(path.replace(/\.msgpack$/, '.index.msgpack'), 0), part(path, 1)]);
+      // Same portable MessagePack pair as gconnect compile, assembled without copying either file.
+      const prefix = new Uint8Array([0x92, 0xc6, 0, 0, 0, 0]);
+      const payload = new Uint8Array([0xc6, 0, 0, 0, 0]);
+      new DataView(prefix.buffer).setUint32(2, index.size);
+      new DataView(payload.buffer).setUint32(1, data.size);
+      return new File([prefix, index, payload, data], basename(path), { type: 'application/msgpack' });
     },
   };
 }

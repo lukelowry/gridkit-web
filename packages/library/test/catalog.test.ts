@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { catalog } from '../src/catalog.ts';
 
-const file = (path: string) => ({ path: 'cases/' + path, size: 2 });
+const file = (path: string) => ({ path: 'cases/' + path, size: 2, indexSize: 1 });
 
 it('joins inputs in any order, sorts cases and resolves lists against the same entries', () => {
   const { cases, favorites, collections } = catalog({

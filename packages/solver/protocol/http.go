@@ -30,6 +30,7 @@ type routes struct {
 }
 
 var (
+	Inputs         map[string]string
 	ManifestHeader string
 	Routes         routes
 	Relay          relayLimits
@@ -40,7 +41,7 @@ var (
 func init() {
 	var spec struct {
 		ManifestHeader, ManifestPattern string
-		Parameters                      map[string]string
+		Inputs, Parameters              map[string]string
 		Operations                      routes
 		Relay                           relayLimits
 		Recording                       recordingLimits
@@ -51,7 +52,7 @@ func init() {
 		panic(err)
 	}
 	ManifestHeader, Routes, Relay = spec.ManifestHeader, spec.Operations, spec.Relay
-	Recording = spec.Recording
+	Inputs, Recording = spec.Inputs, spec.Recording
 	if Recording.MaxRowBytes <= 0 || Recording.MaxHeaderBytes <= 0 || Recording.PageBytes < Recording.MaxRowBytes {
 		panic("invalid recording limits")
 	}

@@ -1,4 +1,5 @@
-import { caseReader, CaseDocument, type Channel } from 'solver';
+import { testDocument } from '../../../solver/test/inputs.js';
+import { caseReader, type Channel } from 'solver';
 import { parseCase } from '../cases.js';
 const { recording } = caseReader;
 import { testModels } from '../../../solver/test/models.js';
@@ -8,7 +9,7 @@ import wecc240 from '../../../../library/cases/WECC240/WECC240.case.json';
 import { canColorChannels, derivedChannels, overlap, quantitiesOf, tablesOf } from '../../src/simulation/channels.js';
 
 for (const fixture of [ieee39, wecc240]) it(`${fixture.header.case_name}: groups channel metadata without native column names`, () => {
-  const document = new CaseDocument(caseReader.network, parseCase(JSON.stringify(fixture)), testModels);
+  const document = testDocument(caseReader.network, parseCase(JSON.stringify(fixture)), testModels);
   const channels = recording(document, []).channels.filter(c => c.output !== 'Va')
     .map((channel, i) => ({ ...channel, column: 'channel-' + i }));
   const quantities = quantitiesOf(channels);
@@ -20,7 +21,7 @@ for (const fixture of [ieee39, wecc240]) it(`${fixture.header.case_name}: groups
 });
 
 it('derives both frequencies of every bus whose angle a run records, each column named after the angle', () => {
-  const document = new CaseDocument(caseReader.network, parseCase(JSON.stringify(ieee39)), testModels);
+  const document = testDocument(caseReader.network, parseCase(JSON.stringify(ieee39)), testModels);
   const { channels } = recording(document, []);
   const derived = derivedChannels(channels);
   expect(derived).toHaveLength(2 * channels.filter(c => c.element.collection === 'buses' && c.output === 'Va').length);

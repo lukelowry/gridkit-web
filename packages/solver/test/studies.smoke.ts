@@ -1,18 +1,16 @@
 import { createCase } from '../src/model/case.js';
-import { readFile } from 'node:fs/promises';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { caseReader, openSolver, openReader, type RunUpdate, type Solver } from 'solver';
-import { libraryCase, studyCase } from './studies.js';
+import { libraryCase, libraryState, libraryPartition, nativeBytes, studyCase } from './studies.js';
 import { defaultStudy } from '../src/study/study.js';
 
 // Run the library cases through the same service as the web app.
 const base = process.env.GRIDKIT_SMOKE_SOLVER!;
-const library = new URL('../../../library/cases/', import.meta.url);
 /** A case's own state as a solver is given it, sent as it is kept, counting each time it is sent. */
 async function stateOf(name: string) {
-  const bytes = await readFile(new URL(`${name}/states/${name}.state.json`, library));
-  const state = { sent: 0, name: `${name}.${crypto.randomUUID()}.state.json`,
-    open: () => { state.sent++; return new Blob([bytes], { type: 'application/json' }); } };
+  const bytes = nativeBytes('state', await libraryState(name), JSON.parse(await libraryCase(name)));
+  const state = { sent: 0, name: `${name}.${crypto.randomUUID()}.state.msgpack`,
+    open: () => { state.sent++; return new Blob([bytes], { type: 'application/msgpack' }); } };
   return state;
 }
 async function finish(updates: AsyncIterable<RunUpdate>, each: (update: RunUpdate) => void = () => {}) {
@@ -33,7 +31,10 @@ describe('studies GridKit runs', { timeout: 300_000 }, () => {
     // The branches' real power, as a flow mapped to it asks every run to record.
     const { document, channels, file, monitored_variables } = studyCase(await libraryCase(name),
       solver.models, [{ collection: 'devices', class: 'Branch', output: 'p1' }]);
-    const run = solver.start({ ...defaultStudy({ case: file.name, state: state.name }), ...study, monitored_variables }, [file, state]);
+    const bytes = nativeBytes('partition', JSON.parse(await libraryPartition(name)), JSON.parse(await libraryCase(name)));
+    const partition = { name: `${crypto.randomUUID()}.partition.msgpack`, open: () => new Blob([bytes]) };
+    const run = solver.start({ ...defaultStudy({ case: file.name, state: state.name }), partition_file: partition.name,
+      ...study, monitored_variables }, [file, state, partition]);
     const voltages = channels.filter(channel => channel.output === 'Vm'), ids = voltages.map(channel => channel.column);
     for await (const update of run.updates()) if (update.progress) break;
     // Rows wait for what is still to come, and end with the run.

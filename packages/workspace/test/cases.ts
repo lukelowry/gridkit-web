@@ -1,6 +1,7 @@
 import { onTestFinished } from 'vitest';
 import { testModels, testSolver } from '../../solver/test/models.js';
-import { caseReader, type Solver } from 'solver';
+import { compiledFile } from '../../solver/test/compile.js';
+import { type Solver } from 'solver';
 import { studyInput } from '../src/study/inputs.js';
 import { selectedCases, selectedFiles } from 'library';
 import fixture from '../../solver/test/small.case.json';
@@ -11,8 +12,8 @@ import { Connection } from '../src/connection.svelte.js';
 import { Notices } from '../src/notices.svelte.js';
 import { createPreferences } from '../src/preferences/state.svelte.js';
 
-/** The small case, with two buses, as `example.case.json`. */
-export const smallCase = () => new File([JSON.stringify(fixture)], 'example.case.json');
+/** The small case, with two buses, as `example.case.msgpack`. */
+export const smallCase = () => compiledFile('example.case.msgpack', fixture);
 
 /** A case worker served in this thread, where Node has no `Worker`: the port `openCase` asks it on. */
 export function caseWorker() {
@@ -22,8 +23,8 @@ export function caseWorker() {
 }
 
 /** `value` open as the case file `name`, served in this thread. */
-export const openTestCase = (value: unknown, name = 'example.case.json') =>
-  openCase(new File([JSON.stringify(value)], name), new AbortController().signal, caseWorker(), testModels);
+export const openTestCase = (value: unknown, name = 'example.case.msgpack') =>
+  openCase(compiledFile(name, value), new AbortController().signal, caseWorker(), testModels);
 
 export const testChoice = { name: 'Test', address: '/test/', open: async () => { throw new Error('Unexpected solver connection'); } };
 
@@ -55,4 +56,4 @@ export async function opening(...states: File[]) {
   return { file: await library.read(entry!.path), states: entry!.states.map(item => studyInput('state', library, item.path)) };
 }
 
-export const parseCase = (text: string) => caseReader.readCase(text).value;
+export const parseCase = (text: string): import('solver').Case => JSON.parse(text);

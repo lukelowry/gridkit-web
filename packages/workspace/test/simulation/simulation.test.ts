@@ -1,5 +1,6 @@
+import { testDocument } from '../../../solver/test/inputs.js';
 import { settled } from 'svelte';
-import { caseReader, studyFormat, branch, CaseDocument, openReader, serveReader, SolverError, type Progress, type ResultReader, type RowsQuery, type RunState, type RunUpdate, type Solver, type SolverFile } from 'solver';
+import { caseReader, studyFormat, branch, openReader, serveReader, SolverError, type Progress, type ResultReader, type RowsQuery, type RunState, type RunUpdate, type Solver, type SolverFile } from 'solver';
 import { openTestCase, parseCase, testChoice } from '../cases.js';
 import { recordedValue } from '../../src/results/values.svelte.js';
 import { testModels, testSolver } from '../../../solver/test/models.js';
@@ -75,13 +76,13 @@ let cleanup: (() => Promise<void>) | undefined;
 const cases: OpenCase[] = [];
 /** `value`, IEEE39 by default, open as IEEE39's case file in a worker served in this thread, and closed after the test. */
 async function openIeee39(value: unknown = ieee39) {
-  const opened = await openTestCase(value, 'IEEE39.case.json');
+  const opened = await openTestCase(value, 'IEEE39.case.msgpack');
   cases.push(opened);
   return opened;
 }
 /** IEEE39's `study`, from `initial` or what the case holds, as `opened` or a case opened for it. */
 const ieee39Run = async (study: SolverFile = studyFormat.create(), initial: InitialState | null = null, opened?: OpenCase): Promise<RunRequest> =>
-  ({ opened: opened ?? await openIeee39(), casePath: 'IEEE39.case.json', initial, study, wanted: () => [] });
+  ({ opened: opened ?? await openIeee39(), casePath: 'IEEE39.case.msgpack', initial, study, wanted: () => [] });
 afterEach(async () => {
   await cleanup?.(); cleanup = undefined; vi.restoreAllMocks(); vi.unstubAllGlobals();
   for (const opened of cases.splice(0)) opened.close();
@@ -474,17 +475,18 @@ it('refreshes the solver metadata after a schema change and leaves the rejected 
 });
 
 it('runs a solver file that names its case and the state it starts from, and offers its solver both', async () => {
-  const state = studyInput('state', selectedFiles([new File(['{"header":{}}'], 'a.state.json')]), 'a.state.json');
+  const state = studyInput('state', selectedFiles([new File([Uint8Array.of(0x80)], 'a.state.msgpack')]), 'a.state.msgpack');
+  await state.inspect(async () => ({ digest: 'a'.repeat(64), size: 1, value: true }), new AbortController().signal);
   const start = vi.fn<Solver['start']>(() => { throw new Error('Nothing runs here.'); });
   const run = new RunSession([target({ ...testSolver, start, close() {} })],
-    await ieee39Run({ ...studyFormat.create({ case: 'IEEE39.case.json', state: state.reference }), tmax: 3 }, { file: state, offline: [] }),
+    await ieee39Run({ ...studyFormat.create({ case: 'IEEE39.case.msgpack', state: state.reference }), tmax: 3 }, { file: state, offline: [] }),
     carried, defaultResultPolicy);
   try {
     await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
-    const [solver, files] = start.mock.calls[0]!, name = await state.name();
+    const [solver, files] = start.mock.calls[0]!, name = state.solverFile().name;
     expect(files.map(file => file.name)).toEqual([expect.stringMatching(/\.case\.msgpack$/), name]);
-    expect(name).toMatch(/^a\.[0-9a-f]{16}\.state\.json$/);
-    expect(await (await files[1]!.open()).text()).toBe('{"header":{}}');
+    expect(name).toMatch(/^[0-9a-f]{64}\.state\.msgpack$/);
+    expect(new Uint8Array(await (await files[1]!.open()).arrayBuffer())).toEqual(Uint8Array.of(0x80));
     expect(solver).toMatchObject({ tmax: 3, system_model_file: files[0]!.name, state_file: name });
   } finally { run.close(); }
 });
@@ -554,7 +556,7 @@ async function setup(fixture: unknown, study: SolverFile = { ...studyFormat.crea
     times.splice(0, times.length, ...samples);
     values.splice(0, values.length, ...samples.map(() => level));
     progress = { rows: times.length, range: [times[0]!, times.at(-1)!] };
-    return simulation.start({ opened, casePath: 'IEEE39.case.json', initial: null, study, wanted: () => [] })!;
+    return simulation.start({ opened, casePath: 'IEEE39.case.msgpack', initial: null, study, wanted: () => [] })!;
   };
   start();
   cleanup = async () => { simulation.close(); };
@@ -585,7 +587,7 @@ it('clears playback and downloads when the new state cannot be read', async () =
   const previous = simulation.run!;
   advance(200, 2, 1, 'completed');
   await vi.waitFor(() => expect(previous.playhead.time).toBe(2));
-  const broken = studyInput('state', selectedFiles([]), 'missing.state.json');
+  const broken = studyInput('state', selectedFiles([]), 'missing.state.msgpack');
   simulation.start(await ieee39Run({ ...study, state_file: broken.reference }, { file: broken, offline: [] }, opened));
   await vi.waitFor(() => expect(simulation.run?.error).toBeTruthy());
   expect(simulation.busy).toBe(false);
@@ -983,7 +985,7 @@ it('keeps solver progress, terminal status and its results when the renderer can
 });
 
 it('switches a branch at its event time, for whatever time each view shows, while a live run continues', async () => {
-  const line = new CaseDocument(caseReader.network, parseCase(JSON.stringify(ieee39)), testModels).rows('devices').find(branch.matches)!;
+  const line = testDocument(caseReader.network, parseCase(JSON.stringify(ieee39)), testModels).rows('devices').find(branch.matches)!;
   const { simulation, advance } = await setup(ieee39, { ...studyFormat.create(),
     events: [{ type: 'out_of_service', time: 0.75, device: String(line.value.id) }] });
   const run = simulation.run!;

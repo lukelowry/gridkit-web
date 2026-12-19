@@ -9,7 +9,7 @@ const settled = (page: Page) => page.waitForFunction(() => performance.getEntrie
 const ieee39 = { ...small, header: { ...small.header, case_name: 'IEEE39' } };
 const state = (vr: number) => ({ header: { format_version: 0.2 }, buses: { 1: { Vr: vr, Vi: 0 }, 2: { Vr: 1.01, Vi: -0.01 } },
   devices: { 'line-1': { tap: 1, phase: 0 } } });
-const fault = { system_model_file: 'IEEE39.case.json', state_file: 'IEEE39.state.json', tmax: 4, dt_monitor: 0.01,
+const fault = { system_model_file: 'IEEE39.case.msgpack', state_file: 'IEEE39.state.msgpack', tmax: 4, dt_monitor: 0.01,
   events: [{ time: 1, type: 'fault_on', bus: 1, R: 0, X: 0.01 }, { time: 1.15, type: 'fault_off', bus: 1 }] };
 /** A library as GridKit keeps its cases: a folder for each case, with its states under states/. */
 const kept = {
@@ -23,15 +23,23 @@ const kept = {
 type Settings = { cases?: { favorites?: string[]; collections?: Record<string, string[]> } };
 async function library(page: Page, files: Record<string, unknown>, settings: Settings = {}) {
   const reads: string[] = [];
-  const bytes = new Map(Object.entries(files).map(([path, file]) => [path, packed(file)]));
+  const bytes = new Map<string, Buffer>();
+  const entries = Object.entries(files).map(([path, file]) => {
+    const kind = path.split('.').at(-2)!;
+    const dir = path.slice(0, path.lastIndexOf('/' + kind + 's/'));
+    const owner = files[dir + '/' + dir.split('/').at(-1) + '.case.msgpack'];
+    const { data, index } = packed(file, kind, owner);
+    bytes.set(path, data);
+    bytes.set(path.replace(/\.msgpack$/, '.index.msgpack'), index);
+    return { path, size: data.length, indexSize: index.length };
+  });
   await page.route('**/api/library/**', async route => {
     const path = decodeURIComponent(new URL(route.request().url()).pathname.slice('/api/library/'.length));
     reads.push(path);
     if (path === 'index.json') {
-      const entries = [...bytes].map(([path, file]) => ({ path, size: file.length }));
       return route.fulfill({ json: { ...settings, files: entries } });
     }
-    if (!(path in files)) return route.fulfill({ status: 404, json: { code: 'missing', message: 'The library has no such file.' } });
+    if (!bytes.has(path)) return route.fulfill({ status: 404, json: { code: 'missing', message: 'The library has no such file.' } });
     return route.fulfill({ contentType: 'application/msgpack', body: bytes.get(path)! });
   });
   return reads;
@@ -56,15 +64,15 @@ test('the case menu opens the first state and partition, runs with them and clea
   const run = await completedRun(page);
   await page.addInitScript(() => Object.defineProperty(window, 'showSaveFilePicker', { value: undefined }));
   await page.goto('/');
-  await openFiles(page, json('IEEE39.case.json', ieee39));
+  await openFiles(page, json('IEEE39.case.msgpack', ieee39));
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
   const editor = page.getByLabel('Solver JSON', { exact: true });
-  const peak = json('IEEE39.peak.state.json', state(0.97));
-  const cut = json('IEEE39.cut.partition.json', { name: 'Cut', internal: [1, 2] });
-  await pickInputs(page, 'State', peak, json('IEEE39.winter.state.json', state(1)));
-  await pickInputs(page, 'Partition', cut, json('other.partition.json', { name: 'Other', internal: [1, 2] }));
-  await expect(editor).toHaveValue(/"state_file": "IEEE39\.peak\.state\.json"/);
-  await expect(editor).toHaveValue(/"partition_file": "IEEE39\.cut\.partition\.json"/);
+  const peak = json('IEEE39.peak.state.msgpack', state(0.97), ieee39);
+  const cut = json('IEEE39.cut.partition.msgpack', { name: 'Cut', internal: [1, 2] }, ieee39);
+  await pickInputs(page, 'State', peak, json('IEEE39.winter.state.msgpack', state(1), ieee39));
+  await pickInputs(page, 'Partition', cut, json('other.partition.msgpack', { name: 'Other', internal: [1, 2] }, ieee39));
+  await expect(editor).toHaveValue(/"state_file": "IEEE39\.peak\.state\.msgpack"/);
+  await expect(editor).toHaveValue(/"partition_file": "IEEE39\.cut\.partition\.msgpack"/);
   const partitions = await inputMenu(page, 'Partition');
   await expect(partitions.getByRole('menuitemradio')).toHaveText(['None', 'cut', 'other']);
   await expect(partitions.getByRole('menuitemradio', { checked: true })).toHaveText('cut');
@@ -78,8 +86,8 @@ test('the case menu opens the first state and partition, runs with them and clea
   await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
   await expect.poll(run.submitted).toBe(1);
   expect(run.taken[0]).toMatchObject({
-    state_file: expect.stringMatching(/^IEEE39\.peak\.[0-9a-f]{16}\.state\.json$/),
-    partition_file: expect.stringMatching(/^IEEE39\.cut\.[0-9a-f]{16}\.partition\.json$/),
+    state_file: expect.stringMatching(/^[0-9a-f]{64}\.state\.msgpack$/),
+    partition_file: expect.stringMatching(/^[0-9a-f]{64}\.partition\.msgpack$/),
   });
   const states = await inputMenu(page, 'State');
   await expect(states.getByRole('menuitemradio')).toHaveText(['None', 'peak', 'winter']);
@@ -102,11 +110,11 @@ test('input pickers preserve the case on cancellation or wrong files and disting
   await pickInputs(page, 'State');
   await expect(editor).toHaveValue(before);
   await expect(page.getByRole('alert')).toHaveCount(0);
-  const local = json('IEEE39.state.json', state(0.9));
-  await pickInputs(page, 'State', json('bad.state.json', state(1)), json('other.case.json', small));
-  await expect(page.getByRole('alert')).toContainText('.state.json');
+  const local = json('IEEE39.state.msgpack', state(0.9), ieee39);
+  await pickInputs(page, 'State', json('bad.state.msgpack', state(1), ieee39), json('other.case.msgpack', small));
+  await expect(page.getByRole('alert')).toContainText('.state.msgpack');
   await pickInputs(page, 'Partition', json('other.json', small));
-  await expect(page.getByRole('alert')).toContainText('.partition.json');
+  await expect(page.getByRole('alert')).toContainText('.partition.msgpack');
   await expect(editor).toHaveValue(before);
   await pickInputs(page, 'State', local);
   await expect(page.getByRole('alert')).toHaveCount(0);
@@ -161,7 +169,7 @@ test('lists every case of the library by folder, finds one by what it starts fro
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
   await expect.poll(run.submitted).toBe(1);
-  expect(run.taken[0]).toMatchObject({ tmax: 10, state_file: expect.stringMatching(/^IEEE39\.[0-9a-f]{16}\.state\.json$/) });
+  expect(run.taken[0]).toMatchObject({ tmax: 10, state_file: expect.stringMatching(/^[0-9a-f]{64}\.state\.msgpack$/) });
   expect(run.sent()).toBe(2);
   expect(reads).not.toContain('cases/IEEE/IEEE39/states/IEEE39.peak.state.msgpack');
   expect(reads).toContain('cases/IEEE/IEEE39/states/IEEE39.state.msgpack');
@@ -238,8 +246,8 @@ test('downloaded case, state and solver files reopen together under their origin
   await page.getByRole('button', { name: 'Downloads' }).click();
   const solver = await download('Download solver file');
   expect([model.name, from.name, solver.name]).toEqual(['regional.case.msgpack', 'regional.state.msgpack', 'regional.solver.json']);
-  expect(from.buffer).toEqual(packed(state(0.97)));
-  expect(model.buffer).toEqual(packed(ieee39));
+  expect(from.buffer).toEqual(packed(state(0.97), 'state', ieee39).file);
+  expect(model.buffer).toEqual(packed(ieee39).file);
   expect(JSON.parse(solver.buffer.toString()).state_file).toBe(from.name);
   await caseCommand(page, 'Close case');
   const picker = page.getByLabel('Open case files', { exact: true });
@@ -356,7 +364,7 @@ test('an index that cannot be read says so, and is read again when asked, keepin
   let attempts = 0;
   await page.route('**/api/library/index.json', route => ++attempts === 1
     ? route.fulfill({ status: 503, json: { message: 'Temporarily unavailable.' } })
-    : route.fulfill({ json: { files: [{ path: 'cases/Nested/example/example.case.msgpack', size: 100 }] } }));
+    : route.fulfill({ json: { files: [{ path: 'cases/Nested/example/example.case.msgpack', size: 100, indexSize: 1 }] } }));
   const dialog = await openLibrary(page);
   await expect(dialog.getByRole('alert')).toHaveText(/Temporarily unavailable\./);
   const search = dialog.getByRole('searchbox', { name: 'Find a case, state or partition' });
@@ -395,12 +403,12 @@ test('a large library stays within the dialog, and opens the first match with En
 });
 
 test('closing the library while a case downloads opens nothing later', async ({ page }) => {
-  await page.route('**/api/library/index.json', route => route.fulfill({ json: { files: [{ path: 'cases/example/example.case.msgpack', size: 1426 }] } }));
+  await page.route('**/api/library/index.json', route => route.fulfill({ json: { files: [{ path: 'cases/example/example.case.msgpack', size: 1426, indexSize: 1 }] } }));
   let release!: () => void;
   const waiting = new Promise<void>(resolve => { release = resolve; });
   await page.route('**/api/library/cases/example/example.case.msgpack', async route => {
     await waiting;
-    await route.fulfill({ body: packed(small) }).catch(() => {});
+    await route.fulfill({ body: packed(small).data }).catch(() => {});
   });
   const dialog = await openLibrary(page);
   const download = page.waitForRequest('**/api/library/cases/example/example.case.msgpack');
@@ -415,9 +423,9 @@ test('closing the library while a case downloads opens nothing later', async ({ 
 test('files picked together open as a library opens them, and states picked later are offered to the open case', async ({ page }) => {
   await page.goto('/');
   // A state alone opens nothing.
-  await openFiles(page, json('IEEE39.state.json', state(1.02)));
-  await expect(page.getByRole('alert')).toHaveText('Choose a .case.json or .case.msgpack file.');
-  await openFiles(page, json('IEEE39.peak.state.json', state(0.97)), json('IEEE39.case.json', ieee39), json('IEEE39.state.json', state(1.02)));
+  await openFiles(page, json('IEEE39.state.msgpack', state(1.02), ieee39));
+  await expect(page.getByRole('alert')).toHaveText('Choose a compiled .case.msgpack file.');
+  await openFiles(page, json('IEEE39.peak.state.msgpack', state(0.97), ieee39), json('IEEE39.case.msgpack', ieee39), json('IEEE39.state.msgpack', state(1.02), ieee39));
   await expect(page.getByRole('button', { name: 'Case menu, IEEE39', exact: true })).toBeVisible();
   await expect(page.getByLabel('Network view', { exact: true })).toBeFocused();
   // Each try says only why it failed: a case opened leaves no earlier failure.
@@ -427,7 +435,7 @@ test('files picked together open as a library opens them, and states picked late
   await expect(page.getByRole('menuitem', { name: /^State/ })).toContainText('Default State');
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
-  await pickInputs(page, 'State', json('IEEE39.winter.state.json', { header: {}, buses: { 99: { Vr: 1, Vi: 0 } } }));
+  await pickInputs(page, 'State', json('IEEE39.winter.state.msgpack', { header: {}, buses: { 99: { Vr: 1, Vi: 0 } } }, ieee39));
   await expect(page.getByRole('status').filter({ hasText: '2 buses have no state.' })).toContainText('such as bus 99.');
   await expect(page.getByRole('button', { name: 'Case menu, IEEE39', exact: true })).toHaveAttribute('title', /2 buses have no state\./);
   await inputMenu(page, 'State');
@@ -441,8 +449,8 @@ test('files picked together open as a library opens them, and states picked late
   await page.keyboard.press('Escape');
   await caseCommand(page, 'Close case');
   // A solver file opens what it names among the files picked with it.
-  await openFiles(page, json('IEEE39.fault.solver.json', { ...fault, state_file: 'IEEE39.peak.state.json' }),
-    json('IEEE39.case.json', ieee39), json('IEEE39.peak.state.json', state(0.97)));
+  await openFiles(page, json('IEEE39.fault.solver.json', { ...fault, state_file: 'IEEE39.peak.state.msgpack' }),
+    json('IEEE39.case.msgpack', ieee39), json('IEEE39.peak.state.msgpack', state(0.97), ieee39));
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
   await expect(page.getByLabel('Duration', { exact: true })).toHaveValue('4');
   await expect((await inputMenu(page, 'State')).getByRole('menuitemradio', { checked: true })).toHaveText('peak');

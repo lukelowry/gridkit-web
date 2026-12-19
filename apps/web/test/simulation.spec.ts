@@ -7,7 +7,7 @@ import { caseCommand, inputMenu, json, mappingMenu, openFiles, scalePanel, trace
 
 async function openCase(page: Page, value: unknown = fixture) {
   await page.goto('/');
-  await openFiles(page, json('example.case.json', value));
+  await openFiles(page, json('example.case.msgpack', value));
   await page.getByRole('button', { name: 'Model', exact: true }).click();
 }
 async function options(page: Page, name: string) {
@@ -92,7 +92,7 @@ test('solver fields and JSON take effect immediately, persist across navigation 
   await options(page, 'Download solver file');
   const saved = JSON.parse(await readFile((await (await download).path())!, 'utf8'));
   const settings = JSON.parse(await editor.inputValue());
-  expect(settings).toEqual({ system_model_file: 'example.case.json', output_file: 'example.results.csv', output_format: 'csv', tmax: 15, dt_monitor: 0.01, rel_tol: 1e-7, abs_tol: 1e-5, dt_fixed: 0.005,
+  expect(settings).toEqual({ system_model_file: 'example.case.msgpack', output_file: 'example.results.csv', output_format: 'csv', tmax: 15, dt_monitor: 0.01, rel_tol: 1e-7, abs_tol: 1e-5, dt_fixed: 0.005,
     max_steps: 0, max_order: 2, consistent_ic_type: 'ya_ydp', events: current.events });
   expect(saved).toEqual(settings);
   await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
@@ -144,10 +144,10 @@ test('context simulations use current settings without confirmations, preserve t
   await page.addInitScript(() => Object.defineProperty(window, 'showSaveFilePicker', { value: undefined }));
   page.on('dialog', async dialog => { prompts.push(dialog.message()); await dialog.dismiss(); });
   const priorEvent = { type: 'custom', time: 0.5, payload: [false, 0] };
-  const portable = { tmax: 10, dt_monitor: 0.01, system_model_file: './example.case.json', aux_file: './aux.json',
+  const portable = { tmax: 10, dt_monitor: 0.01, system_model_file: './example.case.msgpack', aux_file: './aux.json',
     output_file: 'named.csv', output_format: 'csv', future: { known: false, values: [0, 1] }, events: [priorEvent] };
   await page.goto('/');
-  await openFiles(page, json('example.case.json', small), json('aux.json', { value: 0 }), json('test.solver.json', portable));
+  await openFiles(page, json('example.case.msgpack', small), json('aux.json', { value: 0 }), json('test.solver.json', portable));
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
   await page.getByLabel('Duration', { exact: true }).fill('4');
   await page.getByRole('button', { name: 'Model', exact: true }).click();
@@ -209,8 +209,8 @@ test('a file drop cannot replace a running case or apply part of a mixed selecti
     const before = await editor.inputValue();
     const prevented = await page.evaluate(model => {
       const dataTransfer = new DataTransfer();
-      dataTransfer.items.add(new File(['{}'], 'Next.state.json'));
-      dataTransfer.items.add(new File([JSON.stringify(model)], 'Next.case.json'));
+      dataTransfer.items.add(new File(['{}'], 'Next.state.msgpack'));
+      dataTransfer.items.add(new File([JSON.stringify(model)], 'Next.case.msgpack'));
       return !window.dispatchEvent(new DragEvent('drop', { dataTransfer, cancelable: true }));
     }, { ...small, header: { ...small.header, case_name: 'Next' } });
     expect(prevented).toBe(true);
@@ -220,7 +220,7 @@ test('a file drop cannot replace a running case or apply part of a mixed selecti
     expect(cancellations()).toBe(0);
     await caseCommand(page, 'Close case');
     await expect.poll(cancellations).toBe(1);
-    await openFiles(page, json('Next.case.json', { ...small, header: { ...small.header, case_name: 'Next' } }));
+    await openFiles(page, json('Next.case.msgpack', { ...small, header: { ...small.header, case_name: 'Next' } }));
     await expect(page.getByRole('button', { name: 'Case menu, Next', exact: true })).toBeVisible();
     await expect(page.getByRole('region', { name: 'Simulation', exact: true })).toHaveCount(0);
   } finally { finish('cancelled'); }
@@ -477,7 +477,7 @@ test('add solver checks the URL and shares the case menu selection with Validati
   });
   await page.goto('/');
   const state = { header: {}, buses: { 1: { Vr: 1, Vi: 0 }, 2: { Vr: 1, Vi: 0 } } };
-  await openFiles(page, json('example.case.json', small), json('example.state.json', state), json('example.peak.state.json', state));
+  await openFiles(page, json('example.case.msgpack', small), json('example.state.msgpack', state, small), json('example.peak.state.msgpack', state, small));
   const menu = await inputMenu(page, 'Solvers');
   await expect(menu.getByRole('menuitemcheckbox', { name: 'GridKit' })).toBeChecked();
   const add = menu.getByRole('menuitem', { name: 'Add solver…' });
@@ -560,12 +560,12 @@ test('replacing a state with matching metadata sends its new bytes once', async 
   const start = page.getByRole('button', { name: 'Run simulation', exact: true });
   for (const [index, voltage] of ['1.00', '0.95', null].entries()) {
     if (voltage !== null) {
-      await picker.evaluate((input: HTMLInputElement, vr) => {
+      await picker.evaluate((input: HTMLInputElement, bytes) => {
         const items = new DataTransfer();
-        items.items.add(new File([`{"header":{},"buses":{"1":{"Vr":${vr},"Vi":0}}}`], 'example.state.json', { lastModified: 1000 }));
+        items.items.add(new File([Uint8Array.from(bytes)], 'example.state.msgpack', { lastModified: 1000 }));
         input.files = items.files;
         input.dispatchEvent(new Event('change', { bubbles: true }));
-      }, voltage);
+      }, [...json('example.state.msgpack', { header: {}, buses: { 1: { Vr: Number(voltage), Vi: 0 } } }, small).buffer]);
     }
     const states = await inputMenu(page, 'State');
     await expect(states.getByRole('menuitemradio')).toHaveText(['None', 'Default State']);
@@ -744,7 +744,7 @@ test('Bus frequency uses the case base in State and the plot with frequency devi
   await page.keyboard.press('Escape');
   await caseCommand(page, 'Close case');
   await expect(page.getByRole('region', { name: 'Welcome' })).toBeVisible();
-  await openFiles(page, json('example.case.json', small));
+  await openFiles(page, json('example.case.msgpack', small));
   await page.getByRole('button', { name: 'State', exact: true }).click();
   await expect(header).toHaveCount(0);
   await page.getByRole('button', { name: 'Columns', exact: true }).click();

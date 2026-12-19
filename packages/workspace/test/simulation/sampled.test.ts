@@ -1,4 +1,5 @@
-import { caseReader, CaseDocument } from 'solver';
+import { testDocument } from '../../../solver/test/inputs.js';
+import { caseReader } from 'solver';
 import { parseCase } from '../cases.js';
 import { pinnedField, pinnedName, originOf, sampledName } from '../../src/domain/signals.js';
 import { networkPlan } from '../../src/network/plan.js';
@@ -19,7 +20,7 @@ beforeAll(loadTestLatkit);
 const readings = (names: string[] = []) => new Map(names.map(output => [output, { output, data: runDataset }]));
 const runDataset = 'test', referenceDataset = referenceName(runDataset);
 it('offers every output a run can record before any run, and a safe fallback without results', () => {
-  const document = new CaseDocument(caseReader.network, parseCase(JSON.stringify(fixture)), testModels), fields = monitorFields(document);
+  const document = testDocument(caseReader.network, parseCase(JSON.stringify(fixture)), testModels), fields = monitorFields(document);
   const sampled = (target: Parameters<typeof fields>[0]) => fields(target).filter(field => sampledName(field.id) !== null);
   expect(sampled({ collection: 'buses' }).map(field => [field.id, field.label, field.unit])).toEqual([
     ['mon.Vr', 'Real voltage', 'p.u.'], ['mon.Vi', 'Imaginary voltage', 'p.u.'], ['mon.Vm', 'Voltage magnitude', 'p.u.'], ['mon.Va', 'Voltage angle', 'rad'],
@@ -49,7 +50,7 @@ it('offers every output a run can record before any run, and a safe fallback wit
 });
 
 it('asks a run to record each output the mappings read, once, of the elements they read it of', () => {
-  const document = new CaseDocument(caseReader.network, parseCase(JSON.stringify(fixture)), testModels);
+  const document = testDocument(caseReader.network, parseCase(JSON.stringify(fixture)), testModels);
   const preferences = createPreferences('{}');
   const wanted = (layers: NetworkLayers) => networkPlan({ document, summary: summaryOf(document, caseReader.monitoredOutputs(document)), preferences, simulation: true, layers }).wanted();
   const flow = { scale: [-60, 60], value: '$mon.p1', domain: [-2, 2] };

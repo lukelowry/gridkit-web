@@ -1,8 +1,8 @@
+import { testDocument } from '../inputs.js';
 import { network } from '../../src/model/network.js';
 import { expect, it } from 'vitest';
 import fixture from '../small.case.json';
-import { parseCase } from '../../src/model/case.js';
-import { CaseDocument } from 'solver';
+import { parseCase } from '../compile.js';
 import { testModels } from '../models.js';
 import { baseIssues, caseIssues } from '../../src/model/readiness.js';
 
@@ -29,12 +29,12 @@ it('reports case bases and imported identifiers while preserving the imported ca
     ],
   };
   const value = parseCase(JSON.stringify(original));
-  const document = new CaseDocument(network, value);
+  const document = testDocument(network, value);
   const issues = caseIssues(document);
   expect(issues.filter(issue => issue.ref === null).map(issue => issue.field)).toEqual(['freq_base', 'va_base']);
   expect(issues.filter(issue => issue.field === 'identifier')).toHaveLength(6);
   expect(issues.some(issue => issue.field === 'case_name')).toBe(false);
-  const corrected = new CaseDocument(network, { ...value, params: { ...value.params, freq_base: 60, va_base: 100_000_000 } });
+  const corrected = testDocument(network, { ...value, params: { ...value.params, freq_base: 60, va_base: 100_000_000 } });
   expect(caseIssues(corrected).filter(issue => issue.ref === null)).toEqual([]);
   expect(caseIssues(document).filter(issue => issue.ref === null)).toHaveLength(2);
   expect(value).toEqual(original);
@@ -44,7 +44,7 @@ it('checks connected signal producers without assuming every declared input is r
   const base = parseCase(JSON.stringify(fixture));
   const device = (kind: string, id: string, ports: Record<string, number>) => ({ class: kind, id, ports, params: {} });
   const rows = [device('Genrou', 'machine', { speed: 0 }), device('Ieeet1', 'regulator', { speed: 0 })];
-  const check = (devices: typeof rows) => caseIssues(new CaseDocument(network, { ...base, devices }, testModels));
+  const check = (devices: typeof rows) => caseIssues(testDocument(network, { ...base, devices }, testModels));
   expect(check(rows)).toEqual([]);
   expect(check([rows[1]!, device('Unknown', 'source', { signal: 0 })])).toEqual([]);
   expect(check([rows[1]!, device('Unknown', 'elsewhere', { signal: 1 })])).toMatchObject([{ field: 'ports.speed' }]);
@@ -57,7 +57,7 @@ it('checks connected signal producers without assuming every declared input is r
 
 it('requires a signal bus’s inputs and accepts unconnected outputs', () => {
   const value = parseCase(JSON.stringify(fixture));
-  const check = (ports_in: Record<string, number>) => caseIssues(new CaseDocument(network, {
+  const check = (ports_in: Record<string, number>) => caseIssues(testDocument(network, {
     ...value, buses: [{ ...value.buses[0]!, class: 'SignalVoltageIn', ports_in }],
     devices: [{ class: 'Genrou', id: 'source', params: {}, ports: { speed: 0 } }],
   }, testModels));

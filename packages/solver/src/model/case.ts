@@ -1,5 +1,4 @@
-import { decode } from '@msgpack/msgpack';
-import { decodeInput, packInput, rowOffsets } from './messagepack.js';
+import { unpack } from './messagepack.js';
 
 /** The GridKit case format. */
 export type JsonObject = Readonly<Record<string, unknown>>;
@@ -99,20 +98,6 @@ export function createCase(): Case {
   };
 }
 
-export function parseCase(source: string | Uint8Array): Case {
-  const value = decodeInput(source, 'case') as Case;
-  if (!Array.isArray(value?.buses) || !Array.isArray(value.devices)) throw new Error('Expected a GridKit case.');
-  if (Object.hasOwn(value, 'monitors')) throw new Error('A case cannot specify output files.');
-  return value;
-}
-
 export function readRow(bytes: Uint8Array, offsets: Uint32Array, index: number): Bus | Device | Signal {
-  return decode(bytes.subarray(offsets[index], offsets[index + 1])) as Bus | Device | Signal;
-}
-
-/** Only uploaded JSON needs encoding. The page and solver share the same packed representation. */
-export function readCase(source: string | Uint8Array<ArrayBuffer>) {
-  const value = parseCase(source);
-  const bytes = typeof source === 'string' ? packInput(value, source.length) : source;
-  return { value, bytes, offsets: rowOffsets(bytes) };
+  return unpack<Bus | Device | Signal>(bytes.subarray(offsets[index], offsets[index + 1]));
 }

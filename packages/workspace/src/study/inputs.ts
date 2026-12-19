@@ -1,27 +1,26 @@
-import { isPacked, named } from 'solver/filenames';
+import { named } from 'solver/filenames';
 import type { NamedFile } from 'solver';
 import { basename, relative, type FileSource } from 'library';
 
 export const studyInputKinds = ['state', 'partition'] as const;
 export type StudyInputKind = typeof studyInputKinds[number];
 
-/** The first 64 bits of the bytes' SHA-256: a name, not a checksum. */
-export async function fileTag(bytes: Blob | Uint8Array<ArrayBuffer>) {
-  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes instanceof Blob ? await bytes.arrayBuffer() : bytes));
-  return Array.from(hash.subarray(0, 8), byte => byte.toString(16).padStart(2, '0')).join('');
-}
+export interface Payload { readonly digest: string; readonly size: number }
+export interface Inspection<T> extends Payload { readonly value: T }
 
-export interface Inspection<T> { readonly tag: string; readonly value: T }
+/** All three GridKit inputs are the final binary field of the portable file. */
+export function nativeFile(file: File, kind: 'case' | StudyInputKind, payload: Payload): NamedFile {
+  const data = file.slice(file.size - payload.size, file.size, 'application/msgpack');
+  return { name: payload.digest + '.' + kind + '.msgpack', open: () => data };
+}
 
 /** A single lazy read shared by inspection, download and every run that uses this input. */
 export interface StudyInput<K extends StudyInputKind> {
   readonly kind: K;
   readonly path: string;
   readonly stem: string;
-  /** Content-based names allow the solver to reuse previously uploaded inputs. */
-  name(): Promise<string>;
   inspect<T>(read: (file: File, signal: AbortSignal) => Promise<Inspection<T>>, signal: AbortSignal): Promise<T>;
-  solverFile(json: (tag: string, file: File) => Promise<Blob>): Promise<NamedFile>;
+  solverFile(): NamedFile;
   /** How a solver file beside its case names it. */
   readonly reference: string;
   open(signal?: AbortSignal): Promise<File>;
@@ -29,10 +28,9 @@ export interface StudyInput<K extends StudyInputKind> {
 }
 
 export function studyInput<K extends StudyInputKind>(kind: K, source: FileSource, path: string, casePath = ''): StudyInput<K> {
-  const suffix = '.' + kind + '.json', file = basename(path);
+  const file = basename(path);
   const stem = named(file)?.stem ?? file;
-  const plain = stem.replace(/[^A-Za-z0-9._-]/g, '-').replace(/^[^A-Za-z0-9]+/, '').slice(0, 128 - suffix.length - 17) || kind;
-  let cached: File | undefined, tag: Promise<string> | undefined, converted: Promise<Blob> | undefined;
+  let cached: File | undefined, prepared: NamedFile | undefined;
   let pending: { controller: AbortController; readers: number; data: Promise<File> } | undefined;
 
   async function open(signal?: AbortSignal) {
@@ -62,30 +60,21 @@ export function studyInput<K extends StudyInputKind>(kind: K, source: FileSource
     }
   }
 
-  async function identity() {
-    const file = await open();
-    tag ??= fileTag(file).catch(cause => { tag = undefined; throw cause; });
-    const key = await tag;
-    return { file, key, name: `${plain}.${key}${suffix}` };
-  }
-
   return {
     kind, path, stem, open,
-    discard() { cached = tag = converted = undefined; },
+    discard() { cached = prepared = undefined; },
     async inspect(read, signal) {
       const file = await open(signal);
       signal.throwIfAborted();
       const result = await read(file, signal);
       signal.throwIfAborted();
-      tag = Promise.resolve(result.tag);
+      prepared = nativeFile(file, kind, result);
       return result.value;
     },
-    async solverFile(json) {
-      const { file, key, name } = await identity();
-      if (!isPacked(file.name)) return { name, open: () => file };
-      return { name, open: () => converted ??= json(key, file).catch(error => { converted = undefined; throw error; }) };
+    solverFile() {
+      if (!prepared) throw new Error('Open ' + file + ' with the case.');
+      return prepared;
     },
-    async name() { return (await identity()).name; },
     reference: relative(casePath, path),
   };
 }

@@ -1,14 +1,12 @@
 import { Worker } from 'node:worker_threads';
 import type { EngineInput, EngineResult } from './wasm-run.ts';
 import { modelsSchema, Models } from '../src/model/models.js';
-import { parsePartition } from '../src/model/partition.js';
-import { stateIssues } from '../src/model/state.js';
 import { readFile } from 'node:fs/promises';
 import { assert, expect, it } from 'vitest';
 import { type SolverFile } from 'solver';
 import { defaultStudy } from '../src/study/study.js';
-import { settingsOf } from '../src/wasm/engine.js';
-import { studyCase, libraryCase, libraryPartition, libraryState } from './studies.js';
+import { engineStudy } from '../src/wasm/engine.js';
+import { nativeBytes, studyCase, libraryCase, libraryPartition, libraryState } from './studies.js';
 
 const url = new URL(process.env.GRIDKIT_SMOKE_SOLVER!);
 
@@ -29,17 +27,18 @@ function runWasm(input: EngineInput) {
 }
 
 function prepare(text: string, from?: unknown) {
-  const { document, packed, channels, monitored_variables } = studyCase(text, models);
-  const files = { 'a.case.msgpack': packed, ...from ? { 'a.state.json': JSON.stringify(from) } : {} };
-  return { document, monitored_variables, files, columns: channels.map(channel => channel.column).sort() };
+  const { packed, channels, monitored_variables } = studyCase(text, models);
+  const owner = JSON.parse(text);
+  const files = { 'a.case.msgpack': packed, ...from ? { 'a.state.msgpack': nativeBytes('state', from, owner) } : {} };
+  return { owner, monitored_variables, files, columns: channels.map(channel => channel.column).sort() };
 }
 
-async function run({ files, columns, monitored_variables }: ReturnType<typeof prepare>, study: SolverFile = { ...defaultStudy(), tmax: 0.1 }, partition?: string) {
-  const settings = { ...study, monitored_variables, system_model_file: 'a.case.msgpack', ...files['a.state.json'] && { state_file: 'a.state.json' },
-    ...partition !== undefined && { partition_file: 'a.partition.json' } };
+async function run({ owner, files, columns, monitored_variables }: ReturnType<typeof prepare>, study: SolverFile = { ...defaultStudy(), tmax: 0.1 }, partition?: string) {
+  const settings = { ...study, monitored_variables, system_model_file: 'a.case.msgpack', ...files['a.state.msgpack'] && { state_file: 'a.state.msgpack' },
+    ...partition !== undefined && { partition_file: 'a.partition.msgpack' } };
   const result = await runWasm({
-    module: url.href, solver: JSON.stringify(settingsOf(settings)),
-    files: { ...files, ...partition !== undefined && { 'a.partition.json': partition } },
+    module: url.href, solver: JSON.stringify(engineStudy(settings).settings),
+    files: { ...files, ...partition !== undefined && { 'a.partition.msgpack': nativeBytes('partition', JSON.parse(partition), owner) } },
   });
   expect(result.columns.slice(1).sort()).toEqual(columns);
   return result;
@@ -47,10 +46,8 @@ async function run({ files, columns, monitored_variables }: ReturnType<typeof pr
 
 it.each(['IEEE39', 'WECC240'])('runs %s from its default state with and without its partition', async name => {
   const model = await libraryCase(name), state = await libraryState(name);
-  const input = prepare(model, state), { document } = input;
-  expect(stateIssues(document, state)).toEqual([]);
+  const input = prepare(model, state);
   const partition = await libraryPartition(name);
-  parsePartition(JSON.parse(partition), document);
   expect((await run(input)).last.t).toBeCloseTo(0.1);
   expect((await run(input, undefined, partition)).last.t).toBeCloseTo(0.1);
 }, 180_000);

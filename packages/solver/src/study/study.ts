@@ -16,8 +16,8 @@ export interface StudyIssue {
 }
 
 export interface StudyTargets {
-  buses: ReadonlyMap<number, ElementRecord<'buses'>>;
-  branches: ReadonlyMap<string, ElementRecord<'devices'>>;
+  buses: ReadonlyMap<number, string>;
+  branches: ReadonlyMap<string, string>;
 }
 
 export interface Field {
@@ -115,10 +115,13 @@ export function actionTime(study: SolverFile) {
 }
 export const faultable = (row: ElementRecord) => row.ref.collection === 'buses' && row.value.class === 'Bus';
 export function studyTargets(document: CaseDocument) {
-  const buses = new Map<number, ElementRecord<'buses'>>(), branches = new Map<string, ElementRecord<'devices'>>();
-  for (const row of document.rows('buses')) if (faultable(row)) buses.set(row.value.number, row);
-  for (const row of document.rows('devices')) if (branch.matches(row)) branches.set(row.value.id, row);
-  return { buses, branches };
+  const { buses, devices } = document.layout.keys;
+  function ids<T extends number | string>(keys: typeof buses, kind: string) {
+    const map = new Map<T, string>();
+    for (const i of keys.classes.get(kind) ?? []) map.set(keys.nativeIds[i] as T, keys.ids[i]!);
+    return map;
+  }
+  return { buses: ids<number>(buses, 'Bus'), branches: ids<string>(devices, branch.target.class) };
 }
 
 export function studyIssues(study: SolverFile): StudyIssue[] {
@@ -142,7 +145,7 @@ export function checkEvents(study: SolverFile, targets: StudyTargets) {
     if (event.time < previous) add('time', 'Events must be ordered by time.');
     if (typeof study.tmax === 'number' && event.time > study.tmax) add('time', 'Time exceeds the simulation duration.');
     const target = 'bus' in event ? targets.buses.get(event.bus) : targets.branches.get(event.device);
-    selected[index] = target?.ref.id;
+    selected[index] = target;
     if (!target) add('target', 'bus' in event ? 'Choose an existing bus that supports faults.' : 'Choose an existing line.');
     if (event.type === 'fault_on' && event.R === 0 && event.X === 0) add('impedance', 'Resistance and reactance cannot both be zero.');
     previous = event.time;

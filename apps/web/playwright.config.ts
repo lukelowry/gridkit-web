@@ -1,5 +1,9 @@
 import { defineConfig, devices } from '@playwright/test';
 
+import { buildCompiler } from '../../packages/solver/test/compile.js';
+
+if (process.env.TEST_WORKER_INDEX === undefined) buildCompiler();
+
 export default defineConfig({
   testDir: './test',
   testMatch: '**/*.spec.ts',

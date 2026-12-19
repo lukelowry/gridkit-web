@@ -8,9 +8,13 @@ COPY --parents apps/web/package.json packages/*/package.json ./
 # Only the UI and what it uses; nothing it uses needs an install script.
 RUN --mount=type=cache,target=/root/.local/share/pnpm/store pnpm install --frozen-lockfile --filter web... --ignore-scripts
 
-FROM dependencies AS library
-COPY --parents packages/library/build.ts packages/library/src packages/solver/src/model/filenames.ts packages/solver/src/model/messagepack.ts ./
-RUN --mount=type=bind,source=library,target=/data node packages/library/build.ts /data /library
+FROM golang:1.26.11-alpine AS library
+WORKDIR /build
+COPY go.mod go.sum ./
+RUN go mod download
+COPY --parents apps/version.go apps/VERSION apps/gconnect packages/library/compiler packages/solver/server packages/solver/protocol packages/solver/gridkit ./
+RUN --mount=type=cache,target=/root/.cache/go-build --mount=type=bind,source=library,target=/data \
+    go run ./apps/gconnect compile -o /library /data
 
 FROM dependencies AS build
 COPY --parents packages/*/src packages/*/tsconfig.json packages/solver/protocol/http.ts packages/solver/protocol/http.json apps/web/src apps/web/public ./

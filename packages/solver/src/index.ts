@@ -28,9 +28,9 @@ export type { NetworkModel, PortDefinition } from './model/connections.js';
 export { busDisplayLabel, busName, elementFields, equal, record, targetKey, targetOf } from './model/fields.js';
 export type { ElementTarget, FieldInfo } from './model/fields.js';
 
-export { stateFields, stateOf } from './model/state.js';
+export { readState, stateFields } from './model/state.js';
 export type { State } from './model/state.js';
 
-export { caseFields, indexFile, indexedDocument, type StateReader, type CaseIssue, type FileIndex } from './model/case-file.js';
-export type { Partition } from './model/partition.js';
+export { caseFields, indexFile, indexedDocument, type CaseIssue, type FileIndex } from './model/case-file.js';
+export { readPartition, type Partition } from './model/partition.js';
 export { outputIds, recordableOutputs, type Channel, type Recording, type WantedOutput } from './model/recording.js';

@@ -21,6 +21,8 @@ import (
 )
 
 const usage = `gconnect [--local[=host:port] | --site URL] [path]
+gconnect compile [-o directory] <name>.case.json [inputs ...]
+gconnect compile -o directory library
 gconnect --version
 `
 
@@ -86,6 +88,9 @@ func main() {
 }
 
 func launch(args []string) error {
+	if len(args) > 0 && args[0] == "compile" {
+		return compile(args[1:])
+	}
 	if len(args) == 1 && args[0] == "health" {
 		return health()
 	}

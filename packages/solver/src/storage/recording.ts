@@ -55,8 +55,9 @@ export class LiveRows {
     });
   }
 
-  protected async window(query: RowsQuery, signal?: AbortSignal) {
+  protected async window(query: RowsQuery, signal?: AbortSignal, columns?: readonly number[]) {
     const { from, at, capacity } = checkRows(query), store = this.recording();
+    if (query.wait && columns && !this.ended && !signal?.aborted) store.follow(columns);
     if (query.wait) await this.#hold(from, signal ?? new AbortController().signal);
     if (this.retired) throw expired();
     const view = store.extent, first = at === undefined ? from : store.rowAt(view, at);
@@ -91,7 +92,7 @@ export class Recording extends LiveRows {
 
   async rows(query: RowsQuery, signal: AbortSignal): Promise<Reply<SampleWindow>> {
     const store = this.recording(), columns = store.selection(query.columns);
-    const header = await this.window(query, signal);
+    const header = await this.window(query, signal, columns);
     header.count = Math.min(header.count, store.readCapacity(columns));
     return { header, parts: [store.read(header.first, header.count, columns).buffer] };
   }

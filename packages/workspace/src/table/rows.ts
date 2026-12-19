@@ -20,7 +20,7 @@ export const entryColumns: readonly ElementColumn<EntryLabel>[] = [name];
 export const columnsOf = (named: boolean, target: ElementTarget | null, of: Columns): readonly ElementColumn[] =>
   target ? [...named ? [name] : [], ...of(target)] : columns;
 
-type ClassMember = Pick<Entry, 'collection' | 'class' | 'name'>;
+type ClassMember = Pick<Entry, 'collection' | 'class' | 'name'> & { count?: number };
 export function classesOf(entries: Iterable<ClassMember>) {
   const groups = new Map<string, { entry: ClassMember; count: number; named: boolean }>();
   const names = new Map<string, number>();
@@ -28,7 +28,7 @@ export function classesOf(entries: Iterable<ClassMember>) {
     const key = targetKey(entry), group = groups.get(key);
     if (group) { group.count++; group.named ||= !!entry.name; }
     else {
-      groups.set(key, { entry, count: 1, named: !!entry.name });
+      groups.set(key, { entry, count: entry.count ?? 1, named: !!entry.name });
       names.set(entry.class, (names.get(entry.class) ?? 0) + 1);
     }
   }

@@ -52,7 +52,7 @@ it('streams binary pages without forwarding browser credentials or arbitrary hea
 
 it('bounds uploads until the host consumes data and releases the reader on cancellation', async () => {
   const { relay, messages, control } = channel(), abort = new AbortController();
-  const path = 'files/a.case.json', body = new Uint8Array((limits.window + 4) * limits.frameBytes);
+  const path = 'files/a.case.msgpack', body = new Uint8Array((limits.window + 4) * limits.frameBytes);
   const response = relay.forward(new Request(root + path, { method: 'PUT', body, signal: abort.signal }), match('PUT', path)!);
   await expect.poll(() => messages.length).toBe(limits.window + 1);
   expect(messages[1]).toHaveLength(limits.frameBytes + 4);

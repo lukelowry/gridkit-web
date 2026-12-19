@@ -1,5 +1,5 @@
 import { reference, type Fields, type Row, type Rows } from 'latkit';
-import { busDisplayLabel, portsOf, record, stateOf, targetOf, type CaseDocument, type Connection, type ElementRecord, type ElementRef, type ElementTarget, type FieldInfo, type PortDefinition, type State } from 'solver';
+import { type FileIndex, busDisplayLabel, portsOf, record, targetOf, type CaseDocument, type Connection, type ElementRecord, type ElementRef, type ElementTarget, type FieldInfo, type PortDefinition, type State } from 'solver';
 
 /** The dataset each view draws, a dataset of its own. Row ids are element identities, so a hit names its element directly. */
 export const dataset = 'case';
@@ -19,7 +19,8 @@ export function rowsOf(document: CaseDocument, ref: ElementRef | null): Rows[] {
   return table ? [{ data: dataset, table, ids: [row.ref.id] }] : [];
 }
 /** Whether the case places any bus on the earth. Its worker reads every bus once, into its summary. */
-export const isGeographic = (document: CaseDocument) => document.rows('buses').some(row => row.placement.geographic);
+export const isGeographic = (document: CaseDocument) =>
+  document.layout.coordinates['placement.geographic.longitude']!.some(Number.isFinite);
 
 /** How many rows each case table holds, as the case's worker counts them into its summary. */
 export function tableCounts(document: CaseDocument): ReadonlyMap<string, number> {
@@ -82,12 +83,34 @@ export function fieldsOf(columns: readonly Column[], rows: readonly ElementRecor
   return Object.fromEntries(columns.map(([name, write]) => [name, write(rows)]));
 }
 /** The `wanted` columns of a selected state's `fields` of one table, indexed by the same row identities as the case. */
-export function stateColumns(state: State, fields: readonly FieldInfo[], wanted: ReadonlySet<string>): Column[] {
+export function stateColumns(document: CaseDocument, state: State, fields: readonly FieldInfo[], wanted: ReadonlySet<string>): Column[] {
   const columns: Column[] = [];
   for (const field of fields) {
     if (!wanted.has(field.id) || !field.presence.present) continue;
     const key = field.id.slice('state.'.length);
-    columns.push(...scalarColumn(field.id, field.kind, row => stateOf(state, row)?.[key]));
+    columns.push(...scalarColumn(field.id, field.kind, row => state.read(document, row.ref.id)?.[key]));
   }
   return columns;
+}
+
+/** Common scene columns are already in the file. Other fields are read on demand by the case worker. */
+export function indexedColumns(index: FileIndex, table: string, names: readonly string[], offset: number, limit: number) {
+  const buses = table === 'Bus', branch = table === 'Branch';
+  if (!buses && !branch) return;
+  const { keys, coordinates } = index;
+  const fields: Record<string, Fields[string]> = {};
+  const rows = keys.devices.classes.get('Branch');
+  if (branch && !rows) return;
+  for (const name of names) {
+    if (buses && Object.hasOwn(coordinates, name)) fields[name] = coordinates[name]!.subarray(offset, offset + limit);
+    else if (buses && name === 'number') fields[name] = Float64Array.from(keys.buses.nativeIds.slice(offset, offset + limit), Number);
+    else if (buses && name === 'name') fields[name] = index.names.buses.slice(offset, offset + limit);
+    else if (branch && (name === 'ports.bus1' || name === 'ports.bus2')) {
+      const ends = name === 'ports.bus1' ? index.from : index.to;
+      fields[name] = reference('Bus', Array.from(ends.subarray(offset, offset + limit), i => keys.buses.ids[i] ?? null));
+    } else return;
+  }
+  const ids = buses ? keys.buses.ids.slice(offset, offset + limit)
+    : Array.from(rows!.subarray(offset, offset + limit), i => keys.devices.ids[i]!);
+  return { ids, fields };
 }

@@ -1,3 +1,4 @@
+import { compiledFile } from '../../../solver/test/compile.js';
 import { testModels } from '../../../solver/test/models.js';
 import { caseReader, Models, targetKey } from 'solver';
 import { expect, it, vi } from 'vitest';
@@ -21,11 +22,11 @@ it('reuses the exact case bytes across recordings, state changes and case reopen
     const next = opened.recording('one', { wanted: [{ collection: 'buses', output: 'Vr' }] });
     expect(next.recording.monitored_variables.Bus).not.toEqual(first.recording.monitored_variables.Bus);
     for (const id of [1, 2]) {
-      const file = new File([JSON.stringify({ header: {}, buses: { 1: { Vr: 1 + id / 100, Vi: 0 } } })], 'example.state.json');
+      const file = compiledFile('example.state.msgpack', { header: {}, buses: { 1: { Vr: 1 + id / 100, Vi: 0 } } });
       await opened.ask('state', { file, id });
       expect(await opened.input.open()).toBe(one);
     }
-    const same = await open(file), changed = await open(new File([JSON.stringify({ ...fixture, header: { case_name: 'changed' } })], file.name));
+    const same = await open(file), changed = await open(compiledFile(file.name, { ...fixture, header: { case_name: 'changed' } }));
     try {
       expect(same.input.name).toBe(packed.name);
       expect(changed.input.name).not.toBe(packed.name);
@@ -70,10 +71,9 @@ it('checks the case once and sends a dialog only its own issues', async () => {
 });
 
 it('refreshes fields, connections, issues and recording on the same case and state', async () => {
-  const read = vi.spyOn(caseReader, 'readCase'), parse = vi.spyOn(caseReader.state, 'parse');
   const opened = await openCase(smallCase(), new AbortController().signal, caseWorker());
   try {
-    const file = new File(['{"header":{},"devices":{"line-1":{"tap":1}}}'], 'example.state.json');
+    const file = compiledFile('example.state.msgpack', {header:{},devices:{'line-1':{tap:1}}});
     const { value: state } = await opened.ask('state', { file, id: 1 });
     const before = opened.document, device = before.rows('devices')[1]!;
     const branch = targetKey({ collection: 'devices', class: 'Branch' });
@@ -96,11 +96,7 @@ it('refreshes fields, connections, issues and recording on the same case and sta
     await opened.setModels(new Models([testModels.get('Branch')!]));
     expect(opened.document.get(device.ref)?.value.ports.input).toBe(0);
     expect(await opened.ask('issues', {})).toEqual([]);
-    expect(read).toHaveBeenCalledTimes(1);
-    expect(parse).toHaveBeenCalledTimes(1);
   } finally {
-    read.mockRestore();
-    parse.mockRestore();
     opened.close();
   }
 });

@@ -6,7 +6,7 @@ const id = 'a0b264c0-f46b-4a95-848b-9819460d723a';
 
 it('builds and matches the public operations with their exact request targets', () => {
   const requests = [
-    operation('manifest'), operation('upload', { name: 'a.case.json' }),
+    operation('manifest'), operation('upload', { name: 'a.case.msgpack' }),
     operation('start', { id }), operation('page', { id, from: 9 }), operation('log', { id }), operation('cancel', { id }),
   ];
   expect(requests.map(({ method, target }) => [method, target])).toEqual(contract.paths);

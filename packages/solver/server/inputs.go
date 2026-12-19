@@ -94,6 +94,13 @@ func (f *inputs) held() []string {
 func solverSettings(settings map[string]any, held func(string) (string, bool)) (named, missing []string, err error) {
 	delete(settings, "output_file")
 	delete(settings, "output_format")
+	for kind, key := range protocol.Inputs {
+		if value, present := settings[key]; present {
+			if name, _ := value.(string); !strings.HasSuffix(name, "."+kind+".msgpack") {
+				return nil, nil, invalid("Expected a packed GridKit " + kind + ".")
+			}
+		}
+	}
 	for _, key := range slices.Sorted(maps.Keys(settings)) {
 		if !strings.HasSuffix(key, "_file") {
 			continue

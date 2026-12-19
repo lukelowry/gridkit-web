@@ -1,4 +1,4 @@
-import { elementFields, stateOf, type State, type CaseDocument, type ElementTarget } from 'solver';
+import { elementFields, type State, type CaseDocument, type ElementTarget } from 'solver';
 import { tableRows, tableOf } from '../domain/data.js';
 import { recognize } from './marks.js';
 
@@ -27,7 +27,7 @@ export function categoryExamples(document: CaseDocument, target: ElementTarget, 
   for (const row of rows) {
     if (target.class && row.value.class !== target.class) continue;
     if (++inspected > 512) break;
-    const value = state && field.startsWith('state.') ? stateOf(state, row)?.[field.slice(6)] : elementFields(row)[field];
+    const value = state && field.startsWith('state.') ? state.read(document, row.ref.id)?.[field.slice(6)] : elementFields(row)[field];
     if (typeof value === 'string' || typeof value === 'number' && Number.isFinite(value)) values.add(value);
     if (values.size === 8) break;
   }

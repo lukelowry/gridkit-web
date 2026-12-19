@@ -21,7 +21,7 @@ docker compose up --build
 
 Open [gridkit.localhost:8080](http://gridkit.localhost:8080) to run IEEE39, WECC240 or your own [local cases](library/README.md).
 
-Use [gconnect](apps/gconnect/README.md) to run simulations on a machine with GridKit installed.
+Use [gconnect](apps/gconnect/README.md) to compile your own case, state and partition files for the browser or connect a machine with GridKit installed.
 
 ## Citation
 

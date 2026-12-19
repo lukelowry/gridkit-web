@@ -1,4 +1,5 @@
-import { caseReader, CaseDocument } from 'solver';
+import { testDocument } from '../../../solver/test/inputs.js';
+import { caseReader } from 'solver';
 import { parseCase } from '../cases.js';
 import { expect, it, vi } from 'vitest';
 import { entriesOf } from '../../src/domain/entries.js';
@@ -86,7 +87,7 @@ it('writes a theme\'s settings and styles over another\'s, each its own setting,
 
 it('draws every bus class in one table and leaves device references native', () => {
   const value = parseCase(JSON.stringify({ ...fixture, buses: [fixture.buses[0], { ...fixture.buses[1], class: 'PQBus' }] }));
-  const document = new CaseDocument(caseReader.network, value);
+  const document = testDocument(caseReader.network, value);
   expect(tableRows(document, 'Bus').map(row => row.ref)).toEqual(document.rows('buses').map(row => row.ref));
   expect(tableRows(document, 'Branch').map(row => row.ref)).toEqual([document.rows('devices')[0]!.ref]);
   expect(document.fields({ collection: 'buses', class: 'PQBus' }).map(field => field.id)).toContain('params.kv');
@@ -94,7 +95,7 @@ it('draws every bus class in one table and leaves device references native', () 
 });
 
 it('filters classes without collisions and sorts native parameter columns numerically', () => {
-  const document = new CaseDocument(caseReader.network, parseCase(JSON.stringify(fixture)));
+  const document = testDocument(caseReader.network, parseCase(JSON.stringify(fixture)));
   const rows = entriesOf(document), of = modelColumns(document);
   expect(of({ collection: 'buses', class: 'Bus' }).some(column => column.key === 'params.kv')).toBe(true);
   const R = of({ collection: 'devices', class: 'Branch' }).find(column => column.key === 'params.R')!;

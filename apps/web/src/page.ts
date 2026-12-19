@@ -1,6 +1,6 @@
 import { onDestroy, tick } from 'svelte';
 import { isTable, type Focus, type Host } from 'workspace';
-import { save, saveLink } from './ui/files.js';
+import { downloadBlob, save, saveLink } from './ui/files.js';
 import { themeColors } from './ui/theme.js';
 
 type Target = 'network' | 'table' | 'solver' | 'welcome';
@@ -34,8 +34,9 @@ export const page: Host = {
     });
   },
   async save(item) {
-    if (!('href' in item)) return save(item.file, item.write);
-    saveLink(item.href, item.file);
+    if ('write' in item) return save(item.file, item.write);
+    if ('blob' in item) downloadBlob(item.file, await item.blob);
+    else saveLink(item.href, item.file);
     return true;
   },
 };

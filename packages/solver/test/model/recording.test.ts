@@ -1,18 +1,19 @@
 import { network } from '../../src/model/network.js';
-import { parseState } from '../../src/model/state.js';
+import { testDocument, testState } from '../inputs.js';
 import { monitoredOutputs, recordingOf } from '../../src/model/recording.js';
-import { createCase, parseCase } from '../../src/model/case.js';
+import { createCase } from '../../src/model/case.js';
+import { parseCase } from '../compile.js';
 import { expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { testModels } from '../models.js';
-import { CaseDocument, stateFields, targetKey } from 'solver';
+import { stateFields, targetKey } from 'solver';
 import { Models, modelsSchema } from '../../src/model/models.js';
 
 const loadCase = (name: string) => parseCase(readFileSync(new URL(`../../../../library/cases/${name}/${name}.case.json`, import.meta.url), 'utf8'));
 const ieee39 = loadCase('IEEE39');
 
 for (const fixture of [ieee39, loadCase('WECC240')]) it(`${fixture.header.case_name}: records each bus once`, () => {
-  const document = new CaseDocument(network, fixture, testModels);
+  const document = testDocument(network, fixture, testModels);
   const { channels, monitored_variables } = recordingOf(document, []);
   expect(monitored_variables).toEqual({ Bus: { '*': ['Va', 'Vm'] }, Genrou: { '*': ['omega'] } });
   expect(channels.filter(channel => channel.output === 'Vm')).toHaveLength(fixture.buses.length);
@@ -20,7 +21,7 @@ for (const fixture of [ieee39, loadCase('WECC240')]) it(`${fixture.header.case_n
 });
 
 it('names each recorded output as GridKit names its column, under Bus for every bus class', () => {
-  const document = new CaseDocument(network, { ...createCase(), buses: [
+  const document = testDocument(network, { ...createCase(), buses: [
     { class: 'Bus', number: 1, name: 'same, display name', params: {} },
     { class: 'BusInfinite', number: 2, name: 'same, display name', params: {} },
   ] }, testModels);
@@ -33,7 +34,7 @@ it('names each recorded output as GridKit names its column, under Bus for every 
 });
 
 it('derives the defaults from model outputs without inspecting each device', () => {
-  const document = new CaseDocument(network, ieee39, testModels);
+  const document = testDocument(network, ieee39, testModels);
   const outputs = monitoredOutputs(document);
   expect(outputs.get(targetKey({ collection: 'buses' }))).toEqual(new Set(['Va', 'Vm']));
   expect(outputs.get(targetKey({ collection: 'devices', class: 'Branch' }))).toEqual(new Set());
@@ -41,7 +42,7 @@ it('derives the defaults from model outputs without inspecting each device', () 
 });
 
 it('records what the views read of the elements they name, and only outputs their models have', () => {
-  const document = new CaseDocument(network, ieee39, testModels);
+  const document = testDocument(network, ieee39, testModels);
   const { channels, monitored_variables } = recordingOf(document,
     [{ collection: 'devices', class: 'Branch', output: 'p1' }, { collection: 'devices', class: 'Branch', output: 'nothing' }]);
   const branches = ieee39.devices.filter(row => row.class === 'Branch');
@@ -54,7 +55,7 @@ it('records what the views read of the elements they name, and only outputs thei
 });
 
 it('respects explicit solver selections, exclusions and case-sensitive variable names', () => {
-  const document = new CaseDocument(network, ieee39, testModels);
+  const document = testDocument(network, ieee39, testModels);
   const selection = { Bus: { '*': ['Vr'], '1': [], '2': ['Vi'] } };
   const { channels, monitored_variables } = recordingOf(document, [{ collection: 'devices', output: 'omega' }], selection);
   expect(monitored_variables).toEqual(selection);
@@ -65,18 +66,18 @@ it('respects explicit solver selections, exclusions and case-sensitive variable 
 
 it('refuses identifiers a recording cannot hold', () => {
   const value = ieee39;
-  const document = new CaseDocument(network, { ...value, devices: value.devices.map(row =>
+  const document = testDocument(network, { ...value, devices: value.devices.map(row =>
     row.class === 'Genrou' ? { ...row, id: 'a,b' } : row) }, testModels);
   expect(() => recordingOf(document, [])).toThrow('a,b');
 });
 
 it('keeps explicit solver settings even when the model registry is unavailable', () => {
-  const document = new CaseDocument(network, ieee39);
+  const document = testDocument(network, ieee39);
   const selection = { Genrou: { '*': ['omega'] } };
   expect(recordingOf(document, [], selection)).toEqual({ channels: [], monitored_variables: selection });
 });
 
-it('reads the fields, native connections and recording of a newly declared device', () => {
+it('reads the fields, native connections and recording of a newly declared device', async () => {
   const models = new Models(modelsSchema.parse([{
     class: 'SensorForTest', description: 'Signal sensor',
     parameters: [{ name: 'gain', units: 'V/A', symbol: 'G', description: 'Input gain' }],
@@ -85,11 +86,12 @@ it('reads the fields, native connections and recording of a newly declared devic
     initial_values: [{ name: 'offset', units: 'V', description: 'Starting offset' }],
     monitors: [{ name: 'reading', units: 'V', description: 'Observed reading' }],
   }]));
-  const document = new CaseDocument(network, { ...createCase(),
+  const owner = { ...createCase(),
     buses: [{ class: 'Bus', name: 'A', number: 1, params: {} }],
     signals: [{ signal_id: 2, name: 'Drive' }, { signal_id: 3, name: 'Result' }],
     devices: [{ class: 'SensorForTest', id: 'probe', params: { gain: 2 }, ports: { terminal: 1, drive: 2, result: 3 } }],
-  }, models);
+  };
+  const document = testDocument(network, parseCase(JSON.stringify(owner)), models);
   const target = { collection: 'devices', class: 'SensorForTest' } as const;
   const record = document.rows('devices')[0]!, signal = document.find('signals', 3)!;
   expect(record.value.ports).toEqual({ terminal: document.find('buses', 1), drive: document.find('signals', 2), result: signal });
@@ -97,7 +99,7 @@ it('reads the fields, native connections and recording of a newly declared devic
   expect(document.ports(target).result?.direction).toBe('out');
   expect(document.signalOutputCount(signal)).toBe(1);
   expect(document.fields(target).find(field => field.id === 'params.gain')).toMatchObject({ label: 'Input gain', kind: 'number', unit: 'V/A' });
-  const state = parseState({ header: {}, devices: { probe: { offset: 0.25 } } });
+  const state = await testState({ header: {}, devices: { probe: { offset: 0.25 } } }, owner);
   expect(stateFields(document, state, target)).toMatchObject([{ id: 'state.offset', label: 'Starting offset', kind: 'number', unit: 'V' }]);
   const recording = recordingOf(document, [{ ...target, output: 'reading' }]);
   expect(recording.channels.at(-1)).toMatchObject({ column: 'SensorForTest_probe_reading', element: record.ref, unit: 'V', description: 'Observed reading' });

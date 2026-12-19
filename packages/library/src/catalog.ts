@@ -13,7 +13,7 @@ export const settings = z.strictObject({
 });
 
 const index = settings.extend({
-  files: z.array(z.strictObject({ path: z.string(), size: z.int().nonnegative() })),
+  files: z.array(z.strictObject({ path: z.string(), size: z.int().nonnegative(), indexSize: z.int().positive() })),
 });
 
 /** Resolve the flat HTTP index once. Inputs may precede their case. */
@@ -30,7 +30,7 @@ export function catalog(value: unknown): Catalog {
     if (!info || seen.has(file.path)) throw invalid();
     seen.add(file.path);
     const { id, stem, kind } = info;
-    const item = { ...file, stem };
+    const item = { path: file.path, size: file.size + file.indexSize + 11, stem };
     if (kind === 'case') entries.set(id, caseEntry(item, id.slice(0, id.lastIndexOf('/') + 1)));
     else inputs.push({ id, kind, item });
   }

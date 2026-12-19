@@ -70,12 +70,12 @@ func TestReservedInputsAreImmutableOnlyDuringPreparationAndUse(t *testing.T) {
 	files := inputs{dir: t.TempDir()}
 	reserve := func(n int) {
 		t.Helper()
-		missing, err := files.reserve(map[string]any{"system_model_file": "a.json"})
+		missing, err := files.reserve(map[string]any{"system_model_file": "a.case.msgpack"})
 		if err != nil || len(missing) != n {
 			t.Fatal(missing, err)
 		}
 	}
-	upload := func() error { return files.put("a.json", strings.NewReader(aModel)) }
+	upload := func() error { return files.put("a.case.msgpack", strings.NewReader(aModel)) }
 	reserve(1)
 	for range 2 {
 		if err := upload(); err != nil {

@@ -3,6 +3,7 @@ FROM golang:1.26.11-alpine AS build
 WORKDIR /build
 COPY go.mod go.sum ./
 RUN go mod download
+COPY packages/library/compiler packages/library/compiler
 COPY packages/solver/server packages/solver/server
 COPY packages/solver/protocol packages/solver/protocol
 COPY packages/solver/gridkit packages/solver/gridkit

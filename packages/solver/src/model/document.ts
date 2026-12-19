@@ -1,8 +1,9 @@
 import * as z from 'zod';
+import type { FileIndex } from './case-file.js';
 import { collections, freeze, type Bus, type Case, type Collection, type ElementRef, type Signal, type JsonObject } from './case.js';
 import { Models } from './models.js';
 import { portsOf, type NetworkModel, type Ports } from './connections.js';
-import { FieldIndex, record, targetKey, targetOf, type ElementTarget, type FieldInfo } from './fields.js';
+import { FieldIndex, record, targetKey, targetOf, type ElementTarget, type FieldInfo, type FieldGroup } from './fields.js';
 
 export type Connection = ElementRef | number;
 export interface ConnectedDevice {
@@ -45,6 +46,7 @@ interface RowKeys {
   readonly classes: ReadonlyMap<string, Uint32Array<ArrayBuffer>>;
 }
 export interface CaseKeys {
+  readonly observed: readonly FieldGroup[];
   readonly info: CaseInfo;
   readonly keys: Record<Collection, RowKeys>;
 }
@@ -54,50 +56,27 @@ export interface CaseFields {
 }
 
 export class CaseRows {
-  readonly byId = new Map<string, { collection: Collection; index: number }>();
-  readonly identifiers: Record<Collection, Map<string | number, number>> = { buses: new Map(), signals: new Map(), devices: new Map() };
+  #byId?: Map<string, { collection: Collection; index: number }>;
+  #identifiers = new Map<Collection, Map<string | number, number>>();
 
-  constructor(readonly data: CaseKeys, readonly read: (collection: Collection, index: number) => NativeRow) {
-    for (const collection of collections) {
-      const identifiers = this.identifiers[collection];
-      const keys = data.keys[collection];
-      keys.ids.forEach((id, index) => {
-        const identifier = keys.nativeIds[index]!;
-        if (this.byId.has(id)) throw new Error("Duplicate identity: " + id + ".");
-        this.byId.set(id, { collection, index });
-        identifiers.set(identifier, identifiers.has(identifier) ? -1 : index);
-      });
-    }
+  constructor(readonly data: FileIndex, readonly read: (collection: Collection, index: number) => NativeRow) {}
+  get byId() {
+    if (this.#byId) return this.#byId;
+    const index = new Map<string, { collection: Collection; index: number }>();
+    for (const collection of collections) this.data.keys[collection].ids.forEach((id, i) => {
+      if (index.has(id)) throw new Error("Duplicate identity: " + id + ".");
+      index.set(id, { collection, index: i });
+    });
+    return this.#byId = index;
   }
-  static from(value: Case) {
-    const { header, params } = value;
-    // User-supplied identities span every collection and may occur after a generated one.
-    const reserved = new Set<string>();
-    for (const collection of collections) for (const row of value[collection] ?? []) {
-      if (row.$ui !== undefined) reserved.add(metadataSchema.parse(row.$ui).id);
+  identifiers(collection: Collection) {
+    let ids = this.#identifiers.get(collection);
+    if (!ids) {
+      const index = new Map<string | number, number>();
+      this.data.keys[collection].nativeIds.forEach((id, i) => index.set(id, index.has(id) ? -1 : i));
+      this.#identifiers.set(collection, ids = index);
     }
-    const keys = (collection: Collection): RowKeys => {
-      const ids: string[] = [], nativeIds: (string | number)[] = [];
-      const groups = new Map<string, number[]>();
-      const prefix = collection.charAt(0);
-      let next = 0;
-      for (const row of value[collection] ?? []) {
-        const kind = String(row.class ?? 'Signal');
-        let group = groups.get(kind);
-        if (!group) groups.set(kind, group = []);
-        group.push(ids.length);
-        if (row.$ui === undefined) {
-          let id = prefix + next++;
-          while (reserved.size && reserved.has(id)) id = prefix + next++;
-          ids.push(id);
-        } else ids.push((row.$ui as { id: string }).id);
-        nativeIds.push(identifierOf(collection, row));
-      }
-      return { ids, nativeIds, classes: new Map([...groups].map(([kind, rows]) => [kind, Uint32Array.from(rows)])) };
-    };
-    return new CaseRows({ info: { header, params },
-      keys: { buses: keys('buses'), devices: keys('devices'), signals: keys('signals') } },
-      (collection, index) => value[collection]![index]!);
+    return ids;
   }
 }
 
@@ -113,12 +92,12 @@ export class CaseDocument {
   #fields: FieldIndex | undefined;
   readonly #ports = new Map<string, Ports>();
 
-  constructor(readonly network: NetworkModel, input: Case | CaseRows, readonly models: Models = Models.empty, private readonly index?: CaseFields) {
-    this.#source = input instanceof CaseRows ? input : CaseRows.from(input);
+  constructor(readonly network: NetworkModel, input: CaseRows, readonly models: Models = Models.empty, private readonly index?: CaseFields) {
+    this.#source = input;
     if (index) {
       freeze(index.targets);
       for (const fields of index.fields.values()) freeze(fields);
-    } else for (const collection of collections) this.rows(collection);
+    }
   }
 
   /** Rebuild only the model-dependent view, preserving file identities and the original row source. */
@@ -127,11 +106,11 @@ export class CaseDocument {
   }
 
   get #schema() {
-    return this.#fields ??= new FieldIndex(this.#elements.values(), this);
+    return this.#fields ??= new FieldIndex(this);
   }
   get targets(): readonly ElementTarget[] { return this.index?.targets ?? this.#schema.targets(); }
   fields(target: ElementTarget) {
-    return this.index ? this.index.fields.get(targetKey(target)) ?? new FieldIndex([], this).fields(target) : this.#schema.fields(target);
+    return this.index ? this.index.fields.get(targetKey(target)) ?? this.#schema.fields(target) : this.#schema.fields(target);
   }
   ports(target: ElementTarget): Ports {
     const key = targetKey(target);
@@ -152,9 +131,10 @@ export class CaseDocument {
   }
   #details: ReturnType<NetworkModel['detailsOf']> | undefined;
   get details() { return this.#details ??= freeze(this.network.detailsOf(this.info)); }
-  get layout(): CaseKeys { return this.#source.data; }
+  get layout(): FileIndex { return this.#source.data; }
   get info(): CaseInfo { return this.#source.data.info; }
-  get size(): number { return this.#source.byId.size; }
+  get size(): number { return collections.reduce((n, c) => n + this.layout.keys[c].ids.length, 0); }
+  address(id: string) { return this.#source.byId.get(id); }
   get(id: string): ElementRecord | undefined;
   get<C extends Collection>(ref: ElementRef<C>): ElementRecord<C> | undefined;
   get(ref: string | ElementRef): ElementRecord | undefined {
@@ -211,14 +191,14 @@ export class CaseDocument {
     return rows;
   }
   find<C extends Collection>(collection: C, identifier: string | number): ElementRef<C> | undefined {
-    const index = this.#source.identifiers[collection].get(identifier);
+    const index = this.#source.identifiers(collection).get(identifier);
     if (index !== undefined && index >= 0) return freeze({ collection, id: this.#source.data.keys[collection].ids[index]! });
   }
   hasDuplicateIdentifiers(collection: Collection) {
-    return this.#source.identifiers[collection].size !== this.layout.keys[collection].ids.length;
+    return this.#source.identifiers(collection).size !== this.layout.keys[collection].ids.length;
   }
   identifierTaken(collection: Collection, identifier: string | number, except?: ElementRef): boolean {
-    const index = this.#source.identifiers[collection].get(identifier);
+    const index = this.#source.identifiers(collection).get(identifier);
     return index !== undefined && (index < 0 || this.#source.data.keys[collection].ids[index] !== except?.id);
   }
   #connections() {

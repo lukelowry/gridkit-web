@@ -4,6 +4,10 @@
 !pnpm-workspace.yaml
 !tsconfig.base.json
 !packages
+!go.mod
+!go.sum
+!apps/gconnect/*.go
+!apps/version.go
 !apps/version.ts
 !apps/VERSION
 !deploy/docker/Caddyfile
@@ -16,7 +20,6 @@ apps/web/test
 **/node_modules
 **/dist
 **/test-results
-packages/solver/server
-packages/solver/gridkit
+**/*_test.go
 packages/*/test
 **/*.test.ts
