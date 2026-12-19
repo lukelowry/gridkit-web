@@ -1,5 +1,5 @@
 import { openReader, withInputs, type NamedFile, type ResultReader, type RunUpdate, type Solver, type SolverFile } from 'solver';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 /** A study for the solver under test: its solver file, the files it names, and some columns it records. */
 export interface Example { readonly solver: SolverFile; readonly files: readonly NamedFile[]; readonly columns: readonly string[] }
@@ -26,8 +26,8 @@ export function conformance(name: string, subject: Subject, timeout = 120_000) {
   describe(`${name} meets the solver contract`, { timeout }, () => {
     let solver: Solver;
     const signal = () => AbortSignal.timeout(timeout);
-    beforeAll(async () => { solver = await subject.connect(); });
-    afterAll(() => solver?.close());
+    beforeEach(async () => { solver = await subject.connect(); });
+    afterEach(() => solver?.close());
 
     it('describes the connected engine', () => {
       expect(Object.keys(solver.engine).length).toBeGreaterThan(0);
@@ -84,9 +84,10 @@ export function conformance(name: string, subject: Subject, timeout = 120_000) {
 
     it('refuses a second study while one runs, and cancels one with what it recorded still readable', async () => {
       const long = await subject.long(solver), run = solver.start(long.solver, long.files);
-      for await (const update of run.updates()) if ((update.progress?.rows ?? 0) > 0) break;
-      await expect(last(solver.start(long.solver, long.files).updates())).rejects.toMatchObject({ code: 'busy' });
-      await run.cancel();
+      try {
+        for await (const update of run.updates()) if (update.progress?.rows) break;
+        await expect(last(solver.start(long.solver, long.files).updates())).rejects.toMatchObject({ code: 'busy' });
+      } finally { await run.cancel(); }
       const final = await last(run.updates());
       expect(final.state).toBe('cancelled');
       expect(final.progress?.rows).toBeGreaterThan(0);
