@@ -1,7 +1,7 @@
 import { testDocument, testState } from '../../../solver/test/inputs.js';
 import { caseReader } from 'solver';
 import { parseCase } from '../cases.js';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import fixture from '../../../solver/test/small.case.json';
 import { entriesOf } from '../../src/domain/entries.js';
 import type { RunValues } from '../../src/results/values.svelte.js';
@@ -22,10 +22,12 @@ it('tables the case: connections by number, then parameters, in the model order,
 
 it('tables the state by element, and nothing without one', async () => {
   const state = await testState({ header: {}, buses: { 1: { Vr: 1.02, Vi: -0.01 } }, devices: {} });
-  const columns = stateColumns(inspectState(document, state, 0), entry => state.read(document, entry.id))(bus);
+  const read = vi.fn(state.read);
+  const columns = stateColumns(inspectState(document, state, 0), read)(bus);
   expect(columns.map(column => [column.key, column.group])).toEqual([['state.Vr', 'State'], ['state.Vi', 'State']]);
   expect(columns.map(column => column.read(north!))).toEqual([1.02, -0.01]);
   expect(columns.map(column => column.read(south!))).toEqual([undefined, undefined]);
+  expect(read).toHaveBeenCalledTimes(2);
   expect(stateColumns(null)(bus)).toEqual([]);
 });
 

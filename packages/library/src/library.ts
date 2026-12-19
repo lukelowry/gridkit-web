@@ -1,11 +1,12 @@
-/** A file selected locally or read from a library. */
+import type { CompiledFile } from 'solver/messagepack';
+
 export interface Reading {
   readonly signal?: AbortSignal | undefined;
   readonly progress?: ((received: number) => void) | undefined;
 }
 
 export interface FileSource {
-  read(path: string, options?: Reading): Promise<File>;
+  read(path: string, options?: Reading): Promise<CompiledFile>;
 }
 
 export interface Library extends FileSource {

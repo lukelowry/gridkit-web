@@ -11,19 +11,44 @@ export async function digest(data: Uint8Array<ArrayBuffer>) {
   return Array.from(hash, b => b.toString(16).padStart(2, '0')).join('');
 }
 
-/** The native payload stays a slice. Only the compiler's index is decoded. */
-export async function compiled<T extends Header>(file: Blob, kind: string, owner?: string) {
-  const invalid = () => new Error('Choose a compiled .' + kind + '.msgpack file.');
+/** gconnect writes a portable pair. The HTTP library already supplies its two parts. */
+export type CompiledFile = File | { readonly name: string; readonly index: Blob; readonly data: Blob };
+
+export function nativePayload(file: CompiledFile, size: number): Blob {
+  return 'data' in file ? file.data : file.slice(file.size - size, file.size, 'application/msgpack');
+}
+
+export function portableFile(file: CompiledFile): File {
+  if (!('data' in file)) return file;
+  const { name, index, data } = file;
+  if (index.size > 0xffffffff || data.size > 0xffffffff) throw new Error('File too large to download.');
+  const prefix = new Uint8Array([0x92, 0xc6, 0, 0, 0, 0]);
+  const payload = new Uint8Array([0xc6, 0, 0, 0, 0]);
+  new DataView(prefix.buffer).setUint32(2, index.size);
+  new DataView(payload.buffer).setUint32(1, data.size);
+  return new File([prefix, index, payload, data], name, { type: 'application/msgpack' });
+}
+
+async function parts(file: CompiledFile, invalid: () => Error) {
+  if ('data' in file) {
+    const [index, data] = await Promise.all([file.index.arrayBuffer(), file.data.arrayBuffer()]);
+    return { header: new Uint8Array(index), data: new Uint8Array(data) };
+  }
   const bytes = new Uint8Array(await file.arrayBuffer());
   // gconnect writes [bin32(index), bin32(data)]. Reject raw maps before decoding any rows.
   if (bytes.length < 11 || bytes[0] !== 0x92 || bytes[1] !== 0xc6) throw invalid();
   const view = new DataView(bytes.buffer), end = 6 + view.getUint32(2);
   if (end + 5 >= bytes.length || bytes[end] !== 0xc6 || view.getUint32(end + 1) !== bytes.length - end - 5) throw invalid();
-  const data = bytes.subarray(end + 5);
+  // The worker transfers the payload and keeps the index.
+  return { header: bytes.slice(6, end), data: bytes.subarray(end + 5) };
+}
+
+export async function compiled<T extends Header>(file: CompiledFile, kind: string, owner?: string) {
+  const invalid = () => new Error('Choose a compiled .' + kind + '.msgpack file.');
+  const { header, data } = await parts(file, invalid);
   let index: T;
   try {
-    // The worker can transfer the payload while retaining independently owned columns.
-    index = unpack<T>(bytes.slice(6, end));
+    index = unpack<T>(header);
     if (index.kind !== kind || typeof index.digest !== 'string') throw invalid();
   } catch { throw invalid(); }
   if (owner && index.caseDigest !== owner) throw new Error('This ' + kind + ' belongs to another case.');

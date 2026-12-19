@@ -5,7 +5,7 @@ import { expect, it, vi } from 'vitest';
 import { entriesOf } from '../../src/domain/entries.js';
 import { classesOf, tableSource } from '../../src/table/rows.js';
 import { modelColumns } from '../../src/table/columns.js';
-import { tableRows } from '../../src/domain/data.js';
+import { tableCounts } from '../../src/domain/data.js';
 import { resolveMappings } from '../../src/network/options.js';
 import { createPreferences } from '../../src/preferences/state.svelte.js';
 import { monitorOptions, rendererSchema, resultPolicy } from '../../src/preferences/renderer.js';
@@ -88,8 +88,8 @@ it('writes a theme\'s settings and styles over another\'s, each its own setting,
 it('draws every bus class in one table and leaves device references native', () => {
   const value = parseCase(JSON.stringify({ ...fixture, buses: [fixture.buses[0], { ...fixture.buses[1], class: 'PQBus' }] }));
   const document = testDocument(caseReader.network, value);
-  expect(tableRows(document, 'Bus').map(row => row.ref)).toEqual(document.rows('buses').map(row => row.ref));
-  expect(tableRows(document, 'Branch').map(row => row.ref)).toEqual([document.rows('devices')[0]!.ref]);
+  expect(tableCounts(document).get('Bus')).toBe(2);
+  expect(tableCounts(document).get('Branch')).toBe(1);
   expect(document.fields({ collection: 'buses', class: 'PQBus' }).map(field => field.id)).toContain('params.kv');
   expect(Object.fromEntries(Object.entries(document.rows('devices')[0]!.value.ports).map(([key, port]) => [key, document.number(port)]))).toEqual({ bus1: 1, bus2: 2 });
 });

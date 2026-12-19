@@ -3,6 +3,7 @@ import { testModels } from '../../../solver/test/models.js';
 import { caseReader, Models, targetKey } from 'solver';
 import { expect, it, vi } from 'vitest';
 import fixture from '../../../solver/test/small.case.json';
+import { batchSize } from '../../src/case/protocol.js';
 import { openCase } from '../../src/case/open.svelte.js';
 import { caseWorker, smallCase, openTestCase } from '../cases.js';
 
@@ -99,4 +100,39 @@ it('refreshes fields, connections, issues and recording on the same case and sta
   } finally {
     opened.close();
   }
+});
+
+it('reads state columns and examples without decoding case rows', async () => {
+  const opened = await openTestCase(fixture);
+  const read = vi.spyOn(caseReader, 'readRow');
+  try {
+    const file = compiledFile('small.state.msgpack', { header: {}, buses: { 1: { Vr: 1, Vi: 0 } } });
+    await opened.ask('state', { file, id: 1 });
+    const { fields } = await opened.columns('Bus', ['state.Vr', 'state.Vi'], 0, new AbortController().signal, 1);
+    expect(fields['state.Vr']).toEqual(new Float64Array([1, NaN]));
+    expect(fields['state.Vi']).toEqual(new Float64Array([0, NaN]));
+    expect(await opened.ask('categories', { target: { collection: 'buses' }, field: 'state.Vr', state: 1 })).toEqual([1]);
+    const table = opened.table({ name: 'state', target: { collection: 'buses', class: 'Bus' }, state: 1, keys: ['name', 'state.Vr', 'state.Vi'] });
+    expect(await table.window('', null, 0, 1)).toMatchObject({ total: 2, rows: [{ cells: ['North', '1', '0'] }] });
+    expect(read).not.toHaveBeenCalled();
+  } finally { read.mockRestore(); opened.close(); }
+});
+
+it('keeps mixed case columns in file order and decodes only the requested window', async () => {
+  const buses = Array.from({ length: batchSize + 2 }, (_, i) => ({ ...fixture.buses[0]!, number: i + 1, params: { kv: 230, rating: i } }));
+  const opened = await openTestCase({ ...fixture, buses });
+  const read = vi.spyOn(caseReader, 'readRow');
+  try {
+    const { signal } = new AbortController();
+    await opened.columns('Bus', ['number', 'params.kv'], 0, signal);
+    expect(read).not.toHaveBeenCalled();
+    const { ids, fields } = await opened.columns('Bus', ['number', 'params.rating'], batchSize, signal);
+    expect(ids).toEqual(opened.document.layout.keys.buses.ids.slice(batchSize));
+    expect(fields.number).toEqual(new Float64Array([batchSize + 1, batchSize + 2]));
+    expect(fields['params.rating']).toEqual(new Float64Array([batchSize, batchSize + 1]));
+    expect(read).toHaveBeenCalledTimes(2);
+    const table = opened.table({ name: 'model', target: { collection: 'buses', class: 'Bus' }, state: null, keys: ['params.rating'] });
+    expect(await table.window('', null, 0, 1)).toMatchObject({ total: buses.length, rows: [{ cells: ['0'] }] });
+    expect(read).toHaveBeenCalledTimes(3);
+  } finally { read.mockRestore(); opened.close(); }
 });

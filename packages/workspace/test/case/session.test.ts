@@ -25,7 +25,7 @@ it('downloads the compiled case byte for byte', async () => {
   expect(await download.blob).toBe(original);
 });
 
-it('serves original library bytes and passes all three native payloads directly to GridKit', async () => {
+it('passes all three native payloads from selected files directly to GridKit', async () => {
   const input = (kind: string, data: unknown) =>
     compiledFile(`example.${kind}.msgpack`, data);
   const values = { header: {}, buses: { 1: { Vr: 1, Vi: 0 }, 2: { Vr: 0.98, Vi: 0 } }, devices: {} };
@@ -202,13 +202,13 @@ it('selects, runs and downloads a library study using the full paths of its inpu
   const casePath = 'region/' + model.name, statePath = 'region/states/' + initial.name;
   const auxPath = 'region/partitions/one.partition.msgpack';
   const files = new Map([[casePath, model], [statePath, initial], [auxPath, compiledFile('one.partition.msgpack', { name:'All', internal:[1,2] })]]);
-  const library = { read: vi.fn(async (path: string) => {
-    const file = files.get(path);
-    if (!file) throw new Error(path);
-    return file;
-  }) };
+  const parts = new Map(await Promise.all([...files].map(async ([path, original]) => {
+    const [index, data] = unpack<[Uint8Array<ArrayBuffer>, Uint8Array<ArrayBuffer>]>(new Uint8Array(await original.arrayBuffer()));
+    return [path, { name: original.name, index: new Blob([index]), data: new Blob([data]) }] as const;
+  })));
+  const library = { read: vi.fn(async (path: string) => parts.get(path)!) };
   const state = studyInput('state', library, statePath, casePath);
-  const session = await caseSession(model, { files: library, path: casePath, states: [state] });
+  const session = await caseSession(parts.get(casePath)!, { files: library, path: casePath, states: [state] });
   const study = { system_model_file: '/' + casePath, state_file: '../' + statePath, partition_file: 'partitions/one.partition.msgpack', future: null };
   session.study.update(study);
   await session.readState();
@@ -226,7 +226,18 @@ it('selects, runs and downloads a library study using the full paths of its inpu
   const download = session.solverDownload;
   if (!('blob' in download)) throw new Error('Expected solver JSON');
   const solver = new File([await download.blob], download.file);
-  const items = [model, initial, solver, files.get(auxPath)!];
+  const items = [solver];
+  for (const [path, item, native] of [
+    [casePath, session.caseDownload, session.case.input],
+    [statePath, inputDownload(state), state.solverFile()],
+    [auxPath, inputDownload(session.partition!), session.partition!.solverFile()],
+  ] as const) {
+    expect(await native.open()).toBe(parts.get(path)!.data);
+    if (!('blob' in item)) throw new Error('Expected a compiled file');
+    const saved = await item.blob;
+    expect(new Uint8Array(await saved.arrayBuffer())).toEqual(new Uint8Array(await files.get(path)!.arrayBuffer()));
+    items.push(new File([saved], item.file));
+  }
   const reopened = await openSolverFile(solver, items);
   expect(reopened.study).toEqual({ ...study, system_model_file: session.caseDownload.file, state_file: inputDownload(state).file, partition_file: 'one.partition.msgpack' });
   expect(reopened.entry.path).toBe(model.name);

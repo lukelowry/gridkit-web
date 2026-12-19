@@ -1,3 +1,4 @@
+import { portableFile } from '../../packages/solver/src/model/messagepack.ts';
 import { createLibrary } from 'library';
 import { describe, expect, it } from 'vitest';
 import { headers } from '../../apps/web/build/headers.ts';
@@ -33,7 +34,7 @@ describe('the UI container', () => {
     const library = createLibrary(base);
     const { cases } = await library.list();
     const example = cases.find(entry => entry.path === 'cases/IEEE39/IEEE39.case.msgpack')!;
-    expect((await library.read(example.path)).size).toBe(example.size);
+    expect(portableFile(await library.read(example.path)).size).toBe(example.size);
     const url = new URL(example.path, base);
     const file = await fetch(url);
     expect(file.headers.get('content-type')).toBe('application/msgpack');

@@ -77,7 +77,7 @@ export interface Host {
   /** Moves focus to `target` once it shows. */
   focus(target: Focus): void;
   /** Saves `item` where the user chooses; false once they cancel. */
-  save(item: Download): Promise<boolean>;
+  download(item: Download): Promise<void>;
 }
 
 /** The workspace: the services it reaches, the case open in it, the view on that case, what is selected there, and what acts on them. */
@@ -341,14 +341,10 @@ export class Workspace {
     }
   }
 
-  /**
-   * Downloads `item`, which `what` names: says so once it is saved, and why not when it fails. Call it from the click that asks,
-   * before any other await: the save picker needs that click.
-   */
   async download(item: Download, what: string) {
     try {
-      if (!await this.#host.save(item)) return;
-      void this.notices.announce(`${what} downloaded.`);
+      await this.#host.download(item);
+      void this.notices.announce(`${what} download started.`);
     } catch (cause) {
       this.notices.notify(errorMessage(cause, `Could not download the ${what.toLowerCase()}.`));
     }

@@ -1,16 +1,17 @@
+import { nativePayload } from 'solver/messagepack';
 import { recordedValue, type RunValues } from '../results/values.svelte.js';
 import {
-  caseFields, caseReader, indexedDocument, readPartition, readState, type FileIndex, Models, studyFormat, collections, indexFile, stateFields, targetKey, targetOf,
-  type CaseDocument, type CaseIssue, type State, type StudyTargets,
+  caseFields, caseReader, indexedDocument, readPartition, readState, type FileIndex, Models, studyFormat, collections, indexFile, stateFields, targetKey,
+  type CaseDocument, type CaseIssue, type ElementTarget, type State, type StudyTargets,
 } from 'solver';
 import { sampledName } from '../domain/signals.js';
 import { categoryExamples } from '../network/numeric.js';
 import { drawingOf } from '../network/defaults.js';
-import { fieldsOf, isGeographic, stateColumns as renderStateColumns, tableColumns, tableCounts, tableOf, tableRows, targetOfTable } from '../domain/data.js';
-import { entriesOf, entryOf, type Entry, type EntryLabel } from '../domain/entries.js';
+import { type Column, fieldsOf, isGeographic, stateColumns as renderStateColumns, tableColumns, tableCounts, targetOfTable } from '../domain/data.js';
+import { entriesOf, type TableEntry } from '../domain/entries.js';
 import { classesOf, columns, entryColumns, tableSource } from '../table/rows.js';
 import { modelColumns, stateColumns } from '../table/columns.js';
-import { batchSize, type Answer, type CaseSummary, type InspectedState, type Request, type TableRead } from './protocol.js';
+import { batchSize, type Answer, type Batch, type CaseSummary, type InspectedState, type Request, type TableRead } from './protocol.js';
 
 /** Only identities and the columns needed for the initial drawing are read at open. */
 export function summaryOf(document: CaseDocument, monitored: CaseSummary['monitored']): CaseSummary {
@@ -39,28 +40,53 @@ export function serveCase(scope: Endpoint) {
   let source: Blob;
   let opening: Promise<void> | undefined;
   function loadRows() {
-    if (!index.bytes.byteLength) return opening ??= source.arrayBuffer().then(buffer => { index.bytes = new Uint8Array(buffer); });
+    if (index.bytes.byteLength) return;
+    return opening ??= source.arrayBuffer().then(buffer => { index.bytes = new Uint8Array(buffer); })
+      .finally(() => { opening = undefined; });
   }
   let issues: { all: CaseIssue[]; byId: Map<string, CaseIssue[]> } | undefined;
   let state: (InspectedState & { values: State }) | undefined;
   let frame: RunValues | null = null;
   let sampleVersion = 0;
   let targets: StudyTargets | undefined;
-  const groups = new Map<string, readonly Entry[]>();
+  const groups = new Map<string, readonly TableEntry[]>();
   const eventTables = new Map<'buses' | 'branches', ReturnType<typeof tableSource>>();
   let lastTable: { key: string; source: ReturnType<typeof tableSource> } | undefined;
-  let lastColumns: { key: string; columns: ReturnType<typeof tableColumns> } | undefined;
+  let lastColumns: { key: string; read: (offset: number) => Batch } | undefined;
+
+  function prepareColumns(table: string, names: string[], selected: typeof state) {
+    const target = targetOfTable(table), wanted = new Set(names);
+    const { collection } = target, keys = document.layout.keys[collection];
+    function batch<T>(columns: Column<T>[], read: (index: number) => T) {
+      return (offset: number) => {
+        const ids: string[] = [], rows: T[] = [];
+        for (const index of document.indices(target, offset, batchSize)) {
+          ids.push(keys.ids[index]!);
+          rows.push(read(index));
+        }
+        return { ids, fields: fieldsOf(columns, rows) };
+      };
+    }
+    if (selected) {
+      const fields = selected.fields.get(targetKey(target)) ?? [];
+      return batch(renderStateColumns(fields, wanted), index => selected.values.read({ collection, index }));
+    }
+    return batch(tableColumns(document, table, wanted), index => document.rowAt(collection, index));
+  }
+
+  function entries(target: ElementTarget | null) {
+    const key = target ? targetKey(target) : '';
+    let rows = groups.get(key);
+    if (!rows) groups.set(key, rows = entriesOf(document, target));
+    return rows;
+  }
 
   function table(read: TableRead) {
     if (read.name === 'events') {
       let source = eventTables.get(read.group);
       if (!source) {
-        const bus = read.group === 'buses', collection = bus ? 'buses' : 'devices', kind = bus ? 'Bus' : 'Branch';
-        const keys = index.keys[collection];
-        const entries = Array.from(keys.classes.get(kind) ?? [], (i): EntryLabel => ({
-          collection, class: kind, id: keys.ids[i]!, name: index.names[collection][i] ?? '', label: String(keys.nativeIds[i]),
-        }));
-        source = tableSource(entries, entryColumns);
+        const target: ElementTarget = read.group === 'buses' ? { collection: 'buses', class: 'Bus' } : { collection: 'devices', class: 'Branch' };
+        source = tableSource(entries(target), entryColumns);
         eventTables.set(read.group, source);
       }
       return source;
@@ -70,24 +96,15 @@ export function serveCase(scope: Endpoint) {
     const key = JSON.stringify([read.name, read.target, read.keys, read.state, dynamic ? sampleVersion : null]);
     if (lastTable?.key !== key) {
       const target = read.target, group = target ? targetKey(target) : '';
-      let rows = groups.get(group);
-      if (!rows) {
-        if (target) {
-          const table = tableOf(target);
-          const candidates = table ? tableRows(document, table) : document.rows(target.collection);
-          rows = candidates.filter(row => targetKey(targetOf(row)) === group)
-            .map(row => entryOf(document, row));
-        } else rows = entriesOf(document);
-        groups.set(group, rows);
-      }
+      const rows = entries(target);
       const available = !target ? columns : [...entryColumns, ...(read.name === 'model' ? modelColumns(document)(target)
-        : stateColumns(state?.id === read.state ? state : null, entry => state?.values.read(document, entry.id))(target))];
+        : stateColumns(state?.id === read.state ? state : null, entry => state?.values.read(entry))(target))];
       const outputs = frame && targetKey(frame.target) === group ? frame.outputs : [];
       lastTable = { key, source: tableSource(rows, read.keys.map(key => {
         const output = read.name === 'state' && sampledName(key);
         if (output) {
           const slot = outputs.indexOf(output);
-          return { read: (entry: Entry) => frame && slot >= 0 ? recordedValue(frame, entry.id, slot) : undefined };
+          return { read: (entry: TableEntry) => frame && slot >= 0 ? recordedValue(frame, entry.id, slot) : undefined };
         }
         const column = available.find(column => column.key === key);
         if (!column) throw new Error('Unknown model column: ' + key);
@@ -102,12 +119,14 @@ export function serveCase(scope: Endpoint) {
       const { file, models } = request.args;
       index = await indexFile(file);
       document = indexedDocument(caseReader, index, new Models(models));
-      source = file.slice(file.size - index.bytes.byteLength);
+      source = nativePayload(file, index.bytes.byteLength);
       transfer.push(index.bytes.buffer);
       return { index, summary: summaryOf(document, caseReader.monitoredOutputs(document)) };
     }
-    if (request.kind === 'issues' || request.kind === 'categories' ||
-        ((request.kind === 'window' || request.kind === 'locate') && request.args.name !== 'events')) await loadRows();
+    if (request.kind === 'window' || request.kind === 'locate') {
+      const read = request.args;
+      if (read.name === 'model' && read.target && read.keys.some(key => key !== 'name')) await loadRows();
+    }
     switch (request.kind) {
       case 'models': {
         const next = document.withModels(new Models(request.args.models));
@@ -122,6 +141,7 @@ export function serveCase(scope: Endpoint) {
       }
       case 'issues': {
         if (!issues) {
+          await loadRows();
           const all = caseReader.caseIssues(document), byId = new Map<string, CaseIssue[]>();
           for (const issue of all) {
             if (!issue.ref) continue;
@@ -135,16 +155,14 @@ export function serveCase(scope: Endpoint) {
         return id === undefined ? issues.all : issues.byId.get(id) ?? [];
       }
       case 'columns': {
-        await loadRows();
-        const { table, names, offset } = request.args;
-        const chosen = request.args.state, key = JSON.stringify([table, names, chosen]);
-        if (chosen !== undefined && state?.id !== chosen) throw new Error('The selected state changed.');
-        if (lastColumns?.key !== key) lastColumns = { key, columns: chosen === undefined ? tableColumns(document, table, new Set(names))
-          : renderStateColumns(document, state!.values, state!.fields.get(targetKey(targetOfTable(table))) ?? [], new Set(names)) };
-        const rows = tableRows(document, table).slice(offset, offset + batchSize);
-        const fields = fieldsOf(lastColumns.columns, rows);
-        for (const values of Object.values(fields)) if (ArrayBuffer.isView(values)) transfer.push(values.buffer as ArrayBuffer);
-        return { ids: rows.map(row => row.ref.id), fields };
+        const { table, names, offset, state: chosen } = request.args;
+        if (chosen === undefined) await loadRows();
+        else if (state?.id !== chosen) throw new Error('The selected state changed.');
+        const key = JSON.stringify([table, names, chosen]);
+        if (lastColumns?.key !== key) lastColumns = { key, read: prepareColumns(table, names, chosen === undefined ? undefined : state) };
+        const batch = lastColumns.read(offset);
+        for (const values of Object.values(batch.fields)) if (ArrayBuffer.isView(values)) transfer.push(values.buffer as ArrayBuffer);
+        return batch;
       }
       case 'schedule': {
         const { study } = request.args;
@@ -165,16 +183,17 @@ export function serveCase(scope: Endpoint) {
         const inspected = inspectState(document, values, id);
         if (!state || state.id <= id) {
           state = { ...inspected, values };
-          lastTable = undefined;
+          lastColumns = lastTable = undefined;
         }
         return { digest, size, value: inspected };
       }
       case 'elementState': {
         if (request.args.state !== state?.id) throw new DOMException('State changed.', 'AbortError');
-        return state.values.read(document, request.args.id);
+        return state.values.read(document.address(request.args.id));
       }
       case 'categories': {
         const { state: id, target, field } = request.args;
+        if (!field.startsWith('state.')) await loadRows();
         if (id !== null && id !== state?.id) throw new DOMException('State changed.', 'AbortError');
         return categoryExamples(document, target, field, id === null ? null : state!.values);
       }

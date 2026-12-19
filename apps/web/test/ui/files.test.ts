@@ -1,48 +1,48 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { copy, save, write } from '../../src/ui/files.js';
+import { copy, downloadBlob, generatedBlob } from '../../src/ui/files.js';
 
-afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); });
 
-const picking = (output: WritableStream<Uint8Array>) => vi.fn(async () => ({ createWritable: async () => output }));
-const text = (chunks: Uint8Array[]) => chunks.map(chunk => new TextDecoder().decode(chunk)).join('');
-
-it('writes into the file the user chooses, typed by its name, as the file is made', async () => {
-  const chunks: Uint8Array[] = [], picker = picking(new WritableStream({ write: chunk => { chunks.push(chunk); } }));
-  vi.stubGlobal('window', { showSaveFilePicker: picker });
-  expect(await save('results.csv', output => write(output, new TextEncoder().encode('{}')))).toBe(true);
-  expect(picker).toHaveBeenCalledWith({ suggestedName: 'results.csv', types: [{ accept: { 'text/csv': ['.csv'] } }] });
-  expect(text(chunks)).toBe('{}');
-});
-
-it('makes nothing once the user cancels, and leaves no file when making it fails', async () => {
-  vi.stubGlobal('window', { showSaveFilePicker: async () => { throw new DOMException('The user aborted a request.', 'AbortError'); } });
-  const make = vi.fn(async () => {});
-  expect(await save('Run.mp4', make)).toBe(false);
-  expect(make).not.toHaveBeenCalled();
-
-  let aborted: unknown;
-  vi.stubGlobal('window', { showSaveFilePicker: picking(new WritableStream({ abort: reason => { aborted = reason; } })) });
-  const failure = new Error('The video encoder failed.');
-  await expect(save('Run.mp4', async () => { throw failure; })).rejects.toBe(failure);
-  expect(aborted).toBe(failure);
-});
-
-it('downloads the whole file where the browser has no save picker', async () => {
+it.each(['video/mp4', 'text/csv', 'text/plain'] as const)('downloads a complete %s without requesting filesystem permission', async type => {
+  const picker = vi.fn(() => { throw new DOMException('Denied', 'NotAllowedError'); });
   const link = { click: vi.fn(), remove: vi.fn() };
-  vi.stubGlobal('window', {});
-  vi.stubGlobal('document', { createElement: () => link, body: { append: vi.fn() } });
-  const created = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:solver');
-  vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
-  expect(await save('Case.solver.json', async output => {
+  vi.stubGlobal('window', { showSaveFilePicker: picker });
+  vi.stubGlobal('document', { createElement: () => link, body: { append() {} } });
+  vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:test');
+  const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+  const blob = await generatedBlob(type, async output => {
     const writer = output.getWriter();
-    await writer.write(new TextEncoder().encode('{"tmax"'));
-    await writer.write(new TextEncoder().encode(':10}'));
-    await writer.close();
-  })).toBe(true);
-  expect(link).toMatchObject({ href: 'blob:solver', download: 'Case.solver.json' });
+    try {
+      await writer.write(Uint8Array.of(1, 2));
+      await writer.write(Uint8Array.of(3));
+      await writer.close();
+    } finally { writer.releaseLock(); }
+  });
+  expect(blob.type).toBe(type);
+  expect(new Uint8Array(await blob.arrayBuffer())).toEqual(Uint8Array.of(1, 2, 3));
+  vi.useFakeTimers();
+  const name = type === 'video/mp4' ? 'network.mp4' : type === 'text/csv' ? 'results.csv' : 'run.log';
+  downloadBlob(name, blob);
+  expect(picker).not.toHaveBeenCalled();
+  expect(link).toMatchObject({ href: 'blob:test', download: name });
   expect(link.click).toHaveBeenCalledOnce();
-  const file = created.mock.calls[0]![0] as Blob;
-  expect([file.type, await file.text()]).toEqual(['application/json', '{"tmax":10}']);
+  vi.runAllTimers();
+  expect(revoke).toHaveBeenCalledWith('blob:test');
+});
+
+it('keeps encoder failures and cancellation distinct and never offers a partial download', async () => {
+  const urls = vi.spyOn(URL, 'createObjectURL');
+  for (const cause of [new Error('Codec unavailable'), new DOMException('Stopped', 'AbortError')]) {
+    await expect(generatedBlob('video/mp4', async output => {
+      const writer = output.getWriter();
+      try {
+        await writer.write(Uint8Array.of(1));
+        if (cause.name === 'AbortError') await writer.abort(cause);
+        throw cause;
+      } finally { writer.releaseLock(); }
+    })).rejects.toBe(cause);
+  }
+  expect(urls).not.toHaveBeenCalled();
 });
 
 it('gives the clipboard a PNG while it is still being made, and its failure if making it fails', async () => {
@@ -51,7 +51,7 @@ it('gives the clipboard a PNG while it is still being made, and its failure if m
   vi.stubGlobal('navigator', { clipboard: { write: vi.fn(async () => {}) } });
   let finish!: () => void;
   const drawn = new Promise<void>(resolve => { finish = resolve; });
-  await copy(async output => { await drawn; await write(output, Uint8Array.of(137, 80)); });
+  await copy(async () => { await drawn; return new Blob([Uint8Array.of(137, 80)], { type: 'image/png' }); });
   finish();
   const png = await items[0]!['image/png']!;
   expect([png.type, [...new Uint8Array(await png.arrayBuffer())]]).toEqual(['image/png', [137, 80]]);
@@ -62,7 +62,7 @@ it('gives the clipboard a PNG while it is still being made, and its failure if m
 });
 
 it('rejects unsupported and throwing clipboard writes before drawing', async () => {
-  const make = vi.fn(async () => {});
+  const make = vi.fn(async () => new Blob());
   vi.stubGlobal('navigator', {});
   await expect(copy(make)).rejects.toThrow('Save the image');
 
@@ -72,21 +72,4 @@ it('rejects unsupported and throwing clipboard writes before drawing', async () 
   } });
   await expect(copy(make)).rejects.toThrow('Denied');
   expect(make).not.toHaveBeenCalled();
-});
-
-it.each(['NotAllowedError', 'AbortError', 'NoModificationAllowedError'])('handles a refused writer after selection (%s)', async name => {
-  const make = vi.fn();
-  vi.stubGlobal('window', { showSaveFilePicker: async () => ({ createWritable: async () => { throw new DOMException('internal', name); } }) });
-  await expect(save('run.csv', make)).rejects.toThrow('Cannot write here. Choose another location.');
-  expect(make).not.toHaveBeenCalled();
-});
-
-it('downloads images without requesting a writable handle', async () => {
-  const picker = vi.fn(), click = vi.fn();
-  vi.stubGlobal('window', { showSaveFilePicker: picker });
-  vi.stubGlobal('document', { createElement: () => ({ click, remove() {} }), body: { append() {} } });
-  vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:image');
-  await save('network.png', out => write(out, Uint8Array.of(1)));
-  expect(picker).not.toHaveBeenCalled();
-  expect(click).toHaveBeenCalledOnce();
 });

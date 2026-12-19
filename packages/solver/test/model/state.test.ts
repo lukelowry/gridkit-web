@@ -27,8 +27,8 @@ for (const [fixture, values] of [[ieee39, ieee39State], [wecc240, wecc240State]]
   const document = open(fixture), state = await testState(values, fixture);
   expect(state.issues).toEqual([]);
   const bus = document.rows('buses')[0]!;
-  expect(state.read(document, bus.ref.id)).toEqual(values.buses[String(bus.value.number) as keyof typeof values.buses]);
-  expect(state.read(document, document.rows('signals')[0]!.ref.id)).toBeUndefined();
+  expect(state.read(document.address(bus.ref.id))).toEqual(values.buses[String(bus.value.number) as keyof typeof values.buses]);
+  expect(state.read(document.address(document.rows('signals')[0]!.ref.id))).toBeUndefined();
 });
 
 it('reports missing and unmatched buses and indexes offline devices', async () => {

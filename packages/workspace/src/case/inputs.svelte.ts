@@ -1,3 +1,4 @@
+import type { CompiledFile } from 'solver/messagepack';
 import { inputOf, type SolverFile } from 'solver';
 import { basename, resolve, type FileSource } from 'library';
 import { studyInput, type Inspection, type StudyInput, type StudyInputKind } from '../study/inputs.js';
@@ -43,7 +44,7 @@ export class InputSelection<K extends StudyInputKind, T> {
     return true;
   }
 
-  read(inspect: (file: File, signal: AbortSignal) => Promise<Inspection<T>>, loaded?: (value: T) => void) {
+  read(inspect: (file: CompiledFile, signal: AbortSignal) => Promise<Inspection<T>>, loaded?: (value: T) => void) {
     const file = this.file;
     if (!file || this.value !== null || this.error) return;
     if (this.#pending) return this.#pending;

@@ -1,14 +1,13 @@
 import { expect, it } from 'vitest';
-import type { Entry } from '../../src/domain/entries.js';
+import type { TableEntry } from '../../src/domain/entries.js';
 import { displayCell } from '../../src/table/source.js';
 import { classesOf, columnsOf, tableSource, type ElementColumn } from '../../src/table/rows.js';
 
-const entry: Entry = { collection: 'devices', id: 'stable-1', label: 'line-1', name: '', class: 'Branch',
-  fields: { 'params.R': 0.01, 'ports.bus1': 10001, 'params.custom.label': 'kept' } };
-const field = (key: string): ElementColumn => ({ key, label: key, width: 136, read: row => row.fields[key] });
+const entry: TableEntry = { collection: 'devices', index: 0, id: 'stable-1', label: 'line-1', name: '', class: 'Branch' };
+const field = (key: string, values: number[]): ElementColumn => ({ key, label: key, width: 136, read: row => values[row.index] });
 
 it('shows one class by what its columns read, and every class by class and name', () => {
-  const of = () => [field('ports.bus1'), field('params.R')];
+  const of = () => [field('ports.bus1', [10001]), field('params.R', [0.01])];
   expect(columnsOf(false, entry, of).map(column => column.key)).toEqual(['ports.bus1', 'params.R']);
   expect(columnsOf(true, entry, of).map(column => column.key)).toEqual(['name', 'ports.bus1', 'params.R']);
   expect(columnsOf(false, null, of).map(column => column.key)).toEqual(['class', 'name']);
@@ -21,8 +20,9 @@ it('distinguishes same-named classes in different collections', () => {
 });
 
 it('sorts by what a column reads, and formats display precision without rounding the source or sort order', async () => {
-  const rows = [0.77673471656, 0.77673471655].map((value, i) => ({ ...entry, id: String(i), fields: { 'params.R': value } }));
-  const result = await tableSource(rows, [field('params.R')]).window('', { column: 0, dir: 'asc' }, 0, 2);
+  const values = [0.77673471656, 0.77673471655];
+  const rows = values.map((_, index) => ({ ...entry, index, id: String(index) }));
+  const result = await tableSource(rows, [field('params.R', values)]).window('', { column: 0, dir: 'asc' }, 0, 2);
   expect(result.rows.map(row => row.key)).toEqual(['1', '0']);
   expect(result.rows[0]!.cells[0]).toBe('0.77673471655');
   expect(displayCell(result.rows[0]!.cells[0]!, 6)).toBe('0.776735');

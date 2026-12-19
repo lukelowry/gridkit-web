@@ -1,7 +1,7 @@
-import { compiled, unpack, words } from './messagepack.js';
+import { type CompiledFile, compiled, unpack, words } from './messagepack.js';
 import { freeze, type JsonObject } from './case.js';
 import type { FileIndex } from './case-file.js';
-import type { CaseDocument } from './document.js';
+import type { CaseDocument, RowAddress } from './document.js';
 import { targetKey, type ElementTarget, type FieldInfo, type Observed } from './fields.js';
 
 interface StateIndex {
@@ -17,10 +17,10 @@ export interface State {
   readonly offline: readonly string[];
   readonly issues: readonly string[];
   readonly counts: ReadonlyMap<string, Counts>;
-  read(document: CaseDocument, id: string): JsonObject | undefined;
+  read(at: RowAddress | undefined): JsonObject | undefined;
 }
 
-export async function readState(file: File, owner: FileIndex) {
+export async function readState(file: CompiledFile, owner: FileIndex) {
   const { index, data } = await compiled<StateIndex>(file, 'state', owner.digest);
   const offsets = { buses: index.buses && words(index.buses), devices: index.devices && words(index.devices) };
   const counts = new Map<string, Counts>();
@@ -42,8 +42,7 @@ export async function readState(file: File, owner: FileIndex) {
   }
   const value: State = {
     issues: index.issues, offline: index.offline, counts,
-    read(document, id) {
-      const at = document.address(id);
+    read(at) {
       if (!at || at.collection === 'signals') return;
       const column = offsets[at.collection];
       if (!column) return;

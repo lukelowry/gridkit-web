@@ -1,6 +1,6 @@
 import type { Models } from './models.js';
 import type { recordingOf } from './recording.js';
-import { compiled, positions, words } from './messagepack.js';
+import { type CompiledFile, compiled, positions, words } from './messagepack.js';
 import { collections, freeze, type Bus, type Collection, type Device, type ElementRef, type Signal } from './case.js';
 import { CaseRows, CaseDocument, type CaseKeys, type CaseFields } from './document.js';
 import { targetKey, type FieldInfo, type FieldGroup, type Observed } from './fields.js';
@@ -43,7 +43,7 @@ export function caseFields(document: CaseDocument): CaseFields {
 }
 
 /** Read only the compiled column index. The native payload stays packed. */
-export async function indexFile(file: File): Promise<FileIndex> {
+export async function indexFile(file: CompiledFile): Promise<FileIndex> {
   const { index, data } = await compiled<Encoded>(file, 'case');
   return caseIndex(index, data);
 }

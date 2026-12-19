@@ -47,11 +47,10 @@ function running(time: number, following = false) {
 }
 it('captures the actual layout and camera, preserves colors, then restores the borrowed view before writing', async () => {
   const view = live(network, { center: [1, 2], zoom: 3, bearing: 4, pitch: 30 }, 4), before = { ...view };
-  const written: Uint8Array[] = [];
-  await picture({ view, canvas: [800, 600] }, new WritableStream({ write: chunk => {
-    written.push(chunk); expect(view).toEqual(before);
-  } }), { ...shownAs([800, 600], 2, 1.5), format: 'png' });
-  expect(written).toEqual([Uint8Array.of(137, 80)]);
+  const blob = await picture({ view, canvas: [800, 600] }, { ...shownAs([800, 600], 2, 1.5), format: 'png' });
+  expect(view).toEqual(before);
+  expect(blob.type).toBe('image/png');
+  expect(new Uint8Array(await blob.arrayBuffer())).toEqual(Uint8Array.of(137, 80));
   expect(mocks.made).toHaveLength(0);
   expect(mocks.shots[0]).toMatchObject({ pixels: [1600, 1200], scale: 2, views: [{ view, region: [0, 0, 1, 1] }],
     scenes: [{ controls: { hover: false, motion: 'full' }, ease: 0, theme: { background: '#000000', text: { size: 18 } } }],
@@ -59,7 +58,7 @@ it('captures the actual layout and camera, preserves colors, then restores the b
 });
 it('fits a separate view without changing the live camera or layout', async () => {
   const view = live(network, { center: [1, 2], zoom: 3, pitch: 30, bearing: 10 }), before = { ...view };
-  await picture({ view, canvas: [800, 600], tables: [['case', 'Bus']] }, new WritableStream(),
+  await picture({ view, canvas: [800, 600], tables: [['case', 'Bus']] },
     { ...shownAs([360, 640], 3), framing: 'fit', format: 'png' });
   expect(mocks.made[0]!.fit).toHaveBeenCalledWith({ tables: [['case', 'Bus']] });
   expect(mocks.shots[0]).toMatchObject({ pixels: [1080, 1920], scale: 3, cameras: [{ pitch: 30, bearing: 10 }] });
@@ -83,7 +82,7 @@ it('exports all solver plots in the same order and divides the dock evenly', asy
   const second = live(plot, { x: [0, 10], y: [2, 3] });
   const request: ExportRequest = { view: shown.network, canvas: [800, 600], run,
     plot: { views: [shown.plot, second], dock: { right: 0, bottom: 300 }, pinned: false, time: 'x' } };
-  await picture(request, new WritableStream(), { ...shownAs([800, 600]), format: 'png' });
+  await picture(request, { ...shownAs([800, 600]), format: 'png' });
   expect(mocks.shots[0]!.views.slice(1).map(v => v.region)).toEqual([[0, .5, 1, .25], [0, .75, 1, .25]]);
   expect(mocks.shots[0]!.cameras.slice(1)).toEqual([shown.plot.camera, second.camera]);
 });
@@ -96,7 +95,7 @@ it('previews and records the same plot bounds, colors and arrangement, restoring
   playhead.play();
   const request: ExportRequest & { run: typeof run } = { view: shown.network, canvas: [800, 600], run, plot: { views: [shown.plot], dock: { right: 200, bottom: 0 }, pinned: false, time: 'x' as const } };
   const options = shownAs([800, 600]);
-  await picture(request, new WritableStream(), { ...options, format: 'png', frame: { at: 1, turn: 0, span: [1, 2] } });
+  await picture(request, { ...options, format: 'png', frame: { at: 1, turn: 0, span: [1, 2] } });
   const preview = mocks.shots[0]!;
   const progress = vi.fn();
   await video(request, new WritableStream(), { ...options, fps: 4, from: 1, to: 2, speed: .5, orbit: 6, progress });
@@ -131,9 +130,9 @@ it('serializes overlapping previews and restores the view after a failed capture
   const gate = new Promise<void>(resolve => { release = resolve; });
   mocks.encode.mockImplementationOnce(async () => { await gate; throw new Error('Lost GPU'); });
   const request: ExportRequest = { view, canvas: [800, 600] };
-  const first = picture(request, new WritableStream(), { ...shownAs([800, 600]), format: 'png' });
+  const first = picture(request, { ...shownAs([800, 600]), format: 'png' });
   const failed = expect(first).rejects.toThrow('Lost GPU');
-  const second = picture(request, new WritableStream(), { ...shownAs([800, 600]), format: 'png' });
+  const second = picture(request, { ...shownAs([800, 600]), format: 'png' });
   await vi.waitFor(() => expect(mocks.shots).toHaveLength(1));
   release(); await failed; await second;
   expect(mocks.shots).toHaveLength(2); expect(view).toEqual(before);
@@ -145,7 +144,7 @@ it('scales each explicit label in its native unit and restores the interactive s
     { edges: ['case', 'Branch'], label: { text: '$name', size: 10 } },
   ] };
   const view = live(scene, { zoom: 1 });
-  await picture({ view, canvas: [240, 180] }, new WritableStream(), { ...shownAs([240, 180], 1, 2), format: 'png' });
+  await picture({ view, canvas: [240, 180] }, { ...shownAs([240, 180], 1, 2), format: 'png' });
   expect(mocks.shots[0]?.scenes[0]?.marks).toMatchObject([
     { label: { size: { units: 1 }, place: 'right' } }, { label: { size: 20 } },
   ]);

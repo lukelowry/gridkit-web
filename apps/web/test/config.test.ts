@@ -75,7 +75,7 @@ it.each([
     const opened = await site.library(new AbortController().signal);
     expect(fetch).toHaveBeenCalledTimes(1);
     expect((await opened!.list()).cases).toMatchObject([{ path, size: bytes.length * 2 + 11 }]);
-    expect(new Uint8Array(await (await opened!.read(path)).slice(-bytes.length).arrayBuffer())).toEqual(bytes);
+    expect(await opened!.read(path)).toMatchObject({ index: { size: bytes.length }, data: { size: bytes.length } });
     expect(fetch.mock.calls.map(([url]) => String(url))).toEqual([
       'https://example.test/viewer/config.json', root + 'index.json', root + 'cases/IEEE/Case%201/Case%201.case.index.msgpack', root + 'cases/IEEE/Case%201/Case%201.case.msgpack',
     ]);

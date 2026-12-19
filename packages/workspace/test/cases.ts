@@ -1,3 +1,4 @@
+import type { CompiledFile } from 'solver/messagepack';
 import { onTestFinished } from 'vitest';
 import { testModels, testSolver } from '../../solver/test/models.js';
 import { compiledFile } from '../../solver/test/compile.js';
@@ -39,7 +40,7 @@ export function connectedSolver(...others: string[]) {
 }
 
 /** A fresh session served in this thread, closed with the test. */
-export async function caseSession(file: File, { solvers, notices, ...opening }: Opening & Partial<Pick<SessionOptions, 'solvers' | 'notices'>> = {}) {
+export async function caseSession(file: CompiledFile, { solvers, notices, ...opening }: Opening & Partial<Pick<SessionOptions, 'solvers' | 'notices'>> = {}) {
   const session = await CaseSession.create(file, {
     solvers: solvers ?? { all: [], added: [], adding: false },
     preferences: createPreferences('{}'), notices: notices ?? new Notices(),

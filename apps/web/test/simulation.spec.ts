@@ -57,7 +57,6 @@ test('solver fields and JSON take effect immediately, persist across navigation 
   const errors: string[] = [], prompts: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   page.on('dialog', async dialog => { prompts.push(dialog.message()); await dialog.dismiss(); });
-  await page.addInitScript(() => Object.defineProperty(window, 'showSaveFilePicker', { value: undefined }));
   await openCase(page);
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
   const form = page.getByRole('region', { name: 'Solver', exact: true });
@@ -141,7 +140,6 @@ test('solver fields and JSON take effect immediately, persist across navigation 
 
 test('context simulations use current settings without confirmations, preserve the running snapshot, and send the case once', async ({ page }) => {
   const { taken: studies, submitted, sent } = await completedRun(page), prompts: string[] = [];
-  await page.addInitScript(() => Object.defineProperty(window, 'showSaveFilePicker', { value: undefined }));
   page.on('dialog', async dialog => { prompts.push(dialog.message()); await dialog.dismiss(); });
   const priorEvent = { type: 'custom', time: 0.5, payload: [false, 0] };
   const portable = { tmax: 10, dt_monitor: 0.01, system_model_file: './example.case.msgpack', aux_file: './aux.json',
@@ -300,7 +298,6 @@ test('an offline solver leaves its peers runnable and can reconnect', async ({ p
 test('compares independent recordings in the same monitor, changes reference and inspects the worst error', async ({ page }) => {
   const errors: Error[] = [];
   page.on('pageerror', error => errors.push(error));
-  await page.addInitScript(() => Object.defineProperty(window, 'showSaveFilePicker', { value: undefined }));
   const a = await completedRun(page), b = await completedRun(page, 'lab', 0.125);
   await page.route('**/config.json', route => route.fulfill({ json: { library: null, solvers: [
     { name: 'GridKit', kind: 'http', address: 'api/solvers/gridkit/' },

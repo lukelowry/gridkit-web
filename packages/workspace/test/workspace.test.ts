@@ -11,7 +11,7 @@ function workspace(library: Library | null = null) {
     caseWorker: worker, library: async () => library,
     solvers: async () => [{ ...testChoice, open }],
     httpSolver: address => ({ address, open }),
-  }, { colors: tokens => tokens, focus, save: async () => false });
+  }, { colors: tokens => tokens, focus, download: async () => {} });
   onTestFinished(() => app.dispose());
   return { app, worker, focus };
 }

@@ -1,6 +1,6 @@
 import { onDestroy, tick } from 'svelte';
 import { isTable, type Focus, type Host } from 'workspace';
-import { downloadBlob, save, saveLink } from './ui/files.js';
+import { downloadBlob, generatedBlob, saveLink } from './ui/files.js';
 import { themeColors } from './ui/theme.js';
 
 type Target = 'network' | 'table' | 'solver' | 'welcome';
@@ -20,7 +20,7 @@ export function focusable(target: Target, focus: () => void) {
   onDestroy(() => { if (targets.get(target) === focus) targets.delete(target); });
 }
 
-/** The page, as the workspace asks it to draw, focus and save. */
+/** Browser services used by the workspace. */
 export const page: Host = {
   colors: themeColors,
   focus(view: Focus) {
@@ -33,10 +33,9 @@ export const page: Host = {
       focus();
     });
   },
-  async save(item) {
-    if ('write' in item) return save(item.file, item.write);
-    if ('blob' in item) downloadBlob(item.file, await item.blob);
-    else saveLink(item.href, item.file);
-    return true;
+  async download(item) {
+    if ('href' in item) return saveLink(item.href, item.file);
+    const file = 'blob' in item ? await item.blob : await generatedBlob(item.name === 'log' ? 'text/plain' : 'text/csv', item.write);
+    downloadBlob(item.file, file);
   },
 };

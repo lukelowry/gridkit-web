@@ -1,3 +1,4 @@
+import type { CompiledFile } from 'solver/messagepack';
 import type { Inspection } from '../study/inputs.js';
 import type { classesOf } from '../table/rows.js';
 import type { RunValues } from '../results/values.svelte.js';
@@ -8,9 +9,7 @@ import type { Fields } from 'latkit';
 import type { Drawing } from '../network/defaults.js';
 import type { TableSort, TableWindow } from '../table/source.js';
 
-// What the page asks its case's worker, and what each answer holds. The worker reads every row; the page keeps what it answered.
-
-/** What the case's worker reads of every row once, for the page to keep while the case is open. */
+/** Summary derived from the compiled index when a case opens. */
 export interface CaseSummary {
   readonly classes: ReturnType<typeof classesOf>;
   readonly geographic: boolean;
@@ -36,15 +35,15 @@ export interface ScheduleCheck {
 export type RecordingTables = ReadonlyMap<string, { readonly ids: readonly string[]; readonly first: number }>;
 
 export interface CaseRequests {
-  open: { args: { file: File; models: readonly Model[] }; result: { index: FileIndex; summary: CaseSummary } };
+  open: { args: { file: CompiledFile; models: readonly Model[] }; result: { index: FileIndex; summary: CaseSummary } };
   models: {
     args: { models: readonly Model[] };
     result: { fields: CaseFields; monitored: CaseSummary['monitored']; state: InspectedState | undefined };
   };
   issues: { args: { id?: string }; result: readonly CaseIssue[] };
   columns: { args: { table: string; names: string[]; offset: number; state?: number }; result: Batch };
-  partition: { args: { file: File }; result: Inspection<Partition> };
-  state: { args: { file: File; id: number }; result: Inspection<InspectedState> };
+  partition: { args: { file: CompiledFile }; result: Inspection<Partition> };
+  state: { args: { file: CompiledFile; id: number }; result: Inspection<InspectedState> };
   elementState: { args: { state: number; id: string }; result: JsonObject | undefined };
   categories: { args: { state: number | null; target: ElementTarget; field: string }; result: (number | string)[] };
   schedule: { args: { study: SolverFile }; result: ScheduleCheck };

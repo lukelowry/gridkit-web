@@ -1,3 +1,4 @@
+import type { CompiledFile } from 'solver/messagepack';
 import { nativeFile } from '../study/inputs.js';
 import { caseReader, indexedDocument, Models, targetKey,
   type CaseDocument, type NamedFile, type Recording, type WantedOutput } from 'solver';
@@ -34,7 +35,7 @@ export interface OpenCase {
 }
 
 /** The case stays open while the worker answers queries about the same immutable input. */
-export async function openCase(file: File, signal: AbortSignal, worker: Worker | MessagePort, models = Models.empty): Promise<OpenCase> {
+export async function openCase(file: CompiledFile, signal: AbortSignal, worker: Worker | MessagePort, models = Models.empty): Promise<OpenCase> {
   const life = new AbortController();
   const close = (reason?: unknown) => {
     life.abort(reason);
@@ -67,25 +68,16 @@ export async function openCase(file: File, signal: AbortSignal, worker: Worker |
     // Share each active selection across runs.
     const recordings = new Map<string, { key: string; models: Models; data: CaseRecording }>();
     const input = nativeFile(file, 'case', { digest: opened.index.digest, size: opened.index.bytes.byteLength });
-    const { buses, devices } = opened.index.keys;
-    const tables = new Map<string, { first: number; ids: readonly string[] }>();
-    const branches = new Map<string, string>();
-    let device = 0;
-    for (const [table, count] of opened.summary.counts) {
-      if (table === 'Bus') tables.set(table, { first: 0, ids: buses.ids });
-      if (targetOfTable(table).collection !== 'devices') continue;
-      const indices = devices.classes.get(table)!;
-      const ids = Array.from(indices, i => devices.ids[i]!);
-      tables.set(table, { first: device, ids });
-      device += count;
-      if (table === 'Branch') for (const i of indices) branches.set(String(devices.nativeIds[i]), devices.ids[i]!);
-    }
+    let layout: ReturnType<typeof recordingTables> | undefined;
     let rows: RunValues['rows'] | undefined;
     return {
       close, ask, input,
       async columns(table, names, offset, signal, state) {
-        const direct = state === undefined && indexedColumns(opened.index, table, names, offset, batchSize);
-        return direct || ask('columns', { table, names, offset, ...state !== undefined && { state } }, signal);
+        if (state !== undefined) return ask('columns', { table, names, offset, state }, signal);
+        const direct = indexedColumns(opened.index, table, names, offset, batchSize);
+        if (direct?.ids) return { ids: direct.ids, fields: direct.fields };
+        const batch = await ask('columns', { table, names: direct?.missing ?? names, offset }, signal);
+        return direct ? { ids: batch.ids, fields: { ...batch.fields, ...direct.fields } } : batch;
       },
       get document() { return document; },
       get summary() { return summary; },
@@ -97,6 +89,7 @@ export async function openCase(file: File, signal: AbortSignal, worker: Worker |
         let entry = [...recordings.values()].find(value => value.key === key && value.models.equals(models));
         if (!entry) {
           const recording = caseReader.recording(document, wanted, selection, models);
+          const { tables, branches } = layout ??= recordingTables(opened.index, opened.summary);
           const active: RecordingTables = new Map([...tables].filter(([table]) => Object.hasOwn(recording.monitored_variables, table)));
           entry = { key, models, data: { recording, branches, tables: active } };
         }
@@ -127,4 +120,21 @@ export async function openCase(file: File, signal: AbortSignal, worker: Worker |
       }),
     };
   } catch (error) { close(error); throw error; }
+}
+
+function recordingTables(index: CaseDocument['layout'], summary: CaseSummary) {
+  const { buses, devices } = index.keys;
+  const tables = new Map<string, { first: number; ids: readonly string[] }>();
+  const branches = new Map<string, string>();
+  let device = 0;
+  for (const [table, count] of summary.counts) {
+    if (table === 'Bus') tables.set(table, { first: 0, ids: buses.ids });
+    if (targetOfTable(table).collection !== 'devices') continue;
+    const indices = devices.classes.get(table)!;
+    const ids = Array.from(indices, i => devices.ids[i]!);
+    tables.set(table, { first: device, ids });
+    device += count;
+    if (table === 'Branch') for (const i of indices) branches.set(String(devices.nativeIds[i]), devices.ids[i]!);
+  }
+  return { tables, branches };
 }

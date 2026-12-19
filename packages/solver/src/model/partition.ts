@@ -1,5 +1,5 @@
 import type { FileIndex } from './case-file.js';
-import { compiled, words } from './messagepack.js';
+import { type CompiledFile, compiled, words } from './messagepack.js';
 
 export interface Partition {
   readonly leaves: readonly { label: string; internal: number; external: number }[];
@@ -16,7 +16,7 @@ interface PartitionIndex {
   external: [number, number[]][];
 }
 
-export async function readPartition(file: File, owner: FileIndex) {
+export async function readPartition(file: CompiledFile, owner: FileIndex) {
   const { index, data } = await compiled<PartitionIndex>(file, 'partition', owner.digest);
   const ids = owner.keys.buses.ids, group = new Int32Array(words(index.group));
   if (group.length !== ids.length) throw new Error('Invalid partition index.');

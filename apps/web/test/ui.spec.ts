@@ -54,8 +54,6 @@ async function openEmptyCase(page: Page) {
 
 test.beforeEach(async ({ page }) => {
   page.on('dialog', dialog => dialog.accept());
-  // A test cannot answer the browser's save picker, so saves take the download path.
-  await page.addInitScript(() => Object.defineProperty(window, 'showSaveFilePicker', { value: undefined }));
   await page.route('**/api/library/index.json', route => route.fulfill({ json: { files: [] } }));
   await page.goto('./');
 });
@@ -398,7 +396,7 @@ test('exports a picture of the view as previewed, its choices kept for the next'
   await dialog.getByRole('tab', { name: 'Video' }).click();
   await expect(dialog.getByRole('region', { name: 'Notifications' })).toContainText('Run a simulation to export a video.');
   await expect(dialog.getByRole('spinbutton', { name: 'Start', exact: true })).toBeDisabled();
-  await expect(dialog.getByRole('button', { name: 'Download', exact: true })).toBeDisabled();
+  await expect(dialog.getByRole('button', { name: 'Export video', exact: true })).toBeDisabled();
   await dialog.getByRole('tab', { name: 'Image' }).click();
   await expect(dialog.getByRole('img', { name: 'The picture as it will be saved' })).toBeVisible();
   await dialog.getByRole('button', { name: 'Enlarge preview' }).click();

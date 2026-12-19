@@ -1,6 +1,7 @@
 import { untrack } from 'svelte';
 import { SvelteMap } from 'svelte/reactivity';
 import { studyInput, type StudyInput, type StudyInputKind } from '../study/inputs.js';
+import { portableFile, type CompiledFile } from 'solver/messagepack';
 import { caseStem, named } from 'solver/filenames';
 import { basename, selectedFiles, type FileSource } from 'library';
 import {
@@ -70,7 +71,7 @@ export class CaseSession {
   #modelError = $state.raw<{ solver: Solver; message: string } | null>(null);
   readonly #path: string;
   readonly #files: FileSource | undefined;
-  readonly #source: File;
+  readonly #source: CompiledFile;
   readonly #states = new InputSelection<'state', InspectedState>('state');
   readonly #partitions = new InputSelection<'partition', Partition>('partition');
   readonly #life = new AbortController();
@@ -84,7 +85,7 @@ export class CaseSession {
   readonly #options: SessionOptions;
   readonly #stop: () => void;
 
-  static async create(file: File, options: SessionOptions, opening: Opening = {}) {
+  static async create(file: CompiledFile, options: SessionOptions, opening: Opening = {}) {
     const { signal = new AbortController().signal } = opening;
     signal.throwIfAborted();
     const opened = await openCase(file, signal, options.caseWorker(), connectedSolver(options.solvers)?.models);
@@ -97,7 +98,7 @@ export class CaseSession {
     }
   }
 
-  private constructor(opened: OpenCase, file: File, options: SessionOptions, { files, path, states = [], partitions = [], study }: Opening) {
+  private constructor(opened: OpenCase, file: CompiledFile, options: SessionOptions, { files, path, states = [], partitions = [], study }: Opening) {
     this.case = opened;
     this.#options = options;
     this.#source = file;
@@ -160,7 +161,7 @@ export class CaseSession {
   get caseName() { return this.document.details.name.trim() || 'Untitled'; }
   /** The open case, unchanged. */
   get caseDownload(): Download {
-    return { file: this.file, blob: this.#source };
+    return { file: this.file, blob: portableFile(this.#source) };
   }
 
   destroy() {

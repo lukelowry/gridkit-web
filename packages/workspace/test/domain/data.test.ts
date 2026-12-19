@@ -6,7 +6,7 @@ import { loadTestLatkit } from '../latkit.js';
 import { beforeAll, expect, it } from 'vitest';
 import { Data, field } from 'latkit';
 import input from '../../../solver/test/small.case.json';
-import { dataset, refOf, rowsOf, stateColumns, tableColumns, tableOf, tableRows, fieldsOf } from '../../src/domain/data.js';
+import { dataset, refOf, rowsOf, stateColumns, tableColumns, tableOf, targetOfTable, fieldsOf } from '../../src/domain/data.js';
 import { entriesOf } from '../../src/domain/entries.js';
 import { columns, tableSource } from '../../src/table/rows.js';
 
@@ -16,7 +16,8 @@ function project(document: CaseDocument) {
   const data = new Data(dataset);
   for (const table of new Set(['Signal', 'Bus', ...document.targets.map(tableOf)])) {
     if (!table) continue;
-    const rows = tableRows(document, table);
+    const target = targetOfTable(table);
+    const rows = Array.from(document.indices(target, 0, document.size), i => document.rowAt(target.collection, i));
     data.replace(table, rows.map(row => row.ref.id), fieldsOf(tableColumns(document, table), rows));
   }
   return data;
@@ -101,7 +102,7 @@ it('keeps table identity through filtering and sorting while showing native bus 
   expect(source.window('Bus', sort, 0, 10)).toMatchObject({ rows: [{ key: rows[1]!.id }, { key: rows[0]!.id }] });
   expect(source.locate!(rows[0]!.id, 'Bus', sort)).toBe(1);
   expect(rows[0]).toMatchObject({ label: '99' });
-  expect(rows[2]!.fields['ports.bus1']).toBe(99);
+  expect(rows[2]).toMatchObject({ collection: 'devices', index: 0, label: 'line-1' });
 });
 
 it('joins the selected state by element identity and replaces missing values on a state change', async () => {
@@ -111,7 +112,8 @@ it('joins the selected state by element identity and replaces missing values on 
     const state = await testState({ header: {}, buses: { [number]: { Vr: value } } });
     const data = new Data('state');
     const rows = document.rows('buses');
-    data.replace('Bus', rows.map(row => row.ref.id), fieldsOf(stateColumns(document, state, stateFields(document, state, { collection: 'buses', class: 'Bus' }), new Set(['state.Vr'])), rows));
+    const columns = stateColumns(stateFields(document, state, { collection: 'buses', class: 'Bus' }), new Set(['state.Vr']));
+    data.replace('Bus', rows.map(row => row.ref.id), fieldsOf(columns, rows.map(row => state.read(document.address(row.ref.id)))));
     try {
       expect(data.name).toBe('state');
       expect(data.get('Bus', present.ref.id, 'state.Vr')).toBe(value);

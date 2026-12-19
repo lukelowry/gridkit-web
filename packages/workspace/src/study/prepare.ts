@@ -28,7 +28,10 @@ export function caseInputs(source: FileSource, signal?: AbortSignal): ReadFile {
   return path => {
     let input = inputs.get(path);
     if (!input) {
-      input = source.read(path, { signal }).then(async file => ({ name: `${await digest(new Uint8Array(await file.arrayBuffer()))}.json`, open: () => file }));
+      input = source.read(path, { signal }).then(async file => {
+        if ('data' in file) throw new Error('Expected a JSON input for ' + path + '.');
+        return { name: `${await digest(new Uint8Array(await file.arrayBuffer()))}.json`, open: () => file };
+      });
       inputs.set(path, input);
       void input.catch(() => inputs.delete(path));
     }

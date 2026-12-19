@@ -18,31 +18,25 @@ export function rowsOf(document: CaseDocument, ref: ElementRef | null): Rows[] {
   const row = ref && document.get(ref), table = row && tableOf(targetOf(row));
   return table ? [{ data: dataset, table, ids: [row.ref.id] }] : [];
 }
-/** Whether the case places any bus on the earth. Its worker reads every bus once, into its summary. */
+/** Whether the case places any bus on the earth. */
 export const isGeographic = (document: CaseDocument) =>
   document.layout.coordinates['placement.geographic.longitude']!.some(Number.isFinite);
 
 /** How many rows each case table holds, as the case's worker counts them into its summary. */
 export function tableCounts(document: CaseDocument): ReadonlyMap<string, number> {
-  const counts = new Map([['Bus', 0], ['Signal', 0]]);
-  for (const target of document.targets) {
-    const table = tableOf(target);
-    if (!table) continue;
-    const count = document.fields(target).find(field => field.id === 'uuid')!.presence.total;
-    counts.set(table, (counts.get(table) ?? 0) + count);
+  const { buses, signals, devices } = document.layout.keys;
+  const counts = new Map([['Bus', buses.ids.length], ['Signal', signals.ids.length]]);
+  for (const [kind, rows] of devices.classes) {
+    const table = tableOf({ collection: 'devices', class: kind });
+    if (table) counts.set(table, rows.length);
   }
   return counts;
-}
-
-export function tableRows(document: CaseDocument, table: string): readonly ElementRecord[] {
-  const target = targetOfTable(table);
-  return target.collection === 'devices' ? document.devicesOf(table) : document.rows(target.collection);
 }
 
 const id = (connection: Connection | undefined) => connection !== undefined && typeof connection !== 'number' ? connection.id : null;
 
 /** A field's name and its values for rows given with their elements' fields. */
-export type Column = readonly [name: string, values: (rows: readonly ElementRecord[]) => Fields[string]];
+export type Column<T = ElementRecord> = readonly [name: string, values: (rows: readonly T[]) => Fields[string]];
 
 /** Compile the field lookup once, including parameter names that themselves contain dots. */
 function reader(name: string): (row: ElementRecord) => unknown {
@@ -59,7 +53,7 @@ function reader(name: string): (row: ElementRecord) => unknown {
   return row => row.value[name];
 }
 
-function scalarColumn(name: string, kind: string | null, read: (row: ElementRecord) => unknown): Column[] {
+function scalarColumn<T>(name: string, kind: string | null, read: (row: T) => unknown): Column<T>[] {
   if (kind === 'number') return [[name, rows => Float64Array.from(rows, row => { const value = read(row); return typeof value === 'number' ? value : NaN; })]];
   if (kind === 'text') return [[name, rows => rows.map(row => { const value = read(row); return typeof value === 'string' ? value : null; })]];
   if (kind === 'bool') return [[name, rows => rows.map(row => { const value = read(row); return typeof value === 'boolean' ? value : null; })]];
@@ -79,16 +73,19 @@ export function tableColumns(document: CaseDocument, table: string, wanted?: Rea
   return columns;
 }
 
-export function fieldsOf(columns: readonly Column[], rows: readonly ElementRecord[]): Record<string, Fields[string]> {
+export function fieldsOf<T>(columns: readonly Column<T>[], rows: readonly T[]): Record<string, Fields[string]> {
   return Object.fromEntries(columns.map(([name, write]) => [name, write(rows)]));
 }
-/** The `wanted` columns of a selected state's `fields` of one table, indexed by the same row identities as the case. */
-export function stateColumns(document: CaseDocument, state: State, fields: readonly FieldInfo[], wanted: ReadonlySet<string>): Column[] {
-  const columns: Column[] = [];
+
+type StateRow = ReturnType<State['read']>;
+
+/** Each requested field reads the same decoded state rows. */
+export function stateColumns(fields: readonly FieldInfo[], wanted: ReadonlySet<string>) {
+  const columns: Column<StateRow>[] = [];
   for (const field of fields) {
     if (!wanted.has(field.id) || !field.presence.present) continue;
     const key = field.id.slice('state.'.length);
-    columns.push(...scalarColumn(field.id, field.kind, row => state.read(document, row.ref.id)?.[key]));
+    columns.push(...scalarColumn<StateRow>(field.id, field.kind, row => row?.[key]));
   }
   return columns;
 }
@@ -99,6 +96,7 @@ export function indexedColumns(index: FileIndex, table: string, names: readonly 
   if (!buses && !branch) return;
   const { keys, coordinates } = index;
   const fields: Record<string, Fields[string]> = {};
+  const missing: string[] = [];
   const rows = keys.devices.classes.get('Branch');
   if (branch && !rows) return;
   for (const name of names) {
@@ -108,9 +106,10 @@ export function indexedColumns(index: FileIndex, table: string, names: readonly 
     else if (branch && (name === 'ports.bus1' || name === 'ports.bus2')) {
       const ends = name === 'ports.bus1' ? index.from : index.to;
       fields[name] = reference('Bus', Array.from(ends.subarray(offset, offset + limit), i => keys.buses.ids[i] ?? null));
-    } else return;
+    } else missing.push(name);
   }
+  if (missing.length) return { fields, missing };
   const ids = buses ? keys.buses.ids.slice(offset, offset + limit)
     : Array.from(rows!.subarray(offset, offset + limit), i => keys.devices.ids[i]!);
-  return { ids, fields };
+  return { ids, fields, missing };
 }

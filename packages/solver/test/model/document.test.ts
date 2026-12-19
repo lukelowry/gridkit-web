@@ -56,10 +56,11 @@ it('materializes only the requested class in the indexed view', async () => {
     read.push(i);
     return caseReader.readRow(bytes, offsets, i);
   } }, index, testModels);
-  const rows = document.devicesOf('Branch');
-  expect(rows).toBe(document.devicesOf('Branch'));
+  const rows = (kind: string) => Array.from(document.indices({ collection: 'devices', class: kind }, 0, document.size),
+    index => document.rowAt('devices', index));
+  expect(rows('Branch')[0]).toBe(rows('Branch')[0]);
   expect(read).toEqual([0]);
-  expect(document.devicesOf('Missing')).toEqual([]);
+  expect(rows('Missing')).toEqual([]);
 });
 
 it('does not connect ambiguous imports or invent meanings for unknown device ports', () => {

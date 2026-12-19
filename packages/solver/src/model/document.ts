@@ -55,14 +55,16 @@ export interface CaseFields {
   readonly fields: ReadonlyMap<string, readonly FieldInfo[]>;
 }
 
+export interface RowAddress { readonly collection: Collection; readonly index: number }
+
 export class CaseRows {
-  #byId?: Map<string, { collection: Collection; index: number }>;
+  #byId?: Map<string, RowAddress>;
   #identifiers = new Map<Collection, Map<string | number, number>>();
 
   constructor(readonly data: FileIndex, readonly read: (collection: Collection, index: number) => NativeRow) {}
   get byId() {
     if (this.#byId) return this.#byId;
-    const index = new Map<string, { collection: Collection; index: number }>();
+    const index = new Map<string, RowAddress>();
     for (const collection of collections) this.data.keys[collection].ids.forEach((id, i) => {
       if (index.has(id)) throw new Error("Duplicate identity: " + id + ".");
       index.set(id, { collection, index: i });
@@ -85,7 +87,6 @@ export class CaseDocument {
   readonly #source: CaseRows;
   readonly #elements = new Map<string, ElementRecord>();
   readonly #rows: Partial<Record<Collection, readonly ElementRecord[]>> = {};
-  readonly #devices = new Map<string, readonly ElementRecord[]>();
   #incoming: Map<string, Set<string>> | undefined;
   readonly #signalOutputs = new Map<string, number>();
   readonly #possibleOutputs = new Set<number>();
@@ -140,10 +141,19 @@ export class CaseDocument {
   get(ref: string | ElementRef): ElementRecord | undefined {
     const address = this.#source.byId.get(typeof ref === 'string' ? ref : ref.id);
     if (!address || (typeof ref !== 'string' && address.collection !== ref.collection)) return;
-    return this.#row(address.collection, address.index);
+    return this.rowAt(address.collection, address.index);
   }
-  #row(collection: Collection, index: number): ElementRecord {
-    const id = this.#source.data.keys[collection].ids[index]!;
+  /** File positions in the requested window, in table order. */
+  *indices({ collection, class: kind }: ElementTarget, offset: number, limit: number) {
+    const keys = this.layout.keys[collection];
+    const members = kind === undefined ? undefined : keys.classes.get(kind);
+    if (kind !== undefined && !members) return;
+    const end = Math.min(members?.length ?? keys.ids.length, offset + limit);
+    for (let i = offset; i < end; i++) yield members ? members[i]! : i;
+  }
+  rowAt(collection: Collection, index: number): ElementRecord {
+    const id = this.layout.keys[collection].ids[index];
+    if (id === undefined) throw new RangeError('Invalid case row.');
     const kept = this.#elements.get(id);
     if (kept) return kept;
     const original = this.#source.read(collection, index);
@@ -176,19 +186,8 @@ export class CaseDocument {
     return row;
   }
   rows<C extends Collection>(collection: C): readonly ElementRecord<C>[] {
-    const rows = this.#rows[collection] ??= Object.freeze(this.#source.data.keys[collection].ids.map((_, index) => this.#row(collection, index)));
+    const rows = this.#rows[collection] ??= Object.freeze(this.#source.data.keys[collection].ids.map((_, index) => this.rowAt(collection, index)));
     return rows as readonly ElementRecord<C>[];
-  }
-  devicesOf(kind: string): readonly ElementRecord[] {
-    let rows = this.#devices.get(kind);
-    if (!rows) {
-      const indices = this.layout.keys.devices.classes.get(kind);
-      if (!indices) return [];
-      const all = this.#rows.devices;
-      rows = Array.from(indices, i => all ? all[i]! : this.#row('devices', i));
-      this.#devices.set(kind, rows);
-    }
-    return rows;
   }
   find<C extends Collection>(collection: C, identifier: string | number): ElementRef<C> | undefined {
     const index = this.#source.identifiers(collection).get(identifier);

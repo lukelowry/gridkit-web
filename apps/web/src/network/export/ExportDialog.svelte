@@ -10,7 +10,7 @@
     type Preferences,
   } from 'workspace';
   import { getWorkspace } from '../../context.js';
-  import { canCopyPng, copy, held, save, type FileName } from '../../ui/files.js';
+  import { canCopyPng, copy, downloadBlob, generatedBlob } from '../../ui/files.js';
   import PreferenceControl from '../../preferences/PreferenceControl.svelte';
   import Dialog from '../../ui/Dialog.svelte';
   import Icon from '../../ui/Icon.svelte';
@@ -23,7 +23,7 @@
   const kinds = [{ id: 'image', label: 'Image' }, { id: 'video', label: 'Video' }] as const;
   const bits = { standard: 0.15, high: 0.3, best: 0.6 } as const satisfies Record<Preferences['exportVideoQuality'], number>;
   const copyAvailable = canCopyPng();
-  const picks = typeof window.showSaveFilePicker === 'function';
+  let ready = $state.raw<{ name: string; blob: Blob } | null>(null);
   let kind = $state<'image' | 'video'>(lastKind);
   const range = untrack(() => request.run?.range ?? [0, 0]);
   const shownTime = untrack(() => request.run?.playhead.time ?? request.view.at);
@@ -46,8 +46,9 @@
   const settings = $derived(preferences.value);
   const busy = $derived(!!working);
   const noVideo = $derived(!request.run ? 'Run a simulation to export a video.' : typeof VideoEncoder !== 'function' ? 'This browser cannot encode video.' : '');
-  $effect(() => { if (kind === 'video' && !noVideo) void Video.prepare(); });
-  const locked = $derived(busy || (kind === 'video' && !!noVideo));
+  // Warm-up is optional. The actual encode reports any codec failure.
+  $effect(() => { if (kind === 'video' && !noVideo) void Video.prepare().catch(() => {}); });
+  const locked = $derived(busy || !!ready || (kind === 'video' && !!noVideo));
   const preset = $derived(settings.exportSize === 'view' || settings.exportSize === 'custom' ? null : pictureSizes[settings.exportSize]);
   const paper = $derived(preset && 'width' in preset ? preset : null);
   const shown = $derived<ExportRequest>({ ...request, at: shownTime, plot: settings.exportPlot ? request.plot : undefined });
@@ -75,7 +76,7 @@
   // Both kinds preview the same composition and frame that the encoder uses.
   $effect(() => {
     const making = shown, options = look, clear = transparent, at = frame;
-    if (busy || !recordable) { drawing = false; return; }
+    if (busy || ready || !recordable) { drawing = false; return; }
     const bounds = previewExpanded ? [Math.min(1600, window.innerWidth), Math.min(1200, window.innerHeight)] : [640, 400];
     const scale = Math.min(2, devicePixelRatio), { layout } = size;
     const small: PictureSize = { layout, ratio: Math.min(size.ratio, bounds[0]! * scale / layout[0], bounds[1]! * scale / layout[1]) };
@@ -85,10 +86,8 @@
     return () => { clearTimeout(timer); abort.abort(); };
   });
   async function draw(making: ExportRequest, options: Drawing, clear: boolean, at: ExportFrame | undefined, signal: AbortSignal) {
-    const { output, file } = held('image/png');
     try {
-      await picture(making, output, { ...options, format: 'png', transparent: clear, frame: at, signal });
-      const blob = await file;
+      const blob = await picture(making, { ...options, format: 'png', transparent: clear, frame: at, signal });
       if (signal.aborted) return;
       if (previewUrl) URL.revokeObjectURL(previewUrl);
       preview = previewUrl = URL.createObjectURL(blob);
@@ -98,27 +97,47 @@
     } finally { if (!signal.aborted) drawing = false; }
   }
 
-  function saveFile() {
-    if (busy || !recordable) return;
+  async function exportFile() {
+    if (busy) { working?.abort(); return; }
+    if (ready) {
+      error = '';
+      try { downloadBlob(ready.name, ready.blob); }
+      catch (cause) { error = errorMessage(cause, 'Could not start the download.'); }
+      return;
+    }
+    if (!recordable) return;
     const making = shown, options = look, abort = working = new AbortController(), { signal } = abort;
-    const file: FileName = kind === 'video' ? `${fileName(name)}.mp4` : `${fileName(name)}.${settings.exportFormat}`;
-    const write = kind === 'video'
-      ? (output: WritableStream<Uint8Array>) => video({ ...making, run: making.run! }, output, { ...options, fps, from: start, to: end, speed,
-        orbit: Number(settings.exportOrbit), bitrate, signal, progress: done => { progress = done; } })
-      : (output: WritableStream<Uint8Array>) => picture(making, output, { ...options, format: settings.exportFormat, transparent, signal,
-        ...settings.exportFormat === 'jpeg' && { quality: settings.exportQuality } });
     error = '';
-    void save(file, output => { signal.throwIfAborted(); progress = 0; return write(output); }).then(made => {
-      if (made && !signal.aborted) { onclose(); void notices.announce(`${file} saved.`); }
-    }, (cause: unknown) => { if (!signal.aborted) error = errorMessage(cause, 'Could not export.'); })
-      .finally(() => { if (working === abort) { working = undefined; progress = null; } });
+    progress = 0;
+    try {
+      if (kind === 'video') {
+        const blob = await generatedBlob('video/mp4', output => video({ ...making, run: making.run! }, output, {
+          ...options, fps, from: start, to: end, speed, orbit: Number(settings.exportOrbit), bitrate, signal,
+          progress: done => { progress = done; },
+        }));
+        signal.throwIfAborted();
+        ready = { name: fileName(name) + '.mp4', blob };
+      } else {
+        const format = settings.exportFormat;
+        const blob = await picture(making, { ...options, format, transparent, signal,
+          ...format === 'jpeg' && { quality: settings.exportQuality } });
+        signal.throwIfAborted();
+        downloadBlob(fileName(name) + '.' + format, blob);
+        onclose();
+      }
+    } catch (cause) {
+      if (!signal.aborted) error = errorMessage(cause, 'Could not export.');
+    } finally {
+      working = undefined;
+      progress = null;
+    }
   }
   function copyPicture() {
     if (busy || !recordable || !copyAvailable) return;
     const abort = working = new AbortController(), { signal } = abort;
     const making = shown, options = { ...look, format: 'png' as const, transparent, signal };
     error = '';
-    void copy(output => picture(making, output, options)).then(() => {
+    void copy(() => picture(making, options)).then(() => {
       if (signal.aborted) return;
       copied = true;
       clearTimeout(copiedTimer);
@@ -156,7 +175,7 @@
     <div class="kinds" role="tablist" aria-label="Export as">
       {#each kinds as option (option.id)}
         <button type="button" role="tab" id="{id}-{option.id}" aria-selected={kind === option.id} aria-controls="{id}-panel"
-          tabindex={kind === option.id ? 0 : -1} disabled={busy} onclick={() => { kind = option.id; }} onkeydown={step}>{option.label}</button>
+          tabindex={kind === option.id ? 0 : -1} disabled={busy || !!ready} onclick={() => { kind = option.id; }} onkeydown={step}>{option.label}</button>
       {/each}
     </div>
   {/snippet}
@@ -171,7 +190,7 @@
       <LoadingBar busy={drawing} label="Drawing preview" />
       <figcaption>
         <input type="range" aria-label="Preview time" class:inactive={kind !== 'video' || !!noVideo} tabindex={kind === 'video' && !noVideo ? 0 : -1}
-          aria-hidden={kind !== 'video' || !!noVideo} min={start} max={end} step="any" value={previewTime} disabled={busy || !timed}
+          aria-hidden={kind !== 'video' || !!noVideo} min={start} max={end} step="any" value={previewTime} disabled={busy || !!ready || !timed}
           oninput={event => { position = event.currentTarget.valueAsNumber; }} />
         <span class:inactive={!request.run}>{(kind === 'video' ? previewTime : shownTime).toFixed(2)} s</span>
 
@@ -220,10 +239,11 @@
     <button type="button" class="export-action" class:inactive={kind !== 'image'} aria-hidden={kind !== 'image'} tabindex={kind === 'image' ? 0 : -1}
       title={copyAvailable ? 'Copy as PNG' : 'Clipboard unavailable. Save the image instead.'}
       disabled={busy || !recordable || !copyAvailable} onclick={copyPicture}><span class:inactive={copied}>Copy</span><span class:inactive={!copied}>Copied</span></button>
-    <button type="button" class="primary export-action" disabled={!busy && !recordable} onclick={() => { if (busy) working?.abort(); else saveFile(); }}>
-      <span class:inactive={busy}>{kind === 'video' && picks ? 'Save' : 'Download'}</span><span class:inactive={!busy}>Stop</span>
+    {#if ready}<button type="button" onclick={() => { ready = null; error = ''; }}>Edit</button>{/if}
+    <button type="button" class="primary export-action" disabled={!busy && !ready && !recordable} onclick={exportFile}>
+      {busy ? 'Stop' : kind === 'video' && !ready ? 'Export video' : 'Download'}
     </button>
-    <span class="sr-only" role="status">{copied ? 'Picture copied' : ''}</span>
+    <span class="sr-only" role="status">{ready ? 'Video ready to download' : copied ? 'Picture copied' : ''}</span>
   {/snippet}
 </Dialog>
 {#if previewExpanded}
