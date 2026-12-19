@@ -3,9 +3,7 @@ on:
   push:
     tags: ['v*']
 permissions: {}
-concurrency:
-  group: gridkit-web-production
-  queue: max
+concurrency: gridkit-web-production
 jobs:
   release:
     environment: production
@@ -18,12 +16,6 @@ jobs:
       contents: write
       actions: read
     steps:
-      - name: Check production settings
-        run: |
-          test -n "$CLOUDFLARE_ACCOUNT_ID"
-          test -n "$CLOUDFLARE_API_TOKEN"
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -35,19 +27,19 @@ jobs:
         run: |
           version=$(node -p "require('./apps/web/package.json').version")
           test "$GITHUB_REF_NAME" = "v$version"
-      - name: Require a successful Check at the tip of main
-        id: checked
-        env: { GH_TOKEN: '${{ github.token }}' }
-        run: bash deploy/checked.sh
       - run: pnpm install --frozen-lockfile
       - name: Verify and unpack the tested release artifacts
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RUN_ID: ${{ steps.checked.outputs.run }}
+        env: { GH_TOKEN: '${{ github.token }}' }
         run: |
           set -euo pipefail
+          run=$(gh run list --workflow check.yml --event push --branch main --commit "$GITHUB_SHA" --limit 1 \
+            --status success --json databaseId --jq '.[].databaseId')
+          if [[ -z $run ]]; then
+            echo "::error::Wait for Check to pass on this main commit before releasing."
+            exit 1
+          fi
           checked="$RUNNER_TEMP/checked"
-          gh run download "$RUN_ID" --pattern 'release-*' --dir "$checked"
+          gh run download "$run" --pattern 'release-*' --dir "$checked"
           web="$checked/release-web"
           mkdir -p deploy/static/dist "$RUNNER_TEMP/public"
           unzip -q "$web/gridkit-web.zip" -d deploy/static/dist
@@ -72,8 +64,6 @@ jobs:
           sha256sum --check --strict SHA256SUMS
           tar -xzf gconnect-linux-amd64.tar.gz -C "$RUNNER_TEMP"
           test "$("$RUNNER_TEMP/gconnect" --version)" = "gconnect ${GITHUB_REF_NAME#v}+${GITHUB_SHA:0:12}"
-      - name: Check public library compatibility
-        run: node deploy/cloudflare/library/verify.ts
       - name: Promote Connect and the web app
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

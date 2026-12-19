@@ -40,3 +40,20 @@ it('reads again after a failed read', async () => {
   expect(await (await state.open()).text()).toBe('{}');
   expect(read).toHaveBeenCalledTimes(2);
 });
+
+it('keeps a shared download alive when its inspection is cancelled', async () => {
+  let complete!: (file: File) => void;
+  const read = vi.fn<Library['read']>(() => new Promise(resolve => { complete = resolve; }));
+  const state = studyInput('state', { ...holding('{}').library, read }, 'example.state.json');
+  const controller = new AbortController();
+  const inspection = state.open(controller.signal);
+  const download = state.open();
+  controller.abort();
+  expect(read.mock.calls[0]![1]?.signal?.aborted).toBe(false);
+  const file = new File(['{}'], 'example.state.json');
+  complete(file);
+  await expect(inspection).rejects.toMatchObject({ name: 'AbortError' });
+  expect(await download).toBe(file);
+  expect(await state.open()).toBe(file);
+  expect(read).toHaveBeenCalledOnce();
+});

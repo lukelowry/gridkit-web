@@ -16,9 +16,7 @@
     "verify:connect": "go test -count=1 -run TestLiveRelay ./apps/gconnect -args -live",
     "build:web": "pnpm -F deploy build",
     "preview:static": "pnpm build:web && pnpm -F deploy run serve --open",
-    "verify:web": "node deploy/static/verify.ts",
-    "verify:library": "node deploy/library.ts live",
-    "build:library": "node packages/library/src/node.ts"
+    "verify:web": "node deploy/static/verify.ts"
   },
   "devDependencies": {
     "@types/node": "^24.19.4",

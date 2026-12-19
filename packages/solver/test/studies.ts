@@ -1,5 +1,6 @@
 import { network } from '../src/model/network.js';
 import { parseCase } from '../src/model/case.js';
+import { parseState } from '../src/model/state.js';
 import { readFile } from 'node:fs/promises';
 import { CaseDocument, type Case, type Models } from 'solver';
 import { compile } from '../src/model/compile.js';
@@ -9,7 +10,11 @@ export async function libraryCase(name: string) {
   return parseCase(await readFile(new URL(`${name}/${name}.case.json`, at), 'utf8'));
 }
 export async function libraryState(name: string) {
-  return JSON.parse(await readFile(new URL(`${name}/states/${name}.state.json`, at), 'utf8')) as { buses: Record<string, { Vr: number; Vi: number }> };
+  return parseState(await readFile(new URL(`${name}/states/${name}.state.json`, at), 'utf8'));
+}
+
+export async function libraryPartition(name: string) {
+  return readFile(new URL(`${name}/partitions/${name}.partition.json`, at), 'utf8');
 }
 
 /** Compile the study exactly as the UI does, asking for every advertised device monitor in this case. */

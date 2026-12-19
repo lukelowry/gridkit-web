@@ -19,7 +19,7 @@ Run [GridKit](https://github.com/ORNL/GridKit) simulations [online](https://app.
 docker compose up --build
 ```
 
-Open [gridkit.localhost:8080](http://gridkit.localhost:8080) to run a [local case](library/README.md) with the configured [solvers](deploy/gconnect/README.md).
+Open [gridkit.localhost:8080](http://gridkit.localhost:8080) to run IEEE39, WECC240 or your own [local cases](library/README.md) with the configured [solvers](deploy/gconnect/README.md).
 
 Use [gconnect](apps/gconnect/README.md) to connect an installed GridKit, ANDES or PowerWorld engine to GridKit Web.
 

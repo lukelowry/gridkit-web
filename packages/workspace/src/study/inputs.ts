@@ -21,24 +21,54 @@ export interface StudyInput<K extends StudyInputKind> {
   name(): Promise<string>;
   /** How a solver file beside its case names it. */
   readonly reference: string;
-  open(): Promise<File>;
+  open(signal?: AbortSignal): Promise<File>;
+  discard(): void;
 }
 
 export function studyInput<K extends StudyInputKind>(kind: K, library: Library, path: string, casePath = ''): StudyInput<K> {
   const suffix = '.' + kind + '.json', file = basename(path);
   const stem = file.endsWith(suffix) ? file.slice(0, -suffix.length) : file;
   const plain = stem.replace(/[^A-Za-z0-9._-]/g, '-').replace(/^[^A-Za-z0-9]+/, '').slice(0, 128 - suffix.length - 17) || kind;
-  const open = once(() => library.read(path));
+  let cached: File | undefined, name: Promise<string> | undefined;
+  let pending: { controller: AbortController; readers: number; data: Promise<File> } | undefined;
+
+  async function open(signal?: AbortSignal) {
+    signal?.throwIfAborted();
+    if (cached) return cached;
+    if (!pending) {
+      const controller = new AbortController();
+      pending = { controller, readers: 0, data: library.read(path, { signal: controller.signal }) };
+    }
+    const read = pending;
+    read.readers++;
+    // A download can still need the bytes after the selection changes.
+    const abort = () => {
+      if (--read.readers === 0 && pending === read) {
+        pending = undefined;
+        read.controller.abort();
+      }
+    };
+    signal?.addEventListener('abort', abort, { once: true });
+    try {
+      const bytes = await read.data;
+      signal?.throwIfAborted();
+      return cached = bytes;
+    } finally {
+      signal?.removeEventListener('abort', abort);
+      if (pending === read) pending = undefined;
+    }
+  }
+
   return {
     kind, path, stem, open,
-    // A solver keeps only plain names: letters and digits first, then those, dots, dashes and underscores.
-    name: once(async () => `${plain}.${await fileTag(await open())}${suffix}`),
+    discard() { cached = undefined; name = undefined; },
+    async name() {
+      const bytes = await open();
+      return name ??= fileTag(bytes).then(tag => `${plain}.${tag}${suffix}`).catch(cause => {
+        name = undefined;
+        throw cause;
+      });
+    },
     reference: relative(casePath, path),
   };
-}
-
-/** What `make` gives, kept once it is given: a failure is tried again when next asked. */
-function once<T>(make: () => Promise<T>): () => Promise<T> {
-  let kept: Promise<T> | undefined;
-  return () => kept ??= make().catch((cause: unknown) => { kept = undefined; throw cause; });
 }

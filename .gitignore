@@ -8,7 +8,6 @@ __pycache__/
 library/cases/*
 !library/cases/IEEE39/
 !library/cases/WECC240/
-library/index.json
 .env.local
 AGENTS.md
 CLAUDE.md

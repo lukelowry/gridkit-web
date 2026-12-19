@@ -7,23 +7,38 @@ const solver = z.strictObject({ name, kind: z.enum(['http', 'wasm']), address: l
 
 const siteSchema = z.strictObject({
   solvers: z.array(solver).min(1),
-  library: z.string().trim().min(1).nullable(),
+  library: z.unknown(),
   renderer: z.unknown().optional(),
 });
 
-export type Config = Omit<z.infer<typeof siteSchema>, 'renderer'> & { renderer?: RendererSettings };
-export type SiteSolver = Config['solvers'][number];
-type LoadedConfig = Config & { rendererIssue?: string };
+export type SiteSolver = z.infer<typeof solver>;
+export type Config = { solvers: SiteSolver[]; library: string | null; renderer?: RendererSettings };
+type LoadedConfig = Config & { libraryIssue?: string; rendererIssue?: string };
+
+function serviceUrl(url: URL, site: URL, service: 'solver' | 'library'): URL {
+  if (url.username || url.password || /[?#]/.test(url.href) || !/^https?:$/.test(url.protocol))
+    throw new Error(`Enter a ${service} URL without credentials, query or fragment.`);
+  if (url.origin !== site.origin && url.protocol !== 'https:')
+    throw new Error(`Use HTTPS for a remote ${service}.`);
+  return url;
+}
+
+function siteLibrary(value: unknown, site: URL) {
+  if (value === null) return { library: null };
+  const invalid = { library: null, libraryIssue: 'Invalid library URL.' };
+  if (typeof value !== 'string' || !value.trim()) return invalid;
+  try { return { library: serviceUrl(new URL(value.trim(), site), site, 'library').href }; }
+  catch (cause) {
+    return cause instanceof TypeError ? invalid : { library: null, libraryIssue: (cause as Error).message };
+  }
+}
 
 /** Only deployment settings can supply executable code, always from this site. */
 export function siteSolver(name: string, kind: SiteSolver['kind'], url: URL, site: URL): SiteSolver {
-  if (url.username || url.password || /[?#]/.test(url.href) || !/^https?:$/.test(url.protocol))
-    throw new Error('Enter a solver URL without credentials, query or fragment.');
+  serviceUrl(url, site, 'solver');
   if (kind === 'wasm') {
     if (url.origin !== site.origin) throw new Error('Solver modules must use this site’s origin.');
   } else {
-    if (url.origin !== site.origin && url.protocol !== 'https:')
-      throw new Error('Use HTTPS for a remote solver.');
     url.pathname = url.pathname.replace(/\/*$/, '/');
   }
   return { name, kind, address: url.href };
@@ -51,7 +66,7 @@ export function siteSettings(url: URL, request = fetch, timeoutMs = 5_000): () =
         addresses.add(address);
         return solver;
       });
-      const services = { library, solvers: resolved };
+      const services = { ...siteLibrary(library, url), solvers: resolved };
       if (renderer === undefined) return services;
       const parsed = rendererSchema.safeParse(renderer);
       if (parsed.success) return { ...services, renderer: parsed.data };

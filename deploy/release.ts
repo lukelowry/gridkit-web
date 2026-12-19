@@ -4,7 +4,6 @@ import { hash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import metadata from '../apps/web/package.json' with { type: 'json' };
-import { libraryUrl } from './url.ts';
 
 // Run once on the main build and again on the downloaded artifacts before promotion.
 export function manifest(directory: string, site: string, revision: string) {
@@ -22,7 +21,6 @@ export function manifest(directory: string, site: string, revision: string) {
     version, revision,
     web: { sha256: digest('gridkit-web.zip'), wasm: 'sha256:' + engine[1] },
     connect: { sha256: digest('connect.js') },
-    library: libraryUrl.href,
   };
 }
 

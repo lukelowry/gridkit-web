@@ -27,23 +27,22 @@ describe('the UI container', () => {
     expect((await fetch(mounted('solvers/unknown'))).status).toBe(404);
   });
 
-  // Whatever library the stack names, through the UI's own client: the local folder, or a bucket on Cloudflare.
-  it('mounts its library, read-only, whose cases open as any case file does', async () => {
-    const library = (await openLibrary(mounted('library')))!;
+  it('serves the bundled examples through the configured read-only library', async () => {
+    const config = await (await fetch(new URL('config.json', page))).json();
+    const base = new URL(config.library, page);
+    const library = (await openLibrary(base))!;
     expect(library).not.toBeNull();
     const cases = casesIn(library.inventory.files);
-    expect(cases.length, 'The library holds a case to open.').toBeGreaterThan(0);
-    // The smallest, so the check stays quick whatever the library holds.
-    const smallest = cases.reduce((least, entry) => entry.size < least.size ? entry : least);
-    expect((await library.read(smallest.path)).size).toBe(smallest.size);
-    const url = libraryFileUrl(mounted('library'), smallest.path);
+    const example = cases.find(entry => entry.path === 'cases/IEEE39/IEEE39.case.json')!;
+    expect((await library.read(example.path)).size).toBe(example.size);
+    const url = libraryFileUrl(base, example.path);
     const file = await fetch(url);
     expect(file.headers.get('cache-control')).toBe('no-cache');
     expect((await fetch(url, { headers: { 'If-None-Match': file.headers.get('etag')! } })).status).toBe(304);
     const write = await fetch(url, { method: 'PUT', body: '{}' });
     expect(write.status).toBe(405);
     expect(await write.json()).toMatchObject({ code: 'read-only' });
-    expect(await (await fetch(`${mounted('library')}missing.case.json`)).json()).toMatchObject({ code: 'missing' });
-    expect((await fetch(mounted('library'), { headers: { Origin: 'https://foreign.test' } })).status).toBe(403);
+    expect(await (await fetch(new URL('missing.case.json', base))).json()).toMatchObject({ code: 'missing' });
+    expect((await fetch(base, { headers: { Origin: 'https://foreign.test' } })).status).toBe(403);
   });
 });

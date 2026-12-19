@@ -8,7 +8,7 @@ import { inputDownload } from '../../src/downloads.js';
 import type { Command } from '../../src/menu.js';
 import { Notices } from '../../src/notices.svelte.js';
 import { studyInput, studyInputKinds } from '../../src/study/inputs.js';
-import { pickedFiles } from 'library';
+import { pickedFiles, type Library } from 'library';
 import { openSolverFile } from '../../src/study/files.js';
 import { caseInputs, runFiles } from '../../src/study/compile.js';
 import fixture from '../../../solver/test/small.case.json';
@@ -302,6 +302,69 @@ it('chooses the state runs start from: the case\'s saved states', async () => {
   expect(choices()[1]![1]!.disabled).toBe(true);
 });
 
+it('cancels superseded state reads and ignores a late result even after reselecting the same input', async () => {
+  let resolve!: (file: File) => void;
+  const slow = new Promise<File>(done => { resolve = done; });
+  const read = vi.fn<Library['read']>().mockReturnValueOnce(slow).mockResolvedValueOnce(own());
+  const state = studyInput('state', { ...pickedFiles([]), read }, 'example.state.json');
+  const session = await caseSession(file());
+  session.selectInputs({ states: [state] });
+  const first = session.readState();
+  expect(read).toHaveBeenCalledOnce();
+  session.selectInputs({ states: null });
+  expect(read.mock.calls[0]![1]?.signal?.aborted).toBe(true);
+  session.selectInputs({ states: [state] });
+  await session.readState();
+  resolve(peak());
+  await first;
+  expect(read).toHaveBeenCalledTimes(2);
+  expect((await firstBus(session))?.Vr).toBe(1.02);
+  expect(session.stateError).toBe('');
+});
+
+it('retries corrected state and partition files at the same paths', async () => {
+  const cut = new File(['{"name":"A","internal":[1,2]}'], 'example.partition.json');
+  let fixed = false;
+  const read = vi.fn<Library['read']>(async path => {
+    if (!fixed) return new File(['[]'], path);
+    return path === cut.name ? cut : own();
+  });
+  const library = { ...pickedFiles([]), read };
+  const states = [studyInput('state', library, own().name)];
+  const partitions = [studyInput('partition', library, cut.name)];
+  const session = await caseSession(file());
+  session.selectInputs({ states, partitions });
+  await vi.waitFor(() => {
+    expect(session.stateError).toBeTruthy();
+    expect(session.partitionError).toBeTruthy();
+  });
+  fixed = true;
+  session.selectInputs({ states, partitions });
+  await session.readState();
+  await vi.waitFor(() => expect(session.membership?.leaves[0]?.label).toBe('A'));
+  expect((await firstBus(session))?.Vr).toBe(1.02);
+  expect(session.stateError || session.partitionError).toBe('');
+  expect(read).toHaveBeenCalledTimes(4);
+});
+
+it('aborts both pending input downloads when the case closes', async () => {
+  const read = vi.fn<Library['read']>((_, { signal } = {}) => new Promise((_, reject) => {
+    signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
+  }));
+  const library = { ...pickedFiles([]), read };
+  const session = await caseSession(file());
+  session.selectInputs({
+    states: [studyInput('state', library, 'example.state.json')],
+    partitions: [studyInput('partition', library, 'example.partition.json')],
+  });
+  const pending = session.readState();
+  session.destroy();
+  await pending;
+  expect(read).toHaveBeenCalledTimes(2);
+  for (const [, options] of read.mock.calls) expect(options?.signal?.aborted).toBe(true);
+  expect(session.stateError || session.partitionError).toBe('');
+});
+
 it('changes partition independently of state, ignores a late read, and clears on reset', async () => {
   const { file, states } = await opening(own());
   const bytes = new File([JSON.stringify({ name: 'Example', partitions: [
@@ -309,7 +372,8 @@ it('changes partition independently of state, ignores a late read, and clears on
   ] })], 'example.partition.json');
   let release!: (file: File) => void;
   const slow = new Promise<File>(resolve => { release = resolve; });
-  const first = studyInput('partition', { inventory: { files: [] }, refresh: async () => ({ files: [] }), read: () => slow }, 'slow.partition.json');
+  const read = vi.fn<Library['read']>(() => slow);
+  const first = studyInput('partition', { ...pickedFiles([]), read }, 'slow.partition.json');
   const good = studyInput('partition', pickedFiles([bytes]), bytes.name);
   const session = await caseSession(file, { states, partitions: [first, good] });
   expect(session.partition).toBeNull();
@@ -317,7 +381,8 @@ it('changes partition independently of state, ignores a late read, and clears on
   session.selectInputs({ partitions: [good] });
   await vi.waitFor(() => expect(session.membership?.leaves).toHaveLength(2));
   release(new File(['{'], 'slow.partition.json'));
-  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(read.mock.calls[0]![1]?.signal?.aborted).toBe(true);
+  await slow;
   expect(session.partitionError).toBe('');
   expect(session.partition).toBe(good);
   expect(session.inspected).toBeNull();

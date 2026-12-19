@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import metadata from '../../apps/web/package.json' with { type: 'json' };
-import { libraryUrl, webUrl } from '../url.ts';
+import { webUrl } from '../url.ts';
 import { geography } from './geography.ts';
 import { engineFiles } from './gridkit.ts';
 
@@ -28,7 +28,6 @@ assert.equal(settings.status, 200, 'settings');
 const config = await settings.json();
 const built = JSON.parse(await readFile(new URL('./dist/config.json', import.meta.url), 'utf8'));
 assert.deepEqual(config, built, 'deployed settings match this build');
-assert.equal(config.library, libraryUrl.href, 'public library URL');
 assert.equal(config.solvers.length, 1, 'The static site must ship only GridKit WASM');
 const [solver] = config.solvers;
 assert.equal(solver.name, 'GridKit');

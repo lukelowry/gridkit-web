@@ -1,4 +1,4 @@
-import { inventoryOf, parseLibraryConfig } from 'library';
+import { inventoryOf, type Inventory } from 'library';
 import { test, expect, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { small, completedRun } from './fixtures/completed-run.js';
@@ -24,19 +24,14 @@ const kept = {
 };
 
 /** A library service with a flat inventory and lazy file downloads. */
-async function library(page: Page, files: Record<string, unknown>) {
+async function library(page: Page, files: Record<string, unknown>, settings: Omit<Inventory, 'files'> = {}) {
   const reads: string[] = [];
   await page.route('**/api/library/**', async route => {
     const path = decodeURIComponent(new URL(route.request().url()).pathname.slice('/api/library/'.length));
     reads.push(path);
     if (path === 'index.json') {
       const entries = Object.entries(files).map(([path, file]) => ({ path, size: JSON.stringify(file).length }));
-      try {
-        const config = await parseLibraryConfig(String(files['library.yml'] ?? ''));
-        return route.fulfill({ json: inventoryOf(entries, config) });
-      } catch {
-        return route.fulfill({ json: { ...inventoryOf(entries, {}), configError: 'Could not read library.yml.' } });
-      }
+      return route.fulfill({ json: inventoryOf(entries, settings) });
     }
     if (!(path in files)) return route.fulfill({ status: 404, json: { code: 'missing', message: 'The library has no such file.' } });
     const file = files[path];
@@ -261,7 +256,7 @@ test('downloaded case, state and solver files reopen together under their origin
 });
 
 test('favorite cases open with their default state', async ({ page }) => {
-  await library(page, { ...kept, 'library.yml': 'cases:\n  favorites: [IEEE/IEEE39, TwoArea, gone, TwoArea]\n' });
+  await library(page, kept, { cases: { favorites: ['IEEE/IEEE39', 'TwoArea', 'gone', 'TwoArea'] } });
   const dialog = await openLibrary(page);
   await expect(dialog.getByRole('button', { name: /^Collection,/ })).toHaveCount(0);
   const favorites = dialog.getByRole('list', { name: 'Favorites', exact: true });
@@ -283,10 +278,10 @@ test('favorite cases open with their default state', async ({ page }) => {
 
 test('collections keep their order, scope search and retain the selection when returning from a case', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 });
-  const reads = await library(page, { ...kept, 'library.yml': [
-    'cases:\n  favorites: [TwoArea]', '  collections:', '    IEEE: [IEEE/IEEE39]', '    Missing: [gone]',
-    '    Mixed Systems: [IEEE/IEEE39, gone, TwoArea, IEEE/IEEE39]',
-  ].join('\n') });
+  const reads = await library(page, kept, { cases: {
+    favorites: ['TwoArea'],
+    collections: { IEEE: ['IEEE/IEEE39'], Missing: ['gone'], 'Mixed Systems': ['IEEE/IEEE39', 'gone', 'TwoArea', 'IEEE/IEEE39'] },
+  } });
   const dialog = await openLibrary(page);
   const button = dialog.getByRole('button', { name: /^Collection,/ });
   const rows = dialog.locator('.library__title');
@@ -323,13 +318,14 @@ test('collections keep their order, scope search and retain the selection when r
 });
 
 test('invalid configuration leaves browsing usable, and a later opening reads corrections', async ({ page }) => {
-  const files = { ...kept, 'library.yml': 'cases:\n  collections: {IEEE: [../TwoArea]}\n' };
-  await library(page, files);
+  const settings: Omit<Inventory, 'files'> = { configError: 'Could not read collections.' };
+  await library(page, kept, settings);
   const dialog = await openLibrary(page);
-  await expect(dialog.getByRole('alert')).toContainText('Could not read library.yml.');
+  await expect(dialog.getByRole('alert')).toContainText('Could not read collections.');
   await expect(dialog.locator('.library__title')).toHaveText(['TwoArea', 'IEEE39']);
   await dialog.getByRole('button', { name: 'Close library' }).click();
-  files['library.yml'] = 'cases:\n  favorites: [TwoArea]\n';
+  delete settings.configError;
+  settings.cases = { favorites: ['TwoArea'] };
   await page.getByRole('button', { name: 'Open from library…', exact: true }).click();
   await expect(dialog.getByRole('list', { name: 'Favorites', exact: true }).locator('.library__title')).toHaveText(['TwoArea']);
   await expect(dialog.getByRole('alert')).toHaveCount(0);
