@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { record } from 'solver';
+  import { record } from 'formats';
   import {
     networkThemes, type InputIssue, type MarkDefinition,
     type NetworkThemeName, type PreferencesState,

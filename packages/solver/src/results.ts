@@ -1,4 +1,4 @@
-import type { RunState, TimeRange } from './solver.js';
+import { SolverError, type RunState, type TimeRange } from './solver.js';
 
 export type RowsWindow = {
   readonly count?: number;
@@ -20,7 +20,7 @@ export type RowsQuery = RowsWindow & {
   readonly columns: readonly string[];
 };
 
-export interface Samples {
+interface Samples {
   /** Absolute recorded row index, including distinct rows at duplicate times. */
   readonly first: number;
   readonly columns: readonly string[];
@@ -29,10 +29,40 @@ export interface Samples {
   readonly values: Float64Array;
 }
 /** What a reply says of the recording when it answered. */
-export interface Revision {
+interface Revision {
   /** The rows committed so far. */
   readonly rows: number;
   readonly state: RunState;
   readonly range: TimeRange | null;
 }
 export interface RowsReply extends Revision { readonly samples: Samples }
+
+// What a recording answers its readers with, wherever its rows are kept.
+
+/** An answer as an implementation gives it: its header, and its parts, at hand or made as they are asked for. */
+export interface Reply<H> { readonly header: H; readonly parts: readonly ArrayBuffer[] | AsyncIterable<ArrayBuffer> }
+
+/** `count` rows from `first`: one part, their times then their time-major values. */
+export interface SampleWindow extends Revision { readonly first: number; readonly count: number }
+/** A file: a link the browser downloads itself, or its bytes as parts. */
+export type ArtifactHeader = { readonly href?: string } | null;
+
+/** Maximum payload of a local row query. */
+export const maxReadBytes = 16 << 20;
+const checkedColumns = new WeakSet<readonly string[]>();
+/** Validate the query and bound the number of rows before allocating. */
+export function checkRows(query: RowsQuery) {
+  const { columns, from = 0, at, count = 0, maxBytes } = query;
+  if (at !== undefined && (query.from !== undefined || query.wait !== undefined))
+    throw new SolverError('invalid', 'A time read cannot also specify a row or wait.');
+  if (!Array.isArray(columns) || !columns.length ||
+      (query.wait !== undefined && typeof query.wait !== 'boolean') || !Number.isSafeInteger(from) || from < 0 || (at !== undefined && !Number.isFinite(at)) || !Number.isSafeInteger(count) || count < 0
+    || !Number.isInteger(maxBytes) || maxBytes <= 0 || maxBytes > maxReadBytes) throw new SolverError('invalid', 'Invalid read.');
+  if (!checkedColumns.has(columns)) {
+    if (columns.some(name => typeof name !== 'string')) throw new SolverError('invalid', 'Invalid read.');
+    checkedColumns.add(columns);
+  }
+  const capacity = Math.min(Math.floor(maxBytes / (8 * (1 + columns.length))), count || Infinity);
+  if (!capacity) throw new SolverError('invalid', 'The budget cannot fit a complete row.');
+  return { from, at, capacity };
+}

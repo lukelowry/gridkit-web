@@ -91,35 +91,25 @@ func (rt *simulations) acquire(id string) (*simulation, error) {
 	if rt.current == nil || rt.current.id != id {
 		return nil, errExpired
 	}
-	rt.current.mu.Lock()
-	rt.current.readers++
-	rt.current.mu.Unlock()
+	rt.current.pin()
 	return rt.current, nil
 }
 
-type operation uint8
-
-const (
-	startRun operation = iota
-	prepareStudy
-)
-
-// Preparing alone shares the exclusive preparation slot, without retiring the last run.
-func (rt *simulations) submit(ctx context.Context, op operation, id string, body io.Reader) (created bool, result error) {
+func (rt *simulations) submit(ctx context.Context, id string, body io.Reader) (created bool, result error) {
 	rt.mu.Lock()
 	previous := rt.current
 	switch {
 	case rt.closing:
 		rt.mu.Unlock()
 		return false, errClosing
-	case op == startRun && rt.starting != nil && rt.starting.id == id:
+	case rt.starting != nil && rt.starting.id == id:
 		pending := rt.starting.submission
 		rt.mu.Unlock()
 		return false, pending.retry(ctx, body)
-	case op == startRun && previous != nil && previous.id == id:
+	case previous != nil && previous.id == id:
 		rt.mu.Unlock()
 		return false, previous.submission.retry(ctx, body)
-	case rt.starting != nil || (previous != nil && !previous.ended() && (op != startRun || previous.watched())):
+	case rt.starting != nil || (previous != nil && previous.live()):
 		rt.mu.Unlock()
 		return false, ErrBusy
 	}
@@ -144,9 +134,6 @@ func (rt *simulations) submit(ctx context.Context, op operation, id string, body
 	if err := context.Cause(ctx); err != nil {
 		return false, err
 	}
-	if op == prepareStudy && settings["system_model_file"] == nil {
-		return false, invalid("Expected a case file.")
-	}
 	missing, err := rt.files.reserve(settings)
 	if err != nil {
 		return false, err
@@ -155,10 +142,6 @@ func (rt *simulations) submit(ctx context.Context, op operation, id string, body
 		return false, missingFiles(missing)
 	}
 	defer rt.files.release()
-	if op != startRun {
-		_, err = rt.prepare(ctx, Study{Settings: settings, PrepareOnly: true})
-		return false, err
-	}
 	dir := filepath.Join(rt.dir, id)
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		return false, err

@@ -1,0 +1,9 @@
+**
+!go.mod
+!go.sum
+!**/*.go
+!packages/protocol/http.json
+!packages/formats/formats.json
+!apps/VERSION
+**/node_modules
+**/*_test.go

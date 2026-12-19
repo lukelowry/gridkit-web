@@ -1,4 +1,5 @@
-import type { Channel, ElementTarget, TimeRange } from 'solver';
+import type { Channel, ElementTarget } from 'formats';
+import type { TimeRange } from 'solver';
 import type { ResultSource } from './client.js';
 
 /** What a run recorded of one class's elements at one time, in full precision. */

@@ -1,5 +1,5 @@
 import { sampledName } from '../domain/signals.js';
-import { record } from 'solver';
+import { record } from 'formats';
 
 function array(items: unknown[], transform: (item: unknown, index: number) => unknown): unknown[] {
   let result: unknown[] | undefined;

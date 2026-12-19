@@ -12,7 +12,7 @@ export const undocked: Dock = { right: 0, bottom: 0 };
 const reasons = (error: unknown): string => error instanceof Error
   ? error.cause === undefined ? error.message : `${error.message}: ${reasons(error.cause)}` : String(error);
 
-export interface NetworkSource {
+interface NetworkSource {
   case(): OpenCase;
   scene(): NetworkScene;
   extra(): Source[];

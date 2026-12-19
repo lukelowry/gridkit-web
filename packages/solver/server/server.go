@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -12,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"workspace/packages/solver/protocol"
+	"github.com/lukelowry/gridkit-web/packages/protocol"
 )
 
 const maxSolverBytes = 1 << 20
@@ -68,72 +69,55 @@ func fail(w http.ResponseWriter, err error) {
 // Server owns one engine and its recording. It can be served directly or over Connect.
 type Server struct {
 	http.Handler
-	engine      Engine
-	temporary   string
-	closeOnce   sync.Once
-	closeErr    error
-	preparation bool
-	info        []byte
-	manifest    string
-	runtime     *simulations
+	temporary string
+	closeOnce sync.Once
+	closeErr  error
+	info      []byte
+	manifest  string
+	runtime   *simulations
 }
 
-// New owns one engine and its private recording directory, including on startup failure.
-func New(engine Engine) (_ *Server, err error) {
-	if engine == nil {
-		return nil, errors.New("missing solver engine")
-	}
-	s := &Server{engine: engine}
-	defer func() {
-		if err != nil {
-			err = errors.Join(err, s.Close())
-		}
-	}()
-	app := engine.Manifest()
-	if len(app.Engine) == 0 || len(app.Formats) == 0 {
+// New creates a solver with a private recording directory.
+func New(app Manifest, prepare func(context.Context, Study) (Run, error)) (*Server, error) {
+	if prepare == nil || app.Engine["GridKit"] == "" || len(app.Models) == 0 {
 		return nil, errors.New("missing solver configuration")
-	}
-	for name, format := range app.Formats {
-		if name == "" || len(format.Models) == 0 || format.Events == nil {
-			return nil, fmt.Errorf("invalid case format %q", name)
-		}
-		classes := make(map[string]bool, len(format.Models))
-		for _, model := range format.Models {
-			if model.Class == "" || classes[model.Class] {
-				return nil, fmt.Errorf("invalid solver model %q", model.Class)
-			}
-			classes[model.Class] = true
-		}
 	}
 	info, err := json.Marshal(app)
 	if err != nil {
 		return nil, err
 	}
-	s.temporary, err = os.MkdirTemp("", "gridkit-")
+	sweep(os.TempDir())
+	dir, err := os.MkdirTemp("", fmt.Sprintf("gridkit-%d-", os.Getpid()))
 	if err != nil {
 		return nil, err
 	}
-	rt, err := newSimulations(s.temporary, engine.Prepare)
+	rt, err := newSimulations(dir, prepare)
 	if err != nil {
-		return nil, err
+		return nil, errors.Join(err, os.RemoveAll(dir))
 	}
-	s.preparation, s.runtime = app.Preparation, rt
-	s.info, s.manifest = info, fmt.Sprintf("%x", sha256.Sum256(info))
+	s := &Server{temporary: dir, runtime: rt, info: info, manifest: fmt.Sprintf("%x", sha256.Sum256(info))}
 	s.Handler = s.routes()
 	return s, nil
 }
 
-// Close stops the last run and releases engine resources after requests drain.
+// sweep removes what solvers that are gone left in `root`: one that was killed, or a container restarted on its volume.
+// Each directory is named for the process that owns it; this process has made none yet.
+func sweep(root string) {
+	entries, _ := os.ReadDir(root)
+	for _, entry := range entries {
+		var pid int
+		if _, err := fmt.Sscanf(entry.Name(), "gridkit-%d-", &pid); err != nil || pid <= 0 || !entry.IsDir() {
+			continue
+		}
+		if pid == os.Getpid() || !running(pid) {
+			os.RemoveAll(filepath.Join(root, entry.Name()))
+		}
+	}
+}
+
+// Close stops the last run and removes private files.
 func (s *Server) Close() error {
-	s.closeOnce.Do(func() {
-		if s.runtime != nil {
-			s.closeErr = s.runtime.shutdown()
-		}
-		s.closeErr = errors.Join(s.closeErr, s.engine.Close())
-		if s.temporary != "" {
-			s.closeErr = errors.Join(s.closeErr, os.RemoveAll(s.temporary))
-		}
-	})
+	s.closeOnce.Do(func() { s.closeErr = errors.Join(s.runtime.shutdown(), os.RemoveAll(s.temporary)) })
 	return s.closeErr
 }
 
@@ -154,10 +138,7 @@ func (s *Server) routes() *http.ServeMux {
 	}
 	bind(protocol.Routes.Manifest, s.describe)
 	bind(protocol.Routes.Upload, s.put)
-	if s.preparation {
-		bind(protocol.Routes.Prepare, s.begin(prepareStudy))
-	}
-	bind(protocol.Routes.Start, s.begin(startRun))
+	bind(protocol.Routes.Start, s.begin)
 	bind(protocol.Routes.Page, s.read)
 	bind(protocol.Routes.Cancel, s.cancel)
 	bind(protocol.Routes.Log, s.log)
@@ -180,25 +161,28 @@ func (s *Server) put(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-func (s *Server) begin(op operation) func(http.ResponseWriter, *http.Request) error {
-	return func(w http.ResponseWriter, r *http.Request) error {
-		if r.Header.Get(protocol.ManifestHeader) == "" {
-			return failure("schema_changed", "Connect to the solver before starting a simulation.", http.StatusPreconditionRequired)
-		}
-		if r.Header.Get(protocol.ManifestHeader) != s.manifest {
-			return failure("schema_changed", "The solver has changed. Reconnect before starting a simulation.", http.StatusConflict)
-		}
-		created, err := s.runtime.submit(r.Context(), op, r.PathValue("id"), http.MaxBytesReader(w, r.Body, maxSolverBytes))
-		if err != nil {
-			return err
-		}
-		if created {
-			w.WriteHeader(http.StatusCreated)
-		} else {
-			w.WriteHeader(http.StatusNoContent)
-		}
-		return nil
+func (s *Server) begin(w http.ResponseWriter, r *http.Request) error {
+	if r.Header.Get(protocol.ManifestHeader) == "" {
+		return failure("schema_changed", "Connect to the solver before starting a simulation.", http.StatusPreconditionRequired)
 	}
+	if r.Header.Get(protocol.ManifestHeader) != s.manifest {
+		return failure("schema_changed", "The solver has changed. Reconnect before starting a simulation.", http.StatusConflict)
+	}
+	// A solver file is small. One still arriving after the page's patience holds the only slot for nothing.
+	controller := http.NewResponseController(w)
+	if controller.SetReadDeadline(time.Now().Add(time.Duration(protocol.Timing.PatienceSeconds)*time.Second)) == nil {
+		defer controller.SetReadDeadline(time.Time{})
+	}
+	created, err := s.runtime.submit(r.Context(), r.PathValue("id"), http.MaxBytesReader(w, r.Body, maxSolverBytes))
+	if err != nil {
+		return err
+	}
+	if created {
+		w.WriteHeader(http.StatusCreated)
+	} else {
+		w.WriteHeader(http.StatusNoContent)
+	}
+	return nil
 }
 
 func (s *Server) cancel(w http.ResponseWriter, r *http.Request) error {

@@ -1,6 +1,7 @@
 import { onDestroy, tick } from 'svelte';
+import { MediaQuery } from 'svelte/reactivity';
 import { isTable, type Focus, type Host } from 'workspace';
-import { save, saveLink } from './ui/files.js';
+import { downloadBlob, generatedBlob, saveLink } from './ui/files.js';
 import { themeColors } from './ui/theme.js';
 
 type Target = 'network' | 'table' | 'solver' | 'welcome';
@@ -20,7 +21,7 @@ export function focusable(target: Target, focus: () => void) {
   onDestroy(() => { if (targets.get(target) === focus) targets.delete(target); });
 }
 
-/** The page, as the workspace asks it to draw, focus and save. */
+/** Browser services used by the workspace. */
 export const page: Host = {
   colors: themeColors,
   focus(view: Focus) {
@@ -33,9 +34,12 @@ export const page: Host = {
       focus();
     });
   },
-  async save(item) {
-    if (!('href' in item)) return save(item.file, item.write);
-    saveLink(item.href, item.file);
-    return true;
+  async download(item) {
+    if ('href' in item) return saveLink(item.href, item.file);
+    const file = 'blob' in item ? await item.blob : await generatedBlob(item.name === 'log' ? 'text/plain' : 'text/csv', item.write);
+    downloadBlob(item.file, file);
   },
+  // The browser may refuse storage altogether: it is asked only as something is read or kept.
+  storage: { getItem: key => localStorage.getItem(key), setItem: (key, value) => localStorage.setItem(key, value) },
+  media: query => new MediaQuery(query),
 };

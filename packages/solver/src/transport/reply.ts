@@ -1,6 +1,6 @@
-import type { RowsQuery } from '../results.js';
+import type { Reply, RowsQuery } from '../results.js';
 import { SolverError } from '../solver.js';
-import type { Answer, Ask, Reply } from './protocol.js';
+import type { Answer, Ask } from './protocol.js';
 
 /** What a reader asks, rather than how it pulls an answer. */
 type Question = { id: number; op: 'rows'; query: RowsQuery } | Extract<Ask, { op: 'artifact' }>;

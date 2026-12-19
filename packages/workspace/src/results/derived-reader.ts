@@ -1,5 +1,6 @@
-import { isTerminal, type ResultReader, type RowsQuery, type RowsReply, type RunState } from 'solver';
-import { maxReadBytes, RowStore, timeRange, type RowFile } from 'solver/recording';
+import {
+  isTerminal, maxReadBytes, RowStore, timeRange, type ResultReader, type RowFile, type RowsQuery, type RowsReply, type RunState,
+} from 'solver';
 import { clock, continuous, eventTimes, sameTime, type Instant } from './time.js';
 import { derivedColumn, derivedRead, frequencyLagSeconds, frequencyOffset, type DerivedContext } from '../domain/derived.js';
 
@@ -196,7 +197,7 @@ export class DerivedReader implements ResultReader {
     }
     if (!split) return this.reader.rows(query, signal);
     const { store, state } = this.#derived!, { recorded, reads, index, offsets } = split;
-    const budget = Math.min(query.count || Infinity, Math.floor(query.maxBytes / (8 * (1 + width))));
+    const budget = Math.min(store.readCapacity(reads), query.count || Infinity, Math.floor(query.maxBytes / (8 * (1 + width))));
     if (budget < 1) throw new Error('The budget cannot fit a complete row.');
     const reply = recorded.length ? await this.reader.rows({ ...query, columns: recorded, count: budget,
       maxBytes: budget * 8 * (1 + recorded.length) }, signal) : undefined;

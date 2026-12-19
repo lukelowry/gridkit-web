@@ -6,7 +6,7 @@
   import { getAbortSignal, onDestroy, untrack } from 'svelte';
   import type { Source, Tiles } from 'latkit';
   import { geographyLayers, geographyOptions, loadGeography } from './geography.js';
-  import type { ElementRef } from 'solver';
+  import type { ElementRef } from 'formats';
   import { getSession, getWorkspace } from '../context.js';
   import { focusable } from '../page.js';
   import { reload } from '../ui/errors.js';

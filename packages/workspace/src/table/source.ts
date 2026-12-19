@@ -17,7 +17,7 @@ export interface TableColumn {
   readonly menu?: boolean;
 }
 
-export interface TableRow {
+interface TableRow {
   readonly key: string;
   readonly label: string;
   readonly cells: readonly string[];

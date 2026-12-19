@@ -1,125 +1,53 @@
-import { named, owner, type Named } from './paths.ts';
-import type { Inventory, LibraryEntry } from './inventory.ts';
-
-/** What went wrong, as a library says it: missing, read-only, authentication, unavailable, protocol, or a service's own. */
-export class LibraryError extends Error {
-  readonly code: string;
-  constructor(code: string, message: string) { super(message); this.code = code; this.name = 'LibraryError'; }
-}
+import type { CompiledFile } from 'formats';
 
 export interface Reading {
   readonly signal?: AbortSignal | undefined;
   readonly progress?: ((received: number) => void) | undefined;
 }
 
-/** Where cases are kept: a library service, or files on this computer. */
-export interface Library {
-  /** Relative paths and byte sizes. Contents are fetched separately. */
-  readonly inventory: Inventory;
-  refresh(signal?: AbortSignal): Promise<Inventory>;
-  /** A file beneath the root. */
-  read(path: string, reading?: Reading): Promise<File>;
+export interface FileSource {
+  read(path: string, options?: Reading): Promise<CompiledFile>;
 }
 
-const order = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+export interface Library extends FileSource {
+  list(signal?: AbortSignal): Promise<Catalog>;
+}
 
-/** The folder holding `path`: '' at the root, else ending in a slash. */
-const parentOf = (path: string) => path.slice(0, path.lastIndexOf('/') + 1);
+export interface Catalog {
+  readonly cases: readonly LibraryCase[];
+  readonly favorites: readonly LibraryCase[];
+  readonly collections: readonly { label: string; cases: readonly LibraryCase[] }[];
+}
 
-/** The filename within its library folder. */
-export const basename = (path: string) => path.slice(path.lastIndexOf('/') + 1);
-
-/** A GridKit file in a library. */
 export interface LibraryFile {
-  /** Where it is beneath the library's root. */
   readonly path: string;
   readonly stem: string;
   readonly size: number;
 }
-/** Resources are metadata. Their bytes are read only on selection. */
+
 export interface LibraryCase extends LibraryFile {
   readonly folder: string;
   readonly states: readonly LibraryFile[];
   readonly partitions: readonly LibraryFile[];
 }
-export function fileOf(item: LibraryEntry): (LibraryFile & Named) | null {
-  const what = named(basename(item.path));
-  return what ? { ...what, ...item } : null;
+
+export class LibraryError extends Error {
+  readonly code: string;
+  constructor(code: string, message: string) { super(message); this.code = code; this.name = 'LibraryError'; }
 }
 
-/** Assemble the cases from files already identified by their location or selected together. */
-function casesOfFiles(path: string, files: readonly (LibraryFile & Named)[], singleOwner: boolean): LibraryCase[] {
-  const cases = files.filter(file => file.kind === 'case').map(({ stem, path: file, size }) =>
-    ({ path: file, stem, size, folder: shownIn(path, stem), states: [] as LibraryFile[], partitions: [] as LibraryFile[] }));
-  const byStem = new Map(cases.map(entry => [entry.stem, entry]));
-  for (const { kind, stem, path, size } of files) {
-    if (kind !== 'state' && kind !== 'partition') continue;
-    let owner = (singleOwner || kind === 'partition') && cases.length === 1 ? cases[0] : undefined;
-    let candidate = stem;
-    while (!owner) {
-      owner = byStem.get(candidate);
-      const dot = candidate.lastIndexOf('.');
-      if (dot < 0) break;
-      candidate = candidate.slice(0, dot);
-    }
-    if (owner) (kind === 'state' ? owner.states : owner.partitions).push({ stem, path, size });
-  }
+const order = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+
+export function caseEntry(file: LibraryFile, folder: string) {
+  return { ...file, folder, states: [] as LibraryFile[], partitions: [] as LibraryFile[] };
+}
+
+export function sortedCases(cases: ReturnType<typeof caseEntry>[]): LibraryCase[] {
   for (const entry of cases) {
     const compare = (a: LibraryFile, b: LibraryFile) =>
       Number(b.stem === entry.stem) - Number(a.stem === entry.stem) || order.compare(a.stem, b.stem);
     entry.states.sort(compare);
     entry.partitions.sort(compare);
   }
-  return cases.sort((a, b) => order.compare(a.stem, b.stem));
-}
-
-/** Files picked together have names and no directory information. */
-export function pickedCases(items: readonly LibraryEntry[]): LibraryCase[] {
-  const files = items.flatMap(item => fileOf(item) ?? []);
-  // A local native export can have a plain JSON filename. Never reinterpret sidecars beside a case.
-  if (!files.some(file => file.kind === 'case')) {
-    const candidates = items.filter(item => !named(item.path) && /\.json$/i.test(item.path));
-    const [file] = candidates;
-    if (file && candidates.length === 1) files.push({ ...file, kind: 'case', stem: file.path.replace(/(?:\.andes)?\.json$/i, '') });
-  }
-  return casesOfFiles('', files, false);
-}
-
-/** Group the inventory once. Only a case folder's own states/ and partitions/ supply its inputs. */
-export function casesIn(items: readonly LibraryEntry[]): LibraryCase[] {
-  const folders = new Map<string, (LibraryFile & Named)[]>();
-  for (const item of items) {
-    const file = fileOf(item);
-    const main = owner(item.path);
-    if (!main || !file) continue;
-    const path = parentOf(main).slice('cases/'.length);
-    const files = folders.get(path);
-    if (files) files.push(file);
-    else folders.set(path, [file]);
-  }
-  return [...folders].flatMap(([path, files]) => casesOfFiles(path, files, true));
-}
-
-/** A folder named for its case, as in GridKit's cases folder, shows the case in its parent. */
-function shownIn(path: string, stem: string) {
-  const parent = path.replace(/[^/]+\/$/, '');
-  return path.slice(parent.length, -1) === stem ? parent : path;
-}
-
-/** Where `name`, as the file at `at` names it, is in the library: beside that file, and never above the root. */
-export function resolve(at: string, name: string): string {
-  const parts = name.startsWith('/') ? [] : parentOf(at).split('/').filter(Boolean);
-  for (const part of name.split('/')) {
-    if (part === '..') parts.pop();
-    else if (part && part !== '.') parts.push(part);
-  }
-  return parts.join('/');
-}
-
-/** How the file at `at` names the file at `path`, both beneath the root: what `resolve` reads back as `path`. */
-export function relative(at: string, path: string): string {
-  const from = parentOf(at).split('/').filter(Boolean), to = path.split('/');
-  let common = 0;
-  while (common < from.length && common < to.length - 1 && from[common] === to[common]) common++;
-  return [...from.slice(common).map(() => '..'), ...to.slice(common)].join('/');
+  return cases.sort((a, b) => order.compare(a.folder, b.folder) || order.compare(a.stem, b.stem));
 }

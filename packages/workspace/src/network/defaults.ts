@@ -1,10 +1,9 @@
 import { sampledField } from '../domain/signals.js';
 import { field, type Size, type Theme } from 'latkit';
-import { branch, nominalVoltage, outputIds, portsOf, record, type CaseDocument, type ElementTarget, type FieldInfo, type Position, type Space } from 'solver';
+import { nominalVoltage, outputIds, record, type CaseDocument, type ElementTarget, type FieldInfo, type Position, type Space } from 'formats';
 import type { Preferences } from '../preferences/definitions.js';
 import { isDark, rgbOf } from '../color.js';
 import { focusOf } from './controls.js';
-import { tableRows } from '../domain/data.js';
 import { defaultMarks, mergeTheme, representation, scaleInput, type MarkDefinition } from './marks.js';
 import { resolveMappings, type NetworkLayers } from './options.js';
 import { propertiesOf } from './properties.js';
@@ -21,41 +20,43 @@ const stepped = (value: number) => 2 ** (Math.round(Math.log2(value) * 4) / 4);
 // Units between the buses latkit's stress layout places, which places those the case does not.
 const stressGap = 40;
 
-/**
- * The network drawing of `document`'s buses where `space` places them: its larger side, and the median length of up to
- * 512 of its branches, or without any the room a bus has. A case placing fewer than two is laid out by latkit. It reads every
- * bus, so the case's worker measures it once, into its summary.
- */
-export function drawingOf(document: CaseDocument, space: 'network' | 'geographic'): Drawing {
-  const places = new Map<string, Position>(), buses = document.rows('buses');
-  let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
-  for (const row of buses) {
-    const at = row.placement[space];
-    if (!at) continue;
-    places.set(row.ref.id, at);
-    [x0, y0, x1, y1] = [Math.min(x0, at[0]), Math.min(y0, at[1]), Math.max(x1, at[0]), Math.max(y1, at[1])];
+/** Measure the drawing directly from the compiler's coordinate and endpoint columns. */
+export function drawingOf(document: CaseDocument, space: Space): Drawing {
+  const index = document.layout;
+  const [a, b] = space === 'network' ? ['x', 'y'] : ['longitude', 'latitude'];
+  const x = index.coordinates['placement.' + space + '.' + a]!, y = index.coordinates['placement.' + space + '.' + b]!;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, count = 0;
+  for (let i = 0; i < x.length; i++) {
+    if (!Number.isFinite(x[i])) continue;
+    x0 = Math.min(x0, x[i]!); x1 = Math.max(x1, x[i]!);
+    y0 = Math.min(y0, y[i]!); y1 = Math.max(y1, y[i]!);
+    count++;
   }
-  const placed = places.size === buses.length;
+  return measure(x.length, count, x1 - x0, y1 - y0, () =>
+    sample(index.from.length, i => [index.from[i]!, index.to[i]!].map(j => [x[j]!, y[j]!] as Position)));
+}
+
+function measure(total: number, count: number, width: number, height: number, lengths: () => number[]): Drawing {
+  const placed = count === total;
   // A lone positioned bus has no branch spacing or elevation range; draw its marker in pixels.
-  if (placed && places.size === 1) return { extent: 0, spacing: 0, height: 0, placed };
+  if (placed && count === 1) return { extent: 0, spacing: 0, height: 0, placed };
   const sized = (extent: number, spacing: number): Drawing => {
     extent = stepped(extent);
     return { extent, spacing: stepped(spacing), height: extent * 0.15, placed };
   };
-  if (places.size < 2) return sized(stressGap * Math.sqrt(Math.max(buses.length, 1)), stressGap);
-  const branches = tableRows(document, branch.target.class);
-  const every = Math.max(1, Math.floor(branches.length / 512)), lengths: number[] = [];
-  for (let index = 0; index < branches.length; index += every) {
-    const row = branches[index]!, [a, b] = branch.ports.map(port => {
-      const bus = portsOf(row)[port];
-      return typeof bus === 'object' ? places.get(bus.id) : undefined;
-    });
+  if (count < 2) return sized(stressGap * Math.sqrt(Math.max(total, 1)), stressGap);
+  const measured = lengths(), extent = Math.max(width, height);
+  return sized(extent, measured[measured.length >> 1] ?? extent / Math.sqrt(count));
+}
+
+function sample(count: number, endpoints: (i: number) => (Position | undefined)[]) {
+  const every = Math.max(1, Math.floor(count / 512)), lengths: number[] = [];
+  for (let index = 0; index < count; index += every) {
+    const [a, b] = endpoints(index);
     const length = a && b ? Math.hypot(b[0] - a[0], b[1] - a[1]) : 0;
     if (length > 0) lengths.push(length);
   }
-  lengths.sort((p, q) => p - q);
-  const extent = Math.max(x1 - x0, y1 - y0);
-  return sized(extent, lengths[lengths.length >> 1] ?? extent / Math.sqrt(places.size));
+  return lengths.sort((p, q) => p - q);
 }
 /**
  * A network's marker radius and stroke width: in the drawing's lengths, so zoomed out markers shrink to stay a quarter
@@ -78,7 +79,7 @@ export const paletteTokens = {
 /** Theme colors as CSS; the views normalize them for contrast calculations, and the mapping settings name them as tokens. */
 export type Palette = Record<keyof typeof paletteTokens, string>;
 const tokens = Object.fromEntries(Object.entries(paletteTokens).map(([role, token]) => [role, `var(${token})`])) as Palette;
-export type SceneTheme = Exclude<Theme, string>;
+type SceneTheme = Exclude<Theme, string>;
 
 /**
  * Shared UI tokens translated into the network's rendering theme. Comets take the ground's color: every stroke they run along is
@@ -107,7 +108,7 @@ export const earthSpace = (space: unknown) => space === 'earth' || record(space)
 /** The native position fields for a coordinate space. */
 export const positionOf = (space: Space): [string, string] => space === 'geographic'
   ? ['$placement.geographic.longitude', '$placement.geographic.latitude'] : ['$placement.network.x', '$placement.network.y'];
-export interface MappingSource {
+interface MappingSource {
   readonly simulation?: boolean;
   readonly geographic: boolean;
   readonly drawing: Readonly<Record<'network' | 'geographic', Drawing>>;

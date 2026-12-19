@@ -4,23 +4,24 @@
   "type": "module",
   "packageManager": "pnpm@12.25.1",
   "scripts": {
-    "check": "pnpm -r check",
+    "check": "pnpm -r check && tsc --noEmit",
     "test": "vitest run",
     "e2e": "pnpm -F web e2e",
-    "smoke": "vitest run --mode smoke",
-    "smoke:connect": "vitest run --mode connect --disableConsoleIntercept",
-    "smoke:wasm": "vitest run --mode wasm",
-    "build:connect": "go run ./deploy/gconnect",
-    "sync:state-fields": "node deploy/gconnect/state.ts",
-    "connect:local": "pnpm -F deploy exec wrangler dev --local -c cloudflare/connect/wrangler.json --port 8787 --ip 127.0.0.1",
-    "verify:connect": "go test -count=1 -run TestLiveRelay ./apps/gconnect -args -live",
-    "build:web": "pnpm -F deploy build",
-    "preview:static": "pnpm build:web && pnpm -F deploy run serve --open",
-    "verify:web": "node deploy/static/verify.ts"
+    "smoke": "vitest run -c test/compose/vitest.config.ts",
+    "smoke:connect": "vitest run -c test/connect/vitest.config.ts --disableConsoleIntercept",
+    "smoke:wasm": "vitest run -c test/static/vitest.config.ts",
+    "build:gconnect": "go run ./deploy/release",
+    "relay:local": "pnpm -F relay exec wrangler dev --local -c ../../deploy/cloudflare/relay.json --port 8787 --ip 127.0.0.1",
+    "verify:relay": "go test -count=1 -run TestLiveRelay ./apps/gconnect -args -live",
+    "build:web": "pnpm -F web build:static",
+    "preview:static": "pnpm build:web && pnpm -F web preview:static",
+    "verify:web": "node deploy/release/verify.ts"
   },
   "devDependencies": {
     "@types/node": "^24.19.4",
     "typescript": "^5.9.3",
-    "vitest": "^4.1.0"
+    "vitest": "^4.1.0",
+    "library": "workspace:*",
+    "web": "workspace:*"
   }
 }

@@ -1,9 +1,0 @@
-**
-!package.json
-!pnpm-lock.yaml
-!pnpm-workspace.yaml
-!apps/library/package.json
-!apps/library/src
-!packages/library/package.json
-!packages/library/src
-**/*.test.ts

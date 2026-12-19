@@ -1,4 +1,4 @@
-import { testInfo, testDigest } from '../../../packages/solver/test/models.js';
+import { testInfo, testDigest } from '../../../packages/solver/test/solver.js';
 import { test, expect, type Page, type Locator } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import fixture from '../../../library/cases/IEEE39/IEEE39.case.json' with { type: 'json' };
@@ -7,7 +7,7 @@ import { caseCommand, inputMenu, json, mappingMenu, openFiles, scalePanel, trace
 
 async function openCase(page: Page, value: unknown = fixture) {
   await page.goto('/');
-  await openFiles(page, json('example.case.json', value));
+  await openFiles(page, json('example.case.msgpack', value));
   await page.getByRole('button', { name: 'Model', exact: true }).click();
 }
 async function options(page: Page, name: string) {
@@ -57,7 +57,6 @@ test('solver fields and JSON take effect immediately, persist across navigation 
   const errors: string[] = [], prompts: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   page.on('dialog', async dialog => { prompts.push(dialog.message()); await dialog.dismiss(); });
-  await page.addInitScript(() => Object.defineProperty(window, 'showSaveFilePicker', { value: undefined }));
   await openCase(page);
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
   const form = page.getByRole('region', { name: 'Solver', exact: true });
@@ -92,12 +91,12 @@ test('solver fields and JSON take effect immediately, persist across navigation 
   await options(page, 'Download solver file');
   const saved = JSON.parse(await readFile((await (await download).path())!, 'utf8'));
   const settings = JSON.parse(await editor.inputValue());
-  expect(settings).toEqual({ system_model_file: 'example.case.json', output_file: 'example.results.csv', output_format: 'csv', tmax: 15, dt_monitor: 0.01, rel_tol: 1e-7, abs_tol: 1e-5, dt_fixed: 0.005,
+  expect(settings).toEqual({ system_model_file: 'example.case.msgpack', output_file: 'example.results.csv', output_format: 'csv', tmax: 15, dt_monitor: 0.01, rel_tol: 1e-7, abs_tol: 1e-5, dt_fixed: 0.005,
     max_steps: 0, max_order: 2, consistent_ic_type: 'ya_ydp', events: current.events });
   expect(saved).toEqual(settings);
   await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
   await expect.poll(run.submitted).toBe(1);
-  expect(run.taken[0]).toEqual({ ...settings, system_model_file: expect.any(String) });
+  expect(run.taken[0]).toEqual({ ...settings, system_model_file: expect.any(String), monitored_variables: expect.objectContaining({ Bus: { '*': ['Va', 'Vm'] } }) });
   expect(saved.events[0]).toMatchObject({ time: 3, type: 'fault_on' });
   // Opening results on the right can switch the solver to its narrow layout.
   await showEditor();
@@ -111,7 +110,7 @@ test('solver fields and JSON take effect immediately, persist across navigation 
   await editor.fill(JSON.stringify(saved));
   await expect(editor).not.toHaveAttribute('aria-invalid', 'true');
   await expect(page.getByRole('button', { name: /Apply JSON|Discard JSON/ })).toHaveCount(0);
-  const imported = { tmax: 7, dt_monitor: 0.01, max_steps: 0, future: { nested: [null, false] },
+  const imported = { tmax: 7, dt_monitor: 0.01, max_steps: 0, monitored_variables: { Bus: { '*': ['Va', 'Vm', 'Vr'] } }, future: { nested: [null, false] },
     events: [{ type: 'fault_off', bus: 1, time: 1, extra: { value: 0 } }, { type: 'future', time: 3, args: [1, 2] }] };
   await page.locator('input[type="file"][aria-label="Import solver file"]').setInputFiles(json('settings.json', imported));
   await expect(tolerance).toHaveAttribute('placeholder', 'Unspecified');
@@ -124,7 +123,8 @@ test('solver fields and JSON take effect immediately, persist across navigation 
   expect(JSON.parse(await readFile((await (await exported).path())!, 'utf8'))).toEqual(changed);
   await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
   await expect.poll(run.submitted).toBe(2);
-  expect(run.taken[1]).toEqual({ ...changed, system_model_file: expect.any(String) });
+  expect(run.taken[1]).toEqual({ ...changed, system_model_file: run.taken[0]!.system_model_file });
+  expect(run.sent()).toBe(1);
   const eventTime = page.getByLabel('Event 1 time (s)', { exact: true });
   await eventTime.fill('');
   await expect.poll(async () => 'time' in JSON.parse(await editor.inputValue()).events[0]).toBe(false);
@@ -140,13 +140,12 @@ test('solver fields and JSON take effect immediately, persist across navigation 
 
 test('context simulations use current settings without confirmations, preserve the running snapshot, and send the case once', async ({ page }) => {
   const { taken: studies, submitted, sent } = await completedRun(page), prompts: string[] = [];
-  await page.addInitScript(() => Object.defineProperty(window, 'showSaveFilePicker', { value: undefined }));
   page.on('dialog', async dialog => { prompts.push(dialog.message()); await dialog.dismiss(); });
   const priorEvent = { type: 'custom', time: 0.5, payload: [false, 0] };
-  const portable = { tmax: 10, dt_monitor: 0.01, system_model_file: './example.case.json', aux_file: './aux.json',
+  const portable = { tmax: 10, dt_monitor: 0.01, system_model_file: './example.case.msgpack', aux_file: './aux.json',
     output_file: 'named.csv', output_format: 'csv', future: { known: false, values: [0, 1] }, events: [priorEvent] };
   await page.goto('/');
-  await openFiles(page, json('example.case.json', small), json('aux.json', { value: 0 }), json('test.solver.json', portable));
+  await openFiles(page, json('example.case.msgpack', small), json('aux.json', { value: 0 }), json('test.solver.json', portable));
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
   await page.getByLabel('Duration', { exact: true }).fill('4');
   await page.getByRole('button', { name: 'Model', exact: true }).click();
@@ -191,7 +190,7 @@ test('context simulations use current settings without confirmations, preserve t
   await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
   await expect.poll(submitted).toBe(2);
   expect(studies[1]).toMatchObject({ tmax: 5 });
-  // The compiled case and its auxiliary input are each sent once across both runs.
+  // The case and its auxiliary input are each sent once across both runs.
   expect(studies[1]!.system_model_file).toBe(studies[0]!.system_model_file);
   expect(sent()).toBe(2);
   expect(prompts).toEqual([]);
@@ -208,8 +207,8 @@ test('a file drop cannot replace a running case or apply part of a mixed selecti
     const before = await editor.inputValue();
     const prevented = await page.evaluate(model => {
       const dataTransfer = new DataTransfer();
-      dataTransfer.items.add(new File(['{}'], 'Next.state.json'));
-      dataTransfer.items.add(new File([JSON.stringify(model)], 'Next.case.json'));
+      dataTransfer.items.add(new File(['{}'], 'Next.state.msgpack'));
+      dataTransfer.items.add(new File([JSON.stringify(model)], 'Next.case.msgpack'));
       return !window.dispatchEvent(new DragEvent('drop', { dataTransfer, cancelable: true }));
     }, { ...small, header: { ...small.header, case_name: 'Next' } });
     expect(prevented).toBe(true);
@@ -219,7 +218,7 @@ test('a file drop cannot replace a running case or apply part of a mixed selecti
     expect(cancellations()).toBe(0);
     await caseCommand(page, 'Close case');
     await expect.poll(cancellations).toBe(1);
-    await openFiles(page, json('Next.case.json', { ...small, header: { ...small.header, case_name: 'Next' } }));
+    await openFiles(page, json('Next.case.msgpack', { ...small, header: { ...small.header, case_name: 'Next' } }));
     await expect(page.getByRole('button', { name: 'Case menu, Next', exact: true })).toBeVisible();
     await expect(page.getByRole('region', { name: 'Simulation', exact: true })).toHaveCount(0);
   } finally { finish('cancelled'); }
@@ -263,17 +262,17 @@ test('closing a running case requests cancellation once even before terminal sta
   } finally { finish('cancelled'); }
 });
 
-test('an offline solver leaves its peers runnable, and one that cannot read the case stays out of the run', async ({ page }) => {
+test('an offline solver leaves its peers runnable and can reconnect', async ({ page }) => {
   const gridkit = await completedRun(page);
   let online = false;
-  await page.route('**/api/solvers/andes/**', route => {
-    if (!online) return route.fulfill({ status: 503, json: { message: 'ANDES offline.' } });
-    return route.fulfill({ json: { engine: { ANDES: 'test' }, formats: { andes: testInfo.formats.gridkit }, preparation: true },
+  await page.route('**/api/solvers/lab/**', route => {
+    if (!online) return route.fulfill({ status: 503, json: { message: 'Lab offline.' } });
+    return route.fulfill({ json: testInfo,
       headers: { 'Solver-Manifest': 'b'.repeat(64) } });
   });
   await page.route('**/config.json', route => route.fulfill({ json: { library: null, solvers: [
     { name: 'GridKit', kind: 'http', address: 'api/solvers/gridkit/' },
-    { name: 'ANDES', kind: 'http', address: 'api/solvers/andes/' },
+    { name: 'Lab', kind: 'http', address: 'api/solvers/lab/' },
   ] } }));
   await openCase(page, small);
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
@@ -281,23 +280,15 @@ test('an offline solver leaves its peers runnable, and one that cannot read the 
   await page.getByRole('button', { name: 'Run GridKit', exact: true }).click();
   const time = page.getByRole('slider', { name: 'Simulation time' });
   await expect(time).toHaveValue('1');
-  const notice = page.getByRole('alert').filter({ hasText: 'ANDES offline.' });
+  const notice = page.getByRole('alert').filter({ hasText: 'Lab offline.' });
   await expect(notice.getByRole('button', { name: 'Retry connection' })).toBeVisible();
   online = true;
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
   await expect(notice).toHaveCount(0);
-  await expect(page.getByRole('img', { name: 'Unavailable. This solver cannot read this case format.', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Run ANDES', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Run Lab', exact: true })).toBeEnabled();
   await expect(run).toBeEnabled();
   await expect(time).toHaveValue('1');
-  await run.click();
-  await expect.poll(gridkit.submitted).toBe(2);
-  const panel = page.getByRole('region', { name: 'Simulation', exact: true });
-  await expect(panel.locator('canvas')).toHaveCount(1);
-  await expect(panel.getByRole('button', { name: /^Results view:/ })).toHaveCount(0);
-  await expect(page.getByRole('alert')).toHaveCount(0);
-  await expect(run).toBeEnabled();
-  expect(gridkit.submitted()).toBe(2);
+  expect(gridkit.submitted()).toBe(1);
   await page.getByRole('button', { name: 'Network', exact: true }).click();
   const colors = await mappingMenu(page, 'Bus', 'Color');
   await expect(colors.getByRole('group', { name: 'Monitor' }).getByRole('menuitemradio', { name: 'Vm', exact: true })).toBeVisible();
@@ -307,7 +298,6 @@ test('an offline solver leaves its peers runnable, and one that cannot read the 
 test('compares independent recordings in the same monitor, changes reference and inspects the worst error', async ({ page }) => {
   const errors: Error[] = [];
   page.on('pageerror', error => errors.push(error));
-  await page.addInitScript(() => Object.defineProperty(window, 'showSaveFilePicker', { value: undefined }));
   const a = await completedRun(page), b = await completedRun(page, 'lab', 0.125);
   await page.route('**/config.json', route => route.fulfill({ json: { library: null, solvers: [
     { name: 'GridKit', kind: 'http', address: 'api/solvers/gridkit/' },
@@ -320,7 +310,7 @@ test('compares independent recordings in the same monitor, changes reference and
   await page.getByLabel('Duration', { exact: true }).fill('1');
   await page.getByLabel('Output interval', { exact: true }).fill('1');
   await button('Run GridKit').click();
-  await expect(validation.getByText('125 ms', { exact: true })).toHaveCount(1);
+  await expect(validation.getByTitle('Solver runtime', { exact: true })).toHaveCount(1);
   await button('Run Lab').click();
   const panel = page.getByRole('region', { name: 'Simulation', exact: true });
   const view = panel.getByRole('button', { name: /^Results view:/ });
@@ -330,7 +320,7 @@ test('compares independent recordings in the same monitor, changes reference and
   await expect(plots.last()).toHaveAccessibleName(/^Lab, /);
   const [top, bottom] = await Promise.all([plots.first().boundingBox(), plots.last().boundingBox()]);
   expect(bottom!.y).toBeGreaterThanOrEqual(top!.y + top!.height);
-  await expect(validation.getByText('125 ms', { exact: true })).toHaveCount(2);
+  await expect(validation.getByTitle('Solver runtime', { exact: true })).toHaveCount(2);
   await expect(panel.getByText(/^Completed in /)).toHaveCount(0);
   const attempts: string[] = [];
   const services = '**/api/solvers/**';
@@ -422,7 +412,7 @@ test('compares independent recordings in the same monitor, changes reference and
     await expect(reportView.getByRole('definition')).toHaveCount(0);
   } finally { release(); }
   await expect.poll(() => [a.submitted(), b.submitted()]).toEqual([2, 2]);
-  await expect(validation.getByText('125 ms', { exact: true })).toHaveCount(2);
+  await expect(validation.getByTitle('Solver runtime', { exact: true })).toHaveCount(2);
   await expect(reportView.getByText('Pass', { exact: true })).toBeVisible();
   await expect(tolerance).toHaveValue('0.2');
   await expect(panel.getByRole('combobox', { name: 'Reference' })).toHaveValue(new URL('/api/solvers/lab/', page.url()).href);
@@ -437,7 +427,8 @@ test('a pasted solver URL is read only on Add and removed when the session ends'
   const approval = new Promise<void>(resolve => { approve = resolve; });
   await page.route('**' + path, route => {
     requests.push(route.request().method());
-    if (requests.length === 1) return route.fulfill({ status: 202, headers: { 'Retry-After': '1' } });
+    if (requests.length === 1) return route.fulfill({ status: 202, headers: { 'Retry-After': '1', 'Solver-Approval': '482913' } });
+    expect(route.request().headers()['solver-approval']).toBe('482913');
     return approval.then(() => route.fulfill({ json: testInfo, headers: { 'Solver-Manifest': testDigest } }));
   });
   await openCase(page, small);
@@ -450,7 +441,7 @@ test('a pasted solver URL is read only on Add and removed when the session ends'
   await expect(dialog.getByRole('textbox')).toHaveCount(1);
   expect(requests).toEqual([]);
   await dialog.getByRole('button', { name: 'Add', exact: true }).click();
-  try { await expect(dialog.getByText('Approve in gconnect.', { exact: true })).toBeVisible(); }
+  try { await expect(dialog.getByText('Approve 482913 in gconnect.', { exact: true })).toBeVisible(); }
   finally { approve(); }
   await expect(dialog).toHaveCount(0);
   expect(requests).toEqual(['GET', 'GET']);
@@ -474,17 +465,17 @@ test('a pasted solver URL is read only on Add and removed when the session ends'
 
 test('add solver checks the URL and shares the case menu selection with Validation', async ({ page }) => {
   await completedRun(page);
-  const prepared: string[] = [];
+  const requests: string[] = [];
   await page.route('**/other/**', route => {
     const path = new URL(route.request().url()).pathname;
-    if (path === '/other/') return route.fulfill({ json: { ...testInfo, engine: { Lab: '1' }, preparation: true },
+    if (path === '/other/') return route.fulfill({ json: testInfo,
       headers: { 'Solver-Manifest': 'c'.repeat(64) } });
-    prepared.push(path);
+    requests.push(path);
     return route.fulfill({ status: 204 });
   });
   await page.goto('/');
   const state = { header: {}, buses: { 1: { Vr: 1, Vi: 0 }, 2: { Vr: 1, Vi: 0 } } };
-  await openFiles(page, json('example.case.json', small), json('example.state.json', state), json('example.peak.state.json', state));
+  await openFiles(page, json('example.case.msgpack', small), json('example.state.msgpack', state, small), json('example.peak.state.msgpack', state, small));
   const menu = await inputMenu(page, 'Solvers');
   await expect(menu.getByRole('menuitemcheckbox', { name: 'GridKit' })).toBeChecked();
   const add = menu.getByRole('menuitem', { name: 'Add solver…' });
@@ -497,26 +488,26 @@ test('add solver checks the URL and shares the case menu selection with Validati
   await dialog.getByRole('button', { name: 'Add', exact: true }).click();
   await expect(dialog).toHaveCount(0);
   await inputMenu(page, 'Solvers');
-  const lab = menu.getByRole('menuitemcheckbox', { name: 'Lab' });
+  const lab = menu.getByRole('menuitemcheckbox', { name: 'GridKit 2' });
   await expect(lab).not.toBeChecked();
   await add.click();
   await expect(dialog.locator('form')).toHaveText('Solver URL');
   await page.keyboard.press('Escape');
   const states = await inputMenu(page, 'State');
   await states.getByRole('menuitemradio', { name: 'peak' }).click();
-  expect(prepared).toEqual([]);
+  expect(requests).toEqual([]);
   await inputMenu(page, 'Solvers');
   await lab.click();
-  await expect.poll(() => prepared).toEqual(['/other/prepare']);
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Run Lab', exact: true })).toBeEnabled();
-  const include = page.getByRole('checkbox', { name: 'Include Lab in Run' });
+  await expect(page.getByRole('button', { name: 'Run GridKit 2', exact: true })).toBeEnabled();
+  const include = page.getByRole('checkbox', { name: 'Include GridKit 2 in Run' });
   await expect(include).toBeChecked();
+  expect(requests).toEqual([]);
   await include.uncheck();
   await inputMenu(page, 'Solvers');
   await expect(lab).not.toBeChecked();
   await menu.getByRole('menuitem', { name: 'Remove solver' }).click();
-  await page.getByRole('menu', { name: 'Remove solver' }).getByRole('menuitem', { name: 'Lab' }).click();
+  await page.getByRole('menu', { name: 'Remove solver' }).getByRole('menuitem', { name: 'GridKit 2' }).click();
   await expect(include).toHaveCount(0);
 });
 
@@ -567,12 +558,12 @@ test('replacing a state with matching metadata sends its new bytes once', async 
   const start = page.getByRole('button', { name: 'Run simulation', exact: true });
   for (const [index, voltage] of ['1.00', '0.95', null].entries()) {
     if (voltage !== null) {
-      await picker.evaluate((input: HTMLInputElement, vr) => {
+      await picker.evaluate((input: HTMLInputElement, bytes) => {
         const items = new DataTransfer();
-        items.items.add(new File([`{"header":{},"buses":{"1":{"Vr":${vr},"Vi":0}}}`], 'example.state.json', { lastModified: 1000 }));
+        items.items.add(new File([Uint8Array.from(bytes)], 'example.state.msgpack', { lastModified: 1000 }));
         input.files = items.files;
         input.dispatchEvent(new Event('change', { bubbles: true }));
-      }, voltage);
+      }, [...json('example.state.msgpack', { header: {}, buses: { 1: { Vr: Number(voltage), Vi: 0 } } }, small).buffer]);
     }
     const states = await inputMenu(page, 'State');
     await expect(states.getByRole('menuitemradio')).toHaveText(['None', 'Default State']);
@@ -751,7 +742,7 @@ test('Bus frequency uses the case base in State and the plot with frequency devi
   await page.keyboard.press('Escape');
   await caseCommand(page, 'Close case');
   await expect(page.getByRole('region', { name: 'Welcome' })).toBeVisible();
-  await openFiles(page, json('example.case.json', small));
+  await openFiles(page, json('example.case.msgpack', small));
   await page.getByRole('button', { name: 'State', exact: true }).click();
   await expect(header).toHaveCount(0);
   await page.getByRole('button', { name: 'Columns', exact: true }).click();

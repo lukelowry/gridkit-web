@@ -1,4 +1,5 @@
-import { equal, studyFormat, type Channel, type ElementTarget, type SolverFile, type TimeRange } from 'solver';
+import { equal, studyFormat, type Channel, type ElementTarget, type SolverFile } from 'formats';
+import type { TimeRange } from 'solver';
 import { basename } from 'library';
 import type { Data, Source } from 'latkit';
 import type { StudyInput } from '../study/inputs.js';
@@ -17,7 +18,7 @@ import type { OpenCase } from '../case/open.svelte.js';
 import type { BoundOutput, SampledField } from './sampled.js';
 import { PlotCamera, type PlotChoice } from '../plot/plot-feed.svelte.js';
 import { defaultMonitorOptions, type MonitorOptions, type PlotData, type PlotViewport } from '../plot/plot.js';
-import { Recordings } from './recordings.svelte.js';
+import { StudyTiles } from './tiles.svelte.js';
 import type { ResultPolicy } from '../results/result-policy.js';
 import type { DerivedContext } from '../domain/derived.js';
 import { Playhead } from './playhead.svelte.js';
@@ -42,7 +43,7 @@ interface BoundField {
 
 /** The views of one study share a clock, a reference solver and a set of recordings. */
 export class RunSession {
-  readonly recordings: Recordings;
+  readonly tiles: StudyTiles;
   executions = $state.raw<readonly Execution[]>([]);
   #next = 0;
   readonly solverNames = $derived.by(() => new Map(this.executions.map(({ solver }) => [solver.address, solver.name])));
@@ -89,7 +90,9 @@ export class RunSession {
     return [...all.values()];
   });
 
-  constructor(targets: readonly SolverTarget[], request: RunRequest, private carried: RunPreferences, policy: ResultPolicy) {
+  constructor(targets: readonly SolverTarget[], request: RunRequest, private carried: RunPreferences, policy: ResultPolicy,
+    /** Starts a worker that reads a run's results. */
+    readonly resultsWorker: () => Worker) {
     this.opened = request.opened;
     this.caseName = basename(request.casePath);
     this.state = request.initial?.file ?? null;
@@ -109,7 +112,7 @@ export class RunSession {
     this.playhead.speed = carried.speed;
     this.policy = policy;
     this.#reference = targets.find(t => t.choice.address === carried.reference)?.choice.address;
-    this.recordings = new Recordings(this, targets.length);
+    this.tiles = new StudyTiles(this, targets.length);
     this.executions = targets.map(target => new Execution(this, target, this.#next++, request));
     this.playhead.follow();
   }
@@ -449,7 +452,7 @@ export class RunSession {
       try { await this.comparison.close(); }
       finally {
         await Promise.allSettled(this.executions.map(e => e.close()));
-        await this.recordings.close();
+        await this.tiles.close();
       }
     };
     if (next) next.afterSwap(this.playhead, release);

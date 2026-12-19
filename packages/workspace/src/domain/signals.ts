@@ -16,7 +16,7 @@ export type Origin = { readonly solver: string; readonly collection: string; rea
 );
 
 /** The mapping key pins endpoint identities. The suffix after ~ remains the ordinary time basis. */
-export function originName(origin: Origin) {
+function originName(origin: Origin) {
   const { kind, solver, collection, output, unit } = origin;
   const key = [kind, solver, collection, output, unit];
   if (origin.kind === 'error') return encode([...key, origin.reference, origin.anchor, origin.measure]);

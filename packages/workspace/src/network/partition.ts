@@ -1,4 +1,4 @@
-import { branch, type ElementTarget, type FieldInfo, type Partition } from 'solver';
+import { branch, type ElementTarget, type FieldInfo, type Partition } from 'formats';
 import type { Fields, Values } from 'latkit';
 import { categoryColor } from '../color.js';
 

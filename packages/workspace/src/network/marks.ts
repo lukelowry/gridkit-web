@@ -1,5 +1,5 @@
 import type { Edges, Vertices, Scene, Theme, LatkitError, Camera } from 'latkit';
-import { branch, record, type ElementTarget } from 'solver';
+import { branch, record, type ElementTarget } from 'formats';
 
 /**
  * How the network draws. Mark options remain opaque until resolved, so options latkit adds are kept.
@@ -116,7 +116,7 @@ export function mergeTheme(base: Exclude<Theme, string>, override: Exclude<Theme
 }
 
 /** How the network draws an element: a bus as a marker, a model with two bus ends as an edge between them. */
-export interface Representation {
+interface Representation {
   readonly vertices?: Record<string, never>;
   readonly edges?: Pick<Edges, 'ends' | 'joins'>;
 }

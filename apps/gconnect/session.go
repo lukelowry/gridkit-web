@@ -17,7 +17,7 @@ import (
 	"sync"
 	"time"
 
-	"workspace/packages/solver/protocol"
+	"github.com/lukelowry/gridkit-web/packages/protocol"
 
 	"github.com/coder/websocket"
 )
@@ -37,7 +37,8 @@ func originOf(raw string) (*url.URL, error) {
 
 var client = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
-const approvalPrompt = "Allow browser? [y/N]"
+// The relay shows the page the same code, so the operator allows the browser in front of them.
+func approvalPrompt(code string) string { return "Allow browser " + code + "? [y/N]" }
 
 var errClosed = errors.New("terminal closed")
 
@@ -130,9 +131,8 @@ func revoke(endpoint, key string) {
 }
 
 type message struct {
-	Op, Method, Path, Manifest string
-	Approval                   bool
-	ID                         uint32
+	Op, Method, Path, Manifest, Approval string
+	ID                                   uint32
 }
 
 func (s *session) serve(parent context.Context, socket *websocket.Conn) error {
@@ -142,6 +142,7 @@ func (s *session) serve(parent context.Context, socket *websocket.Conn) error {
 	socket.SetReadLimit(int64(protocol.Relay.FrameBytes) + 4)
 	pending := make(map[uint32]*exchange)
 	var opening *exchange
+	var code string
 	var deadline <-chan time.Time
 	// The reader is independent of both console input and slow requests.
 	type packet struct {
@@ -201,7 +202,7 @@ func (s *session) serve(parent context.Context, socket *websocket.Conn) error {
 		delete(pending, job.id)
 		job.WriteHeader(http.StatusForbidden)
 		json.NewEncoder(job).Encode(map[string]string{"code": "forbidden", "message": reason})
-		job.signal("end")
+		job.finish()
 		job.stop()
 	}
 	for {
@@ -225,7 +226,7 @@ func (s *session) serve(parent context.Context, socket *websocket.Conn) error {
 				fmt.Fprintln(s.out, "Access declined.")
 				continue
 			default:
-				fmt.Fprintln(s.out, approvalPrompt)
+				fmt.Fprintln(s.out, approvalPrompt(code))
 				continue
 			}
 			job := opening
@@ -258,7 +259,7 @@ func (s *session) serve(parent context.Context, socket *websocket.Conn) error {
 			}
 			switch m.Op {
 			case "request":
-				if (!s.approved && !m.Approval) || len(pending) >= limit || m.ID == 0 {
+				if (!s.approved && m.Approval == "") || len(pending) >= limit || m.ID == 0 {
 					return errors.New("unexpected solver request")
 				}
 				job := newExchange(ctx, socket, m.ID)
@@ -267,15 +268,15 @@ func (s *session) serve(parent context.Context, socket *websocket.Conn) error {
 					return errors.New("duplicate request")
 				}
 				pending[m.ID] = job
-				if m.Approval {
+				if m.Approval != "" {
 					manifest := protocol.Routes.Manifest
-					if m.Method != manifest.Method || m.Path != manifest.Path || opening != nil {
+					if m.Method != manifest.Method || m.Path != manifest.Path || opening != nil || !protocol.ValidApproval(m.Approval) {
 						job.stop()
 						return errors.New("invalid manifest request")
 					}
-					opening = job
-					deadline = time.After(90 * time.Second)
-					fmt.Fprintln(s.out, approvalPrompt)
+					opening, code = job, m.Approval
+					deadline = time.After(time.Duration(protocol.Relay.ApprovalSeconds) * time.Second)
+					fmt.Fprintln(s.out, approvalPrompt(code))
 				} else {
 					dispatch(job, m)
 				}

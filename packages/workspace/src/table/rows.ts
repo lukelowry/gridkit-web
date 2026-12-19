@@ -1,9 +1,9 @@
-import { targetKey, type FieldInfo, type ElementTarget } from 'solver';
-import { collectionLabel, type Entry, type EntryLabel } from '../domain/entries.js';
+import { targetKey, type FieldInfo, type ElementTarget } from 'formats';
+import { collectionLabel, type TableEntry, type EntryLabel } from '../domain/entries.js';
 import type { TableColumn, TableSort, TableSource } from './source.js';
 
 /** A column of an element table: how it shows, and what it reads of each element. */
-export interface ElementColumn<T extends EntryLabel = Entry> extends TableColumn {
+export interface ElementColumn<T extends EntryLabel = TableEntry> extends TableColumn {
   readonly field?: FieldInfo;
   readonly availableOnly?: boolean;
   read(entry: T): unknown;
@@ -20,7 +20,7 @@ export const entryColumns: readonly ElementColumn<EntryLabel>[] = [name];
 export const columnsOf = (named: boolean, target: ElementTarget | null, of: Columns): readonly ElementColumn[] =>
   target ? [...named ? [name] : [], ...of(target)] : columns;
 
-type ClassMember = Pick<Entry, 'collection' | 'class' | 'name'>;
+type ClassMember = Pick<EntryLabel, 'collection' | 'class' | 'name'> & { count?: number };
 export function classesOf(entries: Iterable<ClassMember>) {
   const groups = new Map<string, { entry: ClassMember; count: number; named: boolean }>();
   const names = new Map<string, number>();
@@ -28,7 +28,7 @@ export function classesOf(entries: Iterable<ClassMember>) {
     const key = targetKey(entry), group = groups.get(key);
     if (group) { group.count++; group.named ||= !!entry.name; }
     else {
-      groups.set(key, { entry, count: 1, named: !!entry.name });
+      groups.set(key, { entry, count: entry.count ?? 1, named: !!entry.name });
       names.set(entry.class, (names.get(entry.class) ?? 0) + 1);
     }
   }

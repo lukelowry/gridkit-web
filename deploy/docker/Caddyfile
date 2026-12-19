@@ -1,0 +1,79 @@
+{
+	admin off
+	persist_config off
+	auto_https off
+	grace_period 5s
+	servers {
+		protocols h1
+	}
+}
+
+:8080 {
+	root * /srv
+	import /etc/caddy/headers.caddy
+
+	# A page that points its own name at this machine arrives under that name: only an address or a localhost name is
+	# this machine's own. A deployment with a public name adds it here.
+	@elsewhere expression `!{http.request.host}.matches("^(localhost|[a-z0-9-]+[.]localhost|[0-9.]+|[[]?[0-9a-fA-F:]+[]]?)$")`
+	handle @elsewhere {
+		respond 421
+	}
+
+	handle /health {
+		respond 204
+	}
+
+	# Mount the bundled services under the UI origin.
+	@api path /api /api/*
+	handle @api {
+		route {
+			@foreign expression `{http.request.header.Origin} != "" && !{http.request.header.Origin}.endsWith("//" + {http.request.hostport})`
+			header @foreign Content-Type application/json
+			respond @foreign `{"code":"forbidden","message":"Use this UI's own page."}` 403
+			request_header -Authorization
+			handle_path /api/library/* {
+				root * /library
+				header Cache-Control no-cache
+				@packed path *.msgpack
+				header @packed Content-Type application/msgpack
+				encode zstd gzip {
+					match {
+						header Content-Type application/*
+					}
+				}
+				file_server
+			}
+			handle_path /api/solvers/gridkit/* {
+				reverse_proxy gridkit:8080 {
+					# The name is checked above. The solver accepts only a local one.
+					header_up Host localhost
+					header_up -Origin
+					header_up -Cookie
+					transport http {
+						keepalive 4s
+						compression off
+					}
+				}
+			}
+			header Content-Type application/json
+			respond `{"code":"missing","message":"This UI has no such service."}` 404
+		}
+	}
+
+	# Vite names each built asset by its content, so those never change.
+	@immutable {
+		path_regexp ^/assets/.+-[A-Za-z0-9_-]{8}\.[A-Za-z0-9.]+$
+		file
+	}
+	handle @immutable {
+		header Cache-Control "public, max-age=31536000, immutable"
+		encode zstd gzip
+		file_server
+	}
+
+	handle {
+		header Cache-Control no-cache
+		encode zstd gzip
+		file_server
+	}
+}

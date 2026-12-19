@@ -1,4 +1,4 @@
-// Command gconnect runs an installed engine for GridKit Web.
+// Command gconnect connects an installed GridKit for GridKit Web.
 package main
 
 import (
@@ -16,38 +16,20 @@ import (
 	"strings"
 	"syscall"
 
-	"workspace/apps"
-	"workspace/packages/solver/engines"
-	"workspace/packages/solver/server"
+	"github.com/lukelowry/gridkit-web/apps"
+	"github.com/lukelowry/gridkit-web/packages/solver/gridkit"
 )
 
-const usage = `gconnect [--local[=host:port] | --site URL] <gridkit|powerworld|andes> [path]
+const usage = `gconnect [--local[=host:port] | --site URL] [path]
+gconnect compile [-o directory] <name>.case.json [inputs ...]
+gconnect compile -o directory library
 gconnect --version
 `
 
-func choose(in io.Reader, out io.Writer) (string, error) {
-	fmt.Fprint(out, "1  GridKit\n2  PowerWorld\n3  ANDES\n\nSolver: ")
-	reader := bufio.NewScanner(in)
-	for reader.Scan() {
-		switch strings.TrimSpace(reader.Text()) {
-		case "1":
-			return "gridkit", nil
-		case "2":
-			return "powerworld", nil
-		case "3":
-			return "andes", nil
-		case "":
-			return "", nil
-		}
-		fmt.Fprint(out, "Choose 1, 2 or 3: ")
-	}
-	return "", reader.Err()
-}
-
 type options struct {
-	engine, installation string
-	site                 *url.URL
-	local                string
+	installation string
+	site         *url.URL
+	local        string
 }
 
 func defaultSite() *url.URL {
@@ -76,8 +58,8 @@ func parse(args []string) (options, error) {
 	if err := flags.Parse(args); err != nil {
 		return opts, err
 	}
-	opts.engine, opts.installation = flags.Arg(0), flags.Arg(1)
-	if opts.engine == "" || flags.NArg() > 2 || (flags.NArg() == 2 && opts.installation == "") {
+	opts.installation = flags.Arg(0)
+	if flags.NArg() > 1 || (flags.NArg() == 1 && opts.installation == "") {
 		return opts, errors.New(strings.TrimSpace(usage))
 	}
 	if opts.local != "" && opts.site != nil {
@@ -106,15 +88,11 @@ func main() {
 }
 
 func launch(args []string) error {
+	if len(args) > 0 && args[0] == "compile" {
+		return compile(args[1:])
+	}
 	if len(args) == 1 && args[0] == "health" {
 		return health()
-	}
-	if len(args) == 0 {
-		engine, err := choose(os.Stdin, os.Stdout)
-		if err != nil || engine == "" {
-			return err
-		}
-		args = []string{engine}
 	}
 	opts, err := parse(args)
 	if errors.Is(err, flag.ErrHelp) {
@@ -134,23 +112,13 @@ func launch(args []string) error {
 }
 
 func run(ctx context.Context, opts options) (result error) {
-	app, err := engines.Open(ctx, opts.engine, opts.installation)
-	if err != nil {
-		return err
-	}
-	handler, err := server.New(app)
+	handler, err := gridkit.Open(opts.installation)
 	if err != nil {
 		return err
 	}
 	defer func() { result = errors.Join(result, handler.Close()) }()
 	if opts.local != "" {
 		return serve(ctx, opts.local, handler)
-	}
-	for name, version := range app.Manifest().Engine {
-		if strings.EqualFold(name, opts.engine) {
-			fmt.Println(name, version)
-			break
-		}
 	}
 	return connect(ctx, opts.site, handler, os.Stdin, os.Stdout)
 }

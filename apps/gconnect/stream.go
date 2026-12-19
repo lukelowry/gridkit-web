@@ -1,13 +1,14 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"encoding/binary"
 	"io"
 	"net/http"
 	"time"
 
-	"workspace/packages/solver/protocol"
+	"github.com/lukelowry/gridkit-web/packages/protocol"
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
@@ -30,12 +31,17 @@ type exchange struct {
 	part    []byte
 	eof     bool
 	credits chan struct{}
+	// The handler's writes, gathered into whole frames: gzip hands over 240 bytes at a time.
+	body  *bufio.Writer
+	frame []byte
 }
 
 func newExchange(ctx context.Context, c *websocket.Conn, id uint32) *exchange {
 	request, cancel := context.WithTimeout(ctx, time.Duration(protocol.Relay.TimeoutSeconds)*time.Second)
 	window := protocol.Relay.Window
-	e := &exchange{link: ctx, ctx: request, stop: cancel, conn: c, id: id, headers: make(http.Header), upload: make(chan []byte, window+1), credits: make(chan struct{}, window)}
+	e := &exchange{link: ctx, ctx: request, stop: cancel, conn: c, id: id, headers: make(http.Header), upload: make(chan []byte, window+1), credits: make(chan struct{}, window),
+		frame: binary.BigEndian.AppendUint32(make([]byte, 0, 4+protocol.Relay.FrameBytes), id)}
+	e.body = bufio.NewWriterSize(frames{e}, protocol.Relay.FrameBytes)
 	for range window {
 		e.credits <- struct{}{}
 	}
@@ -116,7 +122,15 @@ func (e *exchange) WriteHeader(status int) {
 }
 
 func (e *exchange) Write(p []byte) (int, error) {
-	e.WriteHeader(200)
+	e.WriteHeader(http.StatusOK)
+	return e.body.Write(p)
+}
+
+// frames sends what it is given as frames of the relay's size, one credit each.
+type frames struct{ *exchange }
+
+func (f frames) Write(p []byte) (int, error) {
+	e := f.exchange
 	written := 0
 	for len(p) > 0 {
 		select {
@@ -125,10 +139,8 @@ func (e *exchange) Write(p []byte) (int, error) {
 		case <-e.credits:
 		}
 		n := min(protocol.Relay.FrameBytes, len(p))
-		data := make([]byte, 4+n)
-		binary.BigEndian.PutUint32(data, e.id)
-		copy(data[4:], p[:n])
-		if err := e.conn.Write(e.link, websocket.MessageBinary, data); err != nil {
+		// The socket copies the frame before Write returns, so one buffer carries them all behind the request ID.
+		if err := e.conn.Write(e.link, websocket.MessageBinary, append(e.frame[:4], p[:n]...)); err != nil {
 			return written, err
 		}
 		written += n
@@ -156,5 +168,14 @@ func (e *exchange) serve(handler http.Handler, m message) {
 	req.Header.Set(protocol.ManifestHeader, m.Manifest)
 	handler.ServeHTTP(e, req)
 	e.WriteHeader(http.StatusOK)
+	e.finish()
+}
+
+// finish sends what is still gathered, then says the response is whole.
+func (e *exchange) finish() {
+	if e.body.Flush() != nil {
+		e.signal("abort")
+		return
+	}
 	e.signal("end")
 }

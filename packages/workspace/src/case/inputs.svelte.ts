@@ -1,6 +1,6 @@
-import { inputOf, type SolverFile } from 'solver';
-import { basename, resolve, type Library } from 'library';
-import { studyInput, type StudyInput, type StudyInputKind } from '../study/inputs.js';
+import { type CompiledFile, inputOf, type SolverFile } from 'formats';
+import { basename, resolve, type FileSource } from 'library';
+import { studyInput, type Inspection, type StudyInput, type StudyInputKind } from '../study/inputs.js';
 import { errorMessage } from '../errors.js';
 
 /** One selection owns both the file read and its worker request. */
@@ -22,7 +22,7 @@ export class InputSelection<K extends StudyInputKind, T> {
   }
 
   /** Resolve the study reference without reading the file. */
-  bind(study: SolverFile, path: string, library: Library | undefined) {
+  bind(study: SolverFile, path: string, source: FileSource | undefined) {
     let ref;
     try { ref = inputOf(study, this.kind); }
     catch (cause) { return this.#select(null, errorMessage(cause)); }
@@ -30,7 +30,7 @@ export class InputSelection<K extends StudyInputKind, T> {
     const target = resolve(path, ref);
     const matches = (item: StudyInput<K>) => resolve(path, item.reference) === target;
     const file = this.files.find(matches) ?? (this.file && matches(this.file) ? this.file : null)
-      ?? (library ? studyInput(this.kind, library, target, path) : null);
+      ?? (source ? studyInput(this.kind, source, target, path) : null);
     return this.#select(file, file ? '' : 'Open ' + ref + ' with the case.');
   }
 
@@ -43,7 +43,7 @@ export class InputSelection<K extends StudyInputKind, T> {
     return true;
   }
 
-  read(inspect: (file: File, signal: AbortSignal) => Promise<T>, loaded?: (value: T) => void) {
+  read(inspect: (file: CompiledFile, signal: AbortSignal) => Promise<Inspection<T>>, loaded?: (value: T) => void) {
     const file = this.file;
     if (!file || this.value !== null || this.error) return;
     if (this.#pending) return this.#pending;
@@ -51,9 +51,7 @@ export class InputSelection<K extends StudyInputKind, T> {
     const { signal } = this.#request;
     return this.#pending = (async () => {
       try {
-        const source = await file.open(signal);
-        signal.throwIfAborted();
-        const value = await inspect(source, signal);
+        const value = await file.inspect(inspect, signal);
         if (signal.aborted) return;
         this.value ??= value;
         if (!this.files.includes(file)) this.files = [...this.files, file];

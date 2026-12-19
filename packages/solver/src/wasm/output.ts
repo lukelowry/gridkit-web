@@ -1,15 +1,15 @@
+import { recording } from 'protocol';
 import type { EngineEvent } from './engine.js';
 
-/** How often rows go to the solver while GridKit records them. */
+/** Flush even a small batch once this interval has elapsed. */
 const batchMs = 50;
 
 /**
  * GridKit's binary output, read as the solver service reads its recording, however it is written: a header line of columns, t
- * first, then whole rows of doubles. Its bytes are copied once out of GridKit's memory, into one buffer kept for reuse; whole rows
- * go to the solver at most every 50 ms, each batch moved in a buffer of exactly its size.
+ * first, then whole rows of doubles. Drain full batches or flush on the timer. Only a partial row carries over to the next buffer.
  */
 export class Output {
-  #pending = new Uint8Array(1 << 20);
+  #pending = new Uint8Array(64 << 10);
   #length = 0;
   /** A row's bytes, once the header is read. */
   #row = 0;
@@ -20,36 +20,53 @@ export class Output {
 
   write(bytes: Uint8Array) {
     if (this.#failed) return;
-    const from = this.#length;
-    if (from + bytes.length > this.#pending.length) {
-      const grown = new Uint8Array(Math.max(2 * this.#pending.length, from + bytes.length));
-      grown.set(this.#pending.subarray(0, from));
-      this.#pending = grown;
-    }
-    this.#pending.set(bytes, from);
-    this.#length += bytes.length;
     if (!this.#row) {
-      const end = this.#pending.subarray(from, this.#length).indexOf(10);
+      const end = bytes.indexOf(10);
+      const size = this.#length + (end < 0 ? bytes.length : end);
+      if (size > recording.maxHeaderBytes) { this.#fail('The recording header is too large.'); return; }
+      if (size > this.#pending.length) {
+        const grown = new Uint8Array(Math.max(2 * this.#pending.length, size));
+        grown.set(this.#pending.subarray(0, this.#length));
+        this.#pending = grown;
+      }
+      this.#pending.set(end < 0 ? bytes : bytes.subarray(0, end), this.#length);
+      this.#length = size;
       if (end < 0) return;
-      const header = from + end, columns = new TextDecoder().decode(this.#pending.subarray(0, header)).trim().split(',');
+      const columns = new TextDecoder().decode(this.#pending.subarray(0, size)).trim().split(',');
       if (columns.length < 2 || columns[0] !== 't') { this.#fail('The recording has no time column.'); return; }
       this.#row = 8 * columns.length;
       this.post({ kind: 'columns', columns: columns.slice(1) });
-      this.#pending.copyWithin(0, header + 1, this.#length);
-      this.#length -= header + 1;
+      this.#length = 0;
+      this.#pending = new Uint8Array(this.#capacity(1 << 20));
+      bytes = bytes.subarray(end + 1);
     }
-    if (performance.now() - this.#posted >= batchMs) this.#flush();
+    for (let offset = 0; offset < bytes.length;) {
+      const count = Math.min(bytes.length - offset, this.#pending.length - this.#length);
+      this.#pending.set(bytes.subarray(offset, offset + count), this.#length);
+      this.#length += count;
+      offset += count;
+      if (this.#length === this.#pending.length) this.#flush();
+    }
+    if (this.#length >= this.#row && performance.now() - this.#posted >= batchMs) this.#flush();
   }
 
-  /** Sends every whole row held, in a buffer of their own; a partial row stays to start the next. */
-  #flush() {
-    this.#posted = performance.now();
+  #capacity(bytes: number) {
+    return Math.max(1, Math.floor(bytes / this.#row)) * this.#row;
+  }
+
+  /** Full batches transfer directly. A timed flush carries only the incomplete row forward. */
+  #flush(final = false) {
     const whole = this.#row && this.#length - this.#length % this.#row;
     if (!whole) return;
-    const rows = this.#pending.slice(0, whole);
-    this.#pending.copyWithin(0, whole, this.#length);
+    this.#posted = performance.now();
+    const buffer = this.#pending.buffer;
     this.#length -= whole;
-    this.post({ kind: 'rows', rows: new Float64Array(rows.buffer) }, [rows.buffer]);
+    if (!final) {
+      const target = Math.min(1 << 20, Math.max(64 << 10, 2 * whole));
+      this.#pending = new Uint8Array(this.#capacity(target));
+      if (this.#length) this.#pending.set(new Uint8Array(buffer, whole, this.#length));
+    }
+    this.post({ kind: 'rows', rows: new Float64Array(buffer, 0, whole / 8) }, [buffer]);
   }
 
   /**
@@ -58,7 +75,7 @@ export class Output {
    */
   end(ended: Extract<EngineEvent, { kind: 'exit' | 'error' }>) {
     if (this.#failed) return;
-    this.#flush();
+    this.#flush(true);
     const succeeded = ended.kind === 'exit' && ended.status === 0;
     if (this.#length && succeeded) this.#fail(this.#row ? 'The recording ends in an incomplete row.' : 'The recording ends in its header.');
     else this.post(ended);

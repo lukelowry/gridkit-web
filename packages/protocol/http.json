@@ -1,0 +1,22 @@
+{
+  "manifestHeader": "Solver-Manifest",
+  "manifestPattern": "[0-9a-f]{64}",
+  "approvalHeader": "Solver-Approval",
+  "approvalPattern": "[0-9]{6}",
+  "recording": { "pageBytes": 33554432, "maxHeaderBytes": 16777216, "maxRowBytes": 16777216 },
+  "relay": { "frameBytes": 65536, "window": 8, "maxTransfers": 12, "timeoutSeconds": 300, "approvalSeconds": 90 },
+  "timing": { "holdSeconds": 20, "patienceSeconds": 30 },
+  "parameters": {
+    "id": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "name": "[A-Za-z0-9][A-Za-z0-9._-]{0,127}",
+    "from": "[0-9]+"
+  },
+  "operations": {
+    "manifest": { "method": "GET", "path": "", "media": "application/json" },
+    "upload":   { "method": "PUT", "path": "files/{name}" },
+    "start":    { "method": "PUT", "path": "runs/{id}" },
+    "page":     { "method": "GET", "path": "runs/{id}", "query": "from", "media": "application/gzip" },
+    "cancel":   { "method": "POST", "path": "runs/{id}/cancel" },
+    "log":      { "method": "GET", "path": "runs/{id}/log", "media": "text/plain" }
+  }
+}

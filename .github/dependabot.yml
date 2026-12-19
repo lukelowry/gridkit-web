@@ -7,8 +7,12 @@ updates:
     groups:
       npm:
         patterns: ['*']
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
   - package-ecosystem: docker
-    directories: [/apps/web, /apps/library, /deploy/gconnect]
+    directories: [/apps/web, /apps/gconnect]
     schedule:
       interval: weekly
   - package-ecosystem: github-actions

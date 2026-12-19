@@ -1,81 +1,60 @@
-import type { NamedFile, SolverFile } from '../solver.js';
 import { z } from 'zod';
-import { Models, modelsSchema } from '../model/models.js';
+import { Models, modelsSchema, type NamedFile, type SolverFile } from 'formats';
 import { artifactFiles, isTerminal, SolverError, type Artifact, type ArtifactName, type Run, type RunId, type Solver } from '../solver.js';
-import type { ArtifactHeader, Command, Event } from './protocol.js';
+import type { ArtifactHeader } from '../results.js';
+import { Requests } from '../requests.js';
+import type { Command, Event } from './protocol.js';
 import { Asker } from './reply.js';
 import { RunUpdates, updateOf } from './updates.js';
 
 const solverInfoSchema = z.strictObject({
   revision: z.string().min(1),
-  preparation: z.boolean().optional(),
-  formats: z.record(z.string().min(1), z.strictObject({
-    native: z.boolean(), positiveBusNumbers: z.boolean(), synchronousReference: z.boolean(),
-    models: modelsSchema, states: z.boolean(), partitions: z.boolean(), events: z.array(z.string()).readonly(),
-  })).refine(formats => Object.keys(formats).length > 0),
-  engine: z.record(z.string(), z.string()).refine(value => Object.keys(value).length > 0).readonly(),
+  models: modelsSchema,
+  engine: z.record(z.string(), z.string()).refine(value => !!value.GridKit).readonly(),
 });
 
-type Commanding = Command extends infer C ? C extends Command ? Omit<C, 'id'> : never : never;
-type Answered = Extract<Event, { kind: 'answer' }>;
-
-/** The page's side of a solver, whichever does the work: commands to its worker, and each run's updates as it tells them. */
-export async function client<Options>(worker: Worker | MessagePort, options: Options, signal?: AbortSignal): Promise<Solver> {
-  const link = new Link(worker);
+/**
+ * The page's side of a solver, whichever does the work: commands to its worker, and each run's updates as it tells them.
+ * `approval` hears the code of a solver whose operator must allow this browser before it opens.
+ */
+export async function client<Options>(worker: Worker | MessagePort, options: Options, signal?: AbortSignal,
+  approval?: (code: string) => void): Promise<Solver> {
+  const link = new Link(worker, approval);
   try {
     signal?.throwIfAborted();
-    const answer = await link.command({ op: 'open', options }, [], signal);
-    const info = solverInfoSchema.safeParse(answer.info);
+    const info = solverInfoSchema.safeParse(await link.command({ op: 'open', options }, [], signal));
     if (!info.success) throw new SolverError('protocol', 'The solver returned invalid engine or model information.');
-    const { engine, revision } = info.data;
-    const formats = new Map(Object.entries(info.data.formats).map(([name, { models, ...format }]) =>
-      [name, { ...format, models: new Models(models, `${revision}/${name}`) }] as const));
-    return { engine, revision, formats,
-      ...info.data.preparation && { prepare: link.prepare.bind(link) },
+    const { engine, revision, models } = info.data;
+    return { engine, revision, models: new Models(models, revision),
       start: (solver, files) => link.start(solver, files), close: () => link.close() };
   } catch (cause) { link.close(); throw cause; }
 }
 
 class Link {
-  #id = 0;
-  #answers = new Map<number, { resolve(answer: Answered): void; reject(error: unknown): void }>();
+  #requests: Requests<Command>;
   /** Each run still going, by the name this page gave it. */
   #runs = new Map<RunId, RunUpdates>();
-  /** Inputs a pending selection or run may request by name. */
+  /** Inputs a pending run may request by name. */
   #files = new Map<RunId, readonly NamedFile[]>();
-  #closed: Error | undefined;
 
-  constructor(private worker: Worker | MessagePort) {
-    worker.onmessage = ({ data }: MessageEvent<Event>) => {
-      if (data.kind === 'status') {
-        this.#runs.get(data.run)?.publish(updateOf(data.status));
-        if (isTerminal(data.status.state)) this.#runs.delete(data.run);
-      } else if (data.kind === 'lost') {
-        this.#runs.get(data.run)?.finish(new SolverError(data.error.code, data.error.message));
-        this.#runs.delete(data.run);
-      } else if (data.kind === 'need') {
-        void this.#give(data.run, data.name);
-      } else {
-        const answer = this.#answers.get(data.id);
-        this.#answers.delete(data.id);
-        if (data.error) answer?.reject(new SolverError(data.error.code, data.error.message)); else answer?.resolve(data);
-      }
-    };
-    if ('onerror' in worker) worker.onerror = event => { event.preventDefault(); this.close(new SolverError('internal', event.message || 'The solver stopped.')); };
+  constructor(worker: Worker | MessagePort, approval?: (code: string) => void) {
+    this.#requests = new Requests<Command>(worker, said => this.close(new SolverError('internal', said || 'The solver stopped.')),
+      ({ code, message }) => new SolverError(String(code), message), event => {
+        const data = event as Event;
+        if (data.kind === 'status') {
+          this.#runs.get(data.run)?.publish(updateOf(data.status));
+          if (isTerminal(data.status.state)) this.#runs.delete(data.run);
+        } else if (data.kind === 'lost') {
+          this.#runs.get(data.run)?.finish(new SolverError(data.error.code, data.error.message));
+          this.#runs.delete(data.run);
+        } else if (data.kind === 'need') {
+          void this.#give(data.run, data.name);
+        } else approval?.(data.code);
+      });
   }
 
-  command(command: Commanding, transfer: Transferable[] = [], signal?: AbortSignal): Promise<Answered> {
-    if (this.#closed) return Promise.reject(this.#closed);
-    const id = this.#id++;
-    return new Promise((resolve, reject) => {
-      const abort = () => { this.#answers.delete(id); reject(signal!.reason); };
-      this.#answers.set(id, {
-        resolve: answer => { signal?.removeEventListener('abort', abort); resolve(answer); },
-        reject: error => { signal?.removeEventListener('abort', abort); reject(error); },
-      });
-      signal?.addEventListener('abort', abort, { once: true });
-      this.worker.postMessage({ ...command, id }, { transfer });
-    });
+  command(command: Command, transfer: Transferable[] = [], signal?: AbortSignal): Promise<unknown> {
+    return this.#requests.ask(command, signal, transfer);
   }
 
   /** Gives the solver a file `run` names, opened now that it asks, or says why it cannot. */
@@ -90,13 +69,6 @@ class Link {
       return;
     }
     this.command({ op: 'give', run, name, file }).catch(() => {});
-  }
-
-  async prepare(solver: SolverFile, files: readonly NamedFile[]) {
-    const request = crypto.randomUUID();
-    this.#files.set(request, files);
-    try { await this.command({ op: 'prepare', solver, request }); }
-    finally { this.#files.delete(request); }
   }
 
   start(solver: SolverFile, files: readonly NamedFile[]): Run {
@@ -133,21 +105,18 @@ class Link {
       results,
       release: () => released ??= accepted.then(async () => {
         await updates.ended.catch(() => {});
-        if (!this.#closed) await this.command({ op: 'release', run });
+        if (!this.#requests.closed) await this.command({ op: 'release', run });
       }, () => {}),
       artifacts,
     };
   }
 
   close(error: Error = new DOMException('The solver closed.', 'AbortError')) {
-    if (this.#closed) return;
-    this.#closed = error;
+    if (this.#requests.closed) return;
     for (const updates of this.#runs.values()) updates.finish(error);
     this.#runs.clear();
     this.#files.clear();
-    if ('terminate' in this.worker) this.worker.terminate(); else this.worker.close();
-    for (const answer of this.#answers.values()) answer.reject(error);
-    this.#answers.clear();
+    this.#requests.close(error);
   }
 }
 

@@ -1,7 +1,7 @@
-import type { ElementRef } from 'solver';
+import type { ElementRef } from 'formats';
 import type { Row, View } from 'latkit';
 
-export type TraceMenu = (ref: ElementRef, at: { x: number; y: number }) => void;
+type TraceMenu = (ref: ElementRef, at: { x: number; y: number }) => void;
 
 /** Open the same element menu from either trace renderer, at the pointer or keyboard invocation. */
 export function attachTraceMenu(view: View, canvas: HTMLCanvasElement, resolve: (row: Row) => ElementRef | undefined,

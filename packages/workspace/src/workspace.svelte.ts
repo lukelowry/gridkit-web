@@ -1,10 +1,8 @@
-import {
-  targetKey, targetOf, type ElementRecord, type ElementRef, studyFormat, type SolverFile,
-} from 'solver';
+import { targetKey, targetOf, type ElementRecord, type ElementRef, studyFormat, type SolverFile, named } from 'formats';
 import { openSolverFile } from './study/files.js';
 import { studyInput, studyInputKinds, type StudyInputKind } from './study/inputs.js';
-import { basename, named, pickedCases, pickedFiles, relative, type Library, type LibraryCase,
-  type LibraryFile, type Reading, } from 'library';
+import { basename, selectedCases, selectedFiles, relative, type Library, type LibraryCase,
+  type LibraryFile, type Reading } from 'library';
 import type { CaseSession } from './case/session.svelte.js';
 import { Solvers, type SolverChoice } from './solvers.svelte.js';
 import { Connection } from './connection.svelte.js';
@@ -18,34 +16,35 @@ import { LibraryCases } from './library/cases.svelte.js';
 import { Notices } from './notices.svelte.js';
 import { tableNames, type TableName } from './preferences/definitions.js';
 import { setRenderDeadline, type RendererSettings } from './preferences/renderer.js';
-import { createPreferences } from './preferences/state.svelte.js';
+import { createPreferences, type PreferencesState } from './preferences/state.svelte.js';
 import { tableQuery } from './table/rows.js';
 
-export const elementViews = ['network', ...tableNames] as const;
-export type ElementViewName = (typeof elementViews)[number];
+const elementViews = ['network', ...tableNames] as const;
+type ElementViewName = (typeof elementViews)[number];
 export const views = [...elementViews, 'solver'] as const;
-export type ViewName = (typeof views)[number];
+type ViewName = (typeof views)[number];
 export const viewLabels: Record<ViewName, string> = { network: 'Network', model: 'Model', state: 'State', solver: 'Solver' };
 /** Whether `view` is a table of the case's elements. */
 export const isTable = (view: ViewName): view is TableName => (tableNames as readonly ViewName[]).includes(view);
 /** Where a menu opens: a view of the case's elements, or the results' monitor. */
-export type MenuOrigin = ElementViewName | 'monitor';
+type MenuOrigin = ElementViewName | 'monitor';
 /** The class the tables show as a case opens, where it has plain buses. */
 const buses = targetKey({ collection: 'buses', class: 'Bus' });
-export type CaseSource =
+type CaseSource =
   | { kind: 'library'; entry: LibraryCase; state?: LibraryFile | null }
   | { kind: 'files'; files: readonly File[] };
 
 /** A solver file names its own case and inputs. Otherwise use the first state unless explicitly selected. */
-async function chooseCase(source: CaseSource, library: Library) {
+async function chooseCase(source: CaseSource) {
   let entry: LibraryCase;
   if (source.kind === 'files') {
-    const items = library.inventory.files;
-    const solvers = source.files.filter(file => named(file.name)?.kind === 'solver');
+    const items = source.files;
+    if (items.some(file => /\.(case|state|partition)\.json$/i.test(file.name))) throw new Error('Compile these files with gconnect first.');
+    const solvers = items.filter(file => named(file.name)?.kind === 'solver');
     if (solvers.length > 1) throw new Error('Choose one solver file.');
     if (solvers.length) return openSolverFile(solvers[0]!, items);
-    const cases = pickedCases(items);
-    if (cases.length !== 1) throw new Error(cases.length ? 'Choose one case.' : 'Choose a GridKit case or ANDES JSON file.');
+    const cases = selectedCases(items);
+    if (cases.length !== 1) throw new Error(cases.length ? 'Choose one case.' : 'Choose a compiled .case.msgpack file.');
     entry = cases[0]!;
   } else entry = source.entry;
   const state = source.kind === 'library' && source.state !== undefined ? source.state : entry.states[0];
@@ -57,10 +56,14 @@ async function chooseCase(source: CaseSource, library: Library) {
 export type Connect<T> = (signal: AbortSignal) => Promise<T>;
 /** What the workspace works with besides the case it shows. It shows without waiting for any of them. */
 export interface Services {
+  /** Starts a worker that `serveCase` serves: it reads the case. */
   caseWorker(): Worker | MessagePort;
+  /** Starts a worker that `serveResults` serves: it reads a run's results. */
+  resultsWorker(): Worker;
   /** Solvers in display and submission order. */
   solvers(): Promise<readonly SolverChoice[]>;
-  httpSolver(address: string): Omit<SolverChoice, 'name'>;
+  /** The solver at `address`. `approval` hears the code of one whose operator must allow this browser before it opens. */
+  httpSolver(address: string, approval: (code: string) => void): Omit<SolverChoice, 'name'>;
   /** Cases to open. */
   readonly library: Connect<Library | null>;
   /** The deployment's renderer settings, under each browser's own. */
@@ -75,12 +78,16 @@ export interface Host {
   /** Moves focus to `target` once it shows. */
   focus(target: Focus): void;
   /** Saves `item` where the user chooses; false once they cancel. */
-  save(item: Download): Promise<boolean>;
+  download(item: Download): Promise<void>;
+  /** Where the browser keeps what its user set, by key. */
+  readonly storage: Pick<Storage, 'getItem' | 'setItem'>;
+  /** Whether the media query `query` matches, as that changes. */
+  media(query: string): { readonly current: boolean };
 }
 
 /** The workspace: the services it reaches, the case open in it, the view on that case, what is selected there, and what acts on them. */
 export class Workspace {
-  readonly preferences = createPreferences();
+  readonly preferences: PreferencesState;
   readonly notices = new Notices();
   readonly dialogs = new Dialogs();
   readonly solvers: Solvers;
@@ -107,6 +114,7 @@ export class Workspace {
 
   constructor(services: Services, host: Host) {
     this.#services = services; this.#host = host;
+    this.preferences = createPreferences(host);
     this.solvers = new Solvers(services, () => this.opening || !!this.#session?.simulation.busy);
     this.library = new Connection(services.library);
     this.configured = this.#configure();
@@ -149,7 +157,7 @@ export class Workspace {
     this.library.dispose();
   }
 
-  /** The library's cases, once it answers. */
+  /** Browse cases only while the library is open. */
   readonly cases = $derived.by(() => {
     const library = this.library.value;
     return library ? new LibraryCases(library) : null;
@@ -243,8 +251,8 @@ export class Workspace {
     const { solvers } = this;
     const choices = solvers.all.map(target => ({
       label: target.choice.name,
-      description: session.unsupported.get(target) || target.connection.error || target.choice.address,
-      checked: session.included(target), toggles: true, disabled: session.unsupported.has(target),
+      description: target.connection.error || target.choice.address,
+      checked: session.included(target), toggles: true, disabled: target.connection.status === 'ended',
       run: () => session.include(target, !session.included(target)),
     }));
     const actions: MenuItem[] = [{
@@ -307,24 +315,24 @@ export class Workspace {
     void this.notices.announce('Opening case…');
     try {
       signal.throwIfAborted();
-      const library = source.kind === 'files' ? pickedFiles(source.files) : this.library.value;
-      if (!library) throw new Error('Library unavailable.');
+      const files = source.kind === 'files' ? selectedFiles(source.files) : this.library.value;
+      if (!files) throw new Error('Library unavailable.');
       const read = async () => {
-        const { entry, study } = await chooseCase(source, library);
+        const { entry, study } = await chooseCase(source);
         signal.throwIfAborted();
-        const file = await library.read(entry.path, { signal, progress: reading.progress });
+        const file = await files.read(entry.path, { signal, progress: reading.progress });
         return { entry, study, file };
       };
       const [{ CaseSession }, { entry, study, file }] = await Promise.all([this.#sessionCode(), read()]);
       const session = await CaseSession.create(file, {
-        caseWorker: this.#services.caseWorker,
+        caseWorker: this.#services.caseWorker, resultsWorker: this.#services.resultsWorker,
         solvers: this.solvers, preferences: this.preferences, notices: this.notices,
         colors: tokens => this.#host.colors(tokens),
         download: (item, what) => this.download(item, what),
       }, {
-        signal, study, path: entry.path, library,
-        states: entry.states.map(item => studyInput('state', library, item.path, entry.path)),
-        partitions: entry.partitions.map(item => studyInput('partition', library, item.path, entry.path)),
+        signal, study, path: entry.path, files,
+        states: entry.states.map(item => studyInput('state', files, item.path, entry.path)),
+        partitions: entry.partitions.map(item => studyInput('partition', files, item.path, entry.path)),
       });
       if (signal.aborted) { session.destroy(); return false; }
       this.#setSession(session);
@@ -339,14 +347,10 @@ export class Workspace {
     }
   }
 
-  /**
-   * Downloads `item`, which `what` names: says so once it is saved, and why not when it fails. Call it from the click that asks,
-   * before any other await: the save picker needs that click.
-   */
   async download(item: Download, what: string) {
     try {
-      if (!await this.#host.save(item)) return;
-      void this.notices.announce(`${what} downloaded.`);
+      await this.#host.download(item);
+      void this.notices.announce(`${what} download started.`);
     } catch (cause) {
       this.notices.notify(errorMessage(cause, `Could not download the ${what.toLowerCase()}.`));
     }

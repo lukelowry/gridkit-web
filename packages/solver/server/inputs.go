@@ -1,10 +1,11 @@
 package server
 
 import (
-	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"maps"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -12,7 +13,11 @@ import (
 	"sync"
 	"time"
 
-	"workspace/packages/solver/protocol"
+	"github.com/go-json-experiment/json/jsontext"
+	"github.com/tinylib/msgp/msgp"
+
+	"github.com/lukelowry/gridkit-web/packages/formats"
+	"github.com/lukelowry/gridkit-web/packages/protocol"
 )
 
 const (
@@ -39,24 +44,55 @@ func (f *inputs) path(name string) (string, bool) {
 	return path, err == nil && info.Mode().IsRegular()
 }
 
+// kept remembers why a file could not be written, apart from what is wrong with the file.
+type kept struct {
+	*os.File
+	err error
+}
+
+func (k *kept) Write(p []byte) (int, error) {
+	n, err := k.File.Write(p)
+	if err != nil {
+		k.err = err
+	}
+	return n, err
+}
+
+// refusal is why a file was not kept, if it was not: the solver could not write it, it is too large, or it is no model.
+func refusal(written, read error) error {
+	var large *http.MaxBytesError
+	switch {
+	case written != nil:
+		log.Print(written)
+		return failure("storage", "The solver could not keep this file. Check its free space.", http.StatusInsufficientStorage)
+	case errors.As(read, &large):
+		return failure("too_large", "This file is larger than the solver accepts.", http.StatusRequestEntityTooLarge)
+	case read != nil:
+		return invalid("Invalid file: " + read.Error() + ".")
+	}
+	return nil
+}
+
 // Validate while streaming to a temporary file. Only complete inputs become visible.
 func (f *inputs) put(name string, source io.Reader) error {
 	// No file's name begins with a dot: what is still arriving is never named, kept, or forgotten as one.
-	incoming, err := os.CreateTemp(f.dir, ".incoming-*")
+	file, err := os.CreateTemp(f.dir, ".incoming-*")
 	if err != nil {
 		return err
 	}
+	incoming := &kept{File: file}
 	defer os.Remove(incoming.Name())
 	through := io.TeeReader(source, incoming)
-	err = checkInput(through)
-	if err == nil {
-		_, err = io.Copy(io.Discard, through)
+	if filepath.Ext(name) == ".msgpack" {
+		err = checkPacked(through)
+	} else {
+		err = checkInput(through)
 	}
-	if closed := incoming.Close(); err == nil {
-		err = closed
+	if closed := incoming.Close(); incoming.err == nil {
+		incoming.err = closed
 	}
-	if err != nil {
-		return invalid("Invalid file: " + err.Error() + ".")
+	if err := refusal(incoming.err, err); err != nil {
+		return err
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -91,6 +127,13 @@ func (f *inputs) held() []string {
 func solverSettings(settings map[string]any, held func(string) (string, bool)) (named, missing []string, err error) {
 	delete(settings, "output_file")
 	delete(settings, "output_format")
+	for kind, key := range formats.Inputs {
+		if value, present := settings[key]; present {
+			if name, _ := value.(string); formats.Kind(name, ".msgpack") != kind {
+				return nil, nil, invalid("Expected a packed GridKit " + kind + ".")
+			}
+		}
+	}
 	for _, key := range slices.Sorted(maps.Keys(settings)) {
 		if !strings.HasSuffix(key, "_file") {
 			continue
@@ -109,7 +152,7 @@ func solverSettings(settings map[string]any, held func(string) (string, bool)) (
 	return
 }
 
-// Reserve the inputs together before doing any potentially expensive translation.
+// Keep inputs immutable from submission until the run takes ownership.
 func (f *inputs) reserve(settings map[string]any) ([]string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -164,42 +207,58 @@ func (f *inputs) bound(kept string) {
 	}
 }
 
-// An uploaded model cannot name its own output files.
+// Only inspect the root. A model may never choose where the engine writes output.
+var outputPath = errors.New("a model cannot name its own output files")
+var trailing = errors.New("unexpected data after model")
+
 func checkInput(source io.Reader) error {
-	decoder := json.NewDecoder(source)
-	if open, err := decoder.Token(); err != nil || open != json.Delim('{') {
+	d := jsontext.NewDecoder(source)
+	if open, err := d.ReadToken(); err != nil || open.Kind() != '{' {
 		return errors.New("expected a model object")
 	}
-	for decoder.More() {
-		key, err := decoder.Token()
+	for d.PeekKind() != '}' {
+		key, err := d.ReadToken()
+		if err != nil {
+			return err
+		}
+		if key.String() == "monitors" {
+			return outputPath
+		}
+		if err := d.SkipValue(); err != nil {
+			return err
+		}
+	}
+	if _, err := d.ReadToken(); err != nil {
+		return err
+	}
+	if _, err := d.ReadToken(); err != io.EOF {
+		return trailing
+	}
+	return nil
+}
+
+func checkPacked(source io.Reader) error {
+	d := msgp.NewReader(source)
+	d.SetMaxRecursionDepth(256)
+	d.SetMaxStringLength(1 << 20)
+	count, err := d.ReadMapHeader()
+	if err != nil {
+		return err
+	}
+	for range count {
+		key, err := d.ReadString()
 		if err != nil {
 			return err
 		}
 		if key == "monitors" {
-			return errors.New("a model cannot name its own output files")
+			return outputPath
 		}
-		for depth := 0; ; {
-			token, err := decoder.Token()
-			if err != nil {
-				return err
-			}
-			if delim, ok := token.(json.Delim); ok {
-				if delim == '{' || delim == '[' {
-					depth++
-				} else {
-					depth--
-				}
-			}
-			if depth == 0 {
-				break
-			}
+		if _, err := d.CopyNext(io.Discard); err != nil {
+			return err
 		}
 	}
-	if _, err := decoder.Token(); err != nil {
-		return err
-	}
-	if _, err := decoder.Token(); err != io.EOF {
-		return errors.New("unexpected data after model")
+	if _, err := d.R.Peek(1); err != io.EOF {
+		return trailing
 	}
 	return nil
 }

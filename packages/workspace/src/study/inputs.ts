@@ -1,12 +1,16 @@
-import { basename, relative, type Library } from 'library';
+import { nativePayload, portableFile, type CompiledFile, named, type NamedFile } from 'formats';
+import { basename, relative, type FileSource } from 'library';
 
 export const studyInputKinds = ['state', 'partition'] as const;
 export type StudyInputKind = typeof studyInputKinds[number];
 
-/** The first 64 bits of the bytes' SHA-256: a name, not a checksum. */
-export async function fileTag(bytes: Blob) {
-  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', await bytes.arrayBuffer()));
-  return Array.from(hash.subarray(0, 8), byte => byte.toString(16).padStart(2, '0')).join('');
+interface Payload { readonly digest: string; readonly size: number }
+export interface Inspection<T> extends Payload { readonly value: T }
+
+/** Solvers use the native payload of each compiled input. */
+export function nativeFile(file: CompiledFile, kind: 'case' | StudyInputKind, payload: Payload): NamedFile {
+  const data = nativePayload(file, payload.size);
+  return { name: payload.digest + '.' + kind + '.msgpack', open: () => data };
 }
 
 /** A single lazy read shared by inspection, download and every run that uses this input. */
@@ -14,30 +18,26 @@ export interface StudyInput<K extends StudyInputKind> {
   readonly kind: K;
   readonly path: string;
   readonly stem: string;
-  /**
-   * Its name for a solver: readable, and the same wherever the same bytes are, so a solver still holding them, from this page or
-   * an earlier one, is not sent them again.
-   */
-  name(): Promise<string>;
+  inspect<T>(read: (file: CompiledFile, signal: AbortSignal) => Promise<Inspection<T>>, signal: AbortSignal): Promise<T>;
+  solverFile(): NamedFile;
   /** How a solver file beside its case names it. */
   readonly reference: string;
   open(signal?: AbortSignal): Promise<File>;
   discard(): void;
 }
 
-export function studyInput<K extends StudyInputKind>(kind: K, library: Library, path: string, casePath = ''): StudyInput<K> {
-  const suffix = '.' + kind + '.json', file = basename(path);
-  const stem = file.endsWith(suffix) ? file.slice(0, -suffix.length) : file;
-  const plain = stem.replace(/[^A-Za-z0-9._-]/g, '-').replace(/^[^A-Za-z0-9]+/, '').slice(0, 128 - suffix.length - 17) || kind;
-  let cached: File | undefined, name: Promise<string> | undefined;
-  let pending: { controller: AbortController; readers: number; data: Promise<File> } | undefined;
+export function studyInput<K extends StudyInputKind>(kind: K, source: FileSource, path: string, casePath = ''): StudyInput<K> {
+  const file = basename(path);
+  const stem = named(file)?.stem ?? file;
+  let cached: CompiledFile | undefined, prepared: NamedFile | undefined;
+  let pending: { controller: AbortController; readers: number; data: Promise<CompiledFile> } | undefined;
 
-  async function open(signal?: AbortSignal) {
+  async function load(signal?: AbortSignal) {
     signal?.throwIfAborted();
     if (cached) return cached;
     if (!pending) {
       const controller = new AbortController();
-      pending = { controller, readers: 0, data: library.read(path, { signal: controller.signal }) };
+      pending = { controller, readers: 0, data: source.read(path, { signal: controller.signal }) };
     }
     const read = pending;
     read.readers++;
@@ -60,14 +60,20 @@ export function studyInput<K extends StudyInputKind>(kind: K, library: Library, 
   }
 
   return {
-    kind, path, stem, open,
-    discard() { cached = undefined; name = undefined; },
-    async name() {
-      const bytes = await open();
-      return name ??= fileTag(bytes).then(tag => `${plain}.${tag}${suffix}`).catch(cause => {
-        name = undefined;
-        throw cause;
-      });
+    kind, path, stem,
+    async open(signal) { return portableFile(await load(signal)); },
+    discard() { cached = prepared = undefined; },
+    async inspect(read, signal) {
+      const file = await load(signal);
+      signal.throwIfAborted();
+      const result = await read(file, signal);
+      signal.throwIfAborted();
+      prepared = nativeFile(file, kind, result);
+      return result.value;
+    },
+    solverFile() {
+      if (!prepared) throw new Error('Open ' + file + ' with the case.');
+      return prepared;
     },
     reference: relative(casePath, path),
   };

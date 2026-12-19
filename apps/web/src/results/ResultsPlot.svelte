@@ -6,7 +6,7 @@
     type PlotData, type PlotViewport,
   } from 'workspace';
   import { onMount } from 'svelte';
-  import type { ElementRef } from 'solver';
+  import type { ElementRef } from 'formats';
   import { attachTraceMenu } from './trace-menu.js';
   import { getSession, getWorkspace } from '../context.js';
   import { View, type Camera, type Hit, type Scene } from 'latkit';

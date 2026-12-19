@@ -1,6 +1,5 @@
-import { namedFiles } from '../study/files.js';
 import type { Backend, Report } from '../transport/server.js';
-import { settingsOf } from './engine.js';
+import { engineStudy } from './engine.js';
 import { Host, type HostDeps } from './host.js';
 
 /** What the in-page solver runs on: somewhere to keep each recording, GridKit, and its versions. */
@@ -14,10 +13,11 @@ export function wasmBackend({ info, ...side }: Side, report: Report): Backend {
     async start(run, solver, file, signal) {
       const staged = new Map<string, Blob>();
       await host.start(run, signal, async () => {
-        for (const name of new Set(namedFiles(solver).values())) {
+        const { settings, names } = engineStudy(solver);
+        for (const name of names) {
           staged.set(name, named.get(name) ?? await file(name));
         }
-        return { solver: settingsOf(solver), files: Object.fromEntries(staged) };
+        return { solver: settings, files: Object.fromEntries(staged) };
       });
       named = staged;
     },

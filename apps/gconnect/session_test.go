@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"workspace/packages/solver/protocol"
+	"github.com/lukelowry/gridkit-web/packages/protocol"
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
@@ -142,7 +142,10 @@ func TestConnect(t *testing.T) {
 			if r.URL.Query().Get("from") != "42" {
 				t.Error("lost row cursor")
 			}
-			w.Write(payload)
+			// As gzip hands a page over: far less than a frame at a time.
+			for rest := payload; len(rest) > 0; rest = rest[min(240, len(rest)):] {
+				w.Write(rest[:min(240, len(rest))])
+			}
 		case "/runs/a0b264c0-f46b-4a95-848b-9819460d723a/log":
 			close(waiting)
 			<-r.Context().Done()
@@ -172,12 +175,12 @@ func TestConnect(t *testing.T) {
 		t.Fatal("solver URL missing")
 	}
 	ask := func(id uint32) {
-		p.send(map[string]any{"op": "request", "method": "GET", "path": "", "approval": true, "id": id})
+		p.send(map[string]any{"op": "request", "method": "GET", "path": "", "approval": "482913", "id": id})
 		p.send(map[string]any{"op": "end", "id": id})
 		for {
 			select {
 			case line := <-output:
-				if strings.TrimSpace(line) == approvalPrompt {
+				if strings.TrimSpace(line) == approvalPrompt("482913") {
 					return
 				}
 			case <-ctx.Done():
@@ -203,7 +206,7 @@ func TestConnect(t *testing.T) {
 	}
 	select {
 	case line := <-output:
-		if strings.TrimSpace(line) != approvalPrompt {
+		if strings.TrimSpace(line) != approvalPrompt("482913") {
 			t.Fatal("expected a correction without declining the request")
 		}
 	case <-ctx.Done():
@@ -250,17 +253,22 @@ func TestConnect(t *testing.T) {
 	p.send(map[string]any{"op": "request", "id": 3, "method": "GET", "path": "runs/a0b264c0-f46b-4a95-848b-9819460d723a?from=42"})
 	p.control("headers", 3)
 	var result bytes.Buffer
+	frames := 0
 	for result.Len() < len(payload) {
 		kind, data := p.read()
 		if kind != websocket.MessageBinary || frameID(data) != 3 {
 			t.Fatal("missing data frame")
 		}
+		frames++
 		result.Write(data[4:])
 		p.send(map[string]any{"op": "credit", "id": 3})
 	}
 	p.control("end", 3)
 	if !bytes.Equal(result.Bytes(), payload) {
 		t.Fatal("wrong results")
+	}
+	if frames != len(payload)/chunk {
+		t.Fatalf("small writes crossed in %d frames, not whole ones", frames)
 	}
 	keys.Close()
 	last := call()

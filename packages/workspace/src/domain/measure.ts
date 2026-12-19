@@ -1,4 +1,4 @@
-import { outputIds } from 'solver';
+import { outputIds } from 'formats';
 import { sampledName, originOf } from './signals.js';
 import { derivedOutput, recordedField } from './derived.js';
 
@@ -12,7 +12,7 @@ export interface Measure { readonly output: string; readonly basis: Basis }
  * the reference (`measured`), in Float32: finer than a trace, a color or a height shows of the per-unit and radian outputs
  * the solver records.
  */
-export interface Affine { readonly offset: number; readonly scale: number }
+interface Affine { readonly offset: number; readonly scale: number }
 
 /** A measure's sampled field: `Vm`, `Vm~change`, or `Vm~percent`. Output ids never hold a `~`. */
 export const fieldOf = ({ output, basis }: Measure) => basis === 'value' ? output : `${output}~${basis}`;

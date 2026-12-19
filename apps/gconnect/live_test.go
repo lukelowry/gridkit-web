@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/lukelowry/gridkit-web/packages/protocol"
 )
 
 var live = flag.Bool("live", false, "exercise a deployed Connect relay")
@@ -20,7 +22,7 @@ var site = flag.String("site", defaultSite().String(), "relay origin for the liv
 // passing any files to the relay. Never log the private URL or its credentials.
 func TestLiveRelay(t *testing.T) {
 	if !*live {
-		t.Skip("run pnpm verify:connect to check a live relay")
+		t.Skip("run pnpm verify:relay to check a live relay")
 	}
 	origin, err := originOf(*site)
 	if err != nil {
@@ -61,6 +63,8 @@ func TestLiveRelay(t *testing.T) {
 		t.Fatal(err)
 	}
 	browser := &http.Client{Jar: jar, CheckRedirect: client.CheckRedirect}
+	// The code the relay gives this browser, as its page would show it and send it back.
+	var code string
 	read := func(want int) {
 		t.Helper()
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, solverURL, nil)
@@ -68,6 +72,9 @@ func TestLiveRelay(t *testing.T) {
 			t.Fatal("invalid solver URL")
 		}
 		req.Header.Set("Origin", origin.String())
+		if code != "" {
+			req.Header.Set(protocol.ApprovalHeader, code)
+		}
 		res, err := browser.Do(req)
 		if err != nil {
 			t.Fatal("relay did not answer the browser")
@@ -75,6 +82,11 @@ func TestLiveRelay(t *testing.T) {
 		defer res.Body.Close()
 		if res.StatusCode != want {
 			t.Fatalf("expected HTTP %d, got %d", want, res.StatusCode)
+		}
+		if want == http.StatusAccepted {
+			if code = res.Header.Get(protocol.ApprovalHeader); !protocol.ValidApproval(code) {
+				t.Fatal("the relay gave the browser no approval code")
+			}
 		}
 		if want == http.StatusNotFound {
 			var failure struct{ Code string }
@@ -96,7 +108,7 @@ func TestLiveRelay(t *testing.T) {
 			for {
 				select {
 				case line := <-output:
-					if strings.TrimSpace(line) == approvalPrompt {
+					if strings.TrimSpace(line) == approvalPrompt(code) {
 						io.WriteString(keys, answer)
 						break wait
 					}

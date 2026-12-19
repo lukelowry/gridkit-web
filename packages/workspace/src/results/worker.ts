@@ -1,9 +1,8 @@
 import { Patch } from 'latkit';
-import { isTerminal, openReader, serveReader, type ResultReader } from 'solver';
-import { rowFiles, type RowFile } from 'solver/recording';
+import { answerRequests, isTerminal, openReader, rowFiles, serveReader, type Answering, type ResultReader, type RowFile } from 'solver';
 import { compare, PairRows, type Statistics } from './compare.js';
 import { affine } from '../domain/measure.js';
-import type { Followed, ResultBatch, ResultsCommand, ResultsMessage, ResultsReply, RowOf } from './protocol.js';
+import type { Followed, ResultBatch, ResultsCommand, RowOf } from './protocol.js';
 import { DerivedReader, overviewBytes, rowReader } from './derived-reader.js';
 
 type Reader = ResultReader & Partial<Pick<DerivedReader, 'overview'>>;
@@ -197,7 +196,8 @@ export class ResultHost {
     }
     yield* compare(this.#read(), peer, plan, tolerance, this.#maxBytes, signal, kept);
   }
-  async handle(command: ResultsCommand): Promise<ResultBatch | Statistics | number | Float64Array | null> {
+  /** Answers `command`. A read stops once its asker gives it up, as `given` says. */
+  async handle(command: ResultsCommand, given: AbortSignal): Promise<ResultBatch | Statistics | number | Float64Array | null> {
     switch (command.kind) {
       case 'open':
         await this.close();
@@ -243,12 +243,15 @@ export class ResultHost {
         if (columns) this.#tables.set(source, valueReader(this.#source(source), columns, this.#maxBytes));
         const read = this.#tables.get(source);
         if (!read) throw new Error('No State columns to read.');
-        return read(command.row, this.#life.signal);
+        return read(command.row, AbortSignal.any([this.#life.signal, given]));
       }
       case 'values':
-        return valueReader(this.#source(command.source), command.columns, this.#maxBytes)(command.row, this.#life.signal);
+        return valueReader(this.#source(command.source), command.columns, this.#maxBytes)(command.row, AbortSignal.any([this.#life.signal, given]));
       case 'derive':
         await this.#read().derive(command.angles, this.#life.signal);
+        return null;
+      case 'close':
+        await this.close();
         return null;
     }
   }
@@ -278,26 +281,19 @@ export function transferOf(value: ResultBatch | Statistics | number | Float64Arr
   return buffer instanceof ArrayBuffer ? [buffer] : [];
 }
 
-// Inside the worker: commands in order, each answered once; closing lets the run's port go before the worker ends.
-if ('WorkerGlobalScope' in globalThis) {
+/** A run's results worker, in its own scope: each command answered once; closing lets the run's port go before the worker ends. */
+export function serveResults(scope: Answering & { close(): void }) {
   // Each run's derived frequencies in gridkit-derived/<name>, the folder opened when the first run derives.
   let files: Promise<(name: string) => Promise<RowFile>> | undefined;
   const host = new ResultHost(openReader, async () => {
     files ??= rowFiles('gridkit-derived').catch((cause: unknown) => { files = undefined; throw cause; });
     return (await files)(crypto.randomUUID());
   });
-  self.onmessage = async ({ data }: MessageEvent<ResultsMessage>) => {
-    if (data.kind === 'close') { try { await host.close(); } finally { self.close(); } return; }
+  answerRequests<ResultsCommand>(scope, async (command, given, moved) => {
     try {
-      const value = await host.handle(data);
-      self.postMessage({ id: data.id, value } satisfies ResultsReply, { transfer: transferOf(value) });
-    } catch (cause) {
-      const error = cause instanceof Error ? cause : new Error(String(cause));
-      self.postMessage({ id: data.id, error: { name: error.name, message: error.message,
-        ...('reason' in error && typeof error.reason === 'string' && { reason: error.reason }),
-        ...('path' in error && typeof error.path === 'string' && { path: error.path }),
-        ...('steps' in error && Array.isArray(error.steps) && { steps: error.steps }),
-        ...('code' in error && typeof error.code === 'string' && { code: error.code }) } } satisfies ResultsReply);
-    }
-  };
+      const value = await host.handle(command, given);
+      moved.push(...transferOf(value));
+      return value;
+    } finally { if (command.kind === 'close') scope.close(); }
+  });
 }

@@ -8,7 +8,6 @@ jobs:
   release:
     environment: production
     env:
-      BUILD_REVISION: ${{ github.sha }}
       CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -24,9 +23,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with: { go-version-file: go.mod, cache: true }
       - name: Check the release version
-        run: |
-          version=$(node -p "require('./apps/web/package.json').version")
-          test "$GITHUB_REF_NAME" = "v$version"
+        run: test "$GITHUB_REF_NAME" = "v$(cat apps/VERSION)"
       - run: pnpm install --frozen-lockfile
       - name: Verify and unpack the tested release artifacts
         env: { GH_TOKEN: '${{ github.token }}' }
@@ -41,25 +38,20 @@ jobs:
           checked="$RUNNER_TEMP/checked"
           gh run download "$run" --pattern 'release-*' --dir "$checked"
           web="$checked/release-web"
-          mkdir -p deploy/static/dist "$RUNNER_TEMP/public"
-          unzip -q "$web/gridkit-web.zip" -d deploy/static/dist
-          node deploy/release.ts "$web" | diff -u "$web/release.json" -
+          mkdir -p apps/web/dist/static "$RUNNER_TEMP/public"
+          unzip -q "$web/gridkit-web.zip" -d apps/web/dist/static
+          node deploy/release/manifest.ts "$web" apps/web/dist/static "$GITHUB_SHA" | diff -u "$web/release.json" -
 
           cd "$RUNNER_TEMP/public"
           cp "$web/release.json" .
           mv "$web/gridkit-web.zip" "gridkit-web-$GITHUB_REF_NAME.zip"
           sha256sum "gridkit-web-$GITHUB_REF_NAME.zip" release.json > SHA256SUMS
-          for os in windows linux darwin; do
-            ext=tar.gz
-            if [[ $os == windows ]]; then ext=zip; fi
-            for arch in amd64 arm64; do
-              target="$os-$arch"
-              archive="gconnect-$target.$ext"
-              cp "$checked/release-$target/$archive" .
-              read -r digest name < "$checked/release-$target/SHA256SUMS"
-              test "$name" = "$archive"
-              printf '%s  %s\n' "$digest" "$archive" >> SHA256SUMS
-            done
+          for target in $(jq -r '.[]' "$GITHUB_WORKSPACE/deploy/release/targets.json"); do
+            package="$checked/release-$target"
+            read -r digest archive < "$package/SHA256SUMS"
+            [[ $archive == "gconnect-$target.zip" || $archive == "gconnect-$target.tar.gz" ]]
+            cp "$package/$archive" .
+            printf '%s  %s\n' "$digest" "$archive" >> SHA256SUMS
           done
           sha256sum --check --strict SHA256SUMS
           tar -xzf gconnect-linux-amd64.tar.gz -C "$RUNNER_TEMP"
@@ -67,7 +59,7 @@ jobs:
       - name: Promote Connect and the web app
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-        run: bash deploy/cloudflare/promote.sh "$RUNNER_TEMP/checked/release-web" connect web
+        run: bash deploy/cloudflare/promote.sh "$RUNNER_TEMP/checked/release-web" apps/web/dist/static
       - name: Publish GridKit Web and gconnect
         run: gh release create "$GITHUB_REF_NAME" "$RUNNER_TEMP/public/"* --verify-tag --generate-notes
         env: { GH_TOKEN: '${{ github.token }}' }

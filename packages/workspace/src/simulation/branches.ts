@@ -1,5 +1,5 @@
 import { Data } from 'latkit';
-import type { StudyEvent } from 'solver';
+import type { StudyEvent } from 'formats';
 
 export const branchStateTable = 'BranchState';
 export const branchStateDataset = 'switching';

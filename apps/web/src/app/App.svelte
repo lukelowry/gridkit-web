@@ -75,7 +75,7 @@
 <svelte:window onkeydowncapture={event => shortcutKey(workspace, event)} />
 
 {#each studyInputKinds as kind (kind)}
-  <input hidden type="file" multiple accept={`.${kind}.json`} aria-label={`Open ${kind} files`} bind:this={pickers[kind]}
+  <input hidden type="file" multiple accept={`.${kind}.msgpack`} aria-label={`Open ${kind} files`} bind:this={pickers[kind]}
     onchange={event => {
       const files = [...event.currentTarget.files ?? []];
       event.currentTarget.value = '';
@@ -161,8 +161,8 @@
         <Lazy load={networkModule}>
           {#snippet children({ default: NetworkView })}<NetworkView bind:this={networkView} active={view === 'network'} {dock} />{/snippet}
         </Lazy>
-        {#snippet failed(error)}
-          <Notice message={'Rendering is unavailable. ' + errorMessage(error)} />
+        {#snippet failed(error, reset)}
+          <Notice message={'Rendering is unavailable. ' + errorMessage(error)} action={{ label: 'Retry', run: reset }} />
         {/snippet}
       </svelte:boundary>
     </div>

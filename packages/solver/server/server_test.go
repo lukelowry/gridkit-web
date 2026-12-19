@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -22,36 +23,23 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/lukelowry/gridkit-web/packages/formats"
 )
 
 // A case, and a solver file that names it.
 const (
-	aModel  = `{"buses":[]}`
-	aSolver = `{"tmax":1,"system_model_file":"a.case.json"}`
+	aModel  = "\x81\xa5buses\x90"
+	aSolver = `{"tmax":1,"system_model_file":"a.case.msgpack"}`
 )
 
-type testEngine struct {
-	info    Manifest
-	prepare func(context.Context, Study) (Run, error)
-}
-
-func (e testEngine) Manifest() Manifest { return e.info }
-func (e testEngine) Prepare(ctx context.Context, study Study) (Run, error) {
-	return e.prepare(ctx, study)
-}
-func (e testEngine) Close() error { return nil }
-
-var testApp = testEngine{info: Manifest{
-	Engine: map[string]string{"Example": "test"},
-	Formats: map[string]Format{"gridkit": {Events: []string{}, Models: []Model{{
-		Class: "ExampleDevice", Parameters: []Parameter{}, Buses: []Port{}, Inputs: []Port{},
-		Outputs: []Port{}, Monitors: []Field{}, InitialValues: []Field{},
-	}}}},
-}, prepare: testPrepare,
+var testApp = Manifest{
+	Engine: map[string]string{"GridKit": "test"},
+	Models: []json.RawMessage{json.RawMessage(`{"class":"ExampleDevice","parameters":[],"buses":[],"inputs":[],"outputs":[],"monitors":[],"initial_values":[]}`)},
 }
 
 var testDigest = func() string {
-	info, _ := json.Marshal(testApp.info)
+	info, _ := json.Marshal(testApp)
 	return fmt.Sprintf("%x", sha256.Sum256(info))
 }()
 
@@ -59,11 +47,11 @@ func testPrepare(_ context.Context, study Study) (Run, error) {
 	if study.Settings["incompatible"] == true {
 		return nil, ErrUnsupportedCase
 	}
-	path, err := study.Write("solver.json", study.Settings)
+	path, err := study.WriteSettings()
 	if err != nil {
 		return nil, err
 	}
-	return func(ctx context.Context, rows *os.File, log io.Writer, _ *Stats) error {
+	return func(ctx context.Context, rows *os.File, log io.Writer) error {
 		cmd := exec.CommandContext(ctx, "simulate", path)
 		cmd.Dir, cmd.Stdout, cmd.Stderr = study.Directory, log, log
 		cmd.ExtraFiles = []*os.File{rows}
@@ -74,7 +62,7 @@ func testPrepare(_ context.Context, study Study) (Run, error) {
 
 func testService(t *testing.T) *httptest.Server {
 	t.Helper()
-	service, err := New(testApp)
+	service, err := New(testApp, testPrepare)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,10 +149,10 @@ func started(t *testing.T, server *httptest.Server) string {
 	t.Helper()
 	response := begin(t, server, aSolver)
 	if response.StatusCode == http.StatusConflict {
-		if names := missing(t, response); !slices.Equal(names, []string{"a.case.json"}) {
+		if names := missing(t, response); !slices.Equal(names, []string{"a.case.msgpack"}) {
 			t.Fatal(names)
 		}
-		if upload := put(t, server, "a.case.json", aModel); upload.StatusCode != http.StatusNoContent {
+		if upload := put(t, server, "a.case.msgpack", aModel); upload.StatusCode != http.StatusNoContent {
 			t.Fatal(upload.Status)
 		}
 		response = begin(t, server, aSolver)
@@ -204,6 +192,15 @@ func answer(t *testing.T, address string, first int) (runPage, []float64) {
 	if response.StatusCode != http.StatusOK {
 		t.Fatalf("%d %s", response.StatusCode, body)
 	}
+	reader, err := gzip.NewReader(bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	body, err = io.ReadAll(reader)
+	if err != nil {
+		t.Fatal(err)
+	}
 	size := binary.LittleEndian.Uint32(body)
 	var header runPage
 	if err := json.Unmarshal(body[4:4+size], &header); err != nil {
@@ -214,7 +211,7 @@ func answer(t *testing.T, address string, first int) (runPage, []float64) {
 	for i := range values {
 		values[i] = math.Float64frombits(binary.LittleEndian.Uint64(numbers[i*8:]))
 	}
-	if header.First != first || len(body) != int(response.ContentLength) || response.Header.Get("Content-Type") != "application/octet-stream" {
+	if header.First != first || response.Header.Get("Content-Type") != "application/gzip" {
 		t.Fatal("unexpected page", header, response.Header)
 	}
 	return header, values
@@ -261,16 +258,16 @@ func codeOf(t *testing.T, response *http.Response) string {
 func TestRoutesOwnTheirMethodsAndNothingElse(t *testing.T) {
 	server := testService(t)
 	for path, status := range map[string]int{
-		"/":                  http.StatusOK,
-		"/missing":           http.StatusNotFound,
-		"/api/runs":          http.StatusNotFound,
-		"/runs":              http.StatusNotFound,
-		"/files/a.case.json": http.StatusMethodNotAllowed,
-		"/files":             http.StatusNotFound,
-		"/runs/none/cancel":  http.StatusMethodNotAllowed,
-		"/runs/none/missing": http.StatusNotFound,
-		"/runs/none":         http.StatusBadRequest,
-		"/health":            http.StatusNotFound,
+		"/":                     http.StatusOK,
+		"/missing":              http.StatusNotFound,
+		"/api/runs":             http.StatusNotFound,
+		"/runs":                 http.StatusNotFound,
+		"/files/a.case.msgpack": http.StatusMethodNotAllowed,
+		"/files":                http.StatusNotFound,
+		"/runs/none/cancel":     http.StatusMethodNotAllowed,
+		"/runs/none/missing":    http.StatusNotFound,
+		"/runs/none":            http.StatusBadRequest,
+		"/health":               http.StatusNotFound,
 	} {
 		response, err := http.Get(server.URL + path)
 		if err != nil {
@@ -311,7 +308,7 @@ func TestARunRecordsAndServesWhatTheSolverWrites(t *testing.T) {
 		return string(text)
 	}
 	// The script writes the settings it was given to its log: the case it names, where the service keeps it.
-	if log := download("log"); !strings.Contains(log, `/inputs/a.case.json"`) {
+	if log := download("log"); !strings.Contains(log, `/inputs/a.case.msgpack"`) {
 		t.Errorf("%s", log)
 	}
 
@@ -396,12 +393,12 @@ func TestOneRunAtATimeAndABadRequestKeepsTheLast(t *testing.T) {
 	if status := finished(t, address); status.State != "cancelled" {
 		t.Errorf("%+v", status)
 	}
-	for _, solver := range []string{`not json`, `[]`, `null`, `{"system_model_file":"../a.case.json"}`, `{"system_model_file":7}`} {
+	for _, solver := range []string{`not json`, `[]`, `null`, `{"system_model_file":"../a.case.msgpack"}`, `{"system_model_file":7}`} {
 		if response := begin(t, server, solver); response.StatusCode != http.StatusBadRequest || codeOf(t, response) != "invalid" {
 			t.Errorf("%s: %d", solver, response.StatusCode)
 		}
 	}
-	if files := missing(t, begin(t, server, `{"system_model_file":"b.case.json"}`)); !slices.Equal(files, []string{"b.case.json"}) {
+	if files := missing(t, begin(t, server, `{"system_model_file":"b.case.msgpack"}`)); !slices.Equal(files, []string{"b.case.msgpack"}) {
 		t.Errorf("%v", files)
 	}
 	if status, _ := answer(t, address, 0); status.State != "cancelled" {
@@ -411,14 +408,14 @@ func TestOneRunAtATimeAndABadRequestKeepsTheLast(t *testing.T) {
 
 func TestARunIsToldWhichFilesItNamesAreNotHeld(t *testing.T) {
 	server := testService(t)
-	solver := `{"tmax":1,"system_model_file":"a.case.json","state_file":"a.state.json","output_file":"anywhere"}`
-	if files := missing(t, begin(t, server, solver)); !slices.Equal(files, []string{"a.case.json", "a.state.json"}) {
+	solver := `{"tmax":1,"system_model_file":"a.case.msgpack","state_file":"a.state.msgpack","output_file":"anywhere"}`
+	if files := missing(t, begin(t, server, solver)); !slices.Equal(files, []string{"a.case.msgpack", "a.state.msgpack"}) {
 		t.Errorf("%v", files)
 	}
-	if response := put(t, server, "a.case.json", aModel); response.StatusCode != http.StatusNoContent {
+	if response := put(t, server, "a.case.msgpack", aModel); response.StatusCode != http.StatusNoContent {
 		t.Fatalf("%d", response.StatusCode)
 	}
-	if files := missing(t, begin(t, server, solver)); !slices.Equal(files, []string{"a.state.json"}) {
+	if files := missing(t, begin(t, server, solver)); !slices.Equal(files, []string{"a.state.msgpack"}) {
 		t.Errorf("%v", files)
 	}
 }
@@ -426,23 +423,23 @@ func TestARunIsToldWhichFilesItNamesAreNotHeld(t *testing.T) {
 func TestAFileIsKeptWholeUnderAPlainNameOrNotAtAll(t *testing.T) {
 	server := testService(t)
 	for name, text := range map[string]string{
-		"a.case.json":  `{"monitors":[{"format":"CSV","file_name":"/x"}]}`,
-		"b.case.json":  `not json`,
-		"c.case.json":  `{"buses":[`,
-		".hidden":      aModel,
-		"a%2Fb.json":   aModel,
-		"..%2Fb.json":  aModel,
-		"a%20b.json":   aModel,
-		"%2E%2E":       aModel,
-		"d.state.json": `[]`,
+		"a.case.msgpack":  "\x81\xa8monitors\x90",
+		"b.case.msgpack":  "invalid",
+		"c.case.msgpack":  "\x81\xa5buses\x91",
+		".hidden":         aModel,
+		"a%2Fb.json":      aModel,
+		"..%2Fb.json":     aModel,
+		"a%20b.json":      aModel,
+		"%2E%2E":          aModel,
+		"d.state.msgpack": `[]`,
 	} {
 		if response := put(t, server, name, text); response.StatusCode != http.StatusBadRequest || codeOf(t, response) != "invalid" {
 			t.Errorf("%s: %d", name, response.StatusCode)
 		}
 	}
 	// None of them is held, by any name a solver file could give.
-	for _, name := range []string{"a.case.json", "b.case.json", "c.case.json", "d.state.json", "b.json"} {
-		if files := missing(t, begin(t, server, `{"system_model_file":"`+name+`"}`)); !slices.Equal(files, []string{name}) {
+	for _, name := range []string{"a.case.msgpack", "b.case.msgpack", "c.case.msgpack", "d.state.msgpack", "b.json"} {
+		if files := missing(t, begin(t, server, `{"future_file":"`+name+`"}`)); !slices.Equal(files, []string{name}) {
 			t.Errorf("%s: %v", name, files)
 		}
 	}
@@ -452,7 +449,7 @@ func TestAnAbandonedFileIsNotHeld(t *testing.T) {
 	server := testService(t)
 	body, writer := io.Pipe()
 	ctx, abandon := context.WithCancel(context.Background())
-	request, _ := http.NewRequestWithContext(ctx, http.MethodPut, server.URL+"/files/a.case.json", body)
+	request, _ := http.NewRequestWithContext(ctx, http.MethodPut, server.URL+"/files/a.case.msgpack", body)
 	answered := make(chan struct{})
 	go func() {
 		defer close(answered)
@@ -460,11 +457,11 @@ func TestAnAbandonedFileIsNotHeld(t *testing.T) {
 			response.Body.Close()
 		}
 	}()
-	io.WriteString(writer, `{"buses":[`)
+	io.WriteString(writer, "\x81\xa5buses\x91")
 	abandon()
 	writer.CloseWithError(io.ErrUnexpectedEOF)
 	<-answered
-	if files := missing(t, begin(t, server, aSolver)); !slices.Equal(files, []string{"a.case.json"}) {
+	if files := missing(t, begin(t, server, aSolver)); !slices.Equal(files, []string{"a.case.msgpack"}) {
 		t.Errorf("%v", files)
 	}
 }
@@ -472,7 +469,7 @@ func TestAnAbandonedFileIsNotHeld(t *testing.T) {
 func TestTheServiceKeepsTheFilesItsLastRunNamesAndForgetsTheRest(t *testing.T) {
 	fakeSolver(t, `cat "$1" >&2`+"\n"+printed(recordingOf("t,a", 0, 1)))
 	server := testService(t)
-	for _, name := range []string{"a.case.json", "a.state.json", "b.case.json"} {
+	for _, name := range []string{"a.case.msgpack", "a.state.msgpack", "b.case.msgpack"} {
 		if response := put(t, server, name, aModel); response.StatusCode != http.StatusNoContent {
 			t.Fatalf("%s: %d", name, response.StatusCode)
 		}
@@ -489,12 +486,12 @@ func TestTheServiceKeepsTheFilesItsLastRunNamesAndForgetsTheRest(t *testing.T) {
 		return address
 	}
 	// A run names its case and the state it starts from; the solver is pointed at where the service keeps each.
-	run(`{"tmax":1,"system_model_file":"a.case.json","state_file":"a.state.json"}`)
+	run(`{"tmax":1,"system_model_file":"a.case.msgpack","state_file":"a.state.msgpack"}`)
 	// Another study of the same case sends nothing but its solver file: the service holds what the last run named.
-	run(`{"tmax":2,"system_model_file":"a.case.json"}`)
+	run(`{"tmax":2,"system_model_file":"a.case.msgpack"}`)
 	// What neither run named is forgotten, and so is the state the last run did not name.
-	for _, name := range []string{"b.case.json", "a.state.json"} {
-		if files := missing(t, begin(t, server, `{"system_model_file":"`+name+`"}`)); !slices.Equal(files, []string{name}) {
+	for _, name := range []string{"b.case.msgpack", "a.state.msgpack"} {
+		if files := missing(t, begin(t, server, `{"future_file":"`+name+`"}`)); !slices.Equal(files, []string{name}) {
 			t.Errorf("%s: %v", name, files)
 		}
 	}
@@ -512,7 +509,7 @@ func TestTheRootDescribesTheRunningEngineAndGuardsItsRuns(t *testing.T) {
 		t.Fatal(err)
 	}
 	if response.StatusCode != http.StatusOK || response.Header.Get("Content-Type") != "application/json" || response.Header.Get("Solver-Manifest") != testDigest ||
-		info.Engine["Example"] != "test" || !reflect.DeepEqual(info.Formats, testApp.info.Formats) {
+		info.Engine["GridKit"] != "test" || !reflect.DeepEqual(info.Models, testApp.Models) {
 		t.Fatalf("%d %s %+v", response.StatusCode, response.Header.Get("Solver-Manifest"), info)
 	}
 	for digest, status := range map[string]int{"": http.StatusPreconditionRequired, strings.Repeat("0", 64): http.StatusConflict} {
@@ -521,7 +518,7 @@ func TestTheRootDescribesTheRunningEngineAndGuardsItsRuns(t *testing.T) {
 			t.Fatalf("digest %q: %d", digest, refused.StatusCode)
 		}
 	}
-	if files := missing(t, beginWithDigest(t, server, aSolver, testDigest)); !slices.Equal(files, []string{"a.case.json"}) {
+	if files := missing(t, beginWithDigest(t, server, aSolver, testDigest)); !slices.Equal(files, []string{"a.case.msgpack"}) {
 		t.Fatalf("current manifest: %v", files)
 	}
 }
@@ -593,7 +590,7 @@ func TestStudyCanStageMoreThanEightInputs(t *testing.T) {
 	server := testService(t)
 	settings := map[string]string{}
 	for i := range maxFiles + 2 {
-		settings[fmt.Sprintf("input%d_file", i)] = fmt.Sprintf("input%d.json", i)
+		settings[fmt.Sprintf("input%d_file", i)] = fmt.Sprintf("input%d.msgpack", i)
 	}
 	study, _ := json.Marshal(settings)
 	names := missing(t, begin(t, server, string(study)))
@@ -650,14 +647,14 @@ func TestCancelWaitsForAStartWhoseBodyIsStillArriving(t *testing.T) {
 }
 
 func TestFilesStayTheServicesChoice(t *testing.T) {
-	held := func(name string) (string, bool) { return "/kept/" + name, name != "absent.json" }
+	held := func(name string) (string, bool) { return "/kept/" + name, name != "absent.state.msgpack" }
 	// A solver file names files; the service says where each is, and where the recording goes, whatever the page said.
 	future := map[string]any{"flags": []any{false, nil}}
 	events := []any{map[string]any{"type": "future_event", "payload": []any{"value"}}}
 	settings := map[string]any{"dt_monitor": 0.02, "max_steps": 0, "events": events, "future_setting": future, "output_file": "/data/x", "output_format": "csv",
-		"system_model_file": "a.case.json", "state_file": "a.state.json", "future_file": "a.future.json"}
+		"system_model_file": "a.case.msgpack", "state_file": "a.state.msgpack", "future_file": "a.future.json"}
 	named, missing, err := solverSettings(settings, held)
-	if err != nil || missing != nil || !slices.Equal(named, []string{"a.future.json", "a.state.json", "a.case.json"}) {
+	if err != nil || missing != nil || !slices.Equal(named, []string{"a.future.json", "a.state.msgpack", "a.case.msgpack"}) {
 		t.Fatalf("%v %v %v", named, missing, err)
 	}
 	for _, key := range []string{"output_file", "output_format"} {
@@ -666,7 +663,7 @@ func TestFilesStayTheServicesChoice(t *testing.T) {
 		}
 	}
 	for key, value := range map[string]any{"future_setting": future, "events": events, "max_steps": 0, "dt_monitor": 0.02,
-		"system_model_file": "/kept/a.case.json", "state_file": "/kept/a.state.json", "future_file": "/kept/a.future.json"} {
+		"system_model_file": "/kept/a.case.msgpack", "state_file": "/kept/a.state.msgpack", "future_file": "/kept/a.future.json"} {
 		if !reflect.DeepEqual(settings[key], value) {
 			t.Errorf("%s: %v", key, settings[key])
 		}
@@ -675,12 +672,19 @@ func TestFilesStayTheServicesChoice(t *testing.T) {
 		t.Fatal("an omitted integration setting was supplied")
 	}
 	// Lacking a file it names, there are no settings to run: only which files those are.
-	named, missing, err = solverSettings(map[string]any{"system_model_file": "a.case.json", "state_file": "absent.json"}, held)
-	if err != nil || !slices.Equal(missing, []string{"absent.json"}) || len(named) != 2 {
+	named, missing, err = solverSettings(map[string]any{"system_model_file": "a.case.msgpack", "state_file": "absent.state.msgpack"}, held)
+	if err != nil || !slices.Equal(missing, []string{"absent.state.msgpack"}) || len(named) != 2 {
 		t.Errorf("%v %v %v", named, missing, err)
 	}
+	for kind, key := range formats.Inputs {
+		for _, bad := range []string{"input." + kind + ".json", "wrong.msgpack"} {
+			if _, _, err := solverSettings(map[string]any{key: bad}, held); err == nil {
+				t.Errorf("%s accepted %s", key, bad)
+			}
+		}
+	}
 	// No name reaches outside what the service keeps.
-	for _, name := range []any{"/etc/passwd", "../a.case.json", "a/b.json", `a\b.json`, ".hidden", "", 7, nil, []any{"a.case.json"}} {
+	for _, name := range []any{"/etc/passwd", "../a.case.msgpack", "a/b.json", `a\b.json`, ".hidden", "", 7, nil, []any{"a.case.msgpack"}} {
 		if _, _, err := solverSettings(map[string]any{"system_model_file": name}, held); err == nil {
 			t.Errorf("%v was accepted", name)
 		}
@@ -694,7 +698,7 @@ func TestUnsupportedCasePreservesRecording(t *testing.T) {
 	if finished(t, address).State != "completed" {
 		t.Fatal("first run did not complete")
 	}
-	refused := begin(t, service, `{"system_model_file":"a.case.json","incompatible":true}`)
+	refused := begin(t, service, `{"system_model_file":"a.case.msgpack","incompatible":true}`)
 	if refused.StatusCode != 422 || codeOf(t, refused) != "unsupported_case" {
 		t.Fatal(refused.Status)
 	}
@@ -703,20 +707,11 @@ func TestUnsupportedCasePreservesRecording(t *testing.T) {
 	}
 }
 
-type countedEngine struct {
-	testEngine
-	closed int
-}
-
-func (e *countedEngine) Close() error { e.closed++; return nil }
-
-func TestServerOwnsEngineAndPrivateFiles(t *testing.T) {
-	broken := &countedEngine{}
-	if _, err := New(broken); err == nil || broken.closed != 1 {
-		t.Fatal(err, broken.closed)
+func TestServerOwnsPrivateFiles(t *testing.T) {
+	if _, err := New(Manifest{}, testPrepare); err == nil {
+		t.Fatal("accepted empty manifest")
 	}
-	engine := &countedEngine{testEngine: testApp}
-	svc, err := New(engine)
+	svc, err := New(testApp, testPrepare)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -729,7 +724,41 @@ func TestServerOwnsEngineAndPrivateFiles(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := os.Stat(dir); !os.IsNotExist(err) || engine.closed != 1 {
-		t.Fatal(err, engine.closed)
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+}
+
+func TestStartingClearsWhatDeadSolversLeft(t *testing.T) {
+	gone := exec.Command(os.Args[0], "-test.run=^$")
+	if err := gone.Run(); err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	left := fmt.Sprintf("gridkit-%d-left", gone.Process.Pid)
+	mine := fmt.Sprintf("gridkit-%d-restarted", os.Getpid())
+	theirs := fmt.Sprintf("gridkit-%d-running", os.Getppid())
+	for _, name := range []string{left, mine, theirs, "gridkit-notes", "other"} {
+		if err := os.MkdirAll(filepath.Join(root, name, "inputs"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	file := fmt.Sprintf("gridkit-%d-file", gone.Process.Pid)
+	if err := os.WriteFile(filepath.Join(root, file), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sweep(root)
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kept []string
+	for _, entry := range entries {
+		kept = append(kept, entry.Name())
+	}
+	want := []string{file, theirs, "gridkit-notes", "other"}
+	slices.Sort(want)
+	if !slices.Equal(kept, want) {
+		t.Fatalf("kept %v, wanted %v", kept, want)
 	}
 }

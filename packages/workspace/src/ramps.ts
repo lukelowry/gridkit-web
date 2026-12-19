@@ -1,5 +1,5 @@
 import { colormaps, type Colormap, type ColormapCssOptions, type ColormapKind, type ColormapName, type CustomColormap } from 'latkit';
-import { record } from 'solver';
+import { record } from 'formats';
 
 const ramps = colormaps();
 const byName = new Map(ramps.map(entry => [entry.name, entry]));

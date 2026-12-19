@@ -1,4 +1,4 @@
-import { outputIds } from 'solver';
+import { outputIds } from 'formats';
 import { percentable, referenced, type Basis } from '../domain/measure.js';
 import { sampledField, signalLabel } from '../domain/signals.js';
 import { signalChoices } from '../domain/signal-choices.js';
@@ -12,7 +12,7 @@ const frequencyKeys = new Set(derivedOutputs.map(d => quantityKey('buses', d.out
 const individualLimit = 1024;
 
 type Axis = 'x' | 'y';
-export type Axes = Record<Axis, Quantity | null>;
+type Axes = Record<Axis, Quantity | null>;
 /** A trace by its quantities' keys: what the next run restores of it. */
 export type TraceSelection = Record<Axis | 'color', string | null>;
 

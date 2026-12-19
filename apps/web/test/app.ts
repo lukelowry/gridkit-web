@@ -1,7 +1,15 @@
+import { compile } from '../../../packages/formats/test/compile.js';
 import { expect, type Locator, type Page } from '@playwright/test';
 
-/** `value` as the JSON file `name`, as a file picker gives it. */
-export const json = (name: string, value: unknown) => ({ name, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(value)) });
+export function packed(value: unknown, kind = 'case', owner?: unknown) {
+  const file = compile(kind, value, owner);
+  const length = file.readUInt32BE(2);
+  return { index: file.subarray(6, 6 + length), data: file.subarray(11 + length), file };
+}
+
+export const json = (name: string, value: unknown, owner?: unknown) => name.endsWith('.msgpack')
+  ? { name, mimeType: 'application/msgpack', buffer: compile(name.split('.').at(-2)!, value, owner) }
+  : { name, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(value)) };
 
 /** Picks `files` to open: a case, and the states and solver files beside it. */
 export const openFiles = (page: Page, ...files: ReturnType<typeof json>[]) =>

@@ -1,5 +1,4 @@
-import { isTerminal, type ResultReader, type RowsQuery, type RowsReply } from 'solver';
-import { LiveRows, type RowFile } from 'solver/recording';
+import { isTerminal, LiveRows, type ResultReader, type RowFile, type RowsQuery, type RowsReply } from 'solver';
 import { clock, continuous, eventTimes, sameTime, type Instant } from './time.js';
 import { rowReader } from './derived-reader.js';
 import { errorMeasures, type ErrorMeasure } from '../domain/signals.js';
@@ -264,7 +263,7 @@ export class PairRows extends LiveRows implements ResultReader {
     if (!plan) this.#plans.set(columns, plan = this.projection(columns));
     const { first, count: available, ...revision } = await this.window(query, signal);
     const { fields, reads } = plan;
-    const count = Math.min(available, Math.max(1, Math.floor(query.maxBytes / (8 * (1 + reads.length)))));
+    const count = Math.min(available, this.recording().readCapacity(reads), Math.max(1, Math.floor(query.maxBytes / (8 * (1 + reads.length)))));
     const raw = this.recording().read(first, count, reads), times = raw.subarray(0, count);
     const values = new Float64Array(count * columns.length);
     for (let r = 0; r < count; r++) for (let i = 0; i < fields.length; i++) {

@@ -1,9 +1,6 @@
-import { outputIds } from 'solver';
+import { outputIds, record, targetKey, type CaseDocument, type ElementTarget, type FieldInfo, type Partition, type WantedOutput } from 'formats';
 import { originOf, sampledName } from '../domain/signals.js';
 import { field, type Expr, type ExprInput } from 'latkit';
-import {
-  record, targetKey, type CaseDocument, type ElementTarget, type FieldInfo, type Partition, type WantedOutput,
-} from 'solver';
 import type { InspectedState } from '../case/protocol.js';
 import type { MarkDefinition } from './marks.js';
 import { mapFieldReads, mapOptionExpressions, optionReads } from './expressions.js';

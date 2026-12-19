@@ -1,4 +1,4 @@
-import { freezeJson, inputOf, parseSolverFile, studyFormat, type EventEdit, type SolverFile } from 'solver';
+import { freezeJson, inputOf, parseSolverFile, studyFormat, type EventEdit, type SolverFile } from 'formats';
 import { checkCase } from './files.js';
 import type { OpenCase } from '../case/open.svelte.js';
 import type { ScheduleCheck } from '../case/protocol.js';

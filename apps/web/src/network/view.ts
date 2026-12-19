@@ -73,7 +73,7 @@ export class CaseView {
       const fields = [...names];
       for (let offset = 0; offset < Math.max(1, count); offset += batchSize) {
         // Let the worker prepare the next batch while the page yields its frame.
-        const read = this.opened.ask('columns', { table, names: fields, offset, ...state !== undefined && { state } }, signal);
+        const read = this.opened.columns(table, fields, offset, signal, state);
         const [batch] = await Promise.all([read, pace.ready(signal)]);
         signal.throwIfAborted();
         pace.spend(() => {

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"io"
 	"strings"
+
+	"github.com/lukelowry/gridkit-web/packages/protocol"
 )
 
 // An engine writes a CSV header starting with t, then little-endian float64 rows on fd 3.
@@ -28,7 +30,7 @@ func readRecording(source io.Reader, begin func(columns []string) error, commit 
 	if len(columns) < 2 || columns[0] != "t" {
 		return errors.New("the recording has no time column")
 	}
-	if len(columns) > maxRowBytes/8 {
+	if len(columns) > protocol.Recording.MaxRowBytes/8 {
 		return errors.New("the recording row is too wide")
 	}
 	if err := begin(columns[1:]); err != nil {

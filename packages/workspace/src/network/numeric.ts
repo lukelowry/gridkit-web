@@ -1,5 +1,4 @@
-import { elementFields, stateOf, type State, type CaseDocument, type ElementTarget } from 'solver';
-import { tableRows, tableOf } from '../domain/data.js';
+import { elementFields, type State, type CaseDocument, type ElementTarget } from 'formats';
 import { recognize } from './marks.js';
 
 export type NumericConstraint = 'nonnegative';
@@ -21,13 +20,10 @@ export function numericIssue(value: unknown, constraint?: NumericConstraint): st
 
 export function categoryExamples(document: CaseDocument, target: ElementTarget, field: string, state: State | null = null): (string | number)[] {
   const values = new Set<string | number>();
-  const table = tableOf(target);
-  const rows = table ? tableRows(document, table) : document.rows(target.collection);
-  let inspected = 0;
-  for (const row of rows) {
-    if (target.class && row.value.class !== target.class) continue;
-    if (++inspected > 512) break;
-    const value = state && field.startsWith('state.') ? stateOf(state, row)?.[field.slice(6)] : elementFields(row)[field];
+  const { collection } = target;
+  const key = field.startsWith('state.') ? field.slice(6) : null;
+  for (const index of document.indices(target, 0, 512)) {
+    const value = key === null ? elementFields(document.rowAt(collection, index))[field] : state?.read({ collection, index })?.[key];
     if (typeof value === 'string' || typeof value === 'number' && Number.isFinite(value)) values.add(value);
     if (values.size === 8) break;
   }

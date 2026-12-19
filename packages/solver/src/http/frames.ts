@@ -1,15 +1,15 @@
 import { isTerminal, runStates, SolverError } from '../solver.js';
 import type { Recording } from '../storage/recording.js';
 import { z } from 'zod';
+import { recording } from 'protocol';
 
-export const pageBytes = 8 << 20, maxHeaderBytes = 16 << 20, maxRowBytes = 16 << 20;
+const { pageBytes, maxHeaderBytes } = recording;
 
 const index = z.int().nonnegative();
 const page = z.strictObject({
   first: index, count: index, rows: index,
-  columns: z.array(z.string().min(1)).nonempty().optional(),
+  columns: z.array(z.string()).optional(),
   state: z.enum(runStates), range: z.tuple([z.number(), z.number()]).nullable(),
-  solveSeconds: z.number().nonnegative().optional(),
   error: z.object({ code: z.string(), message: z.string() }).optional(),
 });
 const invalid = () => new SolverError('protocol', 'Invalid solver recording.');
@@ -21,9 +21,9 @@ class Body {
   #chunk: Uint8Array = new Uint8Array();
   #offset = 0;
 
-  constructor(stream: ReadableStream<Uint8Array> | null) {
+  constructor(stream: Response['body']) {
     if (!stream) throw invalid();
-    this.#reader = stream.getReader();
+    this.#reader = stream.pipeThrough(new DecompressionStream('gzip')).getReader();
   }
 
   async #next() {
@@ -86,7 +86,7 @@ export class Pages {
   async receive(response: Response, progress: (finished: boolean) => void) {
     const body = new Body(response.body);
     try {
-      const { first, count, columns, rows, state, range, solveSeconds, error } = await body.header();
+      const { first, count, columns, rows, state, range, error } = await body.header();
       const recording = this.recording;
       if (first !== (recording.extent?.rows ?? 0) || rows < this.#available ||
           count > rows - first || (!count && first !== rows) ||
@@ -95,7 +95,6 @@ export class Pages {
           (first === 0 && count > 0) !== !!columns) throw invalid();
       this.#available = rows;
       if (columns) {
-        if (8 * (1 + columns.length) > maxRowBytes || new Set(columns).size !== columns.length) throw invalid();
         // A dropped first page may already have installed the columns without committing a row.
         const known = recording.store?.columns;
         if (!known) recording.begin(columns);
@@ -119,7 +118,7 @@ export class Pages {
       if (range && (recording.extent?.start !== range[0] ||
           (first + count === rows ? recording.extent.end !== range[1] : recording.extent.end > range[1])))
         throw new SolverError('protocol', 'The recording does not match the reported time range.');
-      return { rows, state, range, ...error && { error }, ...solveSeconds !== undefined && { solveSeconds } };
+      return { rows, state, range, ...error && { error } };
     } finally { await body.close(); }
   }
 }

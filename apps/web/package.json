@@ -1,15 +1,20 @@
 {
   "name": "web",
-  "version": "0.8.3",
   "private": true,
   "type": "module",
-  "exports": "./src/config.ts",
+  "exports": {
+    ".": "./src/config.ts",
+    "./assets": "./build/assets.ts"
+  },
   "scripts": {
     "build": "vite build",
+    "build:static": "vite build --mode static --outDir dist/static --emptyOutDir && node build/static.ts",
+    "preview:static": "vite preview --outDir dist/static --base /preview/ --host 127.0.0.1 --port 4174 --strictPort --open",
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "e2e": "vite build && playwright test"
   },
   "dependencies": {
+    "formats": "workspace:*",
     "library": "workspace:*",
     "solver": "workspace:*",
     "workspace": "workspace:*",

@@ -6,6 +6,7 @@
     applies, categories, createPreferences, errorMessage, preferenceFields, preferenceKeys,
   } from 'workspace';
   import { getSession, getWorkspace } from '../context.js';
+  import { page } from '../page.js';
   import Dialog from '../ui/Dialog.svelte';
   import SearchField from '../ui/SearchField.svelte';
   import SectionNav from '../ui/SectionNav.svelte';
@@ -22,7 +23,7 @@
     Object.entries(connection.value?.engine ?? {}).map(([component, version]) =>
       [solvers.all.length > 1 ? choice.name + ' / ' + component : component, version]))));
   const baseline = untrack(() => preferences.serialize());
-  const draft = untrack(() => createPreferences(baseline, preferences.site));
+  const draft = untrack(() => createPreferences(page, baseline, preferences.site));
   const dirty = $derived(draft.serialize() !== baseline);
   let invalidFields = $state<Record<string, boolean>>({});
   let controlRevision = $state<Record<string, number>>({});

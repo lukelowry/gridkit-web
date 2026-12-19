@@ -1,25 +1,23 @@
 # gconnect
 
-[Download gconnect](https://github.com/lukelowry/gridkit-web/releases/latest), check the archive against `SHA256SUMS` and extract it. On Windows, double-click `gconnect.exe` and choose a solver. From a terminal, put the executable on PATH and run one command.
+[Download gconnect](https://github.com/lukelowry/gridkit-web/releases/latest), check the archive against `SHA256SUMS` and extract it. Run `gconnect` or double-click `gconnect.exe` on Windows.
 
-```sh
-gconnect powerworld
-gconnect gridkit
-gconnect andes
-```
+## Connect a solver
+
+GridKit’s `DynamicSimulation` must be on PATH. To use a specific installation, run `gconnect /opt/gridkit`.
 
 Open a case in [GridKit Web](https://app.gridkit.us/). Choose **Case → Solvers → Add solver**, paste the private URL and click **Add**. Type `y` and press Enter in the terminal to approve your browser. Approve only requests you initiated. Press Ctrl+C to disconnect.
 
-## Engines
+For a private local listener, run `gconnect --local`. It serves GridKit at `127.0.0.1:8090` without a relay or approval prompt.
 
-- **PowerWorld** uses registered SimAuto on Windows with Transient Stability. Install uv for the first launch. Each session runs independently and reuses the installed Python dependencies.
-- **GridKit** looks for `DynamicSimulation` on PATH and reads `share/gridkit` from the same installation.
-- **ANDES** looks for `andes` on PATH. Use an environment with ANDES 2.
+## Compile files
 
-To select an installation explicitly, run `gconnect gridkit /opt/gridkit` or `gconnect andes /path/to/venv`. A PowerWorld path checks which Simulator is registered.
+```sh
+gconnect compile Example.case.json Example.state.json Example.partition.json
+```
 
-## Local deployment
+Put the case first. States and partitions are optional. Open the resulting `.msgpack` files together in the browser. Recompile the inputs when their case changes. Use `-o directory` before the filenames to put all outputs in one folder.
 
-`gconnect --local powerworld` serves at `127.0.0.1:8090` without a relay or approval prompt. The same option works with any engine. Keep the listener private.
+Compilation runs locally without a GridKit installation or a solver connection. To build a [library](../../library/README.md), run `gconnect compile -o dist/library library`.
 
-See [Docker and local development](../../deploy/gconnect/README.md).
+See [deployment](../../deploy/README.md) for Docker and local builds.

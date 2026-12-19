@@ -1,9 +1,0 @@
-{
-  "system_model_file": "TwoBus.case.json",
-  "tmax": 1,
-  "dt_monitor": 0.01,
-  "events": [
-    { "type": "fault_on", "time": 0.2, "bus": 2, "R": 0, "X": 0.05 },
-    { "type": "fault_off", "time": 0.3, "bus": 2 }
-  ]
-}

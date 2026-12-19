@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { CaseIssue, ElementRef } from 'solver';
+  import type { CaseIssue, ElementRef } from 'formats';
   import { getSession, getWorkspace } from '../context.js';
   import Dialog from '../ui/Dialog.svelte';
 

@@ -5,7 +5,7 @@ import { paths } from '../src/wasm/paths.ts';
 
 export interface EngineInput {
   module: string;
-  files: Record<string, string>;
+  files: Record<string, string | Uint8Array>;
   solver: string;
 }
 export interface EngineResult {

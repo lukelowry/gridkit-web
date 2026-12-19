@@ -1,14 +1,14 @@
 import { pinnedName, sampledName, signalName, signalSource } from '../domain/signals.js';
-import { type JsonObject, targetKey, type CaseDocument, type ElementTarget, type FieldInfo } from 'solver';
+import { type JsonObject, targetKey, type CaseDocument, type ElementTarget, type FieldInfo } from 'formats';
 import type { InspectedState } from '../case/protocol.js';
 import { derivedOutput } from '../domain/derived.js';
 import { monitorFields } from '../simulation/sampled.js';
-import type { Entry } from '../domain/entries.js';
+import { entryOf, type TableEntry } from '../domain/entries.js';
 import { recordedValue, type RunValues } from '../results/values.svelte.js';
 import type { Columns, ElementColumn } from './rows.js';
 
 /** A field's column, headed by its own name: numbers at six significant digits, connections by number. */
-const fieldColumn = (field: FieldInfo, group: string, read: (entry: Entry) => unknown): ElementColumn => ({
+const fieldColumn = (field: FieldInfo, group: string, read: (entry: TableEntry) => unknown): ElementColumn => ({
   field, key: field.id, label: signalName(field.id), group, width: 136, read,
   numeric: field.kind === 'number' || field.kind === 'reference', ...field.kind === 'number' && { precision: 6 },
 });
@@ -30,14 +30,23 @@ const caseGroups = [['ports.', 'Connections'], ['params.', 'Parameters']] as con
  * order.
  */
 export const modelColumns = (document: CaseDocument): Columns => byClass(target => caseGroups.flatMap(([prefix, group]) =>
-  document.fields(target).filter(field => field.id.startsWith(prefix)).map(field => fieldColumn(field, group, entry => entry.fields[field.id]))));
+  document.fields(target).filter(field => field.id.startsWith(prefix)).map(field => fieldColumn(field, group, entry =>
+    entryOf(document, document.rowAt(entry.collection, entry.index)).fields[field.id]))));
 
 /** The State table's own columns: what `state` gives each element of a class, as its model lists it; none without a state. */
-export const stateColumns = (state: InspectedState | null, values?: (entry: Entry) => JsonObject | undefined): Columns => byClass(target => !state ? [] :
-  (state.fields.get(targetKey(target)) ?? []).map(field => {
+export function stateColumns(state: InspectedState | null, values?: (entry: TableEntry) => JsonObject | undefined): Columns {
+  let previous: TableEntry | undefined, row: JsonObject | undefined;
+  return byClass(target => !state ? [] : (state.fields.get(targetKey(target)) ?? []).map(field => {
     const key = field.id.slice('state.'.length);
-    return fieldColumn(field, 'State', entry => values?.(entry)?.[key]);
+    return fieldColumn(field, 'State', entry => {
+      if (previous !== entry) {
+        row = values?.(entry);
+        previous = entry;
+      }
+      return row?.[key];
+    });
   }));
+}
 
 /** Recordable outputs are available in Columns before a run; recorded outputs appear by default. */
 export function monitorColumns(document: CaseDocument, values: RunValues | null, target: ElementTarget, extra: readonly FieldInfo[] = []): readonly ElementColumn[] {

@@ -1,4 +1,4 @@
-import type { RowFile } from 'solver/recording';
+import type { RowFile } from 'solver';
 
 /** A row file held in memory, read and written by position as OPFS's sync access handles are; `removed` once it goes. */
 export function memoryRowFile() {

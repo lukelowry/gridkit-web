@@ -1,6 +1,7 @@
-import { testInfo, testDigest } from '../../../../packages/solver/test/models.js';
+import { gzipSync } from 'node:zlib';
+import { testInfo, testDigest } from '../../../../packages/solver/test/solver.js';
 import type { Page } from '@playwright/test';
-import example from '../../../../packages/solver/test/small.case.json' with { type: 'json' };
+import example from '../../../../packages/formats/test/small.case.json' with { type: 'json' };
 
 // The case parser fixture includes an unknown device for inspection tests.
 export const small = { ...example, devices: example.devices.filter(device => device.class === 'Branch'), signals: [] };
@@ -9,7 +10,7 @@ export function pageReply(header: object, data = Buffer.alloc(0)) {
   const json = Buffer.from(JSON.stringify({ first: 0, count: 0, rows: 0, range: null, ...header }));
   const size = Buffer.alloc(4);
   size.writeUInt32LE(json.length);
-  return { contentType: 'application/octet-stream', body: Buffer.concat([size, json, data]) };
+  return { contentType: 'application/gzip', body: gzipSync(Buffer.concat([size, json, data])) };
 }
 
 /**
@@ -46,7 +47,7 @@ export async function completedRun(page: Page, service = 'gridkit', offset = 0) 
         for (const start of initial.values()) at = data.writeDoubleLE(start + offset - time * .3, at);
       }
       return route.fulfill(pageReply({ state: 'completed', rows: 2, count: 2, range: [0, 1],
-        columns: [...initial.keys()], solveSeconds: 0.125 }, data));
+        columns: [...initial.keys()] }, data));
     }
     return route.fulfill({ json: testInfo, headers: { 'Solver-Manifest': testDigest } });
   });

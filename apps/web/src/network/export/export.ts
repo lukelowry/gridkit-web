@@ -1,5 +1,4 @@
 import { Shot, View, type Camera, type ImageFormat, type Rect, type Scene } from 'latkit';
-import { write } from '../../ui/files.js';
 import { renderSignal, themeOf, type ExportRequest } from 'workspace';
 
 export interface PictureSize { readonly layout: readonly [width: number, height: number]; readonly ratio: number }
@@ -127,18 +126,19 @@ async function pictureViews(request: ExportRequest, drawing: Drawing, frame: Exp
   } catch (cause) { close(); throw cause; }
 }
 
-export function picture(request: ExportRequest, output: WritableStream<Uint8Array>, { format, transparent = false, quality, signal, frame, ...drawing }: Drawing & {
+export function picture(request: ExportRequest, { format, transparent = false, quality, signal, frame, ...drawing }: Drawing & {
   format: ImageFormat; transparent?: boolean; quality?: number; signal?: AbortSignal; frame?: ExportFrame | undefined;
-}): Promise<void> {
+}): Promise<Blob> {
   return queued(request.view, signal, async () => {
     const made = await pictureViews(request, drawing, frame, signal), wait = signal ? { signal } : {};
-    let bytes: Uint8Array;
     try {
       const image = await new Shot(pixelsOf(drawing.size), { scale: made.scale, capture: 'now', transparent: transparent && format !== 'jpeg', views: made.placed }).image(wait);
-      try { bytes = await image.encode(format, { ...quality === undefined ? {} : { quality }, ...wait }); }
-      finally { image.destroy(); }
+      try {
+        const bytes = await image.encode(format, { ...quality === undefined ? {} : { quality }, ...wait });
+        signal?.throwIfAborted();
+        return new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'image/' + format });
+      } finally { image.destroy(); }
     } finally { made.close(); }
-    await write(output, bytes);
   });
 }
 

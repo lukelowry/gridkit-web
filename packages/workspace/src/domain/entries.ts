@@ -1,4 +1,6 @@
-import { collections, elementFields, identifierOf, type CaseDocument, type ConnectedDevice, type ElementRecord, type ElementRef } from 'solver';
+import {
+  collections, elementFields, identifierOf, type CaseDocument, type ConnectedDevice, type ElementRecord, type ElementRef, type ElementTarget,
+} from 'formats';
 
 /** An element as people find it: its native number or id, its name and class, and what its case gives it. */
 export interface EntryLabel extends ElementRef {
@@ -6,7 +8,7 @@ export interface EntryLabel extends ElementRef {
   readonly name: string;
   readonly class: string;
 }
-export interface Entry extends EntryLabel {
+interface Entry extends EntryLabel {
   /** Its case's fields: identity, connections by number (`ports.bus1`), and parameters (`params.R`). */
   readonly fields: Readonly<Record<string, unknown>>;
 }
@@ -36,8 +38,26 @@ export function entryOf(document: CaseDocument, row: ElementRecord): Entry {
   }
   return entry;
 }
-export const entriesOf = (document: CaseDocument): readonly Entry[] =>
-  collections.flatMap(collection => document.rows(collection).map(row => entryOf(document, row)));
+export interface TableEntry extends EntryLabel { readonly index: number }
+
+/** Labels and file positions suffice for filtering, sorting by name and reading state. */
+export function entriesOf(document: CaseDocument, target?: ElementTarget | null): TableEntry[] {
+  const { keys, names } = document.layout;
+  const entries: TableEntry[] = [];
+  for (const collection of target ? [target.collection] : collections) {
+    const { ids, nativeIds, classes } = keys[collection];
+    const label = (index: number, kind: string): TableEntry => ({
+      collection, index, class: kind, id: ids[index]!, name: names[collection][index] ?? '', label: String(nativeIds[index]),
+    });
+    if (target?.class !== undefined) {
+      for (const i of classes.get(target.class) ?? []) entries.push(label(i, target.class));
+    } else {
+      const first = entries.length;
+      for (const [kind, indices] of classes) for (const i of indices) entries[first + i] = label(i, kind);
+    }
+  }
+  return entries;
+}
 
 export function sameReference(a: ElementRef | null, b: ElementRef | null): boolean {
   return a === b || (a !== null && b !== null && a.collection === b.collection && a.id === b.id);

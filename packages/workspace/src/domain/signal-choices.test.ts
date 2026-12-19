@@ -3,7 +3,7 @@ import { outputMeasure } from './measure.js';
 import { signalChoices } from './signal-choices.js';
 import { pinnedField, sampledField, signalLabel, type Origin } from './signals.js';
 
-const names = new Map([['g', 'GridKit'], ['a', 'ANDES'], ['p', 'PowerWorld']]);
+const names = new Map([['g', 'GridKit'], ['a', 'Lab'], ['p', 'Desktop']]);
 const input = { collection: 'buses', output: 'Vm', unit: 'p.u.' };
 const command = (id: string) => ({ label: signalLabel(id), checked: false, run: () => id });
 
@@ -20,12 +20,12 @@ it('offers one row per field with the available sources and unique comparisons u
   const menus = signalChoices(fields, id => id, command, names);
   expect(menus.map(group => group.label)).toEqual(['Monitor', 'Derived', 'Error']);
   expect(menus[0]!.items).toMatchObject([{ label: 'Vm', groups: [[
-    { label: 'Follow reference' }, { label: 'GridKit' }, { label: 'ANDES' }, { label: 'PowerWorld' },
+    { label: 'Follow reference' }, { label: 'GridKit' }, { label: 'Lab' }, { label: 'Desktop' },
   ]] }]);
   expect(menus[1]!.items).toMatchObject([{ label: 'Bus frequency (Hz)', groups: [[
-    { label: 'Follow reference' }, { label: 'GridKit' }, { label: 'PowerWorld' },
+    { label: 'Follow reference' }, { label: 'GridKit' }, { label: 'Desktop' },
   ]] }]);
-  const pairs = ['ANDES vs. GridKit', 'PowerWorld vs. GridKit', 'PowerWorld vs. ANDES'];
+  const pairs = ['Lab vs. GridKit', 'Desktop vs. GridKit', 'Desktop vs. Lab'];
   expect(menus[2]!.items).toMatchObject([{ label: 'Vm', groups: [pairs.map(label => ({ label, groups: [[{ label: 'Signed' }]] }))] }]);
 });
 

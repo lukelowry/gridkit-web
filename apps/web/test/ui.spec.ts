@@ -1,12 +1,12 @@
 import config from '../public/config.json' with { type: 'json' };
 import { readFile } from 'node:fs/promises';
 import { test, expect, type Locator, type Page } from '@playwright/test';
-import fixture from '../../../packages/solver/test/small.case.json' with { type: 'json' };
+import fixture from '../../../packages/formats/test/small.case.json' with { type: 'json' };
 import emptyFixture from './fixtures/empty.case.json' with { type: 'json' };
 import { caseCommand, inputMenu, json, mappingMenu, openFiles, scalePanel, showSection } from './app.js';
 
 async function openCase(page: Page, value: { readonly header: { readonly case_name: string }; readonly [key: string]: unknown } = fixture) {
-  await openFiles(page, json('example.case.json', value));
+  await openFiles(page, json('example.case.msgpack', value));
   await expect(page.locator('main')).toHaveAttribute('aria-busy', 'false');
   await showCaseInfo(page);
   await expect(page.getByLabel('Name', { exact: true })).toHaveValue(value.header.case_name);
@@ -54,8 +54,6 @@ async function openEmptyCase(page: Page) {
 
 test.beforeEach(async ({ page }) => {
   page.on('dialog', dialog => dialog.accept());
-  // A test cannot answer the browser's save picker, so saves take the download path.
-  await page.addInitScript(() => Object.defineProperty(window, 'showSaveFilePicker', { value: undefined }));
   await page.route('**/api/library/index.json', route => route.fulfill({ json: { files: [] } }));
   await page.goto('./');
 });
@@ -81,7 +79,7 @@ test('case details and keyboard commands preserve the downloaded case', async ({
   for (const key of ['Delete', 'Backspace', 'Control+z', 'Control+Shift+z']) await grid.press(key);
   await expect(grid.getByRole('gridcell', { name: 'North', exact: true })).toBeVisible();
   const downloaded = await downloadCase(page);
-  expect(await readFile((await downloaded.path())!, 'utf8')).toBe(JSON.stringify(fixture));
+  expect(await readFile((await downloaded.path())!)).toEqual(json('example.case.msgpack', fixture).buffer);
   expect(await page.evaluate(() => { const event = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(event); return event.defaultPrevented; })).toBe(false);
 });
 
@@ -398,7 +396,7 @@ test('exports a picture of the view as previewed, its choices kept for the next'
   await dialog.getByRole('tab', { name: 'Video' }).click();
   await expect(dialog.getByRole('region', { name: 'Notifications' })).toContainText('Run a simulation to export a video.');
   await expect(dialog.getByRole('spinbutton', { name: 'Start', exact: true })).toBeDisabled();
-  await expect(dialog.getByRole('button', { name: 'Download', exact: true })).toBeDisabled();
+  await expect(dialog.getByRole('button', { name: 'Export video', exact: true })).toBeDisabled();
   await dialog.getByRole('tab', { name: 'Image' }).click();
   await expect(dialog.getByRole('img', { name: 'The picture as it will be saved' })).toBeVisible();
   await dialog.getByRole('button', { name: 'Enlarge preview' }).click();
@@ -436,7 +434,7 @@ test('Settings retries a failed panel download without closing the case', async 
   await details.locator('summary').click();
   await expect(details.locator('p')).toBeVisible();
   const retry = dialog.getByRole('button', { name: 'Try again' });
-  const reload = dialog.getByRole('button', { name: 'Reload formats' });
+  const reload = dialog.getByRole('button', { name: 'Reload page' });
   await retry.click();
   await expect(reload).toBeVisible();
   await expect(dialog.getByText('Reloading closes the current case.')).toBeVisible();
@@ -552,7 +550,7 @@ test('a stalled graphics download reports a failure and can be retried', async (
   await page.route('**/*.wasm', async route => { await held; await route.continue().catch(() => {}); });
   try {
     await page.reload();
-    await openFiles(page, json('example.case.json', fixture));
+    await openFiles(page, json('example.case.msgpack', fixture));
     await expect(page.getByRole('progressbar', { name: 'Loading network' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Open Model', exact: true })).toHaveCount(0);
     const header = page.getByRole('banner'), bounds = await header.boundingBox();
@@ -594,7 +592,7 @@ test('a phone-width layout keeps every control in view without sideways scrollin
 
 test('keeps the case controls and partition details usable on narrow and short screens', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 });
-  await openFiles(page, json('example.case.json', fixture), json('example.partition.json', {
+  await openFiles(page, json('example.case.msgpack', fixture), json('example.partition.msgpack', {
     name: 'Grid', partitions: [{ name: 'Region'.repeat(12), internal: [1], external: [2] }, { name: 'South', external: [2] }],
   }));
   await (await inputMenu(page, 'Partition')).getByRole('menuitemradio', { name: 'Default Partition' }).click();
@@ -747,8 +745,8 @@ test('case issues open read-only properties and preserve unfinished downloads', 
   await expect(page.getByLabel('To bus')).toHaveAttribute('readonly', '');
   await page.getByRole('button', { name: 'Close element', exact: true }).click();
   const downloaded = await downloadCase(page, true);
-  const saved = JSON.parse(await readFile((await downloaded.path())!, 'utf8'));
-  expect(saved).toEqual(incomplete);
+  const saved = await readFile((await downloaded.path())!);
+  expect(saved.equals(json('example.case.msgpack', incomplete).buffer)).toBe(true);
 });
 
 test('a case opened while latkit still loads draws once it has', async ({ page }) => {
@@ -769,7 +767,7 @@ test('a case opened while latkit still loads draws once it has', async ({ page }
 
 test('state mappings survive changes of saved state', async ({ page }) => {
   const snapshot = (Vr: number) => ({ header: {}, buses: { 1: { Vr, Vi: 0 }, 2: { Vr, Vi: 0 } } });
-  await openFiles(page, json('example.case.json', fixture), json('example.state.json', snapshot(1.02)), json('example.peak.state.json', snapshot(0.94)));
+  await openFiles(page, json('example.case.msgpack', fixture), json('example.state.msgpack', snapshot(1.02)), json('example.peak.state.msgpack', snapshot(0.94)));
   await (await mappingMenu(page, 'Bus', 'Color')).getByRole('group', { name: 'State', exact: true }).getByRole('menuitemradio', { name: 'Vr', exact: true }).click();
   await page.keyboard.press('Escape');
   for (const choice of ['peak', 'Default State']) {

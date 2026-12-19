@@ -1,0 +1,3 @@
+{
+  "inputs": { "case": "system_model_file", "state": "state_file", "partition": "partition_file" }
+}

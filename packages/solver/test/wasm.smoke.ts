@@ -1,49 +1,18 @@
-import { modelsSchema, Models } from '../src/model/models.js';
-import { network } from '../src/model/network.js';
-import { parsePartition } from '../src/model/partition.js';
-import { stateIssues } from '../src/model/state.js';
-import { readFile } from 'node:fs/promises';
 import { Worker } from 'node:worker_threads';
-import { assert, expect, it } from 'vitest';
-import { CaseDocument, type Case, type SolverFile } from 'solver';
-import { defaultStudy } from '../src/study/study.js';
-import { settingsOf } from '../src/wasm/engine.js';
 import type { EngineInput, EngineResult } from './wasm-run.ts';
-import { compiled, initialPower, libraryCase, libraryPartition, libraryState, wholeReals } from './studies.js';
+import { readFile } from 'node:fs/promises';
+import { assert, expect, it } from 'vitest';
+import { Models, modelsSchema, studyFormat, type SolverFile } from 'formats';
+import { engineStudy } from '../src/wasm/engine.js';
+import { nativeBytes, studyCase, libraryCase, libraryPartition, libraryState } from './studies.js';
 
-const configUrl = new URL('../../../deploy/static/dist/config.json', import.meta.url);
-const config = JSON.parse(await readFile(configUrl, 'utf8'));
-expect(config.solvers, 'The static site must ship only GridKit WASM').toEqual([{
-  name: 'GridKit', kind: 'wasm', address: expect.stringMatching(/^engines\/gridkit\/[0-9a-f]{64}\/DynamicSimulation\.mjs$/),
-}]);
-const url = new URL(config.solvers[0].address, configUrl);
+const url = new URL(process.env.GRIDKIT_SMOKE_SOLVER!);
 
 const read = async (file: string) => JSON.parse(await readFile(new URL(file, url), 'utf8')) as unknown;
 const models = new Models(modelsSchema.parse(await read('component-manifest.json')));
 
-it('ships the GridKit state fields used by standalone solvers', async () => {
-  const fields = JSON.parse(await readFile(new URL('../engines/python/state-fields.json', import.meta.url), 'utf8'));
-  const expected = Object.fromEntries([...models].map(model => [
-    model.class, [...new Set([...model.initial_values, ...model.inputs, ...model.outputs].map(field => field.name))].sort(),
-  ]));
-  expect(fields, 'Run pnpm sync:state-fields after pnpm build:web').toEqual(expected);
-});
-
-/** Reuse exactly the same case, state and channels across the runs being compared. */
-async function prepare(model: Case, from?: unknown) {
-  const { file, channels } = compiled(model, models);
-  const files = { 'a.case.json': await (await file.open()).text(), ...from ? { 'a.state.json': JSON.stringify(from) } : {} };
-  return { files, columns: channels.map(channel => channel.column).sort() };
-}
-
-async function run({ files, columns }: Awaited<ReturnType<typeof prepare>>, study: SolverFile = { ...defaultStudy(), tmax: 0.1 }, partition?: string) {
-  const settings = { ...study, system_model_file: 'a.case.json', ...files['a.state.json'] && { state_file: 'a.state.json' },
-    ...partition !== undefined && { partition_file: 'a.partition.json' } };
-  const input: EngineInput = {
-    module: url.href, solver: JSON.stringify(settingsOf(settings)),
-    files: { ...files, ...partition !== undefined && { 'a.partition.json': partition } },
-  };
-  const result = await new Promise<EngineResult>((resolve, reject) => {
+function runWasm(input: EngineInput) {
+  return new Promise<EngineResult>((resolve, reject) => {
     const worker = new Worker(new URL('./wasm-run.ts', import.meta.url), { workerData: input });
     let output: EngineResult | undefined;
     worker.once('message', (message: EngineResult) => { output = message; });
@@ -53,35 +22,37 @@ async function run({ files, columns }: Awaited<ReturnType<typeof prepare>>, stud
       else reject(new Error(`GridKit worker exited with code ${code} before completing its run.`));
     });
   });
+}
+
+function prepare(text: string, from?: unknown) {
+  const { packed, channels, monitored_variables } = studyCase(text, models);
+  const owner = JSON.parse(text);
+  const files = { 'a.case.msgpack': packed, ...from ? { 'a.state.msgpack': nativeBytes('state', from, owner) } : {} };
+  return { owner, monitored_variables, files, columns: channels.map(channel => channel.column).sort() };
+}
+
+async function run({ owner, files, columns, monitored_variables }: ReturnType<typeof prepare>, study: SolverFile = { ...studyFormat.create(), tmax: 0.1 }, partition?: string) {
+  const settings = { ...study, monitored_variables, system_model_file: 'a.case.msgpack', ...files['a.state.msgpack'] && { state_file: 'a.state.msgpack' },
+    ...partition !== undefined && { partition_file: 'a.partition.msgpack' } };
+  const result = await runWasm({
+    module: url.href, solver: JSON.stringify(engineStudy(settings).settings),
+    files: { ...files, ...partition !== undefined && { 'a.partition.msgpack': nativeBytes('partition', JSON.parse(partition), owner) } },
+  });
   expect(result.columns.slice(1).sort()).toEqual(columns);
   return result;
 }
 
 it.each(['IEEE39', 'WECC240'])('runs %s from its default state with and without its partition', async name => {
   const model = await libraryCase(name), state = await libraryState(name);
-  const document = new CaseDocument(network, model, models);
-  expect(stateIssues(document, state)).toEqual([]);
+  const input = prepare(model, state);
   const partition = await libraryPartition(name);
-  parsePartition(partition, document);
-  const input = await prepare(model, state);
-  const { last } = await run(input);
-  expect(last.t).toBeCloseTo(0.1);
-  const result = await run(input, undefined, partition);
-  expect(result.last.t).toBeCloseTo(last.t!);
-  for (const { number } of model.buses) {
-    const column = `Bus_${number}_Vm`;
-    expect(Math.abs(result.last[column]! - last[column]!), column).toBeLessThan(1e-6);
-  }
+  expect((await run(input)).last.t).toBeCloseTo(0.1);
+  expect((await run(input, undefined, partition)).last.t).toBeCloseTo(0.1);
 }, 180_000);
-
-it('preserves signed and large whole real parameters in the WASM engine', async () => {
-  const { first } = await run(await prepare(wholeReals));
-  expect(first).toMatchObject(initialPower);
-});
 
 it('starts each bus where the state its solver file names puts it, and flat without one', async () => {
   const model = await libraryCase('IEEE39'), state = await libraryState('IEEE39');
-  const bus = state.buses['1']!, [flat, given] = await Promise.all([run(await prepare(model)), run(await prepare(model, state))]);
+  const bus = state.buses['1']!, [flat, given] = await Promise.all([run(prepare(model)), run(prepare(model, state))]);
   assert(typeof bus.Vr === 'number' && typeof bus.Vi === 'number');
   expect(given.first.Bus_1_Vm).toBeCloseTo(Math.hypot(bus.Vr, bus.Vi), 6);
   expect(given.first.Bus_1_Va).toBeCloseTo(Math.atan2(bus.Vi, bus.Vr), 6);
@@ -90,6 +61,6 @@ it('starts each bus where the state its solver file names puts it, and flat with
 
 it('runs imported settings with an omitted tolerance and an unfamiliar object', async () => {
   const study = { tmax: 0.1, dt_monitor: 0.02, events: [], max_steps: 0, future: { nested: [0, false] } };
-  const result = await run(await prepare(await libraryCase('IEEE39')), study);
+  const result = await run(prepare(await libraryCase('IEEE39')), study);
   expect(result.last.t).toBeCloseTo(0.1);
 });

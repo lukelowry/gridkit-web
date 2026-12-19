@@ -1,43 +1,33 @@
-import { network } from '../src/model/network.js';
-import { parseCase } from '../src/model/case.js';
-import { parseState } from '../src/model/state.js';
+import { testDocument } from '../../formats/test/inputs.js';
+import { decode } from '@msgpack/msgpack';
+import { compile, parseCase } from '../../formats/test/compile.js';
 import { readFile } from 'node:fs/promises';
-import { CaseDocument, type Case, type Models } from 'solver';
-import { compile } from '../src/model/compile.js';
+import { join } from 'node:path';
+import { caseReader, type Models, type WantedOutput } from 'formats';
 
-const at = new URL('../../../library/cases/', import.meta.url);
+const at = join(import.meta.dirname, '../../../library/cases');
 export async function libraryCase(name: string) {
-  return parseCase(await readFile(new URL(`${name}/${name}.case.json`, at), 'utf8'));
+  return readFile(join(at, name, `${name}.case.json`), 'utf8');
 }
 export async function libraryState(name: string) {
-  return parseState(await readFile(new URL(`${name}/states/${name}.state.json`, at), 'utf8'));
+  return JSON.parse(await readFile(join(at, name, 'states', `${name}.state.json`), 'utf8')) as { buses: Record<string, { Vr: number; Vi: number }> };
 }
 
 export async function libraryPartition(name: string) {
-  return readFile(new URL(`${name}/partitions/${name}.partition.json`, at), 'utf8');
+  return readFile(join(at, name, 'partitions', `${name}.partition.json`), 'utf8');
 }
 
-/** Compile the study exactly as the UI does, asking for every advertised device monitor in this case. */
-export function compiled(model: Case, models: Models) {
-  const document = new CaseDocument(network, model, models);
-  const wanted = [...document.models].flatMap(model => model.monitors.map(({ name }) => ({
+export function nativeBytes(kind: string, value: unknown, owner?: unknown) {
+  const [, data] = decode(compile(kind, value, owner)) as [Uint8Array, Uint8Array<ArrayBuffer>];
+  return data;
+}
+
+/** Use the original input and ask for every advertised monitor unless the study picks its own. */
+export function studyCase(text: string, models: Models, outputs?: readonly WantedOutput[]) {
+  const document = testDocument(caseReader.network, parseCase(text), models), packed = document.layout.bytes;
+  const wanted = outputs ?? [...models].flatMap(model => model.monitors.map(({ name }) => ({
     collection: 'devices' as const, class: model.class, output: name,
   })));
-  return compile(document, wanted);
+  const file = { name: `${crypto.randomUUID()}.case.msgpack`, open: () => new Blob([packed]) };
+  return { document, packed, file, ...caseReader.monitors(document, wanted) };
 }
-/** Both loads sit at a fixed 1 p.u. Their initial active powers must be -1/R on both engines. */
-export const wholeReals = parseCase(`{
-  "header":{"format_version":0.2,"format_revision":0,"case_name":"Whole reals","case_description":"","case_comments":""},
-  "params":{"freq_base":60,"va_base":100000000},
-  "buses":[
-    {"number":0,"class":"Bus","name":"0","params":{"kv":115}},
-    {"number":1,"class":"BusInfinite","name":"1","params":{"kv":115}}
-  ],
-  "devices":[
-    {"class":"Branch","id":"line","ports":{"bus1":0,"bus2":1},"params":{"R":0,"X":0.1}},
-    {"class":"Genrou","id":"machine","ports":{"bus":0},"params":{}},
-    {"class":"LoadZ","id":"signed","ports":{"bus":1},"params":{"R":-1.0,"X":0}},
-    {"class":"LoadZ","id":"large","ports":{"bus":1},"params":{"R":4294967297.0,"X":0}}
-  ]
-}`);
-export const initialPower = { LoadZ_signed_p: 1, LoadZ_large_p: -1 / 4294967297 };

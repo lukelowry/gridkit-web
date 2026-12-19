@@ -32,7 +32,7 @@ export interface Submenu extends Item {
 }
 
 /** What a menu lists; presentation owns focus and dismissal. */
-export interface MenuPanel extends Item { readonly panel: Snippet; readonly width: number }
+interface MenuPanel extends Item { readonly panel: Snippet; readonly width: number }
 
 export type MenuItem = Command | Submenu | MenuPanel;
 export type MenuGroups = readonly (readonly MenuItem[] | { readonly label: string; readonly items: readonly MenuItem[] })[];

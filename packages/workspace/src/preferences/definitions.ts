@@ -138,7 +138,7 @@ export type PreferenceKey = keyof typeof preferenceFields;
 export type PreferenceField = (typeof preferenceFields)[PreferenceKey];
 const shape = Object.fromEntries(Object.entries(preferenceFields).map(([key, preference]) => [key, preference.schema])) as
   { [K in PreferenceKey]: (typeof preferenceFields)[K]['schema'] };
-export const preferencesSchema = z.object(shape);
+const preferencesSchema = z.object(shape);
 export type Preferences = z.infer<typeof preferencesSchema>;
 export const defaults = preferencesSchema.parse({});
 export const preferenceKeys = Object.keys(preferenceFields) as PreferenceKey[];

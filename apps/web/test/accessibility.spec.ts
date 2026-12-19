@@ -17,7 +17,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await page.route('**/api/library/index.json', route => route.fulfill({ json: {
       cases: { collections: { IEEE: ['Example'] } },
       files: [
-        { path: 'cases/Example/Example.case.json', size: 1024 }, { path: 'cases/Example/states/Example.state.json', size: 512 },
+        { path: 'cases/Example/Example.case.msgpack', size: 1024, indexSize: 1 }, { path: 'cases/Example/states/Example.state.msgpack', size: 512, indexSize: 1 },
       ],
     } }));
     await page.goto('/');
@@ -30,9 +30,9 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await expect(page.getByRole('region', { name: 'State', exact: true })).toBeVisible();
     await accessible(page, 'Library');
     await page.getByRole('button', { name: 'Close library', exact: true }).click();
-    await openFiles(page, json('example.case.json', small), json('example.partition.json', {
+    await openFiles(page, json('example.case.msgpack', small), json('example.partition.msgpack', {
       name: 'Grid', partitions: [{ name: 'North', internal: [1], external: [2] }, { name: 'South', external: [2] }],
-    }));
+    }, small));
     await accessible(page, 'Network');
     await page.getByRole('button', { name: 'State', exact: true }).click();
     await accessible(page, 'State');
@@ -101,7 +101,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
     await page.setViewportSize({ width: colorScheme === 'light' ? 1440 : 390, height: 900 });
     await page.goto('/');
-    await openFiles(page, json('example.case.json', small));
+    await openFiles(page, json('example.case.msgpack', small));
     await page.getByRole('button', { name: 'Solver', exact: true }).click();
     await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Run simulation', exact: true })).toBeEnabled();

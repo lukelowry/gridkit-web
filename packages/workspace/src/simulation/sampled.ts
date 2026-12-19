@@ -1,7 +1,6 @@
-import { outputIds } from 'solver';
+import { outputIds, recordableOutputs, targetKey, type CaseDocument, type ElementTarget, type FieldInfo } from 'formats';
 import { sampledField } from '../domain/signals.js';
 import { field, type Expr } from 'latkit';
-import { recordableOutputs, targetKey, type CaseDocument, type ElementTarget, type FieldInfo } from 'solver';
 import { derivedOutputs, frequencyOffset, recordedField } from '../domain/derived.js';
 import { referenceField, type Measure } from '../domain/measure.js';
 

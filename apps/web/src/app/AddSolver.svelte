@@ -29,9 +29,7 @@
   <form id={form} onsubmit={add} class="c-scroll-region">
     <label>Solver URL<input required type="url" autocapitalize="off" placeholder="Paste the solver URL" spellcheck="false"
       bind:value={address} disabled={busy} /></label>
-    {#if busy && address.includes('/api/connect/')}
-      <p role="status">Approve in gconnect.</p>
-    {/if}
+    {#if solvers.approval}<p role="status">Approve {solvers.approval} in gconnect.</p>{/if}
     {#if error}<p role="alert">{error}</p>{/if}
   </form>
   {#snippet footer()}
