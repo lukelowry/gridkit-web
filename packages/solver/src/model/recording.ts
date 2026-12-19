@@ -1,7 +1,7 @@
 import * as z from 'zod';
 import type { ElementRef } from './case.js';
-import type { CaseDocument, ElementRecord } from './document.js';
-import { targetKey, targetOf, type ElementTarget } from './fields.js';
+import type { CaseDocument } from './document.js';
+import { targetKey, type ElementTarget } from './fields.js';
 
 /** Shared output IDs. An engine's column names are independent of these IDs. */
 export const outputIds = {
@@ -16,6 +16,7 @@ export interface WantedOutput extends ElementTarget { readonly output: string }
 /** One output of one element, and the column containing its samples. */
 export interface Channel {
   readonly column: string;
+  readonly row: number;
   readonly element: ElementRef;
   readonly output: string;
   readonly label: string;
@@ -38,108 +39,94 @@ export interface Recording {
   readonly monitored_variables: Selection;
 }
 
-function indexOutputs(wanted: readonly WantedOutput[]) {
-  const byTarget = new Map<string, string[]>();
-  for (const item of wanted) {
-    const key = targetKey(item);
-    const names = byTarget.get(key);
-    if (names) names.push(item.output);
-    else byTarget.set(key, [item.output]);
-  }
-  return byTarget;
+function defaults(collection: 'buses' | 'devices', nativeOutputs: boolean, available: ReturnType<typeof recordableOutputs>) {
+  if (collection === 'buses') return [outputIds.angle, outputIds.voltage];
+  return !nativeOutputs && available.some(f => f.name === outputIds.speedDeviation)
+    ? [outputIds.speedDeviation] : [];
 }
 
-// Resolve each class's repeated selection once, including a case's own monitors.
-function outputsFor(document: OutputSource, wanted: readonly WantedOutput[], explicit: boolean) {
-  const requests = indexOutputs(wanted);
-  const last = new Map<string, { mon: readonly string[]; all: boolean; fields: ReturnType<typeof recordableOutputs>; names: string[]; key: string }>();
-  const empty: string[] = [];
-  return (row: ElementRecord, selected?: string[]) => {
-    const kind = String(row.value.class);
-    const mon: readonly string[] = selected ?? (Array.isArray(row.value.mon) ? row.value.mon : empty);
-    const all = !explicit && row.value.monitorAll === true;
-    const previous = last.get(kind);
-    if (previous && previous.all === all && previous.mon.length === mon.length && mon.every((name, i) => previous.mon[i] === name))
-      return previous;
-    const target = targetOf(row);
-    const available = recordableOutputs(document, target), names = new Set(mon);
-    if (!explicit) {
-      if (target.collection === 'buses') { names.add(outputIds.voltage); names.add(outputIds.angle); }
-      for (const key of [targetKey({ collection: target.collection }), targetKey(target)]) {
-        for (const output of requests.get(key) ?? [])
-          if (available.some(field => field.name === output)) names.add(output);
-      }
-    }
-    const fields = available.filter(field => all || names.has(field.name));
-    fields.sort((a, b) => a.name < b.name ? -1 : 1);
-    if (all) for (const field of fields) names.add(field.name);
-    const sorted = [...names].sort();
-    const result = { mon, all, fields, names: sorted, key: JSON.stringify(sorted) };
-    last.set(kind, result);
-    return result;
-  };
-}
-
-/** Output names the case already monitors, by class and by collection. */
 export function monitoredOutputs(document: CaseDocument): ReadonlyMap<string, ReadonlySet<string>> {
-  const targets = new Map<string, Set<string>>(), outputs = outputsFor(document, [], false);
+  const targets = new Map<string, Set<string>>(), { keys, outputs } = document.layout;
   for (const collection of ['buses', 'devices'] as const) {
     const all = new Set<string>();
     targets.set(targetKey({ collection }), all);
-    for (const row of document.rows(collection)) {
-      const key = targetKey(targetOf(row));
-      let names = targets.get(key);
-      // Rows of the same class share their default outputs. Only an explicit mon can add to them.
-      if (names && !row.value.monitorAll && !(Array.isArray(row.value.mon) && row.value.mon.length)) continue;
-      if (!names) targets.set(key, names = new Set());
-      for (const { name } of outputs(row).fields) {
-        names.add(name);
-        all.add(name);
+    for (const [kind, indices] of keys[collection].classes) {
+      const target = { collection, class: kind }, available = recordableOutputs(document, target);
+      const names = new Set<string>(defaults(collection, outputs !== null, available));
+      if (outputs && collection === 'devices') for (const i of indices) {
+        const selected = outputs.get(String(keys[collection].nativeIds[i]));
+        if (selected) for (const { name } of available) if (selected.includes(null) || selected.includes(name)) names.add(name);
       }
+      targets.set(targetKey(target), names);
+      for (const name of names) all.add(name);
     }
   }
   return targets;
 }
 
-/** Generate the solver selection and channel metadata together. An explicit solver selection replaces all defaults. */
+/** Resolve class defaults once. Explicit selections replace them, including empty per-ID overrides. */
 export function recordingOf(document: CaseDocument, wanted: readonly WantedOutput[], selection?: unknown, models = document.models): Recording {
   const explicit = selection === undefined ? undefined : selectionSchema.safeParse(selection);
   if (explicit && !explicit.success) throw new Error('Invalid monitored_variables.');
-  const selected = explicit?.data;
-  const outputs = outputsFor({ network: document.network, models }, wanted, !!selected);
-  const empty: string[] = [];
-  const channels: Channel[] = [], columns = new Set<string>();
-  const groups = new Map<string, Map<string, { names: string[]; ids: string[] }>>();
-  for (const collection of ['buses', 'devices'] as const) for (const row of document.rows(collection)) {
-    const kind = String(row.value.class), bus = collection === 'buses';
-    if (bus && !document.network.busClasses.has(kind)) throw new Error(`Unknown model: ${kind}.`);
-    const scope = bus ? 'Bus' : kind, label = String(bus ? row.value.number : row.value.id);
-    if (/[,\r\n]/.test(label) || label === '*') throw new Error(`GridKit cannot record ${label}.`);
-    const byId = selected && Object.hasOwn(selected, scope) ? selected[scope] : undefined;
-    const override = byId && Object.hasOwn(byId, label) ? byId[label] : byId?.['*'];
-    const { names, fields, key } = outputs(row, selected && (override ?? empty));
-    if (!selected) {
-      let group = groups.get(scope);
-      if (!group) groups.set(scope, group = new Map());
-      let choice = group.get(key);
-      if (!choice) group.set(key, choice = { names, ids: [] });
-      choice.ids.push(label);
+  const selected = explicit?.data, monitored_variables: Selection = selected ?? Object.create(null);
+  const { keys, outputs } = document.layout;
+  const channels: Channel[] = [];
+  for (const collection of ['buses', 'devices'] as const) {
+    const bus = collection === 'buses', { classes, nativeIds, ids } = keys[collection];
+    // All bus classes share one solver scope. Keep class indices intact until an exception needs an ID.
+    const choices = new Map<string, { names: string[]; indices: Uint32Array | number[] }[]>();
+    for (const [kind, indices] of classes) {
+      if (bus && !document.network.busClasses.has(kind)) throw new Error(`Unknown model: ${kind}.`);
+      const scope = bus ? 'Bus' : kind;
+      const byId = selected && Object.hasOwn(selected, scope) ? selected[scope] : undefined;
+      if (selected && !byId) continue;
+      const available = recordableOutputs({ network: document.network, models }, { collection, class: kind });
+      const names = new Set<string>(defaults(collection, outputs !== null, available));
+      for (const item of wanted) if (item.collection === collection && (!item.class || item.class === kind))
+        names.add(item.output);
+      const standard = selected ? byId?.['*'] ?? [] : [...names];
+      const fields = [...available].sort((a, b) => a.name < b.name ? -1 : 1);
+      const common = fields.filter(field => standard.includes(field.name));
+      const native = !selected && !bus && outputs;
+      let groups = choices.get(scope);
+      if (!groups) choices.set(scope, groups = []);
+      if (!selected && !native) groups.push({ names: common.map(f => f.name), indices });
+      if (!selected && !native && !common.length) continue;
+      const variants = new Map<string, number[]>();
+      for (let j = 0; j < indices.length; j++) {
+        const i = indices[j]!, label = String(nativeIds[i]);
+        if (/[,\r\n]/.test(label) || label === '*') throw new Error(`GridKit cannot record ${label}.`);
+        const override = selected && byId && Object.hasOwn(byId, label) ? byId[label] : undefined;
+        const extra = native && native.get(label);
+        const chosen = override ? fields.filter(f => override.includes(f.name)) : extra
+          ? fields.filter(f => names.has(f.name) || extra.includes(null) || extra.includes(f.name)) : common;
+        if (native) {
+          const names = chosen.map(f => f.name), key = JSON.stringify(names);
+          let rows = variants.get(key);
+          if (!rows) {
+            variants.set(key, rows = []);
+            groups.push({ names, indices: rows });
+          }
+          rows.push(i);
+        }
+        if (!chosen.length) continue;
+        const element = { collection, id: ids[i]! };
+        if (document.identifierTaken(collection, nativeIds[i]!, element))
+          throw new Error('GridKit cannot record two elements under one identifier.');
+        for (const { name, units, description } of chosen)
+          channels.push({ column: `${scope}_${label}_${name}`, row: bus ? i : j, element, output: name, unit: units, description, class: kind, label });
+      }
     }
-    for (const { name, units, description } of fields) {
-      const column = `${scope}_${label}_${name}`;
-      if (columns.has(column)) throw new Error('GridKit cannot record two elements under one identifier.');
-      columns.add(column);
-      channels.push({ column, element: row.ref, output: name, unit: units, description, class: kind, label });
+    if (!selected) for (const [scope, groups] of choices) {
+      const common = groups.reduce((a, b) => a.indices.length >= b.indices.length ? a : b);
+      const byId: Record<string, string[]> = Object.create(null);
+      if (common.names.length) byId['*'] = common.names;
+      for (const group of groups) {
+        if (group.names.length === common.names.length && group.names.every((name, i) => name === common.names[i])) continue;
+        for (const i of group.indices) byId[String(nativeIds[i])] = group.names;
+      }
+      if (Object.keys(byId).length) monitored_variables[scope] = byId;
     }
-  }
-  const monitored_variables: Selection = selected ?? Object.create(null);
-  for (const [scope, group] of groups) {
-    const common = [...group.values()].reduce((a, b) => a.ids.length >= b.ids.length ? a : b).names;
-    if (!common.length && group.size === 1) continue;
-    const byId: Record<string, string[]> = Object.create(null);
-    if (common.length) byId['*'] = common;
-    for (const { names, ids } of group.values()) if (names !== common) for (const id of ids) byId[id] = names;
-    monitored_variables[scope] = byId;
   }
   return { channels, monitored_variables };
 }

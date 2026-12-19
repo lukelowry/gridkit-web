@@ -68,7 +68,7 @@ it('reads a narrow window from a wide row without fetching the rest and refuses 
   const file = memory(), read = vi.spyOn(file, 'read'), store = new RowStore(names(1000), file);
   store.append(rowsOf(0, 3, 1000, 1, (row, column) => row * 1000 + column));
   expect([...store.read(2, 1, [505, 503, 504])]).toEqual([2, 2505, 2503, 2504]);
-  expect(read.mock.calls.reduce((total, [bytes]) => total + bytes.byteLength, 0)).toBe(32);
+  expect(read.mock.calls.reduce((total, [bytes]) => total + bytes.byteLength, 0)).toBe(24);
   expect(() => store.append(Float64Array.of(3, 1))).toThrow('incomplete row');
   expect(store.extent.rows).toBe(3);
 });
@@ -311,7 +311,7 @@ type Ended = Parameters<Output['end']>[0];
 const exited: Ended = { kind: 'exit', status: 0 };
 const untrusted = (message: string): EngineEvent => ({ kind: 'error', code: 'output', message });
 
-it('reads a header however it is split, and sends whole rows at most every 50 ms, each moved in a buffer of exactly their size', () => {
+it('reads a header however it is split, and transfers exactly the completed rows on a timed flush', () => {
   // An 8-byte header, then three rows of 24 bytes.
   const { output, sent, wait } = outputOf(), bytes = recordingOf(' t,a,b\r', 0, 1, 2, 1, 3, 4, 2, 5, 6);
   output.write(bytes.subarray(0, 3));
@@ -320,7 +320,7 @@ it('reads a header however it is split, and sends whole rows at most every 50 ms
   wait(50);
   output.write(bytes.subarray(38, 68));
   const { event, moved } = sent[1]!, { rows } = event as Extract<EngineEvent, { kind: 'rows' }>;
-  expect({ rows: [...rows], size: rows.buffer.byteLength, moved }).toEqual({ rows: [0, 1, 2, 1, 3, 4], size: 48, moved: [rows.buffer] });
+  expect({ rows: [...rows], size: rows.byteLength, moved }).toEqual({ rows: [0, 1, 2, 1, 3, 4], size: 48, moved: [rows.buffer] });
   output.write(bytes.subarray(68));
   expect(sent).toHaveLength(2);
   output.end(exited);
@@ -401,10 +401,11 @@ it('opens the packaged solver from its image sidecars and reports an unavailable
 it('points a solver file at where the engine keeps its files and its recording, and refuses a name that is a path', () => {
   const settings = { tmax: 1, dt_monitor: 0.02, max_steps: 0, future: { flags: [false, null] },
     events: [{ type: 'future_event', payload: [1, 2] }] };
-  expect(settingsOf({ ...settings, system_model_file: 'a.case.json', state_file: 'b.state.json', partition_file: 'p.json', output_file: 'custom.csv' }))
-    .toEqual({ ...settings, system_model_file: '/files/a.case.json', state_file: '/files/b.state.json',
+  expect(settingsOf({ ...settings, system_model_file: 'a.case.msgpack', state_file: 'b.state.json', partition_file: 'p.json', output_file: 'custom.csv' }))
+    .toEqual({ ...settings, system_model_file: '/files/a.case.msgpack', state_file: '/files/b.state.json',
       partition_file: '/files/p.json', output_file: '/run/rows', output_format: 'binary' });
-  for (const name of ['../a.case.json', '/etc/passwd', 'a/b.json', '.hidden', '', 7])
+  expect(() => settingsOf({ system_model_file: 'a.case.json' })).toThrow('packed GridKit case');
+  for (const name of ['../a.case.msgpack', '/etc/passwd', 'a/b.json', '.hidden', '', 7])
     expect(() => settingsOf({ system_model_file: name }), String(name)).toThrow('names no plain file');
 });
 
@@ -504,7 +505,7 @@ function standIn(run: EngineRun, report: (event: EngineEvent) => void) {
 }
 /** A study of a case no solver has been given: its solver file names it, and it is opened only when asked for. */
 const study = (tmax: number) => async () => {
-  const name = `${crypto.randomUUID()}.case.json`;
+  const name = `${crypto.randomUUID()}.case.msgpack`;
   return { solver: { tmax, system_model_file: name }, files: [{ name, open: () => new Blob(['{}']) }], columns: ['a', 'b'] };
 };
 conformance('GridKit in the page', {

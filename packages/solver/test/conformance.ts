@@ -78,8 +78,8 @@ export function conformance(name: string, subject: Subject, timeout = 120_000) {
 
     it('refuses a run that names a file it was not given, and one that names a path', async () => {
       const study = await subject.quick(solver);
-      await expect(last(solver.start(withInputs(study.solver, { case: 'absent.case.json' }), study.files).updates())).rejects.toMatchObject({ code: 'missing' });
-      await expect(last(solver.start(withInputs(study.solver, { case: '../absent.case.json' }), study.files).updates())).rejects.toMatchObject({ code: 'invalid' });
+      await expect(last(solver.start(withInputs(study.solver, { case: 'absent.case.msgpack' }), study.files).updates())).rejects.toMatchObject({ code: 'missing' });
+      await expect(last(solver.start(withInputs(study.solver, { case: '../absent.case.msgpack' }), study.files).updates())).rejects.toMatchObject({ code: 'invalid' });
     });
 
     it('refuses a second study while one runs, and cancels one with what it recorded still readable', async () => {

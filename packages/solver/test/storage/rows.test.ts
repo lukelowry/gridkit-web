@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { rowFiles, sessionStorageBytes } from '../../src/recording.js';
+import { RowStore, rowFiles, sessionStorageBytes } from '../../src/recording.js';
 
 it('stores rows across memory blocks and releases a removed recording', async () => {
   vi.stubGlobal('FileSystemFileHandle', undefined);
@@ -19,4 +19,25 @@ it('stores rows across memory blocks and releases a removed recording', async ()
     expect(second.file.write(Uint8Array.of(1), 0)).toBe(1);
     await second.remove();
   } finally { vi.unstubAllGlobals(); }
+});
+
+it('reads sparse spans in caller order and searches times without reading the file', () => {
+  const width = 4096, rows = new Float64Array((width + 1) * 4);
+  for (let i = 0; i < rows.length; i++) rows[i] = i;
+  for (let i = 0; i < 4; i++) rows[i * (width + 1)] = [0, 1, 1, 2][i]!;
+  let bytes = 0;
+  const store = new RowStore(Array.from({ length: width }, (_, i) => String(i)), {
+    write: from => from.byteLength,
+    read(into, at) { bytes += into.byteLength; into.set(new Uint8Array(rows.buffer, at, into.byteLength)); return into.byteLength; },
+  });
+  store.append(rows);
+  expect(store.rowAt(store.extent, 1)).toBe(2);
+  expect([...store.read(1, 2, [])]).toEqual([1, 1]);
+  expect(bytes).toBe(0);
+  const out = store.read(0, 4, [4095, 1, 0]);
+  expect([...out.slice(0, 7)]).toEqual([0, 1, 1, 2, 4096, 2, 1]);
+  expect(bytes).toBe(4 * 3 * 8);
+  structuredClone(out, { transfer: [out.buffer] });
+  expect([...store.read(1, 1, [4095, 1, 0])]).toEqual([1, 8193, 4099, 4098]);
+  expect(bytes).toBe(4 * 3 * 8);
 });

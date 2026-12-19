@@ -56,4 +56,4 @@ export async function opening(...states: File[]) {
 }
 
 /** Decode a fixture with the integration tests' formats. */
-export const parseCase = (text: string) => caseReader.readCase(text).value;
+export const parseCase = (text: string) => caseReader.readCase(new TextEncoder().encode(text)).value;

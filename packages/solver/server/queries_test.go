@@ -7,6 +7,8 @@ import (
 	"os"
 	"slices"
 	"testing"
+
+	"workspace/packages/solver/protocol"
 )
 
 func TestPagesTransferEachRangeOnceInFileOrder(t *testing.T) {
@@ -55,7 +57,7 @@ func TestPageBoundsAndHeartbeat(t *testing.T) {
 		t.Fatal(page, err)
 	}
 	run.store = newTestStore(t, []string{"v"})
-	const capacity = pageBytes / 16
+	capacity := protocol.Recording.PageBytes / 16
 	run.store.extent.Store(&extent{rows: capacity + 1})
 	run.publish("completed", nil)
 	page, err = run.page(t.Context(), 0)

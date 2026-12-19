@@ -159,7 +159,7 @@ class Case:
         self.models = devices
         self.types = {}
         for row in case["buses"]:
-            require(not row.keys() - {"number", "class", "name", "params", "mon", "extension"}, "Unsupported bus")
+            require(not row.keys() - {"number", "class", "name", "params", "extension"}, "Unsupported bus")
             bus, kv = row["number"], row["params"]["kv"]
             require(type(bus) is int and bus > 0, "Bus numbers must be positive integers.")
             require(bus not in self.buses and kv > 0, "Invalid bus")
@@ -173,7 +173,7 @@ class Case:
         signals = {row["signal_id"] for row in case.get("signals", [])}
         require(len(signals) == len(case.get("signals", [])), "Duplicate signal")
         for row in case["devices"]:
-            require(not row.keys() - {"class", "id", "params", "ports", "mon", "extension"}, "Unsupported device")
+            require(not row.keys() - {"class", "id", "params", "ports", "extension"}, "Unsupported device")
             kind, idx, ports = row["class"], row["id"], row["ports"]
             require(kind in devices, f"Unsupported GridKit model {kind}"[:160])
             spec = devices[kind]

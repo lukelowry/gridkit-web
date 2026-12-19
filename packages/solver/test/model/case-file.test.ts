@@ -17,7 +17,8 @@ it('opens an application-defined text format and decodes the same row lazily on 
       declaredPorts: () => ({}),
       readPorts: row => ({ ...row.value, ports: {} }),
     },
-    readCase(text) {
+    readCase(bytes) {
+      const text = new TextDecoder().decode(bytes);
       const names = text.split('\n');
       return {
         value: { ...empty(), buses: names.map(bus) },

@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { access } from 'node:fs/promises';
+import { access, readFile, writeFile } from 'node:fs/promises';
 import type { Config } from '../src/config.ts';
 import { engineFiles } from './assets.ts';
 
@@ -26,5 +26,8 @@ export async function packageSolver(dist: URL): Promise<Config['solvers'][number
   });
   for (const file of Object.keys(engineFiles))
     await access(new URL(`${engine}/${file}`, dist));
+  const versions = new URL(`${engine}/versions.json`, dist);
+  const components = JSON.parse(await readFile(versions, 'utf8'));
+  await writeFile(versions, JSON.stringify({ ...components, Build: digest.slice('sha256:'.length) }));
   return { name: 'GridKit', kind: 'wasm', address: `${engine}/DynamicSimulation.mjs` };
 }

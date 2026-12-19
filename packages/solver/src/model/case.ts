@@ -1,5 +1,4 @@
-import * as z from 'zod';
-import { visit } from 'jsonc-parser';
+import { Encoder } from '@msgpack/msgpack';
 import type { RowOffsets } from './case-file.js';
 
 /** The GridKit case format. */
@@ -81,59 +80,8 @@ export function freeze<T>(value: T): T {
   return value;
 }
 
-// Check row structure here; freezeJson checks opaque values without cloning them.
-const jsonObject = z.record(z.string(), z.unknown());
-const identifier = z.int();
-
-const headerSchema = z.object({
-  format_version: z.literal(0.2).optional(),
-  format_revision: z.int().nonnegative().optional(),
-  case_name: z.string(),
-  case_description: z.string(),
-  case_comments: z.string(),
-}).catchall(z.unknown());
-
-const paramsSchema = z.object({
-  freq_base: z.number(),
-  va_base: z.number(),
-}).catchall(z.unknown());
-
-const busSchema = z.object({
-  mon: z.array(z.string()).optional(),
-  init: z.never({ error: 'Move bus initial values to the state file.' }).optional(),
-  number: identifier,
-  class: z.string(),
-  name: z.string(),
-  params: jsonObject,
-}).catchall(z.unknown());
-
-const deviceSchema = z.object({
-  class: z.string(),
-  mon: z.array(z.string()).optional(),
-  id: z.string(),
-  ports: z.record(z.string(), identifier),
-  params: jsonObject,
-}).catchall(z.unknown()).superRefine((row, context) => {
-  if (row.class === 'Branch') for (const key of ['tap', 'phase']) if (Object.hasOwn(row.params, key))
-    context.addIssue({ code: 'custom', path: ['params', key], message: 'Move this branch value to the state file.' });
-});
-
-const signalSchema = z.object({
-  signal_id: identifier,
-  name: z.string(),
-}).catchall(z.unknown());
-
-const caseSchema = z.object({
-  monitors: z.never({ error: 'A case cannot specify output files.' }).optional(),
-  header: headerSchema,
-  params: paramsSchema,
-  buses: z.array(busSchema),
-  devices: z.array(deviceSchema),
-  signals: z.array(signalSchema).optional(),
-}).catchall(z.unknown());
-
 export function createCase(): Case {
-  return freezeJson({
+  return {
     header: {
       format_version: 0.2,
       format_revision: 0,
@@ -148,76 +96,55 @@ export function createCase(): Case {
     buses: [],
     devices: [],
     signals: [],
-  });
-}
-
-export function parseCase(text: string): Case { return readCase(text).value; }
-
-export function readCase(text: string): { value: Case; offsets: RowOffsets } {
-  let input: unknown;
-
-  try {
-    input = JSON.parse(text);
-  } catch {
-    throw new Error('The file does not contain valid JSON.');
-  }
-
-  const result = caseSchema.safeParse(input);
-  if (!result.success) {
-    const messages = result.error.issues.slice(0, 4).map(issue => {
-      const path = issue.path.join('.') || 'case';
-      return `${path}: ${issue.message}`;
-    });
-    throw new Error(messages.join('\n'));
-  }
-
-  const value = freezeJson(result.data);
-  const offsets = {
-    buses: new Uint32Array(2 * value.buses.length), devices: new Uint32Array(2 * value.devices.length),
-    signals: new Uint32Array(2 * (value.signals?.length ?? 0)),
   };
-  indexRows(text, offsets);
-  return { value, offsets };
 }
 
-const decoder = new TextDecoder();
+export function parseCase(text: string): Case {
+  let value: Case;
+  try { value = JSON.parse(text); }
+  catch { throw new Error('The file does not contain valid JSON.'); }
+  if (!Array.isArray(value?.buses) || !Array.isArray(value.devices)) throw new Error('Expected a GridKit case.');
+  if (Object.hasOwn(value, 'monitors')) throw new Error('A case cannot specify output files.');
+  return value;
+}
+
+export function packCase(value: Case) {
+  // Reserve 64-bit integer tags for BigInt. Larger JS numbers are reals, never 32-bit WASM indices.
+  const initialBufferSize = Math.max(2048, 144 * (value.buses.length + value.devices.length));
+  return new Encoder({ useBigInt64: true, initialBufferSize }).encodeSharedRef(value);
+}
+
+const decoder = new TextDecoder('utf-8', { fatal: true });
+
 export function readRow(bytes: Uint8Array, offsets: Uint32Array, index: number): Bus | Device | Signal {
-  const i = index * 2;
-  return freeze(JSON.parse(decoder.decode(bytes.subarray(offsets[i], offsets[i + 1]))) as Bus | Device | Signal);
+  return JSON.parse(decoder.decode(bytes.subarray(offsets[index * 2], offsets[index * 2 + 1])));
 }
 
-function indexRows(text: string, offsets: RowOffsets) {
-  // Convert the parser's UTF-16 indices to byte offsets in one forward pass.
-  let cursor = 0, bytes = 0;
-  const ascii = !/[^\x00-\x7f]/.test(text);
-  function byteOffset(end: number) {
-    if (ascii) return end;
-    while (cursor < end) {
-      const point = text.codePointAt(cursor)!;
-      bytes += point < 128 ? 1 : point < 2048 ? 2 : point < 65536 ? 3 : 4;
-      cursor += point > 65535 ? 2 : 1;
-    }
-    return bytes;
-  }
-  let span: { offsets: Uint32Array; index: number } | undefined;
-  let depth = 0;
-  visit(text, {
-    onObjectBegin(start, _length, _line, _column, path) {
+/** JSON.parse owns syntax. Locate direct row objects in the original UTF-8 for lazy page reads. */
+export function readCase(bytes: Uint8Array): { value: Case; offsets: RowOffsets } {
+  const value = parseCase(decoder.decode(bytes));
+  const offsets = {
+    buses: new Uint32Array(value.buses.length * 2), devices: new Uint32Array(value.devices.length * 2),
+    signals: new Uint32Array((value.signals?.length ?? 0) * 2),
+  };
+  let depth = 0, slot = 0, rows: Uint32Array | undefined;
+  for (let i = 0; i < bytes.length; i++) {
+    const ch = bytes[i];
+    if (ch === 34) { // string
+      const start = i;
+      while (bytes[++i] !== 34) if (bytes[i] === 92) i++;
+      if (depth === 1) {
+        const key: string = JSON.parse(decoder.decode(bytes.subarray(start, i + 1)));
+        rows = key === 'buses' || key === 'devices' || key === 'signals' ? offsets[key] : undefined;
+        slot = 0;
+      }
+    } else if (ch === 123 || ch === 91) { // { or [
+      if (depth === 2 && rows && ch === 123) rows[slot++] = i;
       depth++;
-      if (depth === 2) {
-        const [collection, row, ...tail] = path();
-        if (!tail.length && typeof row === 'number' && (collection === 'buses' || collection === 'devices' || collection === 'signals')) {
-          span = { offsets: offsets[collection], index: row * 2 };
-          span.offsets[span.index] = byteOffset(start);
-        }
-      }
-    },
-    onObjectEnd(offset, length) {
-      if (depth === 2 && span) {
-        span.offsets[span.index + 1] = byteOffset(offset + length);
-        span = undefined;
-      }
+    } else if (ch === 125 || ch === 93) {
       depth--;
-    },
-  });
+      if (depth === 2 && rows && ch === 125) rows[slot++] = i + 1;
+    }
+  }
+  return { value, offsets };
 }

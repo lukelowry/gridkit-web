@@ -13,7 +13,7 @@ export { inputOf, parseSolverFile, withInputs } from './study/files.js';
 export type { StudyFiles, EventEdit, StudyEvent, StudyIssue, StudyTargets, InputKind, ReadInput } from './study/study.js';
 
 // Shared network data.
-export { collections, freezeJson } from './model/case.js';
+export { collections, freezeJson, packCase } from './model/case.js';
 export type { Case, ElementRef, JsonObject } from './model/case.js';
 
 // The immutable case document: indexed elements, stable identities and native connections.

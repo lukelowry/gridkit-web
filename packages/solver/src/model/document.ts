@@ -1,5 +1,5 @@
 import * as z from 'zod';
-import { collections, freeze, freezeJson, type Bus, type Case, type Collection, type ElementRef, type Signal, type JsonObject } from './case.js';
+import { collections, freeze, type Bus, type Case, type Collection, type ElementRef, type Signal, type JsonObject } from './case.js';
 import { Models } from './models.js';
 import { portsOf, type NetworkModel, type Ports } from './connections.js';
 import { FieldIndex, record, targetKey, targetOf, type ElementTarget, type FieldInfo } from './fields.js';
@@ -39,9 +39,14 @@ export const identifierOf = (collection: Collection, value: Elements[Collection]
 
 type NativeRow = Bus | Case['devices'][number] | Signal;
 /** Element identities and source identifiers in file order, copied to the page as two columns. */
-interface RowKeys { readonly ids: readonly string[]; readonly nativeIds: readonly (string | number)[] }
+interface RowKeys {
+  readonly ids: readonly string[];
+  readonly nativeIds: readonly (string | number)[];
+  readonly classes: ReadonlyMap<string, Uint32Array<ArrayBuffer>>;
+}
 export interface CaseKeys {
   readonly info: CaseInfo;
+  readonly outputs: ReadonlyMap<string, readonly (string | null)[]> | null;
   readonly keys: Record<Collection, RowKeys>;
 }
 export interface CaseFields {
@@ -65,18 +70,22 @@ export class CaseRows {
       });
     }
   }
-  static from(input: Case) {
-    const value = freezeJson(input);
+  static from(value: Case, outputs: CaseKeys['outputs'] = null) {
     const { header, params } = value;
     const keys = (collection: Collection): RowKeys => {
       const ids: string[] = [], nativeIds: (string | number)[] = [];
+      const groups = new Map<string, number[]>();
       for (const row of value[collection] ?? []) {
-        ids.push(row.$ui === undefined ? crypto.randomUUID() : metadataSchema.parse(row.$ui).id);
+        const kind = String(row.class ?? 'Signal');
+        let group = groups.get(kind);
+        if (!group) groups.set(kind, group = []);
+        group.push(ids.length);
+        ids.push(row.$ui === undefined ? collection.charAt(0) + ids.length : metadataSchema.parse(row.$ui).id);
         nativeIds.push(identifierOf(collection, row));
       }
-      return { ids, nativeIds };
+      return { ids, nativeIds, classes: new Map([...groups].map(([kind, rows]) => [kind, Uint32Array.from(rows)])) };
     };
-    return new CaseRows({ info: { header, params },
+    return new CaseRows({ outputs, info: { header, params },
       keys: { buses: keys('buses'), devices: keys('devices'), signals: keys('signals') } },
       (collection, index) => value[collection]![index]!);
   }
@@ -95,7 +104,6 @@ export class CaseDocument {
 
   constructor(readonly network: NetworkModel, input: Case | CaseRows, readonly models: Models = Models.empty, private readonly index?: CaseFields) {
     this.#source = input instanceof CaseRows ? input : CaseRows.from(input);
-    // Validate saved connections and native bus port groups at the import boundary.
     if (index) {
       freeze(index.targets);
       for (const fields of index.fields.values()) freeze(fields);
@@ -133,6 +141,7 @@ export class CaseDocument {
   }
   #details: ReturnType<NetworkModel['detailsOf']> | undefined;
   get details() { return this.#details ??= freeze(this.network.detailsOf(this.info)); }
+  get layout(): CaseKeys { return this.#source.data; }
   get info(): CaseInfo { return this.#source.data.info; }
   get size(): number { return this.#source.byId.size; }
   get(id: string): ElementRecord | undefined;
@@ -172,7 +181,7 @@ export class CaseDocument {
       const classLabel = collection === 'buses' && this.network.busClasses.get(String(row.value.class));
       row = { ref, placement, ...classLabel && { classLabel }, value: { ...payload, ports } as Elements[Collection] };
     }
-    this.#elements.set(id, freeze(row));
+    this.#elements.set(id, row);
     return row;
   }
   rows<C extends Collection>(collection: C): readonly ElementRecord<C>[] {

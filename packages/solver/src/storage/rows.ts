@@ -38,6 +38,24 @@ function real(value: number) {
   return `${Object.is(value, -0) ? '-' : ''}${mantissa}e${exponent[0]}${exponent.slice(1).padStart(2, '0')}`;
 }
 
+function projection(columns: readonly number[], stride: number) {
+  // Merge adjacent requests up to a page apart, preserving the caller's column order.
+  const c = columns.length;
+  const order = Uint32Array.from(columns, (_, i) => i).sort((a, b) => columns[a]! - columns[b]!);
+  const spans: { low: number; width: number; begin: number; end: number }[] = [];
+  let cost = 0, longest = 0;
+  for (let i = 0; i < c;) {
+    const begin = i, low = columns[order[i++]!]!;
+    while (i < c && columns[order[i]!]! - columns[order[i - 1]!]! <= 512) i++;
+    const width = columns[order[i - 1]!]! - low + 1;
+    spans.push({ low, width, begin, end: i });
+    cost += width + 512;
+    longest = Math.max(longest, width);
+  }
+  if (cost >= stride && (spans.length > 1 || longest * 2 >= stride)) return null;
+  return { order, spans, longest };
+}
+
 /** Interleaved FP64 rows of [t, columns…] for both recorded and derived samples. */
 export class RowStore {
   readonly columns: readonly string[];
@@ -45,8 +63,11 @@ export class RowStore {
   readonly #index = new Map<string, number>();
   readonly #width: number;
   readonly #file: Blocks;
-  #time = new Float64Array(1);
+  #times = new Float64Array(0);
+  // Only the last narrow projection is kept. Appends do not invalidate committed rows.
+  #slice: { first: number; count: number; columns: readonly number[]; data: Float64Array } | undefined;
   #selection: { names: readonly string[]; columns: readonly number[] } | undefined;
+  #plans = new WeakMap<readonly number[], ReturnType<typeof projection>>();
   #shut = false;
 
   constructor(columns: readonly string[], file: Blocks) {
@@ -62,16 +83,22 @@ export class RowStore {
     if (!rows.length) return;
     const stride = this.#width + 1, previous = this.extent;
     if (rows.length % stride) throw new SolverError('output', 'The recording has an incomplete row.');
+    const total = previous.rows + rows.length / stride;
+    if (total > this.#times.length) {
+      const times = new Float64Array(Math.max(total, 256, this.#times.length * 2));
+      times.set(this.#times);
+      this.#times = times;
+    }
     let { start, end } = previous;
     if (!previous.rows) start = end = rows[0]!;
     for (let i = 0; i < rows.length; i += stride) {
       const t = rows[i]!;
       if (!Number.isFinite(t)) throw new SolverError('output', 'The recording has an invalid time.');
       if (t < end) throw new SolverError('output', 'The recording\'s times are not ordered.');
-      end = t;
+      this.#times[previous.rows + i / stride] = end = t;
     }
     if (this.#file.write(bytes(rows), previous.rows * stride * 8) !== rows.byteLength) throw new SolverError('output', 'The recording could not be kept.');
-    this.extent = { rows: previous.rows + rows.length / stride, start, end };
+    this.extent = { rows: total, start, end };
   }
 
   /** Whole rows from `row`, as many as `into` holds. */
@@ -102,16 +129,38 @@ export class RowStore {
 
   /** `count` rows from `first`: their times, then their values of `columns`, time-major. Whole rows are read a batch at a time. */
   read(first: number, count: number, columns: readonly number[]): Float64Array<ArrayBuffer> {
+    if (this.#shut) throw expired();
     const stride = this.#width + 1, c = columns.length, out = new Float64Array(count * (1 + c));
-    // A hover or visible table window usually needs only a small slice of a wide row.
-    if (count === 1 && c && c * 2 < this.#width) {
-      let low = this.#width, high = 0;
-      for (const column of columns) { low = Math.min(low, column); high = Math.max(high, column); }
-      if ((high - low + 1) * 2 < this.#width) {
-        this.#load(out.subarray(0, 1), first);
-        const slice = new Float64Array(high - low + 1);
-        this.#load(slice, first, low + 1);
-        for (let i = 0; i < c; i++) out[i + 1] = slice[columns[i]! - low]!;
+    out.set(this.#times.subarray(first, first + count));
+    if (!c || !count) return out;
+    if (c * 2 < this.#width) {
+      const kept = this.#slice;
+      if (kept && first >= kept.first && first + count <= kept.first + kept.count &&
+          kept.columns.length === c && columns.every((col, i) => kept.columns[i] === col)) {
+        const start = (first - kept.first) * c;
+        out.set(kept.data.subarray(start, start + count * c), count);
+        return out;
+      }
+      let plan = this.#plans.get(columns);
+      if (plan === undefined) {
+        plan = projection(columns, stride);
+        this.#plans.set(columns, plan);
+      }
+      if (plan) {
+        const { order, spans, longest } = plan;
+        const scratch = new Float64Array(longest);
+        for (const { low, width, begin, end } of spans) {
+          const slice = scratch.subarray(0, width);
+          for (let i = 0, at = count; i < count; i++, at += c) {
+            this.#load(slice, first + i, low + 1);
+            for (let j = begin; j < end; j++) {
+              const index = order[j]!;
+              out[at + index] = slice[columns[index]! - low]!;
+            }
+          }
+        }
+        if (count > 1 && out.byteLength <= 1 << 20)
+          this.#slice = { first, count, columns, data: out.slice(count) };
         return out;
       }
     }
@@ -120,7 +169,6 @@ export class RowStore {
       const n = Math.min(batch, count - done), rows = buffer.subarray(0, n * stride);
       this.#load(rows, first + done);
       for (let i = 0, row = 0, at = count + done * c; i < n; i++, row += stride, at += c) {
-        out[done + i] = rows[row]!;
         for (let j = 0; j < c; j++) out[at + j] = rows[row + 1 + columns[j]!]!;
       }
       done += n;
@@ -136,8 +184,7 @@ export class RowStore {
     let low = 0, high = view.rows;
     while (low < high) {
       const middle = Math.floor((low + high) / 2);
-      this.#load(this.#time, middle);
-      if (this.#time[0]! > at) high = middle; else low = middle + 1;
+      if (this.#times[middle]! > at) high = middle; else low = middle + 1;
     }
     return Math.max(0, low - 1);
   }
@@ -162,5 +209,7 @@ export class RowStore {
   /** Refuses every read and write from here on; the file closes as its recording is removed. */
   retire() {
     this.#shut = true;
+    this.#times = new Float64Array(0);
+    this.#slice = undefined;
   }
 }

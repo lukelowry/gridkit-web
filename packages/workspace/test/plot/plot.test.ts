@@ -4,7 +4,7 @@ import { quantitiesOf } from '../../src/simulation/channels.js';
 import { colorDomain, traceColorSource } from '../../src/plot/plot.js';
 
 it('scales color by the measured quantity wherever it is drawn, and spans time over the run', () => {
-  const channel: Channel = { element: { collection: 'buses', id: 'a' }, column: 'aVr', output: 'Vr', unit: 'p.u.', label: 'a' };
+  const channel: Channel = { row: 0, element: { collection: 'buses', id: 'a' }, column: 'aVr', output: 'Vr', unit: 'p.u.', label: 'a' };
   const [q] = quantitiesOf([channel]);
   expect(traceColorSource('x', null, q!, null, 'change')).toEqual(traceColorSource('time', q!, null, null, 'value'));
   const raw = traceColorSource('series', null, q!, q!, 'change');

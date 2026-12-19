@@ -32,7 +32,7 @@ async function prepare(module: string, wasm: WebAssembly.Module) {
     quit: (_status, cause) => { throw cause; },
     print: report,
     printErr: report,
-    instantiateWasm: (imports, done) => { void WebAssembly.instantiate(wasm, imports).then(done); return {}; },
+    instantiateWasm: (imports, done) => { done(new WebAssembly.Instance(wasm, imports)); return {}; },
   });
 }
 let ready: Promise<GridKit> | undefined;

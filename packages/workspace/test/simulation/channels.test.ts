@@ -1,4 +1,4 @@
-import { caseReader, CaseDocument, recordableOutputs, type Channel } from 'solver';
+import { caseReader, CaseDocument, type Channel } from 'solver';
 import { parseCase } from '../cases.js';
 const { recording } = caseReader;
 import { testModels } from '../../../solver/test/models.js';
@@ -9,15 +9,8 @@ import { canColorChannels, derivedChannels, overlap, quantitiesOf, tablesOf } fr
 
 for (const fixture of [ieee39, wecc240]) it(`${fixture.header.case_name}: groups channel metadata without native column names`, () => {
   const document = new CaseDocument(caseReader.network, parseCase(JSON.stringify(fixture)), testModels);
-  const channels: Channel[] = [];
-  for (const collection of ['buses', 'devices'] as const) for (const row of document.rows(collection)) {
-    const outputs = recordableOutputs(document, { collection, class: String(row.value.class) });
-    const recorded = collection === 'buses' ? ['Vm'] : row.value.mon ?? [];
-    for (const name of recorded as string[]) {
-      const output = outputs.find(output => output.name.toLowerCase() === name.toLowerCase())!;
-      channels.push({ column: `channel-${channels.length}`, element: row.ref, output: output.name, unit: output.units, description: output.description, label: String(row.value.id ?? row.value.number) });
-    }
-  }
+  const channels = recording(document, []).channels.filter(c => c.output !== 'Va')
+    .map((channel, i) => ({ ...channel, column: 'channel-' + i }));
   const quantities = quantitiesOf(channels);
   expect(quantities.find(quantity => quantity.output === 'Vm')!.channels).toHaveLength(fixture.buses.length);
   expect(quantities.flatMap(quantity => quantity.channels)).toEqual(channels);
@@ -39,7 +32,7 @@ it('derives both frequencies of every bus whose angle a run records, each column
 });
 
 it('pairs quantities by element, and colors a plot by a quantity of the elements it draws', () => {
-  const bus = (id: string, output: string): Channel => ({ element: { collection: 'buses', id }, column: id + output, output, unit: 'p.u.', label: id, description: output });
+  const bus = (id: string, output: string): Channel => ({ row: 0, element: { collection: 'buses', id }, column: id + output, output, unit: 'p.u.', label: id, description: output });
   const device = (id: string, type: string, output: string): Channel => ({ ...bus(id, output), element: { collection: 'devices', id }, class: type });
   const [x, y, color, spare] = quantitiesOf([bus('a', 'Vr'), bus('b', 'Vr'), bus('c', 'Vr'), bus('b', 'Vi'), bus('a', 'Vi'),
     bus('c', 'Vm'), bus('b', 'Vm'), bus('c', 'P')]);

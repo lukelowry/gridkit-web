@@ -6,7 +6,7 @@ import type { RowOf } from '../../src/results/protocol.js';
 import { ValuesAt, type TableReader } from '../../src/results/values.svelte.js';
 
 const channel = (id: string, output: string, column: string): Channel =>
-  ({ element: { collection: 'buses', id }, class: 'Bus', output, column, label: id, unit: '' });
+  ({ row: id === 'a' ? 0 : 1, element: { collection: 'buses', id }, class: 'Bus', output, column, label: id, unit: '' });
 const channels = [channel('a', 'Vm', 'Bus_1_Vm'), channel('a', 'Va', 'Bus_1_Va'), channel('b', 'Vm', 'Bus_2_Vm')];
 const bus = { collection: 'buses', class: 'Bus' } as const;
 

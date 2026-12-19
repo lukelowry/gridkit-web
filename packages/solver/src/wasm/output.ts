@@ -1,15 +1,14 @@
 import type { EngineEvent } from './engine.js';
 
-/** How often rows go to the solver while GridKit records them. */
+/** Flush even a small batch once this interval has elapsed. */
 const batchMs = 50;
 
 /**
  * GridKit's binary output, read as the solver service reads its recording, however it is written: a header line of columns, t
- * first, then whole rows of doubles. Its bytes are copied once out of GridKit's memory, into one buffer kept for reuse; whole rows
- * go to the solver at most every 50 ms, each batch moved in a buffer of exactly its size.
+ * first, then whole rows of doubles. Drain full batches or flush on the timer. Only a partial row carries over to the next buffer.
  */
 export class Output {
-  #pending = new Uint8Array(1 << 20);
+  #pending = new Uint8Array(64 << 10);
   #length = 0;
   /** A row's bytes, once the header is read. */
   #row = 0;
@@ -38,7 +37,7 @@ export class Output {
       this.#pending.copyWithin(0, header + 1, this.#length);
       this.#length -= header + 1;
     }
-    if (performance.now() - this.#posted >= batchMs) this.#flush();
+    if (this.#length >= Math.max(this.#row, 1 << 20) || performance.now() - this.#posted >= batchMs) this.#flush();
   }
 
   /** Sends every whole row held, in a buffer of their own; a partial row stays to start the next. */
@@ -46,10 +45,12 @@ export class Output {
     this.#posted = performance.now();
     const whole = this.#row && this.#length - this.#length % this.#row;
     if (!whole) return;
-    const rows = this.#pending.slice(0, whole);
-    this.#pending.copyWithin(0, whole, this.#length);
-    this.#length -= whole;
-    this.post({ kind: 'rows', rows: new Float64Array(rows.buffer) }, [rows.buffer]);
+    const buffer = this.#pending.buffer;
+    const tail = this.#pending.subarray(whole, this.#length);
+    this.#pending = new Uint8Array(Math.max(64 << 10, this.#row, tail.length));
+    this.#pending.set(tail);
+    this.#length = tail.length;
+    this.post({ kind: 'rows', rows: new Float64Array(buffer, 0, whole / 8) }, [buffer]);
   }
 
   /**

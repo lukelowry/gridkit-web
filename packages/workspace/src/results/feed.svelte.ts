@@ -15,7 +15,7 @@ import { referenceName, type RecordedOutput, type SampledField } from '../simula
 /** An output a view reads: whether a deviation of it reads its reference too, and whether the network reads it. */
 type Wanted = RecordedOutput & { readonly reference: boolean; readonly network: boolean };
 /** A case table as the run records it: its rows, and each output's column for each row, or `null` where it records none. */
-interface Recorded { readonly places: ReadonlyMap<string, number>; readonly ids: readonly string[]; readonly outputs: Map<string, (string | null)[]> }
+interface Recorded { readonly ids: readonly string[]; readonly outputs: Map<string, (string | null)[]> }
 /** A plot's groups as one measure: a field of their table for each of their least, greatest and mean. */
 export interface Band { readonly name: string; readonly plan: Extract<Plan, { kind: 'band' }> }
 
@@ -128,14 +128,12 @@ export class RunFeed {
         const rows = this.tables.get(table);
         if (!rows) continue;
         const { ids } = rows;
-        recorded = { ids, places: new Map(ids.map((id, index) => [id, index])), outputs: new Map() };
+        recorded = { ids, outputs: new Map() };
         this.#tables.set(table, recorded);
       }
-      const index = recorded.places.get(channel.element.id);
-      if (index === undefined) continue;
       let columns = recorded.outputs.get(channel.output);
       if (!columns) recorded.outputs.set(channel.output, columns = new Array<string | null>(recorded.ids.length).fill(null));
-      columns[index] = channel.column;
+      columns[channel.row] = channel.column;
     }
   }
   #records = ({ table, output }: RecordedOutput) => !!this.#tables.get(table)?.outputs.has(output);

@@ -81,17 +81,15 @@ export async function prepare(client: Solver, endpoint: string, { opened, wanted
   const format = client.formats.get(opened.format);
   if (!format) throw new Error('This solver cannot read this case format.');
   const selection = study.monitored_variables;
-  const [{ monitored_variables, ...recording }, inputs] = await Promise.all([
-    opened.recording(endpoint, {
-      selection, wanted: selection === undefined ? wanted(endpoint) : [],
-      ...!opened.document.models.equals(format.models) && {
-        registry: { revision: client.revision, models: [...caseModels(opened.format, format.models)] },
-      },
-    }),
-    studyFormat.prepare(
-      inputOf(study, 'case') === undefined ? withInputs(study, { case: basename(casePath) }) : study,
-      runFiles(casePath, opened.file, initial?.file ?? null, partition ?? null, readInput)),
-  ]);
+  const { monitored_variables, ...recording } = opened.recording(endpoint, {
+    selection, wanted: selection === undefined ? wanted(endpoint) : [],
+    ...!opened.document.models.equals(format.models) && {
+      registry: { revision: client.revision, models: [...caseModels(opened.format, format.models)] },
+    },
+  });
+  const inputs = await studyFormat.prepare(
+    inputOf(study, 'case') === undefined ? withInputs(study, { case: basename(casePath) }) : study,
+    runFiles(casePath, opened.input(format.native), initial?.file ?? null, partition ?? null, readInput));
   inputs.settings.monitored_variables = monitored_variables;
   return { ...recording, ...inputs };
 }

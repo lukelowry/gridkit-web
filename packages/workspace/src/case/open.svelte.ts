@@ -2,15 +2,16 @@ import { caseFormat } from 'solver/filenames';
 import { targetKey, caseModels, indexedDocument, type CaseDocument, type NamedFile, caseReader, Models } from 'solver';
 import type { RunValues } from '../results/values.svelte.js';
 import type { TableSource } from '../table/source.js';
-import type { RecordingRequest, Answer, CaseRequests, CaseSummary, InspectedState, Request, TableSelection } from './protocol.js';
+import { targetOfTable } from '../domain/data.js';
+import type { RecordingTables, CaseRecording, RecordingRequest, Answer, CaseRequests, CaseSummary, InspectedState, Request, TableSelection } from './protocol.js';
 
 /** A case open in its worker: the document this page reads, what the worker read of it once, and what the page asks it. */
 export interface OpenCase {
   readonly format: string;
   readonly document: CaseDocument;
   readonly summary: CaseSummary;
-  readonly file: NamedFile;
-  recording(endpoint: string, request: RecordingRequest): Promise<CaseRequests['recording']['result']>;
+  input(native: boolean): NamedFile;
+  recording(endpoint: string, request: RecordingRequest): CaseRecording;
   setModels(models: Models): Promise<InspectedState | undefined>;
   ask<K extends keyof CaseRequests>(kind: K, args: CaseRequests[K]['args'], signal?: AbortSignal): Promise<CaseRequests[K]['result']>;
   frame(value: RunValues | null): Promise<void>;
@@ -54,10 +55,29 @@ export async function openCase(file: File, signal: AbortSignal, worker: Worker |
     let document = $state.raw(indexedDocument(caseReader, opened.index, view));
     let summary = $state.raw(opened.summary);
     // Share each active selection across preparations and runs.
-    const recordings = new Map<string, { key: string; data: Promise<CaseRequests['recording']['result']> }>();
+    const recordings = new Map<string, { key: string; data: CaseRecording }>();
+    const source = { name: opened.name, open: () => opened.input };
+    let bytes: Promise<Blob> | undefined;
+    const packed = {
+      name: opened.name.replace(/\.json$/, '.msgpack'),
+      open: () => bytes ??= ask('pack', undefined).catch(error => { bytes = undefined; throw error; }),
+    };
+    const { buses, devices } = opened.index.keys;
+    const tables = new Map<string, { first: number; ids: readonly string[] }>();
+    const branches = new Map<string, string>();
+    let device = 0;
+    for (const [table, count] of opened.summary.counts) {
+      if (table === 'Bus') tables.set(table, { first: 0, ids: buses.ids });
+      if (targetOfTable(table).collection !== 'devices') continue;
+      const indices = devices.classes.get(table)!;
+      const ids = Array.from(indices, i => devices.ids[i]!);
+      tables.set(table, { first: device, ids });
+      device += count;
+      if (table === 'Branch') for (const i of indices) branches.set(String(devices.nativeIds[i]), devices.ids[i]!);
+    }
     let rows: RunValues['rows'] | undefined;
     return {
-      format, close, ask, file: { name: opened.name, open: () => opened.input },
+      format, close, ask, input: native => native && format === 'gridkit' ? packed : source,
       get document() { return document; },
       get summary() { return summary; },
       recording(endpoint, request) {
@@ -66,11 +86,12 @@ export async function openCase(file: File, signal: AbortSignal, worker: Worker |
           ? [...new Set(outputs)].sort() : { selection: request.selection }]);
         let entry = [...recordings.values()].find(value => value.key === key);
         if (!entry) {
-          const data = ask('recording', request);
-          entry = { key, data };
-          void data.catch(() => {
-            for (const [address, value] of recordings) if (value.data === data) recordings.delete(address);
-          });
+          const { registry, wanted, selection } = request;
+          const models = registry ? new Models(registry.models, registry.revision) : document.models;
+          const recording = caseReader.recording(document, wanted, selection, models);
+          if (!recording.channels.length) throw new Error('Select at least one output to record.');
+          const active: RecordingTables = new Map([...tables].filter(([table]) => Object.hasOwn(recording.monitored_variables, table)));
+          entry = { key, data: { ...recording, branches, tables: active } };
         }
         recordings.set(endpoint, entry);
         return entry.data;

@@ -44,6 +44,8 @@ export interface RecordingRequest {
   wanted: readonly WantedOutput[];
   registry?: { revision: string; models: readonly Model[] };
 }
+export type CaseRecording = Recording & { branches: Map<string, string>; tables: RecordingTables };
+
 export interface CaseRequests {
   open: { args: { file: File; sources: readonly File[]; models: readonly Model[] }; result: { index: FileIndex; summary: CaseSummary; name: string; input: Blob } };
   models: {
@@ -52,7 +54,7 @@ export interface CaseRequests {
   };
   issues: { args: { id?: string }; result: readonly CaseIssue[] };
   columns: { args: { table: string; names: string[]; offset: number; state?: number }; result: Batch };
-  recording: { args: RecordingRequest; result: Recording & { branches: Map<string, string>; tables: RecordingTables } };
+  pack: { args: undefined; result: Blob };
   partition: { args: { file: File }; result: Partition };
   state: { args: { file: File; id: number }; result: InspectedState };
   elementState: { args: { state: number; id: string }; result: JsonObject | undefined };

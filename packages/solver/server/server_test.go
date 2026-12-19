@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -204,6 +205,15 @@ func answer(t *testing.T, address string, first int) (runPage, []float64) {
 	if response.StatusCode != http.StatusOK {
 		t.Fatalf("%d %s", response.StatusCode, body)
 	}
+	reader, err := gzip.NewReader(bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	body, err = io.ReadAll(reader)
+	if err != nil {
+		t.Fatal(err)
+	}
 	size := binary.LittleEndian.Uint32(body)
 	var header runPage
 	if err := json.Unmarshal(body[4:4+size], &header); err != nil {
@@ -214,7 +224,7 @@ func answer(t *testing.T, address string, first int) (runPage, []float64) {
 	for i := range values {
 		values[i] = math.Float64frombits(binary.LittleEndian.Uint64(numbers[i*8:]))
 	}
-	if header.First != first || len(body) != int(response.ContentLength) || response.Header.Get("Content-Type") != "application/octet-stream" {
+	if header.First != first || response.Header.Get("Content-Type") != "application/gzip" {
 		t.Fatal("unexpected page", header, response.Header)
 	}
 	return header, values

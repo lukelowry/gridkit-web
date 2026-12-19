@@ -1,8 +1,9 @@
 import { isTerminal, runStates, SolverError } from '../solver.js';
 import type { Recording } from '../storage/recording.js';
 import { z } from 'zod';
+import { recording } from '../../protocol/http.js';
 
-export const pageBytes = 8 << 20, maxHeaderBytes = 16 << 20, maxRowBytes = 16 << 20;
+const { pageBytes, maxHeaderBytes, maxRowBytes } = recording;
 
 const index = z.int().nonnegative();
 const page = z.strictObject({
@@ -21,9 +22,9 @@ class Body {
   #chunk: Uint8Array = new Uint8Array();
   #offset = 0;
 
-  constructor(stream: ReadableStream<Uint8Array> | null) {
+  constructor(stream: Response['body']) {
     if (!stream) throw invalid();
-    this.#reader = stream.getReader();
+    this.#reader = stream.pipeThrough(new DecompressionStream('gzip')).getReader();
   }
 
   async #next() {

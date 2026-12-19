@@ -7,24 +7,14 @@ import { testModels } from '../models.js';
 
 const input = () => parseCase(JSON.stringify(fixture));
 
-it('shares deeply immutable imported parameters', () => {
+it('shares the original parameters without copying', () => {
   const value = input(), document = new CaseDocument(network, value);
   const bus = document.find('buses', 1)!;
   expect(document.info.header).toBe(value.header);
   expect(document.info.params).toBe(value.params);
   expect(document.get(bus)!.value.params).toBe(value.buses[0]!.params);
-  expect(Object.isFrozen(document.get(bus))).toBe(true);
-  expect(Object.isFrozen(document.get(bus)!.value.params)).toBe(true);
-  expect(() => Object.assign(document.get(bus)!.value.params, { kv: 1 })).toThrow();
   expect(document).not.toHaveProperty('edit');
   expect(document).not.toHaveProperty('apply');
-});
-
-it('freezes nested imported data even when its parent was already shallowly frozen', () => {
-  const value = input(), nested = Object.freeze({ child: { value: 1 } });
-  const document = new CaseDocument(network, { ...value, buses: [{ ...value.buses[0]!, params: { nested } }] });
-  expect(document.rows('buses')[0]!.value.params.nested).toBe(nested);
-  expect(Object.isFrozen(nested.child)).toBe(true);
 });
 
 it('reads supplied identities, network coordinates, and native geographic placement', () => {

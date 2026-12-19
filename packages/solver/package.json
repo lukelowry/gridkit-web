@@ -9,7 +9,7 @@
     "./recording": "./src/recording.ts"
   },
   "dependencies": {
-    "jsonc-parser": "^3.3.1",
+    "@msgpack/msgpack": "^3.1.3",
     "zod": "^4.0.0"
   },
   "scripts": {

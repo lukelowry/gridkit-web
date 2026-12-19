@@ -7,8 +7,8 @@ const runDataset = 'test';
 it('maps the rows a plot draws to bus and device identities without mixing equal ids', () => {
   const bus = { collection: 'buses', id: '1' } as const, line = { collection: 'devices', id: '1' } as const;
   const channels: Channel[] = [
-    { column: 'bus-v', element: bus, output: 'Vm', unit: 'p.u.', label: 'North' },
-    { column: 'line-p', element: line, class: 'Branch', output: 'p1', unit: 'p.u.', label: 'Line' },
+    { row: 0, column: 'bus-v', element: bus, output: 'Vm', unit: 'p.u.', label: 'North' },
+    { row: 0, column: 'line-p', element: line, class: 'Branch', output: 'p1', unit: 'p.u.', label: 'Line' },
   ];
   const quantities = quantitiesOf(channels);
   const buses = new PlotElements(runDataset, ['Bus'], quantities.find(q => q.output === 'Vm')!);

@@ -27,16 +27,17 @@ it('names each recorded output as GridKit names its column, under Bus for every 
   const { channels, monitored_variables } = recordingOf(document, []);
   expect(channels.map(channel => channel.column)).toEqual(['Bus_1_Va', 'Bus_1_Vm', 'Bus_2_Va', 'Bus_2_Vm']);
   expect(monitored_variables).toEqual({ Bus: { '*': ['Va', 'Vm'] } });
+  const mixed = recordingOf(document, [{ collection: 'buses', class: 'BusInfinite', output: 'Vr' }]);
+  expect(mixed.monitored_variables.Bus).toEqual({ '*': ['Va', 'Vm'], '2': ['Va', 'Vm', 'Vr'] });
+  expect(mixed.channels.filter(c => c.output === 'Vr')).toMatchObject([{ row: 1, column: 'Bus_2_Vr' }]);
 });
 
-it('tells what a case itself monitors of a class: every bus its voltage, any other element what its mon names', () => {
-  const document = new CaseDocument(network, { ...createCase(), buses: [{ class: 'Bus', number: 1, name: '', params: {}, mon: ['Vr'] }],
-    devices: [{ ...ieee39.devices.find(row => row.class === 'Branch')!, mon: ['p1'] }] }, testModels);
+it('derives the defaults from model outputs without inspecting each device', () => {
+  const document = new CaseDocument(network, ieee39, testModels);
   const outputs = monitoredOutputs(document);
-  expect(outputs.get(targetKey({ collection: 'buses' }))).toEqual(new Set(['Va', 'Vm', 'Vr']));
-  expect(outputs.get(targetKey({ collection: 'buses', class: 'Bus' }))).toEqual(new Set(['Va', 'Vm', 'Vr']));
-  expect(outputs.get(targetKey({ collection: 'devices' }))).toEqual(new Set(['p1']));
-  expect(outputs.get(targetKey({ collection: 'devices', class: 'Branch' }))).toEqual(new Set(['p1']));
+  expect(outputs.get(targetKey({ collection: 'buses' }))).toEqual(new Set(['Va', 'Vm']));
+  expect(outputs.get(targetKey({ collection: 'devices', class: 'Branch' }))).toEqual(new Set());
+  expect(outputs.get(targetKey({ collection: 'devices', class: 'Genrou' }))).toEqual(new Set(['omega']));
 });
 
 it('records what the views read of the elements they name, and only outputs their models have', () => {
@@ -50,13 +51,6 @@ it('records what the views read of the elements they name, and only outputs thei
   expect(channels.some(channel => channel.output === 'nothing')).toBe(false);
   expect(monitored_variables.Branch).toEqual({ '*': ['p1'] });
   expect(monitored_variables.Genrou).toEqual({ '*': ['omega'] });
-});
-
-it('uses a class default with overrides only for exceptions', () => {
-  const document = new CaseDocument(network, { ...ieee39, buses: ieee39.buses.map((row, i) =>
-    i === 0 ? { ...row, mon: ['Vr'] } : row) }, testModels);
-  const { monitored_variables } = recordingOf(document, []);
-  expect(monitored_variables.Bus).toEqual({ '*': ['Va', 'Vm'], [ieee39.buses[0]!.number]: ['Va', 'Vm', 'Vr'] });
 });
 
 it('respects explicit solver selections, exclusions and case-sensitive variable names', () => {
@@ -76,26 +70,10 @@ it('refuses identifiers a recording cannot hold', () => {
   expect(() => recordingOf(document, [])).toThrow('a,b');
 });
 
-it('preserves unsupported devices and explicit monitors for solver-side validation', () => {
-  const device = { class: 'UnknownDevice', id: 'future', params: { gain: 2 }, ports: { bus: 1 }, mon: ['futureOutput'] };
-  const offline = new CaseDocument(network, { ...ieee39, devices: [device] });
-  for (const document of [offline, offline.withModels(testModels)]) {
-    const { channels, monitored_variables } = recordingOf(document, []);
-    expect(channels.some(channel => channel.output === 'Vm')).toBe(true);
-    expect(channels.some(channel => channel.output === 'futureOutput')).toBe(false);
-    expect(monitored_variables.UnknownDevice).toEqual({ '*': ['futureOutput'] });
-  }
-});
-
-it('honors native monitors without adding device speed, and keeps bus monitor spelling canonical', () => {
-  const document = new CaseDocument(network, { ...ieee39,
-    buses: [{ ...ieee39.buses[0]!, mon: ['Vr'] }],
-    devices: [{ ...ieee39.devices.find(row => row.class === 'Genrou')!, mon: [] }],
-  }, testModels);
-  const { channels } = recordingOf(document, []);
-  expect(channels.map(channel => channel.output)).toEqual(['Va', 'Vm', 'Vr']);
-  const wanted = recordingOf(document, [{ collection: 'devices', output: 'omega' }]);
-  expect(wanted.channels.at(-1)).toMatchObject({ output: 'omega', description: 'Rotor speed' });
+it('keeps explicit solver settings even when the model registry is unavailable', () => {
+  const document = new CaseDocument(network, ieee39);
+  const selection = { Genrou: { '*': ['omega'] } };
+  expect(recordingOf(document, [], selection)).toEqual({ channels: [], monitored_variables: selection });
 });
 
 it('reads the fields, native connections and recording of a newly declared device', () => {

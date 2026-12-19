@@ -1,6 +1,7 @@
 {
   "manifestHeader": "Solver-Manifest",
   "manifestPattern": "[0-9a-f]{64}",
+  "recording": { "pageBytes": 33554432, "maxHeaderBytes": 16777216, "maxRowBytes": 16777216 },
   "relay": { "frameBytes": 65536, "window": 8, "maxTransfers": 12, "timeoutSeconds": 300 },
   "parameters": {
     "id": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
@@ -12,7 +13,7 @@
     "upload":   { "method": "PUT", "path": "files/{name}" },
     "prepare":  { "method": "PUT", "path": "prepare" },
     "start":    { "method": "PUT", "path": "runs/{id}" },
-    "page":     { "method": "GET", "path": "runs/{id}", "query": "from", "media": "application/octet-stream" },
+    "page":     { "method": "GET", "path": "runs/{id}", "query": "from", "media": "application/gzip" },
     "cancel":   { "method": "POST", "path": "runs/{id}/cancel" },
     "log":      { "method": "GET", "path": "runs/{id}/log", "media": "text/plain" }
   }

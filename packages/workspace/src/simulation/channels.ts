@@ -79,9 +79,15 @@ export function channelLabel(channel: Channel) {
 export const quantityKey = (collection: string, output: string, unit: string) => JSON.stringify([collection, output, unit]);
 
 export function quantitiesOf(channels: readonly Channel[]): Quantity[] {
+  const keys = new Map<string, Map<string, string>>();
   const quantities = new Map<string, Omit<Quantity, 'key' | 'channels' | 'label'> & { label: string; channels: Channel[] }>();
   for (const channel of channels) {
-    const { output, unit, element } = channel, key = quantityKey(element.collection, output, unit);
+    const { output, unit, element } = channel;
+    const name = element.collection + ':' + output;
+    let units = keys.get(name);
+    if (!units) keys.set(name, units = new Map());
+    let key = units.get(unit);
+    if (!key) units.set(unit, key = quantityKey(element.collection, output, unit));
     let quantity = quantities.get(key);
     if (!quantity) {
       quantity = { label: channel.description || output, scope: element.collection === 'buses' ? 'Buses' : 'Devices', output, unit, channels: [] };

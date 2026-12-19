@@ -38,7 +38,7 @@ it('streams binary pages without forwarding browser credentials or arbitrary hea
   const response = await reply;
   expect(response.headers.get('Solver-Manifest')).toBe('a'.repeat(64));
   expect(response.headers.has('Set-Cookie')).toBe(false);
-  expect(response.headers.get('Content-Type')).toBe('application/octet-stream');
+  expect(response.headers.get('Content-Type')).toBe('application/gzip');
   const reader = response.body!.getReader();
   relay.receive(Uint8Array.of(0, 0, 0, 1, 0, 255, 7).buffer);
   expect(JSON.parse(String(messages[1]))).toEqual({ op: 'end', id: 1 });
@@ -64,7 +64,7 @@ it('bounds uploads until the host consumes data and releases the reader on cance
 });
 
 it.each([
-  ['', 200, 'application/json'], [run + '/log', 200, 'text/plain'], [run + '?from=0', 200, 'application/octet-stream'],
+  ['', 200, 'application/json'], [run + '/log', 200, 'text/plain'], [run + '?from=0', 200, 'application/gzip'],
   [run + '/log', 404, 'application/json'], [run + '?from=0', 410, 'application/json'],
 ] as const)('returns the declared media for %s with status %i', async (path, status, media) => {
   const { relay, control } = channel();

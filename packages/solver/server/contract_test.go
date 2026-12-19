@@ -16,15 +16,11 @@ func TestSolverContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	var spec struct {
-		Files, BadFiles                        []string
-		Paths, Denied                          [][2]string
-		PageBytes, MaxHeaderBytes, MaxRowBytes int
+		Files, BadFiles []string
+		Paths, Denied   [][2]string
 	}
 	if err := json.Unmarshal(data, &spec); err != nil {
 		t.Fatal(err)
-	}
-	if spec.PageBytes != pageBytes || spec.MaxHeaderBytes != maxHeaderBytes || spec.MaxRowBytes != maxRowBytes {
-		t.Fatal("recording limits differ")
 	}
 	if protocol.ManifestHeader != "Solver-Manifest" {
 		t.Fatal(protocol.ManifestHeader)

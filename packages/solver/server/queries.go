@@ -1,20 +1,24 @@
 package server
 
 import (
+	"compress/gzip"
 	"context"
 	"encoding/binary"
 	"encoding/json"
 	"io"
 	"net/http"
 	"strconv"
+	"sync"
 	"time"
+
+	"workspace/packages/solver/protocol"
 )
 
-const (
-	pageBytes      = 8 << 20
-	maxHeaderBytes = 16 << 20
-	maxRowBytes    = 16 << 20
-)
+// Stream each page directly from disk. Bound memory independently of the page size.
+var compressors = sync.Pool{New: func() any {
+	writer, _ := gzip.NewWriterLevel(io.Discard, gzip.BestSpeed)
+	return writer
+}}
 
 // Rows and Range describe the committed snapshot. Only [First, First+Count) follows the header.
 type runPage struct {
@@ -50,7 +54,7 @@ func (r *simulation) page(ctx context.Context, first int) (runPage, error) {
 			}
 			if first < view.rows {
 				stride := 8 * (1 + len(r.store.columns))
-				page.Count = min(view.rows-first, max(1, pageBytes/stride))
+				page.Count = min(view.rows-first, max(1, protocol.Recording.PageBytes/stride))
 				if first == 0 {
 					page.Columns = r.store.columns
 				}
@@ -87,7 +91,7 @@ func (s *Server) read(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if len(header) > maxHeaderBytes {
+	if len(header) > protocol.Recording.MaxHeaderBytes {
 		return failure("output", "The recording header is too large.", http.StatusUnprocessableEntity)
 	}
 	var stride int64
@@ -95,23 +99,32 @@ func (s *Server) read(w http.ResponseWriter, r *http.Request) error {
 		stride = int64(len(run.store.columns)+1) * 8
 	}
 	length := int64(page.Count) * stride
-	w.Header().Set("Content-Length", strconv.FormatInt(4+int64(len(header))+length, 10))
+
 	controller := http.NewResponseController(w)
 	if controller.SetWriteDeadline(time.Now().Add(time.Minute)) == nil {
 		defer controller.SetWriteDeadline(time.Time{})
 	}
-	// A partial response must end as a transport failure. Never append JSON after the prefix.
-	if _, err := w.Write(binary.LittleEndian.AppendUint32(nil, uint32(len(header)))); err != nil {
+	// A partial response must end as a transport failure, never append JSON after the prefix.
+	pageWriter := compressors.Get().(*gzip.Writer)
+	pageWriter.Reset(w)
+	defer func() {
+		pageWriter.Reset(io.Discard)
+		compressors.Put(pageWriter)
+	}()
+	if _, err := pageWriter.Write(binary.LittleEndian.AppendUint32(nil, uint32(len(header)))); err != nil {
 		panic(http.ErrAbortHandler)
 	}
-	if _, err := w.Write(header); err != nil {
+	if _, err := pageWriter.Write(header); err != nil {
 		panic(http.ErrAbortHandler)
 	}
 	if length > 0 {
 		src := io.NewSectionReader(run.store.file, int64(first)*stride, length)
-		if _, err := io.CopyN(w, src, length); err != nil {
+		if _, err := io.CopyN(pageWriter, src, length); err != nil {
 			panic(http.ErrAbortHandler)
 		}
+	}
+	if err := pageWriter.Close(); err != nil {
+		panic(http.ErrAbortHandler)
 	}
 	return nil
 }

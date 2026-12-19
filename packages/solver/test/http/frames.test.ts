@@ -1,14 +1,11 @@
 import { expect, it } from 'vitest';
-import contract from '../contract.json' with { type: 'json' };
-import { Interrupted, Pages, pageBytes, maxHeaderBytes, maxRowBytes } from '../../src/http/frames.js';
+import { gzipSync } from 'node:zlib';
+import { Interrupted, Pages } from '../../src/http/frames.js';
 import { Recording } from '../../src/storage/recording.js';
 import { memoryRows } from '../../src/storage/memory.js';
 
-it('bounds pages and wide rows the same way as the Go writer', () => {
-  expect(contract).toMatchObject({ pageBytes, maxHeaderBytes, maxRowBytes });
-});
-
-function answer(bytes: Uint8Array, fragment = bytes.length) {
+function answer(data: Uint8Array, fragment = data.length) {
+  const bytes = gzipSync(data);
   let offset = 0;
   return new Response(new ReadableStream<Uint8Array>({ pull(controller) {
     if (offset === bytes.length) { controller.close(); return; }

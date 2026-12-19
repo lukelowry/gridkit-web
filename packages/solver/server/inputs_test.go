@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"strings"
 	"testing"
 )
@@ -17,6 +18,19 @@ func TestModelsPassThroughButCannotNameFiles(t *testing.T) {
 	} {
 		if err := checkInput(strings.NewReader(text)); (err == nil) != good {
 			t.Errorf("%s: %v", text, err)
+		}
+	}
+}
+
+func TestPackedCase(t *testing.T) {
+	valid := []byte("\x81\xa5buses\x91\x81\xa6number\x01")
+	if err := checkPacked(bytes.NewReader(valid)); err != nil {
+		t.Fatal(err)
+	}
+	for _, data := range [][]byte{nil, {0x90}, valid[:len(valid)-1], append(valid, 0x80),
+		[]byte("\x81\xa8monitors\x90"), []byte("\x81\xa1a\xdb\xff\xff\xff\xff")} {
+		if err := checkPacked(bytes.NewReader(data)); err == nil {
+			t.Errorf("accepted %x", data)
 		}
 	}
 }

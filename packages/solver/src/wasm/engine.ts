@@ -1,11 +1,14 @@
-import type { SolverFile } from '../solver.js';
+import { SolverError, type SolverFile } from '../solver.js';
 import { namedFiles } from '../study/files.js';
 import { paths } from './paths.js';
 // What the host says to the engine's own worker, and hears back from it, and the worker readied for each run.
 
 /** A solver file as GridKit is given it here: each file it names where the engine keeps it, and its recording where the host reads it, as numbers. */
 export function settingsOf(solver: SolverFile): object {
-  const placed = [...namedFiles(solver)].map(([key, name]) => [key, `${paths.files}/${name}`]);
+  const names = namedFiles(solver);
+  const model = names.get('system_model_file');
+  if (model && !model.endsWith('.case.msgpack')) throw new SolverError('invalid', 'Expected a packed GridKit case.');
+  const placed = [...names].map(([key, name]) => [key, `${paths.files}/${name}`]);
   return { ...solver, ...Object.fromEntries(placed), output_file: paths.output, output_format: 'binary' };
 }
 

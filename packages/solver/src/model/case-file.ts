@@ -21,7 +21,7 @@ export interface StateReader {
 
 export interface CaseReader {
   readonly network: NetworkModel;
-  readCase(text: string): { value: Case; offsets: RowOffsets };
+  readCase(bytes: Uint8Array): { value: Case; offsets: RowOffsets };
   readRow(bytes: Uint8Array, offsets: Uint32Array, index: number): Bus | Device | Signal;
   readonly state: StateReader;
   parsePartition(text: string, document: CaseDocument): Partition;
@@ -47,17 +47,17 @@ export function caseModels(format: string, models: Models) {
 export async function openDocument(caseReader: CaseReader, file: File, models: Models, sources: readonly File[] = []) {
   const bytes = new Uint8Array(await file.arrayBuffer());
   const native = caseFormat(file.name) === 'andes' ? await andesCase(bytes, caseStem(file.name), sources) : undefined;
-  const indexed = indexFile(caseReader, native?.bytes ?? bytes, models);
+  const indexed = indexFile(caseReader, native?.bytes ?? bytes, models, native?.defaults);
   return { ...indexed, input: native?.input ?? indexed.index.bytes };
 }
 
 /** Open once in the worker. Both views use the same identities, fields and connections. */
-export function indexFile(reader: Pick<CaseReader, 'network' | 'readCase'>, bytes: Uint8Array<ArrayBuffer>, models?: Models) {
+export function indexFile(reader: Pick<CaseReader, 'network' | 'readCase'>, bytes: Uint8Array<ArrayBuffer>, models?: Models, outputs?: CaseKeys['outputs']) {
   if (bytes[0] === 239 && bytes[1] === 187 && bytes[2] === 191) bytes = bytes.subarray(3);
-  const { value, offsets } = reader.readCase(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
-  const rows = CaseRows.from(value), document = new CaseDocument(reader.network, rows, models);
+  const { value, offsets } = reader.readCase(bytes);
+  const rows = CaseRows.from(value, outputs), document = new CaseDocument(reader.network, rows, models);
   const index = { ...rows.data, bytes, offsets, ...caseFields(document) };
-  return { index, document };
+  return { index, document, value };
 }
 
 /** A synchronous view of the worker's index over the same immutable file. */

@@ -14,7 +14,6 @@
       "class": "Bus",
       "name": "North",
       "params": { "kv": 230 },
-      "mon": ["Vm", "Va"],
       "extension": { "longitude": -90.1, "latitude": 35.1 }
     },
     {
@@ -38,7 +37,6 @@
       "id": "future-1",
       "ports": { "input": 0 },
       "params": { "custom": [1, "retain", null] },
-      "mon": ["output"],
       "extension": { "custom": { "enabled": true } }
     }
   ],

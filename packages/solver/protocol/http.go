@@ -21,6 +21,10 @@ type relayLimits struct {
 	FrameBytes, Window, MaxTransfers, TimeoutSeconds int
 }
 
+type recordingLimits struct {
+	PageBytes, MaxHeaderBytes, MaxRowBytes int
+}
+
 type routes struct {
 	Manifest, Upload, Prepare, Start, Page, Cancel, Log Operation
 }
@@ -29,6 +33,7 @@ var (
 	ManifestHeader string
 	Routes         routes
 	Relay          relayLimits
+	Recording      recordingLimits
 	parameters     = make(map[string]*regexp.Regexp)
 )
 
@@ -38,6 +43,7 @@ func init() {
 		Parameters                      map[string]string
 		Operations                      routes
 		Relay                           relayLimits
+		Recording                       recordingLimits
 	}
 	decoder := json.NewDecoder(bytes.NewReader(document))
 	decoder.DisallowUnknownFields()
@@ -45,6 +51,10 @@ func init() {
 		panic(err)
 	}
 	ManifestHeader, Routes, Relay = spec.ManifestHeader, spec.Operations, spec.Relay
+	Recording = spec.Recording
+	if Recording.MaxRowBytes <= 0 || Recording.MaxHeaderBytes <= 0 || Recording.PageBytes < Recording.MaxRowBytes {
+		panic("invalid recording limits")
+	}
 	if Relay.FrameBytes <= 0 || Relay.Window <= 0 || Relay.MaxTransfers <= 0 || Relay.TimeoutSeconds <= 0 {
 		panic("invalid solver relay limits")
 	}

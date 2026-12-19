@@ -1,5 +1,5 @@
 import { network } from '../src/model/network.js';
-import { parseCase } from '../src/model/case.js';
+import { packCase, parseCase } from '../src/model/case.js';
 import { parseState } from '../src/model/state.js';
 import { readFile } from 'node:fs/promises';
 import { caseReader, CaseDocument, type Models, type WantedOutput } from 'solver';
@@ -18,11 +18,11 @@ export async function libraryPartition(name: string) {
 
 /** Use the original input and ask for every advertised monitor unless the study picks its own. */
 export function studyCase(text: string, models: Models, outputs?: readonly WantedOutput[]) {
-  const document = new CaseDocument(network, parseCase(text), models);
+  const value = parseCase(text), document = new CaseDocument(network, value, models);
   const wanted = outputs ?? [...models].flatMap(model => model.monitors.map(({ name }) => ({
     collection: 'devices' as const, class: model.class, output: name,
   })));
-  const file = { name: `${crypto.randomUUID()}.case.json`, open: () => new Blob([text]) };
+  const file = { name: `${crypto.randomUUID()}.case.msgpack`, open: () => new Blob([packCase(value)]) };
   return { document, file, ...caseReader.recording(document, wanted) };
 }
 /** Both loads sit at a fixed 1 p.u. Their initial active powers must be -1/R on both engines. */

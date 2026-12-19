@@ -53,6 +53,7 @@ export async function andesCase(bytes: Uint8Array<ArrayBuffer>, title: string, s
     names.add(row.varname == null ? null : z.string().parse(row.varname));
     outputs.set(key, names);
   }
+  const defaults = new Map<string, (string | null)[]>();
   const devices = [];
   const ids = new Set<string>();
   for (const [model, rows] of Object.entries(data)) {
@@ -70,10 +71,9 @@ export async function andesCase(bytes: Uint8Array<ArrayBuffer>, title: string, s
         } else params[model === 'Line' ? branchFields.get(key) ?? key : key] = value;
       }
       const names = [...outputs.get(model) ?? [], ...outputs.get(id) ?? []];
-      const mon = names.filter(name => name !== null);
-      if (!data.Output?.length && (model === 'GENROU' || model === 'GENCLS')) mon.push('omega', 'delta');
-      devices.push({ class: model === 'Line' ? 'Branch' : model, id, params, ports, mon,
-        ...names.includes(null) && { monitorAll: true } });
+      if (!data.Output?.length && (model === 'GENROU' || model === 'GENCLS')) names.push('omega', 'delta');
+      if (names.length) defaults.set(id, names);
+      devices.push({ class: model === 'Line' ? 'Branch' : model, id, params, ports });
     }
   }
   const view = { header: { case_name: title, case_description: '', case_comments: '' },
@@ -82,5 +82,5 @@ export async function andesCase(bytes: Uint8Array<ArrayBuffer>, title: string, s
   const encode = new TextEncoder();
   const input = paths.size ? encode.encode(JSON.stringify({ ...data, _files: await seriesFiles(paths, sources) }))
     : json === text ? bytes : encode.encode(json);
-  return { bytes: encode.encode(JSON.stringify(view)), input };
+  return { bytes: encode.encode(JSON.stringify(view)), input, defaults };
 }

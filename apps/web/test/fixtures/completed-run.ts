@@ -1,3 +1,4 @@
+import { gzipSync } from 'node:zlib';
 import { testInfo, testDigest } from '../../../../packages/solver/test/models.js';
 import type { Page } from '@playwright/test';
 import example from '../../../../packages/solver/test/small.case.json' with { type: 'json' };
@@ -9,7 +10,7 @@ export function pageReply(header: object, data = Buffer.alloc(0)) {
   const json = Buffer.from(JSON.stringify({ first: 0, count: 0, rows: 0, range: null, ...header }));
   const size = Buffer.alloc(4);
   size.writeUInt32LE(json.length);
-  return { contentType: 'application/octet-stream', body: Buffer.concat([size, json, data]) };
+  return { contentType: 'application/gzip', body: gzipSync(Buffer.concat([size, json, data])) };
 }
 
 /**

@@ -1,3 +1,4 @@
+import { packCase, parseCase } from '../src/model/case.js';
 import { modelsSchema, Models } from '../src/model/models.js';
 import { parsePartition } from '../src/model/partition.js';
 import { stateIssues } from '../src/model/state.js';
@@ -24,12 +25,12 @@ it('ships the GridKit state fields used by standalone solvers', async () => {
 /** Reuse exactly the same case, state and channels across the runs being compared. */
 function prepare(text: string, from?: unknown) {
   const { document, channels, monitored_variables } = studyCase(text, models);
-  const files = { 'a.case.json': text, ...from ? { 'a.state.json': JSON.stringify(from) } : {} };
+  const files = { 'a.case.msgpack': packCase(parseCase(text)), ...from ? { 'a.state.json': JSON.stringify(from) } : {} };
   return { document, monitored_variables, files, columns: channels.map(channel => channel.column).sort() };
 }
 
 async function run({ files, columns, monitored_variables }: ReturnType<typeof prepare>, study: SolverFile = { ...defaultStudy(), tmax: 0.1 }, partition?: string) {
-  const settings = { ...study, monitored_variables, system_model_file: 'a.case.json', ...files['a.state.json'] && { state_file: 'a.state.json' },
+  const settings = { ...study, monitored_variables, system_model_file: 'a.case.msgpack', ...files['a.state.json'] && { state_file: 'a.state.json' },
     ...partition !== undefined && { partition_file: 'a.partition.json' } };
   const input: EngineInput = {
     module: url.href, solver: JSON.stringify(settingsOf(settings)),

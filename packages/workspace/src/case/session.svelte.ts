@@ -153,8 +153,11 @@ export class CaseSession {
             if (!client?.prepare) continue;
             const load = async () => {
               if (!current) return;
-              const { settings, files } = client.formats.get(opened.format)?.states && !request.initial
-                ? { settings: { system_model_file: opened.file.name }, files: [opened.file] }
+              const format = client.formats.get(opened.format);
+              if (!format) return;
+              const model = opened.input(format.native);
+              const { settings, files } = format.states && !request.initial
+                ? { settings: { system_model_file: model.name }, files: [model] }
                 : await prepare(client, target.choice.address, request);
               if (!current) return;
               const key = JSON.stringify(settings);

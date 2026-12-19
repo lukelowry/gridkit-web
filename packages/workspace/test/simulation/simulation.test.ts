@@ -482,7 +482,7 @@ it('runs a solver file that names its case and the state it starts from, and off
   try {
     await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
     const [solver, files] = start.mock.calls[0]!, name = await state.name();
-    expect(files.map(file => file.name)).toEqual([expect.stringMatching(/\.case\.json$/), name]);
+    expect(files.map(file => file.name)).toEqual([expect.stringMatching(/\.case\.msgpack$/), name]);
     expect(name).toMatch(/^a\.[0-9a-f]{16}\.state\.json$/);
     expect(await (await files[1]!.open()).text()).toBe('{"header":{}}');
     expect(solver).toMatchObject({ tmax: 3, system_model_file: files[0]!.name, state_file: name });

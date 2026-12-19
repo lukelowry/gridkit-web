@@ -1,3 +1,4 @@
+import { gzipSync } from 'node:zlib';
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
 import { openSolver, openReader, type Solver } from 'solver';
 import { testDigest, testInfo } from '../models.js';
@@ -17,7 +18,7 @@ function frame(header: unknown, values = new Float64Array()) {
   const json = new TextEncoder().encode(JSON.stringify(header)), bytes = new Uint8Array(4 + json.length + values.byteLength);
   new DataView(bytes.buffer).setUint32(0, json.length, true);
   bytes.set(json, 4); bytes.set(new Uint8Array(values.buffer), 4 + json.length);
-  return bytes;
+  return new Uint8Array(gzipSync(bytes));
 }
 /** A solver mounted at /api/solvers/gridkit/, answering by what is asked of it. */
 function solver(answer: (path: string, init?: RequestInit) => unknown, info: typeof testInfo & { preparation?: boolean } = testInfo) {
@@ -349,13 +350,8 @@ it('recovers a mid-body reset from the committed row without starting or cancell
     if (init?.method === 'PUT') return new Response(null, { status: 201 });
     if (path !== address) throw new Error(path);
     if (attempts++) return new Response(frame({ ...status, first, count: 1 }, Float64Array.of(first, first * 2)));
-    const bytes = frame({ ...status, first: 0, count: rows, columns: ['v'] }, data);
-    let sent = false;
-    return new Response(new ReadableStream({ pull(controller) {
-      if (sent) { controller.error(new TypeError('Reset')); return; }
-      controller.enqueue(bytes.subarray(0, bytes.length - 8));
-      sent = true;
-    } }, { highWaterMark: 0 }));
+    // The compressed stream ends in the middle of the last row.
+    return new Response(frame({ ...status, first: 0, count: rows, columns: ['v'] }, data.slice(0, -1)));
   });
   const run = (await connected()).start(study, files()), updates = [];
   for await (const update of run.updates()) updates.push(update);
