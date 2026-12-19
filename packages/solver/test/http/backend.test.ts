@@ -23,7 +23,7 @@ function frame(header: unknown, values = new Float64Array()) {
 function solver(answer: (path: string, init?: RequestInit) => unknown, info: typeof testInfo & { preparation?: boolean } = testInfo) {
   const fetch = vi.fn(async (url: string, init?: RequestInit) => {
     const { pathname, searchParams } = new URL(url, 'http://local');
-    if (pathname === address + '/log') return new Response('Solver log');
+    if (pathname.endsWith('/log')) return new Response('Solver log');
     if (pathname === '/api/solvers/gridkit/') return root(info);
     const value = await answer(pathname, init);
     if (value instanceof Response) return value;
@@ -109,7 +109,7 @@ it('sends a solver file alone, and a file it names only where the service says i
   const posted: unknown[] = [], put: string[] = [];
   solver(async (path, init) => {
     if (path === '/api/solvers/gridkit/files/a.case.json') { put.push(`${init!.method} ${await (init!.body as Blob).text()}`); return new Response(null, { status: 204 }); }
-    if (init?.method !== 'PUT' || path !== address) return completed;
+    if (init?.method !== 'PUT') return completed;
     expect(new Headers(init!.headers).get('Solver-Manifest')).toBe(testDigest);
     posted.push(JSON.parse(init!.body as string));
     return put.length ? new Response(null, { status: 201 }) : missing();
@@ -120,6 +120,7 @@ it('sends a solver file alone, and a file it names only where the service says i
   expect(put).toEqual(['PUT {"buses":[]}']);
   // The service holds the case now: another study of it goes up as its solver file alone.
   const next = { ...study, tmax: 2 };
+  vi.mocked(crypto.randomUUID).mockReturnValue('8d623d74-3e07-422e-b55b-556d67827374');
   for await (const _update of service.start(next, given).updates()) { /* Until it completes. */ }
   expect(posted.at(-1)).toEqual(next);
   expect(put).toHaveLength(1);
@@ -288,7 +289,16 @@ it('keeps all channels, time queries and CSV available locally after the solver 
   const csv = artifacts.find(item => item.name === 'results')!;
   if (!('write' in csv)) throw new Error('Expected a local CSV');
   let text = '';
-  await csv.write(new WritableStream({ write: chunk => { text += new TextDecoder().decode(chunk); } }));
+  const revoke = vi.spyOn(URL, 'revokeObjectURL');
+  await csv.write(new WritableStream({ async write(chunk) {
+    if (!text) {
+      await run.release();
+      await expect(run.results()).rejects.toMatchObject({ code: 'expired' });
+      expect(revoke).not.toHaveBeenCalled();
+    }
+    text += new TextDecoder().decode(chunk);
+  } }));
+  await vi.waitFor(() => expect(revoke).toHaveBeenCalledOnce());
   expect(text.split('\n')).toHaveLength(12);
   expect(text.startsWith('t,v,a\n')).toBe(true);
   expect(fetch).not.toHaveBeenCalled();

@@ -109,8 +109,10 @@ class Link {
       if (cause instanceof SolverError && cause.code === 'cancelled') updates.publish({ state: 'cancelled', progress: null });
       else updates.finish(cause);
     }).finally(() => this.#files.delete(run));
+    let released: Promise<void> | undefined;
     const results = async () => {
       await accepted;
+      if (released) throw new SolverError('expired', 'This simulation has expired.');
       const { port1, port2 } = new MessageChannel();
       try {
         await this.command({ op: 'results', run, port: port1 }, [port1]);
@@ -129,6 +131,10 @@ class Link {
       updates: signal => updates.watch(signal),
       cancel: () => isTerminal(updates.current.state) ? Promise.resolve() : this.command({ op: 'cancel', run }).then(() => {}),
       results,
+      release: () => released ??= accepted.then(async () => {
+        await updates.ended.catch(() => {});
+        if (!this.#closed) await this.command({ op: 'release', run });
+      }, () => {}),
       artifacts,
     };
   }

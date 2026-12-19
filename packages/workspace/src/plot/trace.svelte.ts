@@ -20,8 +20,6 @@ export type TraceSelection = Record<Axis | 'color', string | null>;
 interface TraceOf {
   /** The quantities the run records, which the trace reads. */
   quantities(): readonly Quantity[];
-  /** Whether the run is frozen, its trace with it. */
-  frozen(): boolean;
   /** The trace changed; `moved` when its reference time did. */
   changed(moved: boolean): void;
 }
@@ -121,7 +119,7 @@ export class Trace {
     return y ? canColorChannels(x, y, quantity) : !!x && canColorChannels(null, x, quantity);
   }
   selectColor(quantity: Quantity | null) {
-    if (this.run.frozen() || quantity && (!this.run.quantities().includes(quantity) || !this.canColor(quantity))) return;
+    if (quantity && (!this.run.quantities().includes(quantity) || !this.canColor(quantity))) return;
     this.#resume = undefined;
     if (this.color === quantity) return;
     this.color = quantity;
@@ -143,7 +141,6 @@ export class Trace {
   canMap(change: Partial<Axes>) { return !!this.#resolveAxes(change); }
 
   selectAxes(change: Partial<Axes>) {
-    if (this.run.frozen()) return;
     const next = this.#resolveAxes(change);
     if (!next) return;
     this.#resume = undefined;

@@ -95,13 +95,22 @@ export function conformance(name: string, subject: Subject, timeout = 120_000) {
       expect({ state, read: samples.times.length }).toEqual({ state: 'cancelled', read: 1 });
     });
 
-    it('retires a run once the next starts', async () => {
+    it('keeps completed recordings through a rerun and lets existing readers finish after release', async () => {
       const study = await subject.quick(solver), { columns } = study, first = solver.start(study.solver, study.files);
       await last(first.updates());
+      const second = solver.start(study.solver, study.files);
+      expect((await last(second.updates())).state).toBe('completed');
+      const query = { columns, count: 1, maxBytes: 8 << 20 };
       await reading(openReader(await first.results()), async reader => {
-        expect((await last(solver.start(study.solver, study.files).updates())).state).toBe('completed');
-        await expect(reader.rows({ columns, from: 0, maxBytes: 8 << 20 }, signal())).rejects.toMatchObject({ code: 'expired' });
+        const before = await reader.rows(query, signal());
+        await Promise.all([first.release(), first.release()]);
+        await expect(first.results()).rejects.toMatchObject({ code: 'expired' });
+        expect(await reader.rows(query, signal())).toEqual(before);
       });
+      await reading(openReader(await second.results()), async reader => {
+        expect((await reader.rows(query, signal())).samples.times).toHaveLength(1);
+      });
+      await second.release();
     });
   });
 }

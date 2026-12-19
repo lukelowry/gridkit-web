@@ -22,8 +22,7 @@ export function wasmBackend({ info, ...side }: Side, report: Report): Backend {
       named = staged;
     },
     cancel: run => host.cancel(run),
-    rows: (run, query, signal) => host.rows(run, query, signal),
-    artifact: (run, name) => host.artifact(run, name),
+    recordings: host.recordings,
     close() {
       host.close();
       named.clear();

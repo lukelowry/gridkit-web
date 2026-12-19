@@ -25,7 +25,7 @@ export type Command =
   | { readonly id: number; readonly op: 'start'; readonly run: RunId; readonly solver: SolverFile }
   | { readonly id: number; readonly op: 'give'; readonly run: RunId; readonly name: string; readonly file: Blob }
   | { readonly id: number; readonly op: 'give'; readonly run: RunId; readonly name: string; readonly error: Failure }
-  | { readonly id: number; readonly op: 'cancel'; readonly run: RunId }
+  | { readonly id: number; readonly op: 'cancel' | 'release'; readonly run: RunId }
   | { readonly id: number; readonly op: 'results'; readonly run: RunId; readonly port: MessagePort };
 /**
  * The worker to the page: each command's answer, a file a starting run names that the solver does not hold, and each run's

@@ -50,7 +50,7 @@
   const resultsId = $props.id();
   // The GPU's limits, as the deployment sets them: applied here alone, whenever they change.
   $effect(() => configureRenderer(preferences.site.budget ?? {}));
-  const run = $derived(simulation.run);
+  const run = $derived(simulation.run?.failed && !simulation.run.recorded ? null : simulation.run);
   const current = $derived(session.document);
   const view = $derived(workspace.view);
   /** The table the pane shows: State's, or Model's while any other view is shown. */
@@ -60,8 +60,8 @@
   // The results dock where they were put, at the side only while a view keeps room beside them.
   const side = $derived(preferences.value.resultsDock === 'right' && areaWidth >= sideDockMin ? 'right' : 'bottom');
   $effect(() => {
-    const shown = run, network = view === 'network', plot = side === 'right' || !resultsCollapsed;
-    untrack(() => shown?.draw(network, plot));
+    const views = simulation.views, network = view === 'network', plot = side === 'right' || !resultsCollapsed;
+    untrack(() => { for (const run of views) run.draw(network, plot); });
   });
   const maxDockWidth = $derived(Math.max(320, areaWidth - 240));
   // Forms and tables keep at least half the phone workspace while results are open.

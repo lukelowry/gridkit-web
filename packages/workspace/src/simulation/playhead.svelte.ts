@@ -19,13 +19,13 @@ export class Playhead {
   #span: TimeRange = [0, 0];
   #running = true;
   #live = false;
-  #closed = false;
+  #life = new AbortController();
 
   constructor(private moved: (time: number) => void) {}
 
   /** Called once latkit has loaded. Solver control works before then. */
   initialize() {
-    if (this.#native || this.#closed) return;
+    if (this.#native || this.#life.signal.aborted) return;
     const clock = this.#native = new NativePlayhead({ at: this.time, span: this.#span, atEnd: this.#running ? 'wait' : 'stop' });
     clock.on('at', time => this.#show(time));
     clock.on('playing', playing => { this.playing = playing; });
@@ -34,11 +34,15 @@ export class Playhead {
   }
 
   get views(): ReadonlySet<View> { return this.#views; }
-  /** Keep old recordings readable until the views that reused their canvas have applied the new sources. */
-  async swapped(next: Playhead, signal?: AbortSignal) {
-    const views = [...this.#views];
-    await tick();
-    await Promise.allSettled(views.filter(view => next.#views.has(view)).map(view => view.done(signal ? { signal } : {})));
+  /** Keep old recordings readable until the reused canvases switch sources or this clock closes. */
+  afterSwap(previous: Playhead, release: () => unknown) {
+    const views = [...previous.#views], { signal } = this.#life;
+    const settle = async () => {
+      await tick();
+      if (signal.aborted) return;
+      await Promise.allSettled(views.filter(view => this.#views.has(view)).map(async view => view.done({ signal })));
+    };
+    void settle().finally(release).catch(cause => console.error('Could not release recording.', cause));
   }
   get speed() { return this.#speed; }
   set speed(value: number) {
@@ -112,7 +116,7 @@ export class Playhead {
     this.#native?.pause();
   }
   close() {
-    this.#closed = true;
+    this.#life.abort();
     this.pause();
     for (const view of this.#views) this.#detach(view);
     this.#views.clear();

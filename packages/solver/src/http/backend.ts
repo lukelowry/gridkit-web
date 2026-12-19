@@ -2,8 +2,8 @@ import { manifestHeader, manifestPattern, operation, type Operation } from '../.
 import { isTerminal, SolverError, type RunId } from '../solver.js';
 import type { Backend, Report } from '../transport/server.js';
 import { recordings } from '../storage/opfs.js';
-import { Recording, reportCleanupFailure } from '../storage/recording.js';
-import { expired, timeRange } from '../storage/rows.js';
+import { Recording, Recordings } from '../storage/recording.js';
+import { timeRange } from '../storage/rows.js';
 import { Interrupted, Pages } from './frames.js';
 import type { SolverSource } from '../open.js';
 
@@ -95,12 +95,8 @@ export async function open({ address: base }: SolverSource, report: Report): Pro
 
   const life = new AbortController();
   const files = recordings();
-  let current: { id: RunId; recording: Recording } | undefined;
+  const held = new Recordings(async id => new Recording(await files(id)));
   const cancel = (id: RunId) => retry(signal => call(base, operation('cancel', { id }), { signal }), life.signal);
-  const local = (run: RunId) => {
-    if (current?.id !== run) throw expired();
-    return current.recording;
-  };
   // A retry resumes at the local commit, even if the previous body broke mid-page.
   const follow = async (run: RunId, recording: Recording) => {
     const signal = life.signal, pages = new Pages(recording);
@@ -178,29 +174,12 @@ export async function open({ address: base }: SolverSource, report: Report): Pro
   return {
     info: { ...info as object, revision: digest },
     prepare: (settings, file) => submit(null, settings, file, life.signal),
-    async start(run, solver, file, signal) {
-      const starting = AbortSignal.any([signal, life.signal]);
-      if (current && !current.recording.ended) throw new SolverError('busy', 'A simulation is already active.');
-      const recording = new Recording(await files(run));
-      try {
-        await submit(run, solver, file, starting);
-      } catch (cause) {
-        await recording.retire().catch(reportCleanupFailure);
-        throw cause;
-      }
-      if (current) void current.recording.retire().catch(reportCleanupFailure);
-      current = { id: run, recording };
+    recordings: held,
+    start: (run, solver, file, signal) => held.start(run, async recording => {
+      await submit(run, solver, file, AbortSignal.any([signal, life.signal]));
       void follow(run, recording);
-    },
-    async cancel(run) {
-      if (current?.id === run) await cancel(run);
-    },
-    rows: (run, query, signal) => local(run).rows(query, signal),
-    artifact: (run, name) => local(run).artifact(name),
-    close() {
-      life.abort();
-      if (current) void current.recording.retire().catch(reportCleanupFailure);
-      current = undefined;
-    },
+    }),
+    async cancel(id) { await cancel(id); },
+    close() { life.abort(); held.close(); },
   };
 }

@@ -184,7 +184,7 @@
         {@const { choice, connection } = target}
         {@const id = controlId('solver-' + i)}
         {@const unsupported = session.unsupported.get(target)}
-        {@const execution = session.simulation.latest?.executions.find(e => e.solver.address === choice.address)}
+        {@const execution = session.simulation.latest?.recordings.attempts.find(e => e.solver.address === choice.address)}
         {@const busy = execution?.busy}
         {@const status = execution?.status}
         {@const issue = execution ? execution.error : connection.error}

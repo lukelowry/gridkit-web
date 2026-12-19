@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import { targetKey } from 'solver';
   import {
     columnsOf, derivedOutput, entryOf, outputMeasure, pinnedName, sampledName, viewLabels, type Derived, type ElementColumn, type TableName, type TableSort,
@@ -65,14 +65,11 @@
   }
   const fullSort = $derived(sort?.column != null && !!sampledName(visible[sort.column]?.key ?? ''));
   $effect(() => {
-    const run = session.simulation.run, shown = name === 'state' ? target : null, ids = fullSort ? null : rows;
+    const views = session.simulation.views, shown = name === 'state' ? target : null, ids = fullSort ? null : rows;
     const fields = visible.flatMap(column => pinnedName(column.key) ?? []);
-    untrack(() => run?.showValues(shown, ids, fields));
+    untrack(() => { for (const run of views) run.showValues(shown, ids, fields); });
   });
-  $effect(() => {
-    const run = session.simulation.run;
-    return () => { untrack(() => run?.showValues(null)); };
-  });
+  onDestroy(() => { for (const run of session.simulation.views) run.showValues(null); });
   let menu = $state.raw<{ label: string; output: Derived; at: { x: number; y: number } } | null>(null);
   function columnMenu(key: string, at: { x: number; y: number }) {
     const column = visible.find(item => item.key === key), output = column && calculation(column);

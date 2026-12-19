@@ -43,7 +43,7 @@ export interface Solver {
 }
 
 export interface Run {
-  /** Resolves when the solver accepts this study and retires the previous recording. */
+  /** Resolves when the solver accepts this study. */
   readonly accepted: Promise<void>;
   /**
    * The current update first, then each newer one, coalesced, until the run ends; a failure to follow the run ends them with it.
@@ -54,6 +54,8 @@ export interface Run {
   cancel(): Promise<void>;
   /** A port of its own to the run's results, for a reader in any thread (see openReader). */
   results(): Promise<MessagePort>;
+  /** Release this recording after the run ends. Existing readers keep their ports until they close. */
+  release(): Promise<void>;
   /** What the run offers to download, once it has ended. */
   readonly artifacts: Promise<readonly Artifact[]>;
 }

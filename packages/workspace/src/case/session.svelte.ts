@@ -21,7 +21,8 @@ import type { PreferencesState } from '../preferences/state.svelte.js';
 import { partitionDescription } from '../network/partition.js';
 import { caseInputs, unsupportedReason, type ReadFile } from '../study/compile.js';
 import { studyDownload } from '../study/files.js';
-import { prepare, type RunRequest, type RunSession } from '../simulation/run.svelte.js';
+import { prepare, type RunRequest } from '../study/prepare.js';
+import type { RunSession } from '../simulation/run.svelte.js';
 import { Simulation } from '../simulation/simulation.svelte.js';
 import { modelColumns, monitorColumns, stateColumns } from '../table/columns.js';
 import type { Columns } from '../table/rows.js';
@@ -170,30 +171,27 @@ export class CaseSession {
       });
       // A run records what the network's marks read of it, and draws them once its network is ready.
       $effect.pre(() => {
-        const submitted = this.#ofCase(this.simulation.run);
-        if (!submitted) { this.#installed = undefined; return; }
+        const shown = this.shown, views = this.simulation.views;
+        if (!views.length) { this.#installed = undefined; return; }
         const requested = this.runNetwork, fields = requested.sampled;
-        untrack(() => submitted.sample(fields));
-        if (submitted === this.shown && submitted.networkReady) this.#installed = { run: submitted, plan: requested };
+        untrack(() => { for (const run of views) run.sample(fields); });
+        if (shown?.networkReady) this.#installed = { run: shown, plan: requested };
       });
       $effect(() => {
-        const run = this.simulation.run, monitor = this.monitor;
-        untrack(() => run?.configureMonitor(monitor));
+        const views = this.simulation.views, monitor = this.monitor;
+        untrack(() => { for (const run of views) run.configureMonitor(monitor); });
       });
       notices.watch(() => this.#modelError && this.#modelError.solver === inspection() ? this.#modelError.message : '');
       notices.watch(() => this.#stateError);
       notices.watch(() => this.#partitionError);
-      notices.watch(() => this.simulation.preparationError);
-      // A failed run offers its log. Its log comes after its failure, so the notice takes the link when it does. A run that recorded
-      // nothing leaves nothing to show, so its results close then, its log still offered here.
+      // Show the latest failure independently of the recordings still available for analysis.
       $effect(() => {
-        const run = this.simulation.run, message = run?.error;
+        const run = this.simulation.latest, message = run?.error;
         if (run && (!message || message === run.openingError)) { untrack(() => notices.clear('simulation')); return; }
         if (!run || !message) return;
-        const log = run.executions.find(item => item.error)?.artifacts.find(artifact => artifact.name === 'log');
+        const log = run.recordings.attempts.find(item => item.error)?.artifacts.find(artifact => artifact.name === 'log');
         untrack(() => {
           notices.notify(message, { key: 'simulation', ...log && 'href' in log && { link: { label: 'Download log', href: log.href, file: log.file } } });
-          if (run.failed && !run.recorded && log && !this.simulation.shown && this.simulation.run === run) this.simulation.close();
         });
       });
     });
@@ -416,12 +414,12 @@ export class CaseSession {
   /** The run whose results are shown, while it ran this case. */
   get shown() { return this.#ofCase(this.simulation.shown); }
   /** The run of this case whose results are shown, else the latest while none are. */
-  get run() { return this.#ofCase(this.simulation.shown ?? this.simulation.run); }
+  get run() { return this.#ofCase(this.simulation.run); }
   /** Which inputs differ between the displayed recording and the next study. */
   readonly runSource = $derived.by(() => {
     const run = this.run;
     if (!run?.recorded) return null;
-    const solver = run.executions.filter(e => !this.#options.solvers.all.some(s => s.choice.address === e.solver.address))
+    const solver = run.recordings.current.filter(e => !this.#options.solvers.all.some(s => s.choice.address === e.solver.address))
       .map(e => e.solver.name).join(', ');
     const settings = !equal(this.study.value, run.study) || this.#partition !== run.partition;
     const state = run.state === this.#state && !settings ? '' : run.state ? inputName(run.state, this.stem, 'State') : 'case initialization';

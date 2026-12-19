@@ -26,6 +26,19 @@ it('attaches every view to the same native clock, including views attached befor
   expect(plot.playhead).toBeNull();
 });
 
+it('keeps a replaced source until the reused canvas finishes or closes', async () => {
+  const clock = new Playhead(vi.fn()), release = vi.fn();
+  const done = vi.fn(({ signal }: { signal: AbortSignal }) => new Promise<void>(resolve => {
+    signal.addEventListener('abort', () => resolve(), { once: true });
+  }));
+  clock.attach({ done } as unknown as View);
+  clock.afterSwap(clock, release);
+  await vi.waitFor(() => expect(done).toHaveBeenCalledOnce());
+  expect(release).not.toHaveBeenCalled();
+  clock.close();
+  await vi.waitFor(() => expect(release).toHaveBeenCalledOnce());
+});
+
 it('updates native playback speed, constrains seeks and listens only while owned', () => {
   const head = new Playhead(vi.fn()), network = view();
   head.extent([1, 10], false);
