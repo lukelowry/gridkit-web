@@ -614,7 +614,7 @@ it('excludes an ended solver session from subsequent runs and keeps the local so
   expect(session.included(lab)).toBe(false);
   expect(session.runStudy({ solver: lab })).toBe(false);
   expect(session.runStudy()).toBe(true);
-  expect(session.simulation.latest?.recordings.attempts.map(e => e.solver)).toEqual([local.choice]);
+  expect(session.simulation.run?.executions.map(e => e.solver)).toEqual([local.choice]);
   expect(remote).toHaveBeenCalledOnce();
 });
 
@@ -665,7 +665,7 @@ it('allows another solver row to join a pending submission but blocks duplicate 
   expect(session.studyBlocker).toBe('');
   expect(session.runStudy({ solver: first })).toBe(false);
   expect(session.runStudy({ solver: second })).toBe(true);
-  expect(session.simulation.latest?.recordings.attempts.map(e => e.solver.name)).toEqual(['Test', 'Second']);
+  expect(session.simulation.run?.executions.map(e => e.solver.name)).toEqual(['Test', 'Second']);
   session.study.update({ ...session.study.value, tmax: 12 });
   expect(session.studyBlocker).toBe('Busy.');
 });
@@ -712,7 +712,7 @@ it('leaves out the solvers that cannot simulate the case', async () => {
   limit('R', { only: 0 });
   expect(reason()).toBe('Branch needs R = 0.');
   expect(session.runStudy()).toBe(true);
-  expect(session.simulation.latest?.recordings.attempts.map(e => e.solver.name)).toEqual(['Test']);
+  expect(session.simulation.run?.executions.map(e => e.solver.name)).toEqual(['Test']);
   await session.simulation.cancel();
 
   const open = (R: number, X: number) => caseSession(new File([JSON.stringify({ ...fixture,

@@ -24,7 +24,7 @@ function reader() {
 it('reads the class shown by element and output, one read at a time, at the newest time', async () => {
   const { asked, results } = reader();
   let time = 1;
-  const values = new ValuesAt(() => time, () => {});
+  const values = new ValuesAt(() => time);
   values.show(bus, selected(source(results)));
   expect(asked.map(read => [read.columns, read.row])).toEqual([[['Bus_1_Vm', 'Bus_1_Va', 'Bus_2_Vm', null], { at: 1 }]]);
   time = 2; values.moved(); time = 3; values.moved();
@@ -39,12 +39,12 @@ it('reads the class shown by element and output, one read at a time, at the newe
 
 it('reads nothing of a class the run does not record, and stops once a read fails', async () => {
   const { asked, results } = reader(), failed = vi.fn();
-  const values = new ValuesAt(() => 0, () => {});
+  const values = new ValuesAt(() => 0);
   values.show({ collection: 'devices', class: 'Branch' }, selected(source(results, failed)));
   expect(asked).toHaveLength(0);
   expect(values.current).toBeNull();
   const broken = { tableValues: () => Promise.reject(new Error('gone')) } as unknown as ResultSource;
-  const failing = new ValuesAt(() => 0, () => {});
+  const failing = new ValuesAt(() => 0);
   failing.show(bus, selected(source(broken, failed)));
   await vi.waitFor(() => expect(failed).toHaveBeenCalledOnce());
   failing.moved();
@@ -54,7 +54,7 @@ it('reads nothing of a class the run does not record, and stops once a read fail
 
 it('continues reading a replacement layout when the previous read rejects', async () => {
   const { asked, results } = reader(), failed = vi.fn();
-  const values = new ValuesAt(() => 1, () => {});
+  const values = new ValuesAt(() => 1);
   const input = source(results, failed);
   values.show(bus, selected(input));
   values.show(bus, selected(input, [channels[1]!]));
@@ -69,7 +69,7 @@ it('continues reading a replacement layout when the previous read rejects', asyn
 
 it('ignores a read rejected after the case closes', async () => {
   const { asked, results } = reader(), failed = vi.fn();
-  const values = new ValuesAt(() => 0, () => {});
+  const values = new ValuesAt(() => 0);
   values.show(bus, selected(source(results, failed)));
   values.close();
   asked[0]!.reject(new Error('Closed'));
@@ -79,7 +79,7 @@ it('ignores a read rejected after the case closes', async () => {
 });
 
 it('reads just the visible recorded rows and expands them for a full-class sort', async () => {
-  const { asked, results } = reader(), values = new ValuesAt(() => 1, () => {});
+  const { asked, results } = reader(), values = new ValuesAt(() => 1);
   const input = source(results);
   values.show(bus, selected(input), ['b', 'unrecorded']);
   expect(asked[0]?.columns).toEqual(['Bus_2_Vm', null]);
@@ -94,7 +94,7 @@ it('reads just the visible recorded rows and expands them for a full-class sort'
 it('joins reordered and sparse columns in one frame even when scrubbing backwards', async () => {
   const a = reader(), b = reader();
   let time = 1;
-  const values = new ValuesAt(() => time, () => {});
+  const values = new ValuesAt(() => time);
   const left = source(a.results), right = { ...source(b.results), range: () => [1, 2] as const };
   values.show(bus, selected(left).set(right, [channel('b', 'error', 'B'), channel('c', 'error', 'C')]));
   a.asked[0]!.answer(Float64Array.of(1, 2, 3, NaN));

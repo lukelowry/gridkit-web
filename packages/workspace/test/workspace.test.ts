@@ -10,7 +10,7 @@ function workspace(library: Library | null = null) {
   const app = new Workspace({
     caseWorker: worker, library: async () => library,
     solvers: async () => [{ ...testChoice, open }],
-    httpSolver: (name, address) => ({ name, address, open }),
+    httpSolver: address => ({ address, open }),
   }, { colors: tokens => tokens, focus, save: async () => false });
   onTestFinished(() => app.dispose());
   return { app, worker, focus };
@@ -26,7 +26,7 @@ it('opens once, keeps the case until explicitly closed and retains solver connec
   expect(await first).toBe(true);
   const session = app.session!;
   const close = vi.spyOn(session.simulation, 'close'), stop = vi.spyOn(session.case, 'close');
-  await app.solvers.add('Remote', '/remote/', new AbortController().signal);
+  await app.solvers.add('/remote/', new AbortController().signal);
   const solver = app.solvers.added[0]!.connection.value;
   session.study.setField('tmax', 15);
   app.query = 'bus';

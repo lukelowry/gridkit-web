@@ -220,7 +220,7 @@ export class Comparisons {
   get quantity() { return this.run.trace.axes.x ? null : this.run.trace.axes.y; }
   get tolerance() { return this.quantity && this.#tolerances.get(this.quantity.key) || defaults; }
   get angles() { return this.quantity?.output === outputIds.angle && this.quantity.channels[0]?.element.collection === 'buses'; }
-  get peers() { return this.run.recordings.current.filter(e => e !== this.run.reference); }
+  get peers() { return this.run.executions.filter(e => e !== this.run.reference); }
   /** The display and the downloaded report share one verdict, also for solvers without any comparable rows. */
   readonly results = $derived(this.peers.map(candidate => {
     const row = this.rows.find(r => r.candidate === candidate), reference = this.run.reference;
@@ -279,8 +279,8 @@ export class Comparisons {
     };
     this.#pinned.clear();
     for (const origin of pinned) if (origin.kind === 'error') {
-      const a = run.recordings.current.find(e => e.solver.address === origin.solver);
-      const b = run.recordings.current.find(e => e.solver.address === origin.reference);
+      const a = run.executions.find(e => e.solver.address === origin.solver);
+      const b = run.executions.find(e => e.solver.address === origin.reference);
       if (!a || !b) continue;
       const pair = need(a, b, quantityKey(origin.collection, origin.output, origin.unit), origin.anchor, true);
       if (pair) this.#pinned.set(origin, pair);

@@ -240,14 +240,13 @@ for (const [mode, display] of [['Time', 'lines'], ['Time', 'range'], ['X', 'line
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
-test('a Network rerun keeps the mapped values, clock and plot canvas until its rows arrive', async ({ page, isMobile }) => {
+test('a Network rerun clears results immediately and draws only the new samples', async ({ page, isMobile }) => {
   test.skip(isMobile, 'The desktop Network menu opens with a right-click.');
   await page.setViewportSize({ width: 1440, height: 900 });
   const dock = await openResults(page), network = page.getByLabel('Network view', { exact: true });
   const plot = await dock.locator('canvas').elementHandle();
   const clock = dock.getByLabel('Current simulation time');
   await expect(clock).toContainText('1.00');
-  const before = await clock.textContent();
   const right = (await dock.boundingBox())!.x;
   const point = await drawnPoint(network, 'south', right);
   await page.mouse.move(...point);
@@ -261,17 +260,17 @@ test('a Network rerun keeps the mapped values, clock and plot canvas until its r
     const firstRead = page.waitForRequest('**/api/solvers/gridkit/runs/*?from=*');
     await page.getByRole('menuitem', { name: 'Simulate fault', exact: true }).click();
     await firstRead;
-    await expect(dock.getByText('Preparing results. Showing previous run.')).toBeVisible();
-    expect(await plot!.evaluate(canvas => canvas.isConnected)).toBe(true);
-    expect(await clock.textContent()).toBe(before);
+    await expect(dock.locator('canvas')).toHaveCount(0);
+    expect(await plot!.evaluate(canvas => canvas.isConnected)).toBe(false);
+    await expect(clock).toContainText('Time 0.00');
+    await expect(dock.getByRole('slider', { name: 'Simulation time' })).toBeDisabled();
     await drawnPoint(network, 'south', right);
   } finally { release(); }
-  await expect(dock.getByText('Preparing results. Showing previous run.')).toHaveCount(0);
+  await expect(dock.locator('canvas')).toBeVisible();
   const values = await traceAxisMenu(page);
   await expect(values.getByRole('menuitemradio', { checked: true })).toBeEnabled();
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
-  expect(await plot!.evaluate(canvas => canvas.isConnected)).toBe(true);
   await drawnPoint(network, 'south', right);
   await plot!.dispose();
 });

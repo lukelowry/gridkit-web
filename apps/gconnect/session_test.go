@@ -162,8 +162,7 @@ func TestConnect(t *testing.T) {
 	select {
 	case text := <-output:
 		want := relay.URL + strings.TrimSuffix(first.path, "host")
-		line, rest, _ := strings.Cut(text, "\n")
-		if line != want || strings.Contains(rest, relay.URL) || strings.Contains(text, strings.TrimPrefix(first.key, "Bearer ")) {
+		if text != want+"\n" {
 			t.Fatal("expected only the direct solver URL and no host credential")
 		}
 		if !regexp.MustCompile("^/api/connect/[0-9a-f]{32}/host$").MatchString(first.path) {
@@ -178,7 +177,7 @@ func TestConnect(t *testing.T) {
 		for {
 			select {
 			case line := <-output:
-				if strings.Contains(line, "Type y or yes") {
+				if strings.TrimSpace(line) == approvalPrompt {
 					return
 				}
 			case <-ctx.Done():
@@ -204,7 +203,7 @@ func TestConnect(t *testing.T) {
 	}
 	select {
 	case line := <-output:
-		if !strings.Contains(line, "Enter y or yes") {
+		if strings.TrimSpace(line) != approvalPrompt {
 			t.Fatal("expected a correction without declining the request")
 		}
 	case <-ctx.Done():

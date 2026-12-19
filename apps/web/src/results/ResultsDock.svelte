@@ -29,15 +29,11 @@
     onclose: () => void;
   } = $props();
   const workspace = getWorkspace(), { preferences } = workspace, session = getSession(), { simulation } = session;
-  // The results show while a run does.
-  const latest = $derived(simulation.latest!);
   /** Where the results shown ran from, while a run would now start elsewhere. */
   const source = $derived(session.runSource);
   const monitor = $derived(session.monitor);
   const run = $derived(simulation.run!);
-  const previous = $derived(run !== latest && latest.busy);
-  const replacements = $derived(run.recordings.replacements.map(s => s.current.solver.name));
-  const compute = $derived<Command[]>(run.hasFrequencyInput && run.derivation !== 'ready' && !previous ? [{
+  const compute = $derived<Command[]>(run.hasFrequencyInput && run.derivation !== 'ready' ? [{
     label: 'Compute derived signals', icon: 'solver', busy: run.derivation === 'deriving', disabled: run.busy || run.derivation === 'deriving',
     description: run.busy ? 'Available when the run ends' : undefined, run: () => { void run.computeDerivedSignals(); },
   }] : []);
@@ -68,12 +64,12 @@
         ({ label, checked: monitor[key] === value, disabled, run: () => set({ [key]: value }) }));
     return [
       { label: grouped ? 'Show individual lines' : 'Show range and mean', icon: 'scale',
-        disabled: previous || !canGroup, run: () => set({ display: grouped ? 'lines' : 'range' }) },
+        disabled: !canGroup, run: () => set({ display: grouped ? 'lines' : 'range' }) },
       { label: 'Trace', icon: 'theme', groups: [
-        [{ label: 'Automatic display', checked: automatic, toggles: true, disabled: previous || !canGroup,
+        [{ label: 'Automatic display', checked: automatic, toggles: true, disabled: !canGroup,
           run: () => set({ display: automatic ? mode : 'auto' }) },
         { label: 'Fill to zero', checked: canFillToZero && monitor.fillToZero, toggles: true,
-          disabled: previous || !canFillToZero, run: () => set({ fillToZero: !monitor.fillToZero }) }],
+          disabled: !canFillToZero, run: () => set({ fillToZero: !monitor.fillToZero }) }],
         { label: 'Width', items: presets([1, 1.5, 2, 3], monitor.width).map(width =>
           ({ label: `${width} px`, checked: monitor.width === width, run: () => set({ width }) })) },
         { label: 'Interpolation', items: choose('interpolation', { linear: 'Linear', stepBefore: 'Step before', stepAfter: 'Step after' }, !!trace.axes.x) },
@@ -92,14 +88,13 @@
   });
   const origin = $derived(source && [source.solver, source.state].filter(Boolean).join(', '));
   const from = $derived(origin ? `Results from ${origin}${source?.settings ? ' with earlier solver settings' : ''}.` : '');
-  const preparing = $derived(run !== latest && (latest.busy || latest.recordings.attempts.every(e => e.complete)));
   const comparison = $derived(run.comparison), mode = $derived(comparison.mode);
   const modes = { values: 'Values', error: 'Error', validation: 'Validation' };
   const views = $derived.by<MenuGroups>(() => {
     const settings: MenuItem[] = mode === 'validation' ? [] : [{
       label: 'Reference', icon: 'reference', detail: run.reference.solver.name,
       description: 'Used for comparisons, Network and State',
-      groups: [run.recordings.current.map(e => ({ label: e.solver.name, checked: e === run.reference, disabled: !e.recorded,
+      groups: [run.executions.map(e => ({ label: e.solver.name, checked: e === run.reference, disabled: !e.recorded,
         run: () => comparison.configure({ reference: e }) }))],
     }];
     if (mode === 'error') settings.push({
@@ -118,7 +113,7 @@
       run: () => comparison.configure({ mode: value as keyof typeof modes }),
     })), settings];
   });
-  const executions = $derived(mode === 'error' ? comparison.peers : run.recordings.current);
+  const executions = $derived(mode === 'error' ? comparison.peers : run.executions);
   function caption(solver: string) {
     if (mode === 'values') return solver;
     const pair = comparisonLabel(solver, run.reference.solver.name);
@@ -136,9 +131,9 @@
   const compactTitle = $derived(mode !== 'values' ? title : plot ? plotTitle(plot, plot.basis, true) : plotTitle(run.trace.axes, run.trace.basis, true));
   const signals = $derived([...run.trace.choices('timeSeries'), compute]);
   const viewerReady = $derived(!run.openingError && !run.openingResults);
-  const canPlay = $derived(!previous && run.recorded && viewerReady);
+  const canPlay = $derived(run.recorded && viewerReady);
   // State can still read individual samples when the browser cannot open a plot recording.
-  const canSeek = $derived(!previous && run.recorded && (viewerReady || !!run.values));
+  const canSeek = $derived(run.recorded && (viewerReady || !!run.values));
   type Detail = { label: string; value: string; at: string };
   const details = new SvelteMap<string, Detail>();
   const detail = $derived(details.values().next().value);
@@ -211,29 +206,29 @@
     <button type="button" class="c-icon-btn results-pin" aria-label="Pin results panel" aria-pressed={preferences.value.resultsPinned}
       title={preferences.value.resultsPinned ? 'Unpin results panel' : 'Pin results panel'}
       onclick={() => preferences.set('resultsPinned', !preferences.value.resultsPinned)}><Icon name="pin" /></button>
-    {@render picker('Plot signal', title, compactTitle, signals, previous || !run.quantities.length)}
+    {@render picker('Plot signal', title, compactTitle, signals, !run.quantities.length)}
     {#if run.multiple}
-      {@render picker('Results view', modes[mode], modes[mode], views, previous)}
+      {@render picker('Results view', modes[mode], modes[mode], views, false)}
     {/if}
     <div class="results-panel-actions">
       <span class="run-source" role="status" title={from || undefined}>{#if source}<Icon name={source.solver ? 'solver' : 'state'} /><span class="run-source-name" aria-hidden="true">{origin}</span>{#if source.settings && !source.solver}<Icon name="solver" />{/if}<span class="sr-only">{from}</span>{/if}</span>
       {#if mode === 'values'}
         <MappingPopover kind="Scales" label="Trace scales">
           {#snippet children(close)}
-            <TraceScale {run} {previous} ends={colorEnds} onclose={close} />
+            <TraceScale {run} ends={colorEnds} onclose={close} />
             <div class="plot-actions" role="group" aria-label="Plot controls">
-              <IconButton label="Follow live" icon="play" disabled={!run.running || run.live} onclick={() => { close(); run.follow(); }} />
+              <IconButton label="Follow live" icon="play" disabled={!run.busy || run.live} onclick={() => { close(); run.follow(); }} />
               <IconButton label="Fit plot" icon="fit" disabled={!plot} onclick={() => { close(); run.fit(); }} />
             </div>
           {/snippet}
         </MappingPopover>
         <MappingPopover kind="Mappings" label="Trace mappings">
-          <TraceMappings {run} {previous} />
+          <TraceMappings {run} />
         </MappingPopover>
       {:else if mode === 'error'}
         <IconButton label="Fit plot" icon="fit" disabled={!plot} onclick={() => run.fit()} />
       {:else}
-        <IconButton label="Download report" icon="download" disabled={previous || comparison.results.some(r => r.verdict === 'Pending')} onclick={() => workspace.download({
+        <IconButton label="Download report" icon="download" disabled={comparison.results.some(r => r.verdict === 'Pending')} onclick={() => workspace.download({
           file: 'validation.json', write: JSON.stringify(comparison.report(), null, 2),
         }, 'Validation report')} />
       {/if}
@@ -243,11 +238,11 @@
   <div class="results-content" hidden={collapsed && side === 'bottom'}>
     <!-- Controls stay visible while the plot uses the remaining height. -->
     <div class="results-body">
-      <LoadingBar busy={!previous && run.derivation === 'deriving'} label="Computing frequencies" />
-      {#if latest.openingError}
+      <LoadingBar busy={run.busy && !run.recorded || run.openingResults || run.plotPending || run.derivation === 'deriving'} label="Loading results" />
+      {#if run.openingError}
         <div class="results-recovery">
-          <p role="status">{!latest.busy && !latest.failed && !latest.cancelled ? 'Simulation completed. ' : ''}Could not open {run !== latest ? 'the new run’s results' : 'the results'}. {latest.openingError}</p>
-          <button type="button" onclick={() => latest.retryOpening()}>Retry opening results</button>
+          <p role="status">{run.openingError}</p>
+          <button type="button" onclick={() => run.retryOpening()}>Retry opening results</button>
         </div>
       {/if}
       {#if mode === 'validation'}
@@ -268,25 +263,27 @@
               {#if plot && subplot}
                 {#key attempts.get(solver)}
                   <ResultsPlot bind:this={plotViews[i]} {plot} {subplot} {name} {margins}
-                    pending={mode === 'values' && run.plotPending && !previous ? requested : null}
+                    pending={mode === 'values' && run.plotPending ? requested : null}
                     opening={mode === 'values' ? run.plotOpening : plot.camera} playhead={run.playhead}
                     onretry={() => retryPlot(solver, i)} onseek={at => run.seek(at)}
                     onviewport={viewport => run.viewport(viewport, subplot.source)}
                     ondetail={next => report(details, solver, next)} onaxis={axis => reportAxis(solver, axis)}
                     {colors} {colorRange} />
                 {/key}
-              {:else if execution.openingError && !latest.openingError}
+              {:else if execution.openingError && !run.openingError}
                 <div class="results-recovery">
                   <p role="status">{execution.openingError}</p>
                   <button type="button" onclick={execution.retryOpening}>Retry opening results</button>
                 </div>
+              {:else if execution.error && !run.openingError}
+                <p class="results-empty" role="status">{execution.error}</p>
               {:else if mode === 'error'}
                 {@const result = comparison.results.find(r => r.candidate === execution)}
-                <p class="results-empty" role="status">{result?.error || (result?.verdict === 'Pending' ? 'Waiting for comparable results…' : 'No comparable data.')}</p>
-              {:else if !latest.openingError}
-                <p class="results-empty" role="status">{execution.error ||
-                  (preparing || execution.opening || execution.busy || execution.plot && !execution.plot.ready
-                    ? 'Preparing results…' : execution.recorded ? 'Signal unavailable.' : 'No simulation results.')}</p>
+                {#if result?.verdict !== 'Pending' && !run.openingError}
+                  <p class="results-empty" role="status">{result?.error || 'No comparable data.'}</p>
+                {/if}
+              {:else if !run.openingError && !execution.opening && !execution.busy && (!execution.recorded || !execution.plot || execution.plot.ready)}
+                <p class="results-empty" role="status">{execution.recorded ? 'Signal unavailable.' : 'No simulation results.'}</p>
               {/if}
             </div>
           {/each}
@@ -318,11 +315,7 @@
           disabled={!canPlay} onclick={() => run.play(!run.playing)} />
         <div class="playback-meta">
           <output class="time" aria-label="Current simulation time" aria-live="off"><span class="time-label">Time</span> {seconds(time)} <span class="time-duration">/ {seconds(run.timeline[1])}</span> <span>s</span></output>
-          {#if run !== latest}
-            <span class="trace-detail" role="status">{preparing ? 'Preparing results. Showing previous run.' : 'Showing previous run.'}</span>
-          {:else if replacements.length}
-            <span class="trace-detail" role="status">Showing previous results for {replacements.join(', ')}.</span>
-          {:else if run.derivation === 'deriving' || run.trace.awaitingFrequency && run.busy}
+          {#if run.derivation === 'deriving' || run.trace.awaitingFrequency && run.busy}
             <span class="trace-detail" role="status">{run.busy ? 'Waiting for frequencies' : 'Computing frequencies'}</span>
           {:else}
             <output class="trace-detail" aria-label="Hovered series" aria-live="off" title={detail ? [detail.label, detail.value, detail.at].filter(Boolean).join(' / ') : undefined}><bdi>{detail?.label ?? ''}</bdi> <span>{detail?.value ?? ''}</span> <span>{detail?.at ?? ''}</span></output>

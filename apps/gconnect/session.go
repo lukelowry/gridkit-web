@@ -36,6 +36,9 @@ func originOf(raw string) (*url.URL, error) {
 }
 
 var client = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+
+const approvalPrompt = "Allow browser? [y/N]"
+
 var errClosed = errors.New("terminal closed")
 
 type session struct {
@@ -81,10 +84,7 @@ func connect(ctx context.Context, origin *url.URL, solver http.Handler, in io.Re
 		if err == nil {
 			if !connected {
 				defer revoke(endpoint.String(), key)
-				fmt.Fprintf(out, "%s%s\n\n"+
-					"In GridKit Web, open a case and choose Case > Solvers > Add solver.\n"+
-					"Paste this private URL into Solver URL and click Add solver.\n"+
-					"Return here to approve your browser. Press Ctrl+C to disconnect.\n", origin, path)
+				fmt.Fprintf(out, "%s%s\n", origin, path)
 			} else {
 				fmt.Fprintln(out, "Reconnected.")
 			}
@@ -97,7 +97,7 @@ func connect(ctx context.Context, origin *url.URL, solver http.Handler, in io.Re
 			if websocket.CloseStatus(err) == 4001 {
 				return errors.New("session expired, start gconnect again")
 			}
-			fmt.Fprintln(out, "Connection interrupted. Reconnecting...")
+			fmt.Fprintln(out, "Reconnecting…")
 		} else if ctx.Err() != nil {
 			return nil
 		} else if res != nil && res.StatusCode < 500 && res.StatusCode != http.StatusTooManyRequests {
@@ -215,7 +215,7 @@ func (s *session) serve(parent context.Context, socket *websocket.Conn) error {
 				return errClosed
 			}
 			if opening == nil || opening.ctx.Err() != nil {
-				fmt.Fprintln(s.out, "No browser is waiting for approval.")
+				fmt.Fprintln(s.out, "No pending request.")
 				continue
 			}
 			switch strings.ToLower(line) {
@@ -225,13 +225,13 @@ func (s *session) serve(parent context.Context, socket *websocket.Conn) error {
 				fmt.Fprintln(s.out, "Access declined.")
 				continue
 			default:
-				fmt.Fprintln(s.out, "Enter y or yes to approve, or press Enter to decline.")
+				fmt.Fprintln(s.out, approvalPrompt)
 				continue
 			}
 			job := opening
 			opening, deadline = nil, nil
 			s.approved = true
-			fmt.Fprintln(s.out, "Browser approved.")
+			fmt.Fprintln(s.out, "Connected")
 			manifest := protocol.Routes.Manifest
 			dispatch(job, message{ID: job.id, Method: manifest.Method, Path: manifest.Path})
 		case <-deadline:
@@ -275,7 +275,7 @@ func (s *session) serve(parent context.Context, socket *websocket.Conn) error {
 					}
 					opening = job
 					deadline = time.After(90 * time.Second)
-					fmt.Fprintln(s.out, "Allow this browser to submit studies and read results? Type y or yes to approve, or press Enter to decline.")
+					fmt.Fprintln(s.out, approvalPrompt)
 				} else {
 					dispatch(job, m)
 				}

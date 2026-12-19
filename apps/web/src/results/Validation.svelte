@@ -26,9 +26,9 @@
     <label>
       <span><Icon name="reference" />Reference</span>
       <select value={run.reference.solver.address} title={run.reference.solver.name}
-        onchange={event => comparison.configure({ reference: run.recordings.current[event.currentTarget.selectedIndex]! })}>
+        onchange={event => comparison.configure({ reference: run.executions[event.currentTarget.selectedIndex]! })}>
         <button type="button"><selectedcontent></selectedcontent></button>
-        {#each run.recordings.current as execution (execution.solver.address)}
+        {#each run.executions as execution (execution.solver.address)}
           <option value={execution.solver.address} disabled={!execution.recorded}>{execution.solver.name}</option>
         {/each}
       </select>

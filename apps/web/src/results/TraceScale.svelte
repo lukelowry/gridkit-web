@@ -12,8 +12,8 @@
   import { themeColors } from '../ui/theme.js';
   import PaletteChoices from '../network/mappings/PaletteChoices.svelte';
 
-  let { run, previous, ends, onclose }: {
-    run: RunSession; previous: boolean;
+  let { run, ends, onclose }: {
+    run: RunSession;
     /** The ends the plot's colors map through, as its view reports them. */
     ends: [number, number] | null;
     onclose: () => void;
@@ -57,7 +57,7 @@
     {@const automatic = axis === 'x' && !run.trace.axes.x && monitor.follow ? 'Auto' : 'Whole simulation'}
     <ScaleRow name={axis.toUpperCase()} label={'Trace ' + axis.toUpperCase() + ' scale'} detail={fixed?.join(' to ') ?? automatic}>
       {#if axis === 'y' && quantity}
-        <fieldset class="c-options" disabled={previous}>
+        <fieldset class="c-options">
           <legend>Display</legend>
           <MeasureChoices output={quantity.output} unit={quantity.unit} value={run.trace.basis} onchange={basis => run.trace.measure(basis)} />
         </fieldset>
@@ -68,7 +68,7 @@
         preferences.setPlot({ ...preferences.plot, [key]: ranges });
       }} />
       {#if axis === 'y' && referenced(run.trace.basis)}
-        <fieldset class="c-options" disabled={previous}>
+        <fieldset class="c-options">
           <legend>Reference at {(run.trace.reference ?? run.range[0]).toFixed(2)} s</legend>
           <button class="c-action" type="button" disabled={run.trace.reference === null} onclick={() => { onclose(); run.trace.measure(run.trace.basis, null); }}><Icon name="reference" />From start</button>
           <button class="c-action" type="button" disabled={!run.recorded} onclick={() => { onclose(); run.trace.measure(run.trace.basis, run.playhead.time); }}><Icon name="reference" />From current time</button>

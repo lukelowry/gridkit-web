@@ -19,8 +19,7 @@
   const onhover = (ref: ElementRef | null) => workspace.hover('network', ref);
   // The network shows only while a case is open.
   const opened = session.case;
-  // The run whose results are shown.
-  const run = $derived(session.simulation.shown);
+  const run = $derived(session.simulation.run?.networkReady ? session.simulation.run : null);
 
   // A stopped runtime draws again only in a new page; anything else is worth another try in this one.
   notices.watch(() => active && fault ? 'Rendering is unavailable. ' + fault : '',
@@ -32,7 +31,7 @@
   let pitch = $state(0);
   let picked: ElementRef | null | undefined;
 
-  const plan = $derived(session.drawnPlan);
+  const plan = $derived(run ? session.runNetwork : session.caseNetwork);
   const revealed = $derived.by((): boolean => host.presented && host.ready);
   const style = $derived(geographyOptions(preferences.site, preferences.value.geography).style);
   const url = $derived(earthSpace(plan.space) && revealed ? style?.url : undefined);

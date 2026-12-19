@@ -415,10 +415,12 @@ test('a pasted solver URL is read only on Add and removed when the session ends'
   await completedRun(page);
   const requests: string[] = [];
   const path = '/api/connect/0123456789abcdef0123456789abcdef/';
+  let approve!: () => void;
+  const approval = new Promise<void>(resolve => { approve = resolve; });
   await page.route('**' + path, route => {
     requests.push(route.request().method());
     if (requests.length === 1) return route.fulfill({ status: 202, headers: { 'Retry-After': '1' } });
-    return route.fulfill({ json: testInfo, headers: { 'Solver-Manifest': testDigest } });
+    return approval.then(() => route.fulfill({ json: testInfo, headers: { 'Solver-Manifest': testDigest } }));
   });
   await openCase(page, small);
   const menu = await inputMenu(page, 'Solvers');
@@ -427,12 +429,11 @@ test('a pasted solver URL is read only on Add and removed when the session ends'
   const address = dialog.getByLabel('Solver URL');
   await expect(address).toHaveValue('');
   await address.fill(new URL(path, page.url()).href);
-  await dialog.getByLabel('Name', { exact: true }).fill('GridKit');
-  await dialog.getByRole('button', { name: 'Add solver' }).click();
-  await expect(dialog.getByRole('alert')).toContainText('already');
+  await expect(dialog.getByRole('textbox')).toHaveCount(1);
   expect(requests).toEqual([]);
-  await dialog.getByLabel('Name', { exact: true }).clear();
-  await dialog.getByRole('button', { name: 'Add solver' }).click();
+  await dialog.getByRole('button', { name: 'Add', exact: true }).click();
+  try { await expect(dialog.getByText('Approve in gconnect.', { exact: true })).toBeVisible(); }
+  finally { approve(); }
   await expect(dialog).toHaveCount(0);
   expect(requests).toEqual(['GET', 'GET']);
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
@@ -458,7 +459,7 @@ test('add solver checks the URL and shares the case menu selection with Validati
   const prepared: string[] = [];
   await page.route('**/other/**', route => {
     const path = new URL(route.request().url()).pathname;
-    if (path === '/other/') return route.fulfill({ json: { ...testInfo, preparation: true },
+    if (path === '/other/') return route.fulfill({ json: { ...testInfo, engine: { Lab: '1' }, preparation: true },
       headers: { 'Solver-Manifest': 'c'.repeat(64) } });
     prepared.push(path);
     return route.fulfill({ status: 204 });
@@ -471,18 +472,17 @@ test('add solver checks the URL and shares the case menu selection with Validati
   const add = menu.getByRole('menuitem', { name: 'Add solver…' });
   await add.click();
   const dialog = page.getByRole('dialog', { name: 'Add solver' });
-  await dialog.getByLabel('Name', { exact: true }).fill('Lab');
   await dialog.getByLabel('Solver URL').fill('http://untrusted.example/');
-  await dialog.getByRole('button', { name: 'Add solver' }).click();
+  await dialog.getByRole('button', { name: 'Add', exact: true }).click();
   await expect(dialog.getByRole('alert')).toContainText('HTTPS');
   await dialog.getByLabel('Solver URL').fill(new URL('/other/', page.url()).href);
-  await dialog.getByRole('button', { name: 'Add solver' }).click();
+  await dialog.getByRole('button', { name: 'Add', exact: true }).click();
   await expect(dialog).toHaveCount(0);
   await inputMenu(page, 'Solvers');
   const lab = menu.getByRole('menuitemcheckbox', { name: 'Lab' });
   await expect(lab).not.toBeChecked();
   await add.click();
-  await expect(dialog.locator('form')).toHaveText('Solver URL Name');
+  await expect(dialog.locator('form')).toHaveText('Solver URL');
   await page.keyboard.press('Escape');
   const states = await inputMenu(page, 'State');
   await states.getByRole('menuitemradio', { name: 'peak' }).click();

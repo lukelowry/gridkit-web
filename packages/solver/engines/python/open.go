@@ -15,12 +15,12 @@ import (
 //go:embed *.py state-fields.json
 var common embed.FS
 
-func Open(ctx context.Context, adapter fs.FS, interpreter func(string) (string, error), args ...string) (_ server.Engine, err error) {
+func Open(ctx context.Context, adapter fs.FS, interpreter string, args ...string) (_ server.Engine, err error) {
 	dir, err := os.MkdirTemp("", "gridkit-python-")
 	if err != nil {
 		return nil, err
 	}
-	e := &engine{ctx: ctx, dir: dir}
+	e := &engine{ctx: ctx, dir: dir, python: interpreter}
 	defer func() {
 		if err != nil {
 			err = errors.Join(err, e.Close())
@@ -31,10 +31,6 @@ func Open(ctx context.Context, adapter fs.FS, interpreter func(string) (string, 
 	}
 	app := filepath.Join(dir, "app")
 	if err = os.CopyFS(app, adapter); err != nil {
-		return nil, err
-	}
-	e.python, err = interpreter(app)
-	if err != nil {
 		return nil, err
 	}
 	e.args = append([]string{"-B", "-u", "-X", "utf8", filepath.Join(dir, "worker.py"), app}, args...)

@@ -58,8 +58,8 @@
   // The results dock where they were put, at the side only while a view keeps room beside them.
   const side = $derived(preferences.value.resultsDock === 'right' && areaWidth >= sideDockMin ? 'right' : 'bottom');
   $effect(() => {
-    const views = simulation.views, network = view === 'network', plot = side === 'right' || !resultsCollapsed;
-    untrack(() => { for (const run of views) run.draw(network, plot); });
+    const currentRun = simulation.run, network = view === 'network', plot = side === 'right' || !resultsCollapsed;
+    untrack(() => currentRun?.draw(network, plot));
   });
   const maxDockWidth = $derived(Math.max(320, areaWidth - 240));
   // Forms and tables keep at least half the phone workspace while results are open.

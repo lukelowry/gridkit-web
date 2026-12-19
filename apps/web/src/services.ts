@@ -1,14 +1,11 @@
 import { LibraryError, openLibrary } from 'library';
 import { openSolver } from 'solver';
-import type { Services, SolverChoice } from 'workspace';
-import { siteSettings, siteSolver, type SiteSolver } from './config.js';
+import type { Services } from 'workspace';
+import { siteSettings, solverAddress } from './config.js';
 
 /** All connections share a single site settings request. A disabled service starts no work. */
 export function services(base: URL): Services {
   const config = siteSettings(new URL('config.json', base));
-  function choice({ name, kind, address }: SiteSolver): SolverChoice {
-    return { name, address, open: signal => openSolver({ kind, address }, signal) };
-  }
   return {
     caseWorker: () => new Worker(new URL('./case.worker.ts', import.meta.url), { type: 'module' }),
     async renderer() {
@@ -21,9 +18,14 @@ export function services(base: URL): Services {
       if (libraryIssue) throw new LibraryError('unsupported', libraryIssue);
       return library === null ? null : openLibrary(library, signal);
     },
-    async solvers() { return (await config()).solvers.map(choice); },
-    httpSolver(name, address) {
-      return choice(siteSolver(name, 'http', new URL(address), base));
+    async solvers() {
+      return (await config()).solvers.map(({ name, kind, address }) => ({
+        name, address, open: signal => openSolver({ kind, address }, signal),
+      }));
+    },
+    httpSolver(url) {
+      const address = solverAddress('http', new URL(url), base);
+      return { address, open: signal => openSolver({ kind: 'http', address }, signal) };
     },
   };
 }

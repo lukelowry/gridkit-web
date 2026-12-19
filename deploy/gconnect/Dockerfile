@@ -14,7 +14,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags="-s -w" -o /usr/local/bin/gconnect ./apps/gconnect
 
 FROM ghcr.io/birchfieldresearchgroup/gridkit:develop AS gridkit
-ENTRYPOINT ["/usr/local/bin/gconnect", "--local=:8080", "gridkit", "/opt/gridkit"]
+ENTRYPOINT ["/usr/local/bin/gconnect", "--local=:8080", "gridkit"]
 
 FROM python:3.14-slim AS andes
 ENV HOME=/opt/solver PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=1 MPLCONFIGDIR=/tmp/matplotlib
@@ -23,7 +23,7 @@ RUN python -m pip install --no-cache-dir -r /opt/solver/requirements.txt
 # Generate ANDES model code once. The runtime carries its own adapter.
 RUN --mount=type=bind,source=packages/solver/engines,target=/engines \
     python /engines/python/worker.py /engines/andes < /dev/null > /dev/null
-ENTRYPOINT ["/usr/local/bin/gconnect", "--local=:8080", "andes", "/usr/local"]
+ENTRYPOINT ["/usr/local/bin/gconnect", "--local=:8080", "andes"]
 
 FROM ${ENGINE} AS runtime
 COPY --from=build /usr/local/bin/gconnect /usr/local/bin/gconnect

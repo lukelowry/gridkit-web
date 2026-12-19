@@ -107,10 +107,10 @@ it('resolves subpaths and builds lazy choices with one settings request', async 
     expect([library, renderer]).toEqual([null, {}]);
     expect(choices.map(choice => choice.name)).toEqual(['GridKit', 'Lab']);
     expect(choices[0]?.address).toBe('https://example.test/viewer/api/solvers/gridkit/');
-    expect(site.httpSolver('Remote', 'https://solver.test/api').address).toBe('https://solver.test/api/');
-    expect(() => site.httpSolver('Lab', '8kfp2m5d')).toThrow();
+    expect(site.httpSolver('https://solver.test/api').address).toBe('https://solver.test/api/');
+    expect(() => site.httpSolver('8kfp2m5d')).toThrow();
     for (const bad of ['http://solver.test/', 'https://a:b@solver.test/', 'https://solver.test/?token=x', 'file:///data', 'javascript:1'])
-      expect(() => site.httpSolver('Remote', bad)).toThrow();
+      expect(() => site.httpSolver(bad)).toThrow();
     expect(fetch).toHaveBeenCalledOnce();
     expect(fetch.mock.calls[0]![0].href).toBe('https://example.test/viewer/config.json');
   } finally {

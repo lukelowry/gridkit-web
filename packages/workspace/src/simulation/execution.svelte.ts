@@ -27,8 +27,6 @@ export class Execution {
   elapsed = $state<number>();
   status = $state.raw<RunUpdate>({ state: 'preparing', progress: null });
   get busy() { return !isTerminal(this.status.state); }
-  get complete() { return this.status.state === 'completed' && this.recorded && !this.error; }
-  get ready() { return this.complete && !!this.feed?.ready && !!this.plot?.ready; }
   get recorded() { return !!this.status.progress?.rows; }
   get error() { return this.status.state === 'failed' ? this.status.error.message : this.openingError || this.#readError; }
   artifacts = $state.raw<readonly Artifact[]>([]);
@@ -188,13 +186,16 @@ export class Execution {
     this.feed = this.plot = undefined;
     return closed;
   }
-  close() {
+  stop() {
     this.#observer.stop();
     if (this.busy) {
       void this.#cancel().catch(() => {});
       this.status = { state: 'cancelled', progress: this.status.progress };
     }
     this.#viewer.stop();
+  }
+
+  close() {
     this.results?.close();
     const release = this.#releaseConnection;
     this.#releaseConnection = undefined;
