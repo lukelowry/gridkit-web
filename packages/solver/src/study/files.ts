@@ -1,6 +1,7 @@
 import { SolverError, type SolverFile, type NamedFile } from '../solver.js';
 import type { ReadInput, InputKind, StudyFiles } from './study.js';
 import { record } from '../model/fields.js';
+import { fileNamePattern } from '../../protocol/http.js';
 
 const inputs = { case: 'system_model_file', state: 'state_file', partition: 'partition_file' } as const;
 const kinds = new Map<string, InputKind>(Object.entries(inputs).map(([kind, key]) => [key, kind as InputKind]));
@@ -25,9 +26,6 @@ export async function placeFiles(study: SolverFile, read: ReadInput) {
   return { settings, files };
 }
 
-/** A file's name as a solver keeps it: a plain name, never a path. */
-const plain = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
-
 /**
  * The files a solver file names, each by the key that names it: every key ending in `_file` but `output_file`, which is the
  * solver's own. A name that is not a plain file name is refused, so no solver file reaches outside what its solver keeps.
@@ -35,7 +33,7 @@ const plain = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 export function namedFiles(solver: SolverFile): Map<string, string> {
   const named = new Map<string, string>();
   for (const [key, name] of inputReferences(solver)) {
-    if (typeof name !== 'string' || !plain.test(name)) throw new SolverError('invalid', `The solver file names no plain file as its ${key}.`);
+    if (typeof name !== 'string' || !fileNamePattern.test(name)) throw new SolverError('invalid', `The solver file names no plain file as its ${key}.`);
     named.set(key, name);
   }
   return named;

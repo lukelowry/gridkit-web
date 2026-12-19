@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"time"
 
+	"workspace/packages/solver/protocol"
+
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 )
@@ -113,7 +115,7 @@ func (e *exchange) WriteHeader(status int) {
 		return
 	}
 	e.sent = true
-	err := wsjson.Write(e.link, e.conn, map[string]any{"op": "headers", "id": e.id, "status": status, "manifest": e.headers.Get("Solver-Manifest")})
+	err := wsjson.Write(e.link, e.conn, map[string]any{"op": "headers", "id": e.id, "status": status, "manifest": e.headers.Get(protocol.ManifestHeader)})
 	if err != nil {
 		e.stop()
 	}
@@ -157,7 +159,7 @@ func (e *exchange) serve(handler http.Handler, m message) {
 		e.signal("abort")
 		return
 	}
-	req.Header.Set("Solver-Manifest", m.Manifest)
+	req.Header.Set(protocol.ManifestHeader, m.Manifest)
 	handler.ServeHTTP(e, req)
 	e.WriteHeader(http.StatusOK)
 	e.signal("end")

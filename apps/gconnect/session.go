@@ -17,6 +17,8 @@ import (
 	"sync"
 	"time"
 
+	"workspace/packages/solver/protocol"
+
 	"github.com/coder/websocket"
 )
 
@@ -228,7 +230,8 @@ func (s *session) serve(parent context.Context, socket *websocket.Conn) error {
 			opening, deadline = nil, nil
 			s.approved = true
 			fmt.Fprintln(s.out, "Browser approved.")
-			dispatch(job, message{ID: job.id, Method: http.MethodGet})
+			manifest := protocol.Routes.Manifest
+			dispatch(job, message{ID: job.id, Method: manifest.Method, Path: manifest.Path})
 		case <-deadline:
 			decline("Approval timed out. Add the solver again.")
 			fmt.Fprintln(s.out, "Approval timed out.")
@@ -263,7 +266,8 @@ func (s *session) serve(parent context.Context, socket *websocket.Conn) error {
 				}
 				pending[m.ID] = job
 				if m.Approval {
-					if m.Method != http.MethodGet || m.Path != "" || opening != nil {
+					manifest := protocol.Routes.Manifest
+					if m.Method != manifest.Method || m.Path != manifest.Path || opening != nil {
 						job.stop()
 						return errors.New("invalid manifest request")
 					}

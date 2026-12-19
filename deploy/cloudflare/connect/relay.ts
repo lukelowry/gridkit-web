@@ -1,5 +1,5 @@
 import type { WebSocket } from '@cloudflare/workers-types';
-
+import { manifestHeader, manifestPattern, type Operation } from 'solver/protocol';
 import { headers, reject } from './http.ts';
 
 // Binary messages contain a big-endian request ID and up to 64 KiB of unmodified HTTP body.
@@ -30,7 +30,7 @@ export class Relay {
     for (const transfer of this.#pending.values()) transfer.abort();
   }
 
-  forward(request: Request, path: string, approval = false): Promise<Response> | Response {
+  forward(request: Request, operation: Operation, approval = false): Promise<Response> | Response {
     if (this.#pending.size >= 12) return reject(429, 'Too many pending solver requests.');
     const id = ++this.#next;
     const send = (op: string) => this.socket.send(JSON.stringify({ op, id }));
@@ -69,10 +69,9 @@ export class Relay {
         } else if (op === 'headers' && !answered && status >= 200 && status < 600 && !(status >= 300 && status < 400)) {
           answered = true;
           const reply = new Headers(headers);
-          if (manifest && /^[a-f0-9]{64}$/.test(manifest)) reply.set('Solver-Manifest', manifest);
-          const type = status === 200 && path.endsWith('/log') ? 'text/plain'
-            : status === 200 && path.includes('?from=') ? 'application/octet-stream' : 'application/json';
-          reply.set('Content-Type', type);
+          if (manifest && manifestPattern.test(manifest)) reply.set(manifestHeader, manifest);
+          if (status >= 400) reply.set('Content-Type', 'application/json');
+          else if (operation.media) reply.set('Content-Type', operation.media);
           let body = null;
           if (status !== 204 && status !== 205) {
             const stream = new TransformStream<Uint8Array, Uint8Array>();
@@ -89,8 +88,8 @@ export class Relay {
     });
     if (request.signal.aborted) { abort(); return response; }
     request.signal.addEventListener('abort', abort, { once: true });
-    this.socket.send(JSON.stringify({ op: 'request', id, method: request.method,
-      path, ...approval && { approval }, manifest: request.headers.get('Solver-Manifest') ?? '' }));
+    this.socket.send(JSON.stringify({ op: 'request', id, method: operation.method, path: operation.target,
+      ...approval && { approval }, manifest: request.headers.get(manifestHeader) ?? '' }));
     const upload = async () => {
       if (input) for (;;) {
         const part = await input.read();

@@ -4,6 +4,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./protocol": "./protocol/http.ts",
     "./recording": "./src/recording.ts"
   },
   "dependencies": {

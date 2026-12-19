@@ -72,6 +72,9 @@ importers:
       library:
         specifier: workspace:*
         version: link:../packages/library
+      solver:
+        specifier: workspace:*
+        version: link:../packages/solver
       web:
         specifier: workspace:*
         version: link:../apps/web

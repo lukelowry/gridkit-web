@@ -149,12 +149,12 @@ func TestConnect(t *testing.T) {
 				t.Error("wrong file bytes", err)
 			}
 			w.WriteHeader(204)
-		case "/runs/one":
+		case "/runs/a0b264c0-f46b-4a95-848b-9819460d723a":
 			if r.URL.Query().Get("from") != "42" {
 				t.Error("lost row cursor")
 			}
 			w.Write(payload)
-		case "/wait":
+		case "/runs/a0b264c0-f46b-4a95-848b-9819460d723a/log":
 			close(waiting)
 			<-r.Context().Done()
 			close(stopped)
@@ -240,7 +240,7 @@ func TestConnect(t *testing.T) {
 	p.control("end", 1)
 
 	// One stalled query must not prevent a second request or its cancellation.
-	p.send(map[string]any{"op": "request", "id": 2, "method": "GET", "path": "wait"})
+	p.send(map[string]any{"op": "request", "id": 2, "method": "GET", "path": "runs/a0b264c0-f46b-4a95-848b-9819460d723a/log"})
 	select {
 	case <-waiting:
 	case <-ctx.Done():
@@ -259,7 +259,7 @@ func TestConnect(t *testing.T) {
 	}
 	p.socket = next.conn
 	defer p.socket.CloseNow()
-	p.send(map[string]any{"op": "request", "id": 3, "method": "GET", "path": "runs/one?from=42"})
+	p.send(map[string]any{"op": "request", "id": 3, "method": "GET", "path": "runs/a0b264c0-f46b-4a95-848b-9819460d723a?from=42"})
 	p.control("headers", 3)
 	var result bytes.Buffer
 	for result.Len() < len(payload) {

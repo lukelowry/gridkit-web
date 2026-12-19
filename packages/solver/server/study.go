@@ -7,6 +7,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+
+	"workspace/packages/solver/protocol"
 )
 
 // Engine validates and prepares a study before the previous run is retired.
@@ -42,7 +44,7 @@ type Study struct {
 }
 
 func (s Study) Write(name string, data any) (string, error) {
-	if !fileName.MatchString(name) {
+	if !protocol.ValidFileName(name) {
 		return "", errors.New("invalid study filename")
 	}
 	path := filepath.Join(s.Directory, name)

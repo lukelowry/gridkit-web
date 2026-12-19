@@ -5,6 +5,7 @@ WORKDIR /build
 COPY go.mod go.sum ./
 RUN go mod download
 COPY packages/solver/server packages/solver/server
+COPY packages/solver/protocol packages/solver/protocol
 COPY packages/solver/engines packages/solver/engines
 COPY apps/version.go apps/
 COPY apps/web/package.json apps/web/
