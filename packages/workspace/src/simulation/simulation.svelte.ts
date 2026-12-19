@@ -8,7 +8,8 @@ export class Simulation {
   run = $state.raw<RunSession | null>(null);
   #preferences: RunPreferences = { basis: 'value', speed: 1 };
 
-  constructor(private solvers: () => readonly SolverTarget[], private resultPolicy: () => ResultPolicy) {}
+  constructor(private solvers: () => readonly SolverTarget[], private resultPolicy: () => ResultPolicy,
+    private resultsWorker: () => Worker) {}
 
   get busy() { return !!this.run?.busy; }
 
@@ -21,7 +22,7 @@ export class Simulation {
     const targets = only ? [only] : this.solvers();
     if (this.busy || !targets.length) return;
     if (previous && previous.opened !== request.opened) this.close();
-    const run = new RunSession(targets, request, this.run?.preferences ?? this.#preferences, this.resultPolicy());
+    const run = new RunSession(targets, request, this.run?.preferences ?? this.#preferences, this.resultPolicy(), this.resultsWorker);
     if (run.multiple && this.run?.matches(request)) run.comparison.restore(this.run.comparison);
     this.run?.close(run.playhead);
     this.run = run;

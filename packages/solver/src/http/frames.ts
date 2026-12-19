@@ -1,7 +1,7 @@
 import { isTerminal, runStates, SolverError } from '../solver.js';
 import type { Recording } from '../storage/recording.js';
 import { z } from 'zod';
-import { recording } from '../../protocol/http.js';
+import { recording } from 'protocol';
 
 const { pageBytes, maxHeaderBytes } = recording;
 

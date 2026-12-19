@@ -1,4 +1,5 @@
 import { reportCleanupFailure, type Recordings } from '../storage/recording.js';
+import { answerRequests, type Answering } from '../requests.js';
 import { SolverError, type SolverFile, type RunId } from '../solver.js';
 import type { Command, Event, RunStatus } from './protocol.js';
 import { answer } from './reply.js';
@@ -21,20 +22,18 @@ export interface Report {
   status(run: RunId, status: RunStatus): void;
   /** Following `run` failed: its updates end with `cause`. */
   lost(run: RunId, cause: unknown): void;
+  /** The solver waits for its operator to allow this browser, under the `code` it asks them about. */
+  approval(code: string): void;
 }
 export type Open<Options> = (options: Options, report: Report) => Promise<Backend>;
-/** Where a solver hears its page: its worker's scope, or a port. */
-export interface Endpoint {
-  postMessage(message: unknown, options: StructuredSerializeOptions): void;
-  onmessage: ((event: MessageEvent) => unknown) | null;
-}
 
 /** A solver's worker: opens its backend as the page asks, then answers each command once, and each reader through its port. */
-export function serve<Options>(open: Open<Options>, scope = self as unknown as Endpoint) {
+export function serve<Options>(open: Open<Options>, scope = self as unknown as Answering) {
   const send = (event: Event) => scope.postMessage(event, {});
   const report: Report = {
     status: (run, status) => send({ kind: 'status', run, status }),
     lost: (run, cause) => send({ kind: 'lost', run, error: SolverError.of(cause) }),
+    approval: code => send({ kind: 'approval', code }),
   };
   /** Each run still starting: aborted where its page abandons it before its backend takes it. */
   const starting = new Map<RunId, { abandoned: AbortController; done: Promise<boolean> }>();
@@ -50,57 +49,52 @@ export function serve<Options>(open: Open<Options>, scope = self as unknown as E
     send({ kind: 'need', run, name });
   });
   let backend: Backend | null = null, closed = false;
-  scope.onmessage = async ({ data }: MessageEvent<Command>) => {
-    try {
-      if (data.op === 'open') {
-        backend?.close();
-        backend = await open(data.options as Options, report);
-        if (closed) { backend.close(); return; }
-        send({ kind: 'answer', id: data.id, info: backend.info });
+  answerRequests<Command>(scope, async data => {
+    if (data.op === 'open') {
+      backend?.close();
+      backend = await open(data.options as Options, report);
+      if (closed) backend.close();
+      return backend.info;
+    }
+    const opened = backend;
+    if (!opened) throw new SolverError('unavailable', 'The solver is not open.');
+    switch (data.op) {
+      case 'start': {
+        const { run } = data, abandoned = new AbortController();
+        const done = opened.start(run, data.solver, name => need(run, name, abandoned.signal), abandoned.signal)
+          .then(async () => {
+            if (abandoned.signal.aborted) await opened.cancel(run);
+            return true;
+          }, (cause: unknown) => {
+            if (!abandoned.signal.aborted || !(cause instanceof Error && cause.name === 'AbortError')) throw cause;
+            return false;
+          });
+        starting.set(run, { abandoned, done });
+        try {
+          if (!await done) throw new SolverError('cancelled', 'The study was cancelled before it started.');
+        } finally { starting.delete(run); }
         return;
       }
-      const opened = backend;
-      if (!opened) throw new SolverError('unavailable', 'The solver is not open.');
-      switch (data.op) {
-        case 'start': {
-          const { run } = data, abandoned = new AbortController();
-          const done = opened.start(run, data.solver, name => need(run, name, abandoned.signal), abandoned.signal)
-            .then(async () => {
-              if (abandoned.signal.aborted) await opened.cancel(run);
-              return true;
-            }, (cause: unknown) => {
-              if (!abandoned.signal.aborted || !(cause instanceof Error && cause.name === 'AbortError')) throw cause;
-              return false;
-            });
-          starting.set(run, { abandoned, done });
-          try {
-            if (!await done) throw new SolverError('cancelled', 'The study was cancelled before it started.');
-          } finally { starting.delete(run); }
-          break;
-        }
-        case 'give': {
-          const waiting = awaited.get(`${data.run}/${data.name}`);
-          if ('file' in data) waiting?.resolve(data.file); else waiting?.reject(new SolverError(data.error.code, data.error.message));
-          break;
-        }
-        case 'cancel': {
-          const pending = starting.get(data.run);
-          if (pending) { pending.abandoned.abort(); await pending.done; } else await opened.cancel(data.run);
-          break;
-        }
-        case 'release': await opened.recordings.release(data.run); break;
-        case 'results': {
-          const recording = opened.recordings.get(data.run);
-          recording.retain();
-          answer(data.port, (question, signal) => question.op === 'rows'
-            ? recording.rows(question.query, signal) : recording.artifact(question.name),
-            () => void recording.release()?.catch(reportCleanupFailure));
-          break;
-        }
+      case 'give': {
+        const waiting = awaited.get(`${data.run}/${data.name}`);
+        if ('file' in data) waiting?.resolve(data.file); else waiting?.reject(new SolverError(data.error.code, data.error.message));
+        return;
       }
-      send({ kind: 'answer', id: data.id });
-    } catch (cause) { send({ kind: 'answer', id: data.id, error: SolverError.of(cause) }); }
-  };
+      case 'cancel': {
+        const pending = starting.get(data.run);
+        if (pending) { pending.abandoned.abort(); await pending.done; } else await opened.cancel(data.run);
+        return;
+      }
+      case 'release': await opened.recordings.release(data.run); return;
+      case 'results': {
+        const recording = opened.recordings.get(data.run);
+        recording.retain();
+        answer(data.port, (question, signal) => question.op === 'rows'
+          ? recording.rows(question.query, signal) : recording.artifact(question.name),
+          () => void recording.release()?.catch(reportCleanupFailure));
+      }
+    }
+  }, cause => ({ name: 'SolverError', ...SolverError.of(cause) }));
   return () => {
     closed = true;
     for (const { abandoned } of starting.values()) abandoned.abort();

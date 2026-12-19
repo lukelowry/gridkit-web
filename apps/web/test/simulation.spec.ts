@@ -427,7 +427,8 @@ test('a pasted solver URL is read only on Add and removed when the session ends'
   const approval = new Promise<void>(resolve => { approve = resolve; });
   await page.route('**' + path, route => {
     requests.push(route.request().method());
-    if (requests.length === 1) return route.fulfill({ status: 202, headers: { 'Retry-After': '1' } });
+    if (requests.length === 1) return route.fulfill({ status: 202, headers: { 'Retry-After': '1', 'Solver-Approval': '482913' } });
+    expect(route.request().headers()['solver-approval']).toBe('482913');
     return approval.then(() => route.fulfill({ json: testInfo, headers: { 'Solver-Manifest': testDigest } }));
   });
   await openCase(page, small);
@@ -440,7 +441,7 @@ test('a pasted solver URL is read only on Add and removed when the session ends'
   await expect(dialog.getByRole('textbox')).toHaveCount(1);
   expect(requests).toEqual([]);
   await dialog.getByRole('button', { name: 'Add', exact: true }).click();
-  try { await expect(dialog.getByText('Approve in gconnect.', { exact: true })).toBeVisible(); }
+  try { await expect(dialog.getByText('Approve 482913 in gconnect.', { exact: true })).toBeVisible(); }
   finally { approve(); }
   await expect(dialog).toHaveCount(0);
   expect(requests).toEqual(['GET', 'GET']);

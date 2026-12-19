@@ -10,7 +10,7 @@ import (
 	"syscall"
 	"time"
 
-	"workspace/packages/solver/server"
+	"github.com/lukelowry/gridkit-web/packages/solver/server"
 )
 
 func recordingPath(string) string { return "/dev/fd/3" }

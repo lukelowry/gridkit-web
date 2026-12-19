@@ -2,12 +2,12 @@ import { SolverError, type SolverFile, type NamedFile } from '../solver.js';
 import type { ReadInput, InputKind, StudyFiles } from './study.js';
 import { record } from '../model/fields.js';
 import { named as fileName } from '../model/filenames.js';
-import { inputs, fileNamePattern } from '../../protocol/http.js';
+import { inputs, fileNamePattern } from 'protocol';
 
 const kinds = new Map<string, InputKind>(Object.entries(inputs).map(([kind, key]) => [key, kind as InputKind]));
 
 /** The files a solver file names, by the key naming each: every key ending in `_file` but `output_file`, which is the solver's own. */
-export function inputReferences(study: SolverFile) {
+function inputReferences(study: SolverFile) {
   return Object.entries(study).filter(([key]) => key.endsWith('_file') && key !== 'output_file');
 }
 

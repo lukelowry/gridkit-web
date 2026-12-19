@@ -1,4 +1,4 @@
-import { recording } from '../../protocol/http.js';
+import { recording } from 'protocol';
 import type { EngineEvent } from './engine.js';
 
 /** Flush even a small batch once this interval has elapsed. */

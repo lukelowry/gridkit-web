@@ -1,8 +1,7 @@
-import { recording } from '../../protocol/http.js';
-import { checkRows, type ArtifactHeader, type Reply, type SampleWindow } from '../transport/protocol.js';
+import { recording } from 'protocol';
 import { expired, RowStore, timeRange, type RowFile } from './rows.js';
 import { isTerminal, SolverError, type ArtifactName, type RunId, type RunState } from '../solver.js';
-import type { RowsQuery } from '../results.js';
+import { checkRows, type ArtifactHeader, type Reply, type RowsQuery, type SampleWindow } from '../results.js';
 
 const holdMs = 20_000;
 

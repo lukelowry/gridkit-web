@@ -91,9 +91,7 @@ func (rt *simulations) acquire(id string) (*simulation, error) {
 	if rt.current == nil || rt.current.id != id {
 		return nil, errExpired
 	}
-	rt.current.mu.Lock()
-	rt.current.readers++
-	rt.current.mu.Unlock()
+	rt.current.pin()
 	return rt.current, nil
 }
 
@@ -111,7 +109,7 @@ func (rt *simulations) submit(ctx context.Context, id string, body io.Reader) (c
 	case previous != nil && previous.id == id:
 		rt.mu.Unlock()
 		return false, previous.submission.retry(ctx, body)
-	case rt.starting != nil || (previous != nil && !previous.ended() && previous.watched()):
+	case rt.starting != nil || (previous != nil && previous.live()):
 		rt.mu.Unlock()
 		return false, ErrBusy
 	}

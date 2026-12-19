@@ -7,7 +7,7 @@ import { renderSignal } from '../preferences/renderer.js';
 import type { PlotFeed, PlotChoice } from '../plot/plot-feed.svelte.js';
 import { Feed, RunResults } from '../results/client.js';
 import type { RunFeed } from '../results/feed.svelte.js';
-import type { RecordingTables } from '../case/protocol.js';
+import type { MonitoredTables } from '../case/protocol.js';
 import type { TableReader } from '../results/values.svelte.js';
 import { handleSolverFailure, type SolverTarget } from '../solvers.svelte.js';
 import { derivedChannels, outputsByTarget, quantitiesOf, type Quantity } from './channels.js';
@@ -19,7 +19,7 @@ import type { RunSession } from './run.svelte.js';
 export class Execution {
   readonly data: string;
   readonly solver;
-  tables: RecordingTables | undefined;
+  tables: MonitoredTables | undefined;
   get range() { return this.status.progress?.range; }
   readonly covered = $derived.by(() => this.session.covers(this));
   revision = $state<string>();
@@ -69,10 +69,10 @@ export class Execution {
       if (!client) throw new Error(connection.error || 'Solver unavailable.');
       this.revision = client.revision;
       signal.throwIfAborted();
-      const { recording, settings, files, tables, branches } = await prepare(client, this.solver.address, { ...request, study: session.study });
+      const { monitors, settings, files, tables, branches } = await prepare(client, this.solver.address, { ...request, study: session.study });
       signal.throwIfAborted();
       if (connection.value !== client) throw new Error(connection.error || 'The solver changed. Run the study again.');
-      const { channels } = recording;
+      const { channels } = monitors;
       if (!channels.length) throw new Error('Select at least one output to record.');
       const started = performance.now();
       const run = this.#run = client.start(settings, files);
@@ -115,11 +115,13 @@ export class Execution {
     this.openingError = '';
     this.opening = true;
     this.#viewer.start(async signal => {
-      const results = this.results ??= new RunResults(run.results(), session.policy.packetBytes, session.context);
+      // Results whose worker failed answer nothing more: the run is read anew.
+      if (this.results?.closed) { this.results = undefined; this.table = undefined; }
+      const results = this.results ??= new RunResults(session.resultsWorker, run.results(), session.policy.packetBytes, session.context);
       this.table ??= { results: results.recorded, range: () => this.range, failed: this.#report };
       await load({ signal: renderSignal(signal) });
       signal.throwIfAborted();
-      const { feed, plot } = await session.recordings.open(this, this.data, results.recorded,
+      const { feed, plot } = await session.tiles.open(this, this.data, results.recorded,
         cause => { if (!signal.aborted) this.#recordingFailed(cause); });
       if (signal.aborted) { await feed.close(); return; }
       session.initialize(this.#branches!);

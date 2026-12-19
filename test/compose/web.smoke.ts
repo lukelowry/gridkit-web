@@ -1,3 +1,4 @@
+import { request } from 'node:http';
 import { portableFile } from '../../packages/solver/src/model/messagepack.ts';
 import { createLibrary } from 'library';
 import { describe, expect, it } from 'vitest';
@@ -6,6 +7,11 @@ import { headers } from '../../apps/web/build/headers.ts';
 /** The running stack's UI container, as its Caddyfile serves the UI and mounts each service beside it: `pnpm smoke`. */
 const page = new URL('/', process.env.GRIDKIT_SMOKE_ORIGIN).href;
 const mounted = (name: string) => new URL(`api/${name}/`, page).href;
+/** The status `path` answers with to a browser that reached this machine under the name `host`. */
+const under = (host: string, path: string) => new Promise<number>((resolve, reject) => {
+  request(new URL(path, page), { headers: { Host: host } }, answer => { answer.resume(); resolve(answer.statusCode!); })
+    .on('error', reject).end();
+});
 
 describe('the UI container', () => {
   it('serves the UI with its browser policy and what it says to it, and mounts its services alone', async () => {
@@ -26,6 +32,14 @@ describe('the UI container', () => {
       expect((await fetch(root)).headers.get('Solver-Manifest')).toMatch(/^[a-f0-9]{64}$/);
     }
     expect((await fetch(mounted('solvers/unknown'))).status).toBe(404);
+  });
+
+  it('answers only under a name that is this machine\'s own', async () => {
+    for (const path of ['', 'health', 'config.json', 'api/solvers/gridkit/', 'api/library/index.json'])
+      expect(await under('other.test', path), path).toBe(421);
+    expect(await under('localhost.other.test:8080', 'api/solvers/gridkit/')).toBe(421);
+    for (const host of ['localhost', 'gridkit.localhost:8080', '127.0.0.1:8080', '[::1]:8080'])
+      expect(await under(host, 'api/solvers/gridkit/'), host).toBe(200);
   });
 
   it('serves the bundled examples through the configured read-only library', async () => {

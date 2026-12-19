@@ -1,5 +1,5 @@
-export type Kind = 'case' | 'state' | 'partition' | 'solver';
-export interface Named { readonly stem: string; readonly kind: Kind }
+type Kind = 'case' | 'state' | 'partition' | 'solver';
+interface Named { readonly stem: string; readonly kind: Kind }
 
 /** Only compiled inputs and GridKit solver settings may be opened. */
 const filePattern = /^([A-Za-z0-9][^/\\\0]*)\.(case|state|partition|solver)\.(json|msgpack)$/;

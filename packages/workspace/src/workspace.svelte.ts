@@ -19,21 +19,21 @@ import { LibraryCases } from './library/cases.svelte.js';
 import { Notices } from './notices.svelte.js';
 import { tableNames, type TableName } from './preferences/definitions.js';
 import { setRenderDeadline, type RendererSettings } from './preferences/renderer.js';
-import { createPreferences } from './preferences/state.svelte.js';
+import { createPreferences, type PreferencesState } from './preferences/state.svelte.js';
 import { tableQuery } from './table/rows.js';
 
-export const elementViews = ['network', ...tableNames] as const;
-export type ElementViewName = (typeof elementViews)[number];
+const elementViews = ['network', ...tableNames] as const;
+type ElementViewName = (typeof elementViews)[number];
 export const views = [...elementViews, 'solver'] as const;
-export type ViewName = (typeof views)[number];
+type ViewName = (typeof views)[number];
 export const viewLabels: Record<ViewName, string> = { network: 'Network', model: 'Model', state: 'State', solver: 'Solver' };
 /** Whether `view` is a table of the case's elements. */
 export const isTable = (view: ViewName): view is TableName => (tableNames as readonly ViewName[]).includes(view);
 /** Where a menu opens: a view of the case's elements, or the results' monitor. */
-export type MenuOrigin = ElementViewName | 'monitor';
+type MenuOrigin = ElementViewName | 'monitor';
 /** The class the tables show as a case opens, where it has plain buses. */
 const buses = targetKey({ collection: 'buses', class: 'Bus' });
-export type CaseSource =
+type CaseSource =
   | { kind: 'library'; entry: LibraryCase; state?: LibraryFile | null }
   | { kind: 'files'; files: readonly File[] };
 
@@ -59,10 +59,14 @@ async function chooseCase(source: CaseSource) {
 export type Connect<T> = (signal: AbortSignal) => Promise<T>;
 /** What the workspace works with besides the case it shows. It shows without waiting for any of them. */
 export interface Services {
+  /** Starts a worker that `serveCase` serves: it reads the case. */
   caseWorker(): Worker | MessagePort;
+  /** Starts a worker that `serveResults` serves: it reads a run's results. */
+  resultsWorker(): Worker;
   /** Solvers in display and submission order. */
   solvers(): Promise<readonly SolverChoice[]>;
-  httpSolver(address: string): Omit<SolverChoice, 'name'>;
+  /** The solver at `address`. `approval` hears the code of one whose operator must allow this browser before it opens. */
+  httpSolver(address: string, approval: (code: string) => void): Omit<SolverChoice, 'name'>;
   /** Cases to open. */
   readonly library: Connect<Library | null>;
   /** The deployment's renderer settings, under each browser's own. */
@@ -78,11 +82,15 @@ export interface Host {
   focus(target: Focus): void;
   /** Saves `item` where the user chooses; false once they cancel. */
   download(item: Download): Promise<void>;
+  /** Where the browser keeps what its user set, by key. */
+  readonly storage: Pick<Storage, 'getItem' | 'setItem'>;
+  /** Whether the media query `query` matches, as that changes. */
+  media(query: string): { readonly current: boolean };
 }
 
 /** The workspace: the services it reaches, the case open in it, the view on that case, what is selected there, and what acts on them. */
 export class Workspace {
-  readonly preferences = createPreferences();
+  readonly preferences: PreferencesState;
   readonly notices = new Notices();
   readonly dialogs = new Dialogs();
   readonly solvers: Solvers;
@@ -109,6 +117,7 @@ export class Workspace {
 
   constructor(services: Services, host: Host) {
     this.#services = services; this.#host = host;
+    this.preferences = createPreferences(host);
     this.solvers = new Solvers(services, () => this.opening || !!this.#session?.simulation.busy);
     this.library = new Connection(services.library);
     this.configured = this.#configure();
@@ -319,7 +328,7 @@ export class Workspace {
       };
       const [{ CaseSession }, { entry, study, file }] = await Promise.all([this.#sessionCode(), read()]);
       const session = await CaseSession.create(file, {
-        caseWorker: this.#services.caseWorker,
+        caseWorker: this.#services.caseWorker, resultsWorker: this.#services.resultsWorker,
         solvers: this.solvers, preferences: this.preferences, notices: this.notices,
         colors: tokens => this.#host.colors(tokens),
         download: (item, what) => this.download(item, what),

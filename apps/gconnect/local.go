@@ -7,6 +7,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -24,12 +25,23 @@ func health() error {
 	return nil
 }
 
-// Caddy checks the browser origin and strips it before proxying a local request.
+// A page that points its own name at this machine reaches a local listener under that name.
+// Only an address or a localhost name is this machine by definition.
+func localHost(host string) bool {
+	name, _, err := net.SplitHostPort(host)
+	if err != nil {
+		name = host
+	}
+	name = strings.Trim(name, "[]")
+	return name == "localhost" || strings.HasSuffix(name, ".localhost") || net.ParseIP(name) != nil
+}
+
+// Caddy checks the browser's host and origin, and proxies under a local name without the origin.
 func localHandler(solver http.Handler) http.Handler {
 	root := http.NewServeMux()
 	root.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	root.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		if origin := r.Header.Get("Origin"); origin != "" && origin != "http://"+r.Host {
+		if origin := r.Header.Get("Origin"); !localHost(r.Host) || (origin != "" && origin != "http://"+r.Host) {
 			http.Error(w, "This site cannot use this solver.", http.StatusForbidden)
 			return
 		}
@@ -40,7 +52,7 @@ func localHandler(solver http.Handler) http.Handler {
 
 func serve(ctx context.Context, address string, solver http.Handler) error {
 	server := &http.Server{
-		Addr: address, Handler: localHandler(solver), ReadHeaderTimeout: 10 * time.Second,
+		Addr: address, Handler: localHandler(solver), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute,
 		BaseContext: func(net.Listener) context.Context { return ctx },
 	}
 	done := make(chan error, 1)

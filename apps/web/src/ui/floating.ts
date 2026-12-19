@@ -1,6 +1,6 @@
 import { observeViewport, viewportBounds } from './viewport.js';
 
-export type FloatingOrigin = HTMLElement | { readonly x: number; readonly y: number };
+type FloatingOrigin = HTMLElement | { readonly x: number; readonly y: number };
 
 /** Tracks only an open overlay; resize, content and scroll changes share one scheduled layout pass. */
 export function trackFloating(popup: HTMLElement, origin: () => FloatingOrigin, align: 'start' | 'end' | 'side') {

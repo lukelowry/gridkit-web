@@ -1,5 +1,4 @@
-import type { ResultReader, RowsReply } from '../results.js';
-import type { SampleWindow } from './protocol.js';
+import type { ResultReader, RowsReply, SampleWindow } from '../results.js';
 import { answer, Asker } from './reply.js';
 
 /** Share a reader over a dedicated port. Closing the port leaves the original reader running. */

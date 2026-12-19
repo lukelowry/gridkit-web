@@ -1,5 +1,5 @@
 import type { WebSocket } from '@cloudflare/workers-types';
-import { manifestHeader, manifestPattern, relay, type Operation } from 'solver/protocol';
+import { manifestHeader, manifestPattern, relay, type Operation } from 'protocol';
 import { headers, reject } from './http.ts';
 
 // Frames start with a big-endian request ID. Consuming a frame returns one credit.
@@ -29,7 +29,8 @@ export class Relay {
     for (const transfer of this.#pending.values()) transfer.abort();
   }
 
-  forward(request: Request, operation: Operation, approval = false): Promise<Response> | Response {
+  /** `approval` is the code of a browser the host has yet to allow: the host asks its operator before it answers. */
+  forward(request: Request, operation: Operation, approval = ''): Promise<Response> | Response {
     if (this.#pending.size >= maxTransfers) return reject(429, 'Too many pending solver requests.');
     const id = ++this.#next;
     const send = (op: string) => this.socket.send(JSON.stringify({ op, id }));
@@ -88,7 +89,7 @@ export class Relay {
     if (request.signal.aborted) { abort(); return response; }
     request.signal.addEventListener('abort', abort, { once: true });
     this.socket.send(JSON.stringify({ op: 'request', id, method: operation.method, path: operation.target,
-      ...approval && { approval }, manifest: request.headers.get(manifestHeader) ?? '' }));
+      ...approval ? { approval } : {}, manifest: request.headers.get(manifestHeader) ?? '' }));
     const upload = async () => {
       if (input) for (;;) {
         const part = await input.read();

@@ -7,11 +7,11 @@ import (
 	"os"
 	"testing"
 
-	"workspace/packages/solver/protocol"
+	"github.com/lukelowry/gridkit-web/packages/protocol"
 )
 
 func TestSolverContract(t *testing.T) {
-	data, err := os.ReadFile("../test/contract.json")
+	data, err := os.ReadFile("../../protocol/contract.json")
 	if err != nil {
 		t.Fatal(err)
 	}

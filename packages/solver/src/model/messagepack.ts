@@ -1,10 +1,13 @@
 import { decode } from '@msgpack/msgpack';
+import * as z from 'zod';
 
 export function unpack<T>(bytes: Uint8Array): T {
   return decode(bytes, { maxArrayLength: bytes.length, maxMapLength: bytes.length >>> 1 }) as T;
 }
 
 interface Header { kind: string; digest: string; caseDigest?: string }
+/** A bin of a compiled index, as it is decoded. */
+export const bytesSchema = z.custom<Uint8Array<ArrayBuffer>>(value => value instanceof Uint8Array);
 
 export async function digest(data: Uint8Array<ArrayBuffer>) {
   const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', data));
@@ -43,14 +46,12 @@ async function parts(file: CompiledFile, invalid: () => Error) {
   return { header: bytes.slice(6, end), data: bytes.subarray(end + 5) };
 }
 
-export async function compiled<T extends Header>(file: CompiledFile, kind: string, owner?: string) {
+/** A compiled file's index and payload. The index is read as `schema` says its compiler wrote it, whoever served the file. */
+export async function compiled<T extends Header>(file: CompiledFile, kind: T['kind'], schema: z.ZodType<T>, owner?: string) {
   const invalid = () => new Error('Choose a compiled .' + kind + '.msgpack file.');
   const { header, data } = await parts(file, invalid);
   let index: T;
-  try {
-    index = unpack<T>(header);
-    if (index.kind !== kind || typeof index.digest !== 'string') throw invalid();
-  } catch { throw invalid(); }
+  try { index = schema.parse(unpack(header)); } catch { throw invalid(); }
   if (owner && index.caseDigest !== owner) throw new Error('This ' + kind + ' belongs to another case.');
   if (index.digest !== await digest(data))
     throw new Error('The ' + kind + ' and its index do not match.');

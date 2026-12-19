@@ -9,15 +9,12 @@ COPY --parents apps/web/package.json packages/*/package.json ./
 RUN --mount=type=cache,target=/root/.local/share/pnpm/store pnpm install --frozen-lockfile --filter web... --ignore-scripts
 
 FROM golang:1.26.11-alpine AS library
-WORKDIR /build
-COPY go.mod go.sum ./
-RUN go mod download
-COPY --parents apps/version.go apps/VERSION apps/gconnect packages/library/compiler packages/solver/server packages/solver/protocol packages/solver/gridkit ./
-RUN --mount=type=cache,target=/root/.cache/go-build --mount=type=bind,source=library,target=/data \
-    go run ./apps/gconnect compile -o /library /data
+WORKDIR /src
+RUN --mount=type=bind,target=/src --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+    go run ./apps/gconnect compile -o /library library
 
 FROM dependencies AS build
-COPY --parents packages/*/src packages/*/tsconfig.json packages/solver/protocol/http.ts packages/solver/protocol/http.json apps/web/src apps/web/public ./
+COPY --parents packages/*/src packages/*/tsconfig.json packages/protocol/http.ts packages/protocol/http.json apps/web/src apps/web/public ./
 COPY apps/version.ts apps/VERSION apps/
 COPY apps/web/build/headers.ts apps/web/build/
 COPY apps/web/index.html apps/web/*.json apps/web/svelte.config.js apps/web/vite.config.ts apps/web/

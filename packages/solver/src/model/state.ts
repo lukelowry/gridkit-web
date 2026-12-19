@@ -1,15 +1,17 @@
-import { type CompiledFile, compiled, unpack, words } from './messagepack.js';
+import * as z from 'zod';
+import { type CompiledFile, bytesSchema, compiled, unpack, words } from './messagepack.js';
 import { freeze, type JsonObject } from './case.js';
 import type { FileIndex } from './case-file.js';
 import type { CaseDocument, RowAddress } from './document.js';
-import { targetKey, type ElementTarget, type FieldInfo, type Observed } from './fields.js';
+import { observedSchema, targetKey, type ElementTarget, type FieldInfo, type Observed } from './fields.js';
 
-interface StateIndex {
-  kind: 'state'; digest: string; caseDigest: string;
-  buses?: Uint8Array<ArrayBuffer>; devices?: Uint8Array<ArrayBuffer>;
-  offline: string[]; issues: string[];
-  groups: { collection: 'buses' | 'devices'; name: string; fields: Record<string, Observed> }[];
-}
+/** The index gconnect writes beside a state's values. */
+const indexSchema = z.object({
+  kind: z.literal('state'), digest: z.string(), caseDigest: z.string(),
+  buses: bytesSchema.exactOptional(), devices: bytesSchema.exactOptional(),
+  offline: z.array(z.string()), issues: z.array(z.string()),
+  groups: z.array(z.object({ collection: z.enum(['buses', 'devices']), name: z.string(), fields: z.record(z.string(), observedSchema) })),
+});
 
 type Counts = { total: number; observed: Map<string, Observed> };
 
@@ -21,7 +23,7 @@ export interface State {
 }
 
 export async function readState(file: CompiledFile, owner: FileIndex) {
-  const { index, data } = await compiled<StateIndex>(file, 'state', owner.digest);
+  const { index, data } = await compiled(file, 'state', indexSchema, owner.digest);
   const offsets = { buses: index.buses && words(index.buses), devices: index.devices && words(index.devices) };
   const counts = new Map<string, Counts>();
   for (const collection of ['buses', 'devices'] as const) {

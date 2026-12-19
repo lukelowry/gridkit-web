@@ -1,8 +1,8 @@
 import { nativePayload } from 'solver/messagepack';
 import { recordedValue, type RunValues } from '../results/values.svelte.js';
 import {
-  caseFields, caseReader, indexedDocument, readPartition, readState, type FileIndex, Models, studyFormat, collections, indexFile, stateFields, targetKey,
-  type CaseDocument, type CaseIssue, type ElementTarget, type State, type StudyTargets,
+  answerRequests, caseFields, caseReader, indexedDocument, readPartition, readState, type FileIndex, Models, studyFormat, collections, indexFile,
+  stateFields, targetKey, type Answering, type CaseDocument, type CaseIssue, type ElementTarget, type State, type StudyTargets,
 } from 'solver';
 import { sampledName } from '../domain/signals.js';
 import { categoryExamples } from '../network/numeric.js';
@@ -11,7 +11,7 @@ import { type Column, fieldsOf, isGeographic, stateColumns as renderStateColumns
 import { entriesOf, type TableEntry } from '../domain/entries.js';
 import { classesOf, columns, entryColumns, tableSource } from '../table/rows.js';
 import { modelColumns, stateColumns } from '../table/columns.js';
-import { batchSize, type Answer, type Batch, type CaseSummary, type InspectedState, type Request, type TableRead } from './protocol.js';
+import { batchSize, type Batch, type CaseSummary, type InspectedState, type Request, type TableRead } from './protocol.js';
 
 /** Only identities and the columns needed for the initial drawing are read at open. */
 export function summaryOf(document: CaseDocument, monitored: CaseSummary['monitored']): CaseSummary {
@@ -29,11 +29,11 @@ export function inspectState(document: CaseDocument, values: State, id: number):
   return { id, offline: values.offline, fields, issues: values.issues };
 }
 
-/** Where a case's worker hears its page: the worker's own scope, or a port to it in the page's thread. */
-interface Endpoint { onmessage: ((event: MessageEvent<Request>) => unknown) | null }
-
-/** A case's worker: opens the case its page sends, then answers each request about it on the port that came with the request. */
-export function serveCase(scope: Endpoint) {
+/**
+ * A case's worker, in its own scope or behind a port in the page's thread: opens the case its page sends, then answers each
+ * request about it.
+ */
+export function serveCase(scope: Answering) {
   const { schedule } = studyFormat;
   let document: CaseDocument;
   let index: FileIndex;
@@ -216,14 +216,5 @@ export function serveCase(scope: Endpoint) {
     }
   }
 
-  scope.onmessage = async ({ data, ports: [port] }) => {
-    const transfer: Transferable[] = [];
-    try {
-      const value = await answer(data, transfer);
-      port!.postMessage({ value } satisfies Answer, transfer);
-    } catch (cause) {
-      const { name = 'Error', message = String(cause) } = cause instanceof Error ? cause : {};
-      port!.postMessage({ error: { name, message } } satisfies Answer);
-    } finally { port!.close(); }
-  };
+  answerRequests<Request>(scope, (request, _given, moved) => answer(request, moved));
 }

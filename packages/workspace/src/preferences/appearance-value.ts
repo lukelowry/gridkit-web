@@ -1,11 +1,12 @@
 export type InputKind = 'index' | 'fraction' | 'size' | 'offset' | 'color' | 'visible';
 export type InputIssue = (key: string, message?: string) => void;
 
-export function parseAppearanceValue(input: string, kind: InputKind): string | number | boolean | undefined {
+/** The value `input` gives a setting of `kind`. `color` says whether a text is a color the page can draw. */
+export function parseAppearanceValue(input: string, kind: InputKind, color: (text: string) => boolean): string | number | boolean | undefined {
   const raw = input.trim();
   if (!raw) return undefined;
   if (kind === 'color') {
-    if (CSS.supports('color', raw)) return raw;
+    if (color(raw)) return raw;
     throw new Error('Enter a CSS color.');
   }
   if (kind === 'visible') {

@@ -6,7 +6,7 @@ import { basename, relative, type FileSource } from 'library';
 export const studyInputKinds = ['state', 'partition'] as const;
 export type StudyInputKind = typeof studyInputKinds[number];
 
-export interface Payload { readonly digest: string; readonly size: number }
+interface Payload { readonly digest: string; readonly size: number }
 export interface Inspection<T> extends Payload { readonly value: T }
 
 /** Solvers use the native payload of each compiled input. */

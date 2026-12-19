@@ -1,17 +1,17 @@
+import * as z from 'zod';
 import { nominalVoltage } from './connections.js';
 import { freeze, type Collection } from './case.js';
 import type { CaseDocument, ElementRecord } from './document.js';
 
 export interface ElementTarget { readonly collection: Collection; readonly class?: string }
 /** What a field holds: a number, a flag, text, or a connection to another element. */
-export type FieldKind = 'number' | 'bool' | 'text' | 'reference';
+type FieldKind = 'number' | 'bool' | 'text' | 'reference';
 export interface FieldInfo {
   readonly id: string;
   readonly label: string;
   readonly kind: FieldKind | null;
   readonly unit?: string;
   readonly categories?: readonly string[];
-  readonly semantic?: 'longitude' | 'latitude';
   readonly presence: { readonly present: number; readonly total: number };
 }
 const targetKeys = new Map<Collection, Map<string | undefined, string>>();
@@ -74,7 +74,7 @@ function declared(document: CaseDocument, target: ElementTarget): Metadata[] {
   for (const space of ['network', 'geographic']) {
     for (const axis of space === 'geographic' ? ['longitude', 'latitude'] as const : ['x', 'y'] as const) {
       result.push({ id: `placement.${space}.${axis}`, label: `${space} ${axis}`, kind: 'number',
-        ...(axis === 'longitude' || axis === 'latitude' ? { semantic: axis, unit: '°' } : {}) });
+        ...(space === 'geographic' ? { unit: '°' } : {}) });
     }
   }
   for (const [name, port] of Object.entries(document.ports(target)))
@@ -87,6 +87,9 @@ function declared(document: CaseDocument, target: ElementTarget): Metadata[] {
   return result;
 }
 export interface Observed { kind: FieldKind | null; present: number; categories?: string[] }
+export const observedSchema: z.ZodType<Observed> = z.object({
+  kind: z.enum(['number', 'bool', 'text', 'reference']).nullable(), present: z.number(), categories: z.array(z.string()).exactOptional(),
+});
 export interface FieldGroup { target: ElementTarget; total: number; fields: Record<string, Observed> }
 interface Counts extends FieldGroup { cache?: readonly FieldInfo[] }
 /** Field presence and kinds indexed once from the imported case. */

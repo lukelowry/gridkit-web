@@ -46,9 +46,15 @@
   const calculation = (column: ElementColumn) => derivedOutput(outputMeasure(column.field?.id ?? column.key).output);
   const visible = $derived([...available.filter(column => column.key === 'class'), ...ordered.filter(column => column.visible)]
     .map(column => calculation(column) ? { ...column, menu: true } : column));
-  const installed = $derived(name === 'state' ? opened.frame(session.simulation.run?.values ?? null) : undefined);
-  const source = $derived(opened.table({ name, target, keys: visible.map(column => column.key),
-    state: session.inspected?.id ?? null }, installed));
+  // Each sample of a run is installed for the state table to read. The table reads its window again where it is: its source
+  // is the same, so it does not go looking for the selected row.
+  let revision = $state(0);
+  $effect.pre(() => {
+    if (name !== 'state') return;
+    void opened.frame(session.simulation.run?.values ?? null).catch(() => {});
+    untrack(() => { revision++; });
+  });
+  const source = $derived(opened.table({ name, target, keys: visible.map(column => column.key), state: session.inspected?.id ?? null }));
   function lookup(id: string) {
     const row = document.get(id);
     return row && entryOf(document, row);
@@ -92,7 +98,7 @@
 </script>
 
 <section class="element-table" aria-label={label} style:--table-row-height={preferences.value.tableDensity === 'comfortable' ? '40px' : '32px'}>
-  <VirtualTable id="case-elements" bind:this={table} {source} columns={visible} identity={{ label: 'ID', width: 96 }} label={caption} {query}
+  <VirtualTable id="case-elements" bind:this={table} {source} {revision} columns={visible} identity={{ label: 'ID', width: 96 }} label={caption} {query}
     resetKey={name + key}
     bind:widths={() => saved.widths, widths => settings.set(key, { widths })}
     emptyText={query.trim() ? 'No matching elements.' : 'No elements in this class.'}

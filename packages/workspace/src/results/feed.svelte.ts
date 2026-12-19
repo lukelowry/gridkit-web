@@ -1,4 +1,4 @@
-import type { RecordingTables } from '../case/protocol.js';
+import type { MonitoredTables } from '../case/protocol.js';
 import type { Channel, ElementRef } from 'solver';
 import { Data, Patch, type Fields, type Source, type Tiles } from 'latkit';
 import { measureOf, referenced, referenceField } from '../domain/measure.js';
@@ -8,7 +8,7 @@ import { recordedField } from '../domain/derived.js';
 import { groupTables } from '../plot/plot.js';
 import { Feed } from './client.js';
 import { referenceRow } from './protocol.js';
-import { Recording, type RecordingOptions } from './recording.js';
+import { RunTiles, type TileOptions } from './tiles.js';
 import type { Plan } from './protocol.js';
 import { referenceName, type RecordedOutput, type SampledField } from '../simulation/sampled.js';
 
@@ -18,10 +18,10 @@ type Wanted = RecordedOutput & { readonly reference: boolean; readonly network: 
 interface Recorded { readonly ids: readonly string[]; readonly outputs: Map<string, (string | null)[]> }
 const placements = new WeakMap<readonly Channel[], Map<string, Recorded>>();
 /** A plot's groups as one measure: a field of their table for each of their least, greatest and mean. */
-export interface Band { readonly name: string; readonly plan: Extract<Plan, { kind: 'band' }> }
+interface Band { readonly name: string; readonly plan: Extract<Plan, { kind: 'band' }> }
 
 /** The field of the run's recording that holds `output` of `table`'s rows. */
-export const nameOf = ({ table, output }: RecordedOutput) => `${table}:${output}`;
+const nameOf = ({ table, output }: RecordedOutput) => `${table}:${output}`;
 
 /** The outputs `fields` read, by field name, added to `into`; `network` marks them as the network's. */
 function outputsOf(fields: readonly SampledField[], network: boolean, into = new Map<string, Wanted>()) {
@@ -56,8 +56,8 @@ export class RunFeed {
   #tables = new Map<string, Recorded>();
   #at: number | null = null;
   #references = new Map<string, { at: number | null; outputs: readonly RecordedOutput[] }>();
-  #recording: Promise<Recording> | undefined;
-  #opened: Recording | undefined;
+  #recording: Promise<RunTiles> | undefined;
+  #opened: RunTiles | undefined;
   /** Fields in the current read, by name. */
   #recorded = new Map<string, Plan>();
   #following: Promise<void> | undefined;
@@ -65,7 +65,7 @@ export class RunFeed {
   #installed: ReadonlyMap<string, boolean> = new Map();
   #feed = new Feed();
 
-  constructor(private tables: RecordingTables, private options: RecordingOptions, private data: string) {
+  constructor(private tables: MonitoredTables, private options: TileOptions, private data: string) {
     this.reference = new Data(referenceName(data));
   }
 
@@ -112,8 +112,9 @@ export class RunFeed {
       base.replace(table, ids, { series: Float32Array.from(ids, (_, i) => first + i) });
     for (const { table, ids } of groupTables(quantities))
       base.replace(table, ids, { series: Float32Array.from(ids, (_, i) => i) });
-    const recording = this.#recording = Recording.open(base, { ...this.options, updated: this.#updated });
-    recording.then(opened => { this.#opened = opened; }, () => {});
+    const recording = this.#recording = RunTiles.open(base, { ...this.options, updated: this.#updated });
+    // A recording that did not open is not one to install into: what was asked of it has already heard why.
+    recording.then(opened => { this.#opened = opened; }, () => { if (this.#recording === recording) this.#recording = undefined; });
     this.#at = reference;
     this.#install();
   }
@@ -180,7 +181,7 @@ export class RunFeed {
     this.#install();
   }
   /** Follow only the current views. An abandoned switch must not hold up the next one. */
-  #follow(recording: Recording, outputs: readonly RecordedOutput[], band: Band | null): Promise<void> {
+  #follow(recording: RunTiles, outputs: readonly RecordedOutput[], band: Band | null): Promise<void> {
     const plans = new Map<string, Plan>();
     for (const output of outputs) plans.set(nameOf(output),
       { kind: 'value', table: output.table, field: output.output, columns: this.#tables.get(output.table)!.outputs.get(output.output)! });

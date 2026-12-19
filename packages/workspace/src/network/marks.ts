@@ -116,7 +116,7 @@ export function mergeTheme(base: Exclude<Theme, string>, override: Exclude<Theme
 }
 
 /** How the network draws an element: a bus as a marker, a model with two bus ends as an edge between them. */
-export interface Representation {
+interface Representation {
   readonly vertices?: Record<string, never>;
   readonly edges?: Pick<Edges, 'ends' | 'joins'>;
 }

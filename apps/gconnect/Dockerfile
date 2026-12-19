@@ -1,15 +1,7 @@
 # syntax=docker/dockerfile:1
 FROM golang:1.26.11-alpine AS build
-WORKDIR /build
-COPY go.mod go.sum ./
-RUN go mod download
-COPY packages/library/compiler packages/library/compiler
-COPY packages/solver/server packages/solver/server
-COPY packages/solver/protocol packages/solver/protocol
-COPY packages/solver/gridkit packages/solver/gridkit
-COPY apps/version.go apps/VERSION apps/
-COPY apps/gconnect apps/gconnect
-RUN --mount=type=cache,target=/root/.cache/go-build \
+WORKDIR /src
+RUN --mount=type=bind,target=/src --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags="-s -w" -o /usr/local/bin/gconnect ./apps/gconnect
 
 FROM ghcr.io/birchfieldresearchgroup/gridkit:develop

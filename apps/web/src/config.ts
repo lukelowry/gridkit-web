@@ -11,7 +11,7 @@ const siteSchema = z.strictObject({
   renderer: z.unknown().optional(),
 });
 
-export type SiteSolver = z.infer<typeof solver>;
+type SiteSolver = z.infer<typeof solver>;
 export type Config = { solvers: SiteSolver[]; library: string | null; renderer?: RendererSettings };
 type LoadedConfig = Config & { libraryIssue?: string; rendererIssue?: string };
 

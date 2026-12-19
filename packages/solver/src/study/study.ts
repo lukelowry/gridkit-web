@@ -57,7 +57,7 @@ export type EventEdit =
   | { kind: 'remove'; index: number }
   | { kind: 'sort' };
 
-export interface Study {
+interface Study {
   readonly fields: readonly Field[];
   readonly initialization: { key: string; label: string; options: readonly string[] };
   readonly schedule: Schedule;
@@ -70,7 +70,7 @@ export interface Study {
   issueLabel(issue: StudyIssue): string;
 }
 
-export interface Schedule {
+interface Schedule {
   readonly actions: Readonly<Record<string, Action>>;
   error(file: SolverFile): string;
   edit(file: SolverFile, change: EventEdit): SolverFile;
@@ -80,7 +80,7 @@ export interface Schedule {
   add(file: SolverFile, type: string, row: ElementRecord, mode: 'insert' | 'replace'): { file: SolverFile; index: number };
 }
 
-export type SimulationEvent =
+type SimulationEvent =
   | { type: 'fault_on'; time: number; bus: number; R: number; X: number }
   | { type: 'fault_off'; time: number; bus: number }
   | { type: 'in_service' | 'out_of_service'; time: number; device: string };
@@ -153,7 +153,7 @@ export function checkEvents(study: SolverFile, targets: StudyTargets) {
   return { issues, selected };
 }
 
-export function eventFor(type: EventType, time: number, row?: ElementRecord): SimulationEvent {
+function eventFor(type: EventType, time: number, row?: ElementRecord): SimulationEvent {
   if (type === 'fault_on') return { type, time, bus: Number(row?.value.number ?? 0), R: 0, X: 0.01 };
   if (type === 'fault_off') return { type, time, bus: Number(row?.value.number ?? 0) };
   return { type, time, device: String(row?.value.id ?? '') };

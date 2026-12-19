@@ -16,8 +16,8 @@ import (
 	"strings"
 	"syscall"
 
-	"workspace/apps"
-	"workspace/packages/solver/gridkit"
+	"github.com/lukelowry/gridkit-web/apps"
+	"github.com/lukelowry/gridkit-web/packages/solver/gridkit"
 )
 
 const usage = `gconnect [--local[=host:port] | --site URL] [path]

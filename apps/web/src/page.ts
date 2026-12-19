@@ -1,4 +1,5 @@
 import { onDestroy, tick } from 'svelte';
+import { MediaQuery } from 'svelte/reactivity';
 import { isTable, type Focus, type Host } from 'workspace';
 import { downloadBlob, generatedBlob, saveLink } from './ui/files.js';
 import { themeColors } from './ui/theme.js';
@@ -38,4 +39,7 @@ export const page: Host = {
     const file = 'blob' in item ? await item.blob : await generatedBlob(item.name === 'log' ? 'text/plain' : 'text/csv', item.write);
     downloadBlob(item.file, file);
   },
+  // The browser may refuse storage altogether: it is asked only as something is read or kept.
+  storage: { getItem: key => localStorage.getItem(key), setItem: (key, value) => localStorage.setItem(key, value) },
+  media: query => new MediaQuery(query),
 };

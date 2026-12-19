@@ -6,7 +6,7 @@ export interface EntryLabel extends ElementRef {
   readonly name: string;
   readonly class: string;
 }
-export interface Entry extends EntryLabel {
+interface Entry extends EntryLabel {
   /** Its case's fields: identity, connections by number (`ports.bus1`), and parameters (`params.R`). */
   readonly fields: Readonly<Record<string, unknown>>;
 }

@@ -1,12 +1,8 @@
 **
 !go.mod
-!packages/library/compiler/*.go
 !go.sum
-!packages/solver/server
-!packages/solver/protocol/http.go
-!packages/solver/protocol/http.json
-!packages/solver/gridkit/*.go
-!apps/version.go
+!**/*.go
+!packages/protocol/http.json
 !apps/VERSION
-!apps/gconnect/*.go
+**/node_modules
 **/*_test.go

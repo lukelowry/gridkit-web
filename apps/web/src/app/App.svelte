@@ -161,8 +161,8 @@
         <Lazy load={networkModule}>
           {#snippet children({ default: NetworkView })}<NetworkView bind:this={networkView} active={view === 'network'} {dock} />{/snippet}
         </Lazy>
-        {#snippet failed(error)}
-          <Notice message={'Rendering is unavailable. ' + errorMessage(error)} />
+        {#snippet failed(error, reset)}
+          <Notice message={'Rendering is unavailable. ' + errorMessage(error)} action={{ label: 'Retry', run: reset }} />
         {/snippet}
       </svelte:boundary>
     </div>

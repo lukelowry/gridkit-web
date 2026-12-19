@@ -8,7 +8,7 @@ import (
 	"slices"
 	"testing"
 
-	"workspace/packages/solver/protocol"
+	"github.com/lukelowry/gridkit-web/packages/protocol"
 )
 
 func TestPagesTransferEachRangeOnceInFileOrder(t *testing.T) {

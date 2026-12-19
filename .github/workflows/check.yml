@@ -7,7 +7,8 @@ permissions:
   contents: read
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # A run on main makes what a release ships: let it finish.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   web:
@@ -62,6 +63,15 @@ jobs:
         if: github.event_name == 'push'
         # The container job already builds and exercises linux-amd64.
         run: echo "targets=$(jq -c '. - ["linux-amd64"]' deploy/release/targets.json)" >> "$GITHUB_OUTPUT"
+
+  go-windows:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - *checkout
+      - *go
+      - run: go vet ./... && go test ./...
+        shell: bash
 
   containers:
     runs-on: ubuntu-24.04
@@ -130,7 +140,7 @@ jobs:
   # Keep the required branch check stable across PRs and main builds.
   check:
     if: always()
-    needs: [web, go, containers, packages]
+    needs: [web, go, go-windows, containers, packages]
     runs-on: ubuntu-24.04
     steps:
       - run: test "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}" = false

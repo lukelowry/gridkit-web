@@ -12,8 +12,8 @@ import (
 	"runtime"
 	"strings"
 
-	"workspace/packages/solver/protocol"
-	"workspace/packages/solver/server"
+	"github.com/lukelowry/gridkit-web/packages/protocol"
+	"github.com/lukelowry/gridkit-web/packages/solver/server"
 )
 
 func installationPath(path string) (string, error) {

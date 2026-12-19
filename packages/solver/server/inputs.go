@@ -3,7 +3,9 @@ package server
 import (
 	"errors"
 	"io"
+	"log"
 	"maps"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -14,7 +16,7 @@ import (
 	"github.com/go-json-experiment/json/jsontext"
 	"github.com/tinylib/msgp/msgp"
 
-	"workspace/packages/solver/protocol"
+	"github.com/lukelowry/gridkit-web/packages/protocol"
 )
 
 const (
@@ -41,13 +43,43 @@ func (f *inputs) path(name string) (string, bool) {
 	return path, err == nil && info.Mode().IsRegular()
 }
 
+// kept remembers why a file could not be written, apart from what is wrong with the file.
+type kept struct {
+	*os.File
+	err error
+}
+
+func (k *kept) Write(p []byte) (int, error) {
+	n, err := k.File.Write(p)
+	if err != nil {
+		k.err = err
+	}
+	return n, err
+}
+
+// refusal is why a file was not kept, if it was not: the solver could not write it, it is too large, or it is no model.
+func refusal(written, read error) error {
+	var large *http.MaxBytesError
+	switch {
+	case written != nil:
+		log.Print(written)
+		return failure("storage", "The solver could not keep this file. Check its free space.", http.StatusInsufficientStorage)
+	case errors.As(read, &large):
+		return failure("too_large", "This file is larger than the solver accepts.", http.StatusRequestEntityTooLarge)
+	case read != nil:
+		return invalid("Invalid file: " + read.Error() + ".")
+	}
+	return nil
+}
+
 // Validate while streaming to a temporary file. Only complete inputs become visible.
 func (f *inputs) put(name string, source io.Reader) error {
 	// No file's name begins with a dot: what is still arriving is never named, kept, or forgotten as one.
-	incoming, err := os.CreateTemp(f.dir, ".incoming-*")
+	file, err := os.CreateTemp(f.dir, ".incoming-*")
 	if err != nil {
 		return err
 	}
+	incoming := &kept{File: file}
 	defer os.Remove(incoming.Name())
 	through := io.TeeReader(source, incoming)
 	if filepath.Ext(name) == ".msgpack" {
@@ -55,11 +87,11 @@ func (f *inputs) put(name string, source io.Reader) error {
 	} else {
 		err = checkInput(through)
 	}
-	if closed := incoming.Close(); err == nil {
-		err = closed
+	if closed := incoming.Close(); incoming.err == nil {
+		incoming.err = closed
 	}
-	if err != nil {
-		return invalid("Invalid file: " + err.Error() + ".")
+	if err := refusal(incoming.err, err); err != nil {
+		return err
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()

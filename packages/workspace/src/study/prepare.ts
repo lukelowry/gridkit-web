@@ -60,13 +60,13 @@ export function runFiles(casePath: string, opened: OpenCase, state: StudyInput<'
 
 export async function prepare(client: Solver, endpoint: string, { opened, wanted, study, casePath, initial, partition, readInput }: RunRequest) {
   const selection = study.monitored_variables;
-  const layout = opened.recording(endpoint, {
+  const layout = opened.monitors(endpoint, {
     selection, wanted: selection === undefined ? wanted(endpoint) : [],
     models: client.models,
   });
   const inputs = await studyFormat.prepare(
     inputOf(study, 'case') === undefined ? withInputs(study, { case: basename(casePath) }) : study,
     runFiles(casePath, opened, initial?.file ?? null, partition ?? null, readInput));
-  inputs.settings.monitored_variables = layout.recording.monitored_variables;
+  inputs.settings.monitored_variables = layout.monitors.monitored_variables;
   return { ...layout, ...inputs };
 }

@@ -32,7 +32,7 @@ export interface ScheduleCheck {
   readonly bus?: string | undefined;
   readonly branch?: string | undefined;
 }
-export type RecordingTables = ReadonlyMap<string, { readonly ids: readonly string[]; readonly first: number }>;
+export type MonitoredTables = ReadonlyMap<string, { readonly ids: readonly string[]; readonly first: number }>;
 
 export interface CaseRequests {
   open: { args: { file: CompiledFile; models: readonly Model[] }; result: { index: FileIndex; summary: CaseSummary } };
@@ -56,6 +56,4 @@ export type TableSelection =
   | { name: 'events'; group: 'buses' | 'branches' };
 export type TableRead = TableSelection & { query: string; sort: TableSort | null };
 export type Request = { [K in keyof CaseRequests]: { kind: K; args: CaseRequests[K]['args'] } }[keyof CaseRequests];
-/** The worker's answer: its value, or why not, by name, so an abort stays one. */
-export type Answer = { value: unknown } | { error: { name: string; message: string } };
 export const batchSize = 2048;

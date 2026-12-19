@@ -12,6 +12,7 @@ import { serveCase } from '../src/case/worker.js';
 import { Connection } from '../src/connection.svelte.js';
 import { Notices } from '../src/notices.svelte.js';
 import { createPreferences } from '../src/preferences/state.svelte.js';
+import { testHost } from './host.js';
 
 /** The small case, with two buses, as `example.case.msgpack`. */
 export const smallCase = () => compiledFile('example.case.msgpack', fixture);
@@ -43,9 +44,9 @@ export function connectedSolver(...others: string[]) {
 export async function caseSession(file: CompiledFile, { solvers, notices, ...opening }: Opening & Partial<Pick<SessionOptions, 'solvers' | 'notices'>> = {}) {
   const session = await CaseSession.create(file, {
     solvers: solvers ?? { all: [], added: [], adding: false },
-    preferences: createPreferences('{}'), notices: notices ?? new Notices(),
+    preferences: createPreferences(testHost(), '{}'), notices: notices ?? new Notices(),
     colors: tokens => Object.fromEntries(Object.keys(tokens).map(role => [role, '#808080'])) as never,
-    download: async () => {}, caseWorker,
+    download: async () => {}, caseWorker, resultsWorker: () => { throw new Error('Unexpected results worker'); },
   }, opening);
   onTestFinished(() => session.destroy());
   return session;

@@ -6,8 +6,7 @@
 !packages
 !go.mod
 !go.sum
-!apps/gconnect/*.go
-!apps/version.go
+!**/*.go
 !apps/version.ts
 !apps/VERSION
 !deploy/docker/Caddyfile

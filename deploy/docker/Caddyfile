@@ -12,6 +12,13 @@
 	root * /srv
 	import /etc/caddy/headers.caddy
 
+	# A page that points its own name at this machine arrives under that name: only an address or a localhost name is
+	# this machine's own. A deployment with a public name adds it here.
+	@elsewhere expression `!{http.request.host}.matches("^(localhost|[a-z0-9-]+[.]localhost|[0-9.]+|[[]?[0-9a-fA-F:]+[]]?)$")`
+	handle @elsewhere {
+		respond 421
+	}
+
 	handle /health {
 		respond 204
 	}
@@ -38,7 +45,8 @@
 			}
 			handle_path /api/solvers/gridkit/* {
 				reverse_proxy gridkit:8080 {
-					header_up Host {upstream_hostport}
+					# The name is checked above. The solver accepts only a local one.
+					header_up Host localhost
 					header_up -Origin
 					header_up -Cookie
 					transport http {

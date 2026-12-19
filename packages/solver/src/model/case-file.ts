@@ -1,12 +1,13 @@
+import * as z from 'zod';
 import type { Models } from './models.js';
-import type { recordingOf } from './recording.js';
-import { type CompiledFile, compiled, positions, words } from './messagepack.js';
+import type { monitorsOf } from './monitors.js';
+import { type CompiledFile, bytesSchema, compiled, positions, words } from './messagepack.js';
 import { collections, freeze, type Bus, type Collection, type Device, type ElementRef, type Signal } from './case.js';
 import { CaseRows, CaseDocument, type CaseKeys, type CaseFields } from './document.js';
-import { targetKey, type FieldInfo, type FieldGroup, type Observed } from './fields.js';
+import { observedSchema, targetKey, type FieldInfo, type FieldGroup } from './fields.js';
 import type { NetworkModel } from './connections.js';
 
-export type RowOffsets = Record<Collection, Uint32Array>;
+type RowOffsets = Record<Collection, Uint32Array>;
 export interface ReadinessIssue { readonly field: string; readonly message: string }
 export interface CaseIssue extends ReadinessIssue { readonly ref: ElementRef | null }
 
@@ -15,15 +16,28 @@ export interface CaseReader {
   readRow(bytes: Uint8Array, offsets: Uint32Array, index: number): Bus | Device | Signal;
   caseIssues(document: CaseDocument): CaseIssue[];
   monitoredOutputs(document: CaseDocument): ReadonlyMap<string, ReadonlySet<string>>;
-  recording: typeof recordingOf;
+  monitors: typeof monitorsOf;
 }
 
 type Bytes = Uint8Array<ArrayBuffer>;
-type Encoded = Record<Collection, {
-  ids: string[]; nativeIds: (string | number)[]; names: (string | null)[]; offsets: Bytes;
-  classes: { name: string; rows: Bytes; fields: Record<string, Observed> }[];
-  columns: Record<string, Bytes>; from: Bytes; to: Bytes;
-}> & { kind: 'case'; digest: string; info: CaseKeys['info'] };
+/** One value for each row, checked where it lies: a large case has a million of them. */
+const perRow = <T>(is: (value: unknown) => value is T) => z.custom<T[]>(value => Array.isArray(value) && value.every(is));
+const rowsSchema = {
+  ids: perRow((value): value is string => typeof value === 'string'),
+  nativeIds: perRow((value): value is string | number => typeof value === 'string' || typeof value === 'number'),
+  names: perRow((value): value is string | null => typeof value === 'string' || value === null),
+  offsets: bytesSchema,
+  classes: z.array(z.object({ name: z.string(), rows: bytesSchema, fields: z.record(z.string(), observedSchema) })),
+};
+/** The index gconnect writes beside a case's rows. */
+const indexSchema = z.object({
+  kind: z.literal('case'), digest: z.string(),
+  info: z.custom<CaseKeys['info']>(value => typeof value === 'object' && value !== null),
+  buses: z.object({ ...rowsSchema, columns: z.record(z.string(), bytesSchema) }),
+  devices: z.object({ ...rowsSchema, from: bytesSchema, to: bytesSchema }),
+  signals: z.object(rowsSchema),
+});
+type Encoded = z.infer<typeof indexSchema>;
 
 export interface FileIndex extends CaseKeys {
   bytes: Bytes;
@@ -44,7 +58,7 @@ export function caseFields(document: CaseDocument): CaseFields {
 
 /** Read only the compiled column index. The native payload stays packed. */
 export async function indexFile(file: CompiledFile): Promise<FileIndex> {
-  const { index, data } = await compiled<Encoded>(file, 'case');
+  const { index, data } = await compiled(file, 'case', indexSchema);
   return caseIndex(index, data);
 }
 

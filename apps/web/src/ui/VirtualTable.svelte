@@ -13,6 +13,7 @@
 
   let {
     source,
+    revision = 0,
     identity,
     columns,
     widths = $bindable({}),
@@ -20,12 +21,10 @@
     query,
     sort = $bindable(null),
     selected = $bindable(null),
-    scrollTop = $bindable(0),
     emptyText = 'No rows match.',
     onresults,
     onwindow,
     resetKey = '',
-    retainSelection = true,
     onopen,
     onmenu,
     oncolumnmenu,
@@ -33,6 +32,8 @@
     ...rest
   }: Omit<HTMLAttributes<HTMLDivElement>, 'children'> & {
     readonly source: TableSource;
+    /** Changes when the rows of `source` do: the window is read again where it is. */
+    readonly revision?: number;
     readonly identity: { readonly label: string; readonly width: number };
     readonly columns: readonly TableColumn[];
     widths?: Record<string, number>;
@@ -40,12 +41,10 @@
     readonly query: string;
     sort?: TableSort | null;
     selected?: string | null;
-    scrollTop?: number;
     readonly emptyText?: string;
     onwindow?: ((ids: readonly string[]) => void) | undefined;
     onresults?: (total: number) => void;
     resetKey?: string;
-    retainSelection?: boolean;
     onopen?: (key: string) => void;
     /** Asks for the menu of column `key`, one whose `menu` is set; any other header keeps the browser's menu. */
     oncolumnmenu?: (key: string, at: { x: number; y: number }) => void;
@@ -138,6 +137,7 @@
   $effect(() => {
     const signal = getAbortSignal();
     const offset = first;
+    void revision;
     let answer: TableWindow | Promise<TableWindow>;
     try {
       answer = source.window(query, sort, offset, count, signal);
@@ -176,27 +176,18 @@
     untrack(() => {
       cursor = 0;
       $virtualizer.scrollToOffset(0);
-      scrollTop = 0;
     });
   });
   let navigation = 0;
-  let restored = false;
-  $effect(() => {
-    if (restored || !grid || view.total === 0) return;
-    restored = true;
-    untrack(() => $virtualizer.scrollToOffset(scrollTop));
-  });
 
   $effect(() => {
     const key = selected;
     const lookup = source, requested = navigation;
-    const retain = retainSelection;
     const signal = getAbortSignal();
     if (key === null || !lookup.locate) return;
     void Promise.resolve(lookup.locate(key, query, sort, signal)).then(position => {
       if (signal.aborted || selected !== key || requested !== navigation) return;
       if (position !== null) untrack(() => activate(position));
-      else if (!retain) selected = null;
     }, () => {});
   });
 
@@ -319,7 +310,6 @@
     style:--vt-cols={template}
     style:--vt-guide-height={`${viewportHeight}px`}
     bind:this={grid}
-    onscroll={(event) => (scrollTop = event.currentTarget.scrollTop)}
     onkeydown={keydown}
   >
     <div class="vt__measure" aria-hidden="true" bind:this={probe}></div>

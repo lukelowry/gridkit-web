@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"workspace/packages/solver/server"
+	"github.com/lukelowry/gridkit-web/packages/solver/server"
 )
 
 // Windows cannot inherit fd 3. Follow GridKit's binary file while the process writes it.

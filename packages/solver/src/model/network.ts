@@ -1,5 +1,5 @@
-import { createCase, freeze } from './case.js';
-import { outputIds } from './recording.js';
+import { freeze } from './case.js';
+import { outputIds } from './monitors.js';
 import { branch, type NetworkModel, type PortDefinition, type Ports } from './connections.js';
 import type { ElementRecord } from './document.js';
 import type { ElementTarget } from './fields.js';
@@ -67,7 +67,7 @@ function readPorts(row: ElementRecord<'buses' | 'devices'>, definition: Ports) {
 }
 
 export const network: NetworkModel = {
-  createCase, busClasses, busState, busMonitors, declaredPorts, readPorts,
+  busClasses, busState, busMonitors, declaredPorts, readPorts,
   detailsOf({ header, params }) {
     return {
       name: String(header.case_name), description: String(header.case_description), notes: String(header.case_comments),

@@ -6,7 +6,7 @@ import (
 	"io"
 	"strings"
 
-	"workspace/packages/solver/protocol"
+	"github.com/lukelowry/gridkit-web/packages/protocol"
 )
 
 // An engine writes a CSV header starting with t, then little-endian float64 rows on fd 3.

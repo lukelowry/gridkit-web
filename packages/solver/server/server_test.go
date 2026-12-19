@@ -24,7 +24,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"workspace/packages/solver/protocol"
+	"github.com/lukelowry/gridkit-web/packages/protocol"
 )
 
 // A case, and a solver file that names it.
@@ -726,5 +726,39 @@ func TestServerOwnsPrivateFiles(t *testing.T) {
 	}
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
 		t.Fatal(err)
+	}
+}
+
+func TestStartingClearsWhatDeadSolversLeft(t *testing.T) {
+	gone := exec.Command(os.Args[0], "-test.run=^$")
+	if err := gone.Run(); err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	left := fmt.Sprintf("gridkit-%d-left", gone.Process.Pid)
+	mine := fmt.Sprintf("gridkit-%d-restarted", os.Getpid())
+	theirs := fmt.Sprintf("gridkit-%d-running", os.Getppid())
+	for _, name := range []string{left, mine, theirs, "gridkit-notes", "other"} {
+		if err := os.MkdirAll(filepath.Join(root, name, "inputs"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	file := fmt.Sprintf("gridkit-%d-file", gone.Process.Pid)
+	if err := os.WriteFile(filepath.Join(root, file), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sweep(root)
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kept []string
+	for _, entry := range entries {
+		kept = append(kept, entry.Name())
+	}
+	want := []string{file, theirs, "gridkit-notes", "other"}
+	slices.Sort(want)
+	if !slices.Equal(kept, want) {
+		t.Fatalf("kept %v, wanted %v", kept, want)
 	}
 }

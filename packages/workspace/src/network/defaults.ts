@@ -79,7 +79,7 @@ export const paletteTokens = {
 /** Theme colors as CSS; the views normalize them for contrast calculations, and the mapping settings name them as tokens. */
 export type Palette = Record<keyof typeof paletteTokens, string>;
 const tokens = Object.fromEntries(Object.entries(paletteTokens).map(([role, token]) => [role, `var(${token})`])) as Palette;
-export type SceneTheme = Exclude<Theme, string>;
+type SceneTheme = Exclude<Theme, string>;
 
 /**
  * Shared UI tokens translated into the network's rendering theme. Comets take the ground's color: every stroke they run along is
@@ -108,7 +108,7 @@ export const earthSpace = (space: unknown) => space === 'earth' || record(space)
 /** The native position fields for a coordinate space. */
 export const positionOf = (space: Space): [string, string] => space === 'geographic'
   ? ['$placement.geographic.longitude', '$placement.geographic.latitude'] : ['$placement.network.x', '$placement.network.y'];
-export interface MappingSource {
+interface MappingSource {
   readonly simulation?: boolean;
   readonly geographic: boolean;
   readonly drawing: Readonly<Record<'network' | 'geographic', Drawing>>;

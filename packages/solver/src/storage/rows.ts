@@ -1,4 +1,4 @@
-import { maxReadBytes } from '../transport/protocol.js';
+import { maxReadBytes } from '../results.js';
 import { SolverError, type TimeRange } from '../solver.js';
 
 // OPFS's synchronous access, which the DOM library leaves to workers.
@@ -23,7 +23,7 @@ export interface RowFile {
 }
 
 /** One committed revision: readers take it, and the writer replaces it once its rows are written. */
-export interface Extent { readonly rows: number; readonly start: number; readonly end: number }
+interface Extent { readonly rows: number; readonly start: number; readonly end: number }
 /** What a revision covers, once it holds a row. */
 export const timeRange = ({ rows, start, end }: Extent): TimeRange | null => rows ? [start, end] : null;
 

@@ -1,4 +1,6 @@
-import { manifestHeader, manifestPattern, operation, type Operation } from '../../protocol/http.js';
+import {
+  approvalHeader, approvalPattern, manifestHeader, manifestPattern, operation, relay, timing, type Operation,
+} from 'protocol';
 import { isTerminal, SolverError, type RunId } from '../solver.js';
 import type { Backend, Report } from '../transport/server.js';
 import { recordings } from '../storage/opfs.js';
@@ -22,8 +24,8 @@ async function failureOf(response: Response) {
   return code === 'missing' && Array.isArray(files) && files.length && files.every(text) ? new Missing(said, files as string[])
     : new SolverError(typeof code === 'string' ? code : 'unavailable', said);
 }
-/** Retry window and backoff for requests safe to repeat. */
-const patience = 30_000, approval = 120_000, transfer = 240_000;
+/** Retry window and backoff for requests safe to repeat. The operator's time to allow a browser comes on top of the first. */
+const patience = timing.patienceSeconds * 1000, approval = relay.approvalSeconds * 1000 + patience, transfer = 240_000;
 const waits = [250, 500, 1_000, 2_000];
 const wait = (ms: number, signal: AbortSignal) => new Promise<void>((resolve, reject) => {
   signal.throwIfAborted();
@@ -31,24 +33,46 @@ const wait = (ms: number, signal: AbortSignal) => new Promise<void>((resolve, re
   const timer = setTimeout(() => { signal.removeEventListener('abort', abort); resolve(); }, ms);
   signal.addEventListener('abort', abort, { once: true });
 });
-/** Retry only interrupted transfers. A valid reply, protocol failure or storage error is definitive. */
-async function retry<T>(operation: (deadline: AbortSignal) => Promise<T>, signal: AbortSignal,
+/** Aborts once `ms` pass with nothing heard: a limit on silence, not on the work. */
+function quiet(ms: number) {
+  const silence = new AbortController();
+  const expire = () => silence.abort(new DOMException('The solver went quiet.', 'TimeoutError'));
+  let timer = setTimeout(expire, ms);
+  return {
+    signal: silence.signal,
+    heard() {
+      if (silence.signal.aborted) return;
+      clearTimeout(timer);
+      timer = setTimeout(expire, ms);
+    },
+    stop() { clearTimeout(timer); },
+  };
+}
+/**
+ * Retry only interrupted transfers. A valid reply, protocol failure or storage error is definitive. `operation` calls `alive`
+ * as it keeps what the solver sends.
+ */
+async function retry<T>(operation: (deadline: AbortSignal, alive: () => void) => Promise<T>, signal: AbortSignal,
   { reconnecting, dispatched = signal }: { reconnecting?: () => void; dispatched?: AbortSignal } = {}): Promise<T> {
-  // The first interruption starts one recovery window, including all subsequent requests and waits.
-  let recovery: AbortSignal | undefined;
-  for (let tries = 0; ; tries++) {
-    signal.throwIfAborted();
-    try {
-      if (recovery) await wait(waits[Math.min(tries - 1, waits.length - 1)]!, AbortSignal.any([signal, recovery]));
-      return await operation(recovery ? AbortSignal.any([dispatched, recovery]) : dispatched);
-    } catch (cause) {
+  // The first interruption starts one recovery window, including all subsequent requests and waits. It limits how long the
+  // solver stays quiet, so a transfer that resumed is not cut off for taking longer than the wait for it.
+  let recovery: ReturnType<typeof quiet> | undefined;
+  const alive = () => recovery?.heard();
+  try {
+    for (let tries = 0; ; tries++) {
       signal.throwIfAborted();
-      if (recovery?.aborted) throw new SolverError('unavailable', 'The solver did not reconnect in time.');
-      if (!(cause instanceof Interrupted)) throw cause;
-      recovery ??= AbortSignal.timeout(patience);
-      reconnecting?.();
+      try {
+        if (recovery) await wait(waits[Math.min(tries - 1, waits.length - 1)]!, AbortSignal.any([signal, recovery.signal]));
+        return await operation(recovery ? AbortSignal.any([dispatched, recovery.signal]) : dispatched, alive);
+      } catch (cause) {
+        signal.throwIfAborted();
+        if (recovery?.signal.aborted) throw new SolverError('unavailable', 'The solver did not reconnect in time.');
+        if (!(cause instanceof Interrupted)) throw cause;
+        recovery ??= quiet(patience);
+        reconnecting?.();
+      }
     }
-  }
+  } finally { recovery?.stop(); }
 }
 
 async function call(base: string, op: Operation, init: RequestInit & { signal: AbortSignal }, timeout = patience) {
@@ -74,16 +98,20 @@ async function call(base: string, op: Operation, init: RequestInit & { signal: A
 export async function open({ address: base }: SolverSource, report: Report): Promise<Backend> {
   base = base.replace(/\/*$/, '/');
   const discovery = AbortSignal.timeout(approval);
-  const read = () => request(base, operation('manifest'), { signal: discovery });
+  const read = (code?: string) =>
+    request(base, operation('manifest'), { signal: discovery, headers: code ? { [approvalHeader]: code } : {} });
   let root = await read();
-  // An accepted request may need one more read before returning the manifest.
+  // A solver whose operator must allow this browser first answers with the code they are asked about. The page shows it,
+  // and one more read with it returns the manifest once they allow it.
   if (root.status === 202) {
     void root.body?.cancel();
-    const seconds = Number(root.headers.get('Retry-After'));
+    const seconds = Number(root.headers.get('Retry-After')), code = root.headers.get(approvalHeader) ?? '';
     if (!Number.isInteger(seconds) || seconds < 1 || seconds * 1000 > patience)
       throw new SolverError('protocol', 'Invalid solver retry interval.');
+    if (!approvalPattern.test(code)) throw new SolverError('protocol', 'Invalid solver approval code.');
+    report.approval(code);
     await wait(seconds * 1000, discovery);
-    root = await read();
+    root = await read(code);
     if (root.status === 202) {
       void root.body?.cancel();
       throw new SolverError('unavailable', 'The solver did not respond. Check browser cookies and try again.');
@@ -114,10 +142,10 @@ export async function open({ address: base }: SolverSource, report: Report): Pro
     try {
       progress('running');
       while (!recording.retired) {
-        const status = await retry(async deadline => {
+        const status = await retry(async (deadline, alive) => {
           const from = recording.extent?.rows ?? 0;
           const response = await call(base, operation('page', { id: run, from }), { signal: deadline }, transfer);
-          return pages.receive(response, ended => progress(ended ? 'receiving' : 'running'));
+          return pages.receive(response, ended => { alive(); progress(ended ? 'receiving' : 'running'); });
         }, signal, { reconnecting: () => progress('reconnecting') });
         if (isTerminal(status.state)) {
           const log = operation('log', { id: run });
@@ -136,6 +164,8 @@ export async function open({ address: base }: SolverSource, report: Report): Pro
       if (!signal.aborted && !recording.retired) {
         recording.publish('failed');
         const view = recording.extent, error = SolverError.of(cause);
+        // Nobody follows the run now. Saying so spares the solver the wait to find out; one that is gone has no run to stop.
+        if (error.code !== 'expired' && error.code !== 'session_ended') void cancel(run).catch(() => {});
         // An expired or unreachable host cannot take away rows already kept for analysis and CSV.
         if (view?.rows && (error.code === 'expired' || error.code === 'session_ended' || error.code === 'unavailable')) {
           report.status(run, { state: 'failed', error, rows: view.rows, range: timeRange(view) });

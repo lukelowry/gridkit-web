@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"workspace/packages/solver/protocol"
+	"github.com/lukelowry/gridkit-web/packages/protocol"
 )
 
 const maxSolverBytes = 1 << 20
@@ -86,7 +86,8 @@ func New(app Manifest, prepare func(context.Context, Study) (Run, error)) (*Serv
 	if err != nil {
 		return nil, err
 	}
-	dir, err := os.MkdirTemp("", "gridkit-")
+	sweep(os.TempDir())
+	dir, err := os.MkdirTemp("", fmt.Sprintf("gridkit-%d-", os.Getpid()))
 	if err != nil {
 		return nil, err
 	}
@@ -97,6 +98,21 @@ func New(app Manifest, prepare func(context.Context, Study) (Run, error)) (*Serv
 	s := &Server{temporary: dir, runtime: rt, info: info, manifest: fmt.Sprintf("%x", sha256.Sum256(info))}
 	s.Handler = s.routes()
 	return s, nil
+}
+
+// sweep removes what solvers that are gone left in `root`: one that was killed, or a container restarted on its volume.
+// Each directory is named for the process that owns it; this process has made none yet.
+func sweep(root string) {
+	entries, _ := os.ReadDir(root)
+	for _, entry := range entries {
+		var pid int
+		if _, err := fmt.Sscanf(entry.Name(), "gridkit-%d-", &pid); err != nil || pid <= 0 || !entry.IsDir() {
+			continue
+		}
+		if pid == os.Getpid() || !running(pid) {
+			os.RemoveAll(filepath.Join(root, entry.Name()))
+		}
+	}
 }
 
 // Close stops the last run and removes private files.
@@ -151,6 +167,11 @@ func (s *Server) begin(w http.ResponseWriter, r *http.Request) error {
 	}
 	if r.Header.Get(protocol.ManifestHeader) != s.manifest {
 		return failure("schema_changed", "The solver has changed. Reconnect before starting a simulation.", http.StatusConflict)
+	}
+	// A solver file is small. One still arriving after the page's patience holds the only slot for nothing.
+	controller := http.NewResponseController(w)
+	if controller.SetReadDeadline(time.Now().Add(time.Duration(protocol.Timing.PatienceSeconds)*time.Second)) == nil {
+		defer controller.SetReadDeadline(time.Time{})
 	}
 	created, err := s.runtime.submit(r.Context(), r.PathValue("id"), http.MaxBytesReader(w, r.Body, maxSolverBytes))
 	if err != nil {

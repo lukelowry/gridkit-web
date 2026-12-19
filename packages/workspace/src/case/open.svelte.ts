@@ -1,21 +1,21 @@
 import type { CompiledFile } from 'solver/messagepack';
 import { nativeFile } from '../study/inputs.js';
-import { caseReader, indexedDocument, Models, targetKey,
-  type CaseDocument, type NamedFile, type Recording, type WantedOutput } from 'solver';
+import { caseReader, indexedDocument, Models, Requests, targetKey,
+  type CaseDocument, type Monitors, type NamedFile, type WantedOutput } from 'solver';
 import type { RunValues } from '../results/values.svelte.js';
 import type { TableSource } from '../table/source.js';
 import { indexedColumns, targetOfTable } from '../domain/data.js';
-import { batchSize, type Batch, type RecordingTables, type Answer, type CaseRequests, type CaseSummary, type InspectedState, type Request, type TableSelection } from './protocol.js';
+import { batchSize, type Batch, type MonitoredTables, type CaseRequests, type CaseSummary, type InspectedState, type Request, type TableSelection } from './protocol.js';
 
-interface RecordingRequest {
+interface MonitorsRequest {
   selection?: unknown;
   wanted: readonly WantedOutput[];
   models?: Models;
 }
-interface CaseRecording {
-  readonly recording: Recording;
+interface CaseMonitors {
+  readonly monitors: Monitors;
   readonly branches: Map<string, string>;
-  readonly tables: RecordingTables;
+  readonly tables: MonitoredTables;
 }
 
 /** A case open in its worker: the document this page reads, what the worker read of it once, and what the page asks it. */
@@ -24,54 +24,36 @@ export interface OpenCase {
   readonly summary: CaseSummary;
   readonly input: NamedFile;
   columns(table: string, names: string[], offset: number, signal: AbortSignal, state?: number): Promise<Batch>;
-  recording(endpoint: string, request: RecordingRequest): CaseRecording;
+  monitors(endpoint: string, request: MonitorsRequest): CaseMonitors;
   setModels(models: Models): Promise<InspectedState | undefined>;
   ask<K extends keyof CaseRequests>(kind: K, args: CaseRequests[K]['args'], signal?: AbortSignal): Promise<CaseRequests[K]['result']>;
+  /** Installs `value` as what the state table reads of a run. */
   frame(value: RunValues | null): Promise<void>;
-  /** The rows `selection` names, read only once `ready` settles. */
-  table(selection: TableSelection, ready?: Promise<void>): TableSource;
+  /** The rows `selection` names. The state table's are read once the last frame is installed. */
+  table(selection: TableSelection): TableSource;
   /** Ends the worker, and every case read from it. */
   close(): void;
 }
 
 /** The case stays open while the worker answers queries about the same immutable input. */
 export async function openCase(file: CompiledFile, signal: AbortSignal, worker: Worker | MessagePort, models = Models.empty): Promise<OpenCase> {
-  const life = new AbortController();
-  const close = (reason?: unknown) => {
-    life.abort(reason);
-    if ('terminate' in worker) worker.terminate(); else worker.close();
-  };
-  if ('onerror' in worker) worker.onerror = event => close(new Error(event.message || 'The case worker stopped.'));
-  worker.onmessageerror = () => close(new Error('The case worker sent an unreadable reply.'));
-  function ask<K extends keyof CaseRequests>(kind: K, args: CaseRequests[K]['args'], cancel?: AbortSignal): Promise<CaseRequests[K]['result']> {
-    const active = cancel ? AbortSignal.any([life.signal, cancel]) : life.signal;
-    active.throwIfAborted();
-    return new Promise((resolve, reject) => {
-      const { port1, port2 } = new MessageChannel();
-      const finish = () => { active.removeEventListener('abort', abort); port1.close(); };
-      const abort = () => { finish(); reject(active.reason); };
-      active.addEventListener('abort', abort, { once: true });
-      port1.onmessage = ({ data }: MessageEvent<Answer>) => {
-        finish();
-        if ('value' in data) resolve(data.value as CaseRequests[K]['result']);
-        else reject(data.error.name === 'AbortError' ? new DOMException(data.error.message, 'AbortError') : new Error(data.error.message));
-      };
-      try { worker.postMessage({ kind, args } as Request, [port2]); }
-      catch (error) { finish(); port2.close(); reject(error); }
-    });
-  }
+  const requests = new Requests<Request>(worker, said => close(new Error(said || 'The case worker stopped.')));
+  const close = (reason: Error = new DOMException('The case closed.', 'AbortError')) => requests.close(reason);
+  const ask = <K extends keyof CaseRequests>(kind: K, args: CaseRequests[K]['args'], cancel?: AbortSignal) =>
+    requests.ask<CaseRequests[K]['result']>({ kind, args } as Request, cancel);
   try {
     const opened = await ask('open', { file, models: [...models] }, signal);
     signal.throwIfAborted();
     let document = $state.raw(indexedDocument(caseReader, opened.index, models));
     let summary = $state.raw(opened.summary);
     // Share each active selection across runs.
-    const recordings = new Map<string, { key: string; models: Models; data: CaseRecording }>();
+    const selected = new Map<string, { key: string; models: Models; data: CaseMonitors }>();
     const input = nativeFile(file, 'case', { digest: opened.index.digest, size: opened.index.bytes.byteLength });
-    let layout: ReturnType<typeof recordingTables> | undefined;
+    let layout: ReturnType<typeof monitoredTables> | undefined;
     let rows: RunValues['rows'] | undefined;
+    let framed: Promise<void> | undefined;
     return {
-      close, ask, input,
+      close: () => close(), ask, input,
       async columns(table, names, offset, signal, state) {
         if (state !== undefined) return ask('columns', { table, names, offset, state }, signal);
         const direct = indexedColumns(opened.index, table, names, offset, batchSize);
@@ -81,24 +63,24 @@ export async function openCase(file: CompiledFile, signal: AbortSignal, worker: 
       },
       get document() { return document; },
       get summary() { return summary; },
-      recording(endpoint, request) {
+      monitors(endpoint, request) {
         const { models = document.models, wanted, selection } = request;
         const key = selection === undefined
           ? JSON.stringify([...new Set(wanted.map(item => JSON.stringify([targetKey(item), item.output])))].sort())
           : JSON.stringify({ selection });
-        let entry = [...recordings.values()].find(value => value.key === key && value.models.equals(models));
+        let entry = [...selected.values()].find(value => value.key === key && value.models.equals(models));
         if (!entry) {
-          const recording = caseReader.recording(document, wanted, selection, models);
-          const { tables, branches } = layout ??= recordingTables(opened.index, opened.summary);
-          const active: RecordingTables = new Map([...tables].filter(([table]) => Object.hasOwn(recording.monitored_variables, table)));
-          entry = { key, models, data: { recording, branches, tables: active } };
+          const monitors = caseReader.monitors(document, wanted, selection, models);
+          const { tables, branches } = layout ??= monitoredTables(opened.index, opened.summary);
+          const active: MonitoredTables = new Map([...tables].filter(([table]) => Object.hasOwn(monitors.monitored_variables, table)));
+          entry = { key, models, data: { monitors, branches, tables: active } };
         }
-        recordings.set(endpoint, entry);
+        selected.set(endpoint, entry);
         return entry.data;
       },
       async setModels(models) {
         const next = await ask('models', { models: [...models] });
-        recordings.clear();
+        selected.clear();
         document = document.withModels(models, next.fields);
         summary = { ...summary, monitored: next.monitored };
         return next.state;
@@ -106,23 +88,23 @@ export async function openCase(file: CompiledFile, signal: AbortSignal, worker: 
       frame(value) {
         const layout = value && rows !== value.rows ? { rows: value.rows, target: value.target, outputs: value.outputs } : undefined;
         rows = value?.rows;
-        return ask('frame', { ...(layout && { layout }), sample: value && { at: value.at, values: value.values } });
+        return framed = ask('frame', { ...(layout && { layout }), sample: value && { at: value.at, values: value.values } });
       },
-      table: (selection, ready) => ({
+      table: selection => ({
         async window(query, sort, offset, limit, cancel) {
-          await ready;
+          if (selection.name === 'state') await framed;
           return ask('window', { ...selection, query, sort, offset, limit }, cancel);
         },
         async locate(id, query, sort, cancel) {
-          await ready;
+          if (selection.name === 'state') await framed;
           return ask('locate', { ...selection, query, sort, id }, cancel);
         },
       }),
     };
-  } catch (error) { close(error); throw error; }
+  } catch (error) { close(); throw error; }
 }
 
-function recordingTables(index: CaseDocument['layout'], summary: CaseSummary) {
+function monitoredTables(index: CaseDocument['layout'], summary: CaseSummary) {
   const { buses, devices } = index.keys;
   const tables = new Map<string, { first: number; ids: readonly string[] }>();
   const branches = new Map<string, string>();

@@ -56,7 +56,7 @@ class Comparison {
         this.stats = stats;
         if (retained && !this.feed) {
           const results = worker.source(data);
-          const { feed, plot } = await run.recordings.open(candidate, data, results, this.#fail);
+          const { feed, plot } = await run.tiles.open(candidate, data, results, this.#fail);
           if (signal.aborted) { await feed.close(); return; }
           this.table = { results, range: () => this.range, failed: this.#fail };
           this.feed = feed;

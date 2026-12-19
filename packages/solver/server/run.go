@@ -7,13 +7,16 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+
+	"github.com/lukelowry/gridkit-web/packages/protocol"
 )
 
 // hold is the longest a request waits for news before answering; the page then asks again.
-const hold = 20 * time.Second
+var hold = time.Duration(protocol.Timing.HoldSeconds) * time.Second
 
-// unwatched is how long a run may go unpolled before the next study replaces it: a hold plus the page's 30 s of retries.
-var unwatched = 3 * hold
+// unwatched is how long a run may go unread before it stops: the page that started it gives up on a solver it has not
+// heard from for its patience, so by then nobody is coming back for the rows.
+var unwatched = hold + time.Duration(protocol.Timing.PatienceSeconds)*time.Second
 
 // A simulation owns its recording and the waiters for its next update.
 type simulation struct {
@@ -22,8 +25,9 @@ type simulation struct {
 	cancel     context.CancelFunc
 	done       chan struct{}
 	mu         sync.Mutex
-	heard      time.Time
 	readers    int
+	abandon    *time.Timer
+	abandoned  bool
 	state      string
 	failure    *apiError
 	store      *rowStore
@@ -34,25 +38,43 @@ type simulation struct {
 }
 
 func newRun(dir string) *simulation {
-	run := &simulation{id: filepath.Base(dir), dir: dir, state: "running", heard: time.Now(), changed: make(chan struct{}), done: make(chan struct{})}
+	run := &simulation{id: filepath.Base(dir), dir: dir, state: "running", changed: make(chan struct{}), done: make(chan struct{})}
 	return run
 }
 
-// An active response keeps the run watched, including a slow transfer.
-func (r *simulation) watched() bool {
+// idle starts the wait for a reader; the run stops if none comes. The caller holds r.mu.
+func (r *simulation) idle() {
+	if r.readers != 0 || r.expired || terminal(r.state) {
+		return
+	}
+	r.abandon = time.AfterFunc(unwatched, func() {
+		r.mu.Lock()
+		r.abandoned = true
+		r.mu.Unlock()
+		r.cancel()
+	})
+}
+
+// pin counts a reader. An active response keeps the run going, including a slow transfer.
+func (r *simulation) pin() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.readers != 0 || time.Since(r.heard) < unwatched
+	r.readers++
+	if r.abandon != nil {
+		r.abandon.Stop()
+		r.abandon = nil
+	}
+}
+
+// live reports whether the run is still going for someone: the next study waits for it.
+func (r *simulation) live() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return !terminal(r.state) && !r.abandoned
 }
 
 func terminal(state string) bool {
 	return state == "completed" || state == "failed" || state == "cancelled"
-}
-
-func (r *simulation) ended() bool {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return terminal(r.state)
 }
 
 // Coalesce writes without relying on another write to announce the last rows.
@@ -85,6 +107,9 @@ func (r *simulation) publish(state string, failure *apiError) {
 func (r *simulation) start(execute Run) {
 	ctx, cancel := context.WithCancel(context.Background())
 	r.cancel = cancel
+	r.mu.Lock()
+	r.idle()
+	r.mu.Unlock()
 	go func() {
 		defer close(r.done)
 		defer cancel()
@@ -179,7 +204,7 @@ func (r *simulation) retire() {
 func (r *simulation) release() {
 	r.mu.Lock()
 	r.readers--
-	r.heard = time.Now()
+	r.idle()
 	remove := r.expired && r.readers == 0
 	r.mu.Unlock()
 	if remove {

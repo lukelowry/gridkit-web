@@ -3,8 +3,8 @@ package main
 import (
 	"flag"
 	"fmt"
+	"github.com/lukelowry/gridkit-web/packages/library/compiler"
 	"os"
-	"workspace/packages/library/compiler"
 )
 
 func compile(args []string) error {

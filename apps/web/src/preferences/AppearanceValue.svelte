@@ -10,7 +10,7 @@
   let error = $state('');
   function check(input: HTMLInputElement, apply: boolean) {
     try {
-      const next = parseAppearanceValue(input.value, kind);
+      const next = parseAppearanceValue(input.value, kind, text => CSS.supports('color', text));
       if (apply) onchange(next);
       error = '';
     } catch (cause) { error = cause instanceof Error ? cause.message : 'Invalid value.'; }

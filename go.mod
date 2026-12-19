@@ -1,4 +1,4 @@
-module workspace
+module github.com/lukelowry/gridkit-web
 
 go 1.26
 

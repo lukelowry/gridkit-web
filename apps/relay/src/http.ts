@@ -1,5 +1,5 @@
 import type { DurableObjectNamespace, Request as WorkerRequest } from '@cloudflare/workers-types';
-import { match } from 'solver/protocol';
+import { match } from 'protocol';
 
 export const headers = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
 export const reject = (status: number, message: string) =>

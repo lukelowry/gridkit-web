@@ -41,17 +41,26 @@ func TestLocalListener(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	}))
 	for _, check := range []struct {
-		path, origin string
-		want         int
+		host, path, origin string
+		want               int
 	}{
-		{"/health", "", 204},
-		{"/runs/test?from=42", "", 200},
-		{"/runs/test?from=42", "http://localhost:8090", 200},
-		{"/runs/test?from=42", "http://localhost:8091", 403},
-		{"/runs/test?from=42", "https://other.test", 403},
-		{"/runs/test?from=42", "null", 403},
+		{"localhost:8090", "/health", "", 204},
+		{"localhost:8090", "/runs/test?from=42", "", 200},
+		{"localhost:8090", "/runs/test?from=42", "http://localhost:8090", 200},
+		{"localhost:8090", "/runs/test?from=42", "http://localhost:8091", 403},
+		{"localhost:8090", "/runs/test?from=42", "https://other.test", 403},
+		{"localhost:8090", "/runs/test?from=42", "null", 403},
+		{"127.0.0.1:8090", "/runs/test?from=42", "", 200},
+		{"[::1]:8090", "/runs/test?from=42", "http://[::1]:8090", 200},
+		{"gridkit.localhost:8080", "/runs/test?from=42", "", 200},
+		// A name pointed at this machine is still not this machine's, whatever page asks under it.
+		{"other.test:8090", "/runs/test?from=42", "", 403},
+		{"other.test:8090", "/runs/test?from=42", "http://other.test:8090", 403},
+		{"localhost.other.test:8090", "/runs/test?from=42", "", 403},
+		{"127.0.0.1.other.test:8090", "/runs/test?from=42", "", 403},
+		{"gridkit:8080", "/runs/test?from=42", "", 403},
 	} {
-		req := httptest.NewRequest("GET", "http://localhost:8090"+check.path, nil)
+		req := httptest.NewRequest("GET", "http://"+check.host+check.path, nil)
 		req.Header.Set("Origin", check.origin)
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, req)

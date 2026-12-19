@@ -79,25 +79,6 @@ export function freeze<T>(value: T): T {
   return value;
 }
 
-export function createCase(): Case {
-  return {
-    header: {
-      format_version: 0.2,
-      format_revision: 0,
-      case_name: 'Untitled',
-      case_description: '',
-      case_comments: '',
-    },
-    params: {
-      freq_base: 60,
-      va_base: 100_000_000,
-    },
-    buses: [],
-    devices: [],
-    signals: [],
-  };
-}
-
 export function readRow(bytes: Uint8Array, offsets: Uint32Array, index: number): Bus | Device | Signal {
   return unpack<Bus | Device | Signal>(bytes.subarray(offsets[index], offsets[index + 1]));
 }

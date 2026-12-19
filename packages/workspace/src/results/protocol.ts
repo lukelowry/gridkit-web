@@ -9,8 +9,9 @@ export type RowOf = { readonly at: number } | { readonly row: number };
 export const referenceRow = (reference: number | null): RowOf => reference === null ? { row: 0 } : { at: reference };
 
 /**
- * What the page asks of a run's results worker, each answered once by its id: its run's port, each feed of it by number, values in
- * a row, and the frequencies of `angles` derived once the run has ended.
+ * What the page asks of a run's results worker, each answered once: its run's port, each feed of it by number, values in a row,
+ * and the frequencies of `angles` derived once the run has ended. `close` is the last word: the worker lets the run's port go,
+ * and ends.
  */
 export type ResultsCommand =
   | { kind: 'open'; port: MessagePort; packetBytes: number; derived: DerivedContext }
@@ -23,14 +24,8 @@ export type ResultsCommand =
   | { kind: 'next'; feed: number }
   | { kind: 'stop'; feed: number }
   | { kind: 'tableValues'; source: string; columns?: readonly (string | null)[]; row: RowOf }
-  | { kind: 'values'; source: string; columns: readonly (string | null)[]; row: RowOf };
-/** Each command, and the last word: the worker lets the run's port go, and ends. */
-export type ResultsMessage = (ResultsCommand & { id: number }) | { kind: 'close' };
-export interface ResultsReply {
-  id: number;
-  value?: unknown;
-  error?: { name: string; message: string; code?: string; reason?: string; path?: string; steps?: readonly (number | string)[] };
-}
+  | { kind: 'values'; source: string; columns: readonly (string | null)[]; row: RowOf }
+  | { kind: 'close' };
 
 /**
  * What a recording reads of the run, and how it writes each row of `table`: one column's value as `field`, as the run records

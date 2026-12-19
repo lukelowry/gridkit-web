@@ -1,4 +1,4 @@
-import { createCase } from '../src/model/case.js';
+import { emptyCase } from './inputs.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { caseReader, openSolver, openReader, type RunUpdate, type Solver } from 'solver';
 import { libraryCase, libraryState, libraryPartition, nativeBytes, studyCase } from './studies.js';
@@ -80,7 +80,7 @@ describe('studies GridKit runs', { timeout: 300_000 }, () => {
   });
 
   it('simulates exported function sources and signal buses', async () => {
-    const { file, monitored_variables } = studyCase(JSON.stringify({ ...createCase(),
+    const { file, monitored_variables } = studyCase(JSON.stringify({ ...emptyCase(),
       buses: [
         { number: 1, class: 'BusInfinite', name: 'Infinite', params: { kv: 230 } },
         { number: 2, class: 'SignalVoltageIn', name: 'Input', params: { kv: 230 }, ports_in: { vr: 0, vi: 1 }, ports_out: { ir: 2, ii: 3 } },
@@ -107,7 +107,7 @@ describe('studies GridKit runs', { timeout: 300_000 }, () => {
     let sent = 0;
     const model = { name: file.name, open: () => { sent++; return file.open(); } };
     for (const output of ['Vr', 'Vi']) {
-      const { monitored_variables } = caseReader.recording(document, [{ collection: 'buses', output }]);
+      const { monitored_variables } = caseReader.monitors(document, [{ collection: 'buses', output }]);
       const run = solver.start({ ...defaultStudy({ case: file.name, state: state.name }), tmax: 0.1, monitored_variables }, [model, state]);
       const final = await finish(run.updates());
       expect(final.state, final.state === 'failed' ? final.error.message : '').toBe('completed');

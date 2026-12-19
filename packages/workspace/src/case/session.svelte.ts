@@ -45,6 +45,7 @@ export interface SessionOptions {
   /** Saves `item`, which `what` names, saying so or why not. */
   download(item: Download, what: string): Promise<void>;
   caseWorker(): Worker | MessagePort;
+  resultsWorker(): Worker;
 }
 
 /** The study selects from the available inputs. */
@@ -111,7 +112,7 @@ export class CaseSession {
     const clientForCase = () => connectedSolver(solvers);
     this.study = new StudyEditor(opened, this.#path, study ?? studyFormat.create({ case: this.file, state: states[0]?.reference }),
       notices, (study, inspect) => this.#bindInputs(study, inspect));
-    this.simulation = new Simulation(() => this.#solvers, () => resultPolicy(preferences.site));
+    this.simulation = new Simulation(() => this.#solvers, () => resultPolicy(preferences.site), options.resultsWorker);
     this.#stop = $effect.root(() => {
       this.study.watch();
       $effect(() => {

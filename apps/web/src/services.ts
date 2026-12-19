@@ -8,6 +8,7 @@ export function services(base: URL): Services {
   const config = siteSettings(new URL('config.json', base));
   return {
     caseWorker: () => new Worker(new URL('./case.worker.ts', import.meta.url), { type: 'module' }),
+    resultsWorker: () => new Worker(new URL('./results.worker.ts', import.meta.url), { type: 'module' }),
     async renderer() {
       const site = await config();
       if (site.rendererIssue) throw new Error(site.rendererIssue);
@@ -23,9 +24,9 @@ export function services(base: URL): Services {
         name, address, open: signal => openSolver({ kind, address }, signal),
       }));
     },
-    httpSolver(url) {
+    httpSolver(url, approval) {
       const address = solverAddress('http', new URL(url), base);
-      return { address, open: signal => openSolver({ kind: 'http', address }, signal) };
+      return { address, open: signal => openSolver({ kind: 'http', address }, signal, approval) };
     },
   };
 }

@@ -1,5 +1,4 @@
 import * as z from 'zod';
-import { MediaQuery } from 'svelte/reactivity';
 import {
   preferenceFields, preferenceKeys, defaults, tableSchema,
   type Preferences, type PreferenceKey,
@@ -12,6 +11,7 @@ import { resolveMappings, styleEditor, changedStyle, type MarkOptions } from '..
 import { monitorSchema } from './view-schemas.js';
 import { sitePreferences, type RendererSettings } from './renderer.js';
 import { networkThemes, type NetworkTheme, type NetworkThemeName } from './themes.js';
+import type { Host } from '../workspace.svelte.js';
 
 const themes: Readonly<Record<string, NetworkTheme>> = networkThemes;
 /** What any theme writes: settings, and styles by mark and path. Choosing one clears all of it first, so none of another lingers. */
@@ -24,8 +24,8 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 const uiKey = 'gridkit.preferences', rendererKey = 'gridkit.renderer';
 const rendererField = (key: string) => ['styles', 'network', 'plot'].includes(key) || key === 'frameRate' ||
   ['network', 'interaction'].includes(preferenceFields[key as PreferenceKey]?.category);
-function stored(key: string) {
-  try { return record(JSON.parse(localStorage.getItem(key) ?? '{}')) ?? {}; } catch { return {}; }
+function stored(storage: Host['storage'], key: string) {
+  try { return record(JSON.parse(storage.getItem(key) ?? '{}')) ?? {}; } catch { return {}; }
 }
 function parse(text: string) {
   let stored: Record<string, unknown> = {};
@@ -50,10 +50,11 @@ function parse(text: string) {
   return { value, styles, network, plot, model };
 }
 
-export function createPreferences(snapshot?: string, deployment: RendererSettings = {}) {
+/** The preferences the page's browser keeps, or those of `snapshot`: a draft, which nothing keeps. */
+export function createPreferences({ storage, media }: Pick<Host, 'storage' | 'media'>, snapshot?: string, deployment: RendererSettings = {}) {
   const text = snapshot ?? JSON.stringify({
-    ...Object.fromEntries(Object.entries(stored(uiKey)).filter(([key]) => !rendererField(key))),
-    ...Object.fromEntries(Object.entries(stored(rendererKey)).filter(([key]) => rendererField(key))),
+    ...Object.fromEntries(Object.entries(stored(storage, uiKey)).filter(([key]) => !rendererField(key))),
+    ...Object.fromEntries(Object.entries(stored(storage, rendererKey)).filter(([key]) => rendererField(key))),
   });
   let site = $state.raw(deployment), siteIssue = $state('');
   const initial = parse(text);
@@ -64,9 +65,8 @@ export function createPreferences(snapshot?: string, deployment: RendererSetting
   let network = $state.raw(initial.network), plot = $state.raw(initial.plot);
   const modelTable = new TableSettings(initial.model, () => save());
   let issue = $state('');
-  const dark = new MediaQuery('(prefers-color-scheme: dark)');
-  const reduce = new MediaQuery('(prefers-reduced-motion: reduce)');
-  const contrast = new MediaQuery('(prefers-contrast: more)'), forced = new MediaQuery('(forced-colors: active)');
+  const dark = media('(prefers-color-scheme: dark)'), reduce = media('(prefers-reduced-motion: reduce)');
+  const contrast = media('(prefers-contrast: more)'), forced = media('(forced-colors: active)');
   const appearance = $derived({ site: site.network, browser: network, styles });
   // In the settings' own order, so the same settings set in another order read the same.
   const serialize = () => JSON.stringify({ ...Object.fromEntries(preferenceKeys.flatMap(key => Object.hasOwn(overrides, key) ? [[key, overrides[key]]] : [])),
@@ -83,7 +83,7 @@ export function createPreferences(snapshot?: string, deployment: RendererSetting
     if (snapshot !== undefined) return;
     try {
       for (const [key, content] of Object.entries(partition())) {
-        if (saved[key] !== content) { localStorage.setItem(key, content); saved[key] = content; }
+        if (saved[key] !== content) { storage.setItem(key, content); saved[key] = content; }
       }
       issue = '';
     }

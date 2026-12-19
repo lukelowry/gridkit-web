@@ -26,7 +26,7 @@ export const spaceOf = (scene: Scene) => { const space = record(scene.space); re
 export const themeOf = (scene: Scene) => typeof scene.theme === 'object' ? scene.theme : undefined;
 
 /** The mapping behind a scene mark; `null` for the marks the UI adds, such as geography and poles. */
-export interface SceneMark { readonly mark: MarkDefinition; readonly path: string }
+interface SceneMark { readonly mark: MarkDefinition; readonly path: string }
 interface CategoryLegend { readonly title: string; readonly names: readonly string[] }
 export interface NetworkScene {
   readonly scene: Scene;

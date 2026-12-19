@@ -27,7 +27,8 @@ export default defineConfig({
     cssCodeSplit: false,
     // Keep small worker scripts as files: data URLs are blocked by the browser's connection policy.
     assetsInlineLimit: 0,
-    target: ['chrome107', 'edge107', 'firefox104', 'safari16'],
+    // The oldest browsers main.ts mounts the UI in.
+    target: ['chrome116', 'edge116', 'firefox125', 'safari17.4'],
     modulePreload: {
       // import() fetches its own entry. A second request via modulepreload makes WebKit reuse a failed load on retry.
       resolveDependencies: (entry, dependencies, { hostType }) =>

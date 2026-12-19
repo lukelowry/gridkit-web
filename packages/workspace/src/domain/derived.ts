@@ -21,7 +21,7 @@ export const derivedOutputs = [
   { output: 'busFrequency', label: 'Bus frequency', symbol: 'f', unit: 'Hz', calculation: 'f₀ + ' + laggedFrequency },
   { output: 'frequencyDeviation', label: 'Frequency deviation', symbol: 'Δf', unit: 'Hz', calculation: laggedFrequency, band: 0.2 },
 ] as const satisfies readonly Derived[];
-export type DerivedName = typeof derivedOutputs[number]['output'];
+type DerivedName = typeof derivedOutputs[number]['output'];
 const byOutput = new Map<string, Derived>(derivedOutputs.map(derived => [derived.output, derived]));
 export const derivedOutput = (output: string): Derived | undefined => byOutput.get(output);
 
@@ -31,7 +31,7 @@ export const frequencyOffset = (output: string, baseHz: number) => output === 'b
 
 export const derivedColumn = (output: DerivedName, angle: string) => `@${output}:${angle}`;
 /** What a derived column reads: its output, and the angle column it derives from. */
-export interface DerivedRead { readonly output: DerivedName; readonly angle: string }
+interface DerivedRead { readonly output: DerivedName; readonly angle: string }
 /** What `column` derives, or null for a column the run records. */
 export function derivedRead(column: string): DerivedRead | null {
   if (!column.startsWith('@')) return null;

@@ -1,0 +1,10 @@
+{
+  "name": "protocol",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "exports": "./http.ts",
+  "scripts": {
+    "check": "tsc --noEmit"
+  }
+}

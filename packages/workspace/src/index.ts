@@ -1,7 +1,6 @@
 // The workspace
 export { Workspace, isTable, viewLabels, views } from './workspace.svelte.js';
-export type { SolverChoice } from './solvers.svelte.js';
-export type { CaseSource, Focus, Host, Services } from './workspace.svelte.js';
+export type { Focus, Host, Services } from './workspace.svelte.js';
 export type { Dock, ExportRequest } from './dialogs.svelte.js';
 export type { Notice } from './notices.svelte.js';
 export { shortcuts, type Command, type MenuGroups, type MenuItem, type ShortcutId } from './menu.js';
@@ -18,15 +17,16 @@ export { batchSize } from './case/protocol.js';
 // Runs
 export type { RunSession } from './simulation/run.svelte.js';
 export { Playhead, speeds } from './simulation/playhead.svelte.js';
-export { channelLabel, tablesOf, type Quantity } from './simulation/channels.js';
-export { derivedOutput, frequencyOffset, type Derived } from './domain/derived.js';
+export { channelLabel } from './simulation/channels.js';
+export { derivedOutput, type Derived } from './domain/derived.js';
 export { PlotElements } from './plot/inspection.js';
 export {
-  colorDomain, traceColormap, traceColors, traceColorSource, traceScaleKey,
+  traceColormap, traceColors, traceColorSource, traceScaleKey,
   type MonitorOptions, type PlotAxis, type PlotData, type PlotViewport, type TraceColorScale,
 } from './plot/plot.js';
 export { plotMarks } from './plot/marks.js';
 export { serveCase } from './case/worker.js';
+export { serveResults } from './results/worker.js';
 
 // The network
 export { mergeTheme, type Diagnostic, type MarkDefinition } from './network/marks.js';

@@ -1,4 +1,5 @@
 import type { DurableObjectState, WebSocket } from '@cloudflare/workers-types';
+import { approvalHeader } from 'protocol';
 import { denied, empty, ended, headers, reject, resolve, routeRequest, unknown } from './http.ts';
 import { Relay } from './relay.ts';
 
@@ -6,6 +7,8 @@ declare const WebSocketPair: new () => { 0: WebSocket; 1: WebSocket };
 export default { fetch: routeRequest };
 
 type Lease = { key: string; expires: number; browser?: string };
+/** The code a browser's page shows and the host's terminal asks about: six digits of the browser's own cookie. */
+const approvalOf = (browser: string) => String(parseInt(browser.slice(0, 8), 16) % 1_000_000).padStart(6, '0');
 
 // Each object owns one host and binds one browser after the host accepts its manifest request.
 export class Session {
@@ -91,7 +94,7 @@ export class Session {
     const lease = this.#lease;
     if (!lease) return ended(404);
     if (!this.#host || !this.#relay) return reject(502, 'The solver is disconnected. Check the gconnect terminal.');
-    const browser = request.headers.get('Cookie')?.match(/(?:^|;\s*)gridkit=([a-f0-9-]{36})(?:;|$)/)?.[1];
+    const browser = request.headers.get('Cookie')?.match(/(?:^|;\s*)gridkit=([a-f0-9]{8}-[a-f0-9-]{27})(?:;|$)/)?.[1];
     const relay = this.#relay;
     if (lease.browser) {
       if (browser !== lease.browser) return ended(403);
@@ -103,12 +106,14 @@ export class Session {
     const sameSiteFetch = request.headers.get('Sec-Fetch-Site') === 'same-origin'
       && request.headers.get('Sec-Fetch-Dest') === 'empty';
     if (!sameSiteFetch && request.headers.get('Origin') !== url.origin) return denied();
-    if (!browser) {
-      // Prove the browser can return its cookie before asking the operator. This
-      // makes a lost manifest response safe to retry without losing the session.
-      const cookie = 'gridkit=' + crypto.randomUUID() + '; Path=' + url.pathname + '; HttpOnly; SameSite=Strict'
-        + (url.protocol === 'https:' ? '; Secure' : '');
-      return new Response(null, { status: 202, headers: { ...headers, 'Set-Cookie': cookie, 'Retry-After': '1' } });
+    // Prove the browser can return its cookie, and that its page holds the code to show, before asking the operator:
+    // they allow the browser in front of them, and a lost manifest response is safe to retry without losing the session.
+    const id = browser ?? crypto.randomUUID(), code = approvalOf(id);
+    if (!browser || request.headers.get(approvalHeader) !== code) {
+      const reply = new Headers({ ...headers, 'Retry-After': '1', [approvalHeader]: code });
+      if (!browser) reply.set('Set-Cookie', 'gridkit=' + id + '; Path=' + url.pathname + '; HttpOnly; SameSite=Strict'
+        + (url.protocol === 'https:' ? '; Secure' : ''));
+      return new Response(null, { status: 202, headers: reply });
     }
     if (this.#opening && this.#opening.browser !== browser) return reject(409, 'A browser is already waiting for approval.');
     // A proxy may lose a disconnect. A retry from the same browser replaces
@@ -118,7 +123,7 @@ export class Session {
     this.#opening = { browser, abort };
     const signal = AbortSignal.any([request.signal, abort.signal]);
     try {
-      const manifest = await relay.forward(new Request(request, { signal }), operation, true);
+      const manifest = await relay.forward(new Request(request, { signal }), operation, code);
       if (manifest.status === 200 && !signal.aborted && this.#lease === lease && this.#relay === relay) {
         lease.browser = browser;
         await this.state.storage.put('lease', lease);

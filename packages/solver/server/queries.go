@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"workspace/packages/solver/protocol"
+	"github.com/lukelowry/gridkit-web/packages/protocol"
 )
 
 // Stream each page directly from disk. Bound memory independently of the page size.

@@ -2,15 +2,15 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import fixture from './small.case.json' with { type: 'json' };
 import type { Case } from 'solver';
 
 export const parseCase = (text: string): Case => JSON.parse(text);
-const root = fileURLToPath(new URL('../../../', import.meta.url));
+const root = join(import.meta.dirname, '../../..');
 const output = join(root, 'node_modules/.cache/gridkit');
 const binary = join(output, 'gconnect.exe');
-export function buildCompiler() {
+/** Builds the compiler the fixtures go through: what a test run sets up before its first test. */
+export default function buildCompiler() {
   mkdirSync(output, { recursive: true });
   execFileSync('go', ['build', '-o', binary, './apps/gconnect'], { cwd: root });
 }

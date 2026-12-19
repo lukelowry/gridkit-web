@@ -13,18 +13,18 @@ export interface ConnectedDevice {
   readonly params: JsonObject;
   readonly [key: string]: unknown;
 }
-export type ConnectedBus = Bus & { readonly ports: Readonly<Record<string, Connection>> };
-export interface Elements { buses: ConnectedBus; devices: ConnectedDevice; signals: Signal }
+type ConnectedBus = Bus & { readonly ports: Readonly<Record<string, Connection>> };
+interface Elements { buses: ConnectedBus; devices: ConnectedDevice; signals: Signal }
 export type Position = readonly [number, number];
 export type Space = 'network' | 'geographic';
-export type Placement = Readonly<Partial<Record<Space, Position>>>;
+type Placement = Readonly<Partial<Record<Space, Position>>>;
 export interface ElementRecord<C extends Collection = Collection> {
   readonly ref: ElementRef<C>;
   readonly value: Elements[C];
   readonly placement: Placement;
   readonly classLabel?: string;
 }
-export type CaseInfo = Pick<Case, 'header' | 'params'>;
+type CaseInfo = Pick<Case, 'header' | 'params'>;
 const referenceSchema = z.object({ collection: z.enum(['buses', 'devices', 'signals']), id: z.string().min(1) });
 // Read the network position supplied by the case.
 const placementSchema = z.object({ network: z.tuple([z.number(), z.number()]).optional() });
@@ -87,7 +87,7 @@ export class CaseDocument {
   readonly #source: CaseRows;
   readonly #elements = new Map<string, ElementRecord>();
   readonly #rows: Partial<Record<Collection, readonly ElementRecord[]>> = {};
-  #incoming: Map<string, Set<string>> | undefined;
+  #connected = false;
   readonly #signalOutputs = new Map<string, number>();
   readonly #possibleOutputs = new Set<number>();
   #fields: FieldIndex | undefined;
@@ -201,14 +201,9 @@ export class CaseDocument {
     return index !== undefined && (index < 0 || this.#source.data.keys[collection].ids[index] !== except?.id);
   }
   #connections() {
-    if (this.#incoming) return this.#incoming;
-    this.#incoming = new Map();
+    if (this.#connected) return;
+    this.#connected = true;
     for (const collection of ['buses', 'devices'] as const) for (const row of this.rows(collection)) this.#indexConnections(row);
-    return this.#incoming;
-  }
-  dependents(ref: ElementRef): readonly ElementRef[] {
-    if (!this.get(ref)) return [];
-    return [...this.#connections().get(ref.id) ?? []].map(id => this.#elements.get(id)!.ref);
   }
   /** A missing producer is inconclusive if an undeclared device has a port with this number. */
   signalOutputCount(signal: ElementRef): number | undefined {
@@ -229,8 +224,6 @@ export class CaseDocument {
       if (!definitions[name] && row.ref.collection === 'devices' && !this.models.get(String(row.value.class)) &&
           (typeof port === 'number' || port.collection === 'signals')) this.#possibleOutputs.add(this.number(port));
       if (typeof port === 'number') continue;
-      const ids = this.#incoming!.get(port.id) ?? new Set<string>();
-      ids.add(row.ref.id); this.#incoming!.set(port.id, ids);
       if (port.collection === 'signals' && definitions[name]?.direction === 'out')
         this.#signalOutputs.set(port.id, (this.#signalOutputs.get(port.id) ?? 0) + 1);
     }
