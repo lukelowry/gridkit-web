@@ -39,7 +39,7 @@ export function connectedSolver(...others: string[]) {
 /** A session with no solver, opening its cases in this thread; `options` replaces any of what it works with. */
 export const caseSession = (options: Partial<SessionOptions> = {}) => new CaseSession({
   solvers: { all: [], added: [], adding: false },
-  cases: () => null, preferences: createPreferences('{}'), notices: new Notices(),
+  preferences: createPreferences('{}'), notices: new Notices(),
   colors: tokens => Object.fromEntries(Object.keys(tokens).map(role => [role, '#808080'])) as never,
   download: async () => {}, caseWorker, ...options,
 });

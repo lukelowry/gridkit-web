@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import metadata from '../../apps/web/package.json' with { type: 'json' };
 import { libraryUrl, webUrl } from '../url.ts';
+import { geography } from './geography.ts';
 import { engineFiles } from './gridkit.ts';
 
 const read = (path: string) => fetch(new URL(path, webUrl), { redirect: 'error' });
@@ -17,6 +18,11 @@ assert.ok(html.includes(`<meta property="og:url" content="${webUrl.href}">`), 'O
 const revision = process.env.BUILD_REVISION;
 const version = metadata.version + (revision ? '+' + revision.slice(0, 12) : '');
 assert.ok(html.includes(version + '</code>'), 'deployed GridKit Web version ' + version);
+const map = await geography();
+const background = await read(map.path);
+assert.equal(background.status, 200, map.path);
+assert.match(background.headers.get('Cache-Control') ?? '', /immutable/, map.path);
+assert.ok(map.bytes.equals(await background.bytes()), 'Deployed map differs from this build');
 const settings = await read('config.json');
 assert.equal(settings.status, 200, 'settings');
 const config = await settings.json();

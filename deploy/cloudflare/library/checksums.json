@@ -26,6 +26,5 @@
   "cases/WECC240/WECC240.case.json": "e341535541d49902bf6b218519d5aff2fb9784a433c0030d39fe75802334d1a0",
   "cases/WECC240/partitions/WECC240.partition.json": "2b7088a8a7e55b080e0ca50a5e86d8fd204d58eeac85ed0446988b68d9d4342d",
   "cases/WECC240/states/WECC240.state.json": "1dae776b90998d0ea81b710e2a0b19106456bd88b6dbfecb9825cc69f5f6032a",
-  "geography/natural-earth-50m.pmtiles": "5d51114ff55edae847f108390fdd50f5ae13ea7b2e93d426f3d6f0f3b7b4d8b7",
-  "index.json": "5693de495ab4fbad457823d96d210940ab08390a4fc90fea84ecec3a6961c13b"
+  "index.json": "23616f3e0c99e39c8130cb6247daa1980dc589a9485786afa52ab0fe0497856b"
 }

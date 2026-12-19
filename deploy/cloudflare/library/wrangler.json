@@ -3,7 +3,7 @@
   "name": "gridkit-library",
   "compatibility_date": "2026-10-20",
   "main": "worker.ts",
-  "r2_buckets": [{ "binding": "LIBRARY", "bucket_name": "gridkit-library-6af97e83e4bf977a" }],
+  "r2_buckets": [{ "binding": "LIBRARY", "bucket_name": "gridkit-library-8b7ec6063d2d3413" }],
   "route": { "pattern": "library.gridkit.us", "custom_domain": true },
   "workers_dev": false,
   "preview_urls": false,

@@ -9,7 +9,6 @@ import {
 import { handleSolverFailure, type SolverTarget, type Solvers } from '../solvers.svelte.js';
 import { fileName, inputDownload, type Download } from '../downloads.js';
 import { errorMessage } from '../errors.js';
-import type { LibraryCases } from '../library/cases.svelte.js';
 import { inputName } from '../library/choices.js';
 import { CaseMappings } from '../network/mappings.svelte.js';
 import { paletteTokens } from '../network/defaults.js';
@@ -20,7 +19,6 @@ import type { TableName } from '../preferences/definitions.js';
 import { monitorOptions, resultPolicy } from '../preferences/renderer.js';
 import type { PreferencesState } from '../preferences/state.svelte.js';
 import { partitionDescription } from '../network/partition.js';
-import { Geography } from '../network/geography.svelte.js';
 import { caseInputs, unsupportedReason, type ReadFile } from '../study/compile.js';
 import { studyDownload } from '../study/files.js';
 import { prepare, type RunRequest, type RunSession } from '../simulation/run.svelte.js';
@@ -40,8 +38,6 @@ type Input = StudyInput<'state'> | StudyInput<'partition'>;
 /** What a session works with besides its case. */
 export interface SessionOptions {
   readonly solvers: Pick<Solvers, 'all' | 'added' | 'adding'>;
-  /** The library, whose geography a map draws on. */
-  cases(): LibraryCases | null;
   readonly preferences: PreferencesState;
   readonly notices: Notices;
   /** The theme's colors, which the network draws with. */
@@ -95,8 +91,6 @@ export class CaseSession {
   busy = $state(false);
   /** The runs of the case's studies. */
   readonly simulation: Simulation;
-  /** The geography a map of the case draws on. */
-  readonly geography: Geography;
   readonly #options: SessionOptions;
 
   // A translator may support only a subset of the models in a case.
@@ -115,11 +109,10 @@ export class CaseSession {
     this.#options = options;
     this.#closed = new CaseDocument(caseReader.network, caseReader.network.createCase());
     this.#closedSummary = summaryOf(this.#closed, new Map());
-    const { cases, preferences, notices } = options;
+    const { preferences, notices } = options;
     const inspection = () => this.#case && this.#inspection(this.#case.format);
     this.study = new StudyEditor(() => this.#case, notices, (study, inspect) => this.#bindInputs(study, inspect));
     this.simulation = new Simulation(() => this.#solvers, () => resultPolicy(preferences.site));
-    this.geography = new Geography(cases, preferences);
     this.#stop = $effect.root(() => {
       this.study.watch();
       $effect(() => {

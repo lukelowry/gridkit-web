@@ -1,15 +1,15 @@
 <script lang="ts">
   import OptionsMenu from '../ui/OptionsMenu.svelte';
-  import { geographyOptions, preferenceFields } from 'workspace';
+  import { preferenceFields } from 'workspace';
+  import { geographyOptions } from './geography.js';
   import { getWorkspace } from '../context.js';
 
   type Projection = 'flat' | 'tilt' | 'globe';
   let { projection, earth, ready, onproject }: {
     projection: Projection; earth: boolean; ready: boolean; onproject: (projection: Projection) => void;
   } = $props();
-  const workspace = getWorkspace();
-  const { preferences } = workspace;
-  const maps = $derived(geographyOptions(workspace.cases?.inventory.geography, preferences.value.geography));
+  const { preferences } = getWorkspace();
+  const maps = $derived(geographyOptions(preferences.site, preferences.value.geography));
   const choices = { flat: 'Flat', tilt: 'Tilt', globe: 'Globe' } as const;
   const projections = Object.keys(choices) as Projection[];
   const geography = preferenceFields.geography;
@@ -24,7 +24,7 @@
         onchange={() => preferences.set('geography', key)} />{label}</label>
     {/each}
   </fieldset>
-  {#if maps.ocean}
+  {#if maps.style?.land}
     <div class="c-options">
       <label class="c-action"><input type="checkbox" checked={preferences.value.networkOcean}
         onchange={e => preferences.set('networkOcean', e.currentTarget.checked)} />{preferenceFields.networkOcean.label}</label>
@@ -37,6 +37,6 @@
     label: choices[value], icon: `projection-${value}` as const, checked: projection === value, disabled: value === 'globe' && !earth,
     description: value === 'globe' && !earth ? 'Globe needs geographic bus coordinates' : undefined, run: () => onproject(value),
   }))] },
-  { label: geography.label, detail: maps.selected.label, disabled: !earth || maps.choices.length === 1,
+  { label: geography.label, detail: maps.selected.label, disabled: !earth,
     description: !earth ? 'Geography needs geographic bus coordinates' : undefined, panel: layers, width: 264 },
 ]]} />

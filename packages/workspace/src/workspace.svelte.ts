@@ -146,7 +146,7 @@ export class Workspace {
       if (this.#disposed) throw new Error('The workspace was closed.');
       return this.#session = new CaseSession({
         caseWorker: this.#services.caseWorker,
-        solvers: this.solvers, cases: () => this.cases, preferences: this.preferences, notices: this.notices,
+        solvers: this.solvers, preferences: this.preferences, notices: this.notices,
         colors: tokens => this.#host.colors(tokens),
         download: (item, what) => this.download(item, what),
       });

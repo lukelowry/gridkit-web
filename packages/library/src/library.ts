@@ -7,13 +7,9 @@ export class LibraryError extends Error {
   constructor(code: string, message: string) { super(message); this.code = code; this.name = 'LibraryError'; }
 }
 
-/** How a file is read: given up with `signal`, its bytes counted as they arrive, and only bytes `[start, end)` where `range` names them. */
 export interface Reading {
-  /** Share this validator across reads that must come from the same revision of a file. */
-  readonly revision?: { etag?: string };
   readonly signal?: AbortSignal | undefined;
   readonly progress?: ((received: number) => void) | undefined;
-  readonly range?: readonly [start: number, end: number] | undefined;
 }
 
 /** Where cases are kept: a library service, or files on this computer. */

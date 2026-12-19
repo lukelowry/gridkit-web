@@ -19,52 +19,20 @@ export async function openLibrary(base: URL | string, signal?: AbortSignal): Pro
   const inventory = await inventoryOfResponse(root);
 
   // Each read asks again; one unchanged since is answered from the browser's cache.
-  const get = async (path: string, signal?: AbortSignal, headers?: HeadersInit) => {
-    const found = await fetch(libraryFileUrl(base, path), { cache: 'no-cache', ...signal && { signal }, ...headers && { headers } });
-    if (found.status === 412) {
-      void found.body?.cancel();
-      throw new LibraryError('changed', 'The library file changed during reading.');
-    }
+  const get = async (path: string, signal?: AbortSignal) => {
+    const found = await fetch(libraryFileUrl(base, path), { cache: 'no-cache', ...signal && { signal } });
     if (!found.ok) throw await failureOf(found);
     return found;
   };
   return {
     inventory,
     refresh: async signal => inventoryOfResponse(await get(inventoryFile, signal)),
-    async read(path, { signal, progress, range, revision } = {}) {
+    async read(path, { signal, progress } = {}) {
       if (!libraryPath(path)) throw new LibraryError('invalid', 'Invalid library path.');
-      const headers = new Headers();
-      if (range) headers.set('Range', `bytes=${range[0]}-${range[1] - 1}`);
-      if (revision?.etag) headers.set('If-Match', revision.etag);
-      const found = await get(path, signal, headers);
-      if (revision) {
-        const etag = found.headers.get('ETag');
-        if (!etag || !etag.startsWith('"') || !etag.endsWith('"')) {
-          void found.body?.cancel();
-          throw new LibraryError('protocol', 'The library did not supply a strong file validator.');
-        }
-        // Two initial reads may have been in flight before either received its validator.
-        if (revision.etag && revision.etag !== etag) {
-          void found.body?.cancel();
-          throw new LibraryError('changed', 'The library file changed during reading.');
-        }
-        revision.etag = etag;
-      }
-      if (range && !servesRange(found, ...range)) {
-        void found.body?.cancel();
-        throw new LibraryError('protocol', `The library did not serve the requested byte range for ${path}.`);
-      }
+      const found = await get(path, signal);
       return new File(await bytesOf(found, progress), basename(path), { type: found.headers.get('Content-Type') ?? '' });
     },
   };
-}
-
-/** The requested half-open interval may end beyond the file. */
-function servesRange(response: Response, start: number, end: number) {
-  const part = /^bytes (\d+)-(\d+)\/(\d+|\*)$/.exec(response.headers.get('Content-Range') ?? '');
-  if (response.status !== 206 || !part) return false;
-  const limit = part[3] === '*' ? end : Math.min(end, Number(part[3]));
-  return start < limit && Number(part[1]) === start && Number(part[2]) === limit - 1;
 }
 
 async function inventoryOfResponse(response: Response) {

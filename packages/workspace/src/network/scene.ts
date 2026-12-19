@@ -10,10 +10,15 @@ import type { NetworkPlan } from './plan.js';
 import { legible, rgbOf } from '../color.js';
 import { controlsOf, resolveControls } from './controls.js';
 import { dataset, targetOfTable } from '../domain/data.js';
-import { type GeographyLayer } from './geography.svelte.js';
 import { branchStateDataset, branchStateTable } from '../simulation/branches.js';
 import { changed, networkOption } from './fields.js';
 import type { BoundOutput } from '../simulation/sampled.js';
+
+export interface GeographyLayer {
+  readonly table: readonly [data: string, table: string];
+  readonly kind: 'land' | 'water' | 'lines';
+  readonly shown: boolean;
+}
 
 /** The space a scene draws in, by name; the earth's by projection. */
 export const spaceOf = (scene: Scene) => { const space = record(scene.space); return String(record(space?.earth)?.projection ?? (typeof scene.space === 'string' ? scene.space : Object.keys(space ?? {})[0])); };
@@ -246,12 +251,9 @@ export function sceneFields(input: NetworkScene, document: CaseDocument) {
   return { case: ordered, state, partition };
 }
 
-/** Keep native steps intact, including names that contain a dot or look like an index. A geography's failed tiles are its own. */
+/** Keep native steps intact, including names that contain a dot or look like an index. */
 export function failuresOf(input: NetworkScene, failures: readonly LatkitError[]): Diagnostic[] {
   return failures.map(({ steps, path, code, reason }) => {
-    // Tiles that fail to fetch name their dataset first.
-    const tiles = code === 'io' && /^geography-[a-z0-9_-]+(?=: )/.exec(reason)?.[0];
-    if (tiles) return { path: 'geography', code, message: reason.slice(tiles.length + 2) };
     const [root, index, option, ...children] = steps ?? [];
     const entry = root === 'marks' && typeof index === 'number' && input.entries[index];
     if (entry && typeof option === 'string' && Object.hasOwn(entry.mark.options, option)) {

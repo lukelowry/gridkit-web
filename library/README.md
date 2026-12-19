@@ -5,24 +5,22 @@
 ```text
 library/
 ├── library.yml
-├── cases/
-│   └── Example/
-│       ├── Example.case.json
-│       ├── states/
-│       │   ├── Example.state.json
-│       │   └── Example.peak.state.json
-│       └── partitions/
-│           ├── Example.partition.json
-│           └── Example.regions.partition.json
-└── geography/
-    └── map.pmtiles
+└── cases/
+    └── Example/
+        ├── Example.case.json
+        ├── states/
+        │   ├── Example.state.json
+        │   └── Example.peak.state.json
+        └── partitions/
+            ├── Example.partition.json
+            └── Example.regions.partition.json
 ```
 
 Match the case filename to its folder. States and partitions are optional. Omit the qualifier for the default.
 
 ## Config
 
-In [library.yml](library.yml), use folder names relative to `cases/` for favorites and collections. Map views select layers by source. Each source names a file in `geography/` or a public HTTPS tile URL.
+In [library.yml](library.yml), use folder names relative to `cases/` for favorites and collections.
 
 ## Publishing
 

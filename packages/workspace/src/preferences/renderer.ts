@@ -6,13 +6,24 @@ import { defaultResultPolicy, type ResultPolicy } from '../results/result-policy
 import { preferenceFields, type Preferences } from './definitions.js';
 import { networkSchema, monitorSchema } from './view-schemas.js';
 
-/** What the deployment sets: the GPU's limits, how long the renderer may take to start, how results move, and defaults under the browser's. */
+const layer = z.string().trim().min(1);
+const map = z.strictObject({
+  url: z.url({ protocol: /^https$/ }).refine(value => {
+    const url = new URL(value);
+    return !url.username && !url.password;
+  }),
+  label: layer, attribution: layer.optional(), lines: z.array(layer).min(1),
+  land: layer.optional(), water: layer.optional(),
+});
+
+/** Deployment settings for rendering, results and browser defaults. */
 export const rendererSchema = z.strictObject({
   budget: z.strictObject({ bytes: z.int().positive().exactOptional(), uploadPerFrame: z.int().positive().exactOptional(),
     tiles: z.int().positive().exactOptional(), drawPerFrame: z.int().positive().exactOptional() }),
   deadlineMs: z.int().min(1).max(2147483647),
   results: z.strictObject({ packetBytes: z.int().min(32).max(8 << 20).exactOptional(), pendingBytes: z.int().min(1).exactOptional() }),
   preferences: z.strictObject(Object.fromEntries(Object.entries(preferenceFields).map(([key, field]) => [key, field.schema.unwrap()]))).partial(),
+  geography: z.record(z.string().regex(/^[a-z][a-z0-9_-]*$/).refine(key => key !== 'none'), map),
   network: networkSchema, plot: monitorSchema,
 }).partial();
 export type RendererSettings = z.infer<typeof rendererSchema>;

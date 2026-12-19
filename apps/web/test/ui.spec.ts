@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import fixture from '../../../packages/solver/test/small.case.json' with { type: 'json' };
 import emptyFixture from './fixtures/empty.case.json' with { type: 'json' };
-import { caseCommand, geographyFixture, inputMenu, json, mappingMenu, openFiles, ranged, scalePanel, showSection } from './app.js';
+import { caseCommand, inputMenu, json, mappingMenu, openFiles, scalePanel, showSection } from './app.js';
 
 async function openCase(page: Page, value: { readonly header: { readonly case_name: string }; readonly [key: string]: unknown } = fixture) {
   await openFiles(page, json('example.case.json', value));
@@ -56,19 +56,7 @@ test.beforeEach(async ({ page }) => {
   page.on('dialog', dialog => dialog.accept());
   // A test cannot answer the browser's save picker, so saves take the download path.
   await page.addInitScript(() => Object.defineProperty(window, 'showSaveFilePicker', { value: undefined }));
-  // A library holding only its geography.
-  await page.route('**/api/library/index.json', route => route.fulfill({ json: {
-    files: [{ path: 'geography/borders.pmtiles', size: 2500 }, { path: 'geography/map.pmtiles', size: 1009336 }],
-    geography: {
-      default: 'states',
-      sources: { base: { file: 'map.pmtiles', land: 'land', water: 'lakes', attribution: 'Example map' }, borders: { file: 'borders.pmtiles' } },
-      views: {
-        states: { label: 'States and provinces', layers: { base: ['coastline', 'state_province_boundaries'] } },
-        districts: { label: 'Districts', layers: { base: ['coastline'], borders: ['country_boundaries'] } },
-      },
-    },
-  } }));
-  await page.route('**/api/library/geography/map.pmtiles', ranged(await geographyFixture()));
+  await page.route('**/api/library/index.json', route => route.fulfill({ json: { files: [] } }));
   await page.goto('./');
 });
 
@@ -244,85 +232,77 @@ function busSpan(network: Locator) {
   });
 }
 
-test('a map shows its case while geography loads and reports a missing map file', async ({ page }) => {
+const mapAsset = '**/assets/natural-earth-50m-*.pmtiles';
+
+test('a slow map does not delay the network or its export preview', async ({ page }) => {
   let release!: () => void;
   const held = new Promise<void>(resolve => { release = resolve; });
-  await page.route('**/api/library/geography/map.pmtiles', async route => {
-    await held;
-    await route.fulfill({ status: 404, json: { code: 'missing', message: 'The library has no such file.' } });
-  });
-  const network = page.getByLabel('Network view'), exportButton = page.getByRole('button', { name: 'Export', exact: true });
+  const requested = page.waitForRequest(mapAsset);
+  await page.route(mapAsset, async route => { await held; await route.continue(); });
+  const network = page.getByLabel('Network view');
   try {
     await openCase(page);
     await navigate(page, 'Network');
-    await expect(network).toHaveCSS('opacity', '1');
+    expect((await requested).headers().range).toBeUndefined();
+    await expect(network).toHaveAttribute('data-ready', 'true');
     expect(await busSpan(network)).toBeGreaterThan(0.4);
-    await expect(network).toHaveAttribute('aria-busy', 'false');
-    await expect(page.getByRole('button', { name: 'Network options' })).toBeEnabled();
-    await expect(network).toHaveAttribute('data-ready', 'false');
-    await expect(exportButton).toBeDisabled();
+    await page.getByRole('button', { name: 'Export', exact: true }).click();
+    await expect(page.getByRole('img', { name: 'The picture as it will be saved' })).toBeVisible();
+    await page.keyboard.press('Escape');
   } finally { release(); }
+  await expect(page.getByText('Made with Natural Earth')).toBeVisible();
   await expect(network).toHaveAttribute('data-ready', 'true');
-  await expect(exportButton).toBeEnabled();
-  const issue = page.getByRole('status').filter({ hasText: 'Map background incomplete.' });
-  await expect(issue).toBeVisible({ timeout: 8_000 });
-  await expect(issue).toHaveAttribute('title', /The library has no such file/);
   await expect(page.getByRole('alert')).toHaveCount(0);
-  await navigate(page, 'Model');
-  await expect(issue).toBeHidden();
 });
 
-test('a transient tile failure recovers without interrupting the network', async ({ page }) => {
-  const url = '**/api/library/geography/map.pmtiles';
-  const bytes = await geographyFixture();
-  let failed = '', recovered = false;
-  await page.route(url, route => {
-    const range = route.request().headers().range!;
-    if (!failed) {
-      failed = range;
-      return route.fulfill({ status: 503, json: { code: 'unavailable', message: 'Tile interrupted.' } });
-    }
-    if (range === failed) recovered = true;
-    return ranged(bytes)(route);
-  });
+test('a missing map stays silent and the next visit can recover', async ({ page }) => {
+  const skipped = page.waitForEvent('console', message => message.type() === 'debug' && message.text().includes('Map background skipped'));
+  await page.route(mapAsset, route => route.fulfill({ status: 404 }));
   await openCase(page);
-  await page.evaluate(() => {
-    const observer = new MutationObserver(() => {
-      if (document.querySelector('[role="alert"], .map-issue')) document.body.dataset.interrupted = 'true';
-    });
-    observer.observe(document.body, { childList: true, subtree: true });
-  });
   await navigate(page, 'Network');
-  await expect.poll(() => recovered, { timeout: 8_000 }).toBe(true);
+  await skipped;
   await expect(page.getByLabel('Network view')).toHaveAttribute('data-ready', 'true');
-  await expect(page.locator('body')).not.toHaveAttribute('data-interrupted', 'true');
+  await expect(page.getByRole('button', { name: 'Export', exact: true })).toBeEnabled();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(page.getByText('Made with Natural Earth')).toHaveCount(0);
+  await navigate(page, 'Model');
+  await page.unroute(mapAsset);
+  await navigate(page, 'Network');
+  await expect(page.getByText('Made with Natural Earth')).toBeVisible();
 });
 
-test('loads configured geography on a visible map, retries and reopens a replaced map file', async ({ page }) => {
-  const path = '**/api/library/geography/borders.pmtiles', bytes = await geographyFixture();
-  await page.evaluate(() => localStorage.setItem('gridkit.renderer', JSON.stringify({ geography: 'districts' })));
+test('a renderer can add an HTTPS map without changing the library', async ({ page }) => {
+  const url = 'https://tiles.example.org/region.pmtiles';
+  const geography = { region: { url, label: 'Region', attribution: 'Region map', lines: ['rivers'] } };
+  await page.route('**/config.json', route => route.fulfill({ json: {
+    ...config, library: null, renderer: { geography, preferences: { geography: 'region' } },
+  } }));
+  const body = await readFile(new URL('../src/network/natural-earth-50m.pmtiles', import.meta.url));
+  await page.route(url, route => route.fulfill({ body, headers: { 'Access-Control-Allow-Origin': '*' } }));
   await page.reload();
-  let online = false, replaced = false;
-  const requests: (string | undefined)[] = [];
-  await page.route(path, route => {
-    const match = route.request().headers()['if-match'];
-    requests.push(match);
-    if (!online) return route.fulfill({ status: 503, json: { code: 'unavailable', message: 'Map offline.' } });
-    if (match === '"before"') { replaced = true; return route.fulfill({ status: 412 }); }
-    return ranged(bytes, replaced ? '"after"' : '"before"')(route);
-  });
+  await openCase(page);
+  await navigate(page, 'Network');
+  await expect(page.getByText('Region map')).toBeVisible();
+  await expect(page.getByLabel('Network view')).toHaveAttribute('data-ready', 'true');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+test('one map archive serves multiple cases without a library', async ({ page }) => {
+  await page.route('**/config.json', route => route.fulfill({ json: { ...config, library: null } }));
+  let requests = 0;
+  await page.route(mapAsset, route => { requests++; return route.continue(); });
+  await page.reload();
   await openCase(page, emptyFixture);
   await navigate(page, 'Network');
   await expect(page.getByLabel('Network view')).toHaveAttribute('aria-busy', 'false');
-  expect(requests).toEqual([]);
-  await openCase(page);
-  await navigate(page, 'Network');
-  const retry = page.getByRole('button', { name: 'Try map again' });
-  await expect(retry).toBeVisible({ timeout: 8_000 });
-  online = true;
-  await retry.click();
-  await expect.poll(() => requests.includes('"after"')).toBe(true);
-  await expect(retry).toBeHidden();
+  expect(requests).toBe(0);
+  for (const name of ['First', 'Second']) {
+    await openCase(page, { ...fixture, header: { ...fixture.header, case_name: name } });
+    await navigate(page, 'Network');
+    await expect(page.getByText('Made with Natural Earth')).toBeVisible();
+    await expect(page.getByLabel('Network view')).toHaveAttribute('data-ready', 'true');
+    expect(requests).toBe(1);
+  }
 });
 
 test('renderer selection and view switching', async ({ page }) => {
@@ -349,8 +329,6 @@ test('renderer selection and view switching', async ({ page }) => {
   await projection.click();
   await projections.getByRole('menuitemradio', { name: 'Flat', exact: true }).click();
 
-  const url = '**/api/library/geography/borders.pmtiles';
-  await page.route(url, ranged(await geographyFixture()));
   await options.click();
   const geography = menu.getByRole('menuitem', { name: /^Geography/ });
   await geography.press('ArrowRight');
@@ -358,13 +336,11 @@ test('renderer selection and view switching', async ({ page }) => {
   await expect(layers.getByRole('radio', { name: 'States and provinces' })).toBeFocused();
   await layers.getByRole('radio', { name: 'None' }).check();
   await expect(layers.getByRole('checkbox', { name: 'Ocean' })).toHaveCount(0);
-  const loaded = page.waitForRequest(url);
-  await layers.getByRole('radio', { name: 'Districts' }).check();
-  expect((await loaded).headers().range).toMatch(/^bytes=/);
+  await layers.getByRole('radio', { name: 'Countries', exact: true }).check();
   await layers.getByRole('checkbox', { name: 'Ocean' }).uncheck();
   await page.keyboard.press('Escape');
   await expect(geography).toBeFocused();
-  await expect(geography).toContainText('Districts');
+  await expect(geography).toContainText('Countries');
   await page.keyboard.press('Escape');
   await expect(options).toBeFocused();
   // Every property a signal maps to on each mark drawn, what is mapped beside what it reads.

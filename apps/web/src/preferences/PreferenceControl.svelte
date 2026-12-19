@@ -2,8 +2,9 @@
   import { onDestroy, untrack } from 'svelte';
   import { colormaps, type ColormapName, type Length } from 'latkit';
   import {
-    geographyOptions, paletteColors, paletteCss, rampNames, type PaletteSetting, type PreferenceField,
+    paletteColors, paletteCss, rampNames, type PaletteSetting, type PreferenceField,
   } from 'workspace';
+  import { geographyOptions } from '../network/geography.js';
   import { getWorkspace } from '../context.js';
   import Icon from '../ui/Icon.svelte';
   import LengthInput from '../ui/LengthInput.svelte';
@@ -97,8 +98,8 @@
     {/if}
   </div>
 {:else if preference.kind === 'geography'}
-  {@const maps = geographyOptions(workspace.cases?.inventory.geography, String(value))}
-  <select {id} aria-label={label} disabled={disabled || maps.choices.length === 1} value={maps.selected.key} onchange={event => onchange(event.currentTarget.value)}>
+  {@const maps = geographyOptions(workspace.preferences.site, String(value))}
+  <select {id} aria-label={label} {disabled} value={maps.selected.key} onchange={event => onchange(event.currentTarget.value)}>
     {#each maps.choices as item (item.key)}<option value={item.key}>{item.label}</option>{/each}
   </select>
 {:else}
