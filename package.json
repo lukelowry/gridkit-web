@@ -19,8 +19,8 @@
     "verify:web": "node deploy/static/verify.ts"
   },
   "devDependencies": {
-    "@types/node": "^24.19.4",
-    "typescript": "^5.9.3",
-    "vitest": "^4.1.0"
+    "@types/node": "^26.6.12",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
   }
 }
