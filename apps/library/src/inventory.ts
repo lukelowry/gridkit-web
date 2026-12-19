@@ -1,11 +1,18 @@
 import { readdir, readFile, realpath, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { libraryConfigFile, parseLibraryConfig } from './config.ts';
-import { inventoryOf } from './inventory.ts';
-import { libraryPath, visibleName } from './paths.ts';
+import { inventoryOf, libraryConfigSchema, libraryPath, visibleName } from 'library';
+import { parseDocument } from 'yaml';
 
-/** Bound open files and network requests while preserving the input order. */
-export async function mapFiles<T, R>(files: readonly T[], read: (file: T) => Promise<R>) {
+const libraryConfigFile = 'library.yml';
+
+export function parseLibraryConfig(text: string) {
+  const doc = parseDocument(text);
+  if (doc.errors.length || doc.warnings.length) throw new Error('Invalid YAML in ' + libraryConfigFile);
+  return libraryConfigSchema.parse(doc.contents === null ? {} : doc.toJS({ maxAliasCount: 0 }));
+}
+
+/** Bound open files while preserving the input order. */
+async function mapFiles<T, R>(files: readonly T[], read: (file: T) => Promise<R>) {
   const results = new Array<R>(files.length);
   let next = 0;
   async function worker() {
@@ -18,12 +25,12 @@ export async function mapFiles<T, R>(files: readonly T[], read: (file: T) => Pro
   return results;
 }
 
-export async function scan(root: string, signal?: AbortSignal, live = false) {
+export async function scan(root: string, signal: AbortSignal) {
   const paths: string[] = [];
   const waiting = [''];
   while (waiting.length) {
     const folder = waiting.pop()!;
-    signal?.throwIfAborted();
+    signal.throwIfAborted();
     for (const item of await readdir(join(root, folder), { withFileTypes: true })) {
       if (!visibleName.test(item.name)) continue;
       const path = folder + item.name;
@@ -33,18 +40,17 @@ export async function scan(root: string, signal?: AbortSignal, live = false) {
     }
   }
   const measured = await mapFiles(paths, async path => {
-    signal?.throwIfAborted();
+    signal.throwIfAborted();
     try { return { path, size: (await stat(join(root, path))).size }; }
-    catch (cause) { if (!live || !missing(cause)) throw cause; }
+    catch (cause) { if (!missing(cause)) throw cause; }
   });
   const entries = measured.filter(file => file !== undefined);
   const path = join(root, libraryConfigFile);
   try {
     if (await realpath(path) !== path) throw new Error('Expected a regular configuration file.');
-    return inventoryOf(entries, await parseLibraryConfig(await readFile(path, 'utf8')));
+    return inventoryOf(entries, parseLibraryConfig(await readFile(path, 'utf8')));
   } catch (cause) {
     if (missing(cause)) return inventoryOf(entries, {});
-    if (!live) throw cause;
     console.error('Invalid library configuration', cause);
     return { ...inventoryOf(entries, {}), configError: 'Could not read ' + libraryConfigFile + '.' };
   }

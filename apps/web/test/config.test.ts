@@ -58,6 +58,43 @@ it('loads the WASM solver with valid deployment renderer settings', async () => 
   await expect(load()).resolves.toEqual({ ...config, solvers: [{ name: 'GridKit', kind: 'wasm', address: 'https://example.test/engine.mjs' }] });
 });
 
+it.each([
+  ['api/library/', 'https://example.test/viewer/api/library/'],
+  ['https://data.test/grid', 'https://data.test/grid/'],
+])('opens the same index and files at %s', async (library, root) => {
+  const path = 'cases/IEEE/Case 1/Case 1.case.json';
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(Response.json({ ...defaults, library }))
+    .mockResolvedValueOnce(Response.json({ files: [{ path, size: 2 }] }))
+    .mockResolvedValueOnce(Response.json({}));
+  vi.stubGlobal('fetch', fetch);
+  try {
+    const site = services(new URL('https://example.test/viewer/'));
+    const opened = await site.library(new AbortController().signal);
+    expect(opened?.inventory.files).toEqual([{ path, size: 2 }]);
+    expect(await (await opened!.read(path)).text()).toBe('{}');
+    expect(fetch.mock.calls.map(([url]) => String(url))).toEqual([
+      'https://example.test/viewer/config.json', root + 'index.json', root + 'cases/IEEE/Case%201/Case%201.case.json',
+    ]);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it.each(['http://data.test/', 'https://user@data.test/', 'files/?x=1', 'files/#case', 'file:///cases/'])(
+  'keeps solvers available when the library URL is invalid (%s)', async library => {
+    const fetch = vi.fn().mockResolvedValue(Response.json({ ...defaults, library }));
+    vi.stubGlobal('fetch', fetch);
+    try {
+      const site = services(new URL('https://example.test/'));
+      await expect(site.library(new AbortController().signal)).rejects.toThrow('library');
+      expect((await site.solvers())[0]?.name).toBe('GridKit');
+      expect(fetch).toHaveBeenCalledOnce();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
 it('resolves subpaths and builds lazy choices with one settings request', async () => {
   const lab = { name: 'Lab', kind: 'http', address: 'api/solvers/lab/' };
   const fetch = vi.fn().mockResolvedValue(Response.json({ solvers: [gridkit, lab], library: null }));

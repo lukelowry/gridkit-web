@@ -3,12 +3,11 @@
   "private": true,
   "type": "module",
   "sideEffects": false,
-  "exports": { ".": "./src/index.ts", "./node": "./src/node.ts" },
+  "exports": { ".": "./src/index.ts" },
   "scripts": {
     "check": "tsc --noEmit"
   },
   "dependencies": {
-    "yaml": "^2.9.1",
     "zod": "^4.0.0"
   }
 }

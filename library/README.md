@@ -1,6 +1,31 @@
 # Library
 
-## Cases
+Set `library` in the site's `config.json` to a base URL relative to the site, an absolute HTTPS URL or `null` to disable the library. Use a directory URL without credentials, a query or a fragment.
+
+## HTTP contract
+
+The app requests `index.json` under that URL. The index lists unique relative paths and sizes in bytes. An empty library returns `{"files":[]}`.
+
+```json
+{
+  "files": [
+    { "path": "cases/Example/Example.case.json", "size": 12800 },
+    { "path": "cases/Example/states/Example.state.json", "size": 6400 }
+  ],
+  "cases": {
+    "favorites": ["Example"],
+    "collections": { "Studies": ["Example"] }
+  }
+}
+```
+
+Serve each listed file with `GET` under the same base URL. The client encodes each path segment. Allow cross-origin reads when the app and library have different origins.
+
+`cases`, `favorites` and `collections` are optional. Entries name case folders relative to `cases/` in display order. See the [index schema](../packages/library/src/inventory.ts) and [path rules](../packages/library/src/paths.ts).
+
+## Docker Compose
+
+Compose mounts this folder read-only and serves it at `/api/library/`. A fresh clone includes IEEE39 and WECC240. Add cases here and edit [library.yml](library.yml) for favorites and collections. Reopen the library to see changes.
 
 ```text
 library/
@@ -16,25 +41,4 @@ library/
             └── Example.regions.partition.json
 ```
 
-Match the case filename to its folder. States and partitions are optional. Omit the qualifier for the default.
-
-## Config
-
-In [library.yml](library.yml), use folder names relative to `cases/` for favorites and collections.
-
-## Publishing
-
-R2 holds the published cases. Git tracks the approved paths, sizes and SHA-256 hashes in [catalog.json](../deploy/cloudflare/library/catalog.json), plus the IEEE39 and WECC240 test cases.
-
-From the repository root, pull a case before editing it. Pull checks each hash and preserves local changes. Put new cases in `library/cases/`.
-
-```sh
-node deploy/library.ts pull ACTIVSg2000
-node deploy/library.ts plan ACTIVSg2000
-```
-
-Plan updates only named cases. Use `plan` alone for `library.yml` edits. Missing files stay published. Use `plan --remove Folder` for a whole case or `plan --remove cases/Folder/states/Folder.peak.state.json` for one input. Review the catalog and Worker binding together.
-
-Sign in once with `pnpm -F deploy exec wrangler login`. From the checkout with your changes, run `node deploy/library.ts stage`. It uploads the approved files to a fresh private R2 bucket, fetching missing inputs from the public library. Rerun to resume.
-
-After **Check** passes on `main`, run [Publish library](../.github/workflows/library.yml). It checks every file and runs each case with the released GridKit engine before switching the library Worker. Delete the old bucket once the live checks pass and no Worker uses it.
+Match the case filename to its folder. Nested case folders are allowed. List the case alongside any of its inputs in the index. States and partitions are optional. Omit the qualifier for the default.

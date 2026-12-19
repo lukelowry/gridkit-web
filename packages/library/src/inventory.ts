@@ -1,11 +1,11 @@
 import { z } from 'zod';
-import { config, type LibraryConfig } from './config.ts';
+import { libraryConfigSchema, type LibraryConfig } from './config.ts';
 import { libraryPath, owner } from './paths.ts';
 
 const entry = z.strictObject({ path: z.string().refine(libraryPath), size: z.int().nonnegative() });
 export type LibraryEntry = z.infer<typeof entry>;
 
-export const inventorySchema = config.extend({
+export const inventorySchema = libraryConfigSchema.extend({
   files: z.array(entry),
   configError: z.string().optional(),
 }).superRefine((inventory, ctx) => {

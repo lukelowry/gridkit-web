@@ -20,7 +20,6 @@ it('ties the checked web build and Connect bundle to the release commit', ({ onT
   const checked = manifest(dir, dir, revision);
   expect(checked.web).toEqual({ sha256: hash('sha256', 'web'), wasm: 'sha256:' + digest });
   expect(checked.connect.sha256).toBe(hash('sha256', 'connect'));
-  expect(checked.library).toBe('https://library.gridkit.us/');
   write('connect.js', 'changed');
   expect(manifest(dir, dir, revision)).not.toEqual(checked);
   expect(() => manifest(dir, dir, 'c'.repeat(40))).toThrow('Wrong web build');

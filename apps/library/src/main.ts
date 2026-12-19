@@ -1,9 +1,8 @@
 import { createServer } from 'node:http';
 import { pipeline } from 'node:stream/promises';
-import { filesystem } from './filesystem.ts';
-import { createLibrary } from 'library';
+import { createLibrary } from './handler.ts';
 
-const serve = createLibrary(filesystem('/data'));
+const serve = createLibrary('/data');
 const server = createServer(async (req, res) => {
   const controller = new AbortController();
   res.on('close', () => controller.abort());

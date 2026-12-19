@@ -2,13 +2,12 @@ import { expect, it } from 'vitest';
 import { mkdtemp, mkdir, rm, writeFile, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { createLibrary } from 'library';
-import { filesystem } from '../src/filesystem.ts';
+import { createLibrary } from '../src/handler.ts';
 
-it('refreshes on disk changes and serves the same conditional reads as the public library', async () => {
+it('refreshes on disk changes and supports conditional reads', async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'gridkit-library-')));
   try {
-    const serve = createLibrary(filesystem(root));
+    const serve = createLibrary(root);
     const ask = (name: string, headers: HeadersInit = {}, method = 'GET') =>
       serve(new Request('http://library/' + name, { headers, method }));
     expect(await (await ask('index.json')).json()).toEqual({ files: [] });

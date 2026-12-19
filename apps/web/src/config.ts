@@ -7,7 +7,7 @@ const solver = z.strictObject({ name, kind: z.enum(['http', 'wasm']), address: l
 
 const siteSchema = z.strictObject({
   solvers: z.array(solver).min(1),
-  library: z.string().trim().min(1).nullable(),
+  library: location.nullable(),
   renderer: z.unknown().optional(),
 });
 
@@ -15,15 +15,20 @@ export type Config = Omit<z.infer<typeof siteSchema>, 'renderer'> & { renderer?:
 export type SiteSolver = Config['solvers'][number];
 type LoadedConfig = Config & { rendererIssue?: string };
 
+export function serviceUrl(url: URL, site: URL, service: 'solver' | 'library'): URL {
+  if (url.username || url.password || /[?#]/.test(url.href) || !/^https?:$/.test(url.protocol))
+    throw new Error(`Enter a ${service} URL without credentials, query or fragment.`);
+  if (url.origin !== site.origin && url.protocol !== 'https:')
+    throw new Error(`Use HTTPS for a remote ${service}.`);
+  return url;
+}
+
 /** Only deployment settings can supply executable code, always from this site. */
 export function siteSolver(name: string, kind: SiteSolver['kind'], url: URL, site: URL): SiteSolver {
-  if (url.username || url.password || /[?#]/.test(url.href) || !/^https?:$/.test(url.protocol))
-    throw new Error('Enter a solver URL without credentials, query or fragment.');
+  serviceUrl(url, site, 'solver');
   if (kind === 'wasm') {
     if (url.origin !== site.origin) throw new Error('Solver modules must use this site’s origin.');
   } else {
-    if (url.origin !== site.origin && url.protocol !== 'https:')
-      throw new Error('Use HTTPS for a remote solver.');
     url.pathname = url.pathname.replace(/\/*$/, '/');
   }
   return { name, kind, address: url.href };
