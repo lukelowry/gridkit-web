@@ -39,6 +39,15 @@
     return () => { clearTimeout(timer); turning = false; };
   });
 
+  // Each step is said as the note shows it, in the workspace's own voice: the note arrives with the case, too late to say its first.
+  $effect(() => {
+    if (shown) void workspace.notices.announce(`Step ${shown.at + 1} of ${pips.flat().length}: ${shown.path.join(', ')}. ${shown.text}`);
+  });
+  /** The note's own button, on a step that has one. */
+  let button = $state<HTMLButtonElement>();
+  // It is the last control on the page, far from where the step before left focus: focus goes to it, unless a field is being filled in.
+  $effect(() => { if (!document.activeElement?.matches('input, textarea, select')) button?.focus({ preventScroll: true }); });
+
   /** How far the light reaches past its control, and the note stands from the stage's edges and from what it keeps clear of. */
   const reach = 3, gap = 12;
   /**
@@ -164,19 +173,33 @@
       light.hidePopover(); note.hidePopover(); light.showPopover(); note.showPopover();
     }
     document.addEventListener('toggle', raise, true);
-    return () => { cancelAnimationFrame(frame); document.removeEventListener('toggle', raise, true); };
+    // Escape in the note ends the tutorial, as its close button does.
+    const leave = (event: KeyboardEvent) => { if (event.key === 'Escape') end(); };
+    note.addEventListener('keydown', leave);
+    return () => { cancelAnimationFrame(frame); document.removeEventListener('toggle', raise, true); note.removeEventListener('keydown', leave); };
   });
 
+  /** Puts focus on the first of `controls` that takes it: what is lit may be a plot, which does not. */
+  function focus(...controls: (HTMLElement | null | undefined)[]) {
+    for (const control of controls) {
+      control?.focus({ preventScroll: true });
+      if (control && document.activeElement === control) return;
+    }
+  }
   function end() {
-    const back = lit ?? (shown && controlsFor(shown.view).at(-1));
+    const back = [lit, shown && controlsFor(shown.view).at(-1)];
     tutorial.stop();
-    back?.focus({ preventScroll: true });
+    focus(...back);
+    void workspace.notices.announce('Tutorial ended.');
   }
   function go() {
     if (!shown) return;
     if (shown.button === 'Done') return end();
     asked = true;
     tutorial.pass(shown.target);
+    // The button leaves with its step: focus goes on to the next step's control, or to its view's.
+    const next = tutorial.step;
+    if (next) focus(controlsFor(next.target).at(-1), controlsFor(next.view).at(-1));
   }
 </script>
 
@@ -192,14 +215,14 @@
       <IconButton label="End tutorial" icon="close" onclick={end} />
     </header>
     <div class="body" class:turning>
-      <div aria-live="polite" aria-atomic="true">
+      <div>
         <p class="path">
           <span class="sr-only">Step {shown.at + 1} of {pips.flat().length}:</span>
           {#each shown.path as name, index (index)}{#if index}<Icon name="chevron" />{/if}<b class:off={index !== Math.min(hop, shown.path.length - 1)}>{name}</b>{/each}
         </p>
         <p class="text">{shown.text}</p>
       </div>
-      {#if shown.button}<button type="button" class="primary" onclick={go}>{shown.button}</button>{/if}
+      {#if shown.button}<button type="button" class="primary" bind:this={button} onclick={go}>{shown.button}</button>{/if}
     </div>
   {/if}</div>
 </div>

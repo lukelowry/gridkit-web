@@ -14,7 +14,7 @@ interface Step {
   readonly text: string;
   /** Whether the workspace shows it done. A step without one is passed by the page, which sees what the workspace does not. */
   readonly done?: (workspace: Workspace) => boolean;
-  /** The button that passes a step there is nothing to do in: one to read. */
+  /** The button that passes a step neither the workspace nor the page sees done: one to read, or to try. */
   readonly button?: 'Next' | 'Done';
 }
 
@@ -34,9 +34,9 @@ const parts = [
     { target: 'fault', path: ['Add bus fault'], text: 'Shorts a bus at 1 s and clears it at 1.15 s.',
       done: workspace => !!workspace.session?.study.events.some(event => event.type === 'fault_on') },
     // A run that fails or is stopped leaves the step on Run.
-    { target: 'run', path: ['Run simulation'], text: 'Bus voltages plot as GridKit solves.',
+    { target: 'run', path: ['Run simulation'], text: 'Plots each bus\'s voltage magnitude, Vm, as GridKit solves.',
       done: ({ session }) => { const run = session?.simulation.run; return !!run && !run.busy && run.executions.some(e => e.status.state === 'completed'); } },
-    { target: 'plot', path: ['Bus voltages'], text: 'The drop at 1 s is the fault. The ringing after it is the grid recovering.', button: 'Next' },
+    { target: 'plot', path: ['Vm'], text: 'The drop at 1 s is the fault. The ringing after it is the grid recovering.', button: 'Next' },
   ] },
   { title: 'Map the results', view: 'network', steps: [
     { target: 'network', path: ['Network'], text: 'Each bus is colored by its voltage magnitude.',
@@ -48,7 +48,7 @@ const parts = [
   { title: 'Play it back', view: 'network', steps: [
     { target: 'play', path: ['Play'], text: 'Buses near the fault drop at 1 s, then angles swing across the grid.',
       done: workspace => !!workspace.session?.simulation.run?.playhead.playing },
-    { target: 'end', path: ['Timeline'], text: 'Drag it across 1 s to step through the fault.', button: 'Done' },
+    { target: 'seek', path: ['Simulation time'], text: 'Drag it across 1 s to step through the fault.', button: 'Done' },
   ] },
 ] as const satisfies readonly { title: string; view: Workspace['view']; steps: readonly Step[] }[];
 export type TutorialTarget = (typeof parts)[number]['steps'][number]['target'];

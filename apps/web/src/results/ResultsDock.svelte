@@ -287,7 +287,7 @@
           <div class="scrubber__marks" aria-hidden="true">
             {#each marks as event, index (index)}<span style:left={percent(event.time)} title={`${event.label} at ${event.time} s`}></span>{/each}
           </div>
-          <input bind:this={scrubber} aria-label="Simulation time" aria-valuetext={`${seconds(time)} seconds`} type="range" step="any" disabled={!canSeek} onkeydown={stepTime} oninput={event => {
+          <input bind:this={scrubber} aria-label="Simulation time" aria-valuetext={`${seconds(time)} seconds`} type="range" step="any" disabled={!canSeek} onkeydown={stepTime} {@attach step('seek')} oninput={event => {
             const input = event.currentTarget;
             const at = Math.max(run.range[0], Math.min(run.range[1], input.valueAsNumber));
             input.valueAsNumber = at;
