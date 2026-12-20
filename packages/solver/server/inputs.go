@@ -97,7 +97,7 @@ func (f *inputs) put(name string, source io.Reader) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.active[name] || f.preparing && f.pending[name] {
-		return invalid("A study already holds this filename.")
+		return invalid("A simulation is already using this filename.")
 	}
 	if err := os.Rename(incoming.Name(), filepath.Join(f.dir, name)); err != nil {
 		return err

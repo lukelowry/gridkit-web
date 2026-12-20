@@ -28,25 +28,25 @@ const mapped = (name: keyof typeof mappings) => ({ session }: Workspace) => !!se
 
 /** A first study, then its results on the network: each part in the view its controls are in, each step one whose result shows. */
 const parts = [
-  { title: 'Run a study', view: 'solver', steps: [
-    { target: 'solver', path: ['Solver'], text: 'A study is set up and run here.',
+  { title: 'Simulate a fault', view: 'solver', steps: [
+    { target: 'solver', path: ['Solver'], text: 'See how a short circuit at one bus affects voltages across the grid.',
       done: workspace => workspace.view === 'solver' },
-    { target: 'fault', path: ['Add bus fault'], text: 'Shorts a bus at 1 s and clears it at 1.15 s.',
+    { target: 'fault', path: ['Add bus fault'], text: 'Short-circuits a bus at 1 s and clears the fault at 1.15 s.',
       done: workspace => !!workspace.session?.study.events.some(event => event.type === 'fault_on') },
     // A run that fails or is stopped leaves the step on Run.
-    { target: 'run', path: ['Run simulation'], text: 'Plots each bus\'s voltage magnitude, Vm, as GridKit solves.',
+    { target: 'run', path: ['Run simulation'], text: 'Plots the voltage magnitude (Vm) at every bus as the simulation runs.',
       done: ({ session }) => { const run = session?.simulation.run; return !!run && !run.busy && run.executions.some(e => e.status.state === 'completed'); } },
-    { target: 'plot', path: ['Vm'], text: 'The drop at 1 s is the fault. The ringing after it is the grid recovering.', button: 'Next' },
+    { target: 'plot', path: ['Vm'], text: 'Voltages drop when the fault starts at 1 s, then swing as the grid recovers.', button: 'Next' },
   ] },
   { title: 'Map the results', view: 'network', steps: [
     { target: 'network', path: ['Network'], text: 'Each bus is colored by its voltage magnitude.',
       done: workspace => workspace.view === 'network' },
-    { target: 'color', path: ['Mappings', 'Color', 'Va'], text: 'Colors each bus by its voltage angle.', done: mapped('color') },
-    { target: 'tilt', path: ['Network options', 'Projection', 'Tilt'], text: 'Tilts the map, so buses can show height.' },
+    { target: 'color', path: ['Mappings', 'Color', 'Va'], text: 'Colors each bus by its voltage angle instead.', done: mapped('color') },
+    { target: 'tilt', path: ['Network options', 'Projection', 'Tilt'], text: 'Tilts the map so buses can show height.' },
     { target: 'elevation', path: ['Mappings', 'Elevation', 'Vm'], text: 'Raises each bus by its voltage magnitude.', done: mapped('elevation') },
   ] },
   { title: 'Play it back', view: 'network', steps: [
-    { target: 'play', path: ['Play'], text: 'Buses near the fault drop at 1 s, then angles swing across the grid.',
+    { target: 'play', path: ['Play'], text: 'Watch buses near the fault drop at 1 s, then the angles swing across the grid.',
       done: workspace => !!workspace.session?.simulation.run?.playhead.playing },
     { target: 'seek', path: ['Simulation time'], text: 'Drag it across 1 s to step through the fault.', button: 'Done' },
   ] },

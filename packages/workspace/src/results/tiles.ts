@@ -32,7 +32,7 @@ function transientFolder(): TileFolder {
       const write = async (path: string, bytes: Uint8Array) => {
         if (!directories.has(directory)) throw removed();
         const total = used - (files.get(path)?.size ?? 0) + bytes.byteLength;
-        if (total > sessionStorageBytes) throw new Error('Browser storage is unavailable and this plot exceeds session memory. Record fewer signals or shorten the study.');
+        if (total > sessionStorageBytes) throw new Error('Browser storage is unavailable and this plot exceeds session memory. Record fewer signals or shorten the simulation\'s duration.');
         files.set(path, new Blob([bytes.buffer instanceof ArrayBuffer ? bytes as Uint8Array<ArrayBuffer> : bytes.slice()])); used = total;
       };
       const directory: TileDirectory = {

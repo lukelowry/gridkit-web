@@ -82,7 +82,7 @@ async function* align(candidate: ResultReader, reference: ResultReader, plan: Co
   signal: AbortSignal, events: readonly number[]) {
   const { angle, anchor, interval } = plan, width = plan.candidate.length;
   if (!width || width !== plan.reference.length || anchor !== null && (!angle || anchor < 0 || anchor >= width))
-    throw new Error('No matching channels.');
+    throw new Error('No matching signals.');
   const a = points(candidate, plan.candidate, events, budget, signal);
   const b = points(reference, plan.reference, events, budget, signal);
   let [left, right] = await Promise.all([a.next(), b.next()]);

@@ -72,7 +72,7 @@ export function serve<Options>(open: Open<Options>, scope = self as unknown as A
           });
         starting.set(run, { abandoned, done });
         try {
-          if (!await done) throw new SolverError('cancelled', 'The study was cancelled before it started.');
+          if (!await done) throw new SolverError('cancelled', 'The simulation was cancelled before it started.');
         } finally { starting.delete(run); }
         return;
       }

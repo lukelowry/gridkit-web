@@ -70,7 +70,7 @@ export class Execution {
       signal.throwIfAborted();
       const { monitors, settings, files, tables, branches } = await prepare(client, this.solver.address, { ...request, study: session.study });
       signal.throwIfAborted();
-      if (connection.value !== client) throw new Error(connection.error || 'The solver changed. Run the study again.');
+      if (connection.value !== client) throw new Error(connection.error || 'The solver changed. Run the simulation again.');
       const { channels } = monitors;
       if (!channels.length) throw new Error('Select at least one output to record.');
       const started = performance.now();

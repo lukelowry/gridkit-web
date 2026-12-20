@@ -98,7 +98,7 @@ it('passes each tutorial step as it is done, by the workspace or the page, and e
   expect(app.tutorial.step).toBeNull();
   await app.startTutorial();
   const { study } = app.session!;
-  expect(app.tutorial.step).toMatchObject({ target: 'solver', title: 'Run a study', view: 'solver', path: ['Solver'], at: 0, sizes: [4, 4, 2] });
+  expect(app.tutorial.step).toMatchObject({ target: 'solver', title: 'Simulate a fault', view: 'solver', path: ['Solver'], at: 0, sizes: [4, 4, 2] });
   app.changeView('model'); flushSync();
   expect(target()).toBe('solver');
   app.tutorial.pass('tilt'); flushSync();

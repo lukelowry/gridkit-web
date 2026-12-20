@@ -44,7 +44,7 @@ class Comparison {
     const common = this.channels = quantity.channels.filter(c => matches(c, peers));
     this.total = quantity.channels.length + other.channels.length - common.length;
     const origin = anchor === null ? null : common.findIndex(c => c.element.id === anchor);
-    if (!common.length || origin === -1) { this.error = 'No matching channels or reference bus.'; return; }
+    if (!common.length || origin === -1) { this.error = 'No matching signals or reference bus.'; return; }
     const plan: ComparisonPlan = {
       candidate: common.map(c => c.column), reference: common.map(c => peers.get(c.element.id)!.column),
       interval: studyFormat.interval(run.study) ?? null,
