@@ -36,7 +36,7 @@ export class Simulation {
     const run = new RunSession(targets, request, this.run?.preferences ?? this.#preferences, this.resultPolicy(), this.resultsWorker);
     if (run.multiple && this.run?.matches(request)) run.comparison.restore(this.run.comparison);
     const drawn = this.drawn;
-    for (const old of new Set([this.#replaced, this.run])) if (old !== drawn) old?.close(run.playhead);
+    for (const old of [this.#replaced, this.run]) if (old !== drawn) old?.close(run.playhead);
     drawn?.playhead.pause();
     this.#replaced = drawn;
     this.run = run;

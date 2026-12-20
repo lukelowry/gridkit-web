@@ -16,7 +16,6 @@
   import Menu from '../ui/Menu.svelte';
   import TraceMappings from './TraceMappings.svelte';
   import TraceScale from './TraceScale.svelte';
-  import LoadingBar from '../ui/LoadingBar.svelte';
 
   type Side = Preferences['resultsDock'];
   let { side, collapsed = $bindable(false), ondock, onclose }: {
@@ -33,10 +32,6 @@
   const source = $derived(session.runSource);
   const monitor = $derived(session.monitor);
   const run = $derived(simulation.run!);
-  const compute = $derived<Command[]>(run.hasFrequencyInput && run.derivation !== 'ready' ? [{
-    label: 'Compute derived signals', icon: 'solver', busy: run.derivation === 'deriving', disabled: run.busy || run.derivation === 'deriving',
-    description: run.busy ? 'Available when the run ends' : undefined, run: () => { void run.computeDerivedSignals(); },
-  }] : []);
   const menu = $derived.by<MenuGroups>(() => {
     const layout: Command[] = [];
     if (ondock) {
@@ -46,7 +41,7 @@
     }
     if (side === 'bottom') layout.push({ label: collapsed ? 'Expand monitor' : 'Collapse monitor', icon: collapsed ? 'up' : 'chevron',
       run: () => { collapsed = !collapsed; } });
-    return [layout, mode === 'validation' ? [] : style, compute, [{ label: 'Close monitor', icon: 'close', description: 'Discard results', run: onclose }]];
+    return [layout, mode === 'validation' ? [] : style, [{ label: 'Close monitor', icon: 'close', description: 'Discard results', run: onclose }]];
   });
   const follows = { '': 'Fixed', trail: 'Trail', grow: 'Grow', page: 'Page', center: 'Center' } as const;
   /** A few common values and the one drawn with, as a site may set any. */
@@ -132,7 +127,7 @@
     return q ? signalLabel(q.output, mode === 'error' && comparison.measure === 'relative' ? '%' : q.unit) : requested;
   });
   const compactTitle = $derived(mode !== 'values' ? title : plot ? plotTitle(plot, plot.basis, true) : plotTitle(run.trace.axes, run.trace.basis, true));
-  const signals = $derived([...run.trace.choices('timeSeries'), compute]);
+  const signals = $derived(run.trace.choices('timeSeries'));
   const viewerReady = $derived(!run.openingError && !run.openingResults);
   const canPlay = $derived(run.recorded && viewerReady);
   // State can still read individual samples when the browser cannot open a plot recording.
@@ -214,6 +209,7 @@
 {/snippet}
 
 <section class={['results-dock', side]} aria-label="Simulation">
+  <span class="sr-only" role="status">{from}</span>
   <div class="results-toolbar">
     <button type="button" class="c-icon-btn results-pin" aria-label="Pin results panel" aria-pressed={preferences.value.resultsPinned}
       title={preferences.value.resultsPinned ? 'Unpin results panel' : 'Pin results panel'}
@@ -223,7 +219,6 @@
       {@render picker('Results view', modes[mode], modes[mode], views, false)}
     {/if}
     <div class="results-panel-actions">
-      <span class="run-source" role="status" title={from || undefined}>{#if source}<Icon name={source.solver ? 'solver' : 'state'} /><span class="run-source-name" aria-hidden="true">{origin}</span>{#if source.settings && !source.solver}<Icon name="solver" />{/if}<span class="sr-only">{from}</span>{/if}</span>
       {#if mode === 'values'}
         <MappingPopover kind="Scales" label="Trace scales">
           {#snippet children(close)}
@@ -250,13 +245,6 @@
   <div class="results-content" hidden={collapsed && side === 'bottom'}>
     <!-- Controls stay visible while the plot uses the remaining height. -->
     <div class="results-body">
-      <LoadingBar busy={run.busy && !run.recorded || run.openingResults || run.plotPending || run.derivation === 'deriving'} label="Loading results" />
-      {#if run.openingError}
-        <div class="results-recovery">
-          <p role="status">{run.openingError}</p>
-          <button type="button" onclick={() => run.retryOpening()}>Retry opening results</button>
-        </div>
-      {/if}
       {#if mode === 'validation'}
         <Validation {run} />
       {:else}
@@ -272,31 +260,15 @@
                   <bdi>{name}</bdi>
                 </div>
               {/if}
-              {#if plot && subplot}
-                {#key attempts.get(solver)}
-                  <ResultsPlot bind:this={plotViews[i]} {plot} {subplot} {name} {margins}
-                    pending={mode === 'values' && run.plotPending ? requested : null}
-                    opening={mode === 'values' ? run.plotOpening : plot.camera} playhead={run.playhead}
-                    onretry={() => retryPlot(solver, i)} onseek={at => run.seek(at)}
-                    onviewport={viewport => run.viewport(viewport, subplot.source)}
-                    ondetail={next => report(details, solver, next)} onaxis={axis => reportAxis(solver, axis)}
-                    {colors} {colorRange} />
-                {/key}
-              {:else if execution.openingError && !run.openingError}
-                <div class="results-recovery">
-                  <p role="status">{execution.openingError}</p>
-                  <button type="button" onclick={execution.retryOpening}>Retry opening results</button>
-                </div>
-              {:else if execution.error && !run.openingError}
-                <p class="results-empty" role="status">{execution.error}</p>
-              {:else if mode === 'error'}
-                {@const result = comparison.results.find(r => r.candidate === execution)}
-                {#if result?.verdict !== 'Pending' && !run.openingError}
-                  <p class="results-empty" role="status">{result?.error || 'No comparable data.'}</p>
-                {/if}
-              {:else if !run.openingError && !execution.opening && !execution.busy && (!execution.recorded || !execution.plot || execution.plot.ready)}
-                <p class="results-empty" role="status">{execution.recorded ? 'Signal unavailable.' : 'No simulation results.'}</p>
-              {/if}
+              {#key attempts.get(solver)}
+                <ResultsPlot bind:this={plotViews[i]} {plot} {subplot} {name} {margins}
+                  pending={run.busy && !subplot || run.openingResults || run.plotPending}
+                  opening={mode === 'values' || !plot ? run.plotOpening : plot.camera} playhead={run.playhead}
+                  onretry={() => retryPlot(solver, i)} onseek={at => run.seek(at)}
+                  onviewport={viewport => { if (subplot) run.viewport(viewport, subplot.source); }}
+                  ondetail={next => report(details, solver, next)} onaxis={axis => reportAxis(solver, axis)}
+                  {colors} {colorRange} />
+              {/key}
             </div>
           {/each}
         </div>
@@ -327,11 +299,7 @@
           disabled={!canPlay} onclick={() => run.play(!run.playing)} />
         <div class="playback-meta">
           <output class="time" aria-label="Current simulation time" aria-live="off"><span class="time-label">Time</span> {seconds(time)} <span class="time-duration">/ {seconds(run.timeline[1])}</span> <span>s</span></output>
-          {#if run.derivation === 'deriving' || run.trace.awaitingFrequency && run.busy}
-            <span class="trace-detail" role="status">{run.busy ? 'Waiting for frequencies' : 'Computing frequencies'}</span>
-          {:else}
-            <output class="trace-detail" aria-label="Hovered series" aria-live="off" title={detail ? [detail.label, detail.value, detail.at].filter(Boolean).join(' / ') : undefined}><bdi>{detail?.label ?? ''}</bdi> <span>{detail?.value ?? ''}</span> <span>{detail?.at ?? ''}</span></output>
-          {/if}
+          <output class="trace-detail" aria-label="Hovered series" aria-live="off" title={detail ? [detail.label, detail.value, detail.at].filter(Boolean).join(' / ') : undefined}><bdi>{detail?.label ?? ''}</bdi> <span>{detail?.value ?? ''}</span> <span>{detail?.at ?? ''}</span></output>
           <select class="speed" aria-label="Playback speed" bind:value={run.playhead.speed} disabled={!canPlay || run.following}>
             <button type="button"><selectedcontent></selectedcontent></button>
             {#each speeds as speed (speed)}<option value={speed}>{speed}×</option>{/each}
@@ -366,13 +334,6 @@
   .right .results-toolbar { min-block-size: calc(var(--spacing-touch-h) + 2 * var(--spacing-xs)); }
   .right .results-content { border-top-color: var(--color-border); }
   .results-panel-actions { display: flex; align-items: center; flex: none; gap: var(--spacing-2xs); margin-inline-start: auto; }
-  /* Where the results shown ran from, its words in its tooltip. */
-  .run-source { display: inline-flex; align-items: center; gap: var(--spacing-2xs); max-width: 12rem; margin-inline-end: var(--spacing-xs);
-    color: var(--color-text-2); font: var(--type-caption); }
-  .run-source:empty { display: none; }
-  .run-source :global(svg) { flex: none; }
-  .run-source-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  @container results (max-width: 32rem) { .run-source-name { display: none; } }
   .plot-actions { display: flex; justify-content: flex-end; gap: var(--spacing-xs); padding-top: var(--spacing-xs); border-top: 1px solid var(--color-divider); }
   .results-content { display: flex; flex: 1; flex-direction: column; min-height: 0; overflow: hidden; border-top: 1px solid var(--color-divider); }
   .results-body { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; }
@@ -390,18 +351,12 @@
   .time span { color: var(--color-text-3); }
   .time-label { font: var(--type-caption); margin-right: var(--spacing-xs); }
   .speed { flex: none; text-align-last: right; }
-  .results-empty { margin: 0; min-height: 0; flex: 1; display: grid; place-items: center; overflow: auto; overflow-wrap: anywhere;
-    text-align: center; padding: var(--spacing-xs) var(--spacing-md); color: var(--color-text-2); }
-  .results-recovery { overflow: auto; padding: var(--spacing-sm) var(--spacing-md); background: var(--color-error-surface); color: var(--color-error); }
-  .results-recovery p { margin: 0 0 var(--spacing-xs); overflow-wrap: anywhere; }
-  .results-recovery button { border-color: currentColor; }
   .timeline { position: relative; flex: none; height: 24px; }
   .playback { display: flex; align-items: center; flex: none; gap: var(--spacing-xs); padding: 0 var(--spacing-xs); border-top: 1px solid var(--color-divider); }
   .playback-meta { display: flex; flex: 1; min-width: 0; align-items: center; gap: var(--spacing-sm); }
   .time, .speed { flex: none; }
   .trace-detail { display: flex; align-items: baseline; gap: var(--spacing-compact); flex: 1; min-width: 0; overflow: hidden;
     font: var(--type-caption); font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--color-text-2); }
-  .trace-detail[role="status"] { display: block; text-overflow: ellipsis; }
   .trace-detail bdi { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--color-text-1); }
   .trace-detail span { flex: none; }
   .scrubber { position: absolute; min-width: 0; height: 24px;

@@ -2,12 +2,11 @@ import { outputIds } from 'formats';
 import { percentable, referenced, type Basis } from '../domain/measure.js';
 import { sampledField, signalLabel } from '../domain/signals.js';
 import { signalChoices } from '../domain/signal-choices.js';
-import { canColorChannels, overlap, quantityKey, type Quantity } from '../simulation/channels.js';
-import { derivedOutputs, recordedField } from '../domain/derived.js';
+import { canColorChannels, overlap, type Quantity } from '../simulation/channels.js';
+import { recordedField } from '../domain/derived.js';
 import type { PlotChoice } from './plot-feed.svelte.js';
 import type { MonitorOptions } from './plot.js';
 
-const frequencyKeys = new Set(derivedOutputs.map(d => quantityKey('buses', d.output, d.unit)));
 // Above this density, show the full range and mean by default instead of overpainting thousands of lines.
 const individualLimit = 1024;
 
@@ -37,9 +36,6 @@ export class Trace {
   /** The time deviations are measured from, or the first sample without one. */
   reference = $state<number | null>(null);
 
-  #resume = $state.raw<TraceSelection>();
-  get awaitingFrequency() { return !!this.#resume; }
-
   constructor(basis: Basis, private run: TraceOf) { this.basis = basis; }
 
   /**
@@ -62,7 +58,7 @@ export class Trace {
   }
 
   get selection(): TraceSelection {
-    return this.#resume ?? { x: this.axes.x?.key ?? null, y: this.axes.y?.key ?? null, color: this.color?.key ?? null };
+    return { x: this.axes.x?.key ?? null, y: this.axes.y?.key ?? null, color: this.color?.key ?? null };
   }
 
   /** The requested axes, with a band when the monitor groups a time series. */
@@ -84,8 +80,6 @@ export class Trace {
    */
   restore(previous: TraceSelection | undefined) {
     const quantities = this.run.quantities(), restore = (key?: string | null) => quantities.find(q => q.key === key);
-    this.#resume = previous && quantities.some(q => q.output === outputIds.angle && q.channels[0]?.element.collection === 'buses') &&
-      Object.values(previous).some(key => key && frequencyKeys.has(key) && !restore(key)) ? previous : undefined;
     const voltage = quantities.find(quantity => quantity.output === outputIds.voltage && quantity.channels[0]?.element.collection === 'buses');
     const x = restore(previous?.x) ?? null;
     const y = x && previous?.y === null ? null : restore(previous?.y) ?? voltage ?? quantities[0] ?? null;
@@ -93,12 +87,6 @@ export class Trace {
     const color = restore(previous?.color);
     this.color = color && this.canColor(color) ? color : null;
     this.#measurable();
-  }
-
-  resumeFrequency() {
-    if (!this.#resume) return;
-    this.restore(this.#resume);
-    this.run.changed(false);
   }
 
   /** Resolve the preference against this trace without changing it when a mapping rules out grouping. */
@@ -120,7 +108,6 @@ export class Trace {
   }
   selectColor(quantity: Quantity | null) {
     if (quantity && (!this.run.quantities().includes(quantity) || !this.canColor(quantity))) return;
-    this.#resume = undefined;
     if (this.color === quantity) return;
     this.color = quantity;
     this.run.changed(false);
@@ -143,7 +130,6 @@ export class Trace {
   selectAxes(change: Partial<Axes>) {
     const next = this.#resolveAxes(change);
     if (!next) return;
-    this.#resume = undefined;
     if (next.x === this.axes.x && next.y === this.axes.y) return;
     this.axes = next;
     if (this.color && !this.canColor(this.color)) this.color = null;

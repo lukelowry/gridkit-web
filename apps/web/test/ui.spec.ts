@@ -290,10 +290,11 @@ test('one map archive serves multiple cases without a library', async ({ page })
   let requests = 0;
   await page.route(mapAsset, route => { requests++; return route.continue(); });
   await page.reload();
+  // The page reads it once as it opens, before any case asks.
+  await expect.poll(() => requests).toBe(1);
   await openCase(page, emptyFixture);
   await navigate(page, 'Network');
   await expect(page.getByLabel('Network view')).toHaveAttribute('aria-busy', 'false');
-  expect(requests).toBe(0);
   for (const name of ['First', 'Second']) {
     await caseCommand(page, 'Close case');
     await openCase(page, { ...fixture, header: { ...fixture.header, case_name: name } });

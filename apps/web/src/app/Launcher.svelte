@@ -11,11 +11,17 @@
   const views = () => import('./App.svelte');
   // The GPU waits for the deployment's settings.
   const gpu = () => import('../ui/latkit.js').then(({ preload, rendererStartup }) => { rendererStartup(workspace.configured); preload(); });
-  // Warm the views, session code and GPU while the user chooses a case.
+  // The geography chosen is read once, for every case the page opens.
+  const geography = () => import('../network/geography.js').then(({ geographyOptions, loadGeography }) => {
+    const url = geographyOptions(preferences.site, preferences.value.geography).style?.url;
+    if (url) void loadGeography(url);
+  });
+  // Warm the views, session code, GPU and geography while the user chooses a case.
   void Promise.resolve(workspace.configured).then(() => {
     workspace.prepare();
     views().catch(() => {});
     gpu().catch(() => {});
+    geography().catch(() => {});
   });
   $effect(() => {
     if (!workspace.opening) return;

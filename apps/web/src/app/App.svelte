@@ -57,6 +57,13 @@
   const tableName = $derived<TableName>(view === 'state' ? 'state' : 'model');
   // The results dock where they were put, at the side only while a view keeps room beside them.
   const side = $derived(preferences.value.resultsDock === 'right' && areaWidth >= sideDockMin ? 'right' : 'bottom');
+  // A hidden map still selects the solver's outputs, but only visible views need live frames.
+  $effect.pre(() => {
+    const currentRun = simulation.run;
+    if (!currentRun) return;
+    const fields = view === 'network' ? session.runNetwork.sampled : [];
+    untrack(() => currentRun.sample(fields));
+  });
   $effect(() => {
     const currentRun = simulation.run, network = view === 'network', plot = side === 'right' || !resultsCollapsed;
     untrack(() => currentRun?.draw(network, plot));

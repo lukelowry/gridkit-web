@@ -131,12 +131,6 @@ export class CaseSession {
           if (client === clientForCase()) this.#modelError = { solver: client, message: errorMessage(cause, 'Could not load solver models.') };
         }).finally(() => { this.#refreshing = false; });
       });
-      $effect.pre(() => {
-        const run = this.simulation.run;
-        if (!run) return;
-        const fields = this.runNetwork.sampled;
-        untrack(() => run.sample(fields));
-      });
       $effect(() => {
         const run = this.simulation.run, monitor = this.monitor;
         untrack(() => run?.configureMonitor(monitor));
@@ -157,11 +151,13 @@ export class CaseSession {
       notices.watch(() => this.partitionError);
       $effect(() => {
         const run = this.simulation.run, message = run?.error;
-        if (run && (!message || message === run.openingError)) { untrack(() => notices.clear('simulation')); return; }
+        if (run && !message) { untrack(() => notices.clear('simulation')); return; }
         if (!run || !message) return;
         const log = run.executions.find(item => item.error)?.artifacts.find(artifact => artifact.name === 'log');
         untrack(() => {
-          notices.notify(message, { key: 'simulation', ...log && 'href' in log && { link: { label: 'Download log', href: log.href, file: log.file } } });
+          notices.notify(message, { key: 'simulation',
+            ...run.executions.some(e => e.openingError) && { action: { label: 'Retry opening results', run: () => run.retryOpening() } },
+            ...log && 'href' in log && { link: { label: 'Download log', href: log.href, file: log.file } } });
         });
       });
     });

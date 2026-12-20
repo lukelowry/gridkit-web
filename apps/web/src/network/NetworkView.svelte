@@ -5,7 +5,7 @@
   import LoadingBar from '../ui/LoadingBar.svelte';
   import { getAbortSignal, onDestroy, untrack } from 'svelte';
   import type { Source, Tiles } from 'latkit';
-  import { geographyLayers, geographyOptions, loadGeography } from './geography.js';
+  import { geography, geographyLayers, geographyOptions, loadGeography } from './geography.js';
   import type { ElementRef } from 'formats';
   import { getSession, getWorkspace } from '../context.js';
   import { focusable } from '../page.js';
@@ -34,12 +34,15 @@
   const plan = $derived(run ? session.runNetwork : session.caseNetwork);
   const revealed = $derived.by((): boolean => host.presented && host.ready);
   const style = $derived(geographyOptions(preferences.site, preferences.value.geography).style);
-  const url = $derived(earthSpace(plan.space) && revealed ? style?.url : undefined);
+  const url = $derived(earthSpace(plan.space) ? style?.url : undefined);
   let archive = $state.raw<Tiles>();
   // Export borrows the live scene. Keep its background fixed until the dialog closes.
   const exporting = $derived(workspace.dialogs.showing('export'));
   $effect(() => {
     if (!active || !url || exporting) return;
+    // Read since the page opened, the archive is in the view's first frame. One still loading joins the view when it lands.
+    const held = geography(url);
+    if (held) { archive = held; return; }
     const signal = getAbortSignal();
     loadGeography(url).then(tiles => { if (!signal.aborted) archive = tiles; });
   });

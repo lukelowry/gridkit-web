@@ -22,6 +22,9 @@ export function geographyOptions(site: RendererSettings, key: string) {
 }
 
 const archives = new Map<string, Promise<Tiles | undefined>>();
+const loaded = new Map<string, Tiles>();
+/** The archive at `url`, once it has loaded. */
+export const geography = (url: string) => loaded.get(url);
 
 // Only attach complete archives. Tile reads never wait on the network.
 async function read(url: string) {
@@ -33,6 +36,7 @@ async function read(url: string) {
     fetch: async (_, range) => range ? file.slice(...range) : file,
   });
   await tiles.describe({ signal });
+  loaded.set(url, tiles);
   return tiles;
 }
 

@@ -12,7 +12,6 @@ export { errorMessage } from './errors.js';
 export type { CaseSession } from './case/session.svelte.js';
 export { studyInputKinds, type StudyInputKind } from './study/inputs.js';
 export type { OpenCase } from './case/open.svelte.js';
-export { batchSize } from './case/protocol.js';
 
 // Runs
 export type { RunSession } from './simulation/run.svelte.js';

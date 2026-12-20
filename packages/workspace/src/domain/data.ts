@@ -94,22 +94,25 @@ export function stateColumns(fields: readonly FieldInfo[], wanted: ReadonlySet<s
 }
 
 /** Common scene columns are already in the file. Other fields are read on demand by the case worker. */
-export function indexedColumns(index: FileIndex, table: string, names: readonly string[], offset: number, limit: number) {
+export function indexedColumns(index: FileIndex, table: string, names: readonly string[], offset: number, batch: number) {
   const buses = table === 'Bus', branch = table === 'Branch';
   if (!buses && !branch) return;
   const { keys, coordinates } = index;
   const fields: Record<string, Fields[string]> = {};
-  const missing: string[] = [];
   const rows = keys.devices.classes.get('Branch');
   if (branch && !rows) return;
+  const held = (name: string) => buses ? Object.hasOwn(coordinates, name) || name === 'number' || name === 'name'
+    : name === 'ports.bus1' || name === 'ports.bus2';
+  const missing = names.filter(name => !held(name));
+  // Columns the file holds are read to the table's end at once; beside others, a batch at a time as the worker reads those.
+  const limit = missing.length ? batch : Infinity;
   for (const name of names) {
-    if (buses && Object.hasOwn(coordinates, name)) fields[name] = coordinates[name]!.subarray(offset, offset + limit);
-    else if (buses && name === 'number') fields[name] = Float64Array.from(keys.buses.nativeIds.slice(offset, offset + limit), Number);
-    else if (buses && name === 'name') fields[name] = index.names.buses.slice(offset, offset + limit);
-    else if (branch && (name === 'ports.bus1' || name === 'ports.bus2')) {
-      const ends = name === 'ports.bus1' ? index.from : index.to;
-      fields[name] = reference('Bus', Array.from(ends.subarray(offset, offset + limit), i => keys.buses.ids[i] ?? null));
-    } else missing.push(name);
+    if (!held(name)) continue;
+    if (!buses) fields[name] = reference('Bus', Array.from((name === 'ports.bus1' ? index.from : index.to).subarray(offset, offset + limit),
+      i => keys.buses.ids[i] ?? null));
+    else if (name === 'number') fields[name] = Float64Array.from(keys.buses.nativeIds.slice(offset, offset + limit), Number);
+    else if (name === 'name') fields[name] = index.names.buses.slice(offset, offset + limit);
+    else fields[name] = coordinates[name]!.subarray(offset, offset + limit);
   }
   if (missing.length) return { fields, missing };
   const ids = buses ? keys.buses.ids.slice(offset, offset + limit)

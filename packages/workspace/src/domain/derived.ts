@@ -3,8 +3,8 @@ export const frequencyLagSeconds = 0.020;
 const laggedFrequency = `first-order lag (τ = ${frequencyLagSeconds * 1000} ms) of wrapped ΔVa / (2π Δt)`;
 
 /**
- * An output the app derives of a bus's recorded angle once a run has ended, and only when asked: both derive in one pass, and then
- * read as recorded outputs do. A derived column names the angle after its output: `@frequencyDeviation:Bus_1_Va`.
+ * Both frequencies share one filter for each recorded bus angle. The results worker runs the filters
+ * only when a view asks for frequency.
  */
 export interface Derived {
   readonly output: string;
@@ -41,3 +41,6 @@ export function derivedRead(column: string): DerivedRead | null {
 
 /** What derived outputs read of the run beside its columns: the case's frequency, and the times of the study's events. */
 export interface DerivedContext { readonly baseHz: number; readonly events: readonly number[] }
+
+/** The bus angles this solver records, in case order. */
+export interface FrequencyInputs extends DerivedContext { readonly angles: readonly string[] }

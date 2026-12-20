@@ -1,21 +1,16 @@
 import type { ComparisonPlan, Tolerance } from './compare.js';
 import type { Basis } from '../domain/measure.js';
 import type { bandNames } from '../plot/plot.js';
-import type { DerivedContext } from '../domain/derived.js';
+import type { FrequencyInputs } from '../domain/derived.js';
 
 /** A row of the run: the last at or before a time, or a row by its place in the run, read once the run has it. */
 export type RowOf = { readonly at: number } | { readonly row: number };
 /** Where a measure reads its reference: at `reference`, or the run's first row. */
 export const referenceRow = (reference: number | null): RowOf => reference === null ? { row: 0 } : { at: reference };
 
-/**
- * What the page asks of a run's results worker, each answered once: its run's port, each feed of it by number, values in a row,
- * and the frequencies of `angles` derived once the run has ended. `close` is the last word: the worker lets the run's port go,
- * and ends.
- */
+/** Requests to the worker that serves this run's plots, tables and comparisons. */
 export type ResultsCommand =
-  | { kind: 'open'; port: MessagePort; packetBytes: number; derived: DerivedContext }
-  | { kind: 'derive'; angles: readonly string[] }
+  | { kind: 'open'; port: MessagePort; packetBytes: number; derived: FrequencyInputs }
   | { kind: 'follow'; source: string; feed: number; followed: readonly Followed[] }
   | { kind: 'share'; port: MessagePort }
   | { kind: 'compare'; feed: number; port: MessagePort; plan: ComparisonPlan; tolerance: Tolerance; source: string | null }

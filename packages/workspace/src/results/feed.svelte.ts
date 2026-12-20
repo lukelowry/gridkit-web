@@ -61,8 +61,6 @@ export class RunFeed {
   /** Fields in the current read, by name. */
   #recorded = new Map<string, Plan>();
   #following: Promise<void> | undefined;
-  /** Each installed field by name, and whether its value at the reference is read. */
-  #installed: ReadonlyMap<string, boolean> = new Map();
   #feed = new Feed();
 
   constructor(private tables: MonitoredTables, private options: TileOptions, private data: string) {
@@ -91,11 +89,14 @@ export class RunFeed {
     this.networkThrough = this.through(this.outputs.map(nameOf));
     this.options.updated();
   };
-  /** Whether every field of `names` is installed, with its value at the reference where a view measures it from there. */
+  /** A plot can draw from its first samples while the recording catches up to the network's time. */
   holds(names: readonly string[]) {
     return names.every(name => {
-      const read = this.#installed.get(name);
-      return read !== undefined && (read || !this.#wanted.get(name)?.reference);
+      if (this.#opened?.through(name) == null) return false;
+      const field = this.#wanted.get(name);
+      if (!field?.reference) return true;
+      const held = this.#references.get(field.table);
+      return held?.at === this.#at && held.outputs.some(output => output.output === field.output);
     });
   }
 
@@ -117,7 +118,7 @@ export class RunFeed {
     this.#at = reference;
     this.#install();
   }
-  /** Adds `channels` to the outputs the run offers, as the frequencies it derives once it has ended. */
+  /** Adds `channels` to the outputs the run offers, including comparisons selected later. */
   add(channels: readonly Channel[]) {
     for (const [table, recorded] of this.#place(channels)) {
       const current = this.#tables.get(table);
@@ -174,8 +175,6 @@ export class RunFeed {
   measureFrom(reference: number | null) {
     this.#at = reference;
     if (![...this.#wanted.values()].some(output => output.reference) || !this.#recording) return;
-    // A view measuring from the reference waits for its values there.
-    this.#installed = new Map([...this.#installed.keys()].map(name => [name, false]));
     this.#install();
   }
   /** Follow only the current views. An abandoned switch must not hold up the next one. */
@@ -229,12 +228,9 @@ export class RunFeed {
         this.reference.replace(table, ids, fields);
         this.#references.set(table, { at, outputs });
       });
-      const installed = wanted.filter(output => recording.through(nameOf(output)) !== null);
-      const outputs = installed.filter(output => output.network);
+      const outputs = wanted.filter(output => output.network && recording.through(nameOf(output)) !== null);
       if (outputs.length !== this.outputs.length || outputs.some((output, index) => nameOf(output) !== nameOf(this.outputs[index]!)))
         this.outputs = outputs.map(({ table, output }) => ({ table, output }));
-      this.#installed = new Map([...installed.map(output => [nameOf(output), output.reference] as const),
-        ...band && recording.through(band.name) !== null ? [[band.name, true] as const] : []]);
       this.source ??= recording.source;
       this.ready = true;
       this.#updated();

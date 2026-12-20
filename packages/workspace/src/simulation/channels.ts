@@ -85,7 +85,17 @@ export function canColorChannels(x: Quantity | null, y: Quantity, color: Quantit
   return primary.channels.some(({ element }) => colors.has(element.id) && (!x || byElement(y).has(element.id)));
 }
 
-/** Create the optional columns only after their data is available. */
+// The same case and monitor selection can be run many times. Reuse its channel layout.
+const frequencies = new WeakMap<readonly Channel[], readonly Channel[]>();
+export function withFrequencies(recorded: readonly Channel[]): readonly Channel[] {
+  let channels = frequencies.get(recorded);
+  if (!channels) {
+    channels = [...recorded, ...derivedChannels(recorded)];
+    frequencies.set(recorded, channels);
+  }
+  return channels;
+}
+
 export function derivedChannels(recorded: readonly Channel[]): Channel[] {
   const channels: Channel[] = [];
   for (const channel of recorded) if (channel.element.collection === 'buses' && channel.output === outputIds.angle)

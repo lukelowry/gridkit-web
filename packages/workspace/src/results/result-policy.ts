@@ -6,4 +6,4 @@ export interface ResultPolicy {
   readonly pendingBytes: number;
 }
 
-export const defaultResultPolicy: ResultPolicy = { packetBytes: 2 * 1024 * 1024, pendingBytes: 256 * 1024 * 1024 };
+export const defaultResultPolicy: ResultPolicy = { packetBytes: 8 * 1024 * 1024, pendingBytes: 256 * 1024 * 1024 };

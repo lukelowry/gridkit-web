@@ -8,7 +8,7 @@ import type { Basis } from '../domain/measure.js';
 import type { Download } from '../downloads.js';
 import { tableOf } from '../domain/data.js';
 import { fieldOf, measureOf } from '../domain/measure.js';
-import { derivedOutput, recordedField } from '../domain/derived.js';
+import { recordedField } from '../domain/derived.js';
 import { originOf } from '../domain/signals.js';
 import { ValuesAt, type TableReader } from '../results/values.svelte.js';
 import type { Quantity } from './channels.js';
@@ -74,8 +74,6 @@ export class RunSession {
   #drawNetwork = false;
   #drawPlot = true;
   #clockBusy: boolean | undefined;
-  #needsFrequency = false;
-  #autoDerived = false;
   #restored = false;
   readonly comparison = new Comparisons(this);
   closed = false;
@@ -132,7 +130,6 @@ export class RunSession {
     if (old?.busy) return false;
     const next = new Execution(this, target, this.#next++, request);
     this.executions = old ? this.executions.map(e => e === old ? next : e) : [...this.executions, next];
-    this.#autoDerived = false;
     if (old) {
       old.stop();
       this.playhead.afterSwap(this.playhead, () => old.close());
@@ -301,11 +298,6 @@ export class RunSession {
       this.#clockBusy = this.busy;
       this.playhead.extent(this.range, this.busy);
     }
-    if (!this.busy && !this.#autoDerived && this.derivation === 'idle' && this.hasFrequencyInput &&
-        (this.trace.awaitingFrequency || this.#needsFrequency || this.executions.some(e => e.derivation === 'ready'))) {
-      this.#autoDerived = true;
-      void this.computeDerivedSignals();
-    }
   };
 
   sample(fields: readonly SampledField[]) {
@@ -341,7 +333,6 @@ export class RunSession {
       const { output, basis } = measureOf(field.field);
       return { field, output, basis, origin: originOf(output) };
     });
-    this.#needsFrequency = reads.some(({ origin, output }) => derivedOutput(origin?.output ?? output));
     this.comparison.refresh(reads.flatMap(r => r.origin ?? []), this.#choice?.band?.by);
     const network: BoundField[] = [];
     const columns = new Map<SourceOfRun, Channel[]>();
@@ -383,19 +374,6 @@ export class RunSession {
         : channels.length ? [...source.channels, ...channels] : source.channels);
     }
     this.table.show(this.#valuesOf, selected, this.#valueRows);
-  }
-
-  get hasFrequencyInput() { return this.executions.some(e => e.angles.length); }
-  get derivation() {
-    if (this.executions.some(e => e.derivation === 'deriving')) return 'deriving';
-    return this.hasFrequencyInput && this.executions.every(e => !e.angles.length || e.derivation === 'ready') ? 'ready' : 'idle';
-  }
-  async computeDerivedSignals() {
-    if (this.busy || this.closed || this.derivation !== 'idle') return;
-    await Promise.all(this.executions.map(e => e.derive()));
-    if (this.closed || !this.executions.some(e => e.derivation === 'ready')) return;
-    this.trace.resumeFrequency();
-    this.#showPlot();
   }
 
   configureMonitor(monitor: MonitorOptions) {
