@@ -8,9 +8,10 @@ let startup: Promise<void> | undefined;
 /** The site's first settings request shares startup time with GPU acquisition. */
 export function rendererStartup(settings?: Promise<void>) { startup = settings; }
 
-/** Sets what the GPU's views may use, each option left out at latkit's default. */
-export function configureRenderer(next: Budget) {
-  budget = next;
+// LatKit uses the available memory to choose how many time samples to draw per line.
+// Keep every line, use its extremes at wide zoom, and fetch finer samples on zoom in.
+export function configureRenderer(next: Budget, denseLines = false) {
+  budget = denseLines ? { bytes: 160 << 20, uploadPerFrame: 8 << 20, ...next } : next;
   if (active && !active.lost) active.budget = budget;
 }
 

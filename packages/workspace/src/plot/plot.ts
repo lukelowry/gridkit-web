@@ -6,6 +6,8 @@ import { measureUnit, type Basis } from '../domain/measure.js';
 import type { ElementRef } from 'formats';
 import type { TimeRange } from 'solver';
 
+// Above this many lines, default to the range and mean and bound the detail of individual lines.
+export const individualLimit = 1024;
 export const traceDisplays = ['auto', 'lines', 'range'] as const;
 /** How a quantity's series group into bands: all of its scope together, or each class. */
 export const groupings = ['all', 'class'] as const;

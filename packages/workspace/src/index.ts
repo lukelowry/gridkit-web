@@ -20,7 +20,7 @@ export { channelLabel } from './simulation/channels.js';
 export { derivedOutput, type Derived } from './domain/derived.js';
 export { PlotElements } from './plot/inspection.js';
 export {
-  traceColormap, traceColors, traceColorSource, traceScaleKey,
+  individualLimit, traceColormap, traceColors, traceColorSource, traceScaleKey,
   type MonitorOptions, type PlotAxis, type PlotData, type PlotViewport, type TraceColorScale,
 } from './plot/plot.js';
 export { plotMarks } from './plot/marks.js';

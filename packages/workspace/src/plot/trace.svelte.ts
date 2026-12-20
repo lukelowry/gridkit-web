@@ -5,10 +5,7 @@ import { signalChoices } from '../domain/signal-choices.js';
 import { canColorChannels, overlap, type Quantity } from '../simulation/channels.js';
 import { recordedField } from '../domain/derived.js';
 import type { PlotChoice } from './plot-feed.svelte.js';
-import type { MonitorOptions } from './plot.js';
-
-// Above this density, show the full range and mean by default instead of overpainting thousands of lines.
-const individualLimit = 1024;
+import { individualLimit, type MonitorOptions } from './plot.js';
 
 type Axis = 'x' | 'y';
 type Axes = Record<Axis, Quantity | null>;

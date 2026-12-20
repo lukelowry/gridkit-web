@@ -29,6 +29,10 @@ test('asks for the GPU with the budget the settings give, once they arrive, and 
   finish();
   await pending;
   expect(shared.mock.lastCall?.[0].budget).toEqual({ bytes: 800, tiles: 150 });
+  configureRenderer({}, true);
+  expect(gpu.budget).toEqual({ bytes: 160 << 20, uploadPerFrame: 8 << 20 });
+  configureRenderer({ bytes: 800, tiles: 150 }, true);
+  expect(gpu.budget).toEqual({ bytes: 800, tiles: 150, uploadPerFrame: 8 << 20 });
   // latkit keeps each option left out at its default, and a device's lowered memory.
   configureRenderer({});
   expect(gpu.budget).toEqual({});

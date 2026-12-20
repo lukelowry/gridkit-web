@@ -6,7 +6,7 @@
 
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { errorMessage, isTable, viewLabels as labels, views, studyInputKinds,
+  import { errorMessage, individualLimit, isTable, viewLabels as labels, views, studyInputKinds,
     type Dock, type StudyInputKind, type TableName } from 'workspace';
   import { getSession, getWorkspace } from '../context.js';
   import { shortcutKey } from './shortcuts.js';
@@ -48,8 +48,6 @@
   let dockPreview = $state<number | null>(null);
   let resultsCollapsed = $state(false);
   const resultsId = $props.id();
-  // The GPU's limits, as the deployment sets them: applied here alone, whenever they change.
-  $effect(() => configureRenderer(preferences.site.budget ?? {}));
   const run = $derived(simulation.run?.failed && !simulation.run.recorded ? null : simulation.run);
   const current = $derived(session.document);
   const view = $derived(workspace.view);
@@ -57,6 +55,9 @@
   const tableName = $derived<TableName>(view === 'state' ? 'state' : 'model');
   // The results dock where they were put, at the side only while a view keeps room beside them.
   const side = $derived(preferences.value.resultsDock === 'right' && areaWidth >= sideDockMin ? 'right' : 'bottom');
+  const denseLines = $derived(run?.displayedPlot?.subplots.some(({ groups, x, y }) =>
+    !groups && (y ?? x)!.channels.length > individualLimit) ?? false);
+  $effect.pre(() => configureRenderer(preferences.site.budget ?? {}, denseLines));
   // A hidden map still selects the solver's outputs, but only visible views need live frames.
   $effect.pre(() => {
     const currentRun = simulation.run;
