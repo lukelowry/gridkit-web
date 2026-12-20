@@ -123,22 +123,32 @@
       write(light, '--shut', String(shut)); write(light, '--ring', String(ring)); write(light, '--out', out + 'px');
       write(light, 'opacity', String(glow));
 
-      // The note keeps the corner it is in until the light or a menu needs it, then turns up in the next one free.
+      // The note keeps the corner it is in until another covers less of what has to show: the lit control first, then the middle
+      // of what holds focus, then a menu or a message. Where no corner is clear, as with a menu open on a phone, it still leaves
+      // the lit control. It takes no taps on its way out, so what it was over can be used at once. A stage too narrow for two
+      // notes side by side has one corner at the top and one at the foot: the note never shuffles sideways.
       const natural = sheet.offsetHeight + note.offsetHeight - note.clientHeight;
       tall = still || !tall || !ink ? natural : ease(tall, natural, 40);
       const wide = note.offsetWidth, area = stage?.getBoundingClientRect() ?? page;
-      const x0 = Math.max(page.left, area.left) + gap, x1 = Math.min(page.right, area.right) - gap - wide;
+      const x0 = Math.max(page.left, area.left) + gap, far = Math.min(page.right, area.right) - gap - wide, x1 = far - x0 < wide ? x0 : far;
       const y0 = Math.max(page.top, area.top) + gap, y1 = Math.min(page.bottom, area.bottom) - gap - tall;
       const spots = [[x0, y1], [x1, y1], [x0, y0], [x1, y0]] as const;
-      const taken = [...document.querySelectorAll<HTMLElement>('[popover="auto"]:popover-open')].map(boxOf);
-      if (box && lit) taken.push({ x: box.x - gap, y: box.y - gap, w: box.w + 2 * gap, h: box.h + 2 * gap });
-      const free = ([x, y]: readonly [number, number]) => !taken.some(other => other && meet({ x, y, w: wide, h: tall }, other));
-      const first = spots.findIndex(free), want = first < 0 || free(spots[corner]!) ? corner : first;
+      const around = box && lit ? { x: box.x - gap, y: box.y - gap, w: box.w + 2 * gap, h: box.h + 2 * gap } : null;
+      const focus = document.activeElement;
+      const held = focus instanceof HTMLElement && focus !== document.body && !note.contains(focus) ? boxOf(focus) : null;
+      const middle = held && { x: held.x + held.w / 2, y: held.y + held.h / 2, w: 0, h: 0 };
+      const layers = [...document.querySelectorAll<HTMLElement>(':popover-open')].filter(layer => layer !== light && layer !== note).map(boxOf);
+      const costs = spots.map(([x, y]) => {
+        const under = (other: Box | null) => !!other && meet({ x, y, w: wide, h: tall }, other);
+        return (under(around) ? 4 : 0) + (under(middle) ? 2 : 0) + (layers.some(under) ? 1 : 0);
+      });
+      const least = Math.min(...costs), want = costs[corner] === least ? corner : costs.indexOf(least);
       if (want !== corner && !ink) corner = want;
       ink = ease(ink, on && want === corner ? 1 : 0, 45);
       const [x, y] = spots[corner]!;
       write(note, 'left', Math.round(Math.max(page.left + gap, x)) + 'px'); write(note, 'top', Math.round(Math.max(page.top + gap, y)) + 'px');
       write(note, 'height', Math.round(tall) + 'px'); write(note, 'opacity', String(ink));
+      write(note, 'pointer-events', want === corner ? '' : 'none');
       note.dataset.positioned = '';
 
       if (!on && !glow && !ink) {
@@ -195,14 +205,17 @@
 </div>
 
 <style>
-  /* The light is a hole in its own shadow, which dims the rest of the page; clicks pass through both. The hole closes by filling
-     with the shadow's color, and its ring closes in on the control as it opens. */
+  /* The light is a hole in its own shadow, which dims the rest of the page; clicks pass through both. The shadow is the page's own
+     text color, thin enough that text under it stays readable: it darkens a light page and hazes a dark one, which black cannot
+     dim. With more contrast asked for there is no shadow, only the ring. The hole closes by filling with the shadow's color, and
+     its ring closes in on the control as it opens. */
   .light {
-    --scrim: oklch(17% 0.01 22 / 0.24); --shut: 1; --ring: 0; --out: 0px;
+    --dim: 24%; --scrim: color-mix(in oklch, var(--color-text-1) var(--dim), transparent); --shut: 1; --ring: 0; --out: 0px;
     position: fixed; inset: auto; margin: 0; padding: 0; border: 0; overflow: visible; background: none; pointer-events: none;
     opacity: 0; border-radius: var(--radius-lg); box-shadow: 0 0 0 100vmax var(--scrim);
   }
-  :global(:root[data-theme="dark"]) .light { --scrim: oklch(0% 0 0 / 0.55); }
+  :global(:root[data-theme="dark"]) .light { --dim: 6%; }
+  :global(:root[data-contrast="high"]) .light { --dim: 0%; }
   .light::before, .light::after { content: ''; position: absolute; border-radius: inherit; }
   .light::before { inset: 0; background: var(--scrim); opacity: var(--shut); }
   .light::after {
