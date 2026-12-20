@@ -46,6 +46,10 @@ async function chooseCase(source: CaseSource) {
     const cases = selectedCases(items);
     if (cases.length !== 1) throw new Error(cases.length ? 'Choose one case.' : 'Choose a compiled .case.msgpack file.');
     entry = cases[0]!;
+    // A state belongs to the case it is named for: one named for another is not opened as this one's, nor passed over.
+    const own = new Set([entry.path, ...entry.states.map(file => file.path), ...entry.partitions.map(file => file.path)]);
+    const other = items.find(file => !own.has(file.name));
+    if (other) throw new Error(`${other.name} is not named for ${basename(entry.path)}.`);
   } else entry = source.entry;
   const state = source.kind === 'library' && source.state !== undefined ? source.state : entry.states[0];
   return { entry, study: studyFormat.create({
@@ -313,6 +317,7 @@ export class Workspace {
     const signal = reading.signal ? AbortSignal.any([request.signal, reading.signal]) : request.signal;
     this.notices.clear('open');
     void this.notices.announce('Opening case…');
+    let opened = false;
     try {
       signal.throwIfAborted();
       const files = source.kind === 'files' ? selectedFiles(source.files) : this.library.value;
@@ -338,12 +343,14 @@ export class Workspace {
       this.#setSession(session);
       void this.notices.announce('Case opened.');
       this.focusView();
-      return true;
+      return opened = true;
     } catch (cause) {
       if (!signal.aborted) this.notices.notify(errorMessage(cause, 'Could not open the case.'), { key: 'open' });
       return false;
     } finally {
       this.#opening = null;
+      // A case that did not open is no longer opening.
+      if (!opened && !this.#disposed) void this.notices.announce('');
     }
   }
 

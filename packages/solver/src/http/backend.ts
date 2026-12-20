@@ -98,8 +98,11 @@ async function call(base: string, op: Operation, init: RequestInit & { signal: A
 export async function open({ address: base }: SolverSource, report: Report): Promise<Backend> {
   base = base.replace(/\/*$/, '/');
   const discovery = AbortSignal.timeout(approval);
+  // A browser does not say why a request never got an answer: a wrong address, no network, or a site that refuses this one.
   const read = (code?: string) =>
-    request(base, operation('manifest'), { signal: discovery, headers: code ? { [approvalHeader]: code } : {} });
+    request(base, operation('manifest'), { signal: discovery, headers: code ? { [approvalHeader]: code } : {} }).catch((cause: unknown) => {
+      throw discovery.aborted ? cause : new SolverError('unavailable', 'No solver answered at this address.');
+    });
   let root = await read();
   // A solver whose operator must allow this browser first answers with the code they are asked about. The page shows it,
   // and one more read with it returns the manifest once they allow it.

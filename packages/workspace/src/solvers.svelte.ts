@@ -61,6 +61,7 @@ export class Solvers {
     for (const { connection } of this.all) connection.recover();
   }
 
+  /** Adds the solver at `address`, answering the name it goes by. */
   async add(address: string, signal: AbortSignal) {
     if (this.disabled) throw new Error('Wait for the current operation to finish.');
     const endpoint = this.services.httpSolver(address.trim(), code => { if (this.#adding === attempt) this.#approval = code; });
@@ -80,6 +81,7 @@ export class Solvers {
       let name = 'GridKit';
       for (let i = 2; used.has(name.toLowerCase()); i++) name = 'GridKit ' + i;
       this.#added = [...this.#added, { choice: { name, ...endpoint }, connection }];
+      return name;
     } catch (cause) { cancel(); throw cause; }
     finally {
       life.removeEventListener('abort', cancel);

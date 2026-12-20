@@ -6,6 +6,8 @@ import { measureUnit, type Basis } from '../domain/measure.js';
 import type { ElementRef } from 'formats';
 import type { TimeRange } from 'solver';
 
+// Above this many lines, default to the range and mean and bound the detail of individual lines.
+export const individualLimit = 1024;
 export const traceDisplays = ['auto', 'lines', 'range'] as const;
 /** How a quantity's series group into bands: all of its scope together, or each class. */
 export const groupings = ['all', 'class'] as const;
@@ -158,8 +160,8 @@ export interface Subplot extends PlotAxes {
   valueAt(quantity: Quantity, ref: ElementRef, frame: number, signal: AbortSignal): Promise<number | null>;
   /** Each output's value at the reference, beside it by name (`Vm~from`) on its case table's rows. */
   readonly from: Data | null;
-  /** The tables it draws: each case table that holds the quantities its lines read, or the table of the groups. */
-  readonly tables: readonly string[];
+  /** The case table the lines read, or the table of groups. */
+  readonly table: string;
   readonly groups?: readonly PlotGroup[];
 }
 

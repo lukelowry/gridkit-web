@@ -1,7 +1,7 @@
 import type { TimeRange } from 'solver';
 import { fieldOf } from '../domain/measure.js';
 import { targetOfTable } from '../domain/data.js';
-import { tablesOf, type Quantity } from '../simulation/channels.js';
+import type { Quantity } from '../simulation/channels.js';
 import { bandNames, defaultMonitorOptions, groupsOf, groupTable, traceScaleKey, type Grouping, type MonitorOptions, type PlotAxes, type Subplot, type PlotGroup, type PlotViewport } from './plot.js';
 import { referenceRow } from '../results/protocol.js';
 import type { RunFeed } from '../results/feed.svelte.js';
@@ -11,7 +11,7 @@ export interface PlotChoice extends PlotAxes {
   readonly band?: { readonly by: Grouping; readonly quantity: Quantity };
 }
 /** A choice as the run's recording holds it: the tables it draws, and the fields of them it reads. */
-interface Asked { readonly choice: PlotChoice; readonly tables: readonly string[]; readonly names: readonly string[]; readonly groups?: readonly PlotGroup[] }
+interface Asked { readonly choice: PlotChoice; readonly table: string; readonly names: readonly string[]; readonly groups?: readonly PlotGroup[] }
 
 // A replacement recording may supply the same axes through different channel objects.
 const sameChoice = (a: PlotChoice | undefined, b: PlotChoice) => !!a &&
@@ -100,15 +100,13 @@ export class PlotFeed {
     if (band) {
       const { by, quantity } = band, groups = groupsOf(quantity, by), table = groupTable(groups.map(group => group.id));
       const fields = bandNames(quantity, basis, reference);
-      next = { choice: asked, tables: [table], groups, names: this.feed.plot([], { name: `${table}:${fields.mean}`,
+      next = { choice: asked, table, groups, names: this.feed.plot([], { name: `${table}:${fields.mean}`,
         plan: { kind: 'band', table, groups: groups.map(group => group.columns), basis, reference: referenceRow(reference), fields } }) };
     } else {
-      // Each line runs through the case tables that hold every quantity it draws, and reads a color where its table records one.
-      const tables = y ? tablesOf(y).filter(table => !x || tablesOf(x).includes(table)) : tablesOf(x!);
+      const table = (y ?? x!).scope;
       const reads = [...y ? [{ quantity: y, basis }] : [], ...x ? [{ quantity: x, basis: 'value' as const }] : [], ...color ? [{ quantity: color, basis: 'value' as const }] : []];
-      const fields = tables.flatMap(table => reads.filter(read => tablesOf(read.quantity).includes(table))
-        .map(read => ({ ...targetOfTable(table), field: fieldOf({ output: read.quantity.output, basis: read.basis }) })));
-      next = { choice: asked, tables, names: this.feed.plot(fields, null) };
+      const fields = reads.map(({ quantity, basis }) => ({ ...targetOfTable(table), field: fieldOf({ output: quantity.output, basis }) }));
+      next = { choice: asked, table, names: this.feed.plot(fields, null) };
     }
     if (!next.names.length) { this.clear(); return; }
     this.#asked = next;
@@ -122,7 +120,7 @@ export class PlotFeed {
       this.#asked = undefined;
       this.#drawn = asked;
       this.plot = { solver: this.solver, source: this.feed.source, valueAt: this.feed.valueAt, from: this.feed.reference,
-        tables: asked.tables, ...asked.choice, ...asked.groups && { groups: asked.groups } };
+        table: asked.table, ...asked.choice, ...asked.groups && { groups: asked.groups } };
     }
     if (this.#drawn) this.through = this.feed.through(this.#drawn.names);
   }

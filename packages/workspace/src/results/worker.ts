@@ -46,7 +46,7 @@ interface Field {
   readonly columns: readonly string[];
   readonly cells: number;
   from: number;
-  write(raw: Float64Array, count: number, stride: number, index: Int32Array): Record<string, Float32Array>;
+  write(raw: Float64Array, count: number, stride: number, index: Int32Array, contiguous: boolean): Record<string, Float32Array>;
 }
 
 /**
@@ -56,42 +56,62 @@ interface Field {
  * and mean, its gaps left out.
  */
 async function fieldOf(reader: Reader, { name, plan, from }: Followed, maxBytes: number, signal: AbortSignal): Promise<Field | null> {
-  const columns: string[] = [], targets: number[] = [];
-  const read = (column: string, target: number) => { columns.push(column); targets.push(target); };
-  if (plan.kind === 'value') plan.columns.forEach((column, row) => { if (column !== null) read(column, row); });
-  else plan.groups.forEach((group, index) => { for (const column of group) read(column, index); });
+  const columns = plan.kind === 'value' ? plan.columns.filter(column => column !== null)
+    : plan.groups.length === 1 ? plan.groups[0]! : plan.groups.flat();
   if (!columns.length) return null;
-  const target = Int32Array.from(targets), across = columns.length, size = plan.kind === 'value' ? plan.columns.length : plan.groups.length;
+  const across = columns.length, size = plan.kind === 'value' ? plan.columns.length : plan.groups.length;
   const field = { name, table: plan.table, columns, from, cells: plan.kind === 'value' ? size : size * 3 };
-  if (plan.kind === 'value') return { ...field, write(raw, count, stride, index) {
-    const values = new Float32Array(count * size);
-    if (across < size) values.fill(NaN);
-    for (let t = 0; t < count; t++) for (let c = 0; c < across; c++) values[t * size + target[c]!] = raw[t * stride + index[c]!]!;
-    return { [plan.field]: values };
-  } };
-  const offset = new Float64Array(across), scale = new Float64Array(across).fill(1), { basis } = plan;
+  if (plan.kind === 'value') {
+    const target = across === size ? null : new Int32Array(across);
+    if (target) {
+      let at = 0;
+      plan.columns.forEach((column, i) => { if (column !== null) target[at++] = i; });
+    }
+    return { ...field, write(raw, count, stride, index, contiguous) {
+      // The network and plot often request different contiguous groups in the same row.
+      if (contiguous && across === size && stride === size) return { [plan.field]: new Float32Array(raw) };
+      const values = new Float32Array(count * size);
+      if (contiguous && across === size) {
+        for (let t = 0, start = index[0]!; t < count; t++, start += stride)
+          values.set(raw.subarray(start, start + size), t * size);
+      } else {
+        if (across < size) values.fill(NaN);
+        for (let t = 0; t < count; t++) for (let c = 0; c < across; c++) values[t * size + (target ? target[c]! : c)] = raw[t * stride + index[c]!]!;
+      }
+      return { [plan.field]: values };
+    } };
+  }
+  // Each group occupies one span in the request, even when other fields share some of its columns.
+  const { basis, groups, fields } = plan;
+  const offset = new Float64Array(basis === 'value' ? 0 : across), scale = new Float64Array(offset.length);
   if (basis !== 'value') {
     const references = await valueReader(reader, columns, maxBytes)(plan.reference, signal);
-    for (let column = 0; column < across; column++) ({ offset: offset[column], scale: scale[column] } = affine(basis, references[column]!));
+    for (let c = 0; c < across; c++) ({ offset: offset[c], scale: scale[c] } = affine(basis, references[c]!));
   }
-  const measured = (raw: Float64Array, t: number, stride: number, index: Int32Array, c: number) =>
-    (raw[t * stride + index[c]!]! - offset[c]!) * scale[c]!;
-  return { ...field, write(raw, count, stride, index) {
-    // Rounding to Float32 keeps order, so the least of the rounded values is the rounded least.
-    const cells = count * size, least = new Float32Array(cells).fill(Infinity), greatest = new Float32Array(cells).fill(-Infinity);
-    const sum = new Float64Array(cells), seen = new Uint32Array(cells), mean = new Float32Array(cells);
-    for (let t = 0; t < count; t++) for (let c = 0; c < across; c++) {
-      const at = t * size + target[c]!, value = measured(raw, t, stride, index, c);
-      if (!Number.isFinite(value)) continue;
-      sum[at]! += value; seen[at]!++;
-      if (value < least[at]!) least[at] = value;
-      if (value > greatest[at]!) greatest[at] = value;
+  return { ...field, write(raw, count, stride, index, contiguous) {
+    const cells = count * size, least = new Float32Array(cells), greatest = new Float32Array(cells), mean = new Float32Array(cells);
+    for (let t = 0; t < count; t++) {
+      const start = t * stride;
+      let c = 0;
+      for (let g = 0; g < size; g++) {
+        const end = c + groups[g]!.length;
+        let low = Infinity, high = -Infinity, sum = 0, n = 0;
+        for (; c < end; c++) {
+          const sample = raw[start + (contiguous ? index[0]! + c : index[c]!)]!;
+          const value = basis === 'value' ? sample : (sample - offset[c]!) * scale[c]!;
+          if (!Number.isFinite(value)) continue;
+          low = Math.min(low, value);
+          high = Math.max(high, value);
+          sum += value;
+          n++;
+        }
+        const at = t * size + g;
+        least[at] = n ? low : NaN;
+        greatest[at] = n ? high : NaN;
+        mean[at] = n ? sum / n : NaN;
+      }
     }
-    for (let i = 0; i < cells; i++) {
-      const n = seen[i]!;
-      if (n) mean[i] = sum[i]! / n; else least[i] = greatest[i] = mean[i] = NaN;
-    }
-    return { [plan.fields.least]: least, [plan.fields.greatest]: greatest, [plan.fields.mean]: mean };
+    return { [fields.least]: least, [fields.greatest]: greatest, [fields.mean]: mean };
   } };
 }
 
@@ -135,10 +155,10 @@ export async function* batches(reader: Reader, followed: readonly Followed[], ma
         if (at === undefined) { at = columns.length; place.set(column, at); columns.push(column); }
         index[c] = at;
       });
-      return { field, index };
+      return { field, index, contiguous: index.every((column, i) => column === index[0]! + i) };
     });
     const read = rowReader(reader, columns, maxBytes), names = due.map(field => field.name);
-    // A sparse recording expands to every element in the table. Bound the output as well as the input.
+    // Outputs can cover different subsets of the recorded rows. Bound the output as well as the input.
     const bytes = 8 + 4 * due.reduce((sum, field) => sum + field.cells, 0);
     const limit = bytes > 8 * (columns.length + 1) ? Math.max(1, Math.floor(maxBytes / bytes)) : Infinity;
     while (from < ahead) {
@@ -148,10 +168,10 @@ export async function* batches(reader: Reader, followed: readonly Followed[], ma
       signal.throwIfAborted();
       if (times.length) {
         const tables = new Map<string, Record<string, Float32Array>>();
-        for (const { field, index } of writes) {
+        for (const { field, index, contiguous } of writes) {
           let fields = tables.get(field.table);
           if (!fields) tables.set(field.table, fields = Object.create(null) as Record<string, Float32Array>);
-          Object.assign(fields, field.write(values, times.length, columns.length, index));
+          Object.assign(fields, field.write(values, times.length, columns.length, index, contiguous));
         }
         const patch = new Patch();
         for (const [table, written] of tables) patch.append(table, times, written);
@@ -247,9 +267,6 @@ export class ResultHost {
       }
       case 'values':
         return valueReader(this.#source(command.source), command.columns, this.#maxBytes)(command.row, AbortSignal.any([this.#life.signal, given]));
-      case 'derive':
-        await this.#read().derive(command.angles, this.#life.signal);
-        return null;
       case 'close':
         await this.close();
         return null;

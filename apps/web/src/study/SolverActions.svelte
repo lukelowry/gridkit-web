@@ -27,6 +27,7 @@
 </script>
 <div class="c-toolbar__group solver-actions">
   <IconButton label={state.busy ? 'Stop simulation' : 'Run simulation'} icon={state.busy ? 'stop' : 'play'}
+    title={state.valid === false ? 'Check solver settings.' : state.availability || undefined}
     disabled={!state.busy && (!state.canRun || !state.valid)} aria-describedby={state.valid === false || state.availability ? description : undefined}
     onclick={() => { if (state.busy) state.stop(); else state.run(); }} />
   <span class="sr-only" id={description} role="status">{state.valid === false ? 'Check solver settings.' : state.availability}</span>

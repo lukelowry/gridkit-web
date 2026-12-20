@@ -1,4 +1,4 @@
-import { outputIds, type Channel } from 'formats';
+import { caseStem, outputIds, type Channel } from 'formats';
 import { isTerminal, SolverError, type Artifact, type Run, type RunUpdate } from 'solver';
 import { load } from 'latkit';
 import { errorMessage } from '../errors.js';
@@ -9,7 +9,7 @@ import type { RunFeed } from '../results/feed.svelte.js';
 import type { MonitoredTables } from '../case/protocol.js';
 import type { TableReader } from '../results/values.svelte.js';
 import { handleSolverFailure, type SolverTarget } from '../solvers.svelte.js';
-import { derivedChannels, outputsByTarget, quantitiesOf, type Quantity } from './channels.js';
+import { withFrequencies, outputsByTarget, quantitiesOf, type Quantity } from './channels.js';
 import { recordingName } from './sampled.js';
 import { prepare, type RunRequest } from '../study/prepare.js';
 import type { RunSession } from './run.svelte.js';
@@ -33,7 +33,7 @@ export class Execution {
   channels = $state.raw<readonly Channel[]>([]);
   readonly outputsByTarget = $derived(outputsByTarget(this.channels));
   readonly angles = $derived(this.quantities.find(q => q.output === outputIds.angle && q.channels[0]?.element.collection === 'buses')?.channels ?? []);
-  derivation = $state<'idle' | 'deriving' | 'ready'>('idle');
+  #angles: readonly string[] = [];
   openingError = $state('');
   opening = $state(false);
   feed = $state.raw<RunFeed>();
@@ -78,8 +78,11 @@ export class Execution {
       await run.accepted;
       signal.throwIfAborted();
       this.#releaseConnection = connection.retain(client);
-      void run.artifacts.then(items => { if (!signal.aborted) this.artifacts = items; }, () => {});
+      // What a run made is named for its case, as the solver file it ran is.
+      const stem = caseStem(session.caseName);
+      void run.artifacts.then(items => { if (!signal.aborted) this.artifacts = items.map(item => ({ ...item, file: `${stem}.${item.file}` })); }, () => {});
       this.tables = tables;
+      this.#angles = channels.filter(c => c.element.collection === 'buses' && c.output === outputIds.angle).map(c => c.column);
       this.#branches = branches;
       this.retryOpening();
       for await (const update of run.updates(signal)) {
@@ -89,8 +92,8 @@ export class Execution {
         this.status = update;
         if (update.state === 'failed') failed(update.error);
         if (!previous?.rows && this.recorded) {
-          this.channels = channels;
-          this.quantities = quantitiesOf(channels);
+          this.channels = withFrequencies(channels);
+          this.quantities = quantitiesOf(this.channels);
           session.install(this);
         } else if (previous && update.progress && previous.rows < update.progress.rows &&
             previous.range[1] <= session.playhead.time && update.progress.range[1] >= session.playhead.time) session.table.moved(this.table);
@@ -116,7 +119,7 @@ export class Execution {
     this.#viewer.start(async signal => {
       // Results whose worker failed answer nothing more: the run is read anew.
       if (this.results?.closed) { this.results = undefined; this.table = undefined; }
-      const results = this.results ??= new RunResults(session.resultsWorker, run.results(), session.policy.packetBytes, session.context);
+      const results = this.results ??= new RunResults(session.resultsWorker, run.results(), session.policy.packetBytes, { ...session.context, angles: this.#angles });
       this.table ??= { results: results.recorded, range: () => this.range, failed: this.#report };
       await load({ signal: renderSignal(signal) });
       signal.throwIfAborted();
@@ -149,23 +152,6 @@ export class Execution {
       return;
     }
     this.plot.show({ ...choice, x, y, color, ...choice.band && quantity && { band: { ...choice.band, quantity } } });
-  }
-
-  async derive() {
-    if (!this.results || !this.angles.length || this.busy || this.derivation !== 'idle') return;
-    this.derivation = 'deriving';
-    this.#readError = '';
-    try {
-      await this.results.derive(this.angles.map(channel => channel.column));
-      if (this.session.closed) return;
-      const added = derivedChannels(this.angles);
-      this.channels = [...this.channels, ...added];
-      this.quantities = [...this.quantities, ...quantitiesOf(added)];
-      this.feed?.add(added);
-      this.derivation = 'ready';
-    } catch (cause) {
-      if (!this.session.closed) { this.derivation = 'idle'; this.#report(cause); }
-    }
   }
 
   #cancel() {

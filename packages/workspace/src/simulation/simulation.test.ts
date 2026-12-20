@@ -20,7 +20,6 @@ import { originOf, sampledName } from '../domain/signals.js';
 import { wantedOutputs } from '../network/fields.js';
 import { referenceField } from '../domain/measure.js';
 import { Connection } from '../connection.svelte.js';
-import { RunResults } from '../results/client.js';
 import { type ResultsCommand } from '../results/protocol.js';
 import { ResultHost, transferOf } from '../results/worker.js';
 import { Simulation } from './simulation.svelte.js';
@@ -182,7 +181,7 @@ it.each(['cancelled', 'failed'] as const)('shows only the partial results of a %
     const next = simulation.start(request, target)!;
     expect(next.reference).not.toBe(original);
     expect(next.plot).toBeUndefined();
-    expect(run.closed).toBe(true);
+    expect(simulation.drawn).toBe(run);
     await vi.waitFor(() => expect(next.plot).toBeDefined());
     expect(next.plot).not.toBe(plot);
     stop();
@@ -210,6 +209,7 @@ it('preserves the chosen reference and validation settings across whole-study re
     const failed = simulation.start(request)!;
     await vi.waitFor(() => expect(failed.busy).toBe(false));
     expect(simulation.run).toBe(failed);
+    simulation.handOver();
     expect(first.closed).toBe(true);
     expect(failed.comparison.results[0]?.verdict).toBe('Failed');
     const retry = simulation.start(request)!;
@@ -591,6 +591,7 @@ it('clears playback and downloads when the new state cannot be read', async () =
   simulation.start(await ieee39Run({ ...study, state_file: broken.reference }, { file: broken, offline: [] }, opened));
   await vi.waitFor(() => expect(simulation.run?.error).toBeTruthy());
   expect(simulation.busy).toBe(false);
+  simulation.handOver();
   expect(previous.closed).toBe(true);
   expect(simulation.run?.recorded).toBe(false);
   expect(simulation.run?.playhead.time).toBe(0);
@@ -611,13 +612,14 @@ it('leaves the failed submission current when the solver rejects it', async () =
   await vi.waitFor(() => expect(simulation.run?.error).toBe('This solver cannot simulate this case.'));
   expect(results).not.toHaveBeenCalled();
   expect(simulation.busy).toBe(false);
+  simulation.handOver();
   expect(previous.closed).toBe(true);
   expect(simulation.run?.recorded).toBe(false);
   expect(simulation.run?.playhead.time).toBe(0);
   expect(simulation.run?.reference.artifacts).toEqual([]);
 });
 
-it('clears the plot, clock and network before the new run draws its first sample', async () => {
+it('clears the plot and clock, and leaves the network on the replaced run until the new one has a sample to draw', async () => {
   const { simulation, advance, start, rows } = await setup(ieee39);
   const previous = simulation.run!;
   advance(200, 2, 1, 'completed');
@@ -633,6 +635,7 @@ it('clears the plot, clock and network before the new run draws its first sample
     return read(query, signal);
   });
 
+  previous.playhead.play();
   const next = start([0], 'completed', 0);
   next.draw(true, true);
   next.sample([{ collection: 'buses', field: 'Vm' }]);
@@ -642,11 +645,16 @@ it('clears the plot, clock and network before the new run draws its first sample
   expect(next.busy).toBe(false);
   expect([next.plot, next.outputs]).toEqual([undefined, []]);
   expect(simulation.run).toBe(next);
-  expect(previous.closed).toBe(true);
+  simulation.handOver();
+  expect([simulation.drawn, previous.closed, previous.playhead.playing]).toEqual([previous, false, false]);
+  expect(previous.outputs).toHaveLength(1);
   expect(next.playhead.time).toBe(0);
   release();
   await vi.waitFor(() => expect(next.plot).toBeDefined());
   await vi.waitFor(() => expect(next.networkReady).toBe(true));
+  expect(simulation.drawn).toBe(next);
+  simulation.handOver();
+  expect(previous.closed).toBe(true);
   expect(next.range).toEqual([0, 0]);
   expect(next.outputs).toEqual([{ table: 'Bus', output: 'Vm', name: 'Vm', data: runDataset }]);
   expect(referenceOf(next).describe().tables).toEqual([]);
@@ -688,6 +696,7 @@ it('releases old recordings even when a rerun fails and keeps the selected signa
   const broken = start([0], 'completed');
   await vi.waitFor(() => expect(broken.error).toContain('Unable to read the replacement.'));
   expect(simulation.run).toBe(broken);
+  simulation.handOver();
   await vi.waitFor(() => expect(retained.removals).toBe(1));
 
   const retry = start([0], 'completed');
@@ -822,7 +831,7 @@ for (const fixture of [ieee39, wecc240]) {
     await vi.waitFor(() => expect(run.plot!.y).toBe(angle));
     // A quantity is a field of the case table of the run's one recording: the view goes on drawing the same source.
     expect(run.plot!.subplots[0]!.source).toBe(tiles);
-    expect(run.plot!.subplots[0]!.tables).toEqual(['Bus']);
+    expect(run.plot!.subplots[0]!.table).toBe('Bus');
     expect(recordings('Bus:Va')).toBe(1);
     // A new quantity unpins the values, keeping the times.
     expect(run.plot!.camera).toMatchObject({ x: [1, 2], y: null });
@@ -877,7 +886,7 @@ it('keeps the plot and its camera when only the reference of a plain value moves
   expect(rows.mock.calls.map(([query]) => query)).toContainEqual(expect.objectContaining({ at: 1, count: 1 }));
   const asked = rows.mock.calls.length;
   run.trace.measure('change', 1);
-  await vi.waitFor(() => expect(run.plot).toMatchObject({ basis: 'change', reference: 1, subplots: [{ source: plot.subplots[0]!.source, from: plot.subplots[0]!.from, tables: plot.subplots[0]!.tables }] }));
+  await vi.waitFor(() => expect(run.plot).toMatchObject({ basis: 'change', reference: 1, subplots: [{ source: plot.subplots[0]!.source, from: plot.subplots[0]!.from, table: plot.subplots[0]!.table }] }));
   // The series are the field the network reads, as the run records them, measured from the reference it read: nothing of the
   // run is read again, and the recording follows what it did.
   expect(rows.mock.calls.length).toBe(asked);
@@ -894,7 +903,7 @@ it('draws a quantity against another of the same elements from the one recording
   run.trace.selectAxes({ x: null });
   expect(run.trace.axes).toEqual({ x: null, y: voltage });
   run.trace.selectAxes({ x: angle });
-  await vi.waitFor(() => expect(run.plot).toMatchObject({ x: angle, y: voltage, subplots: [{ source: tiles, tables: ['Bus'] }] }));
+  await vi.waitFor(() => expect(run.plot).toMatchObject({ x: angle, y: voltage, subplots: [{ source: tiles, table: 'Bus' }] }));
   // A plot of `[x, y]` frames the values it draws, and follows no time.
   expect(run.plot!.camera).toEqual({ x: null, y: null });
   expect(recordings('Bus:Va')).toBe(1);
@@ -956,6 +965,7 @@ it('reopens a completed run after storage fails while replacing the displayed re
   const next = start([0, 1], 'completed');
   await vi.waitFor(() => expect(next.openingError).toBe('Storage temporarily unavailable'));
   expect(simulation.run).toBe(next);
+  simulation.handOver();
   expect(previous.closed).toBe(true);
   next.retryOpening();
   next.retryOpening();
@@ -976,7 +986,7 @@ it('keeps solver progress, terminal status and its results when the renderer can
     expect(run.range).toEqual([0, 1]);
     expect(run.busy).toBe(false);
     expect(run.failed).toBe(false);
-    expect(run.reference.artifacts).toEqual(artifacts);
+    expect(run.reference.artifacts).toEqual([{ ...artifacts[0], file: 'IEEE39.run.log' }]);
     // The State table reads a run's results without the views.
     expect(results).toHaveBeenCalledOnce();
     expect(cancel).not.toHaveBeenCalled();
@@ -1032,7 +1042,7 @@ it('shares a grouped overview and applies native follow only on a camera change'
   const angle = run.quantities.find(quantity => quantity.output === 'Va')!;
   expect(run.trace.canColor(angle)).toBe(true);
   run.trace.selectColor(angle);
-  await vi.waitFor(() => expect(run.plot).toMatchObject({ color: angle, subplots: [{ tables: ['Bus'] }] }));
+  await vi.waitFor(() => expect(run.plot).toMatchObject({ color: angle, subplots: [{ table: 'Bus' }] }));
   expect(run.trace.resolveDisplay('range')).toEqual({ mode: 'lines', canGroup: false, canFillToZero: true });
   expect(run.plot!.subplots[0]!.groups).toBeUndefined();
   expect(run.plot!.canFillToZero).toBe(true);
@@ -1042,7 +1052,7 @@ it('shares a grouped overview and applies native follow only on a camera change'
   run.configureMonitor({ ...defaultMonitorOptions, xRange: { time: [1, 4] } });
   await vi.waitFor(() => expect(run.plot!.subplots[0]!.groups).toBeUndefined());
   // The groups and the series are two tables of the one recording.
-  expect([overview.subplots[0]!.tables, run.plot!.subplots[0]!.tables]).toEqual([[groupTable(overview.subplots[0]!.groups!.map(group => group.id))], ['Bus']]);
+  expect([overview.subplots[0]!.table, run.plot!.subplots[0]!.table]).toEqual([groupTable(overview.subplots[0]!.groups!.map(group => group.id)), 'Bus']);
   expect(run.plot!.subplots[0]!.source).toBe(overview.subplots[0]!.source);
   run.viewport({ x: [2, 3], y: null });
   expect(run.plotOpening.x).toEqual([2, 3]);
@@ -1077,6 +1087,35 @@ it('plots every series of a large quantity and keeps network playback independen
   expect(run.playhead.time).toBe(0.5);
 });
 
+it('draws individual lines from the first batch when switching from a completed overview', async () => {
+  const { simulation, advance, rows } = await setup(ieee39), run = simulation.run!;
+  const y = run.quantities.find(q => q.output === 'Va')!;
+  run.configureMonitor({ ...defaultMonitorOptions, display: 'range' });
+  run.trace.selectAxes({ y });
+  advance(200, 2, 1, 'completed');
+  await vi.waitFor(() => {
+    expect(run.playhead.time).toBe(2);
+    expect(run.plot?.subplots[0]?.groups).toBeDefined();
+    expect(run.plot?.y).toBe(y);
+  });
+  const read = rows.getMockImplementation()!;
+  let release!: () => void;
+  const blocked = new Promise<void>(resolve => { release = resolve; });
+  rows.mockImplementation(async (query, signal) => {
+    if (query.from === 2) await blocked;
+    return read({ ...query, count: Math.min(2, query.count ?? 2) }, signal);
+  });
+  run.configureMonitor({ ...defaultMonitorOptions, display: 'lines' });
+  try {
+    await vi.waitFor(() => {
+      expect(run.plot!.subplots[0]!.groups).toBeUndefined();
+      expect(run.reference.plot?.through).toBe(1);
+    });
+    expect(run.playhead.time).toBe(2);
+  } finally { release(); }
+  await vi.waitFor(() => expect(run.reference.plot?.through).toBe(2));
+});
+
 it('shows a dense range by default, shares frequency bands and keeps all individual lines available', async () => {
   const value = { ...ieee39, buses: [...ieee39.buses, ...Array.from({ length: 1025 - ieee39.buses.length }, (_, i) => ({ ...ieee39.buses[0]!, number: 10_000 + i }))] };
   const { simulation, advance } = await setup(value), run = simulation.run!;
@@ -1090,7 +1129,6 @@ it('shows a dense range by default, shares frequency bands and keeps all individ
   expect(follows.mock.calls).toHaveLength(requests);
   advance(50, 2, 1.1, 'completed');
   await vi.waitFor(() => expect(run.busy).toBe(false));
-  await run.computeDerivedSignals();
   const frequency = run.quantities.find(q => q.output === 'busFrequency')!;
   const deviation = run.quantities.find(q => q.output === 'frequencyDeviation')!;
   run.trace.selectAxes({ y: frequency });
@@ -1114,23 +1152,22 @@ it('shows a dense range by default, shares frequency bands and keeps all individ
   expect(run.plot!.canFillToZero).toBe(false);
 });
 
-it('restores a derived plot on completion unless a new choice supersedes it', async () => {
+it('restores a frequency plot on the first live samples and honors a new choice', async () => {
   const { simulation, advance, start } = await setup(ieee39), run = simulation.run!;
   advance(50, 2, 1.1, 'completed');
   await vi.waitFor(() => expect(run.busy).toBe(false));
-  await run.computeDerivedSignals();
   run.trace.selectAxes({ y: run.quantities.find(q => q.output === 'busFrequency')! });
   await vi.waitFor(() => expect(run.plot!.y!.output).toBe('busFrequency'));
   const next = start([0, 1], 'completed');
   await vi.waitFor(() => expect(next.plot?.y?.output).toBe('busFrequency'));
-  expect(next.plot?.y).not.toBe(run.plot?.y);
+  expect(next.plot!.y).toBe(run.plot!.y);
+  expect(next.plot!.subplots[0]!.source).not.toBe(run.plot!.subplots[0]!.source);
   const last = start();
-  await vi.waitFor(() => expect(last.trace.awaitingFrequency).toBe(true));
+  await vi.waitFor(() => expect(last.plot?.y?.output).toBe('busFrequency'));
+  expect(last.busy).toBe(true);
   last.trace.selectAxes({ y: last.quantities.find(q => q.output === 'Va')! });
   advance(60, 2, 1, 'completed');
   await vi.waitFor(() => expect(last.busy).toBe(false));
-  expect(last.trace.awaitingFrequency).toBe(false);
-  expect(last.derivation).toBe('idle');
   expect(last.trace.axes.y!.output).toBe('Va');
 });
 
@@ -1145,41 +1182,21 @@ it('refreshes the State table when a switch appends a row without advancing time
   expect(run.playhead.time).toBe(1);
 });
 
-it('derives requested frequencies once after completion and allows a retry after a local read failure', async () => {
+it('shares live frequency samples between State, the plot and network', async () => {
   const { simulation, advance, rows } = await setup(ieee39), run = simulation.run!;
   const voltage = run.trace.axes.y!, firstBus = voltage.channels[0]!, target = { collection: 'buses', class: firstBus.class! } as const;
-  const derive = vi.spyOn(RunResults.prototype, 'derive');
-  const offered = () => run.quantities.some(q => q.output === 'busFrequency');
+  const at = 1.02, expected = ieee39.params.freq_base + 1 - Math.exp(-1);
   run.sample([{ collection: 'buses', field: 'busFrequency' }]);
   run.showValues(target);
-  await run.computeDerivedSignals();
-  expect(derive).not.toHaveBeenCalled();
-  expect(offered()).toBe(false);
-  derive.mockRejectedValueOnce(new Error('Could not read angles.'));
-  const at = 1.02, expected = ieee39.params.freq_base + 1 - Math.exp(-1);
-  advance(50, at, 1 + 2 * Math.PI * 0.02, 'completed');
-  await vi.waitFor(() => { expect(run.busy).toBe(false); expect(run.values?.at).toBe(at); });
-  expect(run.derivation).toBe('idle');
-  expect(run.values!.outputs).not.toContain('busFrequency');
-  expect(run.outputs).toEqual([]);
-  expect(derive).toHaveBeenCalledOnce();
-  expect(run.error).toBe('Could not read angles.');
-  expect(run.derivation).toBe('idle');
-  expect(offered()).toBe(false);
-  const pending = run.computeDerivedSignals();
-  expect(run.derivation).toBe('deriving');
-  expect(offered()).toBe(false);
-  await Promise.all([pending, run.computeDerivedSignals()]);
-  await run.computeDerivedSignals();
-  expect(derive).toHaveBeenCalledTimes(2);
-  derive.mockRestore();
-  expect(run.error).toBe('');
-  expect(run.derivation).toBe('ready');
+  await vi.waitFor(() => expect(run.outputs).toHaveLength(1));
   expect(run.trace.axes.y).toBe(voltage);
   expect(run.plot!.y).toBe(voltage);
   const frequency = run.quantities.find(q => q.output === 'busFrequency')!, first = frequency.channels[0]!;
   run.trace.selectAxes({ y: frequency });
-  await vi.waitFor(() => expect(run.values?.outputs).toContain(frequency.output));
+  advance(50, at, 1 + 2 * Math.PI * 0.02);
+  await vi.waitFor(() => expect(run.values?.at).toBe(at));
+  expect(run.busy).toBe(true);
+  expect(run.values?.outputs).toContain(frequency.output);
   expect(recordedValue(run.values!, first.element.id, run.values!.outputs.indexOf(frequency.output))).toBeCloseTo(expected, 10);
   await vi.waitFor(() => {
     expect(run.outputs).toEqual([{ table: 'Bus', output: 'frequencyDeviation', name: 'frequencyDeviation', data: runDataset }]);

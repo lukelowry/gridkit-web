@@ -115,6 +115,8 @@ it('resolves subpaths and builds lazy choices with one settings request', async 
     expect(() => site.httpSolver('8kfp2m5d', approval)).toThrow();
     for (const bad of ['http://solver.test/', 'https://a:b@solver.test/', 'https://solver.test/?token=x', 'file:///data', 'javascript:1'])
       expect(() => site.httpSolver(bad, approval)).toThrow();
+    for (const plain of ['http://solver.test/', 'file:///data']) expect(() => site.httpSolver(plain, approval)).toThrow('Enter an HTTPS solver URL.');
+    expect(() => site.httpSolver('https://a:b@solver.test/', approval)).toThrow('without credentials');
     expect(fetch).toHaveBeenCalledOnce();
     expect(fetch.mock.calls[0]![0].href).toBe('https://example.test/viewer/config.json');
   } finally {

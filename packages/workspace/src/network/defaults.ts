@@ -120,7 +120,8 @@ export function resolveNetwork({ source, preferences: v, theme = networkTheme(v)
 }) {
   const defaults = defaultMarks();
   const resolved = resolveMappings(defaults, layers, source.fields, !!source.simulation);
-  const space = resolved.space ?? (source.geographic ? 'earth' : 'plane');
+  // A case without geographic coordinates has only its drawing, whatever coordinates the settings ask for.
+  const space = source.geographic ? resolved.space ?? 'earth' : earthSpace(resolved.space) ? 'plane' : resolved.space ?? 'plane';
   const drawing = source.drawing[earthSpace(space) ? 'geographic' : 'network'];
   theme = mergeTheme(theme, resolved.theme);
   // Comets keep the ground a view's own theme sets, unless a comet color is chosen.

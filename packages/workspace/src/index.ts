@@ -12,7 +12,6 @@ export { errorMessage } from './errors.js';
 export type { CaseSession } from './case/session.svelte.js';
 export { studyInputKinds, type StudyInputKind } from './study/inputs.js';
 export type { OpenCase } from './case/open.svelte.js';
-export { batchSize } from './case/protocol.js';
 
 // Runs
 export type { RunSession } from './simulation/run.svelte.js';
@@ -21,7 +20,7 @@ export { channelLabel } from './simulation/channels.js';
 export { derivedOutput, type Derived } from './domain/derived.js';
 export { PlotElements } from './plot/inspection.js';
 export {
-  traceColormap, traceColors, traceColorSource, traceScaleKey,
+  individualLimit, traceColormap, traceColors, traceColorSource, traceScaleKey,
   type MonitorOptions, type PlotAxis, type PlotData, type PlotViewport, type TraceColorScale,
 } from './plot/plot.js';
 export { plotMarks } from './plot/marks.js';

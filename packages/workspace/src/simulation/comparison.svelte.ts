@@ -1,5 +1,6 @@
 import { SvelteMap } from 'svelte/reactivity';
 import { outputIds, studyFormat, targetKey, type Channel, type ElementTarget, type FieldInfo } from 'formats';
+import { tableOf } from '../domain/data.js';
 import { errorMessage } from '../errors.js';
 import type { Grouping, PlotData } from '../plot/plot.js';
 import type { PlotFeed } from '../plot/plot-feed.svelte.js';
@@ -9,7 +10,7 @@ import { projectionColumn, type ComparisonPlan, type Statistics, type Tolerance 
 import type { RunFeed } from '../results/feed.svelte.js';
 import type { TableReader } from '../results/values.svelte.js';
 import { comparisonLabel, errorMeasures, pinnedField, signalLabel, type ErrorMeasure, type Origin } from '../domain/signals.js';
-import { byElement, matches, quantitiesOf, quantityKey, type Quantity } from './channels.js';
+import { byElement, channelLabel, matches, quantitiesOf, type Quantity } from './channels.js';
 import type { Execution } from './execution.svelte.js';
 import type { RunSession } from './run.svelte.js';
 
@@ -172,9 +173,10 @@ export function signalFields(executions: readonly Execution[], anchor: string | 
     if (cached) return cached;
     const fields: FieldInfo[] = [];
     cache.set(key, fields);
-    if (sources.length < 2) return fields;
+    const table = tableOf(target);
+    if (sources.length < 2 || !table) return fields;
     for (const a of sources) for (const q of a.quantities.values()) {
-      if (q.channels[0]?.element.collection !== target.collection) continue;
+      if (q.scope !== table) continue;
       const total = count(q, target);
       if (!total) continue;
       const { output, unit } = q;
@@ -259,7 +261,7 @@ export class Comparisons {
   }
 
   /** Resolve exactly the demanded pairs. A report can reuse a mapped reader even with a different grouping. */
-  refresh(pinned: readonly Origin[], by: Grouping | undefined) {
+  refresh(pinned: readonly { origin: ErrorOrigin; key: string }[], by: Grouping | undefined) {
     const { run, quantity } = this;
     if (!quantity && run.recorded) this.mode = 'values';
     const next = new Map<string, Comparison>();
@@ -278,11 +280,11 @@ export class Comparisons {
       return pair;
     };
     this.#pinned.clear();
-    for (const origin of pinned) if (origin.kind === 'error') {
+    for (const { origin, key } of pinned) {
       const a = run.executions.find(e => e.solver.address === origin.solver);
       const b = run.executions.find(e => e.solver.address === origin.reference);
       if (!a || !b) continue;
-      const pair = need(a, b, quantityKey(origin.collection, origin.output, origin.unit), origin.anchor, true);
+      const pair = need(a, b, key, origin.anchor, true);
       if (pair) this.#pinned.set(origin, pair);
     }
     const rows: Comparison[] = [];
@@ -316,7 +318,8 @@ export class Comparisons {
       results: this.results.map(({ candidate, row, verdict, error, incomplete }) => ({
         solver: candidate.solver.name, revision: candidate.revision, state: candidate.status.state,
         range: candidate.status.progress?.range, verdict, error, matched: row?.channels.length ?? 0, total: row?.total,
-        incomplete, durationSeconds: row?.duration, ...row?.stats, worst: row?.worst?.element,
+        // The element furthest off, as the case and the table beside this report name it.
+        incomplete, durationSeconds: row?.duration, ...row?.stats, worst: row?.worst && channelLabel(row.worst),
       })) };
   }
   close() { return Promise.all(this.active.map(row => row.close())); }

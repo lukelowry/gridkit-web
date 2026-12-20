@@ -1,4 +1,15 @@
-/** Yield between bounded batches while retaining backpressure; cancellation also wakes a hidden page. */
+const turn = new MessageChannel();
+let waiting: (() => void)[] = [];
+turn.port1.onmessage = () => {
+  const resumed = waiting;
+  waiting = [];
+  for (const resume of resumed) resume();
+};
+
+/**
+ * Yield between bounded batches: input and the frames that fall due are handled, and the work goes on in the next task instead
+ * of waiting for a frame, whether or not the page is shown.
+ */
 export class Pace {
   #spent = 0;
   spend(work: () => void) {
@@ -9,11 +20,7 @@ export class Pace {
   async ready(signal: AbortSignal) {
     signal.throwIfAborted();
     if (this.#spent < 4) return;
-    await new Promise<void>((resolve, reject) => {
-      const abort = () => { cancelAnimationFrame(frame); reject(signal.reason); };
-      const frame = requestAnimationFrame(() => { signal.removeEventListener('abort', abort); resolve(); });
-      signal.addEventListener('abort', abort, { once: true });
-    });
+    await new Promise<void>(resolve => { waiting.push(resolve); turn.port2.postMessage(null); });
     this.#spent = 0;
     signal.throwIfAborted();
   }

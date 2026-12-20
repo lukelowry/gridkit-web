@@ -24,7 +24,8 @@ func simulationProcess(directory, executable, settings string) server.Run {
 		defer os.Remove(path)
 		defer source.Close()
 		cmd := exec.CommandContext(ctx, executable, settings)
-		cmd.Dir, cmd.Stdout, cmd.Stderr = directory, log, log
+		logged := &engineLog{out: log}
+		cmd.Dir, cmd.Stdout, cmd.Stderr = directory, logged, logged
 		if err = cmd.Start(); err != nil {
 			return err
 		}
@@ -38,7 +39,7 @@ func simulationProcess(directory, executable, settings string) server.Run {
 				if _, copyErr := io.Copy(recording, source); copyErr != nil {
 					return copyErr
 				}
-				return err
+				return logged.end(err)
 			case <-tick.C:
 				if _, err := io.Copy(recording, source); err != nil {
 					cmd.Process.Kill()

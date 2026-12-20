@@ -15,8 +15,8 @@
 
   let { plot, subplot, name, margins, pending, opening, playhead, onseek, onviewport, onaxis, colors, colorRange, onretry, ondetail }: {
     ondetail: (detail: { label: string; value: string; at: string } | null) => void;
-    pending: string | null;
-    plot: PlotData; subplot: PlotData['subplots'][number]; playhead: Playhead;
+    pending: boolean;
+    plot: PlotData | undefined; subplot: PlotData['subplots'][number] | undefined; playhead: Playhead;
     name: string;
     margins: Pick<PlotAxis, 'left' | 'right'>;
     /** Where the view opens: where gestures last left the camera. */
@@ -45,7 +45,7 @@
   let missing = $state('');
   let invalid = $state('');
   let ready = $state(false), framingAxes = $state(false);
-  const busy = $derived(!error && (!!pending || !ready || framingAxes));
+  const busy = $derived(!error && (pending || !ready || framingAxes));
   let typography = $state.raw<{ font: string; size: number }>();
   let hit = $state.raw<Hit | null>(null);
   let following = $state(false);
@@ -63,7 +63,7 @@
   function report(live: View) {
     const camera = live.camera, [start, , width] = live.area;
     const [, endInset, , startInset] = live.insets;
-    if (plot.x || !width || !('x' in camera)) return;
+    if (plot?.x || !width || !('x' in camera)) return;
     const [from, to] = camera.x, left = start - startInset, right = canvas.clientWidth - start - width - endInset;
     if (natural?.from === from && natural.to === to && natural.left === left && natural.right === right) return;
     onaxis(natural = { left, right, from, to });
@@ -71,8 +71,8 @@
   let appliedView: View | undefined;
   let appliedCamera: PlotViewport | undefined;
   export function focus() { canvas.focus({ preventScroll: true }); }
-  const sources = $derived(subplot.from ? [subplot.source, subplot.from] : [subplot.source]);
-  const camera = $derived(plot.camera);
+  const sources = $derived(!subplot ? [] : subplot.from ? [subplot.source, subplot.from] : [subplot.source]);
+  const camera = $derived(plot?.camera);
   // Account for the widest tick labels across the stack without counting our own insets.
   let natural = $state.raw<PlotAxis>();
   $effect(() => {
@@ -80,33 +80,33 @@
     const right = Math.max(0, margins.right - natural.right), left = Math.max(0, margins.left - natural.left);
     if (view.insets[1] !== right || view.insets[3] !== left) view.insets = [0, right, 0, left];
   });
-  const quantity = $derived(plot.y ?? plot.x!);
-  const unit = $derived(measureUnit(quantity.unit, plot.basis));
+  const quantity = $derived(plot?.y ?? plot?.x);
+  const unit = $derived(plot && quantity ? measureUnit(quantity.unit, plot.basis) : '');
   const display = (output: string) => derivedOutput(output)?.label ?? output;
   const title = (name: string, unit: string) => unit ? `${display(name)} (${unit})` : display(name);
-  const xTitle = $derived(plot.x ? title(plot.x.output, plot.x.unit) : title('Time', 's')), yTitle = $derived(plot.y ? title(plot.y.output, unit) : title('Time', 's'));
-  const elements = $derived(new PlotElements(subplot.source.name, subplot.tables, subplot.y ?? subplot.x!, subplot.groups));
-  const named = (ref: ElementRef | null) => { const channel = elements.of(ref); return channel ? channelLabel(channel) : ''; };
+  const xTitle = $derived(plot?.x ? title(plot.x.output, plot.x.unit) : title('Time', 's')), yTitle = $derived(plot?.y ? title(plot.y.output, unit) : title('Time', 's'));
+  const elements = $derived(subplot && new PlotElements(subplot.source.name, subplot.table, subplot.y ?? subplot.x!, subplot.groups));
+  const named = (ref: ElementRef | null) => { const channel = elements?.of(ref); return channel ? channelLabel(channel) : ''; };
   const inspectionId = $props.id();
-  const inspection = $derived([selected && elements.of(selected) ? 'Selected: ' + named(selected) : '', hovered && elements.of(hovered) ? 'Hovered: ' + named(hovered) : ''].filter(Boolean).join('. '));
-  const localChannel = $derived(elements.channel(hit?.row ?? null));
-  const hoveredChannel = $derived(localChannel && sameReference(localChannel.element, hovered) ? localChannel : elements.of(hovered));
-  const group = $derived(elements.group(hit?.row ?? null));
+  const inspection = $derived([selected && elements?.of(selected) ? 'Selected: ' + named(selected) : '', hovered && elements?.of(hovered) ? 'Hovered: ' + named(hovered) : ''].filter(Boolean).join('. '));
+  const localChannel = $derived(elements?.channel(hit?.row ?? null));
+  const hoveredChannel = $derived(localChannel && sameReference(localChannel.element, hovered) ? localChannel : elements?.of(hovered));
+  const group = $derived(elements?.group(hit?.row ?? null));
   const sample = $derived(hit && (group || localChannel && localChannel === hoveredChannel) ? hit.sample : undefined);
   // A color quantity other than the axes' reads its own value from the run, once for each frame the hit lies nearest.
-  const extra = $derived(plot.color && plot.color !== plot.x && (plot.color !== quantity || plot.basis !== 'value') ? plot.color : null);
+  const extra = $derived(plot?.color && plot.color !== plot.x && (plot.color !== quantity || plot.basis !== 'value') ? plot.color : null);
   const frame = $derived(sample && Number(sample.frame));
   $effect(() => {
     const ref = hoveredChannel?.element, nearest = frame, drawn = extra;
     colorValue = null;
-    if (!drawn || !ref || nearest === undefined) return;
+    if (!subplot || !drawn || !ref || nearest === undefined) return;
     const abort = new AbortController();
     subplot.valueAt(subplot.color ?? drawn, ref, nearest, abort.signal).then(value => { if (!abort.signal.aborted) colorValue = value; }, () => {});
     return () => abort.abort();
   });
   const numbers = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 6 });
   const reading = (name: string, value: number, unit: string) => [name, numbers.format(value), unit].filter(Boolean).join(' ');
-  const value = $derived(!hit || !sample ? '' : [
+  const value = $derived(!plot || !quantity || !hit || !sample ? '' : [
     plot.x && sample.across !== undefined ? reading(display(plot.x.output), sample.across, plot.x.unit) : '',
     plot.y ? reading(plot.x ? display(quantity.output) : '', sample.value, unit) : '',
     extra && colorValue !== null ? reading(display(extra.output), colorValue, extra.unit) : '',
@@ -120,7 +120,7 @@
   });
   // A click or playhead drag picks time. Other drags pan by default.
   const controls = $derived(controlsOf(preferences.value, preferences.motion));
-  const marks = $derived(plotMarks(plot, subplot, monitor, palette.trace, preferences.contrast === 'high', colorRange));
+  const marks = $derived(plot && subplot ? plotMarks(plot, subplot, monitor, palette.trace, preferences.contrast === 'high', colorRange) : []);
   const theme = $derived.by(() => {
     const minimum = preferences.contrast === 'high' ? 7 : 4.5;
     const merged = mergeTheme({ base: preferences.theme, background: palette.background, grid: { color: palette.grid },
@@ -132,8 +132,8 @@
     ease: 0, theme,
     // The dock names what the plot shows; latkit draws no title of its own.
     space: { plot: { ahead: monitor.ahead,
-      x: { ...plot.x && { minSpan: leastSpan({ output: plot.x.output, basis: 'value' }) }, ...monitor.x, label: null, grid: monitor.grid },
-      y: { ...plot.y && { minSpan: leastSpan({ output: plot.y.output, basis: plot.basis }) }, ...monitor.y, label: null, grid: monitor.grid } } },
+      x: { ...plot?.x && { minSpan: leastSpan({ output: plot.x.output, basis: 'value' }) }, ...monitor.x, label: null, grid: monitor.grid },
+      y: { ...plot?.y && { minSpan: leastSpan({ output: plot.y.output, basis: plot.basis }) }, ...monitor.y, label: null, grid: monitor.grid } } },
     marks,
     controls: resolveControls({ ...controls, gestures: { ...controls.gestures, 'shift+primary': 'zoomBox' } },
       monitor.controls, preferences.motion === 'reduce'),
@@ -166,17 +166,17 @@
         if (!framing && initial.y) await command(live, initial, signal);
         if (disposed) return;
         appliedView = live; appliedCamera = commanded;
-        listeners.push(attachTraceMenu(live, canvas, row => elements.channel(row)?.element, () => elements.of(selected) ? selected : null,
+        listeners.push(attachTraceMenu(live, canvas, row => elements?.channel(row)?.element, () => elements?.of(selected) ? selected : null,
           (ref, at) => workspace.openMenu(ref, at, 'monitor')),
           live.on('at', at => onseek(at)),
-          live.on('hovered', event => { hit = event.hit; onhover(elements.channel(hit?.row ?? null)?.element ?? null); }),
+          live.on('hovered', event => { hit = event.hit; onhover(elements?.channel(hit?.row ?? null)?.element ?? null); }),
           live.on('selection', ({ rows, trigger }) => {
-            if (!trigger || subplot.groups) return;
-            const row = rows.find(row => row.data === elements.data && row.ids.length);
+            if (!trigger || !subplot || subplot.groups || !elements) return;
+            const row = rows.find(row => row.data === elements?.data && row.ids.length);
             const picked = row ? { data: row.data, table: row.table, id: row.ids[0]! } : null;
-            workspace.chooseOnCanvas(elements.channel(picked)?.element ?? null);
+            workspace.chooseOnCanvas(elements?.channel(picked)?.element ?? null);
             // A point picked on a line of `[x, y]` shows its time.
-            if (plot.x && picked && hit?.sample && hit.row.data === picked.data && hit.row.table === picked.table && String(hit.row.id) === String(picked.id)) onseek(hit.sample.at);
+            if (plot?.x && picked && hit?.sample && hit.row.data === picked.data && hit.row.table === picked.table && String(hit.row.id) === String(picked.id)) onseek(hit.sample.at);
           }),
           // A resize or wider value labels move where marks draw; a pan or a zoom moves the times.
           live.on('area', () => report(live!)),
@@ -205,11 +205,11 @@
     return () => { disposed = true; abort.abort(); onhover(null); ondetail(null); onaxis(null); observer.disconnect(); listeners.forEach(off => off()); live?.destroy(); };
   });
   $effect(() => { if (view && view.scene !== scene) view.scene = scene; });
-  // Every choice reads the run's one recording and the reference beside it, so only a recording opened again swaps what the view draws.
+  // Keep the view and its axes mounted between runs. Only the marks and their data come and go.
   $effect(() => { if (view && (sources.length !== view.sources.length || sources.some((source, index) => view!.sources[index] !== source))) view.sources = sources; });
   $effect(() => {
-    const live = view, measured = colors, solver = subplot.solver;
-    if (!live || !measured || colorRange) return;
+    const live = view, measured = colors, solver = subplot?.solver;
+    if (!live || !solver || !measured || colorRange) return;
     const update = (domains: View['domains']) => {
       const ranges = domains.filter(domain => domain !== null);
       if (ranges.length) measured.set(solver, [Math.min(...ranges.map(r => r[0])), Math.max(...ranges.map(r => r[1]))]);
@@ -220,13 +220,13 @@
     void live.done({ signal: abort.signal }).then(() => { if (!abort.signal.aborted) update(live.domains); }, () => {});
     return () => { abort.abort(); off(); };
   });
-  $effect(() => { if (view) view.selection = elements.rows(selected); });
-  $effect(() => { if (view) view.hovered = subplot.groups ? null : elements.row(hovered); });
+  $effect(() => { if (view) view.selection = elements?.rows(selected) ?? []; });
+  $effect(() => { if (view) view.hovered = subplot?.groups ? null : elements?.row(hovered) ?? null; });
   $effect(() => { if (view) return playhead.attach(view); });
   // Only a command moves the camera: Fit, a new measure, other axes, or a new run.
   $effect(() => {
     const current = view, commanded = camera;
-    if (!current || (current === appliedView && commanded === appliedCamera)) return;
+    if (!current || !commanded || (current === appliedView && commanded === appliedCamera)) return;
     const abort = new AbortController(), signal = renderSignal(abort.signal);
     hit = null;
     framingAxes = true;
@@ -250,22 +250,16 @@
   notices.watch(() => invalid ? 'The plot reported a rendering problem. ' + invalid : '');
   // It clears once they are read; Retry reads them at once rather than after latkit's wait, up to a minute.
   notices.watch(() => !error && missing ? 'Some of the plot\'s results could not be read. ' + missing : '',
-    () => ({ action: { label: 'Retry', run: () => subplot.source.refresh() } }));
+    () => ({ action: { label: 'Retry', run: () => subplot?.source.refresh() } }));
 </script>
 
 <div class="plot-canvas">
   <span class="sr-only" id={inspectionId}>{inspection}</span>
   <canvas bind:this={canvas} tabindex={error ? -1 : 0} aria-busy={busy} aria-describedby={inspectionId}
-    aria-label={(name ? name + ', ' : '') + (plot.x ? `${yTitle} against ${xTitle}` : `${quantity.label} plot${unit ? ` (${unit})` : ''}, time in seconds`)}></canvas>
-  {#if busy}
-    <div class="preparing" role="status">{pending ? 'Loading ' + pending : 'Drawing plot'}</div>
-  {/if}
+    aria-label={!plot || !quantity ? 'Simulation plot' : (name ? name + ', ' : '') + (plot.x ? `${yTitle} against ${xTitle}` : `${quantity.label} plot${unit ? ` (${unit})` : ''}, time in seconds`)}></canvas>
 </div>
 
 <style>
   .plot-canvas { position: relative; height: 100%; min-height: 0; }
-  .preparing { position: absolute; inset: 0; display: grid; place-items: center; padding: var(--spacing-sm);
-    text-align: center; text-wrap: balance; overflow-wrap: anywhere; background: var(--color-surface-1);
-    color: var(--color-text-2); font: var(--type-compact); }
   canvas { display: block; width: 100%; height: 100%; font: var(--type-caption); }
 </style>

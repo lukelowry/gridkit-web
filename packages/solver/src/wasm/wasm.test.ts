@@ -179,7 +179,7 @@ it('runs a study and reads it back through the page\'s reader as the solver serv
   expect(last(statuses)).toMatchObject({ state: 'running', rows: 0, range: null });
   const results = reader('a'), waiting = results.rows({ columns: ['v'], from: 0, wait: true, maxBytes: 4096 }, signal);
   emit({ kind: 'rows', rows: Float64Array.of(0, 1.1, 1, 0.7) });
-  emit({ kind: 'log', text: 'Hygov: effective Hdam raised' });
+  emit({ kind: 'log', text: '[\x1b[33;1mWARNING\x1b[0m] Hygov: effective Hdam raised' });
   emit({ kind: 'exit', status: 0 });
   const rows = await waiting;
   expect([...rows.samples.times]).toEqual([0, 1]);
@@ -187,7 +187,7 @@ it('runs a study and reads it back through the page\'s reader as the solver serv
   await settle();
   expect(statuses.at(-1)).toMatchObject({ run: 'a', status: { state: 'completed', rows: 2, range: [0, 1] } });
   const log = await local.recordings.get('a').artifact('log');
-  expect(await (await fetch(log.header!.href!)).text()).toBe('Hygov: effective Hdam raised\n');
+  expect(await (await fetch(log.header!.href!)).text()).toBe('[WARNING] Hygov: effective Hdam raised\n');
   const { state, samples } = await results.rows({ columns: ['v'], at: 0.5, maxBytes: 4096 }, signal);
   expect({ state, first: samples.first, values: [...samples.values] }).toEqual({ state: 'completed', first: 0, values: [1.1, 0.7] });
   await expect(results.rows({ columns: ['missing'], maxBytes: 4096 }, signal)).rejects.toMatchObject({ code: 'invalid' });
@@ -225,6 +225,12 @@ it('fails a run that exits badly, records nothing or what cannot be trusted, as 
     [[{ kind: 'columns', columns: ['Bus_1_Va', 'Bus_1_Va'] }], { code: 'output', message: 'Invalid recording columns.' }],
     [[{ kind: 'columns', columns: [''] }], { code: 'output', message: 'Invalid recording columns.' }],
     [[{ kind: 'columns', columns: ['v'] }, { kind: 'exit', status: 1 }], { code: 'simulation', message: 'DynamicSimulation exited with code 1.' }],
+    [[{ kind: 'log', text: '[\x1b[33;1mWARNING\x1b[0m] Hygov: Tr raised' },
+      { kind: 'log', text: '[ERROR][rank 0][/tmp/sundials/src/idas/idas.c:5778][IDAHandleFailure] At t = 1.94, the corrector convergence failed.' },
+      { kind: 'log', text: '[\x1b[1;31mERROR\x1b[0m] DynamicSimulation failed: Method in Ida class failed!' }, { kind: 'exit', status: 1 }],
+      { code: 'simulation', message: 'At t = 1.94, the corrector convergence failed.' }],
+    [[{ kind: 'log', text: "[\x1b[1;31mERROR\x1b[0m] DynamicSimulation failed: [json.exception.out_of_range.403] key 'tmax' not found" }, { kind: 'exit', status: 1 }],
+      { code: 'simulation', message: "key 'tmax' not found" }],
     [[{ kind: 'columns', columns: ['v'] }, { kind: 'exit', status: 0 }], { code: 'output', message: 'DynamicSimulation recorded no samples.' }],
     [[{ kind: 'columns', columns: ['v'] }, { kind: 'rows', rows: Float64Array.of(1, 0, 0, 0) }], { code: 'output', message: 'The recording\'s times are not ordered.' }],
     [[{ kind: 'error', code: 'output', message: 'The recording has no time column.' }], { code: 'output', message: 'The recording has no time column.' }],

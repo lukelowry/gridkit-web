@@ -8,10 +8,10 @@ import type { Basis } from '../domain/measure.js';
 import type { Download } from '../downloads.js';
 import { tableOf } from '../domain/data.js';
 import { fieldOf, measureOf } from '../domain/measure.js';
-import { derivedOutput, recordedField } from '../domain/derived.js';
+import { recordedField } from '../domain/derived.js';
 import { originOf } from '../domain/signals.js';
 import { ValuesAt, type TableReader } from '../results/values.svelte.js';
-import type { Quantity } from './channels.js';
+import { quantityKey, type Quantity } from './channels.js';
 import { switching } from './branches.js';
 import type { RunRequest } from '../study/prepare.js';
 import type { OpenCase } from '../case/open.svelte.js';
@@ -74,8 +74,6 @@ export class RunSession {
   #drawNetwork = false;
   #drawPlot = true;
   #clockBusy: boolean | undefined;
-  #needsFrequency = false;
-  #autoDerived = false;
   #restored = false;
   readonly comparison = new Comparisons(this);
   closed = false;
@@ -132,7 +130,6 @@ export class RunSession {
     if (old?.busy) return false;
     const next = new Execution(this, target, this.#next++, request);
     this.executions = old ? this.executions.map(e => e === old ? next : e) : [...this.executions, next];
-    this.#autoDerived = false;
     if (old) {
       old.stop();
       this.playhead.afterSwap(this.playhead, () => old.close());
@@ -174,6 +171,11 @@ export class RunSession {
     return [...this.networkSources.flatMap(source => source.feed?.sources ?? []), ...this.#switching ? [this.#switching] : []];
   }
   get networkReady() { return this.networkSources.some(s => s.range && s.feed?.ready); }
+  /** Whether the network has frames still to come: the reference runs or has recorded, and its recording has not failed to open. */
+  get networkPending() {
+    const { busy, recorded, openingError } = this.reference;
+    return !this.networkReady && !openingError && (busy || recorded);
+  }
   covers(source: SourceOfRun) {
     const range = source.range;
     return !!range && this.playhead.time >= range[0] && this.playhead.time <= range[1];
@@ -296,11 +298,6 @@ export class RunSession {
       this.#clockBusy = this.busy;
       this.playhead.extent(this.range, this.busy);
     }
-    if (!this.busy && !this.#autoDerived && this.derivation === 'idle' && this.hasFrequencyInput &&
-        (this.trace.awaitingFrequency || this.#needsFrequency || this.executions.some(e => e.derivation === 'ready'))) {
-      this.#autoDerived = true;
-      void this.computeDerivedSignals();
-    }
   };
 
   sample(fields: readonly SampledField[]) {
@@ -334,18 +331,18 @@ export class RunSession {
     if (this.#valuesOf) for (const field of this.#tableFields) fields.push({ ...this.#valuesOf, field });
     const reads = fields.map(field => {
       const { output, basis } = measureOf(field.field);
-      return { field, output, basis, origin: originOf(output) };
+      const origin = originOf(output), table = tableOf(field);
+      const key = origin && table && field.collection === origin.collection ? quantityKey(table, origin.output, origin.unit) : undefined;
+      return { field, output, basis, origin, key };
     });
-    this.#needsFrequency = reads.some(({ origin, output }) => derivedOutput(origin?.output ?? output));
-    this.comparison.refresh(reads.flatMap(r => r.origin ?? []), this.#choice?.band?.by);
+    this.comparison.refresh(reads.flatMap(({ origin, key }) => origin?.kind === 'error' && key ? [{ origin, key }] : []), this.#choice?.band?.by);
     const network: BoundField[] = [];
     const columns = new Map<SourceOfRun, Channel[]>();
     if (this.#valuesOf && this.reference.recorded) columns.set(this.reference, []);
-    reads.forEach(({ field, output: name, basis, origin }, index) => {
+    reads.forEach(({ field, output: name, basis, origin, key }, index) => {
       const pair = origin?.kind === 'error' ? this.comparison.resolve(origin) : undefined;
       const source = !origin ? this.reference : origin.kind === 'solver'
-        ? this.executions.find(e => e.solver.address === origin.solver && e.quantities.some(q => q.output === origin.output &&
-          q.unit === origin.unit && q.channels[0]?.element.collection === origin.collection)) : pair;
+        ? this.executions.find(e => e.solver.address === origin.solver && e.quantities.some(q => q.key === key)) : pair;
       if (!source || (index < mapCount && !source.feed) || (pair && !pair.feed)) return;
       const quantity = origin?.kind === 'error' && pair?.channels.length ? pair.project(origin.measure) : null;
       const output = quantity?.output ?? origin?.output ?? name;
@@ -378,19 +375,6 @@ export class RunSession {
         : channels.length ? [...source.channels, ...channels] : source.channels);
     }
     this.table.show(this.#valuesOf, selected, this.#valueRows);
-  }
-
-  get hasFrequencyInput() { return this.executions.some(e => e.angles.length); }
-  get derivation() {
-    if (this.executions.some(e => e.derivation === 'deriving')) return 'deriving';
-    return this.hasFrequencyInput && this.executions.every(e => !e.angles.length || e.derivation === 'ready') ? 'ready' : 'idle';
-  }
-  async computeDerivedSignals() {
-    if (this.busy || this.closed || this.derivation !== 'idle') return;
-    await Promise.all(this.executions.map(e => e.derive()));
-    if (this.closed || !this.executions.some(e => e.derivation === 'ready')) return;
-    this.trace.resumeFrequency();
-    this.#showPlot();
   }
 
   configureMonitor(monitor: MonitorOptions) {

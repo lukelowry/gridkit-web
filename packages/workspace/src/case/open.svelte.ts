@@ -3,6 +3,7 @@ import {
 } from 'formats';
 import { Requests } from 'solver';
 import { nativeFile } from '../study/inputs.js';
+import { recordingTables } from '../simulation/channels.js';
 import type { RunValues } from '../results/values.svelte.js';
 import type { TableSource } from '../table/source.js';
 import { indexedColumns, targetOfTable } from '../domain/data.js';
@@ -73,7 +74,7 @@ export async function openCase(file: CompiledFile, signal: AbortSignal, worker: 
         if (!entry) {
           const monitors = caseReader.monitors(document, wanted, selection, models);
           const { tables, branches } = layout ??= monitoredTables(opened.index, opened.summary);
-          const active: MonitoredTables = new Map([...tables].filter(([table]) => Object.hasOwn(monitors.monitored_variables, table)));
+          const active = recordingTables(tables, monitors.channels);
           entry = { key, models, data: { monitors, branches, tables: active } };
         }
         selected.set(endpoint, entry);

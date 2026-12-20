@@ -45,20 +45,27 @@
   let query = $state('');
   let active = $state('appearance');
   let search = $state<SearchField>();
-  const words = $derived(query.trim().toLowerCase().split(/\s+/).filter(Boolean));
+  const terms = (text: string) => text.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  const words = $derived(terms(query));
+  /** Whether every word searched for begins a word of `text`. */
+  const matches = (text: string) => { const within = ' ' + terms(text).join(' '); return words.every(word => within.includes(' ' + word)); };
   const showingAbout = $derived(active === 'about' && !words.length);
-  const matchingAbout = $derived(words.length > 0 && words.every(word =>
-    `about software specifications version versions build gridkit web latkit svelte simulation solver ${Object.keys(engine).join(' ')}`.toLowerCase().includes(word)));
+  const matchingAbout = $derived(words.length > 0 && matches(
+    `about software specifications version versions build gridkit web latkit svelte simulation solver ${Object.keys(engine).join(' ')}`));
+  // The network's theme, coordinates and mark styles are found together, as they are shown.
+  const matchingStyles = $derived(words.length > 0 && matches('network theme coordinates geographic layout drawing axis buses branches style visible '
+    + 'shape svg path symbol outline stroke glow radius opacity tint routing geodesic dashed edge attachment endpoint color colour transition blend '
+    + 'label position size offset markers marker'));
   // Dependent controls keep their place; availability follows the current settings.
   const shown = $derived(categories.map(category => ({
     ...category, keys: preferenceKeys.filter(key => {
       const item = preferenceFields[key];
-      const text = `${category.label} ${item.group} ${item.label} ${key} ${item.kind === 'color' ? 'colour palette opacity' : item.kind === 'palette' ? 'colour colormap ramp theme' : ''} ${key === 'motion' ? 'animation accessibility' : ''} ${key === 'geography' ? 'borders map' : ''} ${key.startsWith('parallel') ? 'circuits lines' : ''} ${key.startsWith('flow') ? 'animation power' : ''}`.toLowerCase();
-      return item.category === category.id && words.every(word => text.includes(word));
+      const text = `${category.label} ${item.group} ${item.label} ${key} ${item.kind === 'color' ? 'colour palette opacity' : item.kind === 'palette' ? 'colour colormap ramp theme' : ''} ${key === 'motion' ? 'animation accessibility' : ''} ${key === 'frameRate' ? 'fps' : ''} ${key === 'geography' ? 'borders map' : ''} ${key.startsWith('parallel') ? 'circuits lines' : ''} ${key.startsWith('flow') ? 'animation power' : ''}`;
+      return item.category === category.id && matches(text);
     }),
-  })).filter(category => category.keys.length));
+  })).filter(category => category.keys.length || category.id === 'network' && matchingStyles));
   const visible = $derived(words.length ? shown : shown.filter(category => category.id === active));
-  const found = $derived(shown.reduce((count, category) => count + category.keys.length, 0) + Number(matchingAbout));
+  const found = $derived(shown.reduce((count, category) => count + category.keys.length, 0) + Number(matchingAbout) + Number(matchingStyles));
   function showPage(page: string) { active = page; query = ''; }
   let restored = $state(0);
   async function reset(keys: Parameters<typeof draft.reset>[0], label: string, target: HTMLElement, appearance = false) {
@@ -94,7 +101,7 @@
                 disabled={!preferenceKeys.some(key => preferenceFields[key].category === category.id && (draft.modified(key) || invalidFields[key]))
                   && !(category.id === 'network' && (draft.ownsAppearance || Object.entries(invalidFields).some(([key, bad]) => bad && !Object.hasOwn(preferenceFields, key))))}
                 onreset={heading => reset(preferenceKeys.filter(key => preferenceFields[key].category === category.id), category.label, heading, category.id === 'network')} />
-              {#if category.id === 'network' && !words.length}
+              {#if category.id === 'network' && (!words.length || matchingStyles)}
                 {#key restored}<NetworkAppearance {marks} preferences={draft} onissue={(key, issue) => { invalidFields[key] = !!issue; }} />{/key}
               {/if}
               {#each category.keys as key, index (key)}

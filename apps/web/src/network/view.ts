@@ -1,6 +1,6 @@
 import { Data, View, type Camera, type Gpu, type Source } from 'latkit';
 import {
-  batchSize, dataset, failuresOf, partitionColumns, sceneFields, targetOfTable, type Diagnostic, type NetworkScene, type OpenCase,
+  dataset, failuresOf, partitionColumns, sceneFields, targetOfTable, type Diagnostic, type NetworkScene, type OpenCase,
 } from 'workspace';
 import { Pace } from '../ui/pace.js';
 
@@ -71,16 +71,17 @@ export class CaseView {
       const count = this.opened.summary.counts.get(table);
       if (count === undefined) continue;
       const fields = [...names];
-      for (let offset = 0; offset < Math.max(1, count); offset += batchSize) {
-        // Let the worker prepare the next batch while the page yields its frame.
-        const read = this.opened.columns(table, fields, offset, signal, state);
-        const [batch] = await Promise.all([read, pace.ready(signal)]);
+      let offset = 0, read: number;
+      do {
+        // Let the worker prepare the next batch while the page yields.
+        const [batch] = await Promise.all([this.opened.columns(table, fields, offset, signal, state), pace.ready(signal)]);
         signal.throwIfAborted();
         pace.spend(() => {
           if (!installed && !offset) data.replace(table, batch.ids, batch.fields);
           else data.set(table, batch.ids, batch.fields);
         });
-      }
+        offset += read = batch.ids.length;
+      } while (read && offset < count);
       written.set(table, new Set([...installed ?? [], ...names]));
     }
   }

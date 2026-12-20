@@ -132,6 +132,10 @@ it('says why a state cannot be read, and offers states given since, starting fro
   // The same file given again is offered once.
   session.selectInputs({ states: given });
   expect(session.states).toHaveLength(2);
+  // A file given since that does not read is no choice: only the files beside the case stay offered unread.
+  session.importInputs([new File(['[]'], 'other.state.msgpack')], 'state');
+  await vi.waitFor(() => expect(session.stateError).toBe('Choose a compiled .state.msgpack file.'));
+  expect(session.states.map(state => state.stem)).toEqual(['example', 'example.peak']);
 });
 
 it('opens with the study a solver file holds, and isolates its edits', async () => {
@@ -271,15 +275,17 @@ it('rejects references to another case without changing the current study or res
   expect(session.study.value).toEqual(original);
 });
 
-it('accepts only whole batches of state and partition inputs in an open case', async () => {
-  const session = await caseSession(file());
+it('accepts only whole batches of state and partition inputs in an open case, and says why it took none', async () => {
+  const notices = new Notices(), session = await caseSession(file(), { notices });
   const cut = compiledFile('example.partition.msgpack', {"name":"cut","internal":[1,2]});
   for (const name of ['other.case.msgpack', 'other.solver.json', 'unknown.json', 'data.csv']) {
     session.importInputs([own(), cut, new File(['{}'], name)]);
     expect(session.states).toEqual([]);
     expect(session.partitions).toEqual([]);
+    expect(notices.list.map(notice => [notice.key, notice.text])).toEqual([['inputs', 'Choose compiled .state.msgpack or .partition.msgpack files.']]);
   }
   session.importInputs([own(), cut]);
+  expect(notices.list).toEqual([]);
   expect(session.state?.path).toBe('example.state.msgpack');
   expect(session.partition?.path).toBe(cut.name);
 });
@@ -500,7 +506,7 @@ it('blocks a study with invalid settings and clears the error when corrected', a
   expect(session.canRun).toBe(true);
 });
 
-it('requires an event list before running and preserves the supplied solver JSON', async () => {
+it('requires a duration and an event list before running, as GridKit does, and preserves the supplied solver JSON', async () => {
   const session = await caseSession(file(), { solvers: connectedSolver() });
   for (const text of ['{}', '{"events":null}', '{"events":{}}']) {
     session.study.json = text;
@@ -509,17 +515,20 @@ it('requires an event list before running and preserves the supplied solver JSON
     expect(session.study.value).toEqual(JSON.parse(text));
   }
   session.study.json = '{"events":[]}';
+  expect(session.runBlocker).toBe('Duration: Enter a duration.');
+  expect(session.runStudy()).toBe(false);
+  session.study.json = '{"tmax":1,"events":[]}';
   expect(session.canRun).toBe(true);
 });
 
 it.each(['state_file', 'partition_file'])('distinguishes omitted and broken %s', async key => {
   const session = await caseSession(file(), { solvers: connectedSolver() });
   for (const value of [42, null, '', '   ', 'missing.json']) {
-    session.study.json = JSON.stringify({ events: [], [key]: value });
+    session.study.json = JSON.stringify({ tmax: 1, events: [], [key]: value });
     expect(session.runBlocker).toBeTruthy();
     expect(session.runStudy()).toBe(false);
   }
-  session.study.json = '{"events":[]}';
+  session.study.json = '{"tmax":1,"events":[]}';
   expect(session.canRun).toBe(true);
 });
 

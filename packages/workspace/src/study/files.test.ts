@@ -1,6 +1,6 @@
 import { studyFormat, parseSolverFile, type NamedFile } from 'formats';
 import { expect, it } from 'vitest';
-import { openSolverFile, studyDownload } from './files.js';
+import { openSolverFile, readSolverFile, studyDownload } from './files.js';
 
 
 const model = 'IEEE39.case.msgpack';
@@ -28,7 +28,12 @@ it('reads and downloads the whole solver file including omissions and unfamiliar
 it('only requires an object at the JSON boundary and resolves named inputs when opening a case', async () => {
   for (const text of ['null', '[]', '1', 'false']) expect(() => parseSolverFile(text)).toThrow('Expected a solver file object');
   expect(() => parseSolverFile('{')).toThrow(SyntaxError);
-  await expect(open({})).rejects.toThrow('names no case');
+  // A solver file that names no case opens the only one selected with it.
+  expect((await open({})).entry.path).toBe(model);
+  await expect(openSolverFile(new File(['{}'], 'study.solver.json'), [...items, new File(['{}'], 'other.case.msgpack')])).rejects.toThrow('study.solver.json names no case.');
+  await expect(readSolverFile(new File(['{'], 'broken.solver.json'))).rejects.toThrow('broken.solver.json is not valid JSON.');
+  await expect(readSolverFile(new File(['[]'], 'list.solver.json'))).rejects.toThrow('Expected a solver file object');
+  await expect(readSolverFile(new File([new Uint8Array((1 << 20) + 1)], 'big.solver.json'))).rejects.toThrow('smaller than 1 MiB');
   await expect(open({ ...study, system_model_file: 'missing.case.msgpack' })).rejects.toThrow('missing.case.msgpack');
   await expect(open({ ...study, state_file: 'missing.state.msgpack' })).rejects.toThrow('missing.state.msgpack');
 });

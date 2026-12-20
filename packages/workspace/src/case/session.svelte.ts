@@ -2,7 +2,7 @@ import { untrack } from 'svelte';
 import { SvelteMap } from 'svelte/reactivity';
 import { studyInput, type StudyInput, type StudyInputKind } from '../study/inputs.js';
 import {
-  portableFile, type CompiledFile, caseStem, named, equal, withInputs, type ElementRecord, type Partition, studyFormat, type StudyFiles,
+  monitorClasses, outputIds, portableFile, type CompiledFile, caseStem, named, equal, withInputs, type ElementRecord, type Partition, studyFormat, type StudyFiles,
   type SolverFile,
 } from 'formats';
 import type { Solver } from 'solver';
@@ -14,7 +14,7 @@ import { inputName } from '../library/choices.js';
 import { CaseMappings } from '../network/mappings.svelte.js';
 import { paletteTokens } from '../network/defaults.js';
 import { networkPlan, type NetworkPlan } from '../network/plan.js';
-import type { Command, Submenu } from '../menu.js';
+import type { Command, IconCommand, Submenu } from '../menu.js';
 import type { Notices } from '../notices.svelte.js';
 import type { TableName } from '../preferences/definitions.js';
 import { monitorOptions, resultPolicy } from '../preferences/renderer.js';
@@ -22,6 +22,8 @@ import type { PreferencesState } from '../preferences/state.svelte.js';
 import { partitionDescription } from '../network/partition.js';
 import { studyDownload } from '../study/files.js';
 import { caseInputs, type ReadFile, type RunRequest } from '../study/prepare.js';
+import { derivedOutputs } from '../domain/derived.js';
+import { quantityKey } from '../simulation/channels.js';
 import { Simulation } from '../simulation/simulation.svelte.js';
 import { modelColumns, monitorColumns, stateColumns } from '../table/columns.js';
 import type { Columns } from '../table/rows.js';
@@ -32,6 +34,7 @@ import { openCase, type OpenCase } from './open.svelte.js';
 import { StudyEditor } from '../study/study.svelte.js';
 import type { InspectedState } from './protocol.js';
 
+const monitorError = 'Check the monitored variables in Solver JSON.';
 type Input = StudyInput<'state'> | StudyInput<'partition'>;
 
 /** What a session works with besides its case. */
@@ -131,26 +134,33 @@ export class CaseSession {
           if (client === clientForCase()) this.#modelError = { solver: client, message: errorMessage(cause, 'Could not load solver models.') };
         }).finally(() => { this.#refreshing = false; });
       });
-      $effect.pre(() => {
-        const run = this.simulation.run;
-        if (!run) return;
-        const fields = this.runNetwork.sampled;
-        untrack(() => run.sample(fields));
-      });
       $effect(() => {
         const run = this.simulation.run, monitor = this.monitor;
         untrack(() => run?.configureMonitor(monitor));
+      });
+      $effect(() => this.simulation.handOver());
+      // A run says when it starts and when it ends, however it was started; one that failed says why instead.
+      let running = false;
+      $effect(() => {
+        const run = this.simulation.run, busy = !!run?.busy;
+        untrack(() => {
+          if (busy !== running && (busy || run && !run.error))
+            void notices.announce(busy ? 'Simulation started.' : run!.cancelled ? 'Simulation stopped.' : 'Simulation completed.');
+          running = busy;
+        });
       });
       notices.watch(() => this.#modelError && this.#modelError.solver === clientForCase() ? this.#modelError.message : '');
       notices.watch(() => this.stateError);
       notices.watch(() => this.partitionError);
       $effect(() => {
         const run = this.simulation.run, message = run?.error;
-        if (run && (!message || message === run.openingError)) { untrack(() => notices.clear('simulation')); return; }
+        if (run && !message) { untrack(() => notices.clear('simulation')); return; }
         if (!run || !message) return;
         const log = run.executions.find(item => item.error)?.artifacts.find(artifact => artifact.name === 'log');
         untrack(() => {
-          notices.notify(message, { key: 'simulation', ...log && 'href' in log && { link: { label: 'Download log', href: log.href, file: log.file } } });
+          notices.notify(message, { key: 'simulation',
+            ...run.executions.some(e => e.openingError) && { action: { label: 'Retry opening results', run: () => run.retryOpening() } },
+            ...log && 'href' in log && { link: { label: 'Download log', href: log.href, file: log.file } } });
         });
       });
     });
@@ -188,7 +198,7 @@ export class CaseSession {
   get stateError() { return this.#states.error; }
   /** What is wrong with that state: why it could not be read, or where it would not start the case as it says. */
   readonly stateIssues = $derived(this.stateError ? [this.stateError] : this.inspected?.issues ?? []);
-  /** Pickers require the requested kind. Ignore drops containing anything other than study inputs. */
+  /** Offers the states and partitions among `files`, all of them or none: a picker takes only its own kind, a drop either. */
   importInputs(files: readonly File[], expected?: StudyInputKind) {
     if (!files.length) return;
     const { notices } = this.#options;
@@ -200,7 +210,7 @@ export class CaseSession {
         if (expected && kind !== expected) throw new Error(`Choose compiled .${expected}.msgpack files.`);
         if (kind === 'state') states.push(studyInput(kind, source, path));
         else if (kind === 'partition') partitions.push(studyInput(kind, source, path));
-        else return;
+        else throw new Error('Choose compiled .state.msgpack or .partition.msgpack files.');
       }
       if (this.study.jsonError) throw new Error('Finish editing Solver JSON before opening inputs.');
       notices.clear('inputs');
@@ -311,7 +321,7 @@ export class CaseSession {
     if (!action?.command) return [];
     return [
       { label: action.command, icon: action.icon, disabled: !!this.#blocker(next) || !this.#solvers.length,
-        run: () => { if (this.runStudy({ study: next })) void this.#options.notices.announce('Simulation started.'); } },
+        run: () => { this.runStudy({ study: next }); } },
       { label: 'More…', icon: 'solver', disabled: !!this.study.jsonError, run: () => edit(next) },
     ];
   }
@@ -332,6 +342,52 @@ export class CaseSession {
   get plan(): NetworkPlan { return this.simulation.run ? this.runNetwork : this.caseNetwork; }
   /** How the results plot draws: the site's settings, then the browser's. */
   readonly monitor = $derived.by(() => monitorOptions(this.#options.preferences.site.plot, this.#options.preferences.plot));
+
+  readonly #monitorClasses = $derived.by(() => {
+    const selection = this.study.value.monitored_variables;
+    return monitorClasses(this.document, selection === undefined ? this.runNetwork.wanted() : [], selection);
+  });
+  /** Showing a signal reads the current recording. Queue changes only edit the solver file. */
+  readonly monitorCommands = $derived.by<Submenu[]>(() => {
+    const { study, simulation: { run } } = this;
+    const { groups, valid } = this.#monitorClasses;
+    const error = study.jsonError || (valid ? '' : monitorError);
+    const quantities = new Map(run?.quantities.map(q => [q.key, q]));
+    const menus: Submenu[] = [];
+    for (const { scope, variables } of groups) {
+      const angle = scope === 'Bus' && variables.find(variable => variable.name === outputIds.angle);
+      function signal(variable: typeof variables[number], derived?: typeof derivedOutputs[number]) {
+        const { name, checked, toggle } = variable;
+        const output = derived?.output ?? name, label = derived?.label ?? name, unit = derived?.unit ?? variable.units;
+        const quantity = quantities.get(quantityKey(scope, output, unit));
+        const actions: IconCommand[] = [];
+        if (run && quantity) actions.push({
+          label: 'Show ' + label, icon: 'visible', checked: !run.trace.axes.x && run.trace.axes.y === quantity,
+          run: () => run.trace.selectAxes({ x: null, y: quantity }),
+        });
+        const verb = checked === true ? 'Dequeue ' : 'Queue ';
+        const subject = variable === angle ? 'Va and both frequency signals' : label;
+        actions.push({
+          label: verb + label, icon: checked === true ? 'remove' : 'add', checked, toggles: true, keepOpen: true,
+          description: error || verb + subject + (checked === 'mixed' ? ' for all' : ''), disabled: !!error,
+          run: () => { if (toggle) study.update({ ...study.value, monitored_variables: toggle() }, false); },
+        });
+        return { label, detail: unit, description: derived?.calculation ?? variable.description, actions };
+      }
+      const count = variables.filter(variable => variable.checked).length;
+      menus.push({
+        label: scope, ...valid && { count }, disabled: !variables.length,
+        description: error || (variables.length ? `${count} of ${variables.length} queued` : 'No signals available'),
+        groups: [variables.map(variable => signal(variable))],
+      });
+      if (angle) menus.push({
+        label: 'Derived', ...valid && { count: angle.checked ? derivedOutputs.length : 0 },
+        description: 'Calculated from bus voltage angle (Va)',
+        groups: [derivedOutputs.map(derived => signal(angle, derived))],
+      });
+    }
+    return menus;
+  });
 
   readonly #model = $derived(modelColumns(this.document));
   readonly #stateColumns = $derived(stateColumns(this.inspected));
@@ -377,6 +433,11 @@ export class CaseSession {
     const issue = next ? studyFormat.validate(next)[0] : this.study.issues[0];
     if (issue) return studyFormat.issueLabel(issue);
     if (this.#refreshing) return 'Loading solver models…';
+    if (this.study.value.monitored_variables !== undefined) {
+      if (!this.#monitorClasses.valid) return monitorError;
+      if (!this.#monitorClasses.groups.some(group => group.variables.some(variable => variable.checked)))
+        return 'Select at least one output to record.';
+    }
     return '';
   }
   readonly studyBlocker = $derived(this.#blocker());

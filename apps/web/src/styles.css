@@ -195,6 +195,7 @@ select > button { display: none; }
 .c-action__label { flex: 1; min-width: 0; }
 .c-action__label:has(+ .c-action__detail) { min-width: min(8ch, 50%); }
 .c-action__detail { min-width: 0; margin-inline-start: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-text-3); font: var(--type-caption); font-variant-numeric: tabular-nums; }
+.c-action__count { flex: none; min-width: 1.5em; padding-inline: var(--spacing-xs); border-radius: var(--radius-md); text-align: center; background: var(--color-surface-2); color: var(--color-text-2); }
 /* A row that opens a menu beside it. */
 .c-action__chevron { display: inline-flex; flex: none; color: var(--color-text-3); transform: rotate(-90deg); }
 .c-action__chevron > svg { width: var(--option-icon-size); height: var(--option-icon-size); }
@@ -227,8 +228,10 @@ label.c-action > input { margin: 0; }
 .c-field:has(input:disabled) { border-color: color-mix(in oklch, var(--color-control-border) calc(var(--opacity-disabled) * 100%), transparent); }
 .c-icon-btn { display: inline-grid; place-items: center; width: var(--control-height); height: var(--control-height); padding: 0; flex-shrink: 0; }
 .c-icon-btn svg { display: block; }
+.c-icon-btn[aria-checked="mixed"] { border-color: var(--color-selection-border); color: var(--color-primary-text); }
+.c-icon-btn[aria-disabled="true"] { opacity: var(--opacity-disabled); cursor: default; }
 .c-toolbar__group { display: flex; align-items: center; gap: var(--spacing-2xs); }
-.c-icon-btn[aria-pressed="true"] { background: var(--color-selected); color: var(--color-primary-text); border-color: var(--color-selection-border); }
+.c-icon-btn:is([aria-pressed="true"], [aria-checked="true"]) { background: var(--color-selected); color: var(--color-primary-text); border-color: var(--color-selection-border); }
 /* Use on content that owns scrolling inside the bounded application frame. */
 .c-scroll-region { min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
 /* A colormap as a view draws it: a preview, a palette choice, or a scale. */

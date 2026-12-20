@@ -44,6 +44,25 @@ it('reads sparse spans in caller order and searches times without reading the fi
   expect(bytes).toBe(4 * 3 * 8);
 });
 
+it.each([5, 1024])('batches narrow rows and reads groups directly from wide rows (%i columns)', width => {
+  const file = memoryRows({ used: 0 }).file, read = vi.spyOn(file, 'read');
+  const store = new RowStore(Array.from({ length: width }, (_, i) => String(i)), file);
+  const group = store.selection(['1', '2']);
+  const stride = width + 1, rows = new Float64Array(2 * stride);
+  rows.set([1, 10, 11, 12]);
+  rows.set([1, 20, 21, 22], stride);
+  store.append(rows);
+  const reply = store.read(0, 2, group);
+  expect([...reply]).toEqual([1, 1, 11, 12, 21, 22]);
+  expect(read.mock.calls.map(([into, at]) => [into.buffer === reply.buffer, into.byteLength, at]))
+    .toEqual(width === 5 ? [[false, rows.byteLength, 0]] : [[true, 16, 16], [true, 16, 8 * stride + 16]]);
+  read.mockClear();
+  store.follow(group);
+  store.append(rows);
+  expect(store.read(2, 2, group)).toEqual(reply);
+  expect(read).not.toHaveBeenCalled();
+});
+
 it('projects live data at commit and still serves older rows after the writer reuses its buffer', () => {
   const file = memoryRows({ used: 0 }).file;
   const read = vi.spyOn(file, 'read');

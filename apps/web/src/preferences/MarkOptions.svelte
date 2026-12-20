@@ -19,12 +19,11 @@
 
   type Editor = ReturnType<PreferencesState['editor']>;
   let { editor, labelSize, onissue }: { editor: Editor; labelSize: number; onissue: InputIssue } = $props();
-  const id = $props.id(), radiusIssue = id + '-glow-radius', tintIssue = id + '-glow-tint';
-  /** Clears the issue `key` names once its input goes, as AppearanceValue's do. */
-  const clears = (key: string) => () => () => onissue(key);
   type MarkerEntry = Exclude<StrokeMarker, string>;
   const markerOptions = (entry: StrokeMarker): MarkerEntry => typeof entry === 'string' ? { marker: entry } : entry;
   const busShapes = { ellipse: 'Ellipse', rectangle: 'Rectangle', rounded: 'Rounded', diamond: 'Diamond', block: 'Block', none: 'Label only', symbol: 'SVG path' };
+  /** The bus shapes latkit can glow. */
+  const glowing = ['ellipse', 'rectangle', 'rounded', 'block'];
   const shapes = ['ellipse', 'rectangle', 'rounded', 'diamond'] as const;
   const places: Place[] = ['left', 'right', 'top', 'bottom', 'top-left', 'top-right', 'bottom-left', 'bottom-right'];
   const ring = 'a.55 .55 0 1 0 0 1.1a.55 .55 0 1 0 0-1.1z';
@@ -55,7 +54,6 @@
     { key: 'offset', title: 'Offset', kind: 'offset', hint: '0' },
     { key: 'size', title: 'Size', kind: 'size', hint: 'Auto' },
     { key: 'color', title: 'Color', kind: 'color', hint: 'Endpoint color' },
-    { key: 'visible', title: 'Visible', kind: 'visible', hint: 'true' },
   ] as const;
 </script>
 
@@ -64,12 +62,16 @@
     onchange={event => editor.set('glow', event.currentTarget.checked ? { radius: 8 } : null)} /></label>
   {#if editor.options.glow}
     {@const glow = editor.options.glow}
-    <label class="settings-row">Glow radius <span class="c-field"><input aria-label="Glow radius" type="number" min="0" max="64" step="any" value={glow.radius} {@attach clears(radiusIssue)}
-      onchange={({ currentTarget }) => { const valid = currentTarget.validity.valid && Number.isFinite(currentTarget.valueAsNumber); onissue(radiusIssue, valid ? undefined : 'Use a radius from 0 to 64 pixels.'); if (valid) editor.set('glow.radius', currentTarget.valueAsNumber); }} /><span class="c-field__suffix">px</span></span></label>
+    <!-- Kept in range as the numbered settings are. -->
+    <label class="settings-row">Glow radius <span class="c-field"><input aria-label="Glow radius" type="number" min="0" max="64" step="any" value={glow.radius}
+      onchange={({ currentTarget }) => {
+        const radius = Number.isFinite(currentTarget.valueAsNumber) ? Math.min(64, Math.max(0, currentTarget.valueAsNumber)) : glow.radius;
+        currentTarget.value = String(radius); editor.set('glow.radius', radius);
+      }} /><span class="c-field__suffix">px</span></span></label>
     <div class="settings-row"><span>Glow opacity</span><AppearanceValue {onissue} label="Glow opacity" kind="fraction" placeholder="0.25" value={glow.opacity}
       onchange={opacity => editor.set('glow.opacity', opacity)} /></div>
-    <label class="settings-row">Glow tint <input placeholder="Row color" value={glow.color ?? ''} {@attach clears(tintIssue)}
-      onchange={({ currentTarget }) => { const color = currentTarget.value.trim(); if (!color || CSS.supports('color', color)) { onissue(tintIssue); editor.set('glow.color', color || null); } else onissue(tintIssue, 'Enter a CSS color.'); }} /></label>
+    <div class="settings-row"><span>Glow tint</span><AppearanceValue {onissue} label="Glow tint" kind="color" placeholder="Row color" value={glow.color}
+      onchange={color => editor.set('glow.color', color ?? null)} /></div>
   {/if}
 {/snippet}
 
@@ -77,15 +79,18 @@
 {#if editor.kind === 'vertices'}
   {@const marker = editor.options.marker}
   <!-- latkit draws an ellipse where no marker is set. -->
-  <label class="settings-row">Shape <select aria-label="Bus shape"
-    value={marker === undefined ? 'ellipse' : typeof marker === 'string' ? marker : record(marker)?.symbol ? 'symbol' : ''}
-    onchange={event => editor.set('marker', event.currentTarget.value === 'symbol' ? symbol(defaultSymbol) : event.currentTarget.value)}>
+  {@const shape = marker === undefined ? 'ellipse' : typeof marker === 'string' ? marker : record(marker)?.symbol ? 'symbol' : ''}
+  <label class="settings-row">Shape <select aria-label="Bus shape" value={shape}
+    onchange={({ currentTarget: { value } }) => {
+      editor.set('marker', value === 'symbol' ? symbol(defaultSymbol) : value);
+      if (!glowing.includes(value)) editor.set('glow', null);
+    }}>
     <option value="" disabled>Custom</option>{#each Object.entries(busShapes) as [value, name] (value)}<option {value}>{name}</option>{/each}
   </select></label>
   {#if vertexSymbol}
     <SymbolEditor {onissue} name="Bus symbol" spec={vertexSymbol} onchange={(key, value) => editor.set('marker.symbol.' + key, value)} />
   {/if}
-  {@render glowRows()}
+  {#if glowing.includes(shape)}{@render glowRows()}{/if}
 {:else}
   {@const current = editor}
   <label class="settings-row">Routing <select value={current.options.route ?? 'straight'} onchange={event => current.set('route', event.currentTarget.value === 'geodesic' ? 'geodesic' : 'straight')}>
@@ -152,6 +157,8 @@
           value={item[property.key]} placeholder={property.hint} onchange={v => current.set(path + '.' + property.key, v)} />
       {/if}</div>
     {/each}
+    <label class="settings-row">Visible <input aria-label={name + ' Visible'} type="checkbox" checked={item.visible !== false}
+      onchange={({ currentTarget }) => current.set(path + '.visible', currentTarget.checked)} /></label>
   {/each}
 {/if}
 

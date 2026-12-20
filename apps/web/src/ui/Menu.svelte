@@ -3,6 +3,7 @@
   import type { Command, MenuGroups, MenuItem } from 'workspace';
   import { trackFloating } from './floating.js';
   import Icon from './Icon.svelte';
+  import IconButton from './IconButton.svelte';
   import Flyout from './Flyout.svelte';
   import SubmenuRow from './SubmenuRow.svelte';
   /** Where a menu opens. */
@@ -19,7 +20,9 @@
   let { label, groups, onclose, ...anchor }: { label: string; groups: MenuGroups; onclose?: () => void } & Anchor = $props();
   const id = $props.id();
   const shown = $derived(groups.map(group => 'items' in group ? group : { items: group, label: undefined }).filter(group => group.items.length));
-  const items = () => [...popup.querySelectorAll<HTMLButtonElement>(':scope > [role="group"] > button[role^="menuitem"]')];
+  const items = () => [...popup.querySelectorAll<HTMLButtonElement>(
+    ':scope > .c-options > button[role^="menuitem"], :scope > .c-options > .menu-actions button',
+  )];
   let wrapper = $state<HTMLDivElement>();
   let popup: HTMLDivElement;
   let expanded = $state(false), opener: Element | null = null, closed = false;
@@ -36,7 +39,9 @@
   }
   /** Moves focus into the menu: onto what is chosen in it, else its first item. */
   export function focus() {
-    const item = popup.querySelector<HTMLButtonElement>(':scope > [role="group"] > :is([aria-checked="true"], [data-selected="true"])') ?? items()[0];
+    const all = items();
+    const choices = all.filter(button => !button.matches('.menu-actions [role="menuitemcheckbox"]'));
+    const item = choices.find(button => button.matches('[aria-checked="true"], [data-selected="true"]')) ?? choices[0] ?? all[0];
     item?.focus({ preventScroll: true });
     // Floating menus acquire their height after opening. Reveal the checked row inside the menu only.
     queueMicrotask(() => {
@@ -46,9 +51,13 @@
   }
   /** Leaves the menu this one opened from as well. */
   function leave() { if ('parent' in anchor) anchor.onleave?.(); }
+  function role(command: Command) {
+    return command.checked === undefined ? 'menuitem' : command.toggles ? 'menuitemcheckbox' : 'menuitemradio';
+  }
   function run(command: Command) {
     if (command.disabled) return;
-    close(true); leave(); command.run();
+    if (!command.keepOpen) { close(true); leave(); }
+    command.run();
   }
   function hover(event: PointerEvent) {
     if ((event.movementX || event.movementY) && event.pointerType !== 'touch') (event.currentTarget as HTMLElement).focus({ preventScroll: true });
@@ -81,7 +90,8 @@
     else if (event.key.length === 1 && event.key !== ' ' && !event.ctrlKey && !event.metaKey && !event.altKey) {
       const now = Date.now();
       typed = (now - typedAt < 700 ? typed : '') + event.key.toLocaleLowerCase(); typedAt = now;
-      const matches = (prefix: string) => [...all.slice(current + 1), ...all.slice(0, current + 1)].find(item => item.textContent?.trim().toLocaleLowerCase().startsWith(prefix));
+      const matches = (prefix: string) => [...all.slice(current + 1), ...all.slice(0, current + 1)].find(item =>
+        (item.labels?.[0]?.textContent ?? item.textContent)?.trim().toLocaleLowerCase().startsWith(prefix));
       const target = matches(typed) ?? matches(event.key.toLocaleLowerCase());
       if (target) { event.preventDefault(); target.focus(); }
     }
@@ -90,9 +100,12 @@
 
 {#snippet content(item: MenuItem)}
   {@const choice = 'checked' in item && item.checked !== undefined || 'selected' in item && item.selected !== undefined}
-  {#if choice}<Icon name="check" />{:else if item.icon}<Icon name={item.icon} />{/if}
+  {#if choice}<Icon name={'checked' in item && item.checked === 'mixed' ? 'remove' : 'check'} />{:else if item.icon}<Icon name={item.icon} />{/if}
   <span class="c-action__label">{item.label}</span>
   {#if item.detail}<small class="c-action__detail">{item.detail}</small>{/if}
+  {#if 'count' in item && item.count !== undefined}
+    <small class="c-action__detail c-action__count" aria-hidden="true">{item.count}</small>
+  {/if}
   {#if choice && item.icon}<span class="choice-icon"><Icon name={item.icon} /></span>{/if}
 {/snippet}
 
@@ -126,14 +139,27 @@
     <div class="c-options" role="group" aria-label={group.label}>
       {#if group.label}<span class="c-options__label">{group.label}</span>{/if}
       {#each group.items as item, i (i)}
-        {#if 'panel' in item}
+        {#if 'actions' in item}
+          {@const first = [id, g, i].join('-')}
+          <div class="c-action menu-actions" role="presentation">
+            <label class="c-action__label" for={first} title={item.description}>{item.label}</label>
+            {#if item.detail}<small class="c-action__detail">{item.detail}</small>{/if}
+            <div class="c-toolbar__group">
+              {#each item.actions as action, index (item.actions.length - index)}
+                <IconButton id={index === 0 ? first : undefined} label={action.label} icon={action.icon}
+                  title={action.description ?? action.label} tabindex={-1} aria-disabled={action.disabled || undefined}
+                  role={role(action)} aria-checked={action.checked} onpointermove={hover} onclick={() => run(action)} />
+              {/each}
+            </div>
+          </div>
+        {:else if 'panel' in item}
           <Flyout label={item.label} width={item.width} panel={item.panel} disabled={item.disabled} title={item.description}
             role="menuitem" tabindex={-1} onpointermove={hover}>{@render content(item)}</Flyout>
         {:else if 'groups' in item}
           <SubmenuRow label={item.label} groups={item.groups} data-selected={item.selected} disabled={item.disabled} title={item.description} role="menuitem" tabindex={-1}
             onpointermove={hover} onleave={() => { close(true); leave(); }}>{@render content(item)}</SubmenuRow>
         {:else}
-          <button class="c-action" type="button" role={item.checked === undefined ? 'menuitem' : item.toggles ? 'menuitemcheckbox' : 'menuitemradio'} aria-checked={item.checked} tabindex="-1"
+          <button class="c-action" type="button" role={role(item)} aria-checked={item.checked} tabindex="-1"
             title={item.description} aria-disabled={item.disabled || undefined} data-muted={item.muted || undefined} aria-keyshortcuts={item.keys?.aria} aria-haspopup={item.popup}
             aria-busy={item.busy || undefined} onpointermove={hover} onclick={() => run(item)}>
             {@render content(item)}{#if item.keys}<small class="c-action__detail" aria-hidden="true">{item.keys.shown}</small>{/if}
@@ -145,6 +171,9 @@
 </div>
 
 <style>
+  .menu-actions { padding-block: 0; padding-inline-end: 0; gap: var(--spacing-xs); }
+  .menu-actions label { cursor: pointer; }
+  .menu-actions .c-toolbar__group { justify-content: end; min-width: calc(2 * var(--control-height) + var(--spacing-2xs)); }
   .choice-icon { display: inline-flex; flex: none; margin-inline-start: auto; }
   .choice-icon :global(svg) { width: var(--option-icon-size); height: var(--option-icon-size); }
 </style>

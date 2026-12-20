@@ -2,7 +2,7 @@ import {
   isTerminal, maxReadBytes, RowStore, timeRange, type ResultReader, type RowFile, type RowsQuery, type RowsReply, type RunState,
 } from 'solver';
 import { clock, continuous, eventTimes, sameTime, type Instant } from './time.js';
-import { derivedColumn, derivedRead, frequencyLagSeconds, frequencyOffset, type DerivedContext } from '../domain/derived.js';
+import { derivedColumn, derivedRead, frequencyLagSeconds, frequencyOffset, type FrequencyInputs } from '../domain/derived.js';
 
 const turn = 2 * Math.PI;
 
@@ -80,26 +80,73 @@ function projection(columns: readonly string[], store: RowStore, baseHz: number)
   return { recorded, reads, index, offsets };
 }
 
-/** Derive only on request. Keep one filter per bus between packets and publish only a complete pass. */
+/** Read a live group of deviations as angles alongside the other requested fields. The filter can
+ * replace those angles in the incoming packet unless another field needs the original angles. */
+function liveAngles(columns: readonly string[], angles: readonly string[]) {
+  const offset = columns.findIndex(column => column.startsWith('@'));
+  if (offset < 0 || !angles.every((angle, i) => columns[offset + i] === derivedColumn('frequencyDeviation', angle))) return;
+  const inputs = [...columns];
+  for (let i = 0; i < angles.length; i++) inputs[offset + i] = angles[i]!;
+  if (inputs.some(name => name.startsWith('@')) || new Set(inputs).size !== inputs.length) return;
+  return { inputs, offset };
+}
+
+/** One incremental pass over bus angles, shared by the plot, network, table and comparisons. */
 export class DerivedReader implements ResultReader {
   #derived: Derivation | undefined;
+  // Hand the filtered packet to a live plot once. Seeks and other readers use the committed FP64 rows.
+  #recent: RowsReply['samples'] | undefined;
+  #pass: AsyncGenerator<Derivation, void, readonly string[]> | undefined;
   #pending: Promise<void> | undefined;
   #life = new AbortController();
   #splits = new WeakMap<readonly string[], ReturnType<typeof projection> | null>();
 
-  constructor(private reader: ResultReader, private context: DerivedContext, private open: () => Promise<RowFile>,
+  constructor(private reader: ResultReader, private context: FrequencyInputs, private open: () => Promise<RowFile>,
     private packetBytes = maxReadBytes) {}
 
-  async derive(angles: readonly string[], signal: AbortSignal) {
-    this.#life.signal.throwIfAborted();
-    signal.throwIfAborted();
-    if (this.#derived) return;
-    return this.#pending ??= this.#compute(angles, AbortSignal.any([this.#life.signal, signal]))
-      .finally(() => { this.#pending = undefined; });
+  async #advance(columns: readonly string[]) {
+    const pass = this.#pass ??= this.#compute(columns, this.#life.signal);
+    try {
+      const next = await pass.next(columns);
+      if (next.done) throw misaligned();
+      this.#derived = next.value;
+      if (isTerminal(next.value.state)) this.#pass = undefined;
+    } catch (cause) {
+      this.#recent = this.#pass = this.#derived = undefined;
+      throw cause;
+    } finally {
+      this.#pending = undefined;
+    }
   }
 
-  async #compute(angles: readonly string[], signal: AbortSignal) {
-    const width = angles.length, read = rowReader(this.reader, angles, this.packetBytes);
+  /** Read only as far as requested. A reader of earlier rows never waits for the live tail. */
+  async #through(query: RowsQuery, signal?: AbortSignal) {
+    const held = this.#derived;
+    let first = query.from ?? 0;
+    if (held && isTerminal(held.state)) return held;
+    if (query.at !== undefined && held && query.at < held.store.extent.end) return held;
+    if (query.at !== undefined || !query.wait && first >= (held?.store.extent.rows ?? 0)) {
+      // The solver requires a real column. One angle identifies the last row at a duplicate time.
+      const raw = await this.reader.rows({ ...query, columns: this.context.angles.slice(0, 1), count: 1 }, signal);
+      if (raw.rows === 0) return raw;
+      first = Math.min(raw.samples.first, raw.rows - 1);
+    }
+    while (!this.#derived || !isTerminal(this.#derived.state) && first >= this.#derived.store.extent.rows) {
+      signal?.throwIfAborted();
+      await (this.#pending ??= this.#advance(query.columns));
+      signal?.throwIfAborted();
+    }
+    return this.#derived;
+  }
+
+  async *#compute(columns: readonly string[], signal: AbortSignal): AsyncGenerator<Derivation, void, readonly string[]> {
+    const { angles } = this.context, width = angles.length;
+    const plan = (requested: readonly string[]) => {
+      const direct = liveAngles(requested, angles);
+      const read = rowReader(this.reader, direct?.inputs ?? angles, this.packetBytes);
+      return { requested, direct, read };
+    };
+    let packet = plan(columns);
     const locate = clock(eventTimes(this.context.events));
     if (!Number.isFinite(this.context.baseHz) || this.context.baseHz <= 0) throw new Error('Invalid nominal frequency.');
     const file = await this.open();
@@ -108,29 +155,36 @@ export class DerivedReader implements ResultReader {
       const store = new RowStore(angles, file.file);
       const lag = new Float64Array(width), before = new Float64Array(width).fill(NaN);
       let previous: Instant | undefined, paired = false, ahead: RowsReply | undefined;
-      let state: RunState = 'running', rows: number | undefined;
       let overview: Overview | undefined;
-      for (let from = 0; rows === undefined || from < rows;) {
-        const reply: RowsReply = ahead ?? await read({ from }, signal);
+      for (let from = 0;;) {
+        if (!ahead && packet.requested !== columns) packet = plan(columns);
+        const { read, direct } = packet;
+        const reply: RowsReply = ahead ?? await read({ from, wait: true }, signal);
         ahead = undefined;
         signal.throwIfAborted();
-        if (!isTerminal(reply.state)) throw new Error('A run derives its frequencies once it has ended.');
-        if (rows !== undefined && (rows !== reply.rows || state !== reply.state)) throw misaligned();
-        ({ rows, state } = reply);
-        // Keep at most one packet of extrema and means, only when smaller than the source. Longer
-        // studies use the same bounded reads as any other band.
-        if (!from && width > 3 && rows * overviewBytes <= this.packetBytes)
+        let { rows, state } = reply;
+        // A completed short recording can keep its entire band in one packet.
+        if (!from && isTerminal(state) && width > 3 && rows * overviewBytes <= this.packetBytes)
           overview = { times: new Float64Array(rows), least: new Float32Array(rows), greatest: new Float32Array(rows), mean: new Float32Array(rows) };
-        const { times, values } = reply.samples;
-        if (!times.length) throw misaligned();
+        const { times, values } = reply.samples, stride = reply.samples.columns.length;
+        if (!times.length) {
+          if (isTerminal(state)) { yield { store, file, state, overview }; return; }
+          continue;
+        }
         const out = new Float64Array(times.length * (1 + width));
         for (let frame = 0; frame < times.length; frame++) {
           const at = times[frame]!, current = locate(at);
           const dt = previous ? current.time - previous.time : 0;
           if (dt < 0) throw new Error('Invalid solver time.');
-          // A packet can end on the first of two rows at the switch.
-          if (current.event && frame + 1 === times.length && from + times.length < rows)
-            ahead = await read({ from: from + times.length }, signal);
+          // Only the first sample at a switch needs lookahead. Its partner may arrive in the next live packet.
+          if (current.event && previous && previous.time !== current.time && frame + 1 === times.length &&
+              (from + times.length < rows || !isTerminal(state))) {
+            do {
+              ahead = await read({ from: from + times.length, wait: true }, signal);
+              signal.throwIfAborted();
+            } while (!ahead.samples.times.length && !isTerminal(ahead.state));
+            ({ rows, state } = ahead);
+          }
           const next = times[frame + 1] ?? ahead?.samples.times[0];
           const pair = current.event && (previous?.time === current.time || next !== undefined && sameTime(current.time, next));
           const step = previous && continuous(previous, current, paired, pair);
@@ -138,14 +192,15 @@ export class DerivedReader implements ResultReader {
           // so even a very short interval never needs an unbounded intermediate angular velocity.
           const gain = step ? -Math.expm1(-dt / frequencyLagSeconds) : 0;
           const factor = step ? gain / dt / turn : 0;
-          const row = frame * (1 + width);
+          const row = frame * (1 + width), start = frame * stride + (direct?.offset ?? 0);
           out[row] = at;
           for (let k = 0; k < width; k++) {
-            const angle = values[frame * width + k]!, delta = wrapped(angle - before[k]!);
+            const angle = values[start + k]!, delta = wrapped(angle - before[k]!);
             if (step && Number.isFinite(delta)) lag[k]! += factor * delta - gain * lag[k]!;
             out[row + 1 + k] = Number.isFinite(angle) ? lag[k]! : NaN;
             before[k] = angle;
           }
+          if (direct) values.set(out.subarray(row + 1, row + 1 + width), start);
           if (overview) {
             let least = Infinity, greatest = -Infinity, sum = 0, count = 0;
             for (let i = row + 1; i <= row + width; i++) {
@@ -166,10 +221,12 @@ export class DerivedReader implements ResultReader {
           paired = pair;
         }
         store.append(out);
+        this.#recent = direct ? { ...reply.samples, columns: packet.requested } : undefined;
         from += times.length;
+        const done = isTerminal(state) && from === rows;
+        columns = yield { store, file, state: done ? state : 'running', overview: done ? overview : undefined };
+        if (done) return;
       }
-      signal.throwIfAborted();
-      this.#derived = { store, file, state, overview };
     } catch (cause) {
       await file.remove();
       throw cause;
@@ -187,26 +244,34 @@ export class DerivedReader implements ResultReader {
     this.#life.signal.throwIfAborted();
     signal?.throwIfAborted();
     const { columns } = query, width = columns.length;
+    if (!this.#splits.has(columns) && !columns.some(column => column.startsWith('@'))) this.#splits.set(columns, null);
+    if (this.#splits.get(columns) === null) return this.reader.rows(query, signal);
+    const held = await this.#through(query, signal);
+    if ('samples' in held) return { ...held, samples: { ...held.samples, columns } };
+    const { store, state } = held;
     let split = this.#splits.get(columns);
-    if (split === undefined) {
-      if (columns.some(column => column.startsWith('@'))) {
-        if (!this.#derived) throw new Error('This run has not derived its frequencies.');
-        split = projection(columns, this.#derived.store, this.context.baseHz);
-      } else split = null;
+    if (!split) {
+      split = projection(columns, store, this.context.baseHz);
       this.#splits.set(columns, split);
     }
-    if (!split) return this.reader.rows(query, signal);
-    const { store, state } = this.#derived!, { recorded, reads, index, offsets } = split;
+    const { recorded, reads, index, offsets } = split;
     const budget = Math.min(store.readCapacity(reads), query.count || Infinity, Math.floor(query.maxBytes / (8 * (1 + width))));
     if (budget < 1) throw new Error('The budget cannot fit a complete row.');
-    const reply = recorded.length ? await this.reader.rows({ ...query, columns: recorded, count: budget,
-      maxBytes: budget * 8 * (1 + recorded.length) }, signal) : undefined;
+    const first = query.at === undefined ? query.from ?? 0 : store.rowAt(store.extent, query.at);
+    const rows = store.extent.rows, range = timeRange(store.extent);
+    const limit = Math.max(0, Math.min(budget, rows - first));
+    const recent = this.#recent;
+    if (recent?.columns === columns && recent.first === first && recent.times.length === limit) {
+      this.#recent = undefined;
+      return { rows, state, range, samples: { ...recent, columns } };
+    }
+    const reply = recorded.length && limit ? await this.reader.rows({ from: first, columns: recorded, count: limit,
+      maxBytes: limit * 8 * (1 + recorded.length) }, signal) : undefined;
     signal?.throwIfAborted();
-    const first = reply?.samples.first ?? (query.at === undefined ? query.from ?? 0 : store.rowAt(store.extent, query.at));
-    const count = reply?.samples.times.length ?? Math.max(0, Math.min(budget, store.extent.rows - first));
-    if (reply && (reply.rows !== store.extent.rows || reply.state !== state || (count && first + count > reply.rows) ||
-        (query.from !== undefined && first !== query.from) || count > budget || reply.samples.values.length !== count * recorded.length ||
-        (!count && first < reply.rows))) throw misaligned();
+    // The raw file can have a tighter read limit, or have grown since we computed this packet.
+    const count = reply?.samples.times.length ?? limit;
+    if (reply && (reply.samples.first !== first || !count || count > limit ||
+        reply.samples.values.length !== count * recorded.length)) throw misaligned();
     const file = store.read(first, count, reads), times = file.subarray(0, count);
     const values = reply ? new Float64Array(count * width) : file.subarray(count);
     if (reply) {
@@ -222,15 +287,16 @@ export class DerivedReader implements ResultReader {
     } else if (offsets.some(offset => offset !== 0)) {
       for (let row = 0; row < count; row++) for (let c = 0; c < width; c++) values[row * width + c]! += offsets[c]!;
     }
-    return { rows: store.extent.rows, state, range: timeRange(store.extent), samples: { first, columns, times, values } };
+    return { rows, state, range, samples: { first, columns, times, values } };
   }
 
   async close() {
     if (this.#life.signal.aborted) return;
     this.#life.abort();
     this.reader.close();
+    await this.#pending?.catch(() => {});
     this.#derived?.store.retire();
     await this.#derived?.file.remove();
-    await this.#pending?.catch(() => {});
+    this.#recent = this.#pass = undefined;
   }
 }

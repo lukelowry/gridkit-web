@@ -41,25 +41,39 @@ function real(value: number) {
 
 // Keep a sparse lookup from monopolizing the solver worker between cancellation checks.
 const maxReads = 64;
+const pageValues = 4096 / Float64Array.BYTES_PER_ELEMENT;
+
+function consecutive(columns: readonly number[]) {
+  const first = columns[0];
+  return first !== undefined && columns.every((column, i) => column === first + i) ? first : -1;
+}
 
 function projection(columns: readonly number[], stride: number) {
+  const c = columns.length, offset = consecutive(columns);
+  const rows = { kind: 'rows' as const, offset, capacity: Math.max(1, Math.floor(maxReadBytes / (8 * stride))) };
+  if (!c || c * 2 >= stride - 1) return rows;
+  // GridKit groups each output by device class. Only trade a batch for per-row reads if we skip a page per row.
+  if (offset >= 0) {
+    if (c + pageValues >= stride) return rows;
+    const capacity = Math.max(1, Math.floor(Math.min(maxReads, maxReadBytes / (8 * c))));
+    return { kind: 'group' as const, offset, capacity };
+  }
   // Merge adjacent requests up to a page apart, preserving the caller's column order.
-  const c = columns.length;
   const order = Uint32Array.from(columns, (_, i) => i).sort((a, b) => columns[a]! - columns[b]!);
   const spans: { low: number; width: number; begin: number; end: number }[] = [];
   let cost = 0, longest = 0;
   for (let i = 0; i < c;) {
     const begin = i, low = columns[order[i++]!]!;
-    while (i < c && columns[order[i]!]! - columns[order[i - 1]!]! <= 512) i++;
+    while (i < c && columns[order[i]!]! - columns[order[i - 1]!]! <= pageValues) i++;
     const width = columns[order[i - 1]!]! - low + 1;
-    if (spans.length === maxReads) return null;
+    if (spans.length === maxReads) return rows;
     spans.push({ low, width, begin, end: i });
-    cost += width + 512;
+    cost += width + pageValues;
     longest = Math.max(longest, width);
   }
-  if (cost >= stride && (spans.length > 1 || longest * 2 >= stride)) return null;
+  if (cost >= stride && (spans.length > 1 || longest * 2 >= stride)) return rows;
   const capacity = Math.max(1, Math.floor(Math.min(maxReads / spans.length, maxReadBytes / (8 * cost))));
-  return { order, spans, longest, capacity };
+  return { kind: 'spans' as const, order, spans, longest, capacity };
 }
 
 /** Interleaved FP64 rows of [t, columns…] for both recorded and derived samples. */
@@ -75,7 +89,7 @@ export class RowStore {
   #selections = new WeakMap<readonly string[], readonly number[]>();
   #plans = new WeakMap<readonly number[], ReturnType<typeof projection>>();
   // One bounded projection of the newest samples. Historical reads always have the FP64 file.
-  #live: { columns: readonly number[]; capacity: number; first: number; values: Float64Array } | undefined;
+  #live: { columns: readonly number[]; offset: number; capacity: number; first: number; values: Float64Array } | undefined;
   #shut = false;
 
   constructor(columns: readonly string[], file: Blocks) {
@@ -91,7 +105,7 @@ export class RowStore {
   follow(columns: readonly number[]) {
     if (!columns.length || this.#live?.columns === columns) return;
     const capacity = Math.min(2048, Math.floor((4 << 20) / (8 * columns.length)));
-    this.#live = capacity ? { columns, capacity, first: this.extent.rows, values: new Float64Array(capacity * columns.length) } : undefined;
+    this.#live = capacity ? { columns, offset: consecutive(columns), capacity, first: this.extent.rows, values: new Float64Array(capacity * columns.length) } : undefined;
   }
 
   /** Commits whole rows: a reader sees them all, or none. */
@@ -117,11 +131,12 @@ export class RowStore {
     if (this.#file.write(bytes(rows), previous.rows * stride * 8) !== rows.byteLength) throw new SolverError('output', 'The recording could not be kept.');
     const live = this.#live;
     if (live) {
-      const { columns, values, capacity } = live;
+      const { columns, offset, values, capacity } = live;
       live.first = Math.max(live.first, total - capacity);
       for (let row = Math.max(previous.rows, live.first); row < total; row++) {
         const at = (row - previous.rows) * stride + 1, dest = (row % capacity) * columns.length;
-        for (let i = 0; i < columns.length; i++) values[dest + i] = rows[at + columns[i]!]!;
+        if (offset >= 0) values.set(rows.subarray(at + offset, at + offset + columns.length), dest);
+        else for (let i = 0; i < columns.length; i++) values[dest + i] = rows[at + columns[i]!]!;
       }
     }
     this.extent = { rows: total, start, end };
@@ -155,7 +170,6 @@ export class RowStore {
   }
 
   #plan(columns: readonly number[]) {
-    if (columns.length * 2 >= this.#width) return null;
     let plan = this.#plans.get(columns);
     if (plan === undefined) {
       plan = projection(columns, this.#width + 1);
@@ -166,9 +180,7 @@ export class RowStore {
 
   /** Bound synchronous work by storage reads and bytes touched, even for sparse projections. */
   readCapacity(columns: readonly number[]) {
-    const plan = this.#plan(columns);
-    if (plan) return plan.capacity;
-    return Math.max(1, Math.floor(maxReadBytes / (8 * (1 + this.#width))));
+    return this.#plan(columns).capacity;
   }
 
   /** `count` rows from `first`: their times, then their values of `columns`, time-major. Whole rows are read a batch at a time. */
@@ -185,7 +197,12 @@ export class RowStore {
       return out;
     }
     const plan = this.#plan(columns);
-    if (plan) {
+    if (plan.kind === 'group') {
+      for (let i = 0, at = count; i < count; i++, at += c)
+        this.#load(out.subarray(at, at + c), first + i, plan.offset + 1);
+      return out;
+    }
+    if (plan.kind === 'spans') {
       const kept = this.#slice;
       if (kept && first >= kept.first && first + count <= kept.first + kept.count &&
           kept.columns.length === c && columns.every((col, i) => kept.columns[i] === col)) {
@@ -210,12 +227,14 @@ export class RowStore {
         this.#slice = { first, count, columns, data: out.slice(count) };
       return out;
     }
+    const { offset } = plan;
     const batch = Math.max(1, Math.floor((1 << 20) / (8 * stride))), buffer = new Float64Array(Math.min(batch, count) * stride);
     for (let done = 0; done < count;) {
       const n = Math.min(batch, count - done), rows = buffer.subarray(0, n * stride);
       this.#load(rows, first + done);
       for (let i = 0, row = 0, at = count + done * c; i < n; i++, row += stride, at += c) {
-        for (let j = 0; j < c; j++) out[at + j] = rows[row + 1 + columns[j]!]!;
+        if (offset >= 0) out.set(rows.subarray(row + 1 + offset, row + 1 + offset + c), at);
+        else for (let j = 0; j < c; j++) out[at + j] = rows[row + 1 + columns[j]!]!;
       }
       done += n;
     }

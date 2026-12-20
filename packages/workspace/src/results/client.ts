@@ -1,5 +1,5 @@
 import type { Statistics, ComparisonPlan, Tolerance } from './compare.js';
-import type { DerivedContext } from '../domain/derived.js';
+import type { FrequencyInputs } from '../domain/derived.js';
 import { Requests } from 'solver';
 import type { RowOf, Followed, ResultBatch, ResultsCommand } from './protocol.js';
 
@@ -25,8 +25,7 @@ const unreadable = "This run's results could not be read. Download the case, the
 
 /**
  * A run's results, read off the main thread in one worker however many recordings follow them: small commands in, latkit's
- * batches moved out, each read under `packetBytes`. Each feed asks for a batch only once the last is applied, so a slow
- * recording queues nothing.
+ * batches moved out. Prepare at most one batch while LatKit writes the previous one.
  */
 export class RunResults {
   #requests: Requests<ResultsCommand>;
@@ -34,7 +33,7 @@ export class RunResults {
   #opened: Promise<unknown>;
 
   /** Reads the run whose port `port` gives, once it does, in the worker `worker` starts. */
-  constructor(worker: () => Worker, port: Promise<MessagePort>, packetBytes: number, derived: DerivedContext) {
+  constructor(worker: () => Worker, port: Promise<MessagePort>, packetBytes: number, derived: FrequencyInputs) {
     let started: Worker;
     try { started = worker(); }
     catch (cause) {
@@ -97,19 +96,19 @@ export class RunResults {
     const feed = this.#feeds++;
     try {
       await this.#request({ ...request, feed }, signal, request.kind === 'compare' ? [request.port] : []);
+      const next = () => this.#request<T | null>({ kind: 'next', feed }, signal);
+      let pending = next();
       while (true) {
-        const batch = await this.#request<T | null>({ kind: 'next', feed }, signal);
+        const batch = await pending;
         signal.throwIfAborted();
         if (!batch) return;
+        // Overlap the next read with this write. If the write fails, stop cancels the outstanding read.
+        pending = next();
+        pending.catch(() => {});
         await apply(batch);
         signal.throwIfAborted();
       }
     } finally { void this.#request({ kind: 'stop', feed }).catch(() => {}); }
-  }
-  /** Derives the frequency of each of `angles` once the run has ended: then each derived column of them reads as a recorded one. */
-  async derive(angles: readonly string[]): Promise<void> {
-    await this.#opened;
-    await this.#request({ kind: 'derive', angles });
   }
   /** Ends every feed; the worker lets the run's port go, then ends itself. */
   close(error: Error = new DOMException('The result worker closed.', 'AbortError')) {

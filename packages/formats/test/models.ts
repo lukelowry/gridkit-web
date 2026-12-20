@@ -11,6 +11,7 @@ export const testModels = new Models(modelsSchema.parse([
     monitors: [field('p1', 'Active power into bus 1'), field('p2'), field('q1'), field('q2')],
     initial_values: [field('tap'), field('phase'), field('in_service', 'Service status', 'binary')] }),
   model('Genrou', { buses: [port('bus')], inputs: [port('efd')], outputs: [port('speed')], monitors: [field('omega', 'Rotor speed')] }),
+  model('Gensal', { buses: [port('bus')], monitors: [field('omega', 'Rotor speed')] }),
   model('Ieeet1', { buses: [port('bus')], inputs: [port('speed')], outputs: [port('efd')] }),
   model('FutureDevice', { inputs: [port('input')], monitors: [field('output')] }),
   ...['LoadZIP', 'Tgov1', 'SexsPti', 'GastPti', 'Regca', 'Reecb', 'Repca', 'Hygov', 'Ieeest', 'Esdc1a'].map(name => model(name)),

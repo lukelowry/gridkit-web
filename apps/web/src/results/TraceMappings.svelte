@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { signalLabel, traceColors, type RunSession } from 'workspace';
+  import { traceColors, type RunSession } from 'workspace';
   import { getSession, getWorkspace } from '../context.js';
   import MappingSection from '../network/mappings/MappingSection.svelte';
   import SubmenuRow from '../ui/SubmenuRow.svelte';
@@ -15,11 +15,12 @@
 
 <MappingSection title="Trace Mappings">
   {#each ['y', 'x'] as const as axis (axis)}
+    {@const q = run.trace.axes[axis]}
     <SubmenuRow label={'Trace ' + axis.toUpperCase()} data-picker-choice disabled={!run.quantities.length} groups={run.trace.choices(axis)}>
-      <span class="c-action__label">{axis.toUpperCase()}</span><small class="c-action__detail">{signalLabel(run.trace.axes[axis]?.output ?? 'Time')}</small>
+      <span class="c-action__label">{axis.toUpperCase()}</span><small class="c-action__detail">{q ? run.trace.label(q) : 'Time'}</small>
     </SubmenuRow>
   {/each}
   <SubmenuRow label="Trace color" data-picker-choice groups={colors}>
-    <span class="c-action__label">Color</span><small class="c-action__detail">{run.trace.color ? signalLabel(run.trace.color.output) : traceColors[monitor.colorBy]}</small>
+    <span class="c-action__label">Color</span><small class="c-action__detail">{run.trace.color ? run.trace.label(run.trace.color) : traceColors[monitor.colorBy]}</small>
   </SubmenuRow>
 </MappingSection>

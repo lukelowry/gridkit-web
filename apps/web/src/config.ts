@@ -16,10 +16,11 @@ export type Config = { solvers: SiteSolver[]; library: string | null; renderer?:
 type LoadedConfig = Config & { libraryIssue?: string; rendererIssue?: string };
 
 function serviceUrl(url: URL, site: URL, service: 'solver' | 'library'): URL {
-  if (url.username || url.password || /[?#]/.test(url.href) || !/^https?:$/.test(url.protocol))
+  if (!/^https?:$/.test(url.protocol)) throw new Error(`Enter an HTTPS ${service} URL.`);
+  if (url.username || url.password || /[?#]/.test(url.href))
     throw new Error(`Enter a ${service} URL without credentials, query or fragment.`);
-  if (url.origin !== site.origin && url.protocol !== 'https:')
-    throw new Error(`Use HTTPS for a remote ${service}.`);
+  // Only this site's own services may answer without HTTPS.
+  if (url.origin !== site.origin && url.protocol !== 'https:') throw new Error(`Enter an HTTPS ${service} URL.`);
   return url;
 }
 
