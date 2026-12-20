@@ -16,6 +16,7 @@
   import Menu from '../ui/Menu.svelte';
   import TraceMappings from './TraceMappings.svelte';
   import TraceScale from './TraceScale.svelte';
+  import { step } from '../ui/tutorial.js';
 
   type Side = Preferences['resultsDock'];
   let { side, collapsed = $bindable(false), ondock, onclose }: {
@@ -244,7 +245,7 @@
   </div>
   <div class="results-content" hidden={collapsed && side === 'bottom'}>
     <!-- Controls stay visible while the plot uses the remaining height. -->
-    <div class="results-body">
+    <div class="results-body" {@attach step(run.busy ? 'run' : undefined, 'plot')}>
       {#if mode === 'validation'}
         <Validation {run} />
       {:else}
@@ -296,7 +297,7 @@
       </div>
       <div class="playback">
         <IconButton label={run.playing ? 'Pause' : 'Play'} icon={run.playing ? 'pause' : 'play'}
-          disabled={!canPlay} onclick={() => run.play(!run.playing)} />
+          disabled={!canPlay} onclick={() => run.play(!run.playing)} {@attach step('play')} />
         <div class="playback-meta">
           <output class="time" aria-label="Current simulation time" aria-live="off"><span class="time-label">Time</span> {seconds(time)} <span class="time-duration">/ {seconds(run.timeline[1])}</span> <span>s</span></output>
           <output class="trace-detail" aria-label="Hovered series" aria-live="off" title={detail ? [detail.label, detail.value, detail.at].filter(Boolean).join(' / ') : undefined}><bdi>{detail?.label ?? ''}</bdi> <span>{detail?.value ?? ''}</span> <span>{detail?.at ?? ''}</span></output>

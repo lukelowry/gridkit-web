@@ -1,5 +1,6 @@
 import type { Snippet } from 'svelte';
 import { type IconName } from './icons.js';
+import type { TutorialTarget } from './tutorial.svelte.js';
 
 interface Item {
   readonly label: string;
@@ -8,6 +9,8 @@ interface Item {
   readonly description?: string | undefined;
   readonly icon?: IconName;
   readonly disabled?: boolean;
+  /** The step of the tutorial it is one of the controls for. */
+  readonly step?: TutorialTarget | undefined;
 }
 
 /** Something to do, as a menu, a context menu or the welcome page offers it. */

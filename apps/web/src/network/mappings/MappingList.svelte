@@ -1,6 +1,6 @@
 <script lang="ts">
   import {
-    basisIcons, signalChoices, signalLabel, type MenuGroups, type PropertyRow,
+    basisIcons, mappingStep, signalChoices, signalLabel, type MenuGroups, type PropertyRow,
   } from 'workspace';
   import { getSession } from '../../context.js';
   import Icon from '../../ui/Icon.svelte';
@@ -8,6 +8,7 @@
   import MappingSection from './MappingSection.svelte';
   import MappingPopover from './MappingPopover.svelte';
   import SubmenuRow from '../../ui/SubmenuRow.svelte';
+  import { step } from '../../ui/tutorial.js';
 
   const session = getSession(), { mappings } = session;
   const id = $props.id();
@@ -20,7 +21,7 @@
     const ids = new Set([...row.signals.map(field => field.id), ...current]);
     return signalChoices(ids, id => id, id => {
       const muted = later(id);
-      return { label: row.signalLabel(id), checked: current.has(id), muted,
+      return { label: row.signalLabel(id), checked: current.has(id), muted, step: mappingStep(row.key, id),
         description: [row.descriptions.get(id), muted && monitoredNext([id])].filter(Boolean).join('\n') || undefined,
         run: () => mappings.choose(row, id) };
     }, session.simulation.run?.solverNames);
@@ -36,7 +37,7 @@
   {/if}
 {/snippet}
 
-<MappingPopover kind="Mappings" disabled={!mappings.groups.length}>
+<MappingPopover kind="Mappings" disabled={!mappings.groups.length} {@attach step('elevation', 'color')}>
   {#each mappings.groups as group, i (group.mark.id)}
     <MappingSection title={group.name + ' Mappings'}>
       {#snippet actions()}
@@ -50,7 +51,8 @@
         {@const blocked = unavailable(row)}
         {@const next = row.nextRun.length ? monitoredNext(row.nextRun) : ''}
         <SubmenuRow label={row.label} groups={choices(row, group.later)} disabled={blocked} data-picker-choice
-          aria-describedby={next ? id + row.key : undefined} title={blocked ? 'No signals to map' : next || undefined}>
+          aria-describedby={next ? id + row.key : undefined} title={blocked ? 'No signals to map' : next || undefined}
+          {@attach step(mappingStep(row.key))}>
           <span class="c-action__label">{row.name}</span>{@render detail(row)}
         </SubmenuRow>
         {#if next}<span id={id + row.key} class="sr-only">{next}.</span>{/if}

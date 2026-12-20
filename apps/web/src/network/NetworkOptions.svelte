@@ -3,6 +3,7 @@
   import { preferenceFields } from 'workspace';
   import { geographyOptions } from './geography.js';
   import { getWorkspace } from '../context.js';
+  import { step } from '../ui/tutorial.js';
 
   type Projection = 'flat' | 'tilt' | 'globe';
   let { projection, earth, ready, onproject }: {
@@ -32,9 +33,9 @@
   {/if}
 {/snippet}
 
-<OptionsMenu label="Network options" disabled={!ready} groups={[[
-  { label: 'Projection', detail: choices[projection], groups: [projections.map(value => ({
-    label: choices[value], icon: `projection-${value}` as const, checked: projection === value, disabled: value === 'globe' && !earth,
+<OptionsMenu label="Network options" disabled={!ready} {@attach step('tilt')} groups={[[
+  { label: 'Projection', detail: choices[projection], step: 'tilt', groups: [projections.map(value => ({
+    label: choices[value], step: value === 'tilt' ? value : undefined, icon: `projection-${value}` as const, checked: projection === value, disabled: value === 'globe' && !earth,
     description: value === 'globe' && !earth ? 'Globe needs geographic bus coordinates' : undefined, run: () => onproject(value),
   }))] },
   { label: geography.label, detail: maps.selected.label, disabled: !earth,

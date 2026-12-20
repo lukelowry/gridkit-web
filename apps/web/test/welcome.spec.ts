@@ -41,7 +41,7 @@ test('the welcome page leads with the library, links to the project and restores
   await expect(actions.getByRole('button')).toHaveText(['Open from library…', 'Tutorial']);
   await expect(library).toHaveClass(/primary/);
   const tutorial = actions.getByRole('button', { name: 'Tutorial' });
-  await expect(tutorial).toBeDisabled();
+  await expect(tutorial).toBeEnabled();
   const docs = actions.getByRole('link', { name: 'Docs', exact: true });
   await expect(docs).toHaveAttribute('href', 'https://gridkit.readthedocs.io/en/latest/');
   const left = await tutorial.boundingBox(), right = await docs.boundingBox();
@@ -49,7 +49,7 @@ test('the welcome page leads with the library, links to the project and restores
   expect(left!.x).toBeLessThan(right!.x);
   if (!isMobile) {
     await library.press('Tab');
-    await expect(docs).toBeFocused();
+    await expect(tutorial).toBeFocused();
   }
   const links = page.getByRole('navigation', { name: 'GridKit links' });
   await expect(links.getByRole('link', { name: 'Home' })).toHaveAttribute('href', 'https://gridkit.us/');

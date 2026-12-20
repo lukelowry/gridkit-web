@@ -126,6 +126,8 @@
     projectionOverride = next === 'globe';
     host.opened?.view.fly({ pitch: next === 'tilt' ? tilt : 0 });
   }
+  // The camera is the page's: the tutorial hears of the tilt it asks for from here.
+  $effect(() => { if (projection === 'tilt') workspace.tutorial.pass('tilt'); });
   $effect(() => {
     const view = host.opened?.view;
     if (view && active && run) return run.playhead.attach(view);

@@ -18,6 +18,7 @@ import { tableNames, type TableName } from './preferences/definitions.js';
 import { setRenderDeadline, type RendererSettings } from './preferences/renderer.js';
 import { createPreferences, type PreferencesState } from './preferences/state.svelte.js';
 import { tableQuery } from './table/rows.js';
+import { Tutorial, tutorialCase } from './tutorial.svelte.js';
 
 const elementViews = ['network', ...tableNames] as const;
 type ElementViewName = (typeof elementViews)[number];
@@ -94,6 +95,7 @@ export class Workspace {
   readonly preferences: PreferencesState;
   readonly notices = new Notices();
   readonly dialogs = new Dialogs();
+  readonly tutorial = new Tutorial(this);
   readonly solvers: Solvers;
   readonly library: Connection<Library>;
   /** The deployment's settings, once read; undefined where it has none. */
@@ -122,7 +124,10 @@ export class Workspace {
     this.solvers = new Solvers(services, () => this.opening || !!this.#session?.simulation.busy);
     this.library = new Connection(services.library);
     this.configured = this.#configure();
-    this.#stop = $effect.root(() => { this.notices.watch(() => this.preferences.issue); });
+    this.#stop = $effect.root(() => {
+      this.notices.watch(() => this.preferences.issue);
+      this.tutorial.watch();
+    });
     // Each service's first verdict is marked, for what waits on the workspace to settle: its browser tests.
     const connections = { solver: this.solvers, library: this.library };
     void Promise.all(Object.values(connections).map(service => service.connect())).then(() => {
@@ -353,6 +358,16 @@ export class Workspace {
       if (!opened && !this.#disposed) void this.notices.announce('');
     }
   }
+
+  /** Opens the tutorial's case from the library, and starts the tutorial on it. */
+  startTutorial = async () => {
+    const cases = this.cases;
+    if (!cases || cases.reading || this.opening) return;
+    if (!cases.catalog) await cases.refresh();
+    const entry = cases.catalog?.cases.find(entry => entry.stem === tutorialCase);
+    if (!entry) this.notices.notify(cases.error || `${tutorialCase} is not in the library.`, { key: 'open' });
+    else if (await this.openCase({ kind: 'library', entry })) this.tutorial.start();
+  };
 
   async download(item: Download, what: string) {
     try {

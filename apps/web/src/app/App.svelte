@@ -33,6 +33,8 @@
   import SolverView from '../study/SolverView.svelte';
   import ResizeHandle from '../ui/ResizeHandle.svelte';
   import { undocked } from '../network/network-host.svelte.js';
+  import Tutorial from './Tutorial.svelte';
+  import { step } from '../ui/tutorial.js';
 
   const workspace = getWorkspace(), session = getSession(), { preferences, dialogs } = workspace, { simulation } = session;
   const pickers: Partial<Record<StudyInputKind, HTMLInputElement>> = {};
@@ -43,6 +45,7 @@
   let tableMatches = $state(0);
   let networkView = $state<NetworkView>();
   const network = $derived(networkView?.controls());
+  let area = $state<HTMLElement>();
   let areaWidth = $state(0), areaHeight = $state(0), dockWidth = $state(0), dockHeight = $state(0);
   let resultsWidth = $state<number | null>(null), resultsHeight = $state<number | null>(null);
   let dockPreview = $state<number | null>(null);
@@ -129,7 +132,7 @@
 {#snippet appNavigation()}
     {#each views as item (item)}
       <button aria-label={labels[item]} title={labels[item]} aria-current={view === item ? 'page' : undefined}
-        onclick={() => workspace.changeView(item)}>
+        onclick={() => workspace.changeView(item)} {@attach step(item)}>
         <Icon name={item} /><span>{labels[item]}</span>
       </button>
     {/each}
@@ -162,7 +165,7 @@
   {/if}
 {/snippet}
 <AppShell header={appHeader} navigation={appNavigation} dock={run ? appDock : undefined}>
-  <div class="view-area" bind:clientWidth={areaWidth} bind:clientHeight={areaHeight} style:--dock-height="{dock.bottom}px" style:--dock-width="{dock.right}px">
+  <div class="view-area" bind:this={area} bind:clientWidth={areaWidth} bind:clientHeight={areaHeight} style:--dock-height="{dock.bottom}px" style:--dock-width="{dock.right}px">
     <div class="view-pane" class:behind-results={!preferences.value.resultsPinned} hidden={view !== 'network'}>
       <!-- Rendering that fails stays in its views: the tables, dialogs, and files keep working. -->
       <svelte:boundary>
@@ -185,6 +188,7 @@
     <Toasts />
   </div>
 </AppShell>
+<Tutorial stage={area} />
 {#each dialogs.shown as dialog (dialog)}
   {#if dialog.kind === 'preferences'}
     <Lazy load={() => import('./PreferencesDialog.svelte')} dialog={{ label: 'Settings', onclose: () => dialogs.close('preferences') }}>

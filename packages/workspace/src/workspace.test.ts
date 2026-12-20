@@ -4,6 +4,10 @@ import { testSolver } from '../../solver/test/solver.js';
 import { Workspace } from './workspace.svelte.js';
 import { caseWorker, smallCase, testChoice } from '../test/cases.js';
 import { testHost } from '../test/host.js';
+import { flushSync } from 'svelte';
+import { compiledFile } from '../../formats/test/compile.js';
+import fixture from '../../formats/test/small.case.json';
+import { mappingStep, tutorialCase } from './tutorial.svelte.js';
 
 function workspace(library: Library | null = null) {
   const worker = vi.fn(caseWorker), focus = vi.fn();
@@ -84,4 +88,50 @@ it.each(['cancel', 'dispose'])('discards a late library response after %s', asyn
   expect(worker).not.toHaveBeenCalled();
   expect(app.notices.list.some(item => item.key === 'open')).toBe(false);
   expect(await app.openCase({ kind: 'files', files: [smallCase()] })).toBe(action === 'cancel');
+});
+
+it('passes each tutorial step as it is done, by the workspace or the page, and ends the tutorial with its case', async () => {
+  const files = [compiledFile(`${tutorialCase}.case.msgpack`, fixture)];
+  const { app } = workspace({ ...selectedFiles(files), list: async () => ({ cases: selectedCases(files), favorites: [], collections: [] }) });
+  await app.library.connect();
+  const target = () => app.tutorial.step?.target;
+  expect(app.tutorial.step).toBeNull();
+  await app.startTutorial();
+  const { study } = app.session!;
+  expect(app.tutorial.step).toMatchObject({ target: 'solver', title: 'Run a study', view: 'solver', path: ['Solver'], at: 0, sizes: [4, 4, 2] });
+  app.changeView('model'); flushSync();
+  expect(target()).toBe('solver');
+  app.tutorial.pass('tilt'); flushSync();
+  expect(target()).toBe('solver');
+  app.changeView('solver'); flushSync();
+  expect(target()).toBe('fault');
+  study.update({ ...study.value, events: [{ type: 'out_of_service', time: 1, device: 'line' }] }); flushSync();
+  expect(target()).toBe('fault');
+  study.update({ ...study.value, events: [{ type: 'fault_on', time: 1, bus: 1, R: 0, X: 0.01 }] }); flushSync();
+  expect(app.tutorial.step).toMatchObject({ target: 'run', at: 2 });
+  app.tutorial.pass('run'); flushSync();
+  expect(app.tutorial.step).toMatchObject({ target: 'plot', button: 'Next' });
+  app.tutorial.pass('plot'); flushSync();
+  expect(target()).toBe('network');
+  app.changeView('network'); flushSync();
+  expect(app.tutorial.step).toMatchObject({ target: 'color', title: 'Map the results', view: 'network', path: ['Mappings', 'Color', 'Va'], at: 5 });
+  app.closeCase(); flushSync();
+  expect(app.tutorial.step).toBeNull();
+});
+
+it('names the tutorial step a mapping row and its signal are controls of', () => {
+  expect(mappingStep('buses/elevation')).toBe('elevation');
+  expect(mappingStep('buses/elevation', 'mon.Vm')).toBe('elevation');
+  expect(mappingStep('buses/elevation', 'mon.Va')).toBeUndefined();
+  expect(mappingStep('buses/color', 'mon.Va')).toBe('color');
+  expect(mappingStep('branches/color')).toBeUndefined();
+});
+
+it('says so where the library lacks the tutorial\'s case', async () => {
+  const files = [smallCase()];
+  const { app } = workspace({ ...selectedFiles(files), list: async () => ({ cases: selectedCases(files), favorites: [], collections: [] }) });
+  await app.library.connect();
+  await app.startTutorial();
+  expect(app.session).toBeNull();
+  expect(app.notices.list.map(notice => notice.text)).toEqual([`${tutorialCase} is not in the library.`]);
 });
