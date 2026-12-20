@@ -127,7 +127,7 @@
     return q ? signalLabel(q.output, mode === 'error' && comparison.measure === 'relative' ? '%' : q.unit) : requested;
   });
   const compactTitle = $derived(mode !== 'values' ? title : plot ? plotTitle(plot, plot.basis, true) : plotTitle(run.trace.axes, run.trace.basis, true));
-  const signals = $derived(run.trace.choices('timeSeries'));
+  const signals = $derived(session.monitorCommands);
   const viewerReady = $derived(!run.openingError && !run.openingResults);
   const canPlay = $derived(run.recorded && viewerReady);
   // State can still read individual samples when the browser cannot open a plot recording.
@@ -214,7 +214,7 @@
     <button type="button" class="c-icon-btn results-pin" aria-label="Pin results panel" aria-pressed={preferences.value.resultsPinned}
       title={preferences.value.resultsPinned ? 'Unpin results panel' : 'Pin results panel'}
       onclick={() => preferences.set('resultsPinned', !preferences.value.resultsPinned)}><Icon name="pin" /></button>
-    {@render picker('Plot signal', title, compactTitle, signals, !run.quantities.length)}
+    {@render picker('Plot signal', title, compactTitle, [signals], !signals.length)}
     {#if run.multiple}
       {@render picker('Results view', modes[mode], modes[mode], views, false)}
     {/if}

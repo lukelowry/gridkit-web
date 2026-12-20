@@ -2,7 +2,7 @@ import { untrack } from 'svelte';
 import { SvelteMap } from 'svelte/reactivity';
 import { studyInput, type StudyInput, type StudyInputKind } from '../study/inputs.js';
 import {
-  portableFile, type CompiledFile, caseStem, named, equal, withInputs, type ElementRecord, type Partition, studyFormat, type StudyFiles,
+  monitorClasses, outputIds, targetKey, portableFile, type CompiledFile, caseStem, named, equal, withInputs, type ElementRecord, type ElementTarget, type Partition, studyFormat, type StudyFiles,
   type SolverFile,
 } from 'formats';
 import type { Solver } from 'solver';
@@ -14,7 +14,7 @@ import { inputName } from '../library/choices.js';
 import { CaseMappings } from '../network/mappings.svelte.js';
 import { paletteTokens } from '../network/defaults.js';
 import { networkPlan, type NetworkPlan } from '../network/plan.js';
-import type { Command, Submenu } from '../menu.js';
+import type { Command, IconCommand, Submenu } from '../menu.js';
 import type { Notices } from '../notices.svelte.js';
 import type { TableName } from '../preferences/definitions.js';
 import { monitorOptions, resultPolicy } from '../preferences/renderer.js';
@@ -22,6 +22,8 @@ import type { PreferencesState } from '../preferences/state.svelte.js';
 import { partitionDescription } from '../network/partition.js';
 import { studyDownload } from '../study/files.js';
 import { caseInputs, type ReadFile, type RunRequest } from '../study/prepare.js';
+import { derivedOutputs } from '../domain/derived.js';
+import { quantityKey } from '../simulation/channels.js';
 import { Simulation } from '../simulation/simulation.svelte.js';
 import { modelColumns, monitorColumns, stateColumns } from '../table/columns.js';
 import type { Columns } from '../table/rows.js';
@@ -340,6 +342,54 @@ export class CaseSession {
   /** How the results plot draws: the site's settings, then the browser's. */
   readonly monitor = $derived.by(() => monitorOptions(this.#options.preferences.site.plot, this.#options.preferences.plot));
 
+  readonly #monitorClasses = $derived.by(() => {
+    const selection = this.study.value.monitored_variables;
+    return monitorClasses(this.document, selection === undefined ? this.runNetwork.wanted() : [], selection);
+  });
+  /** Showing a signal reads the current recording. Queue changes only edit the solver file. */
+  readonly monitorCommands = $derived.by<Submenu[]>(() => {
+    const { study, simulation: { run } } = this;
+    const classes = this.#monitorClasses ?? [];
+    const quantities = new Map(run?.quantities.map(q => [q.key, q]));
+    const menus: Submenu[] = [];
+    for (const { scope, variables } of classes) {
+      const target: ElementTarget = scope === 'Bus' ? { collection: 'buses' } : { collection: 'devices', class: scope };
+      const key = targetKey(target);
+      const angle = scope === 'Bus' && variables.find(variable => variable.name === outputIds.angle);
+      const recorded = run?.executions.map(execution => execution.outputsByTarget.get(key));
+      function signal(variable: typeof variables[number], derived?: typeof derivedOutputs[number]) {
+        const { name, checked, toggle } = variable;
+        const output = derived?.output ?? name, label = derived?.label ?? name, unit = derived?.unit ?? variable.units;
+        const quantity = recorded?.some(outputs => outputs?.has(output)) && quantities.get(quantityKey(target.collection, output, unit));
+        const actions: IconCommand[] = [];
+        if (run && quantity) actions.push({
+          label: 'Show ' + label, icon: 'visible', checked: !run.trace.axes.x && run.trace.axes.y === quantity,
+          run: () => run.trace.selectAxes({ x: null, y: quantity }),
+        });
+        const verb = checked === true ? 'Dequeue ' : 'Queue ';
+        const subject = variable === angle ? 'Va and both frequency signals' : label;
+        actions.push({
+          label: verb + label, icon: checked === true ? 'remove' : 'add', checked, toggles: true, keepOpen: true,
+          description: study.jsonError || verb + subject + (checked === 'mixed' ? ' for all' : ''), disabled: !!study.jsonError,
+          run: () => study.update({ ...study.value, monitored_variables: toggle() }, false),
+        });
+        return { label, detail: unit, description: derived?.calculation ?? variable.description, actions };
+      }
+      const count = variables.filter(variable => variable.checked).length;
+      menus.push({
+        label: scope, count, disabled: !variables.length,
+        description: variables.length ? `${count} of ${variables.length} queued` : 'No signals available',
+        groups: [variables.map(variable => signal(variable))],
+      });
+      if (angle) menus.push({
+        label: 'Derived', count: angle.checked ? derivedOutputs.length : 0,
+        description: 'Calculated from bus voltage angle (Va)',
+        groups: [derivedOutputs.map(derived => signal(angle, derived))],
+      });
+    }
+    return menus;
+  });
+
   readonly #model = $derived(modelColumns(this.document));
   readonly #stateColumns = $derived(stateColumns(this.inspected));
   /**
@@ -384,6 +434,11 @@ export class CaseSession {
     const issue = next ? studyFormat.validate(next)[0] : this.study.issues[0];
     if (issue) return studyFormat.issueLabel(issue);
     if (this.#refreshing) return 'Loading solver models…';
+    if (this.study.value.monitored_variables !== undefined) {
+      if (!this.#monitorClasses) return 'Check the monitored variables in Solver JSON.';
+      if (!this.#monitorClasses.some(group => group.variables.some(variable => variable.checked)))
+        return 'Select at least one output to record.';
+    }
     return '';
   }
   readonly studyBlocker = $derived(this.#blocker());

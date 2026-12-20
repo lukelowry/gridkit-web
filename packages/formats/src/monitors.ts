@@ -123,9 +123,60 @@ function channelsOf(document: CaseDocument, selection: Selection, models: CaseDo
   return channels;
 }
 
+function selected(document: CaseDocument, wanted: readonly WantedOutput[], selection: unknown, models = document.models) {
+  return selection === undefined ? selectionOf(document, wanted, models) : selectionSchema.safeParse(selection).data;
+}
+
+/** A class-wide change also applies to explicit IDs. Keep their overrides for every other variable. */
+function toggle(selection: Selection, scope: string, output: string, enable: boolean): Selection {
+  const next = { ...selection }, byId: Selection[string] = Object.hasOwn(selection, scope) ? selection[scope]! : {};
+  const change = (names: string[]) => enable
+    ? names.includes(output) ? names : [...names, output].sort()
+    : names.filter(name => name !== output);
+  const standard = change(byId['*'] ?? []);
+  const updated: Selection[string] = Object.create(null);
+  if (standard.length) updated['*'] = standard;
+  for (const [id, names] of Object.entries(byId)) if (id !== '*') updated[id] = change(names);
+  if (Object.keys(updated).length) next[scope] = updated;
+  else delete next[scope];
+  return next;
+}
+
+/** Same scopes and defaults as a run, without creating a channel for every monitored element. */
+export function monitorClasses(document: CaseDocument, wanted: readonly WantedOutput[], selection: unknown) {
+  const current = selected(document, wanted, selection);
+  if (!current) return null;
+  const { buses, devices } = document.layout.keys;
+  const group = (scope: string, collection: 'buses' | 'devices', indices?: Uint32Array) => {
+    const fields = recordableOutputs(document, { collection, class: scope });
+    const byId: Selection[string] = Object.hasOwn(current, scope) ? current[scope]! : {};
+    const standard = byId['*'] ?? [];
+    const total = indices?.length ?? buses.ids.length;
+    // Only explicit IDs need counting. The rest inherit the class selection.
+    const counts = new Map<string, number>();
+    let inherited = total;
+    if (Object.keys(byId).some(id => id !== '*')) {
+      const { nativeIds } = document.layout.keys[collection];
+      for (let row = 0; row < total; row++) {
+        const id = String(nativeIds[indices?.[row] ?? row]);
+        if (!Object.hasOwn(byId, id)) continue;
+        inherited--;
+        for (const name of new Set(byId[id])) counts.set(name, (counts.get(name) ?? 0) + 1);
+      }
+    }
+    return { scope, variables: fields.map(field => {
+      const n = (counts.get(field.name) ?? 0) + (standard.includes(field.name) ? inherited : 0);
+      const checked = n === 0 ? false : n < total ? 'mixed' as const : true;
+      return { ...field, checked, toggle: () => toggle(current, scope, field.name, checked !== true) };
+    }) };
+  };
+  const groups = buses.ids.length ? [group('Bus', 'buses')] : [];
+  for (const [kind, indices] of devices.classes) groups.push(group(kind, 'devices', indices));
+  return groups;
+}
+
 export function monitorsOf(document: CaseDocument, wanted: readonly WantedOutput[], selection?: unknown, models = document.models): Monitors {
-  const explicit = selection === undefined ? undefined : selectionSchema.safeParse(selection);
-  if (explicit && !explicit.success) throw new Error('Invalid monitored_variables.');
-  const monitored_variables = explicit?.data ?? selectionOf(document, wanted, models);
+  const monitored_variables = selected(document, wanted, selection, models);
+  if (!monitored_variables) throw new Error('Invalid monitored_variables.');
   return { monitored_variables, channels: channelsOf(document, monitored_variables, models) };
 }

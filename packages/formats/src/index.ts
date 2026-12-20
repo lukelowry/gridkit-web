@@ -8,7 +8,7 @@ export type { NetworkModel, PortDefinition } from './connections.js';
 export { busDisplayLabel, busName, elementFields, equal, record, targetKey, targetOf } from './fields.js';
 export type { ElementTarget, FieldInfo } from './fields.js';
 export { caseReader } from './reader.js';
-export { outputIds, recordableOutputs, type Channel, type Monitors, type WantedOutput } from './monitors.js';
+export { monitorClasses, outputIds, recordableOutputs, type Channel, type Monitors, type WantedOutput } from './monitors.js';
 export { Models, modelsSchema, type Model } from './models.js';
 
 // Compiled files: a case, and the states and partitions that belong to it.

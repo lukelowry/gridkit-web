@@ -110,7 +110,10 @@ for (const edge of [false, true]) test('monitor and network mirror hover and cli
     await title.press('ArrowDown');
     const signals = panel.getByRole('menu', { name: 'Plot signal', exact: true });
     await expect(signals.getByRole('menuitemradio', { name: 'Time', exact: true })).toHaveCount(0);
-    await signals.getByRole('menuitemradio', { name: 'Vm', exact: true }).press('Enter');
+    await signals.getByRole('menuitem', { name: 'Bus', exact: true }).press('ArrowRight');
+    await page.keyboard.type('vm');
+    await expect(signals.getByRole('menuitemradio', { name: 'Show Vm', exact: true })).toBeFocused();
+    await page.keyboard.press('Enter');
     await expect(panel.getByRole('button', { name: 'Plot signal: Vm', exact: true })).toBeFocused();
     await expect(plot).toHaveAccessibleName(/time in seconds/);
     await expect((await traceAxisMenu(page, 'X')).getByRole('menuitemradio', { name: 'Time', exact: true })).toBeChecked();
@@ -245,7 +248,6 @@ test('a Network rerun clears results immediately and draws only the new samples'
   test.skip(isMobile, 'The desktop Network menu opens with a right-click.');
   await page.setViewportSize({ width: 1440, height: 900 });
   const dock = await openResults(page), network = page.getByLabel('Network view', { exact: true });
-  const plot = await dock.locator('canvas').elementHandle();
   const clock = dock.getByLabel('Current simulation time');
   await expect(clock).toContainText('1.00');
   const right = (await dock.boundingBox())!.x;
@@ -261,19 +263,17 @@ test('a Network rerun clears results immediately and draws only the new samples'
     const firstRead = page.waitForRequest('**/api/solvers/gridkit/runs/*?from=*');
     await page.getByRole('menuitem', { name: 'Simulate fault', exact: true }).click();
     await firstRead;
-    await expect(dock.locator('canvas')).toHaveCount(0);
-    expect(await plot!.evaluate(canvas => canvas.isConnected)).toBe(false);
+    await expect(dock.locator('canvas')).toHaveAttribute('aria-busy', 'true');
     await expect(clock).toContainText('Time 0.00');
     await expect(dock.getByRole('slider', { name: 'Simulation time' })).toBeDisabled();
     await drawnPoint(network, 'south', right);
   } finally { release(); }
-  await expect(dock.locator('canvas')).toBeVisible();
+  await expect(dock.locator('canvas')).toHaveAttribute('aria-busy', 'false');
   const values = await traceAxisMenu(page);
   await expect(values.getByRole('menuitemradio', { checked: true })).toBeEnabled();
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
   await drawnPoint(network, 'south', right);
-  await plot!.dispose();
 });
 
 test('pinning results reserves their space on the right and at the bottom', async ({ page }) => {

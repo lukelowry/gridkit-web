@@ -35,14 +35,11 @@ export class Trace {
 
   constructor(basis: Basis, private run: TraceOf) { this.basis = basis; }
 
-  /**
-   * What `target` may trace, as menu choices: an axis, the color, or the time series the title sets, both axes together, against
-   * time.
-   */
-  choices(target: Axis | 'color' | 'timeSeries') {
+  /** Choices for an axis or the trace color. */
+  choices(target: Axis | 'color') {
     const quantities = this.run.quantities();
-    const axisChange = (q: Quantity | null) => target === 'timeSeries' ? { x: null, y: q } : target === 'x' ? { x: q } : { y: q };
-    const selected = target === 'color' ? this.color : target === 'timeSeries' ? (this.axes.x ? null : this.axes.y) : this.axes[target];
+    const axisChange = (q: Quantity | null) => target === 'x' ? { x: q } : { y: q };
+    const selected = target === 'color' ? this.color : this.axes[target];
     const groups = signalChoices(quantities, q => sampledField(q.output), q => ({
       label: signalLabel(q.output), description: q.label,
       ...quantities.some(other => other !== q && other.output === q.output) && { detail: [q.scope, q.unit].filter(Boolean).join(', ') },
