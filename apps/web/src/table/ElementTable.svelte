@@ -2,7 +2,7 @@
   import { onDestroy, untrack } from 'svelte';
   import { targetKey } from 'formats';
   import {
-    columnsOf, derivedOutput, entryOf, outputMeasure, pinnedName, sampledName, viewLabels, type Derived, type ElementColumn, type TableName, type TableSort,
+    columnsOf, derivedOutput, entryOf, outputMeasure, sampledName, viewLabels, type Derived, type ElementColumn, type TableName, type TableSort,
   } from 'workspace';
   import { getSession, getWorkspace } from '../context.js';
   import { focusable } from '../page.js';
@@ -72,8 +72,7 @@
   const fullSort = $derived(sort?.column != null && !!sampledName(visible[sort.column]?.key ?? ''));
   $effect(() => {
     const run = session.simulation.run, shown = name === 'state' ? target : null, ids = fullSort ? null : rows;
-    const fields = visible.flatMap(column => pinnedName(column.key) ?? []);
-    untrack(() => run?.showValues(shown, ids, fields));
+    untrack(() => run?.showValues(shown, ids));
   });
   onDestroy(() => session.simulation.run?.showValues(null));
   let menu = $state.raw<{ label: string; output: Derived; at: { x: number; y: number } } | null>(null);

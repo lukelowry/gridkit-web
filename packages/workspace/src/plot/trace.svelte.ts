@@ -1,9 +1,9 @@
 import { outputIds } from 'formats';
-import { percentable, referenced, type Basis } from '../domain/measure.js';
+import { recordedField, type Basis } from 'solver';
+import { percentable, referenced } from '../domain/measure.js';
 import { sampledField, signalLabel } from '../domain/signals.js';
 import { signalChoices } from '../domain/signal-choices.js';
 import { canColorChannels, overlap, type Quantity } from '../simulation/channels.js';
-import { recordedField } from '../domain/derived.js';
 import type { PlotChoice } from './plot-feed.svelte.js';
 import { individualLimit, type MonitorOptions } from './plot.js';
 

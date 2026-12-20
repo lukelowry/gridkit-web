@@ -2,7 +2,7 @@ import { expect, it, onTestFinished, vi } from 'vitest';
 import { selectedCases, selectedFiles, type Catalog, type Library } from 'library';
 import { testSolver } from '../../solver/test/solver.js';
 import { Workspace } from './workspace.svelte.js';
-import { caseWorker, smallCase, testChoice } from '../test/cases.js';
+import { caseWorker, smallCase } from '../test/cases.js';
 import { testHost } from '../test/host.js';
 import { flushSync } from 'svelte';
 import { compiledFile } from '../../formats/test/compile.js';
@@ -13,9 +13,7 @@ function workspace(library: Library | null = null) {
   const worker = vi.fn(caseWorker), focus = vi.fn();
   const open = async () => ({ ...testSolver, start() { throw new Error('Unexpected run'); }, close() {} });
   const app = new Workspace({
-    caseWorker: worker, resultsWorker: () => { throw new Error('Unexpected results worker'); }, library: async () => library,
-    solvers: async () => [{ ...testChoice, open }],
-    httpSolver: address => ({ address, open }),
+    caseWorker: worker, library: async () => library, solver: open,
   }, { ...testHost(), focus });
   onTestFinished(() => app.dispose());
   return { app, worker, focus };
@@ -31,8 +29,7 @@ it('opens once, keeps the case until explicitly closed and retains solver connec
   expect(await first).toBe(true);
   const session = app.session!;
   const close = vi.spyOn(session.simulation, 'close'), stop = vi.spyOn(session.case, 'close');
-  await app.solvers.add('/remote/', new AbortController().signal);
-  const solver = app.solvers.added[0]!.connection.value;
+  const solver = app.solver.value;
   session.study.setField('tmax', 15);
   app.query = 'bus';
   app.changeView('solver');
@@ -53,7 +50,7 @@ it('opens once, keeps the case until explicitly closed and retains solver connec
   expect(await app.openCase(source)).toBe(true);
   expect(app.session).not.toBe(session);
   expect(app.session!.study.value.tmax).toBe(10);
-  expect(app.solvers.added[0]!.connection.value).toBe(solver);
+  expect(app.solver.value).toBe(solver);
   expect(app.query).toBe('');
   expect(app.solverVisited).toBe(false);
 });

@@ -1,18 +1,15 @@
-// Command gconnect connects an installed GridKit for GridKit Web.
+// Command gconnect compiles inputs and serves an installed GridKit locally.
 package main
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"net"
-	"net/url"
 	"os"
 	"os/signal"
-	"runtime"
 	"strings"
 	"syscall"
 
@@ -20,7 +17,7 @@ import (
 	"github.com/lukelowry/gridkit-web/packages/solver/gridkit"
 )
 
-const usage = `gconnect [--local[=host:port] | --site URL] [path]
+const usage = `gconnect --local[=host:port] [path]
 gconnect compile [-o directory] <name>.case.json [inputs ...]
 gconnect compile -o directory library
 gconnect --version
@@ -28,23 +25,13 @@ gconnect --version
 
 type options struct {
 	installation string
-	site         *url.URL
 	local        string
-}
-
-func defaultSite() *url.URL {
-	return &url.URL{Scheme: "https", Host: "app.gridkit.us"}
 }
 
 func parse(args []string) (options, error) {
 	var opts options
 	flags := flag.NewFlagSet("gconnect", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
-	flags.Func("site", "GridKit Web origin", func(value string) error {
-		var err error
-		opts.site, err = originOf(value)
-		return err
-	})
 	flags.BoolFunc("local", "serve locally", func(value string) error {
 		if value == "true" {
 			value = "127.0.0.1:8090"
@@ -62,11 +49,8 @@ func parse(args []string) (options, error) {
 	if flags.NArg() > 1 || (flags.NArg() == 1 && opts.installation == "") {
 		return opts, errors.New(strings.TrimSpace(usage))
 	}
-	if opts.local != "" && opts.site != nil {
-		return opts, errors.New("choose either --site or --local")
-	}
-	if opts.local == "" && opts.site == nil {
-		opts.site = defaultSite()
+	if opts.local == "" {
+		return opts, errors.New(strings.TrimSpace(usage))
 	}
 	return opts, nil
 }
@@ -79,10 +63,6 @@ func main() {
 	}
 	if err := launch(args); err != nil {
 		fmt.Fprintln(os.Stderr, err)
-		if len(args) == 0 && runtime.GOOS == "windows" {
-			fmt.Fprint(os.Stderr, "Press Enter to close.")
-			bufio.NewScanner(os.Stdin).Scan()
-		}
 		os.Exit(1)
 	}
 }
@@ -117,8 +97,5 @@ func run(ctx context.Context, opts options) (result error) {
 		return err
 	}
 	defer func() { result = errors.Join(result, handler.Close()) }()
-	if opts.local != "" {
-		return serve(ctx, opts.local, handler)
-	}
-	return connect(ctx, opts.site, handler, os.Stdin, os.Stdout)
+	return serve(ctx, opts.local, handler)
 }

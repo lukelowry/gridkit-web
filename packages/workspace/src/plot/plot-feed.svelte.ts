@@ -1,9 +1,8 @@
-import type { TimeRange } from 'solver';
+import { referenceRow, type TimeRange } from 'solver';
 import { fieldOf } from '../domain/measure.js';
 import { targetOfTable } from '../domain/data.js';
 import type { Quantity } from '../simulation/channels.js';
-import { bandNames, defaultMonitorOptions, groupsOf, groupTable, traceScaleKey, type Grouping, type MonitorOptions, type PlotAxes, type Subplot, type PlotGroup, type PlotViewport } from './plot.js';
-import { referenceRow } from '../results/protocol.js';
+import { bandNames, defaultMonitorOptions, groupsOf, groupTable, traceScaleKey, type Grouping, type MonitorOptions, type PlotAxes, type PlotSeries, type PlotGroup, type PlotViewport } from './plot.js';
 import type { RunFeed } from '../results/feed.svelte.js';
 
 /** What the plot is asked to show: `y` against time, or against `x` of the same elements, colored by `color`; or the grouped samples of `band`. */
@@ -74,10 +73,10 @@ export class PlotCamera {
 
 /** Resolve one shared trace against this recording's own channels and columns. */
 export class PlotFeed {
-  plot = $state.raw<Subplot>();
+  plot = $state.raw<PlotSeries>();
   #asked = $state.raw<Asked>();
   #drawn: Asked | undefined;
-  constructor(private feed: RunFeed, private solver: string) {}
+  constructor(private feed: RunFeed) {}
   get ready() { return !this.#asked; }
   through = $state(Infinity);
 
@@ -119,7 +118,7 @@ export class PlotFeed {
     if (asked && this.feed.source && this.feed.holds(asked.names)) {
       this.#asked = undefined;
       this.#drawn = asked;
-      this.plot = { solver: this.solver, source: this.feed.source, valueAt: this.feed.valueAt, from: this.feed.reference,
+      this.plot = { source: this.feed.source, valueAt: this.feed.valueAt, from: this.feed.reference,
         table: asked.table, ...asked.choice, ...asked.groups && { groups: asked.groups } };
     }
     if (this.#drawn) this.through = this.feed.through(this.#drawn.names);

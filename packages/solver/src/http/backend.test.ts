@@ -72,12 +72,6 @@ it('reports unavailable for missing routes and static pages', async () => {
   await expect(connected()).rejects.toMatchObject({ code: 'unavailable' });
 });
 
-it('preserves the relay explanation when a session no longer exists', async () => {
-  const error = { code: 'session_ended', message: 'Start gconnect again.' };
-  vi.stubGlobal('fetch', vi.fn(async () => Response.json(error, { status: 404 })));
-  await expect(connected()).rejects.toMatchObject(error);
-});
-
 it('reports a solver that fails instead of editing without one', async () => {
   vi.stubGlobal('fetch', vi.fn(async () => Response.json({ code: 'unavailable', message: 'Starting.' }, { status: 503 })));
   await expect(connected()).rejects.toMatchObject({ code: 'unavailable', message: 'Starting.' });
@@ -348,7 +342,7 @@ it('retries the same run ID after losing a start receipt', async () => {
   expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/api/solvers/gridkit/', address, address, address + '?from=0', address + '/log']);
 });
 
-it.each(['expired', 'session_ended'])('keeps partial results available for export after %s', async code => {
+it.each(['expired'])('keeps partial results available for export after %s', async code => {
   let sent = false;
   solver((_, init) => {
     if (init?.method === 'PUT') return new Response(null, { status: 201 });
@@ -406,37 +400,7 @@ it.each(['completed', 'cancelled', 'failed'])('drains all pages of a %s run befo
   expect(updates.at(-1)).toMatchObject({ state, progress: { rows: 2 } });
 });
 
-it('says the code a waiting solver asks its operator about, and reads again with it', async () => {
-  const base = 'https://solver.test/lab/', waiting = { 'Retry-After': '1', 'Solver-Approval': '482913' };
-  const fetch = vi.fn().mockResolvedValueOnce(new Response(null, { status: 202, headers: waiting })).mockResolvedValueOnce(root());
-  vi.stubGlobal('fetch', fetch);
-  const approval = vi.fn(), solver = await openSolver({ kind: 'http', address: base }, undefined, approval);
-  opened.push(solver);
-  expect(solver.revision).toBe(testDigest);
-  expect(approval.mock.calls).toEqual([['482913']]);
-  expect(fetch.mock.calls.map(([url, init]) => [url, init.method ?? 'GET', init.headers])).toEqual([
-    [base, 'GET', {}], [base, 'GET', { 'Solver-Approval': '482913' }],
-  ]);
-});
-
 it('says no solver answered where the browser says only that a request failed', async () => {
   vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
   await expect(connected()).rejects.toMatchObject({ code: 'unavailable', message: 'No solver answered at this address.' });
-});
-
-it('refuses an unbounded wait for a manifest', async () => {
-  const fetch = vi.fn().mockResolvedValue(new Response(null, { status: 202, headers: { 'Retry-After': '999999' } }));
-  vi.stubGlobal('fetch', fetch);
-  await expect(connected()).rejects.toThrow('retry interval');
-  expect(fetch).toHaveBeenCalledOnce();
-});
-
-it('refuses to wait on a solver that names no code to approve', async () => {
-  for (const code of [null, '48291', 'abcdef']) {
-    const headers = { 'Retry-After': '1', ...code && { 'Solver-Approval': code } };
-    const fetch = vi.fn().mockResolvedValue(new Response(null, { status: 202, headers }));
-    vi.stubGlobal('fetch', fetch);
-    await expect(connected()).rejects.toThrow('approval code');
-    expect(fetch).toHaveBeenCalledOnce();
-  }
 });

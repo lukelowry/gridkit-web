@@ -18,7 +18,7 @@ export type { OpenCase } from './case/open.svelte.js';
 export type { RunSession } from './simulation/run.svelte.js';
 export { Playhead, speeds } from './simulation/playhead.svelte.js';
 export { channelLabel } from './simulation/channels.js';
-export { derivedOutput, type Derived } from './domain/derived.js';
+export { derivedOutput, type Derived } from 'solver';
 export { PlotElements } from './plot/inspection.js';
 export {
   individualLimit, traceColormap, traceColors, traceColorSource, traceScaleKey,
@@ -26,7 +26,6 @@ export {
 } from './plot/plot.js';
 export { plotMarks } from './plot/marks.js';
 export { serveCase } from './case/worker.js';
-export { serveResults } from './results/worker.js';
 
 // The network
 export { mergeTheme, type Diagnostic, type MarkDefinition } from './network/marks.js';
@@ -59,8 +58,9 @@ export { grouped, matches, sizeOf, inputName, wordsOf } from './library/choices.
 
 // Elements, measures, colors
 export { collectionLabel, entryOf, labelOf, sameReference, type EntryLabel } from './domain/entries.js';
-export { bases, leastSpan, measureUnit, outputMeasure, referenced, type Basis } from './domain/measure.js';
-export { comparisonLabel, pinnedName, sampledName, signalLabel, errorMeasures } from './domain/signals.js';
+export { type Basis } from 'solver';
+export { bases, leastSpan, measureUnit, outputMeasure, referenced } from './domain/measure.js';
+export { sampledName, signalLabel } from './domain/signals.js';
 export {
   categoryNames, paletteColors, paletteCss, paletteLabel, palettes, rampNames, scaleTicks, themeKind,
   type ColorScale, type PaletteSetting, type ThemeColormap,

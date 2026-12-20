@@ -10,8 +10,8 @@ it('ships settings the app can load from a self-hosted directory', async () => {
   expect(settings.libraryIssue).toBeUndefined();
   expect(settings.rendererIssue).toBeUndefined();
   expect(settings.library).toMatch(/^https:\/\//);
-  expect(settings.solvers).toEqual([{
-    name: 'GridKit', kind: 'wasm', address: expect.stringMatching(/^https:\/\/example\.test\/gridkit\/engines\/gridkit\/[0-9a-f]{64}\/DynamicSimulation\.mjs$/),
-  }]);
+  expect(settings.solver).toEqual({
+    kind: 'wasm', address: expect.stringMatching(/^https:\/\/example\.test\/gridkit\/engines\/gridkit\/[0-9a-f]{64}\/DynamicSimulation\.mjs$/),
+  });
   expect(request).toHaveBeenCalledOnce();
 });

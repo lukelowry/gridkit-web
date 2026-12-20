@@ -6,7 +6,6 @@ RUN --mount=type=bind,target=/src --mount=type=cache,target=/go/pkg/mod --mount=
 
 FROM ghcr.io/birchfieldresearchgroup/gridkit:develop
 COPY --from=build /usr/local/bin/gconnect /usr/local/bin/gconnect
-COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 RUN useradd --uid 10001 --create-home --user-group app && install -d -o app -g app /data
 USER 10001:10001
 ENV TMPDIR=/data

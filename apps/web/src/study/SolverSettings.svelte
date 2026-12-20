@@ -3,13 +3,26 @@
   import { labelOf } from 'workspace';
   import { getSession, getWorkspace } from '../context.js';
   import Icon from '../ui/Icon.svelte';
-  import IconButton from '../ui/IconButton.svelte';
+  import RecordingSettings from './RecordingSettings.svelte';
   import EntryPicker from '../table/EntryPicker.svelte';
   import { step } from '../ui/tutorial.js';
-  const session = getSession(), workspace = getWorkspace(), { solvers } = workspace;
+  const session = getSession(), workspace = getWorkspace(), { solver } = workspace;
   const id = $props.id();
   // Solver shows only while a case is open.
   const { study } = session;
+  const run = $derived(session.simulation.run);
+  const status = $derived.by(() => {
+    if (!run) return solver.pending ? 'Connecting' : solver.error ? 'Offline' : 'Ready';
+    switch (run.status.state) {
+      case 'preparing': return 'Preparing';
+      case 'reconnecting': return 'Reconnecting';
+      case 'receiving': return 'Receiving results';
+      case 'failed': return 'Failed';
+      case 'completed': return 'Completed';
+      case 'cancelled': return 'Cancelled';
+      default: return 'Running';
+    }
+  });
   const { schedule, initialization, fields: solverFields } = study.format;
   const eventActions = schedule.actions;
   const additions = Object.entries(eventActions).filter(([, action]) => action.add);
@@ -161,6 +174,8 @@
       {/if}
     {/each}
 
+    <RecordingSettings />
+
     <section class="solver-section" aria-label={integrationFields[0]?.group ?? 'Settings'}>
       <h3>{integrationFields[0]?.group ?? 'Settings'}</h3>
       {#each integrationFields as field (field.key)}{@render numberField(field)}{/each}
@@ -178,55 +193,12 @@
     </section>
 
     </fieldset>
-    <section class="solver-section" aria-label="Validation">
-      <div class="section-heading solver-heading">
-        <h3>Validation</h3>
-        <span class="solver-status">Status</span>
-        <span class="runtime">Runtime</span>
+    <section class="solver-section" aria-label="Solver status">
+      <h3>Solver status</h3>
+      <div class="property-row">
+        <span>GridKit</span>
+        <span role="status">{run?.elapsed === undefined ? status : status + ' in ' + runtime(run.elapsed)}</span>
       </div>
-      {#each solvers.all as target, i (target.choice.address)}
-        {@const { choice, connection } = target}
-        {@const id = controlId('solver-' + i)}
-        {@const ended = connection.status === 'ended'}
-        {@const execution = session.simulation.run?.executions.find(e => e.solver.address === choice.address)}
-        {@const busy = execution?.busy}
-        {@const status = execution?.status}
-        {@const issue = execution && !ended ? execution.error : connection.error}
-        {@const complete = status?.state === 'completed' && !issue}
-        {@const label = ended ? 'Unavailable. ' + issue
-          : issue ? (execution ? 'Failed. ' : 'Offline. ') + issue
-          : status?.state === 'reconnecting' ? 'Reconnecting'
-          : status?.state === 'receiving' ? 'Receiving results'
-          : busy ? (status?.state === 'preparing' ? 'Preparing' : 'Running')
-          : complete ? 'Completed' : status?.state === 'cancelled' ? 'Cancelled'
-          : connection.pending ? 'Connecting' : 'Not simulated'}
-        {@const time = execution?.elapsed !== undefined ? runtime(execution.elapsed)
-          : busy && status?.progress?.rows ? status.progress.range[1].toFixed(2) + ' s' : null}
-        <div class={['property-row solver-row', { ended }]}>
-          <label title={choice.address}>
-            <input type="checkbox" aria-label={'Include ' + choice.name + ' in Run'}
-              checked={session.included(target)} disabled={ended || session.simulation.busy}
-              onchange={event => session.include(target, event.currentTarget.checked)} />
-            <bdi>{choice.name}</bdi>
-          </label>
-          <span class={['solver-status', { complete, issue }]} id={id + '-status'} role="img" aria-label={label} title={label}>
-            <Icon name={busy ? 'timer' : complete ? 'check' : 'missing'} />
-          </span>
-          <span class="runtime" id={id + '-runtime'} title={time ? (busy ? 'Simulation time' : 'Solver runtime') : undefined}>
-            {time ?? '—'}
-          </span>
-          {#if ended && solvers.added.includes(target)}
-            <IconButton label={'Remove ' + choice.name} icon="remove" title="Remove solver"
-              disabled={solvers.disabled} onclick={() => solvers.remove(target)} />
-          {:else}
-            <IconButton label={(busy ? 'Stop ' : 'Run ') + choice.name} icon={busy ? 'stop' : 'play'}
-              aria-describedby={id + '-status' + (time ? ' ' + id + '-runtime' : '')}
-              title={busy ? 'Stop ' + choice.name : (ended && connection.error) || session.studyBlocker || 'Run only ' + choice.name}
-              disabled={!busy && (ended || !!session.studyBlocker)}
-              onclick={() => { if (execution?.busy) void execution.cancel(); else session.runStudy({ solver: target }); }} />
-          {/if}
-        </div>
-      {/each}
     </section>
     </div>
     <section class="solver-json-panel" aria-label="Solver JSON panel">
@@ -288,21 +260,6 @@
     .impedance { grid-template-columns: repeat(2, minmax(0, 6rem)); }
   }
   .property-empty { margin: 4px 0; }
-  .solver-heading, .solver-row {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 3.5rem 5rem var(--control-height);
-    align-items: center;
-    gap: var(--spacing-sm);
-  }
-  .solver-heading span { font: var(--type-caption); color: var(--color-text-2); }
-  .solver-row label { display: flex; min-width: 0; align-items: center; gap: var(--spacing-xs); }
-  .solver-row bdi { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-  .ended > :is(label, span) { opacity: var(--opacity-disabled); }
-  .solver-status { display: grid; place-items: center; color: var(--color-text-2); }
-  .solver-status.complete { color: var(--color-success); }
-  .solver-status.issue { color: var(--color-error); }
-  .runtime { text-align: right; white-space: nowrap; }
-  .solver-row .runtime { font: var(--type-control); font-variant-numeric: tabular-nums; }
   .solver-section { margin-top: 12px; }
   .solver-json { width: 100%; font-family: var(--font-mono); margin-top: 8px; min-height: 18rem; }
   .initialization select { text-overflow: ellipsis; }

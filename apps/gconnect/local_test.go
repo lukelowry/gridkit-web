@@ -11,8 +11,6 @@ func TestLaunchModes(t *testing.T) {
 		args        []string
 		local, path string
 	}{
-		{nil, "", ""},
-		{[]string{"/opt/gridkit"}, "", "/opt/gridkit"},
 		{[]string{"--local"}, "127.0.0.1:8090", ""},
 		{[]string{"--local=:8080", "/usr/local"}, ":8080", "/usr/local"},
 	} {
@@ -20,12 +18,9 @@ func TestLaunchModes(t *testing.T) {
 		if err != nil || opts.local != check.local || opts.installation != check.path {
 			t.Errorf("%v: %v, %v", check.args, opts, err)
 		}
-		if check.local == "" && (opts.site == nil || *opts.site != *defaultSite()) || check.local != "" && opts.site != nil {
-			t.Errorf("unexpected site for %v: %v", check.args, opts.site)
-		}
 	}
 	for _, args := range [][]string{
-		{""}, {"a", "b"}, {"--local", "--site", "https://example.org"}, {"--local="}, {"--site="},
+		nil, {"/opt/gridkit"}, {""}, {"a", "b"}, {"--local", "--site", "https://example.org"}, {"--local="}, {"--site="},
 	} {
 		if _, err := parse(args); err == nil {
 			t.Errorf("accepted %v", args)

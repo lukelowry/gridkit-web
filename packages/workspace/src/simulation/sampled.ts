@@ -1,17 +1,16 @@
 import { outputIds, recordableOutputs, targetKey, type CaseDocument, type ElementTarget, type FieldInfo } from 'formats';
 import { sampledField } from '../domain/signals.js';
 import { field, type Expr } from 'latkit';
-import { derivedOutputs, frequencyOffset, recordedField } from '../domain/derived.js';
+import { derivedOutputs, frequencyOffset, recordedField } from 'solver';
 import { referenceField, type Measure } from '../domain/measure.js';
 
 /** A sampled field the network reads, of the elements `target` names: `Vm` or `Vm~change`. */
 export interface SampledField extends ElementTarget { readonly field: string }
 /** What the network records of every row of a case table: an output, which each of its measures reads. */
 export interface RecordedOutput { readonly table: string; readonly output: string }
-export interface BoundOutput extends RecordedOutput { readonly name: string; readonly data: string }
-/** Each execution has its own pair of sources, shared across the plot and the network. */
-export const recordingName = (index: number) => 'simulation-' + index;
-export const referenceName = (data: string) => data + ':reference';
+/** The plot and network read the same recording and reference. */
+export const recordingName = 'simulation';
+export const referenceName = recordingName + ':reference';
 type FieldLookup = (target: ElementTarget) => readonly FieldInfo[];
 const fieldLookups = new WeakMap<CaseDocument, FieldLookup>();
 
@@ -59,11 +58,11 @@ export function monitorFields(document: CaseDocument): FieldLookup {
 /** The plot reads its own rows. Network marks join the same samples to the case by ID.
  * Subtract deviations before adding any nominal frequency, preserving small changes in the recorded floats.
  */
-export function measuredOutput({ output, basis }: Measure, { table, baseHz, data }: { table: string; baseHz: number; data: string }, surface: 'plot' | 'network'): Expr {
+export function measuredOutput({ output, basis }: Measure, { table, baseHz }: { table: string; baseHz: number }, surface: 'plot' | 'network'): Expr {
   const name = recordedField(output), offset = frequencyOffset(output, baseHz);
-  const value = surface === 'plot' ? field(name) : field(name).from([data, table]);
+  const value = surface === 'plot' ? field(name) : field(name).from([recordingName, table]);
   if (basis === 'value') return offset ? value.add(offset) : value;
-  const from = field(referenceField(name)).from([referenceName(data), table]);
+  const from = field(referenceField(name)).from([referenceName, table]);
   const change = value.sub(from);
   return basis === 'change' ? change : change.mul(100).div((offset ? from.add(offset) : from).abs());
 }

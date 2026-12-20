@@ -1,5 +1,6 @@
 import { equal } from 'formats';
-import { fieldOf, type Basis } from '../domain/measure.js';
+import { type Basis } from 'solver';
+import { fieldOf } from '../domain/measure.js';
 import { nodeOf, type Encoding } from './encoding.js';
 import { propertyGroups, readsAt, type PropertyRow, type ScaledProperty } from './properties.js';
 import { numericConstraint } from './numeric.js';

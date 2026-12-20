@@ -1,5 +1,5 @@
 import {
-  approvalHeader, approvalPattern, manifestHeader, manifestPattern, operation, relay, timing, type Operation,
+  manifestHeader, manifestPattern, operation, timing, type Operation,
 } from 'protocol';
 import { isTerminal, SolverError, type RunId } from '../solver.js';
 import type { Backend, Report } from '../transport/server.js';
@@ -9,7 +9,7 @@ import { timeRange } from '../storage/rows.js';
 import { Interrupted, Pages } from './frames.js';
 import type { SolverSource } from '../open.js';
 
-// A selected solver may be remote. A redirect must never forward study inputs to another address.
+// Never forward study inputs through a redirect.
 const request = (base: string, { method, target }: Operation, init: RequestInit) =>
   fetch(base + target, { ...init, method, cache: 'no-store', credentials: 'same-origin', redirect: 'error' });
 const text = (value: unknown) => typeof value === 'string';
@@ -24,8 +24,8 @@ async function failureOf(response: Response) {
   return code === 'missing' && Array.isArray(files) && files.length && files.every(text) ? new Missing(said, files as string[])
     : new SolverError(typeof code === 'string' ? code : 'unavailable', said);
 }
-/** Retry window and backoff for requests safe to repeat. The operator's time to allow a browser comes on top of the first. */
-const patience = timing.patienceSeconds * 1000, approval = relay.approvalSeconds * 1000 + patience, transfer = 240_000;
+/** Retry window and backoff for requests safe to repeat. */
+const patience = timing.patienceSeconds * 1000, transfer = 240_000;
 const waits = [250, 500, 1_000, 2_000];
 const wait = (ms: number, signal: AbortSignal) => new Promise<void>((resolve, reject) => {
   signal.throwIfAborted();
@@ -97,29 +97,10 @@ async function call(base: string, op: Operation, init: RequestInit & { signal: A
 /** The service keeps one run and requests only the input files it lacks. */
 export async function open({ address: base }: SolverSource, report: Report): Promise<Backend> {
   base = base.replace(/\/*$/, '/');
-  const discovery = AbortSignal.timeout(approval);
-  // A browser does not say why a request never got an answer: a wrong address, no network, or a site that refuses this one.
-  const read = (code?: string) =>
-    request(base, operation('manifest'), { signal: discovery, headers: code ? { [approvalHeader]: code } : {} }).catch((cause: unknown) => {
-      throw discovery.aborted ? cause : new SolverError('unavailable', 'No solver answered at this address.');
-    });
-  let root = await read();
-  // A solver whose operator must allow this browser first answers with the code they are asked about. The page shows it,
-  // and one more read with it returns the manifest once they allow it.
-  if (root.status === 202) {
-    void root.body?.cancel();
-    const seconds = Number(root.headers.get('Retry-After')), code = root.headers.get(approvalHeader) ?? '';
-    if (!Number.isInteger(seconds) || seconds < 1 || seconds * 1000 > patience)
-      throw new SolverError('protocol', 'Invalid solver retry interval.');
-    if (!approvalPattern.test(code)) throw new SolverError('protocol', 'Invalid solver approval code.');
-    report.approval(code);
-    await wait(seconds * 1000, discovery);
-    root = await read(code);
-    if (root.status === 202) {
-      void root.body?.cancel();
-      throw new SolverError('unavailable', 'The solver did not respond. Check browser cookies and try again.');
-    }
-  }
+  const discovery = AbortSignal.timeout(patience);
+  const root = await request(base, operation('manifest'), { signal: discovery }).catch((cause: unknown) => {
+    throw discovery.aborted ? cause : new SolverError('unavailable', 'No solver answered at this address.');
+  });
   const type = root.headers.get('content-type');
   if ((root.status === 404 && !type?.startsWith('application/json')) || (root.ok && type?.startsWith('text/html'))) {
     void root.body?.cancel();
@@ -168,9 +149,9 @@ export async function open({ address: base }: SolverSource, report: Report): Pro
         recording.publish('failed');
         const view = recording.extent, error = SolverError.of(cause);
         // Nobody follows the run now. Saying so spares the solver the wait to find out; one that is gone has no run to stop.
-        if (error.code !== 'expired' && error.code !== 'session_ended') void cancel(run).catch(() => {});
+        if (error.code !== 'expired') void cancel(run).catch(() => {});
         // An expired or unreachable host cannot take away rows already kept for analysis and CSV.
-        if (view?.rows && (error.code === 'expired' || error.code === 'session_ended' || error.code === 'unavailable')) {
+        if (view?.rows && (error.code === 'expired' || error.code === 'unavailable')) {
           report.status(run, { state: 'failed', error, rows: view.rows, range: timeRange(view) });
         } else report.lost(run, cause);
       }

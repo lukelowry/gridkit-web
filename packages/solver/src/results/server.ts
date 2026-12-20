@@ -1,7 +1,11 @@
 import { Patch } from 'latkit';
-import { answerRequests, isTerminal, openReader, rowFiles, serveReader, type Answering, type ResultReader, type RowFile } from 'solver';
-import { compare, PairRows, type Statistics } from './compare.js';
-import { affine } from '../domain/measure.js';
+import { answerRequests } from '../requests.js';
+import { isTerminal, SolverError } from '../solver.js';
+import type { ResultReader } from '../results.js';
+import { rowFiles } from '../storage/opfs.js';
+import { reportCleanupFailure, type Recording } from '../storage/recording.js';
+import type { RowFile } from '../storage/rows.js';
+import { affine } from './protocol.js';
 import type { Followed, ResultBatch, ResultsCommand, RowOf } from './protocol.js';
 import { DerivedReader, overviewBytes, rowReader } from './derived-reader.js';
 
@@ -184,133 +188,117 @@ export async function* batches(reader: Reader, followed: readonly Followed[], ma
   }
 }
 
-/**
- * What a run's results worker serves: one reader of the run, each recording's batches as each is asked, values at a time, and the
- * frequencies it derives once the run has ended, in a row file `files` opens.
- */
+/** One view of the recording. Each feed advances only when the page asks for a batch. */
 export class ResultHost {
-  #tables = new Map<string, ReturnType<typeof valueReader>>();
-  #pairs = new Map<string, PairRows>();
-  #reader: DerivedReader | undefined;
+  #table?: ReturnType<typeof valueReader>;
+  #reader?: DerivedReader;
   #maxBytes = 0;
   #life = new AbortController();
-  #feeds = new Map<number, { peer?: ResultReader; batches: AsyncGenerator<ResultBatch | Statistics>; abort: AbortController }>();
-  constructor(private open: (port: MessagePort) => ResultReader, private files: () => Promise<RowFile>) {}
-  #pair(name: string) {
-    const reader = this.#pairs.get(name);
-    if (!reader) throw new Error('The requested comparison is unavailable.');
-    return reader;
-  }
-  #source(name: string) { return name ? this.#pair(name) : this.#read(); }
+  #feed: { batches: AsyncGenerator<ResultBatch>; abort: AbortController } | undefined;
+  constructor(private reader: ResultReader, private files: () => Promise<RowFile>) {}
   #read() {
     if (!this.#reader) throw new Error('No results to read.');
     return this.#reader;
   }
-  /** Register the feed before opening storage so a stop can also cancel an in-flight open. */
-  async *#compare({ source, plan, tolerance }: Extract<ResultsCommand, { kind: 'compare' }>, peer: ResultReader, signal: AbortSignal) {
-    let kept: PairRows | undefined;
-    if (source) {
-      kept = new PairRows(await this.files(), plan.candidate.length);
-      if (signal.aborted) { await kept.retire(); signal.throwIfAborted(); }
-      this.#pairs.set(source, kept);
-    }
-    yield* compare(this.#read(), peer, plan, tolerance, this.#maxBytes, signal, kept);
-  }
-  /** Answers `command`. A read stops once its asker gives it up, as `given` says. */
-  async handle(command: ResultsCommand, given: AbortSignal): Promise<ResultBatch | Statistics | number | Float64Array | null> {
+  async handle(command: ResultsCommand, given: AbortSignal) {
     switch (command.kind) {
       case 'open':
-        await this.close();
-        this.#reader = new DerivedReader(this.open(command.port), command.derived, this.files, command.packetBytes);
+        if (this.#reader) throw new Error('Results already open.');
+        this.#reader = new DerivedReader(this.reader, command.derived, this.files, command.packetBytes);
         this.#maxBytes = command.packetBytes;
-        this.#life = new AbortController();
         return null;
-      case 'share':
-        serveReader(command.port, this.#read());
-        return null;
-      case 'compare': {
-        this.#stop(command.feed);
-        const abort = new AbortController(), peer = openReader(command.port);
-        this.#feeds.set(command.feed, { abort, peer, batches: this.#compare(command, peer, abort.signal) });
-        return null;
-      }
-      case 'violations':
-        return this.#pair(command.source).violations(command.tolerance, this.#maxBytes);
-      case 'release': {
-        const reader = this.#pairs.get(command.source);
-        this.#pairs.delete(command.source);
-        this.#tables.delete(command.source);
-        await reader?.retire();
-        return null;
-      }
       case 'follow': {
-        this.#stop(command.feed);
+        this.#stop();
         const abort = new AbortController();
-        this.#feeds.set(command.feed, { abort, batches: batches(this.#source(command.source), command.followed, this.#maxBytes, abort.signal) });
-        return null;
+        this.#feed = { abort, batches: batches(this.#read(), command.followed, this.#maxBytes, abort.signal) };
+        return this.#next();
       }
-      case 'next': {
-        const feed = this.#feeds.get(command.feed);
-        if (!feed) throw new Error('No result feed.');
-        const next = await feed.batches.next();
-        return next.done ? null : next.value;
-      }
+      case 'next': return this.#next();
       case 'stop':
-        this.#stop(command.feed);
+        this.#stop();
         return null;
       case 'tableValues': {
-        const { source, columns } = command;
-        if (columns) this.#tables.set(source, valueReader(this.#source(source), columns, this.#maxBytes));
-        const read = this.#tables.get(source);
+        const { columns } = command;
+        if (columns) this.#table = valueReader(this.#read(), columns, this.#maxBytes);
+        const read = this.#table;
         if (!read) throw new Error('No State columns to read.');
         return read(command.row, AbortSignal.any([this.#life.signal, given]));
       }
       case 'values':
-        return valueReader(this.#source(command.source), command.columns, this.#maxBytes)(command.row, AbortSignal.any([this.#life.signal, given]));
-      case 'close':
-        await this.close();
-        return null;
+        return valueReader(this.#read(), command.columns, this.#maxBytes)(command.row, AbortSignal.any([this.#life.signal, given]));
+      default: throw new Error('Invalid result request.');
     }
   }
-  #stop(id: number) {
-    const feed = this.#feeds.get(id);
+  async #next() {
+    if (!this.#feed) throw new Error('No result feed.');
+    const next = await this.#feed.batches.next();
+    return next.done ? null : next.value;
+  }
+  #stop() {
+    const feed = this.#feed;
     if (!feed) return;
-    this.#feeds.delete(id);
+    this.#feed = undefined;
     feed.abort.abort();
-    feed.peer?.close();
     void feed.batches.return(undefined).catch(() => {});
   }
-  /** Stops every feed and read, and lets the run's port go. */
-  close() {
-    for (const id of [...this.#feeds.keys()]) this.#stop(id);
+  async close() {
+    if (this.#life.signal.aborted) return;
     this.#life.abort();
-    const closed = this.#reader?.close();
-    this.#reader = undefined;
-    this.#tables.clear();
-    const releases = [...this.#pairs.values()].map(reader => reader.retire());
-    this.#pairs.clear();
-    return Promise.all([closed, ...releases]);
+    this.#stop();
+    if (this.#reader) await this.#reader.close();
+    else this.reader.close();
   }
 }
-/** The buffer a reply gives up, moved to the main thread rather than copied. */
-export function transferOf(value: ResultBatch | Statistics | number | Float64Array | null) {
-  const buffer = value instanceof Float64Array ? value.buffer : value && typeof value === 'object' && 'bytes' in value ? value.bytes.buffer : null;
-  return buffer instanceof ArrayBuffer ? [buffer] : [];
+
+let files: Promise<(name: string) => Promise<RowFile>> | undefined;
+async function derivedFile() {
+  files ??= rowFiles('gridkit-derived').catch((cause: unknown) => { files = undefined; throw cause; });
+  return (await files)(crypto.randomUUID());
 }
 
-/** A run's results worker, in its own scope: each command answered once; closing lets the run's port go before the worker ends. */
-export function serveResults(scope: Answering & { close(): void }) {
-  // Each run's derived frequencies in gridkit-derived/<name>, the folder opened when the first run derives.
-  let files: Promise<(name: string) => Promise<RowFile>> | undefined;
-  const host = new ResultHost(openReader, async () => {
-    files ??= rowFiles('gridkit-derived').catch((cause: unknown) => { files = undefined; throw cause; });
-    return (await files)(crypto.randomUUID());
-  });
-  answerRequests<ResultsCommand>(scope, async (command, given, moved) => {
-    try {
-      const value = await host.handle(command, given);
-      moved.push(...transferOf(value));
-      return value;
-    } finally { if (command.kind === 'close') scope.close(); }
-  });
+/** Keep the FP64 recording in its owning worker. Transfer only what the page requested. */
+export function serveResults(port: MessagePort, recording: Pick<Recording, 'retain' | 'release' | 'rows' | 'artifact'>,
+  openFile: () => Promise<RowFile> = derivedFile) {
+  recording.retain();
+  const host = new ResultHost({
+    rows: (query, signal) => recording.rows(query, signal),
+    close: () => void recording.release()?.catch(reportCleanupFailure),
+  }, openFile);
+  let chunks: AsyncIterator<ArrayBuffer> | undefined;
+  const life = new AbortController();
+  const close = () => {
+    if (life.signal.aborted) return;
+    life.abort();
+    port.close();
+    void chunks?.return?.().catch(reportCleanupFailure);
+    void host.close().catch(reportCleanupFailure);
+  };
+  port.addEventListener('close', close, { once: true });
+  answerRequests<ResultsCommand>(port, async (command, signal, moved) => {
+    switch (command.kind) {
+      case 'close': return close();
+      case 'rows': {
+        const reply = await recording.rows(command.query, AbortSignal.any([signal, life.signal]));
+        moved.push(reply.samples.times.buffer as ArrayBuffer);
+        return reply;
+      }
+      case 'artifact': {
+        const { header, parts } = await recording.artifact(command.name);
+        if (parts) chunks = parts;
+        return header;
+      }
+      case 'chunk': {
+        const next = await chunks?.next();
+        if (!next || next.done) return null;
+        moved.push(next.value);
+        return next.value;
+      }
+      default: {
+        const value = await host.handle(command, signal);
+        const buffer = value instanceof Float64Array ? value.buffer : value?.bytes.buffer;
+        if (buffer instanceof ArrayBuffer) moved.push(buffer);
+        return value;
+      }
+    }
+  }, cause => ({ name: 'SolverError', ...SolverError.of(cause) }));
 }

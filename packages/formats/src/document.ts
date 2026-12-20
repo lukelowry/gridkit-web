@@ -189,8 +189,12 @@ export class CaseDocument {
     const rows = this.#rows[collection] ??= Object.freeze(this.#source.data.keys[collection].ids.map((_, index) => this.rowAt(collection, index)));
     return rows as readonly ElementRecord<C>[];
   }
+  /** Row in file order, or -1 for a duplicate native identifier. */
+  nativeIndex(collection: Collection, identifier: string | number) {
+    return this.#source.identifiers(collection).get(identifier);
+  }
   find<C extends Collection>(collection: C, identifier: string | number): ElementRef<C> | undefined {
-    const index = this.#source.identifiers(collection).get(identifier);
+    const index = this.nativeIndex(collection, identifier);
     if (index !== undefined && index >= 0) return freeze({ collection, id: this.#source.data.keys[collection].ids[index]! });
   }
   hasDuplicateIdentifiers(collection: Collection) {

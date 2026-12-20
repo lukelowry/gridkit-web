@@ -12,15 +12,15 @@ it('reuses the exact case bytes across recordings, state changes and case reopen
   const open = (source: File) => openCase(source, new AbortController().signal, caseWorker(), testModels);
   const opened = await open(file);
   try {
-    const first = opened.monitors('one', { wanted: [] });
-    expect(opened.monitors('two', { wanted: [] })).toBe(first);
-    expect(first.monitors.channels).toBe(opened.monitors('two', { wanted: [] }).monitors.channels);
+    const first = opened.monitors({ wanted: [] });
+    expect(opened.monitors({ wanted: [] })).toBe(first);
+    expect(first.monitors.channels).toBe(opened.monitors({ wanted: [] }).monitors.channels);
     const packed = opened.input;
     expect(packed.name).toMatch(/\.case\.msgpack$/);
     const [one, two] = await Promise.all([packed.open(), packed.open()]);
     expect(one).toBe(two);
     expect(one.type).toBe('application/msgpack');
-    const next = opened.monitors('one', { wanted: [{ collection: 'buses', output: 'Vr' }] });
+    const next = opened.monitors({ wanted: [{ collection: 'buses', output: 'Vr' }] });
     expect(next.monitors.monitored_variables.Bus).not.toEqual(first.monitors.monitored_variables.Bus);
     for (const id of [1, 2]) {
       const file = compiledFile('example.state.msgpack', { header: {}, buses: { 1: { Vr: 1 + id / 100, Vi: 0 } } });
@@ -35,14 +35,14 @@ it('reuses the exact case bytes across recordings, state changes and case reopen
   } finally { opened.close(); }
 });
 
-it('uses one input for two registries with independent recording selections', async () => {
+it('invalidates the recording selection when the model registry changes', async () => {
   const opened = await openTestCase(fixture);
   try {
     const document = opened.document;
     const wanted = [{ collection: 'devices', class: 'Branch', output: 'p1' }] as const;
     const [full, limited] = await Promise.all([
-      opened.monitors('one', { wanted }),
-      opened.monitors('other', { wanted, models: new Models([{ ...testModels.get('Branch')!, monitors: [] }], 'limited') }),
+      opened.monitors({ wanted }),
+      opened.monitors({ wanted, models: new Models([{ ...testModels.get('Branch')!, monitors: [] }], 'limited') }),
     ]);
     expect(full.monitors.channels.some(channel => channel.output === 'p1')).toBe(true);
     expect(limited.monitors.channels.some(channel => channel.output === 'p1')).toBe(false);
@@ -81,7 +81,7 @@ it('refreshes fields, connections, issues and recording on the same case and sta
     expect(state.fields.get(branch)?.some(field => field.id === 'state.phase')).toBe(false);
     expect(device.value.ports.input).toBe(0);
     expect(await opened.ask('issues', {})).toEqual([]);
-    const recording = () => opened.monitors('one', { wanted: [{ collection: 'devices', output: 'output' }] });
+    const recording = () => opened.monitors({ wanted: [{ collection: 'devices', output: 'output' }] });
     const offline = await recording();
     expect(offline.monitors.channels.some(channel => channel.output === 'output')).toBe(false);
 

@@ -3,8 +3,7 @@ import { errorMessage } from './errors.js';
 /** The first wait before trying a failed connection again, and the longest, doubling between them. */
 const firstRetry = 2_000, lastRetry = 30_000;
 
-/** An unreachable service may recover. An ended session needs a new solver URL. */
-type ConnectionStatus = 'absent' | 'connecting' | 'ready' | 'unreachable' | 'ended';
+type ConnectionStatus = 'absent' | 'connecting' | 'ready' | 'unreachable';
 
 /**
  * A service the UI may find beside it, which `open` connects to, answering null where there is none. A
@@ -17,7 +16,7 @@ export class Connection<T> {
   /** Whether it is being asked now. */
   #attempt = $state.raw<Promise<void>>();
   get pending() { return !!this.#attempt; }
-  #inactive = $state<'absent' | 'ended'>();
+  #inactive = $state<'absent'>();
   /** Last failure was `unsupported`: retried only when the user asks. */
   #unsupported = false;
   #retry: ReturnType<typeof setTimeout> | undefined;
@@ -37,7 +36,7 @@ export class Connection<T> {
   }
 
   connect(timeoutMs = 8_000): Promise<void> {
-    if (this.#disposed || this.#inactive === 'ended' || this.value !== null) return Promise.resolve();
+    if (this.#disposed || this.value !== null) return Promise.resolve();
     if (this.#attempt) return this.#attempt;
     const attempt = this.#connect(timeoutMs).finally(() => { if (this.#attempt === attempt) this.#attempt = undefined; });
     return this.#attempt = attempt;
@@ -56,7 +55,6 @@ export class Connection<T> {
       if (abort !== this.#abort || this.#disposed) return;
       this.value = null; this.#inactive = undefined; this.error = errorMessage(cause);
       const code = (cause as { code?: unknown } | null)?.code;
-      if (code === 'session_ended') { this.#inactive = 'ended'; return; }
       this.#unsupported = code === 'unsupported';
       if (this.#unsupported) return;
       this.#retry = setTimeout(() => void this.connect(), this.#wait);
@@ -87,14 +85,6 @@ export class Connection<T> {
 
   /** Retries now unless ready or unsupported, as when the UI is shown again. */
   recover() { if (this.status !== 'ready' && !this.#unsupported) void this.connect(); }
-
-  /** A revoked session cannot be reopened. Retained recordings still own their readers. */
-  end(value: T, message: string) {
-    if (this.value !== value) return;
-    this.#inactive = 'ended';
-    this.error = message;
-    this.#detach();
-  }
 
   reconnect(value: T) {
     if (this.value !== value) return;

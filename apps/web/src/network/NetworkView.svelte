@@ -48,7 +48,7 @@
   });
   const background = $derived(archive?.url === url ? archive : undefined);
   const layers = $derived(background && style && geographyLayers(background, style, preferences.value.networkOcean));
-  const scene = $derived(networkScene(plan, { globe: projectionOverride, recorded: run?.outputs ?? [], ...layers && { geography: layers } }));
+  const scene = $derived(networkScene(plan, { globe: projectionOverride, recorded: run?.outputs ?? [], switching: !!run?.hasSwitching, ...layers && { geography: layers } }));
   const space = $derived(scene.scene.space);
   const earth = $derived(earthSpace(space));
   const globe = $derived(typeof space === 'object' && 'earth' in space && space.earth.projection === 'globe');
@@ -83,7 +83,7 @@
     const played = run ?? undefined;
     const views = played?.plotViews;
     workspace.openExport({ view, canvas: [canvas.clientWidth, canvas.clientHeight], tables: host.framed(), ...played && { run: played },
-      ...views?.length && played?.displayedPlot && { plot: { views, dock, pinned, time: !played.displayedPlot.x ? 'x' : !played.displayedPlot.y ? 'y' : null } } }, 'network');
+      ...views?.length && played?.plot && { plot: { views, dock, pinned, time: !played.plot.x ? 'x' : !played.plot.y ? 'y' : null } } }, 'network');
   }
   function listen(shown: CaseView) {
     const view = shown.view;

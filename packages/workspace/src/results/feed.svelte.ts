@@ -4,13 +4,11 @@ import { Data, Patch, type Fields, type Source, type Tiles } from 'latkit';
 import { measureOf, referenced, referenceField } from '../domain/measure.js';
 import { tableOf } from '../domain/data.js';
 import { byElement, tableOfChannel, type Quantity } from '../simulation/channels.js';
-import { recordedField } from '../domain/derived.js';
+import { recordedField, referenceRow, type Plan } from 'solver';
 import { groupTables } from '../plot/plot.js';
-import { Feed } from './client.js';
-import { referenceRow } from './protocol.js';
+import { Task } from '../task.js';
 import { RunTiles, type TileOptions } from './tiles.js';
-import type { Plan } from './protocol.js';
-import { referenceName, type RecordedOutput, type SampledField } from '../simulation/sampled.js';
+import { recordingName, referenceName, type RecordedOutput, type SampledField } from '../simulation/sampled.js';
 
 /** An output a view reads: whether a deviation of it reads its reference too, and whether the network reads it. */
 type Wanted = RecordedOutput & { readonly reference: boolean; readonly network: boolean };
@@ -61,10 +59,10 @@ export class RunFeed {
   /** Fields in the current read, by name. */
   #recorded = new Map<string, Plan>();
   #following: Promise<void> | undefined;
-  #feed = new Feed();
+  #feed = new Task();
 
-  constructor(private tables: MonitoredTables, private options: TileOptions, private data: string) {
-    this.reference = new Data(referenceName(data));
+  constructor(private tables: MonitoredTables, private options: TileOptions) {
+    this.reference = new Data(referenceName);
   }
 
   /** The hovered frame and the channel both belong to this recording. */
@@ -107,8 +105,8 @@ export class RunFeed {
       placed = this.#place(channels);
       placements.set(channels, placed);
     }
-    for (const [table, { ids, outputs }] of placed) this.#tables.set(table, { ids, outputs: new Map(outputs) });
-    const base = new Patch(this.data).axis('Time', 's');
+    this.#tables = placed;
+    const base = new Patch(recordingName).axis('Time', 's');
     for (const [table, { ids, series }] of this.tables) base.replace(table, ids, { series });
     for (const { table, ids } of groupTables(quantities))
       base.replace(table, ids, { series: Float32Array.from(ids, (_, i) => i) });
@@ -117,16 +115,6 @@ export class RunFeed {
     recording.then(opened => { this.#opened = opened; }, () => { if (this.#recording === recording) this.#recording = undefined; });
     this.#at = reference;
     this.#install();
-  }
-  /** Adds `channels` to the outputs the run offers, including comparisons selected later. */
-  add(channels: readonly Channel[]) {
-    for (const [table, recorded] of this.#place(channels)) {
-      const current = this.#tables.get(table);
-      if (current) for (const [name, columns] of recorded.outputs) current.outputs.set(name, columns);
-      else this.#tables.set(table, recorded);
-    }
-    if (this.#recording && [...this.#wanted.values()].some(output => this.#records(output) && !this.#recorded.has(nameOf(output))))
-      this.#install();
   }
   /** Places each channel on its element's row in the recording. */
   #place(channels: readonly Channel[]) {
@@ -144,7 +132,7 @@ export class RunFeed {
       }
       let columns = recorded.outputs.get(channel.output);
       if (!columns) recorded.outputs.set(channel.output, columns = new Array<string | null>(recorded.ids.length).fill(null));
-      columns[layout.rows[channel.row]!] = channel.column;
+      columns[layout.row(channel.row)] = channel.column;
     }
     return placed;
   }

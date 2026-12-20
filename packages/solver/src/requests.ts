@@ -62,7 +62,7 @@ export class Requests<Question> {
     if (this.#closed) return;
     this.#closed = error;
     if (last !== undefined) this.target.postMessage({ ask: this.#next++, question: last } satisfies Asked<Question>);
-    else if ('terminate' in this.target) this.target.terminate();
+    if ('terminate' in this.target) { if (last === undefined) this.target.terminate(); }
     else this.target.close();
     for (const waiting of [...this.#waiting.values()]) waiting.reject(error);
   }

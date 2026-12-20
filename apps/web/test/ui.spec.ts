@@ -55,10 +55,10 @@ async function openEmptyCase(page: Page) {
 test.beforeEach(async ({ page }) => {
   page.on('dialog', dialog => dialog.accept());
   await page.route('**/api/library/index.json', route => route.fulfill({ json: { files: [] } }));
-  await page.goto('./');
 });
 
 test('empty cases can be inspected without authoring controls', async ({ page }) => {
+  await page.goto('./');
   await openCase(page, emptyFixture);
   await expect(page.getByRole('button', { name: 'Model', exact: true })).toHaveAttribute('aria-current', 'page');
   await expect(page.getByRole('button', { name: 'Add model', exact: true })).toHaveCount(0);
@@ -68,6 +68,7 @@ test('empty cases can be inspected without authoring controls', async ({ page })
 
 test('case details and keyboard commands preserve the downloaded case', async ({ page, browserName }) => {
   test.skip(browserName === 'webkit', "Playwright's WebKit goes back a page on Backspace.");
+  await page.goto('./');
   await openCase(page);
   await showCaseInfo(page);
   const info = page.getByRole('dialog', { name: 'Case information', exact: true });
@@ -84,6 +85,7 @@ test('case details and keyboard commands preserve the downloaded case', async ({
 });
 
 test('table defaults to Bus with header controls and read-only element properties', async ({ page }) => {
+  await page.goto('./');
   await openCase(page);
   const header = page.locator('.app-header');
   await expect(header.getByRole('button', { name: 'Filter by class', exact: true })).toHaveAccessibleDescription('Bus');
@@ -114,6 +116,7 @@ test('table defaults to Bus with header controls and read-only element propertie
 });
 
 test('columns reorder by grip and keyboard and toggle visibility independently', async ({ page }) => {
+  await page.goto('./');
   await openCase(page);
   const trigger = page.getByRole('button', { name: 'Columns', exact: true });
   await trigger.click();
@@ -142,6 +145,7 @@ test('columns reorder by grip and keyboard and toggle visibility independently',
 });
 
 test('column widths preview, cancel and persist independently of sorting and selection', async ({ page }) => {
+  await page.goto('./');
   await openCase(page);
   await selectClass(page, '');
   const grid = page.getByRole('grid', { name: 'All classes' });
@@ -192,6 +196,7 @@ test('column widths preview, cancel and persist independently of sorting and sel
 });
 
 test('the event picker resizes its pinned ID locally', async ({ page }) => {
+  await page.goto('./');
   await openCase(page);
   await navigate(page, 'Solver');
   await page.getByRole('button', { name: 'Add bus fault' }).click();
@@ -237,6 +242,7 @@ test('a slow map does not delay the network or its export preview', async ({ pag
   const held = new Promise<void>(resolve => { release = resolve; });
   const requested = page.waitForRequest(mapAsset);
   await page.route(mapAsset, async route => { await held; await route.continue(); });
+  await page.goto('./');
   const network = page.getByLabel('Network view');
   try {
     await openCase(page);
@@ -256,6 +262,7 @@ test('a slow map does not delay the network or its export preview', async ({ pag
 test('a missing map stays silent and the next visit can recover', async ({ page }) => {
   const skipped = page.waitForEvent('console', message => message.type() === 'debug' && message.text().includes('Map background skipped'));
   await page.route(mapAsset, route => route.fulfill({ status: 404 }));
+  await page.goto('./');
   await openCase(page);
   await navigate(page, 'Network');
   await skipped;
@@ -277,7 +284,7 @@ test('a renderer can add an HTTPS map without changing the library', async ({ pa
   } }));
   const body = await readFile(new URL('../src/network/natural-earth-50m.pmtiles', import.meta.url));
   await page.route(url, route => route.fulfill({ body, headers: { 'Access-Control-Allow-Origin': '*' } }));
-  await page.reload();
+  await page.goto('./');
   await openCase(page);
   await navigate(page, 'Network');
   await expect(page.getByText('Region map')).toBeVisible();
@@ -289,7 +296,7 @@ test('one map archive serves multiple cases without a library', async ({ page })
   await page.route('**/config.json', route => route.fulfill({ json: { ...config, library: null } }));
   let requests = 0;
   await page.route(mapAsset, route => { requests++; return route.continue(); });
-  await page.reload();
+  await page.goto('./');
   // The page reads it once as it opens, before any case asks.
   await expect.poll(() => requests).toBe(1);
   await openCase(page, emptyFixture);
@@ -308,6 +315,7 @@ test('one map archive serves multiple cases without a library', async ({ page })
 test('renderer selection and view switching', async ({ page }) => {
   const failures: string[] = [];
   page.on('pageerror', error => failures.push(error.message));
+  await page.goto('./');
   await openCase(page);
   await navigate(page, 'Network');
   await expect(page.getByLabel('Network view')).toHaveAttribute('data-ready', 'true');
@@ -385,6 +393,7 @@ test('renderer selection and view switching', async ({ page }) => {
 test('exports a picture of the view as previewed, its choices kept for the next', async ({ page }) => {
   const failures: string[] = [];
   page.on('pageerror', error => failures.push(error.message));
+  await page.goto('./');
   await page.evaluate(() => { Object.defineProperty(navigator, 'clipboard', { value: undefined }); });
   await openCase(page);
   await navigate(page, 'Network');
@@ -422,6 +431,7 @@ test('exports a picture of the view as previewed, its choices kept for the next'
 });
 
 test('Settings retries a failed panel download without closing the case', async ({ page }) => {
+  await page.goto('./');
   await openCase(page);
   const chunk = /PreferencesDialog-.*\.js$/;
   await page.route(chunk, route => route.fulfill({ status: 503, headers: { 'cache-control': 'no-store' } }));
@@ -447,6 +457,7 @@ test('Settings retries a failed panel download without closing the case', async 
 });
 
 test('Settings opens once and commits the draft when storage is full', async ({ page }) => {
+  await page.goto('./');
   await openCase(page);
   let release!: () => void;
   const held = new Promise<void>(resolve => { release = resolve; });
@@ -476,6 +487,7 @@ test('preferences draft, apply, reset, and persist', async ({ page }) => {
   const failures: string[] = [];
   page.on('pageerror', error => failures.push(error.message));
   await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
+  await page.goto('./');
   await openCase(page);
   const open = page.getByRole('button', { name: 'Settings', exact: true });
   await open.click();
@@ -510,7 +522,7 @@ test('rendering failure leaves table and files usable', async ({ page }) => {
       prototype.getContext = function (id, ...options) { return id === 'webgl2' ? null : getContext.call(this, id, ...options); };
     }
   });
-  await page.reload();
+  await page.goto('./');
   await openCase(page);
   await navigate(page, 'Network');
   await expect(page.getByRole('alert')).toContainText('Rendering is unavailable. This browser has no WebGL2.');
@@ -525,8 +537,7 @@ test('fits plane vertices when every mapped elevation is missing', async ({ page
   const buses = { id: 'buses', target: { collection: 'buses', class: 'Bus' }, kind: 'vertices',
     options: { elevation: '$placement.network.y' } };
   await page.route('**/config.json', route => route.fulfill({ json: { ...config, renderer: { network: { space: 'plane', marks: [buses] } } } }));
-  await page.reload();
-  // The reload cancels pending requests on the preceding page.
+  await page.goto('./');
   page.on('pageerror', error => errors.push(error.message));
   await openCase(page);
   await navigate(page, 'Network');
@@ -550,7 +561,7 @@ test('a stalled graphics download reports a failure and can be retried', async (
   const held = new Promise<void>(resolve => { release = resolve; });
   await page.route('**/*.wasm', async route => { await held; await route.continue().catch(() => {}); });
   try {
-    await page.reload();
+    await page.goto('./');
     await openFiles(page, json('example.case.msgpack', fixture));
     await expect(page.getByRole('progressbar', { name: 'Loading network' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Open Model', exact: true })).toHaveCount(0);
@@ -566,6 +577,7 @@ test('a stalled graphics download reports a failure and can be retried', async (
 
 test('a phone-width layout keeps every control in view without sideways scrolling', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('./');
   await expect(page.getByRole('region', { name: 'Welcome' })).toBeVisible();
   const caseName = 'Regional transmission planning case '.repeat(6).trim();
   await openCase(page, { ...fixture, header: { ...fixture.header, case_name: caseName } });
@@ -593,6 +605,7 @@ test('a phone-width layout keeps every control in view without sideways scrollin
 
 test('keeps the case controls and partition details usable on narrow and short screens', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto('./');
   await openFiles(page, json('example.case.msgpack', fixture), json('example.partition.msgpack', {
     name: 'Grid', partitions: [{ name: 'Region'.repeat(12), internal: [1], external: [2] }, { name: 'South', external: [2] }],
   }));
@@ -618,6 +631,7 @@ test('context menus select what they open over and run its commands', async ({ p
   page.on('pageerror', error => failures.push(error.message));
   await page.setViewportSize({ width: 1280, height: 844 });
   await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: 'light' });
+  await page.goto('./');
   await openCase(page);
   const menu = page.getByRole('menu'), labels = menu.locator('[role="menuitem"] > span');
   // A row's menu selects the row; Escape closes it and gives focus back.
@@ -676,6 +690,7 @@ test('edited settings never prompt on reload or case close', async ({ page }) =>
   const prompts: string[] = [];
   page.removeAllListeners('dialog');
   page.on('dialog', async dialog => { prompts.push(dialog.message()); await dialog.dismiss(); });
+  await page.goto('./');
   await openCase(page);
   await navigate(page, 'Solver');
   await page.getByLabel('Duration', { exact: true }).fill('3');
@@ -703,6 +718,7 @@ test('interaction preferences apply and reset', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('./');
   await openCase(page);
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
@@ -724,6 +740,7 @@ test('interaction preferences apply and reset', async ({ page }) => {
 });
 
 test('10k bus tables keep DOM bounded and properties read-only', async ({ page }) => {
+  await page.goto('./');
   await openCase(page, { ...fixture, buses: Array.from({ length: 10_000 }, (_, i) => ({ ...fixture.buses[0]!, number: i + 1, name: 'Bus ' + (i + 1) })) });
   const grid = page.getByRole('grid', { name: 'Bus', exact: true });
   await grid.getByRole('gridcell', { name: 'Bus 1', exact: true }).click();
@@ -737,6 +754,7 @@ test('10k bus tables keep DOM bounded and properties read-only', async ({ page }
 
 test('case issues open read-only properties and preserve unfinished downloads', async ({ page }) => {
   const incomplete = { ...fixture, devices: [{ ...fixture.devices[0]!, ports: { bus1: 1 } }] };
+  await page.goto('./');
   await openCase(page, incomplete);
   await showCaseInfo(page);
   await page.getByRole('button', { name: 'Download case', exact: true }).click();
@@ -754,8 +772,7 @@ test('a case opened while latkit still loads draws once it has', async ({ page }
   let release!: () => void;
   const held = new Promise<void>(resolve => { release = resolve; });
   await page.route('**/*.wasm', async route => { await held; await route.continue(); });
-  await page.reload();
-  // Errors on the reloaded page only: WebKit reports the first page's requests that the reload cancels as access control failures.
+  await page.goto('./');
   const failures: string[] = [];
   page.on('pageerror', error => failures.push(error.message));
   await openEmptyCase(page);
@@ -768,6 +785,7 @@ test('a case opened while latkit still loads draws once it has', async ({ page }
 
 test('state mappings survive changes of saved state', async ({ page }) => {
   const snapshot = (Vr: number) => ({ header: {}, buses: { 1: { Vr, Vi: 0 }, 2: { Vr, Vi: 0 } } });
+  await page.goto('./');
   await openFiles(page, json('example.case.msgpack', fixture), json('example.state.msgpack', snapshot(1.02)), json('example.peak.state.msgpack', snapshot(0.94)));
   await (await mappingMenu(page, 'Bus', 'Color')).getByRole('group', { name: 'State', exact: true }).getByRole('menuitemradio', { name: 'Vr', exact: true }).click();
   await page.keyboard.press('Escape');
@@ -786,6 +804,7 @@ test('state mappings survive changes of saved state', async ({ page }) => {
 });
 
 test('mappings apply, scale and restore only from the network header', async ({ page }) => {
+  await page.goto('./');
   await openCase(page);
   // A table column has no mappings: only a calculated one has a menu.
   const id = page.locator('[role="columnheader"][data-column="id"]');
@@ -855,6 +874,7 @@ test('mappings apply, scale and restore only from the network header', async ({ 
 });
 
 test('case mappings are independent in two tabs and reset on closing the same case', async ({ page, context }) => {
+  await page.goto('./');
   await openCase(page);
   await (await mappingMenu(page, 'Bus', 'Radius')).getByRole('menuitemradio', { name: 'number', exact: true }).click();
   const other = await context.newPage();
@@ -875,6 +895,7 @@ test('case mappings are independent in two tabs and reset on closing the same ca
 });
 
 test('applies branch symbols and drawing coordinates', async ({ page }) => {
+  await page.goto('./');
   await openCase(page);
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await showSection(page.getByRole('dialog', { name: 'Settings', exact: true }), 'Network');
@@ -917,7 +938,7 @@ test('edits an ordinal palette by color index and preserves its implicit values'
     color: { value: '$params.kv', colormap: { kind: 'categorical', colors: ['#ff0000', '#0000ff'] } },
   } };
   await page.route('**/config.json', route => route.fulfill({ json: { ...config, renderer: { network: { marks: [buses] } } } }));
-  await page.reload();
+  await page.goto('./');
   await openCase(page);
   await scalePanel(page, 'Bus', 'Color');
   await expect(page.getByLabel('Category 2 value')).toHaveValue('1');
@@ -935,4 +956,3 @@ test('edits an ordinal palette by color index and preserves its implicit values'
   await expect(page.getByLabel('Category 2 label')).toHaveValue('Spare');
   await expect(page.getByLabel('Category 2 value')).toHaveValue('1');
 });
-

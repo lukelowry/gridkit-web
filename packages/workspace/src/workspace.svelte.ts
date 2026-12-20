@@ -4,14 +4,14 @@ import { studyInput, studyInputKinds, type StudyInputKind } from './study/inputs
 import { basename, selectedCases, selectedFiles, relative, type Library, type LibraryCase,
   type LibraryFile, type Reading } from 'library';
 import type { CaseSession } from './case/session.svelte.js';
-import { Solvers, type SolverChoice } from './solvers.svelte.js';
+import type { Solver } from 'solver';
 import { Connection } from './connection.svelte.js';
 import { Dialogs, type ExportRequest, type Shown } from './dialogs.svelte.js';
 import { entryOf, sameReference } from './domain/entries.js';
 import { representation } from './network/marks.js';
 import type { Download } from './downloads.js';
 import { errorMessage } from './errors.js';
-import { shortcutHint, type Command, type MenuGroups, type MenuItem, type Submenu } from './menu.js';
+import { shortcutHint, type Command, type MenuGroups } from './menu.js';
 import { LibraryCases } from './library/cases.svelte.js';
 import { Notices } from './notices.svelte.js';
 import { tableNames, type TableName } from './preferences/definitions.js';
@@ -63,12 +63,7 @@ export type Connect<T> = (signal: AbortSignal) => Promise<T>;
 export interface Services {
   /** Starts a worker that `serveCase` serves: it reads the case. */
   caseWorker(): Worker | MessagePort;
-  /** Starts a worker that `serveResults` serves: it reads a run's results. */
-  resultsWorker(): Worker;
-  /** Solvers in display and submission order. */
-  solvers(): Promise<readonly SolverChoice[]>;
-  /** The solver at `address`. `approval` hears the code of one whose operator must allow this browser before it opens. */
-  httpSolver(address: string, approval: (code: string) => void): Omit<SolverChoice, 'name'>;
+  readonly solver: Connect<Solver>;
   /** Cases to open. */
   readonly library: Connect<Library | null>;
   /** The deployment's renderer settings, under each browser's own. */
@@ -96,7 +91,7 @@ export class Workspace {
   readonly notices = new Notices();
   readonly dialogs = new Dialogs();
   readonly tutorial = new Tutorial(this);
-  readonly solvers: Solvers;
+  readonly solver: Connection<Solver>;
   readonly library: Connection<Library>;
   /** The deployment's settings, once read; undefined where it has none. */
   readonly configured: Promise<void> | undefined;
@@ -123,7 +118,7 @@ export class Workspace {
   constructor(services: Services, host: Host) {
     this.#services = services; this.#host = host;
     this.preferences = createPreferences(host);
-    this.solvers = new Solvers(services, () => this.opening || !!this.#session?.simulation.busy);
+    this.solver = new Connection(services.solver, client => client.close());
     this.library = new Connection(services.library);
     this.configured = this.#configure();
     this.#stop = $effect.root(() => {
@@ -131,7 +126,7 @@ export class Workspace {
       this.tutorial.watch();
     });
     // Each service's first verdict is marked, for what waits on the workspace to settle: its browser tests.
-    const connections = { solver: this.solvers, library: this.library };
+    const connections = { solver: this.solver, library: this.library };
     void Promise.all(Object.values(connections).map(service => service.connect())).then(() => {
       if (this.#disposed) return;
       performance.mark('gridkit:services', {
@@ -154,7 +149,7 @@ export class Workspace {
   /** Asks again whatever is not answering, as when the page is shown again or comes back online. */
   recover() {
     void this.#configure();
-    this.solvers.recover();
+    this.solver.recover();
     this.library.recover();
   }
   dispose() {
@@ -164,7 +159,7 @@ export class Workspace {
     this.#opening?.abort();
     this.#session?.destroy();
     this.#session = null;
-    this.solvers.dispose();
+    this.solver.dispose();
     this.library.dispose();
   }
 
@@ -258,36 +253,11 @@ export class Workspace {
       [{ label: 'Properties', icon: 'settings', keys: shortcutHint('open'), run: () => this.openElement(ref) }],
     ];
   }
-  #solverCommands(session: CaseSession): Submenu {
-    const { solvers } = this;
-    const choices = solvers.all.map(target => ({
-      label: target.choice.name,
-      description: target.connection.error || target.choice.address,
-      checked: session.included(target), toggles: true, disabled: target.connection.status === 'ended',
-      run: () => session.include(target, !session.included(target)),
-    }));
-    const actions: MenuItem[] = [{
-      label: 'Add solver…', icon: 'add', popup: 'dialog', run: () => {
-        this.notices.clear('solver');
-        this.open({ kind: 'solver' });
-      },
-    }];
-    if (solvers.added.length) actions.push({
-      label: 'Remove solver', icon: 'remove',
-      groups: [solvers.added.map(target => ({
-        label: target.choice.name, description: target.choice.address, run: () => solvers.remove(target),
-      }))],
-    });
-    return { label: 'Solvers', icon: 'solver', disabled: solvers.disabled, groups: [choices, actions] };
-  }
-
-  /** The open case's menu, including its solvers and study inputs. */
   caseCommands(pickInput: (kind: StudyInputKind) => void): MenuGroups {
     const session = this.#session;
     if (!session) return [];
     return [
       [
-        this.#solverCommands(session),
         ...studyInputKinds.map(kind => session.inputCommands(kind, pickInput)),
       ],
       [
@@ -337,8 +307,8 @@ export class Workspace {
       };
       const [{ CaseSession }, { entry, study, file }] = await Promise.all([this.#sessionCode(), read()]);
       const session = await CaseSession.create(file, {
-        caseWorker: this.#services.caseWorker, resultsWorker: this.#services.resultsWorker,
-        solvers: this.solvers, preferences: this.preferences, notices: this.notices,
+        caseWorker: this.#services.caseWorker,
+        solver: this.solver, preferences: this.preferences, notices: this.notices,
         colors: tokens => this.#host.colors(tokens),
         download: (item, what) => this.download(item, what),
       }, {

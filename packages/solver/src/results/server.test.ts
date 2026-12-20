@@ -3,11 +3,10 @@ import { memoryRowFile as memory } from '../../test/row-file.js';
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { Data } from 'latkit';
 import { isTerminal, type ResultReader, type RowsQuery, type RunState } from 'solver';
-import { RunResults } from './client.js';
-import { batches, valueReader, ResultHost } from './worker.js';
-import { type Followed, type Plan, type ResultBatch, type ResultsCommand } from './protocol.js';
+import { batches, valueReader, ResultHost } from './server.js';
+import { type Followed, type Plan, type ResultBatch } from './protocol.js';
 import { DerivedReader } from './derived-reader.js';
-import type { DerivedContext } from '../domain/derived.js';
+import type { DerivedContext } from './derived.js';
 
 beforeAll(loadTestLatkit);
 afterEach(() => vi.unstubAllGlobals());
@@ -470,160 +469,30 @@ it('folds each group\'s series into its least, greatest and mean, frame by frame
   } finally { data.destroy(); }
 });
 
-it('serves a run\'s feeds side by side, stops each alone, reads values at a time, and lets the run\'s port go', async () => {
+it('stops and restarts a feed, reads values at a time and releases the recording on close', async () => {
   const signals: AbortSignal[] = [], close = vi.fn(), held = run([0, 1], (row, column) => row + (column === 'angle' ? 0 : Number(column)));
   const reader: ResultReader = { close, rows: async (query, signal) => {
     if (!query.wait || query.columns[0] === 'angle') return held.reader.rows(query);
     signals.push(signal!);
     return new Promise((_, reject) => signal!.addEventListener('abort', () => reject(signal!.reason)));
   } };
-  const file = memory(), host = new ResultHost(() => reader, async () => file), { port1 } = new MessageChannel();
-  await host.handle({ kind: 'open', port: port1, packetBytes: 4096, derived: { baseHz: 60, events: [], angles: ['angle'] } }, signal());
-  await host.handle({ kind: 'follow', source: '', feed: 0, followed: following(trace(['0'])) }, signal());
-  await host.handle({ kind: 'follow', source: '', feed: 1, followed: following(trace(['0'])) }, signal());
-  const first = host.handle({ kind: 'next', feed: 0 }, signal()), rejected = expect(first).rejects.toMatchObject({ name: 'AbortError' });
-  void host.handle({ kind: 'next', feed: 1 }, signal()).catch(() => {});
+  const file = memory(), host = new ResultHost(reader, async () => file);
+  await host.handle({ kind: 'open', packetBytes: 4096, derived: { baseHz: 60, events: [], angles: ['angle'] } }, signal());
+  const follow = () => host.handle({ kind: 'follow', followed: following(trace(['0'])) }, signal());
+  const rejected = expect(follow()).rejects.toMatchObject({ name: 'AbortError' });
   await flush();
-  await host.handle({ kind: 'stop', feed: 0 }, signal());
+  await host.handle({ kind: 'stop' }, signal());
   await rejected;
+  await expect(host.handle({ kind: 'next' }, signal())).rejects.toThrow('No result feed');
+  void follow().catch(() => {});
+  await flush();
   expect(signals.map(signal => signal.aborted)).toEqual([true, false]);
-  await expect(host.handle({ kind: 'next', feed: 0 }, signal())).rejects.toThrow('No result feed');
-  expect([...await host.handle({ kind: 'values', source: '', columns: ['2', null], row: { at: 1 } }, signal()) as Float64Array]).toEqual([3, NaN]);
+  expect([...await host.handle({ kind: 'values', columns: ['2', null], row: { at: 1 } }, signal()) as Float64Array]).toEqual([3, NaN]);
   // A radian over a second: a sixth of a hertz or so, through a lag long since settled.
-  const [frequency, other] = await host.handle({ kind: 'values', source: '', columns: ['@busFrequency:angle', '1'], row: { at: 1 } }, signal()) as Float64Array;
+  const [frequency, other] = await host.handle({ kind: 'values', columns: ['@busFrequency:angle', '1'], row: { at: 1 } }, signal()) as Float64Array;
   expect([frequency, other]).toEqual([expect.closeTo(60 + 1 / (2 * Math.PI), 12), 2]);
   await host.close();
   expect(file.removed).toBe(true);
   expect(signals[1]!.aborted).toBe(true);
   expect(close).toHaveBeenCalledOnce();
-});
-
-class WorkerStub {
-  static instance: WorkerStub;
-  /** Each command asked, in order, beside the number it was asked under, and each number given up. */
-  messages: ResultsCommand[] = [];
-  asked: number[] = [];
-  abandoned: number[] = [];
-  onmessage?: (event: { data: unknown }) => void;
-  onerror?: (event: ErrorEvent) => void;
-  onmessageerror?: () => void;
-  terminated = false;
-  constructor() { WorkerStub.instance = this; }
-  postMessage(message: { ask: number; question: ResultsCommand } | { abandon: number }) {
-    if ('abandon' in message) this.abandoned.push(message.abandon);
-    else { this.messages.push(message.question); this.asked.push(message.ask); }
-  }
-  terminate() { this.terminated = true; }
-  /** Answers the last `kind` asked, of `feed` where given. */
-  reply(kind: ResultsCommand['kind'], value: unknown = null, feed?: number) {
-    const at = this.messages.findLastIndex(message => message.kind === kind && (feed === undefined || ('feed' in message && message.feed === feed)));
-    this.onmessage?.({ data: { answer: this.asked[at]!, value } });
-  }
-}
-const followed = following(trace(['v']));
-const resultsWorker = () => new WorkerStub() as unknown as Worker;
-function facade() {
-  const { port1 } = new MessageChannel();
-  return { results: new RunResults(resultsWorker, Promise.resolve(port1), 4096, { baseHz: 60, events: [], angles: [] }), stub: WorkerStub.instance, port: port1 };
-}
-const kinds = (stub: WorkerStub) => stub.messages.map(message => message.kind);
-/** A worker script that could not load, as the browser reports one: an error with no message. */
-const unloaded = (stub: WorkerStub) => stub.onerror?.({ message: '', preventDefault() {} } as ErrorEvent);
-const applied = async () => {};
-
-it('closes the solver port if the browser refuses to start the worker', async () => {
-  const { port1, port2 } = new MessageChannel(), close = vi.spyOn(port1, 'close');
-  const refused = () => { throw new Error('Worker unavailable'); };
-  expect(() => new RunResults(refused, Promise.resolve(port1), 4096, { baseHz: 60, events: [], angles: [] })).toThrow('Worker unavailable');
-  await flush();
-  expect(close).toHaveBeenCalledOnce();
-  port2.close();
-});
-
-it('reports a failed result-worker load and lets another run use a fresh worker', async () => {
-  const first = facade();
-  unloaded(first.stub);
-  await expect(first.results.recorded.follow(followed, signal(), applied)).rejects.toThrow("This run's results could not be read.");
-  expect(first.stub.terminated).toBe(true);
-  const second = facade();
-  expect(second.stub).not.toBe(first.stub);
-  unloaded(second.stub);
-  await expect(second.results.recorded.valuesAt(['v'], { row: 0 }, signal())).rejects.toThrow("This run's results could not be read.");
-  first.port.close(); second.port.close();
-});
-
-it('opens the run\'s port once, reads one batch ahead during a write, and stops each feed', async () => {
-  const { results, stub, port } = facade();
-  let release!: () => void;
-  const apply = vi.fn(() => new Promise<void>(resolve => { release = resolve; }));
-  const reading = results.recorded.follow(followed, signal(), apply);
-  await flush();
-  expect(stub.messages[0]).toMatchObject({ kind: 'open', port, packetBytes: 4096 });
-  stub.reply('open'); await flush();
-  expect(stub.messages[1]).toMatchObject({ kind: 'follow', feed: 0, followed });
-  stub.reply('follow'); await flush();
-  const batch: ResultBatch = { bytes: new Uint8Array(1), names: ['plot'], next: 1, through: 0 };
-  stub.reply('next', batch); await flush();
-  expect(apply).toHaveBeenCalledExactlyOnceWith(batch);
-  expect(kinds(stub)).toEqual(['open', 'follow', 'next', 'next']);
-  stub.reply('next', null); await flush();
-  expect(kinds(stub)).toEqual(['open', 'follow', 'next', 'next']);
-  release();
-  await reading;
-  expect(stub.messages.at(-1)).toMatchObject({ kind: 'stop', feed: 0 });
-  const values = results.recorded.valuesAt(['v', null], { at: 2 }, signal());
-  await flush();
-  expect(stub.messages.at(-1)).toMatchObject({ kind: 'values', columns: ['v', null], row: { at: 2 } });
-  stub.reply('values', Float64Array.of(1, NaN));
-  expect([...await values]).toEqual([1, NaN]);
-  results.close();
-  expect(stub.messages.at(-1)).toEqual({ kind: 'close' });
-});
-
-it('follows feeds side by side: a late batch of an aborted one is ignored, and stopping it leaves the other going', async () => {
-  const { results, stub } = facade(), abort = new AbortController(), apply = vi.fn(applied), other = vi.fn(applied);
-  const first = results.recorded.follow(followed, abort.signal, apply);
-  const rejected = expect(first).rejects.toMatchObject({ name: 'AbortError' });
-  await flush(); stub.reply('open'); await flush(); stub.reply('follow', null, 0); await flush();
-  const second = results.recorded.follow(followed, signal(), other);
-  await flush(); stub.reply('follow', null, 1); await flush();
-  abort.abort(); await rejected; await flush();
-  // The worker hears that the batch it was asked for is no longer wanted, then that the feed is over.
-  expect(stub.abandoned).toEqual([stub.asked[stub.messages.findLastIndex(message => message.kind === 'next' && message.feed === 0)]]);
-  expect(stub.messages.filter(message => message.kind === 'stop')).toEqual([expect.objectContaining({ feed: 0 })]);
-  stub.reply('next', { bytes: new Uint8Array(1), names: ['plot'], next: 1, through: 0 }, 0); await flush();
-  expect(apply).not.toHaveBeenCalled();
-  stub.reply('next', { bytes: new Uint8Array(1), names: ['plot'], next: 1, through: 0 }, 1); await flush();
-  expect(other).toHaveBeenCalledOnce();
-  void second.catch(() => {});
-  results.close();
-});
-
-it('rejects what is pending on a worker fault, and everything after', async () => {
-  const { results, stub } = facade();
-  const pending = results.recorded.follow(followed, signal(), applied);
-  const rejected = expect(pending).rejects.toThrow('unreadable reply');
-  await flush(); stub.onmessageerror!(); await rejected;
-  expect(stub.terminated).toBe(true);
-  await expect(results.recorded.follow(followed, signal(), applied)).rejects.toThrow('unreadable reply');
-});
-
-it('releases a comparison stopped while its file was opening', async () => {
-  const { reader } = run([0, 1], () => 1), file = memory();
-  let opened!: () => void;
-  const ready = new Promise<void>(resolve => { opened = resolve; });
-  const host = new ResultHost(() => reader, async () => { await ready; return file; });
-  const { port1, port2 } = new MessageChannel();
-  await host.handle({ kind: 'open', port: port1, packetBytes: 4096, derived: { baseHz: 60, events: [], angles: ['angle'] } }, signal());
-  await host.handle({ kind: 'compare', port: port2, source: 'pair', feed: 1,
-    plan: { candidate: ['0'], reference: ['0'], anchor: null, angle: false, events: [], interval: null },
-    tolerance: { absolute: 0, relative: 0 } }, signal());
-  const pending = host.handle({ kind: 'next', feed: 1 }, signal());
-  await host.handle({ kind: 'stop', feed: 1 }, signal());
-  await host.handle({ kind: 'release', source: 'pair' }, signal());
-  opened();
-  await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
-  expect(file.removed).toBe(true);
-  port1.close();
-  await host.close();
 });

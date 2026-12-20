@@ -4,7 +4,7 @@ import { earthSpace, fittedSizes, oceanOf } from './defaults.js';
 import { categoryNames, type ColorScale } from '../ramps.js';
 import { colorScaleOf } from './encoding.js';
 import { scaleMeasure } from './scales.js';
-import { recordedField } from '../domain/derived.js';
+import { recordedField } from 'solver';
 import type { Diagnostic, MarkDefinition } from './marks.js';
 import type { NetworkPlan } from './plan.js';
 import { legible, rgbOf } from '../color.js';
@@ -12,7 +12,7 @@ import { controlsOf, resolveControls } from './controls.js';
 import { dataset, targetOfTable } from '../domain/data.js';
 import { branchStateDataset, branchStateTable } from '../simulation/branches.js';
 import { changed, networkOption } from './fields.js';
-import type { BoundOutput } from '../simulation/sampled.js';
+import type { RecordedOutput } from '../simulation/sampled.js';
 
 export interface GeographyLayer {
   readonly table: readonly [data: string, table: string];
@@ -60,12 +60,13 @@ function fitted(size: unknown, mapping: unknown, fit: Size | undefined): unknown
 interface SceneOptions {
   globe?: boolean | undefined;
   /** The outputs a run has installed, which marks read of their tables. */
-  recorded?: readonly BoundOutput[];
+  recorded?: readonly RecordedOutput[];
+  switching?: boolean;
   /** The geography a map draws under the case: its land and water filled over the ocean, or lines. */
   geography?: readonly GeographyLayer[];
 }
 
-export function networkScene(resolved: NetworkPlan, { globe, recorded = [], geography: layers = [] }: SceneOptions = {}): NetworkScene {
+export function networkScene(resolved: NetworkPlan, { globe, recorded = [], switching = false, geography: layers = [] }: SceneOptions = {}): NetworkScene {
   const { settings: v, motion, palette, simulation, drawing } = resolved;
   // Geography draws only on a map.
   const geography = earthSpace(resolved.space) ? layers : [];
@@ -92,13 +93,13 @@ export function networkScene(resolved: NetworkPlan, { globe, recorded = [], geog
     marks.push({ edges: [dataset, 'Bus'], poles: true, pick: false, ...sizes.width ? { width: sizes.width } : {} });
     entries.push(null);
   }
-  const byTable = new Map<string, Map<string, BoundOutput>>();
+  const byTable = new Map<string, Set<string>>();
   for (const field of recorded) {
     let fields = byTable.get(field.table);
-    if (!fields) byTable.set(field.table, fields = new Map());
-    fields.set(field.name, field);
+    if (!fields) byTable.set(field.table, fields = new Set());
+    fields.add(field.output);
   }
-  const empty = new Map<string, BoundOutput>();
+  const empty = new Set<string>();
   const categories: CategoryLegend[] = [];
   const buses = simulation && resolved.marks.find(mark => mark.target.collection === 'buses');
   let scale: ColorScale | null = null;
@@ -149,7 +150,8 @@ export function networkScene(resolved: NetworkPlan, { globe, recorded = [], geog
       if (emphasis) base.glow = { ...glow, opacity: when(emphasis).then((opacity ?? 0.25) as number).otherwise(0) };
     }
     // Keep open lines selectable, muted and without flow or glow.
-    const open = simulation && table === branch.target.class && mark.kind === 'edges' ? field('inService').from([branchStateDataset, branchStateTable]).step().gt(0).not() : null;
+    const open = switching && table === branch.target.class && mark.kind === 'edges'
+      ? field('inService').from([branchStateDataset, branchStateTable]).step().fallback(1).gt(0).not() : null;
     if (open) {
       const glow = record(base.glow);
       Object.assign(base, { color: when(open).then(outOfService).otherwise((base.color ?? null) as ExprInput),

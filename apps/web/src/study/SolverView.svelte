@@ -3,9 +3,9 @@
   import { getSession, getWorkspace } from '../context.js';
   import { focusable } from '../page.js';
   import type SolverSettings from './SolverSettings.svelte';
-  const workspace = getWorkspace(), session = getSession(), solvers = workspace.solvers, { simulation } = session;
+  const workspace = getWorkspace(), session = getSession(), solver = workspace.solver, { simulation } = session;
   let form = $state<SolverSettings>(), region: HTMLElement;
-  workspace.notices.watch(() => solvers.error, () => ({ action: { label: 'Retry connection', run: () => { void solvers.connect(); } } }));
+  workspace.notices.watch(() => solver.error, () => ({ action: { label: 'Retry connection', run: () => { void solver.connect(); } } }));
   function focus() { region?.focus({ preventScroll: true }); }
   focusable('solver', focus);
   export function controls() {

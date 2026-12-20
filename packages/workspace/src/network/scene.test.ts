@@ -18,21 +18,19 @@ import { contrast, rgbOf } from '../color.js';
 import { isGeographic } from '../domain/data.js';
 import { failuresOf, sceneFields, networkScene as resolveScene, sceneTables, type NetworkScene } from './scene.js';
 import { defaultMarks } from './marks.js';
-import { type RecordedOutput } from '../simulation/sampled.js';
+import { recordingName as runDataset, type RecordedOutput } from '../simulation/sampled.js';
 import { networkPlan as resolvePlan } from './plan.js';
 import { inspectState, summaryOf } from '../case/worker.js';
 
 /** How a mark reads `output` of `table`'s rows from the run's recording. */
-const runDataset = 'test';
 const readOf = (table: string, output: string) => JSON.stringify({ field: output, from: [runDataset, table] }).slice(1, -1);
 
-type TestScene = Omit<Parameters<typeof resolvePlan>[0], 'layers' | 'summary' | 'state'> & Omit<NonNullable<Parameters<typeof resolveScene>[1]>, 'recorded'> & { recorded?: readonly RecordedOutput[] }
+type TestScene = Omit<Parameters<typeof resolvePlan>[0], 'layers' | 'summary' | 'state'> & NonNullable<Parameters<typeof resolveScene>[1]>
   & { mappings?: MarkOptions; geographic: boolean; state?: State | null };
 const optionsOf = ({ mappings = {}, geographic, state = null, ...options }: TestScene) => ({ ...options,
   summary: { ...summaryOf(options.document, caseReader.monitoredOutputs(options.document)), geographic }, state: state && inspectState(options.document, state, 0),
   layers: { ...options.preferences.appearance, mappings } });
-const networkScene = (options: TestScene) => resolveScene(resolvePlan(optionsOf(options)), { ...options, recorded: (options.recorded ?? []).map(field =>
-  ({ ...field, name: field.output, data: runDataset })) });
+const networkScene = (options: TestScene) => resolveScene(resolvePlan(optionsOf(options)), options);
 const networkPlan = (options: TestScene) => resolvePlan(optionsOf(options));
 
 const fixture = () => parseCase(JSON.stringify(input));
@@ -53,7 +51,9 @@ it('draws branches out of service muted in their own mark, under a mapped visibi
   const document = testDocument(caseReader.network, fixture());
   const markers = [0.2, 0.4, 0.6, 0.8].map(at => ({ at, marker: 'rectangle' as const }));
   const preferences = mapped({ marks: defaultMarks().map(mark => mark.id === 'branches' ? { ...mark, options: { markers, visible: field('params.R').gt(0) } } : mark) });
-  const input = networkScene({ document, preferences, geographic: true, simulation: true });
+  const options = { document, preferences, geographic: true, simulation: true };
+  expect(JSON.stringify(mark(networkScene(options), 'branches'))).not.toContain('BranchState');
+  const input = networkScene({ ...options, switching: true });
   expect(input.scene.marks!.filter(mark => mark.name?.startsWith('branches'))).toHaveLength(1);
   const drawn = mark(input, 'branches')!, color = JSON.stringify(drawn.color);
   expect(drawn.dash).toBe(false);
@@ -374,7 +374,7 @@ it('draws a colormap of a kind alone in the network\'s palette of it, on the lan
     buses: { color: { colormap: { kind: 'diverging' }, value: '$params.kv' } },
     branches: { color: { colormap: { kind: 'sequential' }, value: '$params.R' } },
   };
-  const network = networkScene({ document, preferences, mappings, geographic: true, simulation: true });
+  const network = networkScene({ document, preferences, mappings, geographic: true, simulation: true, switching: true });
   expect(mark(network, 'buses')!.color).toEqual({ colormap: { kind: 'diverging', colors: ['#000000', '#ffffff', '#000000'] }, value: '$params.kv' });
   expect(JSON.stringify(mark(network, 'branches')!.color)).toContain('{"colormap":"magma","value":"$params.R"}');
   // An out-of-service branch takes the color chosen.

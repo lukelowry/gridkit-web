@@ -15,13 +15,12 @@
   // What the run made, and what it was given, which the solver settings may since have left: a solver file to keep beside its case.
   const downloads = $derived.by((): Command[] => {
     if (!run) return [];
-    const downloads = run.executions.flatMap(e => e.artifacts.map((artifact): Command => {
-      const label = labels[artifact.name], name = run.multiple ? e.solver.name + ' ' : '';
-      const kind = artifact.name === 'results' && e.status.state !== 'completed' ? 'partial ' : '';
-      const prefix = name + kind;
+    const downloads = run.artifacts.map((artifact): Command => {
+      const label = labels[artifact.name];
+      const prefix = artifact.name === 'results' && run.status.state !== 'completed' ? 'partial ' : '';
       const item = prefix ? { ...artifact, file: fileName(prefix.trim() + '-' + artifact.file) } : artifact;
       return { label: 'Download ' + prefix + label.toLowerCase(), icon: 'download', run: () => workspace.download(item, label) };
-    }));
+    });
     downloads.push({ label: "Download run's solver file", icon: 'download', run: () => { void workspace.download(run.solverDownload, 'Solver file'); } });
     return downloads;
   });

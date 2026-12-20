@@ -3,7 +3,7 @@ export const frequencyLagSeconds = 0.020;
 const laggedFrequency = `first-order lag (τ = ${frequencyLagSeconds * 1000} ms) of wrapped ΔVa / (2π Δt)`;
 
 /**
- * Both frequencies share one filter for each recorded bus angle. The results worker runs the filters
+ * Both frequencies share one filter for each recorded bus angle. The solver worker runs the filters
  * only when a view asks for frequency.
  */
 export interface Derived {

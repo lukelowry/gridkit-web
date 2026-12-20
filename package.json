@@ -8,11 +8,8 @@
     "test": "vitest run",
     "e2e": "pnpm -F web e2e",
     "smoke": "vitest run -c test/compose/vitest.config.ts",
-    "smoke:connect": "vitest run -c test/connect/vitest.config.ts --disableConsoleIntercept",
     "smoke:wasm": "vitest run -c test/static/vitest.config.ts",
     "build:gconnect": "go run ./deploy/release",
-    "relay:local": "pnpm -F relay exec wrangler dev --local -c ../../deploy/cloudflare/relay.json --port 8787 --ip 127.0.0.1",
-    "verify:relay": "go test -count=1 -run TestLiveRelay ./apps/gconnect -args -live",
     "build:web": "pnpm -F web build:static",
     "preview:static": "pnpm build:web && pnpm -F web preview:static",
     "verify:web": "node deploy/release/verify.ts"
@@ -21,6 +18,7 @@
     "@types/node": "^24.19.4",
     "typescript": "^5.9.3",
     "vitest": "^4.1.0",
+    "wrangler": "^4.169.1",
     "library": "workspace:*",
     "web": "workspace:*"
   }

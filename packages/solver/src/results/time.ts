@@ -1,4 +1,4 @@
-/** Compare independent clocks at floating-point precision, never at the study's output interval. */
+/** Match event times to recorded samples at floating-point precision, never at the study's output interval. */
 export function sameTime(a: number, b: number) {
   return a === b || Number.isFinite(a) && Number.isFinite(b) &&
     Math.abs(a - b) <= 32 * Number.EPSILON * Math.max(1, Math.abs(a), Math.abs(b));

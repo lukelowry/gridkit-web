@@ -10,15 +10,13 @@ export function manifest(directory: string, site: string, revision: string) {
   const html = readFileSync(join(site, 'index.html'), 'utf8');
   assert.match(revision, /^[0-9a-f]{40}$/);
   assert.ok(html.includes(`<meta name="gridkit-build" content="${buildId(revision)}"`), 'Wrong web build');
-  const { solvers } = JSON.parse(readFileSync(join(site, 'config.json'), 'utf8'));
-  assert.equal(solvers.length, 1);
-  assert.equal(solvers[0].kind, 'wasm');
-  const engine = /^engines\/gridkit\/([0-9a-f]{64})\/DynamicSimulation\.mjs$/.exec(solvers[0].address);
+  const { solver } = JSON.parse(readFileSync(join(site, 'config.json'), 'utf8'));
+  assert.equal(solver.kind, 'wasm');
+  const engine = /^engines\/gridkit\/([0-9a-f]{64})\/DynamicSimulation\.mjs$/.exec(solver.address);
   assert.ok(engine, 'Missing GridKit image digest');
   return {
     version, revision,
     web: { sha256: digest('gridkit-web.zip'), wasm: 'sha256:' + engine[1] },
-    connect: { sha256: digest('connect.js') },
   };
 }
 

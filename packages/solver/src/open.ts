@@ -9,10 +9,9 @@ export interface SolverSource {
 }
 
 /**
- * Browser workers own execution and storage. Node runs the HTTP backend in process. `approval` hears the code of a solver whose
- * operator must allow this browser before it opens.
+ * Browser workers own execution and storage. Node runs the HTTP backend in process.
  */
-export async function openSolver(source: SolverSource, signal?: AbortSignal, approval?: (code: string) => void): Promise<Solver> {
+export async function openSolver(source: SolverSource, signal?: AbortSignal): Promise<Solver> {
   signal?.throwIfAborted();
   if (source.kind === 'wasm') {
     const worker = new Worker(new URL('./wasm/worker.ts', import.meta.url), { type: 'module' });
@@ -21,5 +20,5 @@ export async function openSolver(source: SolverSource, signal?: AbortSignal, app
   const worker = typeof Worker === 'function'
     ? new Worker(new URL('./http/worker.ts', import.meta.url), { type: 'module' })
     : inThread((await import('./http/backend.js')).open);
-  return client(worker, source, signal, approval);
+  return client(worker, source, signal);
 }

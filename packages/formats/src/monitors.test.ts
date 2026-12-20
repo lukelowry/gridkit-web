@@ -1,6 +1,6 @@
 import { network } from './network.js';
 import { emptyCase, testDocument, testState } from '../test/inputs.js';
-import { monitorClasses, monitoredOutputs, monitorsOf } from './monitors.js';
+import { busMonitors, mappedMonitors, monitorClasses, monitoredOutputs, monitorsOf } from './monitors.js';
 import { parseCase } from '../test/compile.js';
 import { expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -128,4 +128,20 @@ it('reads the fields, native connections and recording of a newly declared devic
   expect(stateFields(document, state, target)).toMatchObject([{ id: 'state.offset', label: 'Starting offset', kind: 'number', unit: 'V' }]);
   const recording = monitorsOf(document, [{ ...target, output: 'reading' }]);
   expect(recording.channels.at(-1)).toMatchObject({ column: 'SensorForTest_probe_reading', element: record.ref, unit: 'V', description: 'Observed reading' });
+});
+
+it('counts wildcard overrides and sparse selections exactly without constructing a channel per bus', () => {
+  const document = testDocument(network, ieee39, testModels);
+  const selected = busMonitors(document, [39, 1, 39]);
+  expect(selected).toEqual({ Bus: { 1: ['Va', 'Vm'], 39: ['Va', 'Vm'] } });
+  expect(() => busMonitors(document, [9000])).toThrow('9000');
+  expect(() => busMonitors(document, [])).toThrow('at least one bus');
+  const mapped = mappedMonitors(document, [{ collection: 'buses', output: 'Vm' }]);
+  expect(mapped).toEqual({ Bus: { '*': ['Vm'] } });
+  for (const selection of [undefined, selected, mapped, { Bus: { '*': ['Va'], 1: ['Vm', 'Va'], 2: [] } }]) {
+    const { columns, headerBytes } = monitorClasses(document, [], selection);
+    const { channels } = monitorsOf(document, [], selection);
+    expect(columns).toBe(channels.length);
+    expect(headerBytes).toBe(channels.reduce((n, c) => n + JSON.stringify(c.column).length + 1, 0));
+  }
 });

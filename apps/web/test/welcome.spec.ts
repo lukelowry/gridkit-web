@@ -90,7 +90,7 @@ test('an invalid file leaves the landing page usable without storage or site set
 });
 
 test('a case whose views fail to load can be closed back to the landing page', async ({ page }) => {
-  await page.route('**/config.json', route => route.fulfill({ json: { solvers: [{ name: 'GridKit', kind: 'http', address: 'api/solvers/gridkit/' }], library: null } }));
+  await page.route('**/config.json', route => route.fulfill({ json: { solver: { kind: 'http', address: 'api/solvers/gridkit/' }, library: null } }));
   await page.route('**/assets/App-*.js', route => route.abort());
   await page.goto('/');
   await openFiles(page, json('example.case.msgpack', fixture));
@@ -100,17 +100,17 @@ test('a case whose views fail to load can be closed back to the landing page', a
   await expect(page.getByRole('button', { name: 'Open files…' })).toBeFocused();
 });
 
-test('welcome loads shared styles and what a case opens into, and defers results workers and optional panels', async ({ page }) => {
+test('welcome loads shared styles and what a case opens into, and defers optional panels', async ({ page }) => {
   const requests: string[] = [];
   page.on('request', request => requests.push(new URL(request.url()).pathname));
-  await page.route('**/config.json', route => route.fulfill({ json: { solvers: [{ name: 'GridKit', kind: 'http', address: 'api/solvers/gridkit/' }], library: null } }));
+  await page.route('**/config.json', route => route.fulfill({ json: { solver: { kind: 'http', address: 'api/solvers/gridkit/' }, library: null } }));
   await page.route('**/api/**', route => route.fulfill({ status: 404 }));
   await page.goto('/');
   await page.waitForFunction(() => performance.getEntriesByName('gridkit:services').length > 0);
   await expect(page.getByRole('region', { name: 'Welcome', exact: true })).toBeVisible();
   const prepared = [/\/App-[\w-]+\.js$/, /\/NetworkView-[\w-]+\.js$/, /\/session\.svelte-[\w-]+\.js$/, /\/latkit_bg-[\w-]+\.wasm$/, /\/latkit_jobs_bg-[\w-]+\.wasm$/];
   await expect.poll(() => prepared.filter(pattern => !requests.some(path => pattern.test(path))).map(String)).toEqual([]);
-  expect(requests.filter(path => /\.bin$|results\.worker|PreferencesDialog-|ExportDialog-|SolverSettings-|ResultsDock-/.test(path))).toEqual([]);
+  expect(requests.filter(path => /\.bin$|PreferencesDialog-|ExportDialog-|SolverSettings-|ResultsDock-/.test(path))).toEqual([]);
   expect(requests.filter(path => path.startsWith('/api/') && path !== '/api/solvers/gridkit/')).toEqual([]);
   const stylesAtStartup = requests.filter(path => path.endsWith('.css'));
   expect(stylesAtStartup).toHaveLength(1);
@@ -123,7 +123,7 @@ test('welcome loads shared styles and what a case opens into, and defers results
 });
 
 test('a page whose files were replaced since it opened says so, and offers the page that has them', async ({ page }) => {
-  await page.route('**/config.json', route => route.fulfill({ json: { solvers: [{ name: 'GridKit', kind: 'http', address: 'api/solvers/gridkit/' }], library: null } }));
+  await page.route('**/config.json', route => route.fulfill({ json: { solver: { kind: 'http', address: 'api/solvers/gridkit/' }, library: null } }));
   await page.route('**/api/**', route => route.fulfill({ status: 404 }));
   await page.goto('/');
   await openFiles(page, json('example.case.msgpack', fixture));

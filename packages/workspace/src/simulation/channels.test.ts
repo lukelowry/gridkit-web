@@ -14,9 +14,9 @@ it('keeps sparse outputs on common rows in case order with their original series
     row, output, column: row + output, element: { collection: 'buses', id: tables.get('Bus')!.ids[row]! }, unit: '', label: '',
   });
   const channels = [bus(3, 'Vm'), bus(1, 'Va'), bus(3, 'Va')];
-  const { ids, rows, series } = recordingTables(tables, channels).get('Bus')!;
+  const { ids, row, series } = recordingTables(tables, channels).get('Bus')!;
   expect(ids).toEqual(['b', 'd']);
-  expect(channels.map(c => rows[c.row])).toEqual([1, 0, 1]);
+  expect(channels.map(c => row(c.row))).toEqual([1, 0, 1]);
   expect([...series]).toEqual([11, 13]);
 });
 

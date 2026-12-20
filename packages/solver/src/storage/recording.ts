@@ -1,12 +1,15 @@
 import { recording } from 'protocol';
 import { expired, RowStore, timeRange, type RowFile } from './rows.js';
 import { isTerminal, SolverError, type ArtifactName, type RunId, type RunState } from '../solver.js';
-import { checkRows, type ArtifactHeader, type Reply, type RowsQuery, type SampleWindow } from '../results.js';
+import { checkRows, type ArtifactHeader, type RowsQuery, type RowsReply } from '../results.js';
 
 const holdMs = 20_000;
 
 /** Readers of either solver see only the rows already committed in this worker. */
-export class LiveRows {
+export class Recording {
+  log: Promise<Blob | null> | undefined;
+  #link: string | undefined;
+  #owners = 1;
   state: RunState = 'running';
   store: RowStore | undefined;
   retired = false;
@@ -19,6 +22,8 @@ export class LiveRows {
 
   begin(columns: readonly string[]) {
     if (this.retired) throw expired();
+    if (this.store || !columns.length || 8 * (1 + columns.length) > recording.maxRowBytes)
+      throw new SolverError('protocol', 'Invalid recording width.');
     this.store = new RowStore(columns, this.files.file);
   }
 
@@ -28,7 +33,7 @@ export class LiveRows {
   }
 
   /** The run's store, once it records; a retired run answers that it has expired. */
-  protected recording(): RowStore {
+  private recording(): RowStore {
     if (this.retired) throw expired();
     if (!this.store) throw new SolverError('unavailable', 'Nothing is recorded yet.');
     return this.store;
@@ -54,7 +59,7 @@ export class LiveRows {
     });
   }
 
-  protected async window(query: RowsQuery, signal?: AbortSignal, columns?: readonly number[]) {
+  private async window(query: RowsQuery, signal?: AbortSignal, columns?: readonly number[]) {
     const { from, at, capacity } = checkRows(query), store = this.recording();
     if (query.wait && columns && !this.ended && !signal?.aborted) store.follow(columns);
     if (query.wait) await this.#hold(from, signal ?? new AbortController().signal);
@@ -66,22 +71,11 @@ export class LiveRows {
 
   async retire() {
     if (this.retired) return;
+    if (this.#link) URL.revokeObjectURL(this.#link);
     this.retired = true;
     for (const wake of [...this.#waiting]) wake();
     this.store?.retire();
     await this.files.remove();
-  }
-}
-
-export class Recording extends LiveRows {
-  log: Promise<Blob | null> | undefined;
-  #link: string | undefined;
-  #owners = 1;
-
-  override begin(columns: readonly string[]) {
-    if (this.store || !columns.length || 8 * (1 + columns.length) > recording.maxRowBytes)
-      throw new SolverError('protocol', 'Invalid recording width.');
-    super.begin(columns);
   }
 
   retain() { this.#owners++; }
@@ -89,19 +83,19 @@ export class Recording extends LiveRows {
     if (--this.#owners === 0) return this.retire();
   }
 
-  async rows(query: RowsQuery, signal: AbortSignal): Promise<Reply<SampleWindow>> {
+  async rows(query: RowsQuery, signal?: AbortSignal): Promise<RowsReply> {
     const store = this.recording(), columns = store.selection(query.columns);
-    const header = await this.window(query, signal, columns);
-    header.count = Math.min(header.count, store.readCapacity(columns));
-    return { header, parts: [store.read(header.first, header.count, columns).buffer] };
+    const { first, count, ...revision } = await this.window(query, signal, columns);
+    const length = Math.min(count, store.readCapacity(columns)), data = store.read(first, length, columns);
+    return { ...revision, samples: { first, columns: query.columns, times: data.subarray(0, length), values: data.subarray(length) } };
   }
 
-  async artifact(name: ArtifactName): Promise<Reply<ArtifactHeader>> {
-    if (name === 'results') return this.extent?.rows ? { header: {}, parts: this.#csv() } : { header: null, parts: [] };
+  async artifact(name: ArtifactName): Promise<{ header: ArtifactHeader; parts?: AsyncGenerator<ArrayBuffer> }> {
+    if (name === 'results') return this.extent?.rows ? { header: {}, parts: this.#csv() } : { header: null };
     const log = await this.log;
-    if (!log || this.retired) return { header: null, parts: [] };
+    if (!log || this.retired) return { header: null };
     this.#link ??= URL.createObjectURL(log);
-    return { header: { href: this.#link }, parts: [] };
+    return { header: { href: this.#link } };
   }
 
   async *#csv(): AsyncGenerator<ArrayBuffer> {
@@ -109,10 +103,6 @@ export class Recording extends LiveRows {
     for (const chunk of store.csv(store.extent)) yield chunk.buffer;
   }
 
-  override retire() {
-    if (this.#link) URL.revokeObjectURL(this.#link);
-    return super.retire();
-  }
 }
 
 /** One engine slot. Finished recordings live until their owner and open readers release them. */

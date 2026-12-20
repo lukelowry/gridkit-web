@@ -1,19 +1,18 @@
 import { outputIds, record, targetKey, type CaseDocument, type ElementTarget, type FieldInfo, type Partition, type WantedOutput } from 'formats';
-import { originOf, sampledName } from '../domain/signals.js';
+import { sampledName } from '../domain/signals.js';
 import { field, type Expr, type ExprInput } from 'latkit';
 import type { InspectedState } from '../case/protocol.js';
 import type { MarkDefinition } from './marks.js';
 import { mapFieldReads, mapOptionExpressions, optionReads } from './expressions.js';
-import { derivedOutput, recordedField } from '../domain/derived.js';
+import { derivedOutput, recordedField } from 'solver';
 import { partitionFields } from './partition.js';
 import { defaultBand, deviates, measureOf } from '../domain/measure.js';
 import { monitorFields, measuredOutput, type SampledField } from '../simulation/sampled.js';
 
 /** Fields a mark can read from the case, selected state, partition and a recording. */
-export function networkFields(document: CaseDocument, state: InspectedState | null, partition: Partition | null,
-  signals?: (target: ElementTarget) => readonly FieldInfo[]): (target: ElementTarget) => readonly FieldInfo[] {
+export function networkFields(document: CaseDocument, state: InspectedState | null, partition: Partition | null): (target: ElementTarget) => readonly FieldInfo[] {
   const fields = monitorFields(document);
-  if (!state && !partition && !signals) return fields;
+  if (!state && !partition) return fields;
   const combined = new Map<string, readonly FieldInfo[]>();
   return target => {
     const key = targetKey(target);
@@ -21,7 +20,7 @@ export function networkFields(document: CaseDocument, state: InspectedState | nu
     if (!list) {
       const own = fields(target);
       const membership = partition ? partitionFields(partition, target, own.find(field => field.id === 'uuid')?.presence.total ?? 0) : [];
-      combined.set(key, list = [...own, ...state?.fields.get(key) ?? [], ...membership, ...signals?.(target) ?? []]);
+      combined.set(key, list = [...own, ...state?.fields.get(key) ?? [], ...membership]);
     }
     return list;
   };
@@ -42,13 +41,11 @@ export function mappingReads(mark: MarkDefinition) {
  * The outputs the network's mappings read, of the elements each reads them of: a run records them beside what it always does, so
  * a mapping of any output its elements' models have draws once a run has it.
  */
-export function wantedOutputs(fields: readonly SampledField[], endpoint?: string): WantedOutput[] {
+export function wantedOutputs(fields: readonly SampledField[]): WantedOutput[] {
   const wanted = new Map<string, WantedOutput>();
   const want = (output: WantedOutput) => wanted.set(JSON.stringify([output.collection, output.class ?? null, output.output]), output);
   for (const { field, ...target } of fields) {
-    const name = measureOf(field).output, source = originOf(name);
-    if (source && endpoint && source.solver !== endpoint && !(source.kind === 'error' && source.reference === endpoint)) continue;
-    const output = source?.output ?? name;
+    const output = measureOf(field).output;
     want({ ...target, output: derivedOutput(output) ? outputIds.angle : output });
   }
   return [...wanted.values()];
@@ -58,14 +55,13 @@ interface SampleTable {
   readonly table: string;
   readonly ends?: readonly [string, string] | null | undefined;
   readonly baseHz: number;
-  readonly available: ReadonlyMap<string, { data: string; output: string }>;
+  readonly available: ReadonlySet<string>;
 }
 
 function readSample(name: string, samples: SampleTable) {
-  const measure = measureOf(name), binding = samples.available.get(recordedField(measure.output));
-  if (!binding) return;
-  const output = originOf(measure.output) ? binding.output : measure.output;
-  return measuredOutput({ output, basis: measure.basis }, { ...samples, data: binding.data }, 'network');
+  const measure = measureOf(name);
+  if (!samples.available.has(recordedField(measure.output))) return;
+  return measuredOutput(measure, samples, 'network');
 }
 
 /** The deviation a mark's option reads, of an output `available` holds: its sampled field's name. */

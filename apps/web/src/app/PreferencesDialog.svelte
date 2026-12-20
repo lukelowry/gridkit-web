@@ -16,12 +16,10 @@
   import AboutPanel from './AboutPanel.svelte';
 
   let { onclose }: { onclose: () => void } = $props();
-  const { notices, preferences, solvers } = getWorkspace(), session = getSession();
+  const { notices, preferences, solver } = getWorkspace(), session = getSession();
   // The marks the network draws of the open case, as the site sets them.
   const marks = $derived(preferences.siteMarks(session.document));
-  const engine = $derived(Object.fromEntries(solvers.all.flatMap(({ choice, connection }) =>
-    Object.entries(connection.value?.engine ?? {}).map(([component, version]) =>
-      [solvers.all.length > 1 ? choice.name + ' / ' + component : component, version]))));
+  const engine = $derived(solver.value?.engine ?? {});
   const baseline = untrack(() => preferences.serialize());
   const draft = untrack(() => createPreferences(page, baseline, preferences.site));
   const dirty = $derived(draft.serialize() !== baseline);

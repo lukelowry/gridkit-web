@@ -29,7 +29,11 @@ export class StudyEditor {
 
   cancelImport() { this.#importing?.abort(); }
 
+  busNumbers = $state('');
+  busError = $state('');
+
   #accept(study: SolverFile, inspectState = true) {
+    this.busNumbers = this.busError = '';
     this.#value = freezeJson(study);
     this.#typed = null;
     this.bind(this.#value, inspectState);

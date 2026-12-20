@@ -1,11 +1,11 @@
 export type { Solver, Engine, Run, RunState, RunUpdate, Progress, ArtifactName, Artifact, TimeRange } from './solver.js';
 export { SolverError, isTerminal } from './solver.js';
 export type { ResultReader, RowsQuery, RowsReply } from './results.js';
-export { maxReadBytes } from './results.js';
+export { maxReadBytes, recordingFits } from './results.js';
 export { sessionStorageBytes } from './storage/memory.js';
-export { rowFiles, sessionDirectories, storageUnavailable } from './storage/opfs.js';
-export { LiveRows } from './storage/recording.js';
-export { RowStore, timeRange, type RowFile } from './storage/rows.js';
-export { openReader, serveReader } from './transport/reader.js';
+export { sessionDirectories, storageUnavailable } from './storage/opfs.js';
+export { openReader, RunResults, type ResultSource } from './results/client.js';
 export { answerRequests, Requests, type Answering } from './requests.js';
 export { openSolver } from './open.js';
+export { affine, referenceRow, type Basis, type Followed, type Plan, type ResultBatch, type RowOf } from './results/protocol.js';
+export { derivedColumn, derivedOutput, derivedOutputs, frequencyOffset, recordedField, type Derived, type DerivedContext } from './results/derived.js';

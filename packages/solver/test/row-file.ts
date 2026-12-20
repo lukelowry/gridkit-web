@@ -1,4 +1,4 @@
-import type { RowFile } from 'solver';
+import type { RowFile } from '../src/storage/rows.js';
 
 /** A row file held in memory, read and written by position as OPFS's sync access handles are; `removed` once it goes. */
 export function memoryRowFile() {

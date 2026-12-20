@@ -1,7 +1,6 @@
 import { outputIds, targetKey, type Channel } from 'formats';
-
 import { tableOf } from '../domain/data.js';
-import { derivedColumn, derivedOutputs } from '../domain/derived.js';
+import { derivedColumn, derivedOutputs } from 'solver';
 
 /** What a plot shows: the channels of one output of one scope, in one unit. */
 export interface Quantity {
@@ -20,23 +19,35 @@ export const tableOfChannel = ({ element, class: type }: Channel) =>
 
 /** Keep the union of monitored rows in case order. Series colors still use the original case positions. */
 export function recordingTables(tables: ReadonlyMap<string, { ids: readonly string[]; first: number }>, channels: readonly Channel[]) {
-  const selected = new Map<string, Int32Array>();
+  const selected = new Map<string, Int32Array | Map<number, number>>();
   for (const channel of channels) {
     const name = tableOfChannel(channel);
     if (!name) continue;
     let rows = selected.get(name);
-    if (!rows) selected.set(name, rows = new Int32Array(tables.get(name)!.ids.length).fill(-1));
-    rows[channel.row] = 0;
+    if (!rows) {
+      const size = tables.get(name)!.ids.length;
+      // A sparse map is smaller only when even the channel count is far below the case size.
+      rows = channels.length * 16 < size ? new Map() : new Int32Array(size).fill(-1);
+      selected.set(name, rows);
+    }
+    if (rows instanceof Map) rows.set(channel.row, 0);
+    else rows[channel.row] = 0;
   }
-  const recording = new Map<string, { ids: readonly string[]; series: Float32Array; rows: Int32Array }>();
+  const recording = new Map<string, { ids: readonly string[]; series: Float32Array; row(index: number): number }>();
   for (const [name, rows] of selected) {
     const { ids, first } = tables.get(name)!;
-    let count = 0;
-    for (let i = 0; i < rows.length; i++) if (rows[i] === 0) rows[i] = count++;
-    const kept = count === ids.length ? ids : ids.filter((_, i) => rows[i]! >= 0);
-    const series = new Float32Array(count);
-    for (let i = 0; i < rows.length; i++) if (rows[i]! >= 0) series[rows[i]!] = first + i;
-    recording.set(name, { ids: kept, series, rows });
+    if (rows instanceof Map) {
+      const order = [...rows.keys()].sort((a, b) => a - b);
+      order.forEach((index, row) => rows.set(index, row));
+      recording.set(name, { ids: order.map(i => ids[i]!), series: Float32Array.from(order, i => first + i), row: i => rows.get(i)! });
+    } else {
+      let count = 0;
+      for (let i = 0; i < rows.length; i++) if (rows[i] === 0) rows[i] = count++;
+      const kept = count === ids.length ? ids : ids.filter((_, i) => rows[i]! >= 0);
+      const series = new Float32Array(count);
+      for (let i = 0; i < rows.length; i++) if (rows[i]! >= 0) series[rows[i]!] = first + i;
+      recording.set(name, { ids: kept, series, row: i => rows[i]! });
+    }
   }
   return recording;
 }
@@ -51,12 +62,6 @@ export function byElement(quantity: Quantity) {
   }
   return index;
 }
-/** Match a physical quantity by case identity, independent of column order and solver labels. */
-export function matches(channel: Channel, peers: ReadonlyMap<string, Channel>) {
-  const other = peers.get(channel.element.id);
-  return !!other && other.class === channel.class && !!tableOfChannel(channel);
-}
-
 /** Whether `x` and `y` share an element, so a plot can draw one against the other. */
 export function overlap(x: Quantity, y: Quantity) {
   return x.scope === y.scope &&

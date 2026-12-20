@@ -1,9 +1,8 @@
 import contract from './http.json' with { type: 'json' };
 
-export const { manifestHeader, approvalHeader, recording, relay, timing } = contract;
+export const { manifestHeader, recording, timing } = contract;
 export const fileNamePattern = new RegExp('^' + contract.parameters.name + '$');
 export const manifestPattern = new RegExp('^' + contract.manifestPattern + '$');
-export const approvalPattern = new RegExp('^' + contract.approvalPattern + '$');
 
 type Name = keyof typeof contract.operations;
 type Parameter = keyof typeof contract.parameters;
@@ -15,7 +14,6 @@ export interface Operation {
   readonly media?: string;
 }
 
-// Compile the same relative template for outgoing requests and incoming relay traffic.
 const routes = (Object.keys(contract.operations) as Name[]).map(name => {
   const spec = contract.operations[name];
   const template = spec.path + ('query' in spec ? '?' + spec.query + '={' + spec.query + '}' : '');
@@ -30,11 +28,6 @@ const routes = (Object.keys(contract.operations) as Name[]).map(name => {
   const arity = parts.filter((_, i) => i % 2).length;
   return { route, parts, arity, accepts: new RegExp('^' + pattern + '$') };
 });
-
-export function match(method: string, target: string): Operation | undefined {
-  const entry = routes.find(({ route, accepts }) => route.method === method && accepts.test(target));
-  if (entry) return { ...entry.route, target };
-}
 
 export function operation(name: Name, values: Values = {}): Operation {
   const { route, parts, arity, accepts } = routes.find(entry => entry.route.name === name)!;

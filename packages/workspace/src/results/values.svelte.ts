@@ -1,6 +1,5 @@
 import type { Channel, ElementTarget } from 'formats';
-import type { TimeRange } from 'solver';
-import type { ResultSource } from './client.js';
+import type { TimeRange, ResultSource } from 'solver';
 
 /** What a run recorded of one class's elements at one time, in full precision. */
 export interface RunValues {
@@ -55,30 +54,14 @@ export interface TableReader {
   range(): TimeRange | undefined;
   failed(cause: unknown): void;
 }
-interface Part {
-  reader: TableReader;
-  layout: Layout;
-}
 
-/** Project each reader onto the same case IDs. Missing elements stay empty even when the sources disagree on order. */
-function windowOfParts(all: readonly Part[], ids: readonly string[] | null) {
-  const parts = all.map(({ reader, layout }) => ({ reader, layout: windowOf(layout, ids) }));
-  const first = parts[0];
-  if (!first) return null;
-  if (parts.length === 1) return { ...first.layout, parts };
-  const rows = new Map<string, number>();
-  for (const { layout } of parts)
-    for (const id of layout.rows.keys()) if (!rows.has(id)) rows.set(id, rows.size);
-  return { target: first.layout.target, rows, outputs: parts.flatMap(p => p.layout.outputs), parts };
-}
-
-/** One clock and one read in flight per State table. A slow reader cannot mix frames from different timestamps. */
+/** One read in flight, always sampling the most recently requested time. */
 export class ValuesAt {
   current = $state.raw<RunValues | null>(null);
-  #all: Part[] = [];
-  #window: ReturnType<typeof windowOfParts> = null;
-  #shown = new Map<TableReader, readonly Channel[]>();
-  #target: ElementTarget | null = null;
+  #reader: TableReader | undefined;
+  #channels?: readonly Channel[];
+  #all: Layout | null = null;
+  #window: Layout | null = null;
   #ids: readonly string[] | null = null;
   #asked = false;
   #reading = false;
@@ -86,33 +69,20 @@ export class ValuesAt {
 
   constructor(private time: () => number) {}
 
-  show(target: ElementTarget | null, columns: Map<TableReader, readonly Channel[]>, ids: readonly string[] | null = null) {
-    if (target === this.#target && columns.size === this.#shown.size && [...columns].every(([reader, channels]) => {
-      const previous = this.#shown.get(reader);
-      return previous === channels || (previous?.length === channels.length &&
-        channels.every(({ column, output }, i) => column === previous[i]!.column && output === previous[i]!.output));
-    })) {
-      if (ids !== this.#ids) this.window(ids);
-      return;
-    }
-    this.#target = target;
-    this.#shown = columns;
-    this.#all = [];
-    if (target) for (const [reader, channels] of columns) {
-      const layout = layoutOf(target, channels);
-      if (layout) this.#all.push({ reader, layout });
-    }
-    this.current = null;
-    this.window(ids);
-  }
-
-  window(ids: readonly string[] | null) {
+  show(target: ElementTarget | null, reader: TableReader | undefined, channels: readonly Channel[], ids: readonly string[] | null = null) {
+    if (this.#reader !== reader || this.#channels !== channels || this.#all?.target !== target) {
+      this.#reader = reader;
+      this.#channels = channels;
+      this.#all = target && reader ? layoutOf(target, channels) : null;
+      this.current = null;
+    } else if (this.#ids === ids) return;
     this.#ids = ids;
-    this.#window = windowOfParts(this.#all, ids);
+    this.#window = this.#all && windowOf(this.#all, ids);
     this.moved();
   }
-  moved(reader?: TableReader) {
-    if (!this.#window || (reader && !this.#shown.has(reader))) return;
+
+  moved() {
+    if (!this.#window) return;
     this.#asked = true;
     if (!this.#reading) void this.#read();
   }
@@ -120,38 +90,24 @@ export class ValuesAt {
   async #read() {
     this.#reading = true;
     try {
-      while (this.#asked && this.#window) {
+      while (this.#asked && this.#window && this.#reader) {
         this.#asked = false;
         const view = this.#window, at = this.time(), started = performance.now();
-        const { target, outputs, rows, parts } = view;
-        const frames = await Promise.all(parts.map(async ({ reader, layout }) => {
-          const range = reader.range();
-          if (range && (at < range[0] || at > range[1])) return;
-          try { return await reader.results.tableValues(layout.columns, { at }, this.#life.signal); }
-          catch (cause) {
-            if (view !== this.#window) return;
-            this.#all = this.#all.filter(p => p.reader !== reader);
-            reader.failed(cause);
-          }
-        }));
-        if (view !== this.#window) continue;
-        let values = parts.length === 1 ? frames[0] : undefined;
-        if (!values) {
-          values = new Float64Array(rows.size * outputs.length).fill(NaN);
-          let column = 0;
-          for (const [i, { layout }] of parts.entries()) {
-            const width = layout.outputs.length, frame = frames[i];
-            if (frame) for (const [id, index] of layout.rows)
-              values.set(frame.subarray(index * width, (index + 1) * width), rows.get(id)! * outputs.length + column);
-            column += width;
-          }
+        const { target, outputs, rows, columns } = view;
+        const reader = this.#reader, range = reader.range();
+        try {
+          const values = range && (at < range[0] || at > range[1]) ? new Float64Array(columns.length).fill(NaN)
+            : await reader.results.tableValues(columns, { at }, this.#life.signal);
+          if (view === this.#window) this.current = { target, outputs, rows, at, values };
+        } catch (cause) {
+          if (view !== this.#window) continue;
+          this.#window = null;
+          this.current = null;
+          reader.failed(cause);
         }
-        this.current = { target, outputs, rows, at, values };
-        if (this.#all.length !== parts.length) this.#window = windowOfParts(this.#all, this.#ids);
-        // At most four reads a second, always sampling the newest requested time.
         await new Promise(resolve => setTimeout(resolve, Math.max(0, started + 250 - performance.now())));
       }
     } finally { this.#reading = false; }
   }
-  close() { this.#life.abort(); this.#window = null; this.#all = []; this.#shown.clear(); }
+  close() { this.#life.abort(); this.#window = this.#all = null; }
 }

@@ -21,7 +21,7 @@ export async function caseCommand(page: Page, name: string) {
   await page.getByRole('menu', { name: 'Case menu', exact: true }).getByRole('menuitem', { name, exact: true }).click();
 }
 
-export async function inputMenu(page: Page, name: 'State' | 'Partition' | 'Solvers') {
+export async function inputMenu(page: Page, name: 'State' | 'Partition') {
   await page.getByRole('button', { name: /^Case menu, / }).click();
   await page.getByRole('menuitem', { name: new RegExp('^' + name) }).click();
   const menu = page.getByRole('menu', { name, exact: true });

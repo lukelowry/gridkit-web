@@ -1,25 +1,30 @@
-import type { ComparisonPlan, Tolerance } from './compare.js';
-import type { Basis } from '../domain/measure.js';
-import type { bandNames } from '../plot/plot.js';
-import type { FrequencyInputs } from '../domain/derived.js';
+import type { ArtifactName } from '../solver.js';
+import type { RowsQuery } from '../results.js';
+import type { FrequencyInputs } from './derived.js';
 
+export type Basis = 'value' | 'change' | 'percent';
+
+/** A zero reference has no percent. */
+export function affine(basis: Basis, reference: number) {
+  if (basis === 'change') return { offset: reference, scale: 1 };
+  if (basis === 'percent') return reference ? { offset: reference, scale: 100 / Math.abs(reference) } : { offset: NaN, scale: 1 };
+  return { offset: 0, scale: 1 };
+}
 /** A row of the run: the last at or before a time, or a row by its place in the run, read once the run has it. */
 export type RowOf = { readonly at: number } | { readonly row: number };
 /** Where a measure reads its reference: at `reference`, or the run's first row. */
 export const referenceRow = (reference: number | null): RowOf => reference === null ? { row: 0 } : { at: reference };
 
-/** Requests to the worker that serves this run's plots, tables and comparisons. */
+/** Queries over a port to the solver worker. Only rendered patches and requested values leave that worker. */
 export type ResultsCommand =
-  | { kind: 'open'; port: MessagePort; packetBytes: number; derived: FrequencyInputs }
-  | { kind: 'follow'; source: string; feed: number; followed: readonly Followed[] }
-  | { kind: 'share'; port: MessagePort }
-  | { kind: 'compare'; feed: number; port: MessagePort; plan: ComparisonPlan; tolerance: Tolerance; source: string | null }
-  | { kind: 'violations'; source: string; tolerance: Tolerance }
-  | { kind: 'release'; source: string }
-  | { kind: 'next'; feed: number }
-  | { kind: 'stop'; feed: number }
-  | { kind: 'tableValues'; source: string; columns?: readonly (string | null)[]; row: RowOf }
-  | { kind: 'values'; source: string; columns: readonly (string | null)[]; row: RowOf }
+  | { kind: 'rows'; query: RowsQuery }
+  | { kind: 'artifact'; name: ArtifactName }
+  | { kind: 'chunk' }
+  | { kind: 'open'; packetBytes: number; derived: FrequencyInputs }
+  | { kind: 'follow'; followed: readonly Followed[] }
+  | { kind: 'next' | 'stop' }
+  | { kind: 'tableValues'; columns?: readonly (string | null)[]; row: RowOf }
+  | { kind: 'values'; columns: readonly (string | null)[]; row: RowOf }
   | { kind: 'close' };
 
 /**
@@ -30,7 +35,7 @@ export type ResultsCommand =
  */
 export type Plan =
   | { readonly kind: 'value'; readonly table: string; readonly field: string; readonly columns: readonly (string | null)[] }
-  | { readonly kind: 'band'; readonly table: string; readonly fields: ReturnType<typeof bandNames>;
+  | { readonly kind: 'band'; readonly table: string; readonly fields: { readonly least: string; readonly greatest: string; readonly mean: string };
       readonly groups: readonly (readonly string[])[]; readonly basis: Basis; readonly reference: RowOf };
 
 export interface Followed { readonly name: string; readonly plan: Plan; readonly from: number }

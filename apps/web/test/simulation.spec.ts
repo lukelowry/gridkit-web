@@ -386,261 +386,6 @@ test('closing a running case requests cancellation once even before terminal sta
   } finally { finish('cancelled'); }
 });
 
-test('an offline solver leaves its peers runnable and can reconnect', async ({ page }) => {
-  const gridkit = await completedRun(page);
-  let online = false;
-  await page.route('**/api/solvers/lab/**', route => {
-    if (!online) return route.fulfill({ status: 503, json: { message: 'Lab offline.' } });
-    return route.fulfill({ json: testInfo,
-      headers: { 'Solver-Manifest': 'b'.repeat(64) } });
-  });
-  await page.route('**/config.json', route => route.fulfill({ json: { library: null, solvers: [
-    { name: 'GridKit', kind: 'http', address: 'api/solvers/gridkit/' },
-    { name: 'Lab', kind: 'http', address: 'api/solvers/lab/' },
-  ] } }));
-  await openCase(page, small);
-  await page.getByRole('button', { name: 'Solver', exact: true }).click();
-  const run = page.getByRole('button', { name: 'Run simulation', exact: true });
-  await page.getByRole('button', { name: 'Run GridKit', exact: true }).click();
-  const time = page.getByRole('slider', { name: 'Simulation time' });
-  await expect(time).toHaveValue('1');
-  const notice = page.getByRole('alert').filter({ hasText: 'Lab offline.' });
-  await expect(notice.getByRole('button', { name: 'Retry connection' })).toBeVisible();
-  online = true;
-  await page.evaluate(() => window.dispatchEvent(new Event('online')));
-  await expect(notice).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Run Lab', exact: true })).toBeEnabled();
-  await expect(run).toBeEnabled();
-  await expect(time).toHaveValue('1');
-  expect(gridkit.submitted()).toBe(1);
-  await page.getByRole('button', { name: 'Network', exact: true }).click();
-  const colors = await mappingMenu(page, 'Bus', 'Color');
-  await expect(colors.getByRole('group', { name: 'Monitor' }).getByRole('menuitemradio', { name: 'Vm', exact: true })).toBeVisible();
-  await expect(colors.getByRole('group', { name: /^(Solver|Error)$/ })).toHaveCount(0);
-});
-
-test('compares independent recordings in the same monitor, changes reference and inspects the worst error', async ({ page }) => {
-  const errors: Error[] = [];
-  page.on('pageerror', error => errors.push(error));
-  const a = await completedRun(page), b = await completedRun(page, 'lab', 0.125);
-  await page.route('**/config.json', route => route.fulfill({ json: { library: null, solvers: [
-    { name: 'GridKit', kind: 'http', address: 'api/solvers/gridkit/' },
-    { name: 'Lab', kind: 'http', address: 'api/solvers/lab/' },
-  ] } }));
-  await openCase(page, small);
-  const button = (name: string) => page.getByRole('button', { name, exact: true });
-  await button('Solver').click();
-  const validation = page.getByRole('region', { name: 'Validation', exact: true });
-  await page.getByLabel('Duration', { exact: true }).fill('1');
-  await page.getByLabel('Output interval', { exact: true }).fill('1');
-  await button('Run GridKit').click();
-  await expect(validation.getByTitle('Solver runtime', { exact: true })).toHaveCount(1);
-  await button('Run Lab').click();
-  const panel = page.getByRole('region', { name: 'Simulation', exact: true });
-  const view = panel.getByRole('button', { name: /^Results view:/ });
-  const plots = panel.locator('canvas');
-  await expect(plots).toHaveCount(2);
-  await expect(plots.first()).toHaveAccessibleName(/^GridKit, /);
-  await expect(plots.last()).toHaveAccessibleName(/^Lab, /);
-  const [top, bottom] = await Promise.all([plots.first().boundingBox(), plots.last().boundingBox()]);
-  expect(bottom!.y).toBeGreaterThanOrEqual(top!.y + top!.height);
-  await expect(validation.getByTitle('Solver runtime', { exact: true })).toHaveCount(2);
-  await expect(panel.getByText(/^Completed in /)).toHaveCount(0);
-  const attempts: string[] = [];
-  const services = '**/api/solvers/**';
-  await page.route(services, route => {
-    attempts.push(route.request().url());
-    return route.fulfill({ status: 410, json: { code: 'expired', message: 'This simulation has expired.' } });
-  });
-  await view.click();
-  await page.getByRole('menuitemradio', { name: 'Error', exact: true }).click();
-  await expect(panel.locator('canvas[aria-busy=false]')).toHaveCount(1);
-  await button('Network').click();
-  const errorColumn = 'Signed error (Lab vs. GridKit, Vm)';
-  const menu = await mappingMenu(page, 'Bus', 'Color');
-  await expect(menu.getByRole('group', { name: 'Solver', exact: true })).toHaveCount(0);
-  const monitor = menu.getByRole('group', { name: 'Monitor', exact: true });
-  await monitor.getByRole('menuitem', { name: 'Vm', exact: true }).press('ArrowRight');
-  const sources = page.getByRole('menu', { name: 'Vm', exact: true });
-  await expect(sources.getByRole('menuitemradio')).toHaveText(['Follow reference', 'GridKit', 'Lab']);
-  await sources.getByRole('menuitemradio', { name: 'Lab' }).click();
-  await page.keyboard.press('Escape');
-  async function errorMenu(parent: Locator) {
-    await parent.getByRole('menuitem', { name: 'Vm', exact: true }).click();
-    await expect(sources.getByRole('menuitem')).toHaveText(['Lab vs. GridKit']);
-    await sources.getByRole('menuitem', { name: 'Lab vs. GridKit', exact: true }).click();
-    return page.getByRole('menu', { name: 'Lab vs. GridKit', exact: true });
-  }
-  const errorFields = async () => (await mappingMenu(page, 'Bus', 'Color')).getByRole('group', { name: 'Error', exact: true });
-  const measures = await errorMenu(await errorFields());
-  await expect(measures.getByRole('menuitemradio')).toHaveText(['Signed', 'Absolute', 'Relative (%)', 'Tolerance margin']);
-  await measures.getByRole('menuitemradio', { name: 'Signed', exact: true }).click();
-  await page.keyboard.press('Escape');
-  await expect(page.getByLabel('Network view', { exact: true })).toHaveAttribute('data-ready', 'true');
-  await view.click();
-  await page.getByRole('menuitemradio', { name: 'Validation', exact: true }).click();
-  const reportView = panel.getByRole('group', { name: 'Validation results' });
-  await expect(reportView.getByText('Fail', { exact: true })).toBeVisible();
-  await expect(reportView.getByRole('definition').filter({ hasText: /^0\.125/ })).toHaveCount(3);
-  const tolerance = panel.getByRole('spinbutton', { name: /Absolute tolerance/ });
-  await expect(tolerance).toHaveValue('0.00001');
-  await expect(panel.getByRole('spinbutton', { name: 'Relative tolerance' })).toHaveValue('0.001');
-  await tolerance.fill('0.2');
-  await tolerance.blur();
-  await expect(reportView.getByText('Pass', { exact: true })).toBeVisible();
-  await panel.getByRole('combobox', { name: 'Reference' }).selectOption({ label: 'Lab' });
-  await expect(reportView.getByText(/^-0\.125/)).toBeVisible();
-  const download = page.waitForEvent('download');
-  await button('Download report').click();
-  const report = JSON.parse(await readFile(await (await download).path(), 'utf8'));
-  expect(report).toMatchObject({ reference: 'Lab', tolerance: { absolute: 0.2, relative: 0.001 }, results: [{ solver: 'GridKit', verdict: 'Pass', bias: -0.125 }] });
-  await reportView.getByRole('button').click();
-  await expect(view).toHaveAccessibleName('Results view: Error');
-  await expect(plots).toHaveAccessibleName(/^GridKit vs\. Lab, /);
-  await view.click();
-  await page.getByRole('menuitemradio', { name: 'Values', exact: true }).click();
-  await expect(plots).toHaveCount(2);
-  const mapped = await errorMenu(await errorFields());
-  await expect(mapped.getByRole('menuitemradio', { name: 'Signed' })).toBeChecked();
-  for (let i = 0; i < 4; i++) await page.keyboard.press('Escape');
-  await button('State').click();
-  await button('Columns').click();
-  await page.getByRole('dialog', { name: 'Columns', exact: true }).getByRole('button', { name: 'Error', exact: true }).click();
-  const columnMenu = await errorMenu(page.getByRole('menu', { name: 'Error', exact: true }));
-  await columnMenu.getByRole('menuitemcheckbox', { name: 'Signed', exact: true }).click();
-  await page.keyboard.press('Escape');
-  const grid = page.getByRole('grid', { name: 'Bus', exact: true });
-  await expect.poll(async () => {
-    const headings = await grid.getByRole('columnheader').allTextContents();
-    const cells = await grid.getByRole('row').filter({ hasText: 'North' }).getByRole('gridcell').allTextContents();
-    return cells[headings.findIndex(heading => heading.trim() === errorColumn)];
-  }).toBe('0.125');
-  expect(attempts).toEqual([]);
-  await page.unroute(services);
-  await button('Solver').click();
-  await view.click();
-  await page.getByRole('menuitemradio', { name: 'Validation', exact: true }).click();
-  await expect(reportView.getByText('Pass', { exact: true })).toBeVisible();
-  const rows = '**/api/solvers/*/runs/*?from=*';
-  let release!: () => void;
-  const waiting = new Promise<void>(resolve => { release = resolve; });
-  await page.route(rows, async route => { await waiting; await route.fallback(); });
-  try {
-    const reading = page.waitForRequest(rows);
-    await button('Run simulation').click();
-    await reading;
-    expect(errors.map(e => e.message)).toEqual([]);
-    await panel.getByRole('button', { name: /^Plot signal:/ }).click();
-    const signals = panel.getByRole('menu', { name: 'Plot signal', exact: true });
-    await signals.getByRole('menuitem', { name: 'Bus', exact: true }).click();
-    await expect(signals.getByRole('menuitemradio')).toHaveCount(0);
-    await expect(signals.getByRole('menuitemcheckbox', { name: 'Dequeue Vm' })).toBeEnabled();
-    await page.keyboard.press('Escape');
-    await page.keyboard.press('Escape');
-    await expect(tolerance).toBeDisabled();
-    await expect(reportView.getByText('Pending', { exact: true })).toBeVisible();
-    await expect(reportView.getByRole('definition')).toHaveCount(0);
-  } finally { release(); }
-  await expect.poll(() => [a.submitted(), b.submitted()]).toEqual([2, 2]);
-  await expect(validation.getByTitle('Solver runtime', { exact: true })).toHaveCount(2);
-  await expect(reportView.getByText('Pass', { exact: true })).toBeVisible();
-  await expect(tolerance).toHaveValue('0.2');
-  await expect(panel.getByRole('combobox', { name: 'Reference' })).toHaveValue(new URL('/api/solvers/lab/', page.url()).href);
-  expect(errors).toEqual([]);
-});
-
-test('a pasted solver URL is read only on Add and removed when the session ends', async ({ page }) => {
-  await completedRun(page);
-  const requests: string[] = [];
-  const path = '/api/connect/0123456789abcdef0123456789abcdef/';
-  let approve!: () => void;
-  const approval = new Promise<void>(resolve => { approve = resolve; });
-  await page.route('**' + path, route => {
-    requests.push(route.request().method());
-    if (requests.length === 1) return route.fulfill({ status: 202, headers: { 'Retry-After': '1', 'Solver-Approval': '482913' } });
-    expect(route.request().headers()['solver-approval']).toBe('482913');
-    return approval.then(() => route.fulfill({ json: testInfo, headers: { 'Solver-Manifest': testDigest } }));
-  });
-  await openCase(page, small);
-  const menu = await inputMenu(page, 'Solvers');
-  await menu.getByRole('menuitem', { name: 'Add solver…' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Add solver' });
-  const address = dialog.getByLabel('Solver URL');
-  await expect(address).toHaveValue('');
-  await address.fill(new URL(path, page.url()).href);
-  await expect(dialog.getByRole('textbox')).toHaveCount(1);
-  expect(requests).toEqual([]);
-  await dialog.getByRole('button', { name: 'Add', exact: true }).click();
-  try { await expect(dialog.getByText('Approve 482913 in gconnect.', { exact: true })).toBeVisible(); }
-  finally { approve(); }
-  await expect(dialog).toHaveCount(0);
-  expect(requests).toEqual(['GET', 'GET']);
-  await page.getByRole('button', { name: 'Solver', exact: true }).click();
-  const include = page.getByRole('checkbox', { name: 'Include GridKit 2 in Run' });
-  await expect(include).not.toBeChecked();
-  expect(requests).toEqual(['GET', 'GET']);
-
-  await page.route('**' + path + 'runs/**', route => route.fulfill({
-    status: 404, json: { code: 'session_ended', message: 'Start gconnect again.' },
-  }));
-  await include.check();
-  await page.getByRole('button', { name: 'Run GridKit 2', exact: true }).click();
-  await expect(include).toBeDisabled();
-  await expect(include).not.toBeChecked();
-  await expect(page.getByRole('img', { name: /Start gconnect again/ })).toBeVisible();
-  await page.getByRole('button', { name: 'Remove GridKit 2', exact: true }).click();
-  await expect(include).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Run GridKit', exact: true })).toBeEnabled();
-});
-
-test('add solver checks the URL and shares the case menu selection with Validation', async ({ page }) => {
-  await completedRun(page);
-  const requests: string[] = [];
-  await page.route('**/other/**', route => {
-    const path = new URL(route.request().url()).pathname;
-    if (path === '/other/') return route.fulfill({ json: testInfo,
-      headers: { 'Solver-Manifest': 'c'.repeat(64) } });
-    requests.push(path);
-    return route.fulfill({ status: 204 });
-  });
-  await page.goto('/');
-  const state = { header: {}, buses: { 1: { Vr: 1, Vi: 0 }, 2: { Vr: 1, Vi: 0 } } };
-  await openFiles(page, json('example.case.msgpack', small), json('example.state.msgpack', state, small), json('example.peak.state.msgpack', state, small));
-  const menu = await inputMenu(page, 'Solvers');
-  await expect(menu.getByRole('menuitemcheckbox', { name: 'GridKit' })).toBeChecked();
-  const add = menu.getByRole('menuitem', { name: 'Add solver…' });
-  await add.click();
-  const dialog = page.getByRole('dialog', { name: 'Add solver' });
-  await dialog.getByLabel('Solver URL').fill('http://untrusted.example/');
-  await dialog.getByRole('button', { name: 'Add', exact: true }).click();
-  await expect(dialog.getByRole('alert')).toContainText('HTTPS');
-  await dialog.getByLabel('Solver URL').fill(new URL('/other/', page.url()).href);
-  await dialog.getByRole('button', { name: 'Add', exact: true }).click();
-  await expect(dialog).toHaveCount(0);
-  await inputMenu(page, 'Solvers');
-  const lab = menu.getByRole('menuitemcheckbox', { name: 'GridKit 2' });
-  await expect(lab).not.toBeChecked();
-  await add.click();
-  await expect(dialog.locator('form')).toHaveText('Solver URL');
-  await page.keyboard.press('Escape');
-  const states = await inputMenu(page, 'State');
-  await states.getByRole('menuitemradio', { name: 'peak' }).click();
-  expect(requests).toEqual([]);
-  await inputMenu(page, 'Solvers');
-  await lab.click();
-  await page.getByRole('button', { name: 'Solver', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Run GridKit 2', exact: true })).toBeEnabled();
-  const include = page.getByRole('checkbox', { name: 'Include GridKit 2 in Run' });
-  await expect(include).toBeChecked();
-  expect(requests).toEqual([]);
-  await include.uncheck();
-  await inputMenu(page, 'Solvers');
-  await expect(lab).not.toBeChecked();
-  await menu.getByRole('menuitem', { name: 'Remove solver' }).click();
-  await page.getByRole('menu', { name: 'Remove solver' }).getByRole('menuitem', { name: 'GridKit 2' }).click();
-  await expect(include).toHaveCount(0);
-});
-
 test('solver connection recovery retries from its notice and keeps Run in place', async ({ page }) => {
   let offline = true;
   await page.route('**/api/solvers/gridkit/', route => offline
@@ -888,4 +633,29 @@ test('Bus frequency uses the case base in State and the plot with frequency devi
   await page.getByRole('button', { name: 'Columns', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Show Derived Bus frequency', exact: true })).toBeVisible();
   expect(errors).toEqual([]);
+});
+
+test('limits a recording to named buses and shows the raw size before submission', async ({ page }) => {
+  const run = await completedRun(page);
+  await openCase(page, small);
+  await page.getByRole('button', { name: 'Solver', exact: true }).click();
+  const panel = page.getByRole('region', { name: 'Recording', exact: true });
+  const buses = panel.getByLabel('Bus numbers', { exact: true });
+  await buses.fill('99999');
+  const apply = panel.getByRole('button', { name: 'Record only these buses' });
+  await apply.click();
+  await expect(panel.getByRole('alert')).toContainText('99999');
+  await expect(page.getByRole('button', { name: 'Run simulation', exact: true })).toBeDisabled();
+  await buses.fill('1, 1');
+  await apply.click();
+  const estimate = panel.getByLabel('Estimated recording size');
+  await expect(estimate).toContainText('2 signals');
+  await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
+  await expect.poll(run.submitted).toBe(1);
+  expect(run.taken[0]?.monitored_variables).toEqual({ Bus: { '1': ['Va', 'Vm'] } });
+  await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeEnabled();
+  await panel.getByRole('button', { name: 'Full network' }).click();
+  await expect(estimate).not.toContainText('2 signals');
+  await panel.getByText('Choose signals by class').click();
+  await expect(panel.getByRole('checkbox', { name: 'Vm', exact: true })).toBeChecked();
 });

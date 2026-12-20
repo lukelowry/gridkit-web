@@ -1,5 +1,6 @@
 import { untrack } from 'svelte';
-import type { SolverTarget } from '../solvers.svelte.js';
+import type { Solver } from 'solver';
+import type { Connection } from '../connection.svelte.js';
 import type { ResultPolicy } from '../results/result-policy.js';
 import type { RunRequest } from '../study/prepare.js';
 import { RunSession, type RunPreferences } from './run.svelte.js';
@@ -14,8 +15,7 @@ export class Simulation {
   #replaced = $state.raw<RunSession | null>(null);
   #preferences: RunPreferences = { basis: 'value', speed: 1 };
 
-  constructor(private solvers: () => readonly SolverTarget[], private resultPolicy: () => ResultPolicy,
-    private resultsWorker: () => Worker) {}
+  constructor(private solver: Connection<Solver>, private resultPolicy: () => ResultPolicy) {}
 
   get busy() { return !!this.run?.busy; }
   /** The run the network draws: `run` once it has frames, and until then the one it replaced. */
@@ -24,17 +24,11 @@ export class Simulation {
     return run?.networkReady ? run : run?.networkPending ? this.#replaced : null;
   }
 
-  start(request: RunRequest, only?: SolverTarget) {
+  start(request: RunRequest) {
     const previous = this.run;
-    if (only && previous?.matches(request) && (previous.recorded || previous.busy) &&
-        (previous.multiple || previous.reference.solver.address !== only.choice.address)) {
-      return previous.submit(only, request) ? previous : undefined;
-    }
-    const targets = only ? [only] : this.solvers();
-    if (this.busy || !targets.length) return;
+    if (this.busy) return;
     if (previous && previous.opened !== request.opened) this.close();
-    const run = new RunSession(targets, request, this.run?.preferences ?? this.#preferences, this.resultPolicy(), this.resultsWorker);
-    if (run.multiple && this.run?.matches(request)) run.comparison.restore(this.run.comparison);
+    const run = new RunSession(this.solver, request, this.run?.preferences ?? this.#preferences, this.resultPolicy());
     const drawn = this.drawn;
     for (const old of [this.#replaced, this.run]) if (old !== drawn) old?.close(run.playhead);
     drawn?.playhead.pause();

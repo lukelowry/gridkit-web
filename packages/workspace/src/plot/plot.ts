@@ -1,10 +1,9 @@
 import { colormaps } from 'latkit';
 import type { Axis, Colormap, Controls, Data, Follow, Glow, Interpolation, Theme, Tiles } from 'latkit';
 import type { Quantity } from '../simulation/channels.js';
-import { derivedOutput } from '../domain/derived.js';
-import { measureUnit, type Basis } from '../domain/measure.js';
+import { derivedOutput, type Basis, type TimeRange } from 'solver';
+import { measureUnit } from '../domain/measure.js';
 import type { ElementRef } from 'formats';
-import type { TimeRange } from 'solver';
 
 // Above this many lines, default to the range and mean and bound the detail of individual lines.
 export const individualLimit = 1024;
@@ -152,9 +151,7 @@ export interface PlotAxes {
   readonly canFillToZero: boolean;
 }
 
-/** One solver's axes, resolved against its own recording. */
-export interface Subplot extends PlotAxes {
-  readonly solver: string;
+export interface PlotSeries extends PlotAxes {
   /** The run's recording, which the network draws too: latkit fetches the detail the plot shows. */
   readonly source: Tiles;
   valueAt(quantity: Quantity, ref: ElementRef, frame: number, signal: AbortSignal): Promise<number | null>;
@@ -165,8 +162,7 @@ export interface Subplot extends PlotAxes {
   readonly groups?: readonly PlotGroup[];
 }
 
-export interface PlotData extends PlotAxes {
-  readonly subplots: readonly Subplot[];
+export interface PlotData extends PlotSeries {
   readonly baseHz: number;
   /** The submitted duration, which time colors span. */
   readonly timeline: TimeRange;

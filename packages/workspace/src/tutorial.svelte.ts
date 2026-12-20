@@ -35,7 +35,11 @@ const parts = [
       done: workspace => !!workspace.session?.study.events.some(event => event.type === 'fault_on') },
     // A run that fails or is stopped leaves the step on Run.
     { target: 'run', path: ['Run simulation'], text: 'Plots the voltage magnitude (Vm) at every bus as the simulation runs.',
-      done: ({ session }) => { const run = session?.simulation.run; return !!run && !run.busy && run.executions.some(e => e.status.state === 'completed'); } },
+      done: ({ session }) => {
+        const run = session?.simulation.run;
+        return !!run?.recorded && run.status.state === 'completed' && session?.runSource === null &&
+          session.study.events.some(event => event.type === 'fault_on');
+      } },
     { target: 'plot', path: ['Vm'], text: 'Voltages drop when the fault starts at 1 s, then swing as the grid recovers.', button: 'Next' },
   ] },
   { title: 'Map the results', view: 'network', steps: [

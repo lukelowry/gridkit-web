@@ -12,7 +12,6 @@
   import { shortcutKey } from './shortcuts.js';
   import Lazy from '../ui/Lazy.svelte';
   import CaseIssues from './CaseIssues.svelte';
-  import AddSolver from './AddSolver.svelte';
   import CaseDetails from './CaseDetails.svelte';
   import TableActions from '../table/TableActions.svelte';
   import ElementTable from '../table/ElementTable.svelte';
@@ -58,8 +57,10 @@
   const tableName = $derived<TableName>(view === 'state' ? 'state' : 'model');
   // The results dock where they were put, at the side only while a view keeps room beside them.
   const side = $derived(preferences.value.resultsDock === 'right' && areaWidth >= sideDockMin ? 'right' : 'bottom');
-  const denseLines = $derived(run?.displayedPlot?.subplots.some(({ groups, x, y }) =>
-    !groups && (y ?? x)!.channels.length > individualLimit) ?? false);
+  const denseLines = $derived.by(() => {
+    const plot = run?.plot;
+    return !!plot && !plot.groups && (plot.y ?? plot.x)!.channels.length > individualLimit;
+  });
   $effect.pre(() => configureRenderer(preferences.site.budget ?? {}, denseLines));
   // A hidden map still selects the solver's outputs, but only visible views need live frames.
   $effect.pre(() => {
@@ -194,8 +195,6 @@
     <Lazy load={() => import('./PreferencesDialog.svelte')} dialog={{ label: 'Settings', onclose: () => dialogs.close('preferences') }}>
       {#snippet children({ default: PreferencesDialog })}<PreferencesDialog onclose={() => dialogs.close('preferences')} />{/snippet}
     </Lazy>
-  {:else if dialog.kind === 'solver'}
-    <AddSolver />
   {:else if dialog.kind === 'case'}
     <CaseDetails onclose={() => dialogs.close('case')} />
   {:else if dialog.kind === 'element'}

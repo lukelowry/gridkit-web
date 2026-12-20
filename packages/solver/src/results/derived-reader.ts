@@ -1,8 +1,8 @@
-import {
-  isTerminal, maxReadBytes, RowStore, timeRange, type ResultReader, type RowFile, type RowsQuery, type RowsReply, type RunState,
-} from 'solver';
+import { isTerminal, type RunState } from '../solver.js';
+import { maxReadBytes, type ResultReader, type RowsQuery, type RowsReply } from '../results.js';
+import { RowStore, timeRange, type RowFile } from '../storage/rows.js';
 import { clock, continuous, eventTimes, sameTime, type Instant } from './time.js';
-import { derivedColumn, derivedRead, frequencyLagSeconds, frequencyOffset, type FrequencyInputs } from '../domain/derived.js';
+import { derivedColumn, derivedRead, frequencyLagSeconds, frequencyOffset, type FrequencyInputs } from './derived.js';
 
 const turn = 2 * Math.PI;
 
@@ -131,9 +131,15 @@ export class DerivedReader implements ResultReader {
       if (raw.rows === 0) return raw;
       first = Math.min(raw.samples.first, raw.rows - 1);
     }
+    let lastYield = performance.now();
     while (!this.#derived || !isTerminal(this.#derived.state) && first >= this.#derived.store.extent.rows) {
       signal?.throwIfAborted();
       await (this.#pending ??= this.#advance(query.columns));
+      // Long seeks share the solver worker with live ingestion and cancellation.
+      if (performance.now() - lastYield >= 16) {
+        await new Promise(resolve => setTimeout(resolve, 0));
+        lastYield = performance.now();
+      }
       signal?.throwIfAborted();
     }
     return this.#derived;
