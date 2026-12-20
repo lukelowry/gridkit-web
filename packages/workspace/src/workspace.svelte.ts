@@ -103,7 +103,9 @@ export class Workspace {
   #session = $state.raw<CaseSession | null>(null);
   #code: Promise<typeof import('./case/session.svelte.js')> | undefined;
   #opening = $state.raw<AbortController | null>(null);
-  view = $state<ViewName>('model');
+  /** Whether the tutorial is finding its case in the library. */
+  #starting = $state(false);
+  view =$state<ViewName>('model');
   selected = $state<ElementRef | null>(null);
   /** The class both tables show, by its key; '' shows every class. Selecting an element of another class turns them to its. */
   tableClass = $state('');
@@ -178,7 +180,7 @@ export class Workspace {
   #sessionCode() {
     return this.#code ??= import('./case/session.svelte.js').catch((cause: unknown) => { this.#code = undefined; throw cause; });
   }
-  get opening() { return this.#opening !== null; }
+  get opening() { return this.#opening !== null || this.#starting; }
   get interactive() { return !!this.#session && !this.dialogs.shown.length; }
   /** The class both tables show, or null for every class. */
   readonly tableTarget = $derived(this.#session?.document.targets.find(target => targetKey(target) === this.tableClass) ?? null);
@@ -362,11 +364,25 @@ export class Workspace {
   /** Opens the tutorial's case from the library, and starts the tutorial on it. */
   startTutorial = async () => {
     const cases = this.cases;
-    if (!cases || cases.reading || this.opening) return;
-    if (!cases.catalog) await cases.refresh();
+    if (!cases || this.opening) return;
+    // Finding the case in the library is the start of opening it, and shows as it does.
+    if (!cases.catalog) {
+      this.#starting = true;
+      void this.notices.announce('Reading library…');
+      await cases.refresh();
+      this.#starting = false;
+      if (this.#disposed) return;
+    }
     const entry = cases.catalog?.cases.find(entry => entry.stem === tutorialCase);
-    if (!entry) this.notices.notify(cases.error || `${tutorialCase} is not in the library.`, { key: 'open' });
-    else if (await this.openCase({ kind: 'library', entry })) this.tutorial.start();
+    if (!entry) {
+      this.notices.notify(cases.error || `${tutorialCase} is not in the library.`, { key: 'open' });
+      void this.notices.announce('');
+    } else if (await this.openCase({ kind: 'library', entry })) {
+      this.tutorial.start();
+      return;
+    }
+    // The button that asked gave up focus while the case was opening.
+    if (!this.#disposed) this.#host.focus('welcome');
   };
 
   async download(item: Download, what: string) {

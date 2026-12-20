@@ -1,5 +1,5 @@
 import { expect, it, onTestFinished, vi } from 'vitest';
-import { selectedCases, selectedFiles, type Library } from 'library';
+import { selectedCases, selectedFiles, type Catalog, type Library } from 'library';
 import { testSolver } from '../../solver/test/solver.js';
 import { Workspace } from './workspace.svelte.js';
 import { caseWorker, smallCase, testChoice } from '../test/cases.js';
@@ -127,11 +127,20 @@ it('names the tutorial step a mapping row and its signal are controls of', () =>
   expect(mappingStep('branches/color')).toBeUndefined();
 });
 
-it('says so where the library lacks the tutorial\'s case', async () => {
+it('is opening while the tutorial reads the library, and says so where it lacks the tutorial\'s case', async () => {
   const files = [smallCase()];
-  const { app } = workspace({ ...selectedFiles(files), list: async () => ({ cases: selectedCases(files), favorites: [], collections: [] }) });
+  let finish!: (catalog: Catalog) => void;
+  const list = vi.fn(() => new Promise<Catalog>(resolve => { finish = resolve; }));
+  const { app, focus } = workspace({ ...selectedFiles(files), list });
   await app.library.connect();
+  const started = app.startTutorial();
+  expect(app.opening).toBe(true);
   await app.startTutorial();
+  expect(list).toHaveBeenCalledOnce();
+  finish({ cases: selectedCases(files), favorites: [], collections: [] });
+  await started;
+  expect(app.opening).toBe(false);
+  expect(focus).toHaveBeenLastCalledWith('welcome');
   expect(app.session).toBeNull();
   expect(app.notices.list.map(notice => notice.text)).toEqual([`${tutorialCase} is not in the library.`]);
 });

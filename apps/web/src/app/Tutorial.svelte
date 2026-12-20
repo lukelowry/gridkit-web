@@ -65,6 +65,8 @@
    * note shows, and how tall the note is: each eases to where it should be.
    */
   let shut = 1, ring = 0, out = 0, glow = 0, ink = 0, tall = 0, corner = 0;
+  /** The menus and messages open over the page as of the last frame. */
+  let over: HTMLElement[] = [];
 
   const boxOf = (node: HTMLElement | null): Box | null => {
     if (!node?.isConnected || !node.checkVisibility()) return null;
@@ -146,7 +148,13 @@
       const focus = document.activeElement;
       const held = focus instanceof HTMLElement && focus !== document.body && !note.contains(focus) ? boxOf(focus) : null;
       const middle = held && { x: held.x + held.w / 2, y: held.y + held.h / 2, w: 0, h: 0 };
-      const layers = [...document.querySelectorAll<HTMLElement>(':popover-open')].filter(layer => layer !== light && layer !== note).map(boxOf);
+      const open = [...document.querySelectorAll<HTMLElement>(':popover-open')].filter(layer => layer !== light && layer !== note);
+      // Over a menu in the frame it opens, before it is drawn undimmed: its rows are controls too.
+      if (on && open.some(layer => layer.popover === 'auto' && !over.includes(layer))) {
+        light.hidePopover(); note.hidePopover(); light.showPopover(); note.showPopover();
+      }
+      over = open;
+      const layers = open.map(boxOf);
       const costs = spots.map(([x, y]) => {
         const under = (other: Box | null) => !!other && meet({ x, y, w: wide, h: tall }, other);
         return (under(around) ? 4 : 0) + (under(middle) ? 2 : 0) + (layers.some(under) ? 1 : 0);
@@ -166,17 +174,10 @@
         if (!live) shown = null;
       }
     }
-    // Over a menu that opens later: its rows are controls too.
-    function raise(event: Event) {
-      const menu = event.target as HTMLElement;
-      if ((event as ToggleEvent).newState !== 'open' || menu.popover !== 'auto' || !note.matches(':popover-open')) return;
-      light.hidePopover(); note.hidePopover(); light.showPopover(); note.showPopover();
-    }
-    document.addEventListener('toggle', raise, true);
     // Escape in the note ends the tutorial, as its close button does.
     const leave = (event: KeyboardEvent) => { if (event.key === 'Escape') end(); };
     note.addEventListener('keydown', leave);
-    return () => { cancelAnimationFrame(frame); document.removeEventListener('toggle', raise, true); note.removeEventListener('keydown', leave); };
+    return () => { cancelAnimationFrame(frame); note.removeEventListener('keydown', leave); };
   });
 
   /** Puts focus on the first of `controls` that takes it: what is lit may be a plot, which does not. */
@@ -207,13 +208,13 @@
 <div class="c-popover note" popover="manual" role="group" aria-label="Tutorial" bind:this={note}>
   <div class="sheet" bind:this={sheet}>{#if shown}
     {@const done = (live ?? shown).at}
-    <header>
+    <div class="head">
       <small>{shown.title}</small>
       <div class="pips" aria-hidden="true">
         {#each pips as part, index (index)}<span>{#each part as n (n)}<i class:now={n === shown.at} class:done={n < done}></i>{/each}</span>{/each}
       </div>
       <IconButton label="End tutorial" icon="close" onclick={end} />
-    </header>
+    </div>
     <div class="body" class:turning>
       <div>
         <p class="path">
@@ -231,24 +232,25 @@
   /* The light is a hole in its own shadow, which dims the rest of the page; clicks pass through both. The shadow is the page's own
      text color, thin enough that text under it stays readable: it darkens a light page and hazes a dark one, which black cannot
      dim. With more contrast asked for there is no shadow, only the ring. The hole closes by filling with the shadow's color, and
-     its ring closes in on the control as it opens. */
+     its ring closes in on the control as it opens. The ring is that color too, a fine line with a soft edge, where the focus
+     ring is the brand's and solid: a lit row and a focused one beside it are not taken for each other. */
   .light {
-    --dim: 24%; --scrim: color-mix(in oklch, var(--color-text-1) var(--dim), transparent); --shut: 1; --ring: 0; --out: 0px;
+    --dim: 24%; --line: 1px; --scrim: color-mix(in oklch, var(--color-text-1) var(--dim), transparent); --shut: 1; --ring: 0; --out: 0px;
     position: fixed; inset: auto; margin: 0; padding: 0; border: 0; overflow: visible; background: none; pointer-events: none;
     opacity: 0; border-radius: var(--radius-lg); box-shadow: 0 0 0 100vmax var(--scrim);
   }
   :global(:root[data-theme="dark"]) .light { --dim: 6%; }
-  :global(:root[data-contrast="high"]) .light { --dim: 0%; }
+  :global(:root[data-contrast="high"]) .light { --dim: 0%; --line: 2px; }
   .light::before, .light::after { content: ''; position: absolute; border-radius: inherit; }
   .light::before { inset: 0; background: var(--scrim); opacity: var(--shut); }
   .light::after {
     inset: calc(-1 * var(--out)); opacity: var(--ring);
-    box-shadow: 0 0 0 1.5px var(--color-primary-text), 0 0 0 5px color-mix(in oklch, var(--color-primary-text) 30%, transparent);
+    box-shadow: 0 0 0 var(--line) var(--color-text-1), 0 0 10px 2px color-mix(in oklch, var(--color-text-1) 40%, transparent);
   }
 
   .note { width: min(20rem, 100vw - 24px); overflow: hidden; }
   .sheet { padding: var(--spacing-xs) var(--spacing-xs) var(--spacing-md) var(--spacing-md); }
-  header { display: flex; align-items: center; gap: var(--spacing-md); }
+  .head { display: flex; align-items: center; gap: var(--spacing-md); }
   small { color: var(--color-text-3); font: var(--type-caption); }
   .pips { display: flex; gap: var(--spacing-compact); margin-inline-end: auto; }
   .pips span { display: flex; gap: var(--spacing-2xs); }
@@ -265,7 +267,8 @@
   .text { margin-top: var(--spacing-2xs); color: var(--color-text-2); text-wrap: pretty; }
   :global(:root[data-motion="full"]) i { transition: width 200ms cubic-bezier(0.16, 1, 0.3, 1), background-color 200ms; }
   @media (forced-colors: active) {
-    .light { outline: 2px solid Highlight; }
+    .light { outline: 4px double Highlight; }
+    i { background: GrayText; }
     i.now, i.done { background: Highlight; }
   }
 </style>

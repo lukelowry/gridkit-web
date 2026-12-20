@@ -48,6 +48,7 @@
             {#if action.icon}<Icon name={action.icon} />{/if}{action.label}
           </button>
           <button type="button" class="welcome__command" disabled={workspace.opening || !workspace.cases}
+            title={workspace.cases || library.status === 'connecting' ? undefined : library.error || 'Needs the library.'}
             onclick={workspace.startTutorial}><Icon name="play" />Tutorial</button>
           <a class="welcome__command" href="https://gridkit.readthedocs.io/en/latest/" title="GridKit on Read the Docs"><Icon name="book" />Docs</a>
         </div>
