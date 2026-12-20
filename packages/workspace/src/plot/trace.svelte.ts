@@ -35,6 +35,12 @@ export class Trace {
 
   constructor(basis: Basis, private run: TraceOf) { this.basis = basis; }
 
+  /** Qualify a shared signal name wherever the class menu is no longer visible. */
+  label(q: Quantity, unit = q.unit, compact = false) {
+    const name = signalLabel(q.output, unit, compact);
+    return this.run.quantities().some(other => other.output === q.output && other.scope !== q.scope) ? q.scope + ' ' + name : name;
+  }
+
   /** Choices for an axis or the trace color. */
   choices(target: Axis | 'color') {
     const quantities = this.run.quantities();

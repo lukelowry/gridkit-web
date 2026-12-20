@@ -160,8 +160,8 @@ export interface Subplot extends PlotAxes {
   valueAt(quantity: Quantity, ref: ElementRef, frame: number, signal: AbortSignal): Promise<number | null>;
   /** Each output's value at the reference, beside it by name (`Vm~from`) on its case table's rows. */
   readonly from: Data | null;
-  /** The tables it draws: each case table that holds the quantities its lines read, or the table of the groups. */
-  readonly tables: readonly string[];
+  /** The case table the lines read, or the table of groups. */
+  readonly table: string;
   readonly groups?: readonly PlotGroup[];
 }
 

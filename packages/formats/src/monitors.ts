@@ -145,11 +145,11 @@ function toggle(selection: Selection, scope: string, output: string, enable: boo
 /** Same scopes and defaults as a run, without creating a channel for every monitored element. */
 export function monitorClasses(document: CaseDocument, wanted: readonly WantedOutput[], selection: unknown) {
   const current = selected(document, wanted, selection);
-  if (!current) return null;
+  // A malformed selection prevents editing, but cannot take away recorded signals.
   const { buses, devices } = document.layout.keys;
   const group = (scope: string, collection: 'buses' | 'devices', indices?: Uint32Array) => {
     const fields = recordableOutputs(document, { collection, class: scope });
-    const byId: Selection[string] = Object.hasOwn(current, scope) ? current[scope]! : {};
+    const byId: Selection[string] = current && Object.hasOwn(current, scope) ? current[scope]! : {};
     const standard = byId['*'] ?? [];
     const total = indices?.length ?? buses.ids.length;
     // Only explicit IDs need counting. The rest inherit the class selection.
@@ -167,12 +167,12 @@ export function monitorClasses(document: CaseDocument, wanted: readonly WantedOu
     return { scope, variables: fields.map(field => {
       const n = (counts.get(field.name) ?? 0) + (standard.includes(field.name) ? inherited : 0);
       const checked = n === 0 ? false : n < total ? 'mixed' as const : true;
-      return { ...field, checked, toggle: () => toggle(current, scope, field.name, checked !== true) };
+      return { ...field, checked, toggle: current && (() => toggle(current, scope, field.name, checked !== true)) };
     }) };
   };
   const groups = buses.ids.length ? [group('Bus', 'buses')] : [];
   for (const [kind, indices] of devices.classes) groups.push(group(kind, 'devices', indices));
-  return groups;
+  return { groups, valid: !!current };
 }
 
 export function monitorsOf(document: CaseDocument, wanted: readonly WantedOutput[], selection?: unknown, models = document.models): Monitors {

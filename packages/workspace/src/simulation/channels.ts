@@ -7,7 +7,7 @@ import { derivedColumn, derivedOutputs } from '../domain/derived.js';
 export interface Quantity {
   readonly key: string;
   readonly label: string;
-  /** The elements it covers, which group the choices. */
+  /** Its recording table, Bus or a device class. */
   readonly scope: string;
   readonly output: string;
   readonly unit: string;
@@ -41,22 +41,7 @@ export function recordingTables(tables: ReadonlyMap<string, { ids: readonly stri
   return recording;
 }
 
-/** The case tables `quantity`'s elements lie in. */
-const tables = new WeakMap<Quantity, string[]>();
-export function tablesOf(quantity: Quantity) {
-  let names = tables.get(quantity);
-  if (!names) {
-    const unique = new Set<string>();
-    for (const channel of quantity.channels) {
-      const table = tableOfChannel(channel);
-      if (table) unique.add(table);
-    }
-    tables.set(quantity, names = [...unique]);
-  }
-  return names;
-}
-
-// Each quantity covers one collection and identifies one channel per element in it.
+// Each quantity covers one table and identifies one channel per element in it.
 const indices = new WeakMap<Quantity, Map<string, Channel>>();
 export function byElement(quantity: Quantity) {
   let index = indices.get(quantity);
@@ -74,7 +59,7 @@ export function matches(channel: Channel, peers: ReadonlyMap<string, Channel>) {
 
 /** Whether `x` and `y` share an element, so a plot can draw one against the other. */
 export function overlap(x: Quantity, y: Quantity) {
-  return x.channels[0]?.element.collection === y.channels[0]?.element.collection &&
+  return x.scope === y.scope &&
     x.channels.some(channel => byElement(y).has(channel.element.id));
 }
 /** Whether `color` records an element the plot of `y`, against time or `x`, draws. */
@@ -108,25 +93,32 @@ export function channelLabel(channel: Channel) {
   return (channel.class ?? (channel.element.collection === 'buses' ? 'Bus' : 'Device')) + ' ' + channel.label;
 }
 
-/** A quantity never combines different units or bus/device scopes. */
-export const quantityKey = (collection: string, output: string, unit: string) => JSON.stringify([collection, output, unit]);
+// GridKit records all bus models under Bus, and each device class under its own table.
+export const quantityKey = (table: string, output: string, unit: string) => JSON.stringify([table, output, unit]);
 
 const quantitiesByChannels = new WeakMap<readonly Channel[], readonly Quantity[]>();
 export function quantitiesOf(channels: readonly Channel[]): readonly Quantity[] {
   const cached = quantitiesByChannels.get(channels);
   if (cached) return cached;
+  // Adjacent channels of a table reuse keys without encoding one string per element.
+  let previous: Channel | undefined, scope: string | null = null;
   const keys = new Map<string, Map<string, string>>();
   const quantities = new Map<string, Omit<Quantity, 'key' | 'channels' | 'label'> & { label: string; channels: Channel[] }>();
   for (const channel of channels) {
-    const { output, unit, element } = channel;
-    const name = element.collection + ':' + output;
-    let units = keys.get(name);
-    if (!units) keys.set(name, units = new Map());
+    if (channel.class !== previous?.class || channel.element.collection !== previous?.element.collection) {
+      scope = tableOfChannel(channel);
+      previous = channel;
+      keys.clear();
+    }
+    if (!scope) continue;
+    const { output, unit } = channel;
+    let units = keys.get(output);
+    if (!units) keys.set(output, units = new Map());
     let key = units.get(unit);
-    if (!key) units.set(unit, key = quantityKey(element.collection, output, unit));
+    if (!key) units.set(unit, key = quantityKey(scope, output, unit));
     let quantity = quantities.get(key);
     if (!quantity) {
-      quantity = { label: channel.description || output, scope: element.collection === 'buses' ? 'Buses' : 'Devices', output, unit, channels: [] };
+      quantity = { label: channel.description || output, scope, output, unit, channels: [] };
       quantities.set(key, quantity);
     }
     if (quantity.label !== (channel.description || output)) quantity.label = output;

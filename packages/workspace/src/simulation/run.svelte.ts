@@ -11,7 +11,7 @@ import { fieldOf, measureOf } from '../domain/measure.js';
 import { recordedField } from '../domain/derived.js';
 import { originOf } from '../domain/signals.js';
 import { ValuesAt, type TableReader } from '../results/values.svelte.js';
-import type { Quantity } from './channels.js';
+import { quantityKey, type Quantity } from './channels.js';
 import { switching } from './branches.js';
 import type { RunRequest } from '../study/prepare.js';
 import type { OpenCase } from '../case/open.svelte.js';
@@ -331,17 +331,18 @@ export class RunSession {
     if (this.#valuesOf) for (const field of this.#tableFields) fields.push({ ...this.#valuesOf, field });
     const reads = fields.map(field => {
       const { output, basis } = measureOf(field.field);
-      return { field, output, basis, origin: originOf(output) };
+      const origin = originOf(output), table = tableOf(field);
+      const key = origin && table && field.collection === origin.collection ? quantityKey(table, origin.output, origin.unit) : undefined;
+      return { field, output, basis, origin, key };
     });
-    this.comparison.refresh(reads.flatMap(r => r.origin ?? []), this.#choice?.band?.by);
+    this.comparison.refresh(reads.flatMap(({ origin, key }) => origin?.kind === 'error' && key ? [{ origin, key }] : []), this.#choice?.band?.by);
     const network: BoundField[] = [];
     const columns = new Map<SourceOfRun, Channel[]>();
     if (this.#valuesOf && this.reference.recorded) columns.set(this.reference, []);
-    reads.forEach(({ field, output: name, basis, origin }, index) => {
+    reads.forEach(({ field, output: name, basis, origin, key }, index) => {
       const pair = origin?.kind === 'error' ? this.comparison.resolve(origin) : undefined;
       const source = !origin ? this.reference : origin.kind === 'solver'
-        ? this.executions.find(e => e.solver.address === origin.solver && e.quantities.some(q => q.output === origin.output &&
-          q.unit === origin.unit && q.channels[0]?.element.collection === origin.collection)) : pair;
+        ? this.executions.find(e => e.solver.address === origin.solver && e.quantities.some(q => q.key === key)) : pair;
       if (!source || (index < mapCount && !source.feed) || (pair && !pair.feed)) return;
       const quantity = origin?.kind === 'error' && pair?.channels.length ? pair.project(origin.measure) : null;
       const output = quantity?.output ?? origin?.output ?? name;

@@ -831,7 +831,7 @@ for (const fixture of [ieee39, wecc240]) {
     await vi.waitFor(() => expect(run.plot!.y).toBe(angle));
     // A quantity is a field of the case table of the run's one recording: the view goes on drawing the same source.
     expect(run.plot!.subplots[0]!.source).toBe(tiles);
-    expect(run.plot!.subplots[0]!.tables).toEqual(['Bus']);
+    expect(run.plot!.subplots[0]!.table).toBe('Bus');
     expect(recordings('Bus:Va')).toBe(1);
     // A new quantity unpins the values, keeping the times.
     expect(run.plot!.camera).toMatchObject({ x: [1, 2], y: null });
@@ -886,7 +886,7 @@ it('keeps the plot and its camera when only the reference of a plain value moves
   expect(rows.mock.calls.map(([query]) => query)).toContainEqual(expect.objectContaining({ at: 1, count: 1 }));
   const asked = rows.mock.calls.length;
   run.trace.measure('change', 1);
-  await vi.waitFor(() => expect(run.plot).toMatchObject({ basis: 'change', reference: 1, subplots: [{ source: plot.subplots[0]!.source, from: plot.subplots[0]!.from, tables: plot.subplots[0]!.tables }] }));
+  await vi.waitFor(() => expect(run.plot).toMatchObject({ basis: 'change', reference: 1, subplots: [{ source: plot.subplots[0]!.source, from: plot.subplots[0]!.from, table: plot.subplots[0]!.table }] }));
   // The series are the field the network reads, as the run records them, measured from the reference it read: nothing of the
   // run is read again, and the recording follows what it did.
   expect(rows.mock.calls.length).toBe(asked);
@@ -903,7 +903,7 @@ it('draws a quantity against another of the same elements from the one recording
   run.trace.selectAxes({ x: null });
   expect(run.trace.axes).toEqual({ x: null, y: voltage });
   run.trace.selectAxes({ x: angle });
-  await vi.waitFor(() => expect(run.plot).toMatchObject({ x: angle, y: voltage, subplots: [{ source: tiles, tables: ['Bus'] }] }));
+  await vi.waitFor(() => expect(run.plot).toMatchObject({ x: angle, y: voltage, subplots: [{ source: tiles, table: 'Bus' }] }));
   // A plot of `[x, y]` frames the values it draws, and follows no time.
   expect(run.plot!.camera).toEqual({ x: null, y: null });
   expect(recordings('Bus:Va')).toBe(1);
@@ -1042,7 +1042,7 @@ it('shares a grouped overview and applies native follow only on a camera change'
   const angle = run.quantities.find(quantity => quantity.output === 'Va')!;
   expect(run.trace.canColor(angle)).toBe(true);
   run.trace.selectColor(angle);
-  await vi.waitFor(() => expect(run.plot).toMatchObject({ color: angle, subplots: [{ tables: ['Bus'] }] }));
+  await vi.waitFor(() => expect(run.plot).toMatchObject({ color: angle, subplots: [{ table: 'Bus' }] }));
   expect(run.trace.resolveDisplay('range')).toEqual({ mode: 'lines', canGroup: false, canFillToZero: true });
   expect(run.plot!.subplots[0]!.groups).toBeUndefined();
   expect(run.plot!.canFillToZero).toBe(true);
@@ -1052,7 +1052,7 @@ it('shares a grouped overview and applies native follow only on a camera change'
   run.configureMonitor({ ...defaultMonitorOptions, xRange: { time: [1, 4] } });
   await vi.waitFor(() => expect(run.plot!.subplots[0]!.groups).toBeUndefined());
   // The groups and the series are two tables of the one recording.
-  expect([overview.subplots[0]!.tables, run.plot!.subplots[0]!.tables]).toEqual([[groupTable(overview.subplots[0]!.groups!.map(group => group.id))], ['Bus']]);
+  expect([overview.subplots[0]!.table, run.plot!.subplots[0]!.table]).toEqual([groupTable(overview.subplots[0]!.groups!.map(group => group.id)), 'Bus']);
   expect(run.plot!.subplots[0]!.source).toBe(overview.subplots[0]!.source);
   run.viewport({ x: [2, 3], y: null });
   expect(run.plotOpening.x).toEqual([2, 3]);

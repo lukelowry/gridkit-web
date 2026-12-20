@@ -22,6 +22,7 @@ export async function completedRun(page: Page, service = 'gridkit', offset = 0) 
   const initial = new Map([
     ['Bus_1_Vm', 1], ['Bus_2_Vm', 1.1], ['Bus_1_Va', 1.2], ['Bus_2_Va', 1.3],
     ['Bus_1_Vr', 1.4], ['Bus_2_Vr', 1.5], ['Bus_1_Vi', 1.6], ['Bus_2_Vi', 1.7], ['Branch_line-1_p1', 1.8],
+    ['Genrou_round_omega', 0.01], ['Gensal_salient_omega', -0.02],
   ]);
   let sent = 0;
   await page.route(`**/api/solvers/${service}/**`, route => {

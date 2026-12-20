@@ -85,7 +85,7 @@
   const display = (output: string) => derivedOutput(output)?.label ?? output;
   const title = (name: string, unit: string) => unit ? `${display(name)} (${unit})` : display(name);
   const xTitle = $derived(plot?.x ? title(plot.x.output, plot.x.unit) : title('Time', 's')), yTitle = $derived(plot?.y ? title(plot.y.output, unit) : title('Time', 's'));
-  const elements = $derived(subplot && new PlotElements(subplot.source.name, subplot.tables, subplot.y ?? subplot.x!, subplot.groups));
+  const elements = $derived(subplot && new PlotElements(subplot.source.name, subplot.table, subplot.y ?? subplot.x!, subplot.groups));
   const named = (ref: ElementRef | null) => { const channel = elements?.of(ref); return channel ? channelLabel(channel) : ''; };
   const inspectionId = $props.id();
   const inspection = $derived([selected && elements?.of(selected) ? 'Selected: ' + named(selected) : '', hovered && elements?.of(hovered) ? 'Hovered: ' + named(hovered) : ''].filter(Boolean).join('. '));

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
   import {
-    comparisonLabel, errorMeasures, measureUnit, referenced, signalLabel, speeds, traceColorSource, type Command, type MenuGroups, type MenuItem, type MonitorOptions, type PlotAxis,
+    comparisonLabel, errorMeasures, measureUnit, referenced, speeds, traceColorSource, type Command, type MenuGroups, type MenuItem, type MonitorOptions, type PlotAxis,
     type Preferences,
   } from 'workspace';
   import type { TimeRange } from 'solver';
@@ -117,14 +117,14 @@
   const plot = $derived(run.displayedPlot);
   const time = $derived(run.playhead.time);
   function plotTitle({ x, y }: typeof run.trace.axes, basis: typeof run.trace.basis, compact = false) {
-    const vertical = y ? signalLabel(y.output, measureUnit(y.unit, basis), compact) : 'Time';
-    return x ? vertical + ' vs ' + signalLabel(x.output, x.unit, compact) : y ? vertical : 'Results';
+    const vertical = y ? run.trace.label(y, measureUnit(y.unit, basis), compact) : 'Time';
+    return x ? vertical + ' vs ' + run.trace.label(x, x.unit, compact) : y ? vertical : 'Results';
   }
   const requested = $derived(plotTitle(run.trace.axes, run.trace.basis));
   const title = $derived.by(() => {
     if (mode === 'values') return plot ? plotTitle(plot, plot.basis) : requested;
     const q = comparison.quantity;
-    return q ? signalLabel(q.output, mode === 'error' && comparison.measure === 'relative' ? '%' : q.unit) : requested;
+    return q ? run.trace.label(q, mode === 'error' && comparison.measure === 'relative' ? '%' : q.unit) : requested;
   });
   const compactTitle = $derived(mode !== 'values' ? title : plot ? plotTitle(plot, plot.basis, true) : plotTitle(run.trace.axes, run.trace.basis, true));
   const signals = $derived(session.monitorCommands);

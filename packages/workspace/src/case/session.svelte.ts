@@ -2,7 +2,7 @@ import { untrack } from 'svelte';
 import { SvelteMap } from 'svelte/reactivity';
 import { studyInput, type StudyInput, type StudyInputKind } from '../study/inputs.js';
 import {
-  monitorClasses, outputIds, targetKey, portableFile, type CompiledFile, caseStem, named, equal, withInputs, type ElementRecord, type ElementTarget, type Partition, studyFormat, type StudyFiles,
+  monitorClasses, outputIds, portableFile, type CompiledFile, caseStem, named, equal, withInputs, type ElementRecord, type Partition, studyFormat, type StudyFiles,
   type SolverFile,
 } from 'formats';
 import type { Solver } from 'solver';
@@ -34,6 +34,7 @@ import { openCase, type OpenCase } from './open.svelte.js';
 import { StudyEditor } from '../study/study.svelte.js';
 import type { InspectedState } from './protocol.js';
 
+const monitorError = 'Check the monitored variables in Solver JSON.';
 type Input = StudyInput<'state'> | StudyInput<'partition'>;
 
 /** What a session works with besides its case. */
@@ -349,18 +350,16 @@ export class CaseSession {
   /** Showing a signal reads the current recording. Queue changes only edit the solver file. */
   readonly monitorCommands = $derived.by<Submenu[]>(() => {
     const { study, simulation: { run } } = this;
-    const classes = this.#monitorClasses ?? [];
+    const { groups, valid } = this.#monitorClasses;
+    const error = study.jsonError || (valid ? '' : monitorError);
     const quantities = new Map(run?.quantities.map(q => [q.key, q]));
     const menus: Submenu[] = [];
-    for (const { scope, variables } of classes) {
-      const target: ElementTarget = scope === 'Bus' ? { collection: 'buses' } : { collection: 'devices', class: scope };
-      const key = targetKey(target);
+    for (const { scope, variables } of groups) {
       const angle = scope === 'Bus' && variables.find(variable => variable.name === outputIds.angle);
-      const recorded = run?.executions.map(execution => execution.outputsByTarget.get(key));
       function signal(variable: typeof variables[number], derived?: typeof derivedOutputs[number]) {
         const { name, checked, toggle } = variable;
         const output = derived?.output ?? name, label = derived?.label ?? name, unit = derived?.unit ?? variable.units;
-        const quantity = recorded?.some(outputs => outputs?.has(output)) && quantities.get(quantityKey(target.collection, output, unit));
+        const quantity = quantities.get(quantityKey(scope, output, unit));
         const actions: IconCommand[] = [];
         if (run && quantity) actions.push({
           label: 'Show ' + label, icon: 'visible', checked: !run.trace.axes.x && run.trace.axes.y === quantity,
@@ -370,19 +369,19 @@ export class CaseSession {
         const subject = variable === angle ? 'Va and both frequency signals' : label;
         actions.push({
           label: verb + label, icon: checked === true ? 'remove' : 'add', checked, toggles: true, keepOpen: true,
-          description: study.jsonError || verb + subject + (checked === 'mixed' ? ' for all' : ''), disabled: !!study.jsonError,
-          run: () => study.update({ ...study.value, monitored_variables: toggle() }, false),
+          description: error || verb + subject + (checked === 'mixed' ? ' for all' : ''), disabled: !!error,
+          run: () => { if (toggle) study.update({ ...study.value, monitored_variables: toggle() }, false); },
         });
         return { label, detail: unit, description: derived?.calculation ?? variable.description, actions };
       }
       const count = variables.filter(variable => variable.checked).length;
       menus.push({
-        label: scope, count, disabled: !variables.length,
-        description: variables.length ? `${count} of ${variables.length} queued` : 'No signals available',
+        label: scope, ...valid && { count }, disabled: !variables.length,
+        description: error || (variables.length ? `${count} of ${variables.length} queued` : 'No signals available'),
         groups: [variables.map(variable => signal(variable))],
       });
       if (angle) menus.push({
-        label: 'Derived', count: angle.checked ? derivedOutputs.length : 0,
+        label: 'Derived', ...valid && { count: angle.checked ? derivedOutputs.length : 0 },
         description: 'Calculated from bus voltage angle (Va)',
         groups: [derivedOutputs.map(derived => signal(angle, derived))],
       });
@@ -435,8 +434,8 @@ export class CaseSession {
     if (issue) return studyFormat.issueLabel(issue);
     if (this.#refreshing) return 'Loading solver models…';
     if (this.study.value.monitored_variables !== undefined) {
-      if (!this.#monitorClasses) return 'Check the monitored variables in Solver JSON.';
-      if (!this.#monitorClasses.some(group => group.variables.some(variable => variable.checked)))
+      if (!this.#monitorClasses.valid) return monitorError;
+      if (!this.#monitorClasses.groups.some(group => group.variables.some(variable => variable.checked)))
         return 'Select at least one output to record.';
     }
     return '';

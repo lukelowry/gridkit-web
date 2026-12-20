@@ -66,23 +66,27 @@ it('respects explicit solver selections, exclusions and case-sensitive variable 
 it('offers every monitor in the case and edits class settings without losing per-ID choices', () => {
   const document = testDocument(network, ieee39, testModels);
   const wanted = [{ collection: 'devices', class: 'Branch', output: 'p1' }] as const;
-  const choices = (selection?: unknown) => monitorClasses(document, wanted, selection)!;
+  const choices = (selection?: unknown) => monitorClasses(document, wanted, selection).groups;
   const classes = choices();
   expect(classes.find(c => c.scope === 'Genrou')!.variables.find(v => v.name === 'omega')?.checked).toBe(true);
   const branch = classes.find(c => c.scope === 'Branch')!;
   expect(branch.variables.map(v => v.name)).toEqual(testModels.get('Branch')!.monitors.map(v => v.name));
-  expect(branch.variables.find(v => v.name === 'p1')!.toggle()).toEqual({ Bus: { '*': ['Va', 'Vm'] }, Genrou: { '*': ['omega'] } });
+  expect(branch.variables.find(v => v.name === 'p1')!.toggle!()).toEqual({ Bus: { '*': ['Va', 'Vm'] }, Genrou: { '*': ['omega'] } });
 
   const selected = { Bus: { '*': ['Vm'], '1': ['Va'], '2': [] }, Other: { '*': ['unknown'] } };
   const voltage = choices(selected)[0]!.variables.find(v => v.name === 'Vm')!;
   expect(voltage.checked).toBe('mixed');
-  const all = voltage.toggle();
+  const all = voltage.toggle!();
   expect(all).toEqual({ ...selected, Bus: { '*': ['Vm'], '1': ['Va', 'Vm'], '2': ['Vm'] } });
   expect(selected.Bus['1']).toEqual(['Va']);
-  const off = choices(all)[0]!.variables.find(v => v.name === 'Vm')!.toggle();
+  const off = choices(all)[0]!.variables.find(v => v.name === 'Vm')!.toggle!();
   expect(off).toEqual({ ...selected, Bus: { '1': ['Va'], '2': [] } });
   expect(monitorsOf(document, wanted, off).channels.map(c => c.column)).toEqual(['Bus_1_Va']);
-  expect(monitorClasses(document, [], { Bus: { '*': 'Vm' } })).toBeNull();
+  const invalid = monitorClasses(document, [], { Bus: { '*': 'Vm' } });
+  expect(invalid.valid).toBe(false);
+  const magnitude = invalid.groups[0]!.variables.find(v => v.name === 'Vm');
+  expect(magnitude).toBeDefined();
+  expect(magnitude!.toggle).toBeUndefined();
 });
 
 it('refuses identifiers a recording cannot hold', () => {

@@ -98,6 +98,63 @@ test('the plot menu queues by class and only offers Show for recorded signals', 
   await expect(picker).toBeFocused();
 });
 
+test('a shared signal plots only the chosen class and keeps it on rerun', async ({ page }) => {
+  const run = await completedRun(page);
+  await openCase(page, { ...small, devices: [
+    ...small.devices,
+    { class: 'Genrou', id: 'round', ports: { bus: 1 }, params: {} },
+    { class: 'Gensal', id: 'salient', ports: { bus: 2 }, params: {} },
+  ] });
+  await page.getByRole('button', { name: 'Solver', exact: true }).click();
+  const start = page.getByRole('button', { name: 'Run simulation', exact: true });
+  const picker = page.getByRole('button', { name: /^Plot signal/ });
+  const menu = page.getByRole('menu', { name: 'Plot signal', exact: true });
+  const show = menu.getByRole('menuitemradio', { name: 'Show omega', exact: true });
+  await start.click();
+  for (const model of ['Genrou', 'Gensal']) {
+    await picker.click();
+    await menu.getByRole('menuitem', { name: model, exact: true }).click();
+    await expect(show).not.toBeChecked();
+    await show.click();
+    await expect(picker).toHaveAccessibleName('Plot signal: ' + model + ' omega');
+  }
+  await start.click();
+  await expect.poll(run.submitted).toBe(2);
+  await expect(picker).toHaveAccessibleName('Plot signal: Gensal omega');
+  await picker.click();
+  await menu.getByRole('menuitem', { name: 'Gensal', exact: true }).click();
+  await expect(show).toBeChecked();
+});
+
+test('invalid monitor settings block queue edits without hiding the recording', async ({ page }) => {
+  const run = await completedRun(page);
+  await openCase(page, small);
+  await page.getByRole('button', { name: 'Solver', exact: true }).click();
+  const start = page.getByRole('button', { name: 'Run simulation', exact: true });
+  const picker = page.getByRole('button', { name: /^Plot signal/ });
+  await start.click();
+  await expect(picker).toHaveAccessibleName('Plot signal: Vm');
+  const editor = page.getByLabel('Solver JSON', { exact: true });
+  if (!await editor.isVisible()) await page.getByRole('button', { name: 'JSON', exact: true }).click();
+  const original = await editor.inputValue();
+  const invalid = { ...JSON.parse(original), monitored_variables: { Bus: { '*': 'Vm' } } };
+  await editor.fill(JSON.stringify(invalid));
+  await expect(start).toBeDisabled();
+  await picker.click();
+  const menu = page.getByRole('menu', { name: 'Plot signal', exact: true });
+  await menu.getByRole('menuitem', { name: 'Bus', exact: true }).click();
+  await expect(menu.getByRole('menuitemcheckbox', { name: 'Queue Va' })).toBeDisabled();
+  await menu.getByRole('menuitemradio', { name: 'Show Va' }).click();
+  await expect(picker).toHaveAccessibleName('Plot signal: Va');
+  expect(JSON.parse(await editor.inputValue())).toEqual(invalid);
+  await editor.fill(original);
+  await expect(start).toBeEnabled();
+  await picker.click();
+  await menu.getByRole('menuitem', { name: 'Bus', exact: true }).click();
+  await expect(menu.getByRole('menuitemcheckbox', { name: 'Dequeue Va' })).toBeEnabled();
+  expect(run.submitted()).toBe(1);
+});
+
 test('reopens results after a storage error without submitting another study', async ({ page }) => {
   const run = await completedRun(page);
   await openCase(page, small);
