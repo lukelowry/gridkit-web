@@ -87,9 +87,13 @@
   }
   function listen(shown: CaseView) {
     const view = shown.view;
-    view.on('hovered', ({ hit }) => {
-      const ref = hit?.row.data === dataset ? refOf(hit.row) : null;
-      onhover(active && ref && document.get(ref) ? ref : null);
+    view.on('hovered', ({ hit, trigger }) => {
+      const ref = hit?.row.data === dataset ? refOf(hit.row) : null, element = active && ref && document.get(ref) ? ref : null;
+      onhover(element);
+      // The description is read when focus arrives; each step is said as it is taken.
+      if (trigger.device !== 'keyboard') return;
+      const entry = workspace.lookup(element);
+      notices.step(entry ? `${entry.class} ${entry.label}` : '');
     });
     view.on('selection', ({ rows, trigger }) => {
       if (!trigger) return;
@@ -178,7 +182,7 @@
 
 <div class="network-view">
   <span class="sr-only" id={inspectionId}>{inspection} {categoryLabels}</span>
-  <canvas bind:this={canvas} hidden={!active} class:revealed aria-busy={active && !fault && !revealed} aria-label="Network view" aria-describedby={inspectionId} data-ready={drawn} tabindex="0"></canvas>
+  <canvas bind:this={canvas} hidden={!active} class:revealed aria-busy={active && !fault && !revealed} aria-label="Network view" aria-describedby={inspectionId} data-ready={drawn} tabindex="0" onblur={() => notices.step('')}></canvas>
   {#if active && background && style?.attribution}
     <small class="attribution">{style.attribution}</small>
   {/if}

@@ -138,3 +138,41 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await accessible(page, 'Video export');
   });
 }
+
+test('the network and the plot say each step the keyboard takes', async ({ page }) => {
+  await completedRun(page);
+  await page.goto('/');
+  await openFiles(page, json('example.case.msgpack', small));
+  await page.getByRole('button', { name: 'Solver', exact: true }).click();
+  await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Run simulation', exact: true })).toBeEnabled();
+  const results = page.getByRole('region', { name: 'Simulation', exact: true }), plot = results.locator('canvas');
+  await expect(plot).toHaveAttribute('aria-busy', 'false');
+  await page.getByRole('button', { name: 'Network', exact: true }).click();
+  const network = page.getByLabel('Network view', { exact: true });
+  await expect(network).toHaveAttribute('data-ready', 'true');
+  /** Whether the status says what `where` reads from the page. */
+  const saying = (where: () => Promise<string | undefined>) => expect.poll(async () => {
+    const text = await where();
+    return !!text && (await page.getByRole('status').allTextContents()).includes(text);
+  }).toBe(true);
+  const hovered = () => network.evaluate(canvas =>
+    /Hovered: (\S+ \S+)/.exec(document.getElementById(canvas.getAttribute('aria-describedby')!)!.textContent!)?.[1]);
+  // Tab steps into the view; held keys are said where they stop.
+  await network.focus();
+  await page.keyboard.press('Tab');
+  await saying(hovered);
+  const first = await hovered();
+  // The line's buses lie above and below it.
+  for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowDown');
+  await expect.poll(hovered).not.toBe(first);
+  await saying(hovered);
+  // A plot step names the trace, its value and its time, as the readout does.
+  await plot.focus();
+  await page.keyboard.press('Tab');
+  const series = results.getByLabel('Hovered series', { exact: true });
+  const reading = () => series.evaluate(output => [...output.children].map(part => part.textContent).filter(Boolean).join(', '));
+  await saying(reading);
+  await page.keyboard.press('ArrowRight');
+  await saying(reading);
+});

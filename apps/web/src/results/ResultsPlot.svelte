@@ -96,13 +96,17 @@
   });
   const numbers = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 6 });
   const reading = (name: string, value: number, unit: string) => [name, numbers.format(value), unit].filter(Boolean).join(' ');
-  const value = $derived(!plot || !quantity || !hit || !sample ? '' : [
+  /** The hovered sample on the plot's axes; the color's own reading arrives later. */
+  const readings = $derived(!plot || !quantity || !hit || !sample ? [] : [
     plot.x && sample.across !== undefined ? reading(display(plot.x.output), sample.across, plot.x.unit) : '',
     plot.y ? reading(plot.x ? display(quantity.output) : '', sample.value, unit) : '',
-    extra && colorValue !== null ? reading(display(extra.output), colorValue, extra.unit) : '',
-  ].filter(Boolean).join(', '));
-  $effect(() => ondetail(group || hoveredChannel ? { label: (group ? group.label + (hit?.mark?.endsWith('/mean') ? ' (mean)' : hit?.mark?.endsWith('/least') ? ' (minimum)' : ' (maximum)') : channelLabel(hoveredChannel!)),
-    value, at: sample ? sample.at.toFixed(3) + ' s' : '' } : null));
+  ].filter(Boolean));
+  const value = $derived([...readings, sample && extra && colorValue !== null ? reading(display(extra.output), colorValue, extra.unit) : '']
+    .filter(Boolean).join(', '));
+  const label = $derived(group ? group.label + (hit?.mark?.endsWith('/mean') ? ' (mean)' : hit?.mark?.endsWith('/least') ? ' (minimum)' : ' (maximum)')
+    : hoveredChannel ? channelLabel(hoveredChannel) : '');
+  const at = $derived(sample ? sample.at.toFixed(3) + ' s' : '');
+  $effect(() => ondetail(label ? { label, value, at } : null));
   const palette = $derived.by(() => {
     void preferences.theme; void preferences.contrast;
     return themeColors({ background: '--color-surface-1', grid: '--color-graph-grid', text: '--color-text-1', ticks: '--color-text-3',
@@ -159,7 +163,12 @@
         listeners.push(attachTraceMenu(live, canvas, row => elements?.channel(row)?.element, () => elements?.of(selected) ? selected : null,
           (ref, at) => workspace.openMenu(ref, at, 'monitor')),
           live.on('at', at => onseek(at)),
-          live.on('hovered', event => { hit = event.hit; onhover(elements?.channel(hit?.row ?? null)?.element ?? null); }),
+          live.on('hovered', event => {
+            hit = event.hit;
+            onhover(elements?.channel(hit?.row ?? null)?.element ?? null);
+            // The description is read when focus arrives; each step is said as it is taken.
+            if (event.trigger.device === 'keyboard') notices.step(label ? [label, ...readings, at].filter(Boolean).join(', ') : '');
+          }),
           live.on('selection', ({ rows, trigger }) => {
             if (!trigger || !plot || plot.groups || !elements) return;
             const row = rows.find(row => row.data === elements?.data && row.ids.length);
@@ -245,7 +254,7 @@
 
 <div class="plot-canvas">
   <span class="sr-only" id={inspectionId}>{inspection}</span>
-  <canvas bind:this={canvas} tabindex={error ? -1 : 0} aria-busy={busy} aria-describedby={inspectionId}
+  <canvas bind:this={canvas} tabindex={error ? -1 : 0} aria-busy={busy} aria-describedby={inspectionId} onblur={() => notices.step('')}
     aria-label={!plot || !quantity ? 'Simulation plot' : (plot.x ? `${yTitle} against ${xTitle}` : `${quantity.label} plot${unit ? ` (${unit})` : ''}, time in seconds`)}></canvas>
 </div>
 
