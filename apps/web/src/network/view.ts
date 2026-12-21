@@ -19,6 +19,7 @@ export class CaseView {
   #installed = new Map<string, Set<string>>();
 
   get view(): View { return this.#view!; }
+  get dense() { return (this.opened.summary.counts.get('Bus') ?? 0) >= 10_000; }
   /** The scene last installed. */
   get input() { return this.#input; }
   /** The mappings latkit draws as if unset, until it can read them and their data fits. */
@@ -91,7 +92,7 @@ export class CaseView {
     await this.#prepare(input, signal ?? new AbortController().signal);
     signal?.throwIfAborted();
     // Dense networks spend most of a zoom frame filling pixels. Latkit restores the display ratio at rest.
-    const interactivePixelRatio = (this.opened.summary.counts.get('Bus') ?? 0) >= 10_000 ? 1 : 1.5;
+    const interactivePixelRatio = this.dense ? 1 : 1.5;
     this.#view = await View.create(canvas, input.scene, { interactivePixelRatio, sources: [this.data, this.#state, this.#partition, ...extra], ...camera && { camera }, ...signal && { signal }, ...gpu && { gpu } });
     this.#extra = extra; this.#input = input;
   }

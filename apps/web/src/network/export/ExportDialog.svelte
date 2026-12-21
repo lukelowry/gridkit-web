@@ -19,7 +19,7 @@
   import TabList from '../../ui/TabList.svelte';
   import ExportPreview from './ExportPreview.svelte';
   import {
-    heightFor, layoutOf, picture, pixelsOf, video, videoAlignment, videoSize,
+    heightFor, layoutOf, picture, pixelsOf, video, videoAlignment, videoFrames, videoSize,
     type Drawing, type ExportFrame, type NetworkCamera, type PictureSize, type Placement,
   } from './export.js';
 
@@ -89,7 +89,7 @@
   const timed = $derived(Number.isFinite(start) && Number.isFinite(end) && end > start);
   const bitrate = $derived(Math.round(bits[settings.exportVideoQuality] * pixels[0] * pixels[1] * fps));
   const recordable = $derived(!movie || (!noVideo && timed));
-  const duration = $derived((end - start) / speed);
+  const duration = $derived(videoFrames(start, end, speed, fps) / fps);
   const previewTime = $derived(timed ? Math.min(end, Math.max(start, position)) : start);
   const frame = $derived<ExportFrame | undefined>(movie && timed ? {
     at: previewTime, turn: (previewTime - start) / speed * Number(settings.exportOrbit), span: [start, end],

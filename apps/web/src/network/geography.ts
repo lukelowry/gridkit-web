@@ -53,11 +53,14 @@ export function loadGeography(url: string) {
   return pending;
 }
 
-export function geographyLayers(tiles: Tiles, style: MapStyle, ocean: boolean) {
+export function geographyLayers(data: string, style: MapStyle, fills: boolean) {
   const layers: GeographyLayer[] = [];
-  for (const kind of ['land', 'water'] as const) {
-    if (style[kind]) layers.push({ table: [tiles.name, style[kind] + ':polygons'], kind, shown: ocean });
+  // Even an invisible area costs GPU time. Only submit the layers the view will draw.
+  if (fills) {
+    for (const kind of ['land', 'water'] as const) {
+      if (style[kind]) layers.push({ table: [data, style[kind] + ':polygons'], kind });
+    }
   }
-  for (const name of style.lines) layers.push({ table: [tiles.name, name + ':lines'], kind: 'lines', shown: true });
+  for (const name of style.lines) layers.push({ table: [data, name + ':lines'], kind: 'lines' });
   return layers;
 }

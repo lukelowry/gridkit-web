@@ -23,8 +23,11 @@ vi.mock('latkit', async importOriginal => ({
     }
     async image() { return { encode: mocks.encode, destroy: vi.fn() }; }
     video({ fps }: { fps: number }) {
-      return { async record(step: (time: number) => boolean, progress?: (done: { frames: number; time: number }) => void) {
-        for (let frames = 0; step(frames / fps);) { frames++; progress?.({ frames, time: frames / fps }); }
+      return { frames: 0, async record(step: (time: number) => boolean, progress?: (done: { frames: number; time: number }) => void) {
+        while (step(this.frames / fps)) {
+          this.frames++;
+          progress?.({ frames: this.frames, time: this.frames / fps });
+        }
       } };
     }
   },
@@ -135,14 +138,20 @@ it('previews and records the same plot bounds, colors and arrangement, restoring
   expect(shown.network.camera).toMatchObject({ bearing: 0 });
   for (const view of mocks.made) expect(view.destroy).toHaveBeenCalledOnce();
 });
-it('ends a video before the final timestamp when subtracting decimal times rounds up', async () => {
+it.each([
+  { from: .1, to: .4, speed: 1, fps: 30, frames: 9 },
+  { from: .1, to: .8, speed: 1, fps: 30, frames: 21 },
+  { from: 1234.1, to: 1234.2, speed: .25, fps: 60, frames: 24 },
+  { from: .1, to: .80001, speed: 1, fps: 30, frames: 22 },
+  { from: .1, to: .101, speed: 2, fps: 24, frames: 1 },
+])('records $frames frames from $from to $to at $fps fps and speed $speed', async ({ from, to, speed, fps, frames }) => {
   const { run, shown } = running(.5);
   const progress = vi.fn();
   await video({ view: shown.network, canvas: [600, 600], run }, new WritableStream(), {
-    ...shownAs([600, 600]), fps: 30, from: .1, to: .4, speed: 1, progress,
+    ...shownAs([600, 600]), fps, from, to, speed, progress,
   });
-  expect(progress).toHaveBeenCalledTimes(9);
-  expect(progress).toHaveBeenLastCalledWith(expect.closeTo(1));
+  expect(progress).toHaveBeenCalledTimes(frames);
+  expect(progress).toHaveBeenLastCalledWith(1);
 });
 it.each(['y', null] as const)('keeps signal coordinates when fitting a video with time on %s', async time => {
   const { run, shown } = running(.5);

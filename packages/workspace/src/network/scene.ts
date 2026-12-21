@@ -17,7 +17,6 @@ import type { RecordedOutput } from '../simulation/sampled.js';
 export interface GeographyLayer {
   readonly table: readonly [data: string, table: string];
   readonly kind: 'land' | 'water' | 'lines';
-  readonly shown: boolean;
 }
 
 /** The space a scene draws in, by name; the earth's by projection. */
@@ -71,7 +70,7 @@ export function networkScene(resolved: NetworkPlan, { globe, recorded = [], swit
   const geography = earthSpace(resolved.space) ? layers : [];
   // Where a map fills its land, the earth's ground is the ocean, and the land takes the ground's color. Everything the case draws
   // reads on each, and on the view's background.
-  const land = resolved.theme.earth?.ground, ocean = geography.some(layer => layer.kind !== 'lines' && layer.shown) ? oceanOf(v, palette) : undefined;
+  const land = resolved.theme.earth?.ground, ocean = geography.some(layer => layer.kind !== 'lines') ? oceanOf(v, palette) : undefined;
   const grounds = [resolved.theme.background, land, ocean].filter(color => typeof color === 'string');
   const floor = resolved.fit.contrast;
   const [r, g, b] = rgbOf(legible([palette?.line ?? '#808080'], grounds, floor)[0]!) ?? [128, 128, 128];
@@ -81,10 +80,9 @@ export function networkScene(resolved: NetworkPlan, { globe, recorded = [], swit
   // A map's land comes first, in the theme's area color, then its lakes in the ocean's, so both fill under the map's lines. A
   // selection never dims the map.
   const theme = { focus: { dim: 1 } };
-  for (const { table: [data, table], kind, shown } of geography) {
-    const hidden = !shown && { visible: false };
-    marks.push(kind === 'lines' ? { lines: [data, table], width: 1, pick: false, theme, ...hidden }
-      : { areas: [data, table], pick: false, theme, ...kind === 'water' && { color: oceanOf(v, palette) }, ...hidden });
+  for (const { table: [data, table], kind } of geography) {
+    marks.push(kind === 'lines' ? { lines: [data, table], width: 1, pick: false, theme }
+      : { areas: [data, table], pick: false, theme, ...kind === 'water' && { color: oceanOf(v, palette) } });
     entries.push(null);
   }
   const sizes = fittedSizes(drawing, resolved.theme, v.networkMinRadius);

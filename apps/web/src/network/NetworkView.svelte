@@ -49,7 +49,12 @@
     loadGeography(url).then(tiles => { if (!signal.aborted) archive = tiles; });
   });
   const background = $derived(archive?.url === url ? archive : undefined);
-  const layers = $derived(background && style && geographyLayers(background, style, preferences.value.networkOcean));
+  // Dense networks keep the outlines while the camera moves. Exports always wait for the chosen fills.
+  let moving = $state(false);
+  let restoreFills: ReturnType<typeof setTimeout> | undefined;
+  const ocean = $derived(preferences.value.networkOcean && !!(style?.land || style?.water));
+  const fills = $derived(ocean && (!moving || exporting));
+  const layers = $derived(background && style && geographyLayers(background.name, style, fills));
   const scene = $derived(networkScene(plan, { globe: projectionOverride, recorded: run?.outputs ?? [], switching: !!run?.hasSwitching, ...layers && { geography: layers } }));
   const space = $derived(scene.scene.space);
   const earth = $derived(earthSpace(space));
@@ -131,7 +136,13 @@
         { label: 'Export…', icon: 'export', disabled: !exportable, run: workspace.openExport },
       ]);
     });
-    view.on('camera', camera => { if ('pitch' in camera) pitch = camera.pitch; });
+    view.on('camera', camera => {
+      if ('pitch' in camera) pitch = camera.pitch;
+      if (!shown.dense || !active || !ready || exporting || !background || !ocean) return;
+      moving = true;
+      clearTimeout(restoreFills);
+      restoreFills = setTimeout(() => { moving = false; }, 200);
+    });
   }
   const projection = $derived<'flat' | 'tilt' | 'globe'>(globe ? 'globe' : pitch >= 1 ? 'tilt' : 'flat');
   export function controls() { return { projection, earth, ready, exportable, request, fault }; }
@@ -187,7 +198,7 @@
     });
   });
   focusable('network', () => canvas?.focus({ preventScroll: true }));
-  onDestroy(() => { onhover(null); host.destroy(); });
+  onDestroy(() => { clearTimeout(restoreFills); onhover(null); host.destroy(); });
 </script>
 
 <div class="network-view">

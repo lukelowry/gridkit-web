@@ -25,7 +25,7 @@
         onchange={() => preferences.set('geography', key)} />{label}</label>
     {/each}
   </fieldset>
-  {#if maps.style?.land}
+  {#if maps.style?.land || maps.style?.water}
     <div class="c-options">
       <label class="c-action"><input type="checkbox" checked={preferences.value.networkOcean}
         onchange={e => preferences.set('networkOcean', e.currentTarget.checked)} />{preferenceFields.networkOcean.label}</label>
