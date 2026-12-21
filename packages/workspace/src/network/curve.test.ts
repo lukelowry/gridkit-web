@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { curveValue, linearCurve, reframe, validateCurve, type Curve } from './curve.js';
+import { curveValue, linearCurve, outputExtent, reframe, rescaleOutputs, validateCurve, type Curve } from './curve.js';
 import { drawEncoding, encodingOf, nodeOf } from './encoding.js';
 import { networkOption } from './fields.js';
 import { optionReads } from './expressions.js';
@@ -51,4 +51,19 @@ it('keeps one editable source and compiles the curve only after replacing sample
     curve: { ...fixed, anchors: [[1, 1], [2, 0.4], [3, 0]] } } as const;
   expect(encodingOf(nodeOf(color), 'color')).toEqual(color);
   expect(drawEncoding(nodeOf(color))).toMatchObject({ colormap: 'viridis', domain: [0, 1] });
+});
+
+it('rescales all outputs without changing the curve shape or input positions', () => {
+  const curve = { ...fixed, anchors: [[-1, 6], [0, 2], [1, 10], [3, 6]] } as const;
+  expect(outputExtent(curve)).toEqual([2, 10]);
+  const next = rescaleOutputs(curve, [-1, 1]);
+  expect(next).toEqual({ ...curve, anchors: [[-1, 0], [0, -1], [1, 1], [3, 0]] });
+  for (const x of [-1, -.5, 0, .25, 1, 1.5, 3]) {
+    expect(curveValue(next, x)).toBeCloseTo((curveValue(curve, x) - 6) / 4);
+  }
+  const reverse = linearCurve([10, -10], 'all', 0);
+  expect(rescaleOutputs(reverse, [2, 8])).toEqual(linearCurve([8, 2], 'all', 0));
+  expect(rescaleOutputs(linearCurve([2, 2], 'shown', null), [1, 3])).toEqual(linearCurve([1, 3], 'shown', null));
+  expect(() => rescaleOutputs(curve, [3, 3])).toThrow(/increasing/);
+  expect(() => rescaleOutputs(curve, [-1, Infinity])).toThrow(/increasing/);
 });

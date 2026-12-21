@@ -46,20 +46,20 @@ export async function showSection(dialog: Locator, label: string) {
 
 export async function openMappings(page: Page) {
   const dock = page.getByRole('region', { name: 'Mappings', exact: true });
-  if (!await dock.isVisible()) {
-    const toggle = page.getByRole('button', { name: 'Mappings', exact: true });
+  const tab = page.getByRole('tab', { name: 'Mappings', exact: true });
+  if (!await tab.isVisible()) {
+    const toggle = page.getByRole('button', { name: 'Dock', exact: true });
     if (!await toggle.isVisible()) await page.getByRole('button', { name: 'Network', exact: true }).click();
     await toggle.click();
-    await expect(dock).toBeVisible();
   }
-  const back = dock.getByRole('button', { name: 'Back to mappings' });
-  if (await back.isVisible()) await back.click();
+  if (!await dock.isVisible()) await tab.click();
+  await expect(dock).toBeVisible();
   return dock;
 }
 
 export async function mappingPicker(page: Page, mark: string) {
   const dock = await openMappings(page);
-  const name = 'Add ' + mark.toLowerCase() + ' mapping';
+  const name = 'Add New Mapping, ' + mark;
   const list = dock.getByRole('dialog', { name, exact: true });
   if (!await list.isVisible()) await dock.getByRole('button', { name, exact: true }).click();
   await expect(list).toBeVisible();
@@ -94,9 +94,18 @@ export async function showTable(page: Page, name: 'Model' | 'State') {
 
 export async function editMapping(page: Page, mark: string, property: string) {
   const dock = await openMappings(page);
-  await dock.getByRole('group', { name: mark, exact: true }).getByRole('button', { name: new RegExp('^' + property) }).click();
-  await expect(dock.getByRole('region', { name: mark + ' ' + property.toLowerCase(), exact: true })).toBeVisible();
-  return dock;
+  const group = dock.getByRole('group', { name: mark, exact: true });
+  const editor = group.getByRole('region', { name: mark + ' ' + property.toLowerCase(), exact: true });
+  if (!await editor.isVisible()) await group.locator('summary').filter({ has: page.getByText(property, { exact: true }) }).click();
+  await expect(editor).toBeVisible();
+  return editor;
+}
+
+export async function configureMapping(editor: Locator) {
+  await editor.getByRole('button', { name: 'Configure', exact: true }).click();
+  const settings = editor.getByRole('dialog', { name: 'Configure' });
+  await expect(settings).toBeVisible();
+  return settings;
 }
 
 export async function closeMappings(page: Page) {

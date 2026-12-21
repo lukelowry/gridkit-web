@@ -24,7 +24,6 @@
   const result = $derived(study.check);
   const issues = $derived(study.issues);
   const errors = $derived(new Map(issues.map(issue => [issue.path.join('.'), issue.message])));
-  let picker: HTMLInputElement;
   workspace.notices.watch(() => issues.map(study.format.issueLabel).join('\n'),
     () => {
       const key = issues[0]?.path.join('.');
@@ -43,7 +42,6 @@
     const remaining = events.length;
     await focusField(remaining ? eventKey(Math.min(index, remaining - 1), 'time') : 'events');
   }
-  export function importSettings() { picker.click(); }
   async function focusField(key: string) {
     await tick();
     const issue = key.split('.');
@@ -80,8 +78,6 @@
 {/snippet}
 
 <section class="solver-settings" aria-label="Solver settings">
-  <input type="file" hidden accept=".json" aria-label="Import solver file" bind:this={picker}
-    onchange={event => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; if (file) void study.importFile(file); }} />
   <div class="solver-fields">
     <section aria-label="Events">
       <div class="property-heading"><h3>Events</h3><div class="actions">

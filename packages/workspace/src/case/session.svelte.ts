@@ -107,7 +107,7 @@ export class CaseSession {
     this.#partitions.files = partitions;
     const { preferences, notices, solver } = options;
     const clientForCase = () => solver.value;
-    this.study = new StudyEditor(opened, this.#path, study ?? studyFormat.create({ case: this.file, state: states[0]?.reference }),
+    this.study = new StudyEditor(opened, study ?? studyFormat.create({ case: this.file, state: states[0]?.reference }),
       notices, (study, inspect) => this.#bindInputs(study, inspect));
     this.simulation = new Simulation(solver, () => resultPolicy(preferences.site));
     this.#stop = $effect.root(() => {
@@ -146,10 +146,9 @@ export class CaseSession {
     this.#life.abort();
     this.#states.cancel();
     this.#partitions.cancel();
-    this.study.cancelImport();
     this.simulation.close();
     this.case.close();
-    for (const key of ['simulation', 'solver-settings', 'inputs']) this.#options.notices.clear(key);
+    for (const key of ['simulation', 'inputs']) this.#options.notices.clear(key);
   }
   /** The open case's file name, as a solver file beside it names it. */
   get file() { return basename(this.#path); }

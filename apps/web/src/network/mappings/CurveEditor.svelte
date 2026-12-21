@@ -1,12 +1,14 @@
 <script lang="ts">
   import { onDestroy, tick, type Snippet } from 'svelte';
-  import { curveValue, extentOf, fixedExtent, reframe, signalExtent, type MenuGroups, type Anchor, type Curve, type Extent, type ScaledProperty } from 'workspace';
+  import { curveValue, extentOf, fixedExtent, outputExtent, reframe, rescaleOutputs, signalExtent, type MenuGroups, type Anchor, type Curve, type Extent, type ScaledProperty } from 'workspace';
 
+  import MappingPopover from './MappingPopover.svelte';
   import Menu from '../../ui/Menu.svelte';
+  import RangeFields from '../../ui/RangeFields.svelte';
   import OptionsMenu from '../../ui/OptionsMenu.svelte';
 
-  let { row, signal, gradient, curve, bounds, baseHz, onchange }: {
-    row: ScaledProperty; signal: Snippet; gradient: string | undefined;
+  let { row, signal, palette, gradient, curve, bounds, baseHz, onchange }: {
+    row: ScaledProperty; signal: Snippet; palette: Snippet | undefined; gradient: string | undefined;
     curve: Curve; bounds: Extent | null; baseHz: number; onchange: (curve: Curve) => void;
   } = $props();
   const { unit, recorded, constraint } = $derived(row.scale);
@@ -27,21 +29,25 @@
   const points = $derived(curve.anchors);
   const fixed = $derived(curve.domain === 'fixed');
   const x = $derived(drag?.x ?? extentOf(curve));
+  const range = $derived(outputExtent(curve));
+  // Keep the grid steady while moving a point inward. Extend it when a point moves outside.
+  let viewport = $state.raw<Extent>();
   const y = $derived.by((): Extent => {
     if (drag) return drag.y;
-    if (percent) return [0, 1];
-    const values = [...row.range, ...points.map(p => p[1])];
-    const lo = Math.min(0, ...values), hi = Math.max(...values);
-    // Leave room to pull the highest point up. Round to stable steps as a point moves.
-    const step = 10 ** Math.floor(Math.log10(hi - lo)) / 2;
-    const pad = Math.max(step, (hi - lo) / 10);
-    return [constraint === 'nonnegative' ? 0 : Math.floor((lo - pad) / step) * step, Math.ceil((hi + pad) / step) * step];
+    if (palette) return [0, 1];
+    const frame = viewport ?? (range[0] === range[1] ? row.range : range);
+    return [Math.min(range[0], frame[0]), Math.max(range[1], frame[1])];
   });
   const span = ([a, b]: Extent) => b - a;
   const position = (v: number, axis: Extent) => (v - axis[0]) / span(axis);
   const display = (v: number) => String(Number(v.toPrecision(6)));
   const input = (v: number) => fixed ? display(v) : inputs ? display(inputs[0] + v * span(inputs)) : '';
   const output = (v: number) => display(percent ? v * 100 : v);
+  const factor = $derived(percent ? 100 : 1);
+  function setRange([low, high]: Extent) {
+    viewport = undefined;
+    onchange(rescaleOutputs(curve, [low / factor, high / factor]));
+  }
   const readout = ([a, b]: Anchor) => (inputs ? input(a) + (unit ? ' ' + unit : '') + ' → ' : '') + output(b) + suffix;
   const interpolation = $derived<MenuGroups>([{ label: 'Interpolation', items: [
     { label: 'Linear', checked: curve.interpolation === 'linear', run: () => onchange({ ...curve, interpolation: 'linear' }) },
@@ -119,6 +125,7 @@
     if (percent) b = Math.min(1, b);
     const anchor: Anchor = [Number(a.toPrecision(12)), Number(b.toPrecision(12))];
     if (lo && anchor[0] <= lo[0] || hi && anchor[0] >= hi[0]) return;
+    if (!palette) viewport = y;
     const next = { ...curve, anchors: points.with(i, anchor) };
     if (!drag) onchange(next);
     else {
@@ -168,14 +175,52 @@
   }
 </script>
 
-<div class="editor" role="group" aria-label="Mapping curve">
-  <div class="row">
-    <output>{readout(points[selected] ?? points[0]!)}</output>
-    <OptionsMenu label="Curve options" groups={interpolation} />
+{#snippet configure()}
+  <MappingPopover label="Configure" icon="settings">
+    <div class="axis">
+      <label>Extents
+        <select aria-label="Extents" value={curve.domain} onchange={event => extents(event.currentTarget.value)}>
+          {#if recorded}<option value="all">Whole simulation</option>{/if}
+          <option value="shown">{recorded ? 'Each time step' : 'Whole case'}</option>
+          <option value="fixed">Fixed</option>
+        </select>
+      </label>
+      {#if curve.domain !== 'fixed'}
+        <label>Center
+          <span class="c-field">
+            <input type="number" step="any" placeholder="Auto" aria-label="Center" value={curve.center ?? ''} onchange={event => {
+              const value = event.currentTarget.valueAsNumber;
+              onchange({ ...curve, center: Number.isFinite(value) ? value : null });
+            }} />
+            {#if unit}<span class="c-field__suffix">{unit}</span>{/if}
+          </span>
+        </label>
+      {/if}
+    </div>
+  </MappingPopover>
+{/snippet}
+
+{#snippet outputRange()}
+  <RangeFields range={[range[0] * factor, range[1] * factor]} unit={suffix}
+    min={constraint ? 0 : undefined} max={percent ? 100 : undefined} onchange={setRange} />
+{/snippet}
+
+{#snippet field(control: Snippet, action: Snippet)}
+  <div class="field">
+    <div class="control">{@render control()}</div>
+    <div class="action">{@render action()}</div>
   </div>
-  <div class="chart">
+{/snippet}
+
+{#snippet options()}
+  <OptionsMenu label="Curve options" groups={interpolation} />
+{/snippet}
+
+<div class="editor" role="group" aria-label="Mapping curve">
+  <div class={['chart', { color: gradient !== undefined }]}>
+    {@render field(palette ?? outputRange, options)}
     <strong class="ylabel">{row.label}{suffix ? ' (' + suffix + ')' : ''}</strong>
-    <div class={['plot', { color: gradient !== undefined }]} {@attach node => { plot = node; }}>
+    <div class="plot" {@attach node => { plot = node; }}>
       {#if gradient}
         <span class="c-ramp" aria-hidden="true" style:background-image={gradient}></span>
       {/if}
@@ -203,45 +248,33 @@
           onpointerdown={event => start(event, i)} onpointermove={slide} onlostpointercapture={finish}></button>
       {/each}
     </div>
+    {@render field(signal, configure)}
   </div>
   {#if context}
     <Menu label="Curve points" at={context.at} groups={context.groups} onclose={() => context = undefined} />
   {/if}
-  {@render signal()}
-  <div class="axis">
-    <label>Extents
-      <select aria-label="Extents" value={curve.domain} onchange={event => extents(event.currentTarget.value)}>
-        {#if recorded}<option value="all">Whole simulation</option>{/if}
-        <option value="shown">{recorded ? 'Each time step' : 'Whole case'}</option>
-        <option value="fixed">Fixed</option>
-      </select>
-    </label>
-    {#if curve.domain !== 'fixed'}
-      <label>Center
-        <span class="c-field">
-          <input type="number" step="any" placeholder="Auto" aria-label="Center" value={curve.center ?? ''} onchange={event => {
-            const value = event.currentTarget.valueAsNumber;
-            onchange({ ...curve, center: Number.isFinite(value) ? value : null });
-          }} />
-          {#if unit}<span class="c-field__suffix">{unit}</span>{/if}
-        </span>
-      </label>
-    {:else if unit}<span>{unit}</span>{/if}
-  </div>
 </div>
 
 <style>
   .editor { container-type: inline-size; font-variant-numeric: tabular-nums; }
-  .row, .axis, label { display: flex; align-items: center; gap: var(--spacing-sm); flex-wrap: wrap; }
-  .row { justify-content: flex-end; flex-wrap: nowrap; }
-  .axis > :last-child:not(:first-child) { margin-inline-start: auto; }
-  output { color: var(--color-primary-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .chart { display: grid; grid-template-columns: auto minmax(0, 1fr); margin-block: var(--spacing-md) 36px; }
-  .ylabel { writing-mode: vertical-rl; rotate: 180deg; text-align: center; font: var(--type-label); white-space: nowrap; }
-  .plot { position: relative; height: clamp(128px, min(42cqh, 66cqw), 320px); margin-inline: 48px 14px; background: var(--color-surface-1); }
-  .plot.color { margin-inline-start: 64px; }
-  .plot .c-ramp { position: absolute; inset-block: 0; right: calc(100% + 14px); width: 12px; height: auto; }
-  .color .ytick { right: calc(100% + 32px); }
+  .chart {
+    --plot-inset: 14px;
+    --gutter: calc(var(--control-height) + var(--spacing-xs) - var(--plot-inset));
+    display: grid;
+    grid-template-columns: auto 60px minmax(0, 1fr) var(--plot-inset);
+    grid-template-rows: auto var(--spacing-lg) auto 36px auto;
+  }
+  .field { grid-column: 3; display: grid; align-items: end;
+    grid-template-columns: minmax(0, 1fr) min(14rem, 100% - 2 * var(--gutter)) minmax(0, 1fr); }
+  .field:first-child { grid-row: 1; }
+  .field:last-child { grid-row: 5; }
+  .control { grid-column: 2; grid-row: 1 / span 2; display: grid; grid-template-rows: subgrid; min-width: 0; }
+  .action { grid-area: 1 / 3; padding-inline-start: var(--spacing-xs); }
+  .plot { grid-area: 3 / 3; }
+  .ylabel { grid-area: 3 / 1; writing-mode: vertical-rl; rotate: 180deg; text-align: center; font: var(--type-label); white-space: nowrap; }
+  .plot { position: relative; height: clamp(136px, min(38cqh, 58cqw), 300px); background: var(--color-surface-1); }
+  .plot .c-ramp { position: absolute; inset-block: 0; right: calc(100% + 14px); width: 10px; height: auto; }
+  .color .ytick { right: calc(100% + 30px); }
   svg, .surface { position: absolute; inset: 0; width: 100%; height: 100%; }
   path { stroke: var(--color-primary-text); stroke-width: 2; vector-effect: non-scaling-stroke; fill: none; }
   svg { outline: 1px solid var(--color-border); }
@@ -257,11 +290,6 @@
   .ytick { right: calc(100% + 14px); transform: translateY(50%); }
   .xtick { top: calc(100% + 14px); }
   .unavailable { left: 50%; translate: -50% 0; }
-  .axis { padding-top: var(--spacing-sm); }
-  .c-field { width: 8rem; }
-  @container (max-width: 24rem) {
-    .axis label { display: grid; grid-template-columns: 7ch minmax(0, 1fr); flex: 1 0 100%; }
-    .axis label:only-child, .axis label:has(+ span) { flex-basis: auto; }
-    .axis .c-field { width: auto; }
-  }
+  .axis { display: grid; gap: var(--spacing-sm); padding: var(--spacing-sm); }
+  .axis label { display: grid; align-items: center; grid-template-columns: 7ch minmax(0, 1fr); gap: var(--spacing-sm); }
 </style>

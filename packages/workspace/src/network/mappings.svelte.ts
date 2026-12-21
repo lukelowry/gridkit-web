@@ -1,6 +1,5 @@
-import { equal } from 'formats';
 import { nodeOf, type Encoding } from './encoding.js';
-import { propertyGroups, readsAt, type PropertyRow, type ScaledProperty } from './properties.js';
+import { propertyGroups, readsAt, type PropertyRow } from './properties.js';
 import { numericConstraint } from './numeric.js';
 import type { NetworkPlan } from './plan.js';
 import { changedOption, type MarkOptions } from './options.js';
@@ -31,17 +30,7 @@ export class CaseMappings {
     }
   }
 
-  /** Reset the curve and palette without changing the signal being displayed. */
-  #defaults(row: ScaledProperty) {
-    const { info, encoding } = row.scale;
-    return defaultEncoding(row, { ...info, id: encoding.field, kind: info?.kind ?? 'number' },
-      this.plan().settings.changeColor, encoding.magnitude);
-  }
-  atDefault(row: ScaledProperty) { return equal(row.encoding, this.#defaults(row)); }
-  reset(row?: ScaledProperty) {
-    if (row) this.set(row, this.#defaults(row));
-    else this.#options = {};
-  }
+  reset() { this.#options = {}; }
 
   clearPartition() {
     let next = this.#options;

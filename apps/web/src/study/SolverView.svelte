@@ -13,7 +13,6 @@
     return { canRun: canRun && !!form, busy,
       availability: !canRun && !busy ? session.runBlocker : '',
       run: () => { session.runStudy(); }, stop: () => simulation.cancel(),
-      importSettings: () => form?.importSettings(),
       reset: () => { session.study.reset(); focus(); } };
   }
 </script>

@@ -72,7 +72,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
     await settings.getByRole('button', { name: 'Close settings', exact: true }).click();
     await page.getByRole('button', { name: 'Network', exact: true }).click();
-    await page.getByRole('button', { name: 'Mappings', exact: true }).click();
+    await openMappings(page);
     await accessible(page, 'Mappings');
     const picker = await mappingPicker(page, 'Bus');
     await accessible(page, 'Bus mapping properties');
@@ -82,6 +82,9 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await page.getByRole('menuitemradio', { name: 'number', exact: true }).click();
     const editor = await editMapping(page, 'Bus', 'Radius');
     await accessible(page, 'Mapping editor');
+    await editor.getByRole('button', { name: 'Configure' }).click();
+    await accessible(page, 'Mapping settings');
+    await page.keyboard.press('Escape');
     await editor.getByRole('button', { name: 'Mapping plot' }).click();
     await accessible(page, 'Curve points');
     await page.keyboard.press('Escape');

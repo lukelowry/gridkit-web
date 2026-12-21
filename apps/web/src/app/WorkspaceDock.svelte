@@ -7,6 +7,7 @@
   import DockPanel from '../ui/DockPanel.svelte';
   import Lazy from '../ui/Lazy.svelte';
   import TabList from '../ui/TabList.svelte';
+  import { tutorial } from '../ui/tutorial.js';
   import ResizeHandle from '../ui/ResizeHandle.svelte';
 
   let { areaWidth, areaHeight }: {
@@ -17,13 +18,12 @@
   const id = $props.id();
   const panels = [
     { id: 'results', label: 'Results', controls: id + '-results-panel' },
-    { id: 'mappings', label: 'Mappings', controls: id + '-mappings-panel' },
+    { id: 'mappings', label: 'Mappings', controls: id + '-mappings-panel', attach: tutorial('elevation', 'color') },
   ] as const;
   type Panel = (typeof panels)[number]['id'];
   let open = $derived(!!run);
-  let mappings = $state<MappingsDock>();
   // A new simulation brings Results forward. Changing tabs keeps the existing plot and editor mounted.
-  let active = $derived<Panel>(run ? 'results' : 'mappings');
+  let active = $derived<Panel | undefined>(run ? 'results' : undefined);
   const movable = $derived(areaWidth >= 720);
   const side = $derived(movable ? preferences.value.dockSide : 'bottom');
   let collapsed = $state(false);
@@ -45,18 +45,18 @@
   export function layout(): Dock {
     return !open ? undocked : side === 'right' ? { right: width, bottom: 0 } : { right: 0, bottom: height };
   }
-  export function showing(panel: Panel) { return open && active === panel && !folded; }
+  export function icon() { return side === 'bottom' ? 'dock-bottom' as const : 'dock-right' as const; }
+  export function showing(panel?: Panel) { return open && (!panel || active === panel && !folded); }
   function select(panel: Panel) {
     open = true;
     active = panel;
     collapsed = false;
   }
-  export async function toggle(panel: Panel) {
-    if (showing(panel)) { close(); return; }
-    select(panel);
+  export async function toggle() {
+    if (open) { close(); return; }
+    select(active ?? 'mappings');
     await tick();
-    if (panel === 'mappings') mappings?.focus();
-    else document.getElementById(id + '-results')?.focus({ preventScroll: true });
+    document.getElementById(id + '-' + active)?.focus({ preventScroll: true });
   }
   function close() {
     open = false;
@@ -65,7 +65,7 @@
   }
 </script>
 
-{#if run || open}
+{#if active}
   <div {id} class={['app-dock', side]} hidden={!open} style:--tabs-width={tabWidth + 'px'} bind:offsetWidth={width} bind:offsetHeight={height}
     style:width={side === 'right' ? size + 'px' : undefined} style:height={side === 'bottom' && !folded ? size + 'px' : undefined}>
     {#if !folded}
@@ -95,7 +95,7 @@
       {/if}
     </div>
     <div class="panel" id="{id}-mappings-panel" role="tabpanel" aria-labelledby="{id}-mappings" hidden={active !== 'mappings'}>
-      <MappingsDock bind:this={mappings} active={showing('mappings')} {side} {movable} bind:collapsed onclose={close} />
+      <MappingsDock active={showing('mappings')} {side} {movable} bind:collapsed onclose={close} />
     </div>
   </div>
 {/if}

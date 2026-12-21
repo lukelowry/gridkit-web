@@ -33,11 +33,11 @@ export { partitionColumns } from './network/partition.js';
 export { failuresOf, networkScene, sceneFields, sceneTables, spaceOf, themeOf, type GeographyLayer, type NetworkScene } from './network/scene.js';
 export { dataset, refOf, rowsOf, targetOfTable } from './domain/data.js';
 export { controlsOf, focusOf, resolveControls } from './network/controls.js';
-export { curveValue, extentOf, linearCurve, reframe, type Curve, type Anchor, type Extent } from './network/curve.js';
+export { curveValue, extentOf, linearCurve, outputExtent, reframe, rescaleOutputs, type Curve, type Anchor, type Extent } from './network/curve.js';
 export type { Encoding } from './network/encoding.js';
 export { earthSpace } from './network/defaults.js';
 export { categoryMap, drawnColormap, fixedExtent, isVoltage, signalExtent, voltagePalette } from './network/scales.js';
-export { basisIcons, type PropertyRow, type ScaledProperty } from './network/properties.js';
+export { basisIcons, hasScale, type PropertyRow, type ScaledProperty } from './network/properties.js';
 export { signalChoices } from './domain/signal-choices.js';
 
 // Preferences

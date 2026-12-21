@@ -1,5 +1,4 @@
-import { freezeJson, inputOf, studyFormat, type EventEdit, type SolverFile } from 'formats';
-import { checkCase, readSolverFile } from './files.js';
+import { freezeJson, studyFormat, type EventEdit, type SolverFile } from 'formats';
 import type { OpenCase } from '../case/open.svelte.js';
 import type { ScheduleCheck } from '../case/protocol.js';
 import { errorMessage } from '../errors.js';
@@ -7,12 +6,11 @@ import type { Notices } from '../notices.svelte.js';
 
 /** The accepted solver file and the engine's assessment of that exact file. */
 export class StudyEditor {
-  #original: SolverFile;
+  readonly #original: SolverFile;
   #value = $state.raw<SolverFile>({});
-  #importing: AbortController | undefined;
 
   readonly format = studyFormat;
-  constructor(private readonly opened: OpenCase, private readonly casePath: string, study: SolverFile,
+  constructor(private readonly opened: OpenCase, study: SolverFile,
     private readonly notices: Notices, private readonly bind: (study: SolverFile, inspectState: boolean) => void) {
     this.#original = freezeJson($state.snapshot(study));
     this.#accept(this.#original, false);
@@ -20,8 +18,6 @@ export class StudyEditor {
 
   readonly events = $derived(this.format.events(this.#value));
   get value(): Readonly<SolverFile> { return this.#value; }
-
-  cancelImport() { this.#importing?.abort(); }
 
   #accept(study: SolverFile, inspectState = true) {
     this.#value = freezeJson(study);
@@ -79,26 +75,10 @@ export class StudyEditor {
     const key = (target === actions[oldType]!.target ? this.check?.selected[index] : undefined) ?? this.check?.[target];
     this.#edit({ kind: 'action', index, type, row: key ? this.opened.document.get(key) : undefined });
   }
-  /** Reads a solver file into Solver: its study is also what Reset restores. */
-  async importFile(file: File) {
-    this.cancelImport();
-    const importing = this.#importing = new AbortController(), { notices } = this;
-    try {
-      const study = await readSolverFile(file);
-      checkCase(this.casePath, inputOf(study, 'case'));
-      if (importing.signal.aborted) return;
-      this.#original = freezeJson(study);
-      this.#accept(this.#original);
-      notices.clear('solver-settings'); void notices.announce('Solver file imported.');
-    } catch (cause) {
-      if (!importing.signal.aborted) notices.notify(errorMessage(cause), { key: 'solver-settings' });
-    }
-  }
-  /** Restores the study the case opened with, or the solver file imported since. */
+
   reset() {
-    this.cancelImport();
     this.#accept(this.#original);
-    this.notices.clear('solver-settings'); void this.notices.announce('Solver settings reset.');
+    void this.notices.announce('Solver settings reset.');
   }
   // Settings can be checked immediately. Only event targets need the case worker.
   readonly issues = $derived.by(() => [...this.format.validate(this.#value), ...this.check?.issues ?? []]);

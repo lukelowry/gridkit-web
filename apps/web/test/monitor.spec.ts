@@ -306,7 +306,7 @@ test('the dock reserves space on the right and at the bottom', async ({ page }) 
   await page.getByRole('tab', { name: 'Results' }).click();
   await expect(panel.locator('canvas')).toBeVisible();
   const workspaceBottom = await bottom(panel);
-  await page.getByRole('button', { name: 'Results', exact: true }).click();
+  await page.getByRole('button', { name: 'Dock', exact: true }).click();
   await expect(panel).toBeHidden();
   await expect.poll(() => bottom(canvas)).toBe(workspaceBottom);
 });

@@ -1,10 +1,11 @@
 <script lang="ts">
-  import { getAbortSignal } from 'svelte';
+  import { getAbortSignal, type Snippet } from 'svelte';
   import { nominalVoltage } from 'formats';
   import {
-    categoryMap, drawnColormap, errorMessage, isVoltage, linearCurve, paletteLabel, signalChoices, themeKind, voltagePalette,
+    categoryMap, drawnColormap, errorMessage, isVoltage, linearCurve, paletteLabel, themeKind, voltagePalette,
     type Encoding, type Extent, type MarkDefinition, type ScaledProperty, type ThemeColormap,
   } from 'workspace';
+  import Popover from '../../ui/Popover.svelte';
   import CurveEditor from './CurveEditor.svelte';
   import { colormapCss, type Colormap } from 'latkit';
   import PaletteChoices from './PaletteChoices.svelte';
@@ -12,22 +13,12 @@
   import { getSession } from '../../context.js';
   const session = getSession(), { mappings } = session;
   const { settings, fit, dark } = $derived(session.plan);
-  let { active, row, target }: {
-    active: boolean; row: ScaledProperty; target: MarkDefinition['target'];
+  let { active, row, target, signal }: {
+    active: boolean; row: ScaledProperty; target: MarkDefinition['target']; signal: Snippet;
   } = $props();
   const currentState = $derived(session.plan.state?.id ?? null);
   const id = $props.id();
   const { encoding, measure, info, recorded, signed: centered } = $derived(row.scale);
-  const sources = $derived.by(() => {
-    const fields = row.signals.map(({ id, unit }) => ({ id, unit }));
-    if (!info) fields.push({ id: measure.output, unit: undefined });
-    return signalChoices(fields, field => field.id, ({ id, unit }, source) => {
-      const label = row.signalLabel(id);
-      const prefix = source === 'Monitor' || source === 'State' ? source + ' ' : '';
-      const suffix = unit && source !== 'Derived' && label.toLowerCase() !== unit.toLowerCase() ? ' (' + unit + ')' : '';
-      return { id, label: prefix + label + suffix };
-    });
-  });
   const colormap = $derived(encoding.kind === 'colormap' ? encoding : null);
   const categories = $derived(colormap && typeof colormap.colormap === 'object' && colormap.colormap.kind === 'categorical' ? colormap.colormap : null);
   const text = $derived(info?.kind === 'text');
@@ -68,8 +59,8 @@
   const paletteName = $derived(categories ? 'Distinct values' : isVoltage(colormap?.colormap) ? 'Voltage levels'
     : themeKind(colormap?.colormap) ? ownLabel
     : colormap ? paletteLabel(colormap.colormap as Colormap) : '');
-  function paint(map: Colormap | ThemeColormap) {
-    palettes = false;
+  function paint(map: Colormap | ThemeColormap, close: () => void) {
+    close();
     const categorical = typeof map === 'object' && 'colors' in map && map.kind === 'categorical';
     write({ ...colormap!, colormap: map, curve: categorical ? linearCurve([0, 1], 'shown', null) : colormap!.curve });
   }
@@ -77,81 +68,68 @@
     ? colormap.colormap as Colormap : null);
 </script>
 
-{#snippet signal()}
-  <label class="signal">Signal
-    <select value={measure.output} onchange={event => {
-      const id = event.currentTarget.value;
-      if (id !== measure.output) mappings.choose(row, id);
-    }}>
-      <button><selectedcontent></selectedcontent></button>
-      {#each sources as group (group.label)}
-        <optgroup label={group.label}>
-          {#each group.items as option (option.id)}
-            <option value={option.id} title={row.descriptions.get(option.id)}>{option.label}</option>
-          {/each}
-        </optgroup>
-      {/each}
-    </select>
-  </label>
+{#snippet choices(selected: Colormap | ThemeColormap, close: () => void)}
+  {#snippet choice(label: string, map: Colormap | ThemeColormap, checked: boolean)}
+    <label class="c-action"><input type="radio" name={id + '-colormap'} {checked} onchange={() => paint(map, close)} /><span class="c-action__label">{label}</span><i class="c-ramp swatch" style:background={css(map)}></i></label>
+  {/snippet}
+  <div class="c-choice-group">
+    <div class="c-options" role="group" aria-label="Network">
+      {@render choice(ownLabel, { kind: ownKind }, !!themeKind(selected))}
+      {#if isVoltage(selected) || encoding.field === nominalVoltage}
+        {@render choice('Voltage levels', voltagePalette(false), isVoltage(selected))}
+      {/if}
+      <!-- A case's column holds the values to tell apart; a run's output has none before it plays. -->
+      {#if !recorded}
+        {#await categories ?? examples() then palette}
+          {@render choice('Distinct values', palette, !!categories)}
+        {:catch}
+          <span>Distinct values unavailable</span>
+        {/await}
+      {/if}
+      {#if custom}{@render choice(paletteLabel(custom), custom, true)}{/if}
+    </div>
+    <PaletteChoices diverging={ownKind === 'diverging'} {selected} {css} onchange={map => paint(map, close)} name={id + '-colormap'} />
+  </div>
 {/snippet}
 
-<section class="body" aria-label={row.label}>
-  {#if categories}
-    {@render signal()}
-    <fieldset class="c-options">
-      <legend>Categories</legend>
-      <div class="categories"><CategoryColors map={categories} numeric={!text} onchange={map => write({ ...colormap!, colormap: map })} /></div>
-    </fieldset>
-  {:else}
-    {#key encoding.field}
-      <CurveEditor {row} {signal} curve={encoding.curve} {bounds} baseHz={session.plan.document.details.baseHz}
-        gradient={colormap ? css(colormap.colormap, 'to top') : undefined}
-        onchange={curve => write({ ...encoding, curve })} />
-    {/key}
-    {#if issue}<span role="alert">{issue}</span>{/if}
-  {/if}
-
+{#snippet palette()}
   {#if colormap && !text}
-    <details bind:open={palettes}>
-      <summary>Colormap<small class="c-action__detail">{paletteName}</small></summary>
-      {#if palettes}
-        {#snippet choice(label: string, map: Colormap | ThemeColormap, checked: boolean)}
-          <label class="c-action"><input type="radio" name={id + '-colormap'} {checked} onchange={() => paint(map)} /><span class="c-action__label">{label}</span><i class="c-ramp swatch" style:background={css(map)}></i></label>
-        {/snippet}
-        <div class="c-choice-group">
-          <div class="c-options" role="group" aria-label="Network">
-            {@render choice(ownLabel, { kind: ownKind }, !!themeKind(colormap.colormap))}
-            {#if isVoltage(colormap.colormap) || encoding.field === nominalVoltage}
-              {@render choice('Voltage levels', voltagePalette(false), isVoltage(colormap.colormap))}
-            {/if}
-            <!-- A case's column holds the values to tell apart; a run's output has none before it plays. -->
-            {#if !recorded}
-              {#await categories ?? examples() then palette}
-                {@render choice('Distinct values', palette, !!categories)}
-              {:catch}
-                <span>Distinct values unavailable</span>
-              {/await}
-            {/if}
-            {#if custom}{@render choice(paletteLabel(custom), custom, true)}{/if}
-          </div>
-          <PaletteChoices diverging={ownKind === 'diverging'} selected={colormap.colormap} {css} onchange={paint} name={id + '-colormap'} />
-        </div>
-      {/if}
-    </details>
+    <Popover label="Colormap" width={280} align="end"
+      onopen={() => { palettes = true; }} onclose={() => { palettes = false; }}>
+      {#snippet trigger(popup)}
+        <button type="button" class="c-select" aria-label={'Colormap: ' + paletteName} title={paletteName}
+          aria-haspopup="dialog" popovertarget={popup}>
+          <span>{paletteName}</span><i class="c-ramp swatch" style:background={css(colormap.colormap)}></i>
+        </button>
+      {/snippet}
+      {#snippet children(close)}
+        {#if palettes}{@render choices(colormap.colormap, close)}{/if}
+      {/snippet}
+    </Popover>
   {/if}
-</section>
+{/snippet}
+
+{#if categories}
+  {#if !text}<div class="category-palette">{@render palette()}</div>{/if}
+  {@render signal()}
+  <fieldset class="c-options">
+    <legend>Categories</legend>
+    <div class="categories"><CategoryColors map={categories} numeric={!text} onchange={map => write({ ...colormap!, colormap: map })} /></div>
+  </fieldset>
+{:else}
+  {#key encoding.field}
+    <CurveEditor {row} {signal} palette={colormap ? palette : undefined} curve={encoding.curve} {bounds} baseHz={session.plan.document.details.baseHz}
+      gradient={colormap ? css(colormap.colormap, 'to top') : undefined}
+      onchange={curve => write({ ...encoding, curve })} />
+  {/key}
+  {#if issue}<span role="alert">{issue}</span>{/if}
+{/if}
 
 <style>
-  .body { flex: 1; min-height: 0; container-type: size; overflow: auto; overscroll-behavior: contain; display: grid; align-content: start; gap: var(--spacing-sm); padding: var(--spacing-md); grid-template-columns: minmax(0, 1fr); }
-  .signal, summary { display: flex; align-items: center; gap: var(--spacing-sm); }
-  .signal select { flex: 1; min-width: 0; }
-  @container (max-width: 24rem) {
-    .signal { display: grid; grid-template-columns: 7ch minmax(0, 1fr); }
-  }
-  details { border-top: 1px solid var(--color-border); padding-top: var(--spacing-sm); }
-  summary { cursor: pointer; min-height: var(--control-height); }
-  summary::after { content: ''; border: solid currentColor; border-width: 0 1.5px 1.5px 0; width: 6px; height: 6px; rotate: 45deg; margin-inline: var(--spacing-xs); }
-  details[open] summary::after { rotate: 225deg; }
+  .category-palette { width: min(14rem, 100%); justify-self: center; }
+  .c-select { gap: var(--spacing-xs); }
+  .c-select .swatch { width: min(20%, 56px); }
+  .c-select span { flex: 1; }
   .categories { display: grid; gap: var(--spacing-xs); }
   .swatch { flex: none; width: 56px; }
 </style>

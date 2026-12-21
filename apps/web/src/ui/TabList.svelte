@@ -1,6 +1,8 @@
 <script lang="ts" generics="Key extends string">
+  import type { Attachment } from 'svelte/attachments';
+
   let { id, label, options, value, disabled = false, compact = false, onchange }: {
-    id: string; label: string; options: readonly { id: Key; label: string; controls: string }[];
+    id: string; label: string; options: readonly { id: Key; label: string; controls: string; attach?: Attachment<HTMLButtonElement> }[];
     value: Key; disabled?: boolean; compact?: boolean; onchange: (key: Key) => void;
   } = $props();
 
@@ -18,7 +20,7 @@
 
 <div class={{ compact }} role="tablist" aria-label={label}>
   {#each options as option, i (option.id)}
-    <button type="button" role="tab" id="{id}-{option.id}" aria-selected={value === option.id} aria-controls={option.controls}
+    <button type="button" role="tab" {@attach option.attach} id="{id}-{option.id}" aria-selected={value === option.id} aria-controls={option.controls}
       tabindex={value === option.id ? 0 : -1} {disabled} onclick={() => onchange(option.id)} onkeydown={event => step(event, i)}>
       {option.label}
     </button>

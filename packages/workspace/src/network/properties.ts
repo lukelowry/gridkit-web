@@ -97,6 +97,7 @@ export interface PropertyRow extends MappedProperty {
   nextRun: string[];
 }
 export type ScaledProperty = PropertyRow & { scale: ScaleDescription };
+export function hasScale(row: PropertyRow): row is ScaledProperty { return row.scale !== null; }
 /**
  * The properties of each mark drawn, the one on top first: `own`, the case's mappings, over the layers beneath, `inherited`, and
  * the outputs a run has `recorded` of each target.
@@ -129,8 +130,7 @@ export function propertyGroups({ summary, marks, inherited, fields }: NetworkPla
         reads, nextRun: reads.map(read => read.output).filter(later),
         inherits: inheritedReads.map(read => read.output), signals: choices, descriptions, signalLabel: nameOf };
     });
-    const scales = rows.filter((row): row is ScaledProperty => row.scale !== null);
-    return { mark, name: markName(mark), rows, scales, later };
+    return { mark, name: markName(mark), rows, later };
   });
 }
 

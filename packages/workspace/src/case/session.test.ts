@@ -185,12 +185,11 @@ it('records branch power only for the IEEE39 case that requested it', async () =
     .toEqual(baseline.channels.map(channel => channel.column));
 });
 
-it('follows a state named by the editor and restores the imported references on reset', async () => {
+it('restores the state named by the solver file opened with the case on reset', async () => {
   const model = file(), initial = compiledFile('initial.state.msgpack', { header: {} });
   const library = selectedFiles([model, initial]);
-  const session = await caseSession(model, { files: library, path: model.name });
   const study = { state_file: './initial.state.msgpack', future: { mode: 'A' } };
-  await session.study.importFile(new File([JSON.stringify(study)], 'example.solver.json'));
+  const session = await caseSession(model, { files: library, path: model.name, study });
   await session.readState();
   expect(session.state?.path).toBe(initial.name);
   expect(inputDownload(session.state!).file).toBe(initial.name);
@@ -260,18 +259,6 @@ it('keeps imported nulls and zeroes until a form control explicitly clears its f
   expect(session.study.value).toEqual({ rel_tol: null, events: [{ time: 1, X: null }], future: null });
 });
 
-it('rejects references to another case without changing the current study or reset value', async () => {
-  const notices = new Notices(), session = await caseSession(file(), { notices });
-  const original = session.study.value;
-  session.study.setField('tmax', 15);
-  const wrong = '{"system_model_file":"different.case.msgpack","tmax":2}';
-  await session.study.importFile(new File([wrong], 'different.solver.json'));
-  expect(notices.list[0]?.text).toContain('different.case.msgpack');
-  expect(session.study.value.tmax).toBe(15);
-  session.study.reset();
-  expect(session.study.value).toEqual(original);
-});
-
 it('accepts only whole batches of state and partition inputs in an open case, and says why it took none', async () => {
   const notices = new Notices(), session = await caseSession(file(), { notices });
   const cut = compiledFile('example.partition.msgpack', {"name":"cut","internal":[1,2]});
@@ -285,19 +272,6 @@ it('accepts only whole batches of state and partition inputs in an open case, an
   expect(notices.list).toEqual([]);
   expect(session.state?.path).toBe('example.state.msgpack');
   expect(session.partition?.path).toBe(cut.name);
-});
-
-it('reports unreadable solver files and resets to the last imported study', async () => {
-  const notices = new Notices(), session = await caseSession(file(), { notices });
-  await session.study.importFile(new File(['{'], 'broken.solver.json'));
-  expect(notices.list.map(notice => [notice.key, notice.text])).toEqual([['solver-settings', expect.any(String)]]);
-  await session.study.importFile(new File([JSON.stringify({ tmax: 4 })], 'example.solver.json'));
-  expect(session.study.value).toEqual({ tmax: 4 });
-  expect(notices.list).toEqual([]);
-  session.study.setField('tmax', 6);
-  expect(session.study.value).toEqual({ tmax: 6 });
-  session.study.reset();
-  expect(session.study.value).toEqual({ tmax: 4 });
 });
 
 it.each(studyInputKinds)('offers to open a %s file before one is selected', async kind => {
@@ -568,31 +542,23 @@ it('selects both inputs together and replaces a partition at the same path witho
   expect(session.study.value).not.toHaveProperty('partition_file');
 });
 
-it('shares property rows and preserves the signal and basis when resetting a scale', async () => {
+it('restores inherited and disabled mappings when resetting the case', async () => {
   const session = await caseSession(compiledFile('IEEE39.case.msgpack', ieee39), { solver: connectedSolver() });
   const { mappings } = session;
   const buses = () => mappings.groups.find(group => group.mark.id === 'buses')!;
   const color = () => buses().rows.find(row => row.path === 'color')!;
-  const scale = () => buses().scales.find(row => row.path === 'color')!;
-  const { rows, scales } = buses(), initial = rows.find(row => row.path === 'color')!;
-  expect(scales.find(row => row.path === 'color')).toBe(initial);
-  mappings.choose(initial, 'params.kv');
+  mappings.choose(color(), 'params.kv');
   expect(color().encoding).toEqual({ kind: 'off' });
   expect(mappings.options.buses?.color).toBeNull();
   mappings.choose(color(), 'params.kv');
   expect(mappings.customized).toBe(false);
 
   mappings.choose(color(), 'mon.Vm');
-  const row = scale(), encoding = row.scale.encoding;
-  if (encoding.kind !== 'colormap') throw new Error('Expected a color scale');
-  mappings.set(row, { ...encoding, field: 'mon.Vm~change', magnitude: true,
-    curve: { domain: 'fixed', interpolation: 'pchip', anchors: [[0, 0], [2, 0.8], [5, 1]] } });
-  expect(mappings.atDefault(scale())).toBe(false);
-  mappings.reset(scale());
-  expect(scale().encoding).toMatchObject({ field: 'mon.Vm~change', magnitude: true, curve: { domain: 'all', interpolation: 'linear' } });
-  expect(scale().scale.measure).toEqual({ output: 'mon.Vm', basis: 'change' });
-  expect(mappings.atDefault(scale())).toBe(true);
+  expect(color().scale?.measure.output).toBe('mon.Vm');
   expect(session.runNetwork.wanted()).toContainEqual(expect.objectContaining({ output: 'Vm' }));
+  mappings.reset();
+  expect(mappings.customized).toBe(false);
+  expect(color().scale?.measure.output).toBe('params.kv');
 });
 
 it('keeps compound expressions intact until the user replaces them', async () => {

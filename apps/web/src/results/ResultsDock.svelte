@@ -127,12 +127,17 @@
 
 <DockPanel panel="results" {side} {movable} bind:collapsed bind:toolbarHeight options={style} {onclose}>
   {#snippet actions()}
-    <Menu label="Plot signal" groups={[signals]} align="end">
-      {#snippet trigger(id, expanded)}
-        <IconButton label={'Plot signal: ' + plotLabel} icon="plot" aria-haspopup="menu" aria-expanded={expanded}
-          aria-controls={id} popovertarget={id} disabled={!signals.length} {@attach tutorial('signal')} />
-      {/snippet}
-    </Menu>
+    <div class="plot-signal">
+      <Menu label="Plot signal" groups={[signals]}>
+        {#snippet trigger(id, expanded)}
+          <button type="button" class="c-select" aria-label={'Plot signal: ' + plotLabel} title={plotLabel}
+            aria-haspopup="menu" aria-expanded={expanded} aria-controls={id} popovertarget={id}
+            disabled={!signals.length} {@attach tutorial('signal')}>
+            <span>{plotLabel}</span>
+          </button>
+        {/snippet}
+      </Menu>
+    </div>
     <MappingPopover icon="scale" label="Trace scales">
       {#snippet children(close)}
         <TraceScale {run} ends={colorEnds} onclose={close} />
@@ -192,6 +197,7 @@
 </DockPanel>
 
 <style>
+  .plot-signal { flex: 1; min-width: 0; max-width: 16rem; margin-inline-start: var(--spacing-xs); }
   .earlier { padding: var(--spacing-xs) var(--spacing-sm); font: var(--type-caption); color: var(--color-primary-text); white-space: nowrap; }
   .plot-actions { display: flex; justify-content: flex-end; gap: var(--spacing-xs); padding-top: var(--spacing-xs); border-top: 1px solid var(--color-divider); }
 

@@ -95,12 +95,10 @@
       </Menu>
     </div>
     <div class="header-network" hidden={view !== 'network'}>
-      {#if networkView && network}
+      {#if networkView && network && panel}
         <div class="c-toolbar__group" role="group" aria-label="Network controls">
-          <IconButton label="Results" icon="plot" aria-pressed={panel?.showing('results') ?? false}
-            onclick={() => panel?.toggle('results')} />
-          <IconButton label="Mappings" icon="mapping" aria-pressed={panel?.showing('mappings') ?? false}
-            onclick={() => panel?.toggle('mappings')} {@attach tutorial('elevation', 'color')} />
+          <IconButton label="Dock" icon={panel.icon()} aria-pressed={panel.showing()}
+            onclick={panel.toggle} {@attach tutorial('elevation', 'color')} />
           <NetworkOptions projection={network.projection} earth={network.earth} ready={network.ready} onproject={networkView.project} />
         </div>
       {/if}

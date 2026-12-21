@@ -43,5 +43,11 @@
   .dock-toolbar { display: flex; flex: none; align-items: center; justify-content: flex-end; gap: var(--spacing-2xs);
     min-height: calc(var(--control-height) + var(--spacing-xs)); padding: var(--spacing-2xs) var(--spacing-xs) var(--spacing-2xs) var(--tabs-width);
     background: var(--color-surface-2); }
+  @container dock (max-width: 22rem) {
+    .dock-toolbar:has(:global(.c-select)) {
+      padding-inline-start: var(--spacing-2xs);
+      padding-block-start: calc(var(--control-height) + var(--spacing-sm));
+    }
+  }
   .dock-content { display: flex; flex: 1; flex-direction: column; min-height: 0; overflow: hidden; }
 </style>

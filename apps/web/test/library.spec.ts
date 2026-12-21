@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { small, completedRun } from './fixtures/completed-run.js';
-import { caseCommand, downloadSolver, inputMenu, json, packed, mappingMenu, openFiles, closeMappings, editMapping, showSection } from './app.js';
+import { caseCommand, downloadSolver, inputMenu, json, packed, mappingMenu, openMappings, openFiles, closeMappings, editMapping, showSection } from './app.js';
 
 /** Every service's first answer is in, so the welcome page shows what is there. */
 const settled = (page: Page) => page.waitForFunction(() => performance.getEntriesByName('gridkit:services').length);
@@ -205,7 +205,7 @@ test('chooses the partition file once and maps its buses without changing the st
   await closeMappings(page);
   const visible = await mappingMenu(page, 'Bus', 'Visibility');
   await visible.getByRole('menuitemradio', { name: 'East', exact: true }).click();
-  await expect(panel.getByRole('group', { name: 'Branch', exact: true })).toContainText('East');
+  await expect((await openMappings(page)).getByRole('group', { name: 'Branch', exact: true })).toContainText('East');
   await closeMappings(page);
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
   expect((await downloadSolver(page)).partition_file).toBe('IEEE39.partition.msgpack');

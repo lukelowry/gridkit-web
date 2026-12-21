@@ -31,7 +31,6 @@
     aria-describedby={state.availability ? description : undefined}
     onclick={() => { if (state.busy) state.stop(); else state.run(); }} {@attach !state.busy && tutorial('run')} />
   <span class="sr-only" id={description} role="status">{state.availability}</span>
-  <IconButton label="Import solver file" icon="open" onclick={state.importSettings} />
   <Menu label="Downloads" align="end" groups={[
     [{ label: 'Download solver file', icon: 'download', run: () => { void workspace.download(session.solverDownload, 'Solver file'); } }],
     downloads,

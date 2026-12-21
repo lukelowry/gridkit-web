@@ -36,6 +36,30 @@ export function reframe(curve: Curve, domain: 'shown' | 'all' | Extent, center: 
     ...typeof domain === 'string' ? { domain, center } : { domain: 'fixed' } };
 }
 
+/** Linear and shape-preserving cubic segments reach their extrema at anchors. */
+export function outputExtent({ anchors }: Curve): Extent {
+  let low = Infinity, high = -Infinity;
+  for (const [, value] of anchors) {
+    low = Math.min(low, value);
+    high = Math.max(high, value);
+  }
+  return [low, high];
+}
+
+/** Fit the entire curve to a new output range, including reversed and non-monotone mappings. */
+export function rescaleOutputs(curve: Curve, [low, high]: Extent): Curve {
+  if (!Number.isFinite(low) || !Number.isFinite(high) || !Number.isFinite(high - low) || high <= low)
+    throw new Error('Enter an increasing output range.');
+  const [min, max] = outputExtent(curve);
+  const [start, end] = extentOf(curve);
+  const anchors = curve.anchors.map(([x, y]): Anchor => {
+    // A flat curve has no vertical span. Use its input positions to open it into a line.
+    const t = min === max ? (x - start) / (end - start) : (y - min) / (max - min);
+    return [x, t === 0 ? low : t === 1 ? high : low + t * (high - low)];
+  });
+  return { ...curve, anchors };
+}
+
 export function validateCurve(curve: Curve) {
   if (curve.anchors.length < 2) throw new Error('A curve needs two endpoints.');
   let last = -Infinity;

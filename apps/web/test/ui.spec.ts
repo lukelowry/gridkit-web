@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import fixture from '../../../packages/formats/test/small.case.json' with { type: 'json' };
 import emptyFixture from './fixtures/empty.case.json' with { type: 'json' };
-import { addCurvePoint, smoothCurve, caseCommand, inputMenu, json, mappingMenu, mappingPicker, openFiles, closeMappings, editMapping, showSection, showTable } from './app.js';
+import { addCurvePoint, smoothCurve, configureMapping, caseCommand, inputMenu, json, mappingMenu, mappingPicker, openFiles, closeMappings, editMapping, showSection, showTable } from './app.js';
 
 async function openCase(page: Page, value: { readonly header: { readonly case_name: string }; readonly [key: string]: unknown } = fixture) {
   await openFiles(page, json('example.case.msgpack', value));
@@ -365,7 +365,7 @@ test('renderer selection and view switching', async ({ page }) => {
   await expect(buses.getByRole('button', { name: 'Color kv', exact: true })).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(buses).toBeHidden();
-  await expect(page.getByRole('button', { name: 'Add bus mapping' })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Add New Mapping, Bus' })).toBeFocused();
   await closeMappings(page);
   await navigate(page, 'Model');
   await page.getByRole('searchbox', { name: 'Search elements' }).fill('North');
@@ -831,32 +831,34 @@ test('state mappings survive changes of saved state', async ({ page }) => {
   await expect(color.getByRole('group', { name: 'State', exact: true }).getByRole('menuitemradio', { name: 'Vr', exact: true })).toHaveAttribute('aria-checked', 'true');
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
-  await expect((await editMapping(page, 'Bus', 'Color')).getByRole('combobox', { name: 'Extents' })).toHaveValue('shown');
+  const settings = await configureMapping(await editMapping(page, 'Bus', 'Color'));
+  await expect(settings.getByRole('combobox', { name: 'Extents' })).toHaveValue('shown');
 });
 
-test('Results opens an empty dock before a run and both header controls switch tabs', async ({ page }) => {
+test('one dock toggle reopens the chosen tab before a run', async ({ page }) => {
   await page.goto('./');
   await openCase(page);
   await navigate(page, 'Network');
-  const results = page.getByRole('button', { name: 'Results', exact: true });
-  const mappings = page.getByRole('button', { name: 'Mappings', exact: true });
-  expect((await results.boundingBox())!.x).toBeLessThan((await mappings.boundingBox())!.x);
-  await results.click();
+  const toggle = page.getByRole('button', { name: 'Dock', exact: true });
+  await expect(page.getByRole('banner').getByRole('button', { name: /^(Mappings|Results)$/ })).toHaveCount(0);
+  await toggle.click();
   const tabs = page.getByRole('tablist', { name: 'Dock' });
   await expect(tabs.getByRole('tab')).toHaveText(['Results', 'Mappings']);
-  await expect(tabs.getByRole('tab', { selected: true })).toHaveText('Results');
-  await expect(page.getByText('No results', { exact: true })).toBeVisible();
-  await expect(results).toHaveAttribute('aria-pressed', 'true');
-  await mappings.click();
   await expect(tabs.getByRole('tab', { selected: true })).toHaveText('Mappings');
-  await expect(results).toHaveAttribute('aria-pressed', 'false');
   await tabs.getByRole('tab', { name: 'Results' }).click();
   await expect(page.getByText('No results', { exact: true })).toBeVisible();
-  await results.click();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await toggle.click();
+  await expect(tabs).toBeHidden();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await toggle.click();
+  await expect(tabs.getByRole('tab', { selected: true })).toHaveText('Results');
+  await expect(page.getByText('No results', { exact: true })).toBeVisible();
+  await toggle.click();
   await expect(tabs).toBeHidden();
 });
 
-test('mappings toggle from the header and each dock section offers its own properties', async ({ page }) => {
+test('mappings expand inline and each dock section offers its own properties', async ({ page }) => {
   await page.goto('./');
   await openCase(page);
   // A table column has no mappings: only a calculated one has a menu.
@@ -865,26 +867,28 @@ test('mappings toggle from the header and each dock section offers its own prope
   await expect(page.getByRole('menu')).toHaveCount(0);
   await expect(id.getByRole('button', { name: /column options$/ })).toHaveCount(0);
   await navigate(page, 'Network');
-  const mappings = page.getByRole('button', { name: 'Mappings', exact: true });
+  const toggle = page.getByRole('button', { name: 'Dock', exact: true });
   await expect(page.getByRole('button', { name: 'Scales', exact: true })).toHaveCount(0);
-  await mappings.click();
+  await toggle.click();
   const dock = page.getByRole('region', { name: 'Mappings', exact: true });
-  await expect(mappings).toHaveAttribute('aria-pressed', 'true');
-  await expect(mappings).not.toHaveAttribute('aria-haspopup');
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await expect(toggle).not.toHaveAttribute('aria-haspopup');
   await expect(page.getByRole('dialog')).toHaveCount(0);
   const buses = dock.getByRole('group', { name: 'Bus', exact: true });
   const branches = dock.getByRole('group', { name: 'Branch', exact: true });
-  await expect(branches.getByText('None', { exact: true })).toBeVisible();
-  const busAdd = buses.getByRole('button', { name: 'Add bus mapping' });
-  const branchAdd = branches.getByRole('button', { name: 'Add branch mapping' });
-  await expect(busAdd).toBeFocused();
-  expect((await busAdd.boundingBox())!.x).toBe((await branchAdd.boundingBox())!.x);
-  await mappings.click();
-  await expect(mappings).toHaveAttribute('aria-pressed', 'false');
+  await expect(branches.getByText('None', { exact: true })).toHaveCount(0);
+  const busAdd = buses.getByRole('button', { name: 'Add New Mapping, Bus' });
+  const branchAdd = branches.getByRole('button', { name: 'Add New Mapping, Branch' });
+  await expect(page.getByRole('tab', { name: 'Mappings' })).toBeFocused();
+  await expect(busAdd).toHaveText('Add New Mapping');
+  await expect(branchAdd).toHaveText('Add New Mapping');
+  expect((await busAdd.boundingBox())!.y).toBeGreaterThan((await buses.locator('summary').boundingBox())!.y);
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
   await expect(dock).toHaveCount(0);
-  await mappings.click();
+  await toggle.click();
   await branchAdd.click();
-  const branchPicker = branches.getByRole('dialog', { name: 'Add branch mapping' });
+  const branchPicker = branches.getByRole('dialog', { name: 'Add New Mapping, Branch' });
   await expect(branchPicker.getByRole('button', { name: /^Width/ })).toBeVisible();
   await expect(branchPicker.getByRole('button', { name: /^Radius/ })).toHaveCount(0);
   await page.keyboard.press('Escape');
@@ -909,7 +913,8 @@ test('mappings toggle from the header and each dock section offers its own prope
   await menu.getByRole('menuitemradio', { name: 'number', exact: true }).click();
   await expect(menu).toBeHidden();
   await expect(list).toBeHidden();
-  await expect(buses.getByRole('button', { name: /^Radius/ }).locator('.c-action__detail')).toHaveText('number');
+  const row = buses.locator('summary').filter({ has: page.getByText('Radius', { exact: true }) });
+  await expect(row.locator('.c-action__detail')).toHaveText('number');
   const savedRenderer = () => page.evaluate(() => JSON.parse(localStorage.getItem('gridkit.renderer') ?? '{}'));
   expect(await savedRenderer()).not.toHaveProperty('mappings');
   await mappingMenu(page, 'Bus', 'Radius');
@@ -922,9 +927,17 @@ test('mappings toggle from the header and each dock section offers its own prope
   await expect(panel.locator('.ylabel')).toHaveCSS('writing-mode', 'vertical-rl');
   await expect(panel.locator('.xtick')).toHaveText(['1', '1.5', '2']);
   await expect(panel.getByRole('button', { name: /^(Add|Remove) point/ })).toHaveCount(0);
-  const extents = panel.getByRole('combobox', { name: 'Extents' });
+  await expect(panel.getByRole('combobox', { name: 'Extents' })).toHaveCount(0);
+  await expect(panel.getByRole('spinbutton')).toHaveCount(0);
+  const signal = panel.getByRole('combobox', { name: 'Signal' });
+  const boxOf = async (element: Locator) => (await element.boundingBox())!;
+  expect((await boxOf(signal)).width).toBeLessThan((await boxOf(dock)).width * .75);
+  expect((await boxOf(panel.getByRole('button', { name: 'Configure' }))).x).toBeGreaterThan((await boxOf(signal)).x);
+  const settings = await configureMapping(panel);
+  const extents = settings.getByRole('combobox', { name: 'Extents' });
   await expect(extents).toHaveValue('shown');
-  await expect(panel.getByRole('spinbutton')).toHaveCount(1);
+  await expect(settings.getByRole('spinbutton', { name: 'Center' })).toBeVisible();
+  await page.keyboard.press('Escape');
   await addCurvePoint(panel);
   const point = panel.getByRole('button', { name: /^Point 2,/ });
   await expect(point).toHaveAccessibleName('Point 2, 1.5 → 7.5px');
@@ -937,13 +950,15 @@ test('mappings toggle from the header and each dock section offers its own prope
   await expect(point).not.toHaveAccessibleName('Point 2, 1.5 → 7.5px');
   const edited = await point.getAttribute('aria-label');
   await expect(page.getByRole('alert')).toHaveCount(0);
-  await panel.getByRole('button', { name: 'Back to mappings' }).click();
-  const row = panel.getByRole('button', { name: /^Radius/ });
+  await row.press('Enter');
+  await expect(panel).toBeHidden();
   await expect(row).toBeFocused();
   await row.click();
   await expect(point).toHaveAccessibleName(edited!);
+  await configureMapping(panel);
   await extents.selectOption('fixed');
-  await expect(panel.getByRole('spinbutton')).toHaveCount(0);
+  await expect(settings.getByRole('spinbutton')).toHaveCount(0);
+  await page.keyboard.press('Escape');
   await expect(point).not.toHaveAccessibleName(/%/);
   const first = panel.getByRole('button', { name: /^Point 1,/ });
   await expect(first).toHaveAccessibleName('Point 1, 1 → 3px');
@@ -955,6 +970,10 @@ test('mappings toggle from the header and each dock section offers its own prope
   await point.click();
   await panel.getByRole('menuitem', { name: 'Remove point' }).click();
   await expect(panel.getByRole('button', { name: /^Point / })).toHaveCount(2);
+  const colorEditor = await editMapping(page, 'Bus', 'Color');
+  await expect(panel).toBeVisible();
+  await expect(colorEditor).toBeVisible();
+  await expect(branchAdd).toBeVisible();
   await closeMappings(page);
   await expect(page.getByRole('alert')).toHaveCount(0);
   await page.reload();
@@ -968,17 +987,19 @@ test('mappings toggle from the header and each dock section offers its own prope
   await expect(color.getByRole('menuitemradio', { name: 'None', exact: true })).toHaveCount(0);
   await color.getByRole('group', { name: 'Parameters', exact: true }).getByRole('menuitemradio', { name: 'kv', exact: true }).click();
   await expect(restore).toBeEnabled();
-  await expect(buses.getByText('None', { exact: true })).toBeVisible();
+  await expect(buses.locator('summary')).toHaveCount(0);
+  await expect(busAdd).toBeVisible();
   // Choosing what the default reads keeps nothing of its own.
   await (await mappingMenu(page, 'Bus', 'Color')).getByRole('group', { name: 'Parameters', exact: true }).getByRole('menuitemradio', { name: 'kv', exact: true }).click();
   await expect(restore).toBeDisabled();
   // Every mapping restores at once.
   await (await mappingMenu(page, 'Bus', 'Label')).getByRole('menuitemradio', { name: 'name', exact: true }).click();
-  const label = buses.getByRole('button', { name: /^Label/ });
-  await expect(label.locator('.c-action__detail')).toHaveText('name');
-  await label.click();
-  await expect(page.getByRole('menuitemradio', { name: 'name', exact: true })).toBeChecked();
-  await page.keyboard.press('Escape');
+  const label = await editMapping(page, 'Bus', 'Label');
+  const source = label.getByRole('combobox', { name: 'Signal' });
+  await expect(source).toHaveValue('name');
+  await source.selectOption('number');
+  await expect(source).toHaveValue('number');
+  await expect(label.getByRole('button', { name: 'Configure' })).toHaveCount(0);
   await expect(restore).toBeEnabled();
   await restore.click();
   expect(await savedRenderer()).not.toHaveProperty('mappings');
@@ -1068,6 +1089,80 @@ test('applies branch symbols and drawing coordinates', async ({ page }) => {
     'markers.0': { marker: 'rectangle', at: 0.5 }, 'markers.0.at': 0.4, 'markers.0.size': { units: 1 } });
   await navigate(page, 'Network');
   await expect(page.getByLabel('Network view', { exact: true })).toHaveAttribute('data-ready', 'true');
+});
+
+test('inline numeric mapping bounds rescale all points and reject an invalid range', async ({ page }) => {
+  await page.goto('./');
+  await openCase(page);
+  const menu = await mappingMenu(page, 'Bus', 'Radius');
+  await menu.getByRole('menuitemradio', { name: 'number', exact: true }).click();
+  const editor = await editMapping(page, 'Bus', 'Radius');
+  await addCurvePoint(editor);
+  await smoothCurve(editor);
+  const min = editor.getByRole('spinbutton', { name: 'Minimum' });
+  const max = editor.getByRole('spinbutton', { name: 'Maximum' });
+  await expect(min).toBeVisible();
+  await expect(max).toBeVisible();
+  const plot = await editor.getByRole('button', { name: 'Mapping plot' }).boundingBox();
+  const low = (await min.boundingBox())!, high = (await max.boundingBox())!;
+  expect(low.y).toBeCloseTo(high.y, 0);
+  expect(low.x + low.width).toBeLessThan(high.x);
+  expect(low.y + low.height).toBeLessThan(plot!.y);
+  await expect(min).toHaveValue('3');
+  await expect(max).toHaveValue('12');
+  await min.fill('-1');
+  await max.focus();
+  await expect(editor.getByRole('status')).toContainText('at least 0');
+  await expect(editor.locator('.ytick')).toHaveText(['3', '7.5', '12']);
+  await min.fill('4');
+  await max.fill('4');
+  await min.focus();
+  await expect(editor.getByRole('status')).toContainText('exceed minimum');
+  await max.fill('16');
+  await max.press('Enter');
+  await expect(editor.getByRole('status')).toHaveCount(0);
+  await expect(editor.locator('.ytick')).toHaveText(['4', '10', '16']);
+  await expect(editor.getByRole('button', { name: /^Point 2,/ })).toHaveAccessibleName('Point 2, 1.5 → 10px');
+  await expect(editor.locator('output')).toHaveCount(0);
+  await closeMappings(page);
+  await editMapping(page, 'Bus', 'Radius');
+  await expect(min).toHaveValue('4');
+  await expect(max).toHaveValue('16');
+  await editor.getByRole('button', { name: 'Curve options' }).click();
+  await expect(editor.getByRole('menuitemradio', { name: 'Smooth' })).toBeChecked();
+});
+
+test('the colormap and signal share the plot center and width', async ({ page }) => {
+  await page.goto('./');
+  await openCase(page);
+  const editor = await editMapping(page, 'Bus', 'Color');
+  const plot = editor.getByRole('button', { name: 'Mapping plot' });
+  const signal = editor.getByRole('combobox', { name: 'Signal' });
+  const palette = editor.getByRole('button', { name: /^Colormap:/ });
+  const box = async (control: Locator) => (await control.boundingBox())!;
+  for (const width of [1440, 980, 390]) {
+    await page.setViewportSize({ width, height: 840 });
+    await expect.poll(async () => {
+      const axis = await box(plot), field = await box(signal), colors = await box(palette);
+      return Math.max(Math.abs(field.x + field.width / 2 - axis.x - axis.width / 2),
+        Math.abs(field.x - colors.x), Math.abs(field.width - colors.width));
+    }).toBeLessThan(1);
+    const colors = await box(palette), axis = await box(plot), input = await box(signal);
+    expect(colors.y + colors.height).toBeLessThan(axis.y);
+    expect(input.y).toBeGreaterThan(axis.y + axis.height);
+    const tools = await box(editor.getByRole('button', { name: 'Curve options' }));
+    expect(tools.x).toBeCloseTo((await box(editor.getByRole('button', { name: 'Configure' }))).x, 0);
+    await expect(editor.locator('output')).toHaveCount(0);
+  }
+  await palette.click();
+  const choices = editor.getByRole('dialog', { name: 'Colormap' });
+  await choices.getByRole('radio', { name: 'Viridis', exact: true }).click();
+  await expect(choices).toBeHidden();
+  await expect(palette).toHaveText('Viridis');
+  await expect(palette).toBeFocused();
+  await palette.click();
+  await expect(choices.getByRole('radio', { name: 'Viridis', exact: true })).toBeChecked();
+  await page.keyboard.press('Escape');
 });
 
 test('edits an ordinal palette by color index and preserves its implicit values', async ({ page }) => {
