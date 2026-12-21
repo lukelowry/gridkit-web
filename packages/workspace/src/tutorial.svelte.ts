@@ -15,7 +15,7 @@ interface Step {
   readonly target: string;
   /** The view its control is in. The header's and the dock's are in every view. */
   readonly view?: Workspace['view'];
-  /** What to use: the control's name, or the menus that lead to it, in order. */
+  /** What to use: the control's name after what leads to it, in order: its menus, or the Dock button and the control's tab. */
   readonly path: readonly string[];
   /** A gesture or observation that the path alone doesn't convey. */
   readonly text?: string;
@@ -69,7 +69,7 @@ const tutorials = [
   { id: 'fault', title: 'Simulate a fault', icon: 'fault', summary: 'Bus fault and voltage response', steps: [
     fault,
     run,
-    { target: 'plot', path: ['Vm'], text: 'Look for the voltage dip during the fault.', done: 'button' },
+    { target: 'plot', path: ['Dock', 'Results', 'Vm'], text: 'Look for the voltage dip during the fault.', done: 'button' },
   ] },
   { id: 'map', title: 'Map the results', icon: 'mapping', summary: 'Color, elevation and playback', steps: [
     fault,
@@ -78,22 +78,22 @@ const tutorials = [
     { target: 'color', view: 'network', path: ['Dock', 'Mappings', 'Add new mapping', 'Color', 'Va'], text: 'Voltage angle', done: mapped('color') },
     { target: 'tilt', view: 'network', path: ['Network options', 'Projection', 'Tilt'], done: 'page' },
     { target: 'elevation', view: 'network', path: ['Dock', 'Mappings', 'Add new mapping', 'Elevation', 'Vm'], text: 'Voltage magnitude', done: mapped('elevation') },
-    { target: 'play', view: 'network', path: ['Play'], done: playing },
-    { target: 'seek', view: 'network', path: ['Simulation time'], text: 'Drag to scrub.', done: 'button' },
+    { target: 'play', view: 'network', path: ['Dock', 'Results', 'Play'], done: playing },
+    { target: 'seek', view: 'network', path: ['Dock', 'Results', 'Simulation time'], text: 'Drag to scrub.', done: 'button' },
   ] },
   { id: 'signals', title: 'Plot other signals', icon: 'plot', summary: 'Voltage angles, range and mean', steps: [
     fault,
     run,
-    { target: 'signal', path: ['Vm', 'Bus', 'Va'], text: 'Bus voltage angle', done: plotsAngles },
-    { target: 'range', path: ['Results options', 'Show range and mean'], text: 'The band shows the range. The line shows the mean.', done: ranges },
-    { target: 'plot', path: ['Va'], text: 'Check the angle swing after the fault.', done: 'button' },
+    { target: 'signal', path: ['Dock', 'Results', 'Vm', 'Bus', 'Va'], text: 'Bus voltage angle', done: plotsAngles },
+    { target: 'range', path: ['Dock', 'Results', 'Results options', 'Show range and mean'], text: 'The band shows the range. The line shows the mean.', done: ranges },
+    { target: 'plot', path: ['Dock', 'Results', 'Va'], text: 'Check the angle swing after the fault.', done: 'button' },
   ] },
   { id: 'bus', title: 'Fault a bus from the map', icon: 'pointer', summary: 'Fault at a selected bus', steps: [
     { target: 'network', view: 'network', path: ['Network'], done: shows('network') },
     // No control does this step, so nothing is lit and the whole map shows.
     { target: 'bus', view: 'network', path: ['Bus'], text: 'Select a bus on the map.', done: ({ selected }) => selected?.collection === 'buses' },
     { target: 'quick', view: 'network', path: ['Simulate fault'], text: 'Right-click the selected bus.', done: faultedHere },
-    { target: 'play', view: 'network', path: ['Play'], done: playing },
+    { target: 'play', view: 'network', path: ['Dock', 'Results', 'Play'], done: playing },
   ] },
   { id: 'line', title: 'Inspect a line', icon: 'model', summary: 'Line parameters and state', steps: [
     { target: 'model', view: 'model', path: ['Model'], done: shows('model') },

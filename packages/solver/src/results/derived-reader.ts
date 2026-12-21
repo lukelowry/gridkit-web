@@ -91,7 +91,7 @@ function liveAngles(columns: readonly string[], angles: readonly string[]) {
   return { inputs, offset };
 }
 
-/** One incremental pass over bus angles, shared by the plot, network, table and comparisons. */
+/** One incremental pass over bus angles, shared by the plot, network and table. */
 export class DerivedReader implements ResultReader {
   #derived: Derivation | undefined;
   // Hand the filtered packet to a live plot once. Seeks and other readers use the committed FP64 rows.

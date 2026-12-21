@@ -22,7 +22,7 @@
   import type NetworkView from '../network/NetworkView.svelte';
   import NetworkOptions from '../network/NetworkOptions.svelte';
   import IconButton from '../ui/IconButton.svelte';
-  import WorkspaceDock from './WorkspaceDock.svelte';
+  import WorkspaceDock, { tabSteps } from './WorkspaceDock.svelte';
   import Icon from '../ui/Icon.svelte';
   import Menu from '../ui/Menu.svelte';
   import Toasts from '../ui/Toasts.svelte';
@@ -104,7 +104,7 @@
       <RunButton />
       {#if panel}
         <IconButton label="Dock" icon={panel.icon()} aria-pressed={panel.showing()}
-          onclick={panel.toggle} {@attach tutorial('fault', 'elevation', 'color')} />
+          onclick={panel.toggle} {@attach tutorial(...Object.values(tabSteps).flat())} />
       {/if}
     </div>
 {/snippet}

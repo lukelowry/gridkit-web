@@ -115,7 +115,7 @@ it('passes each step as the workspace, the page or its button does, and keeps th
   study.update({ ...study.value, events: [{ type: 'fault_on', time: 1, bus: 1, R: 0, X: 0.01 }] }); flushSync();
   expect(current()).toMatchObject({ step: { target: 'run' }, at: 1 });
   app.tutorials.pass('run'); flushSync();
-  expect(current()).toMatchObject({ step: { target: 'plot' }, button: 'Done' });
+  expect(current()).toMatchObject({ step: { target: 'plot', path: ['Dock', 'Results', 'Vm'] }, button: 'Done' });
   expect(app.tutorials.finished).toBeNull();
   app.tutorials.pass('plot'); flushSync();
   expect(current()).toBeNull();

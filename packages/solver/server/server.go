@@ -66,7 +66,7 @@ func fail(w http.ResponseWriter, err error) {
 	}
 }
 
-// Server owns one engine and its recording. It can be served directly or over Connect.
+// Server owns one engine and its recording.
 type Server struct {
 	http.Handler
 	temporary string

@@ -3,7 +3,7 @@ import { openSolver } from 'solver';
 import { conformance } from './conformance.js';
 import { studyCase, libraryCase } from './studies.js';
 
-// Run exactly the same contract through Compose and through an approved Connect session.
+// The contract every solver meets, run against the service Compose serves.
 const base = process.env.GRIDKIT_SMOKE_SOLVER!;
 
 conformance('The solver service', {
