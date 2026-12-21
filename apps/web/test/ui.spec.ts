@@ -504,6 +504,16 @@ test('preferences draft, apply, reset, and persist', async ({ page }) => {
   await openCase(page);
   const open = page.getByRole('button', { name: 'Settings', exact: true });
   await open.click();
+  const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
+  const sections = ['Appearance', 'Network', 'Interaction', 'About'];
+  await expect(dialog.locator('nav[aria-label="Settings section"] button')).toHaveText(sections);
+  await expect(dialog.locator('select[aria-label="Settings section"] option')).toHaveText(sections);
+  const search = dialog.getByRole('searchbox', { name: 'Search settings' });
+  for (const query of ['export', 'row density']) {
+    await search.fill(query);
+    await expect(dialog.getByText('No settings found.')).toBeVisible();
+  }
+  await search.clear();
   await page.getByRole('combobox', { name: 'Theme', exact: true }).selectOption('dark');
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');

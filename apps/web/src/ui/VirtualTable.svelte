@@ -110,7 +110,7 @@
     if (!probe || !header || !grid) return;
     const row = probe, head = header, element = grid;
     const measure = () => {
-      // CSS remains the authority for density, touch targets and the text size, which may leave a row a fraction of a pixel.
+      // CSS remains the authority for touch targets and text size, which may leave a row a fraction of a pixel.
       viewportWidth = element.clientWidth;
       viewportHeight = element.clientHeight;
       const rowSize = row.getBoundingClientRect().height, headSize = head.getBoundingClientRect().height;
@@ -386,7 +386,7 @@
 <style>
   .vt-shell { position: relative; display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; height: 100%; container-type: inline-size; --vt-head-h: max(36px, calc(1lh + 17px)); }
   /* Rows and the header grow with the text: a line, room either side, and the border. */
-  .vt { --vt-row-h: max(var(--table-row-height, 32px), calc(1lh + 13px)); position: relative; flex: 1; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; background: var(--color-surface-1); color: var(--color-text-1); font: var(--type-compact); }
+  .vt { --vt-row-h: max(32px, calc(1lh + 13px)); position: relative; flex: 1; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; background: var(--color-surface-1); color: var(--color-text-1); font: var(--type-compact); }
   .vt__measure { position: absolute; height: var(--vt-row-h); visibility: hidden; pointer-events: none; }
   .vt__empty { position: sticky; left: 0; width: 100%; margin: 0; padding: calc(2 * var(--spacing-lg)) var(--spacing-lg); color: var(--color-text-3); text-align: center; }
   .vt__surface { position: relative; min-width: 100%; }

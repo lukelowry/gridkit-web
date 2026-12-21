@@ -194,7 +194,8 @@
   const clamp = (time: number) => Number.isFinite(time) ? Math.min(range[1], Math.max(range[0], time)) : range[0];
 </script>
 
-{#snippet row(key: PreferenceKey, label: string = preferenceFields[key].label)}
+{#snippet row(key: PreferenceKey)}
+  {@const label = preferenceFields[key].label}
   {@const value = key === 'exportSize' ? sizeKey : key === 'exportWidth' ? pixels[0] : key === 'exportHeight' ? pixels[1] : settings[key]}
   <div class="property-row">
     <label for="{id}-{key}">{label}</label>
@@ -278,7 +279,7 @@
             <div class="property-row">
               <span>Plot</span>
               <label class="include"><input type="checkbox" checked={settings.exportPlot}
-                onchange={event => preferences.set('exportPlot', event.currentTarget.checked)} />Include monitor plot</label>
+                onchange={event => preferences.set('exportPlot', event.currentTarget.checked)} />{preferenceFields.exportPlot.label}</label>
             </div>
           {/if}
           {@render row('exportText')}
@@ -298,7 +299,7 @@
             {@render row('exportFrameRate')}
             {@render row('exportVideoQuality')}
           {:else if format === 'jpeg'}
-            {@render row('exportQuality', 'Quality')}
+            {@render row('exportQuality')}
           {:else}
             {@render row('exportBackground')}
           {/if}

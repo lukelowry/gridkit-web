@@ -2,14 +2,13 @@ import { columnWidth } from '../table/source.js';
 import { rampNames } from '../ramps.js';
 import * as z from 'zod';
 
-export const categories = [
+const sections = [
   { id: 'appearance', label: 'Appearance', icon: 'theme' },
   { id: 'network', label: 'Network', icon: 'network' },
   { id: 'interaction', label: 'Interaction', icon: 'pointer' },
-  { id: 'table', label: 'Tables', icon: 'columns' },
-  { id: 'export', label: 'Export', icon: 'export' },
 ] as const;
-type Category = (typeof categories)[number]['id'];
+// Export choices are saved alongside settings, but edited in the Export dialog.
+type Category = (typeof sections)[number]['id'] | 'export';
 const bool = (category: Category, group: string, label: string, value: boolean) =>
   ({ category, group, label, kind: 'boolean' as const, schema: z.boolean().default(value) });
 const num = (category: Category, group: string, label: string, value: number, min: number, max: number, step = 1, unit = '') =>
@@ -109,16 +108,15 @@ export const preferenceFields = {
   selectionColor: color('interaction', 'Highlight', 'Selection color'),
   hoverWidth: num('interaction', 'Highlight', 'Glow width', 3, 0, 16, .5, 'px'),
   hoverScale: num('interaction', 'Highlight', 'Bus hover scale', 1.1, 1, 3, .1),
-  tableDensity: choice('table', '', 'Row density', ['compact', 'comfortable'], 'compact'),
-  exportFormat: choice('export', 'Image', 'Format', ['png', 'jpeg', 'webp'], 'png', { png: 'PNG', jpeg: 'JPEG', webp: 'WebP' }),
-  exportQuality: only(num('export', 'Image', 'JPEG quality', 90, 1, 100), 'exportFormat', ['jpeg']),
-  // JPEG has no transparency.
-  exportBackground: only(choice('export', 'Image', 'Background', ['theme', 'transparent'], 'theme', { theme: 'Solid' }), 'exportFormat', ['png', 'webp']),
-  exportFrameRate: choice('export', 'Video', 'Frame rate', ['24', '30', '60'], '30', { 24: '24 fps', 30: '30 fps', 60: '60 fps' }),
-  exportVideoQuality: choice('export', 'Video', 'Quality', ['standard', 'high', 'best'], 'high'),
+
+  exportFormat: choice('export', '', 'Format', ['png', 'jpeg', 'webp'], 'png', { png: 'PNG', jpeg: 'JPEG', webp: 'WebP' }),
+  exportQuality: num('export', '', 'Quality', 90, 1, 100),
+  exportBackground: choice('export', '', 'Background', ['theme', 'transparent'], 'theme', { theme: 'Solid' }),
+  exportFrameRate: choice('export', '', 'Frame rate', ['24', '30', '60'], '30', { 24: '24 fps', 30: '30 fps', 60: '60 fps' }),
+  exportVideoQuality: choice('export', '', 'Quality', ['standard', 'high', 'best'], 'high'),
   // Each choice is the degrees a second the camera turns.
-  exportOrbit: choice('export', 'Video', 'Camera', ['0', '6', '15'], '0', { 0: 'Still', 6: 'Slow orbit', 15: 'Fast orbit' }),
-  exportSize: choice('export', 'Size', 'Size', ['view', ...sized, 'custom'], 'view', {
+  exportOrbit: choice('export', '', 'Camera', ['0', '6', '15'], '0', { 0: 'Still', 6: 'Slow orbit', 15: 'Fast orbit' }),
+  exportSize: choice('export', '', 'Size', ['view', ...sized, 'custom'], 'view', {
     view: 'Match view',
     ...Object.fromEntries(sized.map(key => {
       const size = pictureSizes[key];
@@ -126,12 +124,12 @@ export const preferenceFields = {
     })),
   }, Object.fromEntries(sized.map(key => [key, pictureSizes[key].group]))),
   // A screen's or page's size sets its own pixels per CSS pixel.
-  exportScale: only(choice('export', 'Size', 'Scale', ['1', '2', '3', '4'], '2', { 1: '1×', 2: '2×', 3: '3×', 4: '4×' }), 'exportSize', ['view', 'custom']),
-  exportWidth: only(num('export', 'Size', 'Width', 1920, 16, 8192, 1, 'px'), 'exportSize', ['custom']),
-  exportHeight: only(num('export', 'Size', 'Height', 1080, 16, 8192, 1, 'px'), 'exportSize', ['custom']),
-  exportFraming: choice('export', 'Size', 'Framing', ['shown', 'fit'], 'shown', { fit: 'Fit all', shown: 'As shown' }),
-  exportText: choice('export', 'Contents', 'Text size', ['1', '1.25', '1.5', '2'], '1', { 1: '100%', 1.25: '125%', 1.5: '150%', 2: '200%' }),
-  exportPlot: bool('export', 'Contents', 'Monitor', true),
+  exportScale: choice('export', '', 'Scale', ['1', '2', '3', '4'], '2', { 1: '1×', 2: '2×', 3: '3×', 4: '4×' }),
+  exportWidth: num('export', '', 'Width', 1920, 16, 8192, 1, 'px'),
+  exportHeight: num('export', '', 'Height', 1080, 16, 8192, 1, 'px'),
+  exportFraming: choice('export', '', 'Framing', ['shown', 'fit'], 'shown', { fit: 'Fit all', shown: 'As shown' }),
+  exportText: choice('export', '', 'Text size', ['1', '1.25', '1.5', '2'], '1', { 1: '100%', 1.25: '125%', 1.5: '150%', 2: '200%' }),
+  exportPlot: bool('export', '', 'Include monitor plot', true),
 } as const;
 
 export type PreferenceKey = keyof typeof preferenceFields;
@@ -142,6 +140,9 @@ const preferencesSchema = z.object(shape);
 export type Preferences = z.infer<typeof preferencesSchema>;
 export const defaults = preferencesSchema.parse({});
 export const preferenceKeys = Object.keys(preferenceFields) as PreferenceKey[];
+export const settingsSections = sections.map(section => ({
+  ...section, keys: preferenceKeys.filter(key => preferenceFields[key].category === section.id),
+}));
 /** Whether `key` applies while `v` holds: always, or while the preference it depends on holds a value it takes. */
 export function applies(key: PreferenceKey, v: Preferences): boolean {
   if (key === 'networkOcean' && v.geography === 'none') return false;

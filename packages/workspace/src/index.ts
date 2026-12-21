@@ -42,7 +42,7 @@ export { signalChoices } from './domain/signal-choices.js';
 // Preferences
 export { createPreferences, type PreferencesState } from './preferences/state.svelte.js';
 export {
-  applies, categories, pictureSizes, preferenceFields, preferenceKeys,
+  applies, pictureSizes, preferenceFields, settingsSections,
   type PreferenceField, type PreferenceKey, type Preferences, type TableName,
 } from './preferences/definitions.js';
 export { rendererSchema, renderSignal, type RendererSettings } from './preferences/renderer.js';

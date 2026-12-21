@@ -96,7 +96,7 @@
   }
 </script>
 
-<section class="element-table" aria-label={label} style:--table-row-height={preferences.value.tableDensity === 'comfortable' ? '40px' : '32px'}>
+<section class="element-table" aria-label={label}>
   <VirtualTable id="case-elements" bind:this={table} {source} {revision} columns={visible} identity={{ label: 'ID', width: 96 }} label={caption} {query}
     resetKey={name + key}
     bind:widths={() => saved.widths, widths => settings.set(key, { widths })}
