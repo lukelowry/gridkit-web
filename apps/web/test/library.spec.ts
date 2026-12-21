@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { small, completedRun } from './fixtures/completed-run.js';
-import { caseCommand, downloadSolver, inputMenu, json, packed, mappingMenu, openMappings, openFiles, closeMappings, editMapping, showSection } from './app.js';
+import { caseCommand, dockOptions, downloadSolver, inputMenu, json, packed, mappingMenu, openDock, openFiles, closeMappings, editMapping, showSection } from './app.js';
 
 /** Every service's first answer is in, so the welcome page shows what is there. */
 const settled = (page: Page) => page.waitForFunction(() => performance.getEntriesByName('gridkit:services').length);
@@ -64,7 +64,6 @@ test('the case menu opens the first state and partition, runs with them and clea
   const run = await completedRun(page);
   await page.goto('/');
   await openFiles(page, json('IEEE39.case.msgpack', ieee39));
-  await page.getByRole('button', { name: 'Solver', exact: true }).click();
   const peak = json('IEEE39.peak.state.msgpack', state(0.97), ieee39);
   const cut = json('IEEE39.cut.partition.msgpack', { name: 'Cut', internal: [1, 2] }, ieee39);
   await pickInputs(page, 'State', peak, json('IEEE39.winter.state.msgpack', state(1), ieee39));
@@ -102,7 +101,6 @@ test('input pickers preserve the case on cancellation or wrong files and disting
   const dialog = await openLibrary(page);
   await dialog.getByRole('button', { name: 'IEEE39', exact: true }).click();
   await page.getByRole('button', { name: 'Default State', exact: true }).click();
-  await page.getByRole('button', { name: 'Solver', exact: true }).click();
   const before = await downloadSolver(page);
   await pickInputs(page, 'State');
   expect(await downloadSolver(page)).toEqual(before);
@@ -153,11 +151,12 @@ test('lists every case of the library by folder, finds one by what it starts fro
   await states.getByRole('button', { name: 'Default State' }).click();
   await expect(detail).not.toBeVisible();
 
-  await page.getByRole('button', { name: 'Solver', exact: true }).click();
+  await openDock(page, 'Events');
   await expect(page.getByLabel('Duration', { exact: true })).toHaveValue('10');
   // The case menu chooses the state from any view.
+  await page.getByRole('button', { name: 'Model', exact: true }).click();
   const chosen = await inputMenu(page, 'State');
-  await expect(page.getByRole('button', { name: 'Solver', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('button', { name: 'Model', exact: true })).toHaveAttribute('aria-current', 'page');
   await expect(chosen.getByRole('menuitemradio', { checked: true })).toHaveText('Default State');
   await expect(chosen.getByRole('menuitemradio', { checked: true })).toBeFocused();
   await page.keyboard.press('Escape');
@@ -205,9 +204,8 @@ test('chooses the partition file once and maps its buses without changing the st
   await closeMappings(page);
   const visible = await mappingMenu(page, 'Bus', 'Visibility');
   await visible.getByRole('menuitemradio', { name: 'East', exact: true }).click();
-  await expect((await openMappings(page)).getByRole('group', { name: 'Branch', exact: true })).toContainText('East');
+  await expect((await openDock(page, 'Mappings')).getByRole('group', { name: 'Branch', exact: true })).toContainText('East');
   await closeMappings(page);
-  await page.getByRole('button', { name: 'Solver', exact: true }).click();
   expect((await downloadSolver(page)).partition_file).toBe('IEEE39.partition.msgpack');
   await (await inputMenu(page, 'Partition')).getByRole('menuitemradio', { name: 'None', exact: true }).click();
   expect(await downloadSolver(page)).not.toHaveProperty('partition_file');
@@ -224,7 +222,7 @@ test('downloaded case, state and solver files reopen together under their origin
   const dialog = await openLibrary(page);
   await dialog.getByRole('button', { name: 'regional', exact: true }).click();
   await page.getByRole('dialog', { name: 'regional', exact: true }).getByRole('button', { name: 'Default State', exact: true }).click();
-  await page.getByRole('button', { name: 'Solver', exact: true }).click();
+  await openDock(page, 'Events');
   const duration = page.getByLabel('Duration', { exact: true });
   await duration.fill('7');
   async function download(name: string) {
@@ -237,7 +235,7 @@ test('downloaded case, state and solver files reopen together under their origin
   const model = await download('Download case');
   await inputMenu(page, 'State');
   const from = await download('Download state');
-  await page.getByRole('button', { name: 'Downloads' }).click();
+  await dockOptions(page, 'Events');
   const solver = await download('Download solver file');
   expect([model.name, from.name, solver.name]).toEqual(['regional.case.msgpack', 'regional.state.msgpack', 'regional.solver.json']);
   expect(from.buffer).toEqual(packed(state(0.97), 'state', ieee39).file);
@@ -249,7 +247,7 @@ test('downloaded case, state and solver files reopen together under their origin
   await expect(page.getByRole('alert')).toContainText('Choose one solver file');
   await expect(duration).toHaveCount(0);
   await picker.setInputFiles([model, from, solver]);
-  await page.getByRole('button', { name: 'Solver', exact: true }).click();
+  await openDock(page, 'Events');
   await expect(duration).toHaveValue('7');
   await expect((await inputMenu(page, 'State')).getByRole('menuitemradio', { checked: true })).toHaveText('Default State');
 });
@@ -271,7 +269,7 @@ test('favorite cases open with their default state', async ({ page }) => {
   await expect(states.getByRole('menuitem')).toHaveText(['Open state…', 'Download state']);
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'Solver', exact: true }).click();
+  await openDock(page, 'Events');
   await expect(page.getByLabel('Duration', { exact: true })).toHaveValue('10');
 });
 
@@ -445,7 +443,7 @@ test('files picked together open as a library opens them, and states picked late
   // A solver file opens what it names among the files picked with it.
   await openFiles(page, json('IEEE39.fault.solver.json', { ...fault, state_file: 'IEEE39.peak.state.msgpack' }),
     json('IEEE39.case.msgpack', ieee39), json('IEEE39.peak.state.msgpack', state(0.97), ieee39));
-  await page.getByRole('button', { name: 'Solver', exact: true }).click();
+  await openDock(page, 'Events');
   await expect(page.getByLabel('Duration', { exact: true })).toHaveValue('4');
   await expect((await inputMenu(page, 'State')).getByRole('menuitemradio', { checked: true })).toHaveText('peak');
 });

@@ -8,12 +8,13 @@ import type { Host, Workspace } from './workspace.svelte.js';
 export const tutorialCase = 'WECC240';
 
 /**
- * One thing to do, with the control the page marks as `target`, in `view`. It is done once the workspace shows it, as `done`
- * tells; once the page sees it, for `'page'`; or by its button, for `'button'`, on a step that asks only to look or to try.
+ * One thing to do, with the control the page marks as `target`. It is done once the workspace shows it, as `done` tells; once
+ * the page sees it, for `'page'`; or by its button, for `'button'`, on a step that asks only to look or to try.
  */
 interface Step {
   readonly target: string;
-  readonly view: Workspace['view'];
+  /** The view its control is in. The header's and the dock's are in every view. */
+  readonly view?: Workspace['view'];
   /** What to use: the control's name, or the menus that lead to it, in order. */
   readonly path: readonly string[];
   /** A gesture or observation that the path alone doesn't convey. */
@@ -57,19 +58,18 @@ const ranges = ({ session }: Workspace) => {
 const lines = targetKey({ collection: 'devices', class: 'Branch' });
 
 // Tutorials on results start with a fault and a run. Where those are done already, their steps pass at once.
-const fault = { target: 'fault', view: 'solver', path: ['Add bus fault'],
+const fault = { target: 'fault', path: ['Dock', 'Events', 'Add bus fault'],
   text: '1.00 to 1.15 s', done: faulted } as const satisfies Step;
 // A run that fails or is stopped leaves this step open.
-const run = { target: 'run', view: 'solver', path: ['Run simulation'],
+const run = { target: 'run', path: ['Run simulation'],
   text: 'Plot bus voltages (Vm).', done: ranFault } as const satisfies Step;
 
 /** The tutorials, in the order to take them. Each ends on a result to look at. */
 const tutorials = [
   { id: 'fault', title: 'Simulate a fault', icon: 'fault', summary: 'Bus fault and voltage response', steps: [
-    { target: 'solver', view: 'solver', path: ['Solver'], done: shows('solver') },
     fault,
     run,
-    { target: 'plot', view: 'solver', path: ['Vm'], text: 'Look for the voltage dip during the fault.', done: 'button' },
+    { target: 'plot', path: ['Vm'], text: 'Look for the voltage dip during the fault.', done: 'button' },
   ] },
   { id: 'map', title: 'Map the results', icon: 'mapping', summary: 'Color, elevation and playback', steps: [
     fault,
@@ -84,9 +84,9 @@ const tutorials = [
   { id: 'signals', title: 'Plot other signals', icon: 'plot', summary: 'Voltage angles, range and mean', steps: [
     fault,
     run,
-    { target: 'signal', view: 'solver', path: ['Vm', 'Bus', 'Va'], text: 'Bus voltage angle', done: plotsAngles },
-    { target: 'range', view: 'solver', path: ['Monitor options', 'Show range and mean'], text: 'The band shows the range. The line shows the mean.', done: ranges },
-    { target: 'plot', view: 'solver', path: ['Va'], text: 'Check the angle swing after the fault.', done: 'button' },
+    { target: 'signal', path: ['Vm', 'Bus', 'Va'], text: 'Bus voltage angle', done: plotsAngles },
+    { target: 'range', path: ['Results options', 'Show range and mean'], text: 'The band shows the range. The line shows the mean.', done: ranges },
+    { target: 'plot', path: ['Va'], text: 'Check the angle swing after the fault.', done: 'button' },
   ] },
   { id: 'bus', title: 'Fault a bus from the map', icon: 'pointer', summary: 'Fault at a selected bus', steps: [
     { target: 'network', view: 'network', path: ['Network'], done: shows('network') },

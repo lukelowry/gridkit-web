@@ -257,7 +257,7 @@ export class CaseSession {
     };
   }
 
-  /** The study as Solver holds it, as a solver file to keep beside its case. */
+  /** The study held, as a solver file to keep beside its case. */
   get solverDownload(): Download { return studyDownload(this.study.value, this.#path, this.state, this.partition); }
   /** Resolve inputs from the accepted study. Opening defers the state read until a view needs it. */
   #bindInputs(study: SolverFile, inspectState: boolean) {
@@ -274,7 +274,7 @@ export class CaseSession {
 
   /**
    * What `row` can run alone, in place of whatever was scheduled: a fault at a bus, or an opening on a line. It runs at once, so
-   * Solver shows what ran, or `edit` opens it first for further edits.
+   * Events shows what ran, or `edit` shows it first for further edits.
    */
   actionCommands(row: ElementRecord, edit: (study: SolverFile) => void): Command[] {
     const { schedule } = studyFormat;

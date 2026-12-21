@@ -44,7 +44,6 @@ it('opens once, keeps the case until explicitly closed and retains solver connec
   const solver = app.solver.value;
   session.study.setField('tmax', 15);
   app.query = 'bus';
-  app.changeView('solver');
   const other = new File(['{}'], 'other.solver.json'), read = vi.spyOn(other, 'text');
   expect(await app.openCase({ kind: 'files', files: [other] })).toBe(false);
   expect(read).not.toHaveBeenCalled();
@@ -64,7 +63,6 @@ it('opens once, keeps the case until explicitly closed and retains solver connec
   expect(app.session!.study.value.tmax).toBe(10);
   expect(app.solver.value).toBe(solver);
   expect(app.query).toBe('');
-  expect(app.solverVisited).toBe(false);
 });
 
 it('returns to the landing page after a failed open and allows retry', async () => {
@@ -107,17 +105,15 @@ it('passes each step as the workspace, the page or its button does, and keeps th
   await app.startTutorial('fault');
   const { study } = app.session!;
   expect(current()).toMatchObject({ tutorial: { id: 'fault', title: 'Simulate a fault' }, at: 0,
-    step: { target: 'solver', view: 'solver', path: ['Solver'] }, button: undefined });
+    step: { target: 'fault', path: ['Dock', 'Events', 'Add bus fault'] }, button: undefined });
   app.changeView('model'); flushSync();
-  expect(target()).toBe('solver');
+  expect(target()).toBe('fault');
   app.tutorials.pass('tilt'); flushSync();
-  expect(target()).toBe('solver');
-  app.changeView('solver'); flushSync();
   expect(target()).toBe('fault');
   study.update({ ...study.value, events: [{ type: 'out_of_service', time: 1, device: 'line' }] }); flushSync();
   expect(target()).toBe('fault');
   study.update({ ...study.value, events: [{ type: 'fault_on', time: 1, bus: 1, R: 0, X: 0.01 }] }); flushSync();
-  expect(current()).toMatchObject({ step: { target: 'run' }, at: 2 });
+  expect(current()).toMatchObject({ step: { target: 'run' }, at: 1 });
   app.tutorials.pass('run'); flushSync();
   expect(current()).toMatchObject({ step: { target: 'plot' }, button: 'Done' });
   expect(app.tutorials.finished).toBeNull();
@@ -194,7 +190,7 @@ it('opens State inside Model and keeps the selected row, filter and search acros
   expect(app.selected).toEqual(bus);
   expect(app.tableClass).toBe(before);
   app.showTable('state');
-  app.changeView('solver');
+  app.changeView('network');
   app.changeView('model');
   expect(app.tableName).toBe('state');
   app.showInView('model', bus);

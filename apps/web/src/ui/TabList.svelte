@@ -32,7 +32,7 @@
   button[aria-selected="true"] { background: var(--color-selected); color: var(--color-primary-text); border-color: var(--color-selection-border); }
   .compact button { flex: none; min-height: var(--control-height); border: 0; padding-inline: var(--spacing-md); border-radius: var(--radius-md) var(--radius-md) 0 0; }
   .compact button[aria-selected="true"] { background: var(--color-surface-1); color: var(--color-text-1); }
-  @container (max-width: 22rem) { .compact button { padding-inline: var(--spacing-xs); } }
+  @container (max-width: 26rem) { .compact button { padding-inline: var(--spacing-xs); } }
   @media (forced-colors: active) { .compact button[aria-selected="true"] { text-decoration: underline; } }
   @media (max-width: 767px), (any-pointer: coarse) { button { min-height: var(--spacing-touch-h); } }
 </style>

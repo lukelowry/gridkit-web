@@ -22,9 +22,9 @@ import { Tutorials, tutorialCase, type TutorialId } from './tutorial.svelte.js';
 
 const elementViews = ['network', ...tableNames] as const;
 type ElementViewName = (typeof elementViews)[number];
-export const views = ['network', 'model', 'solver'] as const;
+export const views = ['network', 'model'] as const;
 type ViewName = (typeof views)[number];
-export const viewLabels: Record<ViewName | TableName, string> = { network: 'Network', model: 'Model', state: 'State', solver: 'Solver' };
+export const viewLabels: Record<ViewName | TableName, string> = { network: 'Network', model: 'Model', state: 'State' };
 /** Where a menu opens: a view of the case's elements, or the results' monitor. */
 type MenuOrigin = ElementViewName | 'monitor';
 /** The class the tables show as a case opens, where it has plain buses. */
@@ -67,8 +67,8 @@ export interface Services {
   /** The deployment's renderer settings, under each browser's own. */
   readonly renderer?: () => Promise<RendererSettings>;
 }
-/** What takes focus as the workspace moves it: a view, or the page shown with no case open. */
-export type Focus = ViewName | 'welcome';
+/** What takes focus as the workspace moves it: a view, the dock's Events, or the page shown with no case open. */
+export type Focus = ViewName | 'events' | 'welcome';
 /** What the page the workspace shows in does for it. */
 export interface Host {
   /** The theme's colors, as a canvas draws them, under the names `tokens` gives them. */
@@ -105,7 +105,6 @@ export class Workspace {
   tableClass = $state('');
   hovered = $state.raw<ElementRef | null>(null);
   query = $state('');
-  solverVisited = $state(false);
   menu = $state.raw<{ at: { x: number; y: number }; label: string; groups: MenuGroups } | null>(null);
   #hoverSource: 'network' | 'plot' | null = null;
   #siteRead = false;
@@ -222,20 +221,20 @@ export class Workspace {
     this.tableName = name;
     this.changeView('model');
   };
+  /** Model reads the state, which its State table shows and a run starts from. Network reads it once it has drawn. */
   changeView = (next: ViewName) => {
     this.view = next;
-    if (next === 'solver' || next === 'model' && this.tableName === 'state') void this.#session?.readState();
-    if (next === 'solver') { this.solverVisited = true; this.focusView(); }
+    if (next === 'model') void this.#session?.readState();
   };
   focusView = () => this.#host.focus(this.view);
 
   open = (dialog: Shown) => { this.menu = null; this.dialogs.open(dialog); };
   openPreferences = () => this.open({ kind: 'preferences' });
   openTutorials = () => this.open({ kind: 'tutorials' });
-  /** Opens Solver, on `seed` in place of the study it holds. */
-  openSolver = (seed?: SolverFile) => {
-    if (seed) this.#session?.study.update(seed);
-    this.menu = null; this.changeView('solver');
+  /** Shows the dock's Events, on `study` in place of the one held. */
+  editEvents = (study: SolverFile) => {
+    this.#session?.study.update(study);
+    this.menu = null; this.#host.focus('events');
   };
   openExport = () => this.open({ kind: 'export' });
 
@@ -253,7 +252,7 @@ export class Workspace {
     const row = this.#row(ref)!;
     const draws: Record<ElementViewName, unknown> = { network: representation(targetOf(row)), model: true, state: row.ref.collection !== 'signals' };
     return [
-      this.#session!.actionCommands(row, this.openSolver),
+      this.#session!.actionCommands(row, this.editEvents),
       elementViews.filter(other => other !== from && draws[other]).map(other => ({ label: `Show in ${viewLabels[other]}`, icon: other, run: () => this.showInView(other, ref) })),
       [{ label: 'Properties', icon: 'settings', keys: shortcutHint('open'), tutorial: 'properties', run: () => this.openElement(ref) }],
     ];
@@ -280,9 +279,8 @@ export class Workspace {
     this.selected = null; this.hovered = null; this.#hoverSource = null;
     this.tableName = 'model';
     this.tableClass = session?.document.targets.some(target => target.collection === 'buses' && target.class === 'Bus') ? buses : '';
-    this.solverVisited = false;
     this.query = '';
-    this.view = session?.document.size ? 'network' : 'model';
+    this.changeView(session?.document.size ? 'network' : 'model');
   }
 
   closeCase = () => {

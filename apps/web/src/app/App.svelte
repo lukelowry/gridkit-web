@@ -29,8 +29,7 @@
   import AppShell from '../ui/AppShell.svelte';
   import leaf from '../assets/leaf.svg';
   import { configureRenderer } from '../ui/latkit.js';
-  import SolverActions from '../study/SolverActions.svelte';
-  import SolverView from '../study/SolverView.svelte';
+  import RunButton from '../study/RunButton.svelte';
   import { undocked } from '../network/network-host.svelte.js';
   import Tutorial from './Tutorial.svelte';
   import { tutorial } from '../ui/tutorial.js';
@@ -38,7 +37,6 @@
   const workspace = getWorkspace(), session = getSession(), { preferences, dialogs } = workspace, { simulation } = session;
   const pickers: Partial<Record<StudyInputKind, HTMLInputElement>> = {};
   let table = $state<ElementTable>();
-  let solver = $state<SolverView>();
   let tableMatches = $state(0);
   let networkView = $state<NetworkView>();
   const network = $derived(networkView?.controls());
@@ -94,25 +92,21 @@
         {/snippet}
       </Menu>
     </div>
-    <div class="header-network" hidden={view !== 'network'}>
-      {#if networkView && network && panel}
-        <div class="c-toolbar__group" role="group" aria-label="Network controls">
-          <IconButton label="Dock" icon={panel.icon()} aria-pressed={panel.showing()}
-            onclick={panel.toggle} {@attach tutorial('elevation', 'color')} />
-          <NetworkOptions projection={network.projection} earth={network.earth} ready={network.ready} onproject={networkView.project} />
-        </div>
-      {/if}
-    </div>
-    {#if view === 'model'}
-      <div class="header-table">
+    <div class="header-actions">
+      {#if view === 'model'}
         {#if table}<TableActions {table} />{/if}
         <div class="header-search">
           {#key current}<Search matchCount={tableMatches} onnavigate={() => table?.focus()} />{/key}
         </div>
-      </div>
-    {:else if view === 'solver' && solver}
-      <div class="header-solver" role="group" aria-label="Simulation controls"><SolverActions {solver} /></div>
-    {/if}
+      {:else if networkView && network}
+        <NetworkOptions projection={network.projection} earth={network.earth} ready={network.ready} onproject={networkView.project} />
+      {/if}
+      <RunButton />
+      {#if panel}
+        <IconButton label="Dock" icon={panel.icon()} aria-pressed={panel.showing()}
+          onclick={panel.toggle} {@attach tutorial('fault', 'elevation', 'color')} />
+      {/if}
+    </div>
 {/snippet}
 {#snippet appNavigation()}
     {#each views as item (item)}
@@ -149,9 +143,6 @@
         <ElementTable bind:this={table} name={workspace.tableName} onresults={total => { tableMatches = total; }} />
       </div>
     {/if}
-    <div class="view-pane" hidden={view !== 'solver'}>
-      {#if workspace.solverVisited}<SolverView bind:this={solver} />{/if}
-    </div>
     <Toasts />
   </div>
 </AppShell>

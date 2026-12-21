@@ -47,14 +47,13 @@
   .app-shell > :global(.app-dock.bottom) { grid-row: 2; grid-column: 2 / -1; align-self: end; }
   .app-header {
     position: relative;
-    grid-row: 1; grid-column: 1 / -2; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, min(50%, 31rem));
+    grid-row: 1; grid-column: 1 / -2; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, min(60%, 38rem));
     align-items: center; gap: var(--spacing-sm) var(--spacing-lg); min-inline-size: 0;
     padding: var(--spacing-xs) var(--spacing-lg); border-bottom: 1px solid var(--color-border);
     background: var(--color-surface-1); z-index: 3;
   }
-  .app-header :global(.header-table) { display: flex; align-items: center; justify-content: flex-end; gap: var(--spacing-md); min-width: 0; }
+  .app-header :global(.header-actions) { display: flex; align-items: center; justify-content: flex-end; gap: var(--spacing-md); min-width: 0; }
   .app-header :global(.header-search) { min-inline-size: 0; width: min(24rem, 45vw); }
-  .app-header :global(.header-network) { display: flex; justify-content: flex-end; align-items: center; }
   .rail :global(.mobile-action-label) { display: none; }
   .rail {
     display: flex; flex-direction: column; gap: var(--spacing-xs); min-block-size: 0; overflow: auto;
@@ -89,7 +88,7 @@
       padding: calc(var(--spacing-xs) + var(--safe-top)) calc(var(--spacing-sm) + var(--safe-right))
         var(--spacing-xs) calc(var(--spacing-sm) + var(--safe-left)); gap: var(--spacing-xs); }
     .app-header :global(.header-search) { width: var(--control-height); flex: none; }
-    .app-header :global(.header-table) { gap: var(--spacing-xs); }
+    .app-header :global(.header-actions) { gap: var(--spacing-xs); }
     .rail :global(.mobile-action-label) { display: block; }
     .rail {
       container: rail / inline-size;

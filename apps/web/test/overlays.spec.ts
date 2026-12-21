@@ -1,6 +1,6 @@
 import { test, expect, type Locator } from '@playwright/test';
 import fixture from '../../../packages/formats/test/small.case.json' with { type: 'json' };
-import { json, openFiles } from './app.js';
+import { json, openDock, openFiles } from './app.js';
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
@@ -72,11 +72,10 @@ test('header command menus share arrow navigation, typeahead, disabled actions a
   await page.keyboard.press('Tab');
   await expect(menu).not.toBeVisible();
   await expect(brand).not.toBeFocused();
-  await page.getByRole('button', { name: 'Solver', exact: true }).click();
-  const options = page.getByRole('button', { name: 'Downloads', exact: true });
+  await openDock(page, 'Events');
+  const options = page.getByRole('button', { name: 'Events options', exact: true });
   await options.press('ArrowDown');
-  const settings = page.getByRole('menuitem', { name: 'Download solver file', exact: true });
-  await expect(settings).toBeFocused();
+  await expect(page.getByRole('menu', { name: 'Events options', exact: true }).getByRole('menuitem').first()).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(options).toBeFocused();
   await options.click();

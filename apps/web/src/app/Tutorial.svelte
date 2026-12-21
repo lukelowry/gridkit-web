@@ -11,6 +11,8 @@
   /** The area the views share: the note keeps to its corners. */
   let { stage }: { stage: HTMLElement | undefined } = $props();
   const workspace = getWorkspace(), { tutorials } = workspace;
+  /** The view a step's control is in: its own, or for one in the header or the dock, whichever shows. */
+  const viewOf = (step: Tutorial['steps'][number]) => 'view' in step ? step.view : workspace.view;
   // A dialog leaves the page under it inert: the tutorial waits for it to close.
   const live = $derived(workspace.interactive ? tutorials.current ?? tutorials.finished : null);
   /** The step the note shows and the light is on, or the tutorial just finished. It trails `live`, so a step's result shows first. */
@@ -108,7 +110,7 @@
       const step = on ? turning ? live : shown : null, own = step?.kind === 'step' && live === step ? controlsFor(step.step.target) : [];
       let control = leaving ? wanted : lit;
       if (step?.kind !== 'step') control = null;
-      else if (live === step) control = own.at(-1) ?? (workspace.view === step.step.view ? null : controlsFor(step.step.view).at(-1) ?? null);
+      else if (live === step) control = own.at(-1) ?? (workspace.view === viewOf(step.step) ? null : controlsFor(viewOf(step.step)).at(-1) ?? null);
       if (control !== wanted) { wanted = control; wantedAt = now; }
       // To a control nearby the light slides; to one farther its hole closes here and opens there. It goes at once to a new
       // step's control and to the next along a path, and waits out anything else, which a moment later may not be so.
@@ -201,7 +203,7 @@
   }
   /** Ends the tutorial, or closes a finished one. Focus goes back to what was lit, or to the view's button. */
   function end() {
-    const ended = shown?.kind === 'step', back = [lit, controlsFor(shown?.kind === 'step' ? shown.step.view : workspace.view).at(-1)];
+    const ended = shown?.kind === 'step', back = [lit, controlsFor(shown?.kind === 'step' ? viewOf(shown.step) : workspace.view).at(-1)];
     tutorials.stop();
     focus(...back);
     if (ended) void workspace.notices.announce('Tutorial ended.');
@@ -212,7 +214,7 @@
     tutorials.pass(shown.step.target);
     // The button leaves with its step: focus goes on to the next step's control, or to its view's.
     const next = tutorials.current;
-    if (next) focus(controlsFor(next.step.target).at(-1), controlsFor(next.step.view).at(-1));
+    if (next) focus(controlsFor(next.step.target).at(-1), controlsFor(viewOf(next.step)).at(-1));
   }
   function start(next: Tutorial) {
     asked = true;

@@ -4,6 +4,10 @@
   import { getSession, getWorkspace } from '../context.js';
   import { undocked } from '../network/network-host.svelte.js';
   import MappingsDock from '../network/mappings/MappingsDock.svelte';
+  import { focusable } from '../page.js';
+  import EventsDock from '../study/EventsDock.svelte';
+  import MonitorsDock from '../study/MonitorsDock.svelte';
+  import { fieldAt, focusField } from '../study/fields.svelte.js';
   import DockPanel from '../ui/DockPanel.svelte';
   import Lazy from '../ui/Lazy.svelte';
   import TabList from '../ui/TabList.svelte';
@@ -13,16 +17,18 @@
   let { areaWidth, areaHeight }: {
     areaWidth: number; areaHeight: number;
   } = $props();
-  const workspace = getWorkspace(), { preferences } = workspace, { simulation } = getSession();
+  const workspace = getWorkspace(), { preferences, solver } = workspace, { simulation, study } = getSession();
   const run = $derived(simulation.run?.failed && !simulation.run.recorded ? null : simulation.run);
   const id = $props.id();
   const panels = [
     { id: 'results', label: 'Results', controls: id + '-results-panel' },
     { id: 'mappings', label: 'Mappings', controls: id + '-mappings-panel', attach: tutorial('elevation', 'color') },
+    { id: 'events', label: 'Events', controls: id + '-events-panel', attach: tutorial('fault') },
+    { id: 'monitors', label: 'Monitors', controls: id + '-monitors-panel' },
   ] as const;
   type Panel = (typeof panels)[number]['id'];
   let open = $derived(!!run);
-  // A new simulation brings Results forward. Changing tabs keeps the existing plot and editor mounted.
+  // A new simulation brings Results forward. Changing tabs keeps the existing plot and editors mounted.
   let active = $derived<Panel | undefined>(run ? 'results' : undefined);
   const movable = $derived(areaWidth >= 720);
   const side = $derived(movable ? preferences.value.dockSide : 'bottom');
@@ -52,12 +58,29 @@
     active = panel;
     collapsed = false;
   }
-  export async function toggle() {
-    if (open) { close(); return; }
-    select(active ?? 'mappings');
+  /** Brings `panel` forward, with focus on its tab. */
+  async function show(panel: Panel) {
+    select(panel);
     await tick();
-    document.getElementById(id + '-' + active)?.focus({ preventScroll: true });
+    document.getElementById(id + '-' + panel)?.focus({ preventScroll: true });
   }
+  export async function toggle() {
+    if (open) close();
+    else await show(active ?? 'mappings');
+  }
+  focusable('events', () => { void show('events'); });
+  // The tabs that edit the solver file say, while one is showing, that no solver answers and what the file cannot run with.
+  const solving = $derived(showing('events') || showing('monitors'));
+  workspace.notices.watch(() => solving ? solver.error : '', () => ({ action: { label: 'Retry connection', run: () => { void solver.connect(); } } }));
+  workspace.notices.watch(() => solving ? study.issues.map(study.format.issueLabel).join('\n') : '', () => {
+    const path = study.issues[0]?.path;
+    if (!path?.length) return {};
+    return { action: { label: 'Show field', run: () => {
+      const at = fieldAt(study, path);
+      select(at.panel);
+      void focusField(at.key);
+    } } };
+  });
   function close() {
     open = false;
     collapsed = false;
@@ -81,22 +104,27 @@
     <div class="tabs" bind:offsetWidth={tabWidth}>
       <TabList compact {id} label="Dock" options={panels} value={active} onchange={select} />
     </div>
-    <div class="panel" id="{id}-results-panel" role="tabpanel" aria-labelledby="{id}-results" hidden={active !== 'results'}>
-      {#if run}
-        <Lazy load={() => import('../results/ResultsDock.svelte')}>
-          {#snippet children({ default: ResultsDock })}
-            <ResultsDock {side} {movable} bind:collapsed bind:controls={resultControls} onclose={close} />
-          {/snippet}
-        </Lazy>
-      {:else}
-        <DockPanel panel="results" {side} {movable} bind:collapsed onclose={close}>
-          <p class="empty">No results</p>
-        </DockPanel>
-      {/if}
-    </div>
-    <div class="panel" id="{id}-mappings-panel" role="tabpanel" aria-labelledby="{id}-mappings" hidden={active !== 'mappings'}>
-      <MappingsDock active={showing('mappings')} {side} {movable} bind:collapsed onclose={close} />
-    </div>
+    {#each panels as panel (panel.id)}
+      <div class="panel" id={panel.controls} role="tabpanel" aria-labelledby="{id}-{panel.id}" hidden={active !== panel.id}>
+        {#if panel.id === 'mappings'}
+          <MappingsDock active={showing('mappings')} {side} {movable} bind:collapsed onclose={close} />
+        {:else if panel.id === 'events'}
+          <EventsDock {side} {movable} bind:collapsed onclose={close} />
+        {:else if panel.id === 'monitors'}
+          <MonitorsDock {side} {movable} bind:collapsed onclose={close} />
+        {:else if run}
+          <Lazy load={() => import('../results/ResultsDock.svelte')}>
+            {#snippet children({ default: ResultsDock })}
+              <ResultsDock {side} {movable} bind:collapsed bind:controls={resultControls} onclose={close} />
+            {/snippet}
+          </Lazy>
+        {:else}
+          <DockPanel label={panel.label} {side} {movable} bind:collapsed onclose={close}>
+            <p class="empty">No results</p>
+          </DockPanel>
+        {/if}
+      </div>
+    {/each}
   </div>
 {/if}
 

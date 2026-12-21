@@ -21,7 +21,7 @@ docker compose up --build
 
 Open [gridkit.localhost:8080](http://gridkit.localhost:8080) to run IEEE39, WECC240 or your own [local cases](library/README.md).
 
-For large cases, open **Solver** and choose what to record. Enter bus numbers to limit voltage and angle recordings to those buses. The size estimate covers raw samples before plots and derived signals.
+For large cases, open **Monitors** in the dock and choose what to record. Enter bus numbers to limit voltage and angle recordings to those buses. The size estimate covers raw samples before plots and derived signals.
 
 Use [gconnect](apps/gconnect/README.md) to compile your own case, state and partition files for the browser.
 

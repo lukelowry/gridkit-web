@@ -4,7 +4,6 @@
   } from 'workspace';
   import { getSession } from '../../context.js';
   import DockPanel from '../../ui/DockPanel.svelte';
-  import IconButton from '../../ui/IconButton.svelte';
   import MappingRow from './MappingRow.svelte';
   import MappingLabel from './MappingLabel.svelte';
   import MappingSection from './MappingSection.svelte';
@@ -32,10 +31,8 @@
   }
 </script>
 
-<DockPanel panel="mappings" {side} {movable} bind:collapsed {onclose}>
-  {#snippet actions()}
-    <IconButton label="Reset case mappings" icon="undo" disabled={!mappings.customized} onclick={() => mappings.reset()} />
-  {/snippet}
+<DockPanel label="Mappings" {side} {movable} bind:collapsed {onclose}
+  options={[[{ label: 'Reset case mappings', icon: 'undo', disabled: !mappings.customized, run: () => mappings.reset() }]]}>
   <div class="list c-options">
     {#each mappings.groups as group (group.mark.id)}
       {@const buses = group.mark.id === 'buses'}

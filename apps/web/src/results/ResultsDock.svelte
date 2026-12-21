@@ -1,10 +1,10 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
   import {
-    measureUnit, referenced, speeds, traceColorSource, type Command, type MenuItem, type MonitorOptions, type PlotAxis,
+    fileName, measureUnit, referenced, speeds, traceColorSource, type Command, type MenuItem, type MonitorOptions, type PlotAxis,
     type Preferences,
   } from 'workspace';
-  import type { TimeRange } from 'solver';
+  import type { ArtifactName, TimeRange } from 'solver';
   import { getSession, getWorkspace } from '../context.js';
   import ResultsPlot from './ResultsPlot.svelte';
   import IconButton from '../ui/IconButton.svelte';
@@ -63,9 +63,20 @@
         onclose();
         void workspace.notices.announce('Results discarded.');
       } },
-      { label: 'Reset monitor settings', icon: 'undo', disabled: !preferences.plot, run: () => preferences.setPlot(undefined) },
+      { label: 'Reset plot settings', icon: 'undo', disabled: !preferences.plot, run: () => preferences.setPlot(undefined) },
     ];
   });
+  const artifacts: Record<ArtifactName, string> = { results: 'Results', log: 'Log' };
+  // What the run made, and what it was given, which the solver settings may since have left: a solver file to keep beside its case.
+  const downloads = $derived<Command[]>([
+    ...run.artifacts.map((artifact): Command => {
+      const label = artifacts[artifact.name];
+      const prefix = artifact.name === 'results' && run.status.state !== 'completed' ? 'partial ' : '';
+      const item = prefix ? { ...artifact, file: fileName(prefix.trim() + '-' + artifact.file) } : artifact;
+      return { label: 'Download ' + prefix + label.toLowerCase(), icon: 'download', run: () => workspace.download(item, label) };
+    }),
+    { label: "Download run's solver file", icon: 'download', run: () => { void workspace.download(run.solverDownload, 'Solver file'); } },
+  ]);
   const origin = $derived(source?.state);
   const from = $derived(origin ? `Results from ${origin}${source?.settings ? ' with earlier solver settings' : ''}.` : '');
   const plot = $derived(run.plot);
@@ -102,9 +113,9 @@
     await tick();
     plotView?.focus();
   }
-  let toolbarHeight = $state(0), timelineHeight = $state(0), playbackHeight = $state(0);
+  let toolbarHeight = $state(0), barHeight = $state(0), timelineHeight = $state(0), playbackHeight = $state(0);
   // With the border above the toolbar and the one above the plot.
-  $effect(() => { controls = toolbarHeight + timelineHeight + playbackHeight + 2; });
+  $effect(() => { controls = toolbarHeight + barHeight + timelineHeight + playbackHeight + 2; });
   let scrubber = $state<HTMLInputElement>();
   // Bounds before the value, together: a value outside earlier bounds was clamped to them, and would stay there.
   $effect(() => {
@@ -125,8 +136,9 @@
   }
 </script>
 
-<DockPanel panel="results" {side} {movable} bind:collapsed bind:toolbarHeight options={style} {onclose}>
-  {#snippet actions()}
+<DockPanel label="Results" {side} {movable} bind:collapsed bind:toolbarHeight options={[style, downloads]} step="range" {onclose}>
+  <span class="sr-only" role="status">{from}</span>
+  <div class="plot-bar" bind:offsetHeight={barHeight}>
     <div class="plot-signal">
       <Menu label="Plot signal" groups={[signals]}>
         {#snippet trigger(id, expanded)}
@@ -138,6 +150,7 @@
         {/snippet}
       </Menu>
     </div>
+    {#if from}<span class="earlier" title={from}>Earlier simulation</span>{/if}
     <MappingPopover icon="scale" label="Trace scales">
       {#snippet children(close)}
         <TraceScale {run} ends={colorEnds} onclose={close} />
@@ -150,9 +163,7 @@
     <MappingPopover icon="mapping" label="Trace mappings">
       <TraceMappings {run} />
     </MappingPopover>
-  {/snippet}
-  <span class="sr-only" role="status">{from}</span>
-  {#if from}<span class="earlier" title={from}>Earlier simulation</span>{/if}
+  </div>
   <!-- Controls stay visible while the plot uses the remaining height. -->
   <div class="results-body" {@attach tutorial(run.busy ? 'run' : undefined, 'plot')}>
     {#key attempt}
@@ -197,8 +208,9 @@
 </DockPanel>
 
 <style>
-  .plot-signal { flex: 1; min-width: 0; max-width: 16rem; margin-inline-start: var(--spacing-xs); }
-  .earlier { padding: var(--spacing-xs) var(--spacing-sm); font: var(--type-caption); color: var(--color-primary-text); white-space: nowrap; }
+  .plot-bar { display: flex; flex: none; align-items: center; gap: var(--spacing-2xs); padding: var(--spacing-xs) var(--spacing-xs) var(--spacing-2xs); }
+  .plot-signal { flex: 1; min-width: 0; max-width: 16rem; margin-inline-end: auto; }
+  .earlier { flex: none; padding-inline: var(--spacing-xs); font: var(--type-caption); color: var(--color-primary-text); white-space: nowrap; }
   .plot-actions { display: flex; justify-content: flex-end; gap: var(--spacing-xs); padding-top: var(--spacing-xs); border-top: 1px solid var(--color-divider); }
 
   .results-body { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; }

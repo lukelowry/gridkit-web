@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import fixture from '../../../packages/formats/test/small.case.json' with { type: 'json' };
 import emptyFixture from './fixtures/empty.case.json' with { type: 'json' };
-import { addCurvePoint, smoothCurve, configureMapping, caseCommand, inputMenu, json, mappingMenu, mappingPicker, openFiles, closeMappings, editMapping, showSection, showTable } from './app.js';
+import { addCurvePoint, smoothCurve, configureMapping, caseCommand, dockCommand, dockOptions, inputMenu, json, mappingMenu, mappingPicker, openDock, openFiles, closeMappings, editMapping, showSection, showTable } from './app.js';
 
 async function openCase(page: Page, value: { readonly header: { readonly case_name: string }; readonly [key: string]: unknown } = fixture) {
   await openFiles(page, json('example.case.msgpack', value));
@@ -205,7 +205,7 @@ test('column widths preview, cancel and persist independently of sorting and sel
 test('the event picker resizes its pinned ID locally', async ({ page }) => {
   await page.goto('./');
   await openCase(page);
-  await navigate(page, 'Solver');
+  await openDock(page, 'Events');
   await page.getByRole('button', { name: 'Add bus fault' }).click();
   const trigger = page.getByRole('combobox', { name: 'Event 1 bus' });
   await trigger.click();
@@ -616,7 +616,7 @@ test('a phone-width layout keeps every control in view without sideways scrollin
   expect(await caseMenu.locator('span').evaluate(label => label.clientWidth > 0 && label.scrollWidth > label.clientWidth)).toBe(true);
   await expect(page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Export', exact: true })).toBeInViewport();
   await expect(page.locator('.app-header').getByRole('button', { name: 'Download case', exact: true })).toHaveCount(0);
-  expect(await page.locator('.app-header').evaluate(header => header.lastElementChild?.classList.contains('header-table'))).toBe(true);
+  for (const name of ['Run simulation', 'Dock']) await expect(page.locator('.app-header').getByRole('button', { name, exact: true })).toBeInViewport({ ratio: 1 });
   await showCaseInfo(page);
   await expect(page.getByRole('button', { name: 'Download case', exact: true })).toBeInViewport();
   await expect(page.getByRole('button', { name: 'Discard case', exact: true })).toHaveCount(0);
@@ -625,6 +625,14 @@ test('a phone-width layout keeps every control in view without sideways scrollin
   await navigate(page, 'Buses');
   await expect(page.getByRole('gridcell', { name: 'North', exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  // Each of the dock's tabs fits beside its options.
+  for (const tab of ['Results', 'Mappings', 'Events', 'Monitors'] as const) {
+    await openDock(page, tab);
+    await expect(page.getByRole('tab', { name: tab, exact: true })).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole('button', { name: tab + ' options', exact: true })).toBeInViewport({ ratio: 1 });
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await dockCommand(page, 'Monitors', 'Close dock');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await expect(page.getByRole('combobox', { name: 'Theme', exact: true })).toBeInViewport();
   await page.getByRole('button', { name: 'Close settings' }).click();
@@ -722,7 +730,7 @@ test('edited settings never prompt on reload or case close', async ({ page }) =>
   page.on('dialog', async dialog => { prompts.push(dialog.message()); await dialog.dismiss(); });
   await page.goto('./');
   await openCase(page);
-  await navigate(page, 'Solver');
+  await openDock(page, 'Events');
   await page.getByLabel('Duration', { exact: true }).fill('3');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('button', { name: 'Interaction', exact: true }).click();
@@ -732,7 +740,7 @@ test('edited settings never prompt on reload or case close', async ({ page }) =>
   await page.reload();
   await expect(page.getByRole('region', { name: 'Welcome' })).toBeVisible();
   await openCase(page);
-  await navigate(page, 'Solver');
+  await openDock(page, 'Events');
   await page.getByLabel('Duration', { exact: true }).fill('3');
   await caseCommand(page, 'Close case');
   await expect(page.getByRole('region', { name: 'Welcome' })).toBeVisible();
@@ -843,7 +851,7 @@ test('one dock toggle reopens the chosen tab before a run', async ({ page }) => 
   await expect(page.getByRole('banner').getByRole('button', { name: /^(Mappings|Results)$/ })).toHaveCount(0);
   await toggle.click();
   const tabs = page.getByRole('tablist', { name: 'Dock' });
-  await expect(tabs.getByRole('tab')).toHaveText(['Results', 'Mappings']);
+  await expect(tabs.getByRole('tab')).toHaveText(['Results', 'Mappings', 'Events', 'Monitors']);
   await expect(tabs.getByRole('tab', { selected: true })).toHaveText('Mappings');
   await tabs.getByRole('tab', { name: 'Results' }).click();
   await expect(page.getByText('No results', { exact: true })).toBeVisible();
@@ -893,12 +901,17 @@ test('mappings expand inline and each dock section offers its own properties', a
   await expect(branchPicker.getByRole('button', { name: /^Radius/ })).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(branchAdd).toBeFocused();
+  // Mappings offers its reset once the case's mappings have left what the case opens with.
+  const customized = async (yes: boolean) => {
+    const reset = (await dockOptions(page, 'Mappings')).getByRole('menuitem', { name: 'Reset case mappings', exact: true });
+    await (yes ? expect(reset).toBeEnabled() : expect(reset).toBeDisabled());
+    await page.keyboard.press('Escape');
+  };
+  await customized(false);
   const list = await mappingPicker(page, 'Bus');
   await expect(list.getByRole('button', { name: /^Width/ })).toHaveCount(0);
   const radius = list.getByRole('button', { name: /^Radius/ });
-  const restore = dock.getByRole('button', { name: 'Reset case mappings', exact: true });
   await expect(radius.locator('.c-action__detail')).toHaveCount(0);
-  await expect(restore).toBeDisabled();
   await radius.focus();
   await page.keyboard.press('ArrowRight');
   const menu = page.getByRole('menu', { name: 'Bus radius', exact: true });
@@ -923,7 +936,7 @@ test('mappings expand inline and each dock section offers its own properties', a
   await page.keyboard.press('Escape');
   const panel = await editMapping(page, 'Bus', 'Radius');
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect(page.getByRole('tablist', { name: 'Dock' }).getByRole('tab')).toHaveText(['Results', 'Mappings']);
+  await expect(page.getByRole('tablist', { name: 'Dock' }).getByRole('tab')).toHaveText(['Results', 'Mappings', 'Events', 'Monitors']);
   await expect(panel.locator('.ylabel')).toHaveCSS('writing-mode', 'vertical-rl');
   await expect(panel.locator('.xtick')).toHaveText(['1', '1.5', '2']);
   await expect(panel.getByRole('button', { name: /^(Add|Remove) point/ })).toHaveCount(0);
@@ -980,17 +993,17 @@ test('mappings expand inline and each dock section offers its own properties', a
   const fresh = await mappingMenu(page, 'Bus', 'Radius');
   await expect(fresh.getByRole('menuitemradio', { name: 'number', exact: true })).toHaveAttribute('aria-checked', 'false');
   await page.keyboard.press('ArrowLeft');
-  await expect(restore).toBeDisabled();
+  await customized(false);
   const color = await mappingMenu(page, 'Bus', 'Color');
   await expect(color.getByRole('group', { name: 'Parameters', exact: true }).getByRole('menuitemradio', { name: 'kv', exact: true })).toHaveAttribute('aria-checked', 'true');
   await expect(color.getByRole('menuitemradio', { name: 'None', exact: true })).toHaveCount(0);
   await color.getByRole('group', { name: 'Parameters', exact: true }).getByRole('menuitemradio', { name: 'kv', exact: true }).click();
-  await expect(restore).toBeEnabled();
+  await customized(true);
   await expect(buses.locator('summary')).toHaveCount(0);
   await expect(busAdd).toBeVisible();
   // Choosing what the default reads keeps nothing of its own.
   await (await mappingMenu(page, 'Bus', 'Color')).getByRole('group', { name: 'Parameters', exact: true }).getByRole('menuitemradio', { name: 'kv', exact: true }).click();
-  await expect(restore).toBeDisabled();
+  await customized(false);
   // Every mapping restores at once.
   await (await mappingMenu(page, 'Bus', 'Label')).getByRole('menuitemradio', { name: 'name', exact: true }).click();
   const label = await editMapping(page, 'Bus', 'Label');
@@ -999,10 +1012,9 @@ test('mappings expand inline and each dock section offers its own properties', a
   await source.selectOption('number');
   await expect(source).toHaveValue('number');
   await expect(label.getByRole('button', { name: 'Configure' })).toHaveCount(0);
-  await expect(restore).toBeEnabled();
-  await restore.click();
+  await dockCommand(page, 'Mappings', 'Reset case mappings');
   expect(await savedRenderer()).not.toHaveProperty('mappings');
-  await expect(restore).toBeDisabled();
+  await customized(false);
 });
 
 test('branch width edits persist without signal modifiers', async ({ page, isMobile }) => {

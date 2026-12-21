@@ -16,10 +16,35 @@ export const json = (name: string, value: unknown, owner?: unknown) => name.ends
 export const openFiles = (page: Page, ...files: ReturnType<typeof json>[]) =>
   page.getByLabel('Open case files', { exact: true }).setInputFiles(files);
 
-export async function downloadSolver(page: Page) {
+type DockTab = 'Results' | 'Mappings' | 'Events' | 'Monitors';
+/** Shows the dock's tab `name`, and answers its panel. */
+export async function openDock(page: Page, name: DockTab) {
+  const panel = page.getByRole('region', { name, exact: true });
+  const tab = page.getByRole('tab', { name, exact: true });
+  if (!await tab.isVisible()) await page.getByRole('button', { name: 'Dock', exact: true }).click();
+  if (!await panel.isVisible()) await tab.click();
+  await expect(panel).toBeVisible();
+  return panel;
+}
+
+/** Opens the options of the dock's tab `tab`, and answers their menu. */
+export async function dockOptions(page: Page, tab: DockTab) {
+  await openDock(page, tab);
+  const menu = page.getByRole('menu', { name: tab + ' options', exact: true });
+  if (!await menu.isVisible()) await page.getByRole('button', { name: tab + ' options', exact: true }).click();
+  await expect(menu).toBeVisible();
+  return menu;
+}
+
+/** Runs the command `name` of the options of the dock's tab `tab`. */
+export async function dockCommand(page: Page, tab: DockTab, name: string) {
+  await (await dockOptions(page, tab)).getByRole('menuitem', { name, exact: true }).click();
+}
+
+/** The solver file as the dock's `tab` saves it. */
+export async function downloadSolver(page: Page, tab: 'Events' | 'Monitors' = 'Events') {
   const ready = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Downloads', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Download solver file', exact: true }).click();
+  await dockCommand(page, tab, 'Download solver file');
   return JSON.parse(await readFile(await (await ready).path(), 'utf8'));
 }
 
@@ -44,21 +69,8 @@ export async function showSection(dialog: Locator, label: string) {
   else await dialog.getByRole('button', { name: label, exact: true }).click();
 }
 
-export async function openMappings(page: Page) {
-  const dock = page.getByRole('region', { name: 'Mappings', exact: true });
-  const tab = page.getByRole('tab', { name: 'Mappings', exact: true });
-  if (!await tab.isVisible()) {
-    const toggle = page.getByRole('button', { name: 'Dock', exact: true });
-    if (!await toggle.isVisible()) await page.getByRole('button', { name: 'Network', exact: true }).click();
-    await toggle.click();
-  }
-  if (!await dock.isVisible()) await tab.click();
-  await expect(dock).toBeVisible();
-  return dock;
-}
-
 export async function mappingPicker(page: Page, mark: string) {
-  const dock = await openMappings(page);
+  const dock = await openDock(page, 'Mappings');
   const name = 'Add new mapping, ' + mark;
   const list = dock.getByRole('dialog', { name, exact: true });
   if (!await list.isVisible()) await dock.getByRole('button', { name, exact: true }).click();
@@ -93,7 +105,7 @@ export async function showTable(page: Page, name: 'Model' | 'State') {
 }
 
 export async function editMapping(page: Page, mark: string, property: string) {
-  const dock = await openMappings(page);
+  const dock = await openDock(page, 'Mappings');
   const group = dock.getByRole('group', { name: mark, exact: true });
   const editor = group.getByRole('region', { name: mark + ' ' + property.toLowerCase(), exact: true });
   if (!await editor.isVisible()) await group.locator('summary').filter({ has: page.getByText(property, { exact: true }) }).click();
@@ -109,8 +121,7 @@ export async function configureMapping(editor: Locator) {
 }
 
 export async function closeMappings(page: Page) {
-  await page.getByRole('button', { name: 'Mappings options' }).click();
-  await page.getByRole('menuitem', { name: 'Close dock' }).click();
+  await dockCommand(page, 'Mappings', 'Close dock');
   await expect(page.getByRole('region', { name: 'Mappings', exact: true })).toHaveCount(0);
 }
 
