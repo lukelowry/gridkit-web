@@ -245,10 +245,10 @@
     void playhead.time;
     report(live);
   });
-  notices.watch(() => error ? 'The plot could not be drawn. ' + error : '', () => ({ action: { label: 'Retry plot', run: onretry } }));
-  notices.watch(() => invalid ? 'The plot reported a rendering problem. ' + invalid : '');
+  notices.watch(() => error ? 'Plot failed. ' + error : '', () => ({ action: { label: 'Retry plot', run: onretry } }));
+  notices.watch(() => invalid ? 'Plot error. ' + invalid : '');
   // It clears once they are read; Retry reads them at once rather than after latkit's wait, up to a minute.
-  notices.watch(() => !error && missing ? 'Some of the plot\'s results could not be read. ' + missing : '',
+  notices.watch(() => !error && missing ? 'Incomplete plot data. ' + missing : '',
     () => ({ action: { label: 'Retry', run: () => plot?.source.refresh() } }));
 </script>
 

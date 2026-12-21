@@ -41,7 +41,6 @@
           <img src={preferences.theme === 'dark' ? tamWhite : tamBox} alt="Texas A&amp;M University" width="72" height="72" />
         </div>
         <h1>GridKit Web</h1>
-        <p>Power system simulator</p>
         <div class="welcome__commands" role="group" aria-label="Get started">
           <button type="button" class="welcome__command primary" bind:this={primary} disabled={action.disabled}
             aria-haspopup={action.popup} onclick={action.run}>
@@ -65,7 +64,7 @@
     <Toasts />
   </div>
 </AppShell>
-{#if browsing}
+{#if browsing && library.status !== 'absent'}
   <LibraryDialog {openFiles} onclose={() => { browsing = false; }} />
 {/if}
 
@@ -85,7 +84,6 @@
   :global(:root[data-theme="dark"]) .welcome__leaf { filter: brightness(0) invert(1); }
   @media (forced-colors: active) { .welcome__identity { forced-color-adjust: none; } }
   h1 { margin: 0; font: var(--weight-emphasis) 2.25rem/1.15 var(--font-body); letter-spacing: -0.025em; }
-  p { margin: var(--spacing-xs) 0 0; color: var(--color-text-3); }
   .welcome__commands { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--spacing-sm); margin-top: calc(2 * var(--spacing-lg)); }
   .welcome__commands .primary { grid-column: 1 / -1; }
   .welcome__command {

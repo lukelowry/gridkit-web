@@ -129,7 +129,7 @@ export class StudyEditor {
       this.#typed = { text, error: '' };
     } catch (error) {
       this.#typed = { text, error: error instanceof SyntaxError
-        ? 'Enter valid JSON. Check quotes, commas, and braces.' : errorMessage(error) };
+        ? 'Invalid JSON.' : errorMessage(error) };
     }
   }
   formatJson() {

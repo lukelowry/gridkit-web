@@ -12,7 +12,7 @@ export function memoryRows(budget: { used: number }): RowFile {
     const needed = Math.ceil((at + count) / blockSize) - blocks.length;
     if (write && needed > 0) {
       if (budget.used + needed * blockSize > sessionStorageBytes)
-        throw new SolverError('storage', 'Browser storage is unavailable and this simulation exceeds session memory. Shorten its duration or record fewer signals.');
+        throw new SolverError('storage', 'Recording exceeds session memory. Record fewer signals or shorten the run.');
       while (blocks.length * blockSize < at + count) { blocks.push(new Uint8Array(blockSize)); budget.used += blockSize; }
     }
     for (let offset = 0; offset < count;) {

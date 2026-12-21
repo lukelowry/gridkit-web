@@ -62,7 +62,7 @@
                 <Icon name={column.visible ? 'visible' : 'hidden'} />
               </button>
               <button type="button" class="order" aria-label={`Reorder ${name(column)}`} aria-pressed={current?.key === column.key}
-                title={`Reorder ${name(column)}. Drag the grip or use Up and Down.`} aria-keyshortcuts="ArrowUp ArrowDown"
+                title="Drag or use Up and Down" aria-keyshortcuts="ArrowUp ArrowDown"
                 onfocus={() => { selected = column.key; }} onclick={() => { selected = column.key; }} onkeydown={keydown}>
                 <span class="column-name">{column.label}</span>
                 {#if column.group}<small class="c-action__detail">{column.group}</small>{/if}

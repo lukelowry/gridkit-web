@@ -122,7 +122,7 @@
     {#if span === 'fixed'}
       {@render ends('extents', Array.isArray(domain) ? domain : null, unit, pair => ({ ...ranged, domain: pair }))}
     {:else}
-      <label class="center" title="Extents reach as far below this value as above it"><span>Center</span>
+      <label class="center" title="Center of symmetric range"><span>Center</span>
         <span class="c-field">
           <input type="number" step="any" aria-label="Center" value={ranged.center ?? ''} onchange={event => {
             const center = event.currentTarget.valueAsNumber;

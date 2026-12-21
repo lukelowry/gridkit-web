@@ -99,7 +99,7 @@ export function channelLabel(channel: Channel) {
 }
 
 // GridKit records all bus models under Bus, and each device class under its own table.
-export const quantityKey = (table: string, output: string, unit: string) => JSON.stringify([table, output, unit]);
+const quantityKey = (table: string, output: string, unit: string) => JSON.stringify([table, output, unit]);
 
 const quantitiesByChannels = new WeakMap<readonly Channel[], readonly Quantity[]>();
 export function quantitiesOf(channels: readonly Channel[]): readonly Quantity[] {

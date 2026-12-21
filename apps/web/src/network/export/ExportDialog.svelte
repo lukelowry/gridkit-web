@@ -238,7 +238,7 @@
   {#snippet footer()}
     {#if progress !== null}<progress class="export-progress" max="1" value={progress} aria-label={kind === 'video' ? 'Recording' : 'Saving'}></progress>{/if}
     <button type="button" class="export-action" class:inactive={kind !== 'image'} aria-hidden={kind !== 'image'} tabindex={kind === 'image' ? 0 : -1}
-      title={copyAvailable ? 'Copy as PNG' : 'Clipboard unavailable. Save the image instead.'}
+      title={copyAvailable ? 'Copy as PNG' : 'Clipboard unavailable. Use Download.'}
       disabled={busy || !recordable || !copyAvailable} onclick={copyPicture}><span class:inactive={copied}>Copy</span><span class:inactive={!copied}>Copied</span></button>
     {#if ready}<button type="button" onclick={() => { ready = null; error = ''; }}>Edit</button>{/if}
     <button type="button" class="primary export-action" disabled={!busy && !ready && !recordable} onclick={exportFile}>

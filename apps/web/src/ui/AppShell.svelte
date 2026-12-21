@@ -94,6 +94,7 @@
     .app-header :global(.header-table) { gap: var(--spacing-xs); }
     .rail :global(.mobile-action-label) { display: block; }
     .rail {
+      container: rail / inline-size;
       grid-row: 3; flex-direction: row; gap: 0; border-inline-end: 0; border-top: 1px solid var(--color-border);
       padding: var(--spacing-2xs) calc(var(--spacing-xs) + var(--safe-right))
         var(--spacing-2xs) calc(var(--spacing-xs) + var(--safe-left));
@@ -106,6 +107,10 @@
     /* Without the frame's insets, the side dock keeps its own, as the header does. */
     .app-shell > :global(.app-dock.right) { padding: var(--safe-top) var(--safe-right) 0 0; background: var(--color-surface-1); }
   }
+  /* A phone's bar drops captions rather than overflow: the actions' first, as the desktop rail shows none, then the views'.
+     Each width is where those captions fit: their text in rem, then the borders and 44px minimums in px. */
+  @container rail (width < calc(19.5rem + 30px)) { .rail :global(.mobile-action-label) { display: none; } }
+  @container rail (width < calc(10.3rem + 155px)) { .rail :global(span) { display: none; } }
   @media (min-width: 768px) and (max-height: 480px) {
     .rail :global(button) { min-block-size: var(--spacing-touch-h); padding-block: var(--spacing-2xs); }
     .rail :global(svg) { inline-size: 16px; block-size: 16px; }

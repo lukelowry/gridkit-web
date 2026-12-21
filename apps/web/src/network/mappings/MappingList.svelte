@@ -13,8 +13,7 @@
   const session = getSession(), { mappings } = session;
   const id = $props.id();
   const basisNames = { change: 'change', percent: 'percent change' } as const;
-  /** What the next run monitors of `outputs`, which the run has not recorded: `Vi monitored from the next run`. */
-  const monitoredNext = (outputs: readonly string[]) => outputs.map(output => signalLabel(output)).join(', ') + ' monitored from the next run';
+  const monitoredNext = (outputs: readonly string[]) => outputs.map(output => signalLabel(output)).join(', ') + ' on next run';
   /** Signals available to this property, including any it already reads. */
   function choices(row: PropertyRow, later: (id: string) => boolean): MenuGroups {
     const current = new Set(row.reads.map(read => read.output));

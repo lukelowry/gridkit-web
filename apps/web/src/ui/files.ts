@@ -29,7 +29,7 @@ export function canCopyPng(): boolean {
 
 /** Give the clipboard a promise while the click is active, then start drawing. */
 export async function copy(make: () => Promise<Blob>): Promise<void> {
-  if (!canCopyPng()) throw new Error('Clipboard unavailable. Save the image instead.');
+  if (!canCopyPng()) throw new Error('Clipboard unavailable. Use Download.');
   let supply!: (file: Promise<Blob>) => void;
   const file = new Promise<Blob>(resolve => { supply = resolve; });
   void file.catch(() => {});

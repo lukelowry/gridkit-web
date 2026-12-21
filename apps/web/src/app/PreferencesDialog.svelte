@@ -32,7 +32,7 @@
     error = '';
     try {
       if (invalid) {
-        error = 'Resolve the settings errors before continuing.'; return;
+        error = 'Check invalid settings.'; return;
       }
       if (dirty) preferences.apply(draft.serialize());
       onclose();

@@ -39,7 +39,7 @@
     void replaced().then(yes => {
       if (!yes || outdated) return;
       outdated = true;
-      notices.notify('GridKit Web was updated since this page opened.', { key: 'replaced', action: reload });
+      notices.notify('GridKit Web updated.', { key: 'replaced', action: reload });
     });
   });
 </script>

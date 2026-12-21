@@ -380,7 +380,7 @@ test('renderer selection and view switching', async ({ page }) => {
   await projection.click();
   const globe = projections.getByRole('menuitemradio', { name: 'Globe', exact: true });
   await expect(globe).toHaveAttribute('aria-disabled', 'true');
-  await expect(globe).toHaveAttribute('title', 'Globe needs geographic bus coordinates');
+  await expect(globe).toHaveAttribute('title', 'Requires geographic coordinates');
   // Playwright treats an aria-disabled button as disabled; a person can still press it, and nothing happens. A forced click
   // skips waiting for the popover to settle where it opens; hovering first waits.
   await globe.hover();
@@ -525,7 +525,7 @@ test('rendering failure leaves table and files usable', async ({ page }) => {
   await page.goto('./');
   await openCase(page);
   await navigate(page, 'Network');
-  await expect(page.getByRole('alert')).toContainText('Rendering is unavailable. This browser has no WebGL2.');
+  await expect(page.getByRole('alert')).toContainText('WebGL2 unavailable.');
   await navigate(page, 'Model');
   await expect(page.getByRole('grid', { name: 'Bus' })).toBeVisible();
   const downloaded = await downloadCase(page);

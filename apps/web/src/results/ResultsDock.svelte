@@ -17,8 +17,10 @@
   import { tutorial } from '../ui/tutorial.js';
 
   type Side = Preferences['resultsDock'];
-  let { side, collapsed = $bindable(false), ondock, onclose }: {
+  let { side, collapsed = $bindable(false), controls = $bindable(0), ondock, onclose }: {
     collapsed?: boolean;
+    /** How tall the results stand with no room left for the plot: any shorter cuts off their controls. */
+    controls?: number;
     /** Where in the workspace the results lie. */
     side: Side;
     /** Moves the results to the other side; without it, they stay where they are. */
@@ -91,7 +93,7 @@
   const requested = $derived(plotTitle(run.trace.axes, run.trace.basis));
   const title = $derived(plot ? plotTitle(plot, plot.basis) : requested);
   const compactTitle = $derived(plot ? plotTitle(plot, plot.basis, true) : plotTitle(run.trace.axes, run.trace.basis, true));
-  const signals = $derived(session.monitorCommands);
+  const signals = $derived(run.trace.signals);
   const viewerReady = $derived(!run.openingError && !run.openingResults);
   const canPlay = $derived(run.recorded && viewerReady);
   // State can still read individual samples when the browser cannot open a plot recording.
@@ -117,6 +119,9 @@
     await tick();
     plotView?.focus();
   }
+  let toolbarHeight = $state(0), timelineHeight = $state(0), playbackHeight = $state(0);
+  // With the border above the toolbar and the one above the plot.
+  $effect(() => { controls = toolbarHeight + timelineHeight + playbackHeight + 2; });
   let scrubber = $state<HTMLInputElement>();
   // Bounds before the value, together: a value outside earlier bounds was clamped to them, and would stay there.
   $effect(() => {
@@ -137,26 +142,24 @@
   }
 </script>
 
-{#snippet picker(label: string, value: string, compact: string, groups: MenuGroups, disabled: boolean)}
-  <div class="signal-picker">
-    <Menu {label} {groups}>
-      {#snippet trigger(id, expanded)}
-        <h2><button type="button" aria-label={label + ': ' + value} title={value} aria-haspopup="menu" aria-expanded={expanded}
-          aria-controls={id} popovertarget={id} {disabled} {@attach tutorial('signal')}>
-          <span>{value}</span>{#if value !== compact}<span class="compact-title">{compact}</span>{/if}<Icon name="chevron" />
-        </button></h2>
-      {/snippet}
-    </Menu>
-  </div>
-{/snippet}
-
 <section class={['results-dock', side]} aria-label="Simulation">
   <span class="sr-only" role="status">{from}</span>
-  <div class="results-toolbar">
+  <div class="results-toolbar" bind:offsetHeight={toolbarHeight}>
     <button type="button" class="c-icon-btn results-pin" aria-label="Pin results panel" aria-pressed={preferences.value.resultsPinned}
       title={preferences.value.resultsPinned ? 'Unpin results panel' : 'Pin results panel'}
       onclick={() => preferences.set('resultsPinned', !preferences.value.resultsPinned)}><Icon name="pin" /></button>
-    {@render picker('Plot signal', title, compactTitle, [signals], !signals.length)}
+    {#key side}
+      <div class="signal-picker">
+        <Menu label="Plot signal" groups={[signals]}>
+          {#snippet trigger(id, expanded)}
+            <h2><button type="button" aria-label={'Plot signal: ' + title} {title} aria-haspopup="menu" aria-expanded={expanded}
+              aria-controls={id} popovertarget={id} disabled={!signals.length} {@attach tutorial('signal')}>
+              <span>{title}</span>{#if title !== compactTitle}<span class="compact-title">{compactTitle}</span>{/if}<Icon name="chevron" />
+            </button></h2>
+          {/snippet}
+        </Menu>
+      </div>
+    {/key}
     <div class="results-panel-actions">
       <MappingPopover kind="Scales" label="Trace scales">
         {#snippet children(close)}
@@ -185,7 +188,7 @@
       {/key}
     </div>
     <!-- The measured plot axis owns the rail; controls never shorten or offset its domain. -->
-    <div class="timeline">
+    <div class="timeline" bind:offsetHeight={timelineHeight}>
       <div class="scrubber" style:left={`${plot?.x || !measured ? 8 : measured.left}px`} style:right={`${plot?.x || !measured ? 8 : measured.right}px`}>
         <div class="scrubber__track" aria-hidden="true">
           <i class="scrubber__recorded" style:transform={`scaleX(${fraction(run.range[1])})`}></i>
@@ -203,7 +206,7 @@
         }} />
       </div>
     </div>
-    <div class="playback">
+    <div class="playback" bind:offsetHeight={playbackHeight}>
       <IconButton label={run.playing ? 'Pause' : 'Play'} icon={run.playing ? 'pause' : 'play'}
         disabled={!canPlay} onclick={() => run.play(!run.playing)} {@attach tutorial('play')} />
       <div class="playback-meta">
@@ -251,6 +254,7 @@
   .time-label { font: var(--type-caption); margin-right: var(--spacing-xs); }
   .speed { flex: none; text-align-last: right; }
   .timeline { position: relative; flex: none; height: 24px; }
+  @media (max-width: 767px), (any-pointer: coarse) { .timeline { height: var(--spacing-touch-h); } }
   .playback { display: flex; align-items: center; flex: none; gap: var(--spacing-xs); padding: 0 var(--spacing-xs); border-top: 1px solid var(--color-divider); }
   .playback-meta { display: flex; flex: 1; min-width: 0; align-items: center; gap: var(--spacing-sm); }
   .time, .speed { flex: none; }
@@ -258,7 +262,7 @@
     font: var(--type-caption); font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--color-text-2); }
   .trace-detail bdi { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--color-text-1); }
   .trace-detail span { flex: none; }
-  .scrubber { position: absolute; min-width: 0; height: 24px;
+  .scrubber { position: absolute; inset-block: 0; min-width: 0;
     --track: color-mix(in oklab, var(--color-primary-text) 30%, var(--color-divider)); }
   @container results (max-width: 519px) { .time-label, .time-duration { display: none; } }
   .scrubber__track { position: absolute; inset-inline: 0; top: calc(50% - 2px); height: 4px; overflow: hidden; border-radius: 2px; background: var(--color-divider); forced-color-adjust: none; }

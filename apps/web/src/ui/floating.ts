@@ -27,9 +27,8 @@ export function trackFloating(popup: HTMLElement, origin: () => FloatingOrigin, 
       const panel = parent.getBoundingClientRect();
       const right = rightEdge - panel.right, leftRoom = panel.left - leftEdge;
       const below = bottomEdge - panel.bottom, above = panel.top - topEdge;
-      if (Math.max(right, leftRoom) < width && matchMedia('(pointer: coarse)').matches && Math.max(below, above) >= desired) {
-        // A phone stacks a menu under or over its panel where it fits whole, keeping the panel readable; otherwise it lies over
-        // the panel from its row.
+      if (Math.max(right, leftRoom) < width && Math.max(below, above) >= desired) {
+        // Keep both menus readable when a narrow viewport has room to stack them.
         const down = below >= desired || below >= above;
         room = down ? below : above;
         left = panel.left;

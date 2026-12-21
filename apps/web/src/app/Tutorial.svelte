@@ -50,7 +50,8 @@
   $effect(() => {
     if (shown?.kind === 'step') {
       const { tutorial, at, step } = shown;
-      void workspace.notices.announce(`Step ${at + 1} of ${tutorial.steps.length}: ${step.path.join(', ')}. ${step.text}`);
+      const path = `Step ${at + 1} of ${tutorial.steps.length}: ${step.path.join(', ')}.`;
+      void workspace.notices.announce('text' in step ? path + ' ' + step.text : path);
     } else if (shown) void workspace.notices.announce(`${shown.tutorial.title}: tutorial complete.`);
   });
   /** The note's own button, on a step that has one and on a finished tutorial. */
@@ -236,7 +237,7 @@
             <span class="sr-only">Step {shown.at + 1} of {tutorial.steps.length}:</span>
             {#each step.path as name, index (index)}{#if index}<Icon name="chevron" />{/if}<b class:off={index !== Math.min(hop, step.path.length - 1)}>{name}</b>{/each}
           </p>
-          <p class="text">{step.text}</p>
+            {#if 'text' in step}<p class="text">{step.text}</p>{/if}
         </div>
         {#if shown.button}<button type="button" class="primary" bind:this={button} onclick={go}>{shown.button}</button>{/if}
       {:else}
@@ -247,10 +248,7 @@
             <circle class="disc" cx="12" cy="12" r="11" />
             <path class="tick" d="m7 12.5 3.25 3.25L17 9" pathLength="1" />
           </svg>
-          <div>
-            <p class="path">Tutorial complete</p>
-            <p class="text">{next ? `Next: ${next.title}` : 'All tutorials done'}</p>
-          </div>
+            <p class="path">{next ? `Next: ${next.title}` : 'All tutorials complete'}</p>
         </div>
         {#if next}
           <button type="button" class="primary" aria-label={`Start ${next.title}`} bind:this={button} onclick={() => start(next)}>Start</button>

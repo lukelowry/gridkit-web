@@ -112,7 +112,7 @@ for (const edge of [false, true]) test('monitor and network mirror hover and cli
     await expect(signals.getByRole('menuitemradio', { name: 'Time', exact: true })).toHaveCount(0);
     await signals.getByRole('menuitem', { name: 'Bus', exact: true }).press('ArrowRight');
     await page.keyboard.type('vm');
-    await expect(signals.getByRole('menuitemradio', { name: 'Show Vm', exact: true })).toBeFocused();
+    await expect(signals.getByRole('menuitemradio', { name: /^Vm\b/ })).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(panel.getByRole('button', { name: 'Plot signal: Vm', exact: true })).toBeFocused();
     await expect(plot).toHaveAccessibleName(/time in seconds/);

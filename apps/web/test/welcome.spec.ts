@@ -138,7 +138,7 @@ test('a page whose files were replaced since it opened says so, and offers the p
     : route.fulfill({ contentType: 'text/html', body: '<!doctype html><script type="module" src="./assets/index-next.js"></script>' }));
   await page.route('**/assets/SolverSettings-*', route => route.fulfill({ status: 404 }));
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
-  await expect(page.getByRole('alert').filter({ hasText: 'GridKit Web was updated since this page opened.' })).toHaveCount(1);
+  await expect(page.getByRole('alert').filter({ hasText: 'GridKit Web updated.' })).toHaveCount(1);
   const reloaded = page.waitForRequest(request => request.isNavigationRequest());
   await page.getByRole('button', { name: 'Reload page', exact: true }).click();
   await reloaded;

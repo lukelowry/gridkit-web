@@ -53,7 +53,7 @@
         <!-- The dialog opens on the tutorial to take, not on its close button. -->
         <!-- svelte-ignore a11y_autofocus -->
         <button type="button" class="c-action" data-current={current || undefined} aria-busy={opening === tutorial.id}
-          aria-describedby={`${id}-${tutorial.id}`} title={why ?? tutorial.summary} disabled={workspace.opening || unavailable}
+          aria-describedby={`${id}-${tutorial.id}`} title={why} disabled={workspace.opening || unavailable}
           autofocus={tutorial === first} onclick={() => void start(tutorial)}>
           <Icon name={tutorial.icon} /><span class="c-action__label">{tutorial.title}</span>
           {#if current}<small class="c-action__detail">{running!.at + 1} of {tutorial.steps.length}</small>

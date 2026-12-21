@@ -47,7 +47,7 @@
   let area = $state<HTMLElement>();
   let areaWidth = $state(0), areaHeight = $state(0), dockWidth = $state(0), dockHeight = $state(0);
   let resultsWidth = $state<number | null>(null), resultsHeight = $state<number | null>(null);
-  let dockPreview = $state<number | null>(null);
+  let dockPreview = $state<number | null>(null), dockControls = $state(0);
   let resultsCollapsed = $state(false);
   const resultsId = $props.id();
   const run = $derived(simulation.run?.failed && !simulation.run.recorded ? null : simulation.run);
@@ -74,13 +74,14 @@
     untrack(() => currentRun?.draw(network, plot));
   });
   const maxDockWidth = $derived(Math.max(320, areaWidth - 240));
-  // Forms and tables keep at least half the phone workspace while results are open.
-  const maxDockHeight = $derived(Math.max(0, areaWidth < sideDockMin && view !== 'network'
+  // Forms and tables keep at least half the phone workspace while results are open. Results open leaving the view 240px, or
+  // with less room, as much as their plot gets, and never stand shorter than their controls, whatever that leaves.
+  const maxDockHeight = $derived(Math.max(dockControls, areaWidth < sideDockMin && view !== 'network'
     ? areaHeight * .5 : areaHeight - Math.min(96, areaHeight * .25)));
-  const minDockHeight = $derived(Math.min(240, maxDockHeight));
+  const minDockHeight = $derived(Math.max(dockControls, Math.min(240, areaHeight * .5)));
   const resultsSize = $derived(dockPreview ?? Math.round(side === 'right'
     ? Math.min(maxDockWidth, Math.max(320, resultsWidth ?? Math.min(560, areaWidth * .32)))
-    : Math.min(maxDockHeight, Math.max(minDockHeight, resultsHeight ?? 400))));
+    : Math.min(maxDockHeight, Math.max(minDockHeight, resultsHeight ?? Math.min(400, Math.max(areaHeight - 240, (areaHeight + dockControls) / 2))))));
   const dock = $derived<Dock>(!run ? undocked : side === 'right' ? { right: dockWidth, bottom: 0 } : { right: 0, bottom: dockHeight });
 </script>
 
@@ -160,7 +161,7 @@
         {/key}
       {/if}
       <Lazy load={() => import('../results/ResultsDock.svelte')}>
-        {#snippet children({ default: ResultsDock })}<ResultsDock {side} bind:collapsed={resultsCollapsed}
+        {#snippet children({ default: ResultsDock })}<ResultsDock {side} bind:collapsed={resultsCollapsed} bind:controls={dockControls}
         onclose={() => { simulation.close(); workspace.focusView(); void workspace.notices.announce('Monitor closed.'); }}
         ondock={areaWidth >= sideDockMin ? next => preferences.set('resultsDock', next) : undefined} />{/snippet}
       </Lazy>

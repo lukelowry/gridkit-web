@@ -124,9 +124,7 @@
             }} />
         </div>
         <span class="sr-only" role="status">{#if catalog && !cases?.reading}{shown.length} {shown.length === 1 ? 'case' : 'cases'}{/if}</span>
-        {#if library.status === 'absent'}
-          <p class="library__state">Open files from your device.</p>
-        {:else if !catalog}
+        {#if !catalog}
           <p class="library__state" role="status">{library.status === 'unreachable' || cases?.error ? '' : 'Loading…'}</p>
         {:else if !shown.length}
           <p class="library__state">{words.length ? 'No matching cases.' : 'No cases here.'}</p>

@@ -47,11 +47,11 @@ it('reports a first-frame timeout instead of retrying indefinitely; retry rebuil
   const host = makeHost();
   host.activate(true);
   await host.show(canvas);
-  await vi.waitFor(() => expect(host.fault).toContain('did not finish drawing: drawing timed out while waiting on compiling.'));
+  await vi.waitFor(() => expect(host.fault).toContain('drawing timed out (compiling).'));
   expect(mocks.done).toHaveBeenCalledTimes(1);
   expect(host.ready).toBe(false);
   host.update();
-  expect(host.fault).toContain('did not finish drawing');
+  expect(host.fault).toContain('drawing timed out');
   host.retry(canvas);
   await vi.waitFor(() => expect(host.ready).toBe(true));
   expect(mocks.created).toHaveBeenCalledTimes(2);
@@ -103,7 +103,7 @@ it('says what to change when the browser has no WebGL2', async () => {
   const host = makeHost();
   host.activate(true);
   await host.show(canvas);
-  expect(host.fault).toBe('This browser has no WebGL2. Turn on hardware acceleration in its settings, or open Model.');
+  expect(host.fault).toBe('WebGL2 unavailable. Enable hardware acceleration or open Model.');
   host.destroy();
 });
 

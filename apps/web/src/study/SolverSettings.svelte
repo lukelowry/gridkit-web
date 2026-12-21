@@ -170,7 +170,7 @@
         {/if}
       </fieldset>
       {:else}
-        <p>Event {index + 1}{event.type ? ` (${event.type})` : ''} is editable in Solver JSON.</p>
+        <p>Event {index + 1}{event.type ? ` (${event.type})` : ''} — edit in JSON</p>
       {/if}
     {/each}
 

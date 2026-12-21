@@ -14,7 +14,7 @@ import { inputName } from '../library/choices.js';
 import { CaseMappings } from '../network/mappings.svelte.js';
 import { paletteTokens } from '../network/defaults.js';
 import { networkPlan, type NetworkPlan } from '../network/plan.js';
-import type { Command, IconCommand, Submenu } from '../menu.js';
+import type { Command, Submenu } from '../menu.js';
 import type { Notices } from '../notices.svelte.js';
 import type { TableName } from '../preferences/definitions.js';
 import { monitorOptions, resultPolicy } from '../preferences/renderer.js';
@@ -22,7 +22,6 @@ import type { PreferencesState } from '../preferences/state.svelte.js';
 import { partitionDescription } from '../network/partition.js';
 import { studyDownload } from '../study/files.js';
 import { caseInputs, type ReadFile, type RunRequest } from '../study/prepare.js';
-import { quantityKey } from '../simulation/channels.js';
 import { Simulation } from '../simulation/simulation.svelte.js';
 import { modelColumns, monitorColumns, stateColumns } from '../table/columns.js';
 import type { Columns } from '../table/rows.js';
@@ -335,18 +334,27 @@ export class CaseSession {
   /** How the results plot draws: the site's settings, then the browser's. */
   readonly monitor = $derived.by(() => monitorOptions(this.#options.preferences.site.plot, this.#options.preferences.plot));
 
-  readonly monitorClasses = $derived.by(() => {
+  readonly #monitorClasses = $derived.by(() => {
     const selection = this.study.value.monitored_variables;
     return monitorClasses(this.document, selection === undefined ? this.runNetwork.wanted() : [], selection);
   });
-  readonly recording = $derived.by(() => estimateRecording(this.study.value, this.monitorClasses));
+  readonly recording = $derived.by(() => estimateRecording(this.study.value, this.#monitorClasses));
+  readonly #mapped = $derived(mappedMonitors(this.document, this.runNetwork.wanted()));
+  readonly recordingLabel = $derived.by(() => {
+    const selection = this.study.value.monitored_variables;
+    if (selection === undefined) return 'Full network';
+    const { busNumbers, valid } = this.#monitorClasses;
+    if (!valid) return 'Invalid selection';
+    if (busNumbers.length) return (busNumbers.length === 1 ? 'Bus ' : 'Buses ') + busNumbers.join(', ');
+    return equal(selection, this.#mapped) ? 'Mapped signals only' : 'Custom';
+  });
   recordNetwork() {
     const study = { ...this.study.value };
     delete study.monitored_variables;
     this.study.update(study, false);
   }
   recordMapped() {
-    this.study.update({ ...this.study.value, monitored_variables: mappedMonitors(this.document, this.runNetwork.wanted()) }, false);
+    this.study.update({ ...this.study.value, monitored_variables: this.#mapped }, false);
   }
   recordBuses(text: string) {
     const { study } = this;
@@ -359,44 +367,29 @@ export class CaseSession {
     }
   }
 
-  /** Showing a signal reads the current recording. Queue changes only edit the solver file. */
-  readonly monitorCommands = $derived.by<Submenu[]>(() => {
-    const { study, simulation: { run } } = this;
-    const { groups, valid } = this.monitorClasses;
-    const error = study.jsonError || (valid ? '' : this.recording.issue);
-    const quantities = new Map(run?.quantities.map(q => [q.key, q]));
+  /** Class-wide toggles edit only the next recording. Both frequencies depend on the same voltage angle. */
+  readonly recordingSignals = $derived.by<Submenu[]>(() => {
+    const { study } = this;
+    const { groups, valid } = this.#monitorClasses;
     const menus: Submenu[] = [];
     for (const { scope, variables } of groups) {
+      if (!variables.length) continue;
       const angle = scope === 'Bus' && variables.find(variable => variable.name === outputIds.angle);
-      function signal(variable: typeof variables[number], derived?: typeof derivedOutputs[number]) {
-        const { name, checked, toggle } = variable;
-        const output = derived?.output ?? name, label = derived?.label ?? name, unit = derived?.unit ?? variable.units;
-        const quantity = quantities.get(quantityKey(scope, output, unit));
-        const actions: IconCommand[] = [];
-        if (run && quantity) actions.push({
-          label: 'Show ' + label, icon: 'visible', checked: !run.trace.axes.x && run.trace.axes.y === quantity,
-          run: () => run.trace.selectAxes({ x: null, y: quantity }),
-        });
-        const verb = checked === true ? 'Dequeue ' : 'Queue ';
-        const subject = variable === angle ? 'Va and both frequency signals' : label;
-        actions.push({
-          label: verb + label, icon: checked === true ? 'remove' : 'add', checked, toggles: true, keepOpen: true,
-          description: error || verb + subject + (checked === 'mixed' ? ' for all' : ''), disabled: !!error,
+      function signal(variable: typeof variables[number], derived?: typeof derivedOutputs[number]): Command {
+        const { checked, toggle } = variable;
+        const action = checked === true ? 'Remove' : 'Add';
+        return {
+          label: derived?.label ?? variable.name, detail: derived?.unit ?? variable.units,
+          checked, toggles: true, keepOpen: true, icon: checked === true ? 'remove' : 'add',
+          description: variable === angle ? action + ' Va and both frequencies' : variable.description,
           run: () => { if (toggle) study.update({ ...study.value, monitored_variables: toggle() }, false); },
-        });
-        return { label, detail: unit, description: derived?.calculation ?? variable.description, actions,
-          tutorial: variable === angle && !derived ? 'signal' as const : undefined };
+        };
       }
-      const count = variables.filter(variable => variable.checked).length;
-      menus.push({
-        label: scope, ...valid && { count }, disabled: !variables.length, tutorial: scope === 'Bus' ? 'signal' : undefined,
-        description: error || (variables.length ? `${count} of ${variables.length} queued` : 'No signals available'),
-        groups: [variables.map(variable => signal(variable))],
-      });
+      menus.push({ label: scope, count: variables.filter(variable => variable.checked).length,
+        disabled: !valid, groups: [variables.map(variable => signal(variable))] });
       if (angle) menus.push({
-        label: 'Derived', ...valid && { count: angle.checked ? derivedOutputs.length : 0 },
-        description: 'Calculated from bus voltage angle (Va)',
-        groups: [derivedOutputs.map(derived => signal(angle, derived))],
+        label: 'Derived', count: angle.checked ? derivedOutputs.length : 0, disabled: !valid,
+        description: 'From bus angle (Va)', groups: [derivedOutputs.map(derived => signal(angle, derived))],
       });
     }
     return menus;

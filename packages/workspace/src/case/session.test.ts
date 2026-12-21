@@ -298,7 +298,7 @@ it('reads a solver file into Solver, and keeps JSON that does not read until the
   expect(notices.list).toEqual([]);
   session.study.json = '{"tmax": ';
   expect(session.study.json).toBe('{"tmax": ');
-  expect(session.study.jsonError).toBe('Enter valid JSON. Check quotes, commas, and braces.');
+  expect(session.study.jsonError).toBe('Invalid JSON.');
   expect(session.canRun).toBe(false);
   session.study.json = '{"tmax": 6}';
   expect(session.study.value).toEqual({ tmax: 6 });
