@@ -29,25 +29,19 @@ export function caseWorker() {
 export const openTestCase = (value: unknown, name = 'example.case.msgpack') =>
   openCase(compiledFile(name, value), new AbortController().signal, caseWorker(), testModels);
 
-export const testChoice = { name: 'Test', address: '/test/', open: async () => { throw new Error('Unexpected solver connection'); } };
-
-export function connectedSolver(...others: string[]) {
-  const choices = [testChoice, ...others.map(name => ({ ...testChoice, name, address: '/' + name + '/' }))];
-  const all = choices.map(choice => {
-    const connection = new Connection<Solver>(choice.open);
-    connection.value = { ...testSolver, start() { throw new Error('Unexpected run'); }, close() {} };
-    return { choice, connection };
-  });
-  return { all, added: [] as typeof all, adding: false };
+export function connectedSolver() {
+  const connection = new Connection<Solver>(async () => { throw new Error('Unexpected solver connection'); });
+  connection.value = { ...testSolver, start() { throw new Error('Unexpected run'); }, close() {} };
+  return connection;
 }
 
 /** A fresh session served in this thread, closed with the test. */
-export async function caseSession(file: CompiledFile, { solvers, notices, ...opening }: Opening & Partial<Pick<SessionOptions, 'solvers' | 'notices'>> = {}) {
+export async function caseSession(file: CompiledFile, { solver, notices, ...opening }: Opening & Partial<Pick<SessionOptions, 'solver' | 'notices'>> = {}) {
   const session = await CaseSession.create(file, {
-    solvers: solvers ?? { all: [], added: [], adding: false },
+    solver: solver ?? connectedSolver(),
     preferences: createPreferences(testHost(), '{}'), notices: notices ?? new Notices(),
     colors: tokens => Object.fromEntries(Object.keys(tokens).map(role => [role, '#808080'])) as never,
-    download: async () => {}, caseWorker, resultsWorker: () => { throw new Error('Unexpected results worker'); },
+    download: async () => {}, caseWorker,
   }, opening);
   onTestFinished(() => session.destroy());
   return session;

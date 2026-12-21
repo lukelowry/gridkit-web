@@ -27,6 +27,8 @@ export class Notices {
   /** The hosts that present the notices: only the topmost, a dialog's or the workspace's, shows them. */
   readonly hosts: string[] = $state([]);
   #last = 0;
+  /** Set while a step was taken in the last moment: a key held down repeats faster than words can be said. */
+  #resting: ReturnType<typeof setTimeout> | undefined;
 
   /** Shows the problem `text`, replacing an earlier notice with the same `key`. */
   notify(text: string, { link, action, secondary, key }: NoticeOptions = {}) {
@@ -51,6 +53,18 @@ export class Notices {
     this.announcement.text = ''; this.announcement.host = this.hosts.at(-1) ?? '';
     await tick();
     this.announcement.text = text;
+  }
+  /**
+   * Says where the keyboard stepped to in a view, as `text`: at once, or, while steps follow within a quarter second as a held
+   * key's do, only where they come to rest. `''` says nothing, and takes back a step still waiting to be said.
+   */
+  step(text: string) {
+    const repeating = this.#resting !== undefined;
+    clearTimeout(this.#resting);
+    this.#resting = undefined;
+    if (!text) return;
+    if (!repeating) void this.announce(text);
+    this.#resting = setTimeout(() => { this.#resting = undefined; if (repeating) void this.announce(text); }, 250);
   }
   /** Makes host `id` the one on top until the returned function removes it. */
   register(id: string) {

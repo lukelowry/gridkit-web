@@ -124,9 +124,7 @@
             }} />
         </div>
         <span class="sr-only" role="status">{#if catalog && !cases?.reading}{shown.length} {shown.length === 1 ? 'case' : 'cases'}{/if}</span>
-        {#if library.status === 'absent'}
-          <p class="library__state">Open files from your device.</p>
-        {:else if !catalog}
+        {#if !catalog}
           <p class="library__state" role="status">{library.status === 'unreachable' || cases?.error ? '' : 'Loading…'}</p>
         {:else if !shown.length}
           <p class="library__state">{words.length ? 'No matching cases.' : 'No cases here.'}</p>
@@ -154,7 +152,8 @@
 
 <style>
   .library { block-size: 32rem; min-block-size: 0; overflow: clip; }
-  .library__pages { display: flex; block-size: 100%; transition: transform 180ms cubic-bezier(.2,.7,.2,1); }
+  .library__pages { display: flex; block-size: 100%; }
+  :global(:root[data-motion="full"]) .library__pages { transition: transform 180ms cubic-bezier(.2,.7,.2,1); }
   .library__pages.detail { transform: translateX(-100%); }
   .library__page { flex: 0 0 100%; min-width: 0; box-sizing: border-box; display: flex; flex-direction: column; gap: var(--spacing-sm); padding: var(--spacing-md); }
   .library__content { flex: 1; min-block-size: 0; }
@@ -163,6 +162,4 @@
   .library__filters > :global(.search-field) { flex: 3 1 11rem; }
   .library__progress { margin-inline-start: var(--spacing-lg); color: var(--color-text-3); font: var(--type-caption); font-variant-numeric: tabular-nums; }
   .library__state { margin: var(--spacing-sm); color: var(--color-text-2); font: var(--type-compact); overflow-wrap: anywhere; }
-  :global(:root[data-motion="reduce"]) .library__pages { transition: none; }
-  @media (prefers-reduced-motion: reduce) { .library__pages { transition: none; } }
 </style>

@@ -78,7 +78,7 @@
       <button type="button" class="c-icon-btn dialog-back" aria-label={back.label} title={back.label}
         disabled={busy} onclick={back.run} {@attach node => { node.focus({ preventScroll: true }); }}><Icon name="previous" /></button>
     {/if}
-    <h2 id={heading} class:fill={!titleControls}>{label}</h2>
+    <h2 id={heading} class={{ fill: !titleControls }}>{label}</h2>
     {#if titleControls}<div class="title-controls">{@render titleControls()}</div>{/if}
     <button type="button" class="c-icon-btn" aria-label={closeLabel} title={closeLabel} onclick={onclose}><Icon name="close" /></button>
   </header>
@@ -98,7 +98,8 @@
       calc(100% - var(--dialog-viewport-left, 0px) - var(--dialog-viewport-width, 100vw))
       calc(100% - var(--dialog-viewport-top, 0px) - var(--dialog-viewport-height, 100dvh))
       var(--dialog-viewport-left, 0px);
-    inline-size: min(56rem, var(--dialog-width)); block-size: min(38rem, var(--dialog-height));
+    inline-size: min(var(--dialog-max-width, 56rem), var(--dialog-width));
+    block-size: min(var(--dialog-max-height, 38rem), var(--dialog-height));
     max-inline-size: none; max-block-size: none; margin: auto; padding: 0; overflow: hidden;
     border: 1px solid var(--color-border); border-radius: var(--radius-lg);
     background: var(--color-surface-1); color: var(--color-text-1); box-shadow: var(--shadow-overlay);

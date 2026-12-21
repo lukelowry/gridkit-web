@@ -42,7 +42,7 @@ it('recovers a truncated first page at every byte boundary', async () => {
     const destination = recording(), pages = new Pages(destination);
     await expect(pages.receive(answer(bytes.slice(0, cut), 1), () => {})).rejects.toBeInstanceOf(Interrupted);
     expect(destination.extent?.rows ?? 0).toBe(0);
-    await pages.receive(answer(bytes, 1), () => {});
+    await pages.receive(answer(bytes), () => {});
     expect(destination.extent?.rows).toBe(2);
   }
 });

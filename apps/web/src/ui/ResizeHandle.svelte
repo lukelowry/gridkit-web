@@ -73,7 +73,7 @@
 <div bind:this={handle} class={['resize-handle', orientation, edge, { inline, dragging: drag?.moved }]}
   role="separator" tabindex="0" aria-label={label} aria-orientation={orientation} aria-controls={controls}
   aria-valuemin={Math.round(min)} aria-valuemax={Math.round(max)} aria-valuenow={Math.round(value)}
-  aria-valuetext={`${Math.round(value)} pixels`} title="Drag or use arrow keys to resize. Click to enter a size. Enter resets."
+  aria-valuetext={`${Math.round(value)} pixels`} title="Drag to resize. Click to edit. Enter resets."
   onpointerdown={start} onpointermove={move} onpointerup={event => finish(event.pointerId, event)}
   onpointercancel={event => finish(event.pointerId)} onlostpointercapture={event => finish(event.pointerId)}
   onkeydown={keydown} ondblclick={inline ? undefined : () => { editing = false; handle.focus({ preventScroll: true }); onreset(); }}>

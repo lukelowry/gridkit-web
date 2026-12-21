@@ -1,25 +1,26 @@
 import { testDocument } from '../../../formats/test/inputs.js';
 import { caseReader } from 'formats';
 import { parseCase } from '../../test/cases.js';
-import { pinnedField, pinnedName, originOf, sampledName } from '../domain/signals.js';
+import { sampledName } from '../domain/signals.js';
 import { networkPlan } from '../network/plan.js';
 import { summaryOf } from '../case/worker.js';
 import type { NetworkLayers } from '../network/options.js';
 import { createPreferences } from '../preferences/state.svelte.js';
 import { testHost } from '../../test/host.js';
 import { testModels } from '../../../formats/test/models.js';
-import { loadTestLatkit } from '../../test/latkit.js';
+import { loadTestLatkit } from '../../../solver/test/latkit.js';
 import { beforeAll, expect, it } from 'vitest';
 import { Data } from 'latkit';
 import fixture from '../../../../library/cases/IEEE39/IEEE39.case.json';
-import { affine, referenceField } from '../domain/measure.js';
+import { affine } from 'solver';
+import { referenceField } from '../domain/measure.js';
 import { changed, networkOption, wantedOutputs } from '../network/fields.js';
-import { measuredOutput, referenceName, monitorFields } from './sampled.js';
+import { measuredOutput, recordingName, referenceName, monitorFields } from './sampled.js';
 
 beforeAll(loadTestLatkit);
 
-const readings = (names: string[] = []) => new Map(names.map(output => [output, { output, data: runDataset }]));
-const runDataset = 'test', referenceDataset = referenceName(runDataset);
+const readings = (names: string[] = []) => new Set(names);
+const runDataset = recordingName, referenceDataset = referenceName;
 it('offers every output a run can record before any run, and a safe fallback without results', () => {
   const document = testDocument(caseReader.network, parseCase(JSON.stringify(fixture)), testModels), fields = monitorFields(document);
   const sampled = (target: Parameters<typeof fields>[0]) => fields(target).filter(field => sampledName(field.id) !== null);
@@ -85,7 +86,7 @@ it('reads every measure of an output, joined to the case as the network does or 
     data.set('Bus', ids, { [referenceField('Vm')]: references });
     for (const surface of ['network', 'plot'] as const) for (const basis of ['value', 'change', 'percent'] as const) {
       // A view joins the reference's rows to the recording's; a query reads one dataset, so it holds both here.
-      const read = data.query({ of: 'Bus', at: 1, select: { v: JSON.parse(JSON.stringify(measuredOutput({ output: 'Vm', basis }, { table: 'Bus', baseHz: 50, data: runDataset }, surface))
+      const read = data.query({ of: 'Bus', at: 1, select: { v: JSON.parse(JSON.stringify(measuredOutput({ output: 'Vm', basis }, { table: 'Bus', baseHz: 50 }, surface))
         .replaceAll(JSON.stringify(referenceDataset), JSON.stringify(runDataset))) } });
       // The plot's affine, where a zero reference has no percent.
       expect([...read.fields.v as Float64Array]).toEqual(values.map((value, i) => { const { offset, scale } = affine(basis, references[i]!); return (value - offset) * scale; }));
@@ -99,7 +100,7 @@ it('preserves sub-microhertz changes and uses absolute frequency for percent on 
     data.replace('Bus', ids, { [referenceField('frequencyDeviation')]: [0.25] });
     data.append('Bus', [0, 1], { frequencyDeviation: Float32Array.of(0.25, 0.25 + deviation) }, { ids });
     for (const surface of ['network', 'plot'] as const) for (const basis of ['value', 'change', 'percent'] as const) {
-      const expr = measuredOutput({ output: 'busFrequency', basis }, { table: 'Bus', baseHz: 50, data: runDataset }, surface);
+      const expr = measuredOutput({ output: 'busFrequency', basis }, { table: 'Bus', baseHz: 50 }, surface);
       const v = JSON.parse(JSON.stringify(expr).replaceAll(JSON.stringify(referenceDataset), JSON.stringify(runDataset)));
       const result = data.query({ of: 'Bus', at: 1, select: { v } });
       const expected = basis === 'value' ? 50.25 + deviation : basis === 'change' ? deviation : 100 * deviation / 50.25;
@@ -137,7 +138,7 @@ it('activates each property only after its selected field is committed', () => {
   const ready = readings(['Vm']);
   expect(networkOption(color, { available: ready, table: target, baseHz: 50 }, '#888888')).not.toBe('#888888');
   expect(networkOption(radius, { available: ready, table: target, baseHz: 50 }, 4)).toBe(4);
-  ready.set('Va', { output: 'Va', data: runDataset });
+  ready.add('Va');
   expect(JSON.stringify(networkOption(radius, { available: ready, table: target, baseHz: 50 }, 4))).toContain('Va');
 });
 
@@ -176,19 +177,7 @@ it('spans what a mapping says, and the values shown where it says nothing', () =
   expect(JSON.stringify(scale('$mon.Vm'))).not.toContain('"domain"');
 });
 
-it('keeps endpoint identity separate from time basis and requests only native frequency inputs', () => {
-  const solver = 'https://lab.example/~primary/', reference = 'local://solver';
-  const origin = { kind: 'error', solver, reference, anchor: null, measure: 'relative',
-    collection: 'buses', output: 'busFrequency', unit: 'Hz' } as const;
-  const field = pinnedName(pinnedField(origin))!;
-  expect(field).not.toContain('~');
-  expect(originOf(field)).toEqual(origin);
-  const request = [{ collection: 'buses', field: field + '~change' }] as const;
-  for (const endpoint of [solver, reference]) expect(wantedOutputs(request, endpoint)).toEqual([{ collection: 'buses', output: 'Va' }]);
-  expect(wantedOutputs(request, 'unrelated')).toEqual([]);
-  const installed = new Map([[field, { data: 'pair', output: 'relative:busFrequency' }]]);
-  const option = networkOption('$' + pinnedField(origin), { table: 'Bus', baseHz: 50, available: installed }, 0);
-  expect(JSON.stringify(option)).toContain('relative:busFrequency');
-  expect(JSON.stringify(option)).toContain('pair');
-  expect(JSON.stringify(option)).not.toContain('50');
+it('requests the same native angle only once for both derived frequencies', () => {
+  expect(wantedOutputs([{ collection: 'buses', field: 'busFrequency' }, { collection: 'buses', field: 'frequencyDeviation' }]))
+    .toEqual([{ collection: 'buses', output: 'Va' }]);
 });

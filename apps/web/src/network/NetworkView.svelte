@@ -1,6 +1,6 @@
 <script lang="ts">
   import {
-    dataset, earthSpace, entryOf, networkScene, refOf, rowsOf, sameReference, sceneTables, type Dock,
+    dataset, earthSpace, entryOf, networkScene, refOf, rowsOf, sameReference, sceneTables, type Dock, type ExportRequest,
   } from 'workspace';
   import LoadingBar from '../ui/LoadingBar.svelte';
   import { getAbortSignal, onDestroy, untrack } from 'svelte';
@@ -48,7 +48,7 @@
   });
   const background = $derived(archive?.url === url ? archive : undefined);
   const layers = $derived(background && style && geographyLayers(background, style, preferences.value.networkOcean));
-  const scene = $derived(networkScene(plan, { globe: projectionOverride, recorded: run?.outputs ?? [], ...layers && { geography: layers } }));
+  const scene = $derived(networkScene(plan, { globe: projectionOverride, recorded: run?.outputs ?? [], switching: !!run?.hasSwitching, ...layers && { geography: layers } }));
   const space = $derived(scene.scene.space);
   const earth = $derived(earthSpace(space));
   const globe = $derived(typeof space === 'object' && 'earth' in space && space.earth.projection === 'globe');
@@ -65,9 +65,8 @@
   }).join('. '));
   const categoryLabels = $derived(scene.categories.map(group => group.title + ': ' + group.names.join(', ')).join('. '));
   const sources = $derived<Source[]>([...background ? [background] : [], ...run?.sources ?? []]);
-  const pinned = $derived(preferences.value.resultsPinned);
   const host = new NetworkHost({
-    case: () => opened, scene: () => scene, extra: () => sources, dock: () => pinned ? undocked : dock,
+    case: () => opened, scene: () => scene, extra: () => sources, dock: () => dock,
     pitch: () => preferences.value.defaultProjection === 'tilt' ? tilt : 0,
     listen,
   });
@@ -76,20 +75,30 @@
   $effect(() => { if (revealed || fault || plan.usesState) void session.readState(); });
   const drawn = $derived(host.drawn && revealed);
   const fittable = $derived(active && !host.stopped && !fault && revealed && !empty);
-  const exportable = $derived(fittable && host.drawn);
-  export function exportShown() {
+  const exportable = $derived(!host.stopped && !host.fault && !empty);
+  let request = $state.raw<ExportRequest>();
+  // Snapshot once the current scene has drawn, including samples requested by opening Export.
+  $effect(() => {
+    if (!exporting) { request = undefined; return; }
+    if (request || !exportable || !drawn || !canvas) return;
+    const current = session.simulation.run;
+    if (current?.recorded && current.networkPending && !current.error) return;
     const view = host.opened?.view;
-    if (!exportable || !view || !canvas) return;
+    if (!view) return;
     const played = run ?? undefined;
     const views = played?.plotViews;
-    workspace.openExport({ view, canvas: [canvas.clientWidth, canvas.clientHeight], tables: host.framed(), ...played && { run: played },
-      ...views?.length && played?.displayedPlot && { plot: { views, dock, pinned, time: !played.displayedPlot.x ? 'x' : !played.displayedPlot.y ? 'y' : null } } }, 'network');
-  }
+    request = { view, canvas: [canvas.clientWidth, canvas.clientHeight], tables: host.framed(), ...played && { run: played },
+      ...views?.length && played?.plot && (dock.right || dock.bottom) && { plot: { views, dock, time: !played.plot.x ? 'x' : !played.plot.y ? 'y' : null } } };
+  });
   function listen(shown: CaseView) {
     const view = shown.view;
-    view.on('hovered', ({ hit }) => {
-      const ref = hit?.row.data === dataset ? refOf(hit.row) : null;
-      onhover(active && ref && document.get(ref) ? ref : null);
+    view.on('hovered', ({ hit, trigger }) => {
+      const ref = hit?.row.data === dataset ? refOf(hit.row) : null, element = active && ref && document.get(ref) ? ref : null;
+      onhover(element);
+      // The description is read when focus arrives; each step is said as it is taken.
+      if (trigger.device !== 'keyboard') return;
+      const entry = workspace.lookup(element);
+      notices.step(entry ? `${entry.class} ${entry.label}` : '');
     });
     view.on('selection', ({ rows, trigger }) => {
       if (!trigger) return;
@@ -113,19 +122,20 @@
           host.fit();
           queueMicrotask(() => canvas?.focus({ preventScroll: true }));
         } },
-        { label: 'Export…', icon: 'export', disabled: !exportable, run: exportShown },
+        { label: 'Export…', icon: 'export', disabled: !exportable, run: workspace.openExport },
       ]);
     });
     view.on('camera', camera => { if ('pitch' in camera) pitch = camera.pitch; });
   }
   const projection = $derived<'flat' | 'tilt' | 'globe'>(globe ? 'globe' : pitch >= 1 ? 'tilt' : 'flat');
-  // The marks drawn, as their mappings resolve: what the header lists as mapped.
-  export function controls() { return { projection, earth, scale: scene.scale, ready: revealed, exportable }; }
+  export function controls() { return { projection, earth, ready: revealed, exportable, request, fault }; }
   export function project(next: 'flat' | 'tilt' | 'globe') {
     if (!revealed || (next === 'globe' && !earth) || next === projection) return;
     projectionOverride = next === 'globe';
     host.opened?.view.fly({ pitch: next === 'tilt' ? tilt : 0 });
   }
+  // The camera is the page's: the tutorial hears of the tilt it asks for from here.
+  $effect(() => { if (projection === 'tilt') workspace.tutorials.pass('tilt'); });
   $effect(() => {
     const view = host.opened?.view;
     if (view && active && run) return run.playhead.attach(view);
@@ -144,7 +154,7 @@
   });
   $effect(() => {
     if (!active || !host.opened || host.stopped) return;
-    const inset = pinned ? undocked : dock;
+    const inset = dock;
     untrack(() => host.layout(inset));
   });
   $effect(() => {
@@ -176,7 +186,7 @@
 
 <div class="network-view">
   <span class="sr-only" id={inspectionId}>{inspection} {categoryLabels}</span>
-  <canvas bind:this={canvas} hidden={!active} class:revealed aria-busy={active && !fault && !revealed} aria-label="Network view" aria-describedby={inspectionId} data-ready={drawn} tabindex="0"></canvas>
+  <canvas bind:this={canvas} hidden={!active} class:revealed aria-busy={active && !fault && !revealed} aria-label="Network view" aria-describedby={inspectionId} data-ready={drawn} tabindex="0" onblur={() => notices.step('')}></canvas>
   {#if active && background && style?.attribution}
     <small class="attribution">{style.attribution}</small>
   {/if}
@@ -191,9 +201,9 @@
 <style>
   .network-view, canvas { width: 100%; height: 100%; }
   .network-view { position: relative; container: canvas-view / inline-size; overflow: hidden; background: var(--color-bg); }
-  canvas { display: block; opacity: 0; transition: opacity 240ms ease-out; }
+  canvas { display: block; opacity: 0; }
   canvas.revealed { opacity: 1; }
-  :global(:root[data-motion="reduce"]) canvas { transition: none; }
+  :global(:root[data-motion="full"]) canvas { transition: opacity 240ms ease-out; }
   canvas:focus-visible { outline-offset: calc(-1 * var(--focus-width)); }
   .attribution { position: absolute; bottom: var(--spacing-xs); right: var(--spacing-xs); max-width: 65%; overflow-wrap: anywhere;
     background: var(--color-bg); padding: 2px 5px; font: var(--type-caption); pointer-events: none; }

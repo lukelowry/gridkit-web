@@ -1,6 +1,7 @@
+import { recording } from 'protocol';
 import { SolverError, type RunState, type TimeRange } from './solver.js';
 
-export type RowsWindow = {
+type RowsWindow = {
   readonly count?: number;
   readonly maxBytes: number;
 } & (
@@ -16,7 +17,7 @@ export interface ResultReader {
 }
 
 export type RowsQuery = RowsWindow & {
-  /** Reuse the immutable list across packets to send its names just once. */
+  /** Reuse the same immutable list across packets to cache its projection. */
   readonly columns: readonly string[];
 };
 
@@ -37,15 +38,13 @@ interface Revision {
 }
 export interface RowsReply extends Revision { readonly samples: Samples }
 
-// What a recording answers its readers with, wherever its rows are kept.
-
-/** An answer as an implementation gives it: its header, and its parts, at hand or made as they are asked for. */
-export interface Reply<H> { readonly header: H; readonly parts: readonly ArrayBuffer[] | AsyncIterable<ArrayBuffer> }
-
-/** `count` rows from `first`: one part, their times then their time-major values. */
-export interface SampleWindow extends Revision { readonly first: number; readonly count: number }
 /** A file: a link the browser downloads itself, or its bytes as parts. */
 export type ArtifactHeader = { readonly href?: string } | null;
+
+/** Leave room for the page metadata accompanying the first list of columns. */
+export function recordingFits(columns: number, headerBytes: number) {
+  return 8 * (columns + 1) <= recording.maxRowBytes && headerBytes + 512 <= recording.maxHeaderBytes;
+}
 
 /** Maximum payload of a local row query. */
 export const maxReadBytes = 16 << 20;

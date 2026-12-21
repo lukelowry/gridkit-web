@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
-import { affine, defaultBand, deviates, fieldOf, flowSign, leastSpan, measureOf, measureUnit, outputMeasure, percentable, referenced, referenceField, type Basis } from './measure.js';
+import { affine, type Basis } from 'solver';
+import { defaultBand, deviates, fieldOf, flowSign, leastSpan, measureOf, measureUnit, outputMeasure, percentable, referenced, referenceField } from './measure.js';
 
 it('names one sampled field for each measure, and reads it back', () => {
   for (const basis of ['value', 'change', 'percent'] as Basis[]) expect(measureOf(fieldOf({ output: 'Vm', basis }))).toEqual({ output: 'Vm', basis });

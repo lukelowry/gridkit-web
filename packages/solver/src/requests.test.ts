@@ -80,7 +80,7 @@ it('ends every open question when closed, takes no more, and leaves the answerer
   await expect(requests.ask({ kind: 'wait' })).rejects.toBe(error);
   expect(requests.closed).toBe(error);
   await vi.waitFor(() => expect(last).toHaveBeenCalledOnce());
-  expect(end).not.toHaveBeenCalled();
+  expect(end).toHaveBeenCalledOnce();
 
   const other = pair(() => new Promise(() => {}));
   const ended = vi.spyOn(other.asked, 'close');

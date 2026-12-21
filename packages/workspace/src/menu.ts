@@ -1,5 +1,6 @@
 import type { Snippet } from 'svelte';
 import { type IconName } from './icons.js';
+import type { TutorialTarget } from './tutorial.svelte.js';
 
 interface Item {
   readonly label: string;
@@ -8,16 +9,15 @@ interface Item {
   readonly description?: string | undefined;
   readonly icon?: IconName;
   readonly disabled?: boolean;
+  /** The control tutorial steps are done with, by the names the steps give it. */
+  readonly tutorial?: TutorialTarget | readonly TutorialTarget[] | undefined;
 }
 
 /** Something to do, as a menu, a context menu or the welcome page offers it. */
 export interface Command extends Item {
   readonly popup?: 'dialog';
   readonly busy?: boolean;
-  /** A choice, or a checkbox that applies to all, some or none of a group. */
-  readonly checked?: boolean | 'mixed';
-  /** Leave the menu open for further selections. */
-  readonly keepOpen?: boolean;
+  readonly checked?: boolean;
   /** Turns `checked` on and off by itself, apart from the others of its group. */
   readonly toggles?: boolean;
   /** Drawn grayed, though it still runs: what it names has no values yet. */
@@ -34,13 +34,10 @@ export interface Submenu extends Item {
   readonly selected?: boolean;
 }
 
-export type IconCommand = Command & { readonly icon: IconName };
-/** A row of icon buttons. The label activates the first action. */
-interface MenuActions extends Item { readonly actions: readonly IconCommand[] }
 interface MenuPanel extends Item { readonly panel: Snippet; readonly width: number }
 
 /** What a menu lists; presentation owns focus and dismissal. */
-export type MenuItem = Command | Submenu | MenuPanel | MenuActions;
+export type MenuItem = Command | Submenu | MenuPanel;
 export type MenuGroups = readonly (readonly MenuItem[] | { readonly label: string; readonly items: readonly MenuItem[] })[];
 
 /** The keys that act on the workspace rather than on a control. */

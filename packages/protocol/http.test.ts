@@ -1,17 +1,15 @@
 import { expect, it } from 'vitest';
-import { fileNamePattern, manifestHeader, manifestPattern, match, operation } from './http.ts';
+import { fileNamePattern, manifestHeader, manifestPattern, operation } from './http.ts';
 import contract from './contract.json' with { type: 'json' };
 
 const id = 'a0b264c0-f46b-4a95-848b-9819460d723a';
 
-it('builds and matches the public operations with their exact request targets', () => {
+it('builds the public operations with their exact request targets', () => {
   const requests = [
     operation('manifest'), operation('upload', { name: 'a.case.msgpack' }),
     operation('start', { id }), operation('page', { id, from: 9 }), operation('log', { id }), operation('cancel', { id }),
   ];
   expect(requests.map(({ method, target }) => [method, target])).toEqual(contract.paths);
-  for (const request of requests) expect(match(request.method, request.target)).toEqual(request);
-  for (const [method, target] of contract.denied) expect(match(method!, target!), target).toBeUndefined();
   expect(manifestHeader).toBe('Solver-Manifest');
   expect(manifestPattern.test('a'.repeat(64))).toBe(true);
   expect(manifestPattern.test('a'.repeat(63))).toBe(false);

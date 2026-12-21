@@ -129,3 +129,15 @@ it('reads the fields, native connections and recording of a newly declared devic
   const recording = monitorsOf(document, [{ ...target, output: 'reading' }]);
   expect(recording.channels.at(-1)).toMatchObject({ column: 'SensorForTest_probe_reading', element: record.ref, unit: 'V', description: 'Observed reading' });
 });
+
+it('counts wildcard overrides and sparse selections exactly without constructing a channel per bus', () => {
+  const document = testDocument(network, ieee39, testModels);
+  const selected = { Bus: { 1: ['Va', 'Vm'], 39: ['Va', 'Vm'] } };
+  const voltage = { Bus: { '*': ['Vm'] } };
+  for (const selection of [undefined, selected, voltage, { Bus: { '*': ['Va'], 1: ['Vm', 'Va'], 2: [] } }]) {
+    const { columns, headerBytes } = monitorClasses(document, [], selection);
+    const { channels } = monitorsOf(document, [], selection);
+    expect(columns).toBe(channels.length);
+    expect(headerBytes).toBe(channels.reduce((n, c) => n + JSON.stringify(c.column).length + 1, 0));
+  }
+});

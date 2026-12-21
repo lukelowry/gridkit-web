@@ -3,6 +3,7 @@
   import { preferenceFields } from 'workspace';
   import { geographyOptions } from './geography.js';
   import { getWorkspace } from '../context.js';
+  import { tutorial } from '../ui/tutorial.js';
 
   type Projection = 'flat' | 'tilt' | 'globe';
   let { projection, earth, ready, onproject }: {
@@ -32,11 +33,11 @@
   {/if}
 {/snippet}
 
-<OptionsMenu label="Network options" disabled={!ready} groups={[[
-  { label: 'Projection', detail: choices[projection], groups: [projections.map(value => ({
-    label: choices[value], icon: `projection-${value}` as const, checked: projection === value, disabled: value === 'globe' && !earth,
-    description: value === 'globe' && !earth ? 'Globe needs geographic bus coordinates' : undefined, run: () => onproject(value),
+<OptionsMenu label="Network options" disabled={!ready} {@attach tutorial('tilt')} groups={[[
+  { label: 'Projection', detail: choices[projection], tutorial: 'tilt', groups: [projections.map(value => ({
+    label: choices[value], tutorial: value === 'tilt' ? value : undefined, icon: `projection-${value}` as const, checked: projection === value, disabled: value === 'globe' && !earth,
+    description: value === 'globe' && !earth ? 'Requires geographic coordinates' : undefined, run: () => onproject(value),
   }))] },
   { label: geography.label, detail: maps.selected.label, disabled: !earth,
-    description: !earth ? 'Geography needs geographic bus coordinates' : undefined, panel: layers, width: 264 },
+    description: !earth ? 'Requires geographic coordinates' : undefined, panel: layers, width: 264 },
 ]]} />

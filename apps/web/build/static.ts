@@ -6,7 +6,7 @@ import { headers } from './headers.ts';
 
 const dist = new URL('../dist/static/', import.meta.url);
 await geography(dist);
-const config: Config = { solvers: [await packageSolver(dist)], library: 'https://library.gridkit.us/' };
+const config: Config = { solver: await packageSolver(dist), library: 'https://library.gridkit.us/' };
 await writeFile(new URL('config.json', dist), JSON.stringify(config) + '\n');
 await writeFile(new URL('_headers', dist), [
   '/*',

@@ -1,8 +1,8 @@
 import { caseReader, studyFormat, unpack } from 'formats';
-import { SolverError } from 'solver';
 import { expect, it, vi } from 'vitest';
 import ieee39 from '../../../../library/cases/IEEE39/IEEE39.case.json';
 import { compiledFile } from '../../../formats/test/compile.js';
+import { linearCurve } from '../network/curve.js';
 import { networkPlan } from '../network/plan.js';
 import { createPreferences } from '../preferences/state.svelte.js';
 import { testHost } from '../../test/host.js';
@@ -151,7 +151,7 @@ it('opens with the study a solver file holds, and isolates its edits', async () 
 
 it('isolates mappings and State edits across sessions of the same file', async () => {
   const { file, states } = await opening(own(), peak());
-  const session = await caseSession(file, { solvers: connectedSolver(), states });
+  const session = await caseSession(file, { solver: connectedSolver(), states });
   const { mappings, stateTable } = session;
   mappings.set({ mark: 'buses', path: 'color' }, { kind: 'off' });
   stateTable.set('Bus', { columns: [{ key: 'derived.busFrequency', visible: true }], widths: { name: 220 }, sort: { key: 'name', dir: 'asc' } });
@@ -169,28 +169,27 @@ it('isolates mappings and State edits across sessions of the same file', async (
 
 it('records branch power only for the IEEE39 case that requested it', async () => {
   const file = compiledFile('IEEE39.case.msgpack', ieee39);
-  const session = await caseSession(file, { solvers: connectedSolver() });
+  const session = await caseSession(file, { solver: connectedSolver() });
   const preferences = createPreferences(testHost(), '{}');
   const selection = () => monitors(session.document, networkPlan({ document: session.document, layers: { mappings: session.mappings.options },
     summary: session.summary, preferences, simulation: true }).wanted());
   const baseline = selection();
   expect(baseline.channels).toHaveLength(88);
-  session.mappings.set({ mark: 'branches', path: 'color' }, { kind: 'colormap', colormap: 'viridis', field: 'mon.p1', magnitude: false, domain: 'shown', center: null });
+  session.mappings.set({ mark: 'branches', path: 'color' }, { kind: 'colormap', colormap: 'viridis', field: 'mon.p1', magnitude: false, curve: linearCurve([0, 1], 'shown', null) });
   const mapped = selection();
   expect(mapped.channels).toHaveLength(134);
   expect(mapped.channels.filter(channel => channel.output === 'p1')).toHaveLength(46);
   expect(mapped.monitored_variables.Branch).toEqual({ '*': ['p1'] });
-  const next = await caseSession(file, { solvers: connectedSolver() });
+  const next = await caseSession(file, { solver: connectedSolver() });
   expect(monitors(next.document, next.runNetwork.wanted()).channels.map(channel => channel.column))
     .toEqual(baseline.channels.map(channel => channel.column));
 });
 
-it('follows a state named by the editor and restores the imported references on reset', async () => {
+it('restores the state named by the solver file opened with the case on reset', async () => {
   const model = file(), initial = compiledFile('initial.state.msgpack', { header: {} });
   const library = selectedFiles([model, initial]);
-  const session = await caseSession(model, { files: library, path: model.name });
   const study = { state_file: './initial.state.msgpack', future: { mode: 'A' } };
-  await session.study.importFile(new File([JSON.stringify(study)], 'example.solver.json'));
+  const session = await caseSession(model, { files: library, path: model.name, study });
   await session.readState();
   expect(session.state?.path).toBe(initial.name);
   expect(inputDownload(session.state!).file).toBe(initial.name);
@@ -260,21 +259,6 @@ it('keeps imported nulls and zeroes until a form control explicitly clears its f
   expect(session.study.value).toEqual({ rel_tol: null, events: [{ time: 1, X: null }], future: null });
 });
 
-it('rejects references to another case without changing the current study or reset value', async () => {
-  const notices = new Notices(), session = await caseSession(file(), { notices });
-  const original = session.study.value;
-  session.study.setField('tmax', 15);
-  const wrong = '{"system_model_file":"different.case.msgpack","tmax":2}';
-  await session.study.importFile(new File([wrong], 'different.solver.json'));
-  expect(notices.list[0]?.text).toContain('different.case.msgpack');
-  expect(session.study.value.tmax).toBe(15);
-  session.study.json = wrong;
-  expect(session.study.jsonError).toContain('different.case.msgpack');
-  expect(session.study.value.tmax).toBe(15);
-  session.study.reset();
-  expect(session.study.value).toEqual(original);
-});
-
 it('accepts only whole batches of state and partition inputs in an open case, and says why it took none', async () => {
   const notices = new Notices(), session = await caseSession(file(), { notices });
   const cut = compiledFile('example.partition.msgpack', {"name":"cut","internal":[1,2]});
@@ -290,38 +274,14 @@ it('accepts only whole batches of state and partition inputs in an open case, an
   expect(session.partition?.path).toBe(cut.name);
 });
 
-it('reads a solver file into Solver, and keeps JSON that does not read until the study changes', async () => {
-  const notices = new Notices(), session = await caseSession(file(), { notices });
-  await session.study.importFile(new File(['{'], 'broken.solver.json'));
-  expect(notices.list.map(notice => [notice.key, notice.text])).toEqual([['solver-settings', expect.any(String)]]);
-  await session.study.importFile(new File([JSON.stringify({ tmax: 4 })], 'example.solver.json'));
-  expect(session.study.value).toEqual({ tmax: 4 });
-  expect(notices.list).toEqual([]);
-  session.study.json = '{"tmax": ';
-  expect(session.study.json).toBe('{"tmax": ');
-  expect(session.study.jsonError).toBe('Enter valid JSON. Check quotes, commas, and braces.');
-  expect(session.canRun).toBe(false);
-  session.study.json = '{"tmax": 6}';
-  expect(session.study.value).toEqual({ tmax: 6 });
-  expect(session.study.json).toBe('{"tmax": 6}');
-  expect(session.study.jsonError).toBe('');
-  session.study.reset();
-  expect(session.study.value).toEqual({ tmax: 4 });
-  expect(session.study.json).toBe(JSON.stringify({ tmax: 4 }, null, 2));
-});
-
-it.each(studyInputKinds)('offers the first %s file and protects an unfinished solver JSON draft', async kind => {
+it.each(studyInputKinds)('offers to open a %s file before one is selected', async kind => {
   const pick = vi.fn();
   const session = await caseSession(file());
-  const menu = () => session.inputCommands(kind, pick);
-  expect(menu().groups).toMatchObject([
-    [{ label: 'None', checked: true, disabled: false }],
-    [{ label: `Open ${kind}…`, disabled: false }, { label: `Download ${kind}`, disabled: true }],
+  const menu = session.inputCommands(kind, pick);
+  expect(menu.groups).toMatchObject([
+    [{ label: 'None', checked: true }],
+    [{ label: `Open ${kind}…` }, { label: `Download ${kind}`, disabled: true }],
   ]);
-  session.study.json = '{';
-  expect(menu().groups).toMatchObject([[{ disabled: true }], [{ disabled: true }, { disabled: true }]]);
-  expect(menu().description).toBe('Finish editing Solver JSON first.');
-  expect(session.study.json).toBe('{');
 });
 
 it('chooses the state runs start from: the case\'s saved states', async () => {
@@ -437,32 +397,32 @@ it('changes partition independently of state, ignores a late read, and clears on
   expect(session.inspected).toBeNull();
   expect(session.study.value.partition_file).toBe(bytes.name);
   expect(session.state).toBe(states[0]);
-  const before = session.study.json;
+  const before = session.study.value;
   expect((session.inputCommands('partition', vi.fn()).groups as Command[][]).map(group => group.map(item => item.label))).toEqual([
     ['None', 'slow', 'Default Partition'], ['Open partition…', 'Download partition'],
   ]);
   session.mappings.set({ mark: 'buses', path: 'visible' }, { kind: 'field', field: 'partition.member.1' });
-  session.mappings.set({ mark: 'buses', path: 'color' }, { kind: 'colormap', colormap: { kind: 'categorical', values: ['East'], colors: ['#123456'] }, field: 'partition.name', magnitude: false, domain: 'shown', center: null });
+  session.mappings.set({ mark: 'buses', path: 'color' }, { kind: 'colormap', colormap: { kind: 'categorical', values: ['East'], colors: ['#123456'] }, field: 'partition.name', magnitude: false, curve: linearCurve([0, 1], 'shown', null) });
   session.mappings.set({ mark: 'buses', path: 'radius' }, { kind: 'fixed', value: 7 });
   session.selectInputs({ partitions: [good] });
   expect(session.mappings.options.buses!.visible).toBe('$partition.member.1');
   expect(session.partitionOf(session.document.rows('buses')[1]!.ref.id)).toBe('External, East, West');
-  expect(session.study.json).toBe(before);
+  expect(session.study.value).toEqual(before);
   session.study.reset();
   expect(session.mappings.options).toEqual({ buses: { radius: 7 } });
   expect(session.membership).toBeNull();
   expect(session.study.value).not.toHaveProperty('partition_file');
-  session.study.json = before;
+  session.study.update(before);
   await vi.waitFor(() => expect(session.membership).not.toBeNull());
-  session.study.json = '{"tmax":';
   session.selectInputs({ states: null });
   session.selectInputs({ partitions: null });
-  expect(session.study.json).toBe('{"tmax":');
+  expect(session.study.value).not.toHaveProperty('state_file');
+  expect(session.study.value).not.toHaveProperty('partition_file');
 });
 
 it('keeps a failed selection visible and blocks runs until repaired or cleared', async () => {
   const name = 'other.partition.msgpack', invalid = new File(['{"name":"cut","internal":[1]}'], name);
-  const session = await caseSession(file(), { solvers: connectedSolver() });
+  const session = await caseSession(file(), { solver: connectedSolver() });
   session.selectInputs({ partitions: [studyInput('partition', selectedFiles([invalid]), name)] });
   await vi.waitFor(() => expect(session.partitionError).toContain('compiled'));
   expect(session.canRun).toBe(false);
@@ -489,7 +449,7 @@ it('uses an explicitly requested partition on open and reset, including a relati
 
 it('uses available states as choices when an explicit study has no state', async () => {
   const { file, states } = await opening(own());
-  const session = await caseSession(file, { solvers: connectedSolver(), states, study: { tmax: 2, events: [] } });
+  const session = await caseSession(file, { solver: connectedSolver(), states, study: { tmax: 2, events: [] } });
   expect(session.state).toBeNull();
   expect(session.states).toEqual(states);
   expect(Reflect.set(session.study.value, 'state_file', states[0]!.reference)).toBe(false);
@@ -497,7 +457,7 @@ it('uses available states as choices when an explicit study has no state', async
 });
 
 it('blocks a study with invalid settings and clears the error when corrected', async () => {
-  const session = await caseSession(file(), { solvers: connectedSolver() });
+  const session = await caseSession(file(), { solver: connectedSolver() });
   session.study.setField('tmax', -1);
   expect(session.runBlocker).toContain('Use a positive value.');
   expect(session.runStudy()).toBe(false);
@@ -506,43 +466,30 @@ it('blocks a study with invalid settings and clears the error when corrected', a
   expect(session.canRun).toBe(true);
 });
 
-it('requires a duration and an event list before running, as GridKit does, and preserves the supplied solver JSON', async () => {
-  const session = await caseSession(file(), { solvers: connectedSolver() });
-  for (const text of ['{}', '{"events":null}', '{"events":{}}']) {
-    session.study.json = text;
+it('requires a duration and an event list before running, as GridKit does, and preserves the supplied settings', async () => {
+  const session = await caseSession(file(), { solver: connectedSolver() });
+  for (const study of [{}, { events: null }, { events: {} }]) {
+    session.study.update(study);
     expect(session.runBlocker).toContain('"events"');
     expect(session.runStudy()).toBe(false);
-    expect(session.study.value).toEqual(JSON.parse(text));
+    expect(session.study.value).toEqual(study);
   }
-  session.study.json = '{"events":[]}';
+  session.study.update({ events: [] });
   expect(session.runBlocker).toBe('Duration: Enter a duration.');
   expect(session.runStudy()).toBe(false);
-  session.study.json = '{"tmax":1,"events":[]}';
+  session.study.update({ tmax: 1, events: [] });
   expect(session.canRun).toBe(true);
 });
 
 it.each(['state_file', 'partition_file'])('distinguishes omitted and broken %s', async key => {
-  const session = await caseSession(file(), { solvers: connectedSolver() });
+  const session = await caseSession(file(), { solver: connectedSolver() });
   for (const value of [42, null, '', '   ', 'missing.json']) {
-    session.study.json = JSON.stringify({ tmax: 1, events: [], [key]: value });
+    session.study.update({ tmax: 1, events: [], [key]: value });
     expect(session.runBlocker).toBeTruthy();
     expect(session.runStudy()).toBe(false);
   }
-  session.study.json = '{"tmax":1,"events":[]}';
+  session.study.update({ tmax: 1, events: [] });
   expect(session.canRun).toBe(true);
-});
-
-it('preserves an invalid draft across competing edits', async () => {
-  const opened = await opening(own());
-  const session = await caseSession(opened.file);
-  session.study.json = '{"tmax":';
-  session.study.setField('tmax', 20);
-  session.selectInputs({ states: opened.states });
-  session.study.update({ tmax: 5 });
-  session.study.formatJson();
-  expect(session.study.json).toBe('{"tmax":');
-  expect(session.study.value.tmax).toBe(10);
-  expect(session.state).toBeNull();
 });
 
 it('preserves previously accepted study values', async () => {
@@ -556,18 +503,11 @@ it('preserves previously accepted study values', async () => {
   expect(session.study.value).toEqual({ tmax: 20, events: [{ time: 2 }], future: { mode: 'A' } });
 });
 
-it('sorts and removes events without changing the opening schedule or an invalid draft', async () => {
+it('sorts and removes events without changing the opening schedule', async () => {
   const early = { type: 'fault_on', bus: 1, R: 0, X: 0.01, time: 1, extra: { mode: 'A' } };
   const late = { type: 'fault_off', bus: 1, time: 2 };
   const session = await caseSession(file(), { study: { events: [late, early] } });
   const original = session.study.value;
-  session.study.json = '{';
-  session.study.sortEvents();
-  session.study.removeEvent(0);
-  session.study.changeEventType(1, 'fault_on', 'fault_off');
-  expect(session.study.json).toBe('{');
-  expect(session.study.value).toBe(original);
-  session.study.reset();
   session.study.sortEvents();
   expect(session.study.value.events).toEqual([early, late]);
   session.study.removeEvent(1);
@@ -583,7 +523,7 @@ it('selects both inputs together and replaces a partition at the same path witho
     const bytes = compiledFile('example.partition.msgpack', { name, internal: [1, 2] });
     return studyInput('partition', selectedFiles([bytes]), bytes.name);
   };
-  const session = await caseSession(file, { solvers: connectedSolver() });
+  const session = await caseSession(file, { solver: connectedSolver() });
   const first = partition('First'), second = partition('Second');
   session.selectInputs({ states, partitions: [first] });
   await vi.waitFor(() => expect(session.canRun).toBe(true));
@@ -602,46 +542,27 @@ it('selects both inputs together and replaces a partition at the same path witho
   expect(session.study.value).not.toHaveProperty('partition_file');
 });
 
-it('keeps valid typed formatting until blur without changing the accepted study', async () => {
-  const session = await caseSession(file());
-  const text = '{"tmax":3}';
-  session.study.json = text;
-  const study = session.study.value;
-  session.selectInputs({ states: [] });
-  expect(session.study.json).toBe(text);
-  session.study.formatJson();
-  expect(session.study.json).toBe(JSON.stringify(study, null, 2));
-  expect(session.study.value).toBe(study);
-});
-
-it('shares property rows and preserves the signal and basis when resetting a scale', async () => {
-  const session = await caseSession(compiledFile('IEEE39.case.msgpack', ieee39), { solvers: connectedSolver() });
+it('restores inherited and disabled mappings when resetting the case', async () => {
+  const session = await caseSession(compiledFile('IEEE39.case.msgpack', ieee39), { solver: connectedSolver() });
   const { mappings } = session;
   const buses = () => mappings.groups.find(group => group.mark.id === 'buses')!;
   const color = () => buses().rows.find(row => row.path === 'color')!;
-  const scale = () => buses().scales.find(row => row.path === 'color')!;
-  const { rows, scales } = buses(), initial = rows.find(row => row.path === 'color')!;
-  expect(scales.find(row => row.path === 'color')).toBe(initial);
-  mappings.choose(initial, 'params.kv');
+  mappings.choose(color(), 'params.kv');
   expect(color().encoding).toEqual({ kind: 'off' });
   expect(mappings.options.buses?.color).toBeNull();
   mappings.choose(color(), 'params.kv');
   expect(mappings.customized).toBe(false);
 
   mappings.choose(color(), 'mon.Vm');
-  mappings.measure(scale(), 'change', false);
-  const row = scale(), encoding = row.scale.encoding;
-  if (encoding.kind !== 'colormap') throw new Error('Expected a color scale');
-  mappings.set(row, { ...encoding, domain: [-5, 5] });
-  expect(mappings.atDefault(scale())).toBe(false);
-  mappings.reset(scale());
-  expect(scale().scale.measure).toEqual({ output: 'mon.Vm', basis: 'change' });
-  expect(mappings.atDefault(scale())).toBe(true);
+  expect(color().scale?.measure.output).toBe('mon.Vm');
   expect(session.runNetwork.wanted()).toContainEqual(expect.objectContaining({ output: 'Vm' }));
+  mappings.reset();
+  expect(mappings.customized).toBe(false);
+  expect(color().scale?.measure.output).toBe('params.kv');
 });
 
 it('keeps compound expressions intact until the user replaces them', async () => {
-  const session = await caseSession(compiledFile('IEEE39.case.msgpack', ieee39), { solvers: connectedSolver() });
+  const session = await caseSession(compiledFile('IEEE39.case.msgpack', ieee39), { solver: connectedSolver() });
   const { mappings } = session;
   const node = { add: ['$mon.Vm', '$mon.Va'] };
   mappings.set({ mark: 'buses', path: 'radius' }, { kind: 'formula', node });
@@ -653,86 +574,25 @@ it('keeps compound expressions intact until the user replaces them', async () =>
   expect(mappings.options).toEqual({});
 });
 
-it('excludes an ended solver session from subsequent runs and keeps the local solver usable', async () => {
-  const solvers = connectedSolver('Lab'), local = solvers.all[0]!, lab = solvers.all[1]!;
-  solvers.added.push(lab);
-  const remote = vi.spyOn(lab.connection.value!, 'start').mockImplementation(() => {
-    throw new SolverError('session_ended', 'Start gconnect again.');
-  });
-  const session = await caseSession(file(), { solvers });
-  session.include(lab, true);
-  expect(session.runStudy({ solver: lab })).toBe(true);
-  await vi.waitFor(() => expect(lab.connection.error).toBe('Start gconnect again.'));
-  expect(session.included(lab)).toBe(false);
-  expect(session.runStudy({ solver: lab })).toBe(false);
+it('blocks duplicate submissions while the solver prepares the study', async () => {
+  const solver = connectedSolver();
+  const session = await caseSession(file(), { solver });
   expect(session.runStudy()).toBe(true);
-  expect(session.simulation.run?.executions.map(e => e.solver)).toEqual([local.choice]);
-  expect(remote).toHaveBeenCalledOnce();
-});
-
-it('keeps added solvers out of group runs until selected for this case', async () => {
-  const solvers = connectedSolver('Lab'), local = solvers.all[0]!, lab = solvers.all[1]!;
-  solvers.added.push(lab);
-  const primary = vi.spyOn(local.connection.value!, 'start'), remote = vi.spyOn(lab.connection.value!, 'start');
-  const session = await caseSession(file(), { solvers });
-  expect(session.included(lab)).toBe(false);
-  expect(session.runStudy()).toBe(true);
-  await vi.waitFor(() => expect(primary).toHaveBeenCalledOnce());
-  expect(remote).not.toHaveBeenCalled();
-  session.include(local, false);
-  expect(session.canRun).toBe(false);
   expect(session.runStudy()).toBe(false);
-  expect(session.runStudy({ solver: lab })).toBe(true);
-  await vi.waitFor(() => expect(remote).toHaveBeenCalledOnce());
-  session.include(lab, true);
-  expect(session.runStudy()).toBe(true);
-  await vi.waitFor(() => expect(remote).toHaveBeenCalledTimes(2));
-  expect(primary).toHaveBeenCalledOnce();
-  const next = await caseSession(file(), { solvers });
-  expect(next.included(local)).toBe(true);
-  expect(next.included(lab)).toBe(false);
-});
-
-it('runs one solver from its row and all solvers from the header, with the same study checks', async () => {
-  const solvers = connectedSolver('Other'), first = solvers.all[0]!, second = solvers.all[1]!;
-  const primary = vi.spyOn(first.connection.value!, 'start'), other = vi.spyOn(second.connection.value!, 'start');
-  const session = await caseSession(file(), { solvers });
-  expect(session.runStudy({ solver: second })).toBe(true);
-  expect(session.runStudy()).toBe(false);
-  await vi.waitFor(() => expect(other).toHaveBeenCalledOnce());
-  expect(primary).not.toHaveBeenCalled();
-  expect(session.runStudy()).toBe(true);
-  await vi.waitFor(() => expect(primary).toHaveBeenCalledOnce());
-  expect(other).toHaveBeenCalledTimes(2);
-  session.study.update({ ...session.study.value, tmax: -1 });
-  expect(session.runStudy({ solver: second })).toBe(false);
-  expect(session.runStudy()).toBe(false);
-});
-
-it('allows another solver row to join a pending submission but blocks duplicate and incompatible requests', async () => {
-  const solvers = connectedSolver('Second'), first = solvers.all[0]!, second = solvers.all[1]!;
-  const session = await caseSession(file(), { solvers });
-  expect(session.runStudy({ solver: first })).toBe(true);
-  expect(session.canRun).toBe(false);
-  expect(session.studyBlocker).toBe('');
-  expect(session.runStudy({ solver: first })).toBe(false);
-  expect(session.runStudy({ solver: second })).toBe(true);
-  expect(session.simulation.run?.executions.map(e => e.solver.name)).toEqual(['Test', 'Second']);
-  session.study.update({ ...session.study.value, tmax: 12 });
-  expect(session.studyBlocker).toBe('Busy.');
+  expect(session.runBlocker).toBe('Busy.');
 });
 
 it('submits a case without an explicit starting state', async () => {
-  const solvers = connectedSolver(), solver = solvers.all[0]!.connection;
+  const solver = connectedSolver();
   const start = vi.spyOn(solver.value!, 'start');
   const branch = JSON.stringify({ ...fixture, devices: fixture.devices.slice(0, 1) });
-  const session = await caseSession(compiledFile('branch.case.msgpack', JSON.parse(branch)), { solvers });
+  const session = await caseSession(compiledFile('branch.case.msgpack', JSON.parse(branch)), { solver });
   expect(session.runStudy()).toBe(true);
   await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
 });
 
 it('checks a replacement fault against the solver independently of the current events', async () => {
-  const session = await caseSession(file(), { solvers: connectedSolver(), study: { tmax: 2, events: [{ type: 'custom', time: 1 }] } });
+  const session = await caseSession(file(), { solver: connectedSolver(), study: { tmax: 2, events: [{ type: 'custom', time: 1 }] } });
   expect(session.canRun).toBe(true);
   const bus = session.document.rows('buses')[0]!;
   expect(session.actionCommands(bus, () => {})[0]?.disabled).toBe(false);

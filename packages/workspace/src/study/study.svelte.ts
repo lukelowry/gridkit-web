@@ -1,18 +1,16 @@
-import { freezeJson, inputOf, parseSolverFile, studyFormat, type EventEdit, type SolverFile } from 'formats';
-import { checkCase, readSolverFile } from './files.js';
+import { freezeJson, studyFormat, type EventEdit, type SolverFile } from 'formats';
 import type { OpenCase } from '../case/open.svelte.js';
 import type { ScheduleCheck } from '../case/protocol.js';
 import { errorMessage } from '../errors.js';
 import type { Notices } from '../notices.svelte.js';
 
-/** The accepted solver file, its draft text and the engine's assessment of that exact file. */
+/** The accepted solver file and the engine's assessment of that exact file. */
 export class StudyEditor {
-  #original: SolverFile;
+  readonly #original: SolverFile;
   #value = $state.raw<SolverFile>({});
-  #importing: AbortController | undefined;
 
   readonly format = studyFormat;
-  constructor(private readonly opened: OpenCase, private readonly casePath: string, study: SolverFile,
+  constructor(private readonly opened: OpenCase, study: SolverFile,
     private readonly notices: Notices, private readonly bind: (study: SolverFile, inspectState: boolean) => void) {
     this.#original = freezeJson($state.snapshot(study));
     this.#accept(this.#original, false);
@@ -21,17 +19,8 @@ export class StudyEditor {
   readonly events = $derived(this.format.events(this.#value));
   get value(): Readonly<SolverFile> { return this.#value; }
 
-  /** `study`, where it names no case but the open one. */
-  #own(study: SolverFile) {
-    checkCase(this.casePath, inputOf(study, 'case'));
-    return study;
-  }
-
-  cancelImport() { this.#importing?.abort(); }
-
   #accept(study: SolverFile, inspectState = true) {
     this.#value = freezeJson(study);
-    this.#typed = null;
     this.bind(this.#value, inspectState);
   }
 
@@ -52,15 +41,14 @@ export class StudyEditor {
   }
 
   update(study: SolverFile, inspectState = true) {
-    if (!this.jsonError) this.#accept($state.snapshot(study), inspectState);
+    this.#accept($state.snapshot(study), inspectState);
   }
   #edit(change: EventEdit) {
-    if (!this.jsonError) this.#accept(this.format.schedule.edit(this.#value, change));
+    this.#accept(this.format.schedule.edit(this.#value, change));
   }
 
   setField(key: string, value: number | string | null | undefined, index?: number) {
     if (index !== undefined) return this.#edit({ kind: 'field', key, value, index });
-    if (this.jsonError) return;
     const next = { ...this.#value };
     if (value == null || value === '') delete next[key];
     else next[key] = value;
@@ -70,7 +58,7 @@ export class StudyEditor {
     const { schedule } = this.format;
     const key = this.check?.[schedule.actions[type]!.target];
     const row = key && this.opened.document.get(key);
-    if (!row || this.jsonError) return;
+    if (!row) return;
     const { file, index } = schedule.add(this.#value, type, row, 'insert');
     this.#accept(file);
     return index;
@@ -87,48 +75,15 @@ export class StudyEditor {
     const key = (target === actions[oldType]!.target ? this.check?.selected[index] : undefined) ?? this.check?.[target];
     this.#edit({ kind: 'action', index, type, row: key ? this.opened.document.get(key) : undefined });
   }
-  /** Reads a solver file into Solver: its study is also what Reset restores. */
-  async importFile(file: File) {
-    this.cancelImport();
-    const importing = this.#importing = new AbortController(), { notices } = this;
-    try {
-      const study = this.#own(await readSolverFile(file));
-      if (importing.signal.aborted) return;
-      this.#original = freezeJson(study);
-      this.#accept(this.#original);
-      notices.clear('solver-settings'); void notices.announce('Solver file imported.');
-    } catch (cause) {
-      if (!importing.signal.aborted) notices.notify(errorMessage(cause), { key: 'solver-settings' });
-    }
-  }
-  /** Restores the study the case opened with, or the solver file imported since. */
+
   reset() {
-    this.cancelImport();
     this.#accept(this.#original);
-    this.notices.clear('solver-settings'); void this.notices.announce('Solver settings reset.');
+    void this.notices.announce('Solver settings reset.');
   }
   // Settings can be checked immediately. Only event targets need the case worker.
   readonly issues = $derived.by(() => [...this.format.validate(this.#value), ...this.check?.issues ?? []]);
   #checked = $state.raw<{ study: SolverFile; result: ScheduleCheck }>();
   /** Only expose the schedule for this exact study and case. */
   get check() { const checked = this.#checked; return checked?.study === this.#value ? checked.result : undefined; }
-
-  /** Keep typed formatting and invalid drafts separate from the last accepted study. */
-  #typed = $state.raw<{ text: string; error: string } | null>(null);
-
-  get json() { return this.#typed?.text ?? JSON.stringify(this.#value, null, 2); }
-  get jsonError() { return this.#typed?.error ?? ''; }
   get eventScheduleError() { return this.format.schedule.error(this.#value); }
-  set json(text: string) {
-    try {
-      this.#accept(this.#own(parseSolverFile(text)));
-      this.#typed = { text, error: '' };
-    } catch (error) {
-      this.#typed = { text, error: error instanceof SyntaxError
-        ? 'Enter valid JSON. Check quotes, commas, and braces.' : errorMessage(error) };
-    }
-  }
-  formatJson() {
-    if (!this.jsonError) this.#typed = null;
-  }
 }

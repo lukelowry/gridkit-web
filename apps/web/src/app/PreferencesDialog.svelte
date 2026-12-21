@@ -2,9 +2,7 @@
   import '../preferences/settings.css';
   import SettingsHeading from '../preferences/SettingsHeading.svelte';
   import { tick, untrack } from 'svelte';
-  import {
-    applies, categories, createPreferences, errorMessage, preferenceFields, preferenceKeys,
-  } from 'workspace';
+  import { applies, createPreferences, errorMessage, preferenceFields, settingsSections } from 'workspace';
   import { getSession, getWorkspace } from '../context.js';
   import { page } from '../page.js';
   import Dialog from '../ui/Dialog.svelte';
@@ -16,12 +14,11 @@
   import AboutPanel from './AboutPanel.svelte';
 
   let { onclose }: { onclose: () => void } = $props();
-  const { notices, preferences, solvers } = getWorkspace(), session = getSession();
+  const { notices, preferences, solver } = getWorkspace(), session = getSession();
   // The marks the network draws of the open case, as the site sets them.
   const marks = $derived(preferences.siteMarks(session.document));
-  const engine = $derived(Object.fromEntries(solvers.all.flatMap(({ choice, connection }) =>
-    Object.entries(connection.value?.engine ?? {}).map(([component, version]) =>
-      [solvers.all.length > 1 ? choice.name + ' / ' + component : component, version]))));
+  const image = $derived(solver.value?.engine.Image);
+  const components = $derived(Object.entries(solver.value?.engine ?? {}).filter(([name]) => !['GridKit', 'Build', 'Image'].includes(name)));
   const baseline = untrack(() => preferences.serialize());
   const draft = untrack(() => createPreferences(page, baseline, preferences.site));
   const dirty = $derived(draft.serialize() !== baseline);
@@ -33,14 +30,11 @@
   function apply() {
     error = '';
     try {
-      if (invalid) {
-        error = 'Resolve the settings errors before continuing.'; return;
-      }
       if (dirty) preferences.apply(draft.serialize());
       onclose();
     } catch (cause) { error = errorMessage(cause, 'Could not apply changes.'); }
   }
-  const pages = [...categories, { id: 'about', label: 'About', icon: 'info' }] as const;
+  const pages = [...settingsSections, { id: 'about', label: 'About', icon: 'info' }] as const;
   const id = $props.id();
   let query = $state('');
   let active = $state('appearance');
@@ -51,21 +45,20 @@
   const matches = (text: string) => { const within = ' ' + terms(text).join(' '); return words.every(word => within.includes(' ' + word)); };
   const showingAbout = $derived(active === 'about' && !words.length);
   const matchingAbout = $derived(words.length > 0 && matches(
-    `about software specifications version versions build gridkit web latkit svelte simulation solver ${Object.keys(engine).join(' ')}`));
+    `about software specifications version versions build gridkit web latkit svelte simulation solver ${image ? 'ghcr container image ' + image : ''} ${components.map(([name]) => name).join(' ')}`));
   // The network's theme, coordinates and mark styles are found together, as they are shown.
   const matchingStyles = $derived(words.length > 0 && matches('network theme coordinates geographic layout drawing axis buses branches style visible '
     + 'shape svg path symbol outline stroke glow radius opacity tint routing geodesic dashed edge attachment endpoint color colour transition blend '
     + 'label position size offset markers marker'));
-  // Dependent controls keep their place; availability follows the current settings.
-  const shown = $derived(categories.map(category => ({
-    ...category, keys: preferenceKeys.filter(key => {
+  const shown = $derived(settingsSections.map(category => ({
+    ...category, matches: category.keys.filter(key => {
       const item = preferenceFields[key];
       const text = `${category.label} ${item.group} ${item.label} ${key} ${item.kind === 'color' ? 'colour palette opacity' : item.kind === 'palette' ? 'colour colormap ramp theme' : ''} ${key === 'motion' ? 'animation accessibility' : ''} ${key === 'frameRate' ? 'fps' : ''} ${key === 'geography' ? 'borders map' : ''} ${key.startsWith('parallel') ? 'circuits lines' : ''} ${key.startsWith('flow') ? 'animation power' : ''}`;
-      return item.category === category.id && matches(text);
+      return matches(text);
     }),
-  })).filter(category => category.keys.length || category.id === 'network' && matchingStyles));
+  })).filter(category => category.matches.length || category.id === 'network' && matchingStyles));
   const visible = $derived(words.length ? shown : shown.filter(category => category.id === active));
-  const found = $derived(shown.reduce((count, category) => count + category.keys.length, 0) + Number(matchingAbout) + Number(matchingStyles));
+  const found = $derived(shown.reduce((count, category) => count + category.matches.length, 0) + Number(matchingAbout) + Number(matchingStyles));
   function showPage(page: string) { active = page; query = ''; }
   let restored = $state(0);
   async function reset(keys: Parameters<typeof draft.reset>[0], label: string, target: HTMLElement, appearance = false) {
@@ -88,7 +81,7 @@
     <SectionNav label="Settings section" sections={pages} active={words.length ? undefined : active} onselect={showPage} />
     {#if showingAbout}
       <!-- svelte-ignore a11y_no_noninteractive_tabindex (This read-only region needs focus for keyboard scrolling.) -->
-      <div class="settings-sheet c-scroll-region" role="region" aria-label="Versions" tabindex="0"><AboutPanel {engine} /></div>
+      <div class="settings-sheet c-scroll-region" role="region" aria-label="Versions" tabindex="0"><AboutPanel {image} {components} /></div>
     {/if}
     {#key `${active}:${words.length > 0}`}
       <div class="settings-sheet c-scroll-region" hidden={showingAbout}>
@@ -98,19 +91,19 @@
           {#each visible as category (category.id)}
             <section aria-labelledby={`${id}-${category.id}`}>
               <SettingsHeading id={`${id}-${category.id}`} label={category.label} resetLabel={`Reset ${category.label} section`}
-                disabled={!preferenceKeys.some(key => preferenceFields[key].category === category.id && (draft.modified(key) || invalidFields[key]))
+                disabled={!category.keys.some(key => draft.modified(key) || invalidFields[key])
                   && !(category.id === 'network' && (draft.ownsAppearance || Object.entries(invalidFields).some(([key, bad]) => bad && !Object.hasOwn(preferenceFields, key))))}
-                onreset={heading => reset(preferenceKeys.filter(key => preferenceFields[key].category === category.id), category.label, heading, category.id === 'network')} />
+                onreset={heading => reset(category.keys, category.label, heading, category.id === 'network')} />
               {#if category.id === 'network' && (!words.length || matchingStyles)}
                 {#key restored}<NetworkAppearance {marks} preferences={draft} onissue={(key, issue) => { invalidFields[key] = !!issue; }} />{/key}
               {/if}
-              {#each category.keys as key, index (key)}
+              {#each category.matches as key, index (key)}
                 {@const preference = preferenceFields[key]}
                 {@const value = draft.get(key)}
                 {@const modified = draft.modified(key)}
                 {@const control = `${id}-${key}`}
-                {@const label = category.id === 'appearance' ? preference.label : `${category.label} ${preference.group} ${preference.label}`.replace(/  /g, ' ')}
-                {#if preference.group && (index === 0 || preferenceFields[category.keys[index - 1]!].group !== preference.group)}<h4>{preference.group}</h4>{/if}
+                {@const label = category.id === 'appearance' ? preference.label : `${category.label} ${preference.group} ${preference.label}`}
+                {#if preference.group && (index === 0 || preferenceFields[category.matches[index - 1]!].group !== preference.group)}<h4>{preference.group}</h4>{/if}
                 <div class="settings-row preference" role="group" aria-label={label} tabindex="-1">
                   <div class="preference-name"><label for={control}>{preference.label}</label>
                     <button disabled={!modified && !invalidFields[key]} class="c-icon-btn reset" aria-label={`Reset ${label}`} title="Reset to default"

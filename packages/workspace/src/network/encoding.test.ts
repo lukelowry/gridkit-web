@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { linearCurve } from './curve.js';
 import { encodingOf, nodeOf } from './encoding.js';
 import { optionValue } from './marks.js';
 import { numericConstraint, numericIssue } from './numeric.js';
@@ -58,22 +59,22 @@ describe('encodings preserve latkit values', () => {
   });
   it('spans the values shown where latkit is given no domain', () => {
     expect(encodingOf({ scale: [3, 12], value: '$params.kv' }, 'number'))
-      .toEqual({ kind: 'scale', field: 'params.kv', magnitude: false, scale: [3, 12], domain: 'shown', center: null });
+      .toEqual({ kind: 'scale', field: 'params.kv', magnitude: false, curve: linearCurve([3, 12], 'shown', null) });
     expect(encodingOf({ colormap: 'viridis', value: { abs: ['$mon.Vm~change'] } }, 'color'))
-      .toEqual({ kind: 'colormap', field: 'mon.Vm~change', magnitude: true, colormap: 'viridis', domain: 'shown', center: null });
-    expect(nodeOf({ kind: 'colormap', field: 'params.kv', magnitude: false, colormap: 'viridis', domain: 'shown', center: null }))
+      .toEqual({ kind: 'colormap', field: 'mon.Vm~change', magnitude: true, colormap: 'viridis', curve: linearCurve([0, 1], 'shown', null) });
+    expect(nodeOf({ kind: 'colormap', field: 'params.kv', magnitude: false, colormap: 'viridis', curve: linearCurve([0, 1], 'shown', null) }))
       .toEqual({ colormap: 'viridis', value: '$params.kv' });
   });
   it('rejects reversed domains', () => {
-    const scale = { kind: 'scale' as const, field: 'params.kv', magnitude: false, scale: [3, 12] as [number, number], center: null };
-    expect(() => nodeOf({ ...scale, domain: [765, 69] })).toThrow('maximum');
+    const scale = { kind: 'scale' as const, field: 'params.kv', magnitude: false, curve: linearCurve([3, 12], [765, 69], null) };
+    expect(() => nodeOf(scale)).toThrow('increase');
   });
   it('rejects negative dimensions without restricting signed elevation or reversed output ranges', () => {
     expect(() => nodeOf({ kind: 'fixed', value: -5 }, 'nonnegative')).toThrow('at least 0');
     expect(nodeOf({ kind: 'fixed', value: -5 })).toBe(-5);
-    const scale = { kind: 'scale' as const, field: 'params.kv', magnitude: false, scale: [12, 3] as [number, number], domain: 'shown' as const, center: null };
+    const scale = { kind: 'scale' as const, field: 'params.kv', magnitude: false, curve: linearCurve([12, 3], 'shown', null) };
     expect(nodeOf(scale, 'nonnegative')).toMatchObject({ scale: [12, 3] });
-    expect(() => nodeOf({ ...scale, scale: [12, -1] }, 'nonnegative')).toThrow('at least 0');
+    expect(() => nodeOf({ ...scale, curve: linearCurve([12, -1], 'shown', null) }, 'nonnegative')).toThrow('at least 0');
   });
   it('validates nonnegative radii while permitting signed elevation', () => {
     const limit = numericConstraint('radius');

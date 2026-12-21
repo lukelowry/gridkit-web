@@ -87,7 +87,7 @@ export function createPreferences({ storage, media }: Pick<Host, 'storage' | 'me
       }
       issue = '';
     }
-    catch { issue = 'Preferences apply now but could not be saved in this browser.'; }
+    catch { issue = 'Settings applied but could not be saved.'; }
   }
   return {
     serialize,

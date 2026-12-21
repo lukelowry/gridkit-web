@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import fixture from '../../../packages/formats/test/small.case.json' with { type: 'json' };
 import emptyFixture from './fixtures/empty.case.json' with { type: 'json' };
-import { caseCommand, inputMenu, json, mappingMenu, openFiles, scalePanel, showSection } from './app.js';
+import { addCurvePoint, smoothCurve, configureMapping, caseCommand, dockCommand, dockOptions, inputMenu, json, mappingMenu, mappingPicker, openDock, openFiles, closeMappings, editMapping, showSection, showTable } from './app.js';
 
 async function openCase(page: Page, value: { readonly header: { readonly case_name: string }; readonly [key: string]: unknown } = fixture) {
   await openFiles(page, json('example.case.msgpack', value));
@@ -30,9 +30,11 @@ async function navigate(page: Page, section: string) {
   const close = page.getByRole('button', { name: 'Close case information', exact: true });
   if (await close.isVisible()) await close.click();
   if (['Buses', 'Devices', 'Signals'].includes(section)) {
-    await page.getByRole('button', { name: 'Model', exact: true }).click();
+    await showTable(page, 'Model');
     const key = section === 'Buses' ? JSON.stringify(['buses', 'Bus']) : section === 'Signals' ? JSON.stringify(['signals', 'Signal']) : '';
     await selectClass(page, key);
+  } else if (section === 'Model' || section === 'State') {
+    await showTable(page, section);
   } else {
     await page.getByRole('button', { name: section, exact: true }).click();
   }
@@ -55,10 +57,10 @@ async function openEmptyCase(page: Page) {
 test.beforeEach(async ({ page }) => {
   page.on('dialog', dialog => dialog.accept());
   await page.route('**/api/library/index.json', route => route.fulfill({ json: { files: [] } }));
-  await page.goto('./');
 });
 
 test('empty cases can be inspected without authoring controls', async ({ page }) => {
+  await page.goto('./');
   await openCase(page, emptyFixture);
   await expect(page.getByRole('button', { name: 'Model', exact: true })).toHaveAttribute('aria-current', 'page');
   await expect(page.getByRole('button', { name: 'Add model', exact: true })).toHaveCount(0);
@@ -68,6 +70,7 @@ test('empty cases can be inspected without authoring controls', async ({ page })
 
 test('case details and keyboard commands preserve the downloaded case', async ({ page, browserName }) => {
   test.skip(browserName === 'webkit', "Playwright's WebKit goes back a page on Backspace.");
+  await page.goto('./');
   await openCase(page);
   await showCaseInfo(page);
   const info = page.getByRole('dialog', { name: 'Case information', exact: true });
@@ -84,6 +87,7 @@ test('case details and keyboard commands preserve the downloaded case', async ({
 });
 
 test('table defaults to Bus with header controls and read-only element properties', async ({ page }) => {
+  await page.goto('./');
   await openCase(page);
   const header = page.locator('.app-header');
   await expect(header.getByRole('button', { name: 'Filter by class', exact: true })).toHaveAccessibleDescription('Bus');
@@ -114,6 +118,7 @@ test('table defaults to Bus with header controls and read-only element propertie
 });
 
 test('columns reorder by grip and keyboard and toggle visibility independently', async ({ page }) => {
+  await page.goto('./');
   await openCase(page);
   const trigger = page.getByRole('button', { name: 'Columns', exact: true });
   await trigger.click();
@@ -142,6 +147,7 @@ test('columns reorder by grip and keyboard and toggle visibility independently',
 });
 
 test('column widths preview, cancel and persist independently of sorting and selection', async ({ page }) => {
+  await page.goto('./');
   await openCase(page);
   await selectClass(page, '');
   const grid = page.getByRole('grid', { name: 'All classes' });
@@ -179,7 +185,12 @@ test('column widths preview, cancel and persist independently of sorting and sel
   await expect(handle).toBeFocused();
   await expect(selected).toContainText('North');
   await expect(header).toHaveAttribute('aria-sort', 'ascending');
+  const views = page.getByRole('navigation', { name: 'Views' });
+  await expect(views.getByRole('button', { name: 'State', exact: true })).toHaveCount(0);
   await navigate(page, 'State');
+  await expect(views.getByRole('button', { name: 'Model' })).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('button', { name: 'State', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(selected).toContainText('North');
   await expect(handle).toHaveAttribute('aria-valuenow', '156');
   await navigate(page, 'Model');
   await expect(header).toHaveCSS('width', '283px');
@@ -192,8 +203,9 @@ test('column widths preview, cancel and persist independently of sorting and sel
 });
 
 test('the event picker resizes its pinned ID locally', async ({ page }) => {
+  await page.goto('./');
   await openCase(page);
-  await navigate(page, 'Solver');
+  await openDock(page, 'Events');
   await page.getByRole('button', { name: 'Add bus fault' }).click();
   const trigger = page.getByRole('combobox', { name: 'Event 1 bus' });
   await trigger.click();
@@ -237,6 +249,7 @@ test('a slow map does not delay the network or its export preview', async ({ pag
   const held = new Promise<void>(resolve => { release = resolve; });
   const requested = page.waitForRequest(mapAsset);
   await page.route(mapAsset, async route => { await held; await route.continue(); });
+  await page.goto('./');
   const network = page.getByLabel('Network view');
   try {
     await openCase(page);
@@ -256,6 +269,7 @@ test('a slow map does not delay the network or its export preview', async ({ pag
 test('a missing map stays silent and the next visit can recover', async ({ page }) => {
   const skipped = page.waitForEvent('console', message => message.type() === 'debug' && message.text().includes('Map background skipped'));
   await page.route(mapAsset, route => route.fulfill({ status: 404 }));
+  await page.goto('./');
   await openCase(page);
   await navigate(page, 'Network');
   await skipped;
@@ -277,7 +291,7 @@ test('a renderer can add an HTTPS map without changing the library', async ({ pa
   } }));
   const body = await readFile(new URL('../src/network/natural-earth-50m.pmtiles', import.meta.url));
   await page.route(url, route => route.fulfill({ body, headers: { 'Access-Control-Allow-Origin': '*' } }));
-  await page.reload();
+  await page.goto('./');
   await openCase(page);
   await navigate(page, 'Network');
   await expect(page.getByText('Region map')).toBeVisible();
@@ -289,7 +303,7 @@ test('one map archive serves multiple cases without a library', async ({ page })
   await page.route('**/config.json', route => route.fulfill({ json: { ...config, library: null } }));
   let requests = 0;
   await page.route(mapAsset, route => { requests++; return route.continue(); });
-  await page.reload();
+  await page.goto('./');
   // The page reads it once as it opens, before any case asks.
   await expect.poll(() => requests).toBe(1);
   await openCase(page, emptyFixture);
@@ -308,6 +322,7 @@ test('one map archive serves multiple cases without a library', async ({ page })
 test('renderer selection and view switching', async ({ page }) => {
   const failures: string[] = [];
   page.on('pageerror', error => failures.push(error.message));
+  await page.goto('./');
   await openCase(page);
   await navigate(page, 'Network');
   await expect(page.getByLabel('Network view')).toHaveAttribute('data-ready', 'true');
@@ -344,14 +359,14 @@ test('renderer selection and view switching', async ({ page }) => {
   await page.keyboard.press('Escape');
   await expect(options).toBeFocused();
   // Every property a signal maps to on each mark drawn, what is mapped beside what it reads.
-  await page.getByRole('button', { name: 'Mappings', exact: true }).click();
-  const mappings = page.getByRole('dialog', { name: 'Mappings', exact: true });
-  const buses = mappings.getByRole('group', { name: 'Bus Mappings', exact: true });
+  const buses = await mappingPicker(page, 'Bus');
   await expect(buses.locator('.c-action__label')).toHaveText(['Color', 'Radius', 'Bearing', 'Elevation', 'Label', 'Visibility']);
   await expect(buses.getByRole('button', { name: 'Color kv', exact: true })).toBeVisible();
   await expect(buses.getByRole('button', { name: 'Color kv', exact: true })).toBeFocused();
   await page.keyboard.press('Escape');
-  await expect(mappings).toBeHidden();
+  await expect(buses).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Add new mapping, Bus' })).toBeFocused();
+  await closeMappings(page);
   await navigate(page, 'Model');
   await page.getByRole('searchbox', { name: 'Search elements' }).fill('North');
   await page.getByRole('gridcell', { name: 'North', exact: true }).dblclick();
@@ -372,7 +387,7 @@ test('renderer selection and view switching', async ({ page }) => {
   await projection.click();
   const globe = projections.getByRole('menuitemradio', { name: 'Globe', exact: true });
   await expect(globe).toHaveAttribute('aria-disabled', 'true');
-  await expect(globe).toHaveAttribute('title', 'Globe needs geographic bus coordinates');
+  await expect(globe).toHaveAttribute('title', 'Requires geographic coordinates');
   // Playwright treats an aria-disabled button as disabled; a person can still press it, and nothing happens. A forced click
   // skips waiting for the popover to settle where it opens; hovering first waits.
   await globe.hover();
@@ -385,6 +400,7 @@ test('renderer selection and view switching', async ({ page }) => {
 test('exports a picture of the view as previewed, its choices kept for the next', async ({ page }) => {
   const failures: string[] = [];
   page.on('pageerror', error => failures.push(error.message));
+  await page.goto('./');
   await page.evaluate(() => { Object.defineProperty(navigator, 'clipboard', { value: undefined }); });
   await openCase(page);
   await navigate(page, 'Network');
@@ -392,22 +408,35 @@ test('exports a picture of the view as previewed, its choices kept for the next'
   await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Export', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Export', exact: true });
   await expect(dialog.getByRole('tab', { name: 'Image' })).toBeFocused();
-  await expect(dialog.getByRole('button', { name: 'Copy', exact: true })).toBeDisabled();
+  await expect(dialog.getByRole('button', { name: 'Copy PNG', exact: true })).toBeDisabled();
+  await expect(dialog.getByLabel('Width', { exact: true })).toHaveCount(0);
+  await expect(dialog.getByLabel('Quality', { exact: true })).toHaveCount(0);
+  await dialog.getByLabel('Format', { exact: true }).selectOption('jpeg');
+  await expect(dialog.getByLabel('Background', { exact: true })).toHaveCount(0);
+  await expect(dialog.getByLabel('Quality', { exact: true })).toBeEnabled();
+  await expect(dialog.getByRole('button', { name: 'Download JPEG' })).toBeEnabled();
+  await dialog.getByLabel('Format', { exact: true }).selectOption('png');
   // Without a run there is only a picture to make, and Video says why.
   await dialog.getByRole('tab', { name: 'Video' }).click();
-  await expect(dialog.getByRole('region', { name: 'Notifications' })).toContainText('Run a simulation to export a video.');
-  await expect(dialog.getByRole('spinbutton', { name: 'Start', exact: true })).toBeDisabled();
-  await expect(dialog.getByRole('button', { name: 'Export video', exact: true })).toBeDisabled();
+  await expect(dialog.getByRole('tabpanel')).toContainText('Run a simulation to export a video.');
+  await expect(dialog.getByRole('spinbutton', { name: 'Start', exact: true })).toHaveCount(0);
+  await expect(dialog.getByRole('img')).toHaveCount(0);
   await dialog.getByRole('tab', { name: 'Image' }).click();
   await expect(dialog.getByRole('img', { name: 'The picture as it will be saved' })).toBeVisible();
   await dialog.getByRole('button', { name: 'Enlarge preview' }).click();
-  await expect(page.getByRole('dialog', { name: 'Export preview', exact: true }).getByRole('img')).toBeVisible();
+  const enlarged = page.getByRole('dialog', { name: 'Export preview', exact: true });
+  await expect(enlarged.getByRole('img')).toBeVisible();
+  await enlarged.getByRole('button', { name: 'Position network' }).press('ArrowRight');
+  await enlarged.getByRole('button', { name: 'Zoom in' }).click();
+  await expect(enlarged.getByRole('button', { name: 'Reset composition' })).toBeEnabled();
   await page.getByRole('button', { name: 'Close preview' }).click();
   await expect(dialog.getByRole('button', { name: 'Enlarge preview' })).toBeFocused();
+  await dialog.getByRole('button', { name: 'Reset composition' }).click();
+  await expect(dialog.getByRole('button', { name: 'Reset composition' })).toBeDisabled();
   await dialog.getByLabel('Size', { exact: true }).selectOption({ label: '1920 × 1080' });
   await expect(dialog.locator('.summary')).toHaveText('1920 × 1080 px');
   const downloading = page.waitForEvent('download');
-  await dialog.getByRole('button', { name: 'Download', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Download PNG', exact: true }).click();
   const file = await downloading;
   expect(file.suggestedFilename()).toBe(`${fixture.header.case_name} network.png`);
   const png = await readFile((await file.path())!);
@@ -422,6 +451,7 @@ test('exports a picture of the view as previewed, its choices kept for the next'
 });
 
 test('Settings retries a failed panel download without closing the case', async ({ page }) => {
+  await page.goto('./');
   await openCase(page);
   const chunk = /PreferencesDialog-.*\.js$/;
   await page.route(chunk, route => route.fulfill({ status: 503, headers: { 'cache-control': 'no-store' } }));
@@ -447,6 +477,7 @@ test('Settings retries a failed panel download without closing the case', async 
 });
 
 test('Settings opens once and commits the draft when storage is full', async ({ page }) => {
+  await page.goto('./');
   await openCase(page);
   let release!: () => void;
   const held = new Promise<void>(resolve => { release = resolve; });
@@ -476,9 +507,20 @@ test('preferences draft, apply, reset, and persist', async ({ page }) => {
   const failures: string[] = [];
   page.on('pageerror', error => failures.push(error.message));
   await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
+  await page.goto('./');
   await openCase(page);
   const open = page.getByRole('button', { name: 'Settings', exact: true });
   await open.click();
+  const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
+  const sections = ['Appearance', 'Network', 'Interaction', 'About'];
+  await expect(dialog.locator('nav[aria-label="Settings section"] button')).toHaveText(sections);
+  await expect(dialog.locator('select[aria-label="Settings section"] option')).toHaveText(sections);
+  const search = dialog.getByRole('searchbox', { name: 'Search settings' });
+  for (const query of ['export', 'row density']) {
+    await search.fill(query);
+    await expect(dialog.getByText('No settings found.')).toBeVisible();
+  }
+  await search.clear();
   await page.getByRole('combobox', { name: 'Theme', exact: true }).selectOption('dark');
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
@@ -510,10 +552,10 @@ test('rendering failure leaves table and files usable', async ({ page }) => {
       prototype.getContext = function (id, ...options) { return id === 'webgl2' ? null : getContext.call(this, id, ...options); };
     }
   });
-  await page.reload();
+  await page.goto('./');
   await openCase(page);
   await navigate(page, 'Network');
-  await expect(page.getByRole('alert')).toContainText('Rendering is unavailable. This browser has no WebGL2.');
+  await expect(page.getByRole('alert')).toContainText('WebGL2 unavailable.');
   await navigate(page, 'Model');
   await expect(page.getByRole('grid', { name: 'Bus' })).toBeVisible();
   const downloaded = await downloadCase(page);
@@ -525,8 +567,7 @@ test('fits plane vertices when every mapped elevation is missing', async ({ page
   const buses = { id: 'buses', target: { collection: 'buses', class: 'Bus' }, kind: 'vertices',
     options: { elevation: '$placement.network.y' } };
   await page.route('**/config.json', route => route.fulfill({ json: { ...config, renderer: { network: { space: 'plane', marks: [buses] } } } }));
-  await page.reload();
-  // The reload cancels pending requests on the preceding page.
+  await page.goto('./');
   page.on('pageerror', error => errors.push(error.message));
   await openCase(page);
   await navigate(page, 'Network');
@@ -550,7 +591,7 @@ test('a stalled graphics download reports a failure and can be retried', async (
   const held = new Promise<void>(resolve => { release = resolve; });
   await page.route('**/*.wasm', async route => { await held; await route.continue().catch(() => {}); });
   try {
-    await page.reload();
+    await page.goto('./');
     await openFiles(page, json('example.case.msgpack', fixture));
     await expect(page.getByRole('progressbar', { name: 'Loading network' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Open Model', exact: true })).toHaveCount(0);
@@ -566,6 +607,7 @@ test('a stalled graphics download reports a failure and can be retried', async (
 
 test('a phone-width layout keeps every control in view without sideways scrolling', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('./');
   await expect(page.getByRole('region', { name: 'Welcome' })).toBeVisible();
   const caseName = 'Regional transmission planning case '.repeat(6).trim();
   await openCase(page, { ...fixture, header: { ...fixture.header, case_name: caseName } });
@@ -574,7 +616,7 @@ test('a phone-width layout keeps every control in view without sideways scrollin
   expect(await caseMenu.locator('span').evaluate(label => label.clientWidth > 0 && label.scrollWidth > label.clientWidth)).toBe(true);
   await expect(page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Export', exact: true })).toBeInViewport();
   await expect(page.locator('.app-header').getByRole('button', { name: 'Download case', exact: true })).toHaveCount(0);
-  expect(await page.locator('.app-header').evaluate(header => header.lastElementChild?.classList.contains('header-table'))).toBe(true);
+  for (const name of ['Run simulation', 'Dock']) await expect(page.locator('.app-header').getByRole('button', { name, exact: true })).toBeInViewport({ ratio: 1 });
   await showCaseInfo(page);
   await expect(page.getByRole('button', { name: 'Download case', exact: true })).toBeInViewport();
   await expect(page.getByRole('button', { name: 'Discard case', exact: true })).toHaveCount(0);
@@ -583,6 +625,14 @@ test('a phone-width layout keeps every control in view without sideways scrollin
   await navigate(page, 'Buses');
   await expect(page.getByRole('gridcell', { name: 'North', exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  // Each of the dock's tabs fits beside its options.
+  for (const tab of ['Results', 'Mappings', 'Events', 'Monitors'] as const) {
+    await openDock(page, tab);
+    await expect(page.getByRole('tab', { name: tab, exact: true })).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole('button', { name: tab + ' options', exact: true })).toBeInViewport({ ratio: 1 });
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await dockCommand(page, 'Monitors', 'Close dock');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await expect(page.getByRole('combobox', { name: 'Theme', exact: true })).toBeInViewport();
   await page.getByRole('button', { name: 'Close settings' }).click();
@@ -593,6 +643,7 @@ test('a phone-width layout keeps every control in view without sideways scrollin
 
 test('keeps the case controls and partition details usable on narrow and short screens', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto('./');
   await openFiles(page, json('example.case.msgpack', fixture), json('example.partition.msgpack', {
     name: 'Grid', partitions: [{ name: 'Region'.repeat(12), internal: [1], external: [2] }, { name: 'South', external: [2] }],
   }));
@@ -618,6 +669,7 @@ test('context menus select what they open over and run its commands', async ({ p
   page.on('pageerror', error => failures.push(error.message));
   await page.setViewportSize({ width: 1280, height: 844 });
   await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: 'light' });
+  await page.goto('./');
   await openCase(page);
   const menu = page.getByRole('menu'), labels = menu.locator('[role="menuitem"] > span');
   // A row's menu selects the row; Escape closes it and gives focus back.
@@ -676,8 +728,9 @@ test('edited settings never prompt on reload or case close', async ({ page }) =>
   const prompts: string[] = [];
   page.removeAllListeners('dialog');
   page.on('dialog', async dialog => { prompts.push(dialog.message()); await dialog.dismiss(); });
+  await page.goto('./');
   await openCase(page);
-  await navigate(page, 'Solver');
+  await openDock(page, 'Events');
   await page.getByLabel('Duration', { exact: true }).fill('3');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('button', { name: 'Interaction', exact: true }).click();
@@ -687,7 +740,7 @@ test('edited settings never prompt on reload or case close', async ({ page }) =>
   await page.reload();
   await expect(page.getByRole('region', { name: 'Welcome' })).toBeVisible();
   await openCase(page);
-  await navigate(page, 'Solver');
+  await openDock(page, 'Events');
   await page.getByLabel('Duration', { exact: true }).fill('3');
   await caseCommand(page, 'Close case');
   await expect(page.getByRole('region', { name: 'Welcome' })).toBeVisible();
@@ -703,6 +756,7 @@ test('interaction preferences apply and reset', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('./');
   await openCase(page);
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
@@ -724,6 +778,7 @@ test('interaction preferences apply and reset', async ({ page }) => {
 });
 
 test('10k bus tables keep DOM bounded and properties read-only', async ({ page }) => {
+  await page.goto('./');
   await openCase(page, { ...fixture, buses: Array.from({ length: 10_000 }, (_, i) => ({ ...fixture.buses[0]!, number: i + 1, name: 'Bus ' + (i + 1) })) });
   const grid = page.getByRole('grid', { name: 'Bus', exact: true });
   await grid.getByRole('gridcell', { name: 'Bus 1', exact: true }).click();
@@ -737,6 +792,7 @@ test('10k bus tables keep DOM bounded and properties read-only', async ({ page }
 
 test('case issues open read-only properties and preserve unfinished downloads', async ({ page }) => {
   const incomplete = { ...fixture, devices: [{ ...fixture.devices[0]!, ports: { bus1: 1 } }] };
+  await page.goto('./');
   await openCase(page, incomplete);
   await showCaseInfo(page);
   await page.getByRole('button', { name: 'Download case', exact: true }).click();
@@ -754,8 +810,7 @@ test('a case opened while latkit still loads draws once it has', async ({ page }
   let release!: () => void;
   const held = new Promise<void>(resolve => { release = resolve; });
   await page.route('**/*.wasm', async route => { await held; await route.continue(); });
-  await page.reload();
-  // Errors on the reloaded page only: WebKit reports the first page's requests that the reload cancels as access control failures.
+  await page.goto('./');
   const failures: string[] = [];
   page.on('pageerror', error => failures.push(error.message));
   await openEmptyCase(page);
@@ -768,24 +823,51 @@ test('a case opened while latkit still loads draws once it has', async ({ page }
 
 test('state mappings survive changes of saved state', async ({ page }) => {
   const snapshot = (Vr: number) => ({ header: {}, buses: { 1: { Vr, Vi: 0 }, 2: { Vr, Vi: 0 } } });
+  await page.goto('./');
   await openFiles(page, json('example.case.msgpack', fixture), json('example.state.msgpack', snapshot(1.02)), json('example.peak.state.msgpack', snapshot(0.94)));
   await (await mappingMenu(page, 'Bus', 'Color')).getByRole('group', { name: 'State', exact: true }).getByRole('menuitemradio', { name: 'Vr', exact: true }).click();
-  await page.keyboard.press('Escape');
   for (const choice of ['peak', 'Default State']) {
     await (await inputMenu(page, 'State')).getByRole('menuitemradio', { name: choice, exact: true }).click();
     await page.getByRole('button', { name: 'Network', exact: true }).click();
     await expect(page.getByLabel('Network view', { exact: true })).toHaveAttribute('data-ready', 'true');
     await expect(page.getByRole('alert')).toHaveCount(0);
-    await page.getByRole('button', { name: 'State', exact: true }).click();
+    await showTable(page, 'State');
     const cells = page.getByRole('gridcell', { name: choice === 'peak' ? '0.94' : '1.02', exact: true });
     await expect(cells).toHaveCount(2);
   }
   const color = await mappingMenu(page, 'Bus', 'Color');
   await expect(color.getByRole('group', { name: 'State', exact: true }).getByRole('menuitemradio', { name: 'Vr', exact: true })).toHaveAttribute('aria-checked', 'true');
-  await expect((await scalePanel(page, 'Bus', 'Color')).getByRole('radio', { name: 'Whole case', exact: true })).toBeChecked();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  const settings = await configureMapping(await editMapping(page, 'Bus', 'Color'));
+  await expect(settings.getByRole('combobox', { name: 'Extents' })).toHaveValue('shown');
 });
 
-test('mappings apply, scale and restore only from the network header', async ({ page }) => {
+test('one dock toggle reopens the chosen tab before a run', async ({ page }) => {
+  await page.goto('./');
+  await openCase(page);
+  await navigate(page, 'Network');
+  const toggle = page.getByRole('button', { name: 'Dock', exact: true });
+  await expect(page.getByRole('banner').getByRole('button', { name: /^(Mappings|Results)$/ })).toHaveCount(0);
+  await toggle.click();
+  const tabs = page.getByRole('tablist', { name: 'Dock' });
+  await expect(tabs.getByRole('tab')).toHaveText(['Results', 'Mappings', 'Events', 'Monitors']);
+  await expect(tabs.getByRole('tab', { selected: true })).toHaveText('Mappings');
+  await tabs.getByRole('tab', { name: 'Results' }).click();
+  await expect(page.getByText('No results', { exact: true })).toBeVisible();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await toggle.click();
+  await expect(tabs).toBeHidden();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await toggle.click();
+  await expect(tabs.getByRole('tab', { selected: true })).toHaveText('Results');
+  await expect(page.getByText('No results', { exact: true })).toBeVisible();
+  await toggle.click();
+  await expect(tabs).toBeHidden();
+});
+
+test('mappings expand inline and each dock section offers its own properties', async ({ page }) => {
+  await page.goto('./');
   await openCase(page);
   // A table column has no mappings: only a calculated one has a menu.
   const id = page.locator('[role="columnheader"][data-column="id"]');
@@ -793,16 +875,43 @@ test('mappings apply, scale and restore only from the network header', async ({ 
   await expect(page.getByRole('menu')).toHaveCount(0);
   await expect(id.getByRole('button', { name: /column options$/ })).toHaveCount(0);
   await navigate(page, 'Network');
-  const mappings = page.getByRole('button', { name: 'Mappings', exact: true });
-  await mappings.click();
-  const list = page.getByRole('dialog', { name: 'Mappings', exact: true });
-  await expect(list.getByRole('heading')).toHaveText(['Bus Mappings', 'Branch Mappings']);
-  await expect(list.locator('summary')).toHaveCount(0);
-  await expect(list.getByRole('button', { name: /^Color change position/ })).toBeVisible();
-  const radius = list.getByRole('group', { name: 'Bus Mappings', exact: true }).getByRole('button', { name: /^Radius/ });
-  const restore = list.getByRole('button', { name: 'Reset case mappings', exact: true });
+  const toggle = page.getByRole('button', { name: 'Dock', exact: true });
+  await expect(page.getByRole('button', { name: 'Scales', exact: true })).toHaveCount(0);
+  await toggle.click();
+  const dock = page.getByRole('region', { name: 'Mappings', exact: true });
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await expect(toggle).not.toHaveAttribute('aria-haspopup');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const buses = dock.getByRole('group', { name: 'Bus', exact: true });
+  const branches = dock.getByRole('group', { name: 'Branch', exact: true });
+  await expect(branches.getByText('None', { exact: true })).toHaveCount(0);
+  const busAdd = buses.getByRole('button', { name: 'Add new mapping, Bus' });
+  const branchAdd = branches.getByRole('button', { name: 'Add new mapping, Branch' });
+  await expect(page.getByRole('tab', { name: 'Mappings' })).toBeFocused();
+  await expect(busAdd).toHaveText('Add new mapping');
+  await expect(branchAdd).toHaveText('Add new mapping');
+  expect((await busAdd.boundingBox())!.y).toBeGreaterThan((await buses.locator('summary').boundingBox())!.y);
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await expect(dock).toHaveCount(0);
+  await toggle.click();
+  await branchAdd.click();
+  const branchPicker = branches.getByRole('dialog', { name: 'Add new mapping, Branch' });
+  await expect(branchPicker.getByRole('button', { name: /^Width/ })).toBeVisible();
+  await expect(branchPicker.getByRole('button', { name: /^Radius/ })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(branchAdd).toBeFocused();
+  // Mappings offers its reset once the case's mappings have left what the case opens with.
+  const customized = async (yes: boolean) => {
+    const reset = (await dockOptions(page, 'Mappings')).getByRole('menuitem', { name: 'Reset case mappings', exact: true });
+    await (yes ? expect(reset).toBeEnabled() : expect(reset).toBeDisabled());
+    await page.keyboard.press('Escape');
+  };
+  await customized(false);
+  const list = await mappingPicker(page, 'Bus');
+  await expect(list.getByRole('button', { name: /^Width/ })).toHaveCount(0);
+  const radius = list.getByRole('button', { name: /^Radius/ });
   await expect(radius.locator('.c-action__detail')).toHaveCount(0);
-  await expect(restore).toBeDisabled();
   await radius.focus();
   await page.keyboard.press('ArrowRight');
   const menu = page.getByRole('menu', { name: 'Bus radius', exact: true });
@@ -816,45 +925,125 @@ test('mappings apply, scale and restore only from the network header', async ({ 
   await expect(menu.getByRole('menuitemradio', { name: 'name', exact: true })).toHaveCount(0);
   await menu.getByRole('menuitemradio', { name: 'number', exact: true }).click();
   await expect(menu).toBeHidden();
-  await expect(radius.locator('.c-action__detail')).toHaveText('number');
+  await expect(list).toBeHidden();
+  const row = buses.locator('summary').filter({ has: page.getByText('Radius', { exact: true }) });
+  await expect(row.locator('.c-action__detail')).toHaveText('number');
   const savedRenderer = () => page.evaluate(() => JSON.parse(localStorage.getItem('gridkit.renderer') ?? '{}'));
   expect(await savedRenderer()).not.toHaveProperty('mappings');
-  await radius.click();
+  await mappingMenu(page, 'Bus', 'Radius');
   await expect(menu.getByRole('menuitemradio', { name: 'number', exact: true })).toHaveAttribute('aria-checked', 'true');
-  // Scales sets how it reads, at once.
-  const output = (panel: Locator) => panel.getByRole('group', { name: 'Radius', exact: true }).getByRole('spinbutton', { name: 'Maximum', exact: true });
-  await output(await scalePanel(page, 'Bus', 'Radius')).fill('16');
+  await page.keyboard.press('ArrowLeft');
   await page.keyboard.press('Escape');
-  const scales = page.getByRole('dialog', { name: 'Scales', exact: true });
-  await expect(scales.getByRole('button', { name: /^Radius/ })).toBeFocused();
+  const panel = await editMapping(page, 'Bus', 'Radius');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByRole('tablist', { name: 'Dock' }).getByRole('tab')).toHaveText(['Results', 'Mappings', 'Events', 'Monitors']);
+  await expect(panel.locator('.ylabel')).toHaveCSS('writing-mode', 'vertical-rl');
+  await expect(panel.locator('.xtick')).toHaveText(['1', '1.5', '2']);
+  await expect(panel.getByRole('button', { name: /^(Add|Remove) point/ })).toHaveCount(0);
+  await expect(panel.getByRole('combobox', { name: 'Extents' })).toHaveCount(0);
+  const signal = panel.getByRole('combobox', { name: 'Signal' });
+  const boxOf = async (element: Locator) => (await element.boundingBox())!;
+  expect((await boxOf(signal)).width).toBeLessThan((await boxOf(dock)).width * .75);
+  expect((await boxOf(panel.getByRole('button', { name: 'Configure' }))).x).toBeGreaterThan((await boxOf(signal)).x);
+  const settings = await configureMapping(panel);
+  const extents = settings.getByRole('combobox', { name: 'Extents' });
+  await expect(extents).toHaveValue('shown');
+  await expect(settings.getByRole('spinbutton', { name: 'Center' })).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(scales).toBeHidden();
-  await expect(output(await scalePanel(page, 'Bus', 'Radius'))).toHaveValue('16');
+  await addCurvePoint(panel);
+  const point = panel.getByRole('button', { name: /^Point 2,/ });
+  await expect(point).toHaveAccessibleName('Point 2, 1.5 → 7.5px');
+  await smoothCurve(panel);
+  const box = (await point.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 42, box.y - 12, { steps: 6 });
+  await page.mouse.up();
+  await expect(point).not.toHaveAccessibleName('Point 2, 1.5 → 7.5px');
+  const edited = await point.getAttribute('aria-label');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await row.press('Enter');
+  await expect(panel).toBeHidden();
+  await expect(row).toBeFocused();
+  await row.click();
+  await expect(point).toHaveAccessibleName(edited!);
+  await configureMapping(panel);
+  await extents.selectOption('fixed');
+  await expect(settings.getByRole('spinbutton')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(point).not.toHaveAccessibleName(/%/);
+  const first = panel.getByRole('button', { name: /^Point 1,/ });
+  await expect(first).toHaveAccessibleName('Point 1, 1 → 3px');
+  await first.press('ArrowLeft');
+  await expect(first).toHaveAccessibleName('Point 1, 0.99 → 3px');
+  await first.press('Shift+F10');
+  await expect(panel.getByRole('menuitem', { name: 'Remove point' })).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await point.click();
+  await panel.getByRole('menuitem', { name: 'Remove point' }).click();
+  await expect(panel.getByRole('button', { name: /^Point / })).toHaveCount(2);
+  const colorEditor = await editMapping(page, 'Bus', 'Color');
+  await expect(panel).toBeVisible();
+  await expect(colorEditor).toBeVisible();
+  await expect(branchAdd).toBeVisible();
+  await closeMappings(page);
+  await expect(page.getByRole('alert')).toHaveCount(0);
   await page.reload();
   await openCase(page);
   const fresh = await mappingMenu(page, 'Bus', 'Radius');
   await expect(fresh.getByRole('menuitemradio', { name: 'number', exact: true })).toHaveAttribute('aria-checked', 'false');
   await page.keyboard.press('ArrowLeft');
-  await expect(restore).toBeDisabled();
+  await customized(false);
   const color = await mappingMenu(page, 'Bus', 'Color');
   await expect(color.getByRole('group', { name: 'Parameters', exact: true }).getByRole('menuitemradio', { name: 'kv', exact: true })).toHaveAttribute('aria-checked', 'true');
   await expect(color.getByRole('menuitemradio', { name: 'None', exact: true })).toHaveCount(0);
   await color.getByRole('group', { name: 'Parameters', exact: true }).getByRole('menuitemradio', { name: 'kv', exact: true }).click();
-  await expect(restore).toBeEnabled();
-  await expect(list.getByRole('group', { name: 'Bus Mappings', exact: true }).getByRole('button', { name: /^Color/ }).locator('.c-action__detail')).toHaveCount(0);
+  await customized(true);
+  await expect(buses.locator('summary')).toHaveCount(0);
+  await expect(busAdd).toBeVisible();
   // Choosing what the default reads keeps nothing of its own.
   await (await mappingMenu(page, 'Bus', 'Color')).getByRole('group', { name: 'Parameters', exact: true }).getByRole('menuitemradio', { name: 'kv', exact: true }).click();
-  await expect(restore).toBeDisabled();
+  await customized(false);
   // Every mapping restores at once.
   await (await mappingMenu(page, 'Bus', 'Label')).getByRole('menuitemradio', { name: 'name', exact: true }).click();
-  await expect(list.getByRole('group', { name: 'Bus Mappings', exact: true }).getByRole('button', { name: /^Label/ }).locator('.c-action__detail')).toHaveText('name');
-  await expect(restore).toBeEnabled();
-  await restore.click();
+  const label = await editMapping(page, 'Bus', 'Label');
+  const source = label.getByRole('combobox', { name: 'Signal' });
+  await expect(source).toHaveValue('name');
+  await source.selectOption('number');
+  await expect(source).toHaveValue('number');
+  await expect(label.getByRole('button', { name: 'Configure' })).toHaveCount(0);
+  await dockCommand(page, 'Mappings', 'Reset case mappings');
   expect(await savedRenderer()).not.toHaveProperty('mappings');
-  await expect(restore).toBeDisabled();
+  await customized(false);
+});
+
+test('branch width edits persist without signal modifiers', async ({ page, isMobile }) => {
+  await page.goto('./');
+  await openCase(page);
+  const width = await mappingMenu(page, 'Branch', 'Width');
+  await width.getByRole('menuitemradio', { name: 'X', exact: true }).click();
+  const dock = await editMapping(page, 'Branch', 'Width');
+  const signal = dock.getByRole('combobox', { name: 'Signal' });
+  await expect(signal).toHaveValue('params.X');
+  await signal.selectOption('params.R');
+  const plot = dock.getByRole('button', { name: 'Mapping plot' });
+  if (isMobile) await plot.tap();
+  else await plot.click({ button: 'right' });
+  await dock.getByRole('menuitem', { name: 'Add point' }).click();
+  const point = dock.getByRole('button', { name: /^Point 2,/ });
+  await point.press('ArrowDown');
+  const name = await point.getAttribute('aria-label');
+  await expect(dock.getByRole('checkbox')).toHaveCount(0);
+  await expect(dock.locator('.c-ramp')).toHaveCount(0);
+  await closeMappings(page);
+  await editMapping(page, 'Branch', 'Width');
+  await expect(signal).toHaveValue('params.R');
+  await expect(point).toHaveAccessibleName(name!);
+  await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
 test('case mappings are independent in two tabs and reset on closing the same case', async ({ page, context }) => {
+  await page.goto('./');
   await openCase(page);
   await (await mappingMenu(page, 'Bus', 'Radius')).getByRole('menuitemradio', { name: 'number', exact: true }).click();
   const other = await context.newPage();
@@ -875,6 +1064,7 @@ test('case mappings are independent in two tabs and reset on closing the same ca
 });
 
 test('applies branch symbols and drawing coordinates', async ({ page }) => {
+  await page.goto('./');
   await openCase(page);
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await showSection(page.getByRole('dialog', { name: 'Settings', exact: true }), 'Network');
@@ -912,14 +1102,88 @@ test('applies branch symbols and drawing coordinates', async ({ page }) => {
   await expect(page.getByLabel('Network view', { exact: true })).toHaveAttribute('data-ready', 'true');
 });
 
+test('inline numeric mapping bounds rescale all points and reject an invalid range', async ({ page }) => {
+  await page.goto('./');
+  await openCase(page);
+  const menu = await mappingMenu(page, 'Bus', 'Radius');
+  await menu.getByRole('menuitemradio', { name: 'number', exact: true }).click();
+  const editor = await editMapping(page, 'Bus', 'Radius');
+  await addCurvePoint(editor);
+  await smoothCurve(editor);
+  const min = editor.getByRole('spinbutton', { name: 'Minimum' });
+  const max = editor.getByRole('spinbutton', { name: 'Maximum' });
+  await expect(min).toBeVisible();
+  await expect(max).toBeVisible();
+  const plot = await editor.getByRole('button', { name: 'Mapping plot' }).boundingBox();
+  const low = (await min.boundingBox())!, high = (await max.boundingBox())!;
+  expect(low.y).toBeCloseTo(high.y, 0);
+  expect(low.x + low.width).toBeLessThan(high.x);
+  expect(low.y + low.height).toBeLessThan(plot!.y);
+  await expect(min).toHaveValue('3');
+  await expect(max).toHaveValue('12');
+  await min.fill('-1');
+  await max.focus();
+  await expect(editor.getByRole('status')).toContainText('at least 0');
+  await expect(editor.locator('.ytick')).toHaveText(['3', '7.5', '12']);
+  await min.fill('4');
+  await max.fill('4');
+  await min.focus();
+  await expect(editor.getByRole('status')).toContainText('exceed minimum');
+  await max.fill('16');
+  await max.press('Enter');
+  await expect(editor.getByRole('status')).toHaveCount(0);
+  await expect(editor.locator('.ytick')).toHaveText(['4', '10', '16']);
+  await expect(editor.getByRole('button', { name: /^Point 2,/ })).toHaveAccessibleName('Point 2, 1.5 → 10px');
+  await expect(editor.locator('output')).toHaveCount(0);
+  await closeMappings(page);
+  await editMapping(page, 'Bus', 'Radius');
+  await expect(min).toHaveValue('4');
+  await expect(max).toHaveValue('16');
+  await editor.getByRole('button', { name: 'Curve options' }).click();
+  await expect(editor.getByRole('menuitemradio', { name: 'Smooth' })).toBeChecked();
+});
+
+test('the colormap and signal share the plot center and width', async ({ page }) => {
+  await page.goto('./');
+  await openCase(page);
+  const editor = await editMapping(page, 'Bus', 'Color');
+  const plot = editor.getByRole('button', { name: 'Mapping plot' });
+  const signal = editor.getByRole('combobox', { name: 'Signal' });
+  const palette = editor.getByRole('button', { name: /^Colormap:/ });
+  const box = async (control: Locator) => (await control.boundingBox())!;
+  for (const width of [1440, 980, 390]) {
+    await page.setViewportSize({ width, height: 840 });
+    await expect.poll(async () => {
+      const axis = await box(plot), field = await box(signal), colors = await box(palette);
+      return Math.max(Math.abs(field.x + field.width / 2 - axis.x - axis.width / 2),
+        Math.abs(field.x - colors.x), Math.abs(field.width - colors.width));
+    }).toBeLessThan(1);
+    const colors = await box(palette), axis = await box(plot), input = await box(signal);
+    expect(colors.y + colors.height).toBeLessThan(axis.y);
+    expect(input.y).toBeGreaterThan(axis.y + axis.height);
+    const tools = await box(editor.getByRole('button', { name: 'Curve options' }));
+    expect(tools.x).toBeCloseTo((await box(editor.getByRole('button', { name: 'Configure' }))).x, 0);
+    await expect(editor.locator('output')).toHaveCount(0);
+  }
+  await palette.click();
+  const choices = editor.getByRole('dialog', { name: 'Colormap' });
+  await choices.getByRole('radio', { name: 'Viridis', exact: true }).click();
+  await expect(choices).toBeHidden();
+  await expect(palette).toHaveText('Viridis');
+  await expect(palette).toBeFocused();
+  await palette.click();
+  await expect(choices.getByRole('radio', { name: 'Viridis', exact: true })).toBeChecked();
+  await page.keyboard.press('Escape');
+});
+
 test('edits an ordinal palette by color index and preserves its implicit values', async ({ page }) => {
   const buses = { id: 'buses', target: { collection: 'buses', class: 'Bus' }, kind: 'vertices', options: {
     color: { value: '$params.kv', colormap: { kind: 'categorical', colors: ['#ff0000', '#0000ff'] } },
   } };
   await page.route('**/config.json', route => route.fulfill({ json: { ...config, renderer: { network: { marks: [buses] } } } }));
-  await page.reload();
+  await page.goto('./');
   await openCase(page);
-  await scalePanel(page, 'Bus', 'Color');
+  await editMapping(page, 'Bus', 'Color');
   await expect(page.getByLabel('Category 2 value')).toHaveValue('1');
   await expect(page.getByLabel('Category 2 value')).not.toBeEditable();
   await page.getByRole('button', { name: 'Add category' }).click();
@@ -927,12 +1191,10 @@ test('edits an ordinal palette by color index and preserves its implicit values'
   await page.getByLabel('Category 3 label').fill('Spare');
   await page.getByLabel('Category 3 label').press('Tab');
   await page.getByRole('button', { name: 'Remove category 1' }).click();
-  await page.keyboard.press('Escape');
-  await page.keyboard.press('Escape');
-  await scalePanel(page, 'Bus', 'Color');
+  await closeMappings(page);
+  await editMapping(page, 'Bus', 'Color');
   await expect(page.getByLabel('Category 1 color')).toHaveValue('#0000ff');
   await expect(page.getByLabel('Category 2 color')).toHaveValue('#0072b2');
   await expect(page.getByLabel('Category 2 label')).toHaveValue('Spare');
   await expect(page.getByLabel('Category 2 value')).toHaveValue('1');
 });
-

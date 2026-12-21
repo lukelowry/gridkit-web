@@ -24,7 +24,7 @@ export function mapFieldReads(value: unknown, visit: ReadField): unknown {
     }
     let result: Record<string, unknown> | undefined;
     for (const [key, child] of Object.entries(expr)) {
-      if (key === 'colormap' || key === 'domain' || key === 'scale') continue;
+      if (key === 'curve' || key === 'colormap' || key === 'domain' || key === 'scale') continue;
       let next: unknown;
       if ((key === 'is' || key === 'contains') && Array.isArray(child))
         next = array(child, (item, i) => i === 0 ? walk(item) : item);

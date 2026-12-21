@@ -29,16 +29,14 @@ jobs:
         with: { go-version-file: go.mod, cache: true }
       - run: pnpm check
       - run: pnpm test
-      - name: Build and check the static site and Connect
+      - name: Build and check the static site
         env: { BUILD_REVISION: '${{ github.sha }}' }
         run: |
           pnpm build:web
           pnpm smoke:wasm
           out="$RUNNER_TEMP/release-web"
           mkdir "$out"
-          pnpm -F relay exec wrangler versions upload -c ../../deploy/cloudflare/web.json --dry-run
-          pnpm -F relay exec wrangler versions upload -c ../../deploy/cloudflare/relay.json --dry-run --outdir "$RUNNER_TEMP/connect"
-          cp "$RUNNER_TEMP/connect/worker.js" "$out/connect.js"
+          pnpm exec wrangler versions upload -c deploy/cloudflare/web.json --dry-run
           (cd apps/web/dist/static && zip -qr "$out/gridkit-web.zip" .)
           node deploy/release/manifest.ts "$out" apps/web/dist/static "$GITHUB_SHA" > "$out/release.json"
       - if: github.event_name == 'push'
@@ -103,8 +101,6 @@ jobs:
           (cd deploy/release/dist/gconnect && sha256sum -c SHA256SUMS)
           wait "$stack"
       - run: pnpm smoke
-      - name: Test the packaged gconnect through the local relay
-        run: bash test/connect/smoke.sh
       - if: github.event_name == 'push'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

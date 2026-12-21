@@ -2,7 +2,7 @@
   import { onDestroy, untrack } from 'svelte';
   import { targetKey } from 'formats';
   import {
-    columnsOf, derivedOutput, entryOf, outputMeasure, pinnedName, sampledName, viewLabels, type Derived, type ElementColumn, type TableName, type TableSort,
+    columnsOf, derivedOutput, entryOf, outputMeasure, sampledName, viewLabels, type Derived, type ElementColumn, type TableName, type TableSort,
   } from 'workspace';
   import { getSession, getWorkspace } from '../context.js';
   import { focusable } from '../page.js';
@@ -72,8 +72,7 @@
   const fullSort = $derived(sort?.column != null && !!sampledName(visible[sort.column]?.key ?? ''));
   $effect(() => {
     const run = session.simulation.run, shown = name === 'state' ? target : null, ids = fullSort ? null : rows;
-    const fields = visible.flatMap(column => pinnedName(column.key) ?? []);
-    untrack(() => run?.showValues(shown, ids, fields));
+    untrack(() => run?.showValues(shown, ids));
   });
   onDestroy(() => session.simulation.run?.showValues(null));
   let menu = $state.raw<{ label: string; output: Derived; at: { x: number; y: number } } | null>(null);
@@ -83,7 +82,7 @@
   }
   export function controls() { return { columns: ordered, show, move, reset: () => settings.set(key, { columns: [], widths: {} }) }; }
   export function focus() { table?.focus(); }
-  focusable('table', focus);
+  focusable('model', focus);
   function show(column: string, visible: boolean) {
     settings.set(key, { columns: ordered.map(item => ({ key: item.key, visible: item.key === column ? visible : item.visible })) });
   }
@@ -97,7 +96,7 @@
   }
 </script>
 
-<section class="element-table" aria-label={label} style:--table-row-height={preferences.value.tableDensity === 'comfortable' ? '40px' : '32px'}>
+<section class="element-table" aria-label={label}>
   <VirtualTable id="case-elements" bind:this={table} {source} {revision} columns={visible} identity={{ label: 'ID', width: 96 }} label={caption} {query}
     resetKey={name + key}
     bind:widths={() => saved.widths, widths => settings.set(key, { widths })}

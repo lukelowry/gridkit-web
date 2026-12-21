@@ -2,7 +2,7 @@ import type { CaseIssue, ElementRef } from 'formats';
 import type { TableInput, View } from 'latkit';
 import type { RunSession } from './simulation/run.svelte.js';
 
-/** Where the results dock sits over the network: how far it reaches in from the right and from the bottom. */
+/** Workspace space reserved beside or below the network, in CSS pixels. */
 export interface Dock { readonly right: number; readonly bottom: number }
 
 /** The canvases shown when Export opens. Page controls are omitted from the file. */
@@ -12,15 +12,13 @@ export interface ExportRequest {
   readonly tables?: readonly TableInput[] | undefined;
   readonly at?: number;
   readonly run?: Pick<RunSession, 'playhead' | 'range'> | undefined;
-  readonly plot?: { readonly views: readonly View[]; readonly dock: Dock; readonly pinned: boolean; readonly time: 'x' | 'y' | null } | undefined;
+  readonly plot?: { readonly views: readonly View[]; readonly dock: Dock; readonly time: 'x' | 'y' | null } | undefined;
 }
 
 /** What a dialog over the workspace shows. */
-export type Shown = { kind: 'preferences' } | { kind: 'case' } | { kind: 'issues'; issues: readonly CaseIssue[] }
-  | { kind: 'solver' }
+export type Shown = { kind: 'preferences' } | { kind: 'tutorials' } | { kind: 'case' } | { kind: 'issues'; issues: readonly CaseIssue[] }
   | { kind: 'element'; ref: ElementRef }
-  /** An export of what a view shows, saved as `name` and its format's extension. */
-  | { kind: 'export'; request: ExportRequest; name: string };
+  | { kind: 'export' };
 
 /** The dialogs over the workspace. The last dialog is on top. */
 export class Dialogs {

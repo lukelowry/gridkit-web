@@ -16,7 +16,6 @@ interface MonitorsRequest {
 }
 interface CaseMonitors {
   readonly monitors: Monitors;
-  readonly branches: Map<string, string>;
   readonly tables: MonitoredTables;
 }
 
@@ -26,7 +25,7 @@ export interface OpenCase {
   readonly summary: CaseSummary;
   readonly input: NamedFile;
   columns(table: string, names: string[], offset: number, signal: AbortSignal, state?: number): Promise<Batch>;
-  monitors(endpoint: string, request: MonitorsRequest): CaseMonitors;
+  monitors(request: MonitorsRequest): CaseMonitors;
   setModels(models: Models): Promise<InspectedState | undefined>;
   ask<K extends keyof CaseRequests>(kind: K, args: CaseRequests[K]['args'], signal?: AbortSignal): Promise<CaseRequests[K]['result']>;
   /** Installs `value` as what the state table reads of a run. */
@@ -49,7 +48,7 @@ export async function openCase(file: CompiledFile, signal: AbortSignal, worker: 
     let document = $state.raw(indexedDocument(caseReader, opened.index, models));
     let summary = $state.raw(opened.summary);
     // Share each active selection across runs.
-    const selected = new Map<string, { key: string; models: Models; data: CaseMonitors }>();
+    let selected: { key: string; models: Models; data: CaseMonitors } | undefined;
     const input = nativeFile(file, 'case', { digest: opened.index.digest, size: opened.index.bytes.byteLength });
     let layout: ReturnType<typeof monitoredTables> | undefined;
     let rows: RunValues['rows'] | undefined;
@@ -65,24 +64,22 @@ export async function openCase(file: CompiledFile, signal: AbortSignal, worker: 
       },
       get document() { return document; },
       get summary() { return summary; },
-      monitors(endpoint, request) {
+      monitors(request) {
         const { models = document.models, wanted, selection } = request;
         const key = selection === undefined
           ? JSON.stringify([...new Set(wanted.map(item => JSON.stringify([targetKey(item), item.output])))].sort())
           : JSON.stringify({ selection });
-        let entry = [...selected.values()].find(value => value.key === key && value.models.equals(models));
-        if (!entry) {
+        if (selected?.key !== key || !selected.models.equals(models)) {
           const monitors = caseReader.monitors(document, wanted, selection, models);
-          const { tables, branches } = layout ??= monitoredTables(opened.index, opened.summary);
+          const tables = layout ??= monitoredTables(opened.index, opened.summary);
           const active = recordingTables(tables, monitors.channels);
-          entry = { key, models, data: { monitors, branches, tables: active } };
+          selected = { key, models, data: { monitors, tables: active } };
         }
-        selected.set(endpoint, entry);
-        return entry.data;
+        return selected.data;
       },
       async setModels(models) {
         const next = await ask('models', { models: [...models] });
-        selected.clear();
+        selected = undefined;
         document = document.withModels(models, next.fields);
         summary = { ...summary, monitored: next.monitored };
         return next.state;
@@ -109,16 +106,14 @@ export async function openCase(file: CompiledFile, signal: AbortSignal, worker: 
 function monitoredTables(index: CaseDocument['layout'], summary: CaseSummary) {
   const { buses, devices } = index.keys;
   const tables = new Map<string, { first: number; ids: readonly string[] }>();
-  const branches = new Map<string, string>();
   let device = 0;
   for (const [table, count] of summary.counts) {
     if (table === 'Bus') tables.set(table, { first: 0, ids: buses.ids });
     if (targetOfTable(table).collection !== 'devices') continue;
     const indices = devices.classes.get(table)!;
-    const ids = Array.from(indices, i => devices.ids[i]!);
-    tables.set(table, { first: device, ids });
+    let ids: string[] | undefined;
+    tables.set(table, { first: device, get ids() { return ids ??= Array.from(indices, i => devices.ids[i]!); } });
     device += count;
-    if (table === 'Branch') for (const i of indices) branches.set(String(devices.nativeIds[i]), devices.ids[i]!);
   }
-  return { tables, branches };
+  return tables;
 }

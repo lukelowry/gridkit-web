@@ -6,7 +6,7 @@
   import { Video } from 'latkit';
   import { onMount, untrack } from 'svelte';
   import {
-    applies, errorMessage, fileName, pictureSizes, preferenceFields, speeds, type ExportRequest, type PreferenceKey,
+    errorMessage, fileName, pictureSizes, preferenceFields, speeds, type ExportRequest, type PreferenceKey,
     type Preferences,
   } from 'workspace';
   import { reasonOf } from '../../ui/errors.js';
@@ -16,85 +16,122 @@
   import Dialog from '../../ui/Dialog.svelte';
   import Icon from '../../ui/Icon.svelte';
   import LoadingBar from '../../ui/LoadingBar.svelte';
-  import { heightFor, layoutOf, picture, pixelsOf, video, videoSize, type Drawing, type ExportFrame, type PictureSize } from './export.js';
+  import TabList from '../../ui/TabList.svelte';
+  import ExportPreview from './ExportPreview.svelte';
+  import {
+    heightFor, layoutOf, picture, pixelsOf, video, videoAlignment, videoSize,
+    type Drawing, type ExportFrame, type NetworkCamera, type PictureSize, type Placement,
+  } from './export.js';
 
   let { request, name, onclose }: { request: ExportRequest; name: string; onclose: () => void } = $props();
-  const { notices, preferences } = getWorkspace();
+  const { preferences } = getWorkspace();
   const id = $props.id();
-  const kinds = [{ id: 'image', label: 'Image' }, { id: 'video', label: 'Video' }] as const;
+  const kinds = [
+    { id: 'image', label: 'Image', controls: id + '-panel' },
+    { id: 'video', label: 'Video', controls: id + '-panel' },
+  ] as const;
   const bits = { standard: 0.15, high: 0.3, best: 0.6 } as const satisfies Record<Preferences['exportVideoQuality'], number>;
   const copyAvailable = canCopyPng();
   let ready = $state.raw<{ name: string; blob: Blob } | null>(null);
-  let kind = $state<'image' | 'video'>(lastKind);
+  const noVideo = $derived(!request.run ? 'Run a simulation to export a video.' : typeof VideoEncoder !== 'function' ? 'This browser cannot encode video.' : '');
+  let kind = $state<'image' | 'video'>(untrack(() => noVideo ? 'image' : lastKind));
   const range = untrack(() => request.run?.range ?? [0, 0]);
   const shownTime = untrack(() => request.run?.playhead.time ?? request.view.at);
   let start = $state(range[0]), end = $state(range[1]), speed = $state(untrack(() => request.run?.playhead.speed ?? 1));
   let position = $state(shownTime);
   let progress = $state<number | null>(null);
-  let invalidFields = $state<Record<string, boolean>>({});
+  let placement = $state.raw<Placement>(), share = $state<number>();
   let error = $state(''), copied = $state(false);
   let previewExpanded = $state(false);
-  let preview = $state(''), previewError = $state(''), drawing = $state(false);
+  let preview = $state.raw<{ url: string; drawing: Drawing; camera: NetworkCamera }>();
+  let previewError = $state(''), drawing = $state(false);
   let working = $state<AbortController>();
   let previewUrl: string | undefined, copiedTimer: ReturnType<typeof setTimeout> | undefined;
+  const sizes = preferenceFields.exportSize;
+  const screens = sizes.options.filter((key): key is keyof typeof pictureSizes =>
+    key !== 'view' && key !== 'custom' && sizes.groups[key] !== 'Paper');
 
   onMount(() => () => {
     working?.abort();
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     clearTimeout(copiedTimer);
   });
-  $effect(() => { lastKind = kind; });
   const settings = $derived(preferences.value);
   const busy = $derived(!!working);
-  const noVideo = $derived(!request.run ? 'Run a simulation to export a video.' : typeof VideoEncoder !== 'function' ? 'This browser cannot encode video.' : '');
-  // Warm-up is optional. The actual encode reports any codec failure.
-  $effect(() => { if (kind === 'video' && !noVideo) void Video.prepare().catch(() => {}); });
-  const locked = $derived(busy || !!ready || (kind === 'video' && !!noVideo));
-  const preset = $derived(settings.exportSize === 'view' || settings.exportSize === 'custom' ? null : pictureSizes[settings.exportSize]);
+  const movie = $derived(kind === 'video');
+  const fields = $derived(movie ? {
+    ...preferenceFields,
+    exportSize: { ...sizes, options: ['view', ...screens, 'custom'] as const },
+    exportWidth: { ...preferenceFields.exportWidth, step: videoAlignment.width },
+    exportHeight: { ...preferenceFields.exportHeight, step: videoAlignment.height },
+  } : preferenceFields);
+  const unavailable = $derived(movie && !!noVideo);
+  const locked = $derived(busy || !!ready);
+  const sizeKey = $derived(movie && sizes.groups[settings.exportSize] === 'Paper' ? 'view' : settings.exportSize);
+  const preset = $derived(sizeKey === 'view' || sizeKey === 'custom' ? null : pictureSizes[sizeKey]);
   const paper = $derived(preset && 'width' in preset ? preset : null);
+  const format = $derived(settings.exportFormat);
+  const type = $derived(movie ? 'MP4' : preferenceFields.exportFormat.labels[format]);
+  const filename = $derived(fileName(name) + (movie ? '.mp4' : '.' + format));
   const shown = $derived<ExportRequest>({ ...request, at: shownTime, plot: settings.exportPlot ? request.plot : undefined });
   const requestedSize = $derived.by<PictureSize>(() => {
     const scale = Number(settings.exportScale);
-    if (settings.exportSize === 'view') return { layout: layoutOf(shown), ratio: scale };
-    if (settings.exportSize === 'custom') return { layout: [settings.exportWidth / scale, settings.exportHeight / scale], ratio: scale };
+    if (sizeKey === 'view') return { layout: layoutOf(shown), ratio: scale };
+    if (sizeKey === 'custom') return { layout: [settings.exportWidth / scale, settings.exportHeight / scale], ratio: scale };
     return paper ? { layout: [paper.width, heightFor(shown, paper.width)], ratio: paper.ratio } : preset as PictureSize;
   });
-  const size = $derived(kind === 'video' ? videoSize(requestedSize) : requestedSize);
-  const look = $derived<Drawing>({ size, framing: settings.exportFraming, text: Number(settings.exportText) });
+  const size = $derived(movie ? videoSize(requestedSize) : requestedSize);
+  const look = $derived<Drawing>({ size, framing: settings.exportFraming, text: Number(settings.exportText), placement, share: shown.plot ? share : undefined });
   const pixels = $derived(pixelsOf(size));
-  const transparent = $derived(kind === 'image' && settings.exportFormat !== 'jpeg' && settings.exportBackground === 'transparent');
+  const adjusted = $derived(movie && sizeKey === 'custom' && (pixels[0] !== settings.exportWidth || pixels[1] !== settings.exportHeight));
+  const transparent = $derived(!movie && format !== 'jpeg' && settings.exportBackground === 'transparent');
   const fps = $derived(Number(settings.exportFrameRate));
   const timed = $derived(Number.isFinite(start) && Number.isFinite(end) && end > start);
   const bitrate = $derived(Math.round(bits[settings.exportVideoQuality] * pixels[0] * pixels[1] * fps));
-  const recordable = $derived(!Object.values(invalidFields).some(Boolean) && (kind === 'image' || (!noVideo && timed && !paper)));
+  const recordable = $derived(!movie || (!noVideo && timed));
+  const duration = $derived((end - start) / speed);
   const previewTime = $derived(timed ? Math.min(end, Math.max(start, position)) : start);
-  const frame = $derived<ExportFrame | undefined>(kind === 'video' && timed ? {
+  const frame = $derived<ExportFrame | undefined>(movie && timed ? {
     at: previewTime, turn: (previewTime - start) / speed * Number(settings.exportOrbit), span: [start, end],
   } : undefined);
-  notices.watch(() => error || previewError);
-  notices.watch(() => kind === 'video' ? noVideo || (paper ? 'Choose a screen or custom size for video.' : !timed ? 'End must be after start.' : '') : '');
-
-  // Both kinds preview the same composition and frame that the encoder uses.
   $effect(() => {
+    if (unavailable) return;
+    lastKind = kind;
+    if (movie) void Video.prepare().catch(() => {});
+  });
+
+  $effect(() => {
+    if (locked) return;
+    previewError = '';
+    if (!recordable) {
+      preview = undefined;
+      drawing = false;
+      return;
+    }
     const making = shown, options = look, clear = transparent, at = frame;
-    if (busy || ready || !recordable) { drawing = false; return; }
-    const bounds = previewExpanded ? [Math.min(1600, window.innerWidth), Math.min(1200, window.innerHeight)] : [640, 400];
+    const bounds = previewExpanded ? [Math.min(1800, window.innerWidth), Math.min(1200, window.innerHeight)] : [760, 520];
     const scale = Math.min(2, devicePixelRatio), { layout } = size;
-    const small: PictureSize = { layout, ratio: Math.min(size.ratio, bounds[0]! * scale / layout[0], bounds[1]! * scale / layout[1]) };
+    const small = { layout, ratio: Math.min(size.ratio, bounds[0]! * scale / layout[0], bounds[1]! * scale / layout[1]) };
     const abort = new AbortController();
     drawing = true;
-    const timer = setTimeout(() => { void draw(making, { ...options, size: small }, clear, at, abort.signal); }, 150);
+    const timer = setTimeout(() => { void draw(making, options, small, clear, at, abort.signal); }, 60);
     return () => { clearTimeout(timer); abort.abort(); };
   });
-  async function draw(making: ExportRequest, options: Drawing, clear: boolean, at: ExportFrame | undefined, signal: AbortSignal) {
+  async function draw(making: ExportRequest, options: Drawing, small: PictureSize, clear: boolean, at: ExportFrame | undefined, signal: AbortSignal) {
     try {
-      const blob = await picture(making, { ...options, format: 'png', transparent: clear, frame: at, signal });
+      let camera: NetworkCamera | undefined;
+      const blob = await picture(making, { ...options, size: small, format: 'png', transparent: clear, frame: at, signal,
+        oncamera: next => { camera = next; } });
       if (signal.aborted) return;
+      if (!camera) throw new Error('Network camera unavailable.');
       if (previewUrl) URL.revokeObjectURL(previewUrl);
-      preview = previewUrl = URL.createObjectURL(blob);
-      previewError = '';
+      previewUrl = URL.createObjectURL(blob);
+      preview = { url: previewUrl, drawing: options, camera };
     } catch (cause) {
-      if (!signal.aborted) previewError = reasonOf(cause, 'The preview could not be drawn.');
+      if (!signal.aborted) {
+        preview = undefined;
+        previewError = reasonOf(cause, 'The preview could not be drawn.');
+      }
     } finally { if (!signal.aborted) drawing = false; }
   }
 
@@ -107,23 +144,23 @@
       return;
     }
     if (!recordable) return;
+    const outputName = filename;
     const making = shown, options = look, abort = working = new AbortController(), { signal } = abort;
     error = '';
     progress = 0;
     try {
-      if (kind === 'video') {
+      if (movie) {
         const blob = await generatedBlob('video/mp4', output => video({ ...making, run: making.run! }, output, {
           ...options, fps, from: start, to: end, speed, orbit: Number(settings.exportOrbit), bitrate, signal,
           progress: done => { progress = done; },
         }));
         signal.throwIfAborted();
-        ready = { name: fileName(name) + '.mp4', blob };
+        ready = { name: outputName, blob };
       } else {
-        const format = settings.exportFormat;
         const blob = await picture(making, { ...options, format, transparent, signal,
           ...format === 'jpeg' && { quality: settings.exportQuality } });
         signal.throwIfAborted();
-        downloadBlob(fileName(name) + '.' + format, blob);
+        downloadBlob(outputName, blob);
         onclose();
       }
     } catch (cause) {
@@ -152,146 +189,200 @@
       .finally(() => { if (working === abort) working = undefined; });
   }
   function close() { if (busy) working?.abort(); else onclose(); }
-  function step(event: KeyboardEvent) {
-    const next = event.key === 'ArrowLeft' || event.key === 'Home' ? 'image' : event.key === 'ArrowRight' || event.key === 'End' ? 'video' : null;
-    if (!next) return;
-    event.preventDefault(); kind = next;
-    window.document.getElementById(`${id}-${next}`)?.focus();
-  }
   const clamp = (time: number) => Number.isFinite(time) ? Math.min(range[1], Math.max(range[0], time)) : range[0];
 </script>
 
-{#snippet choice(key: PreferenceKey)}
-  <PreferenceControl preference={preferenceFields[key]}
-    value={settings.exportSize !== 'custom' && key === 'exportWidth' ? pixels[0] : settings.exportSize !== 'custom' && key === 'exportHeight' ? pixels[1] : settings[key]}
-    label={preferenceFields[key].label} id="{id}-{key}" disabled={!applies(key, settings)}
-    oninvalid={next => { invalidFields[key] = next; }} onchange={next => preferences.set(key, next)} />
-{/snippet}
-{#snippet row(key: PreferenceKey, label: string = preferenceFields[key].label)}
-  <label for="{id}-{key}">{label}</label><div class="controls">{@render choice(key)}</div>
-{/snippet}
-
-<Dialog label="Export" closeLabel="Close export" {busy} onclose={close}>
-  {#snippet titleControls()}
-    <div class="kinds" role="tablist" aria-label="Export as">
-      {#each kinds as option (option.id)}
-        <button type="button" role="tab" id="{id}-{option.id}" aria-selected={kind === option.id} aria-controls="{id}-panel"
-          tabindex={kind === option.id ? 0 : -1} disabled={busy || !!ready} onclick={() => { kind = option.id; }} onkeydown={step}>{option.label}</button>
-      {/each}
-    </div>
-  {/snippet}
-  <div class="export">
-    <figure class="preview" aria-busy={drawing} style:--ratio={size.layout[0] / size.layout[1]}>
-      <div class="picture-area">
-        <button type="button" class="picture" class:clear={transparent} aria-label="Enlarge preview" aria-haspopup="dialog"
-          disabled={!preview || busy} onclick={() => { previewExpanded = true; }}>
-          {#if preview}<img src={preview} alt={kind === 'video' ? 'The video at the selected time' : 'The picture as it will be saved'} />{/if}
-        </button>
-      </div>
-      <LoadingBar busy={drawing} label="Drawing preview" />
-      <figcaption>
-        <input type="range" aria-label="Preview time" class:inactive={kind !== 'video' || !!noVideo} tabindex={kind === 'video' && !noVideo ? 0 : -1}
-          aria-hidden={kind !== 'video' || !!noVideo} min={start} max={end} step="any" value={previewTime} disabled={busy || !!ready || !timed}
-          oninput={event => { position = event.currentTarget.valueAsNumber; }} />
-        <span class:inactive={!request.run}>{(kind === 'video' ? previewTime : shownTime).toFixed(2)} s</span>
-
-      </figcaption>
-    </figure>
-    <!-- While its settings are disabled, the panel itself takes focus, so they still scroll by keyboard. -->
-    <div class="panel" id="{id}-panel" role="tabpanel" aria-labelledby="{id}-{kind}" tabindex={locked ? 0 : undefined}>
-      <fieldset class="settings" disabled={locked}>
-        {#if kind === 'image'}
-          {@render row('exportFormat')}
-          {@render row('exportQuality', 'Quality')}
-          {@render row('exportBackground')}
-        {:else}
-          <label for="{id}-start">Time</label>
-          <div class="controls">
-            <span class="c-field"><input id="{id}-start" aria-label="Start" type="number" min={range[0]} max={range[1]} step="0.1" value={start}
-              aria-invalid={!noVideo && !timed} aria-describedby={!noVideo && !timed ? `${id}-time-error` : undefined}
-              onchange={event => { start = clamp(event.currentTarget.valueAsNumber); event.currentTarget.value = String(start); }} /><span class="c-field__suffix">s</span></span>
-            <span class="joiner" aria-hidden="true">&ndash;</span>
-            <span class="c-field"><input aria-label="End" type="number" min={range[0]} max={range[1]} step="0.1" value={end}
-              aria-invalid={!noVideo && !timed} aria-describedby={!noVideo && !timed ? `${id}-time-error` : undefined}
-              onchange={event => { end = clamp(event.currentTarget.valueAsNumber); event.currentTarget.value = String(end); }} /><span class="c-field__suffix">s</span></span>
-            <button type="button" class="c-icon-btn" aria-label="Whole simulation" title="Whole simulation" disabled={start === range[0] && end === range[1]}
-              onclick={() => { start = range[0]; end = range[1]; }}><Icon name="undo" /></button>
-            <span class="sr-only" id="{id}-time-error">{!noVideo && !timed ? 'End must be after start.' : ''}</span>
-          </div>
-          <label for="{id}-speed">Speed</label>
-          <div class="controls"><select id="{id}-speed" bind:value={speed}>{#each speeds as rate (rate)}<option value={rate}>{rate}&times;</option>{/each}</select></div>
-          {@render row('exportFrameRate')}
-          {@render row('exportVideoQuality')}
-          {@render row('exportOrbit')}
-        {/if}
-        <label for="{id}-exportSize">Size</label>
-        <div class="controls">{@render choice('exportSize')}{@render choice('exportScale')}</div>
-        <label for="{id}-exportWidth">Pixels</label>
-        <div class="controls">{@render choice('exportWidth')}<span class="joiner" aria-hidden="true">&times;</span>{@render choice('exportHeight')}</div>
-        {@render row('exportFraming')}
-        {#if request.plot}{@render row('exportPlot')}{/if}
-        {@render row('exportText')}
-      </fieldset>
+{#snippet row(key: PreferenceKey)}
+  {@const label = preferenceFields[key].label}
+  {@const value = key === 'exportSize' ? sizeKey : key === 'exportWidth' ? pixels[0] : key === 'exportHeight' ? pixels[1] : settings[key]}
+  <div class="property-row">
+    <label for="{id}-{key}">{label}</label>
+    <div class="property-control">
+      <PreferenceControl preference={fields[key]} {value} {label} id="{id}-{key}" onchange={next => {
+        if (key === 'exportFraming') placement = undefined;
+        preferences.set(key, next);
+      }} />
     </div>
   </div>
-  {#snippet leading()}<span class="summary">{pixels[0]} &times; {pixels[1]} px</span>{/snippet}
+{/snippet}
+
+{#snippet editor(expanded: boolean)}
+  <ExportPreview request={shown} drawing={look} image={preview} {transparent} {locked}
+    alt={movie ? 'The video at the selected time' : 'The picture as it will be saved'}
+    time={!movie && request.run ? shownTime : undefined}
+    enlarge={expanded ? undefined : () => { previewExpanded = true; }}
+    onplace={next => { placement = next; }} onresize={next => { share = next; }} />
+  <LoadingBar busy={drawing && !locked} label="Drawing preview" />
+  {#if previewError}<span class="problem" role="alert">{previewError}</span>{/if}
+{/snippet}
+
+{#snippet timeInput(label: 'Start' | 'End', value: number)}
+  <label>{label}
+    <span class="c-field"><input aria-label={label} type="number" min={range[0]} max={range[1]} step="any" {value}
+      aria-invalid={!timed} aria-describedby={!timed ? `${id}-time-error` : undefined}
+      onchange={event => {
+        const next = clamp(event.currentTarget.valueAsNumber);
+        if (label === 'Start') start = next;
+        else end = next;
+        event.currentTarget.value = String(next);
+      }} /><span class="c-field__suffix">s</span></span>
+  </label>
+{/snippet}
+
+<Dialog label="Export" closeLabel="Close export" {busy} onclose={close} --dialog-max-width="66rem" --dialog-max-height="41rem">
+  {#snippet titleControls()}
+    <TabList {id} label="Export as" options={kinds} value={kind} disabled={locked} onchange={next => { kind = next; }} />
+  {/snippet}
+  <div class="export">
+    {#if unavailable}
+      <div class="unavailable" id="{id}-panel" role="tabpanel" aria-labelledby="{id}-{kind}">
+        <p role="status">{noVideo}</p>
+      </div>
+    {:else}
+      <figure aria-busy={drawing && !locked} style:--preview-height={`calc((100vw - 2 * var(--spacing-md)) * ${size.layout[1] / size.layout[0]})`}>
+        {#if !movie || timed}
+          {@render editor(false)}
+        {:else}
+          <p class="problem" role="alert" id="{id}-time-error">End must be after start.</p>
+        {/if}
+        {#if movie}
+          <fieldset class="clip" disabled={locked}>
+            {#if timed}
+              <div class="timeline">
+                <input type="range" aria-label="Preview time" min={start} max={end} step="any" value={previewTime}
+                  oninput={event => { position = event.currentTarget.valueAsNumber; }} />
+                <span>{previewTime.toFixed(2)} s</span>
+              </div>
+            {/if}
+            <div class="interval">
+              {@render timeInput('Start', start)}
+              {@render timeInput('End', end)}
+              <label>Speed<select aria-label="Speed" bind:value={speed}>{#each speeds as rate (rate)}<option value={rate}>{rate}&times;</option>{/each}</select></label>
+              <button type="button" disabled={start === range[0] && end === range[1]}
+                onclick={() => { start = range[0]; end = range[1]; }}><Icon name="undo" />Whole simulation</button>
+            </div>
+          </fieldset>
+        {/if}
+      </figure>
+      <div class="panel" id="{id}-panel" role="tabpanel" aria-labelledby="{id}-{kind}" tabindex={locked ? 0 : undefined}>
+        <fieldset disabled={locked}>
+          <legend>Composition</legend>
+          {@render row('exportFraming')}
+          {#if request.plot}
+            <div class="property-row">
+              <span>Plot</span>
+              <label class="include"><input type="checkbox" checked={settings.exportPlot}
+                onchange={event => preferences.set('exportPlot', event.currentTarget.checked)} />{preferenceFields.exportPlot.label}</label>
+            </div>
+          {/if}
+          {@render row('exportText')}
+          {#if movie}{@render row('exportOrbit')}{/if}
+        </fieldset>
+        <fieldset disabled={locked}>
+          <legend>Output</legend>
+          {#if !movie}{@render row('exportFormat')}{/if}
+          {@render row('exportSize')}
+          {#if sizeKey === 'custom'}
+            {@render row('exportWidth')}
+            {@render row('exportHeight')}
+            {#if adjusted}<p class="adjustment" role="status">Adjusted to {pixels[0]} × {pixels[1]} px for MP4.</p>{/if}
+          {/if}
+          {#if !preset}{@render row('exportScale')}{/if}
+          {#if movie}
+            {@render row('exportFrameRate')}
+            {@render row('exportVideoQuality')}
+          {:else if format === 'jpeg'}
+            {@render row('exportQuality')}
+          {:else}
+            {@render row('exportBackground')}
+          {/if}
+        </fieldset>
+      </div>
+    {/if}
+  </div>
+  {#snippet leading()}
+    {#if !unavailable}
+      <div class="details">
+        <strong title={filename}>{filename}</strong>
+        <span class="summary">{pixels[0]} × {pixels[1]} px</span>
+        {#if movie && timed}<span>{Number(duration.toFixed(3))} s video</span>{/if}
+      </div>
+    {/if}
+    {#if error}<span class="problem" role="alert">{error}</span>{/if}
+  {/snippet}
   {#snippet footer()}
-    {#if progress !== null}<progress class="export-progress" max="1" value={progress} aria-label={kind === 'video' ? 'Recording' : 'Saving'}></progress>{/if}
-    <button type="button" class="export-action" class:inactive={kind !== 'image'} aria-hidden={kind !== 'image'} tabindex={kind === 'image' ? 0 : -1}
-      title={copyAvailable ? 'Copy as PNG' : 'Clipboard unavailable. Save the image instead.'}
-      disabled={busy || !recordable || !copyAvailable} onclick={copyPicture}><span class:inactive={copied}>Copy</span><span class:inactive={!copied}>Copied</span></button>
-    {#if ready}<button type="button" onclick={() => { ready = null; error = ''; }}>Edit</button>{/if}
-    <button type="button" class="primary export-action" disabled={!busy && !ready && !recordable} onclick={exportFile}>
-      {busy ? 'Stop' : kind === 'video' && !ready ? 'Export video' : 'Download'}
-    </button>
-    <span class="sr-only" role="status">{ready ? 'Video ready to download' : copied ? 'Picture copied' : ''}</span>
+    {#if !unavailable}
+      {#if progress !== null}<progress class="export-progress" max="1" value={progress} aria-label={movie ? 'Rendering' : 'Saving'}></progress>{/if}
+      <div class="actions">
+        {#if !movie}
+          <button type="button" title={copyAvailable ? 'Copy as PNG' : 'Clipboard unavailable. Use Download.'}
+            disabled={busy || !copyAvailable} onclick={copyPicture}>{copied ? 'Copied' : 'Copy PNG'}</button>
+        {/if}
+        {#if ready}
+          <span role="status">Video ready</span>
+          <button type="button" onclick={() => { ready = null; error = ''; }}>Edit</button>
+        {/if}
+        <button type="button" class="primary" disabled={!busy && !ready && !recordable} onclick={exportFile}>
+          {busy ? 'Stop' : movie && !ready ? 'Render MP4' : 'Download ' + type}
+        </button>
+      </div>
+    {:else}
+      <button type="button" onclick={() => { kind = 'image'; }}>Export image</button>
+    {/if}
   {/snippet}
 </Dialog>
 {#if previewExpanded}
-  <Dialog label="Export preview" closeLabel="Close preview" onclose={() => { previewExpanded = false; }}>
-    <div class="expanded-preview"><img src={preview} alt="Enlarged export preview" /></div>
+  <Dialog label="Export preview" closeLabel="Close preview" onclose={() => { previewExpanded = false; }}
+    --dialog-max-width="100vw" --dialog-max-height="100dvh">
+    <figure aria-busy={drawing}>{@render editor(true)}</figure>
   </Dialog>
 {/if}
 
 <style>
-  .kinds { display: flex; gap: var(--spacing-2xs); }
-  .kinds button { min-height: 26px; padding: var(--spacing-2xs) var(--spacing-sm); color: var(--color-text-2); font: var(--type-label); }
-  .kinds button[aria-selected="true"] { background: var(--color-selected); color: var(--color-primary-text); }
-  .export { display: grid; grid-template-columns: minmax(0, 1fr) 22rem; flex: 1; min-height: 0; }
-  .preview { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; margin: 0; padding: var(--spacing-md);
-    border-right: 1px solid var(--color-border); background: var(--color-surface-2); }
-  .picture-area { container-type: size; display: grid; place-items: center; flex: 1; min-height: 0; }
-  .picture { padding: 0; cursor: zoom-in; width: min(100cqw, calc(100cqh * var(--ratio))); aspect-ratio: var(--ratio); overflow: hidden;
-    border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: var(--color-surface-1); }
-  .picture img { display: block; width: 100%; height: 100%; }
-  .picture.clear { background: repeating-conic-gradient(var(--color-surface-1) 0 25%, var(--color-surface-2) 0 50%) 0 0 / 16px 16px; }
-  figcaption { display: flex; flex: none; align-items: center; gap: var(--spacing-sm); min-height: 32px; color: var(--color-text-2); font: var(--type-caption); }
-  figcaption input { flex: 1; min-width: 0; accent-color: var(--color-primary-text); padding-inline: 0; }
-  figcaption span { min-width: 5.5em; text-align: right; font-variant-numeric: tabular-nums; }
-  .expanded-preview { display: grid; place-items: center; flex: 1; min-height: 0; padding: var(--spacing-sm); background: var(--color-surface-2); }
-  .expanded-preview img { width: 100%; height: 100%; min-height: 0; object-fit: contain; }
-  .panel { min-height: 0; overflow: auto; overscroll-behavior: contain; }
-  .settings { display: grid; grid-template-columns: 4.5rem minmax(0, 1fr); align-items: center; gap: var(--spacing-sm) var(--spacing-md); padding: var(--spacing-lg); }
-  .settings > label { color: var(--color-text-2); font: var(--type-compact); }
-  .controls { display: flex; align-items: center; gap: var(--spacing-compact); min-width: 0; }
-  .controls :global(select), .controls :global(.c-field) { flex: 1; min-width: 0; width: 0; }
-  .controls :global(.c-field input) { text-align: right; }
-  .controls :global(select:last-of-type:not(:first-of-type)) { flex: 0 0 4rem; }
-  .joiner { color: var(--color-text-3); font: var(--type-compact); }
-  .summary { color: var(--color-text-2); font: var(--type-caption); font-variant-numeric: tabular-nums; white-space: nowrap; }
-  /* Both labels share one cell, so the button keeps its width as they swap. */
-  .export-action { display: inline-grid; place-items: center; }
-  .export-action span { grid-area: 1 / 1; }
-  .inactive { visibility: hidden; }
+  .export { display: grid; grid-template-columns: minmax(0, 1fr) clamp(19rem, 32%, 22rem); flex: 1; min-height: 0; }
+  .unavailable { grid-column: 1 / -1; place-self: center; margin: var(--spacing-lg); }
+  figure { position: relative; display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; gap: var(--spacing-md);
+    margin: 0; padding: var(--spacing-md) var(--spacing-lg) var(--spacing-lg); background: var(--color-surface-2); }
+  .clip { flex: none; display: grid; gap: var(--spacing-sm); font: var(--type-compact); }
+  .timeline, .interval, .interval label, .interval button, .include { display: flex; align-items: center; gap: var(--spacing-sm); }
+  .timeline input { flex: 1; min-width: 0; padding-inline: 0; accent-color: var(--color-primary-text); }
+  .timeline span { min-width: 5.5em; text-align: right; font-variant-numeric: tabular-nums; }
+  .interval { flex-wrap: wrap; gap: var(--spacing-sm) var(--spacing-lg); }
+  .interval .c-field { width: 6.25rem; }
+  .interval select { width: 5.75rem; }
+  .interval button { margin-inline-start: auto; padding-inline: var(--spacing-xs); }
+  .panel { min-height: 0; padding: var(--spacing-lg); overflow: auto; overscroll-behavior: contain; border-left: 1px solid var(--color-border); }
+  fieldset + fieldset { margin-top: var(--spacing-xl); }
+  legend { margin-bottom: var(--spacing-sm); font: var(--type-title); }
+  .panel fieldset { gap: 0; }
+  .property-row { grid-template-columns: 32% minmax(0, 1fr); gap: var(--spacing-sm); font: var(--type-compact); }
+  .property-control :global(.c-field input), .clip input[type="number"] { text-align: right; }
+  .include { min-height: var(--control-height); cursor: pointer; }
+  .problem { font: var(--type-compact); color: var(--color-error); }
+  figure > p.problem { margin: auto 0 0; }
+  .adjustment { margin: 0; color: var(--color-text-2); font: var(--type-compact); }
+  .actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--spacing-sm); }
+  .details { display: flex; flex-wrap: wrap; align-items: center; gap: var(--spacing-xs) var(--spacing-md);
+    max-width: 100%; font: var(--type-compact); font-variant-numeric: tabular-nums; }
+  .details strong { max-width: min(26ch, 100%); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .details span { border-left: 1px solid var(--color-border); padding-inline-start: var(--spacing-md); color: var(--color-text-2); white-space: nowrap; }
   .export-progress { position: absolute; inset: 0 0 auto; appearance: none; width: 100%; height: 2px; margin: 0; border: 0; background: var(--color-divider); overflow: hidden; }
   .export-progress::-webkit-progress-bar { background: var(--color-divider); }
   .export-progress::-webkit-progress-value { background: var(--color-primary-text); }
   .export-progress::-moz-progress-bar { background: var(--color-primary-text); }
   @media (max-width: 767px) {
     .export { display: flex; flex-direction: column; overflow: auto; overscroll-behavior: contain; }
-    .preview { flex: none; height: clamp(140px, 28dvh, 240px); border-right: 0; border-bottom: 1px solid var(--color-border); padding: var(--spacing-sm) var(--spacing-md); }
-    .panel { flex: none; overflow: visible; }
-    .kinds button, figcaption { min-height: var(--spacing-touch-h); }
-    .settings { gap: var(--spacing-compact) var(--spacing-sm); padding: var(--spacing-md); }
+    .export figure { flex: none; }
+    figure { gap: var(--spacing-sm); padding: var(--spacing-sm) var(--spacing-md) var(--spacing-md); }
+    .export figure :global(.picture-area) { flex: none; height: clamp(168px, min(38dvh, var(--preview-height)), 380px); }
+    .panel { flex: none; overflow: visible; padding: var(--spacing-md); border-left: 0; border-top: 1px solid var(--color-border); }
+    .interval { display: grid; grid-template-columns: 1fr 1fr; gap: var(--spacing-sm); }
+    .interval label { justify-content: space-between; min-width: 0; }
+    .interval select, .interval .c-field { min-width: 0; width: min(66%, 6.25rem); }
+    .interval .c-field input { padding-inline: 0; }
+    .interval button { padding-inline: 0; }
+    .details { column-gap: var(--spacing-sm); }
+    .details span { border: 0; padding: 0; }
+    .unavailable { margin: auto; padding: var(--spacing-lg); }
   }
 </style>

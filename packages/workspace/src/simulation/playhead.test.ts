@@ -1,4 +1,4 @@
-import { loadTestLatkit } from '../../test/latkit.js';
+import { loadTestLatkit } from '../../../solver/test/latkit.js';
 import { Playhead as NativePlayhead, type View } from 'latkit';
 import { beforeAll, expect, it, vi } from 'vitest';
 import { Playhead } from './playhead.svelte.js';

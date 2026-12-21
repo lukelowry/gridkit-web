@@ -5,7 +5,7 @@ import {
 import { answerRequests, type Answering } from 'solver';
 import { recordedValue, type RunValues } from '../results/values.svelte.js';
 import { sampledName } from '../domain/signals.js';
-import { categoryExamples } from '../network/numeric.js';
+import { categoryExamples, columnExtent } from '../network/numeric.js';
 import { drawingOf } from '../network/defaults.js';
 import { type Column, fieldsOf, isGeographic, stateColumns as renderStateColumns, tableColumns, tableCounts, targetOfTable } from '../domain/data.js';
 import { entriesOf, type TableEntry } from '../domain/entries.js';
@@ -191,11 +191,14 @@ export function serveCase(scope: Answering) {
         if (request.args.state !== state?.id) throw new DOMException('State changed.', 'AbortError');
         return state.values.read(document.address(request.args.id));
       }
+      case 'extent':
       case 'categories': {
         const { state: id, target, field } = request.args;
         if (!field.startsWith('state.')) await loadRows();
         if (id !== null && id !== state?.id) throw new DOMException('State changed.', 'AbortError');
-        return categoryExamples(document, target, field, id === null ? null : state!.values);
+        const values = id === null ? null : state!.values;
+        return request.kind === 'extent' ? columnExtent(document, target, field, values, request.args.magnitude)
+          : categoryExamples(document, target, field, values);
       }
       case 'frame': {
         if (request.args.layout || !request.args.sample) lastTable = undefined;

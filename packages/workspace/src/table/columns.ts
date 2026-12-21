@@ -1,7 +1,7 @@
-import { pinnedName, sampledName, signalName, signalSource } from '../domain/signals.js';
+import { sampledName, signalName, signalSource } from '../domain/signals.js';
 import { type JsonObject, targetKey, type CaseDocument, type ElementTarget, type FieldInfo } from 'formats';
 import type { InspectedState } from '../case/protocol.js';
-import { derivedOutput } from '../domain/derived.js';
+import { derivedOutput } from 'solver';
 import { monitorFields } from '../simulation/sampled.js';
 import { entryOf, type TableEntry } from '../domain/entries.js';
 import { recordedValue, type RunValues } from '../results/values.svelte.js';
@@ -49,9 +49,9 @@ export function stateColumns(state: InspectedState | null, values?: (entry: Tabl
 }
 
 /** Recordable outputs are available in Columns before a run; recorded outputs appear by default. */
-export function monitorColumns(document: CaseDocument, values: RunValues | null, target: ElementTarget, extra: readonly FieldInfo[] = []): readonly ElementColumn[] {
+export function monitorColumns(document: CaseDocument, values: RunValues | null, target: ElementTarget): readonly ElementColumn[] {
   const recorded = values && targetKey(values.target) === targetKey(target) ? values : null;
-  const fields = [...monitorFields(document)(target).filter(field => sampledName(field.id) !== null), ...extra];
+  const fields = monitorFields(document)(target).filter(field => sampledName(field.id) !== null);
   const byName = new Map(fields.map(field => [signalName(field.id), field]));
   const outputs = new Set([...(recorded?.outputs ?? []), ...byName.keys()]);
   return [...outputs].flatMap((output, index) => {
@@ -60,7 +60,6 @@ export function monitorColumns(document: CaseDocument, values: RunValues | null,
     const derived = derivedOutput(output), recordedHere = index < (recorded?.outputs.length ?? 0);
     const column = fieldColumn(field, signalSource(field.id), entry =>
       recordedHere && recorded ? recordedValue(recorded, entry.id, index) : undefined);
-    const pinned = !!pinnedName(field.id);
-    return [{ ...column, ...derived && { label: derived.label }, ...pinned && { label: field.label }, availableOnly: pinned || !!derived || !recordedHere }];
+    return [{ ...column, ...derived && { label: derived.label }, availableOnly: !!derived || !recordedHere }];
   });
 }

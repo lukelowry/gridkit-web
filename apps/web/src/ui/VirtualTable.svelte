@@ -110,11 +110,12 @@
     if (!probe || !header || !grid) return;
     const row = probe, head = header, element = grid;
     const measure = () => {
-      // CSS remains the authority for density and touch-target sizes.
+      // CSS remains the authority for touch targets and text size, which may leave a row a fraction of a pixel.
       viewportWidth = element.clientWidth;
       viewportHeight = element.clientHeight;
-      if (row.offsetHeight) rowHeight = row.offsetHeight;
-      if (head.offsetHeight) headerHeight = head.offsetHeight;
+      const rowSize = row.getBoundingClientRect().height, headSize = head.getBoundingClientRect().height;
+      if (rowSize) rowHeight = rowSize;
+      if (headSize) headerHeight = headSize;
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -344,8 +345,10 @@
         {/each}
       </div>
 
+      <!-- Rows step by the height as measured, as the virtualizer counts them: layout keeps a fraction only to 1/64px, which down a
+           long table would part the rows from where it scrolls. -->
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-      <div class="vt__body" role="rowgroup" onclick={pressed} onpointerup={event => { if (event.button === 2 && event.pointerType === 'mouse') menu(event); }}
+      <div class="vt__body" role="rowgroup" style:--vt-step={`${rowHeight}px`} onclick={pressed} onpointerup={event => { if (event.button === 2 && event.pointerType === 'mouse') menu(event); }}
         oncontextmenu={event => {
           if (mouseContext(event)) { if (onmenu && rowAt(event.target)) event.preventDefault(); }
           else menu(event);
@@ -381,8 +384,9 @@
 </div>
 
 <style>
-  .vt-shell { position: relative; display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; height: 100%; container-type: inline-size; --vt-head-h: 36px; }
-  .vt { --vt-row-h: var(--table-row-height, 32px); position: relative; flex: 1; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; background: var(--color-surface-1); color: var(--color-text-1); font: var(--type-compact); }
+  .vt-shell { position: relative; display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; height: 100%; container-type: inline-size; --vt-head-h: max(36px, calc(1lh + 17px)); }
+  /* Rows and the header grow with the text: a line, room either side, and the border. */
+  .vt { --vt-row-h: max(32px, calc(1lh + 13px)); position: relative; flex: 1; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; background: var(--color-surface-1); color: var(--color-text-1); font: var(--type-compact); }
   .vt__measure { position: absolute; height: var(--vt-row-h); visibility: hidden; pointer-events: none; }
   .vt__empty { position: sticky; left: 0; width: 100%; margin: 0; padding: calc(2 * var(--spacing-lg)) var(--spacing-lg); color: var(--color-text-3); text-align: center; }
   .vt__surface { position: relative; min-width: 100%; }
@@ -399,7 +403,7 @@
   .vt__sort :global(svg) { flex: none; width: 12px; height: 12px; color: var(--color-primary-text); }
   .vt__head-label, .vt__cell > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .vt__body { position: absolute; inset: var(--vt-head-h) 0 0; }
-  .vt__row { position: absolute; inset-inline: 0; display: grid; grid-template-columns: var(--vt-cols); align-items: stretch; height: var(--vt-row-h); border-bottom: 1px solid var(--color-divider); transform: translateY(calc(var(--at) * var(--vt-row-h))); cursor: pointer; contain: size style; background: var(--color-surface-1); }
+  .vt__row { position: absolute; inset-inline: 0; display: grid; grid-template-columns: var(--vt-cols); align-items: stretch; height: var(--vt-row-h); border-bottom: 1px solid var(--color-divider); transform: translateY(calc(var(--at) * var(--vt-step))); cursor: pointer; contain: size style; background: var(--color-surface-1); }
   .vt__row:hover { background: var(--color-row-hover); }
   .vt__row--selected { background: var(--color-selected); }
   .vt:focus-visible .vt__row--active { outline: var(--focus-ring); outline-offset: calc(-1 * var(--focus-width)); }
@@ -411,8 +415,8 @@
   .vt__head:first-child { background: var(--color-surface-2); }
   .vt__identity { width: 100%; color: var(--color-primary-text); font-weight: 500; }
   @media (max-width: 767px), (any-pointer: coarse) {
-    .vt-shell { --vt-head-h: 52px; }
-    .vt { --vt-row-h: var(--spacing-touch-h); }
+    .vt-shell { --vt-head-h: max(52px, calc(1lh + 17px)); }
+    .vt { --vt-row-h: max(var(--spacing-touch-h), calc(1lh + 13px)); }
     .vt__sort { min-height: 44px; }
     .vt__head { padding-inline: var(--spacing-xs) var(--spacing-xl); }
   }

@@ -1,9 +1,9 @@
-import { reportCleanupFailure, type Recordings } from '../storage/recording.js';
+import { type Recordings } from '../storage/recording.js';
 import { answerRequests, type Answering } from '../requests.js';
 import type { SolverFile } from 'formats';
 import { SolverError, type RunId } from '../solver.js';
 import type { Command, Event, RunStatus } from './protocol.js';
-import { answer } from './reply.js';
+import { serveResults } from '../results/server.js';
 
 /** What an implementation does in its worker. serve() does the rest: the page, each reader, aborts, and moving every part. */
 export interface Backend {
@@ -23,8 +23,6 @@ export interface Report {
   status(run: RunId, status: RunStatus): void;
   /** Following `run` failed: its updates end with `cause`. */
   lost(run: RunId, cause: unknown): void;
-  /** The solver waits for its operator to allow this browser, under the `code` it asks them about. */
-  approval(code: string): void;
 }
 export type Open<Options> = (options: Options, report: Report) => Promise<Backend>;
 
@@ -34,7 +32,6 @@ export function serve<Options>(open: Open<Options>, scope = self as unknown as A
   const report: Report = {
     status: (run, status) => send({ kind: 'status', run, status }),
     lost: (run, cause) => send({ kind: 'lost', run, error: SolverError.of(cause) }),
-    approval: code => send({ kind: 'approval', code }),
   };
   /** Each run still starting: aborted where its page abandons it before its backend takes it. */
   const starting = new Map<RunId, { abandoned: AbortController; done: Promise<boolean> }>();
@@ -72,7 +69,7 @@ export function serve<Options>(open: Open<Options>, scope = self as unknown as A
           });
         starting.set(run, { abandoned, done });
         try {
-          if (!await done) throw new SolverError('cancelled', 'The study was cancelled before it started.');
+          if (!await done) throw new SolverError('cancelled', 'The simulation was cancelled before it started.');
         } finally { starting.delete(run); }
         return;
       }
@@ -88,11 +85,7 @@ export function serve<Options>(open: Open<Options>, scope = self as unknown as A
       }
       case 'release': await opened.recordings.release(data.run); return;
       case 'results': {
-        const recording = opened.recordings.get(data.run);
-        recording.retain();
-        answer(data.port, (question, signal) => question.op === 'rows'
-          ? recording.rows(question.query, signal) : recording.artifact(question.name),
-          () => void recording.release()?.catch(reportCleanupFailure));
+        serveResults(data.port, opened.recordings.get(data.run));
       }
     }
   }, cause => ({ name: 'SolverError', ...SolverError.of(cause) }));

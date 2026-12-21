@@ -15,9 +15,8 @@ async function startRun(page: Page, edge = false, plot: Partial<MonitorOptions> 
   if (edge) files.push(json('monitor.solver.json', { tmax: 1, dt_monitor: 0.01, events: [], system_model_file: 'monitor.case.msgpack',
     monitored_variables: { Bus: { '*': ['Va', 'Vm'] }, Branch: { '*': ['p1'] } } }));
   await openFiles(page, ...files);
-  await page.getByRole('button', { name: 'Solver', exact: true }).click();
   await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
-  const panel = page.getByRole('region', { name: 'Simulation', exact: true });
+  const panel = page.getByRole('region', { name: 'Results', exact: true });
   await expect(panel).toBeVisible();
   return panel;
 }
@@ -112,7 +111,7 @@ for (const edge of [false, true]) test('monitor and network mirror hover and cli
     await expect(signals.getByRole('menuitemradio', { name: 'Time', exact: true })).toHaveCount(0);
     await signals.getByRole('menuitem', { name: 'Bus', exact: true }).press('ArrowRight');
     await page.keyboard.type('vm');
-    await expect(signals.getByRole('menuitemradio', { name: 'Show Vm', exact: true })).toBeFocused();
+    await expect(signals.getByRole('menuitemradio', { name: /^Vm\b/ })).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(panel.getByRole('button', { name: 'Plot signal: Vm', exact: true })).toBeFocused();
     await expect(plot).toHaveAccessibleName(/time in seconds/);
@@ -123,8 +122,8 @@ for (const edge of [false, true]) test('monitor and network mirror hover and cli
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
   }
-  await panel.getByRole('button', { name: 'Monitor options' }).click();
-  await panel.getByRole('menuitem', { name: 'Close monitor' }).click();
+  await panel.getByRole('button', { name: 'Results options' }).click();
+  await panel.getByRole('menuitem', { name: 'Discard results' }).click();
   await expect(panel).toBeHidden();
   await expect(network).not.toHaveAccessibleDescription(/Hovered:/);
 });
@@ -276,7 +275,7 @@ test('a Network rerun clears results immediately and draws only the new samples'
   await drawnPoint(network, 'south', right);
 });
 
-test('pinning results reserves their space on the right and at the bottom', async ({ page }) => {
+test('the dock reserves space on the right and at the bottom', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const panel = await startRun(page);
   await page.getByRole('button', { name: 'Network', exact: true }).click();
@@ -284,15 +283,10 @@ test('pinning results reserves their space on the right and at the bottom', asyn
   const header = await box(page.getByRole('banner')), dock = await box(panel), network = await box(page.getByLabel('Network view', { exact: true }));
   expect([dock.y, dock.y + dock.height]).toEqual([0, 900]);
   expect(header.x + header.width).toBe(dock.x);
-  expect(network.x + network.width).toBe(1440);
+  expect(network.x + network.width).toBe(dock.x);
   const canvas = page.getByLabel('Network view', { exact: true });
-  const pin = panel.getByRole('button', { name: 'Pin results panel' });
-  await expect(pin).toHaveAttribute('aria-pressed', 'false');
-  await pin.focus();
-  await pin.press('Space');
-  await expect(pin).toHaveAttribute('aria-pressed', 'true');
-  await expect.poll(async () => (await box(canvas)).width).toBe(dock.x - network.x);
-  const options = panel.getByRole('button', { name: 'Monitor options' });
+  await expect(panel.getByRole('button', { name: /^Pin / })).toHaveCount(0);
+  const options = panel.getByRole('button', { name: 'Results options' });
   await options.press('ArrowDown');
   await panel.getByRole('menuitem', { name: 'Dock bottom' }).press('Enter');
   await expect(panel).toHaveClass(/bottom/);
@@ -305,18 +299,21 @@ test('pinning results reserves their space on the right and at the bottom', asyn
   await expect.poll(async () => (await box(panel)).y - await bottom(canvas)).toBe(0);
   await options.click();
   await expect(panel.getByRole('menuitem', { name: 'Dock right' })).toHaveCount(0);
-  await panel.getByRole('menuitem', { name: 'Collapse monitor' }).click();
+  await panel.getByRole('menuitem', { name: 'Collapse dock' }).click();
   await expect(panel.locator('canvas')).toBeHidden();
   await expect.poll(async () => (await box(panel)).y - await bottom(canvas)).toBe(0);
-  await pin.click();
-  await expect(pin).toHaveAttribute('aria-pressed', 'false');
-  await expect.poll(() => bottom(canvas)).toBe(await bottom(panel));
+  await page.getByRole('tab', { name: 'Results' }).click();
+  await expect(panel.locator('canvas')).toBeVisible();
+  const workspaceBottom = await bottom(panel);
+  await page.getByRole('button', { name: 'Dock', exact: true }).click();
+  await expect(panel).toBeHidden();
+  await expect.poll(() => bottom(canvas)).toBe(workspaceBottom);
 });
 
 test('the monitor options set how the plot draws over the deployment defaults, at once, and reset to them', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.route('**/config.json', route => route.fulfill({ json: { ...config, renderer: { plot: { follow: 'trail', windowSeconds: 12 } } } }));
-  const panel = await openResults(page), options = panel.getByRole('button', { name: 'Monitor options' });
+  const panel = await openResults(page), options = panel.getByRole('button', { name: 'Results options' });
   const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('gridkit.renderer') ?? '{}').plot);
   const open = async (name: string) => {
     await options.click();
@@ -337,7 +334,7 @@ test('the monitor options set how the plot draws over the deployment defaults, a
   expect(await saved()).toEqual({ follow: 'page', grid: false });
   await options.click();
   await expect(grid).not.toBeChecked();
-  const menu = panel.getByRole('menu', { name: 'Monitor options', exact: true });
+  const menu = panel.getByRole('menu', { name: 'Results options', exact: true });
   const range = menu.getByRole('menuitem', { name: 'Show range and mean', exact: true });
   const lines = menu.getByRole('menuitem', { name: 'Show individual lines', exact: true });
   await range.press('Enter');
@@ -385,7 +382,7 @@ test('the monitor options set how the plot draws over the deployment defaults, a
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
   await options.click();
-  await page.getByRole('menuitem', { name: 'Reset monitor settings', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Reset plot settings', exact: true }).click();
   expect(await saved()).toBeUndefined();
   follow = await open('Time range');
   await expect(follow.getByRole('menuitemradio', { name: 'Trail', exact: true })).toBeChecked();
@@ -452,4 +449,19 @@ test('a grouped monitor follows the native clock and reports the drawn time wind
   await expect(scrubber).toHaveAttribute('aria-valuetext', '0.50 seconds');
   await expect.poll(() => scrubber.evaluate((el: HTMLInputElement) => Number(el.max))).toBeCloseTo(0.5, 3);
   await expect.poll(() => scrubber.evaluate((el: HTMLInputElement) => Number(el.min))).toBeCloseTo(-0.5, 3);
+});
+
+test('a flyout opens on what is chosen in it, in view', async ({ page }) => {
+  const dock = await openResults(page);
+  await dock.getByRole('button', { name: 'Trace scales', exact: true }).click();
+  const scales = dock.getByRole('dialog', { name: 'Trace scales', exact: true });
+  const row = scales.getByRole('button', { name: 'Color', exact: true });
+  await row.press('ArrowRight');
+  const chosen = scales.getByRole('dialog', { name: 'Trace color scale' }).getByRole('radio').last();
+  await chosen.check();
+  await page.keyboard.press('Escape');
+  await expect(row).toBeFocused();
+  await row.press('ArrowRight');
+  await expect(chosen).toBeFocused();
+  await expect(chosen).toBeInViewport({ ratio: 1 });
 });

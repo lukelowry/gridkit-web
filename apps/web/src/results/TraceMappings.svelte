@@ -13,7 +13,7 @@
   })), ...run.trace.choices('color')]);
 </script>
 
-<MappingSection title="Trace Mappings">
+<MappingSection title="Trace mappings">
   {#each ['y', 'x'] as const as axis (axis)}
     {@const q = run.trace.axes[axis]}
     <SubmenuRow label={'Trace ' + axis.toUpperCase()} data-picker-choice disabled={!run.quantities.length} groups={run.trace.choices(axis)}>

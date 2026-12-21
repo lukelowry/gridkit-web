@@ -16,18 +16,13 @@ it('stops scheduled retries and recovery when disposed', async () => {
   expect(service.status).toBe('absent');
 });
 
-it('does not retry an ended connection or release it while a recording is retained', async () => {
+it('retains the connection for readers after disposal', async () => {
   const value = {}, open = vi.fn(async () => value), release = vi.fn();
   const service = new Connection(open, release);
   await service.connect();
   const done = service.retain(value);
-  service.end(value, 'Link expired.');
-  service.recover();
-  await service.connect();
-  expect(service.status).toBe('ended');
-  expect(service.value).toBeNull();
-  expect(open).toHaveBeenCalledOnce();
   service.dispose();
+  expect(service.value).toBeNull();
   expect(release).not.toHaveBeenCalled();
   done();
   expect(release).toHaveBeenCalledExactlyOnceWith(value);
@@ -45,7 +40,6 @@ it('aborts a pending connection without scheduling another attempt', async () =>
   await pending;
   await vi.advanceTimersByTimeAsync(60_000);
   expect(signal?.aborted).toBe(true);
-  expect(service.pending).toBe(false);
   expect(service.error).toBe('');
   expect(open).toHaveBeenCalledOnce();
 });

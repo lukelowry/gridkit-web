@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import fixture from '../../../packages/formats/test/small.case.json' with { type: 'json' };
 import { caseCommand, json, packed, openFiles } from './app.js';
+import { small, completedRun } from './fixtures/completed-run.js';
 
 for (const capability of ['hidePopover', 'any'] as const) {
   test(`startup explains missing ${capability} support`, async ({ page }) => {
@@ -38,19 +39,25 @@ test('the welcome page leads with the library, links to the project and restores
   const actions = page.getByRole('group', { name: 'Get started' });
   const library = actions.getByRole('button', { name: 'Open from library…', exact: true });
   await expect(library).toBeEnabled();
-  await expect(actions.getByRole('button')).toHaveText(['Open from library…', 'Tutorial']);
+  await expect(actions.getByRole('button')).toHaveText(['Open from library…', 'Tutorials']);
   await expect(library).toHaveClass(/primary/);
-  const tutorial = actions.getByRole('button', { name: 'Tutorial' });
-  await expect(tutorial).toBeDisabled();
+  const tutorials = actions.getByRole('button', { name: 'Tutorials' });
+  await expect(tutorials).toBeEnabled();
   const docs = actions.getByRole('link', { name: 'Docs', exact: true });
   await expect(docs).toHaveAttribute('href', 'https://gridkit.readthedocs.io/en/latest/');
-  const left = await tutorial.boundingBox(), right = await docs.boundingBox();
+  const left = await tutorials.boundingBox(), right = await docs.boundingBox();
   expect(left).toMatchObject({ width: right!.width, height: right!.height, y: right!.y });
   expect(left!.x).toBeLessThan(right!.x);
   if (!isMobile) {
     await library.press('Tab');
-    await expect(docs).toBeFocused();
+    await expect(tutorials).toBeFocused();
   }
+  await tutorials.click();
+  const chooser = page.getByRole('dialog', { name: 'Tutorials', exact: true });
+  await expect(chooser.getByRole('listitem')).toHaveCount(5);
+  await expect(chooser.getByRole('button', { name: /^Simulate a fault/ })).toBeFocused();
+  await chooser.getByRole('button', { name: 'Close tutorials', exact: true }).click();
+  await expect(tutorials).toBeFocused();
   const links = page.getByRole('navigation', { name: 'GridKit links' });
   await expect(links.getByRole('link', { name: 'Home' })).toHaveAttribute('href', 'https://gridkit.us/');
   await expect(links.getByRole('link', { name: 'GitHub (GridKit)' })).toHaveAttribute('href', 'https://github.com/ORNL/GridKit');
@@ -90,7 +97,7 @@ test('an invalid file leaves the landing page usable without storage or site set
 });
 
 test('a case whose views fail to load can be closed back to the landing page', async ({ page }) => {
-  await page.route('**/config.json', route => route.fulfill({ json: { solvers: [{ name: 'GridKit', kind: 'http', address: 'api/solvers/gridkit/' }], library: null } }));
+  await page.route('**/config.json', route => route.fulfill({ json: { solver: { kind: 'http', address: 'api/solvers/gridkit/' }, library: null } }));
   await page.route('**/assets/App-*.js', route => route.abort());
   await page.goto('/');
   await openFiles(page, json('example.case.msgpack', fixture));
@@ -100,39 +107,38 @@ test('a case whose views fail to load can be closed back to the landing page', a
   await expect(page.getByRole('button', { name: 'Open files…' })).toBeFocused();
 });
 
-test('welcome loads shared styles and what a case opens into, and defers results workers and optional panels', async ({ page }) => {
+test('welcome loads shared styles and what a case opens into, and defers optional panels', async ({ page }) => {
   const requests: string[] = [];
   page.on('request', request => requests.push(new URL(request.url()).pathname));
-  await page.route('**/config.json', route => route.fulfill({ json: { solvers: [{ name: 'GridKit', kind: 'http', address: 'api/solvers/gridkit/' }], library: null } }));
+  await page.route('**/config.json', route => route.fulfill({ json: { solver: { kind: 'http', address: 'api/solvers/gridkit/' }, library: null } }));
   await page.route('**/api/**', route => route.fulfill({ status: 404 }));
   await page.goto('/');
   await page.waitForFunction(() => performance.getEntriesByName('gridkit:services').length > 0);
   await expect(page.getByRole('region', { name: 'Welcome', exact: true })).toBeVisible();
   const prepared = [/\/App-[\w-]+\.js$/, /\/NetworkView-[\w-]+\.js$/, /\/session\.svelte-[\w-]+\.js$/, /\/latkit_bg-[\w-]+\.wasm$/, /\/latkit_jobs_bg-[\w-]+\.wasm$/];
   await expect.poll(() => prepared.filter(pattern => !requests.some(path => pattern.test(path))).map(String)).toEqual([]);
-  expect(requests.filter(path => /\.bin$|results\.worker|PreferencesDialog-|ExportDialog-|SolverSettings-|ResultsDock-/.test(path))).toEqual([]);
+  expect(requests.filter(path => /\.bin$|PreferencesDialog-|ExportDialog-|ResultsDock-/.test(path))).toEqual([]);
   expect(requests.filter(path => path.startsWith('/api/') && path !== '/api/solvers/gridkit/')).toEqual([]);
   const stylesAtStartup = requests.filter(path => path.endsWith('.css'));
   expect(stylesAtStartup).toHaveLength(1);
   await page.route(url => url.pathname.endsWith('.css'), route => route.abort('failed'));
   await openFiles(page, json('example.case.msgpack', fixture));
-  await page.getByRole('button', { name: 'Solver', exact: true }).click();
-  await expect(page.getByLabel('Duration', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await expect(page.getByRole('combobox', { name: 'Theme', exact: true })).toBeVisible();
   expect(requests.filter(path => path.endsWith('.css'))).toEqual(stylesAtStartup);
-  expect(requests.some(path => /\/SolverSettings-[\w-]+\.js$/.test(path))).toBe(true);
+  expect(requests.some(path => /\/PreferencesDialog-[\w-]+\.js$/.test(path))).toBe(true);
 });
 
 test('a page whose files were replaced since it opened says so, and offers the page that has them', async ({ page }) => {
-  await page.route('**/config.json', route => route.fulfill({ json: { solvers: [{ name: 'GridKit', kind: 'http', address: 'api/solvers/gridkit/' }], library: null } }));
-  await page.route('**/api/**', route => route.fulfill({ status: 404 }));
+  await completedRun(page);
   await page.goto('/');
-  await openFiles(page, json('example.case.msgpack', fixture));
+  await openFiles(page, json('example.case.msgpack', small));
   // Redeploy: the index names a new entry script and old chunks 404.
   await page.route(url => url.pathname === '/', route => route.request().isNavigationRequest() ? route.continue()
     : route.fulfill({ contentType: 'text/html', body: '<!doctype html><script type="module" src="./assets/index-next.js"></script>' }));
-  await page.route('**/assets/SolverSettings-*', route => route.fulfill({ status: 404 }));
-  await page.getByRole('button', { name: 'Solver', exact: true }).click();
-  await expect(page.getByRole('alert').filter({ hasText: 'GridKit Web was updated since this page opened.' })).toHaveCount(1);
+  await page.route('**/assets/ResultsDock-*', route => route.fulfill({ status: 404 }));
+  await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'GridKit Web updated.' })).toHaveCount(1);
   const reloaded = page.waitForRequest(request => request.isNavigationRequest());
   await page.getByRole('button', { name: 'Reload page', exact: true }).click();
   await reloaded;

@@ -1,19 +1,9 @@
+import { derivedOutput, recordedField, type Basis } from 'solver';
 import { outputIds } from 'formats';
-import { sampledName, originOf } from './signals.js';
-import { derivedOutput, recordedField } from './derived.js';
+import { sampledName } from './signals.js';
 
 /** What a measure shows of an output: as recorded, its difference from the run's reference, or that difference in percent of it. */
-export type Basis = 'value' | 'change' | 'percent';
 export interface Measure { readonly output: string; readonly basis: Basis }
-/**
- * `(value - offset) * scale`, with `scale` above 0: a summary's minimum and maximum keep their order. A group's band applies it
- * to each of its series in full precision, before latkit's Float32, and then takes their least, greatest and mean. A series on
- * the plot and an output on the network read the same measure as a latkit expression of what the run records and its value at
- * the reference (`measured`), in Float32: finer than a trace, a color or a height shows of the per-unit and radian outputs
- * the solver records.
- */
-interface Affine { readonly offset: number; readonly scale: number }
-
 /** A measure's sampled field: `Vm`, `Vm~change`, or `Vm~percent`. Output ids never hold a `~`. */
 export const fieldOf = ({ output, basis }: Measure) => basis === 'value' ? output : `${output}~${basis}`;
 /** The field beside an output that holds each element's value at the reference its deviations are measured from: `Vm~from`. */
@@ -24,22 +14,13 @@ export function measureOf(field: string): Measure {
 }
 /** The recorded output and measure `id` reads, whether a state holds it or a run records it: `Vm` of `state.Vm` and `mon.Vm~change`. */
 export function outputMeasure(id: string): Measure {
-  const measure = measureOf(sampledName(id) ?? id.replace(/^state\./, ''));
-  const source = originOf(measure.output);
-  return source?.kind === 'solver' ? { ...measure, output: source.output } : measure;
+  return measureOf(sampledName(id) ?? id.replace(/^state\./, ''));
 }
 /** Whether `basis` reads from the run's reference, as a change does. */
 export const referenced = (basis: Basis) => basis !== 'value';
-/** A zero reference has no percent. */
-export function affine(basis: Basis, reference: number): Affine {
-  if (basis === 'change') return { offset: reference, scale: 1 };
-  if (basis === 'percent') return reference ? { offset: reference, scale: 100 / Math.abs(reference) } : { offset: NaN, scale: 1 };
-  return { offset: 0, scale: 1 };
-}
 /** Angles and deviations from a zero reference have no percentage scale. */
 export function percentable(output: string, unit: string | undefined) {
-  const source = originOf(output), name = source?.output ?? output;
-  return source?.kind !== 'error' && unit !== 'rad' && name !== outputIds.speedDeviation && derivedOutput(name)?.band === undefined;
+  return unit !== 'rad' && output !== outputIds.speedDeviation && derivedOutput(output)?.band === undefined;
 }
 /** What each basis is called, and why an output, by its unit, has none of it. */
 export const bases: Readonly<Record<Basis, { label: string; unavailable: (output: string, unit: string | undefined) => string }>> = {
@@ -51,10 +32,7 @@ export const bases: Readonly<Record<Basis, { label: string; unavailable: (output
 export const measureUnit = (unit: string | undefined, basis: Basis) => basis === 'percent' ? '%' : unit ?? '';
 /** Whether `measure` rests at zero, so it reads either way from none: a change, or an output that rests there itself. */
 export function deviates({ output, basis }: Measure) {
-  const source = originOf(output);
-  if (basis !== 'value') return true;
-  if (source?.kind === 'error') return source.measure === 'signed' || source.measure === 'margin';
-  return derivedOutput(source?.output ?? output)?.band !== undefined;
+  return basis !== 'value' || derivedOutput(output)?.band !== undefined;
 }
 
 /** Noise thresholds for change indicators and the minimum plot span. */

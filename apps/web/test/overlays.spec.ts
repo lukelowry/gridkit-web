@@ -1,6 +1,6 @@
 import { test, expect, type Locator } from '@playwright/test';
 import fixture from '../../../packages/formats/test/small.case.json' with { type: 'json' };
-import { json, openFiles } from './app.js';
+import { json, openDock, openFiles } from './app.js';
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
@@ -24,7 +24,7 @@ test('case commands and state choices follow the same row styles', async ({ page
     await expect(caseMenu).toHaveAttribute('data-positioned', '');
     const groups = caseMenu.getByRole('group');
     await expect(groups).toHaveCount(2);
-    await expect(groups.first().getByRole('menuitem')).toHaveText(['Solvers', 'State Default State', 'Partition None']);
+    await expect(groups.first().getByRole('menuitem')).toHaveText(['State Default State', 'Partition None']);
     await expect(groups.last().getByRole('menuitem')).toHaveText(['Case information', 'Download case', 'Close case']);
     const command = await measure(caseMenu.getByRole('menuitem', { name: 'Download case', exact: true }));
     await caseMenu.getByRole('menuitem', { name: /^State/ }).click();
@@ -53,8 +53,6 @@ test('header command menus share arrow navigation, typeahead, disabled actions a
   // A menu within it opens on what is chosen and returns to its row; Tab leaves both.
   const row = menu.getByRole('menuitem', { name: /^State/ }), states = page.getByRole('menu', { name: 'State', exact: true });
   await brand.press('ArrowDown');
-  await expect(menu.getByRole('menuitem', { name: 'Solvers', exact: true })).toBeFocused();
-  await page.keyboard.press('s');
   await expect(row).toBeFocused();
   await expect(row).toHaveAttribute('aria-haspopup', 'menu');
   await page.keyboard.press('ArrowRight');
@@ -74,11 +72,10 @@ test('header command menus share arrow navigation, typeahead, disabled actions a
   await page.keyboard.press('Tab');
   await expect(menu).not.toBeVisible();
   await expect(brand).not.toBeFocused();
-  await page.getByRole('button', { name: 'Solver', exact: true }).click();
-  const options = page.getByRole('button', { name: 'Downloads', exact: true });
+  await openDock(page, 'Events');
+  const options = page.getByRole('button', { name: 'Events options', exact: true });
   await options.press('ArrowDown');
-  const settings = page.getByRole('menuitem', { name: 'Download solver file', exact: true });
-  await expect(settings).toBeFocused();
+  await expect(page.getByRole('menu', { name: 'Events options', exact: true }).getByRole('menuitem').first()).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(options).toBeFocused();
   await options.click();

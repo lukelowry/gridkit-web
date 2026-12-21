@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import SearchField from './SearchField.svelte';
+  import { focusWithin, rove } from './focus.js';
   let { label, query = $bindable(''), search = true, header, footer, leading, children, empty = false, emptyText = 'No matches.', height, maxHeight = 320, virtual = false, onfocusresults }: {
     label: string; query?: string; search?: boolean; header?: Snippet; footer?: Snippet | undefined; leading?: Snippet; children: Snippet;
     empty?: boolean; emptyText?: string; height?: number; maxHeight?: number; virtual?: boolean; onfocusresults?: () => void;
@@ -8,10 +9,7 @@
   let results: HTMLDivElement;
   let field = $state<HTMLInputElement>();
   function focusResults() {
-    if (onfocusresults) { onfocusresults(); return; }
-    const target = [...results.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), [role="grid"]')].find(node => node.checkVisibility());
-    (target ?? results).focus({ preventScroll: true });
-    target?.scrollIntoView({ block: 'nearest' });
+    if (onfocusresults) onfocusresults(); else focusWithin(results, 'first');
   }
   function navigate(event: KeyboardEvent) {
     // Typing among the results searches them: the key lands in the search field it moves to.
@@ -20,9 +18,8 @@
     if (!(event.target instanceof Element) || event.target.closest('[popover]') !== results.closest('[popover]') ||
         !event.target.closest('[data-picker-choice]')) return;
     const choices = [...results.querySelectorAll<HTMLButtonElement>('[data-picker-choice]')].filter(node => node.checkVisibility());
-    const index = choices.indexOf(document.activeElement as HTMLButtonElement);
-    const next = ({ ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: choices.length - 1 } as Record<string, number>)[event.key];
-    if (next !== undefined && choices.length) { event.preventDefault(); choices[(next + choices.length) % choices.length]?.focus(); }
+    const next = rove(event.key, choices.indexOf(document.activeElement as HTMLButtonElement), choices.length);
+    if (next !== undefined) { event.preventDefault(); choices[next]!.focus(); }
   }
 </script>
 <div class="picker-panel">

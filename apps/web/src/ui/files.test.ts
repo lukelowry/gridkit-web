@@ -64,7 +64,7 @@ it('gives the clipboard a PNG while it is still being made, and its failure if m
 it('rejects unsupported and throwing clipboard writes before drawing', async () => {
   const make = vi.fn(async () => new Blob());
   vi.stubGlobal('navigator', {});
-  await expect(copy(make)).rejects.toThrow('Save the image');
+  await expect(copy(make)).rejects.toThrow('Clipboard unavailable. Use Download.');
 
   vi.stubGlobal('ClipboardItem', class {});
   vi.stubGlobal('navigator', { clipboard: {

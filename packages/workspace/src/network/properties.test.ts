@@ -33,11 +33,11 @@ it('offers each property the signals it takes that any element has', () => {
   expect(propertyLabel(branches, property(branches, 'flow'))).toBe('Branch comet speed');
 });
 
-it('scales a column read through a scale or a colormap, or an output a run records read as it is', () => {
+it('offers scales for curves and palettes, excluding unscaled labels and visibility', () => {
   const scaled = (item: ReturnType<typeof property>, value: unknown) => describeScale(item, encodingOf(value, item.control), [])?.encoding ?? null;
-  expect(scaled(property(buses, 'color'), optionAt(buses, 'color'))).toMatchObject({ kind: 'colormap', field: 'mon.Vm~change', domain: 'shown' });
-  expect(scaled(property(branches, 'flow'), { scale: [60, -60], value: '$mon.p1', domain: [-2, 2] })).toMatchObject({ kind: 'scale', domain: [-2, 2] });
-  expect(scaled(property(buses, 'label.text'), '$mon.Vm')).toEqual({ kind: 'field', field: 'mon.Vm' });
+  expect(scaled(property(buses, 'color'), optionAt(buses, 'color'))).toMatchObject({ kind: 'colormap', field: 'mon.Vm~change', curve: { domain: 'shown' } });
+  expect(scaled(property(branches, 'flow'), { scale: [60, -60], value: '$mon.p1', domain: [-2, 2] })).toMatchObject({ kind: 'scale', curve: { domain: 'fixed', anchors: [[-2, 60], [2, -60]] } });
+  expect(scaled(property(buses, 'label.text'), '$mon.Vm')).toBeNull();
   expect(scaled(property(buses, 'label.text'), '$name')).toBeNull();
   expect(scaled(property(buses, 'visible'), '$params.open')).toBeNull();
   expect(scaled(property(buses, 'radius'), { add: ['$params.kv', '$params.x'] })).toBeNull();
@@ -62,6 +62,6 @@ it('fits voltage colors to the whole case for markers as well as buses', () => {
   const marker = property({ ...branches, kind: 'edges', options: { markers: ['rectangle'] } }, 'markers.0.color');
   const signal = column('params.kv', 'number');
   const encoding = defaultEncoding(marker, signal, 'signed');
-  expect(encoding).toMatchObject({ kind: 'colormap', domain: 'shown' });
+  expect(encoding).toMatchObject({ kind: 'colormap', curve: { domain: 'shown' } });
   expect(encoding).toEqual(defaultEncoding(property(buses, 'color'), signal, 'signed'));
 });

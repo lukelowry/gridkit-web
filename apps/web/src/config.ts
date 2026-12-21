@@ -1,18 +1,17 @@
 import { rendererSchema, type RendererSettings } from 'workspace';
 import { z } from 'zod';
 
-const name = z.string().trim().min(1).max(48);
 const location = z.string().trim().min(1);
-const solver = z.strictObject({ name, kind: z.enum(['http', 'wasm']), address: location });
+const solver = z.strictObject({ kind: z.enum(['http', 'wasm']), address: location });
 
 const siteSchema = z.strictObject({
-  solvers: z.array(solver).min(1),
+  solver,
   library: z.unknown(),
   renderer: z.unknown().optional(),
 });
 
 type SiteSolver = z.infer<typeof solver>;
-export type Config = { solvers: SiteSolver[]; library: string | null; renderer?: RendererSettings };
+export type Config = { solver: SiteSolver; library: string | null; renderer?: RendererSettings };
 type LoadedConfig = Config & { libraryIssue?: string; rendererIssue?: string };
 
 function serviceUrl(url: URL, site: URL, service: 'solver' | 'library'): URL {
@@ -35,13 +34,10 @@ function siteLibrary(value: unknown, site: URL) {
 }
 
 /** Only deployment settings can supply executable code, always from this site. */
-export function solverAddress(kind: SiteSolver['kind'], url: URL, site: URL) {
+function solverAddress(kind: SiteSolver['kind'], url: URL, site: URL) {
   serviceUrl(url, site, 'solver');
-  if (kind === 'wasm') {
-    if (url.origin !== site.origin) throw new Error('Solver modules must use this site’s origin.');
-  } else {
-    url.pathname = url.pathname.replace(/\/*$/, '/');
-  }
+  if (url.origin !== site.origin) throw new Error('The solver must use this site’s origin.');
+  if (kind === 'http') url.pathname = url.pathname.replace(/\/*$/, '/');
   return url.href;
 }
 
@@ -57,16 +53,9 @@ export function siteSettings(url: URL, request = fetch, timeoutMs = 5_000): () =
       const input = await response.json().catch(() => undefined);
       const result = siteSchema.safeParse(input);
       if (!result.success) throw new Error("This site's settings have an invalid format.");
-      const { renderer, library, solvers } = result.data;
-      const names = new Set<string>(), addresses = new Set<string>();
-      const resolved = solvers.map(item => {
-        const key = item.name.toLowerCase(), address = solverAddress(item.kind, new URL(item.address, url), url);
-        if (names.has(key) || addresses.has(address)) throw new Error('Duplicate solver name or address.');
-        names.add(key);
-        addresses.add(address);
-        return { ...item, address };
-      });
-      const services = { ...siteLibrary(library, url), solvers: resolved };
+      const { renderer, library, solver } = result.data;
+      const address = solverAddress(solver.kind, new URL(solver.address, url), url);
+      const services = { ...siteLibrary(library, url), solver: { ...solver, address } };
       if (renderer === undefined) return services;
       const parsed = rendererSchema.safeParse(renderer);
       if (parsed.success) return { ...services, renderer: parsed.data };

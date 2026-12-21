@@ -5,7 +5,7 @@ import { caseStem, inputOf, parseSolverFile, withInputs, type StudyFiles, type S
 /** A study may omit its case reference, but cannot change the open case. */
 export function checkCase(casePath: string, reference: string | undefined) {
   if (reference !== undefined && resolve(casePath, reference) !== casePath)
-    throw new Error(`Open the case named in the study: ${reference}.`);
+    throw new Error(`Open the case named in the solver file: ${reference}.`);
 }
 
 /** Save the solver beside the separately downloaded case and inputs, which have plain filenames. */

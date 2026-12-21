@@ -1,7 +1,5 @@
-import { equal } from 'formats';
-import { fieldOf, type Basis } from '../domain/measure.js';
 import { nodeOf, type Encoding } from './encoding.js';
-import { propertyGroups, readsAt, type PropertyRow, type ScaledProperty } from './properties.js';
+import { propertyGroups, readsAt, type PropertyRow } from './properties.js';
 import { numericConstraint } from './numeric.js';
 import type { NetworkPlan } from './plan.js';
 import { changedOption, type MarkOptions } from './options.js';
@@ -32,18 +30,7 @@ export class CaseMappings {
     }
   }
 
-  /** Reset a scale to its signal's defaults, retaining its basis. */
-  #defaults(row: ScaledProperty, basis?: Basis, magnitude?: boolean) {
-    const { scale } = row;
-    const id = basis ? fieldOf({ ...scale.measure, basis }) : scale.encoding.field;
-    return defaultEncoding(row, { ...scale.info, id, kind: scale.info?.kind ?? 'number' }, this.plan().settings.changeColor, magnitude);
-  }
-  atDefault(row: ScaledProperty) { return equal(row.encoding, this.#defaults(row)); }
-  measure(row: ScaledProperty, basis: Basis, magnitude?: boolean) { this.set(row, this.#defaults(row, basis, magnitude)); }
-  reset(row?: ScaledProperty) {
-    if (row) this.set(row, this.#defaults(row));
-    else this.#options = {};
-  }
+  reset() { this.#options = {}; }
 
   clearPartition() {
     let next = this.#options;

@@ -6,6 +6,7 @@ import { isDark, rgbOf } from '../color.js';
 import { focusOf } from './controls.js';
 import { defaultMarks, mergeTheme, representation, scaleInput, type MarkDefinition } from './marks.js';
 import { resolveMappings, type NetworkLayers } from './options.js';
+import { mapOptionExpressions } from './expressions.js';
 import { propertiesOf } from './properties.js';
 import { defaultEncoding, drawnColormap } from './scales.js';
 import { nodeOf } from './encoding.js';
@@ -162,8 +163,13 @@ export function resolveNetwork({ source, preferences: v, theme = networkTheme(v)
       || (base.target.class !== undefined && base.target.class !== mark.target.class) ? mark.options
       : mark.kind === 'vertices' ? { position, marker: 'ellipse', ...radius ? { radius } : {}, ...busDefaults(mark), label: null, ...mark.options }
       : { label: null, dash: false, ...width ? { width } : {}, ...level(mark), ...visibility, ...mark.options };
-    const color = record(options.color);
-    const drawn = { ...mark, options: color && 'colormap' in color ? { ...options, color: { ...color, colormap: drawnColormap(color.colormap, v, dark) } } : options } as MarkDefinition;
+    function paint(value: unknown) {
+      const color = record(value);
+      return color && 'colormap' in color ? { ...color, colormap: drawnColormap(color.colormap, v, dark) } : value;
+    }
+    const color = paint(options.color);
+    const markers = 'markers' in options ? { markers: mapOptionExpressions(options.markers, 'markers', paint) } : {};
+    const drawn = { ...mark, options: { ...options, ...color !== options.color && { color }, ...markers } } as MarkDefinition;
     return { ...drawn, mappingColor: options.color };
   }
   const inherited = resolved.inherited.map(fill);

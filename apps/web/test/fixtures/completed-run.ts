@@ -17,7 +17,7 @@ export function pageReply(header: object, data = Buffer.alloc(0)) {
  * A completed run with real binary rows; no runtime service required. As the service does, it holds no file until it is sent one,
  * and says which files a solver file names that it lacks. Answers the solver files it took, and how many files it was sent.
  */
-export async function completedRun(page: Page, service = 'gridkit', offset = 0) {
+export async function completedRun(page: Page) {
   const taken: Record<string, unknown>[] = [], held = new Set<string>();
   const initial = new Map([
     ['Bus_1_Vm', 1], ['Bus_2_Vm', 1.1], ['Bus_1_Va', 1.2], ['Bus_2_Va', 1.3],
@@ -25,7 +25,7 @@ export async function completedRun(page: Page, service = 'gridkit', offset = 0) 
     ['Genrou_round_omega', 0.01], ['Gensal_salient_omega', -0.02],
   ]);
   let sent = 0;
-  await page.route(`**/api/solvers/${service}/**`, route => {
+  await page.route('**/api/solvers/gridkit/**', route => {
     const request = route.request(), path = new URL(request.url()).pathname;
     if (path.includes('/files/')) {
       sent++;
@@ -45,7 +45,7 @@ export async function completedRun(page: Page, service = 'gridkit', offset = 0) 
       let at = 0;
       for (const time of [0, 1]) {
         at = data.writeDoubleLE(time, at);
-        for (const start of initial.values()) at = data.writeDoubleLE(start + offset - time * .3, at);
+        for (const start of initial.values()) at = data.writeDoubleLE(start - time * .3, at);
       }
       return route.fulfill(pageReply({ state: 'completed', rows: 2, count: 2, range: [0, 1],
         columns: [...initial.keys()] }, data));

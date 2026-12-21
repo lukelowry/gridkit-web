@@ -1,48 +1,28 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
   import {
-    comparisonLabel, errorMeasures, measureUnit, referenced, speeds, traceColorSource, type Command, type MenuGroups, type MenuItem, type MonitorOptions, type PlotAxis,
+    fileName, measureUnit, referenced, speeds, traceColorSource, type Command, type MenuItem, type MonitorOptions, type PlotAxis,
     type Preferences,
   } from 'workspace';
-  import type { TimeRange } from 'solver';
+  import type { ArtifactName, TimeRange } from 'solver';
   import { getSession, getWorkspace } from '../context.js';
-  import { SvelteMap } from 'svelte/reactivity';
-  import Validation from './Validation.svelte';
   import ResultsPlot from './ResultsPlot.svelte';
-  import Icon from '../ui/Icon.svelte';
   import IconButton from '../ui/IconButton.svelte';
-  import OptionsMenu from '../ui/OptionsMenu.svelte';
+  import DockPanel from '../ui/DockPanel.svelte';
   import MappingPopover from '../network/mappings/MappingPopover.svelte';
   import Menu from '../ui/Menu.svelte';
   import TraceMappings from './TraceMappings.svelte';
   import TraceScale from './TraceScale.svelte';
+  import { tutorial } from '../ui/tutorial.js';
 
-  type Side = Preferences['resultsDock'];
-  let { side, collapsed = $bindable(false), ondock, onclose }: {
-    collapsed?: boolean;
-    /** Where in the workspace the results lie. */
-    side: Side;
-    /** Moves the results to the other side; without it, they stay where they are. */
-    ondock?: ((side: Side) => void) | undefined;
-    /** Closes the results, discarding them. */
-    onclose: () => void;
+  let { side, collapsed = $bindable(false), controls = $bindable(0), movable, onclose }: {
+    side: Preferences['dockSide']; collapsed?: boolean; controls?: number; movable: boolean; onclose: () => void;
   } = $props();
   const workspace = getWorkspace(), { preferences } = workspace, session = getSession(), { simulation } = session;
   /** Where the results shown ran from, while a run would now start elsewhere. */
   const source = $derived(session.runSource);
   const monitor = $derived(session.monitor);
   const run = $derived(simulation.run!);
-  const menu = $derived.by<MenuGroups>(() => {
-    const layout: Command[] = [];
-    if (ondock) {
-      const right = side === 'bottom', move = ondock;
-      layout.push({ label: right ? 'Dock right' : 'Dock bottom', icon: right ? 'dock-right' : 'dock-bottom',
-        run: () => move(right ? 'right' : 'bottom') });
-    }
-    if (side === 'bottom') layout.push({ label: collapsed ? 'Expand monitor' : 'Collapse monitor', icon: collapsed ? 'up' : 'chevron',
-      run: () => { collapsed = !collapsed; } });
-    return [layout, mode === 'validation' ? [] : style, [{ label: 'Close monitor', icon: 'close', description: 'Discard results', run: onclose }]];
-  });
   const follows = { '': 'Fixed', trail: 'Trail', grow: 'Grow', page: 'Page', center: 'Center' } as const;
   /** A few common values and the one drawn with, as a site may set any. */
   const presets = (values: readonly number[], current: number) => [...new Set([...values, current])].sort((a, b) => a - b);
@@ -58,7 +38,7 @@
       (Object.entries(labels) as [MonitorOptions[K], string][]).map(([value, label]) =>
         ({ label, checked: monitor[key] === value, disabled, run: () => set({ [key]: value }) }));
     return [
-      { label: grouped ? 'Show individual lines' : 'Show range and mean', icon: 'scale',
+      { label: grouped ? 'Show individual lines' : 'Show range and mean', icon: 'scale', tutorial: grouped ? undefined : 'range',
         disabled: !canGroup, run: () => set({ display: grouped ? 'lines' : 'range' }) },
       { label: 'Trace', icon: 'theme', groups: [
         [{ label: 'Automatic display', checked: automatic, toggles: true, disabled: !canGroup,
@@ -78,103 +58,64 @@
         [toggle('Draw ahead of playhead', 'ahead')],
       ] },
       toggle('Grid lines', 'grid'),
-      { label: 'Reset monitor settings', icon: 'undo', disabled: !preferences.plot, run: () => preferences.setPlot(undefined) },
+      { label: 'Discard results', icon: 'remove', disabled: run.busy, run: () => {
+        simulation.close();
+        onclose();
+        void workspace.notices.announce('Results discarded.');
+      } },
+      { label: 'Reset plot settings', icon: 'undo', disabled: !preferences.plot, run: () => preferences.setPlot(undefined) },
     ];
   });
-  const origin = $derived(source && [source.solver, source.state].filter(Boolean).join(', '));
+  const artifacts: Record<ArtifactName, string> = { results: 'Results', log: 'Log' };
+  // What the run made, and what it was given, which the solver settings may since have left: a solver file to keep beside its case.
+  const downloads = $derived<Command[]>([
+    ...run.artifacts.map((artifact): Command => {
+      const label = artifacts[artifact.name];
+      const prefix = artifact.name === 'results' && run.status.state !== 'completed' ? 'partial ' : '';
+      const item = prefix ? { ...artifact, file: fileName(prefix.trim() + '-' + artifact.file) } : artifact;
+      return { label: 'Download ' + prefix + label.toLowerCase(), icon: 'download', run: () => workspace.download(item, label) };
+    }),
+    { label: "Download run's solver file", icon: 'download', run: () => { void workspace.download(run.solverDownload, 'Solver file'); } },
+  ]);
+  const origin = $derived(source?.state);
   const from = $derived(origin ? `Results from ${origin}${source?.settings ? ' with earlier solver settings' : ''}.` : '');
-  const comparison = $derived(run.comparison), mode = $derived(comparison.mode);
-  const modes = { values: 'Values', error: 'Error', validation: 'Validation' };
-  const views = $derived.by<MenuGroups>(() => {
-    const settings: MenuItem[] = mode === 'validation' ? [] : [{
-      label: 'Reference', icon: 'reference', detail: run.reference.solver.name,
-      description: 'Used for comparisons, Network and State',
-      groups: [run.executions.map(e => ({ label: e.solver.name, checked: e === run.reference, disabled: !e.recorded,
-        run: () => comparison.configure({ reference: e }) }))],
-    }];
-    if (mode === 'error') settings.push({
-      label: 'Error measure', icon: 'delta', detail: errorMeasures[comparison.measure].menu,
-      groups: [Object.entries(errorMeasures).map(([measure, { menu: label }]) => ({ label, checked: comparison.measure === measure,
-        run: () => comparison.configure({ measure: measure as keyof typeof errorMeasures }) }))],
-    });
-    if (mode !== 'values' && comparison.angles) settings.push({
-      label: 'Angle origin', detail: comparison.anchor ? 'Bus ' + comparison.anchor : 'As recorded',
-      groups: [[{ label: 'As recorded', checked: !comparison.anchor, run: () => comparison.configure({ anchor: null }) },
-        ...run.reference.angles.map(({ element, label }) => ({ label: 'Bus ' + label, checked: comparison.anchor === element.id,
-          run: () => comparison.configure({ anchor: element.id }) }))]],
-    });
-    return [Object.entries(modes).map(([value, label]) => ({
-      label, checked: mode === value, disabled: !comparison.quantity && value !== 'values',
-      run: () => comparison.configure({ mode: value as keyof typeof modes }),
-    })), settings];
-  });
-  const executions = $derived(mode === 'error' ? comparison.peers : run.executions);
-  function caption(solver: string) {
-    if (mode === 'values') return solver;
-    const pair = comparisonLabel(solver, run.reference.solver.name);
-    return comparison.measure === 'signed' ? pair : pair + ', ' + errorMeasures[comparison.measure].menu;
-  }
-  const plot = $derived(run.displayedPlot);
+  const plot = $derived(run.plot);
   const time = $derived(run.playhead.time);
-  function plotTitle({ x, y }: typeof run.trace.axes, basis: typeof run.trace.basis, compact = false) {
-    const vertical = y ? run.trace.label(y, measureUnit(y.unit, basis), compact) : 'Time';
-    return x ? vertical + ' vs ' + run.trace.label(x, x.unit, compact) : y ? vertical : 'Results';
+  function plotTitle({ x, y }: typeof run.trace.axes, basis: typeof run.trace.basis) {
+    const vertical = y ? run.trace.label(y, measureUnit(y.unit, basis)) : 'Time';
+    return x ? vertical + ' vs ' + run.trace.label(x, x.unit) : y ? vertical : 'Results';
   }
   const requested = $derived(plotTitle(run.trace.axes, run.trace.basis));
-  const title = $derived.by(() => {
-    if (mode === 'values') return plot ? plotTitle(plot, plot.basis) : requested;
-    const q = comparison.quantity;
-    return q ? run.trace.label(q, mode === 'error' && comparison.measure === 'relative' ? '%' : q.unit) : requested;
-  });
-  const compactTitle = $derived(mode !== 'values' ? title : plot ? plotTitle(plot, plot.basis, true) : plotTitle(run.trace.axes, run.trace.basis, true));
-  const signals = $derived(session.monitorCommands);
+  const plotLabel = $derived(plot ? plotTitle(plot, plot.basis) : requested);
+  const signals = $derived(run.trace.signals);
   const viewerReady = $derived(!run.openingError && !run.openingResults);
   const canPlay = $derived(run.recorded && viewerReady);
   // State can still read individual samples when the browser cannot open a plot recording.
   const canSeek = $derived(run.recorded && (viewerReady || !!run.values));
   type Detail = { label: string; value: string; at: string };
-  const details = new SvelteMap<string, Detail>();
-  const detail = $derived(details.values().next().value);
-  const axes = new SvelteMap<string, PlotAxis>();
-  const margins = $derived({
-    left: Math.max(0, ...Array.from(axes.values(), a => a.left)),
-    right: Math.max(0, ...Array.from(axes.values(), a => a.right)),
-  });
-  // Let LatKit measure each recording, then apply the union to every view. New samples remeasure automatic scales.
-  const colorSource = $derived(plot ? traceColorSource(monitor.colorBy, plot.x, plot.y, plot.color, plot.basis) : null);
-  const colors = $derived.by(() => {
-    if (!colorSource || colorSource.time || monitor.colorScales?.[colorSource.key]?.range) return null;
-    if (run.multiple) for (const source of mode === 'error' ? comparison.rows : executions) void source.plot?.through;
-    return new SvelteMap<string, [number, number]>();
-  });
-  const colorEnds = $derived<[number, number] | null>(colorSource?.time ? [...run.timeline] : colors?.size ? [
-    Math.min(...Array.from(colors.values(), ends => ends[0])), Math.max(...Array.from(colors.values(), ends => ends[1])),
-  ] : null);
-  const colorRange = $derived(colors && colors.size > 1 && colors.size === plot?.subplots.length ? colorEnds : null);
-  function report<T>(bySolver: Map<string, T>, solver: string, value: T | null) {
-    if (value) bySolver.set(solver, value);
-    else bySolver.delete(solver);
-  }
+  let detail = $state.raw<Detail | null>(null);
   let measured = $state.raw<PlotAxis | null>(null);
-  function reportAxis(solver: string, axis: PlotAxis | null) {
-    report(axes, solver, axis);
-    if (axis) measured = axis;
-  }
+  let colorDomain = $state.raw<[number, number] | null>(null);
+  const colorSource = $derived(plot ? traceColorSource(monitor.colorBy, plot.x, plot.y, plot.color, plot.basis) : null);
+  const colorEnds = $derived<[number, number] | null>(colorSource?.time ? [...run.timeline] : colorDomain);
   const domain = $derived<TimeRange>(plot && !plot.x && measured ? [measured.from, measured.to] : run.timeline);
   const span = $derived(Math.max(domain[1] - domain[0], Number.EPSILON));
   const fraction = (at: number) => Math.min(1, Math.max(0, (at - domain[0]) / span));
   const percent = (at: number) => `${fraction(at) * 100}%`;
   const marks = $derived(run.events.filter(event => event.time >= domain[0] && event.time <= domain[1]));
   const seconds = (at: number) => at.toFixed(2);
-  const deviating = $derived(mode === 'values' && referenced(run.trace.basis));
+  const deviating = $derived(referenced(run.trace.basis));
   const measuredFrom = $derived(run.trace.reference ?? run.range[0]);
-  const attempts = new SvelteMap<string, number>();
-  let plotViews: { focus(): void }[] = [];
-  async function retryPlot(solver: string, index: number) {
-    attempts.set(solver, (attempts.get(solver) ?? 0) + 1);
+  let attempt = $state(0);
+  let plotView = $state<{ focus(): void }>();
+  async function retryPlot() {
+    attempt++;
     await tick();
-    plotViews[index]?.focus();
+    plotView?.focus();
   }
+  let toolbarHeight = $state(0), barHeight = $state(0), timelineHeight = $state(0), playbackHeight = $state(0);
+  // With the border above the toolbar and the one above the plot.
+  $effect(() => { controls = toolbarHeight + barHeight + timelineHeight + playbackHeight + 2; });
   let scrubber = $state<HTMLInputElement>();
   // Bounds before the value, together: a value outside earlier bounds was clamped to them, and would stay there.
   $effect(() => {
@@ -195,156 +136,84 @@
   }
 </script>
 
-{#snippet picker(label: string, value: string, compact: string, groups: MenuGroups, disabled: boolean)}
-  <div class="signal-picker">
-    <Menu {label} {groups}>
-      {#snippet trigger(id, expanded)}
-        <h2><button type="button" aria-label={label + ': ' + value} title={value} aria-haspopup="menu" aria-expanded={expanded}
-          aria-controls={id} popovertarget={id} {disabled}>
-          <span>{value}</span>{#if value !== compact}<span class="compact-title">{compact}</span>{/if}<Icon name="chevron" />
-        </button></h2>
-      {/snippet}
-    </Menu>
-  </div>
-{/snippet}
-
-<section class={['results-dock', side]} aria-label="Simulation">
+<DockPanel label="Results" {side} {movable} bind:collapsed bind:toolbarHeight options={[style, downloads]} step="range" {onclose}>
   <span class="sr-only" role="status">{from}</span>
-  <div class="results-toolbar">
-    <button type="button" class="c-icon-btn results-pin" aria-label="Pin results panel" aria-pressed={preferences.value.resultsPinned}
-      title={preferences.value.resultsPinned ? 'Unpin results panel' : 'Pin results panel'}
-      onclick={() => preferences.set('resultsPinned', !preferences.value.resultsPinned)}><Icon name="pin" /></button>
-    {@render picker('Plot signal', title, compactTitle, [signals], !signals.length)}
-    {#if run.multiple}
-      {@render picker('Results view', modes[mode], modes[mode], views, false)}
-    {/if}
-    <div class="results-panel-actions">
-      {#if mode === 'values'}
-        <MappingPopover kind="Scales" label="Trace scales">
-          {#snippet children(close)}
-            <TraceScale {run} ends={colorEnds} onclose={close} />
-            <div class="plot-actions" role="group" aria-label="Plot controls">
-              <IconButton label="Follow live" icon="play" disabled={!run.busy || run.live} onclick={() => { close(); run.follow(); }} />
-              <IconButton label="Fit plot" icon="fit" disabled={!plot} onclick={() => { close(); run.fit(); }} />
-            </div>
-          {/snippet}
-        </MappingPopover>
-        <MappingPopover kind="Mappings" label="Trace mappings">
-          <TraceMappings {run} />
-        </MappingPopover>
-      {:else if mode === 'error'}
-        <IconButton label="Fit plot" icon="fit" disabled={!plot} onclick={() => run.fit()} />
-      {:else}
-        <IconButton label="Download report" icon="download" disabled={comparison.results.some(r => r.verdict === 'Pending')} onclick={() => workspace.download({
-          file: 'validation.json', blob: new Blob([JSON.stringify(comparison.report(), null, 2)], { type: 'application/json' }),
-        }, 'Validation report')} />
-      {/if}
-      <OptionsMenu label="Monitor options" groups={menu} />
+  <div class="plot-bar" bind:offsetHeight={barHeight}>
+    <div class="plot-signal">
+      <Menu label="Plot signal" groups={[signals]}>
+        {#snippet trigger(id, expanded)}
+          <button type="button" class="c-select" aria-label={'Plot signal: ' + plotLabel} title={plotLabel}
+            aria-haspopup="menu" aria-expanded={expanded} aria-controls={id} popovertarget={id}
+            disabled={!signals.length} {@attach tutorial('voltages', 'angles')}>
+            <span>{plotLabel}</span>
+          </button>
+        {/snippet}
+      </Menu>
+    </div>
+    {#if from}<span class="earlier" title={from}>Earlier simulation</span>{/if}
+    <MappingPopover icon="scale" label="Trace scales">
+      {#snippet children(close)}
+        <TraceScale {run} ends={colorEnds} onclose={close} />
+        <div class="plot-actions" role="group" aria-label="Plot controls">
+          <IconButton label="Follow live" icon="live" disabled={!run.busy || run.live} onclick={() => { close(); run.follow(); }} />
+          <IconButton label="Fit plot" icon="fit" disabled={!plot} onclick={() => { close(); run.fit(); }} />
+        </div>
+      {/snippet}
+    </MappingPopover>
+    <MappingPopover icon="mapping" label="Trace mappings">
+      <TraceMappings {run} />
+    </MappingPopover>
+  </div>
+  <!-- Controls stay visible while the plot uses the remaining height. -->
+  <div class="results-body" {@attach tutorial(run.busy ? 'run' : undefined, 'plot')}>
+    {#key attempt}
+      <ResultsPlot bind:this={plotView} {plot}
+        pending={run.busy && !plot || run.openingResults || run.plotPending}
+        opening={run.plotOpening} playhead={run.playhead}
+        onretry={retryPlot} onseek={at => run.seek(at)} onviewport={viewport => run.viewport(viewport)}
+        ondetail={next => detail = next} onaxis={axis => measured = axis} oncolors={range => colorDomain = range} />
+    {/key}
+  </div>
+  <!-- The measured plot axis owns the rail; controls never shorten or offset its domain. -->
+  <div class="timeline" bind:offsetHeight={timelineHeight}>
+    <div class="scrubber" style:left={`${plot?.x || !measured ? 8 : measured.left}px`} style:right={`${plot?.x || !measured ? 8 : measured.right}px`}>
+      <div class="scrubber__track" aria-hidden="true">
+        <i class="scrubber__recorded" style:transform={`scaleX(${fraction(run.range[1])})`}></i>
+        <i class="scrubber__played" style:transform={`scaleX(${fraction(time)})`}></i>
+      </div>
+      {#if deviating}<span class="scrubber__reference" aria-hidden="true" style:left={percent(measuredFrom)}></span>{/if}
+      <div class="scrubber__marks" aria-hidden="true">
+        {#each marks as event, index (index)}<span style:left={percent(event.time)} title={`${event.label} at ${event.time} s`}></span>{/each}
+      </div>
+      <input bind:this={scrubber} aria-label="Simulation time" aria-valuetext={`${seconds(time)} seconds`} type="range" step="any" disabled={!canSeek} onkeydown={stepTime} {@attach tutorial('seek')} oninput={event => {
+        const input = event.currentTarget;
+        const at = Math.max(run.range[0], Math.min(run.range[1], input.valueAsNumber));
+        input.valueAsNumber = at;
+        run.seek(at);
+      }} />
     </div>
   </div>
-  <div class="results-content" hidden={collapsed && side === 'bottom'}>
-    <!-- Controls stay visible while the plot uses the remaining height. -->
-    <div class="results-body">
-      {#if mode === 'validation'}
-        <Validation {run} />
-      {:else}
-        <div class={['plots', { multiple: executions.length > 1 }]}>
-          {#each executions as execution, i (execution.solver.address)}
-            {@const solver = execution.solver.address}
-            {@const subplot = plot?.subplots.find(p => p.solver === solver)}
-            {@const name = run.multiple ? caption(execution.solver.name) : ''}
-            <div class="subplot">
-              {#if name}
-                <div class="plot-label">
-                  {#if execution === run.reference}<span title="Reference"><Icon name="reference" /></span>{/if}
-                  <bdi>{name}</bdi>
-                </div>
-              {/if}
-              {#key attempts.get(solver)}
-                <ResultsPlot bind:this={plotViews[i]} {plot} {subplot} {name} {margins}
-                  pending={run.busy && !subplot || run.openingResults || run.plotPending}
-                  opening={mode === 'values' || !plot ? run.plotOpening : plot.camera} playhead={run.playhead}
-                  onretry={() => retryPlot(solver, i)} onseek={at => run.seek(at)}
-                  onviewport={viewport => { if (subplot) run.viewport(viewport, subplot.source); }}
-                  ondetail={next => report(details, solver, next)} onaxis={axis => reportAxis(solver, axis)}
-                  {colors} {colorRange} />
-              {/key}
-            </div>
-          {/each}
-        </div>
-      {/if}
+  <div class="playback" bind:offsetHeight={playbackHeight}>
+    <IconButton label={run.playing ? 'Pause' : 'Play'} icon={run.playing ? 'pause' : 'play'}
+      disabled={!canPlay} onclick={() => run.play(!run.playing)} {@attach tutorial('play')} />
+    <div class="playback-meta">
+      <output class="time" aria-label="Current simulation time" aria-live="off"><span class="time-label">Time</span> {seconds(time)} <span class="time-duration">/ {seconds(run.timeline[1])}</span> <span>s</span></output>
+      <output class="trace-detail" aria-label="Hovered series" aria-live="off" title={detail ? [detail.label, detail.value, detail.at].filter(Boolean).join(' / ') : undefined}><bdi>{detail?.label ?? ''}</bdi> <span>{detail?.value ?? ''}</span> <span>{detail?.at ?? ''}</span></output>
+      <select class="speed" aria-label="Playback speed" bind:value={run.playhead.speed} disabled={!canPlay || run.following}>
+        <button type="button"><selectedcontent></selectedcontent></button>
+        {#each speeds as speed (speed)}<option value={speed}>{speed}×</option>{/each}
+      </select>
     </div>
-    {#if mode !== 'validation'}
-      <!-- The measured plot axis owns the rail; controls never shorten or offset its domain. -->
-      <div class="timeline">
-        <div class="scrubber" style:left={`${plot?.x || !axes.size ? 8 : margins.left}px`} style:right={`${plot?.x || !axes.size ? 8 : margins.right}px`}>
-          <div class="scrubber__track" aria-hidden="true">
-            <i class="scrubber__recorded" style:transform={`scaleX(${fraction(run.range[1])})`}></i>
-            <i class="scrubber__played" style:transform={`scaleX(${fraction(time)})`}></i>
-          </div>
-          {#if deviating}<span class="scrubber__reference" aria-hidden="true" style:left={percent(measuredFrom)}></span>{/if}
-          <div class="scrubber__marks" aria-hidden="true">
-            {#each marks as event, index (index)}<span style:left={percent(event.time)} title={`${event.label} at ${event.time} s`}></span>{/each}
-          </div>
-          <input bind:this={scrubber} aria-label="Simulation time" aria-valuetext={`${seconds(time)} seconds`} type="range" step="any" disabled={!canSeek} onkeydown={stepTime} oninput={event => {
-            const input = event.currentTarget;
-            const at = Math.max(run.range[0], Math.min(run.range[1], input.valueAsNumber));
-            input.valueAsNumber = at;
-            run.seek(at);
-          }} />
-        </div>
-      </div>
-      <div class="playback">
-        <IconButton label={run.playing ? 'Pause' : 'Play'} icon={run.playing ? 'pause' : 'play'}
-          disabled={!canPlay} onclick={() => run.play(!run.playing)} />
-        <div class="playback-meta">
-          <output class="time" aria-label="Current simulation time" aria-live="off"><span class="time-label">Time</span> {seconds(time)} <span class="time-duration">/ {seconds(run.timeline[1])}</span> <span>s</span></output>
-          <output class="trace-detail" aria-label="Hovered series" aria-live="off" title={detail ? [detail.label, detail.value, detail.at].filter(Boolean).join(' / ') : undefined}><bdi>{detail?.label ?? ''}</bdi> <span>{detail?.value ?? ''}</span> <span>{detail?.at ?? ''}</span></output>
-          <select class="speed" aria-label="Playback speed" bind:value={run.playhead.speed} disabled={!canPlay || run.following}>
-            <button type="button"><selectedcontent></selectedcontent></button>
-            {#each speeds as speed (speed)}<option value={speed}>{speed}×</option>{/each}
-          </select>
-        </div>
-      </div>
-    {/if}
   </div>
-</section>
+</DockPanel>
 
 <style>
-  .results-dock { display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100%;
-    container: results / inline-size; border-top: 1px solid var(--color-border); background: var(--color-surface-1); font: var(--type-compact); }
-  .results-dock.right { border-top: 0; border-left: 1px solid var(--color-border); }
-  .results-toolbar { display: flex; align-items: center; flex: none; gap: var(--spacing-xs); padding: var(--spacing-2xs) var(--spacing-xs); }
-  .signal-picker, .signal-picker h2 { min-width: 0; }
-  .signal-picker + .signal-picker { flex: none; }
-  .signal-picker button { display: flex; align-items: center; gap: var(--spacing-xs); max-width: 100%; padding-inline: var(--spacing-xs); font: var(--type-title); }
-  .signal-picker button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .signal-picker button :global(svg) { flex: none; width: var(--option-icon-size); color: var(--color-text-3); }
-  .compact-title { display: none; }
-  @container results (max-width: 26rem) {
-    .results-toolbar { gap: var(--spacing-2xs); }
-    .signal-picker button { padding-inline: 0; font: var(--type-label); }
-  }
-  @container results (max-width: 24rem) {
-    .signal-picker button span:has(+ .compact-title) { display: none; }
-    .compact-title { display: inline; }
-  }
-  .results-pin[aria-pressed="true"] :global(svg) { fill: currentColor; }
-  /* At the side the results reach the top: their toolbar stands as tall as the header beside it, one line beneath both. */
-  .right .results-toolbar { min-block-size: calc(var(--spacing-touch-h) + 2 * var(--spacing-xs)); }
-  .right .results-content { border-top-color: var(--color-border); }
-  .results-panel-actions { display: flex; align-items: center; flex: none; gap: var(--spacing-2xs); margin-inline-start: auto; }
+  .plot-bar { display: flex; flex: none; align-items: center; gap: var(--spacing-2xs); padding: var(--spacing-xs) var(--spacing-xs) var(--spacing-2xs); }
+  .plot-signal { flex: 1; min-width: 0; max-width: 16rem; margin-inline-end: auto; }
+  .earlier { flex: none; padding-inline: var(--spacing-xs); font: var(--type-caption); color: var(--color-primary-text); white-space: nowrap; }
   .plot-actions { display: flex; justify-content: flex-end; gap: var(--spacing-xs); padding-top: var(--spacing-xs); border-top: 1px solid var(--color-divider); }
-  .results-content { display: flex; flex: 1; flex-direction: column; min-height: 0; overflow: hidden; border-top: 1px solid var(--color-divider); }
+
   .results-body { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; }
-  .plots, .subplot { display: flex; flex-direction: column; flex: 1; min-height: 0; }
-  .plots { overflow: auto; }
-  .multiple .subplot { min-height: 6rem; }
-  .subplot + .subplot { border-top: 1px solid var(--color-divider); }
-  .plot-label { display: flex; align-items: center; flex: none; gap: var(--spacing-xs); padding-inline: var(--spacing-sm);
-    height: 1.5rem; color: var(--color-text-2); }
-  .plot-label bdi { font: var(--type-label); color: var(--color-text-1); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-  .plot-label span { display: inline-flex; }
   .results-body :global(.plot-canvas) { flex: 1; }
   select { width: auto; min-height: var(--control-height); border-color: transparent; background-color: transparent; padding-block: var(--spacing-2xs); }
   .time { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; contain: layout paint; white-space: nowrap; }
@@ -352,6 +221,7 @@
   .time-label { font: var(--type-caption); margin-right: var(--spacing-xs); }
   .speed { flex: none; text-align-last: right; }
   .timeline { position: relative; flex: none; height: 24px; }
+  @media (max-width: 767px), (any-pointer: coarse) { .timeline { height: var(--spacing-touch-h); } }
   .playback { display: flex; align-items: center; flex: none; gap: var(--spacing-xs); padding: 0 var(--spacing-xs); border-top: 1px solid var(--color-divider); }
   .playback-meta { display: flex; flex: 1; min-width: 0; align-items: center; gap: var(--spacing-sm); }
   .time, .speed { flex: none; }
@@ -359,9 +229,9 @@
     font: var(--type-caption); font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--color-text-2); }
   .trace-detail bdi { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--color-text-1); }
   .trace-detail span { flex: none; }
-  .scrubber { position: absolute; min-width: 0; height: 24px;
+  .scrubber { position: absolute; inset-block: 0; min-width: 0;
     --track: color-mix(in oklab, var(--color-primary-text) 30%, var(--color-divider)); }
-  @container results (max-width: 519px) { .time-label, .time-duration { display: none; } }
+  @container dock (max-width: 519px) { .time-label, .time-duration { display: none; } }
   .scrubber__track { position: absolute; inset-inline: 0; top: calc(50% - 2px); height: 4px; overflow: hidden; border-radius: 2px; background: var(--color-divider); forced-color-adjust: none; }
   /* Scaled, not resized: as time moves, the compositor moves them and nothing repaints. */
   .scrubber__track i { position: absolute; inset: 0; transform-origin: left; will-change: transform; }

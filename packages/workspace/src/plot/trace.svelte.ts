@@ -1,9 +1,11 @@
 import { outputIds } from 'formats';
-import { percentable, referenced, type Basis } from '../domain/measure.js';
+import { derivedOutput, recordedField, type Basis } from 'solver';
+import type { Command, Submenu } from '../menu.js';
+import { percentable, referenced } from '../domain/measure.js';
 import { sampledField, signalLabel } from '../domain/signals.js';
 import { signalChoices } from '../domain/signal-choices.js';
 import { canColorChannels, overlap, type Quantity } from '../simulation/channels.js';
-import { recordedField } from '../domain/derived.js';
+import { signalTargets } from '../tutorial.svelte.js';
 import type { PlotChoice } from './plot-feed.svelte.js';
 import { individualLimit, type MonitorOptions } from './plot.js';
 
@@ -39,6 +41,28 @@ export class Trace {
   label(q: Quantity, unit = q.unit, compact = false) {
     const name = signalLabel(q.output, unit, compact);
     return this.run.quantities().some(other => other.output === q.output && other.scope !== q.scope) ? q.scope + ' ' + name : name;
+  }
+
+  /** The plot picker belongs to this recording, independent of edits to the next study. */
+  get signals(): Submenu[] {
+    const groups = new Map<string, Command[]>();
+    for (const quantity of this.run.quantities()) {
+      const { scope, output, unit } = quantity;
+      const derived = derivedOutput(output);
+      const label = derived ? 'Derived' : scope;
+      let items = groups.get(label);
+      if (!items) groups.set(label, items = []);
+      items.push({
+        label: derived?.label ?? output, detail: unit, description: derived?.calculation ?? quantity.label,
+        checked: !this.axes.x && this.axes.y === quantity,
+        tutorial: signalTargets(scope, output),
+        run: () => this.selectAxes({ x: null, y: quantity }),
+      });
+    }
+    return Array.from(groups, ([label, items]) => ({
+      label, count: items.length, selected: items.some(item => item.checked), groups: [items],
+      tutorial: signalTargets(label),
+    }));
   }
 
   /** Choices for an axis or the trace color. */

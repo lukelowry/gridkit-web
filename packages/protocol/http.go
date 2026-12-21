@@ -1,4 +1,4 @@
-// Package protocol defines the public solver HTTP operations shared with the browser and relay.
+// Package protocol defines the public solver HTTP operations shared with the browser.
 package protocol
 
 import (
@@ -17,10 +17,6 @@ type Operation struct {
 	Method, Path, Query, Media string
 }
 
-type relayLimits struct {
-	FrameBytes, Window, MaxTransfers, TimeoutSeconds, ApprovalSeconds int
-}
-
 // timing is how long each side waits for the other.
 type timing struct {
 	HoldSeconds, PatienceSeconds int
@@ -36,23 +32,18 @@ type routes struct {
 
 var (
 	ManifestHeader string
-	ApprovalHeader string
 	Timing         timing
 	Routes         routes
-	Relay          relayLimits
 	Recording      recordingLimits
 	parameters     = make(map[string]*regexp.Regexp)
-	approval       *regexp.Regexp
 )
 
 func init() {
 	var spec struct {
 		ManifestHeader, ManifestPattern string
-		ApprovalHeader, ApprovalPattern string
 		Timing                          timing
 		Parameters                      map[string]string
 		Operations                      routes
-		Relay                           relayLimits
 		Recording                       recordingLimits
 	}
 	decoder := json.NewDecoder(bytes.NewReader(document))
@@ -60,18 +51,14 @@ func init() {
 	if err := decoder.Decode(&spec); err != nil {
 		panic(err)
 	}
-	ManifestHeader, Routes, Relay = spec.ManifestHeader, spec.Operations, spec.Relay
+	ManifestHeader, Routes = spec.ManifestHeader, spec.Operations
+	Timing = spec.Timing
 	Recording = spec.Recording
-	ApprovalHeader, Timing = spec.ApprovalHeader, spec.Timing
-	approval = regexp.MustCompile("^(" + spec.ApprovalPattern + ")$")
-	if Timing.HoldSeconds <= 0 || Timing.PatienceSeconds <= 0 || Relay.ApprovalSeconds <= 0 {
+	if Timing.HoldSeconds <= 0 || Timing.PatienceSeconds <= 0 {
 		panic("invalid solver timing")
 	}
 	if Recording.MaxRowBytes <= 0 || Recording.MaxHeaderBytes <= 0 || Recording.PageBytes < Recording.MaxRowBytes {
 		panic("invalid recording limits")
-	}
-	if Relay.FrameBytes <= 0 || Relay.Window <= 0 || Relay.MaxTransfers <= 0 || Relay.TimeoutSeconds <= 0 {
-		panic("invalid solver relay limits")
 	}
 	for key, pattern := range spec.Parameters {
 		parameters[key] = regexp.MustCompile("^(" + pattern + ")$")
@@ -79,9 +66,6 @@ func init() {
 }
 
 func ValidFileName(name string) bool { return parameters["name"].MatchString(name) }
-
-// ValidApproval reports whether `code` is what a relay may ask an operator to compare.
-func ValidApproval(code string) bool { return approval.MatchString(code) }
 
 // Bind registers one exact method and path. Check the raw query and reject escaped
 // aliases before allowing a handler to look up a run or consume a request body.

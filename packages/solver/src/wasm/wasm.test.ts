@@ -1,7 +1,7 @@
 import { openReader, type RowsQuery } from 'solver';
 import { client } from '../transport/client.js';
 import { serve } from '../transport/server.js';
-import { answer } from '../transport/reply.js';
+import { serveResults } from '../results/server.js';
 import type { RunStatus } from '../transport/protocol.js';
 import { RowStore, type Blocks, type RowFile } from '../storage/rows.js';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -135,7 +135,7 @@ function host() {
   const reader = (run: string) => {
     const { port1, port2 } = new MessageChannel();
     const source = local.recordings.get(run);
-    answer(port1, (question, signal) => question.op === 'rows' ? source.rows(question.query, signal) : source.artifact(question.name));
+    serveResults(port1, source);
     return openReader(port2);
   };
   const start = async (): Promise<EngineRun> => ({ solver: {}, files: {} });
@@ -162,8 +162,8 @@ it('reads and rejects queries according to the shared fixture', async () => {
     const { query, code, first = 0, count = 0 } = read as { query: RowsQuery; code?: string; first?: number; count?: number };
     const answered = local.recordings.get('a').rows(query, signal);
     if (code) { await expect(answered, JSON.stringify(query)).rejects.toMatchObject({ code }); continue; }
-    const { header, parts } = await answered, rows = fixture.rows.slice(first, first + count);
-    expect({ ...header, values: [...new Float64Array((parts as ArrayBuffer[])[0]!)] }, JSON.stringify(query)).toEqual({
+    const { samples, ...header } = await answered, rows = fixture.rows.slice(first, first + count);
+    expect({ ...header, first: samples.first, count: samples.times.length, values: [...samples.times, ...samples.values] }, JSON.stringify(query)).toEqual({
       rows: fixture.rows.length, state: 'completed', range: [0, fixture.rows.length - 1], first, count,
       values: [...rows.map(([t]) => t), ...rows.map(([, v]) => v)],
     });
@@ -194,7 +194,7 @@ it('runs a study and reads it back through the page\'s reader as the solver serv
   results.close();
 
   const chunks: string[] = [];
-  for await (const chunk of (await local.recordings.get('a').artifact('results')).parts) chunks.push(new TextDecoder().decode(chunk));
+  for await (const chunk of (await local.recordings.get('a').artifact('results')).parts!) chunks.push(new TextDecoder().decode(chunk));
   expect(chunks.join('')).toBe('t,v\n0.0000000000000000e+00,1.1000000000000001e+00\n1.0000000000000000e+00,6.9999999999999996e-01\n');
 });
 
@@ -207,7 +207,7 @@ it('publishes every batch the engine delivers, even when two arrive together', a
   emit({ kind: 'rows', rows: Float64Array.of(1, 2, 2, 3) });
   try {
     expect(last(statuses)).toMatchObject({ state: 'running', rows: 3, range: [0, 2] });
-    expect((await waiting).header).toMatchObject({ state: 'running', first: 1, count: 2 });
+    expect(await waiting).toMatchObject({ state: 'running', samples: { first: 1, times: { length: 2 } } });
   } finally { emit({ kind: 'exit', status: 0 }); }
 });
 
@@ -258,9 +258,14 @@ it('cancels at once, refuses a second study while one runs, and retains results 
   expect(removed).toEqual([]);
   expect((await results.rows({ columns: ['v'], maxBytes: 4096 }, signal)).samples.values[0]).toBe(1);
   await local.recordings.release('a');
-  expect(removed).toEqual(['a']);
-  await expect(results.rows({ columns: ['v'], maxBytes: 4096 }, signal)).rejects.toMatchObject({ code: 'expired' });
-  await expect(reader('b').rows({ columns: ['v'], maxBytes: 4096 }, signal)).rejects.toMatchObject({ code: 'unavailable' });
+  expect(removed).toEqual([]);
+  expect(() => reader('a')).toThrow();
+  expect((await results.rows({ columns: ['v'], maxBytes: 4096 }, signal)).samples.values[0]).toBe(1);
+  results.close();
+  await vi.waitFor(() => expect(removed).toEqual(['a']));
+  const pending = reader('b');
+  await expect(pending.rows({ columns: ['v'], maxBytes: 4096 }, signal)).rejects.toMatchObject({ code: 'unavailable' });
+  pending.close();
 });
 
 it('rejects a second start before requesting files and retries a failed preparation', async () => {
@@ -298,7 +303,7 @@ it('preserves the previous recording on abort during allocation and on launch fa
   await expect(local.start('aborted', cancelled.signal, input)).rejects.toMatchObject({ name: 'AbortError' });
   await expect(local.start('failed', signal, async () => ({ solver: { fail: true }, files: {} }))).rejects.toThrow('Engine unavailable');
   expect(removed).toEqual(['aborted', 'failed']);
-  expect((await local.recordings.get('original').rows({ columns: ['v'], maxBytes: 4096 }, signal)).header.rows).toBe(1);
+  expect((await local.recordings.get('original').rows({ columns: ['v'], maxBytes: 4096 }, signal)).rows).toBe(1);
   await local.start('retry', signal, input);
   expect(removed).not.toContain('original');
   local.close();

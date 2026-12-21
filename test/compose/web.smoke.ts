@@ -19,18 +19,12 @@ describe('the UI container', () => {
     expect(answer.status).toBe(200);
     for (const [name, value] of Object.entries(headers)) expect(answer.headers.get(name)).toBe(value);
     const config = await (await fetch(new URL('config.json', page))).json();
-    expect(config).toEqual({ library: 'api/library/', solvers: expect.arrayContaining([
-      { name: 'GridKit', kind: 'http', address: 'api/solvers/gridkit/' },
-    ]) });
+    expect(config).toEqual({ library: 'api/library/', solver: { kind: 'http', address: 'api/solvers/gridkit/' } });
     expect((await fetch(new URL('assets/missing.js', page))).status).toBe(404);
     expect((await fetch(new URL('api/missing/', page))).status).toBe(404);
-    for (const { address, kind, name } of config.solvers) {
-      expect(kind, name).toBe('http');
-      expect(address, name).toMatch(/^api\/solvers\/[a-z][a-z0-9-]*\/$/);
-      const root = new URL(address, page);
+    const root = new URL(config.solver.address, page);
       expect((await fetch(new URL('runs/missing', root), { headers: { Origin: 'https://foreign.test' } })).status).toBe(403);
       expect((await fetch(root)).headers.get('Solver-Manifest')).toMatch(/^[a-f0-9]{64}$/);
-    }
     expect((await fetch(mounted('solvers/unknown'))).status).toBe(404);
   });
 

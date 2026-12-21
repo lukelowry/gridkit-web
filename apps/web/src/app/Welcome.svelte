@@ -41,13 +41,14 @@
           <img src={preferences.theme === 'dark' ? tamWhite : tamBox} alt="Texas A&amp;M University" width="72" height="72" />
         </div>
         <h1>GridKit Web</h1>
-        <p>Power system simulator</p>
         <div class="welcome__commands" role="group" aria-label="Get started">
           <button type="button" class="welcome__command primary" bind:this={primary} disabled={action.disabled}
             aria-haspopup={action.popup} onclick={action.run}>
             {#if action.icon}<Icon name={action.icon} />{/if}{action.label}
           </button>
-          <button type="button" class="welcome__command" disabled><Icon name="play" />Tutorial</button>
+          <button type="button" class="welcome__command" disabled={workspace.opening || !workspace.cases} aria-haspopup="dialog"
+            title={workspace.cases || library.status === 'connecting' ? undefined : library.error || 'Needs the library.'}
+            onclick={workspace.openTutorials}><Icon name="tutorial" />Tutorials</button>
           <a class="welcome__command" href="https://gridkit.readthedocs.io/en/latest/" title="GridKit on Read the Docs"><Icon name="book" />Docs</a>
         </div>
       </div>
@@ -63,7 +64,7 @@
     <Toasts />
   </div>
 </AppShell>
-{#if browsing}
+{#if browsing && library.status !== 'absent'}
   <LibraryDialog {openFiles} onclose={() => { browsing = false; }} />
 {/if}
 
@@ -83,7 +84,6 @@
   :global(:root[data-theme="dark"]) .welcome__leaf { filter: brightness(0) invert(1); }
   @media (forced-colors: active) { .welcome__identity { forced-color-adjust: none; } }
   h1 { margin: 0; font: var(--weight-emphasis) 2.25rem/1.15 var(--font-body); letter-spacing: -0.025em; }
-  p { margin: var(--spacing-xs) 0 0; color: var(--color-text-3); }
   .welcome__commands { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--spacing-sm); margin-top: calc(2 * var(--spacing-lg)); }
   .welcome__commands .primary { grid-column: 1 / -1; }
   .welcome__command {
@@ -93,8 +93,8 @@
   .welcome__command:not(.primary) {
     border: 1px solid var(--color-border); border-radius: var(--radius-md); color: var(--color-text-1); text-decoration: none;
   }
-  a.welcome__command:hover { background: var(--color-row-hover); }
-  a.welcome__command:active { background: var(--color-selected); }
+  .welcome__command:not(.primary, :disabled):hover { background: var(--color-row-hover); }
+  .welcome__command:not(.primary, :disabled):active { background: var(--color-selected); }
   footer, nav { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; column-gap: var(--spacing-xl); }
   footer { color: var(--color-text-3); font: var(--type-compact); }
   footer span { padding-left: var(--spacing-xl); border-left: 1px solid var(--color-border); }

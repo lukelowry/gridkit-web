@@ -58,7 +58,6 @@
   --type-label: 500 var(--text-sm)/1.4 var(--font-body);
   --weight-emphasis: 600;
   --type-title: var(--weight-emphasis) var(--text-md)/1.4 var(--font-body);
-  --type-display: var(--weight-emphasis) 1.25rem/1.4 var(--font-body);
   --type-caption: 400 var(--text-xs)/1.4 var(--font-body);
   --type-control: 400 var(--control-font-size)/1.4 var(--font-body);
   --option-icon-size: 14px;
@@ -70,11 +69,8 @@
   /* Semantic colors belong to messages and state; the canvas keeps its own data palette. */
   --color-error-surface: oklch(95% 0.025 24);
   --color-warning: oklch(43% 0.085 80);
-  --color-warning-surface: oklch(96% 0.035 80);
-  --color-success: oklch(42% 0.07 165);
   --focus-width: 2px;
   --focus-ring: var(--focus-width) solid var(--color-focus);
-  --tracking-md: 0.04em;
   /* How much of a control shows while it cannot be used. */
   --opacity-disabled: 0.4;
 }
@@ -86,7 +82,7 @@
   --color-border: oklch(28% 0.008 22);
   --color-control-border: oklch(52% 0.008 22);
   --color-text-1: oklch(92% 0.005 22);
-  --color-text-2: oklch(64% 0.008 22);
+  --color-text-2: oklch(78% 0.008 22);
   --color-text-3: oklch(60% 0.008 22);
   --color-primary: oklch(41% 0.155 22);
   --color-primary-text: oklch(72% 0.13 18);
@@ -99,8 +95,6 @@
   --color-error: oklch(70% 0.14 35);
   --color-error-surface: oklch(24% 0.045 24);
   --color-warning: oklch(78% 0.11 80);
-  --color-warning-surface: oklch(25% 0.04 80);
-  --color-success: oklch(75% 0.09 165);
   --shadow-overlay: 0 4px 12px rgb(0 0 0 / 0.15);
 }
 * { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: var(--color-border) transparent; }
@@ -228,10 +222,8 @@ label.c-action > input { margin: 0; }
 .c-field:has(input:disabled) { border-color: color-mix(in oklch, var(--color-control-border) calc(var(--opacity-disabled) * 100%), transparent); }
 .c-icon-btn { display: inline-grid; place-items: center; width: var(--control-height); height: var(--control-height); padding: 0; flex-shrink: 0; }
 .c-icon-btn svg { display: block; }
-.c-icon-btn[aria-checked="mixed"] { border-color: var(--color-selection-border); color: var(--color-primary-text); }
-.c-icon-btn[aria-disabled="true"] { opacity: var(--opacity-disabled); cursor: default; }
 .c-toolbar__group { display: flex; align-items: center; gap: var(--spacing-2xs); }
-.c-icon-btn:is([aria-pressed="true"], [aria-checked="true"]) { background: var(--color-selected); color: var(--color-primary-text); border-color: var(--color-selection-border); }
+.c-icon-btn[aria-pressed="true"] { background: var(--color-selected); color: var(--color-primary-text); border-color: var(--color-selection-border); }
 /* Use on content that owns scrolling inside the bounded application frame. */
 .c-scroll-region { min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
 /* A colormap as a view draws it: a preview, a palette choice, or a scale. */
@@ -246,7 +238,8 @@ label.c-action > input { margin: 0; }
 .c-field { display: flex; align-items: center; gap: var(--spacing-sm); padding: 0 var(--spacing-sm); min-height: var(--control-height); min-width: 0; border: 1px solid var(--color-control-border); border-radius: var(--radius-md); background: var(--color-surface-1); color: var(--color-text-1); }
 .c-field:focus-within { outline: var(--focus-ring); outline-offset: calc(-1 * var(--focus-width)); }
 .c-field input { flex: 1; min-height: calc(var(--control-height) - 2px); margin: 0; border: 0; background: transparent; padding: var(--spacing-xs) 0; outline: none; }
-.scale-range { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--spacing-xs); padding: var(--spacing-2xs) var(--spacing-sm) var(--spacing-xs); }
+.scale-range { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--spacing-xs); }
+.c-options > .scale-range { padding: var(--spacing-2xs) var(--spacing-sm) var(--spacing-xs); }
 .scale-range input { min-width: 0; }
 .c-field > svg, .c-field__suffix { color: var(--color-text-3); flex: none; }
 .c-field__suffix { font: var(--type-caption); }
@@ -275,6 +268,8 @@ label > input, label > textarea { margin-top: 8px; }
 .field-unit { margin-inline-start: var(--spacing-xs); color: var(--color-text-3); font: var(--type-caption); line-height: inherit; }
 .primary { background: var(--color-primary); color: var(--color-on-primary); }
 .primary:hover:not(:disabled) { background: color-mix(in oklch, var(--color-primary) 90%, black); }
+/* The focus ring is the fill's own color in light theme: it stands clear of the button, where it shows. */
+.primary:focus-visible { outline-offset: var(--focus-width); }
 dt { color: var(--color-text-3); overflow-wrap: anywhere; }
 dd { margin: 0; overflow-wrap: anywhere; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
@@ -296,6 +291,8 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .property-list { position: relative; container: property-sheet / inline-size; padding: 0 var(--spacing-lg) var(--spacing-xl); overflow-wrap: anywhere; }
 .property-list section + section { margin-top: var(--spacing-md); }
 .property-list h3 { padding: var(--spacing-md) 0 var(--spacing-2xs); }
+.property-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--spacing-xs) var(--spacing-md); min-height: var(--control-height); }
+.property-heading h3 { padding: 0; }
 .property-list h4 { margin: var(--spacing-xl) 0 var(--spacing-xs); font: var(--type-label); font-weight: var(--weight-emphasis); color: var(--color-text-3); }
 .property-row { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 13rem; align-items: center; gap: var(--spacing-lg); min-height: var(--spacing-touch-h); margin-inline: calc(-1 * var(--spacing-sm)); padding: var(--spacing-xs) var(--spacing-sm); }
 .property-row + .property-row { border-top: 1px solid var(--color-divider); }
@@ -315,8 +312,8 @@ dd { margin: 0; overflow-wrap: anywhere; }
 @media (forced-colors: active) {
   /* The browser forces the page's colors but not the canvases', which draw from these. */
   :root[data-theme] { --color-bg: Canvas; --color-surface-1: Canvas; --color-surface-2: Canvas; --color-text-1: CanvasText; --color-primary-text: CanvasText;
-    --color-focus: Highlight; --color-selection-border: Highlight; --color-warning: CanvasText; --color-warning-surface: Canvas;
-    --color-success: CanvasText; --color-error: CanvasText; --color-error-surface: Canvas;
+    --color-focus: Highlight; --color-selection-border: Highlight; --color-warning: CanvasText;
+    --color-error: CanvasText; --color-error-surface: Canvas;
     --color-graph-grid: Canvas; --color-graph-line: CanvasText; --color-graph-water: Canvas; --color-graph-hover: GrayText; --color-graph-selection: Highlight; }
 }
 

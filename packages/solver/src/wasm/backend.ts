@@ -3,7 +3,7 @@ import { engineStudy } from './engine.js';
 import { Host, type HostDeps } from './host.js';
 
 /** What the in-page solver runs on: somewhere to keep each recording, GridKit, and its versions. */
-export type Side = Omit<HostDeps, 'status'> & { readonly info: unknown };
+type Side = Omit<HostDeps, 'status'> & { readonly info: unknown };
 
 export function wasmBackend({ info, ...side }: Side, report: Report): Backend {
   let named = new Map<string, Blob>();

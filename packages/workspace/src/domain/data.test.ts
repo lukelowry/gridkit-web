@@ -2,7 +2,7 @@ import { testDocument, testState } from '../../../formats/test/inputs.js';
 import { caseReader, busName, type CaseDocument, elementFields, stateFields } from 'formats';
 import { parseCase } from '../../test/cases.js';
 import { testModels } from '../../../formats/test/models.js';
-import { loadTestLatkit } from '../../test/latkit.js';
+import { loadTestLatkit } from '../../../solver/test/latkit.js';
 import { beforeAll, expect, it } from 'vitest';
 import { Data, field } from 'latkit';
 import input from '../../../formats/test/small.case.json';

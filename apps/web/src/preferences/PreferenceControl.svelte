@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, untrack } from 'svelte';
+  import { onDestroy, tick, untrack } from 'svelte';
   import { colormaps, type ColormapName, type Length } from 'latkit';
   import {
     paletteColors, paletteCss, rampNames, type PaletteSetting, type PreferenceField,
@@ -50,11 +50,14 @@
 {:else if preference.kind === 'number'}
   <span class="c-field">
     <input {disabled} {id} type="number" aria-label={label} min={preference.min} max={preference.max} step={preference.step} value={Number(value)}
-      onchange={event => {
+      onchange={async event => {
         const input = event.currentTarget;
         let next = Number.isFinite(input.valueAsNumber) ? Math.min(preference.max, Math.max(preference.min, input.valueAsNumber)) : Number(value);
         if (preference.step === 1) next = Math.round(next);
-        onchange(next); input.value = String(next);
+        onchange(next);
+        // The parent may normalize a number back to its previous value, e.g. video pixel alignment.
+        await tick();
+        input.value = String(value);
       }} />
     {#if preference.unit}<span class="c-field__suffix">{preference.unit}</span>{/if}
   </span>

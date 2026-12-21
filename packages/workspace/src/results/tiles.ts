@@ -1,7 +1,5 @@
-import { sessionDirectories, sessionStorageBytes, storageUnavailable } from 'solver';
+import { sessionDirectories, sessionStorageBytes, storageUnavailable, type Plan, type ResultSource } from 'solver';
 import { TileStore, TileWriter, type Patch } from 'latkit';
-import type { ResultSource } from './client.js';
-import type { Plan } from './protocol.js';
 
 /** The origin's private folder that holds every session's recordings, each session in a folder of its own. */
 const recordings = 'gridkit-recordings';
@@ -32,7 +30,7 @@ function transientFolder(): TileFolder {
       const write = async (path: string, bytes: Uint8Array) => {
         if (!directories.has(directory)) throw removed();
         const total = used - (files.get(path)?.size ?? 0) + bytes.byteLength;
-        if (total > sessionStorageBytes) throw new Error('Browser storage is unavailable and this plot exceeds session memory. Record fewer signals or shorten the study.');
+        if (total > sessionStorageBytes) throw new Error('Plot exceeds session memory. Record fewer signals or shorten the run.');
         files.set(path, new Blob([bytes.buffer instanceof ArrayBuffer ? bytes as Uint8Array<ArrayBuffer> : bytes.slice()])); used = total;
       };
       const directory: TileDirectory = {
@@ -102,29 +100,12 @@ export async function openTileFolder(): Promise<TileFolder> {
   };
 }
 
-/** LatKit fixes a writer's limit at creation. Reserve space for later writers, then reclaim it on close. */
-export class TileBudget {
-  #available: number;
-  #writers = 0;
-  constructor(bytes: number, private solvers: number) { this.#available = bytes; }
-
-  reserve() {
-    // Even a run started from one row may acquire more solver and comparison writers.
-    const slots = Math.max(2, this.solvers + 1 - this.#writers);
-    const bytes = Math.floor(this.#available / slots);
-    if (!bytes) throw new Error('No recording memory available.');
-    this.#available -= bytes;
-    this.#writers++;
-    return { bytes, release: () => { this.#available += bytes; this.#writers--; } };
-  }
-}
-
 export interface TileOptions {
   /** The run's results, which its session owns. */
   readonly results: ResultSource;
   /** The session's folder, which holds each recording's files. */
   readonly folder: TileFolder;
-  readonly budget: TileBudget;
+  readonly pendingBytes: number;
   /** The time shown, which every field a follow records reaches before views draw it. */
   time(): number;
   /** Called after each batch views can draw. */
@@ -133,16 +114,15 @@ export interface TileOptions {
   failed(cause: unknown): void;
 }
 
-async function openTiles(base: Patch, options: Pick<TileOptions, 'folder' | 'budget'>) {
+async function openTiles(base: Patch, options: Pick<TileOptions, 'folder' | 'pendingBytes'>) {
   const directory = await options.folder.directory();
-  let writer: TileWriter | undefined, reservation: ReturnType<TileBudget['reserve']> | undefined;
+  let writer: TileWriter | undefined;
   const close = async () => {
     try { await writer?.destroy(); }
-    finally { reservation?.release(); await directory.remove(); }
+    finally { await directory.remove(); }
   };
   try {
-    reservation = options.budget.reserve();
-    const tiles = writer = await TileWriter.create(base.toBytes(), { store: directory.store, maxPendingBytes: reservation.bytes });
+    const tiles = writer = await TileWriter.create(base.toBytes(), { store: directory.store, maxPendingBytes: options.pendingBytes });
     return {
       source: await tiles.source(),
       append: (bytes: Uint8Array) => tiles.append(bytes),

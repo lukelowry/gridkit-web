@@ -20,8 +20,8 @@
       <div class="property-row"><span>Input</span><span>{outputIds.angle}</span></div>
       <div class="property-row"><span>Calculation</span><span>{output.calculation}</span></div>
       <div class="property-row"><span>Unit</span><span>{output.unit}</span></div>
-      <div class="property-row"><span>Held at</span><span>The first sample, equal times, a step across a scheduled event</span></div>
-      <div class="property-row"><span>None at</span><span>A missing angle</span></div>
+      <div class="property-row"><span>Held at</span><span>First sample, repeated times, event crossings</span></div>
+      <div class="property-row"><span>No value</span><span>Missing angle</span></div>
     </div>
   </Dialog>
 {:else}

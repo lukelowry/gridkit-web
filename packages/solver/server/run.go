@@ -47,12 +47,20 @@ func (r *simulation) idle() {
 	if r.readers != 0 || r.expired || terminal(r.state) {
 		return
 	}
-	r.abandon = time.AfterFunc(unwatched, func() {
+	var wait *time.Timer
+	wait = time.AfterFunc(unwatched, func() {
 		r.mu.Lock()
-		r.abandoned = true
+		// A reader that came as the wait ran out could not stop it, and replaced or cleared it.
+		unread := r.abandon == wait
+		if unread {
+			r.abandoned = true
+		}
 		r.mu.Unlock()
-		r.cancel()
+		if unread {
+			r.cancel()
+		}
 	})
+	r.abandon = wait
 }
 
 // pin counts a reader. An active response keeps the run going, including a slow transfer.

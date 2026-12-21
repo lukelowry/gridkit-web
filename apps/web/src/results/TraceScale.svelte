@@ -49,7 +49,7 @@
   }
 </script>
 
-<MappingSection title="Trace Scales">
+<MappingSection title="Trace scales">
   {#each ['x', 'y'] as const as axis (axis)}
     {@const key = axis === 'x' ? 'xRange' : 'yRange'}
     {@const signal = traceScaleKey(run.trace.axes[axis], axis === 'y' ? run.trace.basis : 'value')}

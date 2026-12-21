@@ -17,12 +17,19 @@ export const glyphs = {
   check: ['m3 8 3.5 3.5L13 4'],
   timer: [[8, 9, 5.5], 'M6.5 1.5h3M8 1.5v2M12 5l1.5-1.5M8 9V6'],
   missing: [[8, 8, 5.5], 'M5.5 8h5'],
+  // A run starts the solver. Play moves through what a run recorded, and live goes to the newest of it.
+  run: [[8, 8, 6.25], 'M6.5 5.25v5.5L11 8z'],
+  stop: ['M4 4h8v8H4z'],
   play: ['M5 3l8 5-8 5z'],
   pause: ['M5 3v10M11 3v10'],
-  stop: ['M4 4h8v8H4z'],
+  live: ['M3.5 3l7.5 5-7.5 5zM13 3v10'],
   info: [[8, 8, 5.5], 'M8 7.5v3.5M8 5v.01'],
   // A pointer: how the views answer the mouse and keys.
   pointer: ['M4 2.5v10l2.75-2.5 1.75 4 1.75-.75-1.75-4H12.5z'],
+  // A mortarboard: the tutorials, and what they teach.
+  tutorial: ['M1.5 6.5 8 3.5l6.5 3L8 9.5z', 'M4.5 8.1v2.65c0 .95 1.55 1.75 3.5 1.75s3.5-.8 3.5-1.75V8.1', 'M14.5 6.5v3.25'],
+  // Axes and a trace: a signal plotted over time.
+  plot: ['M2.5 2.5v11h11', 'M4.75 9.5 7.25 6.5l2 2 4-4.5'],
   network: ['M4.6 9.8 7 5.7M9.4 5.6l2 3.2', [3.5, 11.5, 2], [8, 4, 2], [12.5, 10.5, 2]],
   columns: ['M2.5 2.5h11v11h-11zM6.25 2.5v11M10 2.5v11'],
   filter: ['M2 3h12L9.5 8.5V12l-3 1V8.5z'],
@@ -59,7 +66,6 @@ export const glyphs = {
   // The workspace with a panel docked along one side.
   'dock-bottom': ['M2.5 2.5h11v11h-11zM2.5 9.5h11M5.5 11.5h5'],
   'dock-right': ['M2.5 2.5h11v11h-11zM9.5 2.5v11M11.5 5.5v5'],
-  pin: ['M6 2h4L9.5 7l2.5 2v1H4V9l2.5-2zM8 10v4'],
   settings: ['M6.5 1.5h3l.4 1.8 1.2.7 1.8-.5 1.5 2.6-1.4 1.3v1.2l1.4 1.3-1.5 2.6-1.8-.5-1.2.7-.4 1.8h-3l-.4-1.8-1.2-.7-1.8.5-1.5-2.6L3 8.6V7.4L1.6 6.1l1.5-2.6 1.8.5 1.2-.7z', [8, 8, 2.25]],
   theme: [[8, 8, 5.5], 'M8 2.5v11M8 5h4.6M8 8h5.5M8 11h4.6'],
   // Two links of a chain: a column mapped to what a network mark draws.

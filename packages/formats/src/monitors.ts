@@ -92,11 +92,35 @@ function selectionOf(document: CaseDocument, wanted: readonly WantedOutput[], mo
   return selection;
 }
 
+/** Class indices are in file order. Look up sparse bus requests without walking a million unselected rows. */
+function selectedBuses(document: CaseDocument, byId: Selection[string]) {
+  const indices: number[] = [];
+  for (const label of Object.keys(byId)) {
+    if (label === '*' || !byId[label]!.length || String(Number(label)) !== label) continue;
+    const i = document.nativeIndex('buses', Number(label));
+    if (i === -1) throw new Error('GridKit cannot record two elements under one identifier.');
+    if (i !== undefined) indices.push(i);
+  }
+  return indices.sort((a, b) => a - b);
+}
+
+function contains(indices: Uint32Array, i: number) {
+  let lo = 0, hi = indices.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (indices[mid]! < i) lo = mid + 1;
+    else hi = mid;
+  }
+  return indices[lo] === i;
+}
+
 function channelsOf(document: CaseDocument, selection: Selection, models: CaseDocument['models']) {
   const channels: Channel[] = [];
   for (const collection of ['buses', 'devices'] as const) {
     const bus = collection === 'buses', { classes, nativeIds, ids } = document.layout.keys[collection];
+    if (bus && !selection.Bus || !bus && ![...classes.keys()].some(kind => Object.hasOwn(selection, kind))) continue;
     const ambiguous = document.hasDuplicateIdentifiers(collection);
+    const sparse = bus && selection.Bus && !selection.Bus['*']?.length ? selectedBuses(document, selection.Bus) : null;
     for (const [kind, indices] of classes) {
       const scope = bus ? 'Bus' : kind;
       if (!Object.hasOwn(selection, scope)) continue;
@@ -106,8 +130,11 @@ function channelsOf(document: CaseDocument, selection: Selection, models: CaseDo
       const fields = [...available].sort((a, b) => a.name < b.name ? -1 : 1);
       const common = fields.filter(field => standard.includes(field.name));
       if (!common.length && !overrides) continue;
-      for (let j = 0; j < indices.length; j++) {
-        const i = indices[j]!, label = String(nativeIds[i]);
+      const rows = sparse ?? indices;
+      for (let j = 0; j < rows.length; j++) {
+        const i = rows[j]!;
+        if (sparse && classes.size > 1 && !contains(indices, i)) continue;
+        const label = String(nativeIds[i]);
         const chosen = overrides && Object.hasOwn(byId, label) ? fields.filter(f => byId[label]!.includes(f.name)) : common;
         if (!chosen.length) continue;
         if (!bus && (/[,\r\n]/.test(label) || label === '*')) throw new Error(`GridKit cannot record ${label}.`);
@@ -142,37 +169,70 @@ function toggle(selection: Selection, scope: string, output: string, enable: boo
   return next;
 }
 
-/** Same scopes and defaults as a run, without creating a channel for every monitored element. */
+const encoder = new TextEncoder();
+const labelSizes = new WeakMap<object, number>();
+// Account for quoted JSON column names in the native page header, including escaped device IDs.
+function bytes(label: string | number) {
+  if (typeof label === 'number') return String(label).length;
+  const escaped = JSON.stringify(label).replace(/[<>&\u2028\u2029]/g, '______');
+  return encoder.encode(escaped).length - 2;
+}
+function labelBytes(ids: readonly (string | number)[], indices?: Uint32Array) {
+  const key = indices ?? ids;
+  const cached = labelSizes.get(key);
+  if (cached !== undefined) return cached;
+  let total = 0;
+  if (indices) for (const i of indices) total += bytes(ids[i]!);
+  else for (const id of ids) total += bytes(id);
+  labelSizes.set(key, total);
+  return total;
+}
+
+/** Count the actual columns before allocating any channels. A wildcard covers the rows without overrides. */
 export function monitorClasses(document: CaseDocument, wanted: readonly WantedOutput[], selection: unknown) {
   const current = selected(document, wanted, selection);
-  // A malformed selection prevents editing, but cannot take away recorded signals.
   const { buses, devices } = document.layout.keys;
+  let columns = 0, headerBytes = 0;
   const group = (scope: string, collection: 'buses' | 'devices', indices?: Uint32Array) => {
     const fields = recordableOutputs(document, { collection, class: scope });
     const byId: Selection[string] = current && Object.hasOwn(current, scope) ? current[scope]! : {};
     const standard = byId['*'] ?? [];
     const total = indices?.length ?? buses.ids.length;
-    // Only explicit IDs need counting. The rest inherit the class selection.
+    const { nativeIds } = document.layout.keys[collection];
     const counts = new Map<string, number>();
-    let inherited = total;
+    let inherited = total, inheritedBytes = standard.length ? labelBytes(nativeIds, indices) : 0;
+    const count = (i: number) => {
+      const id = String(nativeIds[i]);
+      if (!Object.hasOwn(byId, id)) return;
+      inherited--;
+      const size = bytes(nativeIds[i]!);
+      inheritedBytes -= size;
+      for (const field of fields) if (byId[id]!.includes(field.name)) {
+        counts.set(field.name, (counts.get(field.name) ?? 0) + 1);
+        headerBytes += size;
+      }
+    };
     if (Object.keys(byId).some(id => id !== '*')) {
-      const { nativeIds } = document.layout.keys[collection];
-      for (let row = 0; row < total; row++) {
-        const id = String(nativeIds[indices?.[row] ?? row]);
-        if (!Object.hasOwn(byId, id)) continue;
-        inherited--;
-        for (const name of new Set(byId[id])) counts.set(name, (counts.get(name) ?? 0) + 1);
+      if (indices) for (const i of indices) count(i);
+      else for (const label of Object.keys(byId)) {
+        if (label === '*' || String(Number(label)) !== label) continue;
+        const i = document.nativeIndex('buses', Number(label));
+        if (i !== undefined && i >= 0) count(i);
       }
     }
     return { scope, variables: fields.map(field => {
-      const n = (counts.get(field.name) ?? 0) + (standard.includes(field.name) ? inherited : 0);
+      const common = standard.includes(field.name);
+      const n = (counts.get(field.name) ?? 0) + (common ? inherited : 0);
+      columns += n;
+      // Two underscores, two quotes and the separator beside each name.
+      headerBytes += n * (bytes(scope) + bytes(field.name) + 5) + (common ? inheritedBytes : 0);
       const checked = n === 0 ? false : n < total ? 'mixed' as const : true;
       return { ...field, checked, toggle: current && (() => toggle(current, scope, field.name, checked !== true)) };
     }) };
   };
   const groups = buses.ids.length ? [group('Bus', 'buses')] : [];
   for (const [kind, indices] of devices.classes) groups.push(group(kind, 'devices', indices));
-  return { groups, valid: !!current };
+  return { groups, selection: current, valid: !!current, columns, headerBytes };
 }
 
 export function monitorsOf(document: CaseDocument, wanted: readonly WantedOutput[], selection?: unknown, models = document.models): Monitors {

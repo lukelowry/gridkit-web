@@ -4,7 +4,7 @@ import { artifactFiles, isTerminal, SolverError, type Artifact, type ArtifactNam
 import type { ArtifactHeader } from '../results.js';
 import { Requests } from '../requests.js';
 import type { Command, Event } from './protocol.js';
-import { Asker } from './reply.js';
+import { resultRequests } from '../results/client.js';
 import { RunUpdates, updateOf } from './updates.js';
 
 const solverInfoSchema = z.strictObject({
@@ -15,11 +15,9 @@ const solverInfoSchema = z.strictObject({
 
 /**
  * The page's side of a solver, whichever does the work: commands to its worker, and each run's updates as it tells them.
- * `approval` hears the code of a solver whose operator must allow this browser before it opens.
  */
-export async function client<Options>(worker: Worker | MessagePort, options: Options, signal?: AbortSignal,
-  approval?: (code: string) => void): Promise<Solver> {
-  const link = new Link(worker, approval);
+export async function client<Options>(worker: Worker | MessagePort, options: Options, signal?: AbortSignal): Promise<Solver> {
+  const link = new Link(worker);
   try {
     signal?.throwIfAborted();
     const info = solverInfoSchema.safeParse(await link.command({ op: 'open', options }, [], signal));
@@ -37,7 +35,7 @@ class Link {
   /** Inputs a pending run may request by name. */
   #files = new Map<RunId, readonly NamedFile[]>();
 
-  constructor(worker: Worker | MessagePort, approval?: (code: string) => void) {
+  constructor(worker: Worker | MessagePort) {
     this.#requests = new Requests<Command>(worker, said => this.close(new SolverError('internal', said || 'The solver stopped.')),
       ({ code, message }) => new SolverError(String(code), message), event => {
         const data = event as Event;
@@ -49,7 +47,7 @@ class Link {
           this.#runs.delete(data.run);
         } else if (data.kind === 'need') {
           void this.#give(data.run, data.name);
-        } else approval?.(data.code);
+        }
       });
   }
 
@@ -122,22 +120,26 @@ class Link {
 
 /** What a run offers, each as its solver gives it: a link, or bytes made as they are written. */
 async function artifactsOf(results: () => Promise<MessagePort>): Promise<readonly Artifact[]> {
-  const asker = new Asker(await results());
+  const asker = resultRequests(await results());
   try {
     const items = await Promise.all((Object.keys(artifactFiles) as ArtifactName[]).map(async (name): Promise<Artifact | null> => {
-      const file = artifactFiles[name], { header } = await asker.ask<ArtifactHeader>({ op: 'artifact', name });
+      const file = artifactFiles[name], header = await asker.ask<ArtifactHeader>({ kind: 'artifact', name });
       if (!header) return null;
       return header.href ? { name, file, href: header.href } : { name, file, write: output => written(results, name, output) };
     }));
     return items.filter(item => item !== null);
-  } finally { asker.close(); }
+  } finally { asker.close(new DOMException('Download closed.', 'AbortError'), { kind: 'close' }); }
 }
 /** Writes the artifact `name` into `output` as its solver makes it, a part each time the last is written, and closes it. */
 async function written(results: () => Promise<MessagePort>, name: ArtifactName, output: WritableStream<Uint8Array>) {
-  const asker = new Asker(await results()), writer = output.getWriter();
+  const asker = resultRequests(await results()), writer = output.getWriter();
   try {
-    const { parts } = await asker.ask({ op: 'artifact', name });
-    for await (const part of parts) await writer.write(new Uint8Array(part));
+    await asker.ask({ kind: 'artifact', name });
+    while (true) {
+      const chunk = await asker.ask<ArrayBuffer | null>({ kind: 'chunk' });
+      if (!chunk) break;
+      await writer.write(new Uint8Array(chunk));
+    }
     await writer.close();
-  } finally { writer.releaseLock(); asker.close(); }
+  } finally { writer.releaseLock(); asker.close(new DOMException('Download closed.', 'AbortError'), { kind: 'close' }); }
 }

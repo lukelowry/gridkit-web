@@ -2,7 +2,7 @@
 export interface ResultPolicy {
   /** The most bytes of samples one read of the run holds. */
   readonly packetBytes: number;
-  /** The study's pending frame budget, shared among solver and comparison recordings. */
+  /** Maximum pending tile data for the recording. */
   readonly pendingBytes: number;
 }
 

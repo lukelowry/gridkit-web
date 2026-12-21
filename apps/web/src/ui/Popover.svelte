@@ -1,6 +1,7 @@
 <script lang="ts">
   import { flushSync, type Snippet } from 'svelte';
   import { trackFloating } from './floating.js';
+  import { focusWithin } from './focus.js';
   let { label, width, align = 'start', trigger, children, onopen, onclose }: {
     label: string; width?: number; align?: 'start' | 'end';
     trigger: Snippet<[string]>; children: Snippet<[() => void]>; onopen?: () => void; onclose?: () => void;
@@ -12,14 +13,6 @@
     anchor.querySelector('button')?.focus({ preventScroll: true });
   }
   function mount(node: HTMLDivElement) { return trackFloating(node, () => anchor, align); }
-  function focusContents() {
-    const visible = (selector: string) => [...popup.querySelectorAll<HTMLElement>(selector)].find(element => element.checkVisibility());
-    const target = visible('button[aria-pressed="true"]:not(:disabled), input[type="radio"]:checked:not(:disabled), [role="grid"]')
-      ?? visible('button[data-picker-choice]:not(:disabled, [aria-disabled="true"])')
-      ?? visible('button:not(:disabled), select:not(:disabled), input[type="checkbox"]:not(:disabled), input[type="radio"]:not(:disabled)') ?? popup;
-    target.focus({ preventScroll: true });
-    if (target !== popup) target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  }
 </script>
 
 <div class="popover-anchor" bind:this={anchor}>{@render trigger(id)}</div>
@@ -27,7 +20,7 @@
   onkeydown={event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); } }}
   onbeforetoggle={event => { if (event.newState === 'open') flushSync(() => onopen?.()); else onclose?.(); }}
   ontoggle={event => {
-    if (event.newState === 'open' && popup.matches(':popover-open') && !popup.contains(document.activeElement)) focusContents();
+    if (event.newState === 'open' && popup.matches(':popover-open') && !popup.contains(document.activeElement)) focusWithin(popup, 'chosen');
   }}>
   {@render children(close)}
 </div>

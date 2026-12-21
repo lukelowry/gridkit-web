@@ -19,6 +19,9 @@ import (
 	"github.com/lukelowry/gridkit-web/packages/solver/server"
 )
 
+// Set by the container build. Standalone gconnect uses a local installation.
+var image string
+
 func installationPath(path string) (string, error) {
 	if path != "" {
 		return filepath.Abs(path)
@@ -79,6 +82,9 @@ func Open(path string) (*server.Server, error) {
 		return nil, err
 	}
 	app.Engine["Build"] = build
+	if image != "" {
+		app.Engine["Image"] = image
+	}
 	return server.New(app, func(_ context.Context, study server.Study) (server.Run, error) {
 		if _, present := study.Settings[formats.Inputs["case"]]; !present {
 			return nil, server.ErrUnsupportedCase

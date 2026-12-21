@@ -40,7 +40,7 @@
     </select>
   </label>
 {/if}
-<!-- Buses first, as Mappings and Scales list them. -->
+<!-- Buses first, as in Mappings. -->
 {#each marks.toSorted((a, b) => Number(a.kind === 'edges') - Number(b.kind === 'edges')) as mark (mark.id)}
   {@const name = mark.id === 'buses' ? 'Buses' : mark.id === 'branches' ? 'Branches' : mark.id}
   <!-- Each mark's controls share their names with the other's, so each set is named by its heading. -->
