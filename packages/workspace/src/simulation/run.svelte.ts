@@ -1,4 +1,4 @@
-import { caseStem, outputIds, studyFormat, type Channel, type ElementTarget, type SolverFile } from 'formats';
+import { caseStem, outputIds, studyFormat, type Channel, type ElementTarget, type Monitors, type SolverFile } from 'formats';
 import { isTerminal, RunResults, SolverError, type Basis, type DerivedContext, type TimeRange, type Artifact, type Run, type RunUpdate, type Solver } from 'solver';
 import { load, type Data, type Source } from 'latkit';
 import { basename } from 'library';
@@ -11,7 +11,6 @@ import { openTileFolder, type TileFolder } from '../results/tiles.js';
 import type { MonitoredTables } from '../case/protocol.js';
 import type { StudyInput } from '../study/inputs.js';
 import { studyDownload } from '../study/files.js';
-import type { Download } from '../downloads.js';
 import { ValuesAt, type TableReader } from '../results/values.svelte.js';
 import { withFrequencies, outputsByTarget, quantitiesOf, type Quantity } from './channels.js';
 import { switching } from './branches.js';
@@ -63,7 +62,13 @@ export class RunSession {
   readonly study: SolverFile;
   readonly state: StudyInput<'state'> | null;
   readonly partition: StudyInput<'partition'> | null;
-  readonly solverDownload: Download;
+  /** Resolved once the solver accepts the run, including implicit monitors from mappings. */
+  submittedMonitors = $state.raw<Monitors['monitored_variables']>();
+  readonly #path: string;
+  get solverDownload() {
+    const study = this.submittedMonitors ? { ...this.study, monitored_variables: this.submittedMonitors } : this.study;
+    return studyDownload(study, this.#path, this.state, this.partition);
+  }
   readonly events: readonly { time: number; label: string }[];
   readonly playhead = new Playhead(() => this.table.moved());
   readonly table = new ValuesAt(() => this.playhead.time);
@@ -92,7 +97,7 @@ export class RunSession {
     this.#offline = request.initial?.offline ?? [];
     this.partition = request.partition ?? null;
     const study = this.study = $state.snapshot(request.study);
-    this.solverDownload = studyDownload(study, request.casePath, this.state, this.partition);
+    this.#path = request.casePath;
     const events = studyFormat.events(study), duration = studyFormat.duration(study);
     if (duration !== undefined) this.#submitted = [0, duration];
     this.events = events.flatMap(({ label, time }) => label && time !== undefined ? [{ time, label }] : []);
@@ -134,6 +139,7 @@ export class RunSession {
       await run.accepted;
       signal.throwIfAborted();
       this.#releaseConnection = connection.retain(client);
+      this.submittedMonitors = monitors.monitored_variables;
       // What a run made is named for its case, as the solver file it ran is.
       const stem = caseStem(this.caseName);
       void run.artifacts.then(items => { if (!signal.aborted) this.artifacts = items.map(item => ({ ...item, file: `${stem}.${item.file}` })); }, () => {});

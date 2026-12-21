@@ -73,7 +73,7 @@ async function openIeee39(value: unknown = ieee39) {
 }
 /** IEEE39's `study`, from `initial` or what the case holds, as `opened` or a case opened for it. */
 const ieee39Run = async (study: SolverFile = studyFormat.create(), initial: InitialState | null = null, opened?: OpenCase): Promise<RunRequest> =>
-  ({ opened: opened ?? await openIeee39(), casePath: 'IEEE39.case.msgpack', initial, study, wanted: () => [] });
+  ({ opened: opened ?? await openIeee39(), casePath: 'IEEE39.case.msgpack', initial, study, wanted: [] });
 afterEach(async () => {
   await cleanup?.(); cleanup = undefined; vi.restoreAllMocks(); vi.unstubAllGlobals();
   for (const opened of cases.splice(0)) opened.close();
@@ -277,7 +277,7 @@ async function setup(fixture: unknown, study: SolverFile = { ...studyFormat.crea
     times.splice(0, times.length, ...samples);
     values.splice(0, values.length, ...samples.map(() => level));
     progress = { rows: times.length, range: [times[0]!, times.at(-1)!] };
-    return simulation.start({ opened, casePath: 'IEEE39.case.msgpack', initial: null, study, wanted: () => [] })!;
+    return simulation.start({ opened, casePath: 'IEEE39.case.msgpack', initial: null, study, wanted: [] })!;
   };
   start();
   cleanup = async () => { simulation.close(); };
@@ -937,3 +937,17 @@ it('shares live frequency samples between State, the plot and network', async ()
 function simulationRow(run: RunSession) {
   return run.channels.find(channel => channel.output === 'Vm')!.element.id;
 }
+
+it('downloads the resolved monitors without changing the editable study', async () => {
+  const target = submit(1);
+  const simulation = new Simulation(target.connection, () => defaultResultPolicy);
+  const request = await ieee39Run();
+  try {
+    const run = simulation.start(request)!;
+    await vi.waitFor(() => expect(run.recorded).toBe(true));
+    const submitted = target.start.mock.calls[0]![0].monitored_variables;
+    expect(submitted).toBeDefined();
+    expect(JSON.parse(await run.solverDownload.blob.text()).monitored_variables).toEqual(submitted);
+    expect(request.study.monitored_variables).toBeUndefined();
+  } finally { simulation.close(); }
+});

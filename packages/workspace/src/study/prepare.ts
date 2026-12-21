@@ -15,7 +15,7 @@ export interface RunRequest {
   readonly initial: InitialState | null;
   readonly partition?: StudyInput<'partition'> | null;
   readonly study: SolverFile;
-  wanted(): readonly WantedOutput[];
+  readonly wanted: readonly WantedOutput[];
   /** Where it reads the inputs beside its case, when it was opened from a library. */
   readonly readInput?: ReadFile | undefined;
 }
@@ -61,7 +61,7 @@ export function runFiles(casePath: string, opened: OpenCase, state: StudyInput<'
 export async function prepare(client: Solver, { opened, wanted, study, casePath, initial, partition, readInput }: RunRequest) {
   const selection = study.monitored_variables;
   const layout = opened.monitors({
-    selection, wanted: selection === undefined ? wanted() : [],
+    selection, wanted,
     models: client.models,
   });
   const inputs = await studyFormat.prepare(

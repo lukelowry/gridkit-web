@@ -1,11 +1,12 @@
 import { estimateRecording } from '../study/recording.js';
-import { untrack } from 'svelte';
+import { observeSimulation } from '../simulation/observe.svelte.js';
+import { planMonitors } from '../study/monitors.js';
 import { studyInput, type StudyInput, type StudyInputKind } from '../study/inputs.js';
 import {
-  monitorClasses, outputIds, portableFile, type CompiledFile, caseStem, named, equal, withInputs, type ElementRecord, type Partition, studyFormat, type StudyFiles,
+  portableFile, type CompiledFile, caseStem, named, equal, withInputs, type ElementRecord, type Partition, studyFormat, type StudyFiles,
   type SolverFile,
 } from 'formats';
-import { derivedOutputs, type Solver } from 'solver';
+import type { Solver } from 'solver';
 import { basename, selectedFiles, type FileSource } from 'library';
 import type { Connection } from '../connection.svelte.js';
 import { fileName, inputDownload, type Download } from '../downloads.js';
@@ -125,35 +126,10 @@ export class CaseSession {
           if (client === clientForCase()) this.#modelError = { solver: client, message: errorMessage(cause, 'Could not load solver models.') };
         }).finally(() => { this.#refreshing = false; });
       });
-      $effect(() => {
-        const run = this.simulation.run, monitor = this.monitor;
-        untrack(() => run?.configureMonitor(monitor));
-      });
-      $effect(() => this.simulation.handOver());
-      // A run says when it starts and when it ends, however it was started; one that failed says why instead.
-      let running = false;
-      $effect(() => {
-        const run = this.simulation.run, busy = !!run?.busy;
-        untrack(() => {
-          if (busy !== running && (busy || run && !run.error))
-            void notices.announce(busy ? 'Simulation started.' : run!.cancelled ? 'Simulation stopped.' : 'Simulation completed.');
-          running = busy;
-        });
-      });
+      observeSimulation(this.simulation, () => this.monitor, notices);
       notices.watch(() => this.#modelError && this.#modelError.solver === clientForCase() ? this.#modelError.message : '');
       notices.watch(() => this.stateError);
       notices.watch(() => this.partitionError);
-      $effect(() => {
-        const run = this.simulation.run, message = run?.error;
-        if (run && !message) { untrack(() => notices.clear('simulation')); return; }
-        if (!run || !message) return;
-        const log = run.artifacts.find(artifact => artifact.name === 'log');
-        untrack(() => {
-          notices.notify(message, { key: 'simulation',
-            ...run.openingError && { action: { label: 'Retry opening results', run: () => run.retryOpening() } },
-            ...log && 'href' in log && { link: { label: 'Download log', href: log.href, file: log.file } } });
-        });
-      });
     });
   }
 
@@ -332,32 +308,9 @@ export class CaseSession {
   /** How the results plot draws: the site's settings, then the browser's. */
   readonly monitor = $derived.by(() => monitorOptions(this.#options.preferences.site.plot, this.#options.preferences.plot));
 
-  readonly #monitorClasses = $derived.by(() => {
-    const selection = this.study.value.monitored_variables;
-    return monitorClasses(this.document, selection === undefined ? this.runNetwork.wanted() : [], selection);
-  });
-  readonly recording = $derived.by(() => estimateRecording(this.study.value, this.#monitorClasses));
-
-  /** Class-wide signals for the next run. Both frequencies depend on the same bus voltage angle. */
-  readonly monitors = $derived.by(() => {
-    const { study } = this;
-    return this.#monitorClasses.groups.flatMap(({ scope, variables }) => {
-      if (!variables.length) return [];
-      const angle = scope === 'Bus' && variables.find(variable => variable.name === outputIds.angle);
-      function signal(variable: typeof variables[number], derived?: typeof derivedOutputs[number]) {
-        const { checked, toggle } = variable;
-        const action = checked === true ? 'Remove' : 'Add';
-        return {
-          name: derived?.label ?? variable.name, unit: derived?.unit ?? variable.units, checked,
-          description: variable === angle ? action + ' Va and both frequencies' : variable.description,
-          toggle: toggle && (() => study.update({ ...study.value, monitored_variables: toggle() }, false)),
-        };
-      }
-      const groups = [{ scope, signals: variables.map(variable => signal(variable)) }];
-      if (angle) groups.push({ scope: 'Derived', signals: derivedOutputs.map(output => signal(angle, output)) });
-      return groups;
-    });
-  });
+  readonly #plan = $derived.by(() => planMonitors(this.document, this.study, () => this.runNetwork.wanted()));
+  readonly recording = $derived.by(() => estimateRecording(this.study.value, this.#plan.summary));
+  get monitors() { return this.#plan.groups; }
 
   readonly #model = $derived(modelColumns(this.document));
   readonly #stateColumns = $derived(stateColumns(this.inspected));
@@ -374,7 +327,8 @@ export class CaseSession {
   readonly runSource = $derived.by(() => {
     const run = this.simulation.run;
     if (!run?.recorded) return null;
-    const settings = !equal(this.study.value, run.study) || this.partition !== run.partition;
+    const settings = !equal(this.study.value, run.study) || this.partition !== run.partition ||
+      (this.study.value.monitored_variables === undefined && !equal(this.#plan.summary.selection, run.submittedMonitors));
     const state = run.state === this.state && !settings ? '' : run.state ? inputName(run.state, this.stem, 'State') : 'case initialization';
     return state ? { state, settings } : null;
   });
@@ -394,7 +348,7 @@ export class CaseSession {
   readonly runBlocker = $derived(this.#blocker());
   get canRun() { return !this.runBlocker; }
   #runRequest(): RunRequest {
-    const state = this.state, inspected = this.inspected, { wanted } = this.runNetwork;
+    const state = this.state, inspected = this.inspected, { wanted } = this.#plan;
     return { opened: this.case, casePath: this.#path, initial: state && inspected ? { file: state, offline: inspected.offline } : null,
       partition: this.partition, study: this.study.value, wanted, readInput: this.#readInput };
   }

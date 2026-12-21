@@ -232,7 +232,7 @@ export function monitorClasses(document: CaseDocument, wanted: readonly WantedOu
   };
   const groups = buses.ids.length ? [group('Bus', 'buses')] : [];
   for (const [kind, indices] of devices.classes) groups.push(group(kind, 'devices', indices));
-  return { groups, valid: !!current, columns, headerBytes };
+  return { groups, selection: current, valid: !!current, columns, headerBytes };
 }
 
 export function monitorsOf(document: CaseDocument, wanted: readonly WantedOutput[], selection?: unknown, models = document.models): Monitors {

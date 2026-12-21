@@ -160,6 +160,7 @@
         </Menu>
       </div>
     {/key}
+    {#if from}<span class="earlier" title={from}>Earlier study</span>{/if}
     <div class="results-panel-actions">
       <MappingPopover kind="Scales" label="Trace scales">
         {#snippet children(close)}
@@ -222,6 +223,7 @@
 </section>
 
 <style>
+  .earlier { font: var(--type-caption); color: var(--color-primary-text); white-space: nowrap; }
   .results-dock { display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100%;
     container: results / inline-size; border-top: 1px solid var(--color-border); background: var(--color-surface-1); font: var(--type-compact); }
   .results-dock.right { border-top: 0; border-left: 1px solid var(--color-border); }
