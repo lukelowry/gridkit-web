@@ -1,4 +1,4 @@
-import { field, when, type Camera, type ExprInput, type LatkitError, type Mark, type Reach, type Scene, type Size, type Table } from 'latkit';
+import { field, when, type Camera, type Edges, type ExprInput, type LatkitError, type Mark, type Reach, type Scene, type Size, type Table } from 'latkit';
 import { branch, record, type CaseDocument } from 'formats';
 import { earthSpace, fittedSizes, oceanOf } from './defaults.js';
 import { categoryNames } from '../ramps.js';
@@ -86,8 +86,10 @@ export function networkScene(resolved: NetworkPlan, { globe, recorded = [], swit
     entries.push(null);
   }
   const sizes = fittedSizes(drawing, resolved.theme, v.networkMinRadius);
-  if (v.networkPoles) {
-    marks.push({ edges: [dataset, 'Bus'], poles: true, pick: false, ...sizes.width ? { width: sizes.width } : {} });
+  const poles: Edges | undefined = v.networkPoles
+    ? { edges: [dataset, 'Bus'], poles: true, pick: false, ...sizes.width && { width: sizes.width } } : undefined;
+  if (poles) {
+    marks.push(poles);
     entries.push(null);
   }
   const byTable = new Map<string, Set<string>>();
@@ -149,6 +151,11 @@ export function networkScene(resolved: NetworkPlan, { globe, recorded = [], swit
     }
     marks.push(markOf(mark.kind, table, base));
     entries.push({ mark, path });
+  }
+  if (poles) {
+    // Latkit attaches poles to the first named Bus vertex mark. Keep its row priority for ties.
+    const buses = marks.find(mark => 'vertices' in mark && caseTable(mark) === 'Bus');
+    if (buses?.priority != null) poles.priority = buses.priority;
   }
   const missing = legible([String(resolved.theme.missing)], grounds, floor)[0]!;
   const controls = controlsOf(v, motion), custom = resolved.controls;

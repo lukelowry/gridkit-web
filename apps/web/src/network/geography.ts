@@ -61,10 +61,9 @@ export function loadGeography(url: string) {
   return pending;
 }
 
-export function geographyLayers(archive: Geography, style: MapStyle, fills: boolean) {
+export function geographyLayers(archive: Geography, style: MapStyle, ocean: boolean) {
   const layers: GeographyLayer[] = [];
-  // Even an invisible area costs GPU time. Only submit the layers the view will draw.
-  if (fills) {
+  if (ocean) {
     for (const kind of ['land', 'water'] as const) {
       if (style[kind]) layers.push({ table: archive.fills.table(style[kind] + ':polygons'), kind });
     }

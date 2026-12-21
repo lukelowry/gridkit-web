@@ -7,7 +7,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it('restores fills on their own dataset without changing the boundaries or fetching the map again', async () => {
+it('toggling Ocean keeps the same boundary and fill datasets and fetches the map once', async () => {
   const style = geographyOptions({}, 'states').style!, { url } = style;
   const fetch = vi.fn(async () => new Response('map'));
   vi.stubGlobal('fetch', fetch);

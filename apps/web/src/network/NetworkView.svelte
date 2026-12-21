@@ -48,20 +48,10 @@
     loadGeography(url).then(map => { if (!signal.aborted) archive = map; });
   });
   const background = $derived(archive?.url === url ? archive : undefined);
-  // Dense networks keep the outlines while the camera moves. Exports always wait for the chosen fills.
-  let moving = $state(false);
-  let restoreFills: ReturnType<typeof setTimeout> | undefined;
-  const ocean = $derived(preferences.value.networkOcean && !!(style?.land || style?.water));
-  function makeScene(fills: boolean) {
-    return networkScene(plan, {
-      globe: projectionOverride, recorded: run?.outputs ?? [], switching: !!run?.hasSwitching,
-      geography: background && style ? geographyLayers(background, style, fills) : [],
-    });
-  }
-  // Reuse each scene across gestures until its inputs change.
-  const outlines = $derived(makeScene(false));
-  const full = $derived(background && ocean ? makeScene(true) : outlines);
-  const scene = $derived(moving && !exporting ? outlines : full);
+  const scene = $derived(networkScene(plan, {
+    globe: projectionOverride, recorded: run?.outputs ?? [], switching: !!run?.hasSwitching,
+    geography: background && style ? geographyLayers(background, style, preferences.value.networkOcean) : [],
+  }));
   const space = $derived(scene.scene.space);
   const earth = $derived(earthSpace(space));
   const globe = $derived(typeof space === 'object' && 'earth' in space && space.earth.projection === 'globe');
@@ -87,8 +77,7 @@
   const issues = $derived(active && host.opened
     ? [...scene.diagnostics, ...host.diagnostics].map(issue => issue.path + ': ' + issue.message).join('\n') : '');
   $effect(() => { if (ready || fault || plan.usesState) void session.readState(); });
-  // A completed outline frame can still be waiting for the chosen fills.
-  const drawn = $derived(ready && host.drawn && scene === full);
+  const drawn = $derived(ready && host.drawn);
   const fittable = $derived(active && !host.stopped && !fault && ready && !empty);
   const exportable = $derived(!host.stopped && !host.fault && !empty);
   let request = $state.raw<ExportRequest>();
@@ -144,13 +133,7 @@
         { label: 'Export…', icon: 'export', disabled: !exportable, run: workspace.openExport },
       ]);
     });
-    view.on('camera', camera => {
-      if ('pitch' in camera) pitch = camera.pitch;
-      if (!shown.dense || !active || !ready || exporting || !background || !ocean) return;
-      moving = true;
-      clearTimeout(restoreFills);
-      restoreFills = setTimeout(() => { moving = false; }, 200);
-    });
+    view.on('camera', camera => { if ('pitch' in camera) pitch = camera.pitch; });
   }
   const projection = $derived<'flat' | 'tilt' | 'globe'>(globe ? 'globe' : pitch >= 1 ? 'tilt' : 'flat');
   export function controls() { return { projection, earth, ready, exportable, request, fault }; }
@@ -206,7 +189,7 @@
     });
   });
   focusable('network', () => canvas?.focus({ preventScroll: true }));
-  onDestroy(() => { clearTimeout(restoreFills); onhover(null); host.destroy(); });
+  onDestroy(() => { onhover(null); host.destroy(); });
 </script>
 
 <div class="network-view">

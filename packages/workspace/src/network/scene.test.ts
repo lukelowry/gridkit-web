@@ -335,6 +335,25 @@ it('draws geography under the case and applies the globe, grid, and pole choices
   expect(mark(asked, 'buses')!.position).toEqual(mark(flat, 'buses')!.position);
 });
 
+it('keeps bus, pole and branch priorities independent of mapped elevation', () => {
+  const document = testDocument(caseReader.network, fixture());
+  const preferences = createPreferences(testHost(), JSON.stringify({ networkPoles: true }));
+  const elevation = { scale: [0, 2], value: '$params.kv' };
+  const network = scene(document, preferences, { buses: { elevation } });
+  const buses = mark(network, 'buses')!;
+  expect(network.diagnostics).toEqual([]);
+  expect(buses).toMatchObject({ priority: '$params.kv', elevation: {
+    fallback: [{ mul: [elevation, drawingOf(document, 'geographic').height] }, 0],
+  } });
+  expect(network.scene.marks![0]).toMatchObject({ poles: true, priority: buses.priority });
+  expect(mark(network, 'branches')!.priority).toEqual(field('params.kv').of('ports.bus1').max(field('params.kv').of('ports.bus2')).toJSON());
+
+  const custom = scene(document, preferences, { buses: { elevation, priority: 5 } });
+  expect(custom.scene.marks![0]).toMatchObject({ poles: true, priority: 5 });
+  const unset = scene(document, preferences, { buses: { priority: null } });
+  expect(unset.scene.marks![0]).not.toHaveProperty('priority');
+});
+
 it('draws from the ground up, buses over the branches and poles that meet them', () => {
   const document = testDocument(caseReader.network, fixture()), preferences = createPreferences(testHost(), JSON.stringify({ networkPoles: true }));
   const kinds = (result: NetworkScene) => result.scene.marks!.map(mark => 'vertices' in mark ? 'vertices' : 'poles' in mark ? 'poles' : 'edges');

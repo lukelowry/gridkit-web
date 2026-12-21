@@ -244,24 +244,29 @@ function busSpan(network: Locator) {
 
 const mapAsset = '**/assets/natural-earth-50m-*.pmtiles';
 
-test('moving a dense network restores the map without flashing an alert', async ({ page, isMobile }) => {
+test('moving a dense network keeps the ocean visible without flashing an alert', async ({ page, isMobile }) => {
+  // Place the network in the Atlantic so the water behind the buses is unambiguous.
   const buses = Array.from({ length: 10_000 }, (_, i) => ({
     ...fixture.buses[0]!, number: i + 1, name: 'Bus ' + (i + 1),
-    extension: { longitude: -100 + (i % 100) / 10, latitude: 30 + Math.floor(i / 100) / 10 },
+    extension: { longitude: -50 + (i % 100) / 10, latitude: 25 + Math.floor(i / 100) / 10 },
   }));
+  await page.addInitScript(() => localStorage.setItem('gridkit.renderer', JSON.stringify({
+    networkOceanColor: '#00ffff', networkGrid: false,
+  })));
   await page.goto('./');
-  await openCase(page, { ...fixture, buses });
+  await openCase(page, { ...fixture, buses, devices: [] });
   await navigate(page, 'Network');
   const network = page.getByLabel('Network view');
   await expect(page.getByText('Made with Natural Earth')).toBeVisible();
   await expect(network).toHaveAttribute('data-ready', 'true');
+  await network.hover();
 
-  // An alert can be added and removed between two Playwright polls.
-  const log = await network.evaluateHandle(canvas => {
-    const state = { alerts: [] as string[], redrawn: false };
+  // Capture changes between Playwright polls, including one-frame gaps and transient alerts.
+  const log = await network.evaluateHandle((canvas: HTMLCanvasElement) => {
+    const state = { alerts: [] as string[], moved: false, lostOcean: false, reloaded: false };
     const observer = new MutationObserver(changes => {
       for (const change of changes) {
-        if (change.target === canvas && change.oldValue === 'false') state.redrawn = true;
+        if (change.target === canvas && change.oldValue === 'true') state.reloaded = true;
         for (const node of change.addedNodes) {
           if (node instanceof Element && node.matches('[role="alert"]')) state.alerts.push(node.textContent ?? '');
         }
@@ -269,18 +274,27 @@ test('moving a dense network restores the map without flashing an alert', async 
     });
     observer.observe(canvas, { attributeFilter: ['data-ready'], attributeOldValue: true });
     observer.observe(document.body, { childList: true, subtree: true });
-    return state;
+    const context = canvas.getContext('2d')!;
+    const pixels = () => context.getImageData(canvas.width / 2 - 48, canvas.height / 2 - 48, 96, 96).data;
+    const before = pixels();
+    let frame: number;
+    function sample() {
+      const data = pixels();
+      state.moved ||= data.some((value, index) => value !== before[index]);
+      state.lostOcean ||= !data.some((red, index) => index % 4 === 0 && red < 10 && data[index + 1]! > 245 && data[index + 2]! > 245);
+      frame = requestAnimationFrame(sample);
+    }
+    sample();
+    return { state, stop() { cancelAnimationFrame(frame); observer.disconnect(); return state; } };
   });
-  await network.hover();
   if (isMobile) {
     const box = (await network.boundingBox())!;
     await page.mouse.down();
     await page.mouse.move(box.x + box.width * 0.8, box.y + box.height / 2, { steps: 10 });
     await page.mouse.up();
   } else await page.mouse.wheel(0, -520);
-  await expect.poll(() => log.evaluate(state => state.redrawn)).toBe(true);
-  await expect(network).toHaveAttribute('data-ready', 'true');
-  expect(await log.evaluate(state => state.alerts)).toEqual([]);
+  await expect.poll(() => log.evaluate(log => log.state.moved)).toBe(true);
+  expect(await log.evaluate(log => log.stop())).toEqual({ alerts: [], moved: true, lostOcean: false, reloaded: false });
 });
 
 test('a slow map does not delay the network or its export preview', async ({ page }) => {
