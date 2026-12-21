@@ -5,6 +5,7 @@ import { composition, heightFor, picture, video, videoSize, pixelsOf, type Drawi
 
 const mocks = vi.hoisted(() => ({
   made: [] as View[],
+  insets: [] as View['insets'][],
   shots: [] as { pixels: readonly number[]; scale: number; views: { view: View; region: readonly number[] }[]; scenes: Scene[]; cameras: unknown[] }[],
   encode: vi.fn(async () => Uint8Array.of(137, 80)),
 }));
@@ -17,6 +18,7 @@ vi.mock('latkit', async importOriginal => ({
   } },
   Shot: class {
     constructor(pixels: readonly number[], options: { scale: number; views: { view: View; region: readonly number[] }[] }) {
+      mocks.insets.push(options.views[0]!.view.insets);
       mocks.shots.push({ pixels, ...options, scenes: options.views.map(({ view }) => view.scene), cameras: options.views.map(({ view }) => view.camera) });
     }
     async image() { return { encode: mocks.encode, destroy: vi.fn() }; }
@@ -27,10 +29,13 @@ vi.mock('latkit', async importOriginal => ({
     }
   },
 }));
-beforeEach(() => { mocks.made.length = 0; mocks.shots.length = 0; mocks.encode.mockReset().mockResolvedValue(Uint8Array.of(137, 80)); });
+beforeEach(() => {
+  mocks.made.length = 0; mocks.shots.length = 0; mocks.insets.length = 0;
+  mocks.encode.mockReset().mockResolvedValue(Uint8Array.of(137, 80));
+});
 const gpu = { on: vi.fn(() => vi.fn()) };
 const live = (scene: Scene, camera: object, at = 0) => ({
-  scene, camera, at, orbit: 2, insets: { right: -200 }, selection: [], sources: ['case', 'run'], gpu,
+  scene, camera, at, orbit: 2, insets: [20, 12, 20, 12], selection: [], sources: ['case', 'run'], gpu,
 }) as unknown as View;
 const network: Scene = { space: 'earth', theme: { base: 'dark', background: '#000000', earth: { ground: '#202020' }, text: { size: 12 } },
   marks: [{ name: 'buses', vertices: ['case', 'Bus'] }], controls: { hover: true }, ease: 0.3 };
@@ -77,6 +82,27 @@ it('preserves aspect, dock side and share at any pixel density', () => {
   expect(composition({ ...request, canvas: [600, 600], plot: { ...request.plot!, pinned: true } }, shownAs([800, 600])))
     .toEqual({ scale: 1, main: [0, 0, .75, 1], plot: [.75, 0, .25, 1] });
 });
+it.each([true, false])('scales preview placement and plot share identically in image and video (right dock: %s)', async right => {
+  const { run, shown } = running(0);
+  const dock = right ? { right: 200, bottom: 0 } : { right: 0, bottom: 150 };
+  const request = { view: shown.network, canvas: [800, 600] as const, run,
+    plot: { views: [shown.plot], dock, pinned: false, time: 'x' as const } };
+  shown.network.insets = [20, 12 + dock.right, 20 + dock.bottom, 12];
+  const before = { ...shown.network };
+  const camera = { center: [1, 2] as [number, number], zoom: 4 };
+  const options = { ...shownAs([800, 600], 2), placement: { x: .1, y: -.1, camera }, share: .5 };
+  await picture(request, { ...options, size: { layout: [800, 600], ratio: .5 }, format: 'png' });
+  await picture(request, { ...options, format: 'png' });
+  await video(request, new WritableStream(), { ...options, fps: 4, from: 0, to: 1, speed: 1 });
+  expect(mocks.shots).toHaveLength(3);
+  for (const shot of mocks.shots) {
+    expect(shot.cameras[0]).toEqual(camera);
+    expect(shot.views[1]?.region).toEqual(right ? [.5, 0, .5, 1] : [0, .5, 1, .5]);
+  }
+  for (const insets of mocks.insets) expect(insets).toEqual(right ? [-40, 372, 80, 52] : [-10, -68, 350, 92]);
+  expect(shown.network).toEqual(before);
+});
+
 it('exports all solver plots in the same order and divides the dock evenly', async () => {
   const { run, shown } = running(.5);
   const second = live(plot, { x: [0, 10], y: [2, 3] });

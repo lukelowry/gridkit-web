@@ -42,8 +42,50 @@ test('Export draws the network from Model, State and Solver without changing pag
     await expect(dialog.getByRole('img', { name: 'The picture as it will be saved' })).toBeVisible({ timeout: 15000 });
     await expect(dialog.locator('.summary')).toHaveText(/^[1-9]\d* × [1-9]\d* px$/);
     if (name === 'Solver') {
+      const handle = dialog.getByRole('separator', { name: 'Monitor plot size' });
+      const initial = await handle.getAttribute('aria-valuenow');
+      const box = (await handle.boundingBox())!;
+      const x = box.x + box.width / 2, y = box.y + box.height / 2;
+      const right = await handle.getAttribute('aria-orientation') === 'vertical';
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x - (right ? 25 : 0), y - (right ? 0 : 25), { steps: 4 });
+      await page.mouse.up();
+      await expect(handle).toHaveAttribute('aria-valuenow', String(Number(initial) + 25));
+      await handle.press('Enter');
+      await expect(handle).toHaveAttribute('aria-valuenow', initial!);
+      const pan = dialog.getByRole('button', { name: 'Position network' });
+      const bounds = (await pan.boundingBox())!;
+      await page.mouse.move(bounds.x + 20, bounds.y + 20);
+      await page.mouse.down();
+      await page.mouse.move(bounds.x + 40, bounds.y + 30, { steps: 4 });
+      await page.mouse.up();
+      await expect(dialog.getByRole('button', { name: 'Reset composition' })).toBeEnabled();
       await dialog.getByRole('tab', { name: 'Video' }).click();
-      await expect(dialog.getByRole('spinbutton', { name: 'End', exact: true })).toHaveValue('1');
+      if (await page.evaluate(() => typeof VideoEncoder === 'function')) {
+        const end = dialog.getByRole('spinbutton', { name: 'End', exact: true });
+        await expect(end).toHaveValue('1');
+        await expect(dialog.getByRole('button', { name: 'Reset composition' })).toBeEnabled();
+        const size = dialog.getByLabel('Size', { exact: true });
+        await expect(size.locator('optgroup[label="Paper"]')).toHaveCount(0);
+        await size.selectOption('custom');
+        for (const [label, value] of [['Width', '641'], ['Height', '361']] as const) {
+          const field = dialog.getByLabel(label, { exact: true });
+          await field.fill(value);
+          await field.press('Tab');
+          await expect(field).toHaveValue(String(Number(value) - 1));
+        }
+        await expect(dialog.locator('.summary')).toHaveText('640 × 360 px');
+        await dialog.getByLabel('Speed', { exact: true }).selectOption('0.25');
+        await expect(dialog.getByText('4 s video', { exact: true })).toBeVisible();
+        await end.fill('0');
+        await end.press('Tab');
+        await expect(dialog.getByText('End must be after start.')).toBeVisible();
+        await expect(dialog.getByRole('img')).toHaveCount(0);
+        await expect(dialog.getByRole('button', { name: 'Render MP4' })).toBeDisabled();
+        await dialog.getByRole('button', { name: 'Whole simulation' }).click();
+        await expect(dialog.getByRole('button', { name: 'Render MP4' })).toBeEnabled();
+      } else await expect(dialog.getByRole('tabpanel')).toContainText('This browser cannot encode video.');
     }
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();

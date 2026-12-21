@@ -2,7 +2,16 @@ import { Shot, View, type Camera, type ImageFormat, type Rect, type Scene } from
 import { renderSignal, themeOf, type ExportRequest } from 'workspace';
 
 export interface PictureSize { readonly layout: readonly [width: number, height: number]; readonly ratio: number }
+export type NetworkCamera = Pick<Extract<Camera, { zoom: number }>, 'center' | 'zoom'>;
+export interface Placement {
+  /** Displacement in fractions of the visible network, independent of preview resolution. */
+  readonly x: number;
+  readonly y: number;
+  readonly camera: NetworkCamera;
+}
 export interface Drawing {
+  readonly placement?: Placement | undefined;
+  readonly share?: number | undefined;
   readonly size: PictureSize;
   readonly framing: 'shown' | 'fit';
   readonly text: number;
@@ -10,10 +19,12 @@ export interface Drawing {
 /** A video preview and the corresponding recorded frame use the same time, turn, and plot bounds. */
 export interface ExportFrame { readonly at: number; readonly turn: number; readonly span: readonly [number, number] }
 export const pixelsOf = ({ layout, ratio }: PictureSize) => [Math.max(1, Math.round(layout[0] * ratio)), Math.max(1, Math.round(layout[1] * ratio))] as const;
-/** The encoder's alignment applies to the preview and the written video alike. */
+/** The encoder's alignment applies to custom inputs, the preview and the written video alike. */
+export const videoAlignment = { width: 4, height: 2 };
 export function videoSize(size: PictureSize): PictureSize {
   const [width, height] = pixelsOf(size);
-  return { layout: [Math.max(4, width - width % 4) / size.ratio, Math.max(2, height - height % 2) / size.ratio], ratio: size.ratio };
+  const align = (pixels: number, step: number) => Math.max(step, pixels - pixels % step) / size.ratio;
+  return { layout: [align(width, videoAlignment.width), align(height, videoAlignment.height)], ratio: size.ratio };
 }
 export function layoutOf({ canvas, plot }: ExportRequest): PictureSize['layout'] {
   return plot?.pinned ? [canvas[0] + plot.dock.right, canvas[1] + plot.dock.bottom] : canvas;
@@ -35,15 +46,37 @@ export function composition(request: ExportRequest, drawing: Drawing) {
   const split = !shown || request.plot?.pinned;
   let plot: Rect | undefined;
   if (dock?.right) {
-    const share = Math.min(.95, dock.right / sourceWidth);
+    const share = drawing.share ?? Math.min(.95, dock.right / sourceWidth);
     plot = [x + w * (1 - share), y, w * share, h];
     if (split) main = [x, y, w * (1 - share), h];
   } else if (dock?.bottom) {
-    const share = Math.min(.95, dock.bottom / sourceHeight);
+    const share = drawing.share ?? Math.min(.95, dock.bottom / sourceHeight);
     plot = [x, y + h * (1 - share), w, h * share];
     if (split) main = [x, y, w, h * (1 - share)];
   }
   return { scale, main, plot };
+}
+
+/** The plot can cover part of the network even when the network occupies the whole shot. */
+export function networkRect({ main, plot }: ReturnType<typeof composition>): Rect {
+  const [x, y, w, h] = main;
+  return [x, y, plot && plot[0] > x ? plot[0] - x : w, plot && plot[1] > y ? plot[1] - y : h];
+}
+
+function positionNetwork(view: View, request: ExportRequest, drawing: Drawing, layout: ReturnType<typeof composition>) {
+  const { placement, share } = drawing;
+  const overlay = drawing.framing === 'shown' && request.plot && !request.plot.pinned && share !== undefined;
+  if (!placement && !overlay) return;
+  const [width, height] = pixelsOf(drawing.size);
+  const [, , w, h] = networkRect(layout);
+  const [top, right, bottom, left] = view.insets;
+  const dx = (placement?.x ?? 0) * w * width / layout.scale;
+  const dy = (placement?.y ?? 0) * h * height / layout.scale;
+  const dock = overlay && request.plot?.dock;
+  // Translate opposite insets equally to keep the projection and orbit pivot intact.
+  view.insets = [top + dy, right - dx + (dock && dock.right ? share * request.canvas[0] - dock.right : 0),
+    bottom - dy + (dock && dock.bottom ? share * request.canvas[1] - dock.bottom : 0), left + dx];
+  if (placement) view.camera = placement.camera;
 }
 
 // Preview, Copy and Save can overlap. Serialize access to the live view and restore it before the next job starts.
@@ -95,12 +128,13 @@ async function pictureViews(request: ExportRequest, drawing: Drawing, frame: Exp
       owned.push(main);
       opening.throwIfAborted();
       main.selection = live.selection;
-      void main.fit({ tables: [...request.tables!] });
+      if (!drawing.placement) void main.fit({ tables: [...request.tables!] });
     } else {
       main = live; borrowed = true;
       if (original.playhead) main.playhead = null;
       main.scene = scene; main.orbit = 0;
     }
+    positionNetwork(main, request, drawing, layout);
     main.at = at;
     const camera = main.camera;
     if (frame?.turn && 'bearing' in camera) main.camera = { bearing: camera.bearing + frame.turn };
@@ -126,14 +160,17 @@ async function pictureViews(request: ExportRequest, drawing: Drawing, frame: Exp
   } catch (cause) { close(); throw cause; }
 }
 
-export function picture(request: ExportRequest, { format, transparent = false, quality, signal, frame, ...drawing }: Drawing & {
+export function picture(request: ExportRequest, { format, transparent = false, quality, signal, frame, oncamera, ...drawing }: Drawing & {
   format: ImageFormat; transparent?: boolean; quality?: number; signal?: AbortSignal; frame?: ExportFrame | undefined;
+  oncamera?: (camera: NetworkCamera) => void;
 }): Promise<Blob> {
   return queued(request.view, signal, async () => {
     const made = await pictureViews(request, drawing, frame, signal), wait = signal ? { signal } : {};
     try {
       const image = await new Shot(pixelsOf(drawing.size), { scale: made.scale, capture: 'now', transparent: transparent && format !== 'jpeg', views: made.placed }).image(wait);
       try {
+        const camera = made.main.camera;
+        if ('zoom' in camera) oncamera?.({ center: camera.center, zoom: camera.zoom });
         const bytes = await image.encode(format, { ...quality === undefined ? {} : { quality }, ...wait });
         signal?.throwIfAborted();
         return new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'image/' + format });
