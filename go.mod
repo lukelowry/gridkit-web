@@ -7,7 +7,7 @@ toolchain go1.26.11
 require (
 	github.com/go-json-experiment/json v1.27.2
 	github.com/tinylib/msgp v1.6.5
-	go.yaml.in/yaml/v3 v3.0.4
+	go.yaml.in/yaml/v3 v3.0.6
 )
 
 require github.com/philhofer/fwd v1.2.0 // indirect
