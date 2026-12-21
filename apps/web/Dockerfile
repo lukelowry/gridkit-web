@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # Caddy serves the UI, library and GridKit.
-FROM node:24.23.0-alpine AS dependencies
+FROM node:26.15.1-alpine AS dependencies
 WORKDIR /build
 RUN corepack enable
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
