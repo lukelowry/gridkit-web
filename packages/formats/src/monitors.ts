@@ -97,16 +97,6 @@ export function mappedMonitors(document: CaseDocument, wanted: readonly WantedOu
   return selectionOf(document, wanted, document.models, false);
 }
 
-export function busMonitors(document: CaseDocument, numbers: readonly number[]): Selection {
-  const byId: Selection[string] = Object.create(null);
-  if (!numbers.length) throw new Error('Enter at least one bus number.');
-  for (const number of numbers) {
-    if (!Number.isSafeInteger(number) || !document.find('buses', number)) throw new Error(`Cannot find a unique bus numbered ${number}.`);
-    byId[String(number)] = [outputIds.angle, outputIds.voltage];
-  }
-  return { Bus: byId };
-}
-
 /** Class indices are in file order. Look up sparse bus requests without walking a million unselected rows. */
 function selectedBuses(document: CaseDocument, byId: Selection[string]) {
   const indices: number[] = [];
@@ -247,13 +237,7 @@ export function monitorClasses(document: CaseDocument, wanted: readonly WantedOu
   };
   const groups = buses.ids.length ? [group('Bus', 'buses')] : [];
   for (const [kind, indices] of devices.classes) groups.push(group(kind, 'devices', indices));
-  // Only describe a short, uniform, explicit bus selection as a list of buses.
-  const busesOnly = current?.Bus && !current.Bus['*'] && Object.keys(current).length === 1 ? Object.keys(current.Bus) : [];
-  const busNumbers = busesOnly.length <= 8 && busesOnly.every(id => {
-    const names = current!.Bus![id]!;
-    return names.length === 2 && names.includes(outputIds.angle) && names.includes(outputIds.voltage);
-  }) ? busesOnly : [];
-  return { groups, valid: !!current, columns, headerBytes, busNumbers };
+  return { groups, valid: !!current, columns, headerBytes };
 }
 
 export function monitorsOf(document: CaseDocument, wanted: readonly WantedOutput[], selection?: unknown, models = document.models): Monitors {

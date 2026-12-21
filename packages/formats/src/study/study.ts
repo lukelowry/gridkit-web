@@ -185,7 +185,7 @@ function actionEvents(study: SolverFile, type: EventType, row: ElementRecord): S
 
 /** Insert the new actions without moving or rewriting existing events. */
 export function withEvent(study: SolverFile, type: EventType, row: ElementRecord) {
-  if (study.events !== undefined && !Array.isArray(study.events)) throw new Error('Edit this event schedule in Solver JSON.');
+  if (study.events !== undefined && !Array.isArray(study.events)) throw new Error('The solver file requires an array of events.');
   const events: unknown[] = [...study.events ?? []];
   for (const event of actionEvents(study, type, row)) {
     const index = events.findIndex(value => {
@@ -216,7 +216,7 @@ const schedule: Schedule = {
   },
 
   error(file: SolverFile) {
-    return Array.isArray(file.events) ? '' : 'Set "events" to an array in Solver JSON. Use [] for no events.';
+    return Array.isArray(file.events) ? '' : 'Set "events" to an array in the solver file. Use [] for no events.';
   },
 
   add(file: SolverFile, type: EventType, row: ElementRecord, mode: 'insert' | 'replace') {

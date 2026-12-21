@@ -103,6 +103,10 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await page.goto('/');
     await openFiles(page, json('example.case.msgpack', small));
     await page.getByRole('button', { name: 'Solver', exact: true }).click();
+    const monitors = page.getByRole('region', { name: 'Monitors', exact: true });
+    await monitors.getByText('Bus', { exact: true }).click();
+    await expect(monitors.getByRole('button', { name: /^Vm\b/ })).toBeVisible();
+    await accessible(page, 'Monitors');
     await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Run simulation', exact: true })).toBeEnabled();
     const results = page.getByRole('region', { name: 'Simulation', exact: true });

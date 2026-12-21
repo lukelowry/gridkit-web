@@ -53,7 +53,7 @@
   }
   function run(command: Command) {
     if (command.disabled) return;
-    if (!command.keepOpen) { close(true); leave(); }
+    close(true); leave();
     command.run();
   }
   function hover(event: PointerEvent) {
@@ -97,7 +97,7 @@
 
 {#snippet content(item: MenuItem)}
   {@const choice = 'checked' in item && item.checked !== undefined || 'selected' in item && item.selected !== undefined}
-  {#if choice}<Icon name={'checked' in item && item.checked === 'mixed' ? 'remove' : 'check'} />{:else if item.icon}<Icon name={item.icon} />{/if}
+  {#if choice}<Icon name="check" />{:else if item.icon}<Icon name={item.icon} />{/if}
   <span class="c-action__label">{item.label}</span>
   {#if item.detail}<small class="c-action__detail">{item.detail}</small>{/if}
   {#if 'count' in item && item.count !== undefined}

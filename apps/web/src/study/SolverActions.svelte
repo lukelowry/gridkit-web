@@ -27,14 +27,13 @@
 </script>
 <div class="c-toolbar__group solver-actions">
   <IconButton label={state.busy ? 'Stop simulation' : 'Run simulation'} icon={state.busy ? 'stop' : 'play'}
-    title={state.valid === false ? 'Check solver settings.' : state.availability || undefined}
-    disabled={!state.busy && (!state.canRun || !state.valid)} aria-describedby={state.valid === false || state.availability ? description : undefined}
+    title={state.availability || undefined} disabled={!state.busy && !state.canRun}
+    aria-describedby={state.availability ? description : undefined}
     onclick={() => { if (state.busy) state.stop(); else state.run(); }} {@attach !state.busy && tutorial('run')} />
-  <span class="sr-only" id={description} role="status">{state.valid === false ? 'Check solver settings.' : state.availability}</span>
-  {#if state.valid === false}<IconButton label="Check settings" icon="warning" onclick={state.review} />{/if}
+  <span class="sr-only" id={description} role="status">{state.availability}</span>
   <IconButton label="Import solver file" icon="open" onclick={state.importSettings} />
   <Menu label="Downloads" align="end" groups={[
-    [{ label: 'Download solver file', icon: 'download', disabled: !state.valid, run: () => { void workspace.download(session.solverDownload, 'Solver file'); } }],
+    [{ label: 'Download solver file', icon: 'download', run: () => { void workspace.download(session.solverDownload, 'Solver file'); } }],
     downloads,
   ]}>
     {#snippet trigger(popup, expanded)}<IconButton label="Downloads" icon="download" aria-haspopup="menu" aria-expanded={expanded} popovertarget={popup} />{/snippet}

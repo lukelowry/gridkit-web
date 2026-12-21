@@ -14,7 +14,7 @@ it('blocks invalid, empty or oversized recordings before asking the solver to st
   const estimate = (overrides = {}) => estimateRecording({ tmax: 10, dt_monitor: 0.01 }, { ...selection, ...overrides });
   expect(estimate()).toMatchObject({ issue: '', bytes: 1121128008 });
   expect(estimate({ columns: 0 }).issue).toContain('at least one');
-  expect(estimate({ valid: false }).issue).toContain('Solver JSON');
+  expect(estimate({ valid: false }).issue).toContain('Invalid monitors');
   expect(estimate({ columns: 2_100_000 }).issue).toContain('fewer');
   expect(estimate({ headerBytes: 1 << 24 }).issue).toContain('fewer');
 });

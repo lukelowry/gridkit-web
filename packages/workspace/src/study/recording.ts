@@ -7,8 +7,8 @@ export function estimateRecording(study: SolverFile, monitors: Pick<ReturnType<t
   const duration = studyFormat.duration(study), interval = studyFormat.interval(study);
   const rowBytes = (columns + 1) * Float64Array.BYTES_PER_ELEMENT;
   const samples = duration && interval ? 1 + Math.ceil(duration / interval) : null;
-  const issue = !valid ? 'Check the monitored variables in Solver JSON.'
-    : !columns ? 'Select at least one output to record.'
-    : !recordingFits(columns, headerBytes) ? 'Too many outputs for one recording. Select fewer buses or signals.' : '';
+  const issue = !valid ? 'Invalid monitors. Choose Full network or Mapped signals only.'
+    : !columns ? 'Select at least one signal.'
+    : !recordingFits(columns, headerBytes) ? 'Output limit exceeded. Select fewer signals.' : '';
   return { columns, rowBytes, samples, bytes: samples && samples * rowBytes, issue };
 }

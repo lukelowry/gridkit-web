@@ -10,9 +10,9 @@
   focusable('solver', focus);
   export function controls() {
     const canRun = session.canRun, busy = simulation.busy;
-    return { valid: form ? !session.study.jsonError : null, canRun: canRun && !!form, busy,
+    return { canRun: canRun && !!form, busy,
       availability: !canRun && !busy ? session.runBlocker : '',
-      review: () => form?.focusIssue(), run: () => { session.runStudy(); }, stop: () => simulation.cancel(),
+      run: () => { session.runStudy(); }, stop: () => simulation.cancel(),
       importSettings: () => form?.importSettings(),
       reset: () => { session.study.reset(); focus(); } };
   }

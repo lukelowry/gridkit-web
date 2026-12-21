@@ -17,10 +17,7 @@ interface Item {
 export interface Command extends Item {
   readonly popup?: 'dialog';
   readonly busy?: boolean;
-  /** A choice, or a checkbox that applies to all, some or none of a group. */
-  readonly checked?: boolean | 'mixed';
-  /** Leave the menu open for further selections. */
-  readonly keepOpen?: boolean;
+  readonly checked?: boolean;
   /** Turns `checked` on and off by itself, apart from the others of its group. */
   readonly toggles?: boolean;
   /** Drawn grayed, though it still runs: what it names has no values yet. */

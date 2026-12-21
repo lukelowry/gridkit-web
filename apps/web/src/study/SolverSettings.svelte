@@ -3,7 +3,7 @@
   import { labelOf } from 'workspace';
   import { getSession, getWorkspace } from '../context.js';
   import Icon from '../ui/Icon.svelte';
-  import RecordingSettings from './RecordingSettings.svelte';
+  import Monitors from './Monitors.svelte';
   import EntryPicker from '../table/EntryPicker.svelte';
   import { tutorial } from '../ui/tutorial.js';
   const session = getSession(), workspace = getWorkspace(), { solver } = workspace;
@@ -32,16 +32,17 @@
   const initial = $derived(value[initialization.key]);
   const events = $derived(study.events);
   const canAdd = $derived(!study.eventScheduleError);
-  const jsonError = $derived(study.jsonError || study.eventScheduleError);
   const busChoices = $derived(opened.table({ name: 'events', group: 'buses' }));
   const branchChoices = $derived(opened.table({ name: 'events', group: 'branches' }));
   const result = $derived(study.check);
   const issues = $derived(study.issues);
   const errors = $derived(new Map(issues.map(issue => [issue.path.join('.'), issue.message])));
-  let jsonOpen = $state(false);
   let picker: HTMLInputElement;
-  workspace.notices.watch(() => study.jsonError || issues.map(study.format.issueLabel).join('\n'),
-    () => ({ action: { label: 'Show field', run: () => { void focusIssue(); } } }));
+  workspace.notices.watch(() => issues.map(study.format.issueLabel).join('\n'),
+    () => {
+      const key = issues[0]?.path.join('.');
+      return key ? { action: { label: 'Show field', run: () => { void focusField(key); } } } : {};
+    });
   const basicFields = solverFields.filter(field => !field.group);
   const integrationFields = solverFields.filter(field => field.group);
   const runtime = (ms: number) => ms < 1000 ? Math.round(ms) + ' ms' : (ms / 1000).toFixed(2) + ' s';
@@ -60,7 +61,6 @@
   }
   export function importSettings() { picker.click(); }
   async function focusField(key: string) {
-    if (key === 'json') jsonOpen = true;
     await tick();
     const issue = key.split('.');
     if (issue[0] === 'events') {
@@ -71,10 +71,6 @@
     const target = window.document.getElementById(controlId(key));
     target?.focus();
     target?.scrollIntoView({ block: 'nearest' });
-  }
-  export function focusIssue() {
-    const issue = issues[0];
-    return focusField(jsonError || issue?.path.length === 0 ? 'json' : issue?.path.join('.') ?? solverFields[0]?.key ?? 'json');
   }
 </script>
 
@@ -88,7 +84,7 @@
     <div class="property-control property-field">
       <input id={controlId(field.key)} aria-label={field.label} type="number" step={field.step} min={field.min}
         max={field.max}
-        placeholder={field.key in value ? 'See JSON' : 'Unspecified'}
+        placeholder={field.key in value ? 'Invalid' : 'Unspecified'}
         bind:value={() => numberOf(value[field.key]), next => study.setField(field.key, next)}
         aria-invalid={errors.has(field.key) || undefined}
         aria-describedby={[field.unit ? `${controlId(field.key)}-unit` : undefined, description(field.key)].filter(Boolean).join(' ') || undefined} />
@@ -100,10 +96,8 @@
 <section class="solver-settings" aria-label="Solver settings">
   <input type="file" hidden accept=".json" aria-label="Import solver file" bind:this={picker}
     onchange={event => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; if (file) void study.importFile(file); }} />
-  <fieldset class="solver-columns">
-    <legend class="sr-only">Simulation settings</legend>
+  <div class="solver-columns">
     <div class="solver-fields">
-    <fieldset disabled={!!study.jsonError}>
     <h3>Simulation</h3>
     {#each basicFields as field (field.key)}{@render numberField(field)}{/each}
 
@@ -132,7 +126,7 @@
         <div class="event-row">
           <div class="event-field event-time">
             <label for={controlId(prefix + 'time')}>Time<span class="field-unit">s</span></label>
-            <input id={controlId(prefix + 'time')} aria-label={`Event ${index + 1} time (s)`} type="number" step="any" min="0" max={duration} placeholder={'time' in event.fields ? 'See JSON' : 'Unspecified'} bind:value={() => numberOf(event.time), next => study.setField('time', next, index)}
+            <input id={controlId(prefix + 'time')} aria-label={`Event ${index + 1} time (s)`} type="number" step="any" min="0" max={duration} placeholder={'time' in event.fields ? 'Invalid' : 'Unspecified'} bind:value={() => numberOf(event.time), next => study.setField('time', next, index)}
               aria-invalid={errors.has(prefix + 'time') || undefined} aria-describedby={description(prefix + 'time')} />
             {@render errorFor(prefix + 'time')}
           </div>
@@ -160,7 +154,7 @@
               <div class="event-field">
                 <label for={controlId(key)}>{field}<span class="field-unit">{unit}</span></label>
                 <input id={controlId(key)} aria-label={`${field} ${unit}, event ${index + 1} ${label}`} type="number" step="any"
-                  placeholder={field in event.fields ? 'See JSON' : 'Unspecified'} bind:value={() => numberOf(event.fields[field]), next => study.setField(field, next, index)} aria-invalid={errors.has(key) || errors.has(prefix + issue) || undefined}
+                  placeholder={field in event.fields ? 'Invalid' : 'Unspecified'} bind:value={() => numberOf(event.fields[field]), next => study.setField(field, next, index)} aria-invalid={errors.has(key) || errors.has(prefix + issue) || undefined}
                   aria-describedby={[description(key), description(prefix + issue)].filter(Boolean).join(' ') || undefined} />
                 {@render errorFor(key)}
               </div>
@@ -170,11 +164,13 @@
         {/if}
       </fieldset>
       {:else}
-        <p>Event {index + 1}{event.type ? ` (${event.type})` : ''} — edit in JSON</p>
+        <div class="property-row">
+          <span>Event {index + 1}{event.type ? ` (${event.type})` : ''}</span>
+          <button type="button" class="c-icon-btn" aria-label={`Remove event ${index + 1}`} title="Remove event"
+            onclick={() => remove(index)}><Icon name="close" /></button>
+        </div>
       {/if}
     {/each}
-
-    <RecordingSettings />
 
     <section class="solver-section" aria-label={integrationFields[0]?.group ?? 'Settings'}>
       <h3>{integrationFields[0]?.group ?? 'Settings'}</h3>
@@ -182,7 +178,7 @@
       <div class="property-row initialization"><label for={controlId(initialization.key)}>{initialization.label}</label><div class="property-control property-field">
         <select id={controlId(initialization.key)} value={typeof initial === 'string' ? initial : ''}
           aria-invalid={errors.has(initialization.key) || undefined} aria-describedby={description(initialization.key)} onchange={e => study.setField(initialization.key, e.currentTarget.value)}>
-          <option value="">{initialization.key in value && typeof initial !== 'string' ? 'See JSON' : 'Unspecified'}</option>
+          <option value="">{initialization.key in value && typeof initial !== 'string' ? 'Invalid' : 'Unspecified'}</option>
           {#if typeof initial === 'string' && initial && !initialization.options.includes(initial)}
             <option value={initial}>{initial}</option>
           {/if}
@@ -192,7 +188,6 @@
       </div></div>
     </section>
 
-    </fieldset>
     <section class="solver-section" aria-label="Solver status">
       <h3>Solver status</h3>
       <div class="property-row">
@@ -201,18 +196,8 @@
       </div>
     </section>
     </div>
-    <section class="solver-json-panel" aria-label="Solver JSON panel">
-      <h3 class="json-title">JSON</h3>
-      <button type="button" class="json-toggle" aria-expanded={jsonOpen} aria-controls={controlId('json-content')} onclick={() => { jsonOpen = !jsonOpen; }}><Icon name={jsonOpen ? 'chevron' : 'next'} />JSON</button>
-      <div class={['json-content', { open: jsonOpen }]} id={controlId('json-content')}>
-      <label class="sr-only" for={controlId('json')}>Solver JSON</label>
-      <textarea class="solver-json" id={controlId('json')} rows="12" maxlength={1 << 20} spellcheck="false" value={study.json}
-        aria-invalid={!!jsonError || undefined} aria-describedby={jsonError ? controlId('json-error') : undefined}
-        oninput={event => { study.json = event.currentTarget.value; }} onblur={() => study.formatJson()}></textarea>
-      <span class="sr-only" id={controlId('json-error')}>{jsonError}</span>
-      </div>
-    </section>
-  </fieldset>
+    <Monitors />
+  </div>
 </section>
 
 <style>
@@ -261,22 +246,11 @@
   }
   .property-empty { margin: 4px 0; }
   .solver-section { margin-top: 12px; }
-  .solver-json { width: 100%; font-family: var(--font-mono); margin-top: 8px; min-height: 18rem; }
   .initialization select { text-overflow: ellipsis; }
   .solver-settings { display: flex; flex-direction: column; flex: 1; min-width: 0; }
-  .solver-columns { display: block; flex: 1; }
-  .solver-fields, .solver-fields > fieldset { display: block; min-width: 0; }
-  .json-title { display: none; }
-  .json-content { display: none; }
-  .json-content.open { display: block; }
-  .json-toggle { display: flex; align-items: center; gap: var(--spacing-sm); padding-inline: 0; }
-  .solver-json-panel { margin-top: 12px; min-width: 0; }
+  .solver-columns { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--spacing-md); align-items: start; }
+  .solver-fields { min-width: 0; }
   @container property-sheet (min-width: 832px) {
-    .solver-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--spacing-xl); align-items: stretch; }
-    .solver-json-panel { display: flex; flex-direction: column; margin-top: 0; }
-    .json-title { display: block; }
-    .json-toggle { display: none; }
-    .json-content, .json-content.open { display: flex; flex-direction: column; flex: 1; }
-    .solver-json { flex: 1; resize: vertical; }
+    .solver-columns { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--spacing-xl); }
   }
 </style>

@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { compile } from '../../../packages/formats/test/compile.js';
 import { expect, type Locator, type Page } from '@playwright/test';
 
@@ -14,6 +15,13 @@ export const json = (name: string, value: unknown, owner?: unknown) => name.ends
 /** Picks `files` to open: a case, and the states and solver files beside it. */
 export const openFiles = (page: Page, ...files: ReturnType<typeof json>[]) =>
   page.getByLabel('Open case files', { exact: true }).setInputFiles(files);
+
+export async function downloadSolver(page: Page) {
+  const ready = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Downloads', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Download solver file', exact: true }).click();
+  return JSON.parse(await readFile(await (await ready).path(), 'utf8'));
+}
 
 /** Runs the Case menu's command `name`. */
 export async function caseCommand(page: Page, name: string) {

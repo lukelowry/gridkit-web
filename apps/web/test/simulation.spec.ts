@@ -3,7 +3,7 @@ import { test, expect, type Page, type Locator } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import fixture from '../../../library/cases/IEEE39/IEEE39.case.json' with { type: 'json' };
 import { small, completedRun, runningRun, pageReply } from './fixtures/completed-run.js';
-import { caseCommand, inputMenu, json, mappingMenu, openFiles, scalePanel, traceAxisMenu } from './app.js';
+import { caseCommand, downloadSolver, inputMenu, json, mappingMenu, openFiles, scalePanel, traceAxisMenu } from './app.js';
 
 async function openCase(page: Page, value: unknown = fixture) {
   await page.goto('/');
@@ -31,52 +31,47 @@ test('Solver edits the next recording while the plot lists only the current run'
   await openCase(page, small);
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
   const start = page.getByRole('button', { name: 'Run simulation', exact: true });
-  const settings = page.getByRole('button', { name: /^Signals by class/ });
-  const classes = page.getByRole('menu', { name: 'Signals by class', exact: true });
-  const bus = classes.getByRole('menuitem', { name: 'Bus', exact: true });
-  const branch = classes.getByRole('menuitem', { name: 'Branch', exact: true });
-  const derived = classes.getByRole('menuitem', { name: 'Derived', exact: true });
-  const toggle = (name: string) => classes.getByRole('menuitemcheckbox', { name: new RegExp('^' + name + '\\b') });
+  const panel = page.getByRole('region', { name: 'Monitors', exact: true });
+  const summary = (name: string) => panel.locator('summary').filter({ has: page.getByText(name, { exact: true }) });
+  const bus = summary('Bus'), branch = summary('Branch'), derived = summary('Derived');
+  const toggle = (name: string) => panel.getByRole('button', { name: new RegExp('^' + name + '\\b') });
   const picker = page.getByRole('button', { name: /^Plot signal/ });
   const plot = page.getByRole('menu', { name: 'Plot signal', exact: true });
   const show = (name: string) => plot.getByRole('menuitemradio', { name: new RegExp('^' + name + '\\b') });
 
-  await settings.click();
-  await expect(bus.locator('small')).toHaveText('2');
-  await expect(branch.locator('small')).toHaveText('0');
-  await expect(derived.locator('small')).toHaveText('2');
-  await bus.press('ArrowRight');
-  await expect(toggle('Vm')).toBeChecked();
+  await expect(panel.getByRole('checkbox')).toHaveCount(0);
+  await expect(bus).toContainText('2 / 4');
+  await expect(branch).toContainText('0 /');
+  await expect(derived).toContainText('2 / 2');
+  await bus.press('Enter');
+  await expect(toggle('Vm')).toHaveAttribute('aria-pressed', 'true');
   await toggle('Vm').click();
-  await expect(toggle('Vm')).not.toBeChecked();
+  await expect(toggle('Vm')).toHaveAttribute('aria-pressed', 'false');
   await toggle('Va').click();
-  await expect(bus.locator('small')).toHaveText('0');
-  await expect(derived.locator('small')).toHaveText('0');
+  await expect(bus).toContainText('0 / 4');
+  await expect(derived).toContainText('0 / 2');
   await expect(start).toBeDisabled();
-  await page.keyboard.press('ArrowLeft');
   await derived.click();
   await expect(toggle('Bus frequency')).toHaveAttribute('title', 'Add Va and both frequencies');
   await toggle('Bus frequency').click();
-  await expect(toggle('Frequency deviation')).toBeChecked();
-  await expect(bus.locator('small')).toHaveText('1');
+  await expect(toggle('Frequency deviation')).toHaveAttribute('aria-pressed', 'true');
+  await expect(toggle('Va')).toHaveAttribute('aria-pressed', 'true');
+  await expect(bus).toContainText('1 / 4');
   await expect(start).toBeEnabled();
-  await page.keyboard.press('Escape');
-  await classes.getByRole('menuitem', { name: 'Full network' }).click();
+  await panel.getByRole('button', { name: 'Full network' }).click();
   await start.click();
   await expect(picker).toHaveAccessibleName('Plot signal: Vm');
 
-  await settings.click();
-  await bus.click();
   await toggle('Va').click();
   await toggle('Vr').click();
-  await expect(toggle('Vr')).toBeChecked();
-  await expect(bus.locator('small')).toHaveText('2');
-  await page.keyboard.press('Escape');
+  await expect(toggle('Vr')).toHaveAttribute('aria-pressed', 'true');
+  await expect(bus).toContainText('2 / 4');
   await branch.click();
   await toggle('p1').click();
-  await expect(branch.locator('small')).toHaveText('1');
-  await page.keyboard.press('Escape');
-  await page.keyboard.press('Escape');
+  await expect(branch).toContainText('1 /');
+  await bus.click();
+  await expect(toggle('Vr')).toHaveCount(0);
+  await expect(bus).toContainText('Vr, Vm');
 
   await picker.click();
   await expect(plot.getByRole('menuitem', { name: 'Branch' })).toHaveCount(0);
@@ -90,9 +85,7 @@ test('Solver edits the next recording while the plot lists only the current run'
   await expect(picker).toHaveAccessibleName('Plot signal: Bus frequency (Hz)');
   expect(run.submitted()).toBe(1);
   const selection = { Bus: { '*': ['Vm', 'Vr'] }, Branch: { '*': ['p1'] } };
-  const editor = page.getByLabel('Solver JSON', { exact: true });
-  if (!await editor.isVisible()) await page.getByRole('button', { name: 'JSON', exact: true }).click();
-  expect(JSON.parse(await editor.inputValue()).monitored_variables).toEqual(selection);
+  expect((await downloadSolver(page)).monitored_variables).toEqual(selection);
 
   await start.click();
   await expect.poll(run.submitted).toBe(2);
@@ -138,7 +131,7 @@ test('a shared signal plots only the chosen class and keeps it on rerun', async 
   await expect(show).toBeChecked();
 });
 
-test('invalid monitor settings block queue edits without hiding the recording', async ({ page }) => {
+test('invalid monitor settings disable signal toggles without hiding the recording', async ({ page }) => {
   const run = await completedRun(page);
   await openCase(page, small);
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
@@ -146,28 +139,24 @@ test('invalid monitor settings block queue edits without hiding the recording', 
   const picker = page.getByRole('button', { name: /^Plot signal/ });
   await start.click();
   await expect(picker).toHaveAccessibleName('Plot signal: Vm');
-  const editor = page.getByLabel('Solver JSON', { exact: true });
-  if (!await editor.isVisible()) await page.getByRole('button', { name: 'JSON', exact: true }).click();
-  const original = await editor.inputValue();
-  const invalid = { ...JSON.parse(original), monitored_variables: { Bus: { '*': 'Vm' } } };
-  await editor.fill(JSON.stringify(invalid));
+  const invalid = { tmax: 1, events: [], monitored_variables: { Bus: { '*': 'Vm' } } };
+  await page.locator('input[aria-label="Import solver file"]').setInputFiles(json('invalid.solver.json', invalid));
   await expect(start).toBeDisabled();
-  const settings = page.getByRole('button', { name: /^Signals by class/ });
-  const bus = page.getByRole('menu', { name: 'Signals by class' }).getByRole('menuitem', { name: 'Bus', exact: true });
-  await settings.click();
-  await expect(bus).toBeDisabled();
-  await page.keyboard.press('Escape');
+  const panel = page.getByRole('region', { name: 'Monitors' });
+  await expect(panel.getByRole('alert')).toContainText('Invalid monitors');
+  await panel.getByText('Bus', { exact: true }).click();
+  const vm = panel.getByRole('button', { name: /^Vm\b/ });
+  await expect(vm).toBeDisabled();
   await picker.click();
   const menu = page.getByRole('menu', { name: 'Plot signal', exact: true });
   await menu.getByRole('menuitem', { name: 'Bus', exact: true }).click();
   await expect(menu.getByRole('menuitemcheckbox')).toHaveCount(0);
   await menu.getByRole('menuitemradio', { name: /^Va\b/ }).click();
   await expect(picker).toHaveAccessibleName('Plot signal: Va');
-  expect(JSON.parse(await editor.inputValue())).toEqual(invalid);
-  await editor.fill(original);
+  expect(await downloadSolver(page)).toEqual(invalid);
+  await panel.getByRole('button', { name: 'Full network' }).click();
   await expect(start).toBeEnabled();
-  await settings.click();
-  await expect(bus).toBeEnabled();
+  await expect(vm).toBeEnabled();
   expect(run.submitted()).toBe(1);
 });
 
@@ -192,7 +181,7 @@ test('reopens results after a storage error without submitting another study', a
   expect(run.submitted()).toBe(1);
 });
 
-test('solver fields and JSON take effect immediately, persist across navigation and export unchanged case data', async ({ page }) => {
+test('solver fields take effect immediately, persist across navigation and export unchanged case data', async ({ page }) => {
   const run = await completedRun(page);
   const errors: string[] = [], prompts: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -219,61 +208,41 @@ test('solver fields and JSON take effect immediately, persist across navigation 
   await page.getByRole('button', { name: 'Model', exact: true }).click();
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
   await expect(page.getByLabel('Duration', { exact: true })).toHaveValue('12');
-  const editor = page.getByLabel('Solver JSON', { exact: true });
-  async function showEditor() {
-    if (!await editor.isVisible()) await form.getByRole('button', { name: 'JSON', exact: true }).click();
-  }
-  await showEditor();
-  const current = JSON.parse(await editor.inputValue());
-  await editor.fill(JSON.stringify({ ...current, tmax: 15 }));
-  await expect(page.getByLabel('Duration', { exact: true })).toHaveValue('15');
-  const download = page.waitForEvent('download');
-  await options(page, 'Download solver file');
-  const saved = JSON.parse(await readFile((await (await download).path())!, 'utf8'));
-  const settings = JSON.parse(await editor.inputValue());
+  await expect(form.locator('textarea')).toHaveCount(0);
+  await page.getByLabel('Duration', { exact: true }).fill('15');
+  const settings = await downloadSolver(page);
   expect(settings).toEqual({ system_model_file: 'example.case.msgpack', output_file: 'example.results.csv', output_format: 'csv', tmax: 15, dt_monitor: 0.01, rel_tol: 1e-7, abs_tol: 1e-5, dt_fixed: 0.005,
-    max_steps: 0, max_order: 2, consistent_ic_type: 'ya_ydp', events: current.events });
-  expect(saved).toEqual(settings);
+    max_steps: 0, max_order: 2, consistent_ic_type: 'ya_ydp', events: [expect.objectContaining({ time: 3, type: 'fault_on' }), expect.objectContaining({ time: 4, type: 'fault_off' })] });
   await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
   await expect.poll(run.submitted).toBe(1);
   expect(run.taken[0]).toEqual({ ...settings, system_model_file: expect.any(String), monitored_variables: expect.objectContaining({ Bus: { '*': ['Va', 'Vm'] } }) });
-  expect(saved.events[0]).toMatchObject({ time: 3, type: 'fault_on' });
-  // Opening results on the right can switch the solver to its narrow layout.
-  await showEditor();
-  await editor.fill('{"tmax":1}');
-  await expect(editor).toHaveAccessibleDescription(/Use \[\] for no events/);
+  const importer = page.locator('input[aria-label="Import solver file"]');
+  await importer.setInputFiles(json('missing.solver.json', { tmax: 1 }));
+  await expect(form.getByRole('alert')).toContainText('Use [] for no events');
   await expect(page.getByRole('button', { name: 'Run simulation', exact: true })).toBeDisabled();
-  await editor.fill('{ invalid');
-  await expect(editor).toHaveAttribute('aria-invalid', 'true');
-  await expect(page.getByRole('region', { name: 'Notifications' }).getByRole('alert')).toContainText('Invalid JSON');
-  await expect(page.getByRole('button', { name: 'Run simulation', exact: true })).toBeDisabled();
-  await editor.fill(JSON.stringify(saved));
-  await expect(editor).not.toHaveAttribute('aria-invalid', 'true');
-  await expect(page.getByRole('button', { name: /Apply JSON|Discard JSON/ })).toHaveCount(0);
   const imported = { tmax: 7, dt_monitor: 0.01, max_steps: 0, monitored_variables: { Bus: { '*': ['Va', 'Vm', 'Vr'] } }, future: { nested: [null, false] },
     events: [{ type: 'fault_off', bus: 1, time: 1, extra: { value: 0 } }, { type: 'future', time: 3, args: [1, 2] }] };
-  await page.locator('input[type="file"][aria-label="Import solver file"]').setInputFiles(json('settings.json', imported));
+  await importer.setInputFiles(json('settings.json', imported));
   await expect(tolerance).toHaveAttribute('placeholder', 'Unspecified');
   await expect(page.getByLabel('Duration', { exact: true })).toHaveValue('7');
   await page.getByLabel('Output interval', { exact: true }).fill('0.02');
   const changed = { ...imported, dt_monitor: 0.02 };
-  await expect.poll(async () => JSON.parse(await editor.inputValue())).toEqual(changed);
-  const exported = page.waitForEvent('download');
-  await options(page, 'Download solver file');
-  expect(JSON.parse(await readFile((await (await exported).path())!, 'utf8'))).toEqual(changed);
+  expect(await downloadSolver(page)).toEqual(changed);
   await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
   await expect.poll(run.submitted).toBe(2);
   expect(run.taken[1]).toEqual({ ...changed, system_model_file: run.taken[0]!.system_model_file });
   expect(run.sent()).toBe(1);
   const eventTime = page.getByLabel('Event 1 time (s)', { exact: true });
   await eventTime.fill('');
-  await expect.poll(async () => 'time' in JSON.parse(await editor.inputValue()).events[0]).toBe(false);
+  expect((await downloadSolver(page)).events[0]).not.toHaveProperty('time');
   await eventTime.fill('2');
-  await expect.poll(async () => JSON.parse(await editor.inputValue()).events).toEqual([
+  expect((await downloadSolver(page)).events).toEqual([
     { ...imported.events[0], time: 2 }, imported.events[1],
   ]);
+  await page.getByRole('button', { name: 'Remove event 2' }).click();
+  expect((await downloadSolver(page)).events).toHaveLength(1);
   await page.getByRole('button', { name: 'Reset solver settings' }).click();
-  await expect.poll(async () => JSON.parse(await editor.inputValue())).toEqual(imported);
+  expect(await downloadSolver(page)).toEqual(imported);
   expect(prompts).toEqual([]);
   expect(errors).toEqual([]);
 });
@@ -343,8 +312,7 @@ test('a file drop cannot replace a running case or apply part of a mixed selecti
     await page.getByRole('button', { name: 'Solver', exact: true }).click();
     await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
     await expect.poll(submitted).toBe(1);
-    const editor = page.getByLabel('Solver JSON', { exact: true });
-    const before = await editor.inputValue();
+    const before = await downloadSolver(page);
     const prevented = await page.evaluate(model => {
       const dataTransfer = new DataTransfer();
       dataTransfer.items.add(new File(['{}'], 'Next.state.msgpack'));
@@ -352,7 +320,7 @@ test('a file drop cannot replace a running case or apply part of a mixed selecti
       return !window.dispatchEvent(new DragEvent('drop', { dataTransfer, cancelable: true }));
     }, { ...small, header: { ...small.header, case_name: 'Next' } });
     expect(prevented).toBe(true);
-    await expect(editor).toHaveValue(before);
+    expect(await downloadSolver(page)).toEqual(before);
     await expect(page.getByRole('button', { name: 'Stop simulation' })).toBeEnabled();
     await expect(page.getByRole('alert')).toContainText('Choose compiled .state.msgpack or .partition.msgpack files.');
     expect(cancellations()).toBe(0);
@@ -651,35 +619,24 @@ test('Bus frequency uses the case base in State and the plot with frequency devi
   expect(errors).toEqual([]);
 });
 
-test('limits a recording to named buses and shows the raw size before submission', async ({ page }) => {
+test('shows partial class selections and raw size for sparse monitors in a solver file', async ({ page }) => {
   const run = await completedRun(page);
   await openCase(page, small);
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
-  const panel = page.getByRole('region', { name: 'Recording', exact: true });
-  const buses = panel.getByLabel('Bus numbers', { exact: true });
-  await buses.fill('99999');
-  const apply = panel.getByRole('button', { name: 'Apply' });
-  await apply.click();
-  await expect(panel.getByRole('alert')).toContainText('99999');
-  await expect(page.getByRole('button', { name: 'Run simulation', exact: true })).toBeDisabled();
-  await buses.fill('1, 1');
-  await apply.click();
-  const estimate = panel.getByLabel('Estimated recording size');
+  const panel = page.getByRole('region', { name: 'Monitors', exact: true });
+  await expect(panel.getByRole('textbox')).toHaveCount(0);
+  const sparse = { tmax: 1, dt_monitor: 0.01, events: [], monitored_variables: { Bus: { 1: ['Va', 'Vm'] } } };
+  await page.locator('input[aria-label="Import solver file"]').setInputFiles(json('sparse.solver.json', sparse));
+  const estimate = panel.getByLabel('Estimated output size');
   await expect(estimate).toContainText('2 signals');
   await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
   await expect.poll(run.submitted).toBe(1);
   expect(run.taken[0]?.monitored_variables).toEqual({ Bus: { '1': ['Va', 'Vm'] } });
   await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeEnabled();
-  const settings = panel.getByRole('button', { name: /^Signals by class/ });
-  await expect(settings).toHaveText('Bus 1');
-  await settings.click();
-  await panel.getByRole('menuitem', { name: 'Bus', exact: true }).click();
-  const vm = panel.getByRole('menuitemcheckbox', { name: /^Vm\b/ });
-  await expect(vm).toHaveAttribute('aria-checked', 'mixed');
-  await page.keyboard.press('Escape');
-  await panel.getByRole('menuitem', { name: 'Full network' }).click();
+  await panel.getByText('Bus', { exact: true }).click();
+  const vm = panel.getByRole('button', { name: /^Vm\b/ });
+  await expect(vm).toHaveAttribute('aria-pressed', 'mixed');
+  await panel.getByRole('button', { name: 'Full network' }).click();
   await expect(estimate).not.toContainText('2 signals');
-  await settings.click();
-  await panel.getByRole('menuitem', { name: 'Bus', exact: true }).click();
-  await expect(vm).toBeChecked();
+  await expect(vm).toHaveAttribute('aria-pressed', 'true');
 });

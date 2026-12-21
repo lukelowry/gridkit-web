@@ -131,7 +131,7 @@ export class RunSession {
       signal.throwIfAborted();
       if (connection.value !== client) throw new Error(connection.error || 'The solver changed. Run the simulation again.');
       const { channels } = monitors;
-      if (!channels.length) throw new Error('Select at least one output to record.');
+      if (!channels.length) throw new Error('Select at least one signal.');
       const started = performance.now();
       const run = this.#run = client.start(settings, files);
       await run.accepted;

@@ -1,11 +1,11 @@
-import { freezeJson, inputOf, parseSolverFile, studyFormat, type EventEdit, type SolverFile } from 'formats';
+import { freezeJson, inputOf, studyFormat, type EventEdit, type SolverFile } from 'formats';
 import { checkCase, readSolverFile } from './files.js';
 import type { OpenCase } from '../case/open.svelte.js';
 import type { ScheduleCheck } from '../case/protocol.js';
 import { errorMessage } from '../errors.js';
 import type { Notices } from '../notices.svelte.js';
 
-/** The accepted solver file, its draft text and the engine's assessment of that exact file. */
+/** The accepted solver file and the engine's assessment of that exact file. */
 export class StudyEditor {
   #original: SolverFile;
   #value = $state.raw<SolverFile>({});
@@ -21,21 +21,10 @@ export class StudyEditor {
   readonly events = $derived(this.format.events(this.#value));
   get value(): Readonly<SolverFile> { return this.#value; }
 
-  /** `study`, where it names no case but the open one. */
-  #own(study: SolverFile) {
-    checkCase(this.casePath, inputOf(study, 'case'));
-    return study;
-  }
-
   cancelImport() { this.#importing?.abort(); }
 
-  busNumbers = $state('');
-  busError = $state('');
-
   #accept(study: SolverFile, inspectState = true) {
-    this.busNumbers = this.busError = '';
     this.#value = freezeJson(study);
-    this.#typed = null;
     this.bind(this.#value, inspectState);
   }
 
@@ -56,15 +45,14 @@ export class StudyEditor {
   }
 
   update(study: SolverFile, inspectState = true) {
-    if (!this.jsonError) this.#accept($state.snapshot(study), inspectState);
+    this.#accept($state.snapshot(study), inspectState);
   }
   #edit(change: EventEdit) {
-    if (!this.jsonError) this.#accept(this.format.schedule.edit(this.#value, change));
+    this.#accept(this.format.schedule.edit(this.#value, change));
   }
 
   setField(key: string, value: number | string | null | undefined, index?: number) {
     if (index !== undefined) return this.#edit({ kind: 'field', key, value, index });
-    if (this.jsonError) return;
     const next = { ...this.#value };
     if (value == null || value === '') delete next[key];
     else next[key] = value;
@@ -74,7 +62,7 @@ export class StudyEditor {
     const { schedule } = this.format;
     const key = this.check?.[schedule.actions[type]!.target];
     const row = key && this.opened.document.get(key);
-    if (!row || this.jsonError) return;
+    if (!row) return;
     const { file, index } = schedule.add(this.#value, type, row, 'insert');
     this.#accept(file);
     return index;
@@ -96,7 +84,8 @@ export class StudyEditor {
     this.cancelImport();
     const importing = this.#importing = new AbortController(), { notices } = this;
     try {
-      const study = this.#own(await readSolverFile(file));
+      const study = await readSolverFile(file);
+      checkCase(this.casePath, inputOf(study, 'case'));
       if (importing.signal.aborted) return;
       this.#original = freezeJson(study);
       this.#accept(this.#original);
@@ -116,23 +105,5 @@ export class StudyEditor {
   #checked = $state.raw<{ study: SolverFile; result: ScheduleCheck }>();
   /** Only expose the schedule for this exact study and case. */
   get check() { const checked = this.#checked; return checked?.study === this.#value ? checked.result : undefined; }
-
-  /** Keep typed formatting and invalid drafts separate from the last accepted study. */
-  #typed = $state.raw<{ text: string; error: string } | null>(null);
-
-  get json() { return this.#typed?.text ?? JSON.stringify(this.#value, null, 2); }
-  get jsonError() { return this.#typed?.error ?? ''; }
   get eventScheduleError() { return this.format.schedule.error(this.#value); }
-  set json(text: string) {
-    try {
-      this.#accept(this.#own(parseSolverFile(text)));
-      this.#typed = { text, error: '' };
-    } catch (error) {
-      this.#typed = { text, error: error instanceof SyntaxError
-        ? 'Invalid JSON.' : errorMessage(error) };
-    }
-  }
-  formatJson() {
-    if (!this.jsonError) this.#typed = null;
-  }
 }

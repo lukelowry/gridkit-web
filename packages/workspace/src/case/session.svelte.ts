@@ -2,7 +2,7 @@ import { estimateRecording } from '../study/recording.js';
 import { untrack } from 'svelte';
 import { studyInput, type StudyInput, type StudyInputKind } from '../study/inputs.js';
 import {
-  busMonitors, mappedMonitors, monitorClasses, outputIds, portableFile, type CompiledFile, caseStem, named, equal, withInputs, type ElementRecord, type Partition, studyFormat, type StudyFiles,
+  mappedMonitors, monitorClasses, outputIds, portableFile, type CompiledFile, caseStem, named, equal, withInputs, type ElementRecord, type Partition, studyFormat, type StudyFiles,
   type SolverFile,
 } from 'formats';
 import { derivedOutputs, type Solver } from 'solver';
@@ -203,7 +203,6 @@ export class CaseSession {
         else if (kind === 'partition') partitions.push(studyInput(kind, source, path));
         else throw new Error('Choose compiled .state.msgpack or .partition.msgpack files.');
       }
-      if (this.study.jsonError) throw new Error('Finish editing Solver JSON before opening inputs.');
       notices.clear('inputs');
       this.selectInputs({ states, partitions });
       if (states.length) void notices.announce(states.length === 1 ? 'State opened.' : 'States opened.');
@@ -215,7 +214,7 @@ export class CaseSession {
     states?: readonly StudyInput<'state'>[] | null;
     partitions?: readonly StudyInput<'partition'>[] | null;
   }) {
-    if (this.study.jsonError || (states?.length === 0 && partitions?.length === 0)) return;
+    if (states?.length === 0 && partitions?.length === 0) return;
     const changes: StudyFiles = {};
     if (states === null) changes.state = null;
     else if (states.length) {
@@ -254,7 +253,6 @@ export class CaseSession {
     const error = state ? this.stateError : this.partitionError;
     const warning = state ? this.stateIssues.join('\n') : error;
     const loading = !state && !!selected && !this.membership;
-    const disabled = !!this.study.jsonError;
 
     // A picked file and a library file may have the same short name but distinct study references.
     const counts = new Map<string, number>([['None', 1]]);
@@ -265,18 +263,18 @@ export class CaseSession {
     });
     const options: Command[] = named.map(({ file, name }) => ({
       label: counts.get(name) === 1 ? name : file.reference, description: file.reference,
-      checked: file === selected, disabled,
+      checked: file === selected,
       run: () => this.selectInputs(file.kind === 'state' ? { states: [file] } : { partitions: [file] }),
     }));
     const detail = error ? 'Check file' : loading ? 'Loading…' : options.find(item => item.checked)?.label ?? 'None';
     return {
       label, icon: warning ? 'warning' : kind, detail,
-      description: warning || (disabled ? 'Finish editing Solver JSON first.' : undefined),
+      description: warning || undefined,
       groups: [
-        [{ label: 'None', disabled, checked: !selected && !error,
+        [{ label: 'None', checked: !selected && !error,
           run: () => this.selectInputs(state ? { states: null } : { partitions: null }) }, ...options],
         [
-          { label: `Open ${kind}…`, icon: 'open', disabled, run: () => pick(kind) },
+          { label: `Open ${kind}…`, icon: 'open', run: () => pick(kind) },
           { label: `Download ${kind}`, icon: 'download', disabled: !selected || !!error || loading,
             run: () => { if (selected) void this.#options.download(inputDownload(selected), label); } },
         ],
@@ -313,7 +311,7 @@ export class CaseSession {
     return [
       { label: action.command, icon: action.icon, disabled: !!this.#blocker(next), tutorial: type === 'fault_on' ? 'quick' : undefined,
         run: () => { this.runStudy({ study: next }); } },
-      { label: 'More…', icon: 'solver', disabled: !!this.study.jsonError, run: () => edit(next) },
+      { label: 'More…', icon: 'solver', run: () => edit(next) },
     ];
   }
 
@@ -339,60 +337,34 @@ export class CaseSession {
     return monitorClasses(this.document, selection === undefined ? this.runNetwork.wanted() : [], selection);
   });
   readonly recording = $derived.by(() => estimateRecording(this.study.value, this.#monitorClasses));
-  readonly #mapped = $derived(mappedMonitors(this.document, this.runNetwork.wanted()));
-  readonly recordingLabel = $derived.by(() => {
-    const selection = this.study.value.monitored_variables;
-    if (selection === undefined) return 'Full network';
-    const { busNumbers, valid } = this.#monitorClasses;
-    if (!valid) return 'Invalid selection';
-    if (busNumbers.length) return (busNumbers.length === 1 ? 'Bus ' : 'Buses ') + busNumbers.join(', ');
-    return equal(selection, this.#mapped) ? 'Mapped signals only' : 'Custom';
-  });
   recordNetwork() {
     const study = { ...this.study.value };
     delete study.monitored_variables;
     this.study.update(study, false);
   }
   recordMapped() {
-    this.study.update({ ...this.study.value, monitored_variables: this.#mapped }, false);
-  }
-  recordBuses(text: string) {
-    const { study } = this;
-    try {
-      const ids = text.trim().split(/[\s,]+/).filter(Boolean);
-      if (ids.some(id => !/^-?\d+$/.test(id))) throw new Error('Enter bus numbers separated by commas.');
-      study.update({ ...study.value, monitored_variables: busMonitors(this.document, ids.map(Number)) }, false);
-    } catch (cause) {
-      study.busError = errorMessage(cause);
-    }
+    this.study.update({ ...this.study.value, monitored_variables: mappedMonitors(this.document, this.runNetwork.wanted()) }, false);
   }
 
-  /** Class-wide toggles edit only the next recording. Both frequencies depend on the same voltage angle. */
-  readonly recordingSignals = $derived.by<Submenu[]>(() => {
+  /** Class-wide signals for the next run. Both frequencies depend on the same bus voltage angle. */
+  readonly monitors = $derived.by(() => {
     const { study } = this;
-    const { groups, valid } = this.#monitorClasses;
-    const menus: Submenu[] = [];
-    for (const { scope, variables } of groups) {
-      if (!variables.length) continue;
+    return this.#monitorClasses.groups.flatMap(({ scope, variables }) => {
+      if (!variables.length) return [];
       const angle = scope === 'Bus' && variables.find(variable => variable.name === outputIds.angle);
-      function signal(variable: typeof variables[number], derived?: typeof derivedOutputs[number]): Command {
+      function signal(variable: typeof variables[number], derived?: typeof derivedOutputs[number]) {
         const { checked, toggle } = variable;
         const action = checked === true ? 'Remove' : 'Add';
         return {
-          label: derived?.label ?? variable.name, detail: derived?.unit ?? variable.units,
-          checked, toggles: true, keepOpen: true, icon: checked === true ? 'remove' : 'add',
+          name: derived?.label ?? variable.name, unit: derived?.unit ?? variable.units, checked,
           description: variable === angle ? action + ' Va and both frequencies' : variable.description,
-          run: () => { if (toggle) study.update({ ...study.value, monitored_variables: toggle() }, false); },
+          toggle: toggle && (() => study.update({ ...study.value, monitored_variables: toggle() }, false)),
         };
       }
-      menus.push({ label: scope, count: variables.filter(variable => variable.checked).length,
-        disabled: !valid, groups: [variables.map(variable => signal(variable))] });
-      if (angle) menus.push({
-        label: 'Derived', count: angle.checked ? derivedOutputs.length : 0, disabled: !valid,
-        description: 'From bus angle (Va)', groups: [derivedOutputs.map(derived => signal(angle, derived))],
-      });
-    }
-    return menus;
+      const groups = [{ scope, signals: variables.map(variable => signal(variable)) }];
+      if (angle) groups.push({ scope: 'Derived', signals: derivedOutputs.map(output => signal(angle, output)) });
+      return groups;
+    });
   });
 
   readonly #model = $derived(modelColumns(this.document));
@@ -417,9 +389,6 @@ export class CaseSession {
   /** A quick action replaces the schedule. Check the events it will actually submit. */
   #blocker(next?: SolverFile): string {
     if (this.simulation.busy) return 'Busy.';
-    if (this.study.jsonError) return this.study.jsonError;
-    if (this.study.busError) return this.study.busError;
-    if (this.study.busNumbers.trim()) return 'Apply or clear the bus numbers in Recording.';
     if (this.stateError) return this.stateError;
     if (this.state && !this.inspected) return 'Reading the starting state…';
     if (this.partitionError) return this.partitionError;
