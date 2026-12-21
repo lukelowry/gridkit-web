@@ -6,7 +6,7 @@ import { basename, selectedCases, selectedFiles, relative, type Library, type Li
 import type { CaseSession } from './case/session.svelte.js';
 import type { Solver } from 'solver';
 import { Connection } from './connection.svelte.js';
-import { Dialogs, type ExportRequest, type Shown } from './dialogs.svelte.js';
+import { Dialogs, type Shown } from './dialogs.svelte.js';
 import { entryOf, sameReference } from './domain/entries.js';
 import { representation } from './network/marks.js';
 import type { Download } from './downloads.js';
@@ -232,9 +232,7 @@ export class Workspace {
     if (seed) this.#session?.study.update(seed);
     this.menu = null; this.changeView('solver');
   };
-  /** Opens Export on what a view shows, `subject` naming it, saved under the case's name. */
-  openExport = (request: ExportRequest, subject: string) =>
-    this.open({ kind: 'export', request, name: `${this.#session?.caseName ?? 'Untitled'} ${subject}` });
+  openExport = () => this.open({ kind: 'export' });
 
   /** Selects what a menu is about, as a click would, and offers its commands; a menu about nothing offers the view's own. */
   openMenu = (ref: ElementRef | null, at: { x: number; y: number }, from: MenuOrigin, local: readonly Command[] = []) => {

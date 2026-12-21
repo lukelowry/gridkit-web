@@ -6,23 +6,10 @@
   import Monitors from './Monitors.svelte';
   import EntryPicker from '../table/EntryPicker.svelte';
   import { tutorial } from '../ui/tutorial.js';
-  const session = getSession(), workspace = getWorkspace(), { solver } = workspace;
+  const session = getSession(), workspace = getWorkspace();
   const id = $props.id();
   // Solver shows only while a case is open.
   const { study } = session;
-  const run = $derived(session.simulation.run);
-  const status = $derived.by(() => {
-    if (!run) return solver.pending ? 'Connecting' : solver.error ? 'Offline' : 'Ready';
-    switch (run.status.state) {
-      case 'preparing': return 'Preparing';
-      case 'reconnecting': return 'Reconnecting';
-      case 'receiving': return 'Receiving results';
-      case 'failed': return 'Failed';
-      case 'completed': return 'Completed';
-      case 'cancelled': return 'Cancelled';
-      default: return 'Running';
-    }
-  });
   const { schedule, initialization, fields: solverFields } = study.format;
   const eventActions = schedule.actions;
   const additions = Object.entries(eventActions).filter(([, action]) => action.add);
@@ -43,7 +30,6 @@
       const key = issues[0]?.path.join('.');
       return key ? { action: { label: 'Show field', run: () => { void focusField(key); } } } : {};
     });
-  const runtime = (ms: number) => ms < 1000 ? Math.round(ms) + ' ms' : (ms / 1000).toFixed(2) + ' s';
   const controlId = (key: string) => `${id}-${key}`;
   function numberOf(value: unknown) { return typeof value === 'number' ? value : undefined; }
   const description = (key: string) => errors.has(key) ? `${controlId(key)}-error` : undefined;
@@ -184,14 +170,6 @@
         </select>
         {@render errorFor(initialization.key)}
       </div></div>
-    </section>
-
-    <section aria-label="Solver status">
-      <h3>Solver status</h3>
-      <div class="property-row">
-        <span>GridKit</span>
-        <span role="status">{run?.elapsed === undefined ? status : status + ' in ' + runtime(run.elapsed)}</span>
-      </div>
     </section>
   </div>
   <Monitors>{@render numberFields('Monitors')}</Monitors>

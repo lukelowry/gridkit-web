@@ -11,6 +11,7 @@
   import { getSession, getWorkspace } from '../context.js';
   import { shortcutKey } from './shortcuts.js';
   import Lazy from '../ui/Lazy.svelte';
+  import Dialog from '../ui/Dialog.svelte';
   import CaseIssues from './CaseIssues.svelte';
   import CaseDetails from './CaseDetails.svelte';
   import TableActions from '../table/TableActions.svelte';
@@ -53,6 +54,8 @@
   const run = $derived(simulation.run?.failed && !simulation.run.recorded ? null : simulation.run);
   const current = $derived(session.document);
   const view = $derived(workspace.view);
+  const exporting = $derived(dialogs.showing('export'));
+  const drawNetwork = $derived(view === 'network' || exporting);
   /** The table the pane shows: State's, or Model's while any other view is shown. */
   const tableName = $derived<TableName>(view === 'state' ? 'state' : 'model');
   // The results dock where they were put, at the side only while a view keeps room beside them.
@@ -62,15 +65,15 @@
     return !!plot && !plot.groups && (plot.y ?? plot.x)!.channels.length > individualLimit;
   });
   $effect.pre(() => configureRenderer(preferences.site.budget ?? {}, denseLines));
-  // A hidden map still selects the solver's outputs, but only visible views need live frames.
+  // Export needs the same live network and samples regardless of the current page.
   $effect.pre(() => {
     const currentRun = simulation.run;
     if (!currentRun) return;
-    const fields = view === 'network' ? session.runNetwork.sampled : [];
+    const fields = drawNetwork ? session.runNetwork.sampled : [];
     untrack(() => currentRun.sample(fields));
   });
   $effect(() => {
-    const currentRun = simulation.run, network = view === 'network', plot = side === 'right' || !resultsCollapsed;
+    const currentRun = simulation.run, network = drawNetwork, plot = side === 'right' || !resultsCollapsed;
     untrack(() => currentRun?.draw(network, plot));
   });
   const maxDockWidth = $derived(Math.max(320, areaWidth - 240));
@@ -138,8 +141,8 @@
         <Icon name={item} /><span>{labels[item]}</span>
       </button>
     {/each}
-    <button class="export-trigger" aria-label="Export" title="Export" aria-haspopup="dialog" aria-expanded={dialogs.showing('export')}
-      disabled={!network?.exportable} onclick={() => networkView?.exportShown()}><Icon name="export" /><span class="mobile-action-label">Export</span></button>
+    <button class="export-trigger" aria-label="Export" title="Export" aria-haspopup="dialog" aria-expanded={exporting}
+      disabled={!network?.exportable} onclick={workspace.openExport}><Icon name="export" /><span class="mobile-action-label">Export</span></button>
     <button class="tutorials-trigger" aria-label="Tutorials" title="Tutorials" aria-haspopup="dialog" aria-expanded={dialogs.showing('tutorials')}
       onclick={workspace.openTutorials}><Icon name="tutorial" /><span class="mobile-action-label">Tutorials</span></button>
     <button class="preferences-trigger" aria-label="Settings" title="Settings" aria-haspopup="dialog"
@@ -170,11 +173,11 @@
 {/snippet}
 <AppShell header={appHeader} navigation={appNavigation} dock={run ? appDock : undefined}>
   <div class="view-area" bind:this={area} bind:clientWidth={areaWidth} bind:clientHeight={areaHeight} style:--dock-height="{dock.bottom}px" style:--dock-width="{dock.right}px">
-    <div class="view-pane" class:behind-results={!preferences.value.resultsPinned} hidden={view !== 'network'}>
+    <div class="view-pane" class:behind-results={!preferences.value.resultsPinned} hidden={!drawNetwork} inert={view !== 'network'}>
       <!-- Rendering that fails stays in its views: the tables, dialogs, and files keep working. -->
       <svelte:boundary>
         <Lazy load={networkModule}>
-          {#snippet children({ default: NetworkView })}<NetworkView bind:this={networkView} active={view === 'network'} {dock} />{/snippet}
+          {#snippet children({ default: NetworkView })}<NetworkView bind:this={networkView} active={drawNetwork} {dock} />{/snippet}
         </Lazy>
         {#snippet failed(error, reset)}
           <Notice message={'Rendering is unavailable. ' + errorMessage(error)} action={{ label: 'Retry', run: reset }} />
@@ -203,8 +206,17 @@
   {:else if dialog.kind === 'element'}
     {#key current}<ElementDialog ref={dialog.ref} onclose={() => dialogs.close('element')} />{/key}
   {:else if dialog.kind === 'export'}
-    <Lazy load={() => import('../network/export/ExportDialog.svelte')} dialog={{ label: 'Export', onclose: () => dialogs.close('export') }}>
-      {#snippet children({ default: ExportDialog })}<ExportDialog request={dialog.request} name={dialog.name} onclose={() => dialogs.close('export')} />{/snippet}
+    {@const close = () => dialogs.close('export')}
+    <Lazy load={() => import('../network/export/ExportDialog.svelte')} dialog={{ label: 'Export', onclose: close }}>
+      {#snippet children({ default: ExportDialog })}
+        {#if network?.request}
+          <ExportDialog request={network.request} name={session.caseName + ' network'} onclose={close} />
+        {:else}
+          <Dialog label="Export" closeLabel="Close export" compact onclose={close}>
+            <p role="status">{network?.fault ? 'Network unavailable.' : 'Preparing network…'}</p>
+          </Dialog>
+        {/if}
+      {/snippet}
     </Lazy>
   {:else if dialog.kind === 'issues'}
     <CaseIssues issues={dialog.issues} onclose={() => dialogs.close('issues')} />
@@ -221,6 +233,8 @@
   .view-area { container: workspace / size; display: grid;
     grid-template-columns: minmax(0, 1fr) var(--dock-width); grid-template-rows: minmax(0, 1fr) var(--dock-height); }
   .view-pane { grid-area: 1 / 1; min-width: 0; min-height: 0; }
+  /* Keep the export canvas measurable without covering the page that opened it. */
+  .view-pane[inert] { opacity: 0; }
   .behind-results { grid-area: 1 / 1 / -1 / -1; }
   .table-pane { display: flex; flex-direction: column; }
   .identity { display: flex; align-items: center; gap: var(--spacing-xs); min-inline-size: 0; }

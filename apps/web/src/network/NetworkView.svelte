@@ -1,6 +1,6 @@
 <script lang="ts">
   import {
-    dataset, earthSpace, entryOf, networkScene, refOf, rowsOf, sameReference, sceneTables, type Dock,
+    dataset, earthSpace, entryOf, networkScene, refOf, rowsOf, sameReference, sceneTables, type Dock, type ExportRequest,
   } from 'workspace';
   import LoadingBar from '../ui/LoadingBar.svelte';
   import { getAbortSignal, onDestroy, untrack } from 'svelte';
@@ -76,15 +76,21 @@
   $effect(() => { if (revealed || fault || plan.usesState) void session.readState(); });
   const drawn = $derived(host.drawn && revealed);
   const fittable = $derived(active && !host.stopped && !fault && revealed && !empty);
-  const exportable = $derived(fittable && host.drawn);
-  export function exportShown() {
+  const exportable = $derived(!host.stopped && !host.fault && !empty);
+  let request = $state.raw<ExportRequest>();
+  // Snapshot once the current scene has drawn, including samples requested by opening Export.
+  $effect(() => {
+    if (!exporting) { request = undefined; return; }
+    if (request || !exportable || !drawn || !canvas) return;
+    const current = session.simulation.run;
+    if (current?.recorded && current.networkPending && !current.error) return;
     const view = host.opened?.view;
-    if (!exportable || !view || !canvas) return;
+    if (!view) return;
     const played = run ?? undefined;
     const views = played?.plotViews;
-    workspace.openExport({ view, canvas: [canvas.clientWidth, canvas.clientHeight], tables: host.framed(), ...played && { run: played },
-      ...views?.length && played?.plot && { plot: { views, dock, pinned, time: !played.plot.x ? 'x' : !played.plot.y ? 'y' : null } } }, 'network');
-  }
+    request = { view, canvas: [canvas.clientWidth, canvas.clientHeight], tables: host.framed(), ...played && { run: played },
+      ...views?.length && played?.plot && { plot: { views, dock, pinned, time: !played.plot.x ? 'x' : !played.plot.y ? 'y' : null } } };
+  });
   function listen(shown: CaseView) {
     const view = shown.view;
     view.on('hovered', ({ hit, trigger }) => {
@@ -117,14 +123,14 @@
           host.fit();
           queueMicrotask(() => canvas?.focus({ preventScroll: true }));
         } },
-        { label: 'Export…', icon: 'export', disabled: !exportable, run: exportShown },
+        { label: 'Export…', icon: 'export', disabled: !exportable, run: workspace.openExport },
       ]);
     });
     view.on('camera', camera => { if ('pitch' in camera) pitch = camera.pitch; });
   }
   const projection = $derived<'flat' | 'tilt' | 'globe'>(globe ? 'globe' : pitch >= 1 ? 'tilt' : 'flat');
   // The marks drawn, as their mappings resolve: what the header lists as mapped.
-  export function controls() { return { projection, earth, scale: scene.scale, ready: revealed, exportable }; }
+  export function controls() { return { projection, earth, scale: scene.scale, ready: revealed, exportable, request, fault }; }
   export function project(next: 'flat' | 'tilt' | 'globe') {
     if (!revealed || (next === 'globe' && !earth) || next === projection) return;
     projectionOverride = next === 'globe';

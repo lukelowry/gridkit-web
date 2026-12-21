@@ -13,9 +13,7 @@ type ConnectionStatus = 'absent' | 'connecting' | 'ready' | 'unreachable';
 export class Connection<T> {
   value = $state.raw<T | null>(null);
   error = $state('');
-  /** Whether it is being asked now. */
-  #attempt = $state.raw<Promise<void>>();
-  get pending() { return !!this.#attempt; }
+  #attempt: Promise<void> | undefined;
   #inactive = $state<'absent'>();
   /** Last failure was `unsupported`: retried only when the user asks. */
   #unsupported = false;

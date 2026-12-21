@@ -40,7 +40,6 @@ it('aborts a pending connection without scheduling another attempt', async () =>
   await pending;
   await vi.advanceTimersByTimeAsync(60_000);
   expect(signal?.aborted).toBe(true);
-  expect(service.pending).toBe(false);
   expect(service.error).toBe('');
   expect(open).toHaveBeenCalledOnce();
 });

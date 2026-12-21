@@ -34,8 +34,6 @@ export interface RunPreferences {
 export class RunSession {
   #folder: Promise<TileFolder> | undefined;
   #tables?: MonitoredTables;
-  /** Elapsed time since submission, in milliseconds. */
-  elapsed = $state<number>();
   status = $state.raw<RunUpdate>({ state: 'preparing', progress: null });
   get busy() { return !isTerminal(this.status.state); }
   get recorded() { return !!this.status.progress?.rows; }
@@ -132,7 +130,6 @@ export class RunSession {
       if (connection.value !== client) throw new Error(connection.error || 'The solver changed. Run the simulation again.');
       const { channels } = monitors;
       if (!channels.length) throw new Error('Select at least one signal.');
-      const started = performance.now();
       const run = this.#run = client.start(settings, files);
       await run.accepted;
       signal.throwIfAborted();
@@ -146,7 +143,6 @@ export class RunSession {
       for await (const update of run.updates(signal)) {
         signal.throwIfAborted();
         const previous = this.status.progress;
-        if (update.state === 'completed') this.elapsed = performance.now() - started;
         this.status = update;
         if (update.state === 'failed') failed(update.error);
         if (!previous?.rows && this.recorded) {

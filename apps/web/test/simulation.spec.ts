@@ -26,6 +26,33 @@ async function mapBusColor(page: Page, group: 'Monitor' | 'Derived', signal: str
 }
 
 
+test('Export draws the network from Model, State and Solver without changing pages', async ({ page }) => {
+  await completedRun(page);
+  await openCase(page, small);
+  const trigger = page.getByRole('button', { name: 'Export', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Export', exact: true });
+  for (const name of ['Model', 'State', 'Solver']) {
+    const current = page.getByRole('button', { name, exact: true });
+    await current.click();
+    if (name === 'Solver') {
+      await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
+      await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeEnabled();
+    }
+    await trigger.click();
+    await expect(dialog.getByRole('img', { name: 'The picture as it will be saved' })).toBeVisible({ timeout: 15000 });
+    await expect(dialog.locator('.summary')).toHaveText(/^[1-9]\d* × [1-9]\d* px$/);
+    if (name === 'Solver') {
+      await dialog.getByRole('tab', { name: 'Video' }).click();
+      await expect(dialog.getByRole('spinbutton', { name: 'End', exact: true })).toHaveValue('1');
+    }
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(current).toHaveAttribute('aria-current', 'page');
+    await expect(trigger).toBeFocused();
+    await expect(page.getByLabel('Network view', { exact: true })).toBeHidden();
+  }
+});
+
 test('Solver edits the next recording while the plot lists only the current run', async ({ page }) => {
   const run = await completedRun(page);
   await openCase(page, small);
@@ -192,7 +219,7 @@ test('solver fields take effect immediately, persist across navigation and expor
   await openCase(page, small);
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
   const form = page.getByRole('region', { name: 'Solver', exact: true });
-  await expect(form.getByRole('heading')).toHaveText(['Events', 'Integration', 'Solver status', 'Monitors']);
+  await expect(form.getByRole('heading')).toHaveText(['Events', 'Integration', 'Monitors']);
   const integration = form.getByRole('region', { name: 'Integration' });
   const monitors = form.getByRole('region', { name: 'Monitors' });
   const duration = integration.getByRole('spinbutton').first();
