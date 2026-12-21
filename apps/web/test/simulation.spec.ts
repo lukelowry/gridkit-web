@@ -3,7 +3,7 @@ import { test, expect, type Page, type Locator } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import fixture from '../../../library/cases/IEEE39/IEEE39.case.json' with { type: 'json' };
 import { small, completedRun, runningRun, pageReply } from './fixtures/completed-run.js';
-import { caseCommand, downloadSolver, inputMenu, json, mappingMenu, openFiles, scalePanel, traceAxisMenu } from './app.js';
+import { caseCommand, downloadSolver, inputMenu, json, mappingMenu, openFiles, scalePanel, showSection, traceAxisMenu } from './app.js';
 
 async function openCase(page: Page, value: unknown = fixture) {
   await page.goto('/');
@@ -25,6 +25,30 @@ async function mapBusColor(page: Page, group: 'Monitor' | 'Derived', signal: str
   await page.keyboard.press('Escape');
 }
 
+
+for (const name of ['gridkit', 'gridkit-wasm', 'local']) {
+  test(`About identifies the solver image for ${name}`, async ({ page }) => {
+    const image = `ghcr.io/birchfieldresearchgroup/${name}:develop`;
+    const engine = { GridKit: 'develop @ 1234567', Build: testDigest, SUNDIALS: '7.9.0', ...name !== 'local' && { Image: image } };
+    await page.route('**/api/solvers/gridkit/', route => route.fulfill({
+      json: { ...testInfo, engine }, headers: { 'Solver-Manifest': testDigest },
+    }));
+    await openCase(page, small);
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
+    await showSection(dialog, 'About');
+    await expect(dialog.getByText('7.9.0', { exact: true })).toBeVisible();
+    await expect(dialog).not.toContainText(testDigest);
+    await expect(dialog).not.toContainText(engine.GridKit);
+    const link = dialog.getByRole('link');
+    if (name === 'local') await expect(link).toHaveCount(0);
+    else {
+      await expect(link).toHaveText(`${name}:develop`);
+      await expect(link).toHaveAttribute('title', image);
+      await expect(link).toHaveAttribute('href', `https://github.com/orgs/birchfieldresearchgroup/packages/container/package/${name}`);
+    }
+  });
+}
 
 test('Export draws the network from Model, State and Solver without changing pages', async ({ page }) => {
   await completedRun(page);

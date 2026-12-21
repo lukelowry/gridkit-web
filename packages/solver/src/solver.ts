@@ -4,7 +4,7 @@ export type TimeRange = readonly [number, number];
 /** A run's name, which the page gives it. */
 export type RunId = string;
 
-/** Versions of the connected solver, by component. */
+/** Component versions, build fingerprint and container image when packaged. */
 export type Engine = Readonly<Record<string, string>>;
 
 export interface Solver {

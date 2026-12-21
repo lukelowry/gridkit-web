@@ -28,6 +28,6 @@ export async function packageSolver(dist: URL): Promise<Config['solver']> {
     await access(new URL(`${engine}/${file}`, dist));
   const versions = new URL(`${engine}/versions.json`, dist);
   const components = JSON.parse(await readFile(versions, 'utf8'));
-  await writeFile(versions, JSON.stringify({ ...components, Build: digest.slice('sha256:'.length) }));
+  await writeFile(versions, JSON.stringify({ ...components, Build: digest.slice('sha256:'.length), Image: tag }));
   return { kind: 'wasm', address: `${engine}/DynamicSimulation.mjs` };
 }
