@@ -9,8 +9,8 @@ interface Item {
   readonly description?: string | undefined;
   readonly icon?: IconName;
   readonly disabled?: boolean;
-  /** The control a tutorial step is done with, by the name the step gives it. */
-  readonly tutorial?: TutorialTarget | undefined;
+  /** The control tutorial steps are done with, by the names the steps give it. */
+  readonly tutorial?: TutorialTarget | readonly TutorialTarget[] | undefined;
 }
 
 /** Something to do, as a menu, a context menu or the welcome page offers it. */

@@ -7,7 +7,7 @@ import { testHost } from '../test/host.js';
 import { flushSync } from 'svelte';
 import { compiledFile } from '../../formats/test/compile.js';
 import fixture from '../../formats/test/small.case.json';
-import { classTarget, mappingTarget, tutorialCase, type TutorialId } from './tutorial.svelte.js';
+import { classTarget, mappingTarget, signalTargets, tutorialCase, type TutorialId } from './tutorial.svelte.js';
 import { targetKey } from 'formats';
 
 function workspace(library: Library | null = null, host = testHost()) {
@@ -115,6 +115,8 @@ it('passes each step as the workspace, the page or its button does, and keeps th
   study.update({ ...study.value, events: [{ type: 'fault_on', time: 1, bus: 1, R: 0, X: 0.01 }] }); flushSync();
   expect(current()).toMatchObject({ step: { target: 'run' }, at: 1 });
   app.tutorials.pass('run'); flushSync();
+  expect(current()).toMatchObject({ step: { target: 'voltages', path: ['Dock', 'Results', 'Plot signal', 'Bus', 'Vm'] }, button: undefined });
+  app.tutorials.pass('voltages'); flushSync();
   expect(current()).toMatchObject({ step: { target: 'plot', path: ['Dock', 'Results', 'Vm'] }, button: 'Done' });
   expect(app.tutorials.finished).toBeNull();
   app.tutorials.pass('plot'); flushSync();
@@ -148,12 +150,16 @@ it('offers the next tutorial not yet finished after the one finished, and none o
   expect(workspace(null, testHost({ 'gridkit.tutorials': '{' })).app.tutorials.completed.size).toBe(0);
 });
 
-it('names the controls of the mapping and class steps', () => {
+it('names the controls of the mapping, signal and class steps', () => {
   expect(mappingTarget('buses/elevation')).toBe('elevation');
   expect(mappingTarget('buses/elevation', 'mon.Vm')).toBe('elevation');
   expect(mappingTarget('buses/elevation', 'mon.Va')).toBeUndefined();
   expect(mappingTarget('buses/color', 'mon.Va')).toBe('color');
   expect(mappingTarget('branches/color')).toBeUndefined();
+  expect(signalTargets('Bus')).toEqual(['voltages', 'angles']);
+  expect(signalTargets('Bus', 'Va')).toEqual(['angles']);
+  expect(signalTargets('Bus', 'Vr')).toEqual([]);
+  expect(signalTargets('Branch', 'Va')).toEqual([]);
   expect(classTarget(targetKey({ collection: 'devices', class: 'Branch' }))).toBe('classes');
   expect(classTarget(targetKey({ collection: 'buses', class: 'Bus' }))).toBeUndefined();
 });

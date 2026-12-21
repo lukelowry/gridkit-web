@@ -104,7 +104,7 @@
       <RunButton />
       {#if panel}
         <IconButton label="Dock" icon={panel.icon()} aria-pressed={panel.showing()}
-          onclick={panel.toggle} {@attach tutorial(...Object.values(tabSteps).flat())} />
+          onclick={panel.toggle} {@attach tutorial(...Object.values(tabSteps))} />
       {/if}
     </div>
 {/snippet}

@@ -2,7 +2,7 @@
   import type { TutorialTarget } from 'workspace';
   /** The tutorial steps done in each tab. A tab leads to its own, and the Dock button to them all. */
   export const tabSteps = {
-    results: ['plot', 'signal', 'range', 'play', 'seek'], mappings: ['elevation', 'color'], events: ['fault'],
+    results: ['plot', 'voltages', 'angles', 'range', 'play', 'seek'], mappings: ['elevation', 'color'], events: ['fault'],
   } as const satisfies Record<string, readonly TutorialTarget[]>;
 </script>
 <script lang="ts">
@@ -28,9 +28,9 @@
   const run = $derived(simulation.run?.failed && !simulation.run.recorded ? null : simulation.run);
   const id = $props.id();
   const panels = [
-    { id: 'results', label: 'Results', controls: id + '-results-panel', attach: tutorial(...tabSteps.results) },
-    { id: 'mappings', label: 'Mappings', controls: id + '-mappings-panel', attach: tutorial(...tabSteps.mappings) },
-    { id: 'events', label: 'Events', controls: id + '-events-panel', attach: tutorial(...tabSteps.events) },
+    { id: 'results', label: 'Results', controls: id + '-results-panel', attach: tutorial(tabSteps.results) },
+    { id: 'mappings', label: 'Mappings', controls: id + '-mappings-panel', attach: tutorial(tabSteps.mappings) },
+    { id: 'events', label: 'Events', controls: id + '-events-panel', attach: tutorial(tabSteps.events) },
     { id: 'monitors', label: 'Monitors', controls: id + '-monitors-panel' },
   ] as const;
   type Panel = (typeof panels)[number]['id'];

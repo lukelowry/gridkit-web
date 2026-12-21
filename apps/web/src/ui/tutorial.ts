@@ -6,9 +6,10 @@ type Name = TutorialTarget | (typeof views)[number];
 const controls = new Map<string, Set<HTMLElement>>();
 
 /** Marks the control it is attached to as the one the steps that name it in `names` are done with: a view's button, its view's. */
-export const tutorial = (...names: (Name | undefined)[]): Attachment<HTMLElement> => node => {
-  for (const name of names) if (name) (controls.get(name) ?? controls.set(name, new Set()).get(name)!).add(node);
-  return () => { for (const name of names) if (name) controls.get(name)?.delete(node); };
+export const tutorial = (...names: (Name | readonly Name[] | undefined)[]): Attachment<HTMLElement> => node => {
+  const own = names.flat().filter(name => name !== undefined);
+  for (const name of own) (controls.get(name) ?? controls.set(name, new Set()).get(name)!).add(node);
+  return () => { for (const name of own) controls.get(name)?.delete(node); };
 };
 
 /**

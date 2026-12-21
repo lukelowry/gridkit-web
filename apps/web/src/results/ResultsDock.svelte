@@ -144,7 +144,7 @@
         {#snippet trigger(id, expanded)}
           <button type="button" class="c-select" aria-label={'Plot signal: ' + plotLabel} title={plotLabel}
             aria-haspopup="menu" aria-expanded={expanded} aria-controls={id} popovertarget={id}
-            disabled={!signals.length} {@attach tutorial('signal')}>
+            disabled={!signals.length} {@attach tutorial('voltages', 'angles')}>
             <span>{plotLabel}</span>
           </button>
         {/snippet}
@@ -155,7 +155,7 @@
       {#snippet children(close)}
         <TraceScale {run} ends={colorEnds} onclose={close} />
         <div class="plot-actions" role="group" aria-label="Plot controls">
-          <IconButton label="Follow live" icon="play" disabled={!run.busy || run.live} onclick={() => { close(); run.follow(); }} />
+          <IconButton label="Follow live" icon="live" disabled={!run.busy || run.live} onclick={() => { close(); run.follow(); }} />
           <IconButton label="Fit plot" icon="fit" disabled={!plot} onclick={() => { close(); run.fit(); }} />
         </div>
       {/snippet}

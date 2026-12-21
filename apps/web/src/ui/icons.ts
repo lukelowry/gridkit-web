@@ -17,9 +17,12 @@ export const glyphs = {
   check: ['m3 8 3.5 3.5L13 4'],
   timer: [[8, 9, 5.5], 'M6.5 1.5h3M8 1.5v2M12 5l1.5-1.5M8 9V6'],
   missing: [[8, 8, 5.5], 'M5.5 8h5'],
+  // A run starts the solver. Play moves through what a run recorded, and live goes to the newest of it.
+  run: [[8, 8, 6.25], 'M6.5 5.25v5.5L11 8z'],
+  stop: ['M4 4h8v8H4z'],
   play: ['M5 3l8 5-8 5z'],
   pause: ['M5 3v10M11 3v10'],
-  stop: ['M4 4h8v8H4z'],
+  live: ['M3.5 3l7.5 5-7.5 5zM13 3v10'],
   info: [[8, 8, 5.5], 'M8 7.5v3.5M8 5v.01'],
   // A pointer: how the views answer the mouse and keys.
   pointer: ['M4 2.5v10l2.75-2.5 1.75 4 1.75-.75-1.75-4H12.5z'],

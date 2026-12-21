@@ -5,6 +5,7 @@ import { percentable, referenced } from '../domain/measure.js';
 import { sampledField, signalLabel } from '../domain/signals.js';
 import { signalChoices } from '../domain/signal-choices.js';
 import { canColorChannels, overlap, type Quantity } from '../simulation/channels.js';
+import { signalTargets } from '../tutorial.svelte.js';
 import type { PlotChoice } from './plot-feed.svelte.js';
 import { individualLimit, type MonitorOptions } from './plot.js';
 
@@ -54,13 +55,13 @@ export class Trace {
       items.push({
         label: derived?.label ?? output, detail: unit, description: derived?.calculation ?? quantity.label,
         checked: !this.axes.x && this.axes.y === quantity,
-        tutorial: scope === 'Bus' && output === outputIds.angle ? 'signal' : undefined,
+        tutorial: signalTargets(scope, output),
         run: () => this.selectAxes({ x: null, y: quantity }),
       });
     }
     return Array.from(groups, ([label, items]) => ({
       label, count: items.length, selected: items.some(item => item.checked), groups: [items],
-      tutorial: label === 'Bus' ? 'signal' : undefined,
+      tutorial: signalTargets(label),
     }));
   }
 

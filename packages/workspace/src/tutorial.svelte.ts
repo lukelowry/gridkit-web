@@ -46,9 +46,11 @@ const mappings = {
 } as const;
 const mapped = (name: keyof typeof mappings) => ({ session }: Workspace) => !!session?.mappings.groups
   .some(group => group.rows.some(row => row.key === mappings[name].row && row.reads.some(read => read.output === mappings[name].signal)));
-const plotsAngles = ({ session }: Workspace) => {
+/** The signals the tutorials plot of a run against time: outputs of its buses. */
+const signals = { voltages: outputIds.voltage, angles: outputIds.angle } as const;
+const plots = (name: keyof typeof signals) => ({ session }: Workspace) => {
   const axes = session?.simulation.run?.trace.axes;
-  return !!axes && !axes.x && axes.y?.scope === 'Bus' && axes.y.output === outputIds.angle;
+  return !!axes && !axes.x && axes.y?.scope === 'Bus' && axes.y.output === signals[name];
 };
 const ranges = ({ session }: Workspace) => {
   const run = session?.simulation.run;
@@ -69,6 +71,8 @@ const tutorials = [
   { id: 'fault', title: 'Simulate a fault', icon: 'fault', summary: 'Bus fault and voltage response', steps: [
     fault,
     run,
+    // A run plots what the run before it did: voltages at first, so this step passes at once unless another signal was chosen.
+    { target: 'voltages', path: ['Dock', 'Results', 'Plot signal', 'Bus', 'Vm'], text: 'Bus voltage magnitude', done: plots('voltages') },
     { target: 'plot', path: ['Dock', 'Results', 'Vm'], text: 'Look for the voltage dip during the fault.', done: 'button' },
   ] },
   { id: 'map', title: 'Map the results', icon: 'mapping', summary: 'Color, elevation and playback', steps: [
@@ -84,7 +88,7 @@ const tutorials = [
   { id: 'signals', title: 'Plot other signals', icon: 'plot', summary: 'Voltage angles, range and mean', steps: [
     fault,
     run,
-    { target: 'signal', path: ['Dock', 'Results', 'Vm', 'Bus', 'Va'], text: 'Bus voltage angle', done: plotsAngles },
+    { target: 'angles', path: ['Dock', 'Results', 'Plot signal', 'Bus', 'Va'], text: 'Bus voltage angle', done: plots('angles') },
     { target: 'range', path: ['Dock', 'Results', 'Results options', 'Show range and mean'], text: 'The band shows the range. The line shows the mean.', done: ranges },
     { target: 'plot', path: ['Dock', 'Results', 'Va'], text: 'Check the angle swing after the fault.', done: 'button' },
   ] },
@@ -116,6 +120,9 @@ export function mappingTarget(row: string, signal?: string): TutorialTarget | un
     if (mapping.row === row && (signal === undefined || mapping.signal === signal)) return name as keyof typeof mappings;
   return undefined;
 }
+/** The tutorials' names for the plot's menu of the signals of `scope`, or for the choice of `output` in it. */
+export const signalTargets = (scope: string, output?: string): readonly TutorialTarget[] => scope !== 'Bus' ? []
+  : (Object.keys(signals) as (keyof typeof signals)[]).filter(name => output === undefined || signals[name] === output);
 /** The tutorials' name for the choice of the class `key` in a table. */
 export const classTarget = (key: string): TutorialTarget | undefined => key === lines ? 'classes' : undefined;
 
