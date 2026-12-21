@@ -1,6 +1,6 @@
 import { network } from './network.js';
 import { emptyCase, testDocument, testState } from '../test/inputs.js';
-import { mappedMonitors, monitorClasses, monitoredOutputs, monitorsOf } from './monitors.js';
+import { monitorClasses, monitoredOutputs, monitorsOf } from './monitors.js';
 import { parseCase } from '../test/compile.js';
 import { expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -133,9 +133,8 @@ it('reads the fields, native connections and recording of a newly declared devic
 it('counts wildcard overrides and sparse selections exactly without constructing a channel per bus', () => {
   const document = testDocument(network, ieee39, testModels);
   const selected = { Bus: { 1: ['Va', 'Vm'], 39: ['Va', 'Vm'] } };
-  const mapped = mappedMonitors(document, [{ collection: 'buses', output: 'Vm' }]);
-  expect(mapped).toEqual({ Bus: { '*': ['Vm'] } });
-  for (const selection of [undefined, selected, mapped, { Bus: { '*': ['Va'], 1: ['Vm', 'Va'], 2: [] } }]) {
+  const voltage = { Bus: { '*': ['Vm'] } };
+  for (const selection of [undefined, selected, voltage, { Bus: { '*': ['Va'], 1: ['Vm', 'Va'], 2: [] } }]) {
     const { columns, headerBytes } = monitorClasses(document, [], selection);
     const { channels } = monitorsOf(document, [], selection);
     expect(columns).toBe(channels.length);

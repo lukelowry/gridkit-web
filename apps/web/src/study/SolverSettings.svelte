@@ -43,8 +43,6 @@
       const key = issues[0]?.path.join('.');
       return key ? { action: { label: 'Show field', run: () => { void focusField(key); } } } : {};
     });
-  const basicFields = solverFields.filter(field => !field.group);
-  const integrationFields = solverFields.filter(field => field.group);
   const runtime = (ms: number) => ms < 1000 ? Math.round(ms) + ' ms' : (ms / 1000).toFixed(2) + ' s';
   const controlId = (key: string) => `${id}-${key}`;
   function numberOf(value: unknown) { return typeof value === 'number' ? value : undefined; }
@@ -78,103 +76,103 @@
   <span class="sr-only" id={`${controlId(key)}-error`}>{errors.get(key) ?? ''}</span>
 {/snippet}
 
-{#snippet numberField(field: (typeof solverFields)[number])}
-  <div class="property-row">
-    <label for={controlId(field.key)}>{field.label}{#if field.unit}<span class="field-unit" id={`${controlId(field.key)}-unit`}>{field.unit}</span>{/if}</label>
-    <div class="property-control property-field">
-      <input id={controlId(field.key)} aria-label={field.label} type="number" step={field.step} min={field.min}
-        max={field.max}
-        placeholder={field.key in value ? 'Invalid' : 'Unspecified'}
-        bind:value={() => numberOf(value[field.key]), next => study.setField(field.key, next)}
-        aria-invalid={errors.has(field.key) || undefined}
-        aria-describedby={[field.unit ? `${controlId(field.key)}-unit` : undefined, description(field.key)].filter(Boolean).join(' ') || undefined} />
-      {@render errorFor(field.key)}
+{#snippet numberFields(group: (typeof solverFields)[number]['group'])}
+  {#each solverFields.filter(field => field.group === group) as field (field.key)}
+    <div class="property-row">
+      <label for={controlId(field.key)}>{field.label}{#if field.unit}<span class="field-unit" id={`${controlId(field.key)}-unit`}>{field.unit}</span>{/if}</label>
+      <div class="property-control property-field">
+        <input id={controlId(field.key)} aria-label={field.label} type="number" step={field.step} min={field.min}
+          max={field.max}
+          placeholder={field.key in value ? 'Invalid' : 'Unspecified'}
+          bind:value={() => numberOf(value[field.key]), next => study.setField(field.key, next)}
+          aria-invalid={errors.has(field.key) || undefined}
+          aria-describedby={[field.unit ? `${controlId(field.key)}-unit` : undefined, description(field.key)].filter(Boolean).join(' ') || undefined} />
+        {@render errorFor(field.key)}
+      </div>
     </div>
-  </div>
+  {/each}
 {/snippet}
 
 <section class="solver-settings" aria-label="Solver settings">
   <input type="file" hidden accept=".json" aria-label="Import solver file" bind:this={picker}
     onchange={event => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; if (file) void study.importFile(file); }} />
-  <div class="solver-columns">
-    <div class="solver-fields">
-    <h3>Simulation</h3>
-    {#each basicFields as field (field.key)}{@render numberField(field)}{/each}
-
-    <div class="section-heading"><h3>Events</h3><div class="actions">
-      {#each additions as [type, action], i (type)}
-        <button id={i ? undefined : controlId('events')} type="button" class="c-icon-btn" aria-label={action.add}
-          title={action.add} disabled={!result?.[action.target] || !canAdd} onclick={() => add(type)}
-          {@attach type === 'fault_on' && tutorial('fault')}><Icon name={action.icon} /></button>
-      {/each}
-      <button type="button" class="c-icon-btn" aria-label="Order events by time" title="Order events by time" disabled={!events.length || !events.every(event => event.editable)} onclick={() => study.sortEvents()}><Icon name="sort" /></button>
-    </div></div>
-    {#if study.eventScheduleError}<p role="alert">{study.eventScheduleError}</p>
-    {:else if !events.length}<p class="property-empty">No scheduled events.</p>{/if}
-    {#each events as event, index (index)}
-      {@const type = Object.hasOwn(eventActions, event.type) ? event.type : null}
-      {@const action = type ? eventActions[type] : undefined}
-      {@const prefix = `events.${index}.`}
-      {@const key = result?.selected[index]}
-      {@const row = key ? model.get(key) : undefined}
-      {@const selected = row ? labelOf(row) : undefined}
-      {#if type && action}
-      {@const target = 'target'}
-      {@const bus = action.target === 'bus'}
-      <fieldset class="event" aria-label={`Event ${index + 1}`}>
-        <legend class="sr-only">Event {index + 1}</legend>
-        <div class="event-row">
-          <div class="event-field event-time">
-            <label for={controlId(prefix + 'time')}>Time<span class="field-unit">s</span></label>
-            <input id={controlId(prefix + 'time')} aria-label={`Event ${index + 1} time (s)`} type="number" step="any" min="0" max={duration} placeholder={'time' in event.fields ? 'Invalid' : 'Unspecified'} bind:value={() => numberOf(event.time), next => study.setField('time', next, index)}
-              aria-invalid={errors.has(prefix + 'time') || undefined} aria-describedby={description(prefix + 'time')} />
-            {@render errorFor(prefix + 'time')}
-          </div>
-          <div class="event-field event-action">
-            <label for={controlId(prefix + 'action')}>Action</label>
-            <select id={controlId(prefix + 'action')} aria-label={`Event ${index + 1} action`} disabled={!result} value={event.type} onchange={e => study.changeEventType(index, type, e.currentTarget.value)}>
-              {#each Object.entries(eventActions) as [type, action] (type)}<option value={type}>{action.label}</option>{/each}
-            </select>
-          </div>
-          <div class="event-field event-target">
-            <label for={controlId(prefix + target)}>{bus ? 'Bus' : 'Line'}</label>
-            <EntryPicker {selected} source={bus ? busChoices : branchChoices} id={controlId(prefix + target)}
-              label={`Event ${index + 1} ${bus ? 'bus' : 'line'}`} collectionLabel={bus ? 'Buses' : 'Lines'}
-              unresolved={String(event.target ?? 'Unspecified')} onselect={key => { study.chooseEventElement(index, key); }}
-              invalid={errors.has(prefix + target)} describedby={description(prefix + target)} />
-            {@render errorFor(prefix + target)}
-          </div>
-          <button type="button" class="c-icon-btn event-remove" aria-label={`Remove event ${index + 1}`} title="Remove event"
-            onclick={() => remove(index)}><Icon name="close" /></button>
-        </div>
-        {#if action.fields?.length}
-          <div class="impedance">
-            {#each action.fields as { key: field, label, unit, issue } (field)}
-              {@const key = eventKey(index, field)}
-              <div class="event-field">
-                <label for={controlId(key)}>{field}<span class="field-unit">{unit}</span></label>
-                <input id={controlId(key)} aria-label={`${field} ${unit}, event ${index + 1} ${label}`} type="number" step="any"
-                  placeholder={field in event.fields ? 'Invalid' : 'Unspecified'} bind:value={() => numberOf(event.fields[field]), next => study.setField(field, next, index)} aria-invalid={errors.has(key) || errors.has(prefix + issue) || undefined}
-                  aria-describedby={[description(key), description(prefix + issue)].filter(Boolean).join(' ') || undefined} />
-                {@render errorFor(key)}
+  <div class="solver-fields">
+    <section aria-label="Events">
+      <div class="property-heading"><h3>Events</h3><div class="actions">
+        {#each additions as [type, action], i (type)}
+          <button id={i ? undefined : controlId('events')} type="button" class="c-icon-btn" aria-label={action.add}
+            title={action.add} disabled={!result?.[action.target] || !canAdd} onclick={() => add(type)}
+            {@attach type === 'fault_on' && tutorial('fault')}><Icon name={action.icon} /></button>
+        {/each}
+        <button type="button" class="c-icon-btn" aria-label="Order events by time" title="Order events by time" disabled={!events.length || !events.every(event => event.editable)} onclick={() => study.sortEvents()}><Icon name="sort" /></button>
+      </div></div>
+      {#if study.eventScheduleError}<p role="alert">{study.eventScheduleError}</p>
+      {:else if !events.length}<p class="property-empty">No scheduled events.</p>{/if}
+      {#each events as event, index (index)}
+        {@const type = Object.hasOwn(eventActions, event.type) ? event.type : null}
+        {@const action = type ? eventActions[type] : undefined}
+        {@const prefix = `events.${index}.`}
+        {@const key = result?.selected[index]}
+        {@const row = key ? model.get(key) : undefined}
+        {@const selected = row ? labelOf(row) : undefined}
+        {#if type && action}
+          {@const target = 'target'}
+          {@const bus = action.target === 'bus'}
+          <fieldset class="event" aria-label={`Event ${index + 1}`}>
+            <legend class="sr-only">Event {index + 1}</legend>
+            <div class="event-row">
+              <div class="event-field event-time">
+                <label for={controlId(prefix + 'time')}>Time<span class="field-unit">s</span></label>
+                <input id={controlId(prefix + 'time')} aria-label={`Event ${index + 1} time (s)`} type="number" step="any" min="0" max={duration} placeholder={'time' in event.fields ? 'Invalid' : 'Unspecified'} bind:value={() => numberOf(event.time), next => study.setField('time', next, index)}
+                  aria-invalid={errors.has(prefix + 'time') || undefined} aria-describedby={description(prefix + 'time')} />
+                {@render errorFor(prefix + 'time')}
               </div>
-            {/each}
+              <div class="event-field event-action">
+                <label for={controlId(prefix + 'action')}>Action</label>
+                <select id={controlId(prefix + 'action')} aria-label={`Event ${index + 1} action`} disabled={!result} value={event.type} onchange={e => study.changeEventType(index, type, e.currentTarget.value)}>
+                  {#each Object.entries(eventActions) as [type, action] (type)}<option value={type}>{action.label}</option>{/each}
+                </select>
+              </div>
+              <div class="event-field event-target">
+                <label for={controlId(prefix + target)}>{bus ? 'Bus' : 'Line'}</label>
+                <EntryPicker {selected} source={bus ? busChoices : branchChoices} id={controlId(prefix + target)}
+                  label={`Event ${index + 1} ${bus ? 'bus' : 'line'}`} collectionLabel={bus ? 'Buses' : 'Lines'}
+                  unresolved={String(event.target ?? 'Unspecified')} onselect={key => { study.chooseEventElement(index, key); }}
+                  invalid={errors.has(prefix + target)} describedby={description(prefix + target)} />
+                {@render errorFor(prefix + target)}
+              </div>
+              <button type="button" class="c-icon-btn event-remove" aria-label={`Remove event ${index + 1}`} title="Remove event"
+                onclick={() => remove(index)}><Icon name="close" /></button>
+            </div>
+            {#if action.fields?.length}
+              <div class="impedance">
+                {#each action.fields as { key: field, label, unit, issue } (field)}
+                  {@const key = eventKey(index, field)}
+                  <div class="event-field">
+                    <label for={controlId(key)}>{field}<span class="field-unit">{unit}</span></label>
+                    <input id={controlId(key)} aria-label={`${field} ${unit}, event ${index + 1} ${label}`} type="number" step="any"
+                      placeholder={field in event.fields ? 'Invalid' : 'Unspecified'} bind:value={() => numberOf(event.fields[field]), next => study.setField(field, next, index)} aria-invalid={errors.has(key) || errors.has(prefix + issue) || undefined}
+                      aria-describedby={[description(key), description(prefix + issue)].filter(Boolean).join(' ') || undefined} />
+                    {@render errorFor(key)}
+                  </div>
+                {/each}
+              </div>
+              {#each [...new Set(action.fields.map(field => field.issue))] as issue (issue)}{@render errorFor(prefix + issue)}{/each}
+            {/if}
+          </fieldset>
+        {:else}
+          <div class="property-row">
+            <span>Event {index + 1}{event.type ? ` (${event.type})` : ''}</span>
+            <button type="button" class="c-icon-btn" aria-label={`Remove event ${index + 1}`} title="Remove event"
+              onclick={() => remove(index)}><Icon name="close" /></button>
           </div>
-          {#each [...new Set(action.fields.map(field => field.issue))] as issue (issue)}{@render errorFor(prefix + issue)}{/each}
         {/if}
-      </fieldset>
-      {:else}
-        <div class="property-row">
-          <span>Event {index + 1}{event.type ? ` (${event.type})` : ''}</span>
-          <button type="button" class="c-icon-btn" aria-label={`Remove event ${index + 1}`} title="Remove event"
-            onclick={() => remove(index)}><Icon name="close" /></button>
-        </div>
-      {/if}
-    {/each}
+      {/each}
+    </section>
 
-    <section class="solver-section" aria-label={integrationFields[0]?.group ?? 'Settings'}>
-      <h3>{integrationFields[0]?.group ?? 'Settings'}</h3>
-      {#each integrationFields as field (field.key)}{@render numberField(field)}{/each}
+    <section aria-label="Integration">
+      <h3>Integration</h3>
+      {@render numberFields('Integration')}
       <div class="property-row initialization"><label for={controlId(initialization.key)}>{initialization.label}</label><div class="property-control property-field">
         <select id={controlId(initialization.key)} value={typeof initial === 'string' ? initial : ''}
           aria-invalid={errors.has(initialization.key) || undefined} aria-describedby={description(initialization.key)} onchange={e => study.setField(initialization.key, e.currentTarget.value)}>
@@ -188,23 +186,20 @@
       </div></div>
     </section>
 
-    <section class="solver-section" aria-label="Solver status">
+    <section aria-label="Solver status">
       <h3>Solver status</h3>
       <div class="property-row">
         <span>GridKit</span>
         <span role="status">{run?.elapsed === undefined ? status : status + ' in ' + runtime(run.elapsed)}</span>
       </div>
     </section>
-    </div>
-    <Monitors />
   </div>
+  <Monitors>{@render numberFields('Monitors')}</Monitors>
 </section>
 
 <style>
   fieldset { min-width: 0; gap: 0; }
-  .actions, .section-heading { display: flex; align-items: center; gap: var(--spacing-xs); }
-  .section-heading { justify-content: space-between; flex-wrap: wrap; margin-top: 8px; }
-  .section-heading h3 { margin: 0; padding-block: 0; white-space: nowrap; }
+  .actions { display: flex; align-items: center; gap: var(--spacing-xs); }
   .event { padding: var(--spacing-sm) 0 var(--spacing-md); border-bottom: 1px solid var(--color-divider); container: event / inline-size; }
   .event-row {
     display: grid;
@@ -244,13 +239,11 @@
     .event-remove { grid-column: 2; }
     .impedance { grid-template-columns: repeat(2, minmax(0, 6rem)); }
   }
-  .property-empty { margin: 4px 0; }
-  .solver-section { margin-top: 12px; }
+  .property-empty { margin: var(--spacing-xs) 0; }
   .initialization select { text-overflow: ellipsis; }
-  .solver-settings { display: flex; flex-direction: column; flex: 1; min-width: 0; }
-  .solver-columns { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--spacing-md); align-items: start; }
+  .solver-settings { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--spacing-md); align-items: start; }
   .solver-fields { min-width: 0; }
   @container property-sheet (min-width: 832px) {
-    .solver-columns { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--spacing-xl); }
+    .solver-settings { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--spacing-xl); }
   }
 </style>

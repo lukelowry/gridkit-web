@@ -2,7 +2,7 @@ import { estimateRecording } from '../study/recording.js';
 import { untrack } from 'svelte';
 import { studyInput, type StudyInput, type StudyInputKind } from '../study/inputs.js';
 import {
-  mappedMonitors, monitorClasses, outputIds, portableFile, type CompiledFile, caseStem, named, equal, withInputs, type ElementRecord, type Partition, studyFormat, type StudyFiles,
+  monitorClasses, outputIds, portableFile, type CompiledFile, caseStem, named, equal, withInputs, type ElementRecord, type Partition, studyFormat, type StudyFiles,
   type SolverFile,
 } from 'formats';
 import { derivedOutputs, type Solver } from 'solver';
@@ -337,14 +337,6 @@ export class CaseSession {
     return monitorClasses(this.document, selection === undefined ? this.runNetwork.wanted() : [], selection);
   });
   readonly recording = $derived.by(() => estimateRecording(this.study.value, this.#monitorClasses));
-  recordNetwork() {
-    const study = { ...this.study.value };
-    delete study.monitored_variables;
-    this.study.update(study, false);
-  }
-  recordMapped() {
-    this.study.update({ ...this.study.value, monitored_variables: mappedMonitors(this.document, this.runNetwork.wanted()) }, false);
-  }
 
   /** Class-wide signals for the next run. Both frequencies depend on the same bus voltage angle. */
   readonly monitors = $derived.by(() => {

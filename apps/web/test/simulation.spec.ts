@@ -40,6 +40,7 @@ test('Solver edits the next recording while the plot lists only the current run'
   const show = (name: string) => plot.getByRole('menuitemradio', { name: new RegExp('^' + name + '\\b') });
 
   await expect(panel.getByRole('checkbox')).toHaveCount(0);
+  await expect(panel.getByRole('button')).toHaveCount(0);
   await expect(bus).toContainText('2 / 4');
   await expect(branch).toContainText('0 /');
   await expect(derived).toContainText('2 / 2');
@@ -58,7 +59,7 @@ test('Solver edits the next recording while the plot lists only the current run'
   await expect(toggle('Va')).toHaveAttribute('aria-pressed', 'true');
   await expect(bus).toContainText('1 / 4');
   await expect(start).toBeEnabled();
-  await panel.getByRole('button', { name: 'Full network' }).click();
+  await toggle('Vm').click();
   await start.click();
   await expect(picker).toHaveAccessibleName('Plot signal: Vm');
 
@@ -140,7 +141,8 @@ test('invalid monitor settings disable signal toggles without hiding the recordi
   await start.click();
   await expect(picker).toHaveAccessibleName('Plot signal: Vm');
   const invalid = { tmax: 1, events: [], monitored_variables: { Bus: { '*': 'Vm' } } };
-  await page.locator('input[aria-label="Import solver file"]').setInputFiles(json('invalid.solver.json', invalid));
+  const importer = page.locator('input[aria-label="Import solver file"]');
+  await importer.setInputFiles(json('invalid.solver.json', invalid));
   await expect(start).toBeDisabled();
   const panel = page.getByRole('region', { name: 'Monitors' });
   await expect(panel.getByRole('alert')).toContainText('Invalid monitors');
@@ -154,7 +156,8 @@ test('invalid monitor settings disable signal toggles without hiding the recordi
   await menu.getByRole('menuitemradio', { name: /^Va\b/ }).click();
   await expect(picker).toHaveAccessibleName('Plot signal: Va');
   expect(await downloadSolver(page)).toEqual(invalid);
-  await panel.getByRole('button', { name: 'Full network' }).click();
+  await importer.setInputFiles(json('corrected.solver.json', { ...invalid, monitored_variables: { Bus: { '*': ['Vm'] } } }));
+  await expect(panel.getByRole('alert')).toHaveCount(0);
   await expect(start).toBeEnabled();
   await expect(vm).toBeEnabled();
   expect(run.submitted()).toBe(1);
@@ -189,7 +192,15 @@ test('solver fields take effect immediately, persist across navigation and expor
   await openCase(page, small);
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
   const form = page.getByRole('region', { name: 'Solver', exact: true });
-  await page.getByLabel('Duration', { exact: true }).fill('12');
+  await expect(form.getByRole('heading')).toHaveText(['Events', 'Integration', 'Solver status', 'Monitors']);
+  const integration = form.getByRole('region', { name: 'Integration' });
+  const monitors = form.getByRole('region', { name: 'Monitors' });
+  const duration = integration.getByRole('spinbutton').first();
+  await expect(duration).toHaveAccessibleName('Duration');
+  await duration.fill('12');
+  const interval = monitors.getByRole('spinbutton', { name: 'Output interval' });
+  await expect(interval).toHaveValue('0.01');
+  await expect(monitors.getByLabel('Estimated output size')).toContainText('1,201 samples');
   const tolerance = page.getByLabel('Relative tolerance', { exact: true });
   await expect(tolerance).toHaveValue('0.001');
   await tolerance.fill('0.0000001');
@@ -225,7 +236,8 @@ test('solver fields take effect immediately, persist across navigation and expor
   await importer.setInputFiles(json('settings.json', imported));
   await expect(tolerance).toHaveAttribute('placeholder', 'Unspecified');
   await expect(page.getByLabel('Duration', { exact: true })).toHaveValue('7');
-  await page.getByLabel('Output interval', { exact: true }).fill('0.02');
+  await interval.fill('0.02');
+  await expect(monitors.getByLabel('Estimated output size')).toContainText('351 samples');
   const changed = { ...imported, dt_monitor: 0.02 };
   expect(await downloadSolver(page)).toEqual(changed);
   await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
@@ -636,7 +648,7 @@ test('shows partial class selections and raw size for sparse monitors in a solve
   await panel.getByText('Bus', { exact: true }).click();
   const vm = panel.getByRole('button', { name: /^Vm\b/ });
   await expect(vm).toHaveAttribute('aria-pressed', 'mixed');
-  await panel.getByRole('button', { name: 'Full network' }).click();
+  await vm.click();
   await expect(estimate).not.toContainText('2 signals');
   await expect(vm).toHaveAttribute('aria-pressed', 'true');
 });

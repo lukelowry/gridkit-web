@@ -296,6 +296,8 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .property-list { position: relative; container: property-sheet / inline-size; padding: 0 var(--spacing-lg) var(--spacing-xl); overflow-wrap: anywhere; }
 .property-list section + section { margin-top: var(--spacing-md); }
 .property-list h3 { padding: var(--spacing-md) 0 var(--spacing-2xs); }
+.property-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--spacing-xs) var(--spacing-md); min-height: var(--control-height); }
+.property-heading h3 { padding: 0; }
 .property-list h4 { margin: var(--spacing-xl) 0 var(--spacing-xs); font: var(--type-label); font-weight: var(--weight-emphasis); color: var(--color-text-3); }
 .property-row { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 13rem; align-items: center; gap: var(--spacing-lg); min-height: var(--spacing-touch-h); margin-inline: calc(-1 * var(--spacing-sm)); padding: var(--spacing-xs) var(--spacing-sm); }
 .property-row + .property-row { border-top: 1px solid var(--color-divider); }

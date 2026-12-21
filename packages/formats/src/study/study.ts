@@ -19,7 +19,7 @@ export interface Field {
   key: string;
   label: string;
   unit: string;
-  group: string;
+  group: 'Integration' | 'Monitors';
   min?: number | undefined;
   max?: number;
   step: string;

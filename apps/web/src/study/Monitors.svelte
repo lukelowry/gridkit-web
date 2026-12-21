@@ -1,7 +1,9 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import { getSession } from '../context.js';
   import Icon from '../ui/Icon.svelte';
 
+  let { children }: { children: Snippet } = $props();
   const session = getSession();
   const estimate = $derived(session.recording);
   const count = new Intl.NumberFormat();
@@ -13,7 +15,7 @@
 </script>
 
 <section aria-label="Monitors">
-  <div class="heading">
+  <div class="property-heading">
     <h3>Monitors</h3>
     <output aria-label="Estimated output size">
       <span>{count.format(estimate.columns)} {estimate.columns === 1 ? 'signal' : 'signals'}</span>
@@ -25,10 +27,7 @@
       {/if}
     </output>
   </div>
-  <div class="presets">
-    <button type="button" title="Restore default and mapped signals" onclick={() => session.recordNetwork()}>Full network</button>
-    <button type="button" onclick={() => session.recordMapped()}>Mapped signals only</button>
-  </div>
+  {@render children()}
   {#if estimate.issue}<p role="alert">{estimate.issue}</p>{/if}
   {#each session.monitors as { scope, signals } (scope)}
     {@const selected = signals.filter(signal => signal.checked)}
@@ -57,13 +56,9 @@
 
 <style>
   section { min-width: 0; }
-  .heading, output, .presets { display: flex; align-items: center; flex-wrap: wrap; gap: var(--spacing-xs) var(--spacing-md); }
-  .heading { justify-content: space-between; padding-block: var(--spacing-md) var(--spacing-2xs); }
-  .heading h3 { padding: 0; }
+  output { display: flex; align-items: center; flex-wrap: wrap; gap: var(--spacing-xs) var(--spacing-md); }
   output, .names, .count, small { color: var(--color-text-2); font: var(--type-compact); font-variant-numeric: tabular-nums; }
   output span, .count { white-space: nowrap; }
-  .presets { gap: var(--spacing-sm); margin-block: var(--spacing-xs) var(--spacing-md); }
-  .presets button { border-color: var(--color-border); }
   details { border-top: 1px solid var(--color-divider); }
   details:last-child { border-bottom: 1px solid var(--color-divider); }
   summary { padding-block: var(--spacing-xs); }

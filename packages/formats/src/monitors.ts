@@ -61,7 +61,7 @@ export function monitoredOutputs(document: CaseDocument): ReadonlyMap<string, Re
 }
 
 /** Choose a common set per solver scope and write only per-ID exceptions. */
-function selectionOf(document: CaseDocument, wanted: readonly WantedOutput[], models: CaseDocument['models'], includeDefaults = true) {
+function selectionOf(document: CaseDocument, wanted: readonly WantedOutput[], models: CaseDocument['models']) {
   const selection: Selection = Object.create(null), { keys } = document.layout;
   for (const collection of ['buses', 'devices'] as const) {
     const bus = collection === 'buses', { classes, nativeIds } = keys[collection];
@@ -70,7 +70,7 @@ function selectionOf(document: CaseDocument, wanted: readonly WantedOutput[], mo
       const scope = bus ? 'Bus' : kind;
       if (bus && !document.network.busClasses.has(kind)) throw new Error(`Unknown model: ${kind}.`);
       const available = recordableOutputs({ network: document.network, models }, { collection, class: kind });
-      const names = new Set<string>(includeDefaults ? defaults(collection, available) : []);
+      const names = new Set<string>(defaults(collection, available));
       for (const item of wanted) if (item.collection === collection && (!item.class || item.class === kind))
         names.add(item.output);
       let groups = choices.get(scope);
@@ -90,11 +90,6 @@ function selectionOf(document: CaseDocument, wanted: readonly WantedOutput[], mo
     }
   }
   return selection;
-}
-
-/** Explicit choices use GridKit's own monitor selection, just like imported solver files. */
-export function mappedMonitors(document: CaseDocument, wanted: readonly WantedOutput[]) {
-  return selectionOf(document, wanted, document.models, false);
 }
 
 /** Class indices are in file order. Look up sparse bus requests without walking a million unselected rows. */

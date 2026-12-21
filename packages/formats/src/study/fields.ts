@@ -1,8 +1,8 @@
 import type { Action, Field, StudyIssue, EventType } from './study.js';
 
 export const solverFields = [
-  { key: 'tmax', label: 'Duration', unit: 's', group: '', min: 0, step: 'any' },
-  { key: 'dt_monitor', label: 'Output interval', unit: 's', group: '', min: 0, step: 'any' },
+  { key: 'tmax', label: 'Duration', unit: 's', group: 'Integration', min: 0, step: 'any' },
+  { key: 'dt_monitor', label: 'Output interval', unit: 's', group: 'Monitors', min: 0, step: 'any' },
   { key: 'rel_tol', label: 'Relative tolerance', unit: '', group: 'Integration', min: 0, step: 'any' },
   { key: 'abs_tol', label: 'Absolute tolerance', unit: '', group: 'Integration', min: 0, step: 'any' },
   { key: 'dt_fixed', label: 'Integration step', unit: 's', group: 'Integration', min: 0, step: 'any' },
