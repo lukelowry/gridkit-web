@@ -44,6 +44,7 @@ export interface CaseRequests {
   partition: { args: { file: CompiledFile }; result: Inspection<Partition> };
   state: { args: { file: CompiledFile; id: number }; result: Inspection<InspectedState> };
   elementState: { args: { state: number; id: string }; result: JsonObject | undefined };
+  extent: { args: { state: number | null; target: ElementTarget; field: string; magnitude: boolean }; result: readonly [number, number] | null };
   categories: { args: { state: number | null; target: ElementTarget; field: string }; result: (number | string)[] };
   schedule: { args: { study: SolverFile }; result: ScheduleCheck };
   frame: { args: { layout?: Pick<RunValues, 'target' | 'rows' | 'outputs'>; sample: Pick<RunValues, 'at' | 'values'> | null }; result: void };

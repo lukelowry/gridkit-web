@@ -1,0 +1,243 @@
+<script lang="ts">
+  import { onDestroy, tick, type Snippet } from 'svelte';
+  import { curveValue, errorMessage, extentOf, reframe, type Anchor, type Curve, type Extent, type ScaledProperty } from 'workspace';
+
+  let { row, signal, gradient, curve, fixedRange, onchange }: {
+    row: ScaledProperty; signal: Snippet; gradient: string | undefined;
+    curve: Curve; fixedRange: () => Promise<Extent>; onchange: (curve: Curve) => void;
+  } = $props();
+  const { unit, recorded, constraint } = $derived(row.scale);
+  const percent = $derived(row.control === 'color' || constraint === 'fraction');
+  const suffix = $derived(percent ? '%' : row.path === 'bearing' ? '°' : /radius|width|size|offset/.test(row.path) ? 'px' : '');
+  const name = $derived(row.control === 'color' ? 'Palette position' : row.name);
+  let previous: Extent | undefined;
+  let center: number | null = null;
+  let issue = $state('');
+  let busy = $state(false);
+  let plot: HTMLDivElement;
+  let selected = $state(0);
+  let drag = $state.raw<{ pointer: number; start: Anchor; pos: Anchor; x: Extent; y: Extent; width: number; height: number }>();
+  let frame = 0;
+  let pending: Curve | undefined;
+  let closed = false;
+  onDestroy(() => { closed = true; cancelAnimationFrame(frame); });
+
+  const points = $derived(curve.anchors);
+  const fixed = $derived(curve.domain === 'fixed');
+  const x = $derived(drag?.x ?? extentOf(curve));
+  const y = $derived.by((): Extent => {
+    if (drag) return drag.y;
+    if (percent) return [0, 1];
+    const values = [...row.range, ...points.map(p => p[1])];
+    const lo = Math.min(0, ...values), hi = Math.max(...values);
+    // Leave room to pull the highest point up. Round to stable steps as a point moves.
+    const step = 10 ** Math.floor(Math.log10(hi - lo)) / 2;
+    const pad = Math.max(step, (hi - lo) / 10);
+    return [constraint === 'nonnegative' ? 0 : Math.floor((lo - pad) / step) * step, Math.ceil((hi + pad) / step) * step];
+  });
+  const span = ([a, b]: Extent) => b - a;
+  const position = (v: number, axis: Extent) => (v - axis[0]) / span(axis);
+  const display = (v: number) => String(Number(v.toPrecision(6)));
+  const input = (v: number) => fixed ? display(v) : display(v * 100) + '%';
+  const output = (v: number) => display(percent ? v * 100 : v);
+  const readout = ([a, b]: Anchor) => input(a) + (fixed && unit ? ' ' + unit : '') + ' → ' + output(b) + suffix;
+  const path = $derived.by(() => {
+    const samples = Array.from({ length: 161 }, (_, i) => x[0] + span(x) * i / 160);
+    samples.push(...points.map(p => p[0]));
+    return samples.sort((a, b) => a - b).map((v, i) =>
+      (i ? 'L' : 'M') + position(v, x) * 100 + ',' + (1 - position(curveValue(curve, v), y)) * 100).join(' ');
+  });
+
+  async function extents(choice: string) {
+    issue = '';
+    if (choice === 'fixed') {
+      if (curve.domain === 'fixed') return;
+      center = curve.center;
+      busy = true;
+      try {
+        const bounds = previous ?? await fixedRange();
+        if (!closed) onchange(reframe(curve, bounds, null));
+      } catch (cause) {
+        issue = errorMessage(cause, 'Could not read the signal range.');
+      } finally { busy = false; }
+    } else {
+      if (curve.domain === 'fixed') previous = extentOf(curve);
+      onchange(reframe(curve, choice === 'all' ? 'all' : 'shown', curve.domain === 'fixed' ? center : curve.center));
+    }
+  }
+  async function focusPoint(i: number) {
+    selected = i;
+    await tick();
+    plot?.querySelectorAll<HTMLButtonElement>('.point')[i]?.focus({ preventScroll: true });
+  }
+  function add(at?: number) {
+    // The keyboard and toolbar add a point halfway across the widest interval.
+    let i = 1;
+    if (at === undefined) {
+      for (let j = 2; j < points.length; j++) {
+        if (points[j]![0] - points[j - 1]![0] > points[i]![0] - points[i - 1]![0]) i = j;
+      }
+      at = (points[i - 1]![0] + points[i]![0]) / 2;
+    } else i = points.findIndex(p => p[0] >= at!);
+    if (i <= 0 || at <= points[i - 1]![0] || at >= points[i]![0]) return;
+    onchange({ ...curve, anchors: points.toSpliced(i, 0, [at, curveValue(curve, at)]) });
+    void focusPoint(i);
+  }
+  function remove(i: number) {
+    if (i <= 0 || i >= points.length - 1 || drag) return;
+    onchange({ ...curve, anchors: points.toSpliced(i, 1) });
+    void focusPoint(i - 1);
+  }
+
+  function move(i: number, a: number, b: number) {
+    const gap = span(x) / 1000;
+    const lo = points[i - 1], hi = points[i + 1];
+    if (!fixed && (!lo || !hi)) a = points[i]![0];
+    if (lo) a = Math.max(a, lo[0] + gap);
+    if (hi) a = Math.min(a, hi[0] - gap);
+    if (percent || constraint === 'nonnegative') b = Math.max(0, b);
+    if (percent) b = Math.min(1, b);
+    const anchor: Anchor = [Number(a.toPrecision(12)), Number(b.toPrecision(12))];
+    if (lo && anchor[0] <= lo[0] || hi && anchor[0] >= hi[0]) return;
+    const next = { ...curve, anchors: points.with(i, anchor) };
+    if (!drag) onchange(next);
+    else {
+      pending = next;
+      if (!frame) frame = requestAnimationFrame(flush);
+    }
+  }
+  function flush() {
+    frame = 0;
+    if (pending) onchange(pending);
+    pending = undefined;
+  }
+  function start(event: PointerEvent & { currentTarget: HTMLButtonElement }, i: number) {
+    if (drag || event.button !== 0) return;
+    selected = i;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    const { width, height } = plot.getBoundingClientRect();
+    drag = { pointer: event.pointerId, start: points[i]!, pos: [event.clientX, event.clientY], width, height, x, y };
+  }
+  function slide(event: PointerEvent) {
+    if (!drag || event.pointerId !== drag.pointer) return;
+    const { start, pos, width, height } = drag;
+    const steps = event.shiftKey ? 1000 : 200;
+    const delta = (pixels: number, size: number) => Math.round(pixels / size * steps) / steps;
+    move(selected, start[0] + delta(event.clientX - pos[0], width) * span(x),
+      start[1] + delta(pos[1] - event.clientY, height) * span(y));
+  }
+  function finish(event: PointerEvent) {
+    if (drag?.pointer !== event.pointerId) return;
+    cancelAnimationFrame(frame);
+    flush();
+    drag = undefined;
+  }
+  function adjust(event: KeyboardEvent, i: number) {
+    if (drag) return;
+    if (event.key === 'Delete' || event.key === 'Backspace') { event.preventDefault(); remove(i); return; }
+    const dx = Number(event.key === 'ArrowRight') - Number(event.key === 'ArrowLeft');
+    const dy = Number(event.key === 'ArrowUp') - Number(event.key === 'ArrowDown');
+    if (!dx && !dy) return;
+    event.preventDefault();
+    const step = event.shiftKey ? 0.001 : 0.01;
+    move(i, points[i]![0] + dx * span(x) * step, points[i]![1] + dy * span(y) * step);
+  }
+</script>
+
+<div class="editor" role="group" aria-label="Mapping curve">
+  <div class="row">
+    <strong>{name}{suffix ? ' (' + suffix + ')' : ''}</strong>
+    <output>{readout(points[selected] ?? points[0]!)}</output>
+  </div>
+  <div class={['plot', { color: gradient !== undefined }]} {@attach node => { plot = node; }}>
+    {#if gradient}
+      <span class="c-ramp" aria-hidden="true" style:background-image={gradient}></span>
+    {/if}
+    <svg aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none">
+      <path class="grid" d="M25 0V100M50 0V100M75 0V100M0 25H100M0 50H100M0 75H100" />
+      {#if y[0] < 0}<path class="zero" d={'M0 ' + y[1] / span(y) * 100 + 'H100'} />{/if}
+      <path d={path} />
+    </svg>
+    {#each [0, 0.5, 1] as at (at)}
+      <span class="ytick" style:bottom={at * 100 + '%'}>{output(y[0] + at * span(y))}</span>
+      <span class="xtick" style:left={at * 100 + '%'} style:transform={'translateX(-' + at * 100 + '%)'}>{input(x[0] + at * span(x))}</span>
+    {/each}
+    <button class="surface" type="button" aria-label="Add point on curve" title="Add point"
+      onclick={event => add(event.detail ? x[0] + span(x) * event.offsetX / plot.clientWidth : undefined)}></button>
+    {#each points as point, i (i)}
+      <button type="button" class="point" aria-label={'Point ' + (i + 1) + ', ' + readout(point)} aria-pressed={selected === i}
+        aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight" title="Arrow keys to move, Shift for fine steps"
+        style:left={Math.max(0, Math.min(1, position(point[0], x))) * 100 + '%'}
+        style:bottom={Math.max(0, Math.min(1, position(point[1], y))) * 100 + '%'}
+        onfocus={() => selected = i} onclick={() => selected = i} onkeydown={event => adjust(event, i)}
+        onpointerdown={event => start(event, i)} onpointermove={slide} onlostpointercapture={finish}></button>
+    {/each}
+  </div>
+  {@render signal()}
+  <div class="axis">
+    <label>Extents
+      <select aria-label="Extents" value={curve.domain} disabled={busy} onchange={event => extents(event.currentTarget.value)}>
+        {#if recorded}<option value="all">Whole simulation</option>{/if}
+        <option value="shown">{recorded ? 'Each time step' : 'Whole case'}</option>
+        <option value="fixed">Fixed</option>
+      </select>
+    </label>
+    {#if curve.domain !== 'fixed'}
+      <label>Center
+        <span class="c-field">
+          <input type="number" step="any" placeholder="Auto" aria-label="Center" value={curve.center ?? ''} onchange={event => {
+            const value = event.currentTarget.valueAsNumber;
+            onchange({ ...curve, center: Number.isFinite(value) ? value : null });
+          }} />
+          {#if unit}<span class="c-field__suffix">{unit}</span>{/if}
+        </span>
+      </label>
+    {:else if unit}<span>{unit}</span>{/if}
+  </div>
+  {#if issue}<span role="alert">{issue}</span>{/if}
+  <div class="row tools">
+    <select aria-label="Interpolation" value={curve.interpolation}
+      onchange={event => onchange({ ...curve, interpolation: event.currentTarget.value === 'pchip' ? 'pchip' : 'linear' })}>
+      <option value="linear">Linear</option>
+      <option value="pchip" title="Shape-preserving cubic interpolation">Smooth</option>
+    </select>
+    <button type="button" onclick={() => add()}>Add point</button>
+    <button type="button" disabled={selected === 0 || selected >= points.length - 1} onclick={() => remove(selected)}>Remove point</button>
+  </div>
+</div>
+
+<style>
+  .editor { container-type: inline-size; font-variant-numeric: tabular-nums; }
+  .row, .axis, label { display: flex; align-items: center; gap: var(--spacing-sm); flex-wrap: wrap; }
+  output, .axis > :last-child:not(:first-child) { margin-inline-start: auto; }
+  output { color: var(--color-primary-text); }
+  .plot { position: relative; height: clamp(128px, 24dvh, 220px); margin: 20px 14px 36px 48px; background: var(--color-surface-1); }
+  .plot.color { margin-inline-start: 64px; }
+  .plot .c-ramp { position: absolute; inset-block: 0; right: calc(100% + 14px); width: 12px; height: auto; }
+  .color .ytick { right: calc(100% + 32px); }
+  svg, .surface { position: absolute; inset: 0; width: 100%; height: 100%; }
+  path { stroke: var(--color-primary-text); stroke-width: 2; vector-effect: non-scaling-stroke; fill: none; }
+  svg { outline: 1px solid var(--color-border); }
+  .grid, .zero { stroke: var(--color-border); stroke-width: 1; }
+  .zero { stroke: var(--color-text-3); }
+  .surface, .point { padding: 0; min-height: 0; border: 0; cursor: crosshair; background: transparent !important; }
+  .point { position: absolute; transform: translate(-50%, 50%); width: 24px; height: 24px; cursor: grab; touch-action: none; }
+  .point::before { content: ''; display: block; margin: auto; width: 10px; height: 10px; border-radius: 50%;
+    border: 2px solid var(--color-primary-text); background: var(--color-surface-1); }
+  .point[aria-pressed="true"]::before, .point:hover::before { background: var(--color-primary-text); box-shadow: 0 0 0 3px var(--color-selected); }
+  .point:active { cursor: grabbing; }
+  .xtick, .ytick { position: absolute; color: var(--color-text-3); font: var(--type-caption); white-space: nowrap; }
+  .ytick { right: calc(100% + 14px); transform: translateY(50%); }
+  .xtick { top: calc(100% + 14px); }
+  .axis { padding-block: var(--spacing-sm); border-bottom: 1px solid var(--color-border); }
+  .c-field { width: 8rem; }
+  .tools { padding-top: var(--spacing-sm); }
+  .tools select { margin-inline-end: auto; }
+  @container (max-width: 24rem) {
+    .axis label { display: grid; grid-template-columns: 7ch minmax(0, 1fr); flex: 1 0 100%; }
+    .axis label:only-child, .axis label:has(+ span) { flex-basis: auto; }
+    .axis .c-field { width: auto; }
+    .tools { gap: var(--spacing-xs); }
+    .tools button { padding-inline: var(--spacing-xs); }
+  }
+</style>

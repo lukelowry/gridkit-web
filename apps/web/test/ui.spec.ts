@@ -823,7 +823,7 @@ test('state mappings survive changes of saved state', async ({ page }) => {
   }
   const color = await mappingMenu(page, 'Bus', 'Color');
   await expect(color.getByRole('group', { name: 'State', exact: true }).getByRole('menuitemradio', { name: 'Vr', exact: true })).toHaveAttribute('aria-checked', 'true');
-  await expect((await scalePanel(page, 'Bus', 'Color')).getByRole('radio', { name: 'Whole case', exact: true })).toBeChecked();
+  await expect((await scalePanel(page, 'Bus', 'Color')).getByRole('combobox', { name: 'Extents' })).toHaveValue('shown');
 });
 
 test('mappings apply, scale and restore only from the network header', async ({ page }) => {
@@ -863,15 +863,37 @@ test('mappings apply, scale and restore only from the network header', async ({ 
   expect(await savedRenderer()).not.toHaveProperty('mappings');
   await radius.click();
   await expect(menu.getByRole('menuitemradio', { name: 'number', exact: true })).toHaveAttribute('aria-checked', 'true');
-  // Scales sets how it reads, at once.
-  const output = (panel: Locator) => panel.getByRole('group', { name: 'Radius', exact: true }).getByRole('spinbutton', { name: 'Maximum', exact: true });
-  await output(await scalePanel(page, 'Bus', 'Radius')).fill('16');
+  const panel = await scalePanel(page, 'Bus', 'Radius');
+  const extents = panel.getByRole('combobox', { name: 'Extents' });
+  await expect(extents).toHaveValue('shown');
+  await expect(panel.getByRole('spinbutton')).toHaveCount(1);
+  await panel.getByRole('button', { name: 'Add point', exact: true }).click();
+  const point = panel.getByRole('button', { name: /^Point 2,/ });
+  await expect(point).toHaveAccessibleName('Point 2, 50% → 7.5px');
+  await panel.getByRole('combobox', { name: 'Interpolation' }).selectOption('pchip');
+  const box = (await point.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 42, box.y - 12, { steps: 6 });
+  await page.mouse.up();
+  await expect(point).not.toHaveAccessibleName('Point 2, 50% → 7.5px');
+  const edited = await point.getAttribute('aria-label');
+  await expect(page.getByRole('alert')).toHaveCount(0);
   await page.keyboard.press('Escape');
-  const scales = page.getByRole('dialog', { name: 'Scales', exact: true });
-  await expect(scales.getByRole('button', { name: /^Radius/ })).toBeFocused();
-  await page.keyboard.press('Escape');
-  await expect(scales).toBeHidden();
-  await expect(output(await scalePanel(page, 'Bus', 'Radius'))).toHaveValue('16');
+  await expect(page.getByRole('button', { name: 'Scales', exact: true })).toBeFocused();
+  await scalePanel(page, 'Bus', 'Radius');
+  await expect(point).toHaveAccessibleName(edited!);
+  await extents.selectOption('fixed');
+  await expect(panel.getByRole('spinbutton')).toHaveCount(0);
+  await expect(point).not.toHaveAccessibleName(/%/);
+  const first = panel.getByRole('button', { name: /^Point 1,/ });
+  await expect(first).toHaveAccessibleName('Point 1, 1 → 3px');
+  await first.press('ArrowLeft');
+  await expect(first).toHaveAccessibleName('Point 1, 0.99 → 3px');
+  await point.press('Delete');
+  await expect(panel.getByRole('button', { name: /^Point / })).toHaveCount(2);
+  await panel.getByRole('button', { name: 'Done' }).click();
+  await expect(page.getByRole('alert')).toHaveCount(0);
   await page.reload();
   await openCase(page);
   const fresh = await mappingMenu(page, 'Bus', 'Radius');
@@ -894,6 +916,28 @@ test('mappings apply, scale and restore only from the network header', async ({ 
   await restore.click();
   expect(await savedRenderer()).not.toHaveProperty('mappings');
   await expect(restore).toBeDisabled();
+});
+
+test('branch width edits persist without signal modifiers', async ({ page }) => {
+  await page.goto('./');
+  await openCase(page);
+  const width = await mappingMenu(page, 'Branch', 'Width');
+  await width.getByRole('menuitemradio', { name: 'X', exact: true }).click();
+  const dialog = await scalePanel(page, 'Branch', 'Width');
+  const signal = dialog.getByRole('combobox', { name: 'Signal' });
+  await expect(signal).toHaveValue('params.X');
+  await signal.selectOption('params.R');
+  await dialog.getByRole('button', { name: 'Add point', exact: true }).click();
+  const point = dialog.getByRole('button', { name: /^Point 2,/ });
+  await point.press('ArrowDown');
+  const name = await point.getAttribute('aria-label');
+  await expect(dialog.getByRole('checkbox')).toHaveCount(0);
+  await expect(dialog.locator('.c-ramp')).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Done' }).click();
+  await scalePanel(page, 'Branch', 'Width');
+  await expect(signal).toHaveValue('params.R');
+  await expect(point).toHaveAccessibleName(name!);
+  await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
 test('case mappings are independent in two tabs and reset on closing the same case', async ({ page, context }) => {
@@ -971,7 +1015,6 @@ test('edits an ordinal palette by color index and preserves its implicit values'
   await page.getByLabel('Category 3 label').fill('Spare');
   await page.getByLabel('Category 3 label').press('Tab');
   await page.getByRole('button', { name: 'Remove category 1' }).click();
-  await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
   await scalePanel(page, 'Bus', 'Color');
   await expect(page.getByLabel('Category 1 color')).toHaveValue('#0000ff');

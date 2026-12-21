@@ -1,9 +1,9 @@
 <script lang="ts">
   import {
-    basisIcons, mappingTarget, signalChoices, signalLabel, type MenuGroups, type PropertyRow,
+    mappingTarget, signalChoices, signalLabel, type MenuGroups, type PropertyRow,
   } from 'workspace';
   import { getSession } from '../../context.js';
-  import Icon from '../../ui/Icon.svelte';
+  import MappingLabel from './MappingLabel.svelte';
   import IconButton from '../../ui/IconButton.svelte';
   import MappingSection from './MappingSection.svelte';
   import MappingPopover from './MappingPopover.svelte';
@@ -12,7 +12,6 @@
 
   const session = getSession(), { mappings } = session;
   const id = $props.id();
-  const basisNames = { change: 'change', percent: 'percent change' } as const;
   const monitoredNext = (outputs: readonly string[]) => outputs.map(output => signalLabel(output)).join(', ') + ' on next run';
   /** Signals available to this property, including any it already reads. */
   function choices(row: PropertyRow, later: (id: string) => boolean): MenuGroups {
@@ -27,14 +26,6 @@
   }
   const unavailable = (row: PropertyRow) => !row.signals.length && !row.reads.length;
 </script>
-
-{#snippet detail(row: PropertyRow)}
-  {#if row.reads.length}
-    <small class="c-action__detail" title={row.reads.map(read => row.signalLabel(read.output)).join(', ')}>
-      {#each row.reads as read, index (index)}{#if index}, {/if}{row.signalLabel(read.output)}{#if read.basis !== 'value'}<Icon name={basisIcons[read.basis]} /><span class="sr-only">{basisNames[read.basis]}</span>{/if}{/each}
-    </small>
-  {/if}
-{/snippet}
 
 <MappingPopover kind="Mappings" disabled={!mappings.groups.length} {@attach tutorial('elevation', 'color')}>
   {#each mappings.groups as group, i (group.mark.id)}
@@ -52,14 +43,10 @@
         <SubmenuRow label={row.label} groups={choices(row, group.later)} disabled={blocked} data-picker-choice
           aria-describedby={next ? id + row.key : undefined} title={blocked ? 'No signals to map' : next || undefined}
           {@attach tutorial(mappingTarget(row.key))}>
-          <span class="c-action__label">{row.name}</span>{@render detail(row)}
+          <MappingLabel {row} />
         </SubmenuRow>
         {#if next}<span id={id + row.key} class="sr-only">{next}.</span>{/if}
       {/each}
     </MappingSection>
   {/each}
 </MappingPopover>
-
-<style>
-  .c-action__detail :global(svg) { width: 12px; height: 12px; margin-inline-start: 1px; vertical-align: -2px; }
-</style>

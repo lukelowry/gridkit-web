@@ -2,6 +2,7 @@ import { caseReader, studyFormat, unpack } from 'formats';
 import { expect, it, vi } from 'vitest';
 import ieee39 from '../../../../library/cases/IEEE39/IEEE39.case.json';
 import { compiledFile } from '../../../formats/test/compile.js';
+import { linearCurve } from '../network/curve.js';
 import { networkPlan } from '../network/plan.js';
 import { createPreferences } from '../preferences/state.svelte.js';
 import { testHost } from '../../test/host.js';
@@ -174,7 +175,7 @@ it('records branch power only for the IEEE39 case that requested it', async () =
     summary: session.summary, preferences, simulation: true }).wanted());
   const baseline = selection();
   expect(baseline.channels).toHaveLength(88);
-  session.mappings.set({ mark: 'branches', path: 'color' }, { kind: 'colormap', colormap: 'viridis', field: 'mon.p1', magnitude: false, domain: 'shown', center: null });
+  session.mappings.set({ mark: 'branches', path: 'color' }, { kind: 'colormap', colormap: 'viridis', field: 'mon.p1', magnitude: false, curve: linearCurve([0, 1], 'shown', null) });
   const mapped = selection();
   expect(mapped.channels).toHaveLength(134);
   expect(mapped.channels.filter(channel => channel.output === 'p1')).toHaveLength(46);
@@ -427,7 +428,7 @@ it('changes partition independently of state, ignores a late read, and clears on
     ['None', 'slow', 'Default Partition'], ['Open partition…', 'Download partition'],
   ]);
   session.mappings.set({ mark: 'buses', path: 'visible' }, { kind: 'field', field: 'partition.member.1' });
-  session.mappings.set({ mark: 'buses', path: 'color' }, { kind: 'colormap', colormap: { kind: 'categorical', values: ['East'], colors: ['#123456'] }, field: 'partition.name', magnitude: false, domain: 'shown', center: null });
+  session.mappings.set({ mark: 'buses', path: 'color' }, { kind: 'colormap', colormap: { kind: 'categorical', values: ['East'], colors: ['#123456'] }, field: 'partition.name', magnitude: false, curve: linearCurve([0, 1], 'shown', null) });
   session.mappings.set({ mark: 'buses', path: 'radius' }, { kind: 'fixed', value: 7 });
   session.selectInputs({ partitions: [good] });
   expect(session.mappings.options.buses!.visible).toBe('$partition.member.1');
@@ -582,12 +583,13 @@ it('shares property rows and preserves the signal and basis when resetting a sca
   expect(mappings.customized).toBe(false);
 
   mappings.choose(color(), 'mon.Vm');
-  mappings.measure(scale(), 'change', false);
   const row = scale(), encoding = row.scale.encoding;
   if (encoding.kind !== 'colormap') throw new Error('Expected a color scale');
-  mappings.set(row, { ...encoding, domain: [-5, 5] });
+  mappings.set(row, { ...encoding, field: 'mon.Vm~change', magnitude: true,
+    curve: { domain: 'fixed', interpolation: 'pchip', anchors: [[0, 0], [2, 0.8], [5, 1]] } });
   expect(mappings.atDefault(scale())).toBe(false);
   mappings.reset(scale());
+  expect(scale().encoding).toMatchObject({ field: 'mon.Vm~change', magnitude: true, curve: { domain: 'all', interpolation: 'linear' } });
   expect(scale().scale.measure).toEqual({ output: 'mon.Vm', basis: 'change' });
   expect(mappings.atDefault(scale())).toBe(true);
   expect(session.runNetwork.wanted()).toContainEqual(expect.objectContaining({ output: 'Vm' }));

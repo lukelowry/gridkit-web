@@ -203,7 +203,6 @@ test('chooses the partition file once and maps its buses without changing the st
   await expect(panel.getByLabel('Category 1 label')).toHaveValue('East');
   await expect(panel.getByLabel('Category 3 label')).toHaveValue('External');
   await page.keyboard.press('Escape');
-  await page.keyboard.press('Escape');
   const visible = await mappingMenu(page, 'Bus', 'Visibility');
   await visible.getByRole('menuitemradio', { name: 'East', exact: true }).click();
   await expect(page.getByRole('group', { name: 'Branch Mappings' })).toContainText('East');

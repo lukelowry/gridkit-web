@@ -130,7 +130,11 @@
   }
   const projection = $derived<'flat' | 'tilt' | 'globe'>(globe ? 'globe' : pitch >= 1 ? 'tilt' : 'flat');
   // The marks drawn, as their mappings resolve: what the header lists as mapped.
-  export function controls() { return { projection, earth, scale: scene.scale, ready: revealed, exportable, request, fault }; }
+  function colorDomain(mark: string) {
+    const index = scene.entries.findIndex(entry => entry?.mark.id === mark);
+    return host.opened?.view.domains[index] ?? null;
+  }
+  export function controls() { return { colorDomain, projection, earth, ready: revealed, exportable, request, fault }; }
   export function project(next: 'flat' | 'tilt' | 'globe') {
     if (!revealed || (next === 'globe' && !earth) || next === projection) return;
     projectionOverride = next === 'globe';

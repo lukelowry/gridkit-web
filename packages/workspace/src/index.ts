@@ -33,9 +33,10 @@ export { partitionColumns } from './network/partition.js';
 export { failuresOf, networkScene, sceneFields, sceneTables, spaceOf, themeOf, type GeographyLayer, type NetworkScene } from './network/scene.js';
 export { dataset, refOf, rowsOf, targetOfTable } from './domain/data.js';
 export { controlsOf, focusOf, resolveControls } from './network/controls.js';
-export type { Domain, Encoding } from './network/encoding.js';
+export { curveValue, extentOf, identityRamp, linearCurve, reframe, type Curve, type Anchor, type Extent } from './network/curve.js';
+export type { Encoding } from './network/encoding.js';
 export { earthSpace } from './network/defaults.js';
-export { categoryMap, drawnColormap, isVoltage, voltagePalette } from './network/scales.js';
+export { categoryMap, drawnColormap, fixedExtent, isVoltage, voltagePalette } from './network/scales.js';
 export { basisIcons, type PropertyRow, type ScaledProperty } from './network/properties.js';
 export { signalChoices } from './domain/signal-choices.js';
 
@@ -62,6 +63,6 @@ export { type Basis } from 'solver';
 export { bases, leastSpan, measureUnit, outputMeasure, referenced } from './domain/measure.js';
 export { sampledName, signalLabel } from './domain/signals.js';
 export {
-  categoryNames, paletteColors, paletteCss, paletteLabel, palettes, rampNames, scaleTicks, themeKind,
-  type ColorScale, type PaletteSetting, type ThemeColormap,
+  categoryNames, paletteColors, paletteCss, paletteLabel, palettes, rampNames, themeKind,
+  type PaletteSetting, type ThemeColormap,
 } from './ramps.js';

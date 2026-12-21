@@ -4,8 +4,8 @@
   import Icon from './Icon.svelte';
   import { observeViewport, viewportBounds } from './viewport.js';
 
-  let { label, closeLabel = 'Close', compact = false, busy = false, back, onclose, children, footer, leading, titleControls }: {
-    label: string; closeLabel?: string; compact?: boolean;
+  let { label, closeLabel = 'Close', compact = false, beside = false, busy = false, back, onclose, children, footer, leading, titleControls }: {
+    label: string; closeLabel?: string; compact?: boolean; beside?: boolean;
     /** While busy, a press outside the dialog leaves it open; Esc and Close still ask `onclose`. */
     busy?: boolean;
     back?: { label: string; run(): void } | undefined;
@@ -65,7 +65,7 @@
   }
 </script>
 
-<dialog aria-labelledby={heading} class={{ compact }} {@attach mount}
+<dialog aria-labelledby={heading} class={{ compact, beside }} {@attach mount}
   oncancel={event => { if (event.cancelable) { event.preventDefault(); dismiss(); } }}
   onpointerdown={event => { backdropPress = outside(event); }}
   onpointercancel={() => { backdropPress = false; }}
@@ -107,6 +107,11 @@
   dialog[open] { display: flex; flex-direction: column; }
   dialog.compact { inline-size: min(28rem, var(--dialog-width)); block-size: fit-content; max-block-size: var(--dialog-height); }
   dialog::backdrop { background: rgb(0 0 0 / 0.55); }
+  dialog.beside { block-size: fit-content; max-block-size: var(--dialog-height); }
+  dialog.beside::backdrop { background: transparent; }
+  @media (min-width: 768px) {
+    dialog.beside { margin-inline-start: calc(var(--safe-left) + 16px); }
+  }
   header { display: flex; flex-wrap: wrap; align-items: center; flex-shrink: 0; min-height: var(--control-height); padding-inline-start: var(--spacing-md); border-bottom: 1px solid var(--color-border); }
   h2 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .fill { flex: 1; }
@@ -121,7 +126,7 @@
   .dialog-body { display: flex; flex: 1 1 auto; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; flex-direction: column; }
   .dialog-body :global(.dialog-form) { display: flex; flex: 1; min-height: 0; max-width: none; }
   @media (max-width: 767px) {
-    dialog:not(.compact) { inline-size: var(--dialog-viewport-width, 100vw); block-size: var(--dialog-viewport-height, 100dvh); margin: 0; padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left); border: 0; border-radius: 0; }
+    dialog:not(.compact, .beside) { inline-size: var(--dialog-viewport-width, 100vw); block-size: var(--dialog-viewport-height, 100dvh); margin: 0; padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left); border: 0; border-radius: 0; }
     header > button { margin-inline-start: auto; }
     .title-controls { overflow-x: auto; }
   }

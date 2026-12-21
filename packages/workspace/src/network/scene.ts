@@ -1,11 +1,11 @@
 import { field, when, type Camera, type ExprInput, type LatkitError, type Mark, type Reach, type Scene, type Size } from 'latkit';
 import { branch, record, type CaseDocument } from 'formats';
 import { earthSpace, fittedSizes, oceanOf } from './defaults.js';
-import { categoryNames, type ColorScale } from '../ramps.js';
-import { colorScaleOf } from './encoding.js';
-import { scaleMeasure } from './scales.js';
+import { categoryNames } from '../ramps.js';
+import { measureOf } from '../domain/measure.js';
+import { sampledName } from '../domain/signals.js';
 import { recordedField } from 'solver';
-import type { Diagnostic, MarkDefinition } from './marks.js';
+import { scaleInput, type Diagnostic, type MarkDefinition } from './marks.js';
 import type { NetworkPlan } from './plan.js';
 import { legible, rgbOf } from '../color.js';
 import { controlsOf, resolveControls } from './controls.js';
@@ -30,7 +30,6 @@ interface SceneMark { readonly mark: MarkDefinition; readonly path: string }
 interface CategoryLegend { readonly title: string; readonly names: readonly string[] }
 export interface NetworkScene {
   readonly scene: Scene;
-  readonly scale: ColorScale | null;
   readonly categories: readonly CategoryLegend[];
   readonly stateId?: number | undefined;
   readonly partition?: NetworkPlan['partition'];
@@ -52,7 +51,7 @@ const markOf = (kind: 'vertices' | 'edges', table: string, options: Record<strin
  */
 function fitted(size: unknown, mapping: unknown, fit: Size | undefined): unknown {
   const own = record(fit);
-  if (!Array.isArray(record(mapping)?.scale) || typeof own?.units !== 'number' || typeof own.atMost !== 'number' || own.atMost <= 0) return size;
+  if ((!Array.isArray(record(mapping)?.scale) && !record(mapping)?.curve) || typeof own?.units !== 'number' || typeof own.atMost !== 'number' || own.atMost <= 0) return size;
   const most = own.atMost, share = (pixels: number) => ({ mul: [size, pixels / most] });
   return { units: share(own.units), atLeast: share(Number(own.atLeast ?? 0)), atMost: size };
 }
@@ -101,8 +100,6 @@ export function networkScene(resolved: NetworkPlan, { globe, recorded = [], swit
   }
   const empty = new Set<string>();
   const categories: CategoryLegend[] = [];
-  const buses = simulation && resolved.marks.find(mark => mark.target.collection === 'buses');
-  let scale: ColorScale | null = null;
   for (const mark of resolved.marks) {
     const { table, structure } = mark, path = 'network.marks.' + mark.id;
     const fallback: Record<string, ExprInput> = { elevation: 0, color: resolved.theme.missing ?? '#808080',
@@ -127,17 +124,11 @@ export function networkScene(resolved: NetworkPlan, { globe, recorded = [], swit
     // A legend describes the installed recording, which may still be waiting for a requested output.
     const paint = mark.options.color;
     const map = paint && typeof paint === 'object' && 'colormap' in paint ? paint.colormap : null;
-    if (map && options.legend !== null) {
-      const color = colorScaleOf(paint);
-      const read = color && scaleMeasure(color.field, color.magnitude, resolved.fields(mark.target));
-      const available = !read?.recorded || samples.available.has(recordedField(read.recorded));
-      if (available && mark === buses && color && read) {
-        const { info, measure, unit, signed } = read;
-        const name = (info?.label ?? measure.output) + (color.magnitude ? ' magnitude' : '') + (unit ? ' (' + unit + ')' : '');
-        scale = { name, map: color.map, domain: color.domain, signed, fit: resolved.fit };
-      }
-      if (available && typeof map === 'object' && map.kind === 'categorical' && Array.isArray(map.colors)) {
-        const title = color?.field === 'partition.name' ? 'Partition' : mark.target.class ?? table;
+    if (options.legend !== null && map && typeof map === 'object' && map.kind === 'categorical' && Array.isArray(map.colors)) {
+      const field = scaleInput(record(paint)?.value)?.field;
+      const output = field && sampledName(measureOf(field).output);
+      if (!output || samples.available.has(recordedField(output))) {
+        const title = field === 'partition.name' ? 'Partition' : mark.target.class ?? table;
         if (options.legend === undefined) options.legend = { title };
         const custom = record(options.legend)?.title;
         categories.push({ title: typeof custom === 'string' ? custom : title, names: categoryNames(map) });
@@ -178,7 +169,7 @@ export function networkScene(resolved: NetworkPlan, { globe, recorded = [], swit
     controls: resolveControls({ ...controls, reach }, custom, motion === 'reduce'),
     ease: simulation || motion === 'reduce' ? 0 : resolved.ease ?? v.animationMs / 1000,
   };
-  return { scene, entries, scale, categories, diagnostics, stateId: resolved.state?.id, partition: resolved.partition, ...resolved.camera && { camera: resolved.camera } };
+  return { scene, entries, categories, diagnostics, stateId: resolved.state?.id, partition: resolved.partition, ...resolved.camera && { camera: resolved.camera } };
 }
 
 const drawn = new WeakMap<NetworkScene, ReadonlySet<string>>();

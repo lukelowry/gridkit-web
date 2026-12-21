@@ -117,7 +117,7 @@
     <div class="header-network" hidden={view !== 'network'}>
       {#if networkView && network}
         <div class="c-toolbar__group" role="group" aria-label="Network controls">
-          <ScaleList ready={network.ready} scale={network.scale} />
+          <ScaleList ready={network.ready} colorDomain={network.colorDomain} />
           <MappingList />
           <NetworkOptions projection={network.projection} earth={network.earth} ready={network.ready} onproject={networkView.project} />
         </div>

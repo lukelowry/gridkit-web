@@ -3,6 +3,8 @@ import { sampledName } from '../domain/signals.js';
 import { field, type Expr, type ExprInput } from 'latkit';
 import type { InspectedState } from '../case/protocol.js';
 import type { MarkDefinition } from './marks.js';
+import { drawEncoding } from './encoding.js';
+import { extentOf, type Curve } from './curve.js';
 import { mapFieldReads, mapOptionExpressions, optionReads } from './expressions.js';
 import { derivedOutput, recordedField } from 'solver';
 import { partitionFields } from './partition.js';
@@ -79,7 +81,8 @@ function deviation(id: string, original: unknown, available: SampleTable['availa
 export function changed(options: Readonly<Record<string, unknown>>, samples: SampleTable, share: number): Expr | null {
   const past = new Map<string, Expr>();
   if (share > 0) for (const [property, value] of Object.entries(options)) mapOptionExpressions(value, property, expr => {
-    const domain = record(expr)?.domain;
+    const curve = record(expr)?.curve as Curve | undefined;
+    const domain = curve?.domain === 'fixed' ? extentOf(curve) : record(expr)?.domain;
     mapFieldReads(expr, (id, original) => {
       const name = deviation(id, original, samples.available);
       if (!name) return original;
@@ -118,12 +121,12 @@ export function networkOption(value: unknown, samples: SampleTable, fallback: Ex
       const sample = record(original)?.step === true ? read.step() : read;
       return sample.toJSON();
     });
-    if (!sampled && !readsState) return mapped;
+    if (!sampled && !readsState) return drawEncoding(mapped);
     // An inherited length in drawing units is bounded in pixels. Expressions here return pixel sizes.
     const length = record(baseSlot);
     const inheritedValue = length && 'units' in length ? length.atMost : baseSlot;
     // An expression has no text of its own: a label without its value reads none.
     const base = readsState && inheritedValue !== undefined ? inheritedValue : !nested ? fallback : slot === 'visible' ? false : slot === 'text' || slot === 'color' ? null : 0;
-    return missing ? base : { fallback: [mapped, base] };
+    return missing ? base : { fallback: [drawEncoding(mapped), base] };
   }, inherited);
 }

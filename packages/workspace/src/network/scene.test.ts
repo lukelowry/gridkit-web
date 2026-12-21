@@ -454,7 +454,7 @@ it('keeps additional native marks independent of inventory defaults and preserve
 });
 
 it('frames only external case tables when a scene also has local symbols or geography', () => {
-  const input: NetworkScene = { scale: null, categories: [], entries: [], diagnostics: [], scene: {
+  const input: NetworkScene = { categories: [], entries: [], diagnostics: [], scene: {
     space: { plane: { y: 'down' } }, tables: { Bus: { fields: { x: [1] } } },
     marks: [{ vertices: 'Bus' }, { lines: ['map', 'Land'] }, { edges: ['case', 'Branch'] }],
   } };
@@ -488,7 +488,7 @@ it('uses the state for a color and inherits the site color when a state or a row
 
 it('requests only drawn fields, referenced rows and explicit joins, in reference order', () => {
   const document = testDocument(caseReader.network, fixture(), testModels);
-  const input: NetworkScene = { scale: null, categories: [], entries: [], diagnostics: [], scene: { space: 'plane', marks: [
+  const input: NetworkScene = { categories: [], entries: [], diagnostics: [], scene: { space: 'plane', marks: [
     { edges: ['case', 'Branch'], ends: ['ports.bus1', 'ports.bus2'],
       color: { field: 'params.kv', of: 'ports.bus1' }, width: { field: 'state.tap', from: ['state', 'Branch'] } },
     { vertices: ['case', 'Bus'], radius: { field: 'params.R', from: ['case', 'LoadZ'] },
@@ -564,14 +564,6 @@ it('keeps labels and membership filters available beyond the categorical color l
   expect(signals('visible')).toContain('partition.member.255');
 });
 
-it('only describes the bus scale when its output is installed', () => {
-  const options = { document: testDocument(caseReader.network, fixture(), testModels), preferences: createPreferences(testHost(), '{}'), geographic: false,
-    simulation: true, mappings: { buses: { color: { colormap: 'rdbu', value: '$mon.Vm~change', domain: [-0.1, 0.1] } } } };
-  expect(networkScene(options).scale).toBeNull();
-  const drawn = networkScene({ ...options, recorded: [{ table: 'Bus', output: 'Vm' }] });
-  expect(drawn.scale).toMatchObject({ map: 'rdbu', signed: true, domain: [-0.1, 0.1] });
-});
-
 it('keeps categorical legends and accessible labels in sync with derived recordings and explicit legend settings', () => {
   const document = testDocument(caseReader.network, fixture(), testModels);
   const color = { colormap: { kind: 'categorical', colors: ['#123456'], values: [60], categories: ['Nominal'] }, value: '$derived.busFrequency' };
@@ -579,12 +571,9 @@ it('keeps categorical legends and accessible labels in sync with derived recordi
   const mappings = { buses: { color } };
   const waiting = networkScene({ ...options, mappings });
   expect(waiting.categories).toEqual([]);
-  expect(waiting.scale).toBeNull();
   const recorded = [{ table: 'Bus', output: 'frequencyDeviation' }];
   const shown = networkScene({ ...options, recorded, mappings: { buses: { color, legend: { title: 'Frequency' } } } });
   expect(shown.categories).toEqual([{ title: 'Frequency', names: ['Nominal'] }]);
-  expect(shown.scale?.name).toContain('Hz');
   const hidden = networkScene({ ...options, recorded, mappings: { buses: { color, legend: null } } });
   expect(hidden.categories).toEqual([]);
-  expect(hidden.scale).toBeNull();
 });

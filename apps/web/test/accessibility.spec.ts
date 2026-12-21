@@ -81,7 +81,6 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await scalePanel(page, 'Bus', 'Radius');
     await accessible(page, 'Scales');
     await page.keyboard.press('Escape');
-    await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'Solver', exact: true }).click();
     await page.getByRole('button', { name: 'Downloads', exact: true }).click();
     await accessible(page, 'Solver commands');

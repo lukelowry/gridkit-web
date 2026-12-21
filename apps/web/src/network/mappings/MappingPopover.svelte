@@ -5,9 +5,9 @@
   import PickerPanel from '../../ui/PickerPanel.svelte';
   import Popover from '../../ui/Popover.svelte';
 
-  let { kind, label = kind, disabled = false, children: content, footer, ...button }: Omit<HTMLButtonAttributes, 'children' | 'disabled'> & {
+  let { kind, label = kind, disabled = false, children: content, ...button }: Omit<HTMLButtonAttributes, 'children' | 'disabled'> & {
     kind: 'Mappings' | 'Scales'; label?: string; disabled?: boolean;
-    children: Snippet<[() => void]>; footer?: Snippet;
+    children: Snippet<[() => void]>;
   } = $props();
 </script>
 
@@ -16,7 +16,7 @@
     <IconButton {...button} {label} icon={kind === 'Mappings' ? 'mapping' : 'scale'} {disabled} aria-haspopup="dialog" popovertarget={id} />
   {/snippet}
   {#snippet children(close)}
-    <PickerPanel {label} search={false} maxHeight={560} {footer}>
+    <PickerPanel {label} search={false} maxHeight={560}>
       {@render content(close)}
     </PickerPanel>
   {/snippet}
