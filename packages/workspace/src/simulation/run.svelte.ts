@@ -185,7 +185,7 @@ export class RunSession {
         this.#results = new RunResults(port, this.policy.packetBytes, { ...this.context, angles: this.#angles });
         this.#reader = { results: this.#results, range: () => this.status.progress?.range, failed: this.#report };
       }
-      await load({ signal: renderSignal(signal) });
+      await load({ workers: true, signal: renderSignal(signal) });
       signal.throwIfAborted();
       const folder = await (this.#folder ??= openTileFolder().catch(cause => { this.#folder = undefined; throw cause; }));
       signal.throwIfAborted();

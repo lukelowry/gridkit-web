@@ -5,6 +5,7 @@
   import LoadingBar from '../ui/LoadingBar.svelte';
   import { getAbortSignal, onDestroy, untrack } from 'svelte';
   import type { Source, Tiles } from 'latkit';
+  import { menuTarget } from '../ui/latkit.js';
   import { geography, geographyLayers, geographyOptions, loadGeography } from './geography.js';
   import type { ElementRef } from 'formats';
   import { getSession, getWorkspace } from '../context.js';
@@ -32,7 +33,8 @@
   let picked: ElementRef | null | undefined;
 
   const plan = $derived(run ? session.runNetwork : session.caseNetwork);
-  const revealed = $derived.by((): boolean => host.presented && host.ready);
+  // Reveal the framed view while edges and tiles finish. Full readiness still gates the controls and export.
+  const ready = $derived.by((): boolean => host.presented && host.ready);
   const style = $derived(geographyOptions(preferences.site, preferences.value.geography).style);
   const url = $derived(earthSpace(plan.space) ? style?.url : undefined);
   let archive = $state.raw<Tiles>();
@@ -72,9 +74,9 @@
   });
   const fault = $derived(active ? host.fault : '');
   const issues = $derived(active && host.opened ? [...scene.diagnostics, ...host.diagnostics] : []);
-  $effect(() => { if (revealed || fault || plan.usesState) void session.readState(); });
-  const drawn = $derived(host.drawn && revealed);
-  const fittable = $derived(active && !host.stopped && !fault && revealed && !empty);
+  $effect(() => { if (ready || fault || plan.usesState) void session.readState(); });
+  const drawn = $derived(host.drawn && ready);
+  const fittable = $derived(active && !host.stopped && !fault && ready && !empty);
   const exportable = $derived(!host.stopped && !host.fault && !empty);
   let request = $state.raw<ExportRequest>();
   // Snapshot once the current scene has drawn, including samples requested by opening Export.
@@ -111,10 +113,14 @@
       const ref = refOf(hit.row);
       if (document.get(ref)) workspace.openElement(ref);
     });
-    view.on('menu', ({ hits, trigger }) => {
+    view.on('menu', event => {
       if (!canvas) return;
-      const hit = hits.find(hit => hit.row.data === dataset && document.get(refOf(hit.row)));
-      const ref = hit ? refOf(hit.row) : trigger.device === 'keyboard' ? selected : null, box = canvas.getBoundingClientRect();
+      const ref = menuTarget(event, row => {
+        if (row.data !== dataset) return;
+        const element = refOf(row);
+        return document.get(element) ? element : undefined;
+      }, selected);
+      const { trigger } = event, box = canvas.getBoundingClientRect();
       picked = ref;
       canvas.focus({ preventScroll: true });
       workspace.openMenu(ref, { x: box.left + trigger.point[0], y: box.top + trigger.point[1] }, 'network', [
@@ -128,9 +134,9 @@
     view.on('camera', camera => { if ('pitch' in camera) pitch = camera.pitch; });
   }
   const projection = $derived<'flat' | 'tilt' | 'globe'>(globe ? 'globe' : pitch >= 1 ? 'tilt' : 'flat');
-  export function controls() { return { projection, earth, ready: revealed, exportable, request, fault }; }
+  export function controls() { return { projection, earth, ready, exportable, request, fault }; }
   export function project(next: 'flat' | 'tilt' | 'globe') {
-    if (!revealed || (next === 'globe' && !earth) || next === projection) return;
+    if (!ready || (next === 'globe' && !earth) || next === projection) return;
     projectionOverride = next === 'globe';
     host.opened?.view.fly({ pitch: next === 'tilt' ? tilt : 0 });
   }
@@ -186,11 +192,11 @@
 
 <div class="network-view">
   <span class="sr-only" id={inspectionId}>{inspection} {categoryLabels}</span>
-  <canvas bind:this={canvas} hidden={!active} class:revealed aria-busy={active && !fault && !revealed} aria-label="Network view" aria-describedby={inspectionId} data-ready={drawn} tabindex="0" onblur={() => notices.step('')}></canvas>
+  <canvas bind:this={canvas} hidden={!active} class:revealed={host.presented} aria-busy={active && !fault && !ready} aria-label="Network view" aria-describedby={inspectionId} data-ready={drawn} tabindex="0" onblur={() => notices.step('')}></canvas>
   {#if active && background && style?.attribution}
     <small class="attribution">{style.attribution}</small>
   {/if}
-  <LoadingBar busy={active && !fault && !empty && !revealed} label="Loading network" />
+  <LoadingBar busy={active && !fault && !empty && !ready} label="Loading network" />
   {#if active && empty}
     <div class="view-message empty-message">
       <p>No network elements.</p>

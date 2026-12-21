@@ -13,12 +13,13 @@ export function plotMarks(plot: PlotData, monitor: MonitorOptions, traceColor: s
   const colorOf = (value: Expr | null) => !source ? { colormap: ramp, value: '$series' } : value ? { colormap: ramp, value, ...domain } : null;
   const stroke = { width: highContrast ? Math.max(2.5, monitor.width) : monitor.width, ...monitor.glow && { glow: monitor.glow } };
   const offset = vertical && basis === 'value' ? frequencyOffset(vertical.output, plot.baseHz) : 0;
+  const rows = [plot.source.name, plot.table] as const;
   if (plot.groups) {
     // A group's band is a field of its table for the measure shown, as the solver worker measured it.
     const band = bandNames(vertical!, basis, reference);
     const shifted = (name: string) => offset ? field(name).add(offset) : field(name);
     const mean = shifted(band.mean), greatest = shifted(band.greatest);
-    const lines = (trace: Expr): Lines => ({ lines: plot.source.table(plot.table), trace, interpolation: monitor.interpolation,
+    const lines = (trace: Expr): Lines => ({ lines: rows, trace, interpolation: monitor.interpolation,
       color: colorOf(source?.time ? coordinate() : trace), ...stroke });
     const edge = stroke.width * 0.5;
     return [{ ...lines(greatest), width: edge, name: plot.source.name + '/greatest', fill: band.least },
@@ -32,10 +33,10 @@ export function plotMarks(plot: PlotData, monitor: MonitorOptions, traceColor: s
     : source?.time ? coordinate() : across && monitor.colorBy === 'x' ? across : y);
   // A baseline fill reaches zero of a value. latkit draws a fill at its trace's offset, so a change or a percent, measured from
   // each row's own reference, has none.
-  if (!across) return [{ lines: plot.source.table(table), trace: y, interpolation: monitor.interpolation, color, ...stroke,
+  if (!across) return [{ lines: rows, trace: y, interpolation: monitor.interpolation, color, ...stroke,
     ...plot.canFillToZero && monitor.fillToZero && { fill: -offset } } satisfies Lines];
-  if (!vertical) return [{ lines: plot.source.table(table), trace: [across, y], color, ...stroke } satisfies Lines];
+  if (!vertical) return [{ lines: rows, trace: [across, y], color, ...stroke } satisfies Lines];
   // A line of `[x, y]` runs straight through every sample; a vertex marks where each element is at the time shown.
-  return [{ lines: plot.source.table(table), trace: [across, y], color, ...stroke } satisfies Lines,
-    { vertices: plot.source.table(table), position: [across, y], color, radius: 3.5 }];
+  return [{ lines: rows, trace: [across, y], color, ...stroke } satisfies Lines,
+    { vertices: rows, position: [across, y], color, radius: 3.5 }];
 }

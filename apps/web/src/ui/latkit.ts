@@ -1,4 +1,5 @@
-import { Gpu, load, type Budget } from 'latkit';
+import type { ElementRef } from 'formats';
+import { Gpu, load, type Budget, type Row, type ViewEvents } from 'latkit';
 import { renderSignal } from 'workspace';
 
 let budget: Budget = {};
@@ -8,7 +9,7 @@ let startup: Promise<void> | undefined;
 /** The site's first settings request shares startup time with GPU acquisition. */
 export function rendererStartup(settings?: Promise<void>) { startup = settings; }
 
-// LatKit uses the available memory to choose how many time samples to draw per line.
+// Latkit uses the available memory to choose how many time samples to draw per line.
 // Keep every line, use its extremes at wide zoom, and fetch finer samples on zoom in.
 export function configureRenderer(next: Budget, denseLines = false) {
   budget = denseLines ? { bytes: 160 << 20, uploadPerFrame: 8 << 20, ...next } : next;
@@ -26,17 +27,23 @@ async function waitForSettings(signal: AbortSignal) {
 }
 
 /** Latkit owns shared acquisition, cancellation and device recovery; the budget is set before any view draws. */
-export async function latkit(life?: AbortSignal): Promise<Gpu> {
-  const signal = renderSignal(life);
+export async function latkit(signal = renderSignal()): Promise<Gpu> {
   await waitForSettings(signal);
   return active = await Gpu.shared({ budget, signal });
 }
 
-/**
- * Starts loading the GPU, and beside it the jobs module its views hand their work to, before a view asks for them. A failure
- * shows where a view asks.
- */
+/** Warm the jobs module and workers while the shared GPU waits for site settings. Views report any failures. */
 export function preload() {
-  load({ rendering: false }).catch(() => {});
-  latkit().catch(() => {});
+  void load({ rendering: false, workers: true }).catch(() => {});
+  void latkit().catch(() => {});
+}
+
+/** A keyboard menu with no focused row acts on the current selection. */
+export function menuTarget({ hits, trigger }: ViewEvents['menu'],
+  resolve: (row: Row) => ElementRef | undefined, selected: ElementRef | null) {
+  for (const { row } of hits) {
+    const ref = resolve(row);
+    if (ref) return ref;
+  }
+  return trigger.device === 'keyboard' && hits.length === 0 ? selected : null;
 }

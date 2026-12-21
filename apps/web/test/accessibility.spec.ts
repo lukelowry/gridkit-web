@@ -178,11 +178,24 @@ test('the network and the plot say each step the keyboard takes', async ({ page 
   await network.focus();
   await page.keyboard.press('Tab');
   await saying(hovered);
+  const openHovered = async () => {
+    const name = (await hovered())!;
+    expect(name).toBeTruthy();
+    await page.keyboard.press('Enter');
+    const dialog = page.getByRole('dialog', { name, exact: true });
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+  };
   const first = await hovered();
+  await page.keyboard.press('Space');
+  await expect(network).toHaveAccessibleDescription(new RegExp('Selected: ' + first));
   // The line's buses lie above and below it.
   for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowDown');
   await expect.poll(hovered).not.toBe(first);
   await saying(hovered);
+  // Enter opens the row reached by the keys even with a different row selected.
+  await openHovered();
   // A plot step names the trace, its value and its time, as the readout does.
   await plot.focus();
   await page.keyboard.press('Tab');
@@ -191,4 +204,5 @@ test('the network and the plot say each step the keyboard takes', async ({ page 
   await saying(reading);
   await page.keyboard.press('ArrowRight');
   await saying(reading);
+  await openHovered();
 });

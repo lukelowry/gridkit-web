@@ -19,7 +19,7 @@
     "solver": "workspace:*",
     "workspace": "workspace:*",
     "@tanstack/svelte-virtual": "^3.13.47",
-    "latkit": "0.20.0",
+    "latkit": "0.21.0",
     "svelte": "^5.57.1",
     "zod": "^4.0.0"
   },

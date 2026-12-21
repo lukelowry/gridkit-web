@@ -61,7 +61,8 @@ it('reports a first-frame timeout instead of retrying indefinitely; retry rebuil
 });
 
 it('shows a view only once its first fit applies, never the camera it opened with', async () => {
-  let fitted!: (camera: unknown) => void;
+  let fitted!: (camera: unknown) => void, complete!: () => void;
+  mocks.done.mockReturnValueOnce(new Promise<void>(resolve => { complete = resolve; }));
   mocks.fit.mockReturnValueOnce(new Promise(resolve => { fitted = resolve; }));
   const host = makeHost();
   vi.spyOn(host, 'framed').mockReturnValue([['case', 'Bus']]);
@@ -72,6 +73,10 @@ it('shows a view only once its first fit applies, never the camera it opened wit
   expect(host.presented).toBe(false);
   fitted({});
   await vi.waitFor(() => expect(host.presented).toBe(true));
+  expect(host.ready).toBe(false);
+  expect(host.drawn).toBe(false);
+  complete();
+  await vi.waitFor(() => expect(host.ready).toBe(true));
   host.retry(canvas);
   expect(host.presented).toBe(false);
   host.destroy();

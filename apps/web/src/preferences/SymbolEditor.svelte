@@ -48,7 +48,7 @@
     return () => { abort.abort(); opened?.destroy(); onissue(id); };
   });
   $effect(() => {
-    if (!view) return;
+    if (!view || view.scene === preview) return;
     try { view.scene = preview; report(view.failures); }
     catch (cause) { report([cause]); return; }
     void view.fit().catch(() => {});

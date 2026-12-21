@@ -66,7 +66,7 @@
   const dock = $derived(panel?.layout() ?? undocked);
 </script>
 
-<svelte:window onkeydowncapture={event => shortcutKey(workspace, event)} />
+<svelte:window onkeydown={event => shortcutKey(workspace, event)} />
 
 {#each studyInputKinds as kind (kind)}
   <input hidden type="file" multiple accept={`.${kind}.msgpack`} aria-label={`Open ${kind} files`} bind:this={pickers[kind]}

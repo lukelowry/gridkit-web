@@ -5,12 +5,12 @@
     type Playhead, type PlotAxis,
     type PlotData, type PlotViewport,
   } from 'workspace';
-  import { onMount } from 'svelte';
+  import { getAbortSignal, onMount } from 'svelte';
   import type { ElementRef } from 'formats';
-  import { attachTraceMenu } from './trace-menu.js';
   import { getSession, getWorkspace } from '../context.js';
   import { View, type Camera, type Hit, type Scene } from 'latkit';
-  import { latkit } from '../ui/latkit.js';
+  import { sampleFrame, sampleTime } from './sample.js';
+  import { latkit, menuTarget } from '../ui/latkit.js';
   import { themeColors } from '../ui/theme.js';
 
   let { plot, pending, opening, playhead, onseek, onviewport, onaxis, oncolors, onretry, ondetail }: {
@@ -67,7 +67,7 @@
   let appliedView: View | undefined;
   let appliedCamera: PlotViewport | undefined;
   export function focus() { canvas.focus({ preventScroll: true }); }
-  const sources = $derived(!plot ? [] : plot.from ? [plot.source, plot.from] : [plot.source]);
+  const sources = $derived(plot ? [plot.source, plot.from] : []);
   const camera = $derived(plot?.camera);
   let natural: PlotAxis | undefined;
   const quantity = $derived(plot?.y ?? plot?.x);
@@ -83,16 +83,16 @@
   const hoveredChannel = $derived(localChannel && sameReference(localChannel.element, hovered) ? localChannel : elements?.of(hovered));
   const group = $derived(elements?.group(hit?.row ?? null));
   const sample = $derived(hit && (group || localChannel && localChannel === hoveredChannel) ? hit.sample : undefined);
-  // A color quantity other than the axes' reads its own value from the run, once for each frame the hit lies nearest.
   const extra = $derived(plot?.color && plot.color !== plot.x && (plot.color !== quantity || plot.basis !== 'value') ? plot.color : null);
-  const frame = $derived(sample && Number(sample.frame));
+  const frame = $derived(sampleFrame(sample));
   $effect(() => {
-    const ref = hoveredChannel?.element, nearest = frame, drawn = extra;
+    const ref = hoveredChannel?.element, row = frame, color = extra;
     colorValue = null;
-    if (!plot || !drawn || !ref || nearest === undefined) return;
-    const abort = new AbortController();
-    plot.valueAt(plot.color ?? drawn, ref, nearest, abort.signal).then(value => { if (!abort.signal.aborted) colorValue = value; }, () => {});
-    return () => abort.abort();
+    if (!plot || !color || !ref || row === undefined) return;
+    const signal = getAbortSignal();
+    void plot.valueAt(color, ref, row, signal).then(value => {
+      if (!signal.aborted) colorValue = value;
+    }, () => {});
   });
   const numbers = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 6 });
   const reading = (name: string, value: number, unit: string) => [name, numbers.format(value), unit].filter(Boolean).join(' ');
@@ -105,7 +105,7 @@
     .filter(Boolean).join(', '));
   const label = $derived(group ? group.label + (hit?.mark?.endsWith('/mean') ? ' (mean)' : hit?.mark?.endsWith('/least') ? ' (minimum)' : ' (maximum)')
     : hoveredChannel ? channelLabel(hoveredChannel) : '');
-  const at = $derived(sample ? sample.at.toFixed(3) + ' s' : '');
+  const at = $derived(sampleTime(sample));
   $effect(() => ondetail(label ? { label, value, at } : null));
   const palette = $derived.by(() => {
     void preferences.theme; void preferences.contrast;
@@ -160,9 +160,22 @@
         if (!framing && initial.y) await command(live, initial, signal);
         if (disposed) return;
         appliedView = live; appliedCamera = commanded;
-        listeners.push(attachTraceMenu(live, canvas, row => elements?.channel(row)?.element, () => elements?.of(selected) ? selected : null,
-          (ref, at) => workspace.openMenu(ref, at, 'monitor')),
+        listeners.push(
+          live.on('menu', event => {
+            const ref = menuTarget(event, row => elements?.channel(row)?.element, elements?.of(selected) ? selected : null);
+            if (!ref) return;
+            const [x, y] = event.trigger.point, box = canvas.getBoundingClientRect();
+            canvas.focus({ preventScroll: true });
+            workspace.openMenu(ref, { x: box.left + x, y: box.top + y }, 'monitor');
+          }),
           live.on('at', at => onseek(at)),
+          live.on('click', ({ hit }) => {
+            if (plot?.x && hit.sample && elements?.channel(hit.row)) onseek(hit.sample.at);
+          }),
+          live.on('open', ({ hit }) => {
+            const ref = elements?.channel(hit.row)?.element;
+            if (ref) workspace.openElement(ref);
+          }),
           live.on('hovered', event => {
             hit = event.hit;
             onhover(elements?.channel(hit?.row ?? null)?.element ?? null);
@@ -174,8 +187,6 @@
             const row = rows.find(row => row.data === elements?.data && row.ids.length);
             const picked = row ? { data: row.data, table: row.table, id: row.ids[0]! } : null;
             workspace.chooseOnCanvas(elements?.channel(picked)?.element ?? null);
-            // A point picked on a line of `[x, y]` shows its time.
-            if (plot?.x && picked && hit?.sample && hit.row.data === picked.data && hit.row.table === picked.table && String(hit.row.id) === String(picked.id)) onseek(hit.sample.at);
           }),
           // A resize or wider value labels move where marks draw; a pan or a zoom moves the times.
           live.on('area', () => report(live!)),
@@ -205,7 +216,12 @@
   });
   $effect(() => { if (view && view.scene !== scene) view.scene = scene; });
   // Keep the view and its axes mounted between runs. Only the marks and their data come and go.
-  $effect(() => { if (view && (sources.length !== view.sources.length || sources.some((source, index) => view!.sources[index] !== source))) view.sources = sources; });
+  $effect(() => {
+    const live = view;
+    if (!live) return;
+    const current = live.sources;
+    if (current.length !== sources.length || sources.some((source, i) => source !== current[i])) live.sources = sources;
+  });
   $effect(() => {
     const live = view;
     if (!live) return;
@@ -215,9 +231,13 @@
     };
     const off = live.on('domains', update);
     // A recording whose limits didn't change won't emit a domains event.
-    const abort = new AbortController();
-    void live.done({ signal: abort.signal }).then(() => { if (!abort.signal.aborted) update(live.domains); }, () => {});
-    return () => { abort.abort(); off(); };
+    const signal = getAbortSignal();
+    void live.done({ signal }).then(() => {
+      if (signal.aborted) return;
+      ready = true;
+      update(live.domains);
+    }, () => {});
+    return off;
   });
   $effect(() => { if (view) view.selection = elements?.rows(selected) ?? []; });
   $effect(() => { if (view) view.hovered = plot?.groups ? null : elements?.row(hovered) ?? null; });

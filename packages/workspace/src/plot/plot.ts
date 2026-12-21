@@ -156,7 +156,7 @@ export interface PlotSeries extends PlotAxes {
   readonly source: Tiles;
   valueAt(quantity: Quantity, ref: ElementRef, frame: number, signal: AbortSignal): Promise<number | null>;
   /** Each output's value at the reference, beside it by name (`Vm~from`) on its case table's rows. */
-  readonly from: Data | null;
+  readonly from: Data;
   /** The case table the lines read, or the table of groups. */
   readonly table: string;
   readonly groups?: readonly PlotGroup[];

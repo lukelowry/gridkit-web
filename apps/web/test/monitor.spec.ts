@@ -146,11 +146,16 @@ test('X and Y pair bus samples and can each show Time', async ({ page }) => {
   await expect(page.getByRole('alert')).toHaveCount(0);
   const point = await drawnPoint(plot, 'blue');
   await page.mouse.move(...point);
-  await expect(dock.getByLabel('Hovered series')).toHaveText(/Bus 2.*Va.*Vm.* s/);
+  const readout = dock.getByLabel('Hovered series');
+  await expect(readout).toHaveText(/Bus 2.*Va.*Vm.* s/);
+  const at = Number((await readout.innerText()).match(/([\d.]+) s\b/)![1]);
   await page.mouse.click(...point, { button: 'right' });
   await expect(page.getByRole('menu', { name: 'Bus 2', exact: true }).getByRole('menuitem').last()).toHaveAccessibleName('Properties');
   await page.keyboard.press('Escape');
+  await scrubber.press(at > .5 ? 'Home' : 'End');
+  await expect.poll(async () => Number(await scrubber.inputValue())).toBe(at > .5 ? 0 : 1);
   await page.mouse.click(...point);
+  await expect.poll(async () => Number(await scrubber.inputValue())).toBeCloseTo(at, 2);
   await expect(page.getByLabel('Network view', { exact: true })).toHaveAccessibleDescription(/Selected: Bus 2/);
   await dock.getByRole('button', { name: 'Trace scales', exact: true }).click();
   const scales = dock.getByRole('dialog', { name: 'Trace scales', exact: true });

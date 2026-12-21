@@ -182,8 +182,10 @@ export function video(request: ExportRequest & { readonly run: NonNullable<Expor
       const recording = new Shot(pixelsOf(options.size), { scale: made.scale, views: made.placed })
         .video({ fps, output, ...bitrate === undefined ? {} : { bitrate }, ...signal && { signal } });
       await recording.record(time => {
-        if (time > length) return false;
-        made.seek(Math.min(to, from + time * speed));
+        // Stop at the end in either clock. A decimal start can round the duration up by one ulp.
+        const at = from + time * speed;
+        if (time >= length || at >= to) return false;
+        made.seek(at);
         if (orbit && 'bearing' in camera) made.main.camera = { bearing: camera.bearing + orbit * time };
         return true;
       }, progress && (({ time }) => progress(Math.min(1, time / length))));

@@ -612,7 +612,21 @@ it('keeps the plot and its camera when only the reference of a plain value moves
   // run is read again, and the recording follows what it did.
   expect(rows.mock.calls.length).toBe(asked);
   expect(follows.mock.calls.length).toBe(before);
-  expect(plot.from!.get('Bus', id, referenceField('Vm'))).toBe(1);
+  expect(plot.from.get('Bus', id, referenceField('Vm'))).toBe(1);
+});
+
+it('keeps the same reference row when a network field moves to just the plot', async () => {
+  const { simulation, rows } = await setup(ieee39);
+  const run = simulation.run!;
+  run.trace.measure('change', 1);
+  run.sample([{ collection: 'buses', field: 'Vm~change' }, { collection: 'buses', field: 'Va~change' }]);
+  await vi.waitFor(() => expect(run.outputs).toHaveLength(2));
+  const asked = rows.mock.calls.length;
+  // The network asks for Va first now. The plot still needs Vm at the same time.
+  run.sample([{ collection: 'buses', field: 'Va~change' }]);
+  await vi.waitFor(() => expect(run.outputs).toEqual([{ table: 'Bus', output: 'Va' }]));
+  expect(rows.mock.calls.length).toBe(asked);
+  expect(referenceOf(run).get('Bus', simulationRow(run), referenceField('Vm'))).toBe(1);
 });
 
 it('draws a quantity against another of the same elements from the one recording, colored by a third, and moves time between axes', async () => {

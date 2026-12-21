@@ -128,11 +128,21 @@ it('previews and records the same plot bounds, colors and arrangement, restoring
   expect(recording.scenes).toEqual(preview.scenes);
   expect(recording.views.map(v => v.region)).toEqual(preview.views.map(v => v.region));
   expect(recording.scenes[1]).toMatchObject({ theme: { background: '#ffffff' } });
+  expect(progress).toHaveBeenCalledTimes(8);
   expect(progress).toHaveBeenLastCalledWith(1);
   expect([...playhead.views]).toEqual([shown.network, shown.plot]);
   expect([playhead.time, playhead.playing, shown.network.at, run.live]).toEqual([.5, true, .5, false]);
   expect(shown.network.camera).toMatchObject({ bearing: 0 });
   for (const view of mocks.made) expect(view.destroy).toHaveBeenCalledOnce();
+});
+it('ends a video before the final timestamp when subtracting decimal times rounds up', async () => {
+  const { run, shown } = running(.5);
+  const progress = vi.fn();
+  await video({ view: shown.network, canvas: [600, 600], run }, new WritableStream(), {
+    ...shownAs([600, 600]), fps: 30, from: .1, to: .4, speed: 1, progress,
+  });
+  expect(progress).toHaveBeenCalledTimes(9);
+  expect(progress).toHaveBeenLastCalledWith(expect.closeTo(1));
 });
 it.each(['y', null] as const)('keeps signal coordinates when fitting a video with time on %s', async time => {
   const { run, shown } = running(.5);
