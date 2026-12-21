@@ -15,6 +15,15 @@ export type RowOf = { readonly at: number } | { readonly row: number };
 /** Where a measure reads its reference: at `reference`, or the run's first row. */
 export const referenceRow = (reference: number | null): RowOf => reference === null ? { row: 0 } : { at: reference };
 
+/** Bounds of one measured signal across elements, for one instant or a span of recorded rows. */
+export interface ExtentQuery {
+  readonly columns: readonly string[];
+  readonly basis: Basis;
+  readonly reference: RowOf;
+  readonly magnitude: boolean;
+  readonly window: { readonly at: number } | { readonly from: number; readonly count: number };
+}
+
 /** Queries over a port to the solver worker. Only rendered patches and requested values leave that worker. */
 export type ResultsCommand =
   | { kind: 'rows'; query: RowsQuery }
@@ -24,6 +33,7 @@ export type ResultsCommand =
   | { kind: 'follow'; followed: readonly Followed[] }
   | { kind: 'next' | 'stop' }
   | { kind: 'tableValues'; columns?: readonly (string | null)[]; row: RowOf }
+  | { kind: 'extent'; query: ExtentQuery }
   | { kind: 'values'; columns: readonly (string | null)[]; row: RowOf }
   | { kind: 'close' };
 

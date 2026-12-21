@@ -5,7 +5,7 @@
   let { header, navigation, dock, children, busy = false }: {
     header?: Snippet | undefined;
     navigation?: Snippet | undefined;
-    /** What lies docked over the workspace: one element of class `app-dock`, and `right` or `bottom` for where. */
+    /** One app-dock element on the right or bottom edge. */
     dock?: Snippet | undefined;
     children: Snippet;
     busy?: boolean;
@@ -32,9 +32,7 @@
 </div>
 
 <style>
-  /* Only the frame owns the viewport. Content and navigation scroll independently. The last column is as wide as what is docked
-     at the side, from top to foot: the header, and a phone's rail, end beside it, and the workspace runs on beneath it, so a view
-     keeps its size. What is docked at the foot lies over the workspace's. */
+  /* Measure the full workspace so dock limits stay stable during resize. The view reserves the dock's measured size. */
   .app-shell {
     display: grid; grid-template-columns: minmax(68px, max-content) minmax(0, 1fr) auto; grid-template-rows: auto minmax(0, 1fr);
     block-size: 100vh; block-size: 100dvh; min-inline-size: 0; overflow: hidden;

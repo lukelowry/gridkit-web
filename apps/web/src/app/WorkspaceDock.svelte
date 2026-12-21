@@ -1,0 +1,109 @@
+<script lang="ts">
+  import { tick } from 'svelte';
+  import type { Dock } from 'workspace';
+  import { getSession, getWorkspace } from '../context.js';
+  import { undocked } from '../network/network-host.svelte.js';
+  import MappingsDock from '../network/mappings/MappingsDock.svelte';
+  import DockPanel from '../ui/DockPanel.svelte';
+  import Lazy from '../ui/Lazy.svelte';
+  import TabList from '../ui/TabList.svelte';
+  import ResizeHandle from '../ui/ResizeHandle.svelte';
+
+  let { areaWidth, areaHeight }: {
+    areaWidth: number; areaHeight: number;
+  } = $props();
+  const workspace = getWorkspace(), { preferences } = workspace, { simulation } = getSession();
+  const run = $derived(simulation.run?.failed && !simulation.run.recorded ? null : simulation.run);
+  const id = $props.id();
+  const panels = [
+    { id: 'results', label: 'Results', controls: id + '-results-panel' },
+    { id: 'mappings', label: 'Mappings', controls: id + '-mappings-panel' },
+  ] as const;
+  type Panel = (typeof panels)[number]['id'];
+  let open = $derived(!!run);
+  let mappings = $state<MappingsDock>();
+  // A new simulation brings Results forward. Changing tabs keeps the existing plot and editor mounted.
+  let active = $derived<Panel>(run ? 'results' : 'mappings');
+  const movable = $derived(areaWidth >= 720);
+  const side = $derived(movable ? preferences.value.dockSide : 'bottom');
+  let collapsed = $state(false);
+  const folded = $derived(side === 'bottom' && collapsed);
+  let width = $state(0), height = $state(0), tabWidth = $state(0), resultControls = $state(0);
+  let preferredWidth = $state<number | null>(null), preferredHeight = $state<number | null>(null);
+  let preview = $state<number | null>(null);
+
+  const controls = $derived(active === 'results' && run ? resultControls : 0);
+  const maxWidth = $derived(Math.max(320, areaWidth - 240));
+  // On phones keep half the workspace for tables and forms. Never clip playback controls.
+  const maxHeight = $derived(Math.max(controls, !movable && workspace.view !== 'network'
+    ? areaHeight * .5 : areaHeight - Math.min(96, areaHeight * .25)));
+  const minHeight = $derived(Math.max(controls, Math.min(240, areaHeight * .5)));
+  const size = $derived(preview ?? Math.round(side === 'right'
+    ? Math.min(maxWidth, Math.max(320, preferredWidth ?? Math.min(560, areaWidth * .32)))
+    : Math.min(maxHeight, Math.max(minHeight, preferredHeight ?? Math.min(400, Math.max(areaHeight - 240, (areaHeight + controls) / 2))))));
+
+  export function layout(): Dock {
+    return !open ? undocked : side === 'right' ? { right: width, bottom: 0 } : { right: 0, bottom: height };
+  }
+  export function showing(panel: Panel) { return open && active === panel && !folded; }
+  function select(panel: Panel) {
+    open = true;
+    active = panel;
+    collapsed = false;
+  }
+  export async function toggle(panel: Panel) {
+    if (showing(panel)) { close(); return; }
+    select(panel);
+    await tick();
+    if (panel === 'mappings') mappings?.focus();
+    else document.getElementById(id + '-results')?.focus({ preventScroll: true });
+  }
+  function close() {
+    open = false;
+    collapsed = false;
+    workspace.focusView();
+  }
+</script>
+
+{#if run || open}
+  <div {id} class={['app-dock', side]} hidden={!open} style:--tabs-width={tabWidth + 'px'} bind:offsetWidth={width} bind:offsetHeight={height}
+    style:width={side === 'right' ? size + 'px' : undefined} style:height={side === 'bottom' && !folded ? size + 'px' : undefined}>
+    {#if !folded}
+      {#key side}
+        <ResizeHandle edge={side === 'right' ? 'left' : 'top'} value={size}
+          min={side === 'right' ? 320 : minHeight} max={side === 'right' ? maxWidth : maxHeight}
+          controls={id} label={'Resize ' + active + (side === 'right' ? ' width' : ' height')}
+          onpreview={value => { preview = value; }}
+          oncommit={value => { if (side === 'right') preferredWidth = value; else preferredHeight = value; }}
+          onreset={() => { if (side === 'right') preferredWidth = null; else preferredHeight = null; }} />
+      {/key}
+    {/if}
+    <div class="tabs" bind:offsetWidth={tabWidth}>
+      <TabList compact {id} label="Dock" options={panels} value={active} onchange={select} />
+    </div>
+    <div class="panel" id="{id}-results-panel" role="tabpanel" aria-labelledby="{id}-results" hidden={active !== 'results'}>
+      {#if run}
+        <Lazy load={() => import('../results/ResultsDock.svelte')}>
+          {#snippet children({ default: ResultsDock })}
+            <ResultsDock {side} {movable} bind:collapsed bind:controls={resultControls} onclose={close} />
+          {/snippet}
+        </Lazy>
+      {:else}
+        <DockPanel panel="results" {side} {movable} bind:collapsed onclose={close}>
+          <p class="empty">No results</p>
+        </DockPanel>
+      {/if}
+    </div>
+    <div class="panel" id="{id}-mappings-panel" role="tabpanel" aria-labelledby="{id}-mappings" hidden={active !== 'mappings'}>
+      <MappingsDock bind:this={mappings} active={showing('mappings')} {side} {movable} bind:collapsed onclose={close} />
+    </div>
+  </div>
+{/if}
+
+<style>
+  .app-dock { container-type: inline-size; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+  .panel, .tabs { grid-area: 1 / 1; }
+  .panel { min-height: 0; min-width: 0; }
+  .tabs { place-self: start; z-index: 1; padding: var(--spacing-xs) 0 0 var(--spacing-xs); }
+  .empty { margin: auto; color: var(--color-text-3); }
+</style>

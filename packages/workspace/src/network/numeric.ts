@@ -36,7 +36,7 @@ export function categoryExamples(document: CaseDocument, target: ElementTarget, 
   return [...values];
 }
 
-/** Read a case column only when pinning its range, away from the rendering thread. */
+/** Measure the selected mapping’s case column away from the rendering thread. */
 export function columnExtent(document: CaseDocument, target: ElementTarget, field: string, state: State | null, magnitude: boolean) {
   let lo = Infinity, hi = -Infinity;
   for (const value of column(document, target, field, state, document.size)) {

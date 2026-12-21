@@ -1,16 +1,15 @@
 import { onDestroy, tick } from 'svelte';
 import { MediaQuery } from 'svelte/reactivity';
-import { isTable, type Focus, type Host } from 'workspace';
+import type { Focus, Host } from 'workspace';
 import { downloadBlob, generatedBlob, saveLink } from './ui/files.js';
 import { themeColors } from './ui/theme.js';
 
-type Target = 'network' | 'table' | 'solver' | 'welcome';
-const targets = new Map<Target, () => void>();
+const targets = new Map<Focus, () => void>();
 // What was asked to take focus before it showed, as a case's views do while their code loads.
-let pending: Target | undefined;
+let pending: Focus | undefined;
 
 /** Lets the workspace move focus to `target` while the calling component is mounted. */
-export function focusable(target: Target, focus: () => void) {
+export function focusable(target: Focus, focus: () => void) {
   targets.set(target, focus);
   // It takes the focus asked of it before it showed, unless the user has moved it since.
   if (pending === target) void tick().then(() => {
@@ -24,8 +23,7 @@ export function focusable(target: Target, focus: () => void) {
 /** Browser services used by the workspace. */
 export const page: Host = {
   colors: themeColors,
-  focus(view: Focus) {
-    const target = view !== 'welcome' && isTable(view) ? 'table' : view;
+  focus(target: Focus) {
     pending = target;
     void tick().then(() => {
       const focus = targets.get(target);

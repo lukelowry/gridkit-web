@@ -65,9 +65,8 @@
   }).join('. '));
   const categoryLabels = $derived(scene.categories.map(group => group.title + ': ' + group.names.join(', ')).join('. '));
   const sources = $derived<Source[]>([...background ? [background] : [], ...run?.sources ?? []]);
-  const pinned = $derived(preferences.value.resultsPinned);
   const host = new NetworkHost({
-    case: () => opened, scene: () => scene, extra: () => sources, dock: () => pinned ? undocked : dock,
+    case: () => opened, scene: () => scene, extra: () => sources, dock: () => dock,
     pitch: () => preferences.value.defaultProjection === 'tilt' ? tilt : 0,
     listen,
   });
@@ -89,7 +88,7 @@
     const played = run ?? undefined;
     const views = played?.plotViews;
     request = { view, canvas: [canvas.clientWidth, canvas.clientHeight], tables: host.framed(), ...played && { run: played },
-      ...views?.length && played?.plot && { plot: { views, dock, pinned, time: !played.plot.x ? 'x' : !played.plot.y ? 'y' : null } } };
+      ...views?.length && played?.plot && (dock.right || dock.bottom) && { plot: { views, dock, time: !played.plot.x ? 'x' : !played.plot.y ? 'y' : null } } };
   });
   function listen(shown: CaseView) {
     const view = shown.view;
@@ -129,12 +128,7 @@
     view.on('camera', camera => { if ('pitch' in camera) pitch = camera.pitch; });
   }
   const projection = $derived<'flat' | 'tilt' | 'globe'>(globe ? 'globe' : pitch >= 1 ? 'tilt' : 'flat');
-  // The marks drawn, as their mappings resolve: what the header lists as mapped.
-  function colorDomain(mark: string) {
-    const index = scene.entries.findIndex(entry => entry?.mark.id === mark);
-    return host.opened?.view.domains[index] ?? null;
-  }
-  export function controls() { return { colorDomain, projection, earth, ready: revealed, exportable, request, fault }; }
+  export function controls() { return { projection, earth, ready: revealed, exportable, request, fault }; }
   export function project(next: 'flat' | 'tilt' | 'globe') {
     if (!revealed || (next === 'globe' && !earth) || next === projection) return;
     projectionOverride = next === 'globe';
@@ -160,7 +154,7 @@
   });
   $effect(() => {
     if (!active || !host.opened || host.stopped) return;
-    const inset = pinned ? undocked : dock;
+    const inset = dock;
     untrack(() => host.layout(inset));
   });
   $effect(() => {

@@ -75,9 +75,9 @@ const tutorials = [
     fault,
     run,
     { target: 'network', view: 'network', path: ['Network'], done: shows('network') },
-    { target: 'color', view: 'network', path: ['Mappings', 'Color', 'Va'], text: 'Voltage angle', done: mapped('color') },
+    { target: 'color', view: 'network', path: ['Mappings', 'Add bus mapping', 'Color', 'Va'], text: 'Voltage angle', done: mapped('color') },
     { target: 'tilt', view: 'network', path: ['Network options', 'Projection', 'Tilt'], done: 'page' },
-    { target: 'elevation', view: 'network', path: ['Mappings', 'Elevation', 'Vm'], text: 'Voltage magnitude', done: mapped('elevation') },
+    { target: 'elevation', view: 'network', path: ['Mappings', 'Add bus mapping', 'Elevation', 'Vm'], text: 'Voltage magnitude', done: mapped('elevation') },
     { target: 'play', view: 'network', path: ['Play'], done: playing },
     { target: 'seek', view: 'network', path: ['Simulation time'], text: 'Drag to scrub.', done: 'button' },
   ] },
@@ -98,8 +98,8 @@ const tutorials = [
   { id: 'line', title: 'Inspect a line', icon: 'model', summary: 'Line parameters and state', steps: [
     { target: 'model', view: 'model', path: ['Model'], done: shows('model') },
     { target: 'classes', view: 'model', path: ['Filter by class', 'Branch'], text: 'Lines and transformers', done: ({ tableClass }) => tableClass === lines },
-    { target: 'state', view: 'state', path: ['State'], text: 'Current, tap and status', done: shows('state') },
-    { target: 'properties', view: 'state', path: ['Properties'], text: 'Right-click a line.',
+    { target: 'state', view: 'model', path: ['State'], text: 'Current, tap and status', done: ({ view, tableName }) => view === 'model' && tableName === 'state' },
+    { target: 'properties', view: 'model', path: ['Properties'], text: 'Right-click a line.',
       done: ({ dialogs }) => dialogs.showing('element') },
   ] },
 ] as const satisfies readonly { id: string; title: string; icon: IconName; summary: string; steps: readonly Step[] }[];

@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { test, expect, type Page } from '@playwright/test';
 import { small, completedRun } from './fixtures/completed-run.js';
-import { json, openFiles, scalePanel, showSection } from './app.js';
+import { json, openFiles, closeMappings, editMapping, mappingPicker, openMappings, showSection, showTable } from './app.js';
 
 async function accessible(page: Page, surface: string) {
   const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
@@ -34,9 +34,9 @@ for (const colorScheme of ['light', 'dark'] as const) {
       name: 'Grid', partitions: [{ name: 'North', internal: [1], external: [2] }, { name: 'South', external: [2] }],
     }, small));
     await accessible(page, 'Network');
-    await page.getByRole('button', { name: 'State', exact: true }).click();
+    await showTable(page, 'State');
     await accessible(page, 'State');
-    await page.getByRole('button', { name: 'Model', exact: true }).click();
+    await showTable(page, 'Model');
     await accessible(page, 'Model');
     await page.getByRole('button', { name: 'Filter by class', exact: true }).click();
     await accessible(page, 'Class picker');
@@ -74,13 +74,21 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await page.getByRole('button', { name: 'Network', exact: true }).click();
     await page.getByRole('button', { name: 'Mappings', exact: true }).click();
     await accessible(page, 'Mappings');
-    const radius = page.getByRole('dialog', { name: 'Mappings', exact: true }).getByRole('button', { name: /^Radius/ });
+    const picker = await mappingPicker(page, 'Bus');
+    await accessible(page, 'Bus mapping properties');
+    const radius = picker.getByRole('button', { name: /^Radius/ });
     await radius.click();
     await accessible(page, 'Mapping signals');
     await page.getByRole('menuitemradio', { name: 'number', exact: true }).click();
-    await scalePanel(page, 'Bus', 'Radius');
-    await accessible(page, 'Scales');
+    const editor = await editMapping(page, 'Bus', 'Radius');
+    await accessible(page, 'Mapping editor');
+    await editor.getByRole('button', { name: 'Mapping plot' }).click();
+    await accessible(page, 'Curve points');
     await page.keyboard.press('Escape');
+    await editor.getByRole('button', { name: 'Curve options' }).click();
+    await accessible(page, 'Curve options');
+    await page.keyboard.press('Escape');
+    await closeMappings(page);
     await page.getByRole('button', { name: 'Solver', exact: true }).click();
     await page.getByRole('button', { name: 'Downloads', exact: true }).click();
     await accessible(page, 'Solver commands');
@@ -128,11 +136,15 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await expect(color.getByRole('radio', { name: 'Plasma', exact: true })).toBeChecked();
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
-    await page.getByRole('button', { name: 'State', exact: true }).click();
+    await showTable(page, 'State');
     await expect(page.getByRole('region', { name: 'State', exact: true }).getByRole('columnheader', { name: 'Monitor Vm', exact: true })).toBeVisible();
     await accessible(page, 'State with results');
     await page.getByRole('button', { name: 'Network', exact: true }).click();
     await expect(page.getByLabel('Network view', { exact: true })).toHaveAttribute('data-ready', 'true');
+    await openMappings(page);
+    await accessible(page, 'Mappings tab');
+    await page.getByRole('tab', { name: 'Results' }).click();
+    await accessible(page, 'Results tab');
     await page.getByRole('button', { name: 'Export', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Export', exact: true });
     await expect(dialog.getByRole('tab', { name: 'Image' })).toBeVisible();

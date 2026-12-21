@@ -27,7 +27,7 @@ export function videoSize(size: PictureSize): PictureSize {
   return { layout: [align(width, videoAlignment.width), align(height, videoAlignment.height)], ratio: size.ratio };
 }
 export function layoutOf({ canvas, plot }: ExportRequest): PictureSize['layout'] {
-  return plot?.pinned ? [canvas[0] + plot.dock.right, canvas[1] + plot.dock.bottom] : canvas;
+  return plot ? [canvas[0] + plot.dock.right, canvas[1] + plot.dock.bottom] : canvas;
 }
 export function heightFor(request: ExportRequest, width: number) {
   const [w, h] = layoutOf(request);
@@ -43,40 +43,30 @@ export function composition(request: ExportRequest, drawing: Drawing) {
   const x = (1 - w) / 2, y = (1 - h) / 2;
   let main: Rect = [x, y, w, h];
   const dock = request.plot?.dock;
-  const split = !shown || request.plot?.pinned;
   let plot: Rect | undefined;
   if (dock?.right) {
     const share = drawing.share ?? Math.min(.95, dock.right / sourceWidth);
     plot = [x + w * (1 - share), y, w * share, h];
-    if (split) main = [x, y, w * (1 - share), h];
+    main = [x, y, w * (1 - share), h];
   } else if (dock?.bottom) {
     const share = drawing.share ?? Math.min(.95, dock.bottom / sourceHeight);
     plot = [x, y + h * (1 - share), w, h * share];
-    if (split) main = [x, y, w, h * (1 - share)];
+    main = [x, y, w, h * (1 - share)];
   }
   return { scale, main, plot };
 }
 
-/** The plot can cover part of the network even when the network occupies the whole shot. */
-export function networkRect({ main, plot }: ReturnType<typeof composition>): Rect {
-  const [x, y, w, h] = main;
-  return [x, y, plot && plot[0] > x ? plot[0] - x : w, plot && plot[1] > y ? plot[1] - y : h];
-}
-
-function positionNetwork(view: View, request: ExportRequest, drawing: Drawing, layout: ReturnType<typeof composition>) {
-  const { placement, share } = drawing;
-  const overlay = drawing.framing === 'shown' && request.plot && !request.plot.pinned && share !== undefined;
-  if (!placement && !overlay) return;
+function positionNetwork(view: View, drawing: Drawing, layout: ReturnType<typeof composition>) {
+  const { placement } = drawing;
+  if (!placement) return;
   const [width, height] = pixelsOf(drawing.size);
-  const [, , w, h] = networkRect(layout);
+  const [, , w, h] = layout.main;
   const [top, right, bottom, left] = view.insets;
-  const dx = (placement?.x ?? 0) * w * width / layout.scale;
-  const dy = (placement?.y ?? 0) * h * height / layout.scale;
-  const dock = overlay && request.plot?.dock;
-  // Translate opposite insets equally to keep the projection and orbit pivot intact.
-  view.insets = [top + dy, right - dx + (dock && dock.right ? share * request.canvas[0] - dock.right : 0),
-    bottom - dy + (dock && dock.bottom ? share * request.canvas[1] - dock.bottom : 0), left + dx];
-  if (placement) view.camera = placement.camera;
+  const dx = placement.x * w * width / layout.scale;
+  const dy = placement.y * h * height / layout.scale;
+  // Translating opposite insets equally preserves the projection and orbit pivot.
+  view.insets = [top + dy, right - dx, bottom - dy, left + dx];
+  view.camera = placement.camera;
 }
 
 // Preview, Copy and Save can overlap. Serialize access to the live view and restore it before the next job starts.
@@ -134,7 +124,7 @@ async function pictureViews(request: ExportRequest, drawing: Drawing, frame: Exp
       if (original.playhead) main.playhead = null;
       main.scene = scene; main.orbit = 0;
     }
-    positionNetwork(main, request, drawing, layout);
+    positionNetwork(main, drawing, layout);
     main.at = at;
     const camera = main.camera;
     if (frame?.turn && 'bearing' in camera) main.camera = { bearing: camera.bearing + frame.turn };

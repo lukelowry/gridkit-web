@@ -6,7 +6,7 @@ import { rowFiles } from '../storage/opfs.js';
 import { reportCleanupFailure, type Recording } from '../storage/recording.js';
 import type { RowFile } from '../storage/rows.js';
 import { affine } from './protocol.js';
-import type { Followed, ResultBatch, ResultsCommand, RowOf } from './protocol.js';
+import type { ExtentQuery, Followed, ResultBatch, ResultsCommand, RowOf } from './protocol.js';
 import { DerivedReader, overviewBytes, rowReader } from './derived-reader.js';
 
 type Reader = ResultReader & Partial<Pick<DerivedReader, 'overview'>>;
@@ -38,6 +38,35 @@ export function valueReader(reader: Reader, columns: readonly (string | null)[],
     }
     return new Float64Array(columns.length).fill(NaN);
   };
+}
+
+/** Reduce each bounded packet in the worker. Only two numbers cross the port. */
+async function extent(reader: Reader, { columns, basis, reference, magnitude, window }: ExtentQuery,
+  maxBytes: number, signal: AbortSignal) {
+  if (!columns.length) return null;
+  const read = rowReader(reader, columns, maxBytes);
+  const transforms = basis === 'value' ? null
+    : Array.from(await valueReader(reader, columns, maxBytes)(reference, signal), value => affine(basis, value));
+  let low = Infinity, high = -Infinity;
+  const total = 'at' in window ? 1 : window.count;
+  for (let done = 0; done < total;) {
+    const position = 'at' in window ? window : { from: window.from + done };
+    const { samples } = await read(position, signal, total - done);
+    if (!samples.times.length) break;
+    for (let i = 0; i < samples.values.length; i++) {
+      let value = samples.values[i]!;
+      if (transforms) {
+        const { offset, scale } = transforms[i % columns.length]!;
+        value = (value - offset) * scale;
+      }
+      if (!Number.isFinite(value)) continue;
+      if (magnitude) value = Math.abs(value);
+      low = Math.min(low, value);
+      high = Math.max(high, value);
+    }
+    done += samples.times.length;
+  }
+  return low <= high ? [low, high] as const : null;
 }
 
 /**
@@ -224,6 +253,8 @@ export class ResultHost {
         if (!read) throw new Error('No State columns to read.');
         return read(command.row, AbortSignal.any([this.#life.signal, given]));
       }
+      case 'extent':
+        return extent(this.#read(), command.query, this.#maxBytes, AbortSignal.any([this.#life.signal, given]));
       case 'values':
         return valueReader(this.#read(), command.columns, this.#maxBytes)(command.row, AbortSignal.any([this.#life.signal, given]));
       default: throw new Error('Invalid result request.');
@@ -295,7 +326,7 @@ export function serveResults(port: MessagePort, recording: Pick<Recording, 'reta
       }
       default: {
         const value = await host.handle(command, signal);
-        const buffer = value instanceof Float64Array ? value.buffer : value?.bytes.buffer;
+        const buffer = value instanceof Float64Array ? value.buffer : value && 'bytes' in value ? value.bytes.buffer : null;
         if (buffer instanceof ArrayBuffer) moved.push(buffer);
         return value;
       }

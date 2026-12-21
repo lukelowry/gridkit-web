@@ -4,13 +4,13 @@
   } from 'workspace';
   import { getSession } from '../../context.js';
   import MappingLabel from './MappingLabel.svelte';
-  import IconButton from '../../ui/IconButton.svelte';
   import MappingSection from './MappingSection.svelte';
   import MappingPopover from './MappingPopover.svelte';
   import SubmenuRow from '../../ui/SubmenuRow.svelte';
   import { tutorial } from '../../ui/tutorial.js';
 
-  const session = getSession(), { mappings } = session;
+  let { onedit }: { onedit: (key: string) => void } = $props();
+  const { mappings } = getSession();
   const id = $props.id();
   const monitoredNext = (outputs: readonly string[]) => outputs.map(output => signalLabel(output)).join(', ') + ' on next run';
   /** Signals available to this property, including any it already reads. */
@@ -24,29 +24,48 @@
         run: () => mappings.choose(row, id) };
     });
   }
-  const unavailable = (row: PropertyRow) => !row.signals.length && !row.reads.length;
 </script>
 
-<MappingPopover kind="Mappings" disabled={!mappings.groups.length} {@attach tutorial('elevation', 'color')}>
-  {#each mappings.groups as group, i (group.mark.id)}
-    <MappingSection title={group.name + ' Mappings'}>
-      {#snippet actions()}
-        <!-- The reset then has nothing to reset, so focus moves on to the mappings it reset. -->
-        {#if i === 0}<IconButton label="Reset case mappings" icon="undo" disabled={!mappings.customized} onclick={({ currentTarget }) => {
-          mappings.reset();
-          currentTarget.closest('[role=group]')?.querySelector<HTMLElement>('[data-picker-choice]')?.focus();
-        }} />{/if}
-      {/snippet}
-      {#each group.rows as row (row.key)}
-        {@const blocked = unavailable(row)}
-        {@const next = row.nextRun.length ? monitoredNext(row.nextRun) : ''}
-        <SubmenuRow label={row.label} groups={choices(row, group.later)} disabled={blocked} data-picker-choice
-          aria-describedby={next ? id + row.key : undefined} title={blocked ? 'No signals to map' : next || undefined}
-          {@attach tutorial(mappingTarget(row.key))}>
+{#snippet signalRow(row: PropertyRow, later: (id: string) => boolean, close?: () => void)}
+  {@const blocked = !row.signals.length && !row.reads.length}
+  {@const next = row.nextRun.length ? monitoredNext(row.nextRun) : ''}
+  {@const description = id + (close ? '-choice-' : '-active-') + row.key}
+  <SubmenuRow label={row.label} groups={choices(row, later)} disabled={blocked} data-picker-choice={close ? '' : undefined}
+    aria-describedby={next ? description : undefined} title={blocked ? 'No signals to map' : next || undefined}
+    onleave={close} {@attach tutorial(mappingTarget(row.key))}>
+    <MappingLabel {row} />
+  </SubmenuRow>
+  {#if next}<span id={description} class="sr-only">{next}.</span>{/if}
+{/snippet}
+
+{#each mappings.groups as group (group.mark.id)}
+  {@const buses = group.mark.id === 'buses'}
+  {@const name = buses || group.mark.id === 'branches' ? group.name.toLowerCase() : group.name}
+  <MappingSection title={group.name}>
+    {#snippet actions()}
+      <MappingPopover icon="add" label={'Add ' + name + ' mapping'} data-add
+        {@attach tutorial(buses ? 'elevation' : undefined, buses ? 'color' : undefined)}>
+        {#snippet children(close)}
+          {#each group.rows as row (row.key)}
+            {@render signalRow(row, group.later, close)}
+          {/each}
+        {/snippet}
+      </MappingPopover>
+    {/snippet}
+    {#each group.rows.filter(row => row.reads.length) as row (row.key)}
+      {#if row.scale}
+        <button type="button" class="c-action" data-key={row.key} onclick={() => onedit(row.key)}>
           <MappingLabel {row} />
-        </SubmenuRow>
-        {#if next}<span id={id + row.key} class="sr-only">{next}.</span>{/if}
-      {/each}
-    </MappingSection>
-  {/each}
-</MappingPopover>
+        </button>
+      {:else}
+        {@render signalRow(row, group.later)}
+      {/if}
+    {:else}
+      <p>None</p>
+    {/each}
+  </MappingSection>
+{/each}
+
+<style>
+  p { margin: 0; padding: var(--spacing-xs) var(--spacing-sm); color: var(--color-text-3); }
+</style>

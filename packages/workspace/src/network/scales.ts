@@ -72,7 +72,7 @@ export function defaultEncoding(property: MappedProperty, signal: Pick<FieldInfo
   }
 }
 
-/** Properties with a numeric curve or a categorical palette belong in Scales. */
+/** The mapping editor accepts numeric curves and categorical palettes. */
 export function describeScale(property: MappedProperty, encoding: Encoding, signals: readonly FieldInfo[]) {
   if (property.control === 'direct' || (encoding.kind !== 'colormap' && encoding.kind !== 'scale')) return null;
   const { field, magnitude } = encoding;
@@ -82,6 +82,13 @@ export function describeScale(property: MappedProperty, encoding: Encoding, sign
 }
 export type ScaleDescription = NonNullable<ReturnType<typeof describeScale>>;
 
+/** The signal units represented by automatic positions, symmetric about a specified center. */
+export function signalExtent(bounds: Extent | null, center: number | null): Extent | null {
+  if (!bounds || center === null) return bounds;
+  const radius = Math.max(Math.abs(bounds[0] - center), Math.abs(bounds[1] - center));
+  return [center - radius, center + radius];
+}
+
 /** Seed a fixed curve from measured bounds, or a signal's nominal band before its run is available. */
 export function fixedExtent(scale: ScaleDescription, bounds: Extent | null, baseHz: number): Extent {
   const { encoding } = scale;
@@ -90,11 +97,9 @@ export function fixedExtent(scale: ScaleDescription, bounds: Extent | null, base
   const measure = outputMeasure(encoding.field);
   const voltage = measure.basis === 'value' && measure.output === outputIds.voltage;
   const width = voltage ? defaultBand({ ...measure, basis: 'change' }) : defaultBand(measure);
-  if (center !== null) {
-    const size = bounds ? Math.max(Math.abs(bounds[0] - center), Math.abs(bounds[1] - center)) || width : width;
-    return [center - size, center + size];
-  }
-  if (bounds && bounds[1] > bounds[0]) return bounds;
+  const measured = signalExtent(bounds, center);
+  if (measured && measured[1] > measured[0]) return measured;
+  if (center !== null) return [center - width, center + width];
   const mid = bounds?.[0] ?? (voltage ? 1 : measure.output === 'busFrequency' && measure.basis === 'value' ? baseHz : 0);
   const pad = bounds ? Math.max(Math.abs(mid) * 0.05, width) : width;
   return [magnitude ? Math.max(0, mid - pad) : mid - pad, mid + pad];

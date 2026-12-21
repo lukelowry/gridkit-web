@@ -2,7 +2,7 @@ import type { ResultReader, RowsReply } from '../results.js';
 import { SolverError } from '../solver.js';
 import { Requests } from '../requests.js';
 import type { FrequencyInputs } from './derived.js';
-import type { RowOf, Followed, ResultBatch, ResultsCommand } from './protocol.js';
+import type { ExtentQuery, RowOf, Followed, ResultBatch, ResultsCommand } from './protocol.js';
 
 export function resultRequests(port: MessagePort) {
   const requests: Requests<ResultsCommand> = new Requests<ResultsCommand>(port,
@@ -34,6 +34,10 @@ export class RunResults {
     this.#opened.catch(error => this.close(error));
   }
   get closed() { return !!this.#requests.closed; }
+  async extent(query: ExtentQuery, signal: AbortSignal) {
+    await this.#opened;
+    return this.#requests.ask<readonly [number, number] | null>({ kind: 'extent', query }, signal);
+  }
   async valuesAt(columns: readonly (string | null)[], row: RowOf, signal: AbortSignal) {
     await this.#opened;
     return this.#requests.ask<Float64Array>({ kind: 'values', columns, row }, signal);

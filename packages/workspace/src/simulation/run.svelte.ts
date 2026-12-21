@@ -1,5 +1,5 @@
 import { caseStem, outputIds, studyFormat, type Channel, type ElementTarget, type Monitors, type SolverFile } from 'formats';
-import { isTerminal, RunResults, SolverError, type Basis, type DerivedContext, type TimeRange, type Artifact, type Run, type RunUpdate, type Solver } from 'solver';
+import { isTerminal, referenceRow, RunResults, SolverError, type Basis, type DerivedContext, type TimeRange, type Artifact, type Run, type RunUpdate, type Solver } from 'solver';
 import { load, type Data, type Source } from 'latkit';
 import { basename } from 'library';
 import type { Connection } from '../connection.svelte.js';
@@ -12,7 +12,10 @@ import type { MonitoredTables } from '../case/protocol.js';
 import type { StudyInput } from '../study/inputs.js';
 import { studyDownload } from '../study/files.js';
 import { ValuesAt, type TableReader } from '../results/values.svelte.js';
-import { withFrequencies, outputsByTarget, quantitiesOf, type Quantity } from './channels.js';
+import { tableOf } from '../domain/data.js';
+import { outputMeasure } from '../domain/measure.js';
+import type { Extent } from '../network/curve.js';
+import { tableOfChannel, withFrequencies, outputsByTarget, quantitiesOf, type Quantity } from './channels.js';
 import { switching } from './branches.js';
 import { prepare, type RunRequest } from '../study/prepare.js';
 import type { OpenCase } from '../case/open.svelte.js';
@@ -47,7 +50,7 @@ export class RunSession {
   #feed = $state.raw<RunFeed>();
   #plotFeed = $state.raw<PlotFeed>();
   #reader: TableReader | undefined;
-  #results: RunResults | undefined;
+  #results = $state.raw<RunResults>();
   #readError = $state('');
   #run: Run | undefined;
   #observer = new Task();
@@ -289,6 +292,46 @@ export class RunSession {
     this.#fields = fields;
     this.#feed?.want(fields);
     this.advance();
+  }
+
+  /** Only the open mapping reads bounds. Extend a growing range once per row and coalesce seeks while a read is in flight. */
+  watchExtent({ target, field, magnitude, domain, active, signal, update, failed }: {
+    target: ElementTarget; field: string; magnitude: boolean; domain: 'all' | 'shown';
+    active: () => boolean; signal: AbortSignal; update: (bounds: Extent | null) => void; failed: (cause: unknown) => void;
+  }) {
+    const whole = domain === 'all';
+    const results = this.#results, table = tableOf(target), { output, basis } = outputMeasure(field);
+    if (!results || !table) return;
+    const columns = this.channels.filter(c => c.output === output && tableOfChannel(c) === table).map(c => c.column);
+    if (!columns.length) return;
+    const reference = referenceRow(basis === 'value' ? null : this.trace.reference);
+    let next = 0, rows = 0, at = 0, reading = false, dirty = false;
+    let bounds: Extent | null = null;
+    const read = async () => {
+      reading = true;
+      try {
+        while (dirty && !signal.aborted) {
+          dirty = false;
+          const end = rows;
+          if (whole && end <= next) break;
+          const window = whole ? { from: next, count: end - next } : { at };
+          const range = await results.extent({ columns, basis, reference, magnitude, window }, signal);
+          if (signal.aborted) return;
+          next = end;
+          if (!whole || !bounds) bounds = range;
+          else if (range) bounds = [Math.min(bounds[0], range[0]), Math.max(bounds[1], range[1])];
+          update(bounds);
+        }
+      } catch (cause) { if (!signal.aborted) failed(cause); }
+      finally { reading = false; }
+    };
+    $effect(() => {
+      if (!active()) { dirty = false; return; }
+      rows = this.status.progress?.rows ?? 0;
+      if (!whole) at = this.playhead.time;
+      dirty = true;
+      if (rows && !reading) void read();
+    });
   }
 
   showValues(target: ElementTarget | null, rows: readonly string[] | null = null) {

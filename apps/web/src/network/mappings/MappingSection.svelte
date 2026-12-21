@@ -12,5 +12,5 @@
 
 <style>
   .heading { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-xs);
-    min-height: var(--control-height); padding-inline: var(--spacing-sm) var(--spacing-xs); }
+    min-height: var(--control-height); padding-inline-start: var(--spacing-sm); }
 </style>

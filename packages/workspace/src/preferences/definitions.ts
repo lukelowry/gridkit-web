@@ -52,8 +52,7 @@ export const preferenceFields = {
   // The most frames a second each view draws while only time or comets move it, as results play or are scrubbed; anything else
   // that changes draws on the next frame.
   frameRate: choice('appearance', '', 'Animation frame rate', ['15', '30', '60'], '60', { 15: '15 fps', 30: '30 fps', 60: '60 fps' }),
-  resultsDock: choice('appearance', '', 'Results panel', ['bottom', 'right'], 'right'),
-  resultsPinned: bool('appearance', '', 'Pin results panel', false),
+  dockSide: choice('appearance', '', 'Dock position', ['bottom', 'right'], 'right'),
   networkGrid: bool('network', 'Layers', 'Grid', true),
   networkGridSpacing: only(num('network', 'Layers', 'Minimum grid spacing', 24, 4, 200, 1, 'px'), 'networkGrid', ['true']),
   networkPoles: bool('network', 'Layers', 'Height poles', false),
@@ -92,8 +91,7 @@ export const preferenceFields = {
   // What a mapping reads through unless it chooses its own: a value low to high, a deviation or a voltage either way from its middle.
   sequentialPalette: palette('Sequential palette', 'viridis'),
   divergingPalette: palette('Diverging palette', 'rdbu'),
-  // How a change mapped to a color reads, once mapped: either way from none in the diverging palette, or how far it went alone,
-  // from none up the sequential palette. Scales sets each mapping's own.
+  // Signed changes use the diverging palette. Magnitudes use the sequential palette.
   changeColor: choice('network', 'Colors', 'Change color', ['signed', 'magnitude'], 'signed', { signed: 'Signed', magnitude: 'Magnitude' }),
   // The least contrast each mapped color keeps with the ground it draws on; high contrast keeps at least 7.
   networkContrast: num('network', 'Colors', 'Least contrast', 4.5, 1, 7, .5),
@@ -149,7 +147,7 @@ export function applies(key: PreferenceKey, v: Preferences): boolean {
   const field: PreferenceField = preferenceFields[key];
   return !('when' in field) || field.when.values.includes(String(v[field.when.key as PreferenceKey]));
 }
-/** The tables of the case's elements, each the view of a file: Model, the case's; State, the state's and a run's. */
+/** Model shows case parameters. State shows the selected state and recorded values. */
 export const tableNames = ['model', 'state'] as const;
 export type TableName = (typeof tableNames)[number];
 export const tableSchema = z.object({

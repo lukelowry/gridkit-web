@@ -22,11 +22,9 @@ import { Tutorials, tutorialCase, type TutorialId } from './tutorial.svelte.js';
 
 const elementViews = ['network', ...tableNames] as const;
 type ElementViewName = (typeof elementViews)[number];
-export const views = [...elementViews, 'solver'] as const;
+export const views = ['network', 'model', 'solver'] as const;
 type ViewName = (typeof views)[number];
-export const viewLabels: Record<ViewName, string> = { network: 'Network', model: 'Model', state: 'State', solver: 'Solver' };
-/** Whether `view` is a table of the case's elements. */
-export const isTable = (view: ViewName): view is TableName => (tableNames as readonly ViewName[]).includes(view);
+export const viewLabels: Record<ViewName | TableName, string> = { network: 'Network', model: 'Model', state: 'State', solver: 'Solver' };
 /** Where a menu opens: a view of the case's elements, or the results' monitor. */
 type MenuOrigin = ElementViewName | 'monitor';
 /** The class the tables show as a case opens, where it has plain buses. */
@@ -100,7 +98,8 @@ export class Workspace {
   #opening = $state.raw<AbortController | null>(null);
   /** Whether a tutorial is finding its case in the library. */
   #starting = $state(false);
-  view =$state<ViewName>('model');
+  view = $state<ViewName>('model');
+  tableName = $state<TableName>('model');
   selected = $state<ElementRef | null>(null);
   /** The class both tables show, by its key; '' shows every class. Selecting an element of another class turns them to its. */
   tableClass = $state('');
@@ -197,7 +196,7 @@ export class Workspace {
   choose = (ref: ElementRef | null) => {
     const row = this.#row(ref);
     this.#select(row);
-    if (row && this.view === 'network' && !representation(targetOf(row))) this.view = 'model';
+    if (row && this.view === 'network' && !representation(targetOf(row))) this.showTable('model');
   };
   /** The canvas shows its selection visually; the status announces it. */
   chooseOnCanvas = (ref: ElementRef | null) => {
@@ -212,14 +211,20 @@ export class Workspace {
   showInView = (next: ElementViewName, ref: ElementRef) => {
     const entry = this.lookup(ref);
     if (!entry) return;
-    if (isTable(next) && this.query && !tableQuery(this.query)(entry)) this.query = '';
+    if (next !== 'network' && this.query && !tableQuery(this.query)(entry)) this.query = '';
     this.choose(ref);
-    this.changeView(next);
+    if (next === 'network') this.changeView(next);
+    else this.showTable(next);
     this.focusView();
+  };
+  /** Both table modes share the class filter, search and selected element. */
+  showTable = (name: TableName) => {
+    this.tableName = name;
+    this.changeView('model');
   };
   changeView = (next: ViewName) => {
     this.view = next;
-    if (next === 'state' || next === 'solver') void this.#session?.readState();
+    if (next === 'solver' || next === 'model' && this.tableName === 'state') void this.#session?.readState();
     if (next === 'solver') { this.solverVisited = true; this.focusView(); }
   };
   focusView = () => this.#host.focus(this.view);
@@ -237,7 +242,7 @@ export class Workspace {
   /** Selects what a menu is about, as a click would, and offers its commands; a menu about nothing offers the view's own. */
   openMenu = (ref: ElementRef | null, at: { x: number; y: number }, from: MenuOrigin, local: readonly Command[] = []) => {
     if (!this.interactive) return;
-    if (from !== 'monitor' && isTable(from)) this.choose(ref);
+    if (from === 'model' || from === 'state') this.choose(ref);
     else this.chooseOnCanvas(ref);
     const entry = this.lookup(this.selected), groups = entry ? this.#elementCommands(entry, from) : [local];
     if (groups.some(group => group.length))
@@ -273,6 +278,7 @@ export class Workspace {
     this.menu = null;
     this.dialogs.clear();
     this.selected = null; this.hovered = null; this.#hoverSource = null;
+    this.tableName = 'model';
     this.tableClass = session?.document.targets.some(target => target.collection === 'buses' && target.class === 'Bus') ? buses : '';
     this.solverVisited = false;
     this.query = '';

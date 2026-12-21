@@ -44,14 +44,31 @@ export async function showSection(dialog: Locator, label: string) {
   else await dialog.getByRole('button', { name: label, exact: true }).click();
 }
 
-/** The network's Mappings row for `property` of `mark`, opened on the signals it can read. */
-export async function mappingMenu(page: Page, mark: string, property: string) {
-  const mappings = page.getByRole('button', { name: 'Mappings', exact: true }), list = page.getByRole('dialog', { name: 'Mappings', exact: true });
-  if (!await list.isVisible()) {
-    if (!await mappings.isVisible()) await page.getByRole('button', { name: 'Network', exact: true }).click();
-    await mappings.click();
+export async function openMappings(page: Page) {
+  const dock = page.getByRole('region', { name: 'Mappings', exact: true });
+  if (!await dock.isVisible()) {
+    const toggle = page.getByRole('button', { name: 'Mappings', exact: true });
+    if (!await toggle.isVisible()) await page.getByRole('button', { name: 'Network', exact: true }).click();
+    await toggle.click();
+    await expect(dock).toBeVisible();
   }
-  await list.getByRole('group', { name: mark + ' Mappings', exact: true }).getByRole('button', { name: new RegExp('^' + property) }).click();
+  const back = dock.getByRole('button', { name: 'Back to mappings' });
+  if (await back.isVisible()) await back.click();
+  return dock;
+}
+
+export async function mappingPicker(page: Page, mark: string) {
+  const dock = await openMappings(page);
+  const name = 'Add ' + mark.toLowerCase() + ' mapping';
+  const list = dock.getByRole('dialog', { name, exact: true });
+  if (!await list.isVisible()) await dock.getByRole('button', { name, exact: true }).click();
+  await expect(list).toBeVisible();
+  return list;
+}
+
+export async function mappingMenu(page: Page, mark: string, property: string) {
+  const list = await mappingPicker(page, mark);
+  await list.getByRole('button', { name: new RegExp('^' + property) }).click();
   const menu = page.getByRole('menu', { name: `${mark} ${property.toLowerCase()}`, exact: true });
   await expect(menu).toBeVisible();
   return menu;
@@ -67,15 +84,33 @@ export async function traceAxisMenu(page: Page, axis: 'X' | 'Y' = 'Y') {
   return menu;
 }
 
-/** The panel Scales opens of `mark`'s `property`, from the network header. */
-export async function scalePanel(page: Page, mark: string, property: string) {
-  const scales = page.getByRole('button', { name: 'Scales', exact: true }), list = page.getByRole('dialog', { name: 'Scales', exact: true });
-  if (!await list.isVisible()) {
-    if (!await scales.isVisible()) await page.getByRole('button', { name: 'Network', exact: true }).click();
-    await scales.click();
-  }
-  await list.getByRole('group', { name: mark + ' Scales', exact: true }).getByRole('button', { name: new RegExp('^' + property) }).click();
-  const panel = page.getByRole('dialog', { name: `${mark} ${property.toLowerCase()}`, exact: true });
-  await expect(panel).toBeVisible();
-  return panel;
+export async function showTable(page: Page, name: 'Model' | 'State') {
+  const model = page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Model', exact: true });
+  if (await model.getAttribute('aria-current') !== 'page') await model.click();
+  const state = page.getByRole('group', { name: 'Table controls' }).getByRole('button', { name: 'State', exact: true });
+  if (await state.getAttribute('aria-pressed') !== String(name === 'State')) await state.click();
+  await expect(page.getByRole('region', { name, exact: true })).toBeVisible();
+}
+
+export async function editMapping(page: Page, mark: string, property: string) {
+  const dock = await openMappings(page);
+  await dock.getByRole('group', { name: mark, exact: true }).getByRole('button', { name: new RegExp('^' + property) }).click();
+  await expect(dock.getByRole('region', { name: mark + ' ' + property.toLowerCase(), exact: true })).toBeVisible();
+  return dock;
+}
+
+export async function closeMappings(page: Page) {
+  await page.getByRole('button', { name: 'Mappings options' }).click();
+  await page.getByRole('menuitem', { name: 'Close dock' }).click();
+  await expect(page.getByRole('region', { name: 'Mappings', exact: true })).toHaveCount(0);
+}
+
+export async function addCurvePoint(panel: Locator) {
+  await panel.getByRole('button', { name: 'Mapping plot' }).press('Enter');
+  await panel.getByRole('menuitem', { name: 'Add point' }).click();
+}
+
+export async function smoothCurve(panel: Locator) {
+  await panel.getByRole('button', { name: 'Curve options' }).click();
+  await panel.getByRole('menuitemradio', { name: 'Smooth' }).click();
 }

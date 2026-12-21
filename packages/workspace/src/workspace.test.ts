@@ -178,3 +178,25 @@ it('is opening while a tutorial reads the library, and says so where it lacks th
   expect(app.session).toBeNull();
   expect(app.notices.list.map(notice => notice.text)).toEqual([`${tutorialCase} is not in the library.`]);
 });
+
+it('opens State inside Model and keeps the selected row, filter and search across modes', async () => {
+  const { app, focus } = workspace();
+  await app.openCase({ kind: 'files', files: [smallCase()] });
+  const bus = app.session!.document.rowAt('buses', 0).ref;
+  app.showInView('state', bus);
+  expect(app.view).toBe('model');
+  expect(app.tableName).toBe('state');
+  expect(focus).toHaveBeenLastCalledWith('model');
+  const before = app.tableClass;
+  app.query = 'North';
+  app.showTable('model');
+  expect(app.query).toBe('North');
+  expect(app.selected).toEqual(bus);
+  expect(app.tableClass).toBe(before);
+  app.showTable('state');
+  app.changeView('solver');
+  app.changeView('model');
+  expect(app.tableName).toBe('state');
+  app.showInView('model', bus);
+  expect(app.tableName).toBe('model');
+});

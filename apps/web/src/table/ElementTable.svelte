@@ -82,7 +82,7 @@
   }
   export function controls() { return { columns: ordered, show, move, reset: () => settings.set(key, { columns: [], widths: {} }) }; }
   export function focus() { table?.focus(); }
-  focusable('table', focus);
+  focusable('model', focus);
   function show(column: string, visible: boolean) {
     settings.set(key, { columns: ordered.map(item => ({ key: item.key, visible: item.key === column ? visible : item.visible })) });
   }

@@ -124,7 +124,7 @@ for (const edge of [false, true]) test('monitor and network mirror hover and cli
     await page.keyboard.press('Escape');
   }
   await panel.getByRole('button', { name: 'Monitor options' }).click();
-  await panel.getByRole('menuitem', { name: 'Close monitor' }).click();
+  await panel.getByRole('menuitem', { name: 'Discard results' }).click();
   await expect(panel).toBeHidden();
   await expect(network).not.toHaveAccessibleDescription(/Hovered:/);
 });
@@ -276,7 +276,7 @@ test('a Network rerun clears results immediately and draws only the new samples'
   await drawnPoint(network, 'south', right);
 });
 
-test('pinning results reserves their space on the right and at the bottom', async ({ page }) => {
+test('the dock reserves space on the right and at the bottom', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const panel = await startRun(page);
   await page.getByRole('button', { name: 'Network', exact: true }).click();
@@ -284,14 +284,9 @@ test('pinning results reserves their space on the right and at the bottom', asyn
   const header = await box(page.getByRole('banner')), dock = await box(panel), network = await box(page.getByLabel('Network view', { exact: true }));
   expect([dock.y, dock.y + dock.height]).toEqual([0, 900]);
   expect(header.x + header.width).toBe(dock.x);
-  expect(network.x + network.width).toBe(1440);
+  expect(network.x + network.width).toBe(dock.x);
   const canvas = page.getByLabel('Network view', { exact: true });
-  const pin = panel.getByRole('button', { name: 'Pin results panel' });
-  await expect(pin).toHaveAttribute('aria-pressed', 'false');
-  await pin.focus();
-  await pin.press('Space');
-  await expect(pin).toHaveAttribute('aria-pressed', 'true');
-  await expect.poll(async () => (await box(canvas)).width).toBe(dock.x - network.x);
+  await expect(panel.getByRole('button', { name: /^Pin / })).toHaveCount(0);
   const options = panel.getByRole('button', { name: 'Monitor options' });
   await options.press('ArrowDown');
   await panel.getByRole('menuitem', { name: 'Dock bottom' }).press('Enter');
@@ -308,9 +303,12 @@ test('pinning results reserves their space on the right and at the bottom', asyn
   await panel.getByRole('menuitem', { name: 'Collapse monitor' }).click();
   await expect(panel.locator('canvas')).toBeHidden();
   await expect.poll(async () => (await box(panel)).y - await bottom(canvas)).toBe(0);
-  await pin.click();
-  await expect(pin).toHaveAttribute('aria-pressed', 'false');
-  await expect.poll(() => bottom(canvas)).toBe(await bottom(panel));
+  await page.getByRole('tab', { name: 'Results' }).click();
+  await expect(panel.locator('canvas')).toBeVisible();
+  const workspaceBottom = await bottom(panel);
+  await page.getByRole('button', { name: 'Results', exact: true }).click();
+  await expect(panel).toBeHidden();
+  await expect.poll(() => bottom(canvas)).toBe(workspaceBottom);
 });
 
 test('the monitor options set how the plot draws over the deployment defaults, at once, and reset to them', async ({ page }) => {

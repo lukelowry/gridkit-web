@@ -54,6 +54,19 @@ const hz = '@busFrequency:Bus_1_Va', deviation = '@frequencyDeviation:Bus_1_Va';
 /** A band's fields, each under its own name. */
 const fields = { least: 'least', greatest: 'greatest', mean: 'mean' } as const;
 
+it('measures recorded ranges in packets, respecting reference, magnitude, duplicate times and gaps', async () => {
+  const { reader } = run([0, 1, 1, 2], (row, column) => column === 'a' ? [1, 12, -2, NaN][row]! : 3 + row);
+  const host = new ResultHost(reader, async () => memory());
+  await host.handle({ kind: 'open', packetBytes: 24, derived: { baseHz: 60, events: [], angles: [] } }, signal());
+  const query = { columns: ['a', 'b'], window: { from: 0, count: 4 }, reference: { row: 0 }, basis: 'value' as const, magnitude: false };
+  expect(await host.handle({ kind: 'extent', query }, signal())).toEqual([-2, 12]);
+  expect(await host.handle({ kind: 'extent', query: { ...query, window: { at: 1 } } }, signal())).toEqual([-2, 5]);
+  expect(await host.handle({ kind: 'extent', query: { ...query, basis: 'change', magnitude: true,
+    window: { from: 2, count: 2 } } }, signal())).toEqual([2, 3]);
+  expect(await host.handle({ kind: 'extent', query: { ...query, columns: ['a'], window: { at: 2 } } }, signal())).toBeNull();
+  await host.close();
+});
+
 it.each([50, 60])('derives frequency on the %i Hz base in one pass across gaps and wraps, holding it through event rows', async baseHz => {
   const times = [0, 0.05, 0.15, 0.15, 0.2, 0.3, 0.4, 0.5, 0.6];
   const angle = [179, -179, -178, 90, 89, 88, NaN, 80, 80].map(deg => deg * Math.PI / 180);

@@ -16,6 +16,7 @@
   import Dialog from '../../ui/Dialog.svelte';
   import Icon from '../../ui/Icon.svelte';
   import LoadingBar from '../../ui/LoadingBar.svelte';
+  import TabList from '../../ui/TabList.svelte';
   import ExportPreview from './ExportPreview.svelte';
   import {
     heightFor, layoutOf, picture, pixelsOf, video, videoAlignment, videoSize,
@@ -25,7 +26,10 @@
   let { request, name, onclose }: { request: ExportRequest; name: string; onclose: () => void } = $props();
   const { preferences } = getWorkspace();
   const id = $props.id();
-  const kinds = [{ id: 'image', label: 'Image' }, { id: 'video', label: 'Video' }] as const;
+  const kinds = [
+    { id: 'image', label: 'Image', controls: id + '-panel' },
+    { id: 'video', label: 'Video', controls: id + '-panel' },
+  ] as const;
   const bits = { standard: 0.15, high: 0.3, best: 0.6 } as const satisfies Record<Preferences['exportVideoQuality'], number>;
   const copyAvailable = canCopyPng();
   let ready = $state.raw<{ name: string; blob: Blob } | null>(null);
@@ -185,12 +189,6 @@
       .finally(() => { if (working === abort) working = undefined; });
   }
   function close() { if (busy) working?.abort(); else onclose(); }
-  function step(event: KeyboardEvent) {
-    const next = event.key === 'ArrowLeft' || event.key === 'Home' ? 'image' : event.key === 'ArrowRight' || event.key === 'End' ? 'video' : null;
-    if (!next) return;
-    event.preventDefault(); kind = next;
-    window.document.getElementById(`${id}-${next}`)?.focus();
-  }
   const clamp = (time: number) => Number.isFinite(time) ? Math.min(range[1], Math.max(range[0], time)) : range[0];
 </script>
 
@@ -233,12 +231,7 @@
 
 <Dialog label="Export" closeLabel="Close export" {busy} onclose={close} --dialog-max-width="66rem" --dialog-max-height="41rem">
   {#snippet titleControls()}
-    <div class="kinds" role="tablist" aria-label="Export as">
-      {#each kinds as option (option.id)}
-        <button type="button" role="tab" id="{id}-{option.id}" aria-selected={kind === option.id} aria-controls="{id}-panel"
-          tabindex={kind === option.id ? 0 : -1} disabled={locked} onclick={() => { kind = option.id; }} onkeydown={step}>{option.label}</button>
-      {/each}
-    </div>
+    <TabList {id} label="Export as" options={kinds} value={kind} disabled={locked} onchange={next => { kind = next; }} />
   {/snippet}
   <div class="export">
     {#if unavailable}
@@ -346,9 +339,6 @@
 {/if}
 
 <style>
-  .kinds { display: flex; gap: var(--spacing-2xs); }
-  .kinds button { min-height: 26px; padding: var(--spacing-2xs) var(--spacing-sm); color: var(--color-text-2); font: var(--type-label); }
-  .kinds button[aria-selected="true"] { background: var(--color-selected); color: var(--color-primary-text); }
   .export { display: grid; grid-template-columns: minmax(0, 1fr) clamp(19rem, 32%, 22rem); flex: 1; min-height: 0; }
   .unavailable { grid-column: 1 / -1; place-self: center; margin: var(--spacing-lg); }
   figure { position: relative; display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; gap: var(--spacing-md);
@@ -391,7 +381,6 @@
     .interval select, .interval .c-field { min-width: 0; width: min(66%, 6.25rem); }
     .interval .c-field input { padding-inline: 0; }
     .interval button { padding-inline: 0; }
-    .kinds button { min-height: var(--spacing-touch-h); }
     .details { column-gap: var(--spacing-sm); }
     .details span { border: 0; padding: 0; }
     .unavailable { margin: auto; padding: var(--spacing-lg); }

@@ -6,7 +6,7 @@ import {
 import { latkit } from '../ui/latkit.js';
 import { CaseView } from './view.js';
 
-/** Results covering the network's right and bottom edges, in CSS pixels. */
+/** The network occupies the full workspace. */
 export const undocked: Dock = { right: 0, bottom: 0 };
 
 const reasons = (error: unknown): string => error instanceof Error
@@ -50,9 +50,6 @@ export class NetworkHost {
 
   constructor(private source: NetworkSource) {}
 
-  #insets(dock = this.#fittedDock): [number, number, number, number] {
-    return [20, dock.right + 12, Math.max(20, dock.bottom + 12), 12];
-  }
   /** Keep an automatically framed network in the visible area. Leave a placed or manually moved camera alone. */
   layout(dock: Dock) {
     const opened = this.opened;
@@ -68,10 +65,7 @@ export class NetworkHost {
   fit(): Promise<void> | null {
     const opened = this.opened, tables = this.framed(), dock = this.source.dock();
     if (!opened || this.stopped || !tables.length) return null;
-    if (this.#fittedDock.right !== dock.right || this.#fittedDock.bottom !== dock.bottom) {
-      this.#fittedDock = dock;
-      opened.view.insets = this.#insets();
-    }
+    this.#fittedDock = dock;
     return opened.view.fit({ tables }).then(camera => {
       if (!camera || this.opened !== opened) return;
       this.#fittedCamera = JSON.stringify(camera);
@@ -182,7 +176,7 @@ export class NetworkHost {
       if (!current()) { opened.destroy(); return; }
       this.#listen(opened);
       this.source.listen(opened);
-      opened.view.insets = this.#insets();
+      opened.view.insets = [20, 12, 20, 12];
       this.#fittedCamera = undefined;
       this.opened = opened;
       // A camera the view's settings place is already where it should be; otherwise it shows once its case is framed.

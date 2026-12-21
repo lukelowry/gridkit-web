@@ -3,7 +3,7 @@
   import type { ExportRequest } from 'workspace';
   import Icon from '../../ui/Icon.svelte';
   import ResizeHandle from '../../ui/ResizeHandle.svelte';
-  import { composition, networkRect, type Drawing, type NetworkCamera, type Placement } from './export.js';
+  import { composition, type Drawing, type NetworkCamera, type Placement } from './export.js';
 
   let { request, drawing, image, alt, transparent, locked, time, enlarge, onplace, onresize }: {
     request: ExportRequest; drawing: Drawing;
@@ -22,7 +22,7 @@
   const right = $derived(!!request.plot?.dock.right);
   const span = $derived(right ? width * (1 - 2 * layout.main[0]) : height * (1 - 2 * layout.main[1]));
   const shown = $derived(resizing === undefined || !span ? layout : composition(request, { ...drawing, share: resizing / span }));
-  const network = $derived(networkRect(shown));
+  const network = $derived(shown.main);
   const source = $derived(image && composition(request, image.drawing));
   const moving = $derived(drag || resizing !== undefined || drawing.placement !== image?.drawing.placement || drawing.share !== image?.drawing.share);
   const disabled = $derived(locked || !image);
@@ -112,7 +112,7 @@
     bind:clientWidth={width} bind:clientHeight={height}>
     {#if image && source}
       {#if moving}
-        {@const original = networkRect(source)}
+        {@const original = source.main}
         <div class="layer" style={rect(network)}>
           <div class="moving" style:width={`${original[2] * width}px`} style:height={`${original[3] * height}px`}
             style:transform={`translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) scale(${zoomFactor})`}>

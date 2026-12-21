@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { small, completedRun } from './fixtures/completed-run.js';
-import { caseCommand, downloadSolver, inputMenu, json, packed, mappingMenu, openFiles, scalePanel, showSection } from './app.js';
+import { caseCommand, downloadSolver, inputMenu, json, packed, mappingMenu, openFiles, closeMappings, editMapping, showSection } from './app.js';
 
 /** Every service's first answer is in, so the welcome page shows what is there. */
 const settled = (page: Page) => page.waitForFunction(() => performance.getEntriesByName('gridkit:services').length);
@@ -199,14 +199,14 @@ test('chooses the partition file once and maps its buses without changing the st
   await expect(table.getByRole('cell')).toHaveText(['1', '1', '0', '1']);
   await expect(table.locator('caption')).toHaveText('2 buses, 1 shared bus');
   await info.getByRole('button', { name: 'Close', exact: true }).click();
-  const panel = await scalePanel(page, 'Bus', 'Color');
+  const panel = await editMapping(page, 'Bus', 'Color');
   await expect(panel.getByLabel('Category 1 label')).toHaveValue('East');
   await expect(panel.getByLabel('Category 3 label')).toHaveValue('External');
-  await page.keyboard.press('Escape');
+  await closeMappings(page);
   const visible = await mappingMenu(page, 'Bus', 'Visibility');
   await visible.getByRole('menuitemradio', { name: 'East', exact: true }).click();
-  await expect(page.getByRole('group', { name: 'Branch Mappings' })).toContainText('East');
-  await page.keyboard.press('Escape');
+  await expect(panel.getByRole('group', { name: 'Branch', exact: true })).toContainText('East');
+  await closeMappings(page);
   await page.getByRole('button', { name: 'Solver', exact: true }).click();
   expect((await downloadSolver(page)).partition_file).toBe('IEEE39.partition.msgpack');
   await (await inputMenu(page, 'Partition')).getByRole('menuitemradio', { name: 'None', exact: true }).click();
