@@ -22,7 +22,7 @@ RUN pnpm -F web build
 COPY apps/web/build/container.ts apps/web/build/
 RUN node apps/web/build/container.ts
 
-FROM alpine:3.24.4
+FROM alpine:3.25.1
 COPY --from=caddy:2.11.9-alpine /usr/bin/caddy /usr/bin/caddy
 COPY deploy/docker/Caddyfile /etc/caddy/
 COPY --from=build /build/apps/web/build/headers.caddy /etc/caddy/
