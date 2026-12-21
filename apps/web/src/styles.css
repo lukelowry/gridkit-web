@@ -58,7 +58,6 @@
   --type-label: 500 var(--text-sm)/1.4 var(--font-body);
   --weight-emphasis: 600;
   --type-title: var(--weight-emphasis) var(--text-md)/1.4 var(--font-body);
-  --type-display: var(--weight-emphasis) 1.25rem/1.4 var(--font-body);
   --type-caption: 400 var(--text-xs)/1.4 var(--font-body);
   --type-control: 400 var(--control-font-size)/1.4 var(--font-body);
   --option-icon-size: 14px;
@@ -70,11 +69,8 @@
   /* Semantic colors belong to messages and state; the canvas keeps its own data palette. */
   --color-error-surface: oklch(95% 0.025 24);
   --color-warning: oklch(43% 0.085 80);
-  --color-warning-surface: oklch(96% 0.035 80);
-  --color-success: oklch(42% 0.07 165);
   --focus-width: 2px;
   --focus-ring: var(--focus-width) solid var(--color-focus);
-  --tracking-md: 0.04em;
   /* How much of a control shows while it cannot be used. */
   --opacity-disabled: 0.4;
 }
@@ -86,7 +82,7 @@
   --color-border: oklch(28% 0.008 22);
   --color-control-border: oklch(52% 0.008 22);
   --color-text-1: oklch(92% 0.005 22);
-  --color-text-2: oklch(64% 0.008 22);
+  --color-text-2: oklch(78% 0.008 22);
   --color-text-3: oklch(60% 0.008 22);
   --color-primary: oklch(41% 0.155 22);
   --color-primary-text: oklch(72% 0.13 18);
@@ -99,8 +95,6 @@
   --color-error: oklch(70% 0.14 35);
   --color-error-surface: oklch(24% 0.045 24);
   --color-warning: oklch(78% 0.11 80);
-  --color-warning-surface: oklch(25% 0.04 80);
-  --color-success: oklch(75% 0.09 165);
   --shadow-overlay: 0 4px 12px rgb(0 0 0 / 0.15);
 }
 * { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: var(--color-border) transparent; }
@@ -318,8 +312,8 @@ dd { margin: 0; overflow-wrap: anywhere; }
 @media (forced-colors: active) {
   /* The browser forces the page's colors but not the canvases', which draw from these. */
   :root[data-theme] { --color-bg: Canvas; --color-surface-1: Canvas; --color-surface-2: Canvas; --color-text-1: CanvasText; --color-primary-text: CanvasText;
-    --color-focus: Highlight; --color-selection-border: Highlight; --color-warning: CanvasText; --color-warning-surface: Canvas;
-    --color-success: CanvasText; --color-error: CanvasText; --color-error-surface: Canvas;
+    --color-focus: Highlight; --color-selection-border: Highlight; --color-warning: CanvasText;
+    --color-error: CanvasText; --color-error-surface: Canvas;
     --color-graph-grid: Canvas; --color-graph-line: CanvasText; --color-graph-water: Canvas; --color-graph-hover: GrayText; --color-graph-selection: Highlight; }
 }
 

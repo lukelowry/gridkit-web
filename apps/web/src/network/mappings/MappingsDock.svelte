@@ -43,7 +43,7 @@
         {#each group.rows.filter(row => row.reads.length) as row (row.key)}
           <MappingRow {row} {active} target={group.mark.target} />
         {/each}
-        <MappingPopover icon="add" label={'Add New Mapping, ' + group.name} text="Add New Mapping"
+        <MappingPopover icon="add" label={'Add new mapping, ' + group.name} text="Add new mapping"
           {@attach tutorial(buses ? 'elevation' : undefined, buses ? 'color' : undefined)}>
           {#snippet children(close)}
             {#each group.rows as row (row.key)}

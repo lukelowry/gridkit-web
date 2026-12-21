@@ -2,6 +2,7 @@
   import type { Snippet } from 'svelte';
   import type { Command, MenuGroups, MenuItem } from 'workspace';
   import { trackFloating } from './floating.js';
+  import { reveal, rove } from './focus.js';
   import Icon from './Icon.svelte';
   import Flyout from './Flyout.svelte';
   import SubmenuRow from './SubmenuRow.svelte';
@@ -39,12 +40,9 @@
   export function focus() {
     const all = items();
     const item = all.find(button => button.matches('[aria-checked="true"], [data-selected="true"]')) ?? all[0];
-    item?.focus({ preventScroll: true });
-    // Floating menus acquire their height after opening. Reveal the checked row inside the menu only.
-    queueMicrotask(() => {
-      if (item && document.activeElement === item && popup.scrollHeight > popup.clientHeight)
-        item.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    });
+    if (!item) return;
+    item.focus({ preventScroll: true });
+    reveal(item);
   }
   /** Leaves the menu this one opened from as well. */
   function leave() { if ('parent' in anchor) anchor.onleave?.(); }
@@ -80,10 +78,10 @@
       event.preventDefault(); event.stopPropagation(); close(true); return;
     }
     const all = items(), current = all.indexOf(document.activeElement as HTMLButtonElement);
-    const next = ({ ArrowDown: current + 1, ArrowUp: current - 1, Home: 0, End: all.length - 1 } as Record<string, number>)[event.key];
+    const next = rove(event.key, current, all.length);
     if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(true); }
     else if (event.key === 'Tab') { event.stopPropagation(); close(true); leave(); }
-    else if (next !== undefined) { event.preventDefault(); all[(next + all.length) % all.length]?.focus(); }
+    else if (next !== undefined) { event.preventDefault(); all[next]!.focus(); }
     else if (event.key.length === 1 && event.key !== ' ' && !event.ctrlKey && !event.metaKey && !event.altKey) {
       const now = Date.now();
       typed = (now - typedAt < 700 ? typed : '') + event.key.toLocaleLowerCase(); typedAt = now;

@@ -1,7 +1,7 @@
 export type { Solver, Engine, Run, RunState, RunUpdate, Progress, ArtifactName, Artifact, TimeRange } from './solver.js';
 export { SolverError, isTerminal } from './solver.js';
-export type { ResultReader, RowsQuery, RowsReply } from './results.js';
-export { maxReadBytes, recordingFits } from './results.js';
+export type { ResultReader, RowsQuery } from './results.js';
+export { recordingFits } from './results.js';
 export { sessionStorageBytes } from './storage/memory.js';
 export { sessionDirectories, storageUnavailable } from './storage/opfs.js';
 export { openReader, RunResults, type ResultSource } from './results/client.js';

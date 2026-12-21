@@ -2,6 +2,7 @@
   import type { Snippet } from 'svelte';
   import type { HTMLButtonAttributes } from 'svelte/elements';
   import { trackFloating } from './floating.js';
+  import { focusWithin } from './focus.js';
   import Icon from './Icon.svelte';
   // A row, of a panel, that opens a panel of its own beside it, as SubmenuRow opens a menu: a click or ArrowRight opens it, and
   // Escape, or ArrowLeft from anything but a field, returns here. The browser keeps one such panel open at a time.
@@ -13,15 +14,10 @@
     panel: Snippet;
   } = $props();
   let row = $state<HTMLButtonElement>(), popup = $state<HTMLDivElement>(), open = $state(false);
-  /** Moves focus into the panel: onto what is chosen in it, else its first control. */
-  function enter() {
-    const visible = (selector: string) => [...popup!.querySelectorAll<HTMLElement>(selector)].find(element => element.checkVisibility());
-    (visible('input:checked:not(:disabled)') ?? visible('button:not(:disabled), input:not(:disabled), select:not(:disabled)') ?? popup)?.focus({ preventScroll: true });
-  }
   function mount(node: HTMLDivElement) {
     const cleanup = trackFloating(node, () => row!, 'side');
     node.showPopover();
-    enter();
+    focusWithin(node, 'chosen');
     return cleanup;
   }
   function close() { open = false; row?.focus({ preventScroll: true }); }
@@ -32,7 +28,7 @@
   onkeydown={event => {
     if (event.key !== 'ArrowRight' || disabled) return;
     event.preventDefault();
-    if (open) enter(); else open = true;
+    if (open && popup) focusWithin(popup, 'chosen'); else open = true;
   }}>{@render children()}<span class="c-action__chevron"><Icon name="chevron" /></span></button>
 {#if open && row}
   <!-- Within the popup the row is in, the browser keeps that popup open while this one is. -->

@@ -451,3 +451,18 @@ test('a grouped monitor follows the native clock and reports the drawn time wind
   await expect.poll(() => scrubber.evaluate((el: HTMLInputElement) => Number(el.max))).toBeCloseTo(0.5, 3);
   await expect.poll(() => scrubber.evaluate((el: HTMLInputElement) => Number(el.min))).toBeCloseTo(-0.5, 3);
 });
+
+test('a flyout opens on what is chosen in it, in view', async ({ page }) => {
+  const dock = await openResults(page);
+  await dock.getByRole('button', { name: 'Trace scales', exact: true }).click();
+  const scales = dock.getByRole('dialog', { name: 'Trace scales', exact: true });
+  const row = scales.getByRole('button', { name: 'Color', exact: true });
+  await row.press('ArrowRight');
+  const chosen = scales.getByRole('dialog', { name: 'Trace color scale' }).getByRole('radio').last();
+  await chosen.check();
+  await page.keyboard.press('Escape');
+  await expect(row).toBeFocused();
+  await row.press('ArrowRight');
+  await expect(chosen).toBeFocused();
+  await expect(chosen).toBeInViewport({ ratio: 1 });
+});

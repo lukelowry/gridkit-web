@@ -3,7 +3,7 @@ export { Workspace, viewLabels, views } from './workspace.svelte.js';
 export type { Focus, Host, Services } from './workspace.svelte.js';
 export type { Dock, ExportRequest } from './dialogs.svelte.js';
 export type { Notice } from './notices.svelte.js';
-export { classTarget, mappingTarget, tutorialCase, type Tutorial, type TutorialId, type TutorialTarget } from './tutorial.svelte.js';
+export { classTarget, mappingTarget, tutorialCase, type Tutorial, type TutorialTarget } from './tutorial.svelte.js';
 export { shortcuts, type Command, type MenuGroups, type MenuItem, type ShortcutId } from './menu.js';
 export type { IconName } from './icons.js';
 export { fileName, type Make } from './downloads.js';

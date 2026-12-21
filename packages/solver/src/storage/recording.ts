@@ -1,9 +1,9 @@
-import { recording } from 'protocol';
+import { recording, timing } from 'protocol';
 import { expired, RowStore, timeRange, type RowFile } from './rows.js';
 import { isTerminal, SolverError, type ArtifactName, type RunId, type RunState } from '../solver.js';
 import { checkRows, type ArtifactHeader, type RowsQuery, type RowsReply } from '../results.js';
 
-const holdMs = 20_000;
+const holdMs = timing.holdSeconds * 1000;
 
 /** Readers of either solver see only the rows already committed in this worker. */
 export class Recording {

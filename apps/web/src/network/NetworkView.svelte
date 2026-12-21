@@ -201,9 +201,9 @@
 <style>
   .network-view, canvas { width: 100%; height: 100%; }
   .network-view { position: relative; container: canvas-view / inline-size; overflow: hidden; background: var(--color-bg); }
-  canvas { display: block; opacity: 0; transition: opacity 240ms ease-out; }
+  canvas { display: block; opacity: 0; }
   canvas.revealed { opacity: 1; }
-  :global(:root[data-motion="reduce"]) canvas { transition: none; }
+  :global(:root[data-motion="full"]) canvas { transition: opacity 240ms ease-out; }
   canvas:focus-visible { outline-offset: calc(-1 * var(--focus-width)); }
   .attribution { position: absolute; bottom: var(--spacing-xs); right: var(--spacing-xs); max-width: 65%; overflow-wrap: anywhere;
     background: var(--color-bg); padding: 2px 5px; font: var(--type-caption); pointer-events: none; }

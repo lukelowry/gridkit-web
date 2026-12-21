@@ -30,9 +30,6 @@
   function apply() {
     error = '';
     try {
-      if (invalid) {
-        error = 'Check invalid settings.'; return;
-      }
       if (dirty) preferences.apply(draft.serialize());
       onclose();
     } catch (cause) { error = errorMessage(cause, 'Could not apply changes.'); }

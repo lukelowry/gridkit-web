@@ -59,7 +59,7 @@ export async function openMappings(page: Page) {
 
 export async function mappingPicker(page: Page, mark: string) {
   const dock = await openMappings(page);
-  const name = 'Add New Mapping, ' + mark;
+  const name = 'Add new mapping, ' + mark;
   const list = dock.getByRole('dialog', { name, exact: true });
   if (!await list.isVisible()) await dock.getByRole('button', { name, exact: true }).click();
   await expect(list).toBeVisible();

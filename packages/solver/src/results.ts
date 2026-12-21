@@ -1,7 +1,7 @@
 import { recording } from 'protocol';
 import { SolverError, type RunState, type TimeRange } from './solver.js';
 
-export type RowsWindow = {
+type RowsWindow = {
   readonly count?: number;
   readonly maxBytes: number;
 } & (

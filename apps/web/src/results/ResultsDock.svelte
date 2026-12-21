@@ -152,7 +152,7 @@
     </MappingPopover>
   {/snippet}
   <span class="sr-only" role="status">{from}</span>
-  {#if from}<span class="earlier" title={from}>Earlier study</span>{/if}
+  {#if from}<span class="earlier" title={from}>Earlier simulation</span>{/if}
   <!-- Controls stay visible while the plot uses the remaining height. -->
   <div class="results-body" {@attach tutorial(run.busy ? 'run' : undefined, 'plot')}>
     {#key attempt}

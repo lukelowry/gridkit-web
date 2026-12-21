@@ -1,5 +1,6 @@
 <script lang="ts" generics="Key extends string">
   import type { Attachment } from 'svelte/attachments';
+  import { rove } from './focus.js';
 
   let { id, label, options, value, disabled = false, compact = false, onchange }: {
     id: string; label: string; options: readonly { id: Key; label: string; controls: string; attach?: Attachment<HTMLButtonElement> }[];
@@ -7,10 +8,8 @@
   } = $props();
 
   function step(event: KeyboardEvent, index: number) {
-    const count = options.length;
-    const next = event.key === 'Home' ? 0 : event.key === 'End' ? count - 1
-      : event.key === 'ArrowLeft' ? (index + count - 1) % count : event.key === 'ArrowRight' ? (index + 1) % count : null;
-    if (next === null) return;
+    const next = rove(event.key, index, options.length, ['ArrowLeft', 'ArrowRight']);
+    if (next === undefined) return;
     event.preventDefault();
     const key = options[next]!.id;
     onchange(key);
