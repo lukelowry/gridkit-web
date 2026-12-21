@@ -2,18 +2,18 @@ import type { Attachment } from 'svelte/attachments';
 import type { TutorialTarget, views } from 'workspace';
 
 type Name = TutorialTarget | (typeof views)[number];
-/** The controls on the page that do each step of the tutorial, shown or not. */
+/** The controls on the page that tutorial steps are done with, shown or not. */
 const controls = new Map<string, Set<HTMLElement>>();
 
-/** Marks the control it is attached to as one the tutorial's steps `names` are done with: a view's button does the step named for it. */
-export const step = (...names: (Name | undefined)[]): Attachment<HTMLElement> => node => {
+/** Marks the control it is attached to as the one the steps that name it in `names` are done with: a view's button, its view's. */
+export const tutorial = (...names: (Name | undefined)[]): Attachment<HTMLElement> => node => {
   for (const name of names) if (name) (controls.get(name) ?? controls.set(name, new Set()).get(name)!).add(node);
   return () => { for (const name of names) if (name) controls.get(name)?.delete(node); };
 };
 
 /**
- * The controls of the step `name` that show now, in the page's order: a menu's row follows the button that opened the menu, and
- * the row's own menu follows it, so the last is the one to use and the count is how far along its path that is. A menu still
+ * The controls named `name` that show now, in the page's order: a menu's row follows the button that opened the menu, and the
+ * row's own menu follows it, so the last is the one to use and the count is how far along its path that is. A menu still
  * transparent has yet to be placed.
  */
 export function controlsFor(name: Name): HTMLElement[] {

@@ -18,7 +18,7 @@ import { tableNames, type TableName } from './preferences/definitions.js';
 import { setRenderDeadline, type RendererSettings } from './preferences/renderer.js';
 import { createPreferences, type PreferencesState } from './preferences/state.svelte.js';
 import { tableQuery } from './table/rows.js';
-import { Tutorial, tutorialCase } from './tutorial.svelte.js';
+import { Tutorials, tutorialCase, type TutorialId } from './tutorial.svelte.js';
 
 const elementViews = ['network', ...tableNames] as const;
 type ElementViewName = (typeof elementViews)[number];
@@ -90,7 +90,7 @@ export class Workspace {
   readonly preferences: PreferencesState;
   readonly notices = new Notices();
   readonly dialogs = new Dialogs();
-  readonly tutorial = new Tutorial(this);
+  readonly tutorials: Tutorials;
   readonly solver: Connection<Solver>;
   readonly library: Connection<Library>;
   /** The deployment's settings, once read; undefined where it has none. */
@@ -98,7 +98,7 @@ export class Workspace {
   #session = $state.raw<CaseSession | null>(null);
   #code: Promise<typeof import('./case/session.svelte.js')> | undefined;
   #opening = $state.raw<AbortController | null>(null);
-  /** Whether the tutorial is finding its case in the library. */
+  /** Whether a tutorial is finding its case in the library. */
   #starting = $state(false);
   view =$state<ViewName>('model');
   selected = $state<ElementRef | null>(null);
@@ -118,12 +118,13 @@ export class Workspace {
   constructor(services: Services, host: Host) {
     this.#services = services; this.#host = host;
     this.preferences = createPreferences(host);
+    this.tutorials = new Tutorials(this, host.storage);
     this.solver = new Connection(services.solver, client => client.close());
     this.library = new Connection(services.library);
     this.configured = this.#configure();
     this.#stop = $effect.root(() => {
       this.notices.watch(() => this.preferences.issue);
-      this.tutorial.watch();
+      this.tutorials.watch();
     });
     // Each service's first verdict is marked, for what waits on the workspace to settle: its browser tests.
     const connections = { solver: this.solver, library: this.library };
@@ -225,6 +226,7 @@ export class Workspace {
 
   open = (dialog: Shown) => { this.menu = null; this.dialogs.open(dialog); };
   openPreferences = () => this.open({ kind: 'preferences' });
+  openTutorials = () => this.open({ kind: 'tutorials' });
   /** Opens Solver, on `seed` in place of the study it holds. */
   openSolver = (seed?: SolverFile) => {
     if (seed) this.#session?.study.update(seed);
@@ -250,7 +252,7 @@ export class Workspace {
     return [
       this.#session!.actionCommands(row, this.openSolver),
       elementViews.filter(other => other !== from && draws[other]).map(other => ({ label: `Show in ${viewLabels[other]}`, icon: other, run: () => this.showInView(other, ref) })),
-      [{ label: 'Properties', icon: 'settings', keys: shortcutHint('open'), run: () => this.openElement(ref) }],
+      [{ label: 'Properties', icon: 'settings', keys: shortcutHint('open'), tutorial: 'properties', run: () => this.openElement(ref) }],
     ];
   }
   caseCommands(pickInput: (kind: StudyInputKind) => void): MenuGroups {
@@ -331,8 +333,13 @@ export class Workspace {
     }
   }
 
-  /** Opens the tutorial's case from the library, and starts the tutorial on it. */
-  startTutorial = async () => {
+  /** Starts the tutorial `id` on the case open, or on the tutorials' case, opened from the library as `reading` follows. */
+  startTutorial = async (id: TutorialId, reading: Reading = {}) => {
+    if (this.#session) {
+      this.dialogs.close('tutorials');
+      this.tutorials.start(id);
+      return;
+    }
     const cases = this.cases;
     if (!cases || this.opening) return;
     // Finding the case in the library is the start of opening it, and shows as it does.
@@ -341,18 +348,13 @@ export class Workspace {
       void this.notices.announce('Reading library…');
       await cases.refresh();
       this.#starting = false;
-      if (this.#disposed) return;
+      if (this.#disposed || reading.signal?.aborted) return;
     }
     const entry = cases.catalog?.cases.find(entry => entry.stem === tutorialCase);
     if (!entry) {
       this.notices.notify(cases.error || `${tutorialCase} is not in the library.`, { key: 'open' });
       void this.notices.announce('');
-    } else if (await this.openCase({ kind: 'library', entry })) {
-      this.tutorial.start();
-      return;
-    }
-    // The button that asked gave up focus while the case was opening.
-    if (!this.#disposed) this.#host.focus('welcome');
+    } else if (await this.openCase({ kind: 'library', entry }, reading)) this.tutorials.start(id);
   };
 
   async download(item: Download, what: string) {

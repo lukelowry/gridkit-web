@@ -5,7 +5,7 @@
   import { getSession, getWorkspace } from '../context.js';
   import IconButton from '../ui/IconButton.svelte';
   import Menu from '../ui/Menu.svelte';
-  import { step } from '../ui/tutorial.js';
+  import { tutorial } from '../ui/tutorial.js';
   let { solver }: { solver: SolverView } = $props();
   const workspace = getWorkspace(), session = getSession();
   const run = $derived(session.simulation.run);
@@ -29,7 +29,7 @@
   <IconButton label={state.busy ? 'Stop simulation' : 'Run simulation'} icon={state.busy ? 'stop' : 'play'}
     title={state.valid === false ? 'Check solver settings.' : state.availability || undefined}
     disabled={!state.busy && (!state.canRun || !state.valid)} aria-describedby={state.valid === false || state.availability ? description : undefined}
-    onclick={() => { if (state.busy) state.stop(); else state.run(); }} {@attach !state.busy && step('run')} />
+    onclick={() => { if (state.busy) state.stop(); else state.run(); }} {@attach !state.busy && tutorial('run')} />
   <span class="sr-only" id={description} role="status">{state.valid === false ? 'Check solver settings.' : state.availability}</span>
   {#if state.valid === false}<IconButton label="Check settings" icon="warning" onclick={state.review} />{/if}
   <IconButton label="Import solver file" icon="open" onclick={state.importSettings} />

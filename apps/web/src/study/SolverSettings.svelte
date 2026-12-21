@@ -5,7 +5,7 @@
   import Icon from '../ui/Icon.svelte';
   import RecordingSettings from './RecordingSettings.svelte';
   import EntryPicker from '../table/EntryPicker.svelte';
-  import { step } from '../ui/tutorial.js';
+  import { tutorial } from '../ui/tutorial.js';
   const session = getSession(), workspace = getWorkspace(), { solver } = workspace;
   const id = $props.id();
   // Solver shows only while a case is open.
@@ -111,7 +111,7 @@
       {#each additions as [type, action], i (type)}
         <button id={i ? undefined : controlId('events')} type="button" class="c-icon-btn" aria-label={action.add}
           title={action.add} disabled={!result?.[action.target] || !canAdd} onclick={() => add(type)}
-          {@attach type === 'fault_on' && step('fault')}><Icon name={action.icon} /></button>
+          {@attach type === 'fault_on' && tutorial('fault')}><Icon name={action.icon} /></button>
       {/each}
       <button type="button" class="c-icon-btn" aria-label="Order events by time" title="Order events by time" disabled={!events.length || !events.every(event => event.editable)} onclick={() => study.sortEvents()}><Icon name="sort" /></button>
     </div></div>

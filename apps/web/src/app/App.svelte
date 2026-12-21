@@ -33,7 +33,7 @@
   import ResizeHandle from '../ui/ResizeHandle.svelte';
   import { undocked } from '../network/network-host.svelte.js';
   import Tutorial from './Tutorial.svelte';
-  import { step } from '../ui/tutorial.js';
+  import { tutorial } from '../ui/tutorial.js';
 
   const workspace = getWorkspace(), session = getSession(), { preferences, dialogs } = workspace, { simulation } = session;
   const pickers: Partial<Record<StudyInputKind, HTMLInputElement>> = {};
@@ -133,12 +133,14 @@
 {#snippet appNavigation()}
     {#each views as item (item)}
       <button aria-label={labels[item]} title={labels[item]} aria-current={view === item ? 'page' : undefined}
-        onclick={() => workspace.changeView(item)} {@attach step(item)}>
+        onclick={() => workspace.changeView(item)} {@attach tutorial(item)}>
         <Icon name={item} /><span>{labels[item]}</span>
       </button>
     {/each}
     <button class="export-trigger" aria-label="Export" title="Export" aria-haspopup="dialog" aria-expanded={dialogs.showing('export')}
       disabled={!network?.exportable} onclick={() => networkView?.exportShown()}><Icon name="export" /><span class="mobile-action-label">Export</span></button>
+    <button class="tutorials-trigger" aria-label="Tutorials" title="Tutorials" aria-haspopup="dialog" aria-expanded={dialogs.showing('tutorials')}
+      onclick={workspace.openTutorials}><Icon name="tutorial" /><span class="mobile-action-label">Tutorials</span></button>
     <button class="preferences-trigger" aria-label="Settings" title="Settings" aria-haspopup="dialog"
       aria-expanded={dialogs.showing('preferences')} onclick={workspace.openPreferences}><Icon name="settings" /><span class="mobile-action-label">Settings</span></button>
 {/snippet}

@@ -14,7 +14,7 @@
   import Menu from '../ui/Menu.svelte';
   import TraceMappings from './TraceMappings.svelte';
   import TraceScale from './TraceScale.svelte';
-  import { step } from '../ui/tutorial.js';
+  import { tutorial } from '../ui/tutorial.js';
 
   type Side = Preferences['resultsDock'];
   let { side, collapsed = $bindable(false), ondock, onclose }: {
@@ -57,7 +57,7 @@
       (Object.entries(labels) as [MonitorOptions[K], string][]).map(([value, label]) =>
         ({ label, checked: monitor[key] === value, disabled, run: () => set({ [key]: value }) }));
     return [
-      { label: grouped ? 'Show individual lines' : 'Show range and mean', icon: 'scale',
+      { label: grouped ? 'Show individual lines' : 'Show range and mean', icon: 'scale', tutorial: grouped ? undefined : 'range',
         disabled: !canGroup, run: () => set({ display: grouped ? 'lines' : 'range' }) },
       { label: 'Trace', icon: 'theme', groups: [
         [{ label: 'Automatic display', checked: automatic, toggles: true, disabled: !canGroup,
@@ -142,7 +142,7 @@
     <Menu {label} {groups}>
       {#snippet trigger(id, expanded)}
         <h2><button type="button" aria-label={label + ': ' + value} title={value} aria-haspopup="menu" aria-expanded={expanded}
-          aria-controls={id} popovertarget={id} {disabled}>
+          aria-controls={id} popovertarget={id} {disabled} {@attach tutorial('signal')}>
           <span>{value}</span>{#if value !== compact}<span class="compact-title">{compact}</span>{/if}<Icon name="chevron" />
         </button></h2>
       {/snippet}
@@ -170,12 +170,12 @@
       <MappingPopover kind="Mappings" label="Trace mappings">
         <TraceMappings {run} />
       </MappingPopover>
-      <OptionsMenu label="Monitor options" groups={menu} />
+      <OptionsMenu label="Monitor options" groups={menu} {@attach tutorial('range')} />
     </div>
   </div>
   <div class="results-content" hidden={collapsed && side === 'bottom'}>
     <!-- Controls stay visible while the plot uses the remaining height. -->
-    <div class="results-body" {@attach step(run.busy ? 'run' : undefined, 'plot')}>
+    <div class="results-body" {@attach tutorial(run.busy ? 'run' : undefined, 'plot')}>
       {#key attempt}
         <ResultsPlot bind:this={plotView} {plot}
           pending={run.busy && !plot || run.openingResults || run.plotPending}
@@ -195,7 +195,7 @@
         <div class="scrubber__marks" aria-hidden="true">
           {#each marks as event, index (index)}<span style:left={percent(event.time)} title={`${event.label} at ${event.time} s`}></span>{/each}
         </div>
-        <input bind:this={scrubber} aria-label="Simulation time" aria-valuetext={`${seconds(time)} seconds`} type="range" step="any" disabled={!canSeek} onkeydown={stepTime} {@attach step('seek')} oninput={event => {
+        <input bind:this={scrubber} aria-label="Simulation time" aria-valuetext={`${seconds(time)} seconds`} type="range" step="any" disabled={!canSeek} onkeydown={stepTime} {@attach tutorial('seek')} oninput={event => {
           const input = event.currentTarget;
           const at = Math.max(run.range[0], Math.min(run.range[1], input.valueAsNumber));
           input.valueAsNumber = at;
@@ -205,7 +205,7 @@
     </div>
     <div class="playback">
       <IconButton label={run.playing ? 'Pause' : 'Play'} icon={run.playing ? 'pause' : 'play'}
-        disabled={!canPlay} onclick={() => run.play(!run.playing)} {@attach step('play')} />
+        disabled={!canPlay} onclick={() => run.play(!run.playing)} {@attach tutorial('play')} />
       <div class="playback-meta">
         <output class="time" aria-label="Current simulation time" aria-live="off"><span class="time-label">Time</span> {seconds(time)} <span class="time-duration">/ {seconds(run.timeline[1])}</span> <span>s</span></output>
         <output class="trace-detail" aria-label="Hovered series" aria-live="off" title={detail ? [detail.label, detail.value, detail.at].filter(Boolean).join(' / ') : undefined}><bdi>{detail?.label ?? ''}</bdi> <span>{detail?.value ?? ''}</span> <span>{detail?.at ?? ''}</span></output>

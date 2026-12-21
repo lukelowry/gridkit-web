@@ -312,7 +312,7 @@ export class CaseSession {
     const action = schedule.actions[type];
     if (!action?.command) return [];
     return [
-      { label: action.command, icon: action.icon, disabled: !!this.#blocker(next),
+      { label: action.command, icon: action.icon, disabled: !!this.#blocker(next), tutorial: type === 'fault_on' ? 'quick' : undefined,
         run: () => { this.runStudy({ study: next }); } },
       { label: 'More…', icon: 'solver', disabled: !!this.study.jsonError, run: () => edit(next) },
     ];
@@ -384,11 +384,12 @@ export class CaseSession {
           description: error || verb + subject + (checked === 'mixed' ? ' for all' : ''), disabled: !!error,
           run: () => { if (toggle) study.update({ ...study.value, monitored_variables: toggle() }, false); },
         });
-        return { label, detail: unit, description: derived?.calculation ?? variable.description, actions };
+        return { label, detail: unit, description: derived?.calculation ?? variable.description, actions,
+          tutorial: variable === angle && !derived ? 'signal' as const : undefined };
       }
       const count = variables.filter(variable => variable.checked).length;
       menus.push({
-        label: scope, ...valid && { count }, disabled: !variables.length,
+        label: scope, ...valid && { count }, disabled: !variables.length, tutorial: scope === 'Bus' ? 'signal' : undefined,
         description: error || (variables.length ? `${count} of ${variables.length} queued` : 'No signals available'),
         groups: [variables.map(variable => signal(variable))],
       });

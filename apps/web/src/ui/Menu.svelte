@@ -6,7 +6,7 @@
   import IconButton from './IconButton.svelte';
   import Flyout from './Flyout.svelte';
   import SubmenuRow from './SubmenuRow.svelte';
-  import { step } from './tutorial.js';
+  import { tutorial } from './tutorial.js';
   /** Where a menu opens. */
   type Anchor =
     /** Under the trigger it renders. */
@@ -142,7 +142,7 @@
       {#each group.items as item, i (i)}
         {#if 'actions' in item}
           {@const first = [id, g, i].join('-')}
-          <div class="c-action menu-actions" role="presentation">
+          <div class="c-action menu-actions" role="presentation" {@attach tutorial(item.tutorial)}>
             <label class="c-action__label" for={first} title={item.description}>{item.label}</label>
             {#if item.detail}<small class="c-action__detail">{item.detail}</small>{/if}
             <div class="c-toolbar__group">
@@ -155,14 +155,14 @@
           </div>
         {:else if 'panel' in item}
           <Flyout label={item.label} width={item.width} panel={item.panel} disabled={item.disabled} title={item.description}
-            role="menuitem" tabindex={-1} onpointermove={hover} {@attach step(item.step)}>{@render content(item)}</Flyout>
+            role="menuitem" tabindex={-1} onpointermove={hover} {@attach tutorial(item.tutorial)}>{@render content(item)}</Flyout>
         {:else if 'groups' in item}
           <SubmenuRow label={item.label} groups={item.groups} data-selected={item.selected} disabled={item.disabled} title={item.description} role="menuitem" tabindex={-1}
-            onpointermove={hover} onleave={() => { close(true); leave(); }} {@attach step(item.step)}>{@render content(item)}</SubmenuRow>
+            onpointermove={hover} onleave={() => { close(true); leave(); }} {@attach tutorial(item.tutorial)}>{@render content(item)}</SubmenuRow>
         {:else}
           <button class="c-action" type="button" role={role(item)} aria-checked={item.checked} tabindex="-1"
             title={item.description} aria-disabled={item.disabled || undefined} data-muted={item.muted || undefined} aria-keyshortcuts={item.keys?.aria} aria-haspopup={item.popup}
-            aria-busy={item.busy || undefined} onpointermove={hover} onclick={() => run(item)} {@attach step(item.step)}>
+            aria-busy={item.busy || undefined} onpointermove={hover} onclick={() => run(item)} {@attach tutorial(item.tutorial)}>
             {@render content(item)}{#if item.keys}<small class="c-action__detail" aria-hidden="true">{item.keys.shown}</small>{/if}
           </button>
         {/if}

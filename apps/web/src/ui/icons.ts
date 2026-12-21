@@ -23,6 +23,10 @@ export const glyphs = {
   info: [[8, 8, 5.5], 'M8 7.5v3.5M8 5v.01'],
   // A pointer: how the views answer the mouse and keys.
   pointer: ['M4 2.5v10l2.75-2.5 1.75 4 1.75-.75-1.75-4H12.5z'],
+  // A mortarboard: the tutorials, and what they teach.
+  tutorial: ['M1.5 6.5 8 3.5l6.5 3L8 9.5z', 'M4.5 8.1v2.65c0 .95 1.55 1.75 3.5 1.75s3.5-.8 3.5-1.75V8.1', 'M14.5 6.5v3.25'],
+  // Axes and a trace: a signal plotted over time.
+  plot: ['M2.5 2.5v11h11', 'M4.75 9.5 7.25 6.5l2 2 4-4.5'],
   network: ['M4.6 9.8 7 5.7M9.4 5.6l2 3.2', [3.5, 11.5, 2], [8, 4, 2], [12.5, 10.5, 2]],
   columns: ['M2.5 2.5h11v11h-11zM6.25 2.5v11M10 2.5v11'],
   filter: ['M2 3h12L9.5 8.5V12l-3 1V8.5z'],

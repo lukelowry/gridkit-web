@@ -1,26 +1,33 @@
 <script lang="ts">
   import { untrack } from 'svelte';
+  import type { Tutorial } from 'workspace';
   import { getWorkspace } from '../context.js';
   import Icon from '../ui/Icon.svelte';
   import IconButton from '../ui/IconButton.svelte';
+  import Segments from '../ui/Segments.svelte';
   import { controlsFor } from '../ui/tutorial.js';
   import { viewportBounds } from '../ui/viewport.js';
 
   /** The area the views share: the note keeps to its corners. */
   let { stage }: { stage: HTMLElement | undefined } = $props();
-  const workspace = getWorkspace(), { tutorial } = workspace;
+  const workspace = getWorkspace(), { tutorials } = workspace;
   // A dialog leaves the page under it inert: the tutorial waits for it to close.
-  const live = $derived(workspace.interactive ? tutorial.step : null);
-  /** The step the note shows and the light is on. It trails `live`, so what a step changed shows before the next one asks for attention. */
+  const live = $derived(workspace.interactive ? tutorials.current ?? tutorials.finished : null);
+  /** The step the note shows and the light is on, or the tutorial just finished. It trails `live`, so a step's result shows first. */
   let shown = $state.raw<typeof live>(null);
   /** How far along the step's path the control to use now is. */
   let hop = $state(0);
   /** While the note's words change. */
   let turning = $state(false);
   let light: HTMLDivElement, note: HTMLDivElement, sheet: HTMLDivElement;
-  const pips = $derived.by(() => { let n = 0; return shown?.sizes.map(size => Array.from({ length: size }, () => n++)) ?? []; });
+  /** How many steps are done: the live step runs ahead of the one shown. */
+  const done = $derived.by(() => {
+    if (!shown) return 0;
+    const ahead = live?.tutorial === shown.tutorial ? live : shown;
+    return ahead.kind === 'finished' ? shown.tutorial.steps.length : ahead.at;
+  });
 
-  /** How long what a step changed shows before the next step, and how long the note's words take to leave. */
+  /** How long a step's result shows before the next step, and how long the note's words take to leave. */
   const dwell = 350, turn = 90;
   /** Whether the note's own button passed the step: there is nothing on the page to show first. */
   let asked = false;
@@ -41,9 +48,12 @@
 
   // Each step is said as the note shows it, in the workspace's own voice: the note arrives with the case, too late to say its first.
   $effect(() => {
-    if (shown) void workspace.notices.announce(`Step ${shown.at + 1} of ${pips.flat().length}: ${shown.path.join(', ')}. ${shown.text}`);
+    if (shown?.kind === 'step') {
+      const { tutorial, at, step } = shown;
+      void workspace.notices.announce(`Step ${at + 1} of ${tutorial.steps.length}: ${step.path.join(', ')}. ${step.text}`);
+    } else if (shown) void workspace.notices.announce(`${shown.tutorial.title}: tutorial complete.`);
   });
-  /** The note's own button, on a step that has one. */
+  /** The note's own button, on a step that has one and on a finished tutorial. */
   let button = $state<HTMLButtonElement>();
   // It is the last control on the page, far from where the step before left focus: focus goes to it, unless a field is being filled in.
   $effect(() => { if (!document.activeElement?.matches('input, textarea, select')) button?.focus({ preventScroll: true }); });
@@ -91,12 +101,13 @@
         Math.abs(goal - value) < 0.01 ? goal : value + (goal - value) * (1 - Math.exp(-dt / tau));
       if (on && !note.matches(':popover-open')) { light.showPopover(); note.showPopover(); }
 
-      // The control to use now: the last of the step's own, else the way back to the view they are in. A step passed holds the
-      // light until the note's words leave, and the light is on the next step's control when its words arrive.
-      const step = on ? turning ? live : shown : null, own = step && live === step ? controlsFor(step.target) : [];
+      // The control to use now: the last of the step's own, else the way back to the view they are in. A finished tutorial has
+      // none. A step passed holds the light until the note's words leave, and the light is on the next step's control when its
+      // words arrive.
+      const step = on ? turning ? live : shown : null, own = step?.kind === 'step' && live === step ? controlsFor(step.step.target) : [];
       let control = leaving ? wanted : lit;
-      if (!step) control = null;
-      else if (live === step) control = own.at(-1) ?? (workspace.view === step.view ? null : controlsFor(step.view).at(-1) ?? null);
+      if (step?.kind !== 'step') control = null;
+      else if (live === step) control = own.at(-1) ?? (workspace.view === step.step.view ? null : controlsFor(step.step.view).at(-1) ?? null);
       if (control !== wanted) { wanted = control; wantedAt = now; }
       // To a control nearby the light slides; to one farther its hole closes here and opens there. It goes at once to a new
       // step's control and to the next along a path, and waits out anything else, which a moment later may not be so.
@@ -187,43 +198,66 @@
       if (control && document.activeElement === control) return;
     }
   }
+  /** Ends the tutorial, or closes a finished one. Focus goes back to what was lit, or to the view's button. */
   function end() {
-    const back = [lit, shown && controlsFor(shown.view).at(-1)];
-    tutorial.stop();
+    const ended = shown?.kind === 'step', back = [lit, controlsFor(shown?.kind === 'step' ? shown.step.view : workspace.view).at(-1)];
+    tutorials.stop();
     focus(...back);
-    void workspace.notices.announce('Tutorial ended.');
+    if (ended) void workspace.notices.announce('Tutorial ended.');
   }
   function go() {
-    if (!shown) return;
-    if (shown.button === 'Done') return end();
+    if (shown?.kind !== 'step') return;
     asked = true;
-    tutorial.pass(shown.target);
+    tutorials.pass(shown.step.target);
     // The button leaves with its step: focus goes on to the next step's control, or to its view's.
-    const next = tutorial.step;
-    if (next) focus(controlsFor(next.target).at(-1), controlsFor(next.view).at(-1));
+    const next = tutorials.current;
+    if (next) focus(controlsFor(next.step.target).at(-1), controlsFor(next.step.view).at(-1));
+  }
+  function start(next: Tutorial) {
+    asked = true;
+    void workspace.startTutorial(next.id);
   }
 </script>
 
 <div class="light" popover="manual" aria-hidden="true" bind:this={light}></div>
 <div class="c-popover note" popover="manual" role="group" aria-label="Tutorial" bind:this={note}>
   <div class="sheet" bind:this={sheet}>{#if shown}
-    {@const done = (live ?? shown).at}
+    {@const { tutorial } = shown}
     <div class="head">
-      <small>{shown.title}</small>
-      <div class="pips" aria-hidden="true">
-        {#each pips as part, index (index)}<span>{#each part as n (n)}<i class:now={n === shown.at} class:done={n < done}></i>{/each}</span>{/each}
-      </div>
-      <IconButton label="End tutorial" icon="close" onclick={end} />
+      <small>{tutorial.title}</small>
+      <Segments count={tutorial.steps.length} filled={done} current={shown.kind === 'step' ? shown.at : undefined} />
+      <IconButton label={shown.kind === 'step' ? 'End tutorial' : 'Close'} icon="close" onclick={end} />
     </div>
     <div class="body" class:turning>
-      <div>
-        <p class="path">
-          <span class="sr-only">Step {shown.at + 1} of {pips.flat().length}:</span>
-          {#each shown.path as name, index (index)}{#if index}<Icon name="chevron" />{/if}<b class:off={index !== Math.min(hop, shown.path.length - 1)}>{name}</b>{/each}
-        </p>
-        <p class="text">{shown.text}</p>
-      </div>
-      {#if shown.button}<button type="button" class="primary" bind:this={button} onclick={go}>{shown.button}</button>{/if}
+      {#if shown.kind === 'step'}
+        {@const { step } = shown}
+        <div>
+          <p class="path">
+            <span class="sr-only">Step {shown.at + 1} of {tutorial.steps.length}:</span>
+            {#each step.path as name, index (index)}{#if index}<Icon name="chevron" />{/if}<b class:off={index !== Math.min(hop, step.path.length - 1)}>{name}</b>{/each}
+          </p>
+          <p class="text">{step.text}</p>
+        </div>
+        {#if shown.button}<button type="button" class="primary" bind:this={button} onclick={go}>{shown.button}</button>{/if}
+      {:else}
+        {@const { next } = shown}
+        <div class="complete">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <circle class="pulse" cx="12" cy="12" r="11" />
+            <circle class="disc" cx="12" cy="12" r="11" />
+            <path class="tick" d="m7 12.5 3.25 3.25L17 9" pathLength="1" />
+          </svg>
+          <div>
+            <p class="path">Tutorial complete</p>
+            <p class="text">{next ? `Next: ${next.title}` : 'All tutorials done'}</p>
+          </div>
+        </div>
+        {#if next}
+          <button type="button" class="primary" aria-label={`Start ${next.title}`} bind:this={button} onclick={() => start(next)}>Start</button>
+        {:else}
+          <button type="button" class="primary" bind:this={button} onclick={end}>Done</button>
+        {/if}
+      {/if}
     </div>
   {/if}</div>
 </div>
@@ -252,11 +286,7 @@
   .sheet { padding: var(--spacing-xs) var(--spacing-xs) var(--spacing-md) var(--spacing-md); }
   .head { display: flex; align-items: center; gap: var(--spacing-md); }
   small { color: var(--color-text-3); font: var(--type-caption); }
-  .pips { display: flex; gap: var(--spacing-compact); margin-inline-end: auto; }
-  .pips span { display: flex; gap: var(--spacing-2xs); }
-  i { width: 8px; height: 3px; border-radius: 2px; background: var(--color-control-border); }
-  i.now { width: 16px; background: var(--color-text-1); }
-  i.done { background: var(--color-primary-text); }
+  .head :global(.segments) { margin-inline-end: auto; }
   .body { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: var(--spacing-sm); padding-inline-end: var(--spacing-sm); transition: opacity 90ms ease-out; }
   .body.turning { opacity: 0; }
   p { margin: 0; }
@@ -265,10 +295,24 @@
   b { font-weight: inherit; }
   b.off { color: var(--color-text-3); font-weight: 400; }
   .text { margin-top: var(--spacing-2xs); color: var(--color-text-2); text-wrap: pretty; }
-  :global(:root[data-motion="full"]) i { transition: width 200ms cubic-bezier(0.16, 1, 0.3, 1), background-color 200ms; }
+
+  /* A finished tutorial: a check that fills in and pulses once. */
+  .complete { display: flex; align-items: start; gap: var(--spacing-sm); }
+  .complete svg { flex: none; width: 24px; height: 24px; overflow: visible; }
+  .disc { fill: var(--color-primary); }
+  .pulse { fill: none; stroke: var(--color-primary); stroke-width: 1.5; opacity: 0; }
+  .tick { fill: none; stroke: var(--color-on-primary); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  :global(:root[data-motion="full"]) .disc { transform-origin: 12px 12px; animation: fill 360ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+  :global(:root[data-motion="full"]) .tick { stroke-dasharray: 1; animation: draw 300ms 220ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+  :global(:root[data-motion="full"]) .pulse { transform-origin: 12px 12px; animation: pulse 700ms 180ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+  @keyframes fill { from { transform: scale(0.5); opacity: 0; } }
+  @keyframes draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+  @keyframes pulse { from { transform: scale(1); opacity: 0.5; } to { transform: scale(1.7); opacity: 0; } }
+
   @media (forced-colors: active) {
     .light { outline: 4px double Highlight; }
-    i { background: GrayText; }
-    i.now, i.done { background: Highlight; }
+    .disc { fill: Highlight; }
+    .pulse { stroke: Highlight; }
+    .tick { stroke: HighlightText; }
   }
 </style>

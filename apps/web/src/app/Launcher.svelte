@@ -4,6 +4,7 @@
   import { setWorkspace } from '../context.js';
   import Lazy from '../ui/Lazy.svelte';
   import { reload, replaced } from '../ui/errors.js';
+  import TutorialsDialog from './TutorialsDialog.svelte';
   import Welcome from './Welcome.svelte';
 
   let props: { workspace: Workspace } = $props();
@@ -59,4 +60,8 @@
   </Lazy>
 {:else}
   <Welcome />
+{/if}
+<!-- Tutorials are chosen with a case open or without one. -->
+{#if workspace.dialogs.showing('tutorials')}
+  <TutorialsDialog onclose={() => workspace.dialogs.close('tutorials')} />
 {/if}

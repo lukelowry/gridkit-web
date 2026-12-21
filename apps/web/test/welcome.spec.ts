@@ -38,19 +38,25 @@ test('the welcome page leads with the library, links to the project and restores
   const actions = page.getByRole('group', { name: 'Get started' });
   const library = actions.getByRole('button', { name: 'Open from library…', exact: true });
   await expect(library).toBeEnabled();
-  await expect(actions.getByRole('button')).toHaveText(['Open from library…', 'Tutorial']);
+  await expect(actions.getByRole('button')).toHaveText(['Open from library…', 'Tutorials']);
   await expect(library).toHaveClass(/primary/);
-  const tutorial = actions.getByRole('button', { name: 'Tutorial' });
-  await expect(tutorial).toBeEnabled();
+  const tutorials = actions.getByRole('button', { name: 'Tutorials' });
+  await expect(tutorials).toBeEnabled();
   const docs = actions.getByRole('link', { name: 'Docs', exact: true });
   await expect(docs).toHaveAttribute('href', 'https://gridkit.readthedocs.io/en/latest/');
-  const left = await tutorial.boundingBox(), right = await docs.boundingBox();
+  const left = await tutorials.boundingBox(), right = await docs.boundingBox();
   expect(left).toMatchObject({ width: right!.width, height: right!.height, y: right!.y });
   expect(left!.x).toBeLessThan(right!.x);
   if (!isMobile) {
     await library.press('Tab');
-    await expect(tutorial).toBeFocused();
+    await expect(tutorials).toBeFocused();
   }
+  await tutorials.click();
+  const chooser = page.getByRole('dialog', { name: 'Tutorials', exact: true });
+  await expect(chooser.getByRole('listitem')).toHaveCount(5);
+  await expect(chooser.getByRole('button', { name: /^Simulate a fault/ })).toBeFocused();
+  await chooser.getByRole('button', { name: 'Close tutorials', exact: true }).click();
+  await expect(tutorials).toBeFocused();
   const links = page.getByRole('navigation', { name: 'GridKit links' });
   await expect(links.getByRole('link', { name: 'Home' })).toHaveAttribute('href', 'https://gridkit.us/');
   await expect(links.getByRole('link', { name: 'GitHub (GridKit)' })).toHaveAttribute('href', 'https://github.com/ORNL/GridKit');

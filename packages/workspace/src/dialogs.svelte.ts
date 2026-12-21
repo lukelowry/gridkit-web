@@ -16,7 +16,7 @@ export interface ExportRequest {
 }
 
 /** What a dialog over the workspace shows. */
-export type Shown = { kind: 'preferences' } | { kind: 'case' } | { kind: 'issues'; issues: readonly CaseIssue[] }
+export type Shown = { kind: 'preferences' } | { kind: 'tutorials' } | { kind: 'case' } | { kind: 'issues'; issues: readonly CaseIssue[] }
   | { kind: 'element'; ref: ElementRef }
   /** An export of what a view shows, saved as `name` and its format's extension. */
   | { kind: 'export'; request: ExportRequest; name: string };

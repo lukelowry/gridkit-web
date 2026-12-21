@@ -71,7 +71,7 @@
   .rail :global(svg) { inline-size: 20px; block-size: 20px; }
   .rail :global(span) { white-space: nowrap; font: var(--type-caption); }
   .rail :global(.export-trigger) { margin-block-start: auto; }
-  .rail :global(.export-trigger), .rail :global(.preferences-trigger) { min-block-size: var(--spacing-touch-h); }
+  .rail :global(:is(.export-trigger, .tutorials-trigger, .preferences-trigger)) { min-block-size: var(--spacing-touch-h); }
   .rail :global([aria-current="page"]) {
     background: var(--color-selected); color: var(--color-primary-text);
     border-color: var(--color-selection-border);
@@ -94,12 +94,12 @@
     .app-header :global(.header-table) { gap: var(--spacing-xs); }
     .rail :global(.mobile-action-label) { display: block; }
     .rail {
-      grid-row: 3; flex-direction: row; border-inline-end: 0; border-top: 1px solid var(--color-border);
+      grid-row: 3; flex-direction: row; gap: 0; border-inline-end: 0; border-top: 1px solid var(--color-border);
       padding: var(--spacing-2xs) calc(var(--spacing-xs) + var(--safe-right))
         var(--spacing-2xs) calc(var(--spacing-xs) + var(--safe-left));
     }
     .rail :global(button) { flex: 1 0 auto; min-inline-size: var(--spacing-touch-h); min-block-size: 56px; padding: var(--spacing-xs) 0; }
-    .rail :global(.export-trigger), .rail :global(.preferences-trigger) { margin-block-start: 0; min-block-size: 56px; }
+    .rail :global(:is(.export-trigger, .tutorials-trigger, .preferences-trigger)) { margin-block-start: 0; min-block-size: 56px; }
     main { grid-column: 1 / -1; }
     .app-shell:not(.app-shell--welcome) > main { padding-inline: var(--safe-left) var(--safe-right); }
     .app-shell > :global(.app-dock.bottom) { grid-column: 1 / -1; }

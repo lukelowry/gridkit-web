@@ -7,16 +7,28 @@ import { testHost } from '../test/host.js';
 import { flushSync } from 'svelte';
 import { compiledFile } from '../../formats/test/compile.js';
 import fixture from '../../formats/test/small.case.json';
-import { mappingStep, tutorialCase } from './tutorial.svelte.js';
+import { classTarget, mappingTarget, tutorialCase, type TutorialId } from './tutorial.svelte.js';
+import { targetKey } from 'formats';
 
-function workspace(library: Library | null = null) {
+function workspace(library: Library | null = null, host = testHost()) {
   const worker = vi.fn(caseWorker), focus = vi.fn();
   const open = async () => ({ ...testSolver, start() { throw new Error('Unexpected run'); }, close() {} });
   const app = new Workspace({
     caseWorker: worker, library: async () => library, solver: open,
-  }, { ...testHost(), focus });
+  }, { ...host, focus });
   onTestFinished(() => app.dispose());
   return { app, worker, focus };
+}
+
+/** A library holding the tutorials' case. */
+function tutorialLibrary(): Library {
+  const files = [compiledFile(`${tutorialCase}.case.msgpack`, fixture)];
+  return { ...selectedFiles(files), list: async () => ({ cases: selectedCases(files), favorites: [], collections: [] }) };
+}
+/** Takes the tutorial `id` from its start to its end, passing each step as its control would. */
+function complete(app: Workspace, id: TutorialId) {
+  app.tutorials.start(id); flushSync();
+  for (let current = app.tutorials.current; current; current = app.tutorials.current) { app.tutorials.pass(current.step.target); flushSync(); }
 }
 
 it('opens once, keeps the case until explicitly closed and retains solver connections', async () => {
@@ -87,57 +99,82 @@ it.each(['cancel', 'dispose'])('discards a late library response after %s', asyn
   expect(await app.openCase({ kind: 'files', files: [smallCase()] })).toBe(action === 'cancel');
 });
 
-it('passes each tutorial step as it is done, by the workspace or the page, and ends the tutorial with its case', async () => {
-  const files = [compiledFile(`${tutorialCase}.case.msgpack`, fixture)];
-  const { app } = workspace({ ...selectedFiles(files), list: async () => ({ cases: selectedCases(files), favorites: [], collections: [] }) });
+it('passes each step as the workspace, the page or its button does, and keeps the tutorial finished in the browser', async () => {
+  const host = testHost(), { app } = workspace(tutorialLibrary(), host);
   await app.library.connect();
-  const target = () => app.tutorial.step?.target;
-  expect(app.tutorial.step).toBeNull();
-  await app.startTutorial();
+  const current = () => app.tutorials.current, target = () => current()?.step.target;
+  expect(current()).toBeNull();
+  await app.startTutorial('fault');
   const { study } = app.session!;
-  expect(app.tutorial.step).toMatchObject({ target: 'solver', title: 'Simulate a fault', view: 'solver', path: ['Solver'], at: 0, sizes: [4, 4, 2] });
+  expect(current()).toMatchObject({ tutorial: { id: 'fault', title: 'Simulate a fault' }, at: 0,
+    step: { target: 'solver', view: 'solver', path: ['Solver'] }, button: undefined });
   app.changeView('model'); flushSync();
   expect(target()).toBe('solver');
-  app.tutorial.pass('tilt'); flushSync();
+  app.tutorials.pass('tilt'); flushSync();
   expect(target()).toBe('solver');
   app.changeView('solver'); flushSync();
   expect(target()).toBe('fault');
   study.update({ ...study.value, events: [{ type: 'out_of_service', time: 1, device: 'line' }] }); flushSync();
   expect(target()).toBe('fault');
   study.update({ ...study.value, events: [{ type: 'fault_on', time: 1, bus: 1, R: 0, X: 0.01 }] }); flushSync();
-  expect(app.tutorial.step).toMatchObject({ target: 'run', at: 2 });
-  app.tutorial.pass('run'); flushSync();
-  expect(app.tutorial.step).toMatchObject({ target: 'plot', button: 'Next' });
-  app.tutorial.pass('plot'); flushSync();
-  expect(target()).toBe('network');
-  app.changeView('network'); flushSync();
-  expect(app.tutorial.step).toMatchObject({ target: 'color', title: 'Map the results', view: 'network', path: ['Mappings', 'Color', 'Va'], at: 5 });
+  expect(current()).toMatchObject({ step: { target: 'run' }, at: 2 });
+  app.tutorials.pass('run'); flushSync();
+  expect(current()).toMatchObject({ step: { target: 'plot' }, button: 'Done' });
+  expect(app.tutorials.finished).toBeNull();
+  app.tutorials.pass('plot'); flushSync();
+  expect(current()).toBeNull();
+  expect(app.tutorials.finished).toMatchObject({ tutorial: { id: 'fault' }, next: { id: 'map' } });
+  expect([...app.tutorials.completed]).toEqual(['fault']);
+  expect(host.storage.getItem('gridkit.tutorials')).toBe('["fault"]');
+
+  // Another starts on the case open, past what is done there already, and ends with the case.
+  app.openTutorials();
+  await app.startTutorial('map'); flushSync();
+  expect(app.dialogs.showing('tutorials')).toBe(false);
+  expect(app.tutorials.finished).toBeNull();
+  expect(current()).toMatchObject({ tutorial: { id: 'map' }, step: { target: 'run' }, at: 1 });
   app.closeCase(); flushSync();
-  expect(app.tutorial.step).toBeNull();
+  expect(current()).toBeNull();
+  expect([...workspace(null, host).app.tutorials.completed]).toEqual(['fault']);
 });
 
-it('names the tutorial step a mapping row and its signal are controls of', () => {
-  expect(mappingStep('buses/elevation')).toBe('elevation');
-  expect(mappingStep('buses/elevation', 'mon.Vm')).toBe('elevation');
-  expect(mappingStep('buses/elevation', 'mon.Va')).toBeUndefined();
-  expect(mappingStep('buses/color', 'mon.Va')).toBe('color');
-  expect(mappingStep('branches/color')).toBeUndefined();
+it('offers the next tutorial not yet finished after the one finished, and none once all are', async () => {
+  const { app } = workspace(null, testHost({ 'gridkit.tutorials': JSON.stringify(['fault', 'gone', 'map', 'signals', 'line']) }));
+  expect([...app.tutorials.completed]).toEqual(['fault', 'map', 'signals', 'line']);
+  await app.openCase({ kind: 'files', files: [smallCase()] });
+  complete(app, 'line');
+  expect(app.tutorials.finished).toMatchObject({ tutorial: { id: 'line' }, next: { id: 'bus' } });
+  complete(app, 'bus');
+  expect(app.tutorials.finished).toMatchObject({ tutorial: { id: 'bus' }, next: null });
+  app.tutorials.stop();
+  expect(app.tutorials.finished).toBeNull();
+  expect(app.tutorials.completed.size).toBe(app.tutorials.list.length);
+  expect(workspace(null, testHost({ 'gridkit.tutorials': '{' })).app.tutorials.completed.size).toBe(0);
 });
 
-it('is opening while the tutorial reads the library, and says so where it lacks the tutorial\'s case', async () => {
+it('names the controls of the mapping and class steps', () => {
+  expect(mappingTarget('buses/elevation')).toBe('elevation');
+  expect(mappingTarget('buses/elevation', 'mon.Vm')).toBe('elevation');
+  expect(mappingTarget('buses/elevation', 'mon.Va')).toBeUndefined();
+  expect(mappingTarget('buses/color', 'mon.Va')).toBe('color');
+  expect(mappingTarget('branches/color')).toBeUndefined();
+  expect(classTarget(targetKey({ collection: 'devices', class: 'Branch' }))).toBe('classes');
+  expect(classTarget(targetKey({ collection: 'buses', class: 'Bus' }))).toBeUndefined();
+});
+
+it('is opening while a tutorial reads the library, and says so where it lacks the tutorials\' case', async () => {
   const files = [smallCase()];
   let finish!: (catalog: Catalog) => void;
   const list = vi.fn(() => new Promise<Catalog>(resolve => { finish = resolve; }));
-  const { app, focus } = workspace({ ...selectedFiles(files), list });
+  const { app } = workspace({ ...selectedFiles(files), list });
   await app.library.connect();
-  const started = app.startTutorial();
+  const started = app.startTutorial('fault');
   expect(app.opening).toBe(true);
-  await app.startTutorial();
+  await app.startTutorial('fault');
   expect(list).toHaveBeenCalledOnce();
   finish({ cases: selectedCases(files), favorites: [], collections: [] });
   await started;
   expect(app.opening).toBe(false);
-  expect(focus).toHaveBeenLastCalledWith('welcome');
   expect(app.session).toBeNull();
   expect(app.notices.list.map(notice => notice.text)).toEqual([`${tutorialCase} is not in the library.`]);
 });

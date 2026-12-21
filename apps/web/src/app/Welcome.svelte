@@ -47,9 +47,9 @@
             aria-haspopup={action.popup} onclick={action.run}>
             {#if action.icon}<Icon name={action.icon} />{/if}{action.label}
           </button>
-          <button type="button" class="welcome__command" disabled={workspace.opening || !workspace.cases}
+          <button type="button" class="welcome__command" disabled={workspace.opening || !workspace.cases} aria-haspopup="dialog"
             title={workspace.cases || library.status === 'connecting' ? undefined : library.error || 'Needs the library.'}
-            onclick={workspace.startTutorial}><Icon name="play" />Tutorial</button>
+            onclick={workspace.openTutorials}><Icon name="tutorial" />Tutorials</button>
           <a class="welcome__command" href="https://gridkit.readthedocs.io/en/latest/" title="GridKit on Read the Docs"><Icon name="book" />Docs</a>
         </div>
       </div>
