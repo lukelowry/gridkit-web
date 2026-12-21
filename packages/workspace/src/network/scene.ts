@@ -1,4 +1,4 @@
-import { field, when, type Camera, type ExprInput, type LatkitError, type Mark, type Reach, type Scene, type Size } from 'latkit';
+import { field, when, type Camera, type ExprInput, type LatkitError, type Mark, type Reach, type Scene, type Size, type Table } from 'latkit';
 import { branch, record, type CaseDocument } from 'formats';
 import { earthSpace, fittedSizes, oceanOf } from './defaults.js';
 import { categoryNames } from '../ramps.js';
@@ -15,7 +15,7 @@ import { changed, networkOption } from './fields.js';
 import type { RecordedOutput } from '../simulation/sampled.js';
 
 export interface GeographyLayer {
-  readonly table: readonly [data: string, table: string];
+  readonly table: Table;
   readonly kind: 'land' | 'water' | 'lines';
 }
 
@@ -80,9 +80,9 @@ export function networkScene(resolved: NetworkPlan, { globe, recorded = [], swit
   // A map's land comes first, in the theme's area color, then its lakes in the ocean's, so both fill under the map's lines. A
   // selection never dims the map.
   const theme = { focus: { dim: 1 } };
-  for (const { table: [data, table], kind } of geography) {
-    marks.push(kind === 'lines' ? { lines: [data, table], width: 1, pick: false, theme }
-      : { areas: [data, table], pick: false, theme, ...kind === 'water' && { color: oceanOf(v, palette) } });
+  for (const { table, kind } of geography) {
+    marks.push(kind === 'lines' ? { lines: table, width: 1, pick: false, theme }
+      : { areas: table, pick: false, theme, ...kind === 'water' && { color: oceanOf(v, palette) } });
     entries.push(null);
   }
   const sizes = fittedSizes(drawing, resolved.theme, v.networkMinRadius);
@@ -170,16 +170,25 @@ export function networkScene(resolved: NetworkPlan, { globe, recorded = [], swit
   return { scene, entries, categories, diagnostics, stateId: resolved.state?.id, partition: resolved.partition, ...resolved.camera && { camera: resolved.camera } };
 }
 
+/** Only case tables supply columns and participate in the network fit. */
+function caseTable(mark: Mark) {
+  const source = 'vertices' in mark ? mark.vertices : 'edges' in mark ? mark.edges : 'lines' in mark ? mark.lines : mark.areas;
+  if (typeof source === 'string') return;
+  if ('source' in source) return source.source.name === dataset ? source.name : undefined;
+  return source[0] === dataset ? source[1] : undefined;
+}
+
 const drawn = new WeakMap<NetworkScene, ReadonlySet<string>>();
 /** The case tables `input` draws. */
 export function sceneTables(input: NetworkScene): ReadonlySet<string> {
-  let tables = drawn.get(input);
-  if (!tables) drawn.set(input, tables = new Set(input.scene.marks?.flatMap(mark => {
-    const input = 'vertices' in mark ? mark.vertices : 'edges' in mark ? mark.edges : 'lines' in mark ? mark.lines : mark.areas;
-    if (typeof input === 'string') return [];
-    const [data, table] = 'toJSON' in input ? input.toJSON() : input;
-    return data === dataset ? [table] : [];
-  })));
+  const cached = drawn.get(input);
+  if (cached) return cached;
+  const tables = new Set<string>();
+  for (const mark of input.scene.marks ?? []) {
+    const table = caseTable(mark);
+    if (table !== undefined) tables.add(table);
+  }
+  drawn.set(input, tables);
   return tables;
 }
 
@@ -213,10 +222,8 @@ export function sceneFields(input: NetworkScene, document: CaseDocument) {
     for (const child of Object.values(node)) read(table, child);
   }
   for (const mark of input.scene.marks ?? []) {
-    const source = 'vertices' in mark ? mark.vertices : 'edges' in mark ? mark.edges : 'lines' in mark ? mark.lines : mark.areas;
-    if (typeof source === 'string') continue;
-    const [name, table] = 'toJSON' in source ? source.toJSON() : source;
-    if (name !== dataset) continue;
+    const table = caseTable(mark);
+    if (table === undefined) continue;
     const names = need(table);
     if ('edges' in mark) {
       for (const end of mark.ends ?? []) names.add(end);

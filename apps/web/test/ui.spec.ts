@@ -244,6 +244,45 @@ function busSpan(network: Locator) {
 
 const mapAsset = '**/assets/natural-earth-50m-*.pmtiles';
 
+test('moving a dense network restores the map without flashing an alert', async ({ page, isMobile }) => {
+  const buses = Array.from({ length: 10_000 }, (_, i) => ({
+    ...fixture.buses[0]!, number: i + 1, name: 'Bus ' + (i + 1),
+    extension: { longitude: -100 + (i % 100) / 10, latitude: 30 + Math.floor(i / 100) / 10 },
+  }));
+  await page.goto('./');
+  await openCase(page, { ...fixture, buses });
+  await navigate(page, 'Network');
+  const network = page.getByLabel('Network view');
+  await expect(page.getByText('Made with Natural Earth')).toBeVisible();
+  await expect(network).toHaveAttribute('data-ready', 'true');
+
+  // An alert can be added and removed between two Playwright polls.
+  const log = await network.evaluateHandle(canvas => {
+    const state = { alerts: [] as string[], redrawn: false };
+    const observer = new MutationObserver(changes => {
+      for (const change of changes) {
+        if (change.target === canvas && change.oldValue === 'false') state.redrawn = true;
+        for (const node of change.addedNodes) {
+          if (node instanceof Element && node.matches('[role="alert"]')) state.alerts.push(node.textContent ?? '');
+        }
+      }
+    });
+    observer.observe(canvas, { attributeFilter: ['data-ready'], attributeOldValue: true });
+    observer.observe(document.body, { childList: true, subtree: true });
+    return state;
+  });
+  await network.hover();
+  if (isMobile) {
+    const box = (await network.boundingBox())!;
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.8, box.y + box.height / 2, { steps: 10 });
+    await page.mouse.up();
+  } else await page.mouse.wheel(0, -520);
+  await expect.poll(() => log.evaluate(state => state.redrawn)).toBe(true);
+  await expect(network).toHaveAttribute('data-ready', 'true');
+  expect(await log.evaluate(state => state.alerts)).toEqual([]);
+});
+
 test('a slow map does not delay the network or its export preview', async ({ page }) => {
   let release!: () => void;
   const held = new Promise<void>(resolve => { release = resolve; });

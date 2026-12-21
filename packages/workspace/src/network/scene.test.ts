@@ -3,7 +3,7 @@ import { caseReader, type CaseDocument, record, type State } from 'formats';
 import { parseCase } from '../../test/cases.js';
 import { testModels } from '../../../formats/test/models.js';
 import { expect, it } from 'vitest';
-import { field, when } from 'latkit';
+import { field, Tiles, when } from 'latkit';
 import input from '../../../formats/test/small.case.json';
 import { partitionColumns } from './partition.js';
 import { propertyGroups } from './properties.js';
@@ -299,15 +299,17 @@ it('keeps a plane network fittable when its elevation mapping reads an unpopulat
   });
 });
 
+const fills = new Tiles('fills', 'map.pmtiles'), boundaries = new Tiles('boundaries', 'map.pmtiles');
+
 it('draws geography under the case and applies the globe, grid, and pole choices', () => {
   const document = testDocument(caseReader.network, fixture()), preferences = createPreferences(testHost(), JSON.stringify({ networkGrid: false, networkPoles: true }));
-  const geography = [{ table: ['geography', 'land'], kind: 'land' }, { table: ['geography', 'lakes'], kind: 'water' },
-    { table: ['geography', 'coastline'], kind: 'lines' }] as const;
+  const geography = [{ table: fills.table('land:polygons'), kind: 'land' }, { table: fills.table('lakes:polygons'), kind: 'water' },
+    { table: boundaries.table('coastline:lines'), kind: 'lines' }] as const;
   const network = networkScene({ document, preferences, geographic: true, globe: true, geography });
   expect(network.scene.space).toEqual({ earth: { projection: 'globe', grid: 'off', atmosphere: false } });
   const theme = { focus: { dim: 1 } };
-  expect(network.scene.marks!.slice(0, 3)).toEqual([{ areas: ['geography', 'land'], pick: false, theme },
-    { areas: ['geography', 'lakes'], pick: false, theme, color: 'var(--color-graph-water)' }, { lines: ['geography', 'coastline'], width: 1, pick: false, theme }]);
+  expect(network.scene.marks!.slice(0, 3)).toEqual([{ areas: fills.table('land:polygons'), pick: false, theme },
+    { areas: fills.table('lakes:polygons'), pick: false, theme, color: 'var(--color-graph-water)' }, { lines: boundaries.table('coastline:lines'), width: 1, pick: false, theme }]);
   expect(network.scene.theme).toMatchObject({ line: { color: 'var(--color-graph-line)' },
     earth: { ground: 'var(--color-graph-water)' }, area: { color: 'var(--color-surface-2)' } });
   // A selection glows, and leaves everything else, its land and lakes too, as opaque as it was.
@@ -316,7 +318,7 @@ it('draws geography under the case and applies the globe, grid, and pole choices
   expect(networkScene({ document, preferences: chosen, geographic: true, geography }).scene.theme).toMatchObject({ earth: { ground: '#103050' } });
   const lines = networkScene({ document, preferences, geographic: true, geography: [geography[2]] }).scene;
   expect(lines.theme).toMatchObject({ earth: { ground: 'var(--color-surface-2)' } });
-  expect([lines.tables, lines.marks![0]]).toEqual([undefined, { lines: ['geography', 'coastline'], width: 1, pick: false, theme }]);
+  expect([lines.tables, lines.marks![0]]).toEqual([undefined, { lines: boundaries.table('coastline:lines'), width: 1, pick: false, theme }]);
   expect(lines.marks!.some(mark => 'areas' in mark)).toBe(false);
   expect(lines.marks![1]).toMatchObject({ poles: true });
   // Poles rise from the ground under the case's marks.
@@ -397,7 +399,7 @@ it('keeps the color of a missing value at the floor every colormap keeps', () =>
     const preferences = createPreferences(testHost(), JSON.stringify({ theme, contrast: floor === 7 ? 'high' : 'system' }));
     // A map's ocean, under its land, is a ground too.
     const network = networkScene({ document: testDocument(caseReader.network, fixture()), preferences, palette, geographic: true,
-      geography: [{ table: ['geography', 'land'], kind: 'land' }] });
+      geography: [{ table: fills.table('land:polygons'), kind: 'land' }] });
     const missing = rgbOf(String(network.scene.theme && typeof network.scene.theme === 'object' ? network.scene.theme.missing : ''))!;
     for (const ground of [palette.background, palette.surface, palette.water]) expect(contrast(missing, rgbOf(ground)!)).toBeGreaterThanOrEqual(floor);
   }
@@ -450,12 +452,13 @@ it('keeps additional native marks independent of inventory defaults and preserve
   expect(mark(scene(document, preferences), 'buses')!.radius).toEqual({ units: 0.02, atLeast: 2 });
 });
 
-it('frames only external case tables when a scene also has local symbols or geography', () => {
+it('frames and loads only case tables when a scene also has local symbols or geography', () => {
   const input: NetworkScene = { categories: [], entries: [], diagnostics: [], scene: {
     space: { plane: { y: 'down' } }, tables: { Bus: { fields: { x: [1] } } },
-    marks: [{ vertices: 'Bus' }, { lines: ['map', 'Land'] }, { edges: ['case', 'Branch'] }],
+    marks: [{ vertices: 'Bus' }, { lines: boundaries.table('coastline:lines') }, { areas: fills.table('land:polygons') }, { edges: ['case', 'Branch'] }],
   } };
   expect([...sceneTables(input)]).toEqual(['Branch']);
+  expect([...sceneFields(input, testDocument(caseReader.network, fixture())).case.keys()]).toEqual(['Branch']);
 });
 
 it('inherits native earth grid, camera and gesture fields across the site\'s settings and the browser\'s', () => {

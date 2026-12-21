@@ -4,9 +4,8 @@
   } from 'workspace';
   import LoadingBar from '../ui/LoadingBar.svelte';
   import { getAbortSignal, onDestroy, untrack } from 'svelte';
-  import type { Source, Tiles } from 'latkit';
   import { menuTarget } from '../ui/latkit.js';
-  import { geography, geographyLayers, geographyOptions, loadGeography } from './geography.js';
+  import { geography, geographyLayers, geographyOptions, loadGeography, type Geography } from './geography.js';
   import type { ElementRef } from 'formats';
   import { getSession, getWorkspace } from '../context.js';
   import { focusable } from '../page.js';
@@ -25,7 +24,7 @@
   // A stopped runtime draws again only in a new page; anything else is worth another try in this one.
   notices.watch(() => active && fault ? 'Rendering is unavailable. ' + fault : '',
     () => ({ action: host.stopped ? reload : { label: 'Try rendering again', run: () => host.retry(canvas) } }));
-  notices.watch(() => issues.map(issue => issue.path + ': ' + issue.message).join('\n'));
+  notices.watch(() => issues);
   const tilt = 45;
   let canvas = $state<HTMLCanvasElement>();
   let projectionOverride = $state<boolean>();
@@ -37,7 +36,7 @@
   const ready = $derived.by((): boolean => host.presented && host.ready);
   const style = $derived(geographyOptions(preferences.site, preferences.value.geography).style);
   const url = $derived(earthSpace(plan.space) ? style?.url : undefined);
-  let archive = $state.raw<Tiles>();
+  let archive = $state.raw<Geography>();
   // Export borrows the live scene. Keep its background fixed until the dialog closes.
   const exporting = $derived(workspace.dialogs.showing('export'));
   $effect(() => {
@@ -46,16 +45,23 @@
     const held = geography(url);
     if (held) { archive = held; return; }
     const signal = getAbortSignal();
-    loadGeography(url).then(tiles => { if (!signal.aborted) archive = tiles; });
+    loadGeography(url).then(map => { if (!signal.aborted) archive = map; });
   });
   const background = $derived(archive?.url === url ? archive : undefined);
   // Dense networks keep the outlines while the camera moves. Exports always wait for the chosen fills.
   let moving = $state(false);
   let restoreFills: ReturnType<typeof setTimeout> | undefined;
   const ocean = $derived(preferences.value.networkOcean && !!(style?.land || style?.water));
-  const fills = $derived(ocean && (!moving || exporting));
-  const layers = $derived(background && style && geographyLayers(background.name, style, fills));
-  const scene = $derived(networkScene(plan, { globe: projectionOverride, recorded: run?.outputs ?? [], switching: !!run?.hasSwitching, ...layers && { geography: layers } }));
+  function makeScene(fills: boolean) {
+    return networkScene(plan, {
+      globe: projectionOverride, recorded: run?.outputs ?? [], switching: !!run?.hasSwitching,
+      geography: background && style ? geographyLayers(background, style, fills) : [],
+    });
+  }
+  // Reuse each scene across gestures until its inputs change.
+  const outlines = $derived(makeScene(false));
+  const full = $derived(background && ocean ? makeScene(true) : outlines);
+  const scene = $derived(moving && !exporting ? outlines : full);
   const space = $derived(scene.scene.space);
   const earth = $derived(earthSpace(space));
   const globe = $derived(typeof space === 'object' && 'earth' in space && space.earth.projection === 'globe');
@@ -71,16 +77,18 @@
       (membership ? ', ' + membership : '')];
   }).join('. '));
   const categoryLabels = $derived(scene.categories.map(group => group.title + ': ' + group.names.join(', ')).join('. '));
-  const sources = $derived<Source[]>([...background ? [background] : [], ...run?.sources ?? []]);
+  const sources = $derived(run?.sources ?? []);
   const host = new NetworkHost({
     case: () => opened, scene: () => scene, extra: () => sources, dock: () => dock,
     pitch: () => preferences.value.defaultProjection === 'tilt' ? tilt : 0,
     listen,
   });
   const fault = $derived(active ? host.fault : '');
-  const issues = $derived(active && host.opened ? [...scene.diagnostics, ...host.diagnostics] : []);
+  const issues = $derived(active && host.opened
+    ? [...scene.diagnostics, ...host.diagnostics].map(issue => issue.path + ': ' + issue.message).join('\n') : '');
   $effect(() => { if (ready || fault || plan.usesState) void session.readState(); });
-  const drawn = $derived(host.drawn && ready);
+  // A completed outline frame can still be waiting for the chosen fills.
+  const drawn = $derived(ready && host.drawn && scene === full);
   const fittable = $derived(active && !host.stopped && !fault && ready && !empty);
   const exportable = $derived(!host.stopped && !host.fault && !empty);
   let request = $state.raw<ExportRequest>();
