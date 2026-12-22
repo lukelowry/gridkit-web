@@ -22,14 +22,24 @@ export function monitorGroup(session: CaseSession, preferences: PreferencesState
     return q && trace ? trace.label(q) : traceColors[id as keyof typeof traceColors];
   };
   function row(path: 'x' | 'color', quantity: Quantity | null, basis: Basis): MappingRow {
-    const axis = path === 'x', name = axis ? 'X' : 'Color';
-    const selected = axis ? x?.key ?? 'time' : trace?.color?.key ?? monitor.colorBy;
+    const axis = path === 'x', name = axis ? 'X' : 'Color', unmapped = axis ? 'time' : 'series';
+    const selected = axis ? x?.key ?? unmapped : trace?.color?.key ?? monitor.colorBy;
     const key = traceScaleKey(quantity, basis);
     const input = quantity ?? (axis || source ? 'time' : 'series');
     const field = quantity ? fieldOf({ output: sampledField(quantity.output), basis }) : key;
     const encoding: Extract<Encoding, { kind: 'scale' | 'colormap' }> = axis
       ? { kind: 'scale', field, magnitude: false, curve: linearCurve([0, 1], monitor.xRange?.[key] ?? 'all', null) }
       : { kind: 'colormap', field, magnitude: false, ...traceColor(monitor, firstColor, source) };
+    function choose(id: string) {
+      const q = quantities.find(q => q.key === id);
+      if (id === selected || !q && !Object.hasOwn(traceColors, id)) return;
+      if (axis) trace?.selectAxes({ x: q ?? null });
+      else if (q) trace?.selectColor(q);
+      else {
+        preferences.setPlot({ ...preferences.plot, colorBy: id as keyof typeof traceColors });
+        trace?.selectColor(null);
+      }
+    }
     return {
       key: 'monitor/' + path, path, name, label: axis ? 'Monitor X' : 'Monitor color', source: input, range: [0, 1],
       reads: [{ output: selected, basis }], nextRun: [], signalLabel: label,
@@ -51,19 +61,8 @@ export function monitorGroup(session: CaseSession, preferences: PreferencesState
           disabled: axis ? !trace.canMap({ x: q }) : !trace.canColor(q),
         }))];
       },
-      choose(id) {
-        const q = quantities.find(q => q.key === id);
-        if (!q && !Object.hasOwn(traceColors, id)) return;
-        if (axis) {
-          trace?.selectAxes({ x: q && q.key !== selected ? q : null });
-        } else if (q && q.key !== selected) {
-          trace?.selectColor(q);
-        } else {
-          const colorBy = id === selected ? 'series' : id;
-          preferences.setPlot({ ...preferences.plot, colorBy });
-          trace?.selectColor(null);
-        }
-      },
+      choose,
+      remove: selected === unmapped ? null : () => choose(unmapped),
       set(next) {
         if (next.kind === 'scale') {
           session.setPlotRange('xRange', key, next.curve.domain === 'fixed' ? extentOf(next.curve) : null);

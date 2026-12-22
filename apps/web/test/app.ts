@@ -70,9 +70,16 @@ export async function mappingPicker(page: Page, mark: string) {
   return list;
 }
 
+/** A mapping's row in the dock. */
+export async function mappingRow(page: Page, mark: string, property: string) {
+  return (await openDock(page, 'Mappings')).getByRole('group', { name: mark, exact: true })
+    .locator('summary').filter({ has: page.locator('.c-action__label').getByText(property, { exact: true }) });
+}
+
+/** Opens the signals of a property: from its mapping, or from Add new mapping while it has none. */
 export async function mappingMenu(page: Page, mark: string, property: string) {
-  const list = await mappingPicker(page, mark);
-  await list.getByRole('button', { name: new RegExp('^' + property) }).click();
+  if (await (await mappingRow(page, mark, property)).count()) await (await editMapping(page, mark, property)).getByRole('button', { name: /^Signal: / }).click();
+  else await (await mappingPicker(page, mark)).getByRole('button', { name: property, exact: true }).click();
   const menu = page.getByRole('menu', { name: `${mark} ${(property === 'X' ? property : property.toLowerCase())}`, exact: true });
   await expect(menu).toBeVisible();
   return menu;
@@ -89,16 +96,21 @@ export async function editMapping(page: Page, mark: string, property: string) {
   const dock = await openDock(page, 'Mappings');
   const group = dock.getByRole('group', { name: mark, exact: true });
   const editor = group.getByRole('region', { name: mark + ' ' + (property === 'X' ? property : property.toLowerCase()), exact: true });
-  if (!await editor.isVisible()) await group.locator('summary').filter({ has: page.getByText(property, { exact: true }) }).click();
+  if (!await editor.isVisible()) await (await mappingRow(page, mark, property)).click();
   await expect(editor).toBeVisible();
   return editor;
 }
 
-export async function configureMapping(editor: Locator) {
-  await editor.getByRole('button', { name: 'Configure', exact: true }).click();
-  const settings = editor.getByRole('dialog', { name: 'Configure' });
-  await expect(settings).toBeVisible();
-  return settings;
+export async function openCurve(editor: Locator) {
+  await editor.getByRole('button', { name: /^Curve: / }).click();
+  const curve = editor.getByRole('dialog', { name: / curve$/ });
+  await expect(curve).toBeVisible();
+  return curve;
+}
+
+export async function closeDialog(dialog: Locator) {
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
 }
 
 export async function closeMappings(page: Page) {
@@ -106,12 +118,9 @@ export async function closeMappings(page: Page) {
   await expect(page.getByRole('region', { name: 'Mappings', exact: true })).toHaveCount(0);
 }
 
-export async function addCurvePoint(panel: Locator) {
-  await panel.getByRole('button', { name: 'Mapping plot' }).press('Enter');
-  await expect(panel.getByRole('button', { name: /^Point 2,/ })).toBeFocused();
+export async function addCurvePoint(curve: Locator) {
+  await curve.getByRole('button', { name: 'Mapping plot' }).press('Enter');
+  await expect(curve.getByRole('button', { name: /^Point 2,/ })).toBeFocused();
 }
 
-export async function smoothCurve(panel: Locator) {
-  await panel.getByRole('button', { name: 'Curve options' }).click();
-  await panel.getByRole('menuitemradio', { name: 'Smooth' }).click();
-}
+export const smoothCurve = (curve: Locator) => curve.getByRole('combobox', { name: 'Interpolation' }).selectOption('Smooth');

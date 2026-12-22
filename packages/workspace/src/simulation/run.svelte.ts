@@ -1,5 +1,5 @@
 import { caseStem, outputIds, studyFormat, type Channel, type ElementTarget, type Monitors, type SolverFile } from 'formats';
-import { isTerminal, referenceRow, RunResults, SolverError, type Basis, type DerivedContext, type TimeRange, type Artifact, type Run, type RunUpdate, type Solver } from 'solver';
+import { isTerminal, referenceRow, RunResults, SolverError, type Basis, type DerivedContext, type ExtentQuery, type TimeRange, type Artifact, type Run, type RunUpdate, type Solver } from 'solver';
 import { load, type Data, type Source } from 'latkit';
 import { basename } from 'library';
 import type { Connection } from '../connection.svelte.js';
@@ -14,6 +14,7 @@ import { studyDownload } from '../study/files.js';
 import { ValuesAt, type TableReader } from '../results/values.svelte.js';
 import { tableOf } from '../domain/data.js';
 import { outputMeasure } from '../domain/measure.js';
+import type { SampledExtent } from '../domain/mappings.js';
 import type { Extent } from '../network/curve.js';
 import { tableOfChannel, withFrequencies, outputsByTarget, quantitiesOf, type Quantity } from './channels.js';
 import { switching } from './branches.js';
@@ -294,19 +295,28 @@ export class RunSession {
     this.advance();
   }
 
-  /** Only the open mapping reads bounds. Extend a growing range once per row and coalesce seeks while a read is in flight. */
-  watchExtent({ target, field, magnitude, domain, active, signal, update, failed }: {
-    target: ElementTarget | Quantity; field: string; magnitude: boolean; domain: 'all' | 'shown';
-    active: () => boolean; signal: AbortSignal; update: (bounds: Extent | null) => void; failed: (cause: unknown) => void;
-  }) {
-    const whole = domain === 'all';
+  /** What reads the bounds of `field` of `target` over a window of the recording; null where nothing is recorded of it. */
+  #extents({ target, field, magnitude }: SampledExtent) {
     const results = this.#results, { output, basis } = outputMeasure(field);
     const table = 'channels' in target ? target.scope : tableOf(target);
-    if (!results || !table) return;
+    if (!results || !table) return null;
     const channels = 'channels' in target ? target.channels : this.channels.filter(c => c.output === output && tableOfChannel(c) === table);
     const columns = channels.map(c => c.column);
-    if (!columns.length) return;
+    if (!columns.length) return null;
     const reference = referenceRow(basis === 'value' ? null : this.trace.reference);
+    return (window: ExtentQuery['window'], signal: AbortSignal) => results.extent({ columns, basis, reference, magnitude, window }, signal);
+  }
+
+  /** The bounds of the rows recorded so far, or at the time shown. */
+  async extent(of: SampledExtent, signal: AbortSignal): Promise<Extent | null> {
+    const read = this.#extents(of), rows = this.status.progress?.rows ?? 0;
+    return read && rows ? read(of.domain === 'all' ? { from: 0, count: rows } : { at: this.playhead.time }, signal) : null;
+  }
+
+  /** Follows those bounds in an effect. Extend a growing range once per row and coalesce seeks while a read is in flight. */
+  watchExtent(of: SampledExtent, signal: AbortSignal, update: (bounds: Extent | null) => void, failed: (cause: unknown) => void) {
+    const whole = of.domain === 'all', extent = this.#extents(of);
+    if (!extent) return;
     let next = 0, rows = 0, at = 0, reading = false, dirty = false;
     let bounds: Extent | null = null;
     const read = async () => {
@@ -317,7 +327,7 @@ export class RunSession {
           const end = rows;
           if (whole && end <= next) break;
           const window = whole ? { from: next, count: end - next } : { at };
-          const range = await results.extent({ columns, basis, reference, magnitude, window }, signal);
+          const range = await extent(window, signal);
           if (signal.aborted) return;
           next = end;
           if (!whole || !bounds) bounds = range;
@@ -328,7 +338,6 @@ export class RunSession {
       finally { reading = false; }
     };
     $effect(() => {
-      if (!active()) { dirty = false; return; }
       rows = this.status.progress?.rows ?? 0;
       if (!whole) at = this.playhead.time;
       dirty = true;

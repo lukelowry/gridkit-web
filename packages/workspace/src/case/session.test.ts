@@ -537,13 +537,15 @@ it('selects both inputs together and replaces a partition at the same path witho
   expect(session.study.value).not.toHaveProperty('partition_file');
 });
 
-it('restores inherited and disabled mappings when resetting the case', async () => {
+it('removes an inherited mapping until it is chosen again or the case resets', async () => {
   const session = await caseSession(compiledFile('IEEE39.case.msgpack', ieee39), { solver: connectedSolver() });
   const { mappings } = session;
   const buses = () => mappings.groups.find(group => group.id === 'buses')!;
   const color = () => buses().rows.find(row => row.path === 'color')!;
   color().choose('params.kv');
-  expect(color().encoding).toEqual({ kind: 'off' });
+  expect(mappings.customized).toBe(false);
+  color().remove!();
+  expect(color()).toMatchObject({ encoding: { kind: 'off' }, reads: [], remove: null });
   expect(mappings.options.buses?.color).toBeNull();
   color().choose('params.kv');
   expect(mappings.customized).toBe(false);
@@ -554,6 +556,13 @@ it('restores inherited and disabled mappings when resetting the case', async () 
   mappings.reset();
   expect(mappings.customized).toBe(false);
   expect(color().scale?.measure.output).toBe('params.kv');
+
+  // A mapping with nothing beneath it leaves no trace.
+  const radius = () => buses().rows.find(row => row.path === 'radius')!;
+  expect(radius().remove).toBeNull();
+  radius().choose('params.kv');
+  radius().remove!();
+  expect(mappings.customized).toBe(false);
 });
 
 it('offers Monitor X and Color before a run without asking the next study to record signals', async () => {
@@ -567,8 +576,11 @@ it('offers Monitor X and Color before a run without asking the next study to rec
   const wanted = session.runNetwork.wanted();
   color!.choose('time');
   expect(session.mappingGroups[0]!.rows[1]!.source).toBe('time');
+  expect(group.rows.map(row => row.remove)).toEqual([null, null]);
   expect(session.runNetwork.wanted()).toEqual(wanted);
   expect(session.mappings.customized).toBe(false);
+  session.mappingGroups[0]!.rows[1]!.remove!();
+  expect(session.mappingGroups[0]!.rows[1]).toMatchObject({ source: 'series', remove: null });
 });
 
 it('keeps compound expressions intact until the user replaces them', async () => {
@@ -581,7 +593,8 @@ it('keeps compound expressions intact until the user replaces them', async () =>
   expect(row.scale).toBeNull();
   expect(session.runNetwork.wanted().map(item => item.output)).toEqual(expect.arrayContaining(['Vm', 'Va']));
   row.choose('mon.Va');
-  expect(mappings.options).toEqual({});
+  expect(mappings.groups.find(group => group.id === 'buses')!.rows.find(row => row.path === 'radius')!.encoding)
+    .toMatchObject({ kind: 'scale', field: 'mon.Va' });
 });
 
 it('blocks duplicate submissions while the solver prepares the study', async () => {

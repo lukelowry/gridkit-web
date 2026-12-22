@@ -1,63 +1,63 @@
 <script lang="ts">
-  import { hasScale, type MappingRow as Row } from 'workspace';
+  import { tick } from 'svelte';
+  import { hasScale, mappingTarget, type MappingRow as Row } from 'workspace';
   import Icon from '../ui/Icon.svelte';
+  import IconButton from '../ui/IconButton.svelte';
+  import Menu from '../ui/Menu.svelte';
+  import { tutorial } from '../ui/tutorial.js';
   import MappingEditor from './MappingEditor.svelte';
+  import MappingField from './MappingField.svelte';
   import MappingLabel from './MappingLabel.svelte';
+  import { monitoredNext, signalGroups } from './signals.js';
 
-  let { active, row }: { active: boolean; row: Row } = $props();
-  let open = $state(false);
-  const selected = $derived(row.reads.length === 1 ? row.reads[0]!.output : '');
-  function optionLabel(label: string, unit: string | undefined, source: string) {
-    const prefix = source === 'Monitor' || source === 'State' ? source + ' ' : '';
-    const suffix = unit && source !== 'Derived' && label.toLowerCase() !== unit.toLowerCase() ? ' (' + unit + ')' : '';
-    return prefix + label + suffix;
+  let { row }: { row: Row } = $props();
+  const id = $props.id();
+  let open = $state(false), item: HTMLElement;
+  const next = $derived(row.nextRun.length ? monitoredNext(row.nextRun) : undefined);
+  const reads = $derived(row.reads.map(read => row.signalLabel(read.output)).join(', '));
+  async function remove() {
+    // Monitor's properties stay and read their default. The network's go, and focus moves to a neighbor or the heading's add.
+    const near = [item, item.nextElementSibling, item.previousElementSibling];
+    row.remove!();
+    await tick();
+    near.find(node => node?.isConnected)?.querySelector<HTMLElement>('summary, button')?.focus({ preventScroll: true });
   }
 </script>
 
-{#snippet signal()}
-  <select aria-label="Signal" value={selected} onchange={event => row.choose(event.currentTarget.value)}>
-    <button><selectedcontent></selectedcontent></button>
-    {#if !selected}
-      <option value="" disabled>{row.reads.map(read => row.signalLabel(read.output)).join(', ')}</option>
+<div class="mapping" bind:this={item}>
+  <details class="c-details" bind:open>
+    <summary class="c-action" title={next} aria-describedby={next && id} {@attach tutorial(mappingTarget(row.key))}>
+      <Icon name="chevron" /><MappingLabel {row} />
+    </summary>
+    {#if open}
+      <section aria-label={row.label}>
+        <MappingField label="Signal">
+          <Menu label={row.label} groups={signalGroups(row)}>
+            {#snippet trigger(popup, expanded)}
+              <button type="button" class="c-select" aria-label={'Signal: ' + reads} title={reads} aria-haspopup="menu" aria-expanded={expanded}
+                popovertarget={popup} {@attach tutorial(mappingTarget(row.key))}><span>{reads}</span></button>
+            {/snippet}
+          </Menu>
+        </MappingField>
+        {#if hasScale(row)}<MappingEditor {row} />{/if}
+      </section>
     {/if}
-    {#each row.choices() as group (group.label)}
-      <optgroup label={group.label}>
-        {#each group.items as option (option.id)}
-          <option value={option.id} disabled={option.disabled} title={option.description}>{optionLabel(option.label, option.unit, group.label)}</option>
-        {/each}
-      </optgroup>
-    {/each}
-  </select>
-{/snippet}
-
-<details class="c-details" bind:open>
-  <summary class="c-action"><Icon name="chevron" /><MappingLabel {row} /></summary>
-  {#if open}
-    <section aria-label={row.label}>
-      {#if hasScale(row)}
-        <MappingEditor {active} {row} {signal} />
-      {:else}
-        <div class="mapping-field"><span>Signal</span>{@render signal()}</div>
-      {/if}
-    </section>
+  </details>
+  {#if next}<span {id} class="sr-only">{next}.</span>{/if}
+  {#if row.remove}
+    <IconButton class="remove" icon="close" label={'Remove mapping, ' + row.label} title="Remove mapping" onclick={remove} />
   {/if}
-</details>
+</div>
 
 <style>
-  details { min-width: 0; }
-  summary { font: var(--type-control); }
+  .mapping { position: relative; min-width: 0; }
+  summary { font: var(--type-control); padding-inline-end: calc(var(--control-height) + var(--spacing-xs)); }
   details[open] > summary { font: var(--type-label); }
-  details[open] { border-block: 1px solid var(--color-divider); }
-  :global(details[open]) + details[open] { border-top: 0; }
+  .mapping > :global(.remove) { position: absolute; inset: 0 0 auto auto; color: var(--color-text-3); }
+  .mapping > :global(.remove:is(:hover, :focus-visible)) { color: var(--color-text-1); }
   section {
-    --mapping-columns: 4.25rem minmax(0, 1fr) var(--control-height);
-    display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--spacing-sm);
-    max-width: 34rem; margin-inline: auto; padding: var(--spacing-sm) var(--spacing-sm) var(--spacing-md);
+    display: grid; gap: var(--spacing-xs); max-width: 34rem;
+    padding: var(--spacing-2xs) var(--spacing-xs) var(--spacing-md) calc(var(--option-icon-size) + var(--spacing-sm) + var(--spacing-compact));
     container: mapping / inline-size;
   }
-  section :global(.mapping-field) {
-    display: grid; grid-template-columns: var(--mapping-columns); gap: var(--spacing-sm); align-items: center;
-    font: var(--type-compact); color: var(--color-text-2);
-  }
-  select { width: 100%; text-overflow: ellipsis; }
 </style>

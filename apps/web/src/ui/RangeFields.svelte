@@ -17,24 +17,16 @@
   }
 </script>
 
+{#snippet field(label: string, get: () => number | undefined, set: (value: number | undefined) => void)}
+  <label class="c-field">
+    <input type="number" aria-label={label} title={label} placeholder={label} step="any" {min} {max} bind:value={get, set} onchange={apply}
+      onkeydown={event => { if (event.key === 'Enter') apply(); }} aria-invalid={!!issue || undefined} />
+    {#if unit}<span class="c-field__suffix">{unit}</span>{/if}
+  </label>
+{/snippet}
+
 <div class="scale-range">
-  <label>Minimum
-    <span class="c-field">
-      <input type="number" aria-label="Minimum" step="any" {min} {max} bind:value={low} onchange={apply}
-        onkeydown={event => { if (event.key === 'Enter') apply(); }} aria-invalid={!!issue || undefined} />
-      {#if unit}<span class="c-field__suffix">{unit}</span>{/if}
-    </span>
-  </label>
-  <label>Maximum
-    <span class="c-field">
-      <input type="number" aria-label="Maximum" step="any" {min} {max} bind:value={high} onchange={apply}
-        onkeydown={event => { if (event.key === 'Enter') apply(); }} aria-invalid={!!issue || undefined} />
-      {#if unit}<span class="c-field__suffix">{unit}</span>{/if}
-    </span>
-  </label>
+  {@render field('Minimum', () => low, value => { low = value; })}
+  {@render field('Maximum', () => high, value => { high = value; })}
 </div>
 {#if issue}<span class="c-options__label" role="status">{issue}</span>{/if}
-
-<style>
-  label { display: grid; min-width: 0; gap: var(--spacing-xs); font: var(--type-label); }
-</style>

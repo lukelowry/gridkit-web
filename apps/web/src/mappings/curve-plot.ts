@@ -1,4 +1,4 @@
-import { curveValue, type Anchor, type Curve, type Extent } from 'workspace';
+import { curveValue, outputExtent, type Anchor, type Curve, type Extent } from 'workspace';
 
 export const span = ([a, b]: Extent) => b - a;
 export const position = (value: number, axis: Extent) => (value - axis[0]) / span(axis);
@@ -19,6 +19,16 @@ export function trace(curve: Curve, x: Extent, y: Extent): Anchor[] {
     }
   }
   return line;
+}
+
+/** The line in a 100 by 100 view, from the top left. */
+export const pathOf = (line: readonly Anchor[]) => line.map(([a, b], i) => (i ? 'L' : 'M') + a * 100 + ',' + (1 - b) * 100).join(' ');
+export const curvePath = (curve: Curve, x: Extent, y: Extent) => pathOf(trace(curve, x, y));
+
+/** The outputs a curve spans, or `range` for a flat one. */
+export function outputsOf(curve: Curve, range: Extent): Extent {
+  const outputs = outputExtent(curve);
+  return outputs[0] === outputs[1] ? range : outputs;
 }
 
 /** Closest point on the displayed line, measured in pixels so steep segments are just as easy to grab. */

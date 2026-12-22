@@ -23,6 +23,8 @@ export class CaseMappings {
       rows: rows.map(row => ({
         ...row, source: mark.target,
         choose: (id: string) => this.#choose(row, id),
+        // Store an explicit off only to suppress an inherited mapping.
+        remove: row.reads.length ? () => this.set(row, { kind: row.inherits.length ? 'off' : 'inherit' }) : null,
         set: (encoding: Encoding) => this.set(row, encoding),
         choices() {
           const fields = new Map(row.signals.map(field => [field.id, field.unit]));
@@ -39,10 +41,9 @@ export class CaseMappings {
     this.#options = changedOption(this.#options, row.mark, row.path, nodeOf(encoding, numericConstraint(row.path)));
   }
 
-  /** Choosing a signal twice clears it. Store an explicit off only to suppress an inherited mapping. */
   #choose(row: PropertyRow, id: string) {
-    if (row.reads.some(read => read.output === id)) this.set(row, { kind: row.inherits.length ? 'off' : 'inherit' });
-    else if (row.inherits.includes(id)) this.set(row, { kind: 'inherit' });
+    if (row.reads.length === 1 && row.reads[0]!.output === id) return;
+    if (row.inherits.includes(id)) this.set(row, { kind: 'inherit' });
     else {
       const signal = row.signals.find(field => field.id === id);
       if (signal) this.set(row, defaultEncoding(row, signal, this.plan().settings.changeColor));
