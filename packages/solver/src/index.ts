@@ -7,5 +7,5 @@ export { sessionDirectories, storageUnavailable } from './storage/opfs.js';
 export { openReader, RunResults, type ResultSource } from './results/client.js';
 export { answerRequests, Requests, type Answering } from './requests.js';
 export { openSolver } from './open.js';
-export { affine, referenceRow, type Basis, type Followed, type Plan, type ResultBatch, type RowOf } from './results/protocol.js';
+export { affine, referenceRow, type Basis, type ExtentQuery, type Followed, type Plan, type ResultBatch, type RowOf } from './results/protocol.js';
 export { derivedColumn, derivedOutput, derivedOutputs, frequencyOffset, recordedField, type Derived, type DerivedContext } from './results/derived.js';

@@ -78,7 +78,7 @@ const tutorials = [
     fault,
     run,
     { target: 'network', view: 'network', path: ['Network'], done: shows('network') },
-    { target: 'color', view: 'network', path: ['Dock', 'Mappings', 'Add new mapping', 'Color', 'Va'], text: 'Voltage angle', done: mapped('color') },
+    { target: 'color', view: 'network', path: ['Dock', 'Mappings', 'Color', 'Signal', 'Va'], text: 'Voltage angle', done: mapped('color') },
     { target: 'tilt', view: 'network', path: ['Settings', 'Network', 'Projection', 'Tilt', 'Apply'], done: workspace => workspace.preferences.value.defaultProjection === 'tilt' },
     { target: 'elevation', view: 'network', path: ['Dock', 'Mappings', 'Add new mapping', 'Elevation', 'Vm'], text: 'Voltage magnitude', done: mapped('elevation') },
     { target: 'play', view: 'network', path: ['Dock', 'Results', 'Play'], done: playing },

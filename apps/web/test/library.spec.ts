@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { small, completedRun } from './fixtures/completed-run.js';
-import { caseCommand, dockOptions, inputMenu, json, packed, mappingMenu, openDock, openFiles, closeMappings, editMapping, showSection } from './app.js';
+import { caseCommand, dockOptions, inputMenu, json, packed, mappingMenu, openDock, openFiles, closeDialog, closeMappings, editMapping, showSection } from './app.js';
 
 /** Every service's first answer is in, so the welcome page shows what is there. */
 const settled = (page: Page) => page.waitForFunction(() => performance.getEntriesByName('gridkit:services').length);
@@ -204,8 +204,11 @@ test('chooses the partition file once and maps its buses without changing the st
   await expect(table.locator('caption')).toHaveText('2 buses, 1 shared bus');
   await info.getByRole('button', { name: 'Close', exact: true }).click();
   const panel = await editMapping(page, 'Bus', 'Color');
-  await expect(panel.getByLabel('Category 1 label')).toHaveValue('East');
-  await expect(panel.getByLabel('Category 3 label')).toHaveValue('External');
+  await panel.getByRole('button', { name: /^Categories: East, / }).click();
+  const categories = panel.getByRole('dialog', { name: 'Bus color categories' });
+  await expect(categories.getByLabel('Category 1 label')).toHaveValue('East');
+  await expect(categories.getByLabel('Category 3 label')).toHaveValue('External');
+  await closeDialog(categories);
   await closeMappings(page);
   const visible = await mappingMenu(page, 'Bus', 'Visibility');
   await visible.getByRole('menuitemradio', { name: 'East', exact: true }).click();

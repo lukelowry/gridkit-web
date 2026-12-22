@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { test, expect, type Page } from '@playwright/test';
 import { small, completedRun } from './fixtures/completed-run.js';
-import { json, openFiles, closeMappings, editMapping, mappingPicker, openDock, showSection, showTable } from './app.js';
+import { json, openFiles, closeMappings, editMapping, mappingPicker, openCurve, openDock, showSection, showTable } from './app.js';
 
 async function accessible(page: Page, surface: string) {
   const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
@@ -76,23 +76,21 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await accessible(page, 'Mappings');
     const picker = await mappingPicker(page, 'Bus');
     await accessible(page, 'Bus mapping properties');
-    const radius = picker.getByRole('button', { name: /^Radius/ });
+    const radius = picker.getByRole('button', { name: 'Radius', exact: true });
     await radius.click();
     await accessible(page, 'Mapping signals');
     await page.getByRole('menuitemradio', { name: 'number', exact: true }).click();
     const editor = await editMapping(page, 'Bus', 'Radius');
     await accessible(page, 'Mapping editor');
-    await editor.getByRole('button', { name: 'Configure' }).click();
-    await accessible(page, 'Mapping settings');
-    await page.keyboard.press('Escape');
-    await editor.getByRole('button', { name: 'Mapping plot' }).press('Enter');
-    const point = editor.getByRole('button', { name: /^Point 2,/ });
+    const curve = await openCurve(editor);
+    await accessible(page, 'Mapping curve');
+    await curve.getByRole('button', { name: 'Mapping plot' }).press('Enter');
+    const point = curve.getByRole('button', { name: /^Point 2,/ });
     await expect(point).toBeFocused();
     await accessible(page, 'Curve points');
     await point.press('Delete');
-    await editor.getByRole('button', { name: 'Curve options' }).click();
-    await accessible(page, 'Curve options');
     await page.keyboard.press('Escape');
+    await expect(curve).toHaveCount(0);
     await closeMappings(page);
     await openDock(page, 'Config');
     await page.getByRole('button', { name: 'Config options', exact: true }).click();

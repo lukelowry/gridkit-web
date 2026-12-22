@@ -38,7 +38,7 @@ export type { Encoding } from './network/encoding.js';
 export { earthSpace } from './network/defaults.js';
 export { categoryMap, drawnColormap, fixedExtent, isVoltage, signalExtent, voltagePalette } from './network/scales.js';
 export { basisIcons } from './network/properties.js';
-export { hasScale, type MappingRow, type ScaledMapping } from './domain/mappings.js';
+export { hasScale, type MappingGroup, type MappingRow, type ScaledMapping, type SignalExtent } from './domain/mappings.js';
 
 // Preferences
 export { createPreferences, type PreferencesState } from './preferences/state.svelte.js';

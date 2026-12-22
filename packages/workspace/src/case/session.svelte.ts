@@ -12,6 +12,9 @@ import type { Connection } from '../connection.svelte.js';
 import { fileName, inputDownload, type Download } from '../downloads.js';
 import { errorMessage } from '../errors.js';
 import { inputName } from '../library/choices.js';
+import type { SignalExtent } from '../domain/mappings.js';
+import { sampledName } from '../domain/signals.js';
+import type { Extent } from '../network/curve.js';
 import { monitorGroup } from '../plot/mappings.js';
 import { CaseMappings } from '../network/mappings.svelte.js';
 import { paletteTokens } from '../network/defaults.js';
@@ -316,6 +319,20 @@ export class CaseSession {
   readonly mappingGroups = $derived.by(() => [
     monitorGroup(this, this.#options.preferences, this.#palette.vertex), ...this.mappings.groups,
   ]);
+
+  /** The extents of a mapped signal: what the run recorded of it, the case's column, or the run's times. */
+  async extent({ target, field, magnitude, domain, state }: SignalExtent, signal: AbortSignal): Promise<Extent | null> {
+    const { run } = this.simulation;
+    if (!target) return run?.timeline ?? null;
+    if (sampledName(field) !== null) return run?.extent({ target, field, magnitude, domain }, signal) ?? null;
+    return 'collection' in target ? this.case.ask('extent', { target, field, magnitude, state }, signal) : null;
+  }
+  /** Follows those extents in an effect, as a run records and plays. */
+  watchExtent(of: SignalExtent, signal: AbortSignal, update: (bounds: Extent | null) => void, failed: (cause: unknown) => void) {
+    const { target } = of;
+    if (target && sampledName(of.field) !== null) { this.simulation.run?.watchExtent({ ...of, target }, signal, update, failed); return; }
+    this.extent(of, signal).then(bounds => { if (!signal.aborted) update(bounds); }, (cause: unknown) => { if (!signal.aborted) failed(cause); });
+  }
 
   readonly #plan = $derived.by(() => planMonitors(this.document, this.study, () => this.runNetwork.wanted()));
   readonly recording = $derived.by(() => estimateRecording(this.study.value, this.#plan.summary));
