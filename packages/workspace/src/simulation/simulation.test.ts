@@ -892,10 +892,15 @@ it('restores a frequency plot on the first live samples and honors a new choice'
   advance(50, 2, 1.1, 'completed');
   await vi.waitFor(() => expect(run.busy).toBe(false));
   run.trace.selectAxes({ y: run.quantities.find(q => q.output === 'busFrequency')! });
+  const angle = run.quantities.find(q => q.output === 'Va')!, voltage = run.quantities.find(q => q.output === 'Vm')!;
+  run.trace.selectAxes({ x: angle });
+  run.trace.selectColor(voltage);
   await vi.waitFor(() => expect(run.plot!.y!.output).toBe('busFrequency'));
   const next = start([0, 1], 'completed');
   await vi.waitFor(() => expect(next.plot?.y?.output).toBe('busFrequency'));
   expect(next.plot!.y).toBe(run.plot!.y);
+  expect(next.plot!.x?.key).toBe(angle.key);
+  expect(next.plot!.color?.key).toBe(voltage.key);
   expect(next.plot!.source).not.toBe(run.plot!.source);
   const last = start();
   await vi.waitFor(() => expect(last.plot?.y?.output).toBe('busFrequency'));

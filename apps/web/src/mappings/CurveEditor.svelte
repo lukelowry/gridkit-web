@@ -1,18 +1,20 @@
 <script lang="ts">
   import { onDestroy, tick, type Snippet } from 'svelte';
-  import { curveValue, extentOf, fixedExtent, outputExtent, reframe, rescaleOutputs, signalExtent, type MenuGroups, type Anchor, type Curve, type Extent, type ScaledProperty } from 'workspace';
+  import { curveValue, extentOf, fixedExtent, outputExtent, reframe, rescaleOutputs, signalExtent, type MenuGroups, type Anchor, type Curve, type Extent, type ScaledMapping } from 'workspace';
 
   import MappingPopover from './MappingPopover.svelte';
-  import Menu from '../../ui/Menu.svelte';
-  import RangeFields from '../../ui/RangeFields.svelte';
-  import OptionsMenu from '../../ui/OptionsMenu.svelte';
+  import Menu from '../ui/Menu.svelte';
+  import RangeFields from '../ui/RangeFields.svelte';
+  import OptionsMenu from '../ui/OptionsMenu.svelte';
 
   let { row, signal, palette, gradient, curve, bounds, baseHz, onchange }: {
-    row: ScaledProperty; signal: Snippet; palette: Snippet | undefined; gradient: string | undefined;
+    row: ScaledMapping; signal: Snippet; palette: Snippet | undefined; gradient: string | undefined;
     curve: Curve; bounds: Extent | null; baseHz: number; onchange: (curve: Curve) => void;
   } = $props();
   const { unit, recorded, constraint } = $derived(row.scale);
-  const percent = $derived(row.control === 'color' || constraint === 'fraction');
+  const axis = $derived(row.path === 'x');
+  const monitor = $derived(typeof row.source === 'string' || 'channels' in row.source);
+  const percent = $derived(!!palette || constraint === 'fraction');
   const suffix = $derived(percent ? '%' : row.path === 'bearing' ? '°' : /radius|width|size|offset/.test(row.path) ? 'px' : '');
   const inputs = $derived(curve.domain === 'fixed' ? extentOf(curve) : signalExtent(bounds, curve.center));
   let previous: Extent | undefined;
@@ -34,7 +36,7 @@
   let viewport = $state.raw<Extent>();
   const y = $derived.by((): Extent => {
     if (drag) return drag.y;
-    if (palette) return [0, 1];
+    if (palette || axis) return [0, 1];
     const frame = viewport ?? (range[0] === range[1] ? row.range : range);
     return [Math.min(range[0], frame[0]), Math.max(range[1], frame[1])];
   });
@@ -95,6 +97,7 @@
   }
 
   function pointMenu(event: MouseEvent | KeyboardEvent, index = -1) {
+    if (axis) return;
     event.preventDefault();
     event.stopPropagation();
     if (event.type === 'click' && event.detail && moved && index >= 0) return;
@@ -121,11 +124,12 @@
     if (!fixed && (!lo || !hi)) a = points[i]![0];
     if (lo) a = Math.max(a, lo[0] + gap);
     if (hi) a = Math.min(a, hi[0] - gap);
+    if (axis) b = points[i]![1];
     if (percent || constraint === 'nonnegative') b = Math.max(0, b);
     if (percent) b = Math.min(1, b);
     const anchor: Anchor = [Number(a.toPrecision(12)), Number(b.toPrecision(12))];
     if (lo && anchor[0] <= lo[0] || hi && anchor[0] >= hi[0]) return;
-    if (!palette) viewport = y;
+    if (!palette && !axis) viewport = y;
     const next = { ...curve, anchors: points.with(i, anchor) };
     if (!drag) onchange(next);
     else {
@@ -139,7 +143,7 @@
     pending = undefined;
   }
   function start(event: PointerEvent & { currentTarget: HTMLButtonElement }, i: number) {
-    if (drag || event.button !== 0) return;
+    if (drag || event.button !== 0 || axis && !fixed) return;
     moved = false;
     selected = i;
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -168,7 +172,7 @@
     if (event.key === 'Delete' || event.key === 'Backspace') { event.preventDefault(); remove(i); return; }
     const dx = Number(event.key === 'ArrowRight') - Number(event.key === 'ArrowLeft');
     const dy = Number(event.key === 'ArrowUp') - Number(event.key === 'ArrowDown');
-    if (!dx && !dy) return;
+    if (!dx && (!dy || axis)) return;
     event.preventDefault();
     const step = event.shiftKey ? 0.001 : 0.01;
     move(i, points[i]![0] + dx * span(x) * step, points[i]![1] + dy * span(y) * step);
@@ -180,12 +184,14 @@
     <div class="axis">
       <label>Extents
         <select aria-label="Extents" value={curve.domain} onchange={event => extents(event.currentTarget.value)}>
-          {#if recorded}<option value="all">Whole simulation</option>{/if}
-          <option value="shown">{recorded ? 'Each time step' : 'Whole case'}</option>
+          {#if recorded || monitor}<option value="all">Whole simulation</option>{/if}
+          {#if !monitor}<option value="shown">{recorded ? 'Each time step' : 'Whole case'}</option>{/if}
           <option value="fixed">Fixed</option>
         </select>
       </label>
-      {#if curve.domain !== 'fixed'}
+      {#if curve.domain === 'fixed' && !axis}
+        <RangeFields range={extentOf(curve)} {unit} onchange={range => onchange(reframe(curve, range, null))} />
+      {:else if curve.domain !== 'fixed' && !axis && row.source !== 'time'}
         <label>Center
           <span class="c-field">
             <input type="number" step="any" placeholder="Auto" aria-label="Center" value={curve.center ?? ''} onchange={event => {
@@ -201,8 +207,12 @@
 {/snippet}
 
 {#snippet outputRange()}
-  <RangeFields range={[range[0] * factor, range[1] * factor]} unit={suffix}
-    min={constraint ? 0 : undefined} max={percent ? 100 : undefined} onchange={setRange} />
+  {#if axis}
+    <RangeFields range={inputs} {unit} onchange={range => onchange(reframe(curve, range, null))} />
+  {:else}
+    <RangeFields range={[range[0] * factor, range[1] * factor]} unit={suffix}
+      min={constraint ? 0 : undefined} max={percent ? 100 : undefined} onchange={setRange} />
+  {/if}
 {/snippet}
 
 {#snippet field(control: Snippet, action: Snippet)}
@@ -213,7 +223,7 @@
 {/snippet}
 
 {#snippet options()}
-  <OptionsMenu label="Curve options" groups={interpolation} />
+  {#if !axis}<OptionsMenu label="Curve options" groups={interpolation} />{/if}
 {/snippet}
 
 <div class="editor" role="group" aria-label="Mapping curve">
@@ -236,14 +246,15 @@
         {/if}
       {/each}
       {#if !inputs}<span class="xtick unavailable">No samples</span>{/if}
-      <button class="surface" type="button" aria-label="Mapping plot" aria-haspopup="menu" onkeydown={event => contextKey(event)}
+      <button class="surface" type="button" aria-label="Mapping plot" disabled={axis} aria-haspopup={axis ? undefined : 'menu'} onkeydown={event => contextKey(event)}
         onclick={event => pointMenu(event)} oncontextmenu={event => pointMenu(event)}></button>
       {#each points as point, i (i)}
         <button type="button" class="point" aria-label={'Point ' + (i + 1) + ', ' + readout(point)} aria-pressed={selected === i}
-          aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight" title="Arrow keys to move, Shift for fine steps"
+          aria-keyshortcuts={axis ? 'ArrowLeft ArrowRight' : 'ArrowUp ArrowDown ArrowLeft ArrowRight'} disabled={axis && !fixed}
+          title={axis && !fixed ? 'Set fixed extents to move the endpoints' : 'Arrow keys to move, Shift for fine steps'}
           style:left={Math.max(0, Math.min(1, position(point[0], x))) * 100 + '%'}
           style:bottom={Math.max(0, Math.min(1, position(point[1], y))) * 100 + '%'}
-          aria-haspopup="menu" onfocus={() => selected = i} onclick={event => pointMenu(event, i)}
+          aria-haspopup={axis ? undefined : 'menu'} onfocus={() => selected = i} onclick={event => pointMenu(event, i)}
           oncontextmenu={event => pointMenu(event, i)} onkeydown={event => adjust(event, i)}
           onpointerdown={event => start(event, i)} onpointermove={slide} onlostpointercapture={finish}></button>
       {/each}
@@ -286,6 +297,7 @@
     border: 2px solid var(--color-primary-text); background: var(--color-surface-1); }
   .point[aria-pressed="true"]::before, .point:hover::before { background: var(--color-primary-text); box-shadow: 0 0 0 3px var(--color-selected); }
   .point:active { cursor: grabbing; }
+  .surface:disabled, .point:disabled { cursor: default; }
   .xtick, .ytick { position: absolute; color: var(--color-text-3); font: var(--type-caption); white-space: nowrap; }
   .ytick { right: calc(100% + 14px); transform: translateY(50%); }
   .xtick { top: calc(100% + 14px); }

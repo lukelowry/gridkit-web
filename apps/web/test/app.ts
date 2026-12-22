@@ -81,21 +81,10 @@ export async function mappingPicker(page: Page, mark: string) {
 export async function mappingMenu(page: Page, mark: string, property: string) {
   const list = await mappingPicker(page, mark);
   await list.getByRole('button', { name: new RegExp('^' + property) }).click();
-  const menu = page.getByRole('menu', { name: `${mark} ${property.toLowerCase()}`, exact: true });
+  const menu = page.getByRole('menu', { name: `${mark} ${(property === 'X' ? property : property.toLowerCase())}`, exact: true });
   await expect(menu).toBeVisible();
   return menu;
 }
-export async function traceAxisMenu(page: Page, axis: 'X' | 'Y' = 'Y') {
-  const panel = page.getByRole('dialog', { name: 'Trace mappings', exact: true });
-  if (!await panel.isVisible()) await page.getByRole('button', { name: 'Trace mappings', exact: true }).click();
-  const value = panel.getByRole('button', { name: new RegExp('^' + axis + '\\b') });
-  await expect(value).toBeEnabled();
-  await value.press('ArrowRight');
-  const menu = page.getByRole('menu', { name: 'Trace ' + axis, exact: true });
-  await expect(menu).toBeVisible();
-  return menu;
-}
-
 export async function showTable(page: Page, name: 'Model' | 'State') {
   const model = page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Model', exact: true });
   if (await model.getAttribute('aria-current') !== 'page') await model.click();
@@ -107,7 +96,7 @@ export async function showTable(page: Page, name: 'Model' | 'State') {
 export async function editMapping(page: Page, mark: string, property: string) {
   const dock = await openDock(page, 'Mappings');
   const group = dock.getByRole('group', { name: mark, exact: true });
-  const editor = group.getByRole('region', { name: mark + ' ' + property.toLowerCase(), exact: true });
+  const editor = group.getByRole('region', { name: mark + ' ' + (property === 'X' ? property : property.toLowerCase()), exact: true });
   if (!await editor.isVisible()) await group.locator('summary').filter({ has: page.getByText(property, { exact: true }) }).click();
   await expect(editor).toBeVisible();
   return editor;

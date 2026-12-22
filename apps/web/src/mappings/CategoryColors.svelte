@@ -1,6 +1,6 @@
 <script lang="ts">
   import { categoryNames } from 'workspace';
-  import { colorHex } from '../../ui/theme.js';
+  import { colorHex } from '../ui/theme.js';
   import type { CustomColormap } from 'latkit';
   let { map, numeric, onchange }: { map: CustomColormap; numeric: boolean; onchange: (map: CustomColormap) => void } = $props();
   const values = $derived(map.colors.map((_, i) => map.values?.[i] ?? i));

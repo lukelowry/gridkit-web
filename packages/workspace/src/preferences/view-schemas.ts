@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { colormaps } from 'latkit';
-import { groupings, traceColors, traceDisplays } from '../plot/plot.js';
+import { categorical, groupings, traceColors, traceDisplays } from '../plot/plot.js';
 import { readMark } from '../network/marks.js';
 
 const object = z.record(z.string(), z.json());
@@ -32,6 +32,16 @@ const palette = z.union([z.enum(colormaps().map(p => p.name)), z.strictObject({
   values: z.array(z.union([z.number(), z.string()])).optional(), categories: z.array(z.string()).optional(),
 })]);
 
+const curve = {
+  interpolation: z.enum(['linear', 'pchip']),
+  anchors: z.array(z.tuple([z.number(), z.number().min(0).max(1)])).min(2),
+};
+const colorCurve = z.discriminatedUnion('domain', [
+  z.strictObject({ ...curve, domain: z.literal('all'), center: z.number().nullable() }),
+  z.strictObject({ ...curve, domain: z.literal('fixed') }),
+]).refine(({ anchors, domain }) => anchors.every(([x], i) => !i || x > anchors[i - 1]![0])
+  && (domain === 'fixed' || anchors[0]![0] === 0 && anchors.at(-1)![0] === 1), 'Invalid color curve.');
+
 export const monitorSchema = z.strictObject({
   follow: z.enum(['trail', 'grow', 'page', 'center']).nullable(),
   windowSeconds: z.number().positive(), ahead: z.boolean(),
@@ -39,7 +49,9 @@ export const monitorSchema = z.strictObject({
   display: z.enum(traceDisplays), fillToZero: z.boolean(),
   groupBy: z.enum(groupings), colorBy: z.enum(Object.keys(traceColors) as (keyof typeof traceColors)[]),
   grid: z.boolean(),
-  colorScales: z.record(z.string(), z.strictObject({ range: range.optional(), palette: palette.optional(), centerZero: z.boolean().optional() })),
+  colors: z.record(z.string(), z.strictObject({
+    curve: colorCurve, colormap: z.union([z.strictObject({ kind: z.enum(['sequential', 'diverging']) }), palette.refine(map => !categorical(map))]),
+  })),
   palette, x: axis, y: axis, yRange: z.record(z.string(), range).nullable(), xRange: z.record(z.string(), range).nullable(),
   controls, theme: object, glow: z.strictObject({ radius: z.number().min(0).max(64),
     opacity: z.json().optional(), color: z.string().nullable().optional() }).nullable(),

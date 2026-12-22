@@ -3,7 +3,7 @@ import { test, expect, type Page, type Locator } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import fixture from '../../../library/cases/IEEE39/IEEE39.case.json' with { type: 'json' };
 import { small, completedRun, runningRun, pageReply } from './fixtures/completed-run.js';
-import { addCurvePoint, smoothCurve, configureMapping, caseCommand, dockCommand, downloadSolver, inputMenu, json, mappingMenu, mappingPicker, openFiles, closeMappings, editMapping, openDock, showSection, showTable, traceAxisMenu } from './app.js';
+import { addCurvePoint, smoothCurve, configureMapping, caseCommand, dockCommand, downloadSolver, inputMenu, json, mappingMenu, mappingPicker, openFiles, closeMappings, editMapping, openDock, showSection, showTable } from './app.js';
 
 async function openCase(page: Page, value: unknown = fixture) {
   await page.goto('/');
@@ -756,16 +756,17 @@ test('Bus frequency uses the case base in State and the plot with frequency devi
   const signals = dock.getByRole('menu', { name: 'Plot signal', exact: true });
   await expect(signals.getByRole('menuitem', { name: 'Derived' })).toBeVisible();
   await page.keyboard.press('Escape');
-  const values = await traceAxisMenu(page);
+  const values = await mappingMenu(page, 'Monitor', 'X');
   const derived = values.getByRole('group', { name: 'Derived', exact: true });
   await expect(derived).toBeVisible();
   const frequency = derived.getByRole('menuitemradio', { name: 'Bus frequency (Hz)', exact: true });
   await expect(frequency).toHaveAttribute('title', 'Bus frequency');
   await expect(derived.getByRole('menuitemradio', { name: 'Frequency deviation (Hz)', exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
-  const mappings = dock.getByRole('dialog', { name: 'Trace mappings' });
-  await expect(mappings.locator('.c-action__label')).toHaveText(['Y', 'X', 'Color']);
+  const mappings = page.getByRole('dialog', { name: 'Add new mapping, Monitor' });
+  await expect(mappings.locator('.c-action__label')).toHaveText(['X', 'Color']);
   await page.keyboard.press('Escape');
+  await openDock(page, 'Results');
   await title.click();
   await signals.getByRole('menuitem', { name: 'Derived' }).click();
   await signals.getByRole('menuitemradio', { name: 'Bus frequency' }).click();

@@ -10,7 +10,7 @@
   import type { Dock } from 'workspace';
   import { getSession, getWorkspace } from '../context.js';
   import { undocked } from '../network/network-host.svelte.js';
-  import MappingsDock from '../network/mappings/MappingsDock.svelte';
+  import MappingsDock from '../mappings/MappingsDock.svelte';
   import { focusable } from '../page.js';
   import EventsDock from '../study/EventsDock.svelte';
   import MonitorsDock from '../study/MonitorsDock.svelte';

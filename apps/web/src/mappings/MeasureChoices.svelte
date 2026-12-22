@@ -1,6 +1,6 @@
 <script lang="ts">
   import { bases, basisIcons, type Basis } from 'workspace';
-  import Icon from '../../ui/Icon.svelte';
+  import Icon from '../ui/Icon.svelte';
 
   let { output, unit, value, onchange }: {
     output: string; unit: string | undefined; value: Basis; onchange: (basis: Basis) => void;

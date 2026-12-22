@@ -12,6 +12,7 @@ import type { Connection } from '../connection.svelte.js';
 import { fileName, inputDownload, type Download } from '../downloads.js';
 import { errorMessage } from '../errors.js';
 import { inputName } from '../library/choices.js';
+import { monitorGroup } from '../plot/mappings.js';
 import { CaseMappings } from '../network/mappings.svelte.js';
 import { paletteTokens } from '../network/defaults.js';
 import { networkPlan, type NetworkPlan } from '../network/plan.js';
@@ -306,6 +307,17 @@ export class CaseSession {
   get plan(): NetworkPlan { return this.simulation.run ? this.runNetwork : this.caseNetwork; }
   /** How the results plot draws: the site's settings, then the browser's. */
   readonly monitor = $derived.by(() => monitorOptions(this.#options.preferences.site.plot, this.#options.preferences.plot));
+
+  /** The X mapping's endpoints and the axis limits in Results edit the same viewport. */
+  setPlotRange(axis: 'xRange' | 'yRange', key: string, range: readonly [number, number] | null) {
+    const { preferences } = this.#options;
+    const ranges = { ...this.monitor[axis] };
+    if (range) ranges[key] = range; else delete ranges[key];
+    preferences.setPlot({ ...preferences.plot, [axis]: ranges });
+  }
+
+  readonly mappingGroups = $derived.by(() => [...this.mappings.groups,
+    monitorGroup(this, this.#options.preferences, this.#palette.vertex)]);
 
   readonly #plan = $derived.by(() => planMonitors(this.document, this.study, () => this.runNetwork.wanted()));
   readonly recording = $derived.by(() => estimateRecording(this.study.value, this.#plan.summary));

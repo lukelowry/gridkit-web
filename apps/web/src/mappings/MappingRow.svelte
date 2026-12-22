@@ -1,36 +1,29 @@
 <script lang="ts">
-  import { hasScale, signalChoices, type MarkDefinition, type PropertyRow } from 'workspace';
-  import { getSession } from '../../context.js';
-  import Icon from '../../ui/Icon.svelte';
+  import { hasScale, type MappingRow as Row } from 'workspace';
+  import Icon from '../ui/Icon.svelte';
   import MappingEditor from './MappingEditor.svelte';
   import MappingLabel from './MappingLabel.svelte';
 
-  let { active, row, target }: { active: boolean; row: PropertyRow; target: MarkDefinition['target'] } = $props();
-  const { mappings } = getSession();
+  let { active, row }: { active: boolean; row: Row } = $props();
   let open = $state(false);
   const selected = $derived(row.reads.length === 1 ? row.reads[0]!.output : '');
-  const sources = $derived.by(() => {
-    const fields = row.signals.map(({ id, unit }) => ({ id, unit }));
-    if (selected && !fields.some(field => field.id === selected)) fields.push({ id: selected, unit: undefined });
-    return signalChoices(fields, field => field.id, ({ id, unit }, source) => {
-      const label = row.signalLabel(id);
-      const prefix = source === 'Monitor' || source === 'State' ? source + ' ' : '';
-      const suffix = unit && source !== 'Derived' && label.toLowerCase() !== unit.toLowerCase() ? ' (' + unit + ')' : '';
-      return { id, label: prefix + label + suffix };
-    });
-  });
+  function optionLabel(label: string, unit: string | undefined, source: string) {
+    const prefix = source === 'Monitor' || source === 'State' ? source + ' ' : '';
+    const suffix = unit && source !== 'Derived' && label.toLowerCase() !== unit.toLowerCase() ? ' (' + unit + ')' : '';
+    return prefix + label + suffix;
+  }
 </script>
 
 {#snippet signal()}
-  <select aria-label="Signal" value={selected} onchange={event => mappings.choose(row, event.currentTarget.value)}>
+  <select aria-label="Signal" value={selected} onchange={event => row.choose(event.currentTarget.value)}>
     <button><selectedcontent></selectedcontent></button>
     {#if !selected}
       <option value="" disabled>{row.reads.map(read => row.signalLabel(read.output)).join(', ')}</option>
     {/if}
-    {#each sources as group (group.label)}
+    {#each row.choices() as group (group.label)}
       <optgroup label={group.label}>
         {#each group.items as option (option.id)}
-          <option value={option.id} title={row.descriptions.get(option.id)}>{option.label}</option>
+          <option value={option.id} disabled={option.disabled} title={option.description}>{optionLabel(option.label, option.unit, group.label)}</option>
         {/each}
       </optgroup>
     {/each}
@@ -42,7 +35,7 @@
   {#if open}
     <section aria-label={row.label}>
       {#if hasScale(row)}
-        <MappingEditor {active} {row} {target} {signal} />
+        <MappingEditor {active} {row} {signal} />
       {:else}
         {@render signal()}
       {/if}

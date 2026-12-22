@@ -943,6 +943,9 @@ test('mappings expand inline and each dock section offers its own properties', a
   await expect(page.getByRole('tab', { name: 'Mappings' })).toBeFocused();
   await expect(busAdd).toHaveText('Add new mapping');
   await expect(branchAdd).toHaveText('Add new mapping');
+  await expect(dock.getByRole('heading', { name: /^(Bus|Branch|Monitor)$/ })).toHaveText(['Bus', 'Branch', 'Monitor']);
+  const monitor = dock.getByRole('group', { name: 'Monitor', exact: true });
+  await expect(monitor.getByRole('button', { name: 'Add new mapping, Monitor' })).toBeVisible();
   expect((await busAdd.boundingBox())!.y).toBeGreaterThan((await buses.locator('summary').boundingBox())!.y);
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-pressed', 'false');
@@ -1022,7 +1025,9 @@ test('mappings expand inline and each dock section offers its own properties', a
   await expect(point).toHaveAccessibleName(edited!);
   await configureMapping(panel);
   await extents.selectOption('fixed');
-  await expect(settings.getByRole('spinbutton')).toHaveCount(0);
+  await expect(settings.getByRole('spinbutton', { name: 'Center' })).toHaveCount(0);
+  await expect(settings.getByRole('spinbutton', { name: 'Minimum' })).toHaveValue('1');
+  await expect(settings.getByRole('spinbutton', { name: 'Maximum' })).toHaveValue('2');
   await page.keyboard.press('Escape');
   await expect(point).not.toHaveAccessibleName(/%/);
   const first = panel.getByRole('button', { name: /^Point 1,/ });

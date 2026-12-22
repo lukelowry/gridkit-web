@@ -2,10 +2,10 @@
   import type { Snippet } from 'svelte';
   import type { HTMLButtonAttributes } from 'svelte/elements';
   import type { IconName } from 'workspace';
-  import Icon from '../../ui/Icon.svelte';
-  import IconButton from '../../ui/IconButton.svelte';
-  import PickerPanel from '../../ui/PickerPanel.svelte';
-  import Popover from '../../ui/Popover.svelte';
+  import Icon from '../ui/Icon.svelte';
+  import IconButton from '../ui/IconButton.svelte';
+  import PickerPanel from '../ui/PickerPanel.svelte';
+  import Popover from '../ui/Popover.svelte';
 
   let { icon, label, text, children: content, ...button }: Omit<HTMLButtonAttributes, 'children'> & {
     icon: IconName; label: string; text?: string;

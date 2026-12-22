@@ -42,6 +42,18 @@ it('drops a saved plot its schema cannot read, keeps one it can as saved, and ke
   expect(createPreferences(testHost(), JSON.stringify({ plot })).plot).toEqual(plot);
 });
 
+it('keeps editable monitor curves and rejects invalid positions and categorical sample colors', () => {
+  const curve = { domain: 'all', interpolation: 'pchip', center: 0, anchors: [[0, 1], [0.3, 0], [1, 1]] };
+  const read = (colormap: unknown, mapping = curve) => createPreferences(testHost(), JSON.stringify({
+    plot: { colors: { time: { colormap, curve: mapping } } },
+  })).plot;
+  expect(read('plasma')).toEqual({ colors: { time: { colormap: 'plasma', curve } } });
+  expect(read({ kind: 'diverging' })).toBeDefined();
+  expect(read('plasma', { ...curve, anchors: [[0, 0], [0.5, 0.8]] })).toBeUndefined();
+  expect(read('plasma', { ...curve, anchors: [[0, 0], [0, 1], [1, 0]] })).toBeUndefined();
+  expect(read({ kind: 'categorical', colors: ['#eee'] })).toBeUndefined();
+});
+
 it('keeps valid preferences and drops the rest', () => {
   const stored = { theme: 'dark', networkGrid: false, pickRadius: 12, wheel: 'invalid', unknown: true,
     network: { theme: { vertex: { radius: 8 } } } };

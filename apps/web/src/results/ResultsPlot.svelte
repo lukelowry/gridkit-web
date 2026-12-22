@@ -11,9 +11,9 @@
   import { View, type Camera, type Hit, type Scene } from 'latkit';
   import { sampleFrame, sampleTime } from './sample.js';
   import { latkit, menuTarget } from '../ui/latkit.js';
-  import { themeColors } from '../ui/theme.js';
+  import { colorHex, themeColors } from '../ui/theme.js';
 
-  let { plot, pending, opening, playhead, onseek, onviewport, onaxis, oncolors, onretry, ondetail }: {
+  let { plot, pending, opening, playhead, onseek, onviewport, onaxis, onretry, ondetail }: {
     ondetail: (detail: { label: string; value: string; at: string } | null) => void;
     pending: boolean;
     plot: PlotData | undefined; playhead: Playhead;
@@ -27,8 +27,6 @@
     onviewport: (viewport: PlotViewport) => void;
     /** Where the time axis is drawn, whenever it moves: a resize, a zoom, or wider value labels. A plot of `[x, y]` has none. */
     onaxis: (axis: PlotAxis | null) => void;
-    /** The ends the traces' colors map through, as the view reports them. */
-    oncolors: (range: [number, number] | null) => void;
   } = $props();
   const workspace = getWorkspace(), session = getSession(), { notices, preferences } = workspace;
   const monitor = $derived(session.monitor);
@@ -114,7 +112,9 @@
   });
   // A click or playhead drag picks time. Other drags pan by default.
   const controls = $derived(controlsOf(preferences.value, preferences.motion));
-  const marks = $derived(plot ? plotMarks(plot, monitor, palette.trace, preferences.contrast === 'high') : []);
+  const marks = $derived(plot ? plotMarks(plot, monitor, {
+    firstColor: palette.trace, highContrast: preferences.contrast === 'high', settings: preferences.value, colorHex,
+  }) : []);
   const theme = $derived.by(() => {
     const minimum = preferences.contrast === 'high' ? 7 : 4.5;
     const merged = mergeTheme({ base: preferences.theme, background: palette.background, grid: { color: palette.grid },
@@ -225,19 +225,8 @@
   $effect(() => {
     const live = view;
     if (!live) return;
-    const update = (domains: View['domains']) => {
-      const ranges = domains.filter(domain => domain !== null);
-      oncolors(ranges.length ? [Math.min(...ranges.map(r => r[0])), Math.max(...ranges.map(r => r[1]))] : null);
-    };
-    const off = live.on('domains', update);
-    // A recording whose limits didn't change won't emit a domains event.
     const signal = getAbortSignal();
-    void live.done({ signal }).then(() => {
-      if (signal.aborted) return;
-      ready = true;
-      update(live.domains);
-    }, () => {});
-    return off;
+    void live.done({ signal }).then(() => { if (!signal.aborted) ready = true; }, () => {});
   });
   $effect(() => { if (view) view.selection = elements?.rows(selected) ?? []; });
   $effect(() => { if (view) view.hovered = plot?.groups ? null : elements?.row(hovered) ?? null; });

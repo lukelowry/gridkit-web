@@ -1,8 +1,22 @@
 import config from '../public/config.json' with { type: 'json' };
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { small, completedRun } from './fixtures/completed-run.js';
-import { json, openFiles, traceAxisMenu } from './app.js';
+import { addCurvePoint, configureMapping, editMapping, json, mappingMenu, openDock, openFiles, smoothCurve } from './app.js';
 import type { MonitorOptions } from 'workspace';
+
+async function mapMonitor(page: Page, property: 'X' | 'Color', signal: string) {
+  const menu = await mappingMenu(page, 'Monitor', property);
+  await menu.getByRole('menuitemradio', { name: signal, exact: true }).click();
+  await openDock(page, 'Results');
+}
+
+async function plotSignal(page: Page, signal: string, scope = 'Bus') {
+  const dock = await openDock(page, 'Results');
+  await dock.getByRole('button', { name: /^Plot signal:/ }).click();
+  const menu = dock.getByRole('menu', { name: 'Plot signal', exact: true });
+  if (signal !== 'Time') await menu.getByRole('menuitem', { name: scope, exact: true }).click();
+  await menu.getByRole('menuitemradio', { name: new RegExp('^' + signal + '\\b') }).click();
+}
 
 async function startRun(page: Page, edge = false, plot: Partial<MonitorOptions> = {}) {
   await page.addInitScript(plot => {
@@ -24,11 +38,7 @@ async function startRun(page: Page, edge = false, plot: Partial<MonitorOptions> 
 async function openResults(page: Page, edge = false, plot: Partial<MonitorOptions> = {}) {
   const panel = await startRun(page, edge, plot);
   await expect(panel.locator('canvas')).toHaveAttribute('aria-busy', 'false');
-  if (edge) {
-    const values = await traceAxisMenu(page);
-    await values.getByRole('group', { name: 'Monitor', exact: true }).getByRole('menuitemradio', { name: 'p1', exact: true }).click();
-    await page.keyboard.press('Escape');
-  }
+  if (edge) await plotSignal(page, 'p1', 'Branch');
   await page.getByRole('button', { name: 'Network', exact: true }).click();
   await expect(page.getByLabel('Network view', { exact: true })).toHaveAttribute('data-ready', 'true');
   return panel;
@@ -102,25 +112,23 @@ for (const edge of [false, true]) test('monitor and network mirror hover and cli
   await page.mouse.move(10, 10);
   await expect(readout).toHaveText('');
   if (edge) {
-    const x = await traceAxisMenu(page, 'X');
-    await x.getByRole('menuitemradio', { name: 'p1', exact: true }).click();
-    await page.keyboard.press('Escape');
+    await mapMonitor(page, 'X', 'p1');
     const title = panel.getByRole('button', { name: 'Plot signal: p1 vs p1', exact: true });
     await title.press('ArrowDown');
     const signals = panel.getByRole('menu', { name: 'Plot signal', exact: true });
-    await expect(signals.getByRole('menuitemradio', { name: 'Time', exact: true })).toHaveCount(0);
+    await expect(signals.getByRole('menuitemradio', { name: 'Time', exact: true })).toHaveCount(1);
     await signals.getByRole('menuitem', { name: 'Bus', exact: true }).press('ArrowRight');
     await page.keyboard.type('vm');
     await expect(signals.getByRole('menuitemradio', { name: /^Vm\b/ })).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(panel.getByRole('button', { name: 'Plot signal: Vm', exact: true })).toBeFocused();
     await expect(plot).toHaveAccessibleName(/time in seconds/);
-    await expect((await traceAxisMenu(page, 'X')).getByRole('menuitemradio', { name: 'Time', exact: true })).toBeChecked();
+    const horizontal = await mappingMenu(page, 'Monitor', 'X');
+    await expect(horizontal.getByRole('menuitemradio', { name: 'Time', exact: true })).toBeChecked();
+    await expect(horizontal.getByRole('menuitemradio', { name: 'p1', exact: true })).toBeDisabled();
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
-    await expect((await traceAxisMenu(page)).getByRole('menuitemradio', { name: 'Vm', exact: true })).toBeChecked();
-    await page.keyboard.press('Escape');
-    await page.keyboard.press('Escape');
+    await openDock(page, 'Results');
   }
   await panel.getByRole('button', { name: 'Results options' }).click();
   await panel.getByRole('menuitem', { name: 'Discard results' }).click();
@@ -133,12 +141,8 @@ test('X and Y pair bus samples and can each show Time', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', e => errors.push(e.message));
   const dock = await openResults(page);
-  const choose = async (axis: 'X' | 'Y', signal: string) => {
-    const menu = await traceAxisMenu(page, axis);
-    await menu.getByRole('menuitemradio', { name: signal, exact: true }).click();
-    await page.keyboard.press('Escape');
-  };
-  await choose('X', 'Va');
+  await expect(dock.getByRole('button', { name: 'Trace mappings' })).toHaveCount(0);
+  await mapMonitor(page, 'X', 'Va');
   const plot = dock.getByLabel('Vm (p.u.) against Va (rad)', { exact: true });
   await expect(plot).toHaveAttribute('aria-busy', 'false');
   const scrubber = dock.getByRole('slider', { name: 'Simulation time' });
@@ -171,43 +175,60 @@ test('X and Y pair bus samples and can each show Time', async ({ page }) => {
   await expect(scales.getByRole('button', { name: 'Y Whole simulation', exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(scrubber).toHaveAttribute('max', duration!);
-  await choose('Y', 'Time');
+  await plotSignal(page, 'Time');
   const vertical = dock.getByLabel('Time (s) against Va (rad)', { exact: true });
   await expect(vertical).toHaveAttribute('aria-busy', 'false');
   await page.mouse.move(...await drawnPoint(vertical, 'blue'));
   await expect(dock.getByLabel('Hovered series')).toHaveText(/Bus 2.*Va.*rad.* s/);
-  await choose('Y', 'Vm');
-  await choose('X', 'Time');
+  await plotSignal(page, 'Vm');
+  await mapMonitor(page, 'X', 'Time');
   await expect(dock.locator('canvas')).toHaveAccessibleName(/Voltage magnitude plot.*time in seconds/);
-  await choose('Y', 'Va');
+  await plotSignal(page, 'Va');
   const angle = dock.getByLabel(/Voltage angle plot.*time in seconds/);
   await expect(angle).toHaveAttribute('aria-busy', 'false');
-  await dock.getByRole('button', { name: 'Trace mappings' }).click();
-  await page.getByRole('button', { name: /^Color Series/ }).press('ArrowRight');
-  await page.getByRole('menu', { name: 'Trace color' }).getByRole('menuitemradio', { name: 'Vm', exact: true }).click();
-  await page.keyboard.press('Escape');
-  // A color keeps the plot across time.
-  await expect(angle).toHaveAttribute('aria-busy', 'false');
-  await dock.getByRole('button', { name: 'Trace scales', exact: true }).click();
-  await scales.getByRole('button', { name: 'Color', exact: true }).press('ArrowRight');
-  const color = scales.getByRole('dialog', { name: 'Trace color scale' });
-  await expect(color.getByRole('group', { name: 'Vm (p.u.)' })).toBeVisible();
-  await color.getByRole('radio', { name: 'Fixed' }).check();
-  await color.getByRole('spinbutton', { name: 'Minimum' }).fill('0.9');
-  await color.getByRole('spinbutton', { name: 'Maximum' }).fill('1.1');
-  await color.getByRole('spinbutton', { name: 'Maximum' }).press('Tab');
-  await page.keyboard.press('Escape');
-  await expect(scales.getByRole('button', { name: 'X Whole simulation', exact: true })).toBeVisible();
-  await expect(scales.getByRole('button', { name: 'Y Whole simulation', exact: true })).toBeVisible();
-  await page.keyboard.press('Escape');
-  await choose('X', 'Va');
-  await expect(dock.getByLabel('Va (rad) against Va (rad)', { exact: true })).toHaveAttribute('aria-busy', 'false');
+  await mapMonitor(page, 'X', 'Va');
   await dock.getByRole('button', { name: 'Trace scales', exact: true }).click();
   await expect(scales.getByRole('button', { name: 'X 0 to 2', exact: true })).toBeVisible();
-  await scales.getByRole('button', { name: 'Color', exact: true }).press('ArrowRight');
-  await expect(color.getByRole('spinbutton', { name: 'Minimum' })).toHaveValue('0.9');
   await expect(page.getByRole('alert')).toHaveCount(0);
   expect(errors).toEqual([]);
+});
+
+test('Monitor mappings share the curve editor and keep X when Plot signal changes', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const dock = await openResults(page);
+  await plotSignal(page, 'Va');
+  await mapMonitor(page, 'Color', 'Vm');
+  await expect(dock.getByLabel(/Voltage angle plot.*time in seconds/)).toHaveAttribute('aria-busy', 'false');
+  const color = await editMapping(page, 'Monitor', 'Color');
+  const settings = await configureMapping(color);
+  const extents = settings.getByRole('combobox', { name: 'Extents' });
+  await expect(extents.locator('option')).toHaveText(['Whole simulation', 'Fixed']);
+  await extents.selectOption('fixed');
+  await settings.getByRole('spinbutton', { name: 'Minimum' }).fill('0.9');
+  await settings.getByRole('spinbutton', { name: 'Maximum' }).fill('1.1');
+  await settings.getByRole('spinbutton', { name: 'Maximum' }).press('Tab');
+  await page.keyboard.press('Escape');
+  await addCurvePoint(color);
+  await smoothCurve(color);
+  await color.getByRole('button', { name: /^Point 2,/ }).press('ArrowUp');
+  await mapMonitor(page, 'X', 'Va');
+  await expect(dock.getByLabel('Va (rad) against Va (rad)', { exact: true })).toHaveAttribute('aria-busy', 'false');
+  const horizontal = await editMapping(page, 'Monitor', 'X');
+  await expect(horizontal.getByRole('combobox', { name: 'Signal' })).toHaveValue(JSON.stringify(['Bus', 'Va', 'rad']));
+  await expect(horizontal.getByRole('button', { name: /^Point / })).toHaveCount(2);
+  await expect(horizontal.getByRole('button', { name: 'Curve options' })).toHaveCount(0);
+  await horizontal.getByRole('spinbutton', { name: 'Minimum' }).fill('0');
+  await horizontal.getByRole('spinbutton', { name: 'Maximum' }).fill('3');
+  await horizontal.getByRole('spinbutton', { name: 'Maximum' }).press('Tab');
+  await configureMapping(color);
+  await expect(settings.getByRole('spinbutton', { name: 'Minimum' })).toHaveValue('0.9');
+  await page.keyboard.press('Escape');
+  await plotSignal(page, 'Vm');
+  await expect(dock.getByLabel('Vm (p.u.) against Va (rad)')).toHaveAttribute('aria-busy', 'false');
+  await dock.getByRole('button', { name: 'Trace scales', exact: true }).click();
+  const scales = dock.getByRole('dialog', { name: 'Trace scales', exact: true });
+  await expect(scales.getByRole('button', { name: 'X 0 to 3', exact: true })).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
 for (const [mode, display] of [['Time', 'lines'], ['Time', 'range'], ['X', 'lines']] as const) test(mode + ' colors the recorded path with ' + display + ' display and persisted touch gestures', async ({ page }) => {
@@ -215,15 +236,13 @@ for (const [mode, display] of [['Time', 'lines'], ['Time', 'range'], ['X', 'line
   const dock = await openResults(page, false, {
     controls: { gestures: { twist: 'pan', 'shift+twist': 'pan', slide: 'tilt' } },
     palette: { kind: 'sequential', colors: mode === 'X'
-      ? [[0, '#e00000'], [.3, '#e00000'], [.7, '#0040ff'], [1, '#0040ff']]
+      ? [[0, 'red'], [.3, 'red'], [.7, '#0040ff'], [1, '#0040ff']]
       : [[0, '#e00000'], [.09, '#0040ff'], [1, '#0040ff']] },
-    ...mode === 'X' && { colorScales: { time: { range: [0, 1] } } },
+    ...mode === 'X' && { colors: { time: { curve: { domain: 'fixed', anchors: [[0, 0], [0.5, 0.45], [1, 1]], interpolation: 'pchip' },
+      colormap: { kind: 'sequential', colors: [[0, 'red'], [.3, 'red'], [.7, '#0040ff'], [1, '#0040ff']] } } } },
     width: 4, display, xRange: { time: [0, 1] },
   });
-  await dock.getByRole('button', { name: 'Trace mappings' }).click();
-  await page.getByRole('button', { name: /^Color Series/ }).press('ArrowRight');
-  await page.getByRole('menu', { name: 'Trace color' }).getByRole('menuitemradio', { name: mode, exact: true }).click();
-  await page.keyboard.press('Escape');
+  await mapMonitor(page, 'Color', mode);
   // Both fixture buses change throughout [0, 1]. A row colored only at the playhead would have one hue throughout.
   const colors = (reverse: boolean) => dock.locator('canvas').evaluate((canvas: HTMLCanvasElement, reverse) => {
     const { width, height } = canvas, pixels = canvas.getContext('2d')!.getImageData(0, 0, width, height).data;
@@ -240,9 +259,7 @@ for (const [mode, display] of [['Time', 'lines'], ['Time', 'range'], ['X', 'line
   }, reverse);
   await expect.poll(() => colors(false)).toBe(true);
   await expect(page.getByRole('alert')).toHaveCount(0);
-  const x = await traceAxisMenu(page, 'X');
-  await x.getByRole('menuitemradio', { name: 'Va', exact: true }).click();
-  await page.keyboard.press('Escape');
+  await mapMonitor(page, 'X', 'Va');
   await expect(dock.getByLabel('Vm (p.u.) against Va (rad)')).toHaveAttribute('aria-busy', 'false');
   await expect.poll(() => colors(mode === 'Time')).toBe(true);
   await expect(page.getByRole('alert')).toHaveCount(0);
@@ -273,10 +290,7 @@ test('a Network rerun clears results immediately and draws only the new samples'
     await drawnPoint(network, 'south', right);
   } finally { release(); }
   await expect(dock.locator('canvas')).toHaveAttribute('aria-busy', 'false');
-  const values = await traceAxisMenu(page);
-  await expect(values.getByRole('menuitemradio', { checked: true })).toBeEnabled();
-  await page.keyboard.press('Escape');
-  await page.keyboard.press('Escape');
+  await expect(dock.getByRole('button', { name: /^Plot signal: Vm/ })).toBeEnabled();
   await drawnPoint(network, 'south', right);
 });
 
@@ -375,9 +389,7 @@ test('the monitor options set how the plot draws over the deployment defaults, a
   await fill.click();
   expect(await saved()).toMatchObject({ display: 'auto', fillToZero: false });
   // Mappings come first: across another quantity, the series draw as lines and no band can.
-  const x = await traceAxisMenu(page, 'X');
-  await x.getByRole('menuitemradio', { name: 'Va', exact: true }).click();
-  await page.keyboard.press('Escape');
+  await mapMonitor(page, 'X', 'Va');
   await options.click();
   await expect(range).toBeDisabled();
   await page.keyboard.press('Escape');
@@ -456,17 +468,16 @@ test('a grouped monitor follows the native clock and reports the drawn time wind
   await expect.poll(() => scrubber.evaluate((el: HTMLInputElement) => Number(el.min))).toBeCloseTo(-0.5, 3);
 });
 
-test('a flyout opens on what is chosen in it, in view', async ({ page }) => {
-  const dock = await openResults(page);
-  await dock.getByRole('button', { name: 'Trace scales', exact: true }).click();
-  const scales = dock.getByRole('dialog', { name: 'Trace scales', exact: true });
-  const row = scales.getByRole('button', { name: 'Color', exact: true });
-  await row.press('ArrowRight');
-  const chosen = scales.getByRole('dialog', { name: 'Trace color scale' }).getByRole('radio').last();
-  await chosen.check();
-  await page.keyboard.press('Escape');
-  await expect(row).toBeFocused();
-  await row.press('ArrowRight');
-  await expect(chosen).toBeFocused();
+test('Monitor series uses the shared palette picker without a numeric mapping curve', async ({ page }) => {
+  await openResults(page);
+  const color = await editMapping(page, 'Monitor', 'Color');
+  await expect(color.getByRole('button', { name: 'Mapping plot' })).toHaveCount(0);
+  const palette = color.getByRole('button', { name: /^Colormap:/ });
+  await palette.click();
+  const chosen = color.getByRole('dialog', { name: 'Colormap' }).getByRole('radio').last();
+  await chosen.click();
+  await expect(palette).toBeFocused();
+  await palette.click();
+  await expect(chosen).toBeChecked();
   await expect(chosen).toBeInViewport({ ratio: 1 });
 });

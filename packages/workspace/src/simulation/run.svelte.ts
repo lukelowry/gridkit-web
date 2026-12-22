@@ -296,13 +296,15 @@ export class RunSession {
 
   /** Only the open mapping reads bounds. Extend a growing range once per row and coalesce seeks while a read is in flight. */
   watchExtent({ target, field, magnitude, domain, active, signal, update, failed }: {
-    target: ElementTarget; field: string; magnitude: boolean; domain: 'all' | 'shown';
+    target: ElementTarget | Quantity; field: string; magnitude: boolean; domain: 'all' | 'shown';
     active: () => boolean; signal: AbortSignal; update: (bounds: Extent | null) => void; failed: (cause: unknown) => void;
   }) {
     const whole = domain === 'all';
-    const results = this.#results, table = tableOf(target), { output, basis } = outputMeasure(field);
+    const results = this.#results, { output, basis } = outputMeasure(field);
+    const table = 'channels' in target ? target.scope : tableOf(target);
     if (!results || !table) return;
-    const columns = this.channels.filter(c => c.output === output && tableOfChannel(c) === table).map(c => c.column);
+    const channels = 'channels' in target ? target.channels : this.channels.filter(c => c.output === output && tableOfChannel(c) === table);
+    const columns = channels.map(c => c.column);
     if (!columns.length) return;
     const reference = referenceRow(basis === 'value' ? null : this.trace.reference);
     let next = 0, rows = 0, at = 0, reading = false, dirty = false;

@@ -132,12 +132,13 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await value.getByRole('spinbutton', { name: 'Minimum' }).focus();
     await page.keyboard.press('Escape');
     await expect(scales.getByRole('button', { name: 'Y 0 to 2', exact: true })).toBeFocused();
-    await scales.getByRole('button', { name: 'Color', exact: true }).press('ArrowRight');
-    const color = scales.getByRole('dialog', { name: 'Trace color scale', exact: true });
-    await color.getByRole('radio', { name: 'Plasma', exact: true }).check();
-    await expect(color.getByRole('radio', { name: 'Plasma', exact: true })).toBeChecked();
     await page.keyboard.press('Escape');
-    await page.keyboard.press('Escape');
+    const color = await editMapping(page, 'Monitor', 'Color');
+    await color.getByRole('button', { name: /^Colormap:/ }).click();
+    await color.getByRole('radio', { name: 'Plasma', exact: true }).click();
+    await expect(color.getByRole('button', { name: 'Colormap: Plasma' })).toBeVisible();
+    await accessible(page, 'Monitor mapping');
+    await openDock(page, 'Results');
     await showTable(page, 'State');
     await expect(page.getByRole('region', { name: 'State', exact: true }).getByRole('columnheader', { name: 'Monitor Vm', exact: true })).toBeVisible();
     await accessible(page, 'State with results');

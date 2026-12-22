@@ -545,15 +545,15 @@ it('selects both inputs together and replaces a partition at the same path witho
 it('restores inherited and disabled mappings when resetting the case', async () => {
   const session = await caseSession(compiledFile('IEEE39.case.msgpack', ieee39), { solver: connectedSolver() });
   const { mappings } = session;
-  const buses = () => mappings.groups.find(group => group.mark.id === 'buses')!;
+  const buses = () => mappings.groups.find(group => group.id === 'buses')!;
   const color = () => buses().rows.find(row => row.path === 'color')!;
-  mappings.choose(color(), 'params.kv');
+  color().choose('params.kv');
   expect(color().encoding).toEqual({ kind: 'off' });
   expect(mappings.options.buses?.color).toBeNull();
-  mappings.choose(color(), 'params.kv');
+  color().choose('params.kv');
   expect(mappings.customized).toBe(false);
 
-  mappings.choose(color(), 'mon.Vm');
+  color().choose('mon.Vm');
   expect(color().scale?.measure.output).toBe('mon.Vm');
   expect(session.runNetwork.wanted()).toContainEqual(expect.objectContaining({ output: 'Vm' }));
   mappings.reset();
@@ -561,16 +561,31 @@ it('restores inherited and disabled mappings when resetting the case', async () 
   expect(color().scale?.measure.output).toBe('params.kv');
 });
 
+it('offers Monitor X and Color before a run without asking the next study to record signals', async () => {
+  const session = await caseSession(compiledFile('IEEE39.case.msgpack', ieee39), { solver: connectedSolver() });
+  const group = session.mappingGroups.at(-1)!;
+  expect(group.name).toBe('Monitor');
+  expect(group.rows.map(row => row.name)).toEqual(['X', 'Color']);
+  const [x, color] = group.rows;
+  expect(x!.choices().flatMap(g => g.items).find(s => s.label === 'Vm')).toMatchObject({ disabled: true });
+  expect(color!.choices()[0]!.items.map(s => s.label)).toEqual(['Series', 'X', 'Y', 'Time']);
+  const wanted = session.runNetwork.wanted();
+  color!.choose('time');
+  expect(session.mappingGroups.at(-1)!.rows[1]!.source).toBe('time');
+  expect(session.runNetwork.wanted()).toEqual(wanted);
+  expect(session.mappings.customized).toBe(false);
+});
+
 it('keeps compound expressions intact until the user replaces them', async () => {
   const session = await caseSession(compiledFile('IEEE39.case.msgpack', ieee39), { solver: connectedSolver() });
   const { mappings } = session;
   const node = { add: ['$mon.Vm', '$mon.Va'] };
   mappings.set({ mark: 'buses', path: 'radius' }, { kind: 'formula', node });
-  const row = mappings.groups.find(group => group.mark.id === 'buses')!.rows.find(row => row.path === 'radius')!;
+  const row = mappings.groups.find(group => group.id === 'buses')!.rows.find(row => row.path === 'radius')!;
   expect(row.encoding).toEqual({ kind: 'formula', node });
   expect(row.scale).toBeNull();
   expect(session.runNetwork.wanted().map(item => item.output)).toEqual(expect.arrayContaining(['Vm', 'Va']));
-  mappings.choose(row, 'mon.Va');
+  row.choose('mon.Va');
   expect(mappings.options).toEqual({});
 });
 

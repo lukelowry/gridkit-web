@@ -1,8 +1,10 @@
 import { colormaps } from 'latkit';
 import type { Axis, Colormap, Controls, Data, Follow, Glow, Interpolation, Theme, Tiles } from 'latkit';
 import type { Quantity } from '../simulation/channels.js';
-import { derivedOutput, type Basis, type TimeRange } from 'solver';
-import { measureUnit } from '../domain/measure.js';
+import type { Basis, TimeRange } from 'solver';
+import { deviates } from '../domain/measure.js';
+import { extentOf, linearCurve, type Curve } from '../network/curve.js';
+import type { ThemeColormap } from '../ramps.js';
 import type { ElementRef } from 'formats';
 
 // Above this many lines, default to the range and mean and bound the detail of individual lines.
@@ -63,7 +65,7 @@ export interface MonitorOptions {
   groupBy: Grouping;
   colorBy: keyof typeof traceColors;
   grid: boolean;
-  colorScales?: Record<string, TraceColorScale>;
+  colors?: Record<string, { curve: Curve; colormap: Colormap | ThemeColormap }>;
   palette?: Colormap;
   x?: SiteAxis;
   y?: SiteAxis;
@@ -79,44 +81,38 @@ export const defaultMonitorOptions: MonitorOptions = {
   display: 'auto', fillToZero: false, groupBy: 'all', colorBy: 'series', grid: true,
 };
 
-const categoricalMaps = new Set(colormaps().filter(map => map.kind === 'categorical').map(map => map.name));
-
-export function traceColormap(monitor: MonitorOptions, firstColor: string, source: ReturnType<typeof traceColorSource>): Colormap {
-  if (source) {
-    const own = monitor.colorScales?.[source.key]?.palette;
-    if (own) return own;
-    if (monitor.palette && (typeof monitor.palette === 'string' ? !categoricalMaps.has(monitor.palette) : monitor.palette.kind !== 'categorical')) return monitor.palette;
-    return 'viridis';
-  }
-  return monitor.palette ?? {
-    kind: 'categorical', colors: [firstColor, '#0072b2', '#009e73', '#d55e00', '#cc79a7', '#56b4e9', '#e69f00', '#6c6c6c'],
-  };
-}
-
-export interface TraceColorScale {
-  palette?: Colormap;
-  range?: TimeRange;
-  centerZero?: boolean;
+const categoricalMaps = new Set<string>(colormaps().filter(map => map.kind === 'categorical').map(map => map.name));
+export function categorical(map: string | { kind: string }) {
+  return typeof map === 'string' ? categoricalMaps.has(map) : map.kind === 'categorical';
 }
 
 export const traceScaleKey = (quantity: Quantity | null, basis: Basis) => quantity ? basis + ':' + quantity.key : 'time';
 
-/** Scale identity follows the measured quantity even when it moves between axes. */
+/** Follow the measured quantity between axes, keeping a raw recording distinct from a change. */
 export function traceColorSource(mode: MonitorOptions['colorBy'], x: Quantity | null, y: Quantity | null, signal: Quantity | null, basis: Basis) {
   if (!signal && mode === 'series') return null;
-  const q = signal ?? (mode === 'x' ? x : mode === 'value' ? y : null);
-  const measure = !signal && mode === 'value' ? basis : 'value';
-  return q ? { key: traceScaleKey(q, measure), name: derivedOutput(q.output)?.label ?? q.output, unit: measureUnit(q.unit, measure), time: false }
-    : { key: 'time', name: 'Time', unit: 's', time: true };
+  const quantity = signal ?? (mode === 'x' ? x : mode === 'value' ? y : null);
+  const measure = quantity && !signal && mode === 'value' ? basis : 'value';
+  return { key: traceScaleKey(quantity, measure), quantity, basis: measure };
 }
 
-/** The domain a trace's color maps through: the range set, else `timeline` for time, else every value it takes. */
-export function colorDomain(scale: TraceColorScale | undefined, timeline?: TimeRange) {
-  const [low, high] = scale?.range ?? timeline ?? [NaN, NaN];
-  const center = scale?.centerZero && !(low >= 0 || high <= 0) && { center: 0 };
-  if (Number.isNaN(low)) return { domain: 'all' as const, ...center };
+export function traceColor(monitor: MonitorOptions, firstColor: string, source: ReturnType<typeof traceColorSource>) {
+  const own = source && monitor.colors?.[source.key];
+  if (own) return own;
+  const signed = source?.quantity && deviates({ output: source.quantity.output, basis: source.basis });
+  const colormap: Colormap | ThemeColormap = !source
+    ? monitor.palette ?? { kind: 'categorical', colors: [firstColor, '#0072b2', '#009e73', '#d55e00', '#cc79a7', '#56b4e9', '#e69f00', '#6c6c6c'] }
+    : monitor.palette && !categorical(monitor.palette) ? monitor.palette : { kind: signed ? 'diverging' : 'sequential' };
+  return { colormap, curve: linearCurve([0, 1], 'all', signed ? 0 : null) };
+}
+
+/** Time spans the submitted run even while its first samples arrive. */
+export function colorDomain(curve: Curve, timeline?: TimeRange) {
+  if (curve.domain === 'fixed') return { domain: [...extentOf(curve)] as [number, number] };
+  if (!timeline) return { domain: 'all' as const, center: curve.center };
+  const [low, high] = timeline;
   const pad = low === high ? Math.max(1, Math.abs(low)) * 1e-9 : 0;
-  return { domain: [low - pad, high + pad] as [number, number], ...center };
+  return { domain: [low - pad, high + pad] as [number, number] };
 }
 
 export interface PlotGroup { readonly id: string; readonly label: string; readonly columns: readonly string[] }

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
   import {
-    fileName, measureUnit, referenced, speeds, traceColorSource, type Command, type MenuItem, type MonitorOptions, type PlotAxis,
+    fileName, measureUnit, referenced, speeds, type Command, type MenuItem, type MonitorOptions, type PlotAxis,
     type Preferences,
   } from 'workspace';
   import type { ArtifactName, TimeRange } from 'solver';
@@ -9,9 +9,8 @@
   import ResultsPlot from './ResultsPlot.svelte';
   import IconButton from '../ui/IconButton.svelte';
   import DockPanel from '../ui/DockPanel.svelte';
-  import MappingPopover from '../network/mappings/MappingPopover.svelte';
+  import MappingPopover from '../mappings/MappingPopover.svelte';
   import Menu from '../ui/Menu.svelte';
-  import TraceMappings from './TraceMappings.svelte';
   import TraceScale from './TraceScale.svelte';
   import { tutorial } from '../ui/tutorial.js';
 
@@ -95,9 +94,6 @@
   type Detail = { label: string; value: string; at: string };
   let detail = $state.raw<Detail | null>(null);
   let measured = $state.raw<PlotAxis | null>(null);
-  let colorDomain = $state.raw<[number, number] | null>(null);
-  const colorSource = $derived(plot ? traceColorSource(monitor.colorBy, plot.x, plot.y, plot.color, plot.basis) : null);
-  const colorEnds = $derived<[number, number] | null>(colorSource?.time ? [...run.timeline] : colorDomain);
   const domain = $derived<TimeRange>(plot && !plot.x && measured ? [measured.from, measured.to] : run.timeline);
   const span = $derived(Math.max(domain[1] - domain[0], Number.EPSILON));
   const fraction = (at: number) => Math.min(1, Math.max(0, (at - domain[0]) / span));
@@ -153,15 +149,12 @@
     {#if from}<span class="earlier" title={from}>Earlier simulation</span>{/if}
     <MappingPopover icon="scale" label="Trace scales">
       {#snippet children(close)}
-        <TraceScale {run} ends={colorEnds} onclose={close} />
+        <TraceScale {run} onclose={close} />
         <div class="plot-actions" role="group" aria-label="Plot controls">
           <IconButton label="Follow live" icon="live" disabled={!run.busy || run.live} onclick={() => { close(); run.follow(); }} />
           <IconButton label="Fit plot" icon="fit" disabled={!plot} onclick={() => { close(); run.fit(); }} />
         </div>
       {/snippet}
-    </MappingPopover>
-    <MappingPopover icon="mapping" label="Trace mappings">
-      <TraceMappings {run} />
     </MappingPopover>
   </div>
   <!-- Controls stay visible while the plot uses the remaining height. -->
@@ -171,7 +164,7 @@
         pending={run.busy && !plot || run.openingResults || run.plotPending}
         opening={run.plotOpening} playhead={run.playhead}
         onretry={retryPlot} onseek={at => run.seek(at)} onviewport={viewport => run.viewport(viewport)}
-        ondetail={next => detail = next} onaxis={axis => measured = axis} oncolors={range => colorDomain = range} />
+        ondetail={next => detail = next} onaxis={axis => measured = axis} />
     {/key}
   </div>
   <!-- The measured plot axis owns the rail; controls never shorten or offset its domain. -->

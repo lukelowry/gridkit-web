@@ -96,8 +96,6 @@ export interface PropertyRow extends MappedProperty {
   /** The outputs it reads that have no values yet, neither recorded nor monitored by the case: the next run monitors them. */
   nextRun: string[];
 }
-export type ScaledProperty = PropertyRow & { scale: ScaleDescription };
-export function hasScale(row: PropertyRow): row is ScaledProperty { return row.scale !== null; }
 /**
  * The properties of each mark drawn, the one on top first: `own`, the case's mappings, over the layers beneath, `inherited`, and
  * the outputs a run has `recorded` of each target.

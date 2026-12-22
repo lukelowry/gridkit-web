@@ -1,3 +1,5 @@
+import { signalChoices } from '../domain/signal-choices.js';
+import type { MappingGroup } from '../domain/mappings.js';
 import { nodeOf, type Encoding } from './encoding.js';
 import { propertyGroups, readsAt, type PropertyRow } from './properties.js';
 import { numericConstraint } from './numeric.js';
@@ -14,14 +16,31 @@ export class CaseMappings {
   constructor(private readonly plan: () => NetworkPlan,
     private readonly recorded: () => ReadonlyMap<string, ReadonlySet<string>> | null) {}
 
-  readonly groups = $derived.by(() => propertyGroups(this.plan(), this.#options, this.recorded()));
+  readonly groups = $derived.by(() => {
+    const groups = propertyGroups(this.plan(), this.#options, this.recorded());
+    return groups.map(({ mark, name, rows, later }) => ({
+      id: mark.id, name,
+      rows: rows.map(row => ({
+        ...row, source: mark.target,
+        choose: (id: string) => this.#choose(row, id),
+        set: (encoding: Encoding) => this.set(row, encoding),
+        choices() {
+          const fields = new Map(row.signals.map(field => [field.id, field.unit]));
+          for (const { output } of row.reads) if (!fields.has(output)) fields.set(output, undefined);
+          return signalChoices(fields, ([id]) => id, ([id, unit]) => ({
+            id, unit, label: row.signalLabel(id), description: row.descriptions.get(id), later: later(id),
+          }));
+        },
+      })),
+    })) satisfies MappingGroup[];
+  });
 
   set(row: Pick<PropertyRow, 'mark' | 'path'>, encoding: Encoding) {
     this.#options = changedOption(this.#options, row.mark, row.path, nodeOf(encoding, numericConstraint(row.path)));
   }
 
   /** Choosing a signal twice clears it. Store an explicit off only to suppress an inherited mapping. */
-  choose(row: PropertyRow, id: string) {
+  #choose(row: PropertyRow, id: string) {
     if (row.reads.some(read => read.output === id)) this.set(row, { kind: row.inherits.length ? 'off' : 'inherit' });
     else if (row.inherits.includes(id)) this.set(row, { kind: 'inherit' });
     else {
