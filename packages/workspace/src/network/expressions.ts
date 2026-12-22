@@ -47,7 +47,7 @@ const children: Readonly<Record<string, readonly string[]>> = {
   symbol: ['index'], icon: ['index'], gauge: ['fill'], pie: ['slices'],
 };
 const sequences = new Set(['markers', 'offset', 'position', 'size', 'blend', 'slices']);
-const literalOptions = new Set(['legend', 'route', 'meet', 'geometry', 'bends', 'poles']);
+const literalOptions = new Set(['legend', 'route', 'meet', 'geometry', 'bends']);
 export function mapOptionExpressions(value: unknown, property: string, visit: (expr: unknown, slot: string, nested: boolean, inherited: unknown) => unknown, inherited?: unknown): unknown {
   function walk(node: unknown, key: string, nested: boolean, base: unknown): unknown {
     if (literalOptions.has(key)) return node;

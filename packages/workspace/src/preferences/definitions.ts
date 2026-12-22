@@ -55,7 +55,6 @@ export const preferenceFields = {
   dockSide: choice('appearance', '', 'Dock position', ['bottom', 'right'], 'right'),
   networkGrid: bool('network', 'Layers', 'Grid', true),
   networkGridSpacing: only(num('network', 'Layers', 'Minimum grid spacing', 24, 4, 200, 1, 'px'), 'networkGrid', ['true']),
-  networkPoles: bool('network', 'Layers', 'Height poles', false),
   networkAtmosphere: bool('network', 'Layers', 'Atmosphere', false),
   geography: { category: 'network', group: 'Layers', label: 'Geography', kind: 'geography', schema: z.string().min(1).default('states') } as const,
   networkOcean: bool('network', 'Layers', 'Ocean', true),

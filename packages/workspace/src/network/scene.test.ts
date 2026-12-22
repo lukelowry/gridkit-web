@@ -301,8 +301,8 @@ it('keeps a plane network fittable when its elevation mapping reads an unpopulat
 
 const fills = new Tiles('fills', 'map.pmtiles'), boundaries = new Tiles('boundaries', 'map.pmtiles');
 
-it('draws geography under the case and applies the globe, grid, and pole choices', () => {
-  const document = testDocument(caseReader.network, fixture()), preferences = createPreferences(testHost(), JSON.stringify({ networkGrid: false, networkPoles: true }));
+it('draws geography under the case and applies the globe and grid choices', () => {
+  const document = testDocument(caseReader.network, fixture()), preferences = createPreferences(testHost(), JSON.stringify({ networkGrid: false }));
   const geography = [{ table: fills.table('land:polygons'), kind: 'land' }, { table: fills.table('lakes:polygons'), kind: 'water' },
     { table: boundaries.table('coastline:lines'), kind: 'lines' }] as const;
   const network = networkScene({ document, preferences, geographic: true, globe: true, geography });
@@ -320,24 +320,22 @@ it('draws geography under the case and applies the globe, grid, and pole choices
   expect(lines.theme).toMatchObject({ earth: { ground: 'var(--color-surface-2)' } });
   expect([lines.tables, lines.marks![0]]).toEqual([undefined, { lines: boundaries.table('coastline:lines'), width: 1, pick: false, theme }]);
   expect(lines.marks!.some(mark => 'areas' in mark)).toBe(false);
-  expect(lines.marks![1]).toMatchObject({ poles: true });
-  // Poles rise from the ground under the case's marks.
-  expect(network.entries.slice(0, 4)).toEqual([null, null, null, null]);
-  expect(network.scene.marks![3]).toMatchObject({ edges: ['case', 'Bus'], poles: true, pick: false });
-  // Poles draw however the network is seen; looking straight down, latkit shrinks each to a point under its bus.
+  expect(network.entries.slice(0, 3)).toEqual([null, null, null]);
+  expect(network.entries[3]?.mark.id).toBe('branches');
+  expect(lines.marks![1]).toMatchObject({ edges: ['case', 'Branch'] });
   // A drawing has no geography.
   const flat = networkScene({ document, preferences, geographic: false, geography });
   expect(flat.scene.space).toEqual({ plane: { grid: 'off' } });
-  expect(flat.scene.marks![0]).toMatchObject({ edges: ['case', 'Bus'], poles: true });
+  expect(flat.scene.marks![0]).toMatchObject({ edges: ['case', 'Branch'] });
   // Nor does asking for the earth give it one: without coordinates there, the case stays on its drawing.
-  const asked = networkScene({ document, preferences: mapped({ space: 'earth' }, { networkPoles: true, networkGrid: false }), geographic: false, geography });
+  const asked = networkScene({ document, preferences: mapped({ space: 'earth' }, { networkGrid: false }), geographic: false, geography });
   expect(asked.scene.space).toEqual(flat.scene.space);
   expect(mark(asked, 'buses')!.position).toEqual(mark(flat, 'buses')!.position);
 });
 
-it('keeps bus, pole and branch priorities independent of mapped elevation', () => {
+it('keeps bus and branch priorities independent of mapped elevation', () => {
   const document = testDocument(caseReader.network, fixture());
-  const preferences = createPreferences(testHost(), JSON.stringify({ networkPoles: true }));
+  const preferences = createPreferences(testHost());
   const elevation = { scale: [0, 2], value: '$params.kv' };
   const network = scene(document, preferences, { buses: { elevation } });
   const buses = mark(network, 'buses')!;
@@ -345,25 +343,21 @@ it('keeps bus, pole and branch priorities independent of mapped elevation', () =
   expect(buses).toMatchObject({ priority: '$params.kv', elevation: {
     fallback: [{ mul: [elevation, drawingOf(document, 'geographic').height] }, 0],
   } });
-  expect(network.scene.marks![0]).toMatchObject({ poles: true, priority: buses.priority });
   expect(mark(network, 'branches')!.priority).toEqual(field('params.kv').of('ports.bus1').max(field('params.kv').of('ports.bus2')).toJSON());
 
   const custom = scene(document, preferences, { buses: { elevation, priority: 5 } });
-  expect(custom.scene.marks![0]).toMatchObject({ poles: true, priority: 5 });
+  expect(mark(custom, 'buses')!.priority).toBe(5);
   const unset = scene(document, preferences, { buses: { priority: null } });
-  expect(unset.scene.marks![0]).not.toHaveProperty('priority');
+  expect(mark(unset, 'buses')!.priority).toBeNull();
 });
 
-it('draws from the ground up, buses over the branches and poles that meet them', () => {
-  const document = testDocument(caseReader.network, fixture()), preferences = createPreferences(testHost(), JSON.stringify({ networkPoles: true }));
-  const kinds = (result: NetworkScene) => result.scene.marks!.map(mark => 'vertices' in mark ? 'vertices' : 'poles' in mark ? 'poles' : 'edges');
-  const network = scene(document, preferences);
-  expect(kinds(network)[0]).toBe('poles');
-  expect(kinds(network).lastIndexOf('edges')).toBeLessThan(kinds(network).indexOf('vertices'));
-  // Each mark keeps its mapping beside it; poles have none.
+it('draws buses over the branches that meet them and keeps each mapping beside its mark', () => {
+  const network = scene(testDocument(caseReader.network, fixture()), createPreferences(testHost()));
+  const kinds = network.scene.marks!.map(mark => 'vertices' in mark ? 'vertices' : 'edges');
+  expect(kinds.lastIndexOf('edges')).toBeLessThan(kinds.indexOf('vertices'));
   network.scene.marks!.forEach((drawn, index) => {
     const entry = network.entries[index];
-    expect(entry ? String(drawn.name).startsWith(entry.mark.id) : 'poles' in drawn).toBe(true);
+    expect(String(drawn.name).startsWith(entry!.mark.id)).toBe(true);
   });
 });
 
@@ -443,9 +437,9 @@ it('sizes an explicitly chosen network layout from its own coordinates even in a
   expect(network.scene.layout).toBe('stress');
 });
 
-it('shares resolved native sizes and palette between defaults, marks, and poles', () => {
+it('shares resolved native sizes and palette between defaults and marks', () => {
   const document = testDocument(caseReader.network, fixture());
-  const preferences = mapped({ theme: { background: '#060404', vertex: { radius: 9 }, edge: { width: 3 } } }, { networkPoles: true });
+  const preferences = mapped({ theme: { background: '#060404', vertex: { radius: 9 }, edge: { width: 3 } } });
   const drawing = drawingOf(document, 'geographic');
   const resolved = resolveNetwork({ source: { geographic: true, drawing: summaryOf(document, caseReader.monitoredOutputs(document)).drawing, fields: target => document.fields(target) },
     preferences: preferences.value, layers: preferences.appearance });
@@ -456,9 +450,8 @@ it('shares resolved native sizes and palette between defaults, marks, and poles'
     color: { value: '$params.kv', colormap: voltagePalette(true) } });
   const network = scene(document, preferences);
   expect(mark(network, 'buses')!.radius).toEqual(direct.radius);
-  const branch = mark(network, 'branches')!, pole = network.scene.marks!.find(mark => 'edges' in mark && mark.poles)!;
+  const branch = mark(network, 'branches')!;
   expect(branch.width).toMatchObject({ units: drawing.spacing * 3 / 40, atMost: 3 });
-  expect(pole).toMatchObject({ width: branch.width });
 });
 
 it('keeps additional native marks independent of inventory defaults and preserves explicit sizes', () => {

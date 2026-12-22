@@ -1,4 +1,4 @@
-import { field, when, type Camera, type Edges, type ExprInput, type LatkitError, type Mark, type Reach, type Scene, type Size, type Table } from 'latkit';
+import { field, when, type Camera, type ExprInput, type LatkitError, type Mark, type Reach, type Scene, type Size, type Table } from 'latkit';
 import { branch, record, type CaseDocument } from 'formats';
 import { earthSpace, fittedSizes, oceanOf } from './defaults.js';
 import { categoryNames } from '../ramps.js';
@@ -24,7 +24,7 @@ export const spaceOf = (scene: Scene) => { const space = record(scene.space); re
 /** A scene's theme, when it sets one beyond its base. */
 export const themeOf = (scene: Scene) => typeof scene.theme === 'object' ? scene.theme : undefined;
 
-/** The mapping behind a scene mark; `null` for the marks the UI adds, such as geography and poles. */
+/** The mapping behind a scene mark, or `null` for geography. */
 interface SceneMark { readonly mark: MarkDefinition; readonly path: string }
 interface CategoryLegend { readonly title: string; readonly names: readonly string[] }
 export interface NetworkScene {
@@ -86,12 +86,6 @@ export function networkScene(resolved: NetworkPlan, { globe, recorded = [], swit
     entries.push(null);
   }
   const sizes = fittedSizes(drawing, resolved.theme, v.networkMinRadius);
-  const poles: Edges | undefined = v.networkPoles
-    ? { edges: [dataset, 'Bus'], poles: true, pick: false, ...sizes.width && { width: sizes.width } } : undefined;
-  if (poles) {
-    marks.push(poles);
-    entries.push(null);
-  }
   const byTable = new Map<string, Set<string>>();
   for (const field of recorded) {
     let fields = byTable.get(field.table);
@@ -151,11 +145,6 @@ export function networkScene(resolved: NetworkPlan, { globe, recorded = [], swit
     }
     marks.push(markOf(mark.kind, table, base));
     entries.push({ mark, path });
-  }
-  if (poles) {
-    // Latkit attaches poles to the first named Bus vertex mark. Keep its row priority for ties.
-    const buses = marks.find(mark => 'vertices' in mark && caseTable(mark) === 'Bus');
-    if (buses?.priority != null) poles.priority = buses.priority;
   }
   const missing = legible([String(resolved.theme.missing)], grounds, floor)[0]!;
   const controls = controlsOf(v, motion), custom = resolved.controls;

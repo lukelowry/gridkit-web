@@ -11,7 +11,7 @@
     "formats": "workspace:*",
     "library": "workspace:*",
     "solver": "workspace:*",
-    "latkit": "0.21.0",
+    "latkit": "0.22.0",
     "zod": "^4.0.0"
   },
   "peerDependencies": {
