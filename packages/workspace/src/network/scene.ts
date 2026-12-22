@@ -1,11 +1,11 @@
-import { field, when, type Camera, type ExprInput, type LatkitError, type Mark, type Reach, type Scene, type Size } from 'latkit';
+import { field, when, type ExprInput, type LatkitError, type Mark, type Reach, type Scene, type Size, type Table } from 'latkit';
 import { branch, record, type CaseDocument } from 'formats';
 import { earthSpace, fittedSizes, oceanOf } from './defaults.js';
 import { categoryNames } from '../ramps.js';
 import { measureOf } from '../domain/measure.js';
 import { sampledName } from '../domain/signals.js';
 import { recordedField } from 'solver';
-import { scaleInput, type Diagnostic, type MarkDefinition } from './marks.js';
+import { scaleInput, type Diagnostic, type MarkDefinition, type ViewConfig } from './marks.js';
 import type { NetworkPlan } from './plan.js';
 import { legible, rgbOf } from '../color.js';
 import { controlsOf, resolveControls } from './controls.js';
@@ -15,9 +15,8 @@ import { changed, networkOption } from './fields.js';
 import type { RecordedOutput } from '../simulation/sampled.js';
 
 export interface GeographyLayer {
-  readonly table: readonly [data: string, table: string];
+  readonly table: Table;
   readonly kind: 'land' | 'water' | 'lines';
-  readonly shown: boolean;
 }
 
 /** The space a scene draws in, by name; the earth's by projection. */
@@ -25,7 +24,7 @@ export const spaceOf = (scene: Scene) => { const space = record(scene.space); re
 /** A scene's theme, when it sets one beyond its base. */
 export const themeOf = (scene: Scene) => typeof scene.theme === 'object' ? scene.theme : undefined;
 
-/** The mapping behind a scene mark; `null` for the marks the UI adds, such as geography and poles. */
+/** The mapping behind a scene mark, or `null` for geography. */
 interface SceneMark { readonly mark: MarkDefinition; readonly path: string }
 interface CategoryLegend { readonly title: string; readonly names: readonly string[] }
 export interface NetworkScene {
@@ -33,7 +32,7 @@ export interface NetworkScene {
   readonly categories: readonly CategoryLegend[];
   readonly stateId?: number | undefined;
   readonly partition?: NetworkPlan['partition'];
-  readonly camera?: Partial<Camera>;
+  readonly camera?: ViewConfig['camera'];
   /** One per scene mark, in order. */
   readonly entries: readonly (SceneMark | null)[];
   readonly diagnostics: readonly Diagnostic[];
@@ -57,7 +56,6 @@ function fitted(size: unknown, mapping: unknown, fit: Size | undefined): unknown
 }
 
 interface SceneOptions {
-  globe?: boolean | undefined;
   /** The outputs a run has installed, which marks read of their tables. */
   recorded?: readonly RecordedOutput[];
   switching?: boolean;
@@ -65,13 +63,13 @@ interface SceneOptions {
   geography?: readonly GeographyLayer[];
 }
 
-export function networkScene(resolved: NetworkPlan, { globe, recorded = [], switching = false, geography: layers = [] }: SceneOptions = {}): NetworkScene {
+export function networkScene(resolved: NetworkPlan, { recorded = [], switching = false, geography: layers = [] }: SceneOptions = {}): NetworkScene {
   const { settings: v, motion, palette, simulation, drawing } = resolved;
   // Geography draws only on a map.
   const geography = earthSpace(resolved.space) ? layers : [];
   // Where a map fills its land, the earth's ground is the ocean, and the land takes the ground's color. Everything the case draws
   // reads on each, and on the view's background.
-  const land = resolved.theme.earth?.ground, ocean = geography.some(layer => layer.kind !== 'lines' && layer.shown) ? oceanOf(v, palette) : undefined;
+  const land = resolved.theme.earth?.ground, ocean = geography.some(layer => layer.kind !== 'lines') ? oceanOf(v, palette) : undefined;
   const grounds = [resolved.theme.background, land, ocean].filter(color => typeof color === 'string');
   const floor = resolved.fit.contrast;
   const [r, g, b] = rgbOf(legible([palette?.line ?? '#808080'], grounds, floor)[0]!) ?? [128, 128, 128];
@@ -81,17 +79,12 @@ export function networkScene(resolved: NetworkPlan, { globe, recorded = [], swit
   // A map's land comes first, in the theme's area color, then its lakes in the ocean's, so both fill under the map's lines. A
   // selection never dims the map.
   const theme = { focus: { dim: 1 } };
-  for (const { table: [data, table], kind, shown } of geography) {
-    const hidden = !shown && { visible: false };
-    marks.push(kind === 'lines' ? { lines: [data, table], width: 1, pick: false, theme, ...hidden }
-      : { areas: [data, table], pick: false, theme, ...kind === 'water' && { color: oceanOf(v, palette) }, ...hidden });
+  for (const { table, kind } of geography) {
+    marks.push(kind === 'lines' ? { lines: table, width: 1, pick: false, theme }
+      : { areas: table, pick: false, theme, ...kind === 'water' && { color: oceanOf(v, palette) } });
     entries.push(null);
   }
   const sizes = fittedSizes(drawing, resolved.theme, v.networkMinRadius);
-  if (v.networkPoles) {
-    marks.push({ edges: [dataset, 'Bus'], poles: true, pick: false, ...sizes.width ? { width: sizes.width } : {} });
-    entries.push(null);
-  }
   const byTable = new Map<string, Set<string>>();
   for (const field of recorded) {
     let fields = byTable.get(field.table);
@@ -158,8 +151,11 @@ export function networkScene(resolved: NetworkPlan, { globe, recorded = [], swit
   // edge, so it keeps a wide margin about the case, where it cannot be lost. A view's own reach replaces either.
   const reach: Reach = earthSpace(resolved.space) ? 'space' : { zoomOut: 4, pan: 4 };
   const earth = typeof resolved.space === 'object' && 'earth' in resolved.space ? resolved.space.earth : {};
+  const pitch = v.defaultProjection === 'tilt' ? resolved.camera?.pitch || 45
+    : v.defaultProjection === 'globe' && earth.projection === 'globe' ? resolved.camera?.pitch : 0;
+  const camera = pitch || resolved.camera?.pitch ? { ...resolved.camera, pitch: pitch ?? 0 } : resolved.camera;
   const scene: Scene = {
-    space: earthSpace(resolved.space) ? { earth: { grid: v.networkGrid ? 'lines' : 'off', atmosphere: v.networkAtmosphere, ...earth, projection: globe === undefined ? earth.projection ?? (v.defaultProjection === 'globe' ? 'globe' : 'mercator') : globe ? 'globe' : 'mercator' } }
+    space: earthSpace(resolved.space) ? { earth: { grid: v.networkGrid ? 'lines' : 'off', atmosphere: v.networkAtmosphere, ...earth, projection: v.defaultProjection === 'globe' ? 'globe' : 'mercator' } }
       : { plane: { grid: v.networkGrid ? { lines: { step: 10 } } : 'off', ...typeof resolved.space === 'object' && 'plane' in resolved.space && resolved.space.plane } },
     marks, theme: { ...resolved.theme, ...ocean && { earth: { ...resolved.theme.earth, ground: ocean }, area: { ...resolved.theme.area, ...land && { color: land } } },
       missing, contrast: floor },
@@ -169,19 +165,28 @@ export function networkScene(resolved: NetworkPlan, { globe, recorded = [], swit
     controls: resolveControls({ ...controls, reach }, custom, motion === 'reduce'),
     ease: simulation || motion === 'reduce' ? 0 : resolved.ease ?? v.animationMs / 1000,
   };
-  return { scene, entries, categories, diagnostics, stateId: resolved.state?.id, partition: resolved.partition, ...resolved.camera && { camera: resolved.camera } };
+  return { scene, entries, categories, diagnostics, stateId: resolved.state?.id, partition: resolved.partition, ...camera && { camera } };
+}
+
+/** Only case tables supply columns and participate in the network fit. */
+function caseTable(mark: Mark) {
+  const source = 'vertices' in mark ? mark.vertices : 'edges' in mark ? mark.edges : 'lines' in mark ? mark.lines : mark.areas;
+  if (typeof source === 'string') return;
+  if ('source' in source) return source.source.name === dataset ? source.name : undefined;
+  return source[0] === dataset ? source[1] : undefined;
 }
 
 const drawn = new WeakMap<NetworkScene, ReadonlySet<string>>();
 /** The case tables `input` draws. */
 export function sceneTables(input: NetworkScene): ReadonlySet<string> {
-  let tables = drawn.get(input);
-  if (!tables) drawn.set(input, tables = new Set(input.scene.marks?.flatMap(mark => {
-    const input = 'vertices' in mark ? mark.vertices : 'edges' in mark ? mark.edges : 'lines' in mark ? mark.lines : mark.areas;
-    if (typeof input === 'string') return [];
-    const [data, table] = 'toJSON' in input ? input.toJSON() : input;
-    return data === dataset ? [table] : [];
-  })));
+  const cached = drawn.get(input);
+  if (cached) return cached;
+  const tables = new Set<string>();
+  for (const mark of input.scene.marks ?? []) {
+    const table = caseTable(mark);
+    if (table !== undefined) tables.add(table);
+  }
+  drawn.set(input, tables);
   return tables;
 }
 
@@ -215,10 +220,8 @@ export function sceneFields(input: NetworkScene, document: CaseDocument) {
     for (const child of Object.values(node)) read(table, child);
   }
   for (const mark of input.scene.marks ?? []) {
-    const source = 'vertices' in mark ? mark.vertices : 'edges' in mark ? mark.edges : 'lines' in mark ? mark.lines : mark.areas;
-    if (typeof source === 'string') continue;
-    const [name, table] = 'toJSON' in source ? source.toJSON() : source;
-    if (name !== dataset) continue;
+    const table = caseTable(mark);
+    if (table === undefined) continue;
     const names = need(table);
     if ('edges' in mark) {
       for (const end of mark.ends ?? []) names.add(end);

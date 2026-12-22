@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { bases, basisIcons, type PropertyRow } from 'workspace';
-  import Icon from '../../ui/Icon.svelte';
+  import { bases, basisIcons, type MappingRow } from 'workspace';
+  import Icon from '../ui/Icon.svelte';
 
-  let { row }: { row: PropertyRow } = $props();
+  let { row }: { row: MappingRow } = $props();
 </script>
 
 <span class="c-action__label">{row.name}</span>

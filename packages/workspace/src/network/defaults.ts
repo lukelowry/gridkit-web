@@ -134,7 +134,7 @@ export function resolveNetwork({ source, preferences: v, theme = networkTheme(v)
   const byId = new Map(defaults.map(mark => [mark.id, mark]));
   const levels = source.fields({ collection: 'buses' }).some(({ id, kind }) => id === nominalVoltage && kind === 'number');
   /** On the case, a selected partition supplies the bus colors. A recording still starts on voltage magnitude.
-   * Both are ordinary mappings. Voltage level keeps the higher lines above the lower ones in either view. */
+   * Both are ordinary mappings. Voltage sets row priority independently of the color and elevation mappings. */
   function busDefaults(mark: MarkDefinition): Record<string, unknown> {
     if (mark.target.collection !== 'buses') return {};
     const fields = source.fields(mark.target);
@@ -146,7 +146,7 @@ export function resolveNetwork({ source, preferences: v, theme = networkTheme(v)
     const color = nodeOf(defaultEncoding(property, signal, v.changeColor));
     return { color, ...kv && { priority: '$' + nominalVoltage } };
   }
-  /** A branch draws by its higher end's level, as its buses do: the backbone over what it feeds. */
+  /** A branch takes its higher end's voltage as its row priority. */
   function level(mark: MarkDefinition): Record<string, unknown> {
     const ends = representation(mark.target)?.edges?.ends;
     if (!ends || !levels) return {};

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick, type Snippet } from 'svelte';
+  import { tick, untrack, type Snippet } from 'svelte';
   import Toasts from './Toasts.svelte';
   import Icon from './Icon.svelte';
   import { observeViewport, viewportBounds } from './viewport.js';
@@ -39,7 +39,8 @@
       await tick();
       if (!removed) modal.showModal();
     });
-    modal.showModal();
+    // Moving focus off a canvas fires Latkit's hover listeners. Their reads must not remount this dialog.
+    untrack(() => modal.showModal());
     ready = true;
     return () => {
       removed = true;

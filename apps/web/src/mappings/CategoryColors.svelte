@@ -1,6 +1,7 @@
 <script lang="ts">
+  import IconButton from '../ui/IconButton.svelte';
   import { categoryNames } from 'workspace';
-  import { colorHex } from '../../ui/theme.js';
+  import { colorHex } from '../ui/theme.js';
   import type { CustomColormap } from 'latkit';
   let { map, numeric, onchange }: { map: CustomColormap; numeric: boolean; onchange: (map: CustomColormap) => void } = $props();
   const values = $derived(map.colors.map((_, i) => map.values?.[i] ?? i));
@@ -28,8 +29,8 @@
     <input aria-label={'Category ' + (i+1) + ' label'} value={labels[i]} onchange={({ currentTarget }) => change(i, value, currentTarget.value, map.colors[i]!)} />
     <input aria-label={'Category ' + (i+1) + ' color'} type="color" value={colorHex(String(map.colors[i])) ?? '#808080'}
       oninput={({ currentTarget }) => change(i, value, labels[i]!, currentTarget.value)} />
-    <button type="button" aria-label={'Remove category ' + (i+1)} disabled={values.length === 1} onclick={() => onchange({ ...map,
-      ...(map.values && { values: values.filter((_, j) => j !== i) }), ...(map.categories && { categories: labels.filter((_, j) => j !== i) }), colors: map.colors.filter((_, j) => j !== i) })}>−</button>
+    <IconButton icon="remove" label={'Remove category ' + (i+1)} disabled={values.length === 1} onclick={() => onchange({ ...map,
+      ...(map.values && { values: values.filter((_, j) => j !== i) }), ...(map.categories && { categories: labels.filter((_, j) => j !== i) }), colors: map.colors.filter((_, j) => j !== i) })} />
   </div>
 {/each}
 <button type="button" disabled={values.length >= 256} onclick={append}>Add category</button>

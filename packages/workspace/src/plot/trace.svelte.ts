@@ -1,9 +1,8 @@
 import { outputIds } from 'formats';
 import { derivedOutput, recordedField, type Basis } from 'solver';
-import type { Command, Submenu } from '../menu.js';
+import type { Command, MenuItem } from '../menu.js';
 import { percentable, referenced } from '../domain/measure.js';
-import { sampledField, signalLabel } from '../domain/signals.js';
-import { signalChoices } from '../domain/signal-choices.js';
+import { signalLabel } from '../domain/signals.js';
 import { canColorChannels, overlap, type Quantity } from '../simulation/channels.js';
 import { signalTargets } from '../tutorial.svelte.js';
 import type { PlotChoice } from './plot-feed.svelte.js';
@@ -44,7 +43,7 @@ export class Trace {
   }
 
   /** The plot picker belongs to this recording, independent of edits to the next study. */
-  get signals(): Submenu[] {
+  get signals(): MenuItem[] {
     const groups = new Map<string, Command[]>();
     for (const quantity of this.run.quantities()) {
       const { scope, output, unit } = quantity;
@@ -54,31 +53,17 @@ export class Trace {
       if (!items) groups.set(label, items = []);
       items.push({
         label: derived?.label ?? output, detail: unit, description: derived?.calculation ?? quantity.label,
-        checked: !this.axes.x && this.axes.y === quantity,
+        checked: this.axes.y === quantity,
         tutorial: signalTargets(scope, output),
-        run: () => this.selectAxes({ x: null, y: quantity }),
+        run: () => this.selectAxes({ y: quantity }),
       });
     }
-    return Array.from(groups, ([label, items]) => ({
+    const items: MenuItem[] = Array.from(groups, ([label, items]) => ({
       label, count: items.length, selected: items.some(item => item.checked), groups: [items],
       tutorial: signalTargets(label),
     }));
-  }
-
-  /** Choices for an axis or the trace color. */
-  choices(target: Axis | 'color') {
-    const quantities = this.run.quantities();
-    const axisChange = (q: Quantity | null) => target === 'x' ? { x: q } : { y: q };
-    const selected = target === 'color' ? this.color : this.axes[target];
-    const groups = signalChoices(quantities, q => sampledField(q.output), q => ({
-      label: signalLabel(q.output), description: q.label,
-      ...quantities.some(other => other !== q && other.output === q.output) && { detail: [q.scope, q.unit].filter(Boolean).join(', ') },
-      checked: q.key === selected?.key,
-      disabled: target === 'color' ? !this.canColor(q) : !this.canMap(axisChange(q)),
-      run: () => target === 'color' ? this.selectColor(q) : this.selectAxes(axisChange(q)),
-    }));
-    if (target !== 'x' && target !== 'y') return groups;
-    return [[{ label: 'Time', checked: !selected, run: () => this.selectAxes(axisChange(null)) }], ...groups];
+    if (this.axes.x) items.unshift({ label: 'Time', checked: !this.axes.y, run: () => this.selectAxes({ y: null }) });
+    return items;
   }
 
   get selection(): TraceSelection {
@@ -146,7 +131,9 @@ export class Trace {
       if (change.x === null && change.y === undefined) next.y = this.axes.x;
       return next.x || next.y ? next : null;
     }
-    return next.x && next.y && !overlap(next.x, next.y) ? null : next;
+    // Plot signal owns Y. Retain a compatible horizontal signal, otherwise return to time.
+    if (next.x && next.y && !overlap(next.x, next.y)) return change.x === undefined ? { x: null, y: next.y } : null;
+    return next;
   }
 
   canMap(change: Partial<Axes>) { return !!this.#resolveAxes(change); }

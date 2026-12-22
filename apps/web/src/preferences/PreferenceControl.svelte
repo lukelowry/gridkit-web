@@ -8,7 +8,8 @@
   import { getWorkspace } from '../context.js';
   import Icon from '../ui/Icon.svelte';
   import LengthInput from '../ui/LengthInput.svelte';
-  let { preference, value, label, id, disabled = false, onchange, oninvalid }: {
+  let { preference, value, label, id, unavailable, disabled = false, onchange, oninvalid }: {
+    unavailable?: string | undefined;
     preference: PreferenceField; value: string | Length | boolean | readonly string[]; label: string; id: string; disabled?: boolean; oninvalid?: (invalid: boolean) => void;
     onchange: (value: unknown) => void;
   } = $props();
@@ -16,8 +17,7 @@
   const ramps = ['sequential', 'diverging', 'cyclic'].map(kind => [kind, colormaps().filter(map => map.kind === kind && rampNames.includes(map.name))] as const);
   let error = $state('');
   $effect(() => { void value; void disabled; error = ''; });
-  const workspace = getWorkspace();
-  const { notices } = workspace;
+  const { notices, preferences } = getWorkspace();
   notices.watch(() => error ? `${label}: ${error}` : '');
 
   $effect(() => { const invalid = !!error; untrack(() => oninvalid?.(invalid)); });
@@ -40,9 +40,14 @@
   <input {disabled} {id} type="checkbox" aria-label={label} checked={value === true} onchange={event => onchange(event.currentTarget.checked)} />
 {:else if preference.kind === 'choice'}
   <select {disabled} {id} aria-label={label} value={String(value)} onchange={event => onchange(event.currentTarget.value)}>
+    {#snippet choices(options: string[])}
+      {#each options as option (option)}
+        <option value={option} disabled={option === unavailable}>{preference.labels[option] ?? title(option)}</option>
+      {/each}
+    {/snippet}
     {#each runs as run, index (index)}
-      {#if run.group}<optgroup label={run.group}>{#each run.options as option (option)}<option value={option}>{preference.labels[option] ?? title(option)}</option>{/each}</optgroup>
-      {:else}{#each run.options as option (option)}<option value={option}>{preference.labels[option] ?? title(option)}</option>{/each}{/if}
+      {#if run.group}<optgroup label={run.group}>{@render choices(run.options)}</optgroup>
+      {:else}{@render choices(run.options)}{/if}
     {/each}
   </select>
 {:else if preference.kind === 'length'}
@@ -101,9 +106,9 @@
     {/if}
   </div>
 {:else if preference.kind === 'geography'}
-  {@const maps = geographyOptions(workspace.preferences.site, String(value))}
-  <select {id} aria-label={label} {disabled} value={maps.selected.key} onchange={event => onchange(event.currentTarget.value)}>
-    {#each maps.choices as item (item.key)}<option value={item.key}>{item.label}</option>{/each}
+  {@const map = geographyOptions(preferences.site, String(value))}
+  <select {id} aria-label={label} {disabled} value={map.selected.key} onchange={event => onchange(event.currentTarget.value)}>
+    {#each map.choices as item (item.key)}<option value={item.key}>{item.label}</option>{/each}
   </select>
 {:else}
   <input {disabled} {id} aria-label={label} placeholder="IBM Plex Sans" value={String(value)} maxlength="200"

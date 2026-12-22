@@ -34,6 +34,8 @@
 <style>
   /* Measure the full workspace so dock limits stay stable during resize. The view reserves the dock's measured size. */
   .app-shell {
+    /* The case button, its vertical insets and the divider share a row with the dock tabs. */
+    --workspace-header-height: calc(var(--spacing-touch-h) + 2 * var(--spacing-xs) + 1px);
     display: grid; grid-template-columns: minmax(68px, max-content) minmax(0, 1fr) auto; grid-template-rows: auto minmax(0, 1fr);
     block-size: 100vh; block-size: 100dvh; min-inline-size: 0; overflow: hidden;
     padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
@@ -49,7 +51,7 @@
     position: relative;
     grid-row: 1; grid-column: 1 / -2; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, min(60%, 38rem));
     align-items: center; gap: var(--spacing-sm) var(--spacing-lg); min-inline-size: 0;
-    padding: var(--spacing-xs) var(--spacing-lg); border-bottom: 1px solid var(--color-border);
+    min-block-size: var(--workspace-header-height); padding-inline: var(--spacing-lg); border-bottom: 1px solid var(--color-border);
     background: var(--color-surface-1); z-index: 3;
   }
   .app-header :global(.header-actions) { display: flex; align-items: center; justify-content: flex-end; gap: var(--spacing-md); min-width: 0; }

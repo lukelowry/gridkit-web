@@ -1,12 +1,13 @@
 <script lang="ts">
   import { labelOf, type Preferences } from 'workspace';
-  import { getSession, getWorkspace } from '../context.js';
+  import { getSession } from '../context.js';
   import EntryPicker from '../table/EntryPicker.svelte';
   import DockPanel from '../ui/DockPanel.svelte';
   import Icon from '../ui/Icon.svelte';
   import { tutorial } from '../ui/tutorial.js';
+  import Recording from './Recording.svelte';
   import SolverFields from './SolverFields.svelte';
-  import { fieldId, fieldIssues, focusField, issueId, numberOf, solverCommands } from './fields.svelte.js';
+  import { fieldId, fieldIssues, focusField, issueId, numberOf } from './fields.svelte.js';
 
   let { side, movable, collapsed = $bindable(false), onclose }: {
     side: Preferences['dockSide']; movable: boolean; collapsed?: boolean; onclose: () => void;
@@ -39,10 +40,10 @@
   <span class="sr-only" id={issueId(key)}>{issues.at(key)}</span>
 {/snippet}
 
-<DockPanel label="Events" {side} {movable} bind:collapsed {onclose} options={[solverCommands(getWorkspace(), session)]}>
+<DockPanel label="Config" {side} {movable} bind:collapsed {onclose}>
   <div class="form property-list c-scroll-region">
     <div class="sections">
-      <div class="schedule">
+      <div role="group" aria-label="Events">
         <div class="property-heading"><h3>Events</h3><div class="actions">
           {#each additions as [type, action], i (type)}
             <button id={i ? undefined : fieldId('events')} type="button" class="c-icon-btn" aria-label={action.add}
@@ -120,10 +121,14 @@
           {/if}
         {/each}
       </div>
-      <section aria-label="Integration">
+      <div role="group" aria-label="Results">
+        <div class="property-heading"><h3>Results</h3></div>
+        <Recording />
+      </div>
+      <div role="group" aria-label="Integration">
         <div class="property-heading"><h3>Integration</h3></div>
         <SolverFields group="Integration" />
-      </section>
+      </div>
     </div>
   </div>
 </DockPanel>
@@ -131,9 +136,9 @@
 <style>
   .form { flex: 1; padding: var(--spacing-xs) var(--spacing-md) var(--spacing-md); }
   .sections { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--spacing-md); align-items: start; }
-  .sections > * { min-width: 0; }
-  @container property-sheet (min-width: 832px) {
-    .sections { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--spacing-xl); }
+  .sections > * { min-width: 0; container: settings / inline-size; }
+  @container property-sheet (min-width: 64rem) {
+    .sections { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--spacing-xl); }
   }
   fieldset { min-width: 0; gap: 0; }
   .actions { display: flex; align-items: center; gap: var(--spacing-xs); }

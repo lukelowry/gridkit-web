@@ -21,8 +21,8 @@ export { channelLabel } from './simulation/channels.js';
 export { derivedOutput, type Derived } from 'solver';
 export { PlotElements } from './plot/inspection.js';
 export {
-  individualLimit, traceColormap, traceColors, traceColorSource, traceScaleKey,
-  type MonitorOptions, type PlotAxis, type PlotData, type PlotViewport, type TraceColorScale,
+  individualLimit, traceScaleKey,
+  type MonitorOptions, type PlotData, type PlotViewport,
 } from './plot/plot.js';
 export { plotMarks } from './plot/marks.js';
 export { serveCase } from './case/worker.js';
@@ -37,8 +37,8 @@ export { curveValue, extentOf, linearCurve, outputExtent, reframe, rescaleOutput
 export type { Encoding } from './network/encoding.js';
 export { earthSpace } from './network/defaults.js';
 export { categoryMap, drawnColormap, fixedExtent, isVoltage, signalExtent, voltagePalette } from './network/scales.js';
-export { basisIcons, hasScale, type PropertyRow, type ScaledProperty } from './network/properties.js';
-export { signalChoices } from './domain/signal-choices.js';
+export { basisIcons } from './network/properties.js';
+export { hasScale, type MappingRow, type ScaledMapping } from './domain/mappings.js';
 
 // Preferences
 export { createPreferences, type PreferencesState } from './preferences/state.svelte.js';

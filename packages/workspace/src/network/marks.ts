@@ -12,7 +12,7 @@ export type MarkDefinition = { [K in MarkKind]: {
   readonly id: string; readonly target: ElementTarget; readonly kind: K; readonly options: Properties<K>;
 } }[MarkKind];
 export interface ViewConfig extends Pick<Scene, 'controls' | 'layout' | 'ease' | 'title'> {
-  readonly camera?: Partial<Camera>;
+  readonly camera?: Partial<Extract<Camera, { pitch: number }>>;
   readonly space?: Scene['space'];
   readonly theme?: Exclude<Theme, string>;
   readonly marks?: readonly MarkDefinition[];

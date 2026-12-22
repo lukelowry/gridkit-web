@@ -1,4 +1,3 @@
-import { readFile } from 'node:fs/promises';
 import { compile } from '../../../packages/formats/test/compile.js';
 import { expect, type Locator, type Page } from '@playwright/test';
 
@@ -16,7 +15,7 @@ export const json = (name: string, value: unknown, owner?: unknown) => name.ends
 export const openFiles = (page: Page, ...files: ReturnType<typeof json>[]) =>
   page.getByLabel('Open case files', { exact: true }).setInputFiles(files);
 
-type DockTab = 'Results' | 'Mappings' | 'Events' | 'Monitors';
+type DockTab = 'Config' | 'Results' | 'Mappings';
 /** Shows the dock's tab `name`, and answers its panel. */
 export async function openDock(page: Page, name: DockTab) {
   const panel = page.getByRole('region', { name, exact: true });
@@ -39,13 +38,6 @@ export async function dockOptions(page: Page, tab: DockTab) {
 /** Runs the command `name` of the options of the dock's tab `tab`. */
 export async function dockCommand(page: Page, tab: DockTab, name: string) {
   await (await dockOptions(page, tab)).getByRole('menuitem', { name, exact: true }).click();
-}
-
-/** The solver file as the dock's `tab` saves it. */
-export async function downloadSolver(page: Page, tab: 'Events' | 'Monitors' = 'Events') {
-  const ready = page.waitForEvent('download');
-  await dockCommand(page, tab, 'Download solver file');
-  return JSON.parse(await readFile(await (await ready).path(), 'utf8'));
 }
 
 /** Runs the Case menu's command `name`. */
@@ -81,21 +73,10 @@ export async function mappingPicker(page: Page, mark: string) {
 export async function mappingMenu(page: Page, mark: string, property: string) {
   const list = await mappingPicker(page, mark);
   await list.getByRole('button', { name: new RegExp('^' + property) }).click();
-  const menu = page.getByRole('menu', { name: `${mark} ${property.toLowerCase()}`, exact: true });
+  const menu = page.getByRole('menu', { name: `${mark} ${(property === 'X' ? property : property.toLowerCase())}`, exact: true });
   await expect(menu).toBeVisible();
   return menu;
 }
-export async function traceAxisMenu(page: Page, axis: 'X' | 'Y' = 'Y') {
-  const panel = page.getByRole('dialog', { name: 'Trace mappings', exact: true });
-  if (!await panel.isVisible()) await page.getByRole('button', { name: 'Trace mappings', exact: true }).click();
-  const value = panel.getByRole('button', { name: new RegExp('^' + axis + '\\b') });
-  await expect(value).toBeEnabled();
-  await value.press('ArrowRight');
-  const menu = page.getByRole('menu', { name: 'Trace ' + axis, exact: true });
-  await expect(menu).toBeVisible();
-  return menu;
-}
-
 export async function showTable(page: Page, name: 'Model' | 'State') {
   const model = page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Model', exact: true });
   if (await model.getAttribute('aria-current') !== 'page') await model.click();
@@ -107,7 +88,7 @@ export async function showTable(page: Page, name: 'Model' | 'State') {
 export async function editMapping(page: Page, mark: string, property: string) {
   const dock = await openDock(page, 'Mappings');
   const group = dock.getByRole('group', { name: mark, exact: true });
-  const editor = group.getByRole('region', { name: mark + ' ' + property.toLowerCase(), exact: true });
+  const editor = group.getByRole('region', { name: mark + ' ' + (property === 'X' ? property : property.toLowerCase()), exact: true });
   if (!await editor.isVisible()) await group.locator('summary').filter({ has: page.getByText(property, { exact: true }) }).click();
   await expect(editor).toBeVisible();
   return editor;
@@ -127,7 +108,7 @@ export async function closeMappings(page: Page) {
 
 export async function addCurvePoint(panel: Locator) {
   await panel.getByRole('button', { name: 'Mapping plot' }).press('Enter');
-  await panel.getByRole('menuitem', { name: 'Add point' }).click();
+  await expect(panel.getByRole('button', { name: /^Point 2,/ })).toBeFocused();
 }
 
 export async function smoothCurve(panel: Locator) {

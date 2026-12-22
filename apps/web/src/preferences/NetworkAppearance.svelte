@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import { record } from 'formats';
   import {
     networkThemes, type InputIssue, type MarkDefinition,
@@ -8,10 +9,12 @@
   import IconButton from '../ui/IconButton.svelte';
   import MarkOptions from './MarkOptions.svelte';
 
-  let { marks, preferences, onissue }: { marks: readonly MarkDefinition[]; preferences: PreferencesState; onissue: InputIssue } = $props();
+  let { marks, preferences, onissue, children }: {
+    marks: readonly MarkDefinition[]; preferences: PreferencesState; onissue: InputIssue; children: Snippet;
+  } = $props();
   const { notices } = getWorkspace();
   const id = $props.id();
-  const space = $derived(preferences.network?.space ?? preferences.site.network?.space);
+  const space = $derived(preferences.space);
   function setSpace(value: unknown) { preferences.setNetwork({ ...preferences.network, space: value }); }
   /** Drops every style this browser set on `mark`, then keeps focus on its heading as the reset hides. */
   function reset(mark: MarkDefinition, name: string, heading: HTMLElement) {
@@ -40,6 +43,7 @@
     </select>
   </label>
 {/if}
+{@render children()}
 <!-- Buses first, as in Mappings. -->
 {#each marks.toSorted((a, b) => Number(a.kind === 'edges') - Number(b.kind === 'edges')) as mark (mark.id)}
   {@const name = mark.id === 'buses' ? 'Buses' : mark.id === 'branches' ? 'Branches' : mark.id}

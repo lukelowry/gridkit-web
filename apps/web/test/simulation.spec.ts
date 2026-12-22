@@ -3,18 +3,18 @@ import { test, expect, type Page, type Locator } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import fixture from '../../../library/cases/IEEE39/IEEE39.case.json' with { type: 'json' };
 import { small, completedRun, runningRun, pageReply } from './fixtures/completed-run.js';
-import { addCurvePoint, smoothCurve, configureMapping, caseCommand, dockCommand, downloadSolver, inputMenu, json, mappingMenu, mappingPicker, openFiles, closeMappings, editMapping, openDock, showSection, showTable, traceAxisMenu } from './app.js';
+import { addCurvePoint, smoothCurve, configureMapping, caseCommand, dockCommand, inputMenu, json, mappingMenu, mappingPicker, openFiles, closeMappings, editMapping, openDock, showSection, showTable } from './app.js';
 
 async function openCase(page: Page, value: unknown = fixture) {
   await page.goto('/');
   await openFiles(page, json('example.case.msgpack', value));
   await page.getByRole('button', { name: 'Model', exact: true }).click();
 }
-/** Opens the small case with `study` as its solver file, and answers the dock's `tab` that edits it. */
-async function openSolverFile(page: Page, study: unknown, tab: 'Events' | 'Monitors' = 'Events') {
+/** Opens the small case with `study` as its solver file, and answers the Config panel. */
+async function openSolverFile(page: Page, study: unknown) {
   await page.goto('/');
   await openFiles(page, json('example.case.msgpack', small), json('example.solver.json', study));
-  return openDock(page, tab);
+  return openDock(page, 'Config');
 }
 
 async function contextMenu(cell: Locator) {
@@ -120,11 +120,11 @@ test('Export draws the network from Model and State without changing pages', asy
   }
 });
 
-test('Monitors edits the next recording while the plot lists only the current run', async ({ page }) => {
+test('Config edits the next recording while the plot lists only the current run', async ({ page }) => {
   const run = await completedRun(page);
   await openCase(page, small);
   const start = page.getByRole('button', { name: 'Run simulation', exact: true });
-  const panel = await openDock(page, 'Monitors');
+  const panel = await openDock(page, 'Config');
   const summary = (name: string) => panel.locator('summary').filter({ has: page.getByText(name, { exact: true }) });
   const bus = summary('Bus'), branch = summary('Branch'), derived = summary('Derived');
   const toggle = (name: string) => panel.getByRole('button', { name: new RegExp('^' + name + '\\b') });
@@ -156,7 +156,7 @@ test('Monitors edits the next recording while the plot lists only the current ru
   await start.click();
   await expect(picker).toHaveText('Vm');
 
-  await openDock(page, 'Monitors');
+  await openDock(page, 'Config');
   await toggle('Va').click();
   await toggle('Vr').click();
   await expect(toggle('Vr')).toHaveAttribute('aria-pressed', 'true');
@@ -166,7 +166,7 @@ test('Monitors edits the next recording while the plot lists only the current ru
   await expect(branch).toContainText('1 /');
   await bus.click();
   await expect(toggle('Vr')).toHaveCount(0);
-  await expect(bus).toContainText('Vr, Vm');
+  await expect(bus).toHaveText('Bus 2 / 4');
 
   await openDock(page, 'Results');
   await picker.click();
@@ -181,7 +181,6 @@ test('Monitors edits the next recording while the plot lists only the current ru
   await expect(picker).toHaveText('Bus frequency (Hz)');
   expect(run.submitted()).toBe(1);
   const selection = { Bus: { '*': ['Vm', 'Vr'] }, Branch: { '*': ['p1'] } };
-  expect((await downloadSolver(page, 'Monitors')).monitored_variables).toEqual(selection);
 
   await start.click();
   await expect.poll(run.submitted).toBe(2);
@@ -229,14 +228,13 @@ test('a shared signal plots only the chosen class and keeps it on rerun', async 
 test('invalid monitor settings in a solver file disable recording controls', async ({ page }) => {
   const run = await completedRun(page);
   const invalid = { tmax: 1, events: [], monitored_variables: { Bus: { '*': 'Vm' } } };
-  const panel = await openSolverFile(page, invalid, 'Monitors');
+  const panel = await openSolverFile(page, invalid);
   const start = page.getByRole('button', { name: 'Run simulation', exact: true });
   await expect(start).toBeDisabled();
   await expect(panel.getByRole('alert')).toContainText('Invalid monitors');
   await panel.getByText('Bus', { exact: true }).click();
   const vm = panel.getByRole('button', { name: /^Vm\b/ });
   await expect(vm).toBeDisabled();
-  expect(await downloadSolver(page, 'Monitors')).toEqual(invalid);
   expect(run.submitted()).toBe(0);
 });
 
@@ -266,21 +264,26 @@ test('solver fields take effect immediately, persist across navigation and expor
   page.on('pageerror', error => errors.push(error.message));
   page.on('dialog', async dialog => { prompts.push(dialog.message()); await dialog.dismiss(); });
   await openCase(page, small);
-  const form = await openDock(page, 'Events');
+  const form = await openDock(page, 'Config');
   await expect(page.getByRole('button', { name: 'Import solver file' })).toHaveCount(0);
   await expect(form.locator('input[type="file"]')).toHaveCount(0);
-  await expect(form.getByRole('heading')).toHaveText(['Events', 'Integration']);
-  const integration = form.getByRole('region', { name: 'Integration' });
-  const duration = integration.getByRole('spinbutton').first();
-  await expect(duration).toHaveAccessibleName('Duration');
-  await duration.fill('12');
-  const monitors = await openDock(page, 'Monitors');
-  await expect(monitors.getByRole('heading')).toHaveCount(0);
-  const interval = monitors.getByRole('spinbutton', { name: 'Output interval' });
-  await expect(interval).toHaveValue('0.01');
-  await expect(monitors.getByLabel('Estimated output size')).toContainText('1,201 samples');
-  await openDock(page, 'Events');
-  const tolerance = page.getByLabel('Relative tolerance', { exact: true });
+  await expect(form.getByRole('heading')).toHaveText(['Events', 'Results', 'Integration']);
+  const recording = form.getByRole('group', { name: 'Results', exact: true });
+  const inputs = recording.getByRole('spinbutton');
+  await expect(inputs).toHaveCount(2);
+  await expect(inputs.first()).toHaveAccessibleName('Duration');
+  await expect(inputs.last()).toHaveAccessibleName('Output interval');
+  await inputs.first().fill('12');
+  await expect(inputs.last()).toHaveValue('0.01');
+  const estimate = recording.getByRole('status', { name: 'Estimated memory needed' });
+  await expect(estimate).toHaveText('Est. Memory Needed ≈ 0.048 MB');
+  await inputs.last().fill('');
+  await expect(estimate).toBeEmpty();
+  await inputs.last().fill('0.01');
+  await expect(estimate).toHaveText('Est. Memory Needed ≈ 0.048 MB');
+  await expect(recording.locator('summary').first()).toBeVisible();
+  const integration = form.getByRole('group', { name: 'Integration' });
+  const tolerance = integration.getByLabel('Relative tolerance', { exact: true });
   await expect(tolerance).toHaveValue('0.001');
   await tolerance.fill('0.0000001');
   await tolerance.fill('');
@@ -297,13 +300,12 @@ test('solver fields take effect immediately, persist across navigation and expor
   await expect(page.locator('.app-header').getByRole('button', { name: 'Apply', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Network', exact: true }).click();
   await openDock(page, 'Mappings');
-  await openDock(page, 'Events');
+  await openDock(page, 'Config');
   await expect(page.getByLabel('Duration', { exact: true })).toHaveValue('12');
   await expect(form.locator('textarea')).toHaveCount(0);
   await page.getByLabel('Duration', { exact: true }).fill('15');
-  const settings = await downloadSolver(page);
-  expect(settings).toEqual({ system_model_file: 'example.case.msgpack', output_file: 'example.results.csv', output_format: 'csv', tmax: 15, dt_monitor: 0.01, rel_tol: 1e-7, abs_tol: 1e-5, dt_fixed: 0.005,
-    max_steps: 0, max_order: 2, consistent_ic_type: 'ya_ydp', events: [expect.objectContaining({ time: 3, type: 'fault_on' }), expect.objectContaining({ time: 4, type: 'fault_off' })] });
+  const settings = { output_file: 'example.results.csv', output_format: 'csv', tmax: 15, dt_monitor: 0.01, rel_tol: 1e-7, abs_tol: 1e-5, dt_fixed: 0.005,
+    max_steps: 0, max_order: 2, consistent_ic_type: 'ya_ydp', events: [expect.objectContaining({ time: 3, type: 'fault_on' }), expect.objectContaining({ time: 4, type: 'fault_off' })] };
   await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
   await expect.poll(run.submitted).toBe(1);
   expect(run.taken[0]).toEqual({ ...settings, system_model_file: expect.any(String), monitored_variables: expect.objectContaining({ Bus: { '*': ['Va', 'Vm'] } }) });
@@ -317,34 +319,30 @@ test('the solver reports an omitted event list when opening a case', async ({ pa
   await expect(page.getByRole('button', { name: 'Run simulation', exact: true })).toBeDisabled();
 });
 
-test('solver edits preserve unknown fields and reset to the file opened with the case', async ({ page }) => {
+test('solver edits preserve unknown fields through submission and event removal', async ({ page }) => {
   const run = await completedRun(page);
   const imported = { tmax: 7, dt_monitor: 0.01, max_steps: 0, monitored_variables: { Bus: { '*': ['Va', 'Vm', 'Vr'] } }, future: { nested: [null, false] },
     events: [{ type: 'fault_off', bus: 1, time: 1, extra: { value: 0 } }, { type: 'future', time: 3, args: [1, 2] }] };
-  await openSolverFile(page, imported);
+  const config = await openSolverFile(page, imported);
   await expect(page.getByLabel('Relative tolerance', { exact: true })).toHaveAttribute('placeholder', 'Unspecified');
   await expect(page.getByLabel('Duration', { exact: true })).toHaveValue('7');
-  const monitors = await openDock(page, 'Monitors');
-  await monitors.getByRole('spinbutton', { name: 'Output interval' }).fill('0.02');
-  await expect(monitors.getByLabel('Estimated output size')).toContainText('351 samples');
+  await config.getByRole('spinbutton', { name: 'Output interval' }).fill('0.02');
+  await expect(config.getByLabel('Estimated memory needed')).toHaveText('Est. Memory Needed ≈ 0.0197 MB');
   const changed = { ...imported, dt_monitor: 0.02 };
-  expect(await downloadSolver(page)).toEqual(changed);
   await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
   await expect.poll(run.submitted).toBe(1);
   expect(run.taken[0]).toEqual({ ...changed, system_model_file: expect.any(String) });
   expect(run.sent()).toBe(1);
-  await openDock(page, 'Events');
+  await openDock(page, 'Config');
   const eventTime = page.getByLabel('Event 1 time (s)', { exact: true });
   await eventTime.fill('');
-  expect((await downloadSolver(page)).events[0]).not.toHaveProperty('time');
+  await expect(eventTime).toHaveValue('');
   await eventTime.fill('2');
-  expect((await downloadSolver(page)).events).toEqual([
-    { ...imported.events[0], time: 2 }, imported.events[1],
-  ]);
   await page.getByRole('button', { name: 'Remove event 2' }).click();
-  expect((await downloadSolver(page)).events).toHaveLength(1);
-  await dockCommand(page, 'Events', 'Reset solver settings');
-  expect(await downloadSolver(page)).toEqual(imported);
+  await expect(page.getByRole('button', { name: 'Remove event 2' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
+  await expect.poll(run.submitted).toBe(2);
+  expect(run.taken[1]).toEqual({ ...changed, system_model_file: expect.any(String), events: [{ ...imported.events[0], time: 2 }] });
 });
 
 test('context simulations use current settings without confirmations, preserve the running snapshot, and send the case once', async ({ page }) => {
@@ -355,7 +353,7 @@ test('context simulations use current settings without confirmations, preserve t
     output_file: 'named.csv', output_format: 'csv', future: { known: false, values: [0, 1] }, events: [priorEvent] };
   await page.goto('/');
   await openFiles(page, json('example.case.msgpack', small), json('aux.json', { value: 0 }), json('test.solver.json', portable));
-  await openDock(page, 'Events');
+  await openDock(page, 'Config');
   await page.getByLabel('Duration', { exact: true }).fill('4');
   await page.getByRole('button', { name: 'Model', exact: true }).click();
   await contextMenu(page.getByRole('gridcell', { name: 'North', exact: true }));
@@ -365,7 +363,7 @@ test('context simulations use current settings without confirmations, preserve t
   expect(studies[0]).toMatchObject({ tmax: 4, future: portable.future, aux_file: expect.stringMatching(/^[a-f0-9]+\.json$/),
     events: [expect.objectContaining({ type: 'fault_on' }), expect.objectContaining({ type: 'fault_off' })] });
   expect(studies[0]).not.toHaveProperty('rel_tol');
-  await openDock(page, 'Events');
+  await openDock(page, 'Config');
   await expect(page.getByLabel('Duration', { exact: true })).toHaveValue('4');
   await page.getByLabel('Duration', { exact: true }).fill('5');
   expect(studies[0]).toMatchObject({ tmax: 4 });
@@ -383,15 +381,13 @@ test('context simulations use current settings without confirmations, preserve t
   const log = page.waitForEvent('download');
   await dockCommand(page, 'Results', 'Download log');
   expect((await log).suggestedFilename()).toBe('example.run.log');
-  const editorFile = page.waitForEvent('download');
-  await dockCommand(page, 'Events', 'Download solver file');
-  const edited = await readFile((await (await editorFile).path())!);
-  expect(JSON.parse(edited.toString())).toMatchObject({ ...portable, tmax: 5, events: studies[0]!.events });
+  await openDock(page, 'Config');
+  await expect(page.getByLabel('Duration', { exact: true })).toHaveValue('5');
   await page.getByLabel('Duration', { exact: true }).fill('4');
   await expect(page.getByLabel('Duration', { exact: true })).toHaveValue('4');
   await openDock(page, 'Results');
   await expect(page.getByRole('status', { includeHidden: true }).filter({ hasText: 'earlier solver settings' })).toHaveCount(0);
-  await openDock(page, 'Events');
+  await openDock(page, 'Config');
   await page.getByLabel('Duration', { exact: true }).fill('5');
   await expect(page.getByLabel('Duration', { exact: true })).toHaveValue('5');
   await openDock(page, 'Results');
@@ -412,7 +408,8 @@ test('a file drop cannot replace a running case or apply part of a mixed selecti
     await openCase(page, small);
     await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
     await expect.poll(submitted).toBe(1);
-    const before = await downloadSolver(page);
+    const name = page.getByRole('button', { name: /^Case menu, / });
+    const before = await name.getAttribute('aria-label');
     const prevented = await page.evaluate(model => {
       const dataTransfer = new DataTransfer();
       dataTransfer.items.add(new File(['{}'], 'Next.state.msgpack'));
@@ -420,7 +417,7 @@ test('a file drop cannot replace a running case or apply part of a mixed selecti
       return !window.dispatchEvent(new DragEvent('drop', { dataTransfer, cancelable: true }));
     }, { ...small, header: { ...small.header, case_name: 'Next' } });
     expect(prevented).toBe(true);
-    expect(await downloadSolver(page)).toEqual(before);
+    await expect(name).toHaveAttribute('aria-label', before!);
     await expect(page.getByRole('button', { name: 'Stop simulation' })).toBeEnabled();
     await expect(page.getByRole('alert')).toContainText('Choose compiled .state.msgpack or .partition.msgpack files.');
     expect(cancellations()).toBe(0);
@@ -474,9 +471,9 @@ test('solver connection recovery retries from its notice and keeps Run in place'
     : route.fulfill({ json: testInfo, headers: { 'Solver-Manifest': testDigest } }));
   await openCase(page, small);
   const notice = page.getByRole('region', { name: 'Notifications' });
-  // The tabs that edit the solver file say so; the rest of the page stays quiet.
+  // Config shows solver connection errors while it is open.
   await expect(notice).toHaveCount(0);
-  await openDock(page, 'Events');
+  await openDock(page, 'Config');
   await expect(notice.getByRole('alert')).toContainText('Solver offline.');
   const run = page.getByRole('button', { name: 'Run simulation', exact: true });
   const bounds = await run.boundingBox();
@@ -756,16 +753,17 @@ test('Bus frequency uses the case base in State and the plot with frequency devi
   const signals = dock.getByRole('menu', { name: 'Plot signal', exact: true });
   await expect(signals.getByRole('menuitem', { name: 'Derived' })).toBeVisible();
   await page.keyboard.press('Escape');
-  const values = await traceAxisMenu(page);
+  const values = await mappingMenu(page, 'Monitor', 'X');
   const derived = values.getByRole('group', { name: 'Derived', exact: true });
   await expect(derived).toBeVisible();
   const frequency = derived.getByRole('menuitemradio', { name: 'Bus frequency (Hz)', exact: true });
   await expect(frequency).toHaveAttribute('title', 'Bus frequency');
   await expect(derived.getByRole('menuitemradio', { name: 'Frequency deviation (Hz)', exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
-  const mappings = dock.getByRole('dialog', { name: 'Trace mappings' });
-  await expect(mappings.locator('.c-action__label')).toHaveText(['Y', 'X', 'Color']);
+  const mappings = page.getByRole('dialog', { name: 'Add new mapping, Monitor' });
+  await expect(mappings.locator('.c-action__label')).toHaveText(['X', 'Color']);
   await page.keyboard.press('Escape');
+  await openDock(page, 'Results');
   await title.click();
   await signals.getByRole('menuitem', { name: 'Derived' }).click();
   await signals.getByRole('menuitemradio', { name: 'Bus frequency' }).click();
@@ -815,22 +813,22 @@ test('Bus frequency uses the case base in State and the plot with frequency devi
   expect(errors).toEqual([]);
 });
 
-test('shows partial class selections and raw size for sparse monitors in a solver file', async ({ page }) => {
+test('shows partial class selections and estimated memory for sparse monitors in a solver file', async ({ page }) => {
   const run = await completedRun(page);
   const sparse = { tmax: 1, dt_monitor: 0.01, events: [], monitored_variables: { Bus: { 1: ['Va', 'Vm'] } } };
-  const panel = await openSolverFile(page, sparse, 'Monitors');
+  const panel = await openSolverFile(page, sparse);
   await expect(panel.getByRole('textbox')).toHaveCount(0);
-  const estimate = panel.getByLabel('Estimated output size');
-  await expect(estimate).toContainText('2 signals');
+  const estimate = panel.getByLabel('Estimated memory needed');
+  await expect(estimate).toHaveText('Est. Memory Needed ≈ 0.00242 MB');
   await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
   await expect.poll(run.submitted).toBe(1);
   expect(run.taken[0]?.monitored_variables).toEqual({ Bus: { '1': ['Va', 'Vm'] } });
   await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeEnabled();
-  await openDock(page, 'Monitors');
+  await openDock(page, 'Config');
   await panel.getByText('Bus', { exact: true }).click();
   const vm = panel.getByRole('button', { name: /^Vm\b/ });
   await expect(vm).toHaveAttribute('aria-pressed', 'mixed');
   await vm.click();
-  await expect(estimate).not.toContainText('2 signals');
+  await expect(estimate).toHaveText('Est. Memory Needed ≈ 0.00323 MB');
   await expect(vm).toHaveAttribute('aria-pressed', 'true');
 });

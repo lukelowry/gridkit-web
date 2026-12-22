@@ -612,7 +612,21 @@ it('keeps the plot and its camera when only the reference of a plain value moves
   // run is read again, and the recording follows what it did.
   expect(rows.mock.calls.length).toBe(asked);
   expect(follows.mock.calls.length).toBe(before);
-  expect(plot.from!.get('Bus', id, referenceField('Vm'))).toBe(1);
+  expect(plot.from.get('Bus', id, referenceField('Vm'))).toBe(1);
+});
+
+it('keeps the same reference row when a network field moves to just the plot', async () => {
+  const { simulation, rows } = await setup(ieee39);
+  const run = simulation.run!;
+  run.trace.measure('change', 1);
+  run.sample([{ collection: 'buses', field: 'Vm~change' }, { collection: 'buses', field: 'Va~change' }]);
+  await vi.waitFor(() => expect(run.outputs).toHaveLength(2));
+  const asked = rows.mock.calls.length;
+  // The network asks for Va first now. The plot still needs Vm at the same time.
+  run.sample([{ collection: 'buses', field: 'Va~change' }]);
+  await vi.waitFor(() => expect(run.outputs).toEqual([{ table: 'Bus', output: 'Va' }]));
+  expect(rows.mock.calls.length).toBe(asked);
+  expect(referenceOf(run).get('Bus', simulationRow(run), referenceField('Vm'))).toBe(1);
 });
 
 it('draws a quantity against another of the same elements from the one recording, colored by a third, and moves time between axes', async () => {
@@ -878,10 +892,15 @@ it('restores a frequency plot on the first live samples and honors a new choice'
   advance(50, 2, 1.1, 'completed');
   await vi.waitFor(() => expect(run.busy).toBe(false));
   run.trace.selectAxes({ y: run.quantities.find(q => q.output === 'busFrequency')! });
+  const angle = run.quantities.find(q => q.output === 'Va')!, voltage = run.quantities.find(q => q.output === 'Vm')!;
+  run.trace.selectAxes({ x: angle });
+  run.trace.selectColor(voltage);
   await vi.waitFor(() => expect(run.plot!.y!.output).toBe('busFrequency'));
   const next = start([0, 1], 'completed');
   await vi.waitFor(() => expect(next.plot?.y?.output).toBe('busFrequency'));
   expect(next.plot!.y).toBe(run.plot!.y);
+  expect(next.plot!.x?.key).toBe(angle.key);
+  expect(next.plot!.color?.key).toBe(voltage.key);
   expect(next.plot!.source).not.toBe(run.plot!.source);
   const last = start();
   await vi.waitFor(() => expect(last.plot?.y?.output).toBe('busFrequency'));

@@ -53,7 +53,7 @@ export class RunFeed {
   #wanted = new Map<string, Wanted>();
   #tables = new Map<string, Recorded>();
   #at: number | null = null;
-  #references = new Map<string, { at: number | null; outputs: readonly RecordedOutput[] }>();
+  #references = new Map<string, { at: number | null; outputs: ReadonlySet<string> }>();
   #recording: Promise<RunTiles> | undefined;
   #opened: RunTiles | undefined;
   /** Fields in the current read, by name. */
@@ -94,7 +94,7 @@ export class RunFeed {
       const field = this.#wanted.get(name);
       if (!field?.reference) return true;
       const held = this.#references.get(field.table);
-      return held?.at === this.#at && held.outputs.some(output => output.output === field.output);
+      return held?.at === this.#at && held.outputs.has(field.output);
     });
   }
 
@@ -192,7 +192,7 @@ export class RunFeed {
     // Reuse unchanged tables when a plot or network mapping changes independently.
     const changed = [...grouped].filter(([table, outputs]) => {
       const held = this.#references.get(table);
-      return held?.at !== at || held.outputs.length !== outputs.length || outputs.some((o, i) => o.output !== held.outputs[i]!.output);
+      return held?.at !== at || held.outputs.size !== outputs.length || outputs.some(({ output }) => !held.outputs.has(output));
     });
     this.ready = false;
     this.#feed.start(async signal => {
@@ -214,7 +214,7 @@ export class RunFeed {
         const { ids } = this.#tables.get(table)!, values = references[i]!, fields: Record<string, Fields[string]> = {};
         outputs.forEach(({ output }, index) => { fields[referenceField(output)] = values.subarray(index * ids.length, (index + 1) * ids.length); });
         this.reference.replace(table, ids, fields);
-        this.#references.set(table, { at, outputs });
+        this.#references.set(table, { at, outputs: new Set(outputs.map(({ output }) => output)) });
       });
       const outputs = wanted.filter(output => output.network && recording.through(nameOf(output)) !== null);
       if (outputs.length !== this.outputs.length || outputs.some((output, index) => nameOf(output) !== nameOf(this.outputs[index]!)))

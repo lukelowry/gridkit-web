@@ -67,8 +67,8 @@ export interface Services {
   /** The deployment's renderer settings, under each browser's own. */
   readonly renderer?: () => Promise<RendererSettings>;
 }
-/** What takes focus as the workspace moves it: a view, the dock's Events, or the page shown with no case open. */
-export type Focus = ViewName | 'events' | 'welcome';
+/** What takes focus as the workspace moves it: a view, the Config tab, or the page shown with no case open. */
+export type Focus = ViewName | 'config' | 'welcome';
 /** What the page the workspace shows in does for it. */
 export interface Host {
   /** The theme's colors, as a canvas draws them, under the names `tokens` gives them. */
@@ -231,10 +231,10 @@ export class Workspace {
   open = (dialog: Shown) => { this.menu = null; this.dialogs.open(dialog); };
   openPreferences = () => this.open({ kind: 'preferences' });
   openTutorials = () => this.open({ kind: 'tutorials' });
-  /** Shows the dock's Events, on `study` in place of the one held. */
-  editEvents = (study: SolverFile) => {
+  /** Shows the Config tab, on `study` in place of the one held. */
+  editStudy = (study: SolverFile) => {
     this.#session?.study.update(study);
-    this.menu = null; this.#host.focus('events');
+    this.menu = null; this.#host.focus('config');
   };
   openExport = () => this.open({ kind: 'export' });
 
@@ -252,7 +252,7 @@ export class Workspace {
     const row = this.#row(ref)!;
     const draws: Record<ElementViewName, unknown> = { network: representation(targetOf(row)), model: true, state: row.ref.collection !== 'signals' };
     return [
-      this.#session!.actionCommands(row, this.editEvents),
+      this.#session!.actionCommands(row, this.editStudy),
       elementViews.filter(other => other !== from && draws[other]).map(other => ({ label: `Show in ${viewLabels[other]}`, icon: other, run: () => this.showInView(other, ref) })),
       [{ label: 'Properties', icon: 'settings', keys: shortcutHint('open'), tutorial: 'properties', run: () => this.openElement(ref) }],
     ];

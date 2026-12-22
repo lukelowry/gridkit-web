@@ -1,4 +1,4 @@
-import { Tiles } from 'latkit';
+import { Tiles, type TilesOptions } from 'latkit';
 import { renderSignal, type GeographyLayer, type RendererSettings } from 'workspace';
 
 type MapStyle = NonNullable<RendererSettings['geography']>[string];
@@ -21,8 +21,14 @@ export function geographyOptions(site: RendererSettings, key: string) {
   return { choices, selected, style: views[selected.key] };
 }
 
-const archives = new Map<string, Promise<Tiles | undefined>>();
-const loaded = new Map<string, Tiles>();
+export interface Geography {
+  readonly url: string;
+  readonly lines: Tiles;
+  readonly fills: Tiles;
+}
+
+const archives = new Map<string, Promise<Geography | undefined>>();
+const loaded = new Map<string, Geography>();
 /** The archive at `url`, once it has loaded. */
 export const geography = (url: string) => loaded.get(url);
 
@@ -32,12 +38,14 @@ async function read(url: string) {
   const response = await fetch(url, { signal });
   if (!response.ok) throw new Error('HTTP ' + response.status);
   const file = await response.blob();
-  const tiles = new Tiles('geography', url, {
-    fetch: async (_, range) => range ? file.slice(...range) : file,
-  });
-  await tiles.describe({ signal });
-  loaded.set(url, tiles);
-  return tiles;
+  // Keep each dataset's geometry stable. Adding polygons back to a lines-only dataset briefly
+  // leaves their marks without geometry while latkit decodes the tiles. Both read the same file.
+  const options: TilesOptions = { fetch: async (_, range) => range ? file.slice(...range) : file };
+  const lines = new Tiles('boundaries', url, options), fills = new Tiles('fills', url, options);
+  await Promise.all([lines.describe({ signal }), fills.describe({ signal })]);
+  const archive = { url, lines, fills };
+  loaded.set(url, archive);
+  return archive;
 }
 
 export function loadGeography(url: string) {
@@ -53,11 +61,13 @@ export function loadGeography(url: string) {
   return pending;
 }
 
-export function geographyLayers(tiles: Tiles, style: MapStyle, ocean: boolean) {
+export function geographyLayers(archive: Geography, style: MapStyle, ocean: boolean) {
   const layers: GeographyLayer[] = [];
-  for (const kind of ['land', 'water'] as const) {
-    if (style[kind]) layers.push({ table: [tiles.name, style[kind] + ':polygons'], kind, shown: ocean });
+  if (ocean) {
+    for (const kind of ['land', 'water'] as const) {
+      if (style[kind]) layers.push({ table: archive.fills.table(style[kind] + ':polygons'), kind });
+    }
   }
-  for (const name of style.lines) layers.push({ table: [tiles.name, name + ':lines'], kind: 'lines', shown: true });
+  for (const name of style.lines) layers.push({ table: archive.lines.table(name + ':lines'), kind: 'lines' });
   return layers;
 }

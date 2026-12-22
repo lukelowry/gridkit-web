@@ -39,6 +39,21 @@ function srgb(lightness: number, a: number, b: number): Rgb {
   }
 }
 
+/** An OKLab stop, with its opacity kept separate as in Latkit's ramps. */
+export function colorStop(color: string) {
+  const rgb = rgbOf(color);
+  if (!rgb) return null;
+  const alpha = color.length === 9 ? parseInt(color.slice(7), 16) / 255 : 1;
+  return { lab: oklab(rgb), alpha };
+}
+
+export function blendStops(a: NonNullable<ReturnType<typeof colorStop>>, b: typeof a, t: number) {
+  const mix = (x: number, y: number) => x + (y - x) * t;
+  const rgb = srgb(...a.lab.map((value, i) => mix(value, b.lab[i]!)) as Rgb);
+  const alpha = Math.round(mix(a.alpha, b.alpha) * 255);
+  return hexOf(rgb) + (alpha === 255 ? '' : alpha.toString(16).padStart(2, '0'));
+}
+
 /** Space additional categories around the hue circle in OKLab without repeating the first colors. */
 export function categoryColor(index: number) {
   const hue = index * Math.PI * (3 - Math.sqrt(5));

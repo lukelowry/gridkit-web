@@ -18,6 +18,8 @@ export function trackFloating(popup: HTMLElement, origin: () => FloatingOrigin, 
     const rightEdge = viewport.right - margin, bottomEdge = viewport.bottom - margin;
     set('maxWidth', viewport.width - margin * 2);
     // Measure unconstrained content once, then fit it to the available side.
+    // Removing the height limit can clamp scrollTop to zero, losing the focused palette on a second layout.
+    const scrollTop = popup.scrollTop;
     popup.style.maxHeight = 'none';
     const { width, height: desired } = popup.getBoundingClientRect();
     const anchor = origin();
@@ -58,6 +60,7 @@ export function trackFloating(popup: HTMLElement, origin: () => FloatingOrigin, 
     set('left', Math.max(leftEdge, Math.min(left, rightEdge - width)));
     set('top', Math.max(topEdge, Math.min(top, bottomEdge - height)));
     const bounds = popup.getBoundingClientRect();
+    if (scrollTop) popup.scrollTop = scrollTop;
     lastWidth = bounds.width; lastHeight = bounds.height;
     popup.dataset['positioned'] = '';
   }

@@ -1,3 +1,4 @@
+import type { Hit, ViewEvents } from 'latkit';
 import { beforeEach, expect, test, vi } from 'vitest';
 
 const { shared, load } = vi.hoisted(() => ({ shared: vi.fn(), load: vi.fn(() => Promise.resolve()) }));
@@ -51,6 +52,20 @@ test('preloading loads the jobs module beside the GPU, not after it', async () =
   shared.mockReturnValue(new Promise(() => {}));
   const { preload } = await import('./latkit.js');
   preload();
-  expect(load).toHaveBeenCalledWith({ rendering: false });
+  expect(load).toHaveBeenCalledWith({ rendering: false, workers: true });
   await vi.waitFor(() => expect(shared).toHaveBeenCalled());
+});
+
+test('menus use the nearest actionable hit and only use the selection for an empty keyboard menu', async () => {
+  const { menuTarget } = await import('./latkit.js');
+  const selected = { collection: 'buses', id: '1' } as const, other = { collection: 'buses', id: '2' } as const;
+  const hit = (table: string): Hit => ({ row: { data: 'case', table, id: '2' }, point: [0, 0], position: [0, 0, 0], distance: 0 });
+  const menu = (device: 'mouse' | 'keyboard', ...hits: Hit[]) => {
+    const trigger: ViewEvents['menu']['trigger'] = { device, point: [0, 0], modifiers: { shift: false, control: false, alt: false, meta: false } };
+    return menuTarget({ hits, trigger }, row => row.table === 'Bus' ? other : undefined, selected);
+  };
+  expect(menu('mouse', hit('Label'), hit('Bus'))).toBe(other);
+  expect(menu('mouse')).toBeNull();
+  expect(menu('keyboard', hit('Label'))).toBeNull();
+  expect(menu('keyboard')).toBe(selected);
 });

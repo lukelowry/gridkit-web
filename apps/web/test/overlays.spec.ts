@@ -16,19 +16,20 @@ test('case commands and state choices follow the same row styles', async ({ page
       height: bounds.height, width: bounds.width, inset: bounds.left - popup.left, popupWidth: popup.width,
       iconWidth: button.querySelector('svg')!.getBoundingClientRect().width };
   });
-  const caseMenu = page.getByRole('menu', { name: 'Case menu' });
+  const positioned = page.locator('[popover][data-positioned] > *');
+  const caseMenu = page.getByRole('menu', { name: 'Case menu', exact: true });
   const states = page.getByRole('menu', { name: 'State', exact: true });
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 844 });
     await page.getByRole('button', { name: /^Case menu,/ }).click();
-    await expect(caseMenu).toHaveAttribute('data-positioned', '');
+    await expect(caseMenu.and(positioned)).toBeVisible();
     const groups = caseMenu.getByRole('group');
     await expect(groups).toHaveCount(2);
     await expect(groups.first().getByRole('menuitem')).toHaveText(['State Default State', 'Partition None']);
     await expect(groups.last().getByRole('menuitem')).toHaveText(['Case information', 'Download case', 'Close case']);
     const command = await measure(caseMenu.getByRole('menuitem', { name: 'Download case', exact: true }));
     await caseMenu.getByRole('menuitem', { name: /^State/ }).click();
-    await expect(states).toHaveAttribute('data-positioned', '');
+    await expect(states.and(positioned)).toBeVisible();
     expect(await measure(states.getByRole('menuitemradio', { checked: true }))).toEqual(command);
     expect(await measure(states.getByRole('menuitem', { name: 'Download state', exact: true }))).toEqual(command);
     await page.keyboard.press('Escape');
@@ -72,10 +73,12 @@ test('header command menus share arrow navigation, typeahead, disabled actions a
   await page.keyboard.press('Tab');
   await expect(menu).not.toBeVisible();
   await expect(brand).not.toBeFocused();
-  await openDock(page, 'Events');
-  const options = page.getByRole('button', { name: 'Events options', exact: true });
+  await openDock(page, 'Config');
+  const options = page.getByRole('button', { name: 'Config options', exact: true });
   await options.press('ArrowDown');
-  await expect(page.getByRole('menu', { name: 'Events options', exact: true }).getByRole('menuitem').first()).toBeFocused();
+  const configMenu = page.getByRole('menu', { name: 'Config options', exact: true });
+  await expect(configMenu.getByRole('menuitem').first()).toBeFocused();
+  await expect(configMenu.getByRole('menuitem', { name: /Download solver file|Reset solver settings/ })).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(options).toBeFocused();
   await options.click();

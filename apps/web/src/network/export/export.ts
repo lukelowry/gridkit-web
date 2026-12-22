@@ -169,6 +169,15 @@ export function picture(request: ExportRequest, { format, transparent = false, q
   });
 }
 
+/** Count frame starts in [from, to). Allow for rounding both endpoints before subtracting them. */
+export function videoFrames(from: number, to: number, speed: number, fps: number) {
+  const rate = fps / speed;
+  const frames = (to - from) * rate;
+  const tolerance = 4 * Number.EPSILON * Math.max(Math.abs(from), Math.abs(to), to - from) * rate;
+  const nearest = Math.round(frames);
+  return Math.max(1, Math.abs(frames - nearest) <= tolerance ? nearest : Math.ceil(frames));
+}
+
 export function video(request: ExportRequest & { readonly run: NonNullable<ExportRequest['run']> }, output: WritableStream<Uint8Array>,
   { fps, from, to, speed, orbit = 0, bitrate, signal, progress, ...drawing }: Drawing & {
     fps: number; from: number; to: number; speed: number; orbit?: number; bitrate?: number; signal?: AbortSignal; progress?: (done: number) => void;
@@ -178,15 +187,15 @@ export function video(request: ExportRequest & { readonly run: NonNullable<Expor
     const options = { ...drawing, size: videoSize(drawing.size) };
     const made = await pictureViews(request, options, { at: from, turn: 0, span: [from, to] }, signal);
     try {
-      const camera = made.main.camera, length = (to - from) / speed;
+      const camera = made.main.camera, total = videoFrames(from, to, speed, fps);
       const recording = new Shot(pixelsOf(options.size), { scale: made.scale, views: made.placed })
         .video({ fps, output, ...bitrate === undefined ? {} : { bitrate }, ...signal && { signal } });
       await recording.record(time => {
-        if (time > length) return false;
-        made.seek(Math.min(to, from + time * speed));
+        if (recording.frames >= total) return false;
+        made.seek(from + time * speed);
         if (orbit && 'bearing' in camera) made.main.camera = { bearing: camera.bearing + orbit * time };
         return true;
-      }, progress && (({ time }) => progress(Math.min(1, time / length))));
+      }, progress && (({ frames }) => progress(frames / total)));
     } finally { made.close(); }
   });
 }

@@ -2,7 +2,7 @@
   import type { TutorialTarget } from 'workspace';
   /** The tutorial steps done in each tab. A tab leads to its own, and the Dock button to them all. */
   export const tabSteps = {
-    results: ['plot', 'voltages', 'angles', 'range', 'play', 'seek'], mappings: ['elevation', 'color'], events: ['fault'],
+    config: ['fault'], results: ['plot', 'voltages', 'angles', 'range', 'play', 'seek'], mappings: ['elevation', 'color'],
   } as const satisfies Record<string, readonly TutorialTarget[]>;
 </script>
 <script lang="ts">
@@ -10,10 +10,9 @@
   import type { Dock } from 'workspace';
   import { getSession, getWorkspace } from '../context.js';
   import { undocked } from '../network/network-host.svelte.js';
-  import MappingsDock from '../network/mappings/MappingsDock.svelte';
+  import MappingsDock from '../mappings/MappingsDock.svelte';
   import { focusable } from '../page.js';
-  import EventsDock from '../study/EventsDock.svelte';
-  import MonitorsDock from '../study/MonitorsDock.svelte';
+  import ConfigDock from '../study/ConfigDock.svelte';
   import { fieldAt, focusField } from '../study/fields.svelte.js';
   import DockPanel from '../ui/DockPanel.svelte';
   import Lazy from '../ui/Lazy.svelte';
@@ -28,10 +27,9 @@
   const run = $derived(simulation.run?.failed && !simulation.run.recorded ? null : simulation.run);
   const id = $props.id();
   const panels = [
+    { id: 'config', label: 'Config', controls: id + '-config-panel', attach: tutorial(tabSteps.config) },
     { id: 'results', label: 'Results', controls: id + '-results-panel', attach: tutorial(tabSteps.results) },
     { id: 'mappings', label: 'Mappings', controls: id + '-mappings-panel', attach: tutorial(tabSteps.mappings) },
-    { id: 'events', label: 'Events', controls: id + '-events-panel', attach: tutorial(tabSteps.events) },
-    { id: 'monitors', label: 'Monitors', controls: id + '-monitors-panel' },
   ] as const;
   type Panel = (typeof panels)[number]['id'];
   let open = $derived(!!run);
@@ -41,7 +39,7 @@
   const side = $derived(movable ? preferences.value.dockSide : 'bottom');
   let collapsed = $state(false);
   const folded = $derived(side === 'bottom' && collapsed);
-  let width = $state(0), height = $state(0), tabWidth = $state(0), resultControls = $state(0);
+  let width = $state(0), height = $state(0), resultControls = $state(0);
   let preferredWidth = $state<number | null>(null), preferredHeight = $state<number | null>(null);
   let preview = $state<number | null>(null);
 
@@ -58,7 +56,6 @@
   export function layout(): Dock {
     return !open ? undocked : side === 'right' ? { right: width, bottom: 0 } : { right: 0, bottom: height };
   }
-  export function icon() { return side === 'bottom' ? 'dock-bottom' as const : 'dock-right' as const; }
   export function showing(panel?: Panel) { return open && (!panel || active === panel && !folded); }
   function select(panel: Panel) {
     open = true;
@@ -73,20 +70,15 @@
   }
   export async function toggle() {
     if (open) close();
-    else await show(active ?? 'mappings');
+    else await show(active ?? 'config');
   }
-  focusable('events', () => { void show('events'); });
-  // The tabs that edit the solver file say, while one is showing, that no solver answers and what the file cannot run with.
-  const solving = $derived(showing('events') || showing('monitors'));
-  workspace.notices.watch(() => solving ? solver.error : '', () => ({ action: { label: 'Retry connection', run: () => { void solver.connect(); } } }));
-  workspace.notices.watch(() => solving ? study.issues.map(study.format.issueLabel).join('\n') : '', () => {
+  focusable('config', () => { void show('config'); });
+  const configuring = $derived(showing('config'));
+  workspace.notices.watch(() => configuring ? solver.error : '', () => ({ action: { label: 'Retry connection', run: () => { void solver.connect(); } } }));
+  workspace.notices.watch(() => configuring ? study.issues.map(study.format.issueLabel).join('\n') : '', () => {
     const path = study.issues[0]?.path;
     if (!path?.length) return {};
-    return { action: { label: 'Show field', run: () => {
-      const at = fieldAt(study, path);
-      select(at.panel);
-      void focusField(at.key);
-    } } };
+    return { action: { label: 'Show field', run: () => { void focusField(fieldAt(study, path)); } } };
   });
   function close() {
     open = false;
@@ -96,7 +88,7 @@
 </script>
 
 {#if active}
-  <div {id} class={['app-dock', side]} hidden={!open} style:--tabs-width={tabWidth + 'px'} bind:offsetWidth={width} bind:offsetHeight={height}
+  <div {id} class={['app-dock', side]} hidden={!open} bind:offsetWidth={width} bind:offsetHeight={height}
     style:width={side === 'right' ? size + 'px' : undefined} style:height={side === 'bottom' && !folded ? size + 'px' : undefined}>
     {#if !folded}
       {#key side}
@@ -108,17 +100,15 @@
           onreset={() => { if (side === 'right') preferredWidth = null; else preferredHeight = null; }} />
       {/key}
     {/if}
-    <div class="tabs" bind:offsetWidth={tabWidth}>
-      <TabList compact {id} label="Dock" options={panels} value={active} onchange={select} />
+    <div class="tabs">
+      <TabList dock {id} label="Dock" options={panels} value={active} onchange={select} />
     </div>
     {#each panels as panel (panel.id)}
       <div class="panel" id={panel.controls} role="tabpanel" aria-labelledby="{id}-{panel.id}" hidden={active !== panel.id}>
-        {#if panel.id === 'mappings'}
+        {#if panel.id === 'config'}
+          <ConfigDock {side} {movable} bind:collapsed onclose={close} />
+        {:else if panel.id === 'mappings'}
           <MappingsDock active={showing('mappings')} {side} {movable} bind:collapsed onclose={close} />
-        {:else if panel.id === 'events'}
-          <EventsDock {side} {movable} bind:collapsed onclose={close} />
-        {:else if panel.id === 'monitors'}
-          <MonitorsDock {side} {movable} bind:collapsed onclose={close} />
         {:else if run}
           <Lazy load={() => import('../results/ResultsDock.svelte')}>
             {#snippet children({ default: ResultsDock })}
@@ -139,6 +129,9 @@
   .app-dock { container-type: inline-size; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
   .panel, .tabs { grid-area: 1 / 1; }
   .panel { min-height: 0; min-width: 0; }
-  .tabs { place-self: start; z-index: 1; padding: var(--spacing-xs) 0 0 var(--spacing-xs); }
+  .tabs { place-self: start; z-index: 1; inline-size: calc(100% - var(--control-height) - var(--spacing-sm));
+    overflow-x: auto; scrollbar-width: none; }
+  .right .tabs { margin-inline-start: 1px; }
+  .bottom .tabs { margin-block-start: 1px; }
   .empty { margin: auto; color: var(--color-text-3); }
 </style>

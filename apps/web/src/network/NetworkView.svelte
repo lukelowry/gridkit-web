@@ -4,8 +4,8 @@
   } from 'workspace';
   import LoadingBar from '../ui/LoadingBar.svelte';
   import { getAbortSignal, onDestroy, untrack } from 'svelte';
-  import type { Source, Tiles } from 'latkit';
-  import { geography, geographyLayers, geographyOptions, loadGeography } from './geography.js';
+  import { menuTarget } from '../ui/latkit.js';
+  import { geography, geographyLayers, geographyOptions, loadGeography, type Geography } from './geography.js';
   import type { ElementRef } from 'formats';
   import { getSession, getWorkspace } from '../context.js';
   import { focusable } from '../page.js';
@@ -24,18 +24,16 @@
   // A stopped runtime draws again only in a new page; anything else is worth another try in this one.
   notices.watch(() => active && fault ? 'Rendering is unavailable. ' + fault : '',
     () => ({ action: host.stopped ? reload : { label: 'Try rendering again', run: () => host.retry(canvas) } }));
-  notices.watch(() => issues.map(issue => issue.path + ': ' + issue.message).join('\n'));
-  const tilt = 45;
+  notices.watch(() => issues);
   let canvas = $state<HTMLCanvasElement>();
-  let projectionOverride = $state<boolean>();
-  let pitch = $state(0);
   let picked: ElementRef | null | undefined;
 
   const plan = $derived(run ? session.runNetwork : session.caseNetwork);
-  const revealed = $derived.by((): boolean => host.presented && host.ready);
+  // Reveal the framed view while edges and tiles finish. Full readiness still gates fitting and export.
+  const ready = $derived.by((): boolean => host.presented && host.ready);
   const style = $derived(geographyOptions(preferences.site, preferences.value.geography).style);
   const url = $derived(earthSpace(plan.space) ? style?.url : undefined);
-  let archive = $state.raw<Tiles>();
+  let archive = $state.raw<Geography>();
   // Export borrows the live scene. Keep its background fixed until the dialog closes.
   const exporting = $derived(workspace.dialogs.showing('export'));
   $effect(() => {
@@ -44,14 +42,13 @@
     const held = geography(url);
     if (held) { archive = held; return; }
     const signal = getAbortSignal();
-    loadGeography(url).then(tiles => { if (!signal.aborted) archive = tiles; });
+    loadGeography(url).then(map => { if (!signal.aborted) archive = map; });
   });
   const background = $derived(archive?.url === url ? archive : undefined);
-  const layers = $derived(background && style && geographyLayers(background, style, preferences.value.networkOcean));
-  const scene = $derived(networkScene(plan, { globe: projectionOverride, recorded: run?.outputs ?? [], switching: !!run?.hasSwitching, ...layers && { geography: layers } }));
-  const space = $derived(scene.scene.space);
-  const earth = $derived(earthSpace(space));
-  const globe = $derived(typeof space === 'object' && 'earth' in space && space.earth.projection === 'globe');
+  const scene = $derived(networkScene(plan, {
+    recorded: run?.outputs ?? [], switching: !!run?.hasSwitching,
+    geography: background && style ? geographyLayers(background, style, preferences.value.networkOcean) : [],
+  }));
   const document = $derived(opened.document);
   const empty = $derived(document.size === 0);
   const inspectionId = $props.id();
@@ -64,17 +61,17 @@
       (membership ? ', ' + membership : '')];
   }).join('. '));
   const categoryLabels = $derived(scene.categories.map(group => group.title + ': ' + group.names.join(', ')).join('. '));
-  const sources = $derived<Source[]>([...background ? [background] : [], ...run?.sources ?? []]);
+  const sources = $derived(run?.sources ?? []);
   const host = new NetworkHost({
     case: () => opened, scene: () => scene, extra: () => sources, dock: () => dock,
-    pitch: () => preferences.value.defaultProjection === 'tilt' ? tilt : 0,
     listen,
   });
   const fault = $derived(active ? host.fault : '');
-  const issues = $derived(active && host.opened ? [...scene.diagnostics, ...host.diagnostics] : []);
-  $effect(() => { if (revealed || fault || plan.usesState) void session.readState(); });
-  const drawn = $derived(host.drawn && revealed);
-  const fittable = $derived(active && !host.stopped && !fault && revealed && !empty);
+  const issues = $derived(active && host.opened
+    ? [...scene.diagnostics, ...host.diagnostics].map(issue => issue.path + ': ' + issue.message).join('\n') : '');
+  $effect(() => { if (ready || fault || plan.usesState) void session.readState(); });
+  const drawn = $derived(ready && host.drawn);
+  const fittable = $derived(active && !host.stopped && !fault && ready && !empty);
   const exportable = $derived(!host.stopped && !host.fault && !empty);
   let request = $state.raw<ExportRequest>();
   // Snapshot once the current scene has drawn, including samples requested by opening Export.
@@ -111,10 +108,14 @@
       const ref = refOf(hit.row);
       if (document.get(ref)) workspace.openElement(ref);
     });
-    view.on('menu', ({ hits, trigger }) => {
+    view.on('menu', event => {
       if (!canvas) return;
-      const hit = hits.find(hit => hit.row.data === dataset && document.get(refOf(hit.row)));
-      const ref = hit ? refOf(hit.row) : trigger.device === 'keyboard' ? selected : null, box = canvas.getBoundingClientRect();
+      const ref = menuTarget(event, row => {
+        if (row.data !== dataset) return;
+        const element = refOf(row);
+        return document.get(element) ? element : undefined;
+      }, selected);
+      const { trigger } = event, box = canvas.getBoundingClientRect();
       picked = ref;
       canvas.focus({ preventScroll: true });
       workspace.openMenu(ref, { x: box.left + trigger.point[0], y: box.top + trigger.point[1] }, 'network', [
@@ -125,17 +126,8 @@
         { label: 'Export…', icon: 'export', disabled: !exportable, run: workspace.openExport },
       ]);
     });
-    view.on('camera', camera => { if ('pitch' in camera) pitch = camera.pitch; });
   }
-  const projection = $derived<'flat' | 'tilt' | 'globe'>(globe ? 'globe' : pitch >= 1 ? 'tilt' : 'flat');
-  export function controls() { return { projection, earth, ready: revealed, exportable, request, fault }; }
-  export function project(next: 'flat' | 'tilt' | 'globe') {
-    if (!revealed || (next === 'globe' && !earth) || next === projection) return;
-    projectionOverride = next === 'globe';
-    host.opened?.view.fly({ pitch: next === 'tilt' ? tilt : 0 });
-  }
-  // The camera is the page's: the tutorial hears of the tilt it asks for from here.
-  $effect(() => { if (projection === 'tilt') workspace.tutorials.pass('tilt'); });
+  export function controls() { return { exportable, request, fault }; }
   $effect(() => {
     const view = host.opened?.view;
     if (view && active && run) return run.playhead.attach(view);
@@ -186,11 +178,11 @@
 
 <div class="network-view">
   <span class="sr-only" id={inspectionId}>{inspection} {categoryLabels}</span>
-  <canvas bind:this={canvas} hidden={!active} class:revealed aria-busy={active && !fault && !revealed} aria-label="Network view" aria-describedby={inspectionId} data-ready={drawn} tabindex="0" onblur={() => notices.step('')}></canvas>
+  <canvas bind:this={canvas} hidden={!active} class:revealed={host.presented} aria-busy={active && !fault && !ready} aria-label="Network view" aria-describedby={inspectionId} data-ready={drawn} tabindex="0" onblur={() => notices.step('')}></canvas>
   {#if active && background && style?.attribution}
     <small class="attribution">{style.attribution}</small>
   {/if}
-  <LoadingBar busy={active && !fault && !empty && !revealed} label="Loading network" />
+  <LoadingBar busy={active && !fault && !empty && !ready} label="Loading network" />
   {#if active && empty}
     <div class="view-message empty-message">
       <p>No network elements.</p>

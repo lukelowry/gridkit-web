@@ -96,7 +96,7 @@ export class CaseView {
     this.#extra = extra; this.#input = input;
   }
 
-  /** Draws `extra` datasets besides the case's, such as borders and samples, from the frame after they change. */
+  /** Draws `extra` datasets besides the case's, such as recorded samples, from the frame after they change. */
   draw(extra: readonly Source[]) {
     if (extra.length === this.#extra.length && extra.every((source, index) => source === this.#extra[index])) return false;
     this.#extra = extra;
