@@ -20,7 +20,6 @@
   import ElementDialog from '../elements/ElementDialog.svelte';
   import Notice from '../ui/Notice.svelte';
   import type NetworkView from '../network/NetworkView.svelte';
-  import NetworkOptions from '../network/NetworkOptions.svelte';
   import IconButton from '../ui/IconButton.svelte';
   import WorkspaceDock, { tabSteps } from './WorkspaceDock.svelte';
   import Icon from '../ui/Icon.svelte';
@@ -98,12 +97,10 @@
         <div class="header-search">
           {#key current}<Search matchCount={tableMatches} onnavigate={() => table?.focus()} />{/key}
         </div>
-      {:else if networkView && network}
-        <NetworkOptions projection={network.projection} earth={network.earth} ready={network.ready} onproject={networkView.project} />
       {/if}
       <RunButton />
       {#if panel}
-        <IconButton label="Dock" icon={panel.icon()} aria-pressed={panel.showing()}
+        <IconButton label="Dock" icon="tools" aria-pressed={panel.showing()}
           onclick={panel.toggle} {@attach tutorial(...Object.values(tabSteps))} />
       {/if}
     </div>
@@ -120,7 +117,7 @@
     <button class="tutorials-trigger" aria-label="Tutorials" title="Tutorials" aria-haspopup="dialog" aria-expanded={dialogs.showing('tutorials')}
       onclick={workspace.openTutorials}><Icon name="tutorial" /><span class="mobile-action-label">Tutorials</span></button>
     <button class="preferences-trigger" aria-label="Settings" title="Settings" aria-haspopup="dialog"
-      aria-expanded={dialogs.showing('preferences')} onclick={workspace.openPreferences}><Icon name="settings" /><span class="mobile-action-label">Settings</span></button>
+      aria-expanded={dialogs.showing('preferences')} onclick={workspace.openPreferences} {@attach tutorial('tilt')}><Icon name="settings" /><span class="mobile-action-label">Settings</span></button>
 {/snippet}
 {#snippet appDock()}
   <WorkspaceDock bind:this={panel} {areaWidth} {areaHeight} />

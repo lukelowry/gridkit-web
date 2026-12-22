@@ -205,7 +205,7 @@ test('column widths preview, cancel and persist independently of sorting and sel
 test('the event picker resizes its pinned ID locally', async ({ page }) => {
   await page.goto('./');
   await openCase(page);
-  await openDock(page, 'Events');
+  await openDock(page, 'Config');
   await page.getByRole('button', { name: 'Add bus fault' }).click();
   const trigger = page.getByRole('combobox', { name: 'Event 1 bus' });
   await trigger.click();
@@ -348,6 +348,12 @@ test('a renderer can add an HTTPS map without changing the library', async ({ pa
   await openCase(page);
   await navigate(page, 'Network');
   await expect(page.getByText('Region map')).toBeVisible();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
+  await showSection(dialog, 'Network');
+  await expect(dialog.getByRole('combobox', { name: 'Network Layers Geography' })).toHaveValue('region');
+  await expect(dialog.getByRole('checkbox', { name: 'Network Layers Ocean' })).toBeDisabled();
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(page.getByLabel('Network view')).toHaveAttribute('data-ready', 'true');
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
@@ -381,36 +387,43 @@ test('renderer selection and view switching', async ({ page }) => {
   await expect(page.getByLabel('Network view')).toHaveAttribute('data-ready', 'true');
   // A pixel-clamped unit radius must not inflate the first geographic fit to several degrees.
   expect(await busSpan(page.getByLabel('Network view'))).toBeGreaterThan(0.4);
-  const options = page.getByRole('button', { name: 'Network options' });
-  const menu = page.getByRole('menu', { name: 'Network options' });
-  const projection = menu.getByRole('menuitem', { name: /^Projection/ });
-  const projections = page.getByRole('menu', { name: 'Projection', exact: true });
-  await options.press('ArrowDown');
-  await expect(projection).toHaveAccessibleName('Projection Flat');
-  await projection.press('ArrowRight');
-  await expect(projections.getByRole('menuitemradio', { checked: true })).toBeFocused();
-  await projections.getByRole('menuitemradio', { name: 'Globe', exact: true }).click();
-  await expect(menu).toBeHidden();
-  await expect(options).toBeFocused();
-  await options.click();
-  await expect(projection).toHaveAccessibleName('Projection Globe');
-  await projection.click();
-  await projections.getByRole('menuitemradio', { name: 'Flat', exact: true }).click();
-
-  await options.click();
-  const geography = menu.getByRole('menuitem', { name: /^Geography/ });
-  await geography.press('ArrowRight');
-  const layers = page.getByRole('dialog', { name: 'Geography', exact: true });
-  await expect(layers.getByRole('radio', { name: 'States and provinces' })).toBeFocused();
-  await layers.getByRole('radio', { name: 'None' }).check();
-  await expect(layers.getByRole('checkbox', { name: 'Ocean' })).toHaveCount(0);
-  await layers.getByRole('radio', { name: 'Countries', exact: true }).check();
-  await layers.getByRole('checkbox', { name: 'Ocean' }).uncheck();
-  await page.keyboard.press('Escape');
-  await expect(geography).toBeFocused();
-  await expect(geography).toContainText('Countries');
-  await page.keyboard.press('Escape');
-  await expect(options).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Network options' })).toHaveCount(0);
+  const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
+  const projection = dialog.getByRole('combobox', { name: 'Network Layers Projection' });
+  const geography = dialog.getByRole('combobox', { name: 'Network Layers Geography' });
+  const ocean = dialog.getByRole('checkbox', { name: 'Network Layers Ocean' });
+  const edit = async () => {
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await showSection(dialog, 'Network');
+  };
+  const apply = async () => {
+    await dialog.getByRole('button', { name: 'Apply', exact: true }).click();
+    await expect(dialog).toBeHidden();
+    await expect(page.getByLabel('Network view')).toHaveAttribute('data-ready', 'true');
+  };
+  await edit();
+  await expect(projection).toBeInViewport();
+  await expect(projection).toHaveValue('flat');
+  await expect(geography).toHaveValue('states');
+  await projection.selectOption('tilt');
+  await geography.selectOption('none');
+  await expect(ocean).toBeDisabled();
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await edit();
+  await expect(projection).toHaveValue('flat');
+  await expect(geography).toHaveValue('states');
+  await projection.selectOption('globe');
+  await geography.selectOption('none');
+  await apply();
+  await expect(page.getByText('Made with Natural Earth')).toHaveCount(0);
+  await edit();
+  await expect(projection).toHaveValue('globe');
+  await dialog.getByRole('button', { name: 'Reset Network Layers Projection', exact: true }).click();
+  await expect(projection).toHaveValue('flat');
+  await geography.selectOption('countries');
+  await ocean.uncheck();
+  await apply();
+  await expect(page.getByText('Made with Natural Earth')).toBeVisible();
   // Every property a signal maps to on each mark drawn, what is mapped beside what it reads.
   const buses = await mappingPicker(page, 'Bus');
   await expect(buses.locator('.c-action__label')).toHaveText(['Color', 'Radius', 'Bearing', 'Elevation', 'Label', 'Visibility']);
@@ -435,18 +448,12 @@ test('renderer selection and view switching', async ({ page }) => {
   })) });
   await navigate(page, 'Network');
   await expect(page.getByLabel('Network view')).toHaveAttribute('data-ready', 'true');
-  await options.click();
+  await edit();
   await expect(geography).toBeDisabled();
-  await projection.click();
-  const globe = projections.getByRole('menuitemradio', { name: 'Globe', exact: true });
-  await expect(globe).toHaveAttribute('aria-disabled', 'true');
-  await expect(globe).toHaveAttribute('title', 'Requires geographic coordinates');
-  // Playwright treats an aria-disabled button as disabled; a person can still press it, and nothing happens. A forced click
-  // skips waiting for the popover to settle where it opens; hovering first waits.
-  await globe.hover();
-  await globe.click({ force: true });
-  await expect(globe).toHaveAttribute('aria-checked', 'false');
-  await expect(projections).toBeVisible();
+  await expect(ocean).toBeDisabled();
+  await expect(projection.locator('option[value="globe"]')).toBeDisabled();
+  await projection.selectOption('tilt');
+  await apply();
   expect(failures).toEqual([]);
 });
 
@@ -678,14 +685,17 @@ test('a phone-width layout keeps every control in view without sideways scrollin
   await navigate(page, 'Buses');
   await expect(page.getByRole('gridcell', { name: 'North', exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  // Each of the dock's tabs fits beside its options.
-  for (const tab of ['Results', 'Mappings', 'Events', 'Monitors'] as const) {
+  // Each tab lines up with the header and leaves its options accessible.
+  const headerHeight = (await page.getByRole('banner').boundingBox())!.height;
+  for (const tab of ['Config', 'Results', 'Mappings'] as const) {
     await openDock(page, tab);
-    await expect(page.getByRole('tab', { name: tab, exact: true })).toBeInViewport({ ratio: 1 });
+    const selected = page.getByRole('tab', { name: tab, exact: true });
+    await expect(selected).toBeInViewport({ ratio: 1 });
+    expect((await selected.boundingBox())!.height).toBe(headerHeight);
     await expect(page.getByRole('button', { name: tab + ' options', exact: true })).toBeInViewport({ ratio: 1 });
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await dockCommand(page, 'Monitors', 'Close dock');
+  await dockCommand(page, 'Mappings', 'Close dock');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await expect(page.getByRole('combobox', { name: 'Theme', exact: true })).toBeInViewport();
   await page.getByRole('button', { name: 'Close settings' }).click();
@@ -783,7 +793,7 @@ test('edited settings never prompt on reload or case close', async ({ page }) =>
   page.on('dialog', async dialog => { prompts.push(dialog.message()); await dialog.dismiss(); });
   await page.goto('./');
   await openCase(page);
-  await openDock(page, 'Events');
+  await openDock(page, 'Config');
   await page.getByLabel('Duration', { exact: true }).fill('3');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('button', { name: 'Interaction', exact: true }).click();
@@ -793,7 +803,7 @@ test('edited settings never prompt on reload or case close', async ({ page }) =>
   await page.reload();
   await expect(page.getByRole('region', { name: 'Welcome' })).toBeVisible();
   await openCase(page);
-  await openDock(page, 'Events');
+  await openDock(page, 'Config');
   await page.getByLabel('Duration', { exact: true }).fill('3');
   await caseCommand(page, 'Close case');
   await expect(page.getByRole('region', { name: 'Welcome' })).toBeVisible();
@@ -904,8 +914,8 @@ test('one dock toggle reopens the chosen tab before a run', async ({ page }) => 
   await expect(page.getByRole('banner').getByRole('button', { name: /^(Mappings|Results)$/ })).toHaveCount(0);
   await toggle.click();
   const tabs = page.getByRole('tablist', { name: 'Dock' });
-  await expect(tabs.getByRole('tab')).toHaveText(['Results', 'Mappings', 'Events', 'Monitors']);
-  await expect(tabs.getByRole('tab', { selected: true })).toHaveText('Mappings');
+  await expect(tabs.getByRole('tab')).toHaveText(['Config', 'Results', 'Mappings']);
+  await expect(tabs.getByRole('tab', { selected: true })).toHaveText('Config');
   await tabs.getByRole('tab', { name: 'Results' }).click();
   await expect(page.getByText('No results', { exact: true })).toBeVisible();
   await expect(toggle).toHaveAttribute('aria-pressed', 'true');
@@ -930,8 +940,7 @@ test('mappings expand inline and each dock section offers its own properties', a
   await navigate(page, 'Network');
   const toggle = page.getByRole('button', { name: 'Dock', exact: true });
   await expect(page.getByRole('button', { name: 'Scales', exact: true })).toHaveCount(0);
-  await toggle.click();
-  const dock = page.getByRole('region', { name: 'Mappings', exact: true });
+  const dock = await openDock(page, 'Mappings');
   await expect(toggle).toHaveAttribute('aria-pressed', 'true');
   await expect(toggle).not.toHaveAttribute('aria-haspopup');
   await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -943,7 +952,7 @@ test('mappings expand inline and each dock section offers its own properties', a
   await expect(page.getByRole('tab', { name: 'Mappings' })).toBeFocused();
   await expect(busAdd).toHaveText('Add new mapping');
   await expect(branchAdd).toHaveText('Add new mapping');
-  await expect(dock.getByRole('heading', { name: /^(Bus|Branch|Monitor)$/ })).toHaveText(['Bus', 'Branch', 'Monitor']);
+  await expect(dock.getByRole('heading', { name: /^(Bus|Branch|Monitor)$/ })).toHaveText(['Monitor', 'Bus', 'Branch']);
   const monitor = dock.getByRole('group', { name: 'Monitor', exact: true });
   await expect(monitor.getByRole('button', { name: 'Add new mapping, Monitor' })).toBeVisible();
   expect((await busAdd.boundingBox())!.y).toBeGreaterThan((await buses.locator('summary').boundingBox())!.y);
@@ -992,7 +1001,7 @@ test('mappings expand inline and each dock section offers its own properties', a
   await page.keyboard.press('Escape');
   const panel = await editMapping(page, 'Bus', 'Radius');
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect(page.getByRole('tablist', { name: 'Dock' }).getByRole('tab')).toHaveText(['Results', 'Mappings', 'Events', 'Monitors']);
+  await expect(page.getByRole('tablist', { name: 'Dock' }).getByRole('tab')).toHaveText(['Config', 'Results', 'Mappings']);
   await expect(panel.locator('.ylabel')).toHaveCSS('writing-mode', 'vertical-rl');
   await expect(panel.locator('.xtick')).toHaveText(['1', '1.5', '2']);
   await expect(panel.getByRole('button', { name: /^(Add|Remove) point/ })).toHaveCount(0);
@@ -1126,7 +1135,10 @@ test('applies branch symbols and drawing coordinates', async ({ page }) => {
   await openCase(page);
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await showSection(page.getByRole('dialog', { name: 'Settings', exact: true }), 'Network');
+  const geography = page.getByRole('combobox', { name: 'Network Layers Geography' });
+  await expect(geography).toBeEnabled();
   await page.getByLabel('Coordinates', { exact: true }).selectOption('plane');
+  await expect(geography).toBeDisabled();
   await page.getByLabel('Drawing Y axis').selectOption('down');
   const resetBranches = page.getByRole('button', { name: 'Reset branches', exact: true });
   await expect(resetBranches).toBeHidden();

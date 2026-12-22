@@ -72,10 +72,12 @@ test('header command menus share arrow navigation, typeahead, disabled actions a
   await page.keyboard.press('Tab');
   await expect(menu).not.toBeVisible();
   await expect(brand).not.toBeFocused();
-  await openDock(page, 'Events');
-  const options = page.getByRole('button', { name: 'Events options', exact: true });
+  await openDock(page, 'Config');
+  const options = page.getByRole('button', { name: 'Config options', exact: true });
   await options.press('ArrowDown');
-  await expect(page.getByRole('menu', { name: 'Events options', exact: true }).getByRole('menuitem').first()).toBeFocused();
+  const configMenu = page.getByRole('menu', { name: 'Config options', exact: true });
+  await expect(configMenu.getByRole('menuitem').first()).toBeFocused();
+  await expect(configMenu.getByRole('menuitem', { name: /Download solver file|Reset solver settings/ })).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(options).toBeFocused();
   await options.click();

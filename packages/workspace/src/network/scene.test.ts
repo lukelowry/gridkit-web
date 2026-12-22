@@ -301,11 +301,26 @@ it('keeps a plane network fittable when its elevation mapping reads an unpopulat
 
 const fills = new Tiles('fills', 'map.pmtiles'), boundaries = new Tiles('boundaries', 'map.pmtiles');
 
+it('applies the projection preference to the current view and restores the site camera on reset', () => {
+  const document = testDocument(caseReader.network, fixture());
+  const preferences = mapped({ space: { earth: { projection: 'globe' } }, camera: { pitch: 30, zoom: 6 } });
+  expect(preferences.value.defaultProjection).toBe('globe');
+  preferences.set('defaultProjection', 'flat');
+  expect(scene(document, preferences)).toMatchObject({ camera: { pitch: 0, zoom: 6 }, scene: { space: { earth: { projection: 'mercator' } } } });
+  preferences.reset('defaultProjection');
+  expect(scene(document, preferences)).toMatchObject({ camera: { pitch: 30, zoom: 6 }, scene: { space: { earth: { projection: 'globe' } } } });
+  const standard = createPreferences(testHost(), '{}');
+  standard.set('defaultProjection', 'tilt');
+  expect(scene(document, standard).camera).toEqual({ pitch: 45 });
+  standard.set('defaultProjection', 'flat');
+  expect(scene(document, standard).camera).toBeUndefined();
+});
+
 it('draws geography under the case and applies the globe and grid choices', () => {
-  const document = testDocument(caseReader.network, fixture()), preferences = createPreferences(testHost(), JSON.stringify({ networkGrid: false }));
+  const document = testDocument(caseReader.network, fixture()), preferences = createPreferences(testHost(), JSON.stringify({ networkGrid: false, defaultProjection: 'globe' }));
   const geography = [{ table: fills.table('land:polygons'), kind: 'land' }, { table: fills.table('lakes:polygons'), kind: 'water' },
     { table: boundaries.table('coastline:lines'), kind: 'lines' }] as const;
-  const network = networkScene({ document, preferences, geographic: true, globe: true, geography });
+  const network = networkScene({ document, preferences, geographic: true, geography });
   expect(network.scene.space).toEqual({ earth: { projection: 'globe', grid: 'off', atmosphere: false } });
   const theme = { focus: { dim: 1 } };
   expect(network.scene.marks!.slice(0, 3)).toEqual([{ areas: fills.table('land:polygons'), pick: false, theme },

@@ -1,15 +1,7 @@
 import { tick } from 'svelte';
-import type { CaseSession, Command, Workspace } from 'workspace';
+import type { CaseSession } from 'workspace';
 
 type Study = CaseSession['study'];
-/** The dock's panels that edit the solver file. */
-type SolverPanel = 'events' | 'monitors';
-
-/** What the dock's Events and Monitors each offer of the solver file they edit. */
-export const solverCommands = (workspace: Workspace, session: CaseSession): Command[] => [
-  { label: 'Download solver file', icon: 'download', run: () => { void workspace.download(session.solverDownload, 'Solver file'); } },
-  { label: 'Reset solver settings', icon: 'undo', run: () => session.study.reset() },
-];
 
 /** The id of the control that edits the solver file at `key`: the path of the issues at it, joined by dots. */
 export const fieldId = (key: string) => 'solver-' + key;
@@ -29,16 +21,15 @@ export function fieldIssues(study: Study) {
   };
 }
 
-/** The panel and the control an issue at `path` shows at. An event's issue may be at one of its action's fields. */
-export function fieldAt(study: Study, path: readonly (string | number)[]): { panel: SolverPanel; key: string } {
-  const { fields, schedule } = study.format, [name, index, issue] = path;
+/** An event issue can refer to a pair of fields. Focus the first one. */
+export function fieldAt(study: Study, path: readonly (string | number)[]): string {
+  const [name, index, issue] = path;
   if (name === 'events') {
     const type = study.events[Number(index)]?.type;
-    const field = typeof type === 'string' ? schedule.actions[type]?.fields?.find(field => field.issue === issue) : undefined;
-    return { panel: 'events', key: field ? `events.${index}.${field.key}` : path.join('.') };
+    const field = typeof type === 'string' && study.format.schedule.actions[type]?.fields?.find(field => field.issue === issue);
+    if (field) return `events.${index}.${field.key}`;
   }
-  const monitors = fields.some(field => field.key === name && field.group === 'Monitors');
-  return { panel: monitors ? 'monitors' : 'events', key: path.join('.') };
+  return path.join('.');
 }
 
 /** Moves focus to the control at `key` once it shows, in view within what scrolls it. */

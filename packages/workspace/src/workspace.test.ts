@@ -105,7 +105,7 @@ it('passes each step as the workspace, the page or its button does, and keeps th
   await app.startTutorial('fault');
   const { study } = app.session!;
   expect(current()).toMatchObject({ tutorial: { id: 'fault', title: 'Simulate a fault' }, at: 0,
-    step: { target: 'fault', path: ['Dock', 'Events', 'Add bus fault'] }, button: undefined });
+    step: { target: 'fault', path: ['Dock', 'Config', 'Add bus fault'] }, button: undefined });
   app.changeView('model'); flushSync();
   expect(target()).toBe('fault');
   app.tutorials.pass('tilt'); flushSync();

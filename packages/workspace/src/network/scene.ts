@@ -1,11 +1,11 @@
-import { field, when, type Camera, type ExprInput, type LatkitError, type Mark, type Reach, type Scene, type Size, type Table } from 'latkit';
+import { field, when, type ExprInput, type LatkitError, type Mark, type Reach, type Scene, type Size, type Table } from 'latkit';
 import { branch, record, type CaseDocument } from 'formats';
 import { earthSpace, fittedSizes, oceanOf } from './defaults.js';
 import { categoryNames } from '../ramps.js';
 import { measureOf } from '../domain/measure.js';
 import { sampledName } from '../domain/signals.js';
 import { recordedField } from 'solver';
-import { scaleInput, type Diagnostic, type MarkDefinition } from './marks.js';
+import { scaleInput, type Diagnostic, type MarkDefinition, type ViewConfig } from './marks.js';
 import type { NetworkPlan } from './plan.js';
 import { legible, rgbOf } from '../color.js';
 import { controlsOf, resolveControls } from './controls.js';
@@ -32,7 +32,7 @@ export interface NetworkScene {
   readonly categories: readonly CategoryLegend[];
   readonly stateId?: number | undefined;
   readonly partition?: NetworkPlan['partition'];
-  readonly camera?: Partial<Camera>;
+  readonly camera?: ViewConfig['camera'];
   /** One per scene mark, in order. */
   readonly entries: readonly (SceneMark | null)[];
   readonly diagnostics: readonly Diagnostic[];
@@ -56,7 +56,6 @@ function fitted(size: unknown, mapping: unknown, fit: Size | undefined): unknown
 }
 
 interface SceneOptions {
-  globe?: boolean | undefined;
   /** The outputs a run has installed, which marks read of their tables. */
   recorded?: readonly RecordedOutput[];
   switching?: boolean;
@@ -64,7 +63,7 @@ interface SceneOptions {
   geography?: readonly GeographyLayer[];
 }
 
-export function networkScene(resolved: NetworkPlan, { globe, recorded = [], switching = false, geography: layers = [] }: SceneOptions = {}): NetworkScene {
+export function networkScene(resolved: NetworkPlan, { recorded = [], switching = false, geography: layers = [] }: SceneOptions = {}): NetworkScene {
   const { settings: v, motion, palette, simulation, drawing } = resolved;
   // Geography draws only on a map.
   const geography = earthSpace(resolved.space) ? layers : [];
@@ -152,8 +151,11 @@ export function networkScene(resolved: NetworkPlan, { globe, recorded = [], swit
   // edge, so it keeps a wide margin about the case, where it cannot be lost. A view's own reach replaces either.
   const reach: Reach = earthSpace(resolved.space) ? 'space' : { zoomOut: 4, pan: 4 };
   const earth = typeof resolved.space === 'object' && 'earth' in resolved.space ? resolved.space.earth : {};
+  const pitch = v.defaultProjection === 'tilt' ? resolved.camera?.pitch || 45
+    : v.defaultProjection === 'globe' && earth.projection === 'globe' ? resolved.camera?.pitch : 0;
+  const camera = pitch || resolved.camera?.pitch ? { ...resolved.camera, pitch: pitch ?? 0 } : resolved.camera;
   const scene: Scene = {
-    space: earthSpace(resolved.space) ? { earth: { grid: v.networkGrid ? 'lines' : 'off', atmosphere: v.networkAtmosphere, ...earth, projection: globe === undefined ? earth.projection ?? (v.defaultProjection === 'globe' ? 'globe' : 'mercator') : globe ? 'globe' : 'mercator' } }
+    space: earthSpace(resolved.space) ? { earth: { grid: v.networkGrid ? 'lines' : 'off', atmosphere: v.networkAtmosphere, ...earth, projection: v.defaultProjection === 'globe' ? 'globe' : 'mercator' } }
       : { plane: { grid: v.networkGrid ? { lines: { step: 10 } } : 'off', ...typeof resolved.space === 'object' && 'plane' in resolved.space && resolved.space.plane } },
     marks, theme: { ...resolved.theme, ...ocean && { earth: { ...resolved.theme.earth, ground: ocean }, area: { ...resolved.theme.area, ...land && { color: land } } },
       missing, contrast: floor },
@@ -163,7 +165,7 @@ export function networkScene(resolved: NetworkPlan, { globe, recorded = [], swit
     controls: resolveControls({ ...controls, reach }, custom, motion === 'reduce'),
     ease: simulation || motion === 'reduce' ? 0 : resolved.ease ?? v.animationMs / 1000,
   };
-  return { scene, entries, categories, diagnostics, stateId: resolved.state?.id, partition: resolved.partition, ...resolved.camera && { camera: resolved.camera } };
+  return { scene, entries, categories, diagnostics, stateId: resolved.state?.id, partition: resolved.partition, ...camera && { camera } };
 }
 
 /** Only case tables supply columns and participate in the network fit. */

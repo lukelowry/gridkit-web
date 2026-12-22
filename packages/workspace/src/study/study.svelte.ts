@@ -2,18 +2,15 @@ import { freezeJson, studyFormat, type EventEdit, type SolverFile } from 'format
 import type { OpenCase } from '../case/open.svelte.js';
 import type { ScheduleCheck } from '../case/protocol.js';
 import { errorMessage } from '../errors.js';
-import type { Notices } from '../notices.svelte.js';
 
 /** The accepted solver file and the engine's assessment of that exact file. */
 export class StudyEditor {
-  readonly #original: SolverFile;
   #value = $state.raw<SolverFile>({});
 
   readonly format = studyFormat;
   constructor(private readonly opened: OpenCase, study: SolverFile,
-    private readonly notices: Notices, private readonly bind: (study: SolverFile, inspectState: boolean) => void) {
-    this.#original = freezeJson($state.snapshot(study));
-    this.#accept(this.#original, false);
+    private readonly bind: (study: SolverFile, inspectState: boolean) => void) {
+    this.update(study, false);
   }
 
   readonly events = $derived(this.format.events(this.#value));
@@ -76,10 +73,6 @@ export class StudyEditor {
     this.#edit({ kind: 'action', index, type, row: key ? this.opened.document.get(key) : undefined });
   }
 
-  reset() {
-    this.#accept(this.#original);
-    void this.notices.announce('Solver settings reset.');
-  }
   // Settings can be checked immediately. Only event targets need the case worker.
   readonly issues = $derived.by(() => [...this.format.validate(this.#value), ...this.check?.issues ?? []]);
   #checked = $state.raw<{ study: SolverFile; result: ScheduleCheck }>();

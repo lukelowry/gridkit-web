@@ -9,9 +9,8 @@
   import ResultsPlot from './ResultsPlot.svelte';
   import IconButton from '../ui/IconButton.svelte';
   import DockPanel from '../ui/DockPanel.svelte';
-  import MappingPopover from '../mappings/MappingPopover.svelte';
   import Menu from '../ui/Menu.svelte';
-  import TraceScale from './TraceScale.svelte';
+  import YAxis from './YAxis.svelte';
   import { tutorial } from '../ui/tutorial.js';
 
   let { side, collapsed = $bindable(false), controls = $bindable(0), movable, onclose }: {
@@ -39,16 +38,17 @@
     return [
       { label: grouped ? 'Show individual lines' : 'Show range and mean', icon: 'scale', tutorial: grouped ? undefined : 'range',
         disabled: !canGroup, run: () => set({ display: grouped ? 'lines' : 'range' }) },
-      { label: 'Trace', icon: 'theme', groups: [
-        [{ label: 'Automatic display', checked: automatic, toggles: true, disabled: !canGroup,
-          run: () => set({ display: automatic ? mode : 'auto' }) },
-        { label: 'Fill to zero', checked: canFillToZero && monitor.fillToZero, toggles: true,
+      { label: 'Automatic display', checked: automatic, toggles: true, disabled: !canGroup,
+        run: () => set({ display: automatic ? mode : 'auto' }) },
+      { label: 'Range grouping', disabled: !grouped, groups: [choose('groupBy', { all: 'All series', class: 'By class' }, !grouped)] },
+      { label: 'Lines', groups: [
+        [{ label: 'Fill to zero', checked: canFillToZero && monitor.fillToZero, toggles: true,
           disabled: !canFillToZero, run: () => set({ fillToZero: !monitor.fillToZero }) }],
         { label: 'Width', items: presets([1, 1.5, 2, 3], monitor.width).map(width =>
           ({ label: `${width} px`, checked: monitor.width === width, run: () => set({ width }) })) },
         { label: 'Interpolation', items: choose('interpolation', { linear: 'Linear', stepBefore: 'Step before', stepAfter: 'Step after' }, !!trace.axes.x) },
-        { label: 'Range grouping', items: choose('groupBy', { all: 'All series', class: 'By class' }, !grouped) },
       ] },
+      { label: 'Y axis', panel: yAxis, width: 280 },
       { label: 'Time range', icon: 'next', detail: follows[monitor.follow ?? ''], groups: [
         Object.entries(follows).map(([follow, label]) =>
           ({ label, checked: (monitor.follow ?? '') === follow, disabled: !!run.trace.axes.x, run: () => set({ follow: (follow || null) as MonitorOptions['follow'] }) })),
@@ -57,6 +57,8 @@
         [toggle('Draw ahead of playhead', 'ahead')],
       ] },
       toggle('Grid lines', 'grid'),
+      { label: 'Fit plot', icon: 'fit', disabled: !run.plot, run: () => run.fit() },
+      { label: 'Follow live', icon: 'live', disabled: !run.busy || run.live, run: () => run.follow() },
       { label: 'Discard results', icon: 'remove', disabled: run.busy, run: () => {
         simulation.close();
         onclose();
@@ -132,6 +134,8 @@
   }
 </script>
 
+{#snippet yAxis()}<YAxis {run} />{/snippet}
+
 <DockPanel label="Results" {side} {movable} bind:collapsed bind:toolbarHeight options={[style, downloads]} step="range" {onclose}>
   <span class="sr-only" role="status">{from}</span>
   <div class="plot-bar" bind:offsetHeight={barHeight}>
@@ -147,15 +151,6 @@
       </Menu>
     </div>
     {#if from}<span class="earlier" title={from}>Earlier simulation</span>{/if}
-    <MappingPopover icon="scale" label="Trace scales">
-      {#snippet children(close)}
-        <TraceScale {run} onclose={close} />
-        <div class="plot-actions" role="group" aria-label="Plot controls">
-          <IconButton label="Follow live" icon="live" disabled={!run.busy || run.live} onclick={() => { close(); run.follow(); }} />
-          <IconButton label="Fit plot" icon="fit" disabled={!plot} onclick={() => { close(); run.fit(); }} />
-        </div>
-      {/snippet}
-    </MappingPopover>
   </div>
   <!-- Controls stay visible while the plot uses the remaining height. -->
   <div class="results-body" {@attach tutorial(run.busy ? 'run' : undefined, 'plot')}>
@@ -204,7 +199,6 @@
   .plot-bar { display: flex; flex: none; align-items: center; gap: var(--spacing-2xs); padding: var(--spacing-xs) var(--spacing-xs) var(--spacing-2xs); }
   .plot-signal { flex: 1; min-width: 0; max-width: 16rem; margin-inline-end: auto; }
   .earlier { flex: none; padding-inline: var(--spacing-xs); font: var(--type-caption); color: var(--color-primary-text); white-space: nowrap; }
-  .plot-actions { display: flex; justify-content: flex-end; gap: var(--spacing-xs); padding-top: var(--spacing-xs); border-top: 1px solid var(--color-divider); }
 
   .results-body { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; }
   .results-body :global(.plot-canvas) { flex: 1; }

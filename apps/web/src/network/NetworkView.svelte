@@ -25,14 +25,11 @@
   notices.watch(() => active && fault ? 'Rendering is unavailable. ' + fault : '',
     () => ({ action: host.stopped ? reload : { label: 'Try rendering again', run: () => host.retry(canvas) } }));
   notices.watch(() => issues);
-  const tilt = 45;
   let canvas = $state<HTMLCanvasElement>();
-  let projectionOverride = $state<boolean>();
-  let pitch = $state(0);
   let picked: ElementRef | null | undefined;
 
   const plan = $derived(run ? session.runNetwork : session.caseNetwork);
-  // Reveal the framed view while edges and tiles finish. Full readiness still gates the controls and export.
+  // Reveal the framed view while edges and tiles finish. Full readiness still gates fitting and export.
   const ready = $derived.by((): boolean => host.presented && host.ready);
   const style = $derived(geographyOptions(preferences.site, preferences.value.geography).style);
   const url = $derived(earthSpace(plan.space) ? style?.url : undefined);
@@ -49,12 +46,9 @@
   });
   const background = $derived(archive?.url === url ? archive : undefined);
   const scene = $derived(networkScene(plan, {
-    globe: projectionOverride, recorded: run?.outputs ?? [], switching: !!run?.hasSwitching,
+    recorded: run?.outputs ?? [], switching: !!run?.hasSwitching,
     geography: background && style ? geographyLayers(background, style, preferences.value.networkOcean) : [],
   }));
-  const space = $derived(scene.scene.space);
-  const earth = $derived(earthSpace(space));
-  const globe = $derived(typeof space === 'object' && 'earth' in space && space.earth.projection === 'globe');
   const document = $derived(opened.document);
   const empty = $derived(document.size === 0);
   const inspectionId = $props.id();
@@ -70,7 +64,6 @@
   const sources = $derived(run?.sources ?? []);
   const host = new NetworkHost({
     case: () => opened, scene: () => scene, extra: () => sources, dock: () => dock,
-    pitch: () => preferences.value.defaultProjection === 'tilt' ? tilt : 0,
     listen,
   });
   const fault = $derived(active ? host.fault : '');
@@ -133,17 +126,8 @@
         { label: 'Export…', icon: 'export', disabled: !exportable, run: workspace.openExport },
       ]);
     });
-    view.on('camera', camera => { if ('pitch' in camera) pitch = camera.pitch; });
   }
-  const projection = $derived<'flat' | 'tilt' | 'globe'>(globe ? 'globe' : pitch >= 1 ? 'tilt' : 'flat');
-  export function controls() { return { projection, earth, ready, exportable, request, fault }; }
-  export function project(next: 'flat' | 'tilt' | 'globe') {
-    if (!ready || (next === 'globe' && !earth) || next === projection) return;
-    projectionOverride = next === 'globe';
-    host.opened?.view.fly({ pitch: next === 'tilt' ? tilt : 0 });
-  }
-  // The camera is the page's: the tutorial hears of the tilt it asks for from here.
-  $effect(() => { if (projection === 'tilt') workspace.tutorials.pass('tilt'); });
+  export function controls() { return { exportable, request, fault }; }
   $effect(() => {
     const view = host.opened?.view;
     if (view && active && run) return run.playhead.attach(view);

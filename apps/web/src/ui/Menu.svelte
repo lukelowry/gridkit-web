@@ -21,9 +21,10 @@
   let { label, groups, onclose, ...anchor }: { label: string; groups: MenuGroups; onclose?: () => void } & Anchor = $props();
   const id = $props.id();
   const shown = $derived(groups.map(group => 'items' in group ? group : { items: group, label: undefined }).filter(group => group.items.length));
-  const items = () => [...popup.querySelectorAll<HTMLButtonElement>(':scope > .c-options > button[role^="menuitem"]')];
+  const items = () => [...popup.querySelectorAll<HTMLButtonElement>(':scope > [role="menu"] > .c-options > button[role^="menuitem"]')];
   let wrapper = $state<HTMLDivElement>();
   let popup: HTMLDivElement;
+  let flyout = $state.raw<{ item: Extract<MenuItem, { panel: Snippet }>; row: HTMLButtonElement }>();
   let expanded = $state(false), opener: Element | null = null, closed = false;
   let initial: 'first' | 'last' = 'first', typed = '', typedAt = 0;
   function mount(menu: HTMLDivElement) {
@@ -73,7 +74,7 @@
     focusItem(initial === 'last');
   }
   function keydown(event: KeyboardEvent) {
-    if ((event.target as Element).closest('[role="menu"], [role="dialog"]') !== popup) return;
+    if ((event.target as Element).closest('[role="menu"], [role="dialog"]') !== event.currentTarget) return;
     if ('parent' in anchor && event.key === 'ArrowLeft') {
       event.preventDefault(); event.stopPropagation(); close(true); return;
     }
@@ -109,9 +110,7 @@
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="popover-anchor" bind:this={wrapper} onkeydown={openFromKey}>{@render anchor.trigger(id, expanded)}</div>
 {/if}
-<div {id} class="c-popover" popover="auto" role="menu" tabindex="-1" aria-label={label}
-  bind:this={popup} {@attach mount} onkeydown={keydown}
-  oncontextmenu={event => event.preventDefault()}
+<div {id} class="c-popover" popover="auto" bind:this={popup} {@attach mount}
   onbeforetoggle={event => {
     if (event.newState === 'open') {
       opener = 'parent' in anchor ? anchor.parent : wrapper?.querySelector('button') ?? document.activeElement;
@@ -130,26 +129,47 @@
       initial = 'first';
     }
   }}>
-  {#each shown as group, g (g)}
-    <div class="c-options" role="group" aria-label={group.label}>
-      {#if group.label}<span class="c-options__label">{group.label}</span>{/if}
-      {#each group.items as item, i (i)}
-        {#if 'panel' in item}
-          <Flyout label={item.label} width={item.width} panel={item.panel} disabled={item.disabled} title={item.description}
-            role="menuitem" tabindex={-1} onpointermove={hover} {@attach tutorial(item.tutorial)}>{@render content(item)}</Flyout>
-        {:else if 'groups' in item}
-          <SubmenuRow label={item.label} groups={item.groups} data-selected={item.selected} disabled={item.disabled} title={item.description} role="menuitem" tabindex={-1}
-            onpointermove={hover} onleave={() => { close(true); leave(); }} {@attach tutorial(item.tutorial)}>{@render content(item)}</SubmenuRow>
-        {:else}
-          <button class="c-action" type="button" role={role(item)} aria-checked={item.checked} tabindex="-1"
-            title={item.description} aria-disabled={item.disabled || undefined} data-muted={item.muted || undefined} aria-keyshortcuts={item.keys?.aria} aria-haspopup={item.popup}
-            aria-busy={item.busy || undefined} onpointermove={hover} onclick={() => run(item)} {@attach tutorial(item.tutorial)}>
-            {@render content(item)}{#if item.keys}<small class="c-action__detail" aria-hidden="true">{item.keys.shown}</small>{/if}
-          </button>
-        {/if}
-      {/each}
-    </div>
-  {/each}
+  <div role="menu" tabindex="-1" aria-label={label} onkeydown={keydown} oncontextmenu={event => event.preventDefault()}>
+    {#each shown as group, g (g)}
+      <div class="c-options" role="group" aria-label={group.label}>
+        {#if group.label}<span class="c-options__label">{group.label}</span>{/if}
+        {#each group.items as item, i (i)}
+          {#if 'panel' in item}
+            <button class="c-action" type="button" role="menuitem" tabindex="-1" title={item.description} aria-haspopup="dialog"
+              aria-expanded={flyout?.item.panel === item.panel} aria-disabled={item.disabled || undefined}
+              onpointermove={hover} {@attach tutorial(item.tutorial)}
+              onclick={event => {
+                if (!item.disabled) flyout = flyout?.row === event.currentTarget ? undefined : { item, row: event.currentTarget };
+              }}
+              onkeydown={event => {
+                if (event.key !== 'ArrowRight' || item.disabled) return;
+                event.preventDefault();
+                flyout = { item, row: event.currentTarget };
+              }}>
+              {@render content(item)}<span class="c-action__chevron"><Icon name="chevron" /></span>
+            </button>
+          {:else if 'groups' in item}
+            <SubmenuRow label={item.label} groups={item.groups} data-selected={item.selected} disabled={item.disabled} title={item.description} role="menuitem" tabindex={-1}
+              onpointermove={hover} onleave={() => { close(true); leave(); }} {@attach tutorial(item.tutorial)}>{@render content(item)}</SubmenuRow>
+          {:else}
+            <button class="c-action" type="button" role={role(item)} aria-checked={item.checked} tabindex="-1"
+              title={item.description} aria-disabled={item.disabled || undefined} data-muted={item.muted || undefined} aria-keyshortcuts={item.keys?.aria} aria-haspopup={item.popup}
+              aria-busy={item.busy || undefined} onpointermove={hover} onclick={() => run(item)} {@attach tutorial(item.tutorial)}>
+              {@render content(item)}{#if item.keys}<small class="c-action__detail" aria-hidden="true">{item.keys.shown}</small>{/if}
+            </button>
+          {/if}
+        {/each}
+      </div>
+    {/each}
+  </div>
+  <!-- The browser nests the popovers, while the menu owns only menu items. -->
+  {#if flyout}
+    {#key flyout}
+      <Flyout row={flyout.row} label={flyout.item.label} width={flyout.item.width} onclose={() => { flyout = undefined; }}>
+        {@render flyout.item.panel()}
+      </Flyout>
+    {/key}
+  {/if}
 </div>
 
 <style>

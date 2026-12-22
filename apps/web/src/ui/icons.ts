@@ -17,8 +17,6 @@ export const glyphs = {
   check: ['m3 8 3.5 3.5L13 4'],
   timer: [[8, 9, 5.5], 'M6.5 1.5h3M8 1.5v2M12 5l1.5-1.5M8 9V6'],
   missing: [[8, 8, 5.5], 'M5.5 8h5'],
-  // A run starts the solver. Play moves through what a run recorded, and live goes to the newest of it.
-  run: [[8, 8, 6.25], 'M6.5 5.25v5.5L11 8z'],
   stop: ['M4 4h8v8H4z'],
   play: ['M5 3l8 5-8 5z'],
   pause: ['M5 3v10M11 3v10'],
@@ -72,7 +70,8 @@ export const glyphs = {
   mapping: ['M8 4.5 9.25 3.25a2.5 2.5 0 0 1 3.5 3.5L11.5 8', 'M8 11.5 6.75 12.75a2.5 2.5 0 0 1-3.5-3.5L4.5 8', 'M6 10l4-4'],
   // A ramp over its ticks: how a mapping spans its values.
   scale: ['M2.5 3.5h11v5h-11zM6.17 3.5v5M9.83 3.5v5', 'M2.5 11v2.5M8 11v2.5M13.5 11v2.5'],
-  'projection-flat': ['M2 4l4-1.5 4 1.5 4-1.5V12l-4 1.5L6 12l-4 1.5zM6 2.5V12M10 4v9.5'],
-  'projection-tilt': ['M5 4h6l3 8H2zM8 4v8M3.5 8h9'],
-  'projection-globe': [[8, 8, 5.5], 'M2.75 8h10.5M8 2.5c1.65 1.45 2.5 3.25 2.5 5.5S9.65 12.05 8 13.5', 'M8 2.5C6.35 3.95 5.5 5.75 5.5 8s.85 4.05 2.5 5.5'],
+  tools: [
+    'M9 5a3.5 3.5 0 0 1 4-3.5L11 3.5l1.5 1.5 2-2a3.5 3.5 0 0 1-4 4l-6.75 6.75a1.4 1.4 0 0 1-2-2L9 5z',
+    'M7 7 4.5 4.5H3L1.5 2.25l.75-.75L4.5 3v1.5M9 9l1.25-1.25 3.5 3.5a1.77 1.77 0 0 1-2.5 2.5l-3.5-3.5L9 9z',
+  ],
 } as const satisfies Record<IconName, readonly Shape[]>;

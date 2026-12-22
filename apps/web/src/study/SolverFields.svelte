@@ -43,7 +43,7 @@
 <style>
   select { text-overflow: ellipsis; }
   /* A narrow dock shares its width evenly, so labels keep to a line or two. */
-  @container property-sheet (max-width: 23rem) {
+  @container settings (max-width: 23rem) {
     .property-row { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--spacing-sm); }
   }
 </style>

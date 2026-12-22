@@ -22,7 +22,6 @@ import type { TableName } from '../preferences/definitions.js';
 import { monitorOptions, resultPolicy } from '../preferences/renderer.js';
 import type { PreferencesState } from '../preferences/state.svelte.js';
 import { partitionDescription } from '../network/partition.js';
-import { studyDownload } from '../study/files.js';
 import { caseInputs, type ReadFile, type RunRequest } from '../study/prepare.js';
 import { Simulation } from '../simulation/simulation.svelte.js';
 import { modelColumns, monitorColumns, stateColumns } from '../table/columns.js';
@@ -109,7 +108,7 @@ export class CaseSession {
     const { preferences, notices, solver } = options;
     const clientForCase = () => solver.value;
     this.study = new StudyEditor(opened, study ?? studyFormat.create({ case: this.file, state: states[0]?.reference }),
-      notices, (study, inspect) => this.#bindInputs(study, inspect));
+      (study, inspect) => this.#bindInputs(study, inspect));
     this.simulation = new Simulation(solver, () => resultPolicy(preferences.site));
     this.#stop = $effect.root(() => {
       this.study.watch();
@@ -258,8 +257,6 @@ export class CaseSession {
     };
   }
 
-  /** The study held, as a solver file to keep beside its case. */
-  get solverDownload(): Download { return studyDownload(this.study.value, this.#path, this.state, this.partition); }
   /** Resolve inputs from the accepted study. Opening defers the state read until a view needs it. */
   #bindInputs(study: SolverFile, inspectState: boolean) {
     if (this.#states.bind(study, this.#path, this.#files)) this.#stateId++;
@@ -275,7 +272,7 @@ export class CaseSession {
 
   /**
    * What `row` can run alone, in place of whatever was scheduled: a fault at a bus, or an opening on a line. It runs at once, so
-   * Events shows what ran, or `edit` shows it first for further edits.
+   * Config shows what ran, or `edit` shows it first for further edits.
    */
   actionCommands(row: ElementRecord, edit: (study: SolverFile) => void): Command[] {
     const { schedule } = studyFormat;
@@ -308,7 +305,7 @@ export class CaseSession {
   /** How the results plot draws: the site's settings, then the browser's. */
   readonly monitor = $derived.by(() => monitorOptions(this.#options.preferences.site.plot, this.#options.preferences.plot));
 
-  /** The X mapping's endpoints and the axis limits in Results edit the same viewport. */
+  /** Monitor X and the Results Y axis set limits per signal and measure. */
   setPlotRange(axis: 'xRange' | 'yRange', key: string, range: readonly [number, number] | null) {
     const { preferences } = this.#options;
     const ranges = { ...this.monitor[axis] };
@@ -316,8 +313,9 @@ export class CaseSession {
     preferences.setPlot({ ...preferences.plot, [axis]: ranges });
   }
 
-  readonly mappingGroups = $derived.by(() => [...this.mappings.groups,
-    monitorGroup(this, this.#options.preferences, this.#palette.vertex)]);
+  readonly mappingGroups = $derived.by(() => [
+    monitorGroup(this, this.#options.preferences, this.#palette.vertex), ...this.mappings.groups,
+  ]);
 
   readonly #plan = $derived.by(() => planMonitors(this.document, this.study, () => this.runNetwork.wanted()));
   readonly recording = $derived.by(() => estimateRecording(this.study.value, this.#plan.summary));

@@ -17,7 +17,6 @@ interface NetworkSource {
   scene(): NetworkScene;
   extra(): Source[];
   dock(): Dock;
-  pitch(): number;
   listen(opened: CaseView): void;
 }
 
@@ -101,8 +100,15 @@ export class NetworkHost {
     try {
       if (load) await opened.show(input, abort.signal);
       if (abort.signal.aborted) return;
-      if (input.camera && JSON.stringify(before?.camera) !== JSON.stringify(input.camera)) opened.view.camera = input.camera;
-      else if (before && spaceOf(before.scene) !== spaceOf(input.scene)) this.fit();
+      const changedSpace = before && spaceOf(before.scene) !== spaceOf(input.scene);
+      // Changing projection alone preserves the user's pan and zoom. Fit again when the coordinate space changes.
+      const { pitch = 0, ...placement } = input.camera ?? {};
+      const { pitch: previousPitch = 0, ...previousPlacement } = before?.camera ?? {};
+      if (input.camera && JSON.stringify(previousPlacement) !== JSON.stringify(placement)) opened.view.camera = input.camera;
+      else {
+        if (pitch !== previousPitch || changedSpace) opened.view.camera = { pitch };
+        if (changedSpace) this.fit();
+      }
       this.fault = '';
     } catch (error) {
       if (!abort.signal.aborted) this.fault = errorMessage(error, 'Rendering is unavailable.');
@@ -168,11 +174,9 @@ export class NetworkHost {
       if (!current()) return;
       shown = this.source.case();
       opened = new CaseView(shown);
-      const pitch = this.source.pitch();
       const input = this.source.scene();
       // Given no camera, latkit draws only the background until the first fit applies; an empty one would draw its default.
-      const camera = pitch || input.camera ? { ...pitch ? { pitch } : {}, ...input.camera } : undefined;
-      await opened.open(canvas, input, { gpu, ...camera && { camera }, extra: this.source.extra(), signal });
+      await opened.open(canvas, input, { gpu, ...input.camera && { camera: input.camera }, extra: this.source.extra(), signal });
       if (!current()) { opened.destroy(); return; }
       this.#listen(opened);
       this.source.listen(opened);

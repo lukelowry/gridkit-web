@@ -31,7 +31,7 @@ const timeout = Object.assign(new Error('drawing timed out'), { code: 'timeout' 
 const opened = { summary: { counts: new Map() } } as unknown as OpenCase;
 const makeHost = (scene = {} as NetworkScene, readScene = () => scene) => new NetworkHost({
   case: () => opened, scene: readScene, extra: () => [], dock: () => undocked,
-  pitch: () => 0, listen: () => {},
+  listen: () => {},
 });
 beforeEach(() => {
   vi.clearAllMocks();
@@ -79,6 +79,27 @@ it('shows a view only once its first fit applies, never the camera it opened wit
   await vi.waitFor(() => expect(host.ready).toBe(true));
   host.retry(canvas);
   expect(host.presented).toBe(false);
+  host.destroy();
+});
+
+it('changes pitch live without restoring the initial zoom on unrelated updates', async () => {
+  let scene = { camera: { zoom: 4 } } as NetworkScene;
+  const host = makeHost(scene, () => scene);
+  host.activate(true);
+  await host.show(canvas);
+  const view = host.opened!.view;
+  const set = vi.fn();
+  Object.defineProperty(view, 'camera', { set });
+  scene = { ...scene, camera: { zoom: 4, pitch: 45 } };
+  await host.update();
+  expect(set).toHaveBeenCalledWith({ pitch: 45 });
+  scene = { ...scene };
+  await host.update();
+  expect(set).toHaveBeenCalledTimes(1);
+  scene = { ...scene, camera: { zoom: 4 } };
+  await host.update();
+  expect(set).toHaveBeenLastCalledWith({ pitch: 0 });
+  expect(mocks.fit).not.toHaveBeenCalled();
   host.destroy();
 });
 

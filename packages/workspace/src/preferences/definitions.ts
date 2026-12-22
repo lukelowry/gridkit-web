@@ -53,11 +53,12 @@ export const preferenceFields = {
   // that changes draws on the next frame.
   frameRate: choice('appearance', '', 'Animation frame rate', ['15', '30', '60'], '60', { 15: '15 fps', 30: '30 fps', 60: '60 fps' }),
   dockSide: choice('appearance', '', 'Dock position', ['bottom', 'right'], 'right'),
+  defaultProjection: choice('network', 'Layers', 'Projection', ['flat', 'tilt', 'globe'], 'flat'),
+  geography: { category: 'network', group: 'Layers', label: 'Geography', kind: 'geography', schema: z.string().min(1).default('states') } as const,
+  networkOcean: bool('network', 'Layers', 'Ocean', true),
   networkGrid: bool('network', 'Layers', 'Grid', true),
   networkGridSpacing: only(num('network', 'Layers', 'Minimum grid spacing', 24, 4, 200, 1, 'px'), 'networkGrid', ['true']),
   networkAtmosphere: bool('network', 'Layers', 'Atmosphere', false),
-  geography: { category: 'network', group: 'Layers', label: 'Geography', kind: 'geography', schema: z.string().min(1).default('states') } as const,
-  networkOcean: bool('network', 'Layers', 'Ocean', true),
   networkMinRadius: num('network', 'Geometry', 'Minimum bus radius', .5, 0, 10, .5, 'px'),
   edgeHalo: length('Geometry', 'Branch crossing halo', 0, 0, 32),
   lineHalo: length('Geometry', 'Line crossing halo', 0, 0, 32),
@@ -94,7 +95,6 @@ export const preferenceFields = {
   changeColor: choice('network', 'Colors', 'Change color', ['signed', 'magnitude'], 'signed', { signed: 'Signed', magnitude: 'Magnitude' }),
   // The least contrast each mapped color keeps with the ground it draws on; high contrast keeps at least 7.
   networkContrast: num('network', 'Colors', 'Least contrast', 4.5, 1, 7, .5),
-  defaultProjection: choice('network', 'Camera', 'Initial projection', ['flat', 'tilt', 'globe'], 'flat'),
   wheel: choice('interaction', 'Navigation', 'Wheel zoom', ['wheel', 'modifier'], 'wheel', { wheel: 'Always', modifier: 'With Ctrl or Cmd' }),
   keyboard: bool('interaction', 'Navigation', 'Keyboard navigation', true),
   cycle: bool('interaction', 'Navigation', 'Cycle overlapping', false),
@@ -141,8 +141,9 @@ export const settingsSections = sections.map(section => ({
   ...section, keys: preferenceKeys.filter(key => preferenceFields[key].category === section.id),
 }));
 /** Whether `key` applies while `v` holds: always, or while the preference it depends on holds a value it takes. */
-export function applies(key: PreferenceKey, v: Preferences): boolean {
-  if (key === 'networkOcean' && v.geography === 'none') return false;
+export function applies(key: PreferenceKey, v: Preferences, geographic: boolean, filled: boolean): boolean {
+  if (key === 'geography' || key === 'networkAtmosphere') return geographic;
+  if ((key === 'networkOcean' || key === 'networkOceanColor') && !(geographic && filled)) return false;
   const field: PreferenceField = preferenceFields[key];
   return !('when' in field) || field.when.values.includes(String(v[field.when.key as PreferenceKey]));
 }

@@ -5,10 +5,10 @@ import {
 } from './definitions.js';
 import { record, type CaseDocument } from 'formats';
 import { TableSettings } from '../table/settings.svelte.js';
-import { defaultMarks, type MarkDefinition } from '../network/marks.js';
+import { defaultMarks, mergeSpace, type MarkDefinition } from '../network/marks.js';
 import { resolveMappings, styleEditor, changedStyle, type MarkOptions } from '../network/options.js';
 
-import { monitorSchema } from './view-schemas.js';
+import { monitorSchema, networkSchema } from './view-schemas.js';
 import { sitePreferences, type RendererSettings } from './renderer.js';
 import { networkThemes, type NetworkTheme, type NetworkThemeName } from './themes.js';
 import type { Host } from '../workspace.svelte.js';
@@ -59,10 +59,16 @@ export function createPreferences({ storage, media }: Pick<Host, 'storage' | 'me
   let site = $state.raw(deployment), siteIssue = $state('');
   const initial = parse(text);
   let overrides = $state.raw(initial.value);
-  const fallback = $derived({ ...defaults, ...sitePreferences(site) } as Preferences);
-  const value = $derived({ ...fallback, ...overrides } as Preferences);
   let styles = $state.raw<MarkOptions>(initial.styles);
   let network = $state.raw(initial.network), plot = $state.raw(initial.plot);
+  const space = $derived(mergeSpace(site.network?.space, networkSchema.shape.space.safeParse(network?.space).data));
+  // A native view can set the projection and pitch without naming a preference.
+  const fallback = $derived.by(() => {
+    const pitch = networkSchema.shape.camera.safeParse(network?.camera).data?.pitch ?? site.network?.camera?.pitch;
+    const globe = record(record(space)?.earth)?.projection === 'globe';
+    return { ...defaults, defaultProjection: globe ? 'globe' : pitch ? 'tilt' : 'flat', ...sitePreferences(site) } as Preferences;
+  });
+  const value = $derived({ ...fallback, ...overrides } as Preferences);
   const modelTable = new TableSettings(initial.model, () => save());
   let issue = $state('');
   const dark = media('(prefers-color-scheme: dark)'), reduce = media('(prefers-reduced-motion: reduce)');
@@ -152,6 +158,7 @@ export function createPreferences({ storage, media }: Pick<Host, 'storage' | 'me
       styles = next;
       save();
     },
+    get space() { return space; },
     get network() { return network; },
     setNetwork(next: unknown) { network = record(next); save(); },
     /** Whether the browser keeps network options or mark styles of its own over the site's. */

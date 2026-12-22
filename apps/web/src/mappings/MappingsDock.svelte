@@ -17,6 +17,11 @@
   } = $props();
   const session = getSession(), { mappings } = session;
   const id = $props.id();
+  // Keep the editor in view when the dock moves below the workspace.
+  let expanded = $state<HTMLDetailsElement>();
+  $effect(() => {
+    if (side === 'bottom' && active && expanded?.open) expanded.scrollIntoView({ block: 'nearest' });
+  });
   const monitoredNext = (outputs: readonly string[]) => outputs.map(output => signalLabel(output)).join(', ') + ' on next run';
   function choices(row: Row, groups: ReturnType<Row['choices']>): MenuGroups {
     return groups.map(group => ({ label: group.label, items: group.items.map(({ id, label, description, later, disabled }) => ({
@@ -30,7 +35,9 @@
 
 <DockPanel label="Mappings" {side} {movable} bind:collapsed {onclose}
   options={[[{ label: 'Reset case mappings', icon: 'undo', disabled: !mappings.customized, run: () => mappings.reset() }]]}>
-  <div class="list c-options">
+  <div class="list c-options" ontogglecapture={({ target }) => {
+    if (target instanceof HTMLDetailsElement && target.open) expanded = target;
+  }}>
     {#each session.mappingGroups as group (group.id)}
       {@const buses = group.id === 'buses'}
       <MappingSection title={group.name}>

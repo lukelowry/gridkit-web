@@ -1,4 +1,3 @@
-import { readFile } from 'node:fs/promises';
 import { compile } from '../../../packages/formats/test/compile.js';
 import { expect, type Locator, type Page } from '@playwright/test';
 
@@ -16,7 +15,7 @@ export const json = (name: string, value: unknown, owner?: unknown) => name.ends
 export const openFiles = (page: Page, ...files: ReturnType<typeof json>[]) =>
   page.getByLabel('Open case files', { exact: true }).setInputFiles(files);
 
-type DockTab = 'Results' | 'Mappings' | 'Events' | 'Monitors';
+type DockTab = 'Config' | 'Results' | 'Mappings';
 /** Shows the dock's tab `name`, and answers its panel. */
 export async function openDock(page: Page, name: DockTab) {
   const panel = page.getByRole('region', { name, exact: true });
@@ -39,13 +38,6 @@ export async function dockOptions(page: Page, tab: DockTab) {
 /** Runs the command `name` of the options of the dock's tab `tab`. */
 export async function dockCommand(page: Page, tab: DockTab, name: string) {
   await (await dockOptions(page, tab)).getByRole('menuitem', { name, exact: true }).click();
-}
-
-/** The solver file as the dock's `tab` saves it. */
-export async function downloadSolver(page: Page, tab: 'Events' | 'Monitors' = 'Events') {
-  const ready = page.waitForEvent('download');
-  await dockCommand(page, tab, 'Download solver file');
-  return JSON.parse(await readFile(await (await ready).path(), 'utf8'));
 }
 
 /** Runs the Case menu's command `name`. */

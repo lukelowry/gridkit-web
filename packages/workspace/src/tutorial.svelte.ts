@@ -8,8 +8,7 @@ import type { Host, Workspace } from './workspace.svelte.js';
 export const tutorialCase = 'WECC240';
 
 /**
- * One thing to do, with the control the page marks as `target`. It is done once the workspace shows it, as `done` tells; once
- * the page sees it, for `'page'`; or by its button, for `'button'`, on a step that asks only to look or to try.
+ * A step is complete when the workspace shows it or the user acknowledges a 'button' step.
  */
 interface Step {
   readonly target: string;
@@ -19,7 +18,7 @@ interface Step {
   readonly path: readonly string[];
   /** A gesture or observation that the path alone doesn't convey. */
   readonly text?: string;
-  readonly done: ((workspace: Workspace) => boolean) | 'page' | 'button';
+  readonly done: ((workspace: Workspace) => boolean) | 'button';
 }
 
 const shows = (view: Workspace['view']) => (workspace: Workspace) => workspace.view === view;
@@ -60,7 +59,7 @@ const ranges = ({ session }: Workspace) => {
 const lines = targetKey({ collection: 'devices', class: 'Branch' });
 
 // Tutorials on results start with a fault and a run. Where those are done already, their steps pass at once.
-const fault = { target: 'fault', path: ['Dock', 'Events', 'Add bus fault'],
+const fault = { target: 'fault', path: ['Dock', 'Config', 'Add bus fault'],
   text: '1.00 to 1.15 s', done: faulted } as const satisfies Step;
 // A run that fails or is stopped leaves this step open.
 const run = { target: 'run', path: ['Run simulation'],
@@ -80,7 +79,7 @@ const tutorials = [
     run,
     { target: 'network', view: 'network', path: ['Network'], done: shows('network') },
     { target: 'color', view: 'network', path: ['Dock', 'Mappings', 'Add new mapping', 'Color', 'Va'], text: 'Voltage angle', done: mapped('color') },
-    { target: 'tilt', view: 'network', path: ['Network options', 'Projection', 'Tilt'], done: 'page' },
+    { target: 'tilt', view: 'network', path: ['Settings', 'Network', 'Projection', 'Tilt', 'Apply'], done: workspace => workspace.preferences.value.defaultProjection === 'tilt' },
     { target: 'elevation', view: 'network', path: ['Dock', 'Mappings', 'Add new mapping', 'Elevation', 'Vm'], text: 'Voltage magnitude', done: mapped('elevation') },
     { target: 'play', view: 'network', path: ['Dock', 'Results', 'Play'], done: playing },
     { target: 'seek', view: 'network', path: ['Dock', 'Results', 'Simulation time'], text: 'Drag to scrub.', done: 'button' },
